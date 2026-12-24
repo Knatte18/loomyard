@@ -28,7 +28,8 @@ import (
 const (
 	// KindBusy means the run is held and step leaves it to its holder:
 	// the run lock held by a live driver or another `step` invocation,
-	// or a check the spec runs before the drive, under the run lock or in its seeding, refusing because the run is held elsewhere or no longer seeded.
+	// or a check the spec runs before the drive, under the run lock or in its seeding.
+	// Such a check refuses because the run is held elsewhere, no longer seeded or not released.
 	KindBusy = "busy"
 	// KindUnseeded means the status file specifically -- not seed.json, which "lym shed seed"
 	// writes and this vocabulary never reports on -- could not be seeded: the bootstrap's status

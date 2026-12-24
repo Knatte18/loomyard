@@ -323,7 +323,13 @@ func TestSetRunStatus(t *testing.T) {
 		absent bool
 		// unchanged requires the call to write nothing, so the Home.md removed before the call stays absent.
 		unchanged bool
+		// claim makes the write a start's claim, and gaveWay requires it to report the entry unclaimed.
+		claim, gaveWay bool
 	}{
+		{name: "start claim gives way to a draft task", claim: true, gaveWay: true, seed: map[string]any{"slug": "x", "kind": "task", "labels": bugLabels}, slug: "x", want: strPtr("draft"), unchanged: true},
+		{name: "start claim takes a draft project", claim: true, seed: map[string]any{"slug": "x", "kind": "project", "labels": bugLabels, "status": "draft"}, slug: "x", want: strPtr("running · Weave")},
+		{name: "start claim takes an entry with no status", claim: true, seed: map[string]any{"slug": "x", "labels": bugLabels}, slug: "x", want: strPtr("running · Weave")},
+		{name: "run status replaces a draft", seed: map[string]any{"slug": "x", "kind": "task", "labels": bugLabels}, slug: "x", want: strPtr("running · Weave")},
 		{name: "entry with no status is set", seed: map[string]any{"slug": "x", "labels": bugLabels}, slug: "x", want: strPtr("running · Weave")},
 		{name: "done entry is left done", seed: map[string]any{"slug": "x", "labels": bugLabels, "status": "done"}, slug: "x", want: strPtr("done")},
 		{name: "entry already carrying the status writes nothing", seed: map[string]any{"slug": "x", "labels": bugLabels, "status": "running · Weave"}, slug: "x", want: strPtr("running · Weave"), unchanged: true},
@@ -342,7 +348,12 @@ func TestSetRunStatus(t *testing.T) {
 				t.Fatalf("remove rendered Home.md: %v", err)
 			}
 
-			if err := b.SetRunStatus(tc.slug, "running · Weave"); err != nil {
+			if tc.claim {
+				claimed, err := b.ClaimRunStart(tc.slug, "running · Weave")
+				if err != nil || claimed == tc.gaveWay {
+					t.Fatalf("ClaimRunStart = %v, %v; want %v, nil", claimed, err, !tc.gaveWay)
+				}
+			} else if err := b.SetRunStatus(tc.slug, "running · Weave"); err != nil {
 				t.Fatalf("SetRunStatus = %v; want nil", err)
 			}
 

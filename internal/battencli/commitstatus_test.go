@@ -182,6 +182,10 @@ func TestBattenCommitStatusDeps_SetBoardStatusWritesTheRunsEntry(t *testing.T) {
 	if _, err := board.UpsertTask(map[string]any{"slug": slug, "kind": "task", "labels": []string{"bug"}}); err != nil {
 		t.Fatalf("seed: %v", err)
 	}
+	// A new task is a draft, which a claim leaves alone.
+	if err := board.SetStatus(slug, nil); err != nil {
+		t.Fatalf("release the seeded task: %v", err)
+	}
 	location := &lymcwd.Location{HubPath: hub, WorktreeName: "code", AnchorRel: "."}
 
 	status := boardengine.RunStatus("running", "Worktree-Create")
@@ -195,6 +199,22 @@ func TestBattenCommitStatusDeps_SetBoardStatusWritesTheRunsEntry(t *testing.T) {
 	}
 	if task.Status == nil || *task.Status != status {
 		t.Errorf("board status = %v; want %q", task.Status, status)
+	}
+
+	draft := boardengine.StatusDraft
+	if err := board.SetStatus(slug, &draft); err != nil {
+		t.Fatalf("draft the entry: %v", err)
+	}
+	halted := boardengine.RunStatus("halted", "Worktree-Create")
+	if err := battenCommitStatusDeps(location, slug, context.Background()).SetBoardStatus(halted); err != nil {
+		t.Fatalf("SetBoardStatus(%q) = %v; want nil", halted, err)
+	}
+	task, found, err = board.GetTask(slug)
+	if err != nil || !found {
+		t.Fatalf("GetTask(%q) = %v, %v; want the entry", slug, found, err)
+	}
+	if task.Status == nil || *task.Status != boardengine.StatusDraft {
+		t.Errorf("board status of a draft task = %v; want %q", task.Status, boardengine.StatusDraft)
 	}
 }
 

@@ -48,6 +48,7 @@
 // An entry whose project the write leaves unchanged is never refused, so marking a project done refuses nothing.
 // A change of project on an entry whose pair exists is refused naming `lym batten cancel <slug> --remove`.
 // Config.PairExists reports whether a pair exists, and nil reads as absent for every entry.
+// Config.RunUnfinished reports whether an entry has a run that has not ended, and nil reads as absent for every entry.
 // Prune keeps a done project while an entry the same prune does not remove names it in project.
 // A remove of a project, or a change of its kind away from project, is refused while a member is not done.
 // A member is an entry the write leaves that names the project, and the refusal names each one.
@@ -352,12 +353,17 @@
 // The same refusal applies to a net change that touches a field other than status.
 // The net change is that of the whole write,
 // so a batch or merge that clears the status early and then edits the entry is still refused, and nothing reaches disk.
-// A status-only net change passes.
+// A status-only net change passes, bar one to draft: the run would go on under it.
+// That refusal is a *RunDraftError, which matches ErrRunLocked and names the pause and the cancel.
+// It covers every entry with a run status and every entry Config.RunUnfinished reports a run for,
+// so a status cleared or replaced by another word does not lift it.
+// It leaves out the draft lym itself writes as it ends a run.
+// ClaimRunStart is how a start takes its entry: it leaves a draft task alone, so a draft set before the claim stands.
 // The discussed flag is no scope either, and only StoreDecisionRecord writes it.
 // The plan-ahead mark, ahead_of, is no scope, as run_settings and profile are not.
 // MakeSketch's change, ending a Discussion-only run, passes.
 // Prune passes, since a held entry's dependency on a done entry that the same write removes is not a change.
-// The refusal is a *RunLockedError that matches ErrRunLocked through errors.Is.
+// The refusal of a scope change is a *RunLockedError that matches ErrRunLocked through errors.Is.
 // An abandoned run is ended with `lym batten cancel <slug>` from the prime.
 //
 // A run's plan-ahead mark is the ahead_of list: the slugs of the dependencies whose plan the run plans or parks ahead of.

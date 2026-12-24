@@ -94,6 +94,7 @@ type OwnerRequest struct {
 	// Claim is a run status written on the one slug in the same commit.
 	// It records no owner, and needs exactly one slug.
 	// Only a task or beam project takes a claim.
+	// A draft task takes none and is reported in OwnerWrite.Drafts.
 	// An entry another machine owns is reported in OwnerWrite.Lost.
 	Claim string
 	// Beam sets the beam flag and the project recipe on each project the write records, in the same commit as the owner.
@@ -129,13 +130,16 @@ type OwnerRequest struct {
 	Context context.Context
 }
 
-// OwnerWrite reports the entries an owner write recorded, and those that another owner keeps.
+// OwnerWrite reports the entries an owner write recorded, those that another owner keeps,
+// and the draft tasks a claim left alone.
 type OwnerWrite struct {
 	// Recorded lists the slugs, and OwnerWritePrime, whose owner reads as the request's Machine after the push.
 	// They are the slugs the request named, the prime when asked, and those its replace set selected.
 	Recorded []string
 	// Lost maps a slug, or OwnerWritePrime, to the owner that stands instead of the request's Machine.
 	Lost map[string]string
+	// Drafts lists the draft tasks a claim left alone.
+	Drafts []string
 }
 
 // SetOwners records req.Machine as owner of the beam projects among req.Slugs, and of the prime if req.Prime is set.
@@ -143,12 +147,13 @@ type OwnerWrite struct {
 // BOARD_SKIP_GIT=1 writes board.json with no pull, commit or push.
 // BOARD_SKIP_PUSH=1 commits with no pull or push.
 // With req.Claim it writes the run status of the one slug instead, and records no owner.
+// A draft task takes no claim: it keeps its draft and is reported in OwnerWrite.Drafts.
 // Without req.Takeover, a named entry another machine effectively owns is left alone and reported in OwnerWrite.Lost.
 // With req.Beam, a named project that is not yet a beam and holds account or run settings
 // makes the write refuse, and nothing is written.
 // With req.Identity, the machine is registered in the same commit and push.
 // Local changes that the pull or the push loses or refuses are recorded in the hub's event record.
-// It returns the entries it recorded and those another owner keeps.
+// It returns the entries it recorded, those another owner keeps and the draft tasks a claim left alone.
 // Check its errors with errors.Is against ErrOwnerOriginUnreachable, ErrClaimPushRefused and ErrPushDeferred.
 func SetOwners(boardDir string, req OwnerRequest) (OwnerWrite, error) {
 	if req.Machine == "" {
@@ -172,12 +177,12 @@ func SetOwners(boardDir string, req OwnerRequest) (OwnerWrite, error) {
 	opts := fabricengine.SyncOptions{SkipGit: cfg.SkipGit, SkipPush: cfg.SkipPush, BackoffSleep: req.BackoffSleep, Context: req.Context}
 	bolt := fabricengine.NewBolt(boardDir)
 
-	var written []string
+	var written, drafts []string
 	lost := map[string]string{}
 	write := func() ([]string, error) {
 		var paths []string
 		var err error
-		written, paths, err = writeOwners(boardDir, req, lost)
+		written, drafts, paths, err = writeOwners(boardDir, req, lost)
 		return paths, err
 	}
 
@@ -212,29 +217,38 @@ func SetOwners(boardDir string, req OwnerRequest) (OwnerWrite, error) {
 	if err != nil {
 		return OwnerWrite{}, err
 	}
-	return settleOwnerWrite(owners, req, written, lost)
+	settled, err := settleOwnerWrite(owners, req, written, lost)
+	if err != nil {
+		return OwnerWrite{}, err
+	}
+	settled.Drafts = drafts
+	return settled, nil
 }
 
 // writeOwners sets the owners req asks for on the board at boardDir, then saves it with its rendered outputs.
-// It returns the names it wrote, OwnerWritePrime among them, and the board-relative paths it changed.
+// It returns the names it wrote, OwnerWritePrime among them, the draft tasks a claim left alone,
+// and the board-relative paths it changed.
 // An entry left alone for an owner elsewhere is added to lost with that owner.
 // With an identity it also registers the machine in the same save.
 // The caller must hold the board write lock.
-func writeOwners(boardDir string, req OwnerRequest, lost map[string]string) (written, paths []string, err error) {
+func writeOwners(boardDir string, req OwnerRequest, lost map[string]string) (written, drafts, paths []string, err error) {
 	store := NewStore(boardDir)
 	store.parentOf = req.ParentOf
 	if err := store.Load(); err != nil {
-		return nil, nil, err
+		return nil, nil, nil, err
 	}
-	written, registered, err := planOwnerWrite(store, req, lost)
-	if err != nil || (len(written) == 0 && !registered) {
-		return nil, nil, err
+	written, drafts, registered, err := planOwnerWrite(store, req, lost)
+	if err != nil {
+		return nil, nil, nil, err
+	}
+	if len(written) == 0 && !registered {
+		return nil, drafts, nil, nil
 	}
 	paths, err = saveAndRenderOwnerWrite(boardDir, store)
 	if err != nil {
-		return nil, nil, err
+		return nil, nil, nil, err
 	}
-	return written, paths, nil
+	return written, drafts, paths, nil
 }
 
 // `renderOwnerWrite` renders the board's output files from `store` when its config loads.

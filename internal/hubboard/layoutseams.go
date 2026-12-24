@@ -26,12 +26,14 @@ func Config(layout *lymcwd.Location) (boardengine.Config, error) {
 }
 
 // setLayoutSeams gives cfg the board dir of layout's hub and the seams that answer from layout.
-// They name the hub, a slug's parent and pair, the gate's judgement of a task's gate calls and a slug's validity.
+// They name the hub and answer for a slug's parent, pair and unfinished run.
+// They also judge a task's gate calls and a slug's validity.
 func setLayoutSeams(cfg *boardengine.Config, layout *lymcwd.Location) {
 	cfg.Path = fabriclayout.BoardDir(layout.HubPath)
 	cfg.HubShortname, _ = fabricengine.ReadShortname(fabriclayout.BoltDir(layout.HubPath))
 	cfg.ParentOf = func(slug string) (string, error) { return hubgeom.ParentOf(layout, slug) }
 	cfg.PairExists = func(slug string) bool { return fabricengine.PairWorktreeStands(layout, slug) }
+	cfg.RunUnfinished = func(slug string) bool { return runUnfinished(layout, slug) }
 	cfg.GateCallRefused = gatecli.RunAgentCallJudge(layout)
 	cfg.ValidateSlug = func(slug string) error {
 		fabricConfig, err := fabricengine.LoadConfig(fabricengine.ConfigDirs(layout))

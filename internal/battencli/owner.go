@@ -9,6 +9,7 @@ import (
 	"fmt"
 	"io/fs"
 	"os"
+	"slices"
 	"strings"
 
 	"github.com/Knatte18/loomyard/internal/battenrecipe"
@@ -41,6 +42,10 @@ type ownerSeams struct {
 	ParentOf func(slug string) (string, error)
 	// Set records owners and a claim in one Bolt commit and pushes it.
 	Set func(req boardengine.OwnerRequest) (boardengine.OwnerWrite, error)
+	// ClaimStart writes a run status on the entry of a run about to start, on the local board alone.
+	// claimed is false, with nothing written, when the entry is a draft task.
+	// A nil ClaimStart claims nothing.
+	ClaimStart func(slug, status string) (claimed bool, err error)
 }
 
 // hubOwnerSeams builds the owner seams over the Bolt of the hub location sits in.
@@ -70,6 +75,13 @@ func hubOwnerSeams(location *lymcwd.Location, network func() context.Context) ow
 			req.Identity, req.Machine = identity, identity.Name
 			req.Context = network()
 			return boardengine.SetOwners(boardDir, req)
+		},
+		ClaimStart: func(slug, status string) (bool, error) {
+			board, err := boardengine.OpenHub(location.HubPath)
+			if err != nil {
+				return false, err
+			}
+			return board.ClaimRunStart(slug, status)
 		},
 	}
 }
@@ -215,9 +227,16 @@ func (c *battenCLI) claimPrimeOwner() error {
 	return nil
 }
 
+// worktreeCreateClaim returns the run status a start claims its board entry with.
+func worktreeCreateClaim() string {
+	display := runfsm.TransitionState(shedengine.StateRunning, false, false)
+	return boardengine.RunStatus(string(display), battenrecipe.NameWorktreeCreate)
+}
+
 // claimBoardEntry records this machine as slug's owner together with the Worktree-Create run claim, in one Bolt commit.
 // An absent entry writes nothing, and a receiver with no owner seams writes no claim.
 // An entry another machine owns is never taken, so the claim of a start cannot move a run.
+// A draft task keeps its draft and is refused.
 func (c *battenCLI) claimBoardEntry(slug string) error {
 	if c.owner.Set == nil {
 		return nil
@@ -226,9 +245,7 @@ func (c *battenCLI) claimBoardEntry(slug string) error {
 	if err != nil {
 		return err
 	}
-	display := runfsm.TransitionState(shedengine.StateRunning, false, false)
-	claim := boardengine.RunStatus(string(display), battenrecipe.NameWorktreeCreate)
-	write, err := c.owner.Set(boardengine.OwnerRequest{Machine: machine, Slugs: []string{slug}, Claim: claim})
+	write, err := c.owner.Set(boardengine.OwnerRequest{Machine: machine, Slugs: []string{slug}, Claim: worktreeCreateClaim()})
 	if err != nil {
 		return fmt.Errorf("battencli: claim the board entry of %q: %w", slug, err)
 	}
@@ -242,6 +259,9 @@ func (c *battenCLI) claimBoardEntry(slug string) error {
 			return fmt.Errorf("battencli: cannot resolve what adopt takes for %q: %w", slug, err)
 		}
 		return ownedElsewhereFor(slug, owner, subject)
+	}
+	if slices.Contains(write.Drafts, slug) {
+		return fmt.Errorf("battencli: %s was set to draft while its run was being started, so the start gave way; way forward: run %s once it may start, then \"lym batten run %s\"", slug, releaseCommand(slug), slug)
 	}
 	return nil
 }

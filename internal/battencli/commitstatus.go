@@ -38,6 +38,7 @@ type commitStatusDeps struct {
 	// A nil Push pushes nothing.
 	Push func() error
 	// SetBoardStatus writes status onto the run's board entry, leaving an absent or already done entry untouched.
+	// A status at the claim row also leaves a draft task untouched.
 	// A nil SetBoardStatus writes nothing.
 	SetBoardStatus func(status string) error
 }
@@ -128,6 +129,7 @@ func commitRunRecords(deps commitStatusDeps, slug string) error {
 // and a hand-over it triggers removes the local pair.
 // Push goes out under network, so a pause holds it at the gate network carries.
 // SetBoardStatus writes the hub board's entry runID names, a batten run's id being its task's slug.
+// At the claim row, Worktree-Create, it writes as a claim does, so a draft set against the start stands.
 func battenCommitStatusDeps(location *lymcwd.Location, runID string, network context.Context) commitStatusDeps {
 	return commitStatusDeps{
 		MergeActive: func() (bool, error) {
@@ -159,6 +161,10 @@ func battenCommitStatusDeps(location *lymcwd.Location, runID string, network con
 		SetBoardStatus: func(status string) error {
 			board, err := boardengine.OpenHub(location.HubPath)
 			if err != nil {
+				return err
+			}
+			if producer, _ := boardengine.RunStatusProducer(&status); producer == battenrecipe.NameWorktreeCreate {
+				_, err := board.ClaimRunStart(runID, status)
 				return err
 			}
 			return board.SetRunStatus(runID, status)

@@ -2244,6 +2244,10 @@ User-facing modules each get one `lym <module>` namespace:
   The code is `internal/battenshed`, `internal/battenrecipe` and `internal/battencli`.
   Its verbs are `lym batten run|step|status|pause|goto|cancel <run-id>` and `lym batten cleanup [--apply]`.
   `lym batten lock list|release` lists and releases the hub's parent locks.
+  A start claims its board entry before it makes a worktree, and gives way when the task was set to `draft` before that claim.
+  The Worktree-Create row claims again after it pulls the board,
+  and refuses the row when the pulled entry is a draft from another machine.
+  From the claim on, the board refuses to set the entry to `draft` and names the pause and the cancel.
   `lym batten cancel <slug> [--remove]` ends a run for good from the prime, whatever its state.
   It leaves the task's claim `draft` and keeps batten's record with the cancel's finish, state `cancelled`.
   `--remove` also removes its pair and task branches and deletes the record.

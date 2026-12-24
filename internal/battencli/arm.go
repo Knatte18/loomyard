@@ -748,86 +748,9 @@ func (c *battenCLI) battenPreRun(ctx context.Context) error {
 
 	// An absent status file is a fresh start, seeded here at the entry row: the run cannot walk without a status file.
 	// A concurrently seeded status is left untouched rather than overwritten.
-	// The pre-drive check and the marker clear run under the status lock,
-	// so a refused seeding writes no status and clears no marker.
+	// The pre-drive check, the marker clear and the claim of the board entry run under the status lock,
+	// so a refused seeding writes no status.
 	return c.seedFreshStatus()
-}
-
-// seedFreshStatus seeds the absent status.
-// Once it seeded one, it commits the Worktree-Create running row.
-// The seeding writes that row without a shed transition, so nothing else would commit it;
-// a run that found its status makes no such commit.
-// The commit runs after the status lock is released.
-func (c *battenCLI) seedFreshStatus() error {
-	seeded := false
-	err := state.UpdateJSON(c.shedPaths.StatusPath, c.shedPaths.StatusLockPath, func(cur shedengine.Status, found bool) (shedengine.Status, error) {
-		next, err := c.seedAbsentStatus(cur, found)
-		seeded = err == nil && !found
-		return next, err
-	})
-	if err != nil || !seeded || c.commitStatus == nil {
-		return err
-	}
-	if err := c.commitStatus(battenrecipe.NameWorktreeCreate, string(shedengine.StateRunning)); err != nil {
-		return seedCommitFailure{err}
-	}
-	return nil
-}
-
-// seedCommitFailure marks a failed commit of the seeded status, so a caller can tell it from a failed seeding:
-// the status is durable, and the next run resumes it.
-type seedCommitFailure struct{ error }
-
-// Unwrap returns the commit's failure.
-func (e seedCommitFailure) Unwrap() error { return e.error }
-
-// preDriveRefusal marks the refusal of the pre-drive check,
-// so a caller can tell it from a failed marker clear or write.
-type preDriveRefusal struct{ error }
-
-// Unwrap returns the check's refusal.
-func (e preDriveRefusal) Unwrap() error { return e.error }
-
-// seedAbsentStatus returns a found status as it is.
-// For an absent one it runs the pre-drive check, clears the run markers and returns the Worktree-Create running status.
-func (c *battenCLI) seedAbsentStatus(cur shedengine.Status, found bool) (shedengine.Status, error) {
-	if found {
-		return cur, nil
-	}
-	if c.preDrive != nil {
-		if err := c.preDrive(); err != nil {
-			return cur, preDriveRefusal{err}
-		}
-	}
-	if err := battenshed.ClearRunMarkers(c.env.ScratchDir); err != nil {
-		return cur, err
-	}
-	return shedengine.Status{
-		CurrentProducer: battenrecipe.NameWorktreeCreate,
-		State:           shedengine.StateRunning,
-		History:         []shedengine.HistoryEntry{},
-	}, nil
-}
-
-// preDriveCheck refuses a run that a cancel holds or that has no seed, and writes nothing.
-// A run that passed the arm-time checks before a cancel began must still be refused.
-// A cancel holds its lock from before it writes its intent until it ends.
-func (c *battenCLI) preDriveCheck() error {
-	cancelErr := c.refuseCancelLock()
-	found := false
-	if cancelErr == nil {
-		var err error
-		if _, found, err = shedrun.ReadSeed(c.location, c.slug); err != nil {
-			return err
-		}
-	}
-	switch preDriveStopOf(cancelErr != nil, found) {
-	case preDriveStopCancel:
-		return cancelErr
-	case preDriveStopNoSeed:
-		return fmt.Errorf("battencli: %s has no seed, so its run was cancelled or never started; way forward: run %s and \"lym batten run %s\" for a fresh start", c.slug, releaseCommand(c.slug), c.slug)
-	}
-	return nil
 }
 
 // doneSlugRefusal returns the refusal of every start of a slug whose run has already completed.
@@ -852,9 +775,9 @@ func doneSlugRefusal(location *lymcwd.Location, slug string) error {
 // so a fresh slug's first step would loop rather than seed.
 //
 // Its refusal-kind mapping stays inside the closed set of shedverbs kinds.
-// The run lock already held is shedverbs.KindBusy, and so is a seeding the pre-drive check refuses:
-// the run is held by a cancel or no longer seeded, and the driver leaves it to its holder.
-// A status decode failure, a failed marker clear or a failed status seed is shedverbs.KindUnseeded.
+// The run lock already held is shedverbs.KindBusy, and so is a seeding the pre-drive check or a draft entry refuses:
+// the run is held by a cancel, no longer seeded or not released, and the driver leaves it to its holder.
+// A status decode failure, a failed marker clear, board claim or status seed is shedverbs.KindUnseeded.
 // Any other pre-producer failure is shedverbs.KindBootstrap:
 // the unrecognized-state default and the done-slug refusal alike.
 // shedverbs.KindOwnership is not used, since it reports a seeded status that belongs to another slug.

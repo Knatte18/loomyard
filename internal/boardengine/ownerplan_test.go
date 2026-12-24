@@ -111,6 +111,7 @@ func TestOwnerWritePlan(t *testing.T) {
 		wantMessage  string
 		wantRecorded []string
 		wantLost     map[string]string
+		wantDrafts   []string
 		// wantOwners maps a slug to the owner recorded for it afterwards.
 		wantOwners map[string]string
 		// wantRootDriven maps a slug to its root-driven mark afterwards.
@@ -164,6 +165,17 @@ func TestOwnerWritePlan(t *testing.T) {
 			name: "ClaimOnATaskWritesTheStatusAlone", primeOwner: "neve",
 			req:          OwnerRequest{Machine: "neve", Slugs: []string{"alpha"}, Claim: claim},
 			wantRecorded: []string{"alpha"}, wantOwners: map[string]string{"alpha": ""}, wantPrime: "neve", wantStatus: map[string]string{"alpha": claim},
+		},
+		{
+			name: "ClaimOnADraftTaskLeavesItAndReportsIt", primeOwner: "neve",
+			extra: func(t *testing.T, store *Store) {
+				draft := StatusDraft
+				if err := store.SetStatus("alpha", &draft); err != nil {
+					t.Fatalf("draft alpha: %v", err)
+				}
+			},
+			req:        OwnerRequest{Machine: "neve", Slugs: []string{"alpha"}, Claim: claim},
+			wantDrafts: []string{"alpha"}, wantPrime: "neve", wantStatus: map[string]string{"alpha": StatusDraft},
 		},
 		{
 			name: "ClaimOnATaskWhoseBeamAnotherMachineOwnsIsLostWithNoStatus", primeOwner: "neve",
@@ -275,7 +287,7 @@ func TestOwnerWritePlan(t *testing.T) {
 			}
 
 			lost := map[string]string{}
-			written, _, err := planOwnerWrite(store, tt.req, lost)
+			written, drafts, _, err := planOwnerWrite(store, tt.req, lost)
 			if len(tt.wantErr) > 0 {
 				for _, want := range tt.wantErr {
 					if err == nil || !strings.Contains(err.Error(), want) {
@@ -302,6 +314,9 @@ func TestOwnerWritePlan(t *testing.T) {
 			}
 			if !maps.Equal(got.Lost, tt.wantLost) {
 				t.Errorf("Lost = %v; want %v", got.Lost, tt.wantLost)
+			}
+			if !slices.Equal(drafts, tt.wantDrafts) {
+				t.Errorf("drafts = %v; want %v", drafts, tt.wantDrafts)
 			}
 			for slug, want := range tt.wantOwners {
 				if owner := entryOfStore(t, store, slug).OwnerMachine; owner != want {
@@ -337,7 +352,7 @@ func TestOwnerWritePlan(t *testing.T) {
 		}
 		req := OwnerRequest{Machine: "neve", Slugs: []string{"grouping"}, Beam: true, BeamColor: pick}
 
-		if written, _, err := planOwnerWrite(store, req, map[string]string{}); err != nil || !slices.Equal(written, []string{"grouping"}) {
+		if written, _, _, err := planOwnerWrite(store, req, map[string]string{}); err != nil || !slices.Equal(written, []string{"grouping"}) {
 			t.Fatalf("planOwnerWrite() = %v, %v; want grouping written", written, err)
 		}
 		grouping := entryOfStore(t, store, "grouping")
@@ -349,7 +364,7 @@ func TestOwnerWritePlan(t *testing.T) {
 		}
 
 		req.BeamColor = func([]string) string { return "#ffffff" }
-		if _, _, err := planOwnerWrite(store, req, map[string]string{}); err != nil {
+		if _, _, _, err := planOwnerWrite(store, req, map[string]string{}); err != nil {
 			t.Fatalf("second planOwnerWrite() error = %v; want nil", err)
 		}
 		if color := entryOfStore(t, store, "grouping").BeamColor; color != "#2d4f7d" {

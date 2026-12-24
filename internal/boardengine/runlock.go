@@ -81,7 +81,8 @@ func ProjectRecordHeld(task Task) bool {
 	return ok && task.Kind == KindProject && task.Beam && !slices.Contains(recordFreeProducers, producer)
 }
 
-// ErrRunLocked matches, through errors.Is, a write refused because it would change the scope of an entry a run holds.
+// ErrRunLocked matches, through errors.Is, a write refused because a run has the entry:
+// one that would change the scope of an entry the run holds, or set the entry to draft.
 var ErrRunLocked = errors.New("board entry is held by a run")
 
 // RunLockedError is the refusal of a write that changes a run-held entry's scope.
@@ -141,6 +142,70 @@ func (e *ProjectRecordLockedError) Error() string {
 // Is matches ErrRunLocked.
 func (e *ProjectRecordLockedError) Is(target error) bool {
 	return target == ErrRunLocked
+}
+
+// RunDraftError is the refusal of a write that sets an entry that has a run to draft.
+// Status is empty for an entry whose status was cleared.
+type RunDraftError struct {
+	Slug   string
+	Status string
+}
+
+// Error names the entry, its status, the pause that holds the run once its pair exists,
+// and the batten cancel that ends it at any row.
+// For an entry with no run status it also names the draft to set again after that cancel.
+// For a done entry it names instead the batten run that finishes the run.
+func (e *RunDraftError) Error() string {
+	if IsDoneStatus(&e.Status) {
+		return fmt.Sprintf("entry %q is done and its run has not ended, so it is not set to draft: "+
+			"let the run finish, resuming it with `lym batten run %s` from the hub's prime worktree if it stopped, "+
+			"then set it to draft again", e.Slug, e.Slug)
+	}
+	shown := fmt.Sprintf("status %q", e.Status)
+	if e.Status == "" {
+		shown = "no board status"
+	}
+	// The cancel writes a draft only over a run status.
+	cancelLeaves := "which leaves the entry a draft"
+	if !IsRunStatus(&e.Status) {
+		cancelLeaves = "which leaves the entry's status as it is, so set the entry to draft again once the cancel is done"
+	}
+	return fmt.Sprintf("entry %q has a run (%s), which a draft status would not stop, so it is not set to draft: "+
+		"to hold the run, pause it with `lym tender pause %s --hold \"<reason>\"`, which needs the run's pair, "+
+		"so a run still at Worktree-Create takes it only once the pair is made; "+
+		"to end the run at any row, run `lym batten cancel %s` from the hub's prime worktree, %s",
+		e.Slug, shown, e.Slug, e.Slug, cancelLeaves)
+}
+
+// Is matches ErrRunLocked.
+func (e *RunDraftError) Is(target error) bool {
+	return target == ErrRunLocked
+}
+
+// checkRunDrafts refuses, with a RunDraftError, the first entry that the write turns into a draft while it has a run.
+// It has one when its loaded status is a run status or runUnfinished reports one for its slug;
+// a nil runUnfinished reports none.
+func checkRunDrafts(loaded, after []Task, runUnfinished func(slug string) bool) error {
+	undrafted := make(map[string]Task)
+	for _, task := range loaded {
+		if !isDraft(task) {
+			undrafted[task.Slug] = task
+		}
+	}
+	for _, task := range after {
+		before, found := undrafted[task.Slug]
+		if !found || !isDraft(task) {
+			continue
+		}
+		if IsRunStatus(before.Status) || (runUnfinished != nil && runUnfinished(task.Slug)) {
+			status := ""
+			if before.Status != nil {
+				status = *before.Status
+			}
+			return &RunDraftError{Slug: task.Slug, Status: status}
+		}
+	}
+	return nil
 }
 
 // checkRunLocks judges each run-status entry of loaded by its net change to after.

@@ -37,6 +37,8 @@ type Board struct {
 	pushLockWait time.Duration
 	parentOf     func(slug string) (string, error)
 	pairExists   func(slug string) bool
+	// runUnfinished reports a run the board status may no longer show; nil reports none.
+	runUnfinished func(slug string) bool
 	// validateSlug is applied to the task and project slugs a write makes.
 	validateSlug func(slug string) error
 	// strandName is the writing session's agent name.
@@ -68,6 +70,9 @@ type Board struct {
 	// actionRunWrite marks the writes lym makes for the run of an action's script.
 	// The rules on who writes an action, on its status and on its release judge the writes of others.
 	actionRunWrite bool
+	// ownStatusWrite marks the status writes lym makes itself, such as the draft that ends a cancelled run.
+	// The refusal of a draft on an entry that has a run judges the writes of others.
+	ownStatusWrite bool
 	// recordReplaced is the slug of the entry whose stored decision record the write changes, empty for none.
 	recordReplaced string
 }
@@ -89,6 +94,7 @@ func New(cfg Config) *Board {
 		pushLockWait:    cfg.PushLockWait,
 		parentOf:        cfg.ParentOf,
 		pairExists:      cfg.PairExists,
+		runUnfinished:   cfg.RunUnfinished,
 		validateSlug:    cfg.ValidateSlug,
 		strandName:      cfg.StrandName,
 		hubShortname:    cfg.HubShortname,
@@ -150,6 +156,7 @@ func (b *Board) boardCriticalSection(fn func(store *Store) (any, error), afterSa
 // It stamps the release of each task the write releases and the entry dates.
 // It assigns the handles the mutation left missing or of another letter;
 // it refuses a net change to a run-held entry's scope and a run agent's new task.
+// It refuses to set an entry that has a run to draft, bar in lym's own status write.
 // It refuses a new wait on a raddle task, and a new wait on another hub's entry of a hub `lym creel hubs` does not list.
 // It records what that hub's board holds of each new wait it passes.
 // It refuses a change to a park from any session but the operator's or an orch's, and the release of a task under a park.
@@ -296,6 +303,11 @@ func (b *Board) boardCriticalSectionRollingBack(fn func(store *Store) (any, erro
 	if err := checkRunLocks(loaded, store.Tasks(), b.vocab, isOperatorOrOrchSession(b.strandName), ownWait); err != nil {
 		return nil, "", err
 	}
+	if !b.ownStatusWrite {
+		if err := checkRunDrafts(loaded, store.Tasks(), b.runUnfinished); err != nil {
+			return nil, "", err
+		}
+	}
 	if err := checkProjectRules(loaded, store.Tasks(), store.pairExists); err != nil {
 		return nil, "", err
 	}
@@ -439,8 +451,11 @@ func (b *Board) UpsertTask(fields map[string]any) (Task, error) {
 
 // SetStatus sets or clears the status field of the task identified by idOrSlug under the write lock,
 // and renders the outputs.
+// It is lym's own write: unlike one made for a user, it may set an entry that has a run to draft.
 func (b *Board) SetStatus(idOrSlug any, status *string) error {
-	_, _, err := b.boardCriticalSection(func(store *Store) (any, error) {
+	own := *b
+	own.ownStatusWrite = true
+	_, _, err := own.boardCriticalSection(func(store *Store) (any, error) {
 		return nil, store.SetStatus(idOrSlug, status)
 	}, nil)
 	return err
@@ -534,11 +549,30 @@ func (b *Board) writePushed(ctx context.Context, message, what string, mutate fu
 // It writes nothing when the entry is absent, done, or already carries status.
 // It makes no event in the hub's event record.
 func (b *Board) SetRunStatus(slug, status string) error {
+	return b.writeRunStatus(slug, status, func(Task) bool { return true })
+}
+
+// ClaimRunStart sets the run status of a run about to start on the entry slug, as SetRunStatus does.
+// A draft task is left as it is, and claimed is then false.
+// The entry is judged and written under one hold of the write lock,
+// so a draft set before the claim stands and one set after it meets a run status.
+func (b *Board) ClaimRunStart(slug, status string) (claimed bool, err error) {
+	claimed = true
+	err = b.writeRunStatus(slug, status, func(task Task) bool {
+		claimed = !isDraftTask(task)
+		return claimed
+	})
+	return claimed && err == nil, err
+}
+
+// writeRunStatus sets status on the entry slug under the write lock when admits accepts the entry as it stands there.
+// It writes nothing when the entry is absent, done, or already carries status, and it makes no event.
+func (b *Board) writeRunStatus(slug, status string, admits func(task Task) bool) error {
 	silent := *b
-	silent.noEvent = true
+	silent.noEvent, silent.ownStatusWrite = true, true
 	_, _, err := silent.boardCriticalSection(func(store *Store) (any, error) {
 		task, found := store.GetTask(slug)
-		if !found || isDone(task) || (task.Status != nil && *task.Status == status) {
+		if !found || isDone(task) || (task.Status != nil && *task.Status == status) || !admits(task) {
 			return noWrite{}, nil
 		}
 		return nil, store.SetStatus(slug, &status)

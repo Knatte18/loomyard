@@ -7,10 +7,12 @@ import (
 	"context"
 	"errors"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 
 	"github.com/Knatte18/loomyard/internal/battenrecipe"
+	"github.com/Knatte18/loomyard/internal/boardengine"
 	"github.com/Knatte18/loomyard/internal/shedverbs"
 	"github.com/Knatte18/loomyard/internal/testkit/tiergate"
 )
@@ -36,9 +38,42 @@ func TestFreshStartCommitsWorktreeCreateThroughTheSeam(t *testing.T) {
 				StartPush:   func() bool { starts++; return true },
 				Push:        func() error { pushes++; return nil },
 			}, markerPath, markerPath+".lock")
+			board := boardengine.New(boardengine.Config{Path: t.TempDir(), Readme: "Home.md", DesignPrefix: "proposal-", Types: []boardengine.Label{{Name: "bug"}}, SkipGit: true})
+			if _, err := board.UpsertTask(map[string]any{"slug": c.slug, "title": "Some", "kind": "task", "labels": []string{"bug"}}); err != nil {
+				t.Fatalf("file the task: %v", err)
+			}
+			requireEntryStatus := func(want string) {
+				t.Helper()
+				task, found, err := board.GetTask(c.slug)
+				if err != nil || !found || task.Status == nil || *task.Status != want {
+					t.Errorf("board entry = %+v, %v, %v; want status %q", task, found, err, want)
+				}
+			}
+			var claims []string
+			c.owner.ClaimStart = func(slug, status string) (bool, error) {
+				claims = append(claims, slug+": "+status)
+				return board.ClaimRunStart(slug, status)
+			}
 
+			if err := hook(c); err == nil || !strings.Contains(err.Error(), releaseCommand(c.slug)) {
+				t.Fatalf("%s() of a draft entry = %v; want a refusal naming the release", name, err)
+			}
+			requireNoStatus(t, c)
+			requireEntryStatus(boardengine.StatusDraft)
+			if commits != 0 {
+				t.Errorf("commits after the start gave way = %d; want 0", commits)
+			}
+
+			if err := board.SetStatus(c.slug, nil); err != nil {
+				t.Fatalf("release the entry: %v", err)
+			}
 			if err := hook(c); err != nil {
 				t.Fatalf("%s() = %v; want nil", name, err)
+			}
+			requireEntryStatus("starting · Worktree-Create")
+			claim := "some-slug: starting · Worktree-Create"
+			if want := []string{claim, claim}; !slices.Equal(claims, want) {
+				t.Errorf("board claims = %q; want %q", claims, want)
 			}
 			if commits != 1 || starts != 1 || pushes != 0 {
 				t.Fatalf("after the fresh start, commits = %d, pusher starts = %d, pushes = %d; want 1, 1 and 0", commits, starts, pushes)

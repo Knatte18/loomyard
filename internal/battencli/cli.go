@@ -28,8 +28,10 @@
 // With --remove the beam's life ends too: the project's beam flag is cleared and its members are untouched.
 //
 // A beam project runs as a task does, with the pawl recipe's own rows past Worktree-Create.
-// The Worktree-Create row claims the slug's board entry, and records this machine as its owner, before the pair exists,
-// so the board's run lock starts at the claim.
+// A fresh start claims the slug's board entry as it seeds the run's status, before the pair exists,
+// so the board's run lock starts at that claim and the entry takes no draft from then on.
+// A task set to draft before the claim stays one: the start gives way, with no status and no pair.
+// The Worktree-Create row claims the entry once more and records this machine as its owner.
 // A pair is forked from the entry's parent beam, or from the prime outside a beam.
 // A machine starts, resumes and claims only what it owns.
 // "lym batten status" reports the slug's effective owner as `owner_machine`,

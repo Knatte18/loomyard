@@ -40,6 +40,11 @@ func TestRunLock(t *testing.T) {
 		return map[string]any{"kind": "project", "recipe": boardengine.ProjectRecipe, "status": status}
 	}
 
+	draftByUser := func(b *boardengine.Board) error {
+		_, _, err := b.SetStatusReleasingProject("locked", strPtr(boardengine.StatusDraft))
+		return err
+	}
+
 	rows := []struct {
 		name    string
 		locked  map[string]any
@@ -56,6 +61,8 @@ func TestRunLock(t *testing.T) {
 		beamRefusal bool
 		// recordRefusal requires a refused row to be the *ProjectRecordLockedError of a beam project whose run holds its record.
 		recordRefusal bool
+		// draftRefusal requires a refused row to name the pause and the cancel of a run that a draft would not stop.
+		draftRefusal bool
 		// strand is the writing session's agent name; empty is the operator.
 		strand string
 	}{
@@ -102,6 +109,15 @@ func TestRunLock(t *testing.T) {
 			_, err := b.UpsertTasksBatch([]map[string]any{{"slug": "locked", "status": ""}, {"slug": "locked", "body": "new"}})
 			return err
 		}},
+
+		{name: "set-status to draft by a user", refused: true, draftRefusal: true, locked: map[string]any{"status": "starting · Worktree-Create"}, act: draftByUser},
+		{name: "set-status to draft by a user on a beam whose run holds nothing", refused: true, draftRefusal: true, unknown: beamKey, locked: heldBeam(awaiting), act: draftByUser},
+		{name: "upsert of an empty status, which reads draft", refused: true, draftRefusal: true, act: upsertLocked(map[string]any{"status": ""})},
+		{name: "merge whose set_status drafts it", refused: true, draftRefusal: true, extra: []map[string]any{other}, act: func(b *boardengine.Board) error {
+			_, _, err := b.MergeTasks(nil, map[string]any{"slug": "other", "body": "merged"}, &boardengine.MergeStatusUpdate{Selector: "locked", Status: strPtr(boardengine.StatusDraft)})
+			return err
+		}},
+		{name: "draft lym writes as it ends the run", act: func(b *boardengine.Board) error { return b.SetStatus("locked", strPtr(boardengine.StatusDraft)) }},
 
 		{name: "set-status to another value", unknown: `"zz_scalar":9007199254740993`, act: func(b *boardengine.Board) error { return b.SetStatus("locked", strPtr("paused · X")) }},
 		{name: "set-status to nil", act: func(b *boardengine.Board) error { return b.SetStatus("locked", nil) }},
@@ -238,6 +254,17 @@ func TestRunLock(t *testing.T) {
 					t.Fatalf("err = %v, want a *ProjectRecordLockedError", err)
 				}
 				for _, want := range []string{`"locked"`, status, "lym loom decision add locked", "the operator or an orch", "lym board upsert"} {
+					if !strings.Contains(err.Error(), want) {
+						t.Errorf("message %q lacks %q", err.Error(), want)
+					}
+				}
+				if string(after) != string(before) {
+					t.Error("board.json changed on a refused write")
+				}
+				return
+			}
+			if tc.draftRefusal {
+				for _, want := range []string{`"locked"`, status, "lym tender pause locked --hold", "lym batten cancel locked"} {
 					if !strings.Contains(err.Error(), want) {
 						t.Errorf("message %q lacks %q", err.Error(), want)
 					}

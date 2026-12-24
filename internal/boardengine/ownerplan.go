@@ -23,16 +23,17 @@ const holdWaitWayForward = "wait for that machine's adopt to finish, and if that
 
 // planOwnerWrite sets on store the owners req asks for, the prime and the owners its replace set selects included.
 // When req.Identity has an ID, the machine is registered in the same change.
-// It returns the names it wrote, OwnerWritePrime among them, and whether the registry changed.
+// It returns the names it wrote, OwnerWritePrime among them, the draft tasks a claim left alone,
+// and whether the registry changed.
 // Unless req.Takeover is set, an entry that another machine owns is left alone and added to lost with that owner.
 // A refused registration or beam flag leaves store unchanged.
 // With req.Beam set, no named project that is not yet a beam may hold an account or run settings.
-func planOwnerWrite(store *Store, req OwnerRequest, lost map[string]string) (written []string, registered bool, err error) {
+func planOwnerWrite(store *Store, req OwnerRequest, lost map[string]string) (written, drafts []string, registered bool, err error) {
 	registration := Registration{Identity: req.Identity}
 	registers := req.Identity.ID != ""
 	if registers {
 		if err := store.machines.Check(registration); err != nil {
-			return nil, false, err
+			return nil, nil, false, err
 		}
 	}
 	here := req.Identity
@@ -41,7 +42,7 @@ func planOwnerWrite(store *Store, req OwnerRequest, lost map[string]string) (wri
 	}
 	if req.Beam {
 		if err := refuseBeamFlagOverEntrySettings(store.tasks, req.Slugs); err != nil {
-			return nil, false, err
+			return nil, nil, false, err
 		}
 	}
 
@@ -60,7 +61,7 @@ func planOwnerWrite(store *Store, req OwnerRequest, lost map[string]string) (wri
 		}
 		effective, err := store.effectiveOwner(slug)
 		if err != nil {
-			return nil, false, fmt.Errorf("entry %q: resolve its owner: %w", slug, err)
+			return nil, nil, false, fmt.Errorf("entry %q: resolve its owner: %w", slug, err)
 		}
 		if !req.Takeover && OwnedElsewhere(effective, store.machines, here) {
 			lost[slug] = effective
@@ -81,6 +82,10 @@ func planOwnerWrite(store *Store, req OwnerRequest, lost map[string]string) (wri
 		switch {
 		case req.Claim != "":
 			if entry.Kind != KindTask && !isBeam {
+				continue
+			}
+			if isDraftTask(*entry) {
+				drafts = append(drafts, slug)
 				continue
 			}
 			claim := req.Claim
@@ -118,7 +123,7 @@ func planOwnerWrite(store *Store, req OwnerRequest, lost map[string]string) (wri
 	if registers {
 		store.machines, registered = store.machines.apply(registration)
 	}
-	return written, registered, nil
+	return written, drafts, registered, nil
 }
 
 // refuseBeamFlagOverEntrySettings checks that the projects in slugs can take the beam flag,
@@ -388,7 +393,7 @@ func planAdopt(store *Store, req AdoptRequest, subjects []string) (written []str
 		return nil, false, false, err
 	}
 	ownerRequest := OwnerRequest{Machine: req.Machine, Identity: req.Identity, Slugs: req.Slugs, Prime: req.Prime, Takeover: true, ParentOf: req.ParentOf}
-	written, registered, err := planOwnerWrite(store, ownerRequest, map[string]string{})
+	written, _, registered, err := planOwnerWrite(store, ownerRequest, map[string]string{})
 	if err != nil {
 		return nil, false, false, err
 	}

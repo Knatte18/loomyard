@@ -22,6 +22,7 @@ import (
 	"github.com/Knatte18/loomyard/internal/fabriclayout"
 	"github.com/Knatte18/loomyard/internal/gitexec"
 	"github.com/Knatte18/loomyard/internal/gitkit"
+	"github.com/Knatte18/loomyard/internal/hubboard"
 	"github.com/Knatte18/loomyard/internal/hubforge"
 	"github.com/Knatte18/loomyard/internal/hubgeom"
 	"github.com/Knatte18/loomyard/internal/machinename"
@@ -184,6 +185,19 @@ func TestBattenCancelFlowAcrossEveryRunShapeOverOneHub(t *testing.T) {
 		}
 		if err := board.SetStatus(deleted, nil); err != nil {
 			t.Fatalf("clear the claim of %q: %v", deleted, err)
+		}
+		// The run's record still stands, so a user's draft over the cleared status is refused.
+		config, err := hubboard.Config(h.Location)
+		if err != nil {
+			t.Fatalf("load the board config: %v", err)
+		}
+		draft := boardengine.StatusDraft
+		var draftErr *boardengine.RunDraftError
+		if _, _, err := boardengine.New(config).SetStatusReleasingProject(deleted, &draft); !errors.As(err, &draftErr) {
+			t.Fatalf("draft of %q under its run error = %v; want a *RunDraftError", deleted, err)
+		}
+		if status, found := boardStatusOf(t, h, deleted); !found || status != nil {
+			t.Fatalf("board entry status = %v, found %v; want it left cleared", status, found)
 		}
 		if err := os.RemoveAll(shedrun.RunDir(h.Location, deleted)); err != nil {
 			t.Fatalf("delete the run directory of %q: %v", deleted, err)

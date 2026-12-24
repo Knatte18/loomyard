@@ -783,7 +783,7 @@ Example:
 		Use:         "set-status {slug|id|handle, status, why?}",
 		Short:       "set the status of a task, or release it with null",
 		Annotations: map[string]string{clihelp.AudienceAnnotation: clihelp.AudienceOperator},
-		Long: `Set the lifecycle status of a task. A new task is "draft"; null releases it, leaving it with no status, and an empty string on a task gives "draft" again.
+		Long: `Set the lifecycle status of a task. A new task is "draft"; null releases it, leaving it with no status, and an empty string on a task gives "draft" again. An entry that has a run refuses "draft", naming the pause and the cancel.
 Null on a project with no status also releases its draft member tasks in the same write, and the notice names them.
 Null on a project with a run status or done is refused, naming the release of each draft member.
 Null also releases a draft or failed action, and "draft" holds back a released one; no other status write on an action passes.

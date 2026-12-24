@@ -535,6 +535,10 @@ func TestWire_CreateWorktreeClaimsTheBoardEntry(t *testing.T) {
 		if _, err := board.UpsertTask(map[string]any{"slug": slug, "kind": "task", "labels": []string{"bug"}}); err != nil {
 			t.Fatalf("seed: %v", err)
 		}
+		// A new task is a draft, which a claim leaves alone.
+		if err := board.SetStatus(slug, nil); err != nil {
+			t.Fatalf("release the seeded task: %v", err)
+		}
 		return hub
 	}
 	tests := []struct {
@@ -576,6 +580,13 @@ func TestWire_CreateWorktreeClaimsTheBoardEntry(t *testing.T) {
 				return boardengine.OwnerWrite{Lost: map[string]string{slug: "there"}}, nil
 			},
 			wantErr: []string{`"there"`, "`lym adopt some-beam`"},
+		},
+		{
+			name: "DraftTaskFailsTheRow",
+			set: func(boardengine.OwnerRequest) (boardengine.OwnerWrite, error) {
+				return boardengine.OwnerWrite{Drafts: []string{slug}}, nil
+			},
+			wantErr: []string{"set to draft", "lym batten run " + slug},
 		},
 		{
 			name: "AbsentEntryPassesTheClaimWithNothingWritten",

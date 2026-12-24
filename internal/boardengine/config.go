@@ -57,6 +57,10 @@ type Config struct {
 	// PairExists reports whether the pair of the entry named slug exists on this machine;
 	// nil reads every pair as absent.
 	PairExists func(slug string) bool `yaml:"-"`
+	// RunUnfinished reports whether an entry has a run that has not ended, whatever its board status reads,
+	// so a write that sets the entry to draft is refused;
+	// nil reads every run as absent.
+	RunUnfinished func(slug string) bool `yaml:"-"`
 	// ValidateSlug returns the refusal of the pair slug rule for slug, a task or project slug a write makes;
 	// nil checks nothing.
 	ValidateSlug func(slug string) error `yaml:"-"`
