@@ -680,7 +680,7 @@ func checkUnlandedRemoteTip(req remoteBranchRequest) error {
 	if err != nil {
 		return refuse(fmt.Sprintf("cannot read the origin layout to name the branch's delete: %v", err))
 	}
-	return refuse(fmt.Sprintf("%d commit(s) on the remote branch are reachable from no other ref and not landed on the parent; if the work is disposable, delete it by hand with: git push %s --delete %s", count, req.remote, ns.Branch(req.branch)))
+	return refuse(fmt.Sprintf("%d commit(s) on the remote branch are reachable from no other ref and not landed on the parent; if the work is disposable, delete it by hand with: `git push %s --delete %s`%s", count, req.remote, ns.Branch(req.branch), fabriclayout.RawPushOwner))
 }
 
 // checkUnlandedWork refuses a checked-out local branch.

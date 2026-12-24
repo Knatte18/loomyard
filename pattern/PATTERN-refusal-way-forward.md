@@ -41,5 +41,9 @@ An example is `lym weaver reset`.
   it marks the form as forbidden.
   The marker covers the form only as the direct object of "never", a prohibition;
   a denied form offered later in the same sentence, or preceded by anything else, still fails.
+- A fabric, batten or runpusher way forward may name a raw `git push` where no lym verb does the step.
+  A module that passes such a text on, as loom's landing halt does, keeps the clause with it.
+  It then puts `fabriclayout.RawPushOwner` right after the command, which says the step is the orch's or the operator's.
+  This is review discipline, since the scan does not reach those modules.
 - `git reset --keep <sha>`, `git checkout <head> -- <path>` and a plain `rm <path>` are not denied and stay valid steps.
 - The scan reports each hit with file and line, and a self-test plants the shapes above to pin it.

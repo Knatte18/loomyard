@@ -195,8 +195,8 @@ func leftoverArchiveWayForward(c *battenCLI, leftover *fabricengine.ErrRemoteLef
 		steps = append(steps, fmt.Sprintf("`git -C %s tag %s %s`", recordsRoot, tag, tip))
 	}
 	steps = append(steps,
-		fmt.Sprintf("`git -C %s push origin refs/tags/%s:%s`", recordsRoot, tag, tagRef),
-		fmt.Sprintf("`git -C %s push --force-with-lease=%s:%s origin --delete %s`", recordsRoot, branchRef, tip, branchRef),
+		fmt.Sprintf("`git -C %s push origin refs/tags/%s:%s`%s", recordsRoot, tag, tagRef, fabriclayout.RawPushOwner),
+		fmt.Sprintf("`git -C %s push --force-with-lease=%s:%s origin --delete %s`%s", recordsRoot, branchRef, tip, branchRef, fabriclayout.RawPushOwner),
 	)
 	upstream, err := c.readopt.Upstream(leftover.Branch)
 	if err != nil {

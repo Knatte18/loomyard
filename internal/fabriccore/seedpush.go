@@ -6,6 +6,8 @@ package fabriccore
 import (
 	"fmt"
 	"strings"
+
+	"github.com/Knatte18/loomyard/internal/fabriclayout"
 )
 
 // SeedPushFailure is what is read of the error of a failed seed push.
@@ -103,9 +105,9 @@ func JudgeUnansweredSeedPush(f UnansweredSeedPush) SeedPushVerdict {
 	keep := func(reason string) SeedPushVerdict {
 		return SeedPushVerdict{Step: SeedPushKeep, Err: fmt.Errorf(
 			"the seed push of the %s ended without origin's answer: %w; %s, so the hub at %s is kept and origin may hold %s; "+
-				"way forward: list what origin holds with `git -C %s ls-remote origin %s`, delete each ref listed with `git -C %s push origin --delete <ref>`, "+
+				"way forward: list what origin holds with `git -C %s ls-remote origin %s`, delete each ref listed with `git -C %s push origin --delete <ref>`%s, "+
 				"then remove the hub at %s and run the same clone again",
-			what, f.Cause, reason, f.HubPath, strings.Join(mayHold, " and "), f.RecordsPath, strings.Join(mayHold, " "), f.RecordsPath, f.HubPath)}
+			what, f.Cause, reason, f.HubPath, strings.Join(mayHold, " and "), f.RecordsPath, strings.Join(mayHold, " "), f.RecordsPath, fabriclayout.RawPushOwner, f.HubPath)}
 	}
 	rollBack := func(err error) SeedPushVerdict {
 		return SeedPushVerdict{Step: SeedPushRollBack, Err: err}

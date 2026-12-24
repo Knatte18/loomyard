@@ -256,7 +256,7 @@ func TestOwnerPreflight_GoneTaskWorktree(t *testing.T) {
 				recordsAt + "fetch origin " + leftoverTip,
 				recordsAt + "tag " + leftoverTag + " " + leftoverTip,
 				recordsAt + "push origin refs/tags/" + leftoverTag + ":refs/tags/" + leftoverTag,
-				recordsAt + "push --force-with-lease=refs/heads/" + recordsBranch + ":" + leftoverTip + " origin --delete refs/heads/" + recordsBranch,
+				recordsAt + "push --force-with-lease=refs/heads/" + recordsBranch + ":" + leftoverTip + " origin --delete refs/heads/" + recordsBranch + "` (the orch's or the operator's step",
 				recordsAt + "branch --unset-upstream " + recordsBranch,
 				rerun,
 			},

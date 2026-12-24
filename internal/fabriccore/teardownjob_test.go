@@ -24,8 +24,9 @@ func TestFailedTeardownSteps(t *testing.T) {
 		taskDelete     = "the delete of its task branch on origin"
 		removeAgain    = "run `lym fabric remove pair --remote` again"
 		discardAgain   = "run the command that discarded the task branch again"
-		recordsPush    = "push the archive tag with `git -C /weft push origin refs/tags/archive/pair/aaa:refs/lym/tags/archive/pair/aaa`, then "
-		taskPush       = "push the archive tag with `git -C /code push origin refs/tags/archive/pair/bbb:refs/lym/code-tags/archive/pair/bbb`, then "
+		pushOwner      = " (the orch's or the operator's step, since any other agent session is refused a raw push and asks the orch to run it)"
+		recordsPush    = "; when origin still lacks the archive tag archive/pair/aaa after that, push it with `git -C /weft push origin refs/tags/archive/pair/aaa:refs/lym/tags/archive/pair/aaa`" + pushOwner
+		taskPush       = "; when origin still lacks the archive tag archive/pair/bbb after that, push it with `git -C /code push origin refs/tags/archive/pair/bbb:refs/lym/code-tags/archive/pair/bbb`" + pushOwner
 	)
 	recordsTag := &fabriccore.ArchiveTagPush{Dir: "/weft", Tag: "archive/pair/aaa", Destination: "refs/lym/tags/archive/pair/aaa", Remote: "origin"}
 	taskTag := &fabriccore.ArchiveTagPush{Dir: "/code", Tag: "archive/pair/bbb", Destination: "refs/lym/code-tags/archive/pair/bbb", Remote: "origin"}
@@ -41,12 +42,12 @@ func TestFailedTeardownSteps(t *testing.T) {
 		want []fabriccore.TeardownStepFailure
 	}{
 		{"RecordsArchive", removeJob, archiveFailure, recordsTag,
-			[]fabriccore.TeardownStepFailure{{recordsArchive, "tag push refused", recordsPush + removeAgain}}},
+			[]fabriccore.TeardownStepFailure{{recordsArchive, "tag push refused", removeAgain + recordsPush}}},
 		{"RecordsRepositoryLookupNamesNoHandPush", removeJob,
 			fabriccore.TeardownOutcome{ArchiveError: "no records repository", RecordsRootError: "no records repository"}, recordsTag,
 			[]fabriccore.TeardownStepFailure{{"the lookup of its records repository", "no records repository", removeAgain}}},
 		{"TaskArchiveOfADiscard", discardJob, archiveFailure, taskTag,
-			[]fabriccore.TeardownStepFailure{{taskArchive, "tag push refused", taskPush + discardAgain}}},
+			[]fabriccore.TeardownStepFailure{{taskArchive, "tag push refused", discardAgain + taskPush}}},
 		{"BothDeletesOnOrigin", removeJob,
 			fabriccore.TeardownOutcome{WeftRemoteError: "lease lost", TaskKept: "ls-remote refused", TaskFailed: true}, nil,
 			[]fabriccore.TeardownStepFailure{{recordsDelete, "lease lost", removeAgain}, {taskDelete, "ls-remote refused", removeAgain}}},

@@ -63,14 +63,15 @@ func FailedPushNotice(f fabriclayout.FailedPush, dirs VerbDirs) fabriclayout.Pus
 
 // PushStep names the push that retries f, with the directory it runs in.
 // A bolt record is pushed by the board sync, since the pair push never reaches Bolt.
-// A prime's code branch is pushed by a plain git push, since the prime's pair push is records-only.
+// A prime's code branch is pushed by a plain git push, since the prime's pair push is records-only;
+// the step then says whose it is.
 // Every other code branch, a beam parent's included, is pushed by the pair push.
 func PushStep(f fabriclayout.FailedPush, dirs VerbDirs) string {
 	switch {
 	case f.Repo == fabriclayout.RepoBolt:
 		return "`lym board sync` from the prime worktree"
 	case f.Repo == fabriclayout.RepoCode && f.Prime:
-		return fmt.Sprintf("`git push` in %s", f.RepoPath)
+		return fmt.Sprintf("`git push` in %s%s", f.RepoPath, fabriclayout.RawPushOwner)
 	case f.Repo == fabriclayout.RepoRecords:
 		return fmt.Sprintf("`lym fabric push` in %s", dirs.of(f.CodeWorktree))
 	default:
@@ -142,14 +143,10 @@ func RecordsConflictWayForward(worktree, branch string, paths, commits []string,
 }
 
 // CodeDivergedWayForward names the merge that settles a code branch origin moved past.
-// The merge runs at the worktree root and the push in the directory dirs gives the worktree.
-// A prime's branch is pushed by a plain git push, since the pair push leaves the prime's code branch unpushed.
+// The merge runs at the worktree root, and the branch is then pushed by the push step of a code branch.
 // unmade names the commits on origin's branch that this machine did not make, so the branch was not reset past them.
 func CodeDivergedWayForward(worktree, branch string, prime bool, dirs VerbDirs, unmade ...string) string {
-	push := fmt.Sprintf("`lym fabric push` in %s", dirs.of(worktree))
-	if prime {
-		push = fmt.Sprintf("`git push` in %s", worktree)
-	}
+	push := PushStep(fabriclayout.FailedPush{Repo: fabriclayout.RepoCode, RepoPath: worktree, Prime: prime}, dirs)
 	found := fmt.Sprintf("origin/%s holds commits this branch lacks", branch)
 	if len(unmade) > 0 {
 		found = fmt.Sprintf("origin/%s holds commits this machine did not make (%s), so it was not reset", branch, strings.Join(unmade, " "))
@@ -160,12 +157,14 @@ func CodeDivergedWayForward(worktree, branch string, prime bool, dirs VerbDirs, 
 
 // RewoundWayForward names the two ways to settle a task branch origin rewound to originHead.
 // dropped holds the commits the rewind removed from origin.
-// The git steps run at the worktree root and the push in the directory dirs gives the worktree.
+// The git steps run at the worktree root and the pair push in the directory dirs gives the worktree.
+// The pair push holds a rewound branch back, so restoring the commits takes a raw push,
+// and the text says whose step it is.
 func RewoundWayForward(worktree, branch, originHead string, dropped []string, dirs VerbDirs) string {
 	return fmt.Sprintf("origin rewound %s to %s, dropping %s; "+
 		"to accept the rewind, run `git reset --keep %s` in %s, which drops the local commits past origin's head, then `lym fabric push` in %s; "+
-		"to restore the dropped commits, run `git push origin %s` in %s, a plain fast-forward",
-		branch, originHead, JoinOrNone(dropped), originHead, worktree, dirs.of(worktree), branch, worktree)
+		"to restore the dropped commits, a plain fast-forward, run `git push origin %s` in %s%s",
+		branch, originHead, JoinOrNone(dropped), originHead, worktree, dirs.of(worktree), branch, worktree, fabriclayout.RawPushOwner)
 }
 
 // JoinOrNone joins items with single spaces, or returns "none" for no items.

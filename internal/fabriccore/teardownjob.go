@@ -115,14 +115,14 @@ type ArchiveTagPush struct {
 	Remote string
 }
 
-// before returns wayForward preceded by the hand push p, or wayForward alone when p is nil.
+// followedByHandPush returns wayForward followed by the hand push p as its fallback, or wayForward alone when p is nil.
 // The push spells its destination out: a push with no destination bypasses a records store's push refspec,
 // and a one-repository hub keeps the code store's archive tags under their own prefix.
-func (p *ArchiveTagPush) before(wayForward string) string {
+func (p *ArchiveTagPush) followedByHandPush(wayForward string) string {
 	if p == nil {
 		return wayForward
 	}
-	return fmt.Sprintf("push the archive tag with `git -C %s push %s refs/tags/%s:%s`, then %s", p.Dir, p.Remote, p.Tag, p.Destination, wayForward)
+	return fmt.Sprintf("%s; when origin still lacks the archive tag %s after that, push it with `git -C %s push %s refs/tags/%s:%s`%s", wayForward, p.Tag, p.Dir, p.Remote, p.Tag, p.Destination, fabriclayout.RawPushOwner)
 }
 
 // discardRerunWayForward returns the re-run that retries the remote steps of a discard job: the command the job names.
@@ -155,17 +155,17 @@ func rerunWayForward(job TeardownJob) string {
 
 // FailedTeardownSteps returns every failed remote step of job's outcome, in the order the steps ran.
 // A step that stopped the job leaves the later steps unrun, so their outcome fields are empty.
-// push is the hand push of the tip job tagged locally, which then precedes the re-run of the failed archive.
+// push is the hand push of the tip job tagged locally, the fallback after the re-run of the failed archive.
 // It is nil when job carries no such tip or its store cannot be named, and the way forward is then the re-run alone.
 func FailedTeardownSteps(job TeardownJob, out TeardownOutcome, push *ArchiveTagPush) []TeardownStepFailure {
 	var failures []TeardownStepFailure
 	switch {
 	case out.ArchiveError != "" && job.Kind == TeardownKindDiscard:
-		failures = append(failures, TeardownStepFailure{"the archive and origin delete of its task branch", out.ArchiveError, push.before(discardRerunWayForward(job))})
+		failures = append(failures, TeardownStepFailure{"the archive and origin delete of its task branch", out.ArchiveError, push.followedByHandPush(discardRerunWayForward(job))})
 	case out.RecordsRootError != "":
 		failures = append(failures, TeardownStepFailure{"the lookup of its records repository", out.RecordsRootError, rerunWayForward(job)})
 	case out.ArchiveError != "":
-		failures = append(failures, TeardownStepFailure{"the archive of its records", out.ArchiveError, push.before(rerunWayForward(job))})
+		failures = append(failures, TeardownStepFailure{"the archive of its records", out.ArchiveError, push.followedByHandPush(rerunWayForward(job))})
 	}
 	if out.WeftRemoteError != "" {
 		failures = append(failures, TeardownStepFailure{"the delete of its records branch on origin", out.WeftRemoteError, rerunWayForward(job)})
@@ -279,7 +279,7 @@ func SettleResult(snapshot Snapshot) (fabriclayout.RemoveResult, bool) {
 // PendingWayForward returns what finishes the remote teardown record names.
 // It serves a record that holds no way forward of a failed step.
 // A tip the record carries may be tagged on this machine alone.
-// The hand pushes of those tips' archive tags, given as pushes, therefore come before the re-run, in order.
+// The hand pushes of those tips' archive tags, given as pushes, therefore follow the re-run as fallbacks, in order.
 // A nil push adds nothing, and with none the re-run is named alone.
 func PendingWayForward(record fabriclayout.PendingTeardown, pushes ...*ArchiveTagPush) string {
 	job := TeardownJob{Kind: TeardownKind(record.Kind), Slug: record.Slug, Rerun: record.Rerun}
@@ -292,8 +292,8 @@ func PendingWayForward(record fabriclayout.PendingTeardown, pushes ...*ArchiveTa
 	default:
 		return UnknownKindWayForward(record.Slug)
 	}
-	for _, push := range slices.Backward(pushes) {
-		wayForward = push.before(wayForward)
+	for _, push := range pushes {
+		wayForward = push.followedByHandPush(wayForward)
 	}
 	return wayForward
 }

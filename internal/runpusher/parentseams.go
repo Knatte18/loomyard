@@ -14,6 +14,7 @@ import (
 	"time"
 
 	"github.com/Knatte18/loomyard/internal/boardengine"
+	"github.com/Knatte18/loomyard/internal/fabriccore"
 	"github.com/Knatte18/loomyard/internal/fabricengine"
 	"github.com/Knatte18/loomyard/internal/fabriclayout"
 	"github.com/Knatte18/loomyard/internal/gitrepo"
@@ -209,7 +210,7 @@ func parentSeams(network context.Context, t Target) ParentDeps {
 	pushStep := fmt.Sprintf("`lym fabric push` in %s", t.Location.AnchorPath())
 	var refresh func() error
 	if isPrimeParent {
-		pushStep = fmt.Sprintf("`git push` in %s", parentPath)
+		pushStep = fabriccore.PushStep(fabriclayout.FailedPush{Repo: fabriclayout.RepoCode, RepoPath: parentPath, Prime: true}, nil)
 		refresh = func() error { return boardengine.PullBolt(network, boardDir) }
 	}
 

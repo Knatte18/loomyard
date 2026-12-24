@@ -55,6 +55,10 @@ const (
 	RepoBolt = "bolt"
 )
 
+// RawPushOwner is the clause a way forward puts right after a raw git push it names.
+// It says whose step the push is, since an agent session that is no orch is refused the command.
+const RawPushOwner = " (the orch's or the operator's step, since any other agent session is refused a raw push and asks the orch to run it)"
+
 // RescueBranchPrefix opens the name of every rescue branch on origin.
 // A rescue branch carries the local tip of a pair's branch while origin cannot take one of the pair's branches,
 // so the tip still reaches origin.

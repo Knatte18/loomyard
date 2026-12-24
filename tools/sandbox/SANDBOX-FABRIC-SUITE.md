@@ -970,7 +970,8 @@ Then add a pair and push it, commit one more records file in its records worktre
 and install a `pre-receive` hook on origin that sleeps on that pair's `refs/lym/heads/<slug>-weft` and then declines it.
 Run `lym fabric remove <slug> --remote`, and `kill -9` its `lym fabric remote-teardown` child once the hook runs.
 `lym fabric status` and `lym fabric prune` must list the slug under `pending_teardowns`;
-its way forward must name the `git push` of the pair's archive tag and then `lym fabric remove <slug> --remote`.
+its way forward must name `lym fabric remove <slug> --remote` and then, as the fallback,
+the `git push` of the pair's archive tag.
 With the hook removed, that re-run must leave the archive tag of the unpushed records commit on origin,
 delete both of the pair's branches there and leave `pending_teardowns` empty.
 Then make the hook decline `refs/lym/tags/archive/*` and remove one more pushed pair with `--remote`:
