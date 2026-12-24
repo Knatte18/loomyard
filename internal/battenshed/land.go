@@ -12,7 +12,6 @@ import (
 	"os"
 	"path/filepath"
 	"slices"
-	"strings"
 	"time"
 
 	"github.com/Knatte18/loomyard/internal/configengine"
@@ -25,18 +24,6 @@ const (
 	deployLogFileSuffix = "-deploy.log"
 	// deployRetryLogFileSuffix is the suffix of the output file of a deploy run again after a failure.
 	deployRetryLogFileSuffix = "-retry" + deployLogFileSuffix
-	// landLockPollBase is the first pause between two attempts on a contended land lock.
-	landLockPollBase = time.Second
-	// landLockPollCeiling is the longest pause between two attempts on a contended land lock.
-	landLockPollCeiling = 30 * time.Second
-	// primeDirtyWaitBound is how long the row waits for the prime's tracked files to be clean before it gives up with Stuck.
-	primeDirtyWaitBound = 10 * time.Minute
-	// primeDirtyPollInterval is the pause between two reads of the prime's uncommitted tracked paths.
-	primeDirtyPollInterval = 5 * time.Second
-	// landedPushWaitBound is how long the row waits for origin to hold the landed tip before it gives up with Stuck.
-	landedPushWaitBound = 10 * time.Minute
-	// landedPushPollInterval is the pause between two reads of whether origin holds the landed tip.
-	landedPushPollInterval = 5 * time.Second
 	// DeployTimeout bounds how long one deploy command may run before it is ended.
 	DeployTimeout = 30 * time.Minute
 	// recordsStopMarkerLine is the row-notice marker line recording that the records-stop notice was posted.
@@ -87,7 +74,7 @@ type LandDeps struct {
 	PushLanded func() error
 	// PruneBoard prunes the done tasks off the board.
 	PruneBoard func() error
-	// LandLock is the hub-level lock one landing holds for its whole body, acquired without blocking.
+	// LandLock is the hub-level lock that a landing or an action's script run holds throughout, acquired without blocking.
 	LandLock PrimeLock
 	// FrictionHandOff carries the seams that hand the run's friction notes on before the landing.
 	// A nil FrictionHandOff.Copy hands nothing on.
@@ -181,6 +168,27 @@ func (p *landProducer) pausedReason(what string) string {
 		PauseHonouredPrefix, what, p.name, p.slug, p.name, p.slug)
 }
 
+// waits returns the row's waits, over its seams and in its wording.
+func (p *landProducer) waits() PrimeWaits {
+	return PrimeWaits{
+		Name: p.name, Slug: p.slug,
+		Dirty: p.deps.PrimeDirty, TipOnOrigin: p.deps.LandedOnOrigin, PushTip: p.deps.PushLanded,
+		PauseRequested: p.deps.PauseRequested, PausedReason: p.pausedReason,
+		Retry: fmt.Sprintf("run \"lym batten run %s\" from the prime", p.slug),
+		Sleep: p.deps.Sleep, Now: p.deps.Now,
+	}
+}
+
+// waitLandedOnOrigin waits until origin's branch parent holds the landed tip, for a deploy held until then.
+// paused tells a pause honoured in the wait from every other reason.
+func (p *landProducer) waitLandedOnOrigin(ctx context.Context, parent string) (reason string, paused bool, err error) {
+	reason, paused, err = p.waits().TipLanded(ctx, parent)
+	if reason != "" && !paused {
+		reason = "deploy held: " + reason
+	}
+	return reason, paused, err
+}
+
 // Call implements shedengine.ShedProducer.
 // It first hands the run's friction notes on, outside the land lock, whether or not the child landed code.
 // It then runs, under the land lock, the prime check, the pull, the deploy, the board prune and the records-stop notice.
@@ -201,7 +209,7 @@ func (p *landProducer) Call(ctx context.Context) (shedengine.Outcome, shedengine
 		return p.pause(ctx, pauseReason)
 	}
 
-	release, reason, paused, err := p.acquireLandLock(ctx)
+	release, reason, paused, err := p.waits().Lock(ctx, p.deps.LandLock, "land lock", 0)
 	if err != nil {
 		return "", shedengine.OutputPointer{}, err
 	}
@@ -245,7 +253,7 @@ func (p *landProducer) Call(ctx context.Context) (shedengine.Outcome, shedengine
 	if parent != primeBranch {
 		logger.Info("battenshed: parent branch is not the prime's branch; skipping pull and deploy", "producer", p.name, "slug", p.slug, "parent", parent, "prime", primeBranch)
 	} else {
-		reason, paused, err := p.waitCleanPrime(ctx)
+		reason, paused, err := p.waits().CleanPrime(ctx)
 		if err != nil {
 			return "", shedengine.OutputPointer{}, err
 		}
@@ -253,7 +261,7 @@ func (p *landProducer) Call(ctx context.Context) (shedengine.Outcome, shedengine
 			return p.pause(ctx, reason)
 		}
 		if reason != "" {
-			return p.stop(ctx, reason)
+			return p.stop(ctx, "prime check failed: "+reason)
 		}
 		reason, recordsStop, err = p.pull(ctx)
 		if err != nil {
@@ -364,141 +372,6 @@ func (p *landProducer) deploy(ctx context.Context, parent string) (reason string
 		return fmt.Sprintf("deploy failed: exit code %d; %s", result.ExitCode, wayForward), false, nil
 	}
 	return "", false, nil
-}
-
-// waitLandedOnOrigin waits, for at most a fixed time bound, until origin's branch parent holds the landed tip.
-// A tip origin lacks is first handed to the landing pusher, marked to push at once.
-// A non-empty stuckReason is a pause honoured, a failed read or push request, or the bound spent.
-// paused tells the pause from the failures.
-// A non-nil err is the cancelled-during-run diagnosis.
-func (p *landProducer) waitLandedOnOrigin(ctx context.Context, parent string) (stuckReason string, paused bool, err error) {
-	var deadline time.Time
-	for {
-		held, readErr := p.deps.LandedOnOrigin(parent)
-		if cerr := cancelErr(ctx, p.name); cerr != nil {
-			return "", false, cerr
-		}
-		if readErr != nil {
-			return fmt.Sprintf("deploy held: read whether origin's %s holds the landed tip: %s", parent, readErr.Error()), false, nil
-		}
-		if held {
-			return "", false, nil
-		}
-		if deadline.IsZero() {
-			if pushErr := p.deps.PushLanded(); pushErr != nil {
-				return fmt.Sprintf("deploy held: ask for the push of the landed tip: %s", pushErr.Error()), false, nil
-			}
-			deadline = p.deps.Now().Add(landedPushWaitBound)
-			logger.Info("battenshed: origin lacks the landed tip, so the row asked for its push and waits for it before the deploy", "producer", p.name, "slug", p.slug, "parent", parent)
-		} else if !p.deps.Now().Before(deadline) {
-			return fmt.Sprintf("deploy held: origin's %s still lacks the landed tip after %s; way forward: from the prime, run `lym loom pusher --worktree . --landing --push-now` and mend what keeps the push from landing, then run \"lym batten run %s\" from the prime", parent, landedPushWaitBound, p.slug), false, nil
-		}
-		pauseRequested, pauseErr := p.deps.PauseRequested()
-		if cerr := cancelErr(ctx, p.name); cerr != nil {
-			return "", false, cerr
-		}
-		if pauseErr != nil {
-			return fmt.Sprintf("deploy held: read the pause flag: %s", pauseErr.Error()), false, nil
-		}
-		if pauseRequested {
-			return p.pausedReason("origin to hold the landed tip"), true, nil
-		}
-		p.deps.Sleep(ctx, landedPushPollInterval)
-		if cerr := cancelErr(ctx, p.name); cerr != nil {
-			return "", false, cerr
-		}
-	}
-}
-
-// acquireLandLock takes the land lock, polling a contended one with no time limit.
-// Its results are those of acquirePolled.
-func (p *landProducer) acquireLandLock(ctx context.Context) (release func() error, stuckReason string, paused bool, err error) {
-	return p.acquirePolled(ctx, p.deps.LandLock, "land lock", 0)
-}
-
-// acquirePolled takes lock, polling a contended one until bound is spent; a zero bound polls with no time limit.
-// The poll interval starts at a base, doubles on each attempt, and stops growing at a ceiling.
-// label names the lock in the log line and in every reason.
-// A non-nil release means the lock is held and the caller must call it exactly once.
-// A non-empty stuckReason is a pause honoured between two polls, a failed pause-flag read or acquire, or the bound spent.
-// paused tells the pause from the failures.
-// A non-nil err is the cancelled-during-run diagnosis.
-func (p *landProducer) acquirePolled(ctx context.Context, lock PrimeLock, label string, bound time.Duration) (release func() error, stuckReason string, paused bool, err error) {
-	poll := landLockPollBase
-	var deadline time.Time
-	if bound > 0 {
-		deadline = p.deps.Now().Add(bound)
-	}
-	for attempt := 0; ; attempt++ {
-		rel, ok, acquireErr := lock.Acquire()
-		if cerr := cancelErr(ctx, p.name); cerr != nil {
-			return nil, "", false, cerr
-		}
-		if acquireErr != nil {
-			return nil, fmt.Sprintf("%s failed: acquire %q: %s", label, lock.Path, acquireErr.Error()), false, nil
-		}
-		if ok {
-			return rel, "", false, nil
-		}
-		if attempt == 0 {
-			logger.Info("battenshed: "+label+" contended, waiting", "producer", p.name, "path", lock.Path, "slug", p.slug)
-		}
-		if bound > 0 && !p.deps.Now().Before(deadline) {
-			return nil, fmt.Sprintf("%s failed: %q still held after %s%s", label, lock.Path, bound, holderSuffix(lock)), false, nil
-		}
-		pauseRequested, pauseErr := p.deps.PauseRequested()
-		if cerr := cancelErr(ctx, p.name); cerr != nil {
-			return nil, "", false, cerr
-		}
-		if pauseErr != nil {
-			return nil, fmt.Sprintf("%s failed: read the pause flag: %s", label, pauseErr.Error()), false, nil
-		}
-		if pauseRequested {
-			return nil, p.pausedReason("the " + label), true, nil
-		}
-		p.deps.Sleep(ctx, poll)
-		if cerr := cancelErr(ctx, p.name); cerr != nil {
-			return nil, "", false, cerr
-		}
-		poll = min(poll*2, landLockPollCeiling)
-	}
-}
-
-// waitCleanPrime waits, for at most a fixed time bound, until the prime has no uncommitted tracked paths.
-// A non-empty stuckReason is a pause honoured, a failed read, or the bound spent, naming the uncommitted paths.
-// paused tells the pause from the failures.
-// A non-nil err is the cancelled-during-run diagnosis.
-func (p *landProducer) waitCleanPrime(ctx context.Context) (stuckReason string, paused bool, err error) {
-	deadline := p.deps.Now().Add(primeDirtyWaitBound)
-	for {
-		dirty, readErr := p.deps.PrimeDirty()
-		if cerr := cancelErr(ctx, p.name); cerr != nil {
-			return "", false, cerr
-		}
-		if readErr != nil {
-			return fmt.Sprintf("prime check failed: read the prime's uncommitted paths: %s", readErr.Error()), false, nil
-		}
-		if len(dirty) == 0 {
-			return "", false, nil
-		}
-		if !p.deps.Now().Before(deadline) {
-			return fmt.Sprintf("prime check failed: the prime still has uncommitted tracked paths after %s: %s; way forward: commit or discard them, then run \"lym batten run %s\" from the prime", primeDirtyWaitBound, strings.Join(dirty, ", "), p.slug), false, nil
-		}
-		pauseRequested, pauseErr := p.deps.PauseRequested()
-		if cerr := cancelErr(ctx, p.name); cerr != nil {
-			return "", false, cerr
-		}
-		if pauseErr != nil {
-			return fmt.Sprintf("prime check failed: read the pause flag: %s", pauseErr.Error()), false, nil
-		}
-		if pauseRequested {
-			return p.pausedReason("a clean prime"), true, nil
-		}
-		p.deps.Sleep(ctx, primeDirtyPollInterval)
-		if cerr := cancelErr(ctx, p.name); cerr != nil {
-			return "", false, cerr
-		}
-	}
 }
 
 // recordsStopped posts the notice of a records side that did not pull in a landing, once per batten run.

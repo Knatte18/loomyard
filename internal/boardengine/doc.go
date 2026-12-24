@@ -96,6 +96,13 @@
 // Its status is one plain word, or empty once it is released: draft, running, failed or done.
 // A write by hand releases a draft or failed action, or makes a released one a draft again;
 // running, failed and done belong to the run of the script.
+// StartNextAction and SettleAction are the writes of that run, and lym itself is their writer in every session.
+// NextAction names the action to start: released, under no park, with every dependency met and no other action running.
+// The one released first goes first, though an action has no place in the release queue.
+// A start stamps the run's id and the machine on the action, and a settling applies only while that id still stands.
+// A run that ended before its script started leaves the action released, with its release stamps as they were.
+// An ended run stamps the commit the script ran at, when it settled and, for a failed one, why.
+// The next release clears those facts, and a payload naming one is refused.
 // The release of a failed action is its retry.
 // A running action takes no status, no removal, no rename and no change of its script or depends_on.
 // A done one takes no change of those two fields.
@@ -104,6 +111,7 @@
 //
 // A script configured with `operator_release` leaves the release of its actions to the operator.
 // Every other session's release of one is refused.
+// The start makes such an action a draft again unless the operator's stamp names its script.
 // The operator's release stamps the script's name on the action as `operator_release`,
 // and a release by any other session clears the stamp.
 // The operator's own change of the script moves the stamp to the new name.
@@ -236,11 +244,11 @@
 // Every write renders README.md, one board file per project, board-data.js and board.html.
 // Every project, open or done, renders to project-<slug>.md beside it, and the root to project-root.md.
 // The open actions stand in a section of README.md of their own, Actions, and in no project's file.
-// A row names the action's script, what it waits for, what waits for it and its status.
+// A row names the action's script, what it waits for, what waits for it, its status and how its last run ended.
 // Neither README.md nor a project's file lists a done entry, a done project included.
 // An open project under a done one stands under the root in README.md.
 // board-data.js and board.html keep the done entries, under a Done section, until a prune removes them.
-// A done action stays under Actions there.
+// A done action stays under Actions there, and a prune keeps it for a week after it settled.
 // The split is rendering only: every entry stays in the one store, and handles stay numbered across the hub.
 // A render rewrites each board file in place, so an open VS Code markdown preview shows the new content.
 // The Account column of each entry table holds the account a running task runs on, from the render's BeamModes.Accounts.

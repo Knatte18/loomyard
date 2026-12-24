@@ -323,6 +323,8 @@ github.com/Knatte18/loomyard/
 │   ├── sshdest/                  the parser of an SSH destination into its user, host and port
 │   └── tailnet/                  the reader of `tailscale status --json` and the pure decisions over its status: which peers discovery dials and answers
 ├── internal/actionconfig/        the hub-wide `action.yaml` config: the scripts an action on the board may run, each with its command, its timeout and whether only the operator may release an action that names it, a leaf
+├── internal/actionengine/        the run of a board action's script: the detached runner with its locks, level prime and run record, and the keeper that starts the next action and settles the running one from that record
+├── internal/actioncli/           the `lym action` group with the hidden runner verb `run`, and the hub wiring of `internal/actionengine` that the prime's dobby and the runner share
 ├── internal/adoptcli/            the adopt CLI command (`lym adopt`, the takeover of beam projects or root, and the runs under them, from another machine)
 ├── internal/agentconfig/         the hub-wide `agents.yaml` config: the skills each role lym starts loads, and the effort of its Claude sessions and their subagents by role and model, a leaf
 ├── internal/agentname/           the sole former, parser and validator of agent names (`<shortname>:<slug>:<role>`), a stdlib-only leaf
@@ -589,7 +591,16 @@ User-facing modules each get one `lym <module>` namespace:
   An action names one script of `action.scripts` in its `script` field and waits on other entries through `depends_on`.
   It stands outside every project, in the README's, the hub view's and the board page's Actions section.
   Only the operator and an orch write one, and it is released as a task is.
-  A released action waits: nothing starts its script yet, and it holds what depends on it until it is done.
+  The prime's dobby starts a released action once what it waits on is done, one at a time and in release order,
+  on the machine that owns the prime.
+  A pause of the hub, an adopt hold and an open front task of the prime each hold that start; no run cap does.
+  A detached runner takes the land lock and then the parent lock of the prime's branch, so no landing moves the prime meanwhile.
+  It pulls the prime, waits until origin holds its tip, runs the script there with `timeout_min` as its limit
+  and records the outcome, with the script's log beside it, under `.lym/action/` in the Bolt checkout.
+  The dobby settles the action from that record: `done` with the commit it ran at when the script exits 0 and leaves HEAD alone,
+  and otherwise `failed` with the step and the reason.
+  A pause, an adopt hold or a front task that comes before the script starts leaves the action released.
+  A failed action holds what depends on it until someone releases it again, since nothing runs a script twice by itself.
   Set `operator_release: true` on every script whose tracked code agents change
   and that is not trusted with the operator's rights, since the script runs with them.
   Only the operator then releases an action that names it, in the hub view or in a shell outside any lym session,

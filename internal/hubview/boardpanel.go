@@ -487,8 +487,9 @@ func waitedOnByCell(_ boardContext, e boardengine.ViewEntry) boardCell {
 	return boardCell{Text: strings.Join(e.WaitedOnBy, ", ")}
 }
 
+// actionStatusCell shows an action's status, and under it how its last run ended.
 func actionStatusCell(_ boardContext, e boardengine.ViewEntry) boardCell {
-	return boardCell{Text: boardengine.ActionStatusText(&e.Status)}
+	return boardCell{Text: boardengine.ActionStatusText(&e.Status), Note: e.Settled}
 }
 
 func labelsCell(_ boardContext, e boardengine.ViewEntry) boardCell {

@@ -440,6 +440,9 @@ input[type="search"] {
     if (entry.script) {
       headParts.push(h('span', { class: 'chip', title: 'script', text: 'script ' + entry.script }));
     }
+    if (entry.settled) {
+      headParts.push(h('span', { class: 'account', title: 'last run', text: entry.settled }));
+    }
     if (entry.account) {
       headParts.push(h('span', { class: 'account', title: 'account', text: 'account ' + entry.account }));
     }

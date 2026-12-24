@@ -1,6 +1,6 @@
 # PATTERN-dobby-runs
 
-This cluster guards how a board task's run is started or held: only its parent's dobby, started with its orch bar `lym adopt --no-orch`; front tasks only via `fronttask`; an adopt holds the hub through Bolt's holds until an adopt's check is green.
+This cluster guards how a board task's run or an action is started or held: only its parent's dobby, started with its orch bar `lym adopt --no-orch`; front tasks only via `fronttask`; an adopt holds the hub through Bolt's holds until an adopt's check is green.
 
 ## Dobby starts runs
 
@@ -9,6 +9,16 @@ Rule: Starting or driving a board task's run: its parent's dobby, from an empty 
 The dobby runs each pass inside its own process, on a goroutine of its own, so its runs share one process's memory.
 A pass's own children, its step loop, its agents and its gate calls, are processes as before.
 A pass's panic or error ends that pass alone, and the dobby counts it as a failing pass of that run.
+
+## Dobby starts actions
+
+Rule: Starting an action: only the prime's dobby, on the machine that owns the prime, one action at a time in release order.
+
+An action belongs to no beam, so no beam's dobby starts one.
+It is no run: it takes no run place and no account, and no cap holds it.
+What holds the prime's own starts holds it too: a pause of the hub, an adopt hold, an owed catch-up,
+a replaced binary and an open front task of the prime.
+How its script runs is `PATTERN-action-scripts`.
 
 ## Dobby and orch pair
 

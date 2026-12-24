@@ -71,6 +71,9 @@ const (
 	// RoleViewAction is a `lym` verb the hub view runs as the operator's child.
 	// It is registered under the owner of the run it acts on, or HubOwner for a verb in the prime.
 	RoleViewAction = "view-action"
+	// RoleActionRunner is the detached runner of an action's script, registered under HubOwner.
+	// Its script changes things outside the hub, so a subject's process end leaves it alone.
+	RoleActionRunner = "action-runner"
 )
 
 // Record is one registered process of a run.

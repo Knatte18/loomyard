@@ -303,6 +303,7 @@ Under it stands one table for each section that holds an entry, with the columns
 
 The Actions table stands above the projects and outside them all, and holds every action, done ones included.
 Its status is one plain word: `draft`, `released`, `running`, `failed` or `done`.
+Under the word stands how the last run of the script ended: the commit it ran at, when it settled and why it failed.
 A done project is a row of the Done section of the project it stands under.
 A title leads with `draft` or `parked` as tags, and a parked entry is greyed with its reason or the parking project under the title.
 A note's brief is a bullet under its title, and its priority the letter `H` or `L`.

@@ -129,6 +129,12 @@ func FrontTaskScratchDir(hub string) string {
 	return filepath.Join(HubScratchDir(hub), lymdirs.FrontTaskDirName)
 }
 
+// ActionRunsDir returns the directory that holds the run records and logs of the board's actions.
+// It is `.lym/action` in the Bolt checkout.
+func ActionRunsDir(hub string) string {
+	return filepath.Join(HubScratchDir(hub), lymdirs.ActionRunsDirName)
+}
+
 // ForeignWaitsFile returns the cache of this machine's reads of the other hubs' boards the hub's own entries wait on.
 // It is `.lym/foreign-waits.json` in the Bolt checkout, which a fresh machine starts without.
 func ForeignWaitsFile(hub string) string {

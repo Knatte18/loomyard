@@ -149,6 +149,8 @@ type anchorDeps struct {
 	PassInFlight func(worktree string) (string, error)
 	// ViewActions describes each live hub view action registered under the owner of a named worktree's dobby.
 	ViewActions func(worktrees []string) ([]string, error)
+	// ActionRunners describes each live runner of an action's script under the owner of a named worktree's dobby.
+	ActionRunners func(worktrees []string) ([]string, error)
 	// Sleep waits d, and returns the context's error when it ends first.
 	Sleep func(ctx context.Context, d time.Duration) error
 	// Note tells the operator what the verb waits on.
@@ -176,7 +178,7 @@ type anchorDeps struct {
 // It is also refused when the worktree's reed state, run or dobby is live.
 // For the prime, it is also refused when anything of the hub is held or live.
 // The engine's own refusals follow, and a worktree already at the anchor is reported as such.
-// Otherwise it waits out the passes in flight and the hub view's actions, and takes the parent lock.
+// Otherwise it waits out the passes in flight, the hub view's actions and the action runners, and takes the parent lock.
 // It then ends the dobbies, moves the worktree and starts the dobby again.
 // A failure before the record the engine wrote lands leaves nothing standing and restarts the dobbies;
 // a failure with the record standing names the re-run of the same --set and starts none.
@@ -448,8 +450,9 @@ func moveAnchor(ctx context.Context, deps anchorDeps, location *lymcwd.Location,
 		return result, failure
 	}
 
-	// Ending the dobbies ends every process of their owners, which would cut a pass or a hub view action's write short.
-	// Both are read until one reading finds neither, since either can start while the other is waited out.
+	// Ending the dobbies ends every process of their owners, which would cut a pass, a view action or a runner short.
+	// A runner is waited out and never spared, since its lock paths come from the anchor it started under.
+	// All are read until one reading finds none, since each can start while another is waited out.
 	for {
 		busy, err := passesInFlight(deps, dobbies)
 		if err != nil {
@@ -459,8 +462,15 @@ func moveAnchor(ctx context.Context, deps anchorDeps, location *lymcwd.Location,
 		if err != nil {
 			return fail(err)
 		}
-		if len(busy) == 0 && len(actions) == 0 {
+		runners, err := deps.ActionRunners(dobbies)
+		if err != nil {
+			return fail(err)
+		}
+		if len(busy) == 0 && len(actions) == 0 && len(runners) == 0 {
 			break
+		}
+		if len(runners) > 0 {
+			deps.Note("waiting for the runners of the board's actions " + strings.Join(runners, ", "))
 		}
 		if len(busy) > 0 {
 			deps.Note("waiting for " + strings.Join(busy, ", "))
@@ -607,7 +617,7 @@ dobby, or every dobby of this machine for the prime, and starts it again afterwa
 reporting a start that failed as dobby_start_error with the way forward
 "lym beam start". The prime's move starts the Slack relay again too, which ending
 the dobbies ends, reporting a failed start as relay_start_error.
-It also waits for the hub view's actions of the owners whose dobbies it ends.
+It also waits for those owners' hub view actions and board-action runners.
 
 Start no session, hand pass or "lym beam dobby" in the worktree while it runs, and for
 the prime none in the hub: the verb holds no lock against them.

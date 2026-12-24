@@ -29,7 +29,11 @@ type actionWrite struct {
 // It sets an action whose stamp another session's write voids back to draft.
 // ownRewrite marks a write in which the board itself moves the dependencies on one entry to others.
 // renamedTo is the slug the write renamed an entry to, empty when it renamed none.
+// A write of an action's own run passes as it stands.
 func (b *Board) settleActions(loaded, after []Task, ownRewrite bool, renamedTo string) error {
+	if b.actionRunWrite {
+		return nil
+	}
 	write := actionWrite{
 		strandName: b.strandName, loaded: tasksBySlug(loaded), after: tasksBySlug(after),
 		ownRewrite: ownRewrite, scripts: b.actionScripts,
@@ -245,6 +249,7 @@ func (w actionWrite) checkAddedWaits(before []string, now Task) error {
 
 // stamp gives the action now the stamp of the operator's release the write leaves it with.
 // The operator's release stamps the script's name, and any other session's release clears the stamp.
+// A release also clears the facts of the last run.
 // The operator's change of the script on a stamped action moves the stamp to the new name.
 // Another session's change of the script or the dependencies voids the stamp and makes the action a draft.
 func (w actionWrite) stamp(now *Task) {
@@ -253,6 +258,7 @@ func (w actionWrite) stamp(now *Task) {
 	scriptChanged := existed && before.Script != now.Script
 	switch {
 	case releases(before, existed, *now):
+		clearActionRun(now)
 		now.OperatorRelease = ""
 		if w.strandName == "" {
 			now.OperatorRelease = now.Script

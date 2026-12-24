@@ -237,6 +237,11 @@ var replayFields = entrymerge.Table[Task]{
 		{Name: recurFiledKey, Get: func(t Task) any { return t.RecurFiled }, Set: func(dst *Task, src Task) { dst.RecurFiled = src.RecurFiled }},
 		{Name: scriptKey, Get: func(t Task) any { return t.Script }, Set: func(dst *Task, src Task) { dst.Script = src.Script }},
 		{Name: operatorReleaseKey, Get: func(t Task) any { return t.OperatorRelease }, Set: func(dst *Task, src Task) { dst.OperatorRelease = src.OperatorRelease }},
+		{Name: actionRunKey, Get: func(t Task) any { return t.ActionRun }, Set: func(dst *Task, src Task) { dst.ActionRun = src.ActionRun }},
+		{Name: actionMachineKey, Get: func(t Task) any { return t.ActionMachine }, Set: func(dst *Task, src Task) { dst.ActionMachine = src.ActionMachine }},
+		{Name: actionCommitKey, Get: func(t Task) any { return t.ActionCommit }, Set: func(dst *Task, src Task) { dst.ActionCommit = src.ActionCommit }},
+		{Name: actionFailureKey, Get: func(t Task) any { return t.ActionFailure }, Set: func(dst *Task, src Task) { dst.ActionFailure = src.ActionFailure }},
+		{Name: actionSettledKey, Get: func(t Task) any { return t.ActionSettled }, Set: func(dst *Task, src Task) { dst.ActionSettled = src.ActionSettled }},
 		// The outsider mark is sticky: a side that set it wins, since no write clears it.
 		{Name: outsiderTextKey, Get: func(t Task) any { return t.OutsiderText }, Set: func(dst *Task, src Task) { dst.OutsiderText = dst.OutsiderText || src.OutsiderText }},
 	},

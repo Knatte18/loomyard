@@ -314,6 +314,8 @@ type Deps struct {
 	// ArchiveTagExpiry expires the records store's archive tags on origin daily past the hub-wide retention.
 	// The hub wiring gives it to the prime's dobby alone; a nil ArchiveTagExpiry.Expire runs no job.
 	ArchiveTagExpiry ArchiveTagExpiryDeps
+	// Actions settle and start the board's actions, on the prime's dobby alone; a nil SettleRunning does neither.
+	Actions ActionDeps
 }
 
 // reexecLockWait is how long a re-exec waits for the dobby lock, which the process it replaced releases as it execs.
@@ -672,6 +674,8 @@ type daemon struct {
 	// lastRecurCheck is when the recurring filing last ran, and recurFailures guards that step.
 	lastRecurCheck time.Time
 	recurFailures  logger.Episode
+	// actionSettleFailures and actionStartFailures guard the two parts of the action step.
+	actionSettleFailures, actionStartFailures logger.Episode
 	// boltSquash delivers the outcome of the board squash in flight, nil when none is; boltSquashFailures guards its step.
 	boltSquash         <-chan boltSquashOutcome
 	boltSquashFailures logger.Episode
@@ -861,7 +865,8 @@ func (d *daemon) standingMove() string {
 // It holds none of the steps after it.
 // The intake step runs on every tick but under the adopt hold, and its error is logged once per episode too.
 // The autonomy module's timers run on every probe tick, its intake timer only on one that schedules.
-// So is the recurring filing's, which runs right before the start step on a tick that schedules.
+// The recurring filing's timer runs right before the start step on a tick that schedules.
+// The action step settles on every tick bar under the adopt hold or an anchor change, and starts only as it schedules.
 // So is the build cache trim's, which runs after the landing count on every tick whatever hold stands,
 // and a tick an earlier step failed skips it.
 // The triage step runs at every dobby as a deferred call, so the tick it read is recorded at the tick's end.
@@ -915,6 +920,7 @@ func (d *daemon) tick(ctx context.Context, now time.Time) error {
 	if !scheduling {
 		d.listingKept = false
 	}
+	settled := d.settleActionStep(now, moving)
 	if scheduling {
 		if err := d.drivePasses(ctx, now); err != nil {
 			return err
@@ -940,6 +946,7 @@ func (d *daemon) tick(ctx context.Context, now time.Time) error {
 			return err
 		}
 		stepFailed(&d.recurFailures, d.geom.WorktreeName, "file the recurring tasks", d.fileRecurring(now))
+		d.startActionStep(now, settled)
 		if err := d.startReady(ctx, now); err != nil {
 			return err
 		}

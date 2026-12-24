@@ -625,7 +625,7 @@ func PrimeRunLock(l *lymcwd.Location) string {
 	return filepath.Join(l.AnchorPath(), lymdirs.DotLymDirName, shedDirName, "run.lock")
 }
 
-// LandLock returns the path to the hub-scoped ephemeral advisory lock one landing holds for its whole body:
+// LandLock returns the path to the hub's ephemeral advisory lock that a landing or an action's script run holds:
 // the given *lymcwd.Location's AnchorPath() joined with lymdirs.DotLymDirName, shedDirName, and "land.lock".
 func LandLock(l *lymcwd.Location) string {
 	return filepath.Join(l.AnchorPath(), lymdirs.DotLymDirName, shedDirName, "land.lock")

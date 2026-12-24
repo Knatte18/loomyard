@@ -9,6 +9,7 @@ import (
 	"slices"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/google/go-cmp/cmp"
 
@@ -384,7 +385,7 @@ func TestPruneVerbs(t *testing.T) {
 				}
 			}
 
-			if removed := s.Prune(); !slices.Equal(removed, []string{"d1", "d2"}) {
+			if removed := s.Prune(time.Time{}); !slices.Equal(removed, []string{"d1", "d2"}) {
 				t.Errorf("removed = %v; want [d1 d2]", removed)
 			}
 			if _, ok := s.GetTask("d1"); ok {
@@ -399,7 +400,7 @@ func TestPruneVerbs(t *testing.T) {
 			if waiting, _ := s.GetTask("waiting"); !slices.Equal(waiting.DependsOn, []string{"live"}) {
 				t.Errorf("depends_on of note waiting = %v; want [live], the pruned d1 stripped", waiting.DependsOn)
 			}
-			if again := s.Prune(); len(again) != 0 {
+			if again := s.Prune(time.Time{}); len(again) != 0 {
 				t.Errorf("second prune removed %v", again)
 			}
 		}},
@@ -414,11 +415,23 @@ func TestPruneVerbs(t *testing.T) {
 				map[string]any{"slug": "outer", "status": "done"},
 				map[string]any{"slug": "inner", "status": "done"},
 			)
-			if removed := s.Prune(); !slices.Equal(removed, []string{"done-member", "empty"}) {
+			if removed := s.Prune(time.Time{}); !slices.Equal(removed, []string{"done-member", "empty"}) {
 				t.Errorf("removed = %v; want [done-member empty], the done projects outer and inner staying for kept-member", removed)
 			}
 			if inner, _ := s.GetTask("inner"); !slices.Equal(inner.Order, []string{"kept-member"}) {
 				t.Errorf("order of inner = %v; want [kept-member]", inner.Order)
+			}
+		}},
+		{name: "prune/facade keeps a done action for a week after it settled", facade: func(t *testing.T, _ *boardengine.Board, _ string) {
+			b, boardPath := newTestBoard(t, func(cfg *boardengine.Config) {
+				cfg.Clock = func() time.Time { return time.Date(2026, 1, 10, 0, 0, 0, 0, time.UTC) }
+			})
+			seedBoardJSON(t, boardPath,
+				actionEntry(`"done"`, `,"action_settled":"2026-01-04T00:00:00Z"`),
+				otherActionEntry(`"done"`, `,"action_settled":"2026-01-02T00:00:00Z"`))
+			pruned, err := b.Prune(true)
+			if err != nil || !slices.Equal(pruned.Removed, []string{"b"}) {
+				t.Errorf("Prune = removed %v, error %v; want [b], the action that settled more than a week ago", pruned.Removed, err)
 			}
 		}},
 		{name: "prune/facade removes a done entry and its design doc and keeps an abandoned one", facade: func(t *testing.T, b *boardengine.Board, boardPath string) {

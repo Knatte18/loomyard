@@ -105,7 +105,7 @@ type Config struct {
 	// The chaining rule reads them over the task's touches; nil, or none returned, leaves the touches.
 	RunPaths func(task Task) []string `yaml:"-"`
 	// ActionScripts reads the scripts the hub's config names for actions.
-	// Only a write that gives an action a script, or releases one from a session, reads it;
+	// Only a write that gives an action a script, releases one from a session or starts one reads it;
 	// LoadConfig sets it, and nil reads no script.
 	ActionScripts func() (actionconfig.Config, error) `yaml:"-"`
 }

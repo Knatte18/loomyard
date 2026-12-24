@@ -414,6 +414,7 @@ type MergeStatusUpdate struct {
 // "recur_filed" is output only as well: the write that files a recurring note's task stamps it.
 // "script" is accepted on an action alone: the name of the script it runs.
 // "operator_release" is output only as well: the operator's release of an action stamps it.
+// So are the "action_" keys, which hold the facts of an action's last run.
 func UpsertPayloadKeys() (required, optional []string) {
 	return []string{"slug"}, []string{"title", "brief", "body", "depends_on", TouchesKey, "isolated", "status", "kind", "labels", "recipe", "priority", "short_name", "issues", "created", "revised", "run_settings", "profile", "account", "owner_machine", "project", "order", "lane", "beam", "front", onLandKey, "discussed", parkedKey, TriageSkipKey, MotifReasonKey, recurKey, OriginBranchKey, ReviewPullRequestKey, scriptKey}
 }
@@ -825,58 +826,6 @@ func (s *Store) promoteTo(idOrSlug any, recipe, account string, dependsOn []stri
 		}
 	}
 	return incoming, true, nil
-}
-
-// Prune removes every done entry except the survivors described here, and returns the removed slugs in store order.
-// It strips the removed slugs from the depends_on, ahead_of and order of the surviving entries.
-// An abandoned entry survives, and so does a done project that a surviving entry names as its project.
-func (s *Store) Prune() []string {
-	gone := make(map[string]bool)
-	for _, t := range s.tasks {
-		if isDone(t) {
-			gone[t.Slug] = true
-		}
-	}
-	// A done project stays while a surviving entry names it,
-	// and a kept project can in turn keep the done project it is a member of.
-	for changed := true; changed; {
-		changed = false
-		for _, t := range s.tasks {
-			if !gone[t.Slug] && t.Project != "" && gone[t.Project] {
-				delete(gone, t.Project)
-				changed = true
-			}
-		}
-	}
-
-	removed := []string{}
-	kept := make([]Task, 0, len(s.tasks))
-	for _, t := range s.tasks {
-		if gone[t.Slug] {
-			removed = append(removed, t.Slug)
-			continue
-		}
-		kept = append(kept, t)
-	}
-
-	for i := range kept {
-		deps := make([]string, 0, len(kept[i].DependsOn))
-		for _, dep := range kept[i].DependsOn {
-			if !gone[dep] {
-				deps = append(deps, dep)
-			}
-		}
-		kept[i].DependsOn = deps
-		if len(kept[i].Order) > 0 {
-			kept[i].Order = slices.DeleteFunc(slices.Clone(kept[i].Order), func(slug string) bool { return gone[slug] })
-		}
-		if len(kept[i].AheadOf) > 0 {
-			kept[i].AheadOf = slices.DeleteFunc(slices.Clone(kept[i].AheadOf), func(slug string) bool { return gone[slug] })
-		}
-	}
-
-	s.tasks = kept
-	return removed
 }
 
 // Find returns the BriefTask entries whose slug, title, brief or body contains text, case-insensitively.

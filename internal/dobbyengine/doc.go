@@ -849,6 +849,17 @@
 //   - Only the dobby wired with Deps.FileRecurring, the prime's, runs it, before the start step of a scheduling tick.
 //     At most once a minute, at every autonomy level, the board files each due note's task and logs it.
 //
+// The action step:
+//
+//   - Only the dobby wired with Deps.Actions, the prime's, runs it.
+//     Each tick settles the running action once its script's run has ended, ahead of the passes,
+//     so an entry that waited on the action can start in the same tick.
+//     Only an adopt hold and an anchor change stop the settling.
+//   - A scheduling tick then starts the next ready action, one at a time in release order and at every autonomy level.
+//     A pause of the hub, a replaced binary, an owed catch-up, a standing adopt hold, an anchor change,
+//     an open front task of the prime and a failed settling each hold that start.
+//     No cap on runs or accounts does.
+//
 // The triage:
 //
 //   - Every dobby runs it, through Deps.Triage, once at the end of each tick and only while no adopt hold stands.

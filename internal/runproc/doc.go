@@ -8,7 +8,7 @@
 // The hub's own processes register under `HubOwner`.
 // Their roles are `RoleSync` and `RoleSlackRelay`.
 // `RoleBoardServer` is the role the board server of an older lym registered; a record of one is still ended and pruned.
-// `RoleFarmListener` and `RoleFarmStarter` are theirs too.
+// `RoleFarmListener` and `RoleFarmStarter` are theirs too, and so is `RoleActionRunner`.
 // `RoleViewAction` marks a `lym` verb the hub view runs as the operator's child.
 // Its owner is that of the run the verb acts on, or `HubOwner` for a verb in the prime.
 // A fixer strand role that `internal/gatefixer` declares is also valid; its `Registrar` registers it.
@@ -73,6 +73,7 @@
 // It leaves every teardown child alone.
 // In the subject's own pass it also leaves alone what serves the whole hub:
 // the board syncs, the detached pushes, the Slack relay and the farm listener.
+// The runner of an action's script is left alone there as well.
 // QuitRecord sends SIGQUIT to one live record under an owner, that process alone.
 // It waits up to `endGrace` for the process to exit.
 // Once it has exited, QuitRecord runs the caller's exit hook and then ends the group and the processes below it.

@@ -227,7 +227,7 @@ func removedDoneSlugs(loaded, after []Task) map[string]bool {
 // Front and OnLand are compared as Kind is: they never change after the filing,
 // and a run-held entry takes no change to them.
 // RunSettings, Profile, Account, Lane, OwnerMachine, Discussed and Touches are never compared.
-// Nor are RecordBodySHA256, AheadOf, Parked, MotifReason and OperatorRelease.
+// Nor are RecordBodySHA256, AheadOf, Parked, MotifReason, OperatorRelease and the facts of an action's last run.
 // A change to any of these fields is no scope change, so a run-held entry takes it.
 // Unknown is never compared either, since this binary cannot change a kept key.
 func scopeChanged(before, now Task, removedDone map[string]bool) bool {

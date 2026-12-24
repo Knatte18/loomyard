@@ -132,7 +132,7 @@ func TestLand_HandsFrictionNotesOn(t *testing.T) {
 		for _, d := range land.slept {
 			waited += d
 		}
-		if waited < frictionLockWaitBound || waited > frictionLockWaitBound+landLockPollCeiling {
+		if waited < frictionLockWaitBound || waited > frictionLockWaitBound+lockPollCeiling {
 			t.Errorf("friction lock wait = %s; want the bound %s, overshot by at most one poll", waited, frictionLockWaitBound)
 		}
 		if want := []time.Duration{time.Second, 2 * time.Second, 4 * time.Second}; !slices.Equal(land.slept[:3], want) {

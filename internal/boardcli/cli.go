@@ -347,7 +347,7 @@ Example:
 		Short:       "remove the done tasks, clearing finished work off the board",
 		Annotations: map[string]string{clihelp.AudienceAnnotation: clihelp.AudienceOperator},
 		Long: `Without --apply, prune is a read-only dry run: it prints the slugs it would remove and changes nothing.
-With --apply it removes every task whose status is done, which a task's landing sets, strips the removed slugs from the remaining tasks' depends_on, and prints the removed slugs.
+With --apply it removes every task whose status is done, which a task's landing sets, strips the removed slugs from the remaining tasks' depends_on, and prints the removed slugs. A done action is kept for 7 days after it settled.
 It also removes the raddle store of every Sketch whose own entry and filed entries are all off the board, and prints those Sketches as "raddle_stores".
 Takes no payload. The output carries "applied": true or false.
 

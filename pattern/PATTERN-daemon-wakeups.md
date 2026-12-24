@@ -26,7 +26,7 @@ An unbounded wait is a loop that lives as long as a run or a session and has no 
   and it doubles the timer from batten's probe interval to a minute while no run is in flight,
 - the orch watcher's dobby check in `internal/orchengine/dobbywatch.go`:
   it reads the dobby's lock once a minute and spawns nothing, bar the one start each absence of the dobby allows,
-- batten's Land row land-lock wait in `internal/battenshed/land.go`:
+- the land-lock wait in `internal/battenshed/primewaits.go`, of batten's Land row and of the runner of an action's script:
   it polls from one second and doubles to thirty seconds,
 - the parent lock wait in `internal/parentlock/acquire.go`:
   it polls from one second and doubles to thirty seconds;
@@ -225,9 +225,10 @@ An unbounded wait is a loop that lives as long as a run or a session and has no 
   and the loop spawns nothing;
   `lym view open`'s wait in `internal/viewcli/open.go` for a server of the other mode to end checks once a second,
   is bounded only by a keep-warm cap, and spawns nothing,
-- the anchor move's wait in `internal/fabriccli/anchor.go` for the passes and the hub view actions
-  of the owners whose dobbies it ends:
-  it checks every two seconds for as long as a pass is in flight or such an owner holds a live view-action record,
+- the anchor move's wait in `internal/fabriccli/anchor.go` for the passes, the hub view actions
+  and the runners of the board's actions of the owners whose dobbies it ends:
+  it checks every two seconds for as long as a pass is in flight
+  or such an owner holds a live view-action or action-runner record,
   and spawns nothing.
 
 A bounded wait that ends within a minute is outside the rule.

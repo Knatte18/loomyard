@@ -13,28 +13,22 @@ import (
 	"os"
 	"path/filepath"
 	"slices"
-	"strings"
 	"time"
 
-	"github.com/Knatte18/loomyard/internal/agentname"
 	"github.com/Knatte18/loomyard/internal/battenshed"
 	"github.com/Knatte18/loomyard/internal/boardengine"
 	"github.com/Knatte18/loomyard/internal/fabricengine"
 	"github.com/Knatte18/loomyard/internal/fabriclayout"
 	"github.com/Knatte18/loomyard/internal/friction"
 	"github.com/Knatte18/loomyard/internal/landingshed"
-	"github.com/Knatte18/loomyard/internal/lock"
 	"github.com/Knatte18/loomyard/internal/logger"
 	"github.com/Knatte18/loomyard/internal/loomengine"
 	"github.com/Knatte18/loomyard/internal/loomshed"
 	"github.com/Knatte18/loomyard/internal/lymcwd"
 	"github.com/Knatte18/loomyard/internal/lymdirs"
-	"github.com/Knatte18/loomyard/internal/pushledger"
-	"github.com/Knatte18/loomyard/internal/runpusher"
 	"github.com/Knatte18/loomyard/internal/shedadapters"
 	"github.com/Knatte18/loomyard/internal/shedengine"
 	"github.com/Knatte18/loomyard/internal/shedrun"
-	"github.com/Knatte18/loomyard/internal/shedtransient"
 	"github.com/Knatte18/loomyard/internal/state"
 	"github.com/Knatte18/loomyard/internal/verifyrun"
 )
@@ -55,7 +49,6 @@ func pauseRequested(location *lymcwd.Location, slug string) func() (bool, error)
 // landDeps returns the Land row's seams over the prime location and the task worktree locator.
 // The prime pull goes out under the context network returns at the call.
 func landDeps(location *lymcwd.Location, slug string, locateTask func() (*lymcwd.Location, error), network func() context.Context) battenshed.LandDeps {
-	landLockPath := LandLock(location)
 	return battenshed.LandDeps{
 		ChildLanded: func() (bool, error) {
 			taskLocation, err := locateTask()
@@ -78,48 +71,9 @@ func landDeps(location *lymcwd.Location, slug string, locateTask func() (*lymcwd
 			}
 			return origin.ParentBranch, nil
 		},
-		PrimeBranch: func() (string, error) {
-			fab, err := fabricengine.Open(location)
-			if err != nil {
-				return "", err
-			}
-			return fab.CurrentBranch()
-		},
-		// PrimeDirty keeps only the paths under the prime's code worktree:
-		// the records side is pulled non-fatally by fabric's pull, and its run records change under every batten.
-		PrimeDirty: func() ([]string, error) {
-			fab, err := fabricengine.Open(location)
-			if err != nil {
-				return nil, err
-			}
-			paths, err := fab.DirtyPaths()
-			if err != nil {
-				return nil, err
-			}
-			codeRoot := location.WorktreePath() + string(filepath.Separator)
-			var dirty []string
-			for _, path := range paths {
-				if strings.HasPrefix(path, codeRoot) {
-					dirty = append(dirty, path)
-				}
-			}
-			return dirty, nil
-		},
-		Pull: func(ctx context.Context) (string, error) {
-			fab, err := fabricengine.Open(location)
-			if err != nil {
-				return "", err
-			}
-			options := fabricengine.EnvSyncOptions()
-			options.Context = network()
-			res, err := fab.Pull(options)
-			logger.Info("battencli: land pull", "slug", slug, "mutations", res.Mutated())
-			recordsStop, pullErr := pullStopOutcome(err)
-			if shedtransient.Class(pullErr) == shedengine.TransientGitTransport {
-				pullErr = shedengine.MarkTransient(shedengine.TransientGitTransport, pullErr)
-			}
-			return recordsStop, pullErr
-		},
+		PrimeBranch: func() (string, error) { return PrimeBranch(location) },
+		PrimeDirty:  func() ([]string, error) { return PrimeDirty(location) },
+		Pull:        func(context.Context) (string, error) { return PullPrime(network(), location, slug) },
 		Landing: func() (battenshed.LandingSettings, error) {
 			cfg, err := landingshed.LoadConfig(fabricengine.ConfigDirs(location), "landing")
 			if err != nil {
@@ -130,29 +84,8 @@ func landDeps(location *lymcwd.Location, slug string, locateTask func() (*lymcwd
 		RunDeploy: func(ctx context.Context, command, logPath string, timeout time.Duration) (battenshed.DeployResult, error) {
 			return RunDeploy(ctx, location.WorktreePath(), command, logPath, timeout)
 		},
-		// LandedOnOrigin reads held with git or pushes off, since nothing then pushes the tip.
-		LandedOnOrigin: func(parent string) (bool, error) {
-			if options := fabricengine.EnvSyncOptions(); options.SkipGit || options.SkipPush {
-				return true, nil
-			}
-			fab, err := fabricengine.Open(location)
-			if err != nil {
-				return false, err
-			}
-			return fab.HeadOnOrigin(parent)
-		},
-		PushLanded: func() error {
-			err := pushledger.Update(location.HubPath, pushledger.LandingKey, func(entry pushledger.Entry, _ bool) (pushledger.Entry, bool, error) {
-				entry.PushNow = true
-				return entry, true, nil
-			})
-			if err != nil {
-				return fmt.Errorf("battencli: mark the push of the landed tip: %w", err)
-			}
-			target := runpusher.LandingTarget(location)
-			runpusher.RestartPusher(func() (bool, error) { return runpusher.Start(target) }, location.WorktreePath()+" landing")
-			return nil
-		},
+		LandedOnOrigin: func(parent string) (bool, error) { return PrimeTipOnOrigin(location, parent) },
+		PushLanded:     func() error { return PushPrimeTip(location) },
 		PruneBoard: func() error {
 			board, err := boardengine.OpenHub(location.HubPath)
 			if err != nil {
@@ -162,33 +95,10 @@ func landDeps(location *lymcwd.Location, slug string, locateTask func() (*lymcwd
 			logger.Info("battencli: land board prune", "slug", slug, "removed", pruned.Removed, "raddle_stores", pruned.RaddleStores)
 			return err
 		},
-		LandLock:        battenshed.PrimeLock{Path: landLockPath, Holder: holderNoteOf(landLockPath), Acquire: tryWriteLock(landLockPath)},
+		LandLock:        HubLock(LandLock(location)),
 		FrictionHandOff: frictionHandOff(location, slug, locateTask),
 		PauseRequested:  pauseRequested(location, slug),
 		Notices:         rowNotices(location, slug),
-	}
-}
-
-// holderNoteOf returns the closure that names the holder of the lock at lockPath.
-func holderNoteOf(lockPath string) func() string {
-	return func() string { return lock.HolderNote(lockPath) }
-}
-
-// tryWriteLock returns the closure that takes the write lock at lockPath without blocking, creating its directory.
-// It answers a nil release and false for a lock held elsewhere.
-func tryWriteLock(lockPath string) func() (release func() error, ok bool, err error) {
-	return func() (func() error, bool, error) {
-		if err := os.MkdirAll(filepath.Dir(lockPath), 0o755); err != nil {
-			return nil, false, err
-		}
-		fl, acquired, err := lock.TryAcquireWriteLock(lockPath)
-		if err != nil {
-			return nil, false, err
-		}
-		if !acquired {
-			return nil, false, nil
-		}
-		return fl.Release, true, nil
 	}
 }
 
@@ -218,7 +128,7 @@ func frictionHandOff(location *lymcwd.Location, slug string, locateTask func() (
 			runDir := filepath.Join(hubFrictionDir, lymdirs.HubFrictionRunsDirName, slug)
 			return friction.CopyNotes(loomengine.LoomFrictionDir(taskLocation), runDir, skip, handed)
 		},
-		Lock: battenshed.PrimeLock{Path: lockPath, Holder: holderNoteOf(lockPath), Acquire: tryWriteLock(lockPath)},
+		Lock: HubLock(lockPath),
 	}
 }
 
@@ -238,18 +148,6 @@ func childFinalized(taskLocation *lymcwd.Location) (bool, error) {
 	}), nil
 }
 
-// pullStopOutcome splits a pull's error into the Land row's two outcomes.
-// An err that is exactly a records-side stop is a records side that did not pull:
-// its message comes back as recordsStop with a nil pullErr, so the landing goes on.
-// Any other error comes back as pullErr, so an unpulled prime is never deployed.
-// That includes an error joining a code-side failure to a records-side stop.
-func pullStopOutcome(err error) (recordsStop string, pullErr error) {
-	if message, ok := fabricengine.RecordsStopMessage(err); ok {
-		return message, nil
-	}
-	return "", err
-}
-
 // RunDeploy runs command through the platform shell in primeDir with its output in the file logPath.
 // It ends the command once timeout elapses.
 // A command that outlives the timeout reports TimedOut;
@@ -264,7 +162,7 @@ func RunDeploy(ctx context.Context, primeDir, command, logPath string, timeout t
 	runCtx, cancel := context.WithTimeout(ctx, timeout)
 	defer cancel()
 	logger.Info("battencli: deploy starting", "dir", primeDir, "command", command, "log", logPath, "timeout", timeout)
-	exitCode, err := verifyrun.Run(runCtx, command, primeDir, commandEnv(os.Environ()), logFile)
+	exitCode, err := verifyrun.Run(runCtx, command, primeDir, CommandEnv(os.Environ()), logFile)
 	logger.Info("battencli: deploy ended", "dir", primeDir, "exitCode", exitCode, "error", err)
 	if err != nil {
 		if ctx.Err() == nil && errors.Is(runCtx.Err(), context.DeadlineExceeded) {
@@ -292,7 +190,7 @@ func runRowCommand(ctx context.Context, dir, command, logPath string, timeout ti
 	runCtx, cancel := context.WithTimeout(ctx, timeout)
 	defer cancel()
 	logger.Info("battencli: row command starting", "dir", dir, "command", command, "log", logPath, "timeout", timeout)
-	exitCode, err := verifyrun.Run(runCtx, command, dir, commandEnv(os.Environ()), logFile)
+	exitCode, err := verifyrun.Run(runCtx, command, dir, CommandEnv(os.Environ()), logFile)
 	logger.Info("battencli: row command ended", "dir", dir, "exitCode", exitCode, "error", err)
 	if err != nil {
 		if ctx.Err() == nil && errors.Is(runCtx.Err(), context.DeadlineExceeded) {
@@ -301,12 +199,4 @@ func runRowCommand(ctx context.Context, dir, command, logPath string, timeout ti
 		return shedadapters.CommandResult{}, err
 	}
 	return shedadapters.CommandResult{ExitCode: exitCode}, nil
-}
-
-// commandEnv returns environ without the strand-name variable,
-// so a command a batten row runs never reads as an agent's own, and a gate call inside it runs in-process.
-func commandEnv(environ []string) []string {
-	return slices.DeleteFunc(slices.Clone(environ), func(entry string) bool {
-		return strings.HasPrefix(entry, agentname.StrandNameEnv+"=")
-	})
 }

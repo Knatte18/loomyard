@@ -15,10 +15,10 @@ import (
 )
 
 // eventUnstampedKeys are the entry keys a write stamps as a consequence of its change, which an event leaves out.
-var eventUnstampedKeys = []string{"created", "revised"}
+var eventUnstampedKeys = []string{"created", "revised", actionRunKey, actionMachineKey, actionSettledKey}
 
 // eventValuedKeys are the entry keys an event names with their values before and after, not by name alone.
-var eventValuedKeys = []string{"handle", "kind", "status", "recipe", "profile", "project", scriptKey, operatorReleaseKey}
+var eventValuedKeys = []string{"handle", "kind", "status", "recipe", "profile", "project", scriptKey, operatorReleaseKey, actionCommitKey, actionFailureKey}
 
 // The wording of a board write's event text: what separates its parts,
 // and the words of the parts naming a rename and an entry a merge folded into another.
@@ -176,8 +176,12 @@ func eventRecorder(boardPath string, skipGit, startPusher bool) hubevents.Record
 }
 
 // eventActor returns the actor of the board's events: the writing session's strand, or the operator when it has none.
+// It is lym itself for the writes of an action's run.
 func (b *Board) eventActor() string {
-	if b.strandName == "" {
+	switch {
+	case b.actionRunWrite:
+		return hubevents.ActorLym
+	case b.strandName == "":
 		return hubevents.ActorOperator
 	}
 	return b.strandName

@@ -130,6 +130,9 @@ type ViewEntry struct {
 	Script string `json:"script"`
 	// WaitedOnBy lists the handles of the entries not done that depend on an action, none for every other entry.
 	WaitedOnBy []string `json:"waited_on_by"`
+	// Settled is how the last run of an action's script ended, in plain text: its commit, its time and its failure.
+	// It is empty for an action no run has settled since its last release, and for every other entry.
+	Settled string `json:"settled"`
 }
 
 // EntryRevision returns the revision of t: the lowercase hex SHA-256 of its JSON encoding.
@@ -268,6 +271,7 @@ func (b boardView) viewEntry(twl TaskWithLayer, storedEntry Task) ViewEntry {
 		Front:      twl.Front,
 		Script:     twl.Script,
 		WaitedOnBy: []string{},
+		Settled:    actionSettledText(twl.Task),
 	}
 	if entry.Section == runningHeading && twl.Status != nil {
 		entry.At = atText(twl.Task)

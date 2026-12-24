@@ -107,7 +107,7 @@ type Deps struct {
 	// RunStatus reads the batten status of slug; RunSlugs lists the slugs that have one.
 	RunStatus func(slug string) (RunStatus, bool, error)
 	RunSlugs  func() ([]string, error)
-	// LandLockHeld reports whether a Land row holds the land lock.
+	// LandLockHeld reports whether one landing or one run of an action's script holds the land lock.
 	LandLockHeld func() (bool, error)
 	// Pause, TenderStatus and Lift are tender's engine.
 	Pause        func(tenderengine.PauseRequest) (tenderengine.PauseReport, error)

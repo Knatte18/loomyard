@@ -28,6 +28,8 @@ type actionRow struct {
 	refusal string
 	// status, stamp and script are what the action a holds after a write that passes.
 	status, stamp, script string
+	// run and commit are the facts of the action's last run after that write, and failure is text of its failure.
+	run, commit, failure string
 }
 
 // The sessions the rows write from beside the operator.
@@ -39,6 +41,16 @@ const (
 // actionEntry is the board.json entry of the action a at status, which `null` releases, with further members in extra.
 func actionEntry(status, extra string) string {
 	return `{"id":1,"handle":"A1","slug":"a","title":"Ship it","kind":"action","labels":[],"issues":[],"script":"deploy","status":` + status + extra + `}`
+}
+
+// otherActionEntry is the board.json entry of a second action, b, at status, with further members in extra.
+func otherActionEntry(status, extra string) string {
+	return strings.NewReplacer(`"id":1`, `"id":2`, `"A1"`, `"A2"`, `"slug":"a"`, `"slug":"b"`).Replace(actionEntry(status, extra))
+}
+
+// publishEntry is actionEntry for an action that names the script publish.
+func publishEntry(status, extra string) string {
+	return strings.Replace(actionEntry(status, extra), `"script":"deploy"`, `"script":"publish"`, 1)
 }
 
 // entryID returns an id for the entry slug, apart from the action's and from those of the other slugs the rows use.
@@ -82,6 +94,7 @@ func actionVerbRows() []verbRow {
 	rows := append(actionPayloadRows(), actionStatusRows()...)
 	rows = append(rows, actionReleaseRows()...)
 	rows = append(rows, actionWaitRows()...)
+	rows = append(rows, actionRunRows()...)
 	verbs := make([]verbRow, 0, len(rows)+1)
 	for _, row := range rows {
 		verbs = append(verbs, verbRow{name: "action/" + row.name, facade: func(t *testing.T, _ *boardengine.Board, _ string) {
@@ -104,6 +117,10 @@ func actionVerbRows() []verbRow {
 			if got.Handle != "A1" || status != row.status || got.OperatorRelease != row.stamp || got.Script != row.script {
 				t.Errorf("action = handle %s, status %q, stamp %q, script %q; want A1, %q, %q, %q",
 					got.Handle, status, got.OperatorRelease, got.Script, row.status, row.stamp, row.script)
+			}
+			if got.ActionRun != row.run || got.ActionCommit != row.commit || (got.ActionFailure == "") != (row.failure == "") || !strings.Contains(got.ActionFailure, row.failure) {
+				t.Errorf("last run = %q at %q, failure %q; want %q at %q, a failure holding %q",
+					got.ActionRun, got.ActionCommit, got.ActionFailure, row.run, row.commit, row.failure)
 			}
 		}})
 	}
@@ -199,14 +216,12 @@ func actionStatusRows() []actionRow {
 // actionReleaseRows are the rows on the release of an action and the stamp of the operator's release.
 func actionReleaseRows() []actionRow {
 	stamped := `,"operator_release":"deploy"`
-	publish := func(status, extra string) string {
-		return strings.Replace(actionEntry(status, extra), `"script":"deploy"`, `"script":"publish"`, 1)
-	}
+	lastRun := `,"action_run":"r0","action_machine":"m","action_commit":"c0","action_failure":"exit code 1","action_settled":"2026-01-01T00:00:00Z"`
 	return []actionRow{
 		{name: "an orch's release of an operator script is refused", seed: []string{actionEntry(`"draft"`, "")}, strand: actionOrch, write: setActionStatus(nil), refusal: "outside any lym session"},
 		{name: "the operator's release stamps the script", seed: []string{actionEntry(`"draft"`, "")}, write: setActionStatus(nil), stamp: "deploy", script: "deploy"},
-		{name: "a failed action is released again", seed: []string{actionEntry(`"failed"`, "")}, write: setActionStatus(nil), stamp: "deploy", script: "deploy"},
-		{name: "an orch's release clears the operator's stamp", seed: []string{publish(`"draft"`, stamped)}, strand: actionOrch, write: setActionStatus(nil), script: "publish"},
+		{name: "a failed action is released again without the facts of its last run", seed: []string{actionEntry(`"failed"`, lastRun)}, write: setActionStatus(nil), stamp: "deploy", script: "deploy"},
+		{name: "an orch's release clears the operator's stamp", seed: []string{publishEntry(`"draft"`, stamped)}, strand: actionOrch, write: setActionStatus(nil), script: "publish"},
 		{name: "an orch's change of script voids the release", seed: []string{actionEntry("null", stamped)}, strand: actionOrch, write: actionUpsert(map[string]any{"script": "publish"}), status: "draft", script: "publish"},
 		{name: "an orch's change of the waits voids the release", seed: []string{actionEntry("null", stamped), taskEntry("t", "null", "")}, strand: actionOrch, write: actionUpsert(map[string]any{"depends_on": []string{"t"}}), status: "draft", script: "deploy"},
 		{name: "the operator's change of script moves the stamp", seed: []string{actionEntry("null", stamped)}, write: actionUpsert(map[string]any{"script": "publish"}), stamp: "publish", script: "publish"},
@@ -242,6 +257,46 @@ func actionWaitRows() []actionRow {
 			return err
 		}, refusal: "every open front task"},
 	}
+}
+
+// actionRunRows are the rows on the writes of an action's own run, made from a session that may write no action.
+func actionRunRows() []actionRow {
+	stamped := `,"operator_release":"deploy"`
+	running := `,"action_run":"r1","action_machine":"m"`
+	start := func(b *boardengine.Board) error {
+		_, _, err := b.StartNextAction("r1", "m")
+		return err
+	}
+	settle := func(runID string, outcome boardengine.ActionOutcome) func(b *boardengine.Board) error {
+		return func(b *boardengine.Board) error {
+			_, err := b.SettleAction("a", runID, outcome)
+			return err
+		}
+	}
+	rows := []actionRow{
+		{name: "a ready action starts", seed: []string{publishEntry("null", "")}, write: start, status: "running", script: "publish", run: "r1"},
+		{name: "a stamped operator script starts and keeps its stamp", seed: []string{actionEntry("null", stamped)}, write: start, status: "running", stamp: "deploy", script: "deploy", run: "r1"},
+		{name: "an operator script with no stamp becomes a draft", seed: []string{actionEntry("null", "")}, write: start, status: "draft", script: "deploy"},
+		{name: "a script that left the config fails", seed: []string{strings.Replace(actionEntry("null", ""), `"deploy"`, `"gone"`, 1)}, write: start, status: "failed", script: "gone", failure: `no longer names the script "gone"`},
+		{name: "the action released first starts", seed: []string{
+			otherActionEntry("null", stamped+`,"released":"2026-01-02T00:00:00Z"`), actionEntry("null", stamped+`,"released":"2026-01-01T00:00:00Z"`),
+		}, write: start, status: "running", stamp: "deploy", script: "deploy", run: "r1"},
+		{name: "an open wait holds the start", seed: []string{publishEntry("null", `,"depends_on":["t"]`), taskEntry("t", "null", "")}, write: start, script: "publish"},
+		{name: "a park holds the start", seed: []string{publishEntry("null", `,"parked":"later"`)}, write: start, script: "publish"},
+		{name: "a running action holds the start", seed: []string{publishEntry("null", ""), otherActionEntry(`"running"`, "")}, write: start, script: "publish"},
+		{name: "a run settles done with its commit", seed: []string{actionEntry(`"running"`, stamped+running)},
+			write: settle("r1", boardengine.ActionOutcome{Status: "done", Commit: "c1"}), status: "done", stamp: "deploy", script: "deploy", run: "r1", commit: "c1"},
+		{name: "a run settles failed with its reason", seed: []string{actionEntry(`"running"`, stamped+running)},
+			write: settle("r1", boardengine.ActionOutcome{Status: "failed", Failure: "exit code 3"}), status: "failed", stamp: "deploy", script: "deploy", run: "r1", failure: "exit code 3"},
+		{name: "a run that never started its script leaves a parked action released", seed: []string{actionEntry(`"running"`, stamped+running+`,"parked":"later"`)},
+			write: settle("r1", boardengine.ActionOutcome{}), stamp: "deploy", script: "deploy"},
+		{name: "another run settles nothing", seed: []string{actionEntry(`"running"`, stamped+running)},
+			write: settle("r0", boardengine.ActionOutcome{Status: "done"}), status: "running", stamp: "deploy", script: "deploy", run: "r1"},
+	}
+	for i := range rows {
+		rows[i].strand = actionRunAgent
+	}
+	return rows
 }
 
 // checkActionRender requires a released action in the Actions section of README.md and of the page's data.

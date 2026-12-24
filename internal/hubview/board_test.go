@@ -22,7 +22,7 @@ import (
 // boardTestHub returns a hub over a real board in a temp hub directory.
 // The board holds an open project with a nested one, a held project and a done one.
 // It also holds a running task and a task with a design file and a decision record.
-// The rest are a draft, a parked task, a done task, a note and a released action that a task waits on.
+// The rest are a draft, a parked task, a done task, a note, a released action that a task waits on and a done action.
 func boardTestHub(t *testing.T) Hub {
 	t.Helper()
 	hubPath := boardkit.HubWithBoardConfig(t)
@@ -42,6 +42,8 @@ func boardTestHub(t *testing.T) Hub {
 		`{"id":11,"handle":"B1","slug":"bugnote","title":"Bug note","kind":"note","labels":["bug"],"priority":"high","brief":"A bug."}`,
 		`{"id":12,"handle":"T7","slug":"betatask","title":"Beta task","kind":"task","labels":["bug"],"project":"beta","depends_on":["ship"]}`,
 		`{"id":13,"handle":"A1","slug":"ship","title":"Ship it","kind":"action","labels":[],"script":"deploy","depends_on":["ready1"]}`,
+		`{"id":14,"handle":"A2","slug":"shipped","title":"Shipped","kind":"action","labels":[],"script":"deploy","status":"done",`+
+			`"action_commit":"1a2b3c4d5e6f","action_settled":"2029-12-30T10:20:00Z"}`,
 	)
 	files := map[string]string{
 		"design-ready1.md":   "# Ready body\n\n<script>alert(1)</script>\n",
@@ -111,7 +113,8 @@ func TestBoardPanel(t *testing.T) {
 			previous = at
 		}
 		wantLacks(t, page, "P3</a> Gamma")
-		wantHolds(t, page, "<td>gamma</td>", "parked: waits on review", "Alpha brief.", `<span class="tag">beam</span>`)
+		wantHolds(t, page, "<td>gamma</td>", "parked: waits on review", "Alpha brief.", `<span class="tag">beam</span>`,
+			`<td>done<div class="muted">commit 1a2b3c4d5e · settled 2029-12-30 10:20 UTC</div></td>`)
 	})
 
 	t.Run("EachSectionHasItsOwnColumns", func(t *testing.T) {

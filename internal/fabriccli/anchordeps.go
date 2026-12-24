@@ -99,6 +99,23 @@ func hubAnchorDeps(acting *lymcwd.Location) (anchorDeps, error) {
 		}
 		return worktree
 	}
+	// ownedProcesses describes each live process of role registered under the owner of one of worktrees' dobbies.
+	ownedProcesses := func(worktrees []string, role string) ([]string, error) {
+		var described []string
+		for _, worktree := range worktrees {
+			owner := dobbyOwner(worktree)
+			records, err := runproc.List(runProcDir, owner)
+			if err != nil {
+				return nil, err
+			}
+			for _, record := range records {
+				if record.Role == role {
+					described = append(described, fmt.Sprintf("%s of %s (pid %d)", strings.Join(record.Argv[1:], " "), owner, record.PID))
+				}
+			}
+		}
+		return described, nil
+	}
 
 	return anchorDeps{
 		GOOS:   runtime.GOOS,
@@ -245,20 +262,10 @@ func hubAnchorDeps(acting *lymcwd.Location) (anchorDeps, error) {
 			return dobbyPassInFlight(acting, primeName, runProcDir, dobbyOwner(worktree), worktree)
 		},
 		ViewActions: func(worktrees []string) ([]string, error) {
-			var actions []string
-			for _, worktree := range worktrees {
-				owner := dobbyOwner(worktree)
-				records, err := runproc.List(runProcDir, owner)
-				if err != nil {
-					return nil, err
-				}
-				for _, record := range records {
-					if record.Role == runproc.RoleViewAction {
-						actions = append(actions, fmt.Sprintf("%s of %s (pid %d)", strings.Join(record.Argv[1:], " "), owner, record.PID))
-					}
-				}
-			}
-			return actions, nil
+			return ownedProcesses(worktrees, runproc.RoleViewAction)
+		},
+		ActionRunners: func(worktrees []string) ([]string, error) {
+			return ownedProcesses(worktrees, runproc.RoleActionRunner)
 		},
 		Sleep: func(ctx context.Context, d time.Duration) error {
 			select {

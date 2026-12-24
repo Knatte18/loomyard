@@ -66,6 +66,9 @@ type Board struct {
 	why string
 	// noEvent keeps the write section's writes out of the hub's event record, as a run's own status writes are.
 	noEvent bool
+	// actionRunWrite marks the writes lym makes for the run of an action's script.
+	// The rules on who writes an action, on its status and on its release judge the writes of others.
+	actionRunWrite bool
 	// recordReplaced is the slug of the entry whose stored decision record the write changes, empty for none.
 	recordReplaced string
 }
@@ -254,7 +257,9 @@ func (b *Board) boardCriticalSectionRollingBack(fn func(store *Store) (any, erro
 		return nil, "", err
 	}
 	applyDraftRule(loaded, store.tasks, released)
-	stampReleases(loaded, store.tasks, now)
+	if !b.actionRunWrite {
+		stampReleases(loaded, store.tasks, now)
+	}
 	stampDates(loaded, store.tasks, now, promotedSlug)
 	stampFiledBy(b.strandName, b.hubShortname, loaded, store.tasks)
 	assignHandles(store.tasks, store.vocab)
@@ -326,8 +331,10 @@ func (b *Board) boardCriticalSectionRollingBack(fn func(store *Store) (any, erro
 	if err := checkMotifReasons(b.strandName, loaded, store.Tasks(), b.out.recipeOf); err != nil {
 		return nil, "", err
 	}
-	if err := checkParkedReleases(loaded, store.Tasks()); err != nil {
-		return nil, "", err
+	if !b.actionRunWrite {
+		if err := checkParkedReleases(loaded, store.Tasks()); err != nil {
+			return nil, "", err
+		}
 	}
 	if err := checkArrasReleases(loaded, store.Tasks(), b.out.recipeOf, b.recordStored); err != nil {
 		return nil, "", err
@@ -862,6 +869,7 @@ type PruneResult struct {
 }
 
 // Prune removes every done entry under the write lock, except an abandoned entry and a project a kept entry names.
+// It also keeps an action for a week after it settled.
 // It then removes the raddle store directory of every Sketch whose own entry and filed entries are all off the board.
 // That store's done marker and slug guard then guard nothing.
 // The render that follows drops the removed entries' design docs.
@@ -873,7 +881,7 @@ type PruneResult struct {
 func (b *Board) Prune(apply bool) (PruneResult, error) {
 	var result PruneResult
 	_, renderWarning, err := b.boardCriticalSection(func(store *Store) (any, error) {
-		result.Removed = store.Prune()
+		result.Removed = store.Prune(b.now())
 		raddleStore, err := ReadRaddleStore(b.boardPath)
 		if err != nil {
 			logger.Warn("boardengine: prune keeps every raddle store, since the store cannot be read", "cause", err)

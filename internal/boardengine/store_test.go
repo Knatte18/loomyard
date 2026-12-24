@@ -14,6 +14,7 @@ import (
 	"slices"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/Knatte18/loomyard/internal/boardengine"
 	"github.com/Knatte18/loomyard/internal/testkit/tiergate"
@@ -1476,7 +1477,7 @@ func TestLoad(t *testing.T) {
 			name: "prune keeps kept keys",
 			body: keptBoardBody,
 			act: func(t *testing.T, store *boardengine.Store) {
-				store.Prune()
+				store.Prune(time.Time{})
 			},
 			wantKeys: keptA,
 		},

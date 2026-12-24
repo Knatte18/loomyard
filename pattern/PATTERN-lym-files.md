@@ -34,6 +34,7 @@ The Rule names the exceptions, each in a bullet below.
   the hub's session history of finished agent sessions,
   the hub friction directory's copies of the friction notes runs handed on, each also in its run's records archive,
   that directory's covered-notes record and reflection retry state,
+  the run records and logs of the board's actions under the Bolt checkout's `.lym/action/`,
   and the dobby's friction reflection attempt directories under its worktree's `.lym/beam/`.
 - An absent cache reads as empty and refuses nothing.
   A lost sent-notice memory can repeat a notice or a revive once.

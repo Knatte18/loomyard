@@ -177,10 +177,10 @@ func readRunStatus(prime *lymcwd.Location, slug string) (hibernateengine.RunStat
 	return hibernateengine.RunStatus{State: status.State, Producer: status.CurrentProducer}, true, nil
 }
 
-// landLockHeld reports whether a Land row holds the land lock at path.
+// landLockHeld reports whether one landing or one run of an action's script holds the land lock at path.
 // A lock whose directory does not exist is not held.
 // Otherwise the probe takes the lock once and releases it at once,
-// so a landing that tries it in that instant polls again a second later, as a contended lock already makes it.
+// so a taker that tries it in that instant polls again a second later, as a contended lock already makes it.
 func landLockHeld(path string) (bool, error) {
 	if _, err := os.Stat(filepath.Dir(path)); os.IsNotExist(err) {
 		return false, nil

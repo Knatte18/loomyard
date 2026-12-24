@@ -48,5 +48,5 @@
 // # Bounds
 //
 // The land lock probe takes the lock once and releases it at once,
-// so a landing that tries it in that instant polls again a second later, as a contended lock already makes it.
+// so a taker that tries it in that instant polls again a second later, as a contended lock already makes it.
 package hibernatecli

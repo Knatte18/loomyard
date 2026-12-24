@@ -124,6 +124,7 @@ func QuitRecord(dir, owner string, pid, callerPID int, onExit func()) ([]Ended, 
 // Only an operator's deliberate end may stop the remote steps of a teardown.
 // The subject's pass also leaves alone the processes that serve the whole hub:
 // the board syncs, the detached pushes, the Slack relay and the farm listener and starter.
+// It leaves alone the runner of an action's script too, since a script cut off half-way leaves its work half done.
 // It goes on past a failed end and returns every process it ended, with the failures joined;
 // errors.As still finds a *SurvivorsError among them.
 func EndSubject(dir, subject string, runs []string, callerPID int, endDobby bool) ([]Ended, error) {
@@ -134,9 +135,10 @@ var (
 	// runPassSpared lists the roles the pass over a subject's run leaves alone.
 	runPassSpared = []string{RoleTeardown}
 	// subjectPassSpared lists the roles the pass over the subject's own records leaves alone:
-	// the dobby, which the last pass ends or leaves to its own hand-over, and the roles that serve the whole hub.
+	// the dobby, which the last pass ends or leaves to its own hand-over, the roles that serve the whole hub,
+	// and the runner of an action's script.
 	subjectPassSpared = []string{
-		RoleDobby, RoleTeardown, RoleAdopt, RoleSync, RolePush, RoleSlackRelay, RoleFarmListener, RoleFarmStarter,
+		RoleDobby, RoleTeardown, RoleAdopt, RoleSync, RolePush, RoleSlackRelay, RoleFarmListener, RoleFarmStarter, RoleActionRunner,
 	}
 )
 

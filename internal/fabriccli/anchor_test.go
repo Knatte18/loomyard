@@ -49,7 +49,9 @@ type anchorFake struct {
 	passPolls int
 	// viewPolls is how many further readings report a hub view action of the acting worktree.
 	viewPolls int
-	polls     int
+	// runnerPolls is how many readings after those report the runner of an action under the prime's owner.
+	runnerPolls int
+	polls       int
 
 	// passErr, lockErr and endErr each fail a step that comes before the move is applied.
 	passErr error
@@ -152,6 +154,13 @@ func (f *anchorFake) deps() anchorDeps {
 		ViewActions: func(worktrees []string) ([]string, error) {
 			if f.polls >= f.passPolls && f.polls < f.passPolls+f.viewPolls && slices.Contains(worktrees, f.acting) {
 				return []string{"config of " + f.acting}, nil
+			}
+			return nil, nil
+		},
+		ActionRunners: func(worktrees []string) ([]string, error) {
+			start := f.passPolls + f.viewPolls
+			if f.polls >= start && f.polls < start+f.runnerPolls && slices.Contains(worktrees, f.prime) {
+				return []string{"action run ship of hub"}, nil
 			}
 			return nil, nil
 		},
@@ -272,10 +281,10 @@ func TestChangeAnchor(t *testing.T) {
 		}
 	})
 
-	t.Run("A move waits out passes and view actions and takes the parent lock before it ends a dobby", func(t *testing.T) {
+	t.Run("A move waits out passes, view actions and action runners and takes the parent lock before it ends a dobby", func(t *testing.T) {
 		t.Parallel()
 		f := newAnchorFake()
-		f.passPolls, f.viewPolls = 2, 1
+		f.passPolls, f.viewPolls, f.runnerPolls = 2, 1, 1
 
 		result, err := changeAnchor(context.Background(), f.deps(), anchorRequest{Slug: "prime", Set: "sub"})
 
@@ -283,7 +292,7 @@ func TestChangeAnchor(t *testing.T) {
 			t.Fatalf("changeAnchor() = (%+v, %v); want the prime moved to sub", result, err)
 		}
 		want := []string{
-			"begin sub", "wait", "wait", "wait", "parent-lock",
+			"begin sub", "wait", "wait", "wait", "wait", "parent-lock",
 			"end-dobbies prime,beam1,beam2 spare push,sync,orch",
 			"apply", "finish", "release-parent-lock", "close",
 			"ensure-dobbies prime,beam1,beam2", "start-relay",

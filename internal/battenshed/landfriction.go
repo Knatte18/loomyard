@@ -53,7 +53,7 @@ func (p *landProducer) handOffFriction(ctx context.Context) (pauseReason string,
 	if !enabled {
 		return "", nil
 	}
-	release, reason, paused, err := p.acquirePolled(ctx, handOff.Lock, "friction lock", frictionLockWaitBound)
+	release, reason, paused, err := p.waits().Lock(ctx, handOff.Lock, "friction lock", frictionLockWaitBound)
 	if err != nil {
 		return "", err
 	}

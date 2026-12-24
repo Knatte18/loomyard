@@ -43,7 +43,7 @@ func PrimeRunLock(l *lymcwd.Location) string {
 	return shedrun.PrimeRunLock(l)
 }
 
-// LandLock returns the path to the hub-scoped advisory lock that one landing holds for its whole body.
+// LandLock returns the path to the hub's advisory lock that a landing or an action's script run holds throughout.
 func LandLock(l *lymcwd.Location) string {
 	return shedrun.LandLock(l)
 }

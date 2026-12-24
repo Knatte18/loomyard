@@ -24,6 +24,10 @@ var coversLinePattern = regexp.MustCompile(`^\*\*Covers:\*\*\s*(.+)$`)
 // each entry carries a written reason and excludes the whole module, since coverage is module-level.
 var excludedModules = []scankit.Entry{
 	{
+		Key: "action",
+		Why: "its one hidden verb is the process the prime's dobby starts for a script only the operator configures, which no sandbox scenario may do; exercised by internal/actioncli's own hubforge test instead",
+	},
+	{
 		Key: "ide",
 		Why: "side-effect heavy: open and spawn start a real VS Code window, seed writes into a task worktree a scenario would have to create a pair for, menu is an interactive stdin picker",
 	},
