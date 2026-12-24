@@ -11,6 +11,7 @@ import (
 	"fmt"
 	"io"
 	"io/fs"
+	"net"
 	"os"
 	"path/filepath"
 	"slices"
@@ -51,23 +52,17 @@ const (
 
 // pairedFarmMachine is one farm machine that a hub on this machine paired with.
 type pairedFarmMachine struct {
-	// name is the farm machine's directory name, `<host>-<port>` of its SSH destination.
+	// name is the farm machine's machine name.
 	name string
-	// dir is that directory under the per-user lym state directory.
+	// dir is its directory under the per-user lym state directory.
 	dir string
 }
 
-// host returns the SSH host part of the farm machine's name.
-func (m pairedFarmMachine) host() string {
-	if at := strings.LastIndex(m.name, "-"); at >= 0 {
-		return m.name[:at]
-	}
-	return m.name
-}
-
-// port returns the SSH port part of the farm machine's name.
-func (m pairedFarmMachine) port() string {
-	return m.name[strings.LastIndex(m.name, "-")+1:]
+// record returns the machine's record.
+func (m pairedFarmMachine) record() (farmMachine, error) {
+	path := filepath.Join(m.dir, lymdirs.FarmMachineRecordName)
+	record, _, err := state.ReadJSON[farmMachine](path, path+".lock")
+	return record, err
 }
 
 // listPairedFarmMachines returns, by name, each farm machine whose directory under stateDir holds a farm machine record.
@@ -99,8 +94,7 @@ func machineNames(machines []pairedFarmMachine) string {
 	return strings.Join(names, ", ")
 }
 
-// pickFarmMachine returns the machine of machines that name names.
-// name matches a machine's name, or its SSH host when no other machine has that host.
+// pickFarmMachine returns the machine of machines whose machine name is name.
 // An empty name picks the one machine there is.
 // Failing that it picks the one machine of hubMachines, the farm machines the hub the verb runs in is paired with.
 func pickFarmMachine(machines []pairedFarmMachine, name string, hubMachines []pairedFarmMachine) (pairedFarmMachine, error) {
@@ -117,22 +111,11 @@ func pickFarmMachine(machines []pairedFarmMachine, name string, hubMachines []pa
 		}
 		return pairedFarmMachine{}, fmt.Errorf("%d farm machines are paired with this machine: %s; way forward: name one of them", len(machines), machineNames(machines))
 	}
-	var matches []pairedFarmMachine
-	for _, machine := range machines {
-		if machine.name == name {
-			return machine, nil
-		}
-		if machine.host() == farmMachineDirChars.ReplaceAllString(name, "_") {
-			matches = append(matches, machine)
-		}
-	}
-	switch len(matches) {
-	case 1:
-		return matches[0], nil
-	case 0:
+	at := slices.IndexFunc(machines, func(machine pairedFarmMachine) bool { return machine.name == name })
+	if at < 0 {
 		return pairedFarmMachine{}, fmt.Errorf("no paired farm machine is named %q; way forward: name one of %s", name, machineNames(machines))
 	}
-	return pairedFarmMachine{}, fmt.Errorf("several paired farm machines have the SSH host %q; way forward: name one of %s", name, machineNames(matches))
+	return machines[at], nil
 }
 
 // hubFarmMachines returns the machines of machines whose record lists the hub at hubPath among its paired hubs.
@@ -140,38 +123,26 @@ func pickFarmMachine(machines []pairedFarmMachine, name string, hubMachines []pa
 func hubFarmMachines(machines []pairedFarmMachine, hubPath string) []pairedFarmMachine {
 	var paired []pairedFarmMachine
 	for _, machine := range machines {
-		listed, err := machine.listsHub(hubPath)
+		record, err := machine.record()
 		if err != nil {
 			logger.Debug("gate farm: a farm machine record cannot be read, so it lists no hub", "machine", machine.name, "err", err)
 			continue
 		}
-		if listed {
+		if _, listed := record.Packages[hubPath]; listed {
 			paired = append(paired, machine)
 		}
 	}
 	return paired
 }
 
-// listsHub reports whether the machine's record lists the hub at hubPath among its paired hubs.
-func (m pairedFarmMachine) listsHub(hubPath string) (bool, error) {
-	path := filepath.Join(m.dir, lymdirs.FarmMachineRecordName)
-	record, _, err := state.ReadJSON[farmMachine](path, path+".lock")
-	if err != nil {
-		return false, err
-	}
-	_, listed := record.Packages[hubPath]
-	return listed, nil
-}
-
 // FarmMachine is one farm machine paired with this machine, with whether it is paired with one hub.
 type FarmMachine struct {
-	// Name is the name `lym gate farm throttle status` lists, the SSH host and port joined by a dash.
+	// Name is the farm machine's machine name.
 	Name string
 	// Dir is the machine's directory under the per-user lym state directory.
 	Dir string
-	// SSHHost and SSHPort are the host and port of the machine's name.
-	SSHHost string
-	SSHPort string
+	// SSHAddress is the host and port of the machine's SSH destination, empty when its record names none.
+	SSHAddress string
 	// PairedWithHub reports that the machine's record lists the hub.
 	PairedWithHub bool
 	// RecordCause is why the machine's record does not read, and empty when it reads.
@@ -189,9 +160,14 @@ func FarmMachines(stateDir, hubPath string) ([]FarmMachine, error) {
 	}
 	listed := make([]FarmMachine, 0, len(machines))
 	for _, machine := range machines {
-		row := FarmMachine{Name: machine.name, Dir: machine.dir, SSHHost: machine.host(), SSHPort: machine.port()}
-		if row.PairedWithHub, err = machine.listsHub(hubPath); err != nil {
+		row := FarmMachine{Name: machine.name, Dir: machine.dir}
+		record, err := machine.record()
+		if err != nil {
 			row.RecordCause = strings.ReplaceAll(err.Error(), "\n", " ")
+		}
+		_, row.PairedWithHub = record.Packages[hubPath]
+		if target, parsed := sshdest.Parse(record.SSH); parsed {
+			row.SSHAddress = net.JoinHostPort(target.Host, target.Port)
 		}
 		listed = append(listed, row)
 	}
@@ -229,7 +205,7 @@ func throttleOf(paired []pairedFarmMachine, now time.Time) (activeThrottle, erro
 
 // reachedAt reports whether the machine is the farm machine that destination, an SSH destination, names.
 // A record that names the destination it was last paired at matches by user, host and port.
-// A record from before the destination was kept matches by its name, the host and port joined by a dash.
+// A record from before the destination was kept matches by its directory's name, the host and port joined by a dash.
 // A record that cannot be read matches none.
 // A destination whose host ssh resolves to another name than it is written with matches no record of the second kind.
 func (m pairedFarmMachine) reachedAt(destination string) bool {
@@ -237,8 +213,7 @@ func (m pairedFarmMachine) reachedAt(destination string) bool {
 	if !parsed {
 		return false
 	}
-	path := filepath.Join(m.dir, lymdirs.FarmMachineRecordName)
-	record, _, err := state.ReadJSON[farmMachine](path, path+".lock")
+	record, err := m.record()
 	if err != nil {
 		logger.Debug("gate farm: a farm machine record cannot be read, so it names no peer's destination", "machine", m.name, "err", err)
 		return false
@@ -247,7 +222,7 @@ func (m pairedFarmMachine) reachedAt(destination string) bool {
 		got, parsed := sshdest.Parse(record.SSH)
 		return parsed && got == want
 	}
-	return m.name == farmMachineDirChars.ReplaceAllString(want.Host, "_")+"-"+want.Port
+	return m.name == farmHostDirName(want)
 }
 
 // hubThrottle returns the throttle that holds at now over the farm machine at destination, for the hub at hubPath.
@@ -288,6 +263,7 @@ func (e *execution) farmThrottle(peer string) activeThrottle {
 // A run waiting on the lock is in no farm queue report, so the machine choice of other runs does not count it.
 // It tries the slot's lock once each every, while ctx lasts and holds reports the throttle still on.
 // It returns no lock and no error once the throttle ends first, since the run then needs no slot of this machine's.
+// It returns neither too once dir is gone, as when the farm machine's directory moves to another name.
 // A cancelled ctx returns its error.
 func holdThrottleSlot(ctx context.Context, dir string, holds func() bool, every time.Duration) (*lock.FileLock, error) {
 	path := filepath.Join(dir, lymdirs.FarmThrottleSlotLockName)
@@ -296,6 +272,8 @@ func holdThrottleSlot(ctx context.Context, dir string, holds func() bool, every 
 	for {
 		held, acquired, err := lock.TryAcquireWriteLock(path)
 		switch {
+		case errors.Is(err, fs.ErrNotExist):
+			return nil, nil
 		case err != nil:
 			return nil, fmt.Errorf("take this machine's slot on the throttled farm machine: %w", err)
 		case acquired:
@@ -514,7 +492,7 @@ A gate call placed while the throttle is on says so in its placement record and 
 		Short:       short,
 		Annotations: map[string]string{clihelp.AudienceAnnotation: clihelp.AudienceOperator},
 		Long: long + `
-The farm machine is named as ` + "`lym gate farm throttle status`" + ` lists it, or by its SSH host.
+The farm machine is named by its machine name, as ` + "`lym gate farm throttle status`" + ` lists it.
 With one farm machine paired the name may be left out, and inside a hub paired with one it names that hub's.
 A click on the farm field of reed's status bar runs this verb, and shows its outcome there.`,
 		Args: cobra.MaximumNArgs(1),
@@ -649,10 +627,9 @@ func runFarmThrottleSet(ctx context.Context, out io.Writer, name string, on bool
 // requestPairedBarRefreshes asks every hub paired with machine to refresh its status bar.
 // A record that cannot be read names no hub.
 func requestPairedBarRefreshes(machine pairedFarmMachine) {
-	path := filepath.Join(machine.dir, lymdirs.FarmMachineRecordName)
-	record, _, err := state.ReadJSON[farmMachine](path, path+".lock")
+	record, err := machine.record()
 	if err != nil {
-		logger.Debug("gate farm: a farm machine record cannot be read, so no hub's bar is refreshed", "path", path, "err", err)
+		logger.Debug("gate farm: a farm machine record cannot be read, so no hub's bar is refreshed", "machine", machine.name, "err", err)
 		return
 	}
 	for hub := range record.Packages {

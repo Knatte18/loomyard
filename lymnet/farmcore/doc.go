@@ -12,7 +12,7 @@
 // It decides the way a tier run goes among this machine and the hub's connected peers:
 // weighed among the candidates, waiting for an expected peer, here, or failing when its row is kept off this machine.
 // It picks the candidate a run waits on from their expected finishes.
-// The gate.farm.peers order breaks a tie inside the move margin.
+// The order of the machine names breaks a tie inside the move margin.
 // Keep-off never lifts a bar: RunBar reads no keep-off, so a barred tier of a kept-off row runs here.
 // It runs no git, starts no process, touches no filesystem and takes no lock,
 // so each decision is tested as table rows that build their facts by hand.

@@ -13,8 +13,6 @@ import (
 type Hub struct {
 	// Origin is the hub's origin repository without credentials.
 	Origin string
-	// Peers are the machine names the hub's settings let link to it.
-	Peers []string
 	// Packages are the OS packages a machine needs to run the hub's work, each once.
 	Packages []string
 	// Name is the hub's short name.

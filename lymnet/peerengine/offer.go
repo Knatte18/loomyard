@@ -68,7 +68,7 @@ type Offer struct {
 	ReleaseKey string `json:"release_key,omitempty"`
 	// Mode is how the sending machine serves.
 	Mode Mode `json:"mode"`
-	// Hubs are the sending machine's hubs that admit the receiving peer.
+	// Hubs are the sending machine's hubs whose farm is on.
 	Hubs []OfferHub `json:"hubs,omitempty"`
 	// Send says the sending machine may send tier runs.
 	Send bool `json:"send,omitempty"`
@@ -94,7 +94,7 @@ type OfferRequest struct {
 	SSH string
 	// Mode is how this machine serves.
 	Mode Mode
-	// Hubs are this machine's hubs that admit the peer.
+	// Hubs are this machine's hubs whose farm is on.
 	Hubs []OfferHub
 	// SSHUser and SSHPort name the login of a machine that cannot name its host, in place of SSH.
 	SSHUser string

@@ -55,7 +55,7 @@ Each clause below names what holds it.
   `TestARelayConnectsTwoPeersThatReachOnlyIt` in `lymnet/peerservice` holds the way through a relay.
   `TestFarmConnectionsCrossBothWaysOverOneLogin` in `cmd/lym` holds the way over SSH;
   the server's check of the connecting user is held by review alone.
-- Each machine enforces its own role: the sender's peer service hands over only a hub whose farm is on, that names the peer,
+- Each machine enforces its own role: the sender's peer service hands over only a hub whose farm is on,
   and only when its record says it sends; the server holds its policy at every lease.
   The server takes the peer's name from the key its peer service proved, never from what the sender says.
 - Forced-command logins: `lym farm entry` and `lym peer link` serve the command words of their session alone,

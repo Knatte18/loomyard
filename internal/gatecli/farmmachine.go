@@ -13,7 +13,9 @@ import (
 	"os"
 	"path/filepath"
 	"regexp"
+	"slices"
 
+	"github.com/Knatte18/loomyard/internal/lock"
 	"github.com/Knatte18/loomyard/internal/logger"
 	"github.com/Knatte18/loomyard/internal/lymcwd"
 	"github.com/Knatte18/loomyard/internal/lymdirs"
@@ -32,16 +34,63 @@ type farmMachine struct {
 	Packages map[string][]string `json:"packages"`
 }
 
-// farmMachineDirChars matches each character a farm machine's directory name replaces.
-var farmMachineDirChars = regexp.MustCompile(`[^A-Za-z0-9.-]`)
+// farmHostDirChars matches each character that an earlier build's directory name replaced in the SSH host.
+var farmHostDirChars = regexp.MustCompile(`[^A-Za-z0-9.-]`)
 
-// farmMachineDir returns the directory that holds what this machine keeps of the farm machine at target.
+// farmMachineDir returns the directory that holds what this machine keeps of the farm machine named name.
 // It sits under the per-user lym state directory stateDir.
-// Its name is the farm machine's SSH host and port, each character but a letter, a digit, a dot or a dash replaced,
-// so an IPv6 host still makes one plain directory name on every platform.
-func farmMachineDir(stateDir string, target sshdest.Endpoint) string {
-	name := farmMachineDirChars.ReplaceAllString(target.Host, "_") + "-" + target.Port
+// name is a machine name of the peer record, whose characters all stand in a file name.
+func farmMachineDir(stateDir, name string) string {
 	return filepath.Join(stateDir, lymdirs.FarmMachinesDirName, name)
+}
+
+// farmHostDirName returns the directory name an earlier build gave the farm machine at target: its SSH host and port.
+func farmHostDirName(target sshdest.Endpoint) string {
+	return farmHostDirChars.ReplaceAllString(target.Host, "_") + "-" + target.Port
+}
+
+// adoptFarmMachineDir moves what this machine keeps of peer under another name to peer's own directory under stateDir.
+// An earlier build named the directory by the SSH host and port, and a renamed machine left one under its old name.
+// So a throttle in force and the hubs already paired go on.
+// A directory of another peer of live stays where it is, and a move that fails is logged.
+// A directory whose throttle slot a run holds stays too.
+// It returns a directory that stays for that reason, and "" when none does.
+func adoptFarmMachineDir(stateDir string, peer farmcore.PeerEntry, live []farmcore.PeerEntry) (unmoved string) {
+	own := farmMachineDir(stateDir, peer.Name)
+	machines, err := listPairedFarmMachines(stateDir)
+	if err != nil {
+		logger.Warn("gate test: cannot look for an earlier record of the farm machine", "machine", peer.Name, "cause", err)
+		return ""
+	}
+	for _, machine := range machines {
+		ofLivePeer := slices.ContainsFunc(live, func(other farmcore.PeerEntry) bool { return farmMachineDir(stateDir, other.Name) == machine.dir })
+		if ofLivePeer || !machine.reachedAt(peer.Destination) {
+			continue
+		}
+		held, err := moveUnheldFarmMachineDir(machine.dir, own)
+		if err != nil && !errors.Is(err, fs.ErrNotExist) {
+			logger.Warn("gate test: could not move the farm machine's earlier directory to its machine name; way forward: remove that directory",
+				"machine", peer.Name, "directory", machine.dir, "cause", err)
+		}
+		if held {
+			unmoved = machine.dir
+		}
+	}
+	return unmoved
+}
+
+// moveUnheldFarmMachineDir renames the farm machine directory from to to while it holds the throttle slot of from.
+// It reports held, and leaves the directory in place, when another run holds that slot.
+func moveUnheldFarmMachineDir(from, to string) (held bool, err error) {
+	slot, acquired, err := lock.TryAcquireWriteLock(filepath.Join(from, lymdirs.FarmThrottleSlotLockName))
+	if err != nil {
+		return false, err
+	}
+	if !acquired {
+		return true, nil
+	}
+	err = os.Rename(from, to)
+	return false, errors.Join(err, slot.Release())
 }
 
 // readyHubForFarm makes the farm token of the hub of location when it holds none, and records the farm machines of live.
@@ -62,17 +111,21 @@ func readyHubForFarm(location *lymcwd.Location, live []farmcore.PeerEntry, stder
 // recordFarmMachines records under stateDir that the hub at hubPath reaches each peer of live that has a destination.
 // A record that already lists the hub at that destination is left unwritten.
 // A write drops each recorded hub whose path no longer exists, and one that fails is logged.
+// A peer whose earlier directory cannot move yet is recorded in that directory.
 func recordFarmMachines(stateDir, hubPath string, live []farmcore.PeerEntry) {
 	for _, peer := range live {
-		target, parsed := sshdest.Parse(peer.Destination)
-		if !parsed {
+		if _, parsed := sshdest.Parse(peer.Destination); !parsed {
 			continue
 		}
-		dir := farmMachineDir(stateDir, target)
+		dir := farmMachineDir(stateDir, peer.Name)
 		path := filepath.Join(dir, lymdirs.FarmMachineRecordName)
 		record, _, err := state.ReadJSON[farmMachine](path, path+".lock")
 		if _, listed := record.Packages[hubPath]; err == nil && listed && record.SSH == peer.Destination {
 			continue
+		}
+		// A record written under the new name while the earlier directory stays would make every later move onto it fail.
+		if unmoved := adoptFarmMachineDir(stateDir, peer, live); unmoved != "" {
+			dir = unmoved
 		}
 		err = updateFarmMachine(dir, func(machine *farmMachine) {
 			for hub := range machine.Packages {
@@ -84,7 +137,7 @@ func recordFarmMachines(stateDir, hubPath string, live []farmcore.PeerEntry) {
 			machine.Packages[hubPath] = []string{}
 		})
 		if err != nil {
-			logger.Warn("gate test: could not record the farm machine", "destination", peer.Destination, "cause", err)
+			logger.Warn("gate test: could not record the farm machine", "machine", peer.Name, "destination", peer.Destination, "cause", err)
 		}
 	}
 }

@@ -84,7 +84,7 @@
 //
 // ChooseMachine, a pure function, picks the machine a tier run waits on.
 // That is this machine's pool or a connected peer's farm slots.
-// It weighs every candidate peer in gate.farm.peers order, and farmcore's pick decides among the finishes.
+// It weighs every candidate peer in the order of their machine names, and farmcore's pick decides among the finishes.
 // A run whose language row this machine keeps off weighs the peers alone.
 // Each machine's expected finish is its expected wait plus the run's expected run time there.
 // The run time is the median wall time of the host's latest runs to a verdict of the tier and gate key.
@@ -104,7 +104,7 @@
 // There a hold for a trim or an update keeps every slot until the last holder's expected end.
 // The run waits on the earlier finish, the farm on a tie.
 // A run that already waits moves only when another machine's finish is earlier by at least a tenth.
-// A later peer takes a run from an earlier one only by the same tenth, so a tie inside it goes by gate.farm.peers order.
+// A later peer takes a run from an earlier one only by the same tenth, so a tie inside it goes by machine name.
 // A farm-first run goes to the first peer whose report shows free slots enough for it, whatever the finishes.
 // A hold, or a request of its priority or above queued ahead, leaves it to wait on the earlier finish too.
 // A run pinned to a machine waits there whatever the finishes.
@@ -132,20 +132,18 @@
 //
 // The hub-wide `gate` config module lives at `<BoardDir>/_lym/config/gate.yaml`, seeded from template.yaml by reconcile.
 // These keys take a machine-local override:
-// `gate.slots`, `gate.tier_parallel`, `gate.farm.listen`, `gate.farm.ssh` and `gate.farm.transport`.
-// So do `gate.farm.tier_parallel` and `gate.farm.peers`.
+// `gate.slots`, `gate.tier_parallel` and `gate.farm.tier_parallel`.
 // The override's file is `<BoardDir>/.lym/config/gate.machine.yaml`.
 // The override is never reconciled and is read at every acquire; every other key stays hub-file only.
 // The machine override of `gate.tier_parallel` is a sibling map and not a path under `gate.tiers`.
 // An open map is one unit in the layer merge, so a partial `gate.tiers` layer would replace all of the hub's tiers.
 // A standalone worktree has no machine layer and sets the key in its own file.
-// `gate.farm.enabled` is a guard key, false in the template, that lets the hub send tier runs to a farm.
-// `gate.farm.listen` decides nothing and is empty in the template.
-// LoadConfig refuses a non-empty one that is no host:port with a port from 1 to 65535,
-// and its way forward unsets the key.
-// `gate.farm.ssh` decides nothing and is empty in the template.
-// `gate.farm.transport` decides nothing and is `direct` in the template.
-// LoadConfig refuses any value but `direct` and `ssh`.
+// `gate.farm.enabled` is a guard key, false in the template.
+// It alone decides whether the hub's code may leave the machine.
+// True lets the hub send tier runs to every farm that takes this machine's runs.
+// `gate.farm.listen`, `gate.farm.ssh`, `gate.farm.transport` and `gate.farm.peers` are retired, and no loader reads them.
+// The files keep them for a machine on an older build, so no move table entry drops them,
+// and a load warns of each, naming the unset for the layer that holds it.
 // `gate.farm.packages` is a guard key naming the OS packages a tier run needs on the farm.
 // It is `[gcc, git, tmux, jq]` in the template.
 // The farm machine installs them in its distribution.
@@ -164,10 +162,6 @@
 // No reconcile touches a machine file, so one that still holds it loads.
 // LoadConfig then warns once a process, naming the unset that removes it, and returns the count as RetiredFarmSlots.
 // A join on a machine with no pool of its own takes that count, the one the farm ran on before.
-// `gate.farm.peers` lists the peer machine names the hub's code may go to, in preference order, empty in the template.
-// A machine skips its own name, so one list serves every machine of the hub.
-// LoadConfig refuses an entry that is empty, holds a space or control character, or is listed twice,
-// and an empty list means the key is unset.
 // `gate.format` is true in the template.
 // False turns off a run's format step and the formatting of the files a card gate's cold fixer left.
 // The step formats and commits the source files a branch changed.

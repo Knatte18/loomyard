@@ -100,6 +100,8 @@ const (
 // Categories classifies the template by dotted path: an entry covers its own path and every path under it.
 // RetiredKeys maps each dotted key the module has retired to the category it held as a template key;
 // they stay out of Categories and OpenMaps, and the local and machine layers admit or refuse them by that category.
+// KeptRetiredKeys are the retired keys a file keeps for a machine that still runs an older build:
+// a load warns of each with the unset that removes it, and never with a reconcile.
 // RetiredWayForward maps a retired dotted key to the text telling the operator where the key is set instead;
 // the local layer's refusal of that key ends with that text as the way forward.
 // HubOnlyWayForward maps a top-level key that a task's run settings may not carry.
@@ -126,6 +128,7 @@ type Spec struct {
 	JSONEntries       bool
 	Categories        map[string]Category
 	RetiredKeys       map[string]Category
+	KeptRetiredKeys   []string
 	RetiredWayForward map[string]string
 	HubOnlyWayForward map[string]string
 	MovedKeys         map[string]string

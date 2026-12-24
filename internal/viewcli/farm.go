@@ -5,7 +5,6 @@ package viewcli
 
 import (
 	"fmt"
-	"net"
 	"path/filepath"
 	"slices"
 	"strings"
@@ -104,7 +103,7 @@ func readFarm(prime *lymcwd.Location, stateDir string) (hubview.FarmFacts, error
 	now := time.Now()
 	for _, machine := range machines {
 		row := hubview.FarmMachineRow{
-			Name: machine.Name, SSHAddress: net.JoinHostPort(machine.SSHHost, machine.SSHPort),
+			Name: machine.Name, SSHAddress: machine.SSHAddress,
 			Paired: machine.PairedWithHub, RecordCause: machine.RecordCause,
 		}
 		if machine.PairedWithHub {

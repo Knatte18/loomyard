@@ -1,5 +1,5 @@
 // route.go decides where a tier run that may leave this machine goes among this machine and the hub's connected peers.
-// It holds the keep-off of a language row, the route a run takes from the standing of each listed peer,
+// It holds the keep-off of a language row, the route a run takes from the standing of each live peer,
 // and the pick among the candidates' expected finishes.
 
 package farmcore
@@ -18,7 +18,7 @@ func KeptOff(entries []string, row string) bool {
 	return slices.Contains(entries, KeepOffAll) || slices.Contains(entries, row)
 }
 
-// PeerStanding is one listed peer of the hub as the listener last recorded it.
+// PeerStanding is one live peer of the hub as the listener last recorded it.
 // At most one of Up, Expected and Refused is set; a peer with none set is down.
 type PeerStanding struct {
 	// Name is the peer's machine name.
@@ -45,7 +45,7 @@ type RouteFacts struct {
 	// KeptOff says this machine keeps the hub's language row off itself.
 	KeptOff bool
 	// FarmAsked says the call's host is farm, so the run waits for a peer whatever the finishes.
-	// A release gate run is the exception while every listed peer lacks only the release of this machine's own lym.
+	// A release gate run is the exception while every live peer lacks only the release of this machine's own lym.
 	FarmAsked bool
 	// FarmFirst says the call's host is farm-first, so the run waits for a peer within FarmFirstWait.
 	FarmFirst bool
@@ -53,7 +53,7 @@ type RouteFacts struct {
 	ReleaseGate bool
 	// Waited is how long the run has already waited for a peer.
 	Waited time.Duration
-	// Peers are the hub's live peers in gate.farm.peers order.
+	// Peers are the hub's live peers in the order of their names.
 	Peers []PeerStanding
 }
 
@@ -87,18 +87,18 @@ const (
 type RouteDecision struct {
 	// Route is the way the run goes.
 	Route Route
-	// Candidates are the peers weighed for the run, in gate.farm.peers order.
+	// Candidates are the peers weighed for the run, in the order of their names.
 	Candidates []string
 	// LocalCandidate says this machine is weighed beside the candidate peers.
 	LocalCandidate bool
-	// Unable are the listed peers that cannot take the run, in order, which a failure names.
+	// Unable are the live peers that cannot take the run, in order, which a failure names.
 	Unable []string
 }
 
-// DecideRoute returns the way a tier run goes among this machine and the hub's listed peers.
+// DecideRoute returns the way a tier run goes among this machine and the hub's live peers.
 // The candidates are the peers that are up and have not failed the run.
 // This machine is a candidate unless the hub's row is kept off it or the call's host is farm.
-// A farm-host release gate run has it as a candidate while every listed peer refuses only for lack of the release:
+// A farm-host release gate run has it as a candidate while every live peer refuses only for lack of the release:
 // that release is signed once the run passes, so no peer could take the run before it.
 // Nor is it while a peer that failed the run leaves another candidate, so the next peer is tried before this machine.
 // A run with no local candidate and no peer to weigh waits while a peer is expected to connect.
@@ -145,7 +145,7 @@ func DecideRoute(facts RouteFacts) RouteDecision {
 	return decision
 }
 
-// awaitsOnlyTheRelease reports whether facts are of a release gate run that every listed peer refuses.
+// awaitsOnlyTheRelease reports whether facts are of a release gate run that every live peer refuses.
 // Each must refuse only for lack of the release the run precedes.
 func awaitsOnlyTheRelease(facts RouteFacts) bool {
 	return facts.ReleaseGate && len(facts.Peers) > 0 && !slices.ContainsFunc(facts.Peers, func(peer PeerStanding) bool {
@@ -155,7 +155,7 @@ func awaitsOnlyTheRelease(facts RouteFacts) bool {
 
 // MoveMargin is the share of the current candidate's finish that another's must undercut to take the run from it.
 // It keeps a waiter from flapping between two queues of near-equal finish.
-// It also keeps a later peer in gate.farm.peers from taking a run from an earlier one of near-equal finish.
+// It also keeps a peer later by name from taking a run from an earlier one of near-equal finish.
 const MoveMargin = 0.10
 
 // Finish is one candidate peer's expected finish of a tier run.
@@ -173,7 +173,7 @@ type PickFacts struct {
 	// Local says this machine is a candidate, and LocalFinish is the run's expected finish here.
 	Local       bool
 	LocalFinish time.Duration
-	// Peers are the candidate peers in gate.farm.peers order.
+	// Peers are the candidate peers in the order of their names.
 	Peers []Finish
 	// WaitingHere says the run already waits on this machine.
 	WaitingHere bool

@@ -16,19 +16,16 @@ func HubFactSets() map[string][]peerservice.Hub {
 		"one": {
 			{
 				Origin:   "https://example.invalid/one.git",
-				Peers:    []string{"alpha", "beta"},
 				Packages: []string{"git", "libssl-dev", "libunwind8", "libicu-dev"},
 			},
 		},
 		"two": {
 			{
 				Origin:   "https://example.invalid/first.git",
-				Peers:    []string{"alpha"},
 				Packages: []string{"git"},
 			},
 			{
 				Origin:   "https://example.invalid/second.git",
-				Peers:    []string{"beta"},
 				Packages: []string{"jq"},
 			},
 		},

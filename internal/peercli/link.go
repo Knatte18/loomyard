@@ -31,8 +31,6 @@ type linkedHub struct {
 	Prime *lymcwd.Location
 	// Enabled is gate.farm.enabled.
 	Enabled bool
-	// Peers is gate.farm.peers.
-	Peers []string
 	// Scoper is gate.scoper, the hub's row of the language table.
 	Scoper string
 	// Paired says the hub holds a farm token.
@@ -81,7 +79,7 @@ func liveHubs() ([]linkedHub, error) {
 			logger.Warn("peer: a hub's origin does not read", "hub", entry.HubPath, "err", err)
 		}
 		hubs = append(hubs, linkedHub{
-			Shortname: entry.Shortname, Prime: prime, Enabled: config.Farm.Enabled, Peers: config.Farm.Peers, Scoper: config.Scoper,
+			Shortname: entry.Shortname, Prime: prime, Enabled: config.Farm.Enabled, Scoper: config.Scoper,
 			Paired: gatecli.FarmPaired(prime), FarmLanguage: config.Language().Gate.FarmLanguage != "",
 			Origin: peerengine.StripOriginCredentials(origin), Packages: config.OfferPackages(), Slots: config.Slots,
 			RetiredFarmSlots: config.RetiredFarmSlots,

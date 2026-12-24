@@ -57,7 +57,7 @@
 // What a machine says of itself on a link is an Offer.
 // It holds the machine's name, its public key for that peer and its SSH destination.
 // It also holds the release key it trusts and its serving mode.
-// Its last parts are the machine's hubs that admit the peer and its role halves toward the peer.
+// Its last parts are the machine's hubs whose farm is on and its role halves toward the peer.
 // A machine that trusts no release key names none.
 // A machine that cannot name its host, as a WSL distribution cannot, names no destination.
 // It names its login user and port in its place.

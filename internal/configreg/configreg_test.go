@@ -64,7 +64,7 @@ func TestLookup_GateCarriesTheOwnScopeReinterpretationAfterTheRetiredCopiesOne(t
 	for _, change := range module.Reinterpretations {
 		ids = append(ids, change.ID)
 	}
-	want := []string{gateslot.RetiredCopiesReinterpretationID, gateslot.OwnScopeReinterpretationID, gateslot.RiskProfileSettingsReinterpretationID, gateslot.FarmTierParallelPerFarmReinterpretationID, gateslot.DiffOnlyNarrowingReinterpretationID, gateslot.RustCratesNarrowingReinterpretationID, gateslot.BurlerFixCommentsLintReinterpretationID}
+	want := []string{gateslot.RetiredCopiesReinterpretationID, gateslot.OwnScopeReinterpretationID, gateslot.RiskProfileSettingsReinterpretationID, gateslot.FarmTierParallelPerFarmReinterpretationID, gateslot.DiffOnlyNarrowingReinterpretationID, gateslot.RustCratesNarrowingReinterpretationID, gateslot.BurlerFixCommentsLintReinterpretationID, gateslot.FarmEnabledEveryFarmReinterpretationID}
 	if !slices.Equal(ids, want) {
 		t.Errorf("Lookup(gate).Reinterpretations IDs = %q; want %q", ids, want)
 	}
@@ -292,7 +292,7 @@ func TestModules_EveryTemplateKeyClassified(t *testing.T) {
 				wantMachineKeys = []string{"dobby_memory_max_mib", "hub_max_runs"}
 			}
 			if m.Name == "gate" {
-				wantMachineKeys = []string{"farm.listen", "farm.peers", "farm.ssh", "farm.tier_parallel", "farm.transport", "slots", "tier_parallel"}
+				wantMachineKeys = []string{"farm.tier_parallel", "slots", "tier_parallel"}
 			}
 			if m.Name == "desktop" {
 				wantMachineKeys = []string{"buttons", "window_command", "window_placement", "window_wait_ms"}

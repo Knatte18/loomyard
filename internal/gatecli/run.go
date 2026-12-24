@@ -196,7 +196,7 @@ func runTest(ctx context.Context, out io.Writer, request testRequest) int {
 	var peer farmcore.PeerChoice
 	var keptOff []string
 	if inHub && plainRoot == "" && cfg.Farm.Enabled {
-		peer = choosePeerFarm(cfg)
+		peer = choosePeerFarm()
 		keptOff = keptOffEntries(cfg)
 		// The token comes before the listener's start below, so this call already goes on as paired.
 		if peer.Bar == farmcore.PeerChosen {

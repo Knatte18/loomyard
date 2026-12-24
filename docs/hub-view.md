@@ -227,7 +227,7 @@ and up otherwise.
 While `gate.farm.enabled` is on, an idle farm says the next `lym gate test` starts its listener,
 and a down farm shows why, with the way forward.
 The slots and holders it shows are those of this hub's peer: the slots it can take now and the runs of its own that hold them.
-It lists every farm machine of this machine by the name `lym gate farm throttle status` lists.
+It lists every farm machine of this machine by its machine name.
 A machine not paired with the hub shows how the hub becomes paired with it,
 and one whose record does not read shows why.
 A run of another hub's worktree, holding or waiting, shows without its name.

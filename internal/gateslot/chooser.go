@@ -61,7 +61,7 @@ type Placement struct {
 	Host string
 	// Local is this machine's pool as it stands now.
 	Local LocalQueue
-	// Farms are the candidate peers' farm queues as their last reports gave them, in gate.farm.peers order.
+	// Farms are the candidate peers' farm queues as their last reports gave them, in the order of their machine names.
 	// It is empty when no peer is a candidate for the run.
 	Farms []FarmQueue
 	// Waiting is the machine the run already waits on, MachineNone before it waits anywhere.
@@ -233,7 +233,7 @@ func (p Placement) Record(choice Choice) ChoiceRecord {
 // It weighs this machine, unless it is barred, beside every candidate peer, and farmcore.PickMachine decides.
 // A run that already waits on one machine moves only when another's finish is earlier by at least a tenth of its own.
 // A later peer takes the run from an earlier one only by the same tenth.
-// So a tie inside it goes by gate.farm.peers order.
+// So a tie inside it goes by machine name.
 // A run with no farm candidate waits locally.
 // A farm-first run goes to the first peer with free slots for it, whatever the finishes.
 // That peer's report shows as many free slots as the run asks for, no hold,

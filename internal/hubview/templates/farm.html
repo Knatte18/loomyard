@@ -55,7 +55,7 @@
 {{- end}}
 {{- end}}</li>
 {{- else}}
-<li><b>{{.Name}}</b>{{with .Cause}} <span class="cause">{{.}}</span>{{else}} at {{.SSHAddress}} not paired with this hub; way forward: the hub's next <code>lym gate test</code> with a chosen peer records the farm machine{{end}}</li>
+<li><b>{{.Name}}</b>{{with .Cause}} <span class="cause">{{.}}</span>{{else}}{{with .SSHAddress}} at {{.}}{{end}} not paired with this hub; way forward: the hub's next <code>lym gate test</code> with a chosen peer records the farm machine{{end}}</li>
 {{- end}}
 {{- end}}
 </ul>

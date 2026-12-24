@@ -5,6 +5,7 @@
 // It also flags the risk paths and gate.tiers.<tier>.diff_only tiers whose narrowing of a gate key of scope all grew.
 // It also flags the tiers of a hub under the rust scoper, which began to narrow to the crates a change reaches.
 // It also carries the file across the code-burler-fix key's gain of the comments lint.
+// It also flags a farm.enabled that is or may resolve to true, since true sends the hub's code to every serving farm.
 
 package gateslot
 
@@ -311,6 +312,43 @@ func FlagFarmTierParallelPerTier(existing []byte, _ []configengine.HubWorktree) 
 			keyName(FarmTierParallelKey+"."+name), entry.Value, name, keyName(FarmTierParallelKey+".<farm machine>."+name)))
 	}
 	return existing, nil, flagged, nil
+}
+
+// FarmEnabledEveryFarmReinterpretationID names the change that made gate.farm.enabled the hub's one farm switch.
+const FarmEnabledEveryFarmReinterpretationID = "gate-farm-enabled-names-every-farm"
+
+// FlagFarmEnabledEveryFarm flags a gate.farm.enabled of a hub gate.yaml that is true, or that may resolve to true.
+// The key used to send runs only to the machines another key listed.
+// It now lets the hub's code go to every farm that serves this machine.
+// A value that is no bool, such as an environment marker, may resolve to true, and its flagged line quotes it.
+// The file is never rewritten, and the flagged line names the set that stops it.
+// A file whose value is false or null, or that holds none, is returned unchanged with nothing flagged.
+// The worktrees argument is unused, as the rewrite judges the file alone.
+func FlagFarmEnabledEveryFarm(existing []byte, _ []configengine.HubWorktree) (rewritten []byte, rewrote, flagged []string, err error) {
+	var file struct {
+		Farm yaml.Node `yaml:"farm"`
+	}
+	if err := yaml.Unmarshal(existing, &file); err != nil {
+		return nil, nil, nil, fmt.Errorf("parse the gate config: %w", err)
+	}
+	var farm struct {
+		Enabled yaml.Node `yaml:"enabled"`
+	}
+	if file.Farm.Kind != yaml.MappingNode || file.Farm.Decode(&farm) != nil || farm.Enabled.Kind == 0 || farm.Enabled.Tag == "!!null" {
+		return existing, nil, nil, nil
+	}
+	found := "is true and now decides alone: the hub's code may"
+	var enabled bool
+	switch {
+	case farm.Enabled.Decode(&enabled) != nil:
+		found = fmt.Sprintf("holds %q and now decides alone: when it resolves to true the hub's code may", farm.Enabled.Value)
+	case !enabled:
+		return existing, nil, nil, nil
+	}
+	return existing, nil, []string{fmt.Sprintf(
+		"%s %s go to every farm that serves this machine, whatever %s lists; "+
+			"way forward: to stop it, run `lym config %s --set %s=false` from the prime",
+		FarmEnabledKeyName(), found, keyName(retiredFarmPeersKey), configModule, FarmEnabledKey)}, nil
 }
 
 // DiffOnlyNarrowingReinterpretationID names a change to what moves a gate.tiers.<tier>.diff_only tier.

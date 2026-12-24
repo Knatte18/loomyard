@@ -344,8 +344,8 @@ with the same name.
 
 Example:
   lym machine name
-  lym machine name osl46
-  lym machine name --forget-former osl-1046`,
+  lym machine name laptop
+  lym machine name --forget-former old-laptop`,
 		Args: cobra.MaximumNArgs(1),
 		RunE: func(cmd *cobra.Command, args []string) error {
 			if clihelp.ShouldAbort(cmd.Context()) {
@@ -419,7 +419,7 @@ printed on machine. It replaces an earlier pin and forgets the refused release.
 trust --clear removes the pin.
 
 Example:
-  lym machine release trust osl46 <public-key>
+  lym machine release trust laptop <public-key>
   lym machine release trust --clear`,
 		Args: cobra.MaximumNArgs(2),
 		RunE: func(cmd *cobra.Command, args []string) error {

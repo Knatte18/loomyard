@@ -77,7 +77,7 @@
 // While a row is kept off, `list` also names each live hub of that row whose runs stay here.
 // It names them under `keep_off_does_not_move`.
 // Such a hub has no farm to send a run to.
-// Its farm is off, it has no farm token or no farm language, or no linked, live peer is listed for it.
+// Its farm is off, it has no farm token or no farm language, or no linked peer runs tier runs for this machine.
 // Each line names the one cause that holds, with its way forward.
 // It names each beam of another hub of that row whose `beam.gate_host` is local.
 // It names that hub's root too when the root's `beam.gate_host` is local, and the `localBeams` seam reads them.

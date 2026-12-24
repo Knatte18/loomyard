@@ -11,7 +11,6 @@ import (
 	"time"
 
 	"github.com/Knatte18/loomyard/internal/fabriclayout"
-	"github.com/Knatte18/loomyard/internal/gateslot"
 	"github.com/Knatte18/loomyard/internal/lock"
 	"github.com/Knatte18/loomyard/internal/logger"
 	"github.com/Knatte18/loomyard/internal/lymcwd"
@@ -70,11 +69,7 @@ func farmListenerStartLockPath(location *lymcwd.Location) (string, error) {
 // The started listener must be bound within bound.
 func startFarmListenerUnderStartLock(location *lymcwd.Location, bound time.Duration) error {
 	paths := farmPaths(location)
-	cfg, err := gateslot.LoadConfig(configDirs(location, true))
-	if err != nil {
-		return err
-	}
-	peer := choosePeerFarm(cfg)
+	peer := choosePeerFarm()
 	record, live, err := readListener(paths)
 	if err != nil {
 		return err

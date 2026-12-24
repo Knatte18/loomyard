@@ -71,9 +71,9 @@ type FarmPeerRow struct {
 
 // FarmMachineRow is one farm machine paired with this machine, as a hub's farm panel lists it.
 type FarmMachineRow struct {
-	// Name is the farm machine's host and SSH port, joined by a dash.
+	// Name is the farm machine's machine name.
 	Name string
-	// SSHAddress is the host and port of the machine's SSH destination.
+	// SSHAddress is the host and port of the machine's SSH destination, empty when its record names none.
 	SSHAddress string
 	// Paired reports that the machine is paired with the hub.
 	Paired bool
@@ -260,21 +260,10 @@ func readFarmState(hub Hub) (state, down string, queue *farmQueue, err error) {
 }
 
 // connectedRow returns the index of the machine of machines that the connected farm named host is, or -1.
-// Only a machine paired with the hub is a candidate.
-// A hub with one paired machine connects to that one, and any other farm is matched by its host name.
+// Only a machine paired with the hub is a candidate, and the farm is matched by its machine name.
 func connectedRow(machines []FarmMachineRow, host string) int {
-	var paired []int
-	for at, machine := range machines {
-		if machine.Paired {
-			paired = append(paired, at)
-		}
-	}
-	if len(paired) == 1 {
-		return paired[0]
-	}
 	return slices.IndexFunc(machines, func(machine FarmMachineRow) bool {
-		at := strings.LastIndex(machine.Name, "-")
-		return machine.Paired && at >= 0 && strings.EqualFold(machine.Name[:at], host)
+		return machine.Paired && strings.EqualFold(machine.Name, host)
 	})
 }
 

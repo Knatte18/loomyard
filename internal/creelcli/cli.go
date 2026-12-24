@@ -368,7 +368,7 @@ A receiver may be a strand of another hub, by its full name from lym creel
 hubs; --interrupt is refused. The daemon delivers such a post, so --wait-reply
 may wait up to an hour, and an undeliverable one returns with a CREEL notice.
 
-A receiver may be an orch of another machine, as osl-1046::ly:orch; the hub's
+A receiver may be an orch of another machine, as laptop::ly:orch; the hub's
 orch or a beam's orch posts to one, over a peer link that carries mail to that
 machine without Slack, and otherwise with its slack button on and Slack set up.
 --interrupt is refused.

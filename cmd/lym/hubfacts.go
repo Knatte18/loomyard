@@ -63,7 +63,6 @@ func (r hubFactsReader) Hubs() ([]peerservice.Hub, error) {
 		listener := farmlisten.NewPaths(fabriclayout.HubScratchDir(entry.HubPath))
 		hubs = append(hubs, peerservice.Hub{
 			Origin:   peerengine.StripOriginCredentials(origin),
-			Peers:    config.Farm.Peers,
 			Packages: config.OfferPackages(),
 			Name:     entry.Shortname,
 			Row:      config.Scoper,

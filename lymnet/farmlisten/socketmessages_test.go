@@ -76,7 +76,7 @@ func TestSocketMessages(t *testing.T) {
 		},
 		{
 			"ALineThatIsNoJSONIsClosed",
-			[]byte("set gate.farm.listen 0.0.0.0:1\n"),
+			[]byte("set gate.farm.enabled true\n"),
 			nil,
 		},
 	}

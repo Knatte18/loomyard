@@ -98,7 +98,8 @@ func blockedRefusal(policy peerengine.Policy, machine, peer string) string {
 
 // unnamedHubWayForward returns the step on peer that names a hub to machine.
 func unnamedHubWayForward(machine, peer string) string {
-	return fmt.Sprintf("way forward: on %s, gate.farm.peers of that hub must list %s, then run the same command again", peer, machine)
+	return fmt.Sprintf("way forward: on %s, gate.farm.enabled of that hub must be true and `lym peer list` must show an open link to %s, "+
+		"since %s names its hubs over that link; then run the same command again", peer, machine, peer)
 }
 
 // admit reads the policy and decides whether this connection's pairing may take a lease now.

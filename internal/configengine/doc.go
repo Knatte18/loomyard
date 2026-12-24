@@ -79,6 +79,8 @@
 // `RetiredWayForward` and `HubOnlyWayForward` texts end the matching refusal.
 // In a default or worktree layer a retired key is an unknown key:
 // only `lym config reconcile --apply` or [Unset] removes it.
+// A key in `KeptRetiredKeys` stays in the files for a machine on an older build that still reads it.
+// A load warns of each such key in a default, worktree or machine file, naming the unset that removes it from that layer.
 //
 // A hub worktree's tracked file lands with its task.
 // [ValidateWorktree] refuses there a key classified [CategoryExecutable] or [CategorySourcedFile].

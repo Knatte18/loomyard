@@ -1,36 +1,44 @@
 # Setting up a gate farm
 
 A gate farm is a second machine that runs the hub's gate tier runs.
-This page is the one-time setup of a farm that is a Windows machine running WSL2 with an Ubuntu distribution.
-The farm server is `lym` itself, as `lym farm serve`, and runs inside that distribution as the unprivileged farm user `lymfarm`.
-The operator runs two root steps on the farm machine, both written by the farm machine's own `lym`:
-the Windows script `lym-farm-setup.cmd`, from Windows, and then the peer setup script, see Peers below, inside the distribution.
-`lym peer start`, run in the distribution, writes both and prints the command that runs each.
-The farm machine's own peer service does the rest: it starts the farm server, keeps it running and updates it.
-No other machine logs in to the farm machine for that.
-The peer services of the two machines carry the farm's connection to the hub's listener, see How a run reaches the farm below.
-
-Nothing of the farm runs as root after the setup.
-Root in a WSL2 distribution can mount any Windows drive and turn interop back on, so root there reaches the Windows host's files.
-So every step of the farm that needs root runs on the farm machine, from the operator's two setup scripts.
+It is a Linux machine on the operator's tailnet, one reached over SSH, or a Windows machine running WSL2 with Ubuntu.
+The farm server is `lym` itself, as `lym farm serve`.
+The farm machine's own peer service starts it, keeps it running and updates it, and no other machine logs in there for that.
 
 ## Setting up
 
-1. On the farm machine, in the distribution, run `lym peer join --farm-for all` and the root steps it prints, see below.
-2. On the hub's machine, run `lym peer join --send`, see Peers below.
-3. On the hub's machine, from a worktree of the hub, turn the farm on and name the farm machine:
+Each machine opts in once, from a shell outside any lym session, and each hub then has one switch.
+
+1. On the farm machine, run `lym peer join --farm-for all`.
+   - A Linux machine, on the tailnet or not, serves as the operator's own user:
+     first give it what Serving peers as your own user below lists.
+   - On Windows, run it in the WSL distribution, with the root steps it prints, see A WSL farm below.
+2. On the hub's machine, opt in and link the two:
+   - with both on the tailnet, a WSL farm's Windows host included, run `lym peer join --send`, and they find each other;
+   - with SSH alone between them, run `lym peer join --send --ssh <destination>`, see Linking over SSH below.
+     When only the farm machine can log in to the other, run `lym peer join --send` on the hub's machine
+     and then `lym peer join --ssh <destination>` on the farm machine.
+3. On the hub's machine, from a worktree of the hub, turn the farm on:
 
 ```
 lym config gate --set farm.enabled=true
-lym config gate --set 'farm.peers=["<farm machine>"]'
 ```
 
-The hub's next gate call then makes the hub's farm token and starts the hub's listener.
+The hub's code may then go to every linked machine that runs tier runs for this one.
+The hub's next gate call makes the hub's farm token and starts the hub's listener.
 A second hub on the same machine needs step 3 alone.
+`lym peer list` shows whether runs may go to the farm machine, with the way forward when they may not.
 
 A gate call whose worktree's toolchain of the hub's farm language cannot be read names what the worktree lacks and the way forward:
 a program on `PATH`, or, for a Python hub's `.venv`, the `gate.build` command that makes it.
 It does so on an `auto` call as on a `farm` one.
+
+### A WSL farm
+
+In a WSL distribution the farm server runs as the unprivileged farm user `lymfarm`, and nothing of the farm runs as root after the setup.
+Root there can mount any Windows drive and so reaches the Windows host's files.
+The operator runs the two root steps on the farm machine:
+the Windows script `lym-farm-setup.cmd`, from Windows, and then the peer setup script, see Peers below, inside the distribution.
 
 Run `lym peer start` in the distribution, optionally with `--ssh-port <port>`, which sets the SSH port the machine names to its peers.
 It refuses, and writes nothing, until `lym peer join` there has opted the machine in, see Peers below.
@@ -85,11 +93,6 @@ Should the farm not answer after a reboot, read that log.
 A Windows farm that reboots to the sign-in screen serves nothing until the operator signs in.
 Whether the task sets the port proxy with no prompt is unobserved:
 where it cannot, a hub's farm call finds the farm unreachable that boot until the operator runs `lym-farm-setup.cmd` again as administrator.
-On a Linux machine with systemd, `lym peer start` writes and enables a user unit for the peer service
-and, in own-user mode with a farm role, one for the farm server,
-and enables lingering for the operator's user, so both come back at boot with no login.
-A machine where lingering is refused names `loginctl enable-linger <user>` as a root step, once.
-The peer service starts a farm user's server once it runs.
 A machine whose disk asks for a PIN at boot still needs someone at its keyboard to enter it before the task starts.
 The scripts never hold the farm token, so they may be copied over any channel.
 
@@ -102,6 +105,11 @@ On a farm-user machine it logs in to the farm user over the machine's own loopba
 No other machine's key reaches the farm user, and the key works from a loopback address only.
 A step that fails is tried again after a wait that grows from a minute to fifteen, and at once after `lym peer start`.
 One server serves every peer.
+On a Linux machine with systemd, `lym peer start` writes and enables a user unit for the peer service
+and, in own-user mode with a farm role, one for the farm server,
+and enables lingering for the operator's user, so both come back at boot with no login.
+A machine where lingering is refused names `loginctl enable-linger <user>` as a root step, once.
+The peer service starts a farm user's server once it runs.
 A farm user's server writes the output of its starts to `/var/lib/lymfarm/start.log`.
 
 The farm user cannot install a package, since that needs root.
@@ -111,9 +119,7 @@ and `lym peer start` and `lym peer list` there name the peer setup script while 
 ## Peers
 
 A hub's tier runs leave its machine only for a peer: a machine linked with this one after both were opted in.
-`gate.farm.enabled` stays the hub's switch, and `gate.farm.peers` lists the peer machine names the hub's code may go to, in preference order.
-It takes a machine override, and a machine skips its own name, so one list serves every machine of the hub.
-`gate.farm.ssh` decides nothing.
+`gate.farm.enabled` is the hub's one switch, and the machines' roles decide where its runs may go.
 
 The operator opts a machine in from a shell outside any lym session.
 `lym peer join` runs once on each machine: it opts the machine in, records its role,
@@ -203,7 +209,7 @@ A peer a relay introduces is added for the key its connection proved, see Relayi
 A name stays with the key it was first proved with, and a peer that proves its key keeps its entry under a new name.
 A machine holds at most 64 peers.
 Over the link each side says what it is: how it serves, the SSH destination it takes logins at, its role halves,
-and each hub that admits the other, with the OS packages that hub needs.
+and each of its hubs with the farm on, with the OS packages that hub needs.
 A join, a block, a forget, a keep-off and a change of role need no root step of their own,
 and the packages the link carries go into the peer setup script, which the operator runs again only as the root steps below say.
 
@@ -271,7 +277,7 @@ A hub also has its farm token, which proves the hub's listener and the farm's se
 A link limits what the peer may run here to the hubs it names, by origin repository.
 `lym peer join --slots` sets this machine's pool of run slots, which every peer's runs share.
 While no pool is set, a join takes this machine's slot capacity:
-the retired `gate.farm.slots` a machine file still sets,
+the farm slot count an earlier build's machine file still sets,
 or else the largest `gate.slots` of the machine's live hubs,
 or the count that suits its hardware threads, two per 16 and at least one, while it has no live hub.
 `lym peer slots` changes the pool alone, see Parallel settings on the farm below.
@@ -293,12 +299,12 @@ and only for a hub origin it accepts from that sender.
 The sender is the machine whose key the link proved, whatever name it gives itself.
 The server reads the policy at every lease and on a recheck, so a blocked or forgotten peer gets no new lease.
 The hub's listener holds the farm server of every live peer, the chosen peer first, and drains once the live peers change.
-A linked peer that runs tier runs for this machine is live when `gate.farm.peers` names it.
+Every linked peer that runs tier runs for this machine is live.
 A gate call weighs this machine and every connected live peer for each tier run.
-A tie inside the move margin goes by the order of `gate.farm.peers`.
+A tie between peers inside the move margin goes by the order of their machine names.
 
 `lym peer keep-off <row>|all` keeps a language row, or every row, off this machine, and `--remove` lifts it.
-It covers this machine's own hubs and its peers' alike: a hub of that row sends its runs to a listed peer alone,
+It covers this machine's own hubs and its peers' alike: a hub of that row sends its runs to its live peers alone,
 and this machine's farm server takes no lease of a peer's hub of the row.
 Such a hub's runs have no fallback here: they wait for a connected peer and fail, naming each peer's cause and the way forward, when none can take them.
 A tier a bar keeps here, `beam.gate_host: local`, and a hub with the farm off or no peer still run here, which `lym peer list` names.
@@ -336,8 +342,7 @@ In WSL, a distribution with neither a farm user nor a recorded mode records no m
 a join with `--send` alone works there, and its peer service starts.
 `lym peer join --own-user` records an own-user machine, which then serves as that user, see Serving peers as your own user below.
 
-While the machine has not joined or may not send, or `gate.farm.peers` is unset,
-or the hub's peers are not linked, or none of the linked ones is live,
+While the machine has not joined or may not send, or no linked peer runs tier runs for it,
 a tier run stays on this machine, and its line names the cause and the operator's way forward.
 A hub whose prime has no origin remote cannot use a farm, since the machines name a hub by its origin;
 the refusal names `git -C <prime> remote add origin <url>`.
@@ -391,7 +396,7 @@ On one tailnet the hub's machine dials the other's discovery port, so a machine 
 Over SSH the machine that holds the login opens every session, for the runs of either machine.
 A machine that takes no inbound connection, such as a work laptop whose firewall the operator cannot open,
 so sends runs and takes them once it links over SSH to a machine that it can log in to.
-A link names only the hubs whose `gate.farm.enabled` is true and that admit the other machine.
+A link names only the hubs whose `gate.farm.enabled` is true.
 
 The peer service keeps a hub's farm connection open while the hub's listener runs.
 It tries a lost one again after a wait that starts at a second and doubles to half a minute.
@@ -508,7 +513,7 @@ The sender's gate runs then go to another peer or stay on its own machine, and `
 The runs of a `--gate finalize` call stay there only under `beam.gate_host: local`, see What a run sends.
 Under `beam.gate_host: farm` such runs fail, bar while a deploy carries the sender's own `lym` to the peers.
 The release gate runs before the deploy installs anything, so the peers take its runs as any other call's.
-Where the installed `lym` has no signed release, or none was installed, every listed peer may lack only that release.
+Where the installed `lym` has no signed release, or none was installed, every live peer may lack only that release.
 The release gate then runs on the sender's machine,
 since its pass lets the deploy sign a release, which the listeners the deploy restarts carry to the peers.
 With no `lym` installed, the deploy runs the release gate under `--host local`, whatever the peers can take.
@@ -525,7 +530,7 @@ On a farm-user machine the peer service installs a release for the operator's ow
 ## Serving peers as your own user
 
 A machine with no farm user can serve its peers as the operator's own user, with no root step of its own.
-`lym peer join --own-user` records that.
+Outside WSL the first `lym peer join` or `lym peer start` records that; in WSL `lym peer join --own-user` does.
 While the machine has a farm role, `lym peer start` then writes and enables the farm server's user unit, with `Restart=on-failure`
 and `RestartPreventExitStatus=` naming the exit statuses of a failed start probe and of a server already running,
 so the unit restarts a crash and nothing else.
@@ -536,14 +541,7 @@ With no farm role it disables that unit, which ends the server.
 and leaves one that serves already alone.
 A machine that served otherwise before says its new mode over the link, and each peer records it.
 
-To use such a machine, both machines join, and the sender's hubs name the runner:
-
-1. On the runner, `lym peer join --own-user --farm-for all`; on each sender, `lym peer join --send`.
-2. On the sender, in each hub that is to use the runner, `gate.farm.enabled` is on and `gate.farm.peers` names the runner.
-   That hub's next gate call starts its listener.
-
-The sender's peer service then hands the runner each such hub's farm connection, see How a run reaches the farm above.
-The runner logs in nowhere for it, and needs no login of its own to the sender.
+The sender's peer service hands the machine the farm connection of each hub with the farm on, see How a run reaches the farm above.
 
 The server runs in a user and mount namespace of its own.
 Each peer's runs run there as one of the operator's subordinate ids, with no supplementary group.
@@ -602,7 +600,6 @@ A farm whose machines were linked before `lym peer join` existed moves in one ro
 
 The farm is down from the first machine's upgrade until both ends have joined.
 Every later release travels over the links.
-A hub that named its farm by `gate.farm.ssh` alone needs `gate.farm.peers` set to the farm machine's name.
 
 On a farm machine with swap on, check after one run that the farm server uses none.
 Both files must read 0:
@@ -958,12 +955,14 @@ and this machine's runs there wait for one another, so one runs there at a time.
 Under a throttle, this machine's runs reach the farm machine in the order they take its slot, not by priority,
 and a run that chooses between this machine and the farm does not count the runs that wait for that slot.
 A run already on the farm keeps its settings.
-The farm machine is named as `lym gate farm throttle status` lists it, `<host>-<port>` of its SSH destination, or by its SSH host;
+The farm machine is named by its machine name, as `lym gate farm throttle status` lists it;
 with one farm machine paired the name may be left out, and inside a hub paired with one it names that hub's.
 `status` prints, for each paired farm machine, whether a throttle is on and when it ends.
 A machine whose throttle record cannot be read is listed with the cause, and `off` rewrites the record.
+A farm machine that serves as the operator's own user takes no throttle and is not listed;
+`lym peer slots` on that machine lowers its run slots instead.
 
-The throttle is machine state in the farm machine's directory under the per-user lym state directory, `farm-machines/<host>-<port>/throttle.json`,
+The throttle is machine state in the farm machine's directory under the per-user lym state directory, `farm-machines/<farm machine>/throttle.json`,
 never a config edit, so ending it leaves no config behind.
 While no throttle is on, the farm machine's pool of slots and `gate.farm.tier_parallel` apply.
 A gate call placed while a throttle is on records its end as `throttled_until` in its placement record,

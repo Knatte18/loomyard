@@ -96,6 +96,9 @@ Until then the load refuses it, naming that layer's reconcile command as the way
 and `lym config <module> --unset <key>` removes it.
 `lym config reconcile` prunes every such key, and `lym config <module> --unset <key>`, through `configengine.Unset`, removes one by name.
 A key a module retired is such a key like any other: the load warns of it and no loader reads it.
+A module that retires a key an older build on another machine still reads gives it no drop entry and lists it in its spec's `KeptRetiredKeys`:
+the files keep the key, a machine file included, and the load names the `--unset` for the layer that holds it instead of the reconcile.
+The operator's own `lym config reconcile --apply` still prunes such a key.
 The reconcile command alone sets `configsync`'s `PruneUnknown`.
 Every other reconcile keeps such a key and carries it in `configsync`'s `Result.Preserved`,
 save a key a move table names, which it moves or drops as above.

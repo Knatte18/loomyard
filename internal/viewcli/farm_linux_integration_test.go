@@ -56,10 +56,10 @@ func pairFarmMachine(t *testing.T, bin, prime, stateHome string) string {
 			t.Fatalf("lym %s = exit %d, %v, %s", strings.Join(args, " "), code, err, out)
 		}
 	}
-	run("config", "gate", "--set", "farm.enabled=true", "--set", "farm.peers=["+peer+"]",
+	run("config", "gate", "--set", "farm.enabled=true",
 		"--set", `tiers.tier0={command: "true", all_targets: ./..., timeout_min: 1, counter: go-json}`)
 	run("gate", "test", "--tier", "0", "--host", "local")
-	return "farm.lan-2222"
+	return peer
 }
 
 // TestViewFarm_SwitchesRunTheirVerbsAndAHungChildEnds flips each switch of the farm panel of a paired hub.

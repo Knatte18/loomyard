@@ -119,7 +119,6 @@ func newUnjoinedHarness(t *testing.T, name string, farmUser bool) *harness {
 		stateEnv:   func() []string { return nil },
 		threads:    func() int { return harnessThreads },
 		strandName: func() string { return "" },
-		hubFarm:    func(string) (hubFarm, bool, error) { return hubFarm{}, false, nil },
 		liveHubs:   func() ([]linkedHub, error) { return nil, nil },
 		localBeams: func(*lymcwd.Location) ([]string, error) { return nil, nil },
 		sshSession: func() (string, string) { return "", "" },
@@ -567,22 +566,16 @@ func TestPeerVerbs(t *testing.T) {
 		}
 	})
 
-	t.Run("list in a hub names an unlinked peer with the way forward", func(t *testing.T) {
+	t.Run("list names the join on a machine that has not joined, and once joined the machines found but not linked", func(t *testing.T) {
 		t.Parallel()
-		neve := newUnjoinedHarness(t, "neve", false)
-		neve.d.hubFarm = func(string) (hubFarm, bool, error) {
-			return hubFarm{Peers: []string{"osl46"}}, true, nil
-		}
-		code, out := neve.run(t, "list")
-		want := []string{"osl46", "two joined machines then link", "not joined", "lym peer join"}
-		for _, text := range want {
+		code, out := newUnjoinedHarness(t, "neve", false).run(t, "list")
+		for _, text := range []string{"not joined", "lym peer join"} {
 			if code != 0 || !strings.Contains(out, text) {
 				t.Errorf("list exit = %d, output %q; want it to contain %q", code, out, text)
 			}
 		}
 
-		// Once joined it also lists what it hears on the local network, but not the peer it is linked with.
-		// A second machine that claims that peer's name is listed with the first.
+		// A second machine that claims a linked peer's name is listed with the first.
 		joined := newHarness(t, "neve", false)
 		joined.linkSeptim(t)
 		joined.hears(foundAt("osl", "192.168.1.5:22", 'o'), foundAt("septim", "192.168.1.6:22", 's'),
@@ -643,22 +636,7 @@ func TestPeerVerbs(t *testing.T) {
 			t.Errorf("list kept_off after keep-off mismatch (-want +got):\n%s", diff)
 		}
 
-		// quiet says it runs no tier run for neve, and wall blocks neve.
-		for _, name := range []string{"quiet", "wall"} {
-			word, err := peerengine.BuildOffer(newHarness(t, name, true).dirs, peerengine.OfferRequest{
-				Machine: name, Peer: neve.name, Mode: peerengine.ModeFarmUser, SSH: "ssh://lymfarm@" + name + ".lan:22",
-				Send: true, Farms: name != "quiet",
-			})
-			if err != nil {
-				t.Fatal(err)
-			}
-			farmkit.LinkPeer(t, neve.dirs, true, word)
-		}
-		if err := peerengine.RecordBlockedBy(neve.dirs, "wall"); err != nil {
-			t.Fatal(err)
-		}
-
-		whole := linkedHub{Scoper: row, Enabled: true, Peers: []string{"septim"}, Paired: true, FarmLanguage: true}
+		whole := linkedHub{Scoper: row, Enabled: true, Paired: true, FarmLanguage: true}
 		hubNamed := func(name string, change func(*linkedHub)) linkedHub {
 			hub := whole
 			hub.Shortname = name
@@ -670,23 +648,17 @@ func TestPeerVerbs(t *testing.T) {
 		neve.d.liveHubs = func() ([]linkedHub, error) {
 			return []linkedHub{
 				hubNamed("alpha", func(hub *linkedHub) { hub.Enabled = false }),
-				hubNamed("beta", func(hub *linkedHub) { hub.Peers = []string{"neve"} }),
 				hubNamed("gamma", nil),
 				hubNamed("delta", func(hub *linkedHub) { hub.Scoper, hub.Enabled = "no-such-row", false }),
-				hubNamed("epsilon", func(hub *linkedHub) { hub.Peers = nil }),
 				hubNamed("zeta", func(hub *linkedHub) { hub.Paired = false }),
-				hubNamed("eta", func(hub *linkedHub) { hub.Peers = []string{"unlinked"} }),
 				hubNamed("theta", func(hub *linkedHub) { hub.FarmLanguage = false }),
-				hubNamed("iota", func(hub *linkedHub) { hub.Peers = []string{"quiet"} }),
-				hubNamed("kappa", func(hub *linkedHub) { hub.Peers = []string{"wall"} }),
 			}, nil
 		}
 		neve.d.localBeams = func(*lymcwd.Location) ([]string, error) { return []string{"", "beam-one"}, nil }
 		code, out = neve.run(t, "list")
 		for _, want := range []string{
-			"hub alpha:", "gate.farm.enabled", "hub beta:", "hub zeta:", "holds no farm token", "hub eta:", "hub theta:",
-			"the root of hub gamma:", "beam beam-one of hub gamma:", "hub epsilon:", "gate.farm.peers is unset",
-			"hub iota:", "`lym peer join --farm-for neve`", "hub kappa:", "`lym peer block neve --remove`",
+			"hub alpha:", "gate.farm.enabled", "hub zeta:", "holds no farm token", "hub theta:",
+			"the root of hub gamma:", "beam beam-one of hub gamma:",
 		} {
 			if code != 0 || !strings.Contains(out, want) {
 				t.Errorf("list exit = %d, output %q; want it to contain %q", code, out, want)
@@ -701,6 +673,42 @@ func TestPeerVerbs(t *testing.T) {
 		neve.d.localBeams = func(*lymcwd.Location) ([]string, error) { return nil, errors.New("beams unread") }
 		if _, out := neve.run(t, "list"); !strings.Contains(out, "hub alpha:") || !strings.Contains(out, "beams unread") {
 			t.Errorf("list output %q; want the beams' error beside the lines of the hubs that stay whole", out)
+		}
+
+		// A hub with its farm on stays whole while no linked peer takes this machine's runs, and the line names why.
+		for _, bar := range []struct {
+			peer   string
+			farms  bool
+			blocks bool
+			want   string
+		}{
+			{"", false, false, "linked with no peer"},
+			{"quiet", false, false, "`lym peer join --farm-for neve`"},
+			{"wall", true, true, "`lym peer block neve --remove`"},
+		} {
+			barred := newHarness(t, "neve", true)
+			if bar.peer != "" {
+				word, err := peerengine.BuildOffer(newHarness(t, bar.peer, true).dirs, peerengine.OfferRequest{
+					Machine: bar.peer, Peer: barred.name, Mode: peerengine.ModeFarmUser, SSH: "ssh://lymfarm@" + bar.peer + ".lan:22",
+					Send: true, Farms: bar.farms,
+				})
+				if err != nil {
+					t.Fatal(err)
+				}
+				farmkit.LinkPeer(t, barred.dirs, true, word)
+			}
+			if bar.blocks {
+				if err := peerengine.RecordBlockedBy(barred.dirs, bar.peer); err != nil {
+					t.Fatal(err)
+				}
+			}
+			if code, out := barred.run(t, "keep-off", row); code != 0 {
+				t.Fatalf("keep-off exit = %d, output %q; want 0", code, out)
+			}
+			barred.d.liveHubs = func() ([]linkedHub, error) { return []linkedHub{hubNamed("beta", nil)}, nil }
+			if code, out := barred.run(t, "list"); code != 0 || !strings.Contains(out, "hub beta:") || !strings.Contains(out, bar.want) {
+				t.Errorf("list with the peer %q linked alone exit = %d, output %q; want hub beta named for %q", bar.peer, code, out, bar.want)
+			}
 		}
 
 		if code, out := neve.run(t, "keep-off", row, "--remove"); code != 0 {

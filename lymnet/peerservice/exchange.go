@@ -423,7 +423,7 @@ func (d *Discovery) recordWord(name string, word peerengine.Offer) error {
 	return nil
 }
 
-// ownOffer builds what this machine says of itself to peer, naming the hubs that admit the peer.
+// ownOffer builds what this machine says of itself to peer, naming every hub whose farm is on.
 // A non-empty host forms this machine's SSH destination; with none, it names its login and port apart.
 // It writes no peer record.
 func (d *Discovery) ownOffer(peer string, host string) (peerengine.Offer, error) {
@@ -440,7 +440,7 @@ func (d *Discovery) ownOffer(peer string, host string) (peerengine.Offer, error)
 		Machine: d.Machine, Peer: peer, Mode: mode, Send: record.Joined && record.Send, Farms: record.FarmsFor(peer),
 	}
 	for _, hub := range hubs {
-		if hub.Origin == "" || !slices.Contains(hub.Peers, peer) {
+		if hub.Origin == "" {
 			continue
 		}
 		// One hub's bad package name must not keep the other hubs from the peer.

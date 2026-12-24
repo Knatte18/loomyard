@@ -61,7 +61,7 @@ func (f *mutableFacts) Hubs() ([]peerservice.Hub, error) {
 	hubs := make([]peerservice.Hub, len(f.hubs))
 	for i, hub := range f.hubs {
 		hubs[i] = hub
-		hubs[i].Peers, hubs[i].Packages = slices.Clone(hub.Peers), slices.Clone(hub.Packages)
+		hubs[i].Packages = slices.Clone(hub.Packages)
 	}
 	return hubs, nil
 }
@@ -733,8 +733,8 @@ func TestJoinedMachinesLinkAndNoOtherDoes(t *testing.T) {
 		// A hub added later reaches the peer over the link, and one that names an invalid package is left out.
 		p.betaFacts.change(func(hubs []peerservice.Hub) []peerservice.Hub {
 			return append(hubs,
-				peerservice.Hub{Origin: "https://example.invalid/bad.git", Peers: []string{"alpha"}, Packages: []string{"Bad_Name"}},
-				peerservice.Hub{Origin: secondHub, Peers: []string{"alpha"}, Packages: []string{"jq"}})
+				peerservice.Hub{Origin: "https://example.invalid/bad.git", Packages: []string{"Bad_Name"}},
+				peerservice.Hub{Origin: secondHub, Packages: []string{"jq"}})
 		})
 		p.fireBeta(t)
 		waitFor(t, "alpha records beta's added hub", func() bool { return len(peersOf(t, alpha)[0].Hubs) > 1 })
@@ -912,12 +912,12 @@ func TestJoinedMachinesLinkAndNoOtherDoes(t *testing.T) {
 	t.Run("APeerBlockedWhileLinkedLosesTheLinkAndItsFarmConnectionAndStaysOut", func(t *testing.T) {
 		t.Parallel()
 		alpha, beta := machine(t, "alpha"), machine(t, "beta")
-		listener, twin, unnamed, server := newPipeFarmEnd(), newPipeFarmEnd(), newPipeFarmEnd(), newPipeFarmEnd()
+		listener, twin, tokenless, server := newPipeFarmEnd(), newPipeFarmEnd(), newPipeFarmEnd(), newPipeFarmEnd()
 		const token = "00112233445566778899aabbccddeeff00112233445566778899aabbccddeeff"
 		facts := &mutableFacts{hubs: []peerservice.Hub{
-			{Origin: firstHub, Peers: []string{"beta"}, Name: "one", Row: "go", Token: token, Listener: listener},
-			{Origin: secondHub, Peers: []string{"gamma"}, Name: "second", Row: "go", Token: token, Listener: unnamed},
-			{Origin: firstHub, Peers: []string{"beta"}, Name: "twin", Row: "go", Token: token, Listener: twin},
+			{Origin: firstHub, Name: "one", Row: "go", Token: token, Listener: listener},
+			{Origin: secondHub, Name: "second", Row: "go", Listener: tokenless},
+			{Origin: firstHub, Name: "twin", Row: "go", Token: token, Listener: twin},
 		}}
 		p := startPairWith(t, alpha, beta, pairSetup{facts: facts, betaFarmServer: server})
 		linkThrough(t, p)
@@ -952,8 +952,8 @@ func TestJoinedMachinesLinkAndNoOtherDoes(t *testing.T) {
 			t.Fatalf("Write() = %v", err)
 		}
 		wantBytes(t, taken.far, "to the hub")
-		if len(unnamed.connected) != 0 {
-			t.Error("a hub that does not name beta got a farm connection; want none")
+		if len(tokenless.connected) != 0 {
+			t.Error("a hub with no farm token got a farm connection; want none")
 		}
 		// The farm connection was dialled as an exchange is, and only exchanges are to be awaited below.
 		for len(p.exchanges) > 0 {
@@ -1026,7 +1026,7 @@ func TestJoinedMachinesLinkAndNoOtherDoes(t *testing.T) {
 		after.next(t).fire <- time.Time{}
 		waiting := after.next(t)
 		facts.change(func(hubs []peerservice.Hub) []peerservice.Hub {
-			return append(hubs, peerservice.Hub{Origin: secondHub, Peers: []string{"beta"}, Packages: []string{"jq"}})
+			return append(hubs, peerservice.Hub{Origin: secondHub, Packages: []string{"jq"}})
 		})
 		waiting.fire <- time.Time{}
 		waitFor(t, "beta records alpha's added hub", func() bool { return len(peersOf(t, beta)[0].Hubs) > 1 })
@@ -1087,7 +1087,7 @@ func TestJoinedMachinesLinkAndNoOtherDoes(t *testing.T) {
 
 		// A later round over the link names no destination, and the link reads as one over SSH on both sides.
 		betaFacts.change(func(hubs []peerservice.Hub) []peerservice.Hub {
-			return append(hubs, peerservice.Hub{Origin: secondHub, Peers: []string{"alpha"}, Packages: []string{"jq"}})
+			return append(hubs, peerservice.Hub{Origin: secondHub, Packages: []string{"jq"}})
 		})
 		betaWaiting.fire <- time.Time{}
 		waitFor(t, "alpha records beta's added hub", func() bool { return len(peersOf(t, alpha)[0].Hubs) > 1 })

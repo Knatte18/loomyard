@@ -20,7 +20,7 @@ func TestRunBar(t *testing.T) {
 	}{
 		{"AGoJSONTierGoes", func(*farmcore.RunFacts) {}, farmcore.BarNone},
 		{"AHubWithTheFarmOffStaysLocal", func(f *farmcore.RunFacts) { f.FarmEnabled, f.FarmAsked = false, true }, farmcore.BarFarmOff},
-		{"AHubWithNoChosenPeerStaysLocal", func(f *farmcore.RunFacts) { f.Peer = farmcore.PeerUnlisted }, farmcore.BarNoPeer},
+		{"AHubWithNoChosenPeerStaysLocal", func(f *farmcore.RunFacts) { f.Peer = farmcore.PeerNoneLinked }, farmcore.BarNoPeer},
 		{"AnUnpairedHubStaysLocal", func(f *farmcore.RunFacts) { f.Paired, f.FarmAsked = false, true }, farmcore.BarUnpaired},
 		{"AScoperWhoseRowNamesNoFarmLanguageStaysLocal", func(f *farmcore.RunFacts) { f.FarmLanguage = false }, farmcore.BarNoFarmLanguage},
 		{"ACallWhoseHostIsLocalStaysLocal", func(f *farmcore.RunFacts) { f.HostLocal = true }, farmcore.BarHostLocal},

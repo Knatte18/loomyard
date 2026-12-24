@@ -25,64 +25,40 @@ func TestChoosePeer(t *testing.T) {
 		facts farmcore.PeerFacts
 		want  farmcore.PeerChoice
 	}{
-		{"TheListOrdersThePeersOfAMachineOutsideIt", farmcore.PeerFacts{
-			Machine: "neve", FarmUser: "farm", Peers: []string{"septim", "neve", "osl46"},
-			Entries: []farmcore.PeerEntry{osl46, septim},
-		}, farmcore.PeerChoice{Name: "septim", Destination: "farm@septim.example", Live: []farmcore.PeerEntry{septim, osl46}}},
-		{"TheNextPeerIsChosenOnceTheFirstIsUnlinked", farmcore.PeerFacts{
-			Machine: "neve", FarmUser: "farm", Peers: []string{"septim", "neve", "osl46"},
-			Entries: []farmcore.PeerEntry{osl46},
-		}, farmcore.PeerChoice{
-			Name: "osl46", Destination: "ssh://farm@osl46.example:2222", Unlinked: []string{"septim"}, Live: []farmcore.PeerEntry{osl46},
-		}},
-		{"ANameInTheListIsTriedOnce", farmcore.PeerFacts{
-			Machine: "neve", FarmUser: "farm", Peers: []string{"septim", "septim"},
-			Entries: []farmcore.PeerEntry{septim},
-		}, farmcore.PeerChoice{Name: "septim", Destination: "farm@septim.example", Live: []farmcore.PeerEntry{septim}}},
-		{"AnEmptyListNamesNoPeer", farmcore.PeerFacts{
-			Machine: "neve", FarmUser: "farm", Entries: []farmcore.PeerEntry{septim},
-		}, farmcore.PeerChoice{Bar: farmcore.PeerUnnamed}},
-		{"APeerIsReachedAtItsOwnDestination", farmcore.PeerFacts{
-			Machine: "neve", FarmUser: "farm", Peers: []string{"septim"},
-			Entries: []farmcore.PeerEntry{septim},
-		}, farmcore.PeerChoice{Name: "septim", Destination: "farm@septim.example", Live: []farmcore.PeerEntry{septim}}},
-		{"ListedPeersThatTakeNoFarmUserLoginAreLiveWithNoDestination", farmcore.PeerFacts{
-			Machine: "neve", FarmUser: "farm", Peers: []string{"septim", "tarn"},
+		{"EveryLinkedFarmIsLiveInTheOrderOfTheNamesWhateverTheRecordsOrder", farmcore.PeerFacts{
+			Machine: "neve", FarmUser: "farm",
+			Entries: []farmcore.PeerEntry{septim, osl46},
+		}, farmcore.PeerChoice{Name: "osl46", Destination: "ssh://farm@osl46.example:2222", Live: []farmcore.PeerEntry{osl46, septim}}},
+		{"PeersThatTakeNoFarmUserLoginAreLiveWithNoDestination", farmcore.PeerFacts{
+			Machine: "neve", FarmUser: "farm",
 			Entries: []farmcore.PeerEntry{{Name: "septim", Destination: "alice@septim.example", Farms: true}, {Name: "tarn", Farms: true}},
 		}, farmcore.PeerChoice{
 			Name: "septim", Live: []farmcore.PeerEntry{{Name: "septim", Farms: true}, {Name: "tarn", Farms: true}},
 		}},
-		{"APeerThatFarmsForNoOneHereIsSkippedForTheNext", farmcore.PeerFacts{
-			Machine: "neve", FarmUser: "farm", Peers: []string{"septim", "osl46"},
-			Entries: []farmcore.PeerEntry{quietSeptim, osl46},
+		{"PeersThatFarmForNoOneHereOrBlockUsAreSkippedForTheNext", farmcore.PeerFacts{
+			Machine: "neve", FarmUser: "farm",
+			Entries: []farmcore.PeerEntry{septim, {Name: "alta", Farms: true, BlockedBy: true}, {Name: "bryne"}},
 		}, farmcore.PeerChoice{
-			Name: "osl46", Destination: "ssh://farm@osl46.example:2222", NotFarming: []string{"septim"}, Live: []farmcore.PeerEntry{osl46},
+			Name: "septim", Destination: "farm@septim.example", NotFarming: []string{"bryne"}, Blocking: []string{"alta"},
+			Live: []farmcore.PeerEntry{septim},
 		}},
-		{"NoCandidateThatFarmsForThisMachineNamesBoth", farmcore.PeerFacts{
-			Machine: "neve", FarmUser: "farm", Peers: []string{"septim"},
+		{"NoPeerThatFarmsForThisMachineNamesBoth", farmcore.PeerFacts{
+			Machine: "neve", FarmUser: "farm",
 			Entries: []farmcore.PeerEntry{quietSeptim},
 		}, farmcore.PeerChoice{Bar: farmcore.PeerNotFarming, NotFarming: []string{"septim"}, Machine: "neve"}},
-		{"EveryCandidateBlockingThisMachineNamesBoth", farmcore.PeerFacts{
-			Machine: "neve", FarmUser: "farm", Peers: []string{"septim"},
+		{"EveryPeerBlockingThisMachineNamesBoth", farmcore.PeerFacts{
+			Machine: "neve", FarmUser: "farm",
 			Entries: []farmcore.PeerEntry{blockingSeptim},
 		}, farmcore.PeerChoice{Bar: farmcore.PeerBlocksUs, Blocking: []string{"septim"}, Machine: "neve"}},
 		{"NoEntryIsNoneLinked", farmcore.PeerFacts{
-			Machine: "neve", FarmUser: "farm", Peers: []string{"septim"},
+			Machine: "neve", FarmUser: "farm",
 		}, farmcore.PeerChoice{Bar: farmcore.PeerNoneLinked}},
-		{"LinkedPeersOutsideTheListAreUnlisted", farmcore.PeerFacts{
-			Machine: "neve", FarmUser: "farm", Peers: []string{"osl46"},
-			Entries: []farmcore.PeerEntry{septim},
-		}, farmcore.PeerChoice{Bar: farmcore.PeerUnlisted, Unlinked: []string{"osl46"}}},
-		{"ThePeerOfThisMachineIsSkipped", farmcore.PeerFacts{
-			Machine: "neve", FarmUser: "farm", Peers: []string{"neve", "septim"},
+		{"AnEntryOfThisMachineIsNoPeer", farmcore.PeerFacts{
+			Machine: "neve", FarmUser: "farm",
 			Entries: []farmcore.PeerEntry{neve},
-		}, farmcore.PeerChoice{Bar: farmcore.PeerUnlisted, Unlinked: []string{"septim"}}},
-		{"AnOwnUserPeerAheadOfAFarmUserOneIsChosenFirst", farmcore.PeerFacts{
-			Machine: "neve", FarmUser: "farm", Peers: []string{"osl46", "septim"},
-			Entries: []farmcore.PeerEntry{ownOsl46, septim},
-		}, farmcore.PeerChoice{Name: "osl46", OwnUser: true, Live: []farmcore.PeerEntry{ownOsl46, septim}}},
+		}, farmcore.PeerChoice{Bar: farmcore.PeerNoneLinked}},
 		{"AnOwnUserPeerWhoseOfferNamesADestinationIsChosenWithNone", farmcore.PeerFacts{
-			Machine: "neve", FarmUser: "farm", Peers: []string{"osl46"},
+			Machine: "neve", FarmUser: "farm",
 			Entries: []farmcore.PeerEntry{ownOsl46Offering},
 		}, farmcore.PeerChoice{Name: "osl46", OwnUser: true, Live: []farmcore.PeerEntry{ownOsl46}}},
 	}
@@ -91,10 +67,10 @@ func TestChoosePeer(t *testing.T) {
 		tests[i].facts.Joined, tests[i].facts.Send = true, true
 	}
 	// Neither role comes to any other bar, whatever the entries say.
-	listed := farmcore.PeerFacts{Machine: "neve", FarmUser: "farm", Peers: []string{"septim"}, Entries: []farmcore.PeerEntry{septim}}
-	sendOnly := listed
+	linked := farmcore.PeerFacts{Machine: "neve", FarmUser: "farm", Entries: []farmcore.PeerEntry{septim}}
+	sendOnly := linked
 	sendOnly.Send = true
-	joinedOnly := listed
+	joinedOnly := linked
 	joinedOnly.Joined = true
 	for _, row := range []struct {
 		name  string

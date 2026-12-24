@@ -5,7 +5,6 @@ package peercli
 import (
 	"bufio"
 	"context"
-	"errors"
 	"fmt"
 	"os"
 	"os/user"
@@ -18,8 +17,6 @@ import (
 
 	"github.com/Knatte18/loomyard/internal/agentname"
 	"github.com/Knatte18/loomyard/internal/clihelp"
-	"github.com/Knatte18/loomyard/internal/fabricengine"
-	"github.com/Knatte18/loomyard/internal/gateslot"
 	"github.com/Knatte18/loomyard/internal/lymcwd"
 	"github.com/Knatte18/loomyard/internal/machinename"
 	"github.com/Knatte18/loomyard/internal/netstate"
@@ -41,12 +38,6 @@ const (
 	// yesFlag is the slots verb's flag that answers its question yes.
 	yesFlag = "yes"
 )
-
-// hubFarm is the part of a hub's gate config that names the peers its runs may go to.
-type hubFarm struct {
-	// Peers is gate.farm.peers.
-	Peers []string
-}
 
 // deps holds the seams the verbs run through, so a test hands in directories, a name and a hub of its own.
 // A hand-built deps sets every field the path under test calls.
@@ -72,8 +63,6 @@ type deps struct {
 	threads func() int
 	// strandName returns the lym strand name this process's environment holds, empty when it names none.
 	strandName func() string
-	// hubFarm returns the peer keys of the hub that holds cwd, and false when cwd lies in no hub.
-	hubFarm func(cwd string) (hubFarm, bool, error)
 	// liveHubs returns the live hubs of this machine with the gate config that decides where their runs may go.
 	liveHubs func() ([]linkedHub, error)
 	// localBeams returns the slugs of the beams of the hub with the given prime whose beam.gate_host is local.
@@ -146,7 +135,6 @@ func productionDeps() deps {
 		stateEnv:   standalonestate.StateHomeAssignments,
 		threads:    runtime.NumCPU,
 		strandName: func() string { return os.Getenv(agentname.StrandNameEnv) },
-		hubFarm:    hubFarmOf,
 		liveHubs:   liveHubs,
 		localBeams: localBeamsOf,
 		sshSession: func() (string, string) {
@@ -169,23 +157,6 @@ func productionDeps() deps {
 			return farmserve.ReadPeerStatus(farmserve.StatusDirs(stateDir)...)
 		},
 	}
-}
-
-// hubFarmOf reads the farm peer keys of the hub that holds cwd.
-// A directory outside every hub, and a hub with no gate config yet, report no hub.
-func hubFarmOf(cwd string) (hubFarm, bool, error) {
-	location, err := lymcwd.Resolve(cwd)
-	if err != nil {
-		return hubFarm{}, false, nil
-	}
-	config, err := gateslot.LoadConfig(fabricengine.ConfigDirs(location))
-	if errors.Is(err, gateslot.ErrConfigAbsent) {
-		return hubFarm{}, false, nil
-	}
-	if err != nil {
-		return hubFarm{}, true, err
-	}
-	return hubFarm{Peers: config.Farm.Peers}, true, nil
 }
 
 // joinRequestOf returns what the join's flags name.
@@ -367,9 +338,9 @@ from a shell outside any lym session.
 
 Example:
   lym peer join
-  lym peer join --send --farm-for septim
-  lym peer join operator@neve
-  lym peer join --ssh operator@septim.example.net`,
+  lym peer join --send --farm-for laptop
+  lym peer join operator@laptop
+  lym peer join --ssh operator@farm.example.net`,
 		Args: cobra.MaximumNArgs(1),
 		RunE: func(cmd *cobra.Command, args []string) error {
 			if clihelp.ShouldAbort(cmd.Context()) {
@@ -405,7 +376,7 @@ outside an SSH login, on a machine that has not joined, for a blocked machine an
 for a line that names another machine than its argument.
 
 Example:
-  lym peer admit neve`,
+  lym peer admit laptop`,
 		Args: cobra.ExactArgs(1),
 		RunE: func(cmd *cobra.Command, args []string) error {
 			if clihelp.ShouldAbort(cmd.Context()) {
@@ -452,8 +423,8 @@ is blocked by its name, whichever relay introduces it. --remove lifts the block,
 learned anew; it refuses in a process whose environment names a lym strand.
 
 Example:
-  lym peer block septim
-  lym peer block septim --remove`,
+  lym peer block laptop
+  lym peer block laptop --remove`,
 		Args: cobra.ExactArgs(1),
 		RunE: func(cmd *cobra.Command, args []string) error {
 			if clihelp.ShouldAbort(cmd.Context()) {
@@ -477,7 +448,7 @@ relay alone go with it. It refuses in a process whose environment names a lym
 strand: run it from a shell outside any lym session.
 
 Example:
-  lym peer forget septim`,
+  lym peer forget laptop`,
 		Args: cobra.ExactArgs(1),
 		RunE: func(cmd *cobra.Command, args []string) error {
 			if clihelp.ShouldAbort(cmd.Context()) {
@@ -497,10 +468,10 @@ Example:
 gates never run on this machine, for its own hubs and its peers' alike. The row
 is a name of the language table; all covers every row. A server refuses leases
 of a hub of a kept-off row. --remove lets the named row run here again. It never
-moves a hub's runs off this machine when the hub's farm is off or names no peer
-but this machine, and never moves a beam whose beam.gate_host is local: lym peer
-list names each of them. It refuses in a process whose environment names a lym
-strand: run it from a shell outside any lym session.
+moves a hub's runs off this machine when the hub's farm is off or no linked peer
+runs tier runs for this machine, and never moves a beam whose beam.gate_host is
+local: lym peer list names each of them. It refuses in a process whose
+environment names a lym strand: run it from a shell outside any lym session.
 
 Example:
   lym peer keep-off all`,
@@ -519,7 +490,7 @@ Example:
 
 	list := &cobra.Command{
 		Use:         "list",
-		Short:       "list the peers with their links and possible runs, and the hub's peers not linked",
+		Short:       "list the peers with their links and possible runs, and the machines found but not linked",
 		Annotations: map[string]string{clihelp.AudienceAnnotation: clihelp.AudienceOperator},
 		Long: `list shows whether this machine joined, its role, pool, blocks and the language
 rows kept off it. For each peer it shows the SSH destination, the hubs it named,
@@ -527,11 +498,10 @@ its role, the link (tailnet, ssh, via a relay or away) and whether tier runs may
 go there and run here, with the cause and way forward of each that may not. A machine that has
 not joined lists no peer. It shows each machine found on the local network that
 is not linked, and why this one cannot be found there. It names a release this machine's farm server refused or
-failed to start on, with the cause. Run inside a hub, it also names every machine in
-gate.farm.peers that is not linked, with its way forward. While
-a row is kept off, it names each hub and beam whose runs keep-off does not move
-off this machine: a hub with the farm off or no peer but this machine in
-gate.farm.peers, and a beam whose beam.gate_host is local.
+failed to start on, with the cause. While a row is kept off, it names each hub
+and beam whose runs keep-off does not move off this machine: a hub with the farm
+off or no linked peer to run its tier runs, and a beam whose beam.gate_host is
+local.
 
 Example:
   lym peer list`,
@@ -540,13 +510,7 @@ Example:
 			if clihelp.ShouldAbort(cmd.Context()) {
 				return nil
 			}
-			out := cmd.OutOrStdout()
-			cwd, err := lymcwd.CwdFrom(cmd.Context())
-			if err != nil {
-				clihelp.SetExit(cmd.Context(), outputErr(out, "list", err.Error()))
-				return nil
-			}
-			clihelp.SetExit(cmd.Context(), runList(out, d, cwd))
+			clihelp.SetExit(cmd.Context(), runList(cmd.OutOrStdout(), d))
 			return nil
 		},
 	}
@@ -562,7 +526,7 @@ service. It refuses any other command, refuses outside a login, and refuses a
 machine this machine admitted no login of.
 
 Example:
-  lym peer link septim`,
+  lym peer link laptop`,
 		Args: cobra.ExactArgs(1),
 		RunE: func(cmd *cobra.Command, args []string) error {
 			if clihelp.ShouldAbort(cmd.Context()) {

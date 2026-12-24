@@ -135,7 +135,7 @@ func (c *slackCLI) command() *cobra.Command {
 		Long: `slack connects a hub to Slack, so the operator can talk to the hub's orchs
 while away. Each orch with a status bar, the prime's and each beam's, has a
 slack button there; an orch gets its own channel once its button is pressed,
-named by machine, hub and project, such as neve-ly-p0-root. A second press
+named by machine, hub and project, such as laptop-ly-p0-root. A second press
 switches the orch's forwarding off and leaves the channel in place, and the
 relay runs only while some orch of the hub has its button on. login stores the
 app's bot and app-level tokens on this machine and setup names the one operator
@@ -143,7 +143,7 @@ whose messages count; a running relay takes up a new operator at its next wake,
 with no restart. A relay forwards the operator's messages in an orch's channel
 to that orch as creel mail from SLACK and posts the orchs' mail for SLACK to
 their channels, under the sender's name on this machine, such as
-neve::ly:orch.
+laptop::ly:orch.
 
 Away is each orch's own, and needs no Slack setup: away and back set it for the
 orch of the worktree they run in, and so do the operator's own words: a message

@@ -1,5 +1,4 @@
 // list.go runs `lym peer list`: this machine's role, its peers with their links and possible runs, and the rows kept off.
-// It names the hub's peers that are not linked.
 // It also names the hubs and beams that keep-off does not move.
 
 package peercli
@@ -43,8 +42,7 @@ const unlinkedWayForward = "way forward: the operator, from a shell outside any 
 // Why this machine cannot be found or hear others there stands under `local_network`.
 // A peer with no open link, and a machine that was refused one, carries why.
 // A release this machine's farm server refused or failed to start on is named with its cause.
-// Run inside a hub, it also names the gate.farm.peers entries that no linked peer covers.
-func runList(out io.Writer, d deps, cwd string) int {
+func runList(out io.Writer, d deps) int {
 	dirs, err := d.dirs()
 	if err != nil {
 		return outputErr(out, "list", err.Error())
@@ -169,20 +167,6 @@ func runList(out io.Writer, d deps, cwd string) int {
 			result["keep_off_does_not_move"] = stays
 		}
 	}
-
-	hub, inHub, err := d.hubFarm(cwd)
-	if err != nil {
-		result["hub_config_error"] = err.Error() + "; way forward: fix the key it names with lym config gate from the prime"
-	}
-	if inHub && err == nil {
-		machine, err := d.machine()
-		if err != nil {
-			return outputErr(out, "list", err.Error()+"; way forward: set the name with lym machine name <name>")
-		}
-		if unlinked := unlinkedHubPeers(record, hub, machine); len(unlinked) > 0 {
-			result["unlinked"] = unlinked
-		}
-	}
 	return output.Ok(out, map[string]any{peerEnvelopeKey: result})
 }
 
@@ -258,16 +242,15 @@ func (d deps) keptOffStays(record peerengine.Record, machine string) ([]string, 
 			Name: peer.Name, Destination: peer.SSH, OwnUser: peer.Mode == peerengine.ModeOwnUser, Farms: peer.Farms, BlockedBy: peer.BlockedBy,
 		}
 	}
+	choice := farmcore.ChoosePeer(farmcore.PeerFacts{
+		Joined: record.Joined, Send: record.Send, Machine: machine, FarmUser: lymdirs.FarmUserName, Entries: entries,
+	})
 	var lines []string
 	var failures []error
 	for _, hub := range hubs {
 		if !farmcore.KeptOff(record.KeptOff, hub.Scoper) {
 			continue
 		}
-		choice := farmcore.ChoosePeer(farmcore.PeerFacts{
-			Joined: record.Joined, Send: record.Send,
-			Machine: machine, FarmUser: lymdirs.FarmUserName, Peers: hub.Peers, Entries: entries,
-		})
 		if cause := noFarmCause(hub, choice); cause != "" {
 			lines = append(lines, "hub "+hub.Shortname+": its gate runs stay on this machine, which keeps its row "+hub.Scoper+
 				" off, since "+cause)
@@ -292,7 +275,7 @@ func (d deps) keptOffStays(record peerengine.Record, machine string) ([]string, 
 }
 
 // noFarmCause returns why hub has no farm to send a gate run to, with its way forward, or "" when it has one.
-// choice is the peer choice of hub over this machine's linked peers.
+// choice is the peer choice over this machine's linked peers.
 func noFarmCause(hub linkedHub, choice farmcore.PeerChoice) string {
 	switch {
 	case !hub.Enabled:
@@ -312,18 +295,12 @@ func noFarmCause(hub linkedHub, choice farmcore.PeerChoice) string {
 			"on this machine from a shell outside any lym session"
 	case farmcore.PeerNoneLinked:
 		return "this machine is linked with no peer; " + unlinkedWayForward
-	case farmcore.PeerUnnamed:
-		return gateslot.FarmPeersKeyName() + " is unset; way forward: set " + gateslot.FarmPeersKeyName() +
-			" from the prime to the peers the hub's runs may go to"
-	case farmcore.PeerUnlisted:
-		return gateslot.FarmPeersKeyName() + " names no peer this machine is linked with; way forward: add a linked peer " +
-			"to it from the prime, or have the operator run `lym peer join` on a listed one from a shell outside any lym session"
 	case farmcore.PeerNotFarming:
-		return "no linked peer the hub lists runs tier runs for this machine (" + strings.Join(choice.NotFarming, ", ") +
+		return "no linked peer runs tier runs for this machine (" + strings.Join(choice.NotFarming, ", ") +
 			"); way forward: the operator, from a shell outside any lym session, runs `" + peerengine.FarmForCommand(nil, choice.Machine) +
 			"` on such a peer, keeping the names that peer covers already in the list, since the flag replaces it"
 	case farmcore.PeerBlocksUs:
-		return "every linked peer the hub lists blocks this machine (" + strings.Join(choice.Blocking, ", ") +
+		return "every linked peer blocks this machine (" + strings.Join(choice.Blocking, ", ") +
 			")" + operatorRuns + "`" + unblockCommand(choice.Machine) + "` on such a peer"
 	}
 	return ""
@@ -358,18 +335,4 @@ func localBeamsOf(prime *lymcwd.Location) ([]string, error) {
 		}
 	}
 	return local, nil
-}
-
-// unlinkedHubPeers returns one line for each gate.farm.peers entry other than machine that no linked peer holds.
-func unlinkedHubPeers(record peerengine.Record, hub hubFarm, machine string) []string {
-	var lines []string
-	for _, name := range hub.Peers {
-		if name == machine {
-			continue
-		}
-		if !slices.ContainsFunc(record.Peers, func(peer peerengine.Peer) bool { return peer.Name == name }) {
-			lines = append(lines, gateslot.FarmPeersKeyName()+" names "+name+", which no linked peer matches; "+unlinkedWayForward)
-		}
-	}
-	return lines
 }

@@ -135,11 +135,11 @@ const (
 	GateHostAuto = "auto"
 	// GateHostLocal runs every tier run on this machine and never asks the farm.
 	GateHostLocal = "local"
-	// GateHostFarm waits for the slots of a connected listed peer alone.
+	// GateHostFarm waits for the slots of a connected linked peer alone.
 	// It waits for a peer expected to connect and fails when none is.
 	// A tier run runs on this machine only in two cases.
 	// One is a tier that cannot go to a farm.
-	// The other is a release gate call while every listed peer lacks only the release of this machine's own lym.
+	// The other is a release gate call while every live peer lacks only the release of this machine's own lym.
 	GateHostFarm = "farm"
 	// GateHostFarmFirst sends a tier run to the farm whenever the farm has free slots for it.
 	// It waits a bounded time for a farm expected to take runs again, as through a listener's restart.

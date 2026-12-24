@@ -120,7 +120,7 @@ func replaceFarmListener(location *lymcwd.Location, bound time.Duration) (farmco
 	if err != nil {
 		return farmcore.ReplaceNothing, fmt.Errorf("read the hub's gate config: %w", err)
 	}
-	peer := choosePeerFarm(cfg)
+	peer := choosePeerFarm()
 	// Decided first without the start lock, which a start that waits on an active run holds as long as that run lasts.
 	decision, err := decideListenerReplace(location, cfg, peer, selfexec.LymBinary)
 	if err != nil || decision == farmcore.ReplaceNothing || decision == farmcore.ReplaceLeave {
@@ -272,7 +272,7 @@ Each farm must prove that it holds the hub's token, and a connection that fails 
 It makes the token when the hub holds none.
 It holds one farm for each live peer of the hub, the chosen peer's first, and refuses a second of the same peer.
 A gate call weighs the farm of every connected live peer for its runs.
-A peer is live when ` + keyName(gateslot.FarmPeersKey) + ` names it.
+Every linked peer that runs tier runs for this machine is live, in the order of their machine names.
 It drains once the hub's live peers change.
 It relays gate calls' runs over another unix socket in the hub.
 It runs until SIGINT or SIGTERM, or until it drains: a replaced lym, a changed farm config, a changed token,
@@ -310,7 +310,7 @@ func runFarmListen(ctx context.Context, out io.Writer) int {
 		if cfg, err = gateslot.LoadConfig(dirs); err != nil {
 			return output.Err(out, fmt.Sprintf("gate farm listen: cannot read the hub's gate config: %v; way forward: take the step it names, then re-run the same command", err))
 		}
-		peer = choosePeerFarm(cfg)
+		peer = choosePeerFarm()
 		emptyFile, facts.ConfigEmpty = emptyGateConfigFile(dirs)
 		facts.FarmEnabled = cfg.Farm.Enabled
 		// A farm that is off, or a config being written, makes no token.
@@ -365,7 +365,7 @@ func runFarmListen(ctx context.Context, out io.Writer) int {
 	boundPeers := livePeerNames(peer)
 	draining := func() (bool, string) {
 		latest = rereadListenerConfig(dirs, latest)
-		chosen := choosePeerFarm(latest)
+		chosen := choosePeerFarm()
 		if current, err := readFarmToken(tokenPath); err != nil {
 			logger.Debug("gate farm listen: cannot read the farm token again", "err", err)
 		} else {

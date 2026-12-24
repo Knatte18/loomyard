@@ -48,20 +48,8 @@ const ScoperKey = "scoper"
 // FarmKey is the gate.yaml mapping that holds the farm's keys.
 const FarmKey = "farm"
 
-// FarmEnabledKey is the gate.yaml key that lets the hub send tier runs to a farm.
+// FarmEnabledKey is the gate.yaml key that alone decides whether the hub's code may leave this machine for a farm.
 const FarmEnabledKey = "farm.enabled"
-
-// FarmListenKey is the gate.yaml key of a farm listener address, which decides nothing.
-const FarmListenKey = "farm.listen"
-
-// FarmSSHKey is the gate.yaml key of a farm SSH destination, which decides nothing.
-const FarmSSHKey = "farm.ssh"
-
-// FarmPeersKey is the gate.yaml key of the peer machine names the hub's code may go to, in preference order.
-const FarmPeersKey = "farm.peers"
-
-// FarmTransportKey is the gate.yaml key of a farm transport, which decides nothing.
-const FarmTransportKey = "farm.transport"
 
 // FarmPackagesKey is the gate.yaml key of the OS packages a tier run of the hub needs on the farm.
 const FarmPackagesKey = "farm.packages"
@@ -76,6 +64,18 @@ const FarmTierParallelKey = "farm.tier_parallel"
 // retiredFarmSlotsKey is the retired gate.yaml key that named the run slots a start of the farm's server offered.
 // A farm machine's own pool sizes its runs, so no loader reads the key.
 const retiredFarmSlotsKey = "farm.slots"
+
+// The retired gate.yaml keys that a file keeps for a machine on an older build, which no loader reads.
+const (
+	// retiredFarmListenKey named a farm listener address.
+	retiredFarmListenKey = "farm.listen"
+	// retiredFarmSSHKey named a farm SSH destination.
+	retiredFarmSSHKey = "farm.ssh"
+	// retiredFarmTransportKey named a farm transport.
+	retiredFarmTransportKey = "farm.transport"
+	// retiredFarmPeersKey listed the peer machines the hub's code could go to.
+	retiredFarmPeersKey = "farm.peers"
+)
 
 // The gate.yaml keys of the path risk ranking.
 const (
@@ -122,12 +122,7 @@ func RiskLowPathsKeyName() string {
 	return keyName(RiskLowPathsKey)
 }
 
-// FarmPeersKeyName returns the full name of the gate.yaml key of the peer machines the hub's runs may go to.
-func FarmPeersKeyName() string {
-	return keyName(FarmPeersKey)
-}
-
-// FarmEnabledKeyName returns the full name of the gate.yaml key that lets the hub send tier runs to a farm.
+// FarmEnabledKeyName returns the full name of the gate.yaml key that turns the hub's farm on.
 func FarmEnabledKeyName() string {
 	return keyName(FarmEnabledKey)
 }

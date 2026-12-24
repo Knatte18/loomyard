@@ -327,10 +327,13 @@ var warnedUnknownKeys sync.Map
 
 // warnUnknownKeys logs one warning for each default- or worktree-layer file holding units the template lacks.
 // A retired key is an unknown key like any other, and the warning names the reconcile that removes the unknown keys.
+// A key of KeptRetiredKeys gets a warning of its own instead, in the machine layer too.
+// For a file that also holds such a key, the warning of the others names their unset instead.
+// The reconcile would remove the kept key with them.
 // No loader reads such a unit,
 // so a key the template renamed loses its value until the operator sets it under its new name.
 // A file and key list already warned in this process is not warned again, so a loader in a poll loop warns once.
-// The machine and local layers are skipped, since each refuses a unit the template lacks.
+// The machine and local layers are otherwise skipped, since each refuses a unit the template lacks.
 // A spec with WholeEntries is skipped, since each of its top-level keys is a unit of its own.
 func warnUnknownKeys(layers []LayerDoc, spec Spec) error {
 	if spec.WholeEntries {
@@ -343,6 +346,7 @@ func warnUnknownKeys(layers []LayerDoc, spec Spec) error {
 			wayForward = `run "lym config reconcile --layer default --apply" from the hub's prime worktree`
 		case LayerWorktree:
 			wayForward = `run "lym config reconcile --apply" in this worktree`
+		case LayerMachine:
 		default:
 			continue
 		}
@@ -350,8 +354,13 @@ func warnUnknownKeys(layers []LayerDoc, spec Spec) error {
 		if err != nil {
 			return MarkInvalid(fmt.Errorf("config file %s: %w", layer.Path, err))
 		}
-		if len(pruned) == 0 {
+		unknown := len(pruned)
+		pruned = warnKeptRetiredKeys(layer, spec, pruned)
+		if len(pruned) == 0 || layer.Layer == LayerMachine {
 			continue
+		}
+		if len(pruned) < unknown {
+			wayForward = unsetWayForward(spec.Name, layer.Layer, pruned)
 		}
 		names := make([]string, len(pruned))
 		for i, path := range pruned {
@@ -364,6 +373,37 @@ func warnUnknownKeys(layers []LayerDoc, spec Spec) error {
 		logger.Warn("configengine: config file holds keys the template lacks, and no loader reads them", "module", spec.Name, "layer", string(layer.Layer), "file", layer.Path, "keys", keys, "way_forward", wayForward)
 	}
 	return nil
+}
+
+// warnKeptRetiredKeys logs one warning for each key of spec's KeptRetiredKeys that covers a path of paths.
+// It returns the other paths.
+// paths are the dotted paths that layer's file holds outside the template.
+// The warning names the unset that removes the key from that layer.
+// A key of a file already warned of in this process is not warned of again.
+func warnKeptRetiredKeys(layer LayerDoc, spec Spec, paths []string) []string {
+	return slices.DeleteFunc(paths, func(path string) bool {
+		key, _, retired := retiredCovering(spec, path)
+		if !retired || !slices.Contains(spec.KeptRetiredKeys, key) {
+			return false
+		}
+		name := KeyName(spec.Name, key)
+		if _, warned := warnedUnknownKeys.LoadOrStore(layer.Path+"\x00"+name, true); warned {
+			return true
+		}
+		logger.Warn("configengine: config file holds a retired key, and no loader reads it",
+			"module", spec.Name, "layer", string(layer.Layer), "file", layer.Path, "key", name,
+			"way_forward", unsetWayForward(spec.Name, layer.Layer, []string{key})+", once no machine on an older build reads the file")
+		return true
+	})
+}
+
+// unsetWayForward returns the command that removes keys, dotted paths of module, from the file of layer.
+func unsetWayForward(module string, layer Layer, keys []string) string {
+	unsets := "--unset " + strings.Join(keys, " --unset ")
+	if layer == LayerWorktree {
+		return fmt.Sprintf(`run "lym config %s %s" in this worktree`, module, unsets)
+	}
+	return fmt.Sprintf(`run "lym config %s --layer %s %s" from the hub's prime worktree`, module, layer, unsets)
 }
 
 // warnedSkippedEntries holds, as file, key and entry list, every skipped-entries warning this process has logged.

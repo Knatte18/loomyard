@@ -13,8 +13,9 @@
 // It records the farm machine for the throttle, and it starts the listener.
 // A token that cannot be made prints one line with its cause, and the call's runs stay on this machine.
 // There is one record per farm machine, in a directory under the per-user lym state directory.
-// That directory is named by the host and port of the farm machine's SSH destination.
-// The record holds that destination and the path of each hub on this machine that reaches the farm machine.
+// That directory is named by the farm machine's machine name.
+// An earlier build named it by the SSH host and port, and the first write under the machine name moves it.
+// The record holds the farm machine's SSH destination and the path of each hub on this machine that reaches it.
 // A gate call writes it for each live peer with a destination, unless it already lists the hub there,
 // and a write drops each hub whose path no longer exists.
 // A write that fails is logged and stops no call.
@@ -30,7 +31,7 @@
 // `lym gate farm listen` listens on a unix socket in the hub's farm directory, and opens no TCP port.
 // This machine's peer service connects a farm there, over the link it holds to that farm's machine.
 // It holds one farm for each live peer of the hub, the chosen peer's first, or one farm of any machine with none live.
-// A peer is live when `gate.farm.peers` names it.
+// Every linked peer that runs tier runs for this machine is live, in the order of their machine names.
 // A gate call weighs the farm of every connected live peer for its runs.
 // Each farm must prove it holds the hub's token.
 // It refuses a second farm of a peer while that peer's farm is connected.
@@ -101,7 +102,7 @@
 // So red-first runs never go: the Go form's overlay file and the C# form's checkout are on this machine alone.
 // Such a run waits on whichever slots `gateslot.ChooseMachine` expects to finish it first.
 // Those are this machine's and each connected peer's.
-// The peers weigh in `gate.farm.peers` order, which breaks a tie inside the move margin.
+// The peers weigh in the order of their machine names, which breaks a tie inside the move margin.
 // `beam.gate_host`, read up the board's project chain from the call's worktree, or the call's `--host`, narrows that.
 // auto weighs every candidate, and local never asks the farm nor starts its listener.
 // farm waits on the connected peers alone.
@@ -109,7 +110,7 @@
 // Its farm attempt that ran nothing, or that the farm failed, is placed on a connected peer again, never here.
 // A call whose first runs need no peer waits for a peer before them, and fails before it queues for a slot.
 // It does so when a later run needs a peer and none can take it.
-// A `gateslot.ReleaseGateKey` call runs here instead while every listed peer lacks only a release of the installed lym.
+// A `gateslot.ReleaseGateKey` call runs here instead while every live peer lacks only a release of the installed lym.
 // Its pass lets the deploy install and sign a newer lym, whose release the listeners it restarts carry to the peers.
 // A call of any other key waits for that release instead while a production deploy installs and signs on this machine.
 // It waits up to `farmcore.ReleaseWait` from when the peer's cause was set.
@@ -151,7 +152,7 @@
 // A request that fails while its peer is expected to connect marks no peer failed.
 // Nor does one that fails once the peer holds a newer connection or reports a refusal.
 // With no peer left it fails, naming each peer's cause and the way forward.
-// That is a wait until a listed peer takes runs, or the operator's step on a peer or `lym peer keep-off --remove` here.
+// That is a wait until a linked peer takes runs, or the operator's step on a peer or `lym peer keep-off --remove` here.
 // Once a peer has granted its lease, no step of the run takes local slots.
 // A farm attempt that ran nothing, or that ended with no verdict, is placed on another connected peer.
 // A budget re-run that cannot run on the farm leaves the budget unconfirmed.

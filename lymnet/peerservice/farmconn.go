@@ -454,7 +454,7 @@ func (d *Discovery) sendingHub(record peerengine.Record, peer peerengine.Peer, k
 // sendsTo reports whether this machine, whose record is given, sends runs of hub to peer over farm connections.
 func sendsTo(record peerengine.Record, hub Hub, peer peerengine.Peer) bool {
 	return record.Joined && record.Send && peer.Farms && !peer.BlockedBy &&
-		hub.Origin != "" && hub.Token != "" && hub.Listener != nil && slices.Contains(hub.Peers, peer.Name)
+		hub.Origin != "" && hub.Token != "" && hub.Listener != nil
 }
 
 // carryFarm holds carried as the farm connection of key, in place of any other, and relays it until it ends.

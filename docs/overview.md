@@ -746,7 +746,7 @@ User-facing modules each get one `lym <module>` namespace:
   The prime has no worktree file: the repo default is its tracked config, P0's, so `lym config <module>` in the prime writes that file.
   See [internal/configengine](../internal/configengine/doc.go).
   A module's machine keys also take a machine override.
-  Examples are `gate.slots`, `gate.tier_parallel`, `gate.farm.peers`, `codex.sandbox_mode` and `fabric.branch_prefix`.
+  Examples are `gate.slots`, `gate.tier_parallel`, `gate.farm.tier_parallel`, `codex.sandbox_mode` and `fabric.branch_prefix`.
   The override lives at `<BoltDir>/.lym/config/<module>.machine.yaml` and is never tracked.
   It is written from the prime beside the local override.
   `lym config --layer default|worktree|machine|local` picks the layer a verb addresses,
@@ -1280,7 +1280,7 @@ User-facing modules each get one `lym <module>` namespace:
   and an orch's pane may run `start`, `stop`, `away` and `back`.
   The app's scopes and events are the manifest in `docs/slack-app.md`.
   Each orch with a status bar, the prime's and each beam's, has its own `slack` button there, kept in the hub's forwarding file;
-  the first press gives the orch a channel of its own, `<machine>-<shortname>-<project handle>-<project slug>` such as `neve-ly-p0-root`,
+  the first press gives the orch a channel of its own, `<machine>-<shortname>-<project handle>-<project slug>` such as `laptop-ly-p0-root`,
   which the relay makes, adopts when the bot made it, and joins,
   and a second press switches the orch's forwarding off and leaves the channel in place.
   The relay runs only while some orch of the hub has its button on, so the machine's connection follows the buttons.
@@ -1327,20 +1327,17 @@ User-facing modules each get one `lym <module>` namespace:
   beside explicit targets, `--guards` also compiles the packages the branch's change reaches and runs their recording replays).
   `lym gate card-verify <card id>` runs a plan card's `**Verify:**` line through the shared `internal/cardverify` runner and exits with the line's code.
   `lym gate timed-host-rule` prints the hub's rule on the `--host` value of the gate calls whose times a run compares.
-  `gate.farm.enabled`, false in the hub's template, lets the hub send tier runs to a farm,
-  and `gate.farm.listen`, `gate.farm.ssh` and `gate.farm.transport` decide nothing.
-  `gate.farm.peers` lists the peer machine names the hub's runs may go to, in preference order, and takes a machine override;
-  a machine skips its own name.
+  `gate.farm.enabled`, false in the hub's template, is the hub's one farm switch:
+  while it is true, tier runs may go to every linked peer that runs tier runs for this machine, and equal peers are taken by machine name.
   The two machines' peer services carry every farm connection, over the tailnet, over SSH or through a relay, and the listener opens no TCP port.
   A tier run on the farm takes the tier's `gate.farm.tier_parallel.<farm machine>` count, or else the farm machine's thread count, as its parallel and as the `GOMAXPROCS` its env sets.
   The farm's server offers one pool of run slots its machine keeps, shared by every sender,
-  read again at every lease and resized live;
-  `gate.farm.slots` is retired, and every reconcile drops it.
-  `lym gate farm throttle on [--for <duration>] [<farm-machine>]` holds a farm machine at one slot and a parallel of 2 for every hub on this machine
+  read again at every lease and resized live.
+  `lym gate farm throttle on [--for <duration>] [<farm-machine>]` holds a farm machine, named by its machine name, at one slot and a parallel of 2 for every hub on this machine
   until the duration, 4h by default, runs out or `lym gate farm throttle off` ends it; `lym gate farm throttle status` lists each paired farm machine's throttle.
   The throttle is machine state in the farm machine's directory, never a config edit, and a gate call placed under it says so in its placement record and summary line.
-  The operator's one-time setup of a farm machine is in [gate-farm.md](gate-farm.md).
-  A gate call in a hub with the farm on and a chosen peer creates the hub's farm token and starts the listener.
+  The operator's one-time setup of a farm machine on the tailnet, over SSH or in WSL is in [gate-farm.md](gate-farm.md).
+  A gate call in a hub with the farm on and a live peer creates the hub's farm token and starts the listener.
   The farm machine's own `lym` writes both root steps: `lym peer start` writes and prints the Windows script and the peer setup script.
   The Windows script creates the farm user and its RAM root and registers the logon task.
   The peer setup script installs the base packages and writes the login, the keys command and sshd's settings.
@@ -1352,8 +1349,8 @@ User-facing modules each get one `lym <module>` namespace:
   and one whose server fails to start is recorded as failed until a newer release or `lym peer start`,
   or until a server serves it after all.
   [gate-farm.md](gate-farm.md) states the swap rule in full.
-  `lym gate farm listen` serves the hub's farm on a unix socket in the hub, holding one connection per peer it serves,
-  which is the chosen peer's, or one farm of any machine with no peer chosen, each of a farm that proves it holds the hub's token,
+  `lym gate farm listen` serves the hub's farm on a unix socket in the hub, holding one connection per live peer,
+  or one farm of any machine with none live, each of a farm that proves it holds the hub's token,
   and relaying gate calls' runs to it over another unix socket there,
   and `lym gate status` shows each held slot's host and whether that farm is up.
   `lym gate farm replace-listener` brings the listener onto the installed `lym`:

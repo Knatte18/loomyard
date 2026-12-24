@@ -2,7 +2,12 @@
 
 package farmcore
 
-import "github.com/Knatte18/lymnet/sshdest"
+import (
+	"slices"
+	"strings"
+
+	"github.com/Knatte18/lymnet/sshdest"
+)
 
 // PeerEntry is a peer the sender's record holds.
 type PeerEntry struct {
@@ -28,9 +33,7 @@ type PeerFacts struct {
 	Machine string
 	// FarmUser is the login name a farm-user server runs under.
 	FarmUser string
-	// Peers is the hub's gate.farm.peers list in preference order.
-	Peers []string
-	// Entries are the peers the sender's record holds.
+	// Entries are the peers the sender's record holds, in any order.
 	Entries []PeerEntry
 }
 
@@ -42,17 +45,13 @@ const (
 	PeerChosen PeerBar = iota
 	// PeerNoneLinked says the record holds no peer.
 	PeerNoneLinked
-	// PeerUnnamed says gate.farm.peers names no peer.
-	PeerUnnamed
-	// PeerUnlisted says no candidate of the hub is a peer the record holds.
-	PeerUnlisted
 	// PeerNotJoined says this machine has not joined.
 	PeerNotJoined
 	// PeerNotSending says this machine joined with no leave to send tier runs.
 	PeerNotSending
-	// PeerNotFarming says no linked candidate is live and at least one runs no tier run for this machine.
+	// PeerNotFarming says no linked peer is live and at least one runs no tier run for this machine.
 	PeerNotFarming
-	// PeerBlocksUs says every linked candidate blocks this machine.
+	// PeerBlocksUs says every linked peer blocks this machine.
 	PeerBlocksUs
 )
 
@@ -65,16 +64,14 @@ type PeerChoice struct {
 	Destination string
 	// OwnUser says the chosen peer serves as its own user.
 	OwnUser bool
-	// Live are the live candidates in order, the chosen peer first.
+	// Live are the live peers in the order of their names, the chosen peer first.
 	// Only a live peer that takes a login as the farm user has a destination.
 	Live []PeerEntry
 	// Bar is PeerChosen when a peer was chosen, otherwise why none was.
 	Bar PeerBar
-	// Unlinked are the names in gate.farm.peers that no entry holds.
-	Unlinked []string
-	// NotFarming are the linked candidates passed over because they run no tier run for this machine.
+	// NotFarming are the linked peers passed over because they run no tier run for this machine.
 	NotFarming []string
-	// Blocking are the linked candidates passed over because they block this machine.
+	// Blocking are the linked peers passed over because they block this machine.
 	Blocking []string
 	// Machine is this machine's own name, set with Bar PeerNotFarming or PeerBlocksUs and empty otherwise.
 	Machine string
@@ -83,12 +80,11 @@ type PeerChoice struct {
 	RecordError string
 }
 
-// ChoosePeer picks the linked peer a hub's farm paths go to, and lists every live candidate.
+// ChoosePeer picks the linked peer a hub's farm paths go to, and lists every live peer.
 // A machine that has not joined, or that may not send, has no peer, whatever its entries say.
-// The candidates are the peers facts.Peers names, in its order.
-// This machine's own name is skipped, so one list serves every machine.
-// A candidate that blocks this machine or that runs no tier run for it is never live, and any other linked one is.
-// The first live candidate is chosen.
+// Every linked peer but this machine itself is a candidate, in the order of their names.
+// One that blocks this machine or that runs no tier run for it is never live, and any other is.
+// The first live peer is chosen.
 // A live peer that serves as its own user, or takes no login as the farm user, has an empty destination.
 func ChoosePeer(facts PeerFacts) PeerChoice {
 	var choice PeerChoice
@@ -100,40 +96,16 @@ func ChoosePeer(facts PeerFacts) PeerChoice {
 		choice.Bar = PeerNotSending
 		return choice
 	}
-	if len(facts.Entries) == 0 {
-		choice.Bar = PeerNoneLinked
-		return choice
-	}
 
-	if len(facts.Peers) == 0 {
-		choice.Bar = PeerUnnamed
-		return choice
-	}
-
-	entries := make(map[string]PeerEntry, len(facts.Entries))
-	for _, entry := range facts.Entries {
-		entries[entry.Name] = entry
-	}
-
-	seen := map[string]bool{facts.Machine: true}
-	linked := 0
-	for _, name := range facts.Peers {
-		if seen[name] {
-			continue
-		}
-		seen[name] = true
-		entry, ok := entries[name]
-		if !ok {
-			choice.Unlinked = append(choice.Unlinked, name)
-			continue
-		}
-		linked++
+	linked := slices.DeleteFunc(slices.Clone(facts.Entries), func(entry PeerEntry) bool { return entry.Name == facts.Machine })
+	slices.SortFunc(linked, func(a, b PeerEntry) int { return strings.Compare(a.Name, b.Name) })
+	for _, entry := range linked {
 		if entry.BlockedBy {
-			choice.Blocking = append(choice.Blocking, name)
+			choice.Blocking = append(choice.Blocking, entry.Name)
 			continue
 		}
 		if !entry.Farms {
-			choice.NotFarming = append(choice.NotFarming, name)
+			choice.NotFarming = append(choice.NotFarming, entry.Name)
 			continue
 		}
 		if endpoint, parsed := sshdest.Parse(entry.Destination); entry.OwnUser || !parsed || endpoint.User != facts.FarmUser {
@@ -149,9 +121,9 @@ func ChoosePeer(facts PeerFacts) PeerChoice {
 	switch {
 	case choice.Name != "":
 		choice.Bar = PeerChosen
-	case linked == 0:
-		choice.Bar = PeerUnlisted
-	case len(choice.Blocking) == linked:
+	case len(linked) == 0:
+		choice.Bar = PeerNoneLinked
+	case len(choice.Blocking) == len(linked):
 		choice.Bar, choice.Machine = PeerBlocksUs, facts.Machine
 	default:
 		choice.Bar, choice.Machine = PeerNotFarming, facts.Machine

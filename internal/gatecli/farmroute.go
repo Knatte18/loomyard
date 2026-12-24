@@ -84,7 +84,7 @@ func farmBar(cfg gateslot.Config, run tierRun, e *execution) (cause string, prin
 	case farmcore.BarFarmOff:
 		return keyName(gateslot.FarmEnabledKey) + " is false", false
 	case farmcore.BarNoPeer:
-		return peerCause(e.peer, cfg), false
+		return peerCause(e.peer), false
 	case farmcore.BarUnpaired:
 		return "the hub holds no farm token, which the hub's next gate call with a chosen peer makes", false
 	case farmcore.BarNoFarmLanguage:

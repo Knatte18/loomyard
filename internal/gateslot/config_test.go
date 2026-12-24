@@ -91,7 +91,7 @@ var templateDefaults = Config{
 		"harden-burler-fix": {Tiers: []int{0}, Scope: "diff"},
 	},
 	Scoper: "none",
-	Farm:   FarmConfig{Transport: FarmTransportDirect, Packages: []string{"gcc", "git", "tmux", "jq"}},
+	Farm:   FarmConfig{Packages: []string{"gcc", "git", "tmux", "jq"}},
 }
 
 // equateEmpty makes a nil and an empty map or slice equal:
@@ -496,9 +496,6 @@ func TestLoadConfig(t *testing.T) {
 		{"scoper python", baseKeys + "scoper: python\n", hubWith(func(c *Config) { c.Scoper = "python" }), ""},
 		{"farm enabled", baseKeys + "farm: {enabled: true}\n", hubWith(func(c *Config) { c.Farm.Enabled = true }), ""},
 		{"farm toolchains", baseKeys + "farm: {toolchains: [dotnet]}\n", hubWith(func(c *Config) { c.Farm.Toolchains = []string{"dotnet"} }), ""},
-		{"farm peers keep their order", baseKeys + "farm: {peers: [septim, osl46]}\n", hubWith(func(c *Config) { c.Farm.Peers = []string{"septim", "osl46"} }), ""},
-		{"a farm peer listed twice", baseKeys + "farm: {peers: [septim, septim]}\n", Config{}, `config key "gate.farm.peers": "septim" is listed twice; want each peer machine once` + fixIt},
-		{"a farm peer holding a space", baseKeys + "farm: {peers: [\"sep tim\"]}\n", Config{}, `config key "gate.farm.peers": "sep tim"; want a peer machine name with no space or control character, or unset the key with an empty list` + fixIt},
 		{"a farm toolchain listed twice", baseKeys + "farm: {toolchains: [dotnet, dotnet]}\n", Config{}, `config key "gate.farm.toolchains": "dotnet" is listed twice; want each language once` + fixIt},
 		{
 			"farm tier_parallel loads a count per farm machine, and one a --set writes as a string",
@@ -630,13 +627,6 @@ inert_paths: ["*.md", "docs/*"]
 		})
 	}
 
-	// refusedListen lists the key and the way forward a refused machine gate.farm.listen names.
-	refusedListen := func(listen string) func(hub, machine string) []string {
-		return func(string, string) []string {
-			return []string{`config key "gate.farm.listen": "` + listen + `"`, `"lym config gate --layer machine --unset farm.listen" from the prime`}
-		}
-	}
-
 	machineTests := []struct {
 		name string
 		// hub is the hub file's contents; "" leaves it absent.
@@ -654,8 +644,6 @@ inert_paths: ["*.md", "docs/*"]
 		// wantMissing lists text a failure must not hold.
 		wantMissing func(hub, machine string) []string
 		wantAbsent  bool
-		// wantListen is the decoded gate.farm.listen of a load that passes.
-		wantListen string
 		// local is the anchor's local override file contents; "" leaves it absent.
 		local string
 		// anchorWithoutLym marks an anchor with no _lym/, so the load never stacks the local file.
@@ -684,10 +672,6 @@ inert_paths: ["*.md", "docs/*"]
 		{
 			name: "a machine retired farm.slots loads and is kept as the retired count", hub: baseKeys, machine: "farm:\n  slots: 8\n",
 			want: hubWith(func(c *Config) { c.RetiredFarmSlots = 8 }),
-		},
-		{
-			name: "a machine farm.peers entry decodes in its order", hub: baseKeys, machine: "farm:\n  peers: [septim, neve]\n",
-			want: hubWith(func(c *Config) { c.Farm.Peers = []string{"septim", "neve"} }),
 		},
 		{
 			name: "a machine tier_parallel entry beats the tier's own parallel", hub: baseKeys + `tiers: {tier0: {command: x, timeout_min: 5, counter: vstest, parallel: 4}}`, machine: "tier_parallel:\n  tier0: 2\n",
@@ -740,40 +724,6 @@ inert_paths: ["*.md", "docs/*"]
 		{
 			name: "a machine file beside an absent hub file is still absent", machine: "tier_parallel:\n  tier0: 2\n",
 			wantAbsent: true,
-		},
-		{
-			name: "a machine farm.listen is decoded as written", hub: baseKeys, machine: "farm:\n  listen: 0.0.0.0:41234\n",
-			want: hubWith(func(*Config) {}), wantListen: "0.0.0.0:41234",
-		},
-		{
-			name: "a machine farm.listen with no port is refused", hub: baseKeys, machine: "farm:\n  listen: 0.0.0.0\n",
-			wantContains: refusedListen("0.0.0.0"),
-		},
-		{
-			name: "a machine farm.listen port above 65535 is refused", hub: baseKeys, machine: "farm:\n  listen: host:70000\n",
-			wantContains: refusedListen("host:70000"),
-		},
-		{
-			name: "a machine farm.listen port that is no number is refused", hub: baseKeys, machine: "farm:\n  listen: host:http\n",
-			wantContains: refusedListen("host:http"),
-		},
-		{
-			name: "a machine farm.listen port 0 is refused", hub: baseKeys, machine: "farm:\n  listen: host:0\n",
-			wantContains: refusedListen("host:0"),
-		},
-		{
-			name: "a machine farm.ssh of any value is accepted and decides nothing", hub: baseKeys, machine: "farm:\n  ssh: -oProxyCommand=x\n",
-			want: hubWith(func(*Config) {}),
-		},
-		{
-			name: "a machine farm.transport is decoded as written", hub: baseKeys, machine: "farm:\n  transport: ssh\n",
-			want: hubWith(func(c *Config) { c.Farm.Transport = FarmTransportSSH }),
-		},
-		{
-			name: "a machine farm.transport of neither value is refused", hub: baseKeys, machine: "farm:\n  transport: tunnel\n",
-			wantContains: func(string, string) []string {
-				return []string{`config key "gate.farm.transport": "tunnel"; want direct or ssh`}
-			},
 		},
 		{
 			name: "a machine farm.slots, a retired key, loads and the config carries no slot count", hub: baseKeys, machine: "farm:\n  slots: -1\n",
@@ -846,9 +796,7 @@ inert_paths: ["*.md", "docs/*"]
 				if err != nil {
 					t.Fatalf("LoadConfig() error = %v; want none", err)
 				}
-				want := tc.want
-				want.Farm.Listen = tc.wantListen
-				if diff := cmp.Diff(want, got, equateEmpty); diff != "" {
+				if diff := cmp.Diff(tc.want, got, equateEmpty); diff != "" {
 					t.Fatalf("LoadConfig() mismatch (-want +got):\n%s", diff)
 				}
 			}
@@ -933,20 +881,29 @@ func TestLoadConfig_DropsIgnoredEntriesWithAWarning(t *testing.T) {
 	const machineStep = `lym config gate --layer machine`
 	tests := []struct {
 		name string
-		// machine is the machine file's contents; "" loads a standalone worktree whose own file holds the entry.
+		// own is what a standalone worktree's own file adds to the base keys; "" loads a hub with a machine layer.
+		own string
+		// machine is the machine file's contents of a hub.
 		machine string
+		// want lists what the warning names.
+		want []string
 		// wantMachineStep tells whether the warning names the machine-layer editor session.
 		wantMachineStep bool
 	}{
-		{"hub with a machine layer names both steps", "tier_parallel:\n  tier7: 2\n", true},
-		{"standalone worktree names plain lym config gate alone", "", false},
+		{"hub with a machine layer names both steps", "", "tier_parallel:\n  tier7: 2\n", []string{"tier7", "lym config gate"}, true},
+		{"standalone worktree names plain lym config gate alone", "tier_parallel:\n  tier7: 2\n", "", []string{"tier7", "lym config gate"}, false},
+		{
+			"an exemption at or under the default is dropped with a warning that it can go",
+			"package_budget_exempt: [{package: example.com/m/cut, budget_sec: 60}]\n", "",
+			[]string{"example.com/m/cut", "gate.package_budget_exempt", "can go"}, false,
+		},
 	}
 	for _, tc := range tests {
 		t.Run(tc.name, func(t *testing.T) {
 			logs := logcapture.Capture(t)
 			var dirs configengine.Dirs
-			if tc.machine == "" {
-				dirs = configengine.Dirs{Anchor: seedGateConfig(t, baseKeys+"tier_parallel:\n  tier7: 2\n")}
+			if tc.own != "" {
+				dirs = configengine.Dirs{Anchor: seedGateConfig(t, baseKeys+tc.own)}
 			} else {
 				board, anchor := seedGateConfig(t, baseKeys), seedGateConfig(t, "")
 				machinePath := configengine.MachineFile(board, "gate")
@@ -963,12 +920,14 @@ func TestLoadConfig_DropsIgnoredEntriesWithAWarning(t *testing.T) {
 			if err != nil {
 				t.Fatalf("LoadConfig() error = %v; want the load to succeed", err)
 			}
-			if len(cfg.TierParallel) != 0 {
-				t.Errorf("LoadConfig() TierParallel = %v; want the undeclared tier's entry dropped", cfg.TierParallel)
+			if len(cfg.TierParallel) != 0 || len(cfg.PackageBudgetExempt) != 0 {
+				t.Errorf("LoadConfig() TierParallel = %v, PackageBudgetExempt = %v; want the entry dropped", cfg.TierParallel, cfg.PackageBudgetExempt)
 			}
 			warning := logs.String()
-			if !strings.Contains(warning, "tier7") || !strings.Contains(warning, "lym config gate") {
-				t.Errorf("warning = %q; want it to name tier7 and plain lym config gate", warning)
+			for _, want := range tc.want {
+				if !strings.Contains(warning, want) {
+					t.Errorf("warning = %q; want it to name %q", warning, want)
+				}
 			}
 			if got := strings.Contains(warning, machineStep); got != tc.wantMachineStep {
 				t.Errorf("warning = %q; names %q = %v, want %v", warning, machineStep, got, tc.wantMachineStep)
@@ -976,19 +935,45 @@ func TestLoadConfig_DropsIgnoredEntriesWithAWarning(t *testing.T) {
 		})
 	}
 
-	t.Run("an exemption at or under the default is dropped with a warning that it can go", func(t *testing.T) {
+	t.Run("the retired farm keys are kept in both files, unread and warned of once with their layer's unset", func(t *testing.T) {
 		logs := logcapture.Capture(t)
-		cfg, err := LoadConfig(configengine.Dirs{Board: seedGateConfig(t, baseKeys+"package_budget_exempt: [{package: example.com/m/cut, budget_sec: 60}]\n")})
-		if err != nil {
-			t.Fatalf("LoadConfig() error = %v; want the load to succeed", err)
+		const kept = "farm:\n  listen: 0.0.0.0\n  ssh: -oProxyCommand=x\n  transport: tunnel\n  peers: [septim, septim]\n"
+		hub := baseKeys + "guard_tier: 1\n" + kept
+		board, anchor := seedGateConfig(t, hub), seedGateConfig(t, "")
+		machinePath := configengine.MachineFile(board, "gate")
+		if err := os.MkdirAll(filepath.Dir(machinePath), 0o755); err != nil {
+			t.Fatal(err)
 		}
-		if len(cfg.PackageBudgetExempt) != 0 {
-			t.Errorf("LoadConfig() PackageBudgetExempt = %v; want the entry dropped", cfg.PackageBudgetExempt)
+		if err := os.WriteFile(machinePath, []byte(kept), 0o644); err != nil {
+			t.Fatal(err)
 		}
-		warning := logs.String()
-		for _, want := range []string{"example.com/m/cut", "gate.package_budget_exempt", "can go"} {
-			if !strings.Contains(warning, want) {
-				t.Errorf("warning = %q; want it to name %q", warning, want)
+		for range 2 {
+			cfg, err := LoadConfig(configengine.Dirs{Anchor: anchor, Board: board})
+			if err != nil {
+				t.Fatalf("LoadConfig() error = %v; want the load to succeed", err)
+			}
+			if diff := cmp.Diff(hubWith(func(*Config) {}), cfg, equateEmpty); diff != "" {
+				t.Fatalf("LoadConfig() mismatch (-want +got):\n%s", diff)
+			}
+		}
+		warnings := logs.String()
+		for _, layer := range []string{"default", "machine"} {
+			for _, key := range []string{"farm.listen", "farm.ssh", "farm.transport", "farm.peers"} {
+				if unset := "lym config gate --layer " + layer + " --unset " + key; strings.Count(warnings, unset) != 1 {
+					t.Errorf("warnings = %q; want %q named once", warnings, unset)
+				}
+			}
+		}
+		if !strings.Contains(warnings, "keys=gate.guard_tier ") {
+			t.Errorf("warnings = %q; want the unknown-keys warning to name gate.guard_tier alone", warnings)
+		}
+		// The reconcile would remove the kept keys too, so no warning names it.
+		if unset := "lym config gate --layer default --unset guard_tier"; !strings.Contains(warnings, unset) || strings.Contains(warnings, "lym config reconcile") {
+			t.Errorf("warnings = %q; want %q and no reconcile", warnings, unset)
+		}
+		for path, want := range map[string]string{configengine.ConfigFile(board, "gate"): hub, machinePath: kept} {
+			if got, err := os.ReadFile(path); err != nil || string(got) != want {
+				t.Errorf("%s = %q, %v; want it unchanged %q", path, got, err, want)
 			}
 		}
 	})

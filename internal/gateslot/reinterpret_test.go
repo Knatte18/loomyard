@@ -11,6 +11,7 @@ import (
 
 	"github.com/google/go-cmp/cmp"
 
+	"github.com/Knatte18/loomyard/internal/configengine"
 	"github.com/Knatte18/loomyard/internal/gateslot"
 	"github.com/Knatte18/loomyard/internal/testkit/tiergate"
 )
@@ -182,43 +183,55 @@ func TestFlagRiskProfileSettings(t *testing.T) {
 	}
 }
 
-// TestFlagFarmTierParallelPerTier pins which gate.farm.tier_parallel entries the reinterpretation flags.
+// TestFlagFarmKeys pins which gate.farm.tier_parallel entries and which gate.farm.enabled the reinterpretations flag.
 // It also pins that the file is never rewritten.
-func TestFlagFarmTierParallelPerTier(t *testing.T) {
+func TestFlagFarmKeys(t *testing.T) {
 	tiergate.Require(t, 0)
 	t.Parallel()
-	const wayForward = ", with `lym config gate` from the prime; otherwise remove the entry"
+	type flagger struct {
+		flag func(existing []byte, worktrees []configengine.HubWorktree) (rewritten []byte, rewrote, flagged []string, err error)
+		// wayForward is what every line it flags names.
+		wayForward string
+	}
+	perTier := flagger{gateslot.FlagFarmTierParallelPerTier, ", with `lym config gate` from the prime; otherwise remove the entry"}
+	everyFarm := flagger{gateslot.FlagFarmEnabledEveryFarm, "run `lym config gate --set farm.enabled=false` from the prime"}
 	tests := []struct {
 		name        string
+		flagger     flagger
 		input       string
 		wantFlagged []string
 	}{
-		{"ATierAloneIsFlagged", "farm:\n  tier_parallel:\n    tier1: 8\n", []string{"gate.farm.tier_parallel.tier1 holds \"8\", which is no mapping of tier name to count"}},
-		{"OnlyTheTierAloneIsFlaggedBesideAFarm", "farm:\n  tier_parallel:\n    septim: {tier2: 4}\n    tier1: 8\n", []string{"gate.farm.tier_parallel.tier1 holds \"8\""}},
-		{"ANullEntryIsFlagged", "farm:\n  tier_parallel:\n    septim:\n", []string{"gate.farm.tier_parallel.septim holds \"\", which is no mapping of tier name to count"}},
-		{"AFarmMappingIsUnflagged", "farm:\n  tier_parallel:\n    septim: {tier1: 8}\n", nil},
-		{"AnEmptyMappingIsUnflagged", "farm:\n  tier_parallel: {}\n", nil},
-		{"NoFarmIsUnflagged", "scoper: go\n", nil},
+		{"ATierAloneIsFlagged", perTier, "farm:\n  tier_parallel:\n    tier1: 8\n", []string{"gate.farm.tier_parallel.tier1 holds \"8\", which is no mapping of tier name to count"}},
+		{"OnlyTheTierAloneIsFlaggedBesideAFarm", perTier, "farm:\n  tier_parallel:\n    septim: {tier2: 4}\n    tier1: 8\n", []string{"gate.farm.tier_parallel.tier1 holds \"8\""}},
+		{"ANullEntryIsFlagged", perTier, "farm:\n  tier_parallel:\n    septim:\n", []string{"gate.farm.tier_parallel.septim holds \"\", which is no mapping of tier name to count"}},
+		{"AFarmMappingIsUnflagged", perTier, "farm:\n  tier_parallel:\n    septim: {tier1: 8}\n", nil},
+		{"AnEmptyMappingIsUnflagged", perTier, "farm:\n  tier_parallel: {}\n", nil},
+		{"NoFarmHasNoTierToFlag", perTier, "scoper: go\n", nil},
+		{"AnEnabledFarmIsFlaggedOnce", everyFarm, "farm:\n  enabled: true\n  peers: [septim]\n", []string{"gate.farm.enabled is true and now decides alone: the hub's code may go to every farm that serves this machine"}},
+		{"AnEnvironmentMarkerIsFlagged", everyFarm, "farm:\n  enabled: ${env:GATE_FARM}\n", []string{"gate.farm.enabled holds \"${env:GATE_FARM}\" and now decides alone: when it resolves to true the hub's code may go to every farm that serves this machine"}},
+		{"ADisabledFarmIsUnflagged", everyFarm, "farm:\n  enabled: false\n  peers: [septim]\n", nil},
+		{"AFarmWithNoSwitchIsUnflagged", everyFarm, "farm:\n  peers: [septim]\n", nil},
+		{"NoFarmHasNoSwitchToFlag", everyFarm, "scoper: go\n", nil},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			t.Parallel()
-			got, rewrote, flagged, err := gateslot.FlagFarmTierParallelPerTier([]byte(tt.input), nil)
+			got, rewrote, flagged, err := tt.flagger.flag([]byte(tt.input), nil)
 			if err != nil {
-				t.Fatalf("FlagFarmTierParallelPerTier() error = %v; want nil", err)
+				t.Fatalf("flag error = %v; want nil", err)
 			}
 			if string(got) != tt.input {
-				t.Errorf("FlagFarmTierParallelPerTier() rewrote the file to %q; want it unchanged", got)
+				t.Errorf("flag rewrote the file to %q; want it unchanged", got)
 			}
 			if len(rewrote) != 0 {
-				t.Errorf("FlagFarmTierParallelPerTier() rewrote %q; want none", rewrote)
+				t.Errorf("flag rewrote %q; want none", rewrote)
 			}
 			if len(flagged) != len(tt.wantFlagged) {
-				t.Fatalf("FlagFarmTierParallelPerTier() flagged %d lines; want %d: %v", len(flagged), len(tt.wantFlagged), flagged)
+				t.Fatalf("flagged %d lines; want %d: %v", len(flagged), len(tt.wantFlagged), flagged)
 			}
 			for i, want := range tt.wantFlagged {
-				if !strings.Contains(flagged[i], want) || !strings.Contains(flagged[i], wayForward) {
-					t.Errorf("flagged line = %q; want it to hold %q and %q", flagged[i], want, wayForward)
+				if !strings.Contains(flagged[i], want) || !strings.Contains(flagged[i], tt.flagger.wayForward) {
+					t.Errorf("flagged line = %q; want it to hold %q and %q", flagged[i], want, tt.flagger.wayForward)
 				}
 			}
 		})

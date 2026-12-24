@@ -5,7 +5,6 @@ package gateslot
 import (
 	"errors"
 	"fmt"
-	"net"
 	"os"
 	"path"
 	"path/filepath"
@@ -14,7 +13,6 @@ import (
 	"strings"
 	"sync"
 	"time"
-	"unicode"
 
 	"gopkg.in/yaml.v3"
 
@@ -126,12 +124,8 @@ const PackageCPUFactorKey = "package_cpu_factor"
 
 // FarmConfig is the gate.yaml farm mapping; its zero value sends no run to a farm.
 type FarmConfig struct {
-	// Enabled lets the hub send tier runs to a farm.
+	// Enabled lets the hub send tier runs to every farm that takes this machine's runs.
 	Enabled bool `yaml:"enabled"`
-	// Listen is the value of gate.farm.listen, which decides nothing.
-	Listen string `yaml:"listen"`
-	// Transport is FarmTransportDirect or FarmTransportSSH, and decides nothing.
-	Transport string `yaml:"transport"`
 	// Packages are the OS packages a tier run of the hub needs on the farm.
 	// The farm machine installs them in its distribution.
 	// The root step is the peer setup script that `lym peer start` writes and prints there.
@@ -142,26 +136,15 @@ type FarmConfig struct {
 	// TierParallel holds each farm's parallel for each tier it names: farm machine name to tier name to count.
 	// A tier with no entry for the farm a run goes to runs there with that farm machine's thread count.
 	TierParallel map[string]map[string]int `yaml:"tier_parallel"`
-	// Peers are the peer machine names the hub's runs may go to, in preference order; empty when the key is unset.
-	Peers []string `yaml:"peers"`
 }
-
-// The values gate.farm.transport takes.
-const (
-	FarmTransportDirect = "direct"
-	FarmTransportSSH    = "ssh"
-)
 
 // farmFile is the gate.yaml farm mapping as it is spelled, before validation.
 // A gate.farm.tier_parallel entry is a node, decoded per farm machine, because a scalar --set writes a count as a string.
 type farmFile struct {
 	Enabled      bool                 `yaml:"enabled"`
-	Listen       string               `yaml:"listen"`
-	Transport    string               `yaml:"transport"`
 	Packages     []string             `yaml:"packages"`
 	Toolchains   []string             `yaml:"toolchains"`
 	TierParallel map[string]yaml.Node `yaml:"tier_parallel"`
-	Peers        []string             `yaml:"peers"`
 }
 
 // UnusedImportsConfig is the gate.yaml unused_imports mapping; its zero value removes no import.
@@ -279,8 +262,7 @@ func ConfigPerNameMaps() []string {
 
 // ConfigSpec returns gate's layered-load spec.
 // These keys take a machine override:
-// `gate.slots`, `gate.tier_parallel`, `gate.farm.listen`, `gate.farm.ssh` and `gate.farm.transport`.
-// So do `gate.farm.tier_parallel` and `gate.farm.peers`.
+// `gate.slots`, `gate.tier_parallel` and `gate.farm.tier_parallel`.
 // Every key stays closed to the local layer.
 // `gate.farm.enabled` and `gate.farm.packages` are guard keys, so only the hub file sets them.
 // So are `gate.package_budget_sec` and `gate.package_budget_exempt`, so no run's agent lifts its own package's budget.
@@ -294,6 +276,8 @@ func ConfigPerNameMaps() []string {
 // a file that still sets one is refused, naming the key.
 // `gate.farm.slots` is retired as a machine key, which a machine file may still hold;
 // the move table drops it from every other file.
+// `gate.farm.listen`, `gate.farm.ssh`, `gate.farm.transport` and `gate.farm.peers` are retired as machine keys too,
+// and every file keeps them for a machine on an older build.
 // The move table also renames `gate.gates.webster` to `gate.gates.weave`, so a hub keeps the tiers it set there.
 // It drops `gate.gates.webster-fix`.
 // `gate.tiers` and `gate.build` carry the shape their decode gives them.
@@ -336,13 +320,9 @@ func ConfigSpec() configengine.Spec {
 			RiskHighProfileKey:         configengine.CategoryGuard,
 			RiskLowProfileKey:          configengine.CategoryGuard,
 			FarmEnabledKey:             configengine.CategoryGuard,
-			FarmListenKey:              configengine.CategoryMachine,
-			FarmSSHKey:                 configengine.CategoryMachine,
-			FarmTransportKey:           configengine.CategoryMachine,
 			FarmPackagesKey:            configengine.CategoryGuard,
 			FarmToolchainsKey:          configengine.CategoryGuard,
 			FarmTierParallelKey:        configengine.CategoryMachine,
-			FarmPeersKey:               configengine.CategoryMachine,
 		},
 		RetiredKeys: map[string]configengine.Category{
 			"cli_wait_sec":          configengine.CategoryCrossPair,
@@ -350,8 +330,13 @@ func ConfigSpec() configengine.Spec {
 			"guard_tier":            configengine.CategoryGuard,
 			"test_map_max_age_days": configengine.CategoryCrossPair,
 			retiredFarmSlotsKey:     configengine.CategoryMachine,
+			retiredFarmListenKey:    configengine.CategoryMachine,
+			retiredFarmSSHKey:       configengine.CategoryMachine,
+			retiredFarmTransportKey: configengine.CategoryMachine,
+			retiredFarmPeersKey:     configengine.CategoryMachine,
 		},
-		MovedKeys: map[string]string{GatesKey + "." + RetiredWeaveGateKey: GatesKey + "." + WeaveGateKey},
+		KeptRetiredKeys: []string{retiredFarmListenKey, retiredFarmSSHKey, retiredFarmTransportKey, retiredFarmPeersKey},
+		MovedKeys:       map[string]string{GatesKey + "." + RetiredWeaveGateKey: GatesKey + "." + WeaveGateKey},
 		CrossMoves: []configengine.CrossMove{
 			{Module: configModule, Key: retiredFarmSlotsKey, Drop: true},
 			{Module: configModule, Key: GatesKey + ".webster-fix", Drop: true},
@@ -570,24 +555,9 @@ func decodeConfig(data []byte, machineLayerApplies bool, languages langtable.Tab
 	if err != nil {
 		return Config{}, err
 	}
-	if err := checkFarmListen(file.Farm.Listen); err != nil {
-		return Config{}, err
-	}
-	if file.Farm.Transport != FarmTransportDirect && file.Farm.Transport != FarmTransportSSH {
-		return Config{}, fmt.Errorf("config key %q: %q; want %s or %s, which both leave the way of a farm run to the peer services",
-			keyName(FarmTransportKey), file.Farm.Transport, FarmTransportDirect, FarmTransportSSH)
-	}
 	for i, name := range file.Farm.Toolchains {
 		if slices.Contains(file.Farm.Toolchains[:i], name) {
 			return Config{}, fmt.Errorf("config key %q: %q is listed twice; want each language once", keyName(FarmToolchainsKey), name)
-		}
-	}
-	for i, name := range file.Farm.Peers {
-		if name == "" || strings.ContainsFunc(name, func(r rune) bool { return unicode.IsSpace(r) || unicode.IsControl(r) }) {
-			return Config{}, fmt.Errorf("config key %q: %q; want a peer machine name with no space or control character, or unset the key with an empty list", keyName(FarmPeersKey), name)
-		}
-		if slices.Contains(file.Farm.Peers[:i], name) {
-			return Config{}, fmt.Errorf("config key %q: %q is listed twice; want each peer machine once", keyName(FarmPeersKey), name)
 		}
 	}
 	farmParallel, err := decodeFarmTierParallel(file.Farm.TierParallel, tiers, machineLayerApplies)
@@ -596,8 +566,8 @@ func decodeConfig(data []byte, machineLayerApplies bool, languages langtable.Tab
 	}
 	return Config{
 		Farm: FarmConfig{
-			Enabled: file.Farm.Enabled, Listen: file.Farm.Listen, Transport: file.Farm.Transport, Packages: file.Farm.Packages,
-			Toolchains: file.Farm.Toolchains, TierParallel: farmParallel, Peers: file.Farm.Peers,
+			Enabled: file.Farm.Enabled, Packages: file.Farm.Packages,
+			Toolchains: file.Farm.Toolchains, TierParallel: farmParallel,
 		},
 		Slots:               file.Slots,
 		BusyQuitSec:         file.BusyQuitSec,
@@ -685,20 +655,6 @@ func decodeFarmTierParallel(entries map[string]yaml.Node, tiers map[string]Tier,
 		}
 	}
 	return counts, nil
-}
-
-// checkFarmListen refuses a non-empty listener address that is no host:port with a port from 1 to 65535.
-// The way forward is to unset it.
-func checkFarmListen(listen string) error {
-	if listen == "" {
-		return nil
-	}
-	if _, port, err := net.SplitHostPort(listen); err == nil {
-		if number, err := strconv.ParseUint(port, 10, 16); err == nil && number > 0 {
-			return nil
-		}
-	}
-	return guidedError{fmt.Errorf("config key %q: %q; want host:port with a port from 1 to 65535; unset it with \"lym config gate --layer machine --unset %s\" from the prime, since no farm needs it%s", keyName(FarmListenKey), listen, FarmListenKey, roleClause)}
 }
 
 // decodeBuild validates the build step and fills its defaults;

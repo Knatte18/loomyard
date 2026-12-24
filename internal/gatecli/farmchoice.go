@@ -1,7 +1,7 @@
 // farmchoice.go waits for a tier run's slots on the machine expected to finish it first.
 // The candidates are this machine and every connected peer of the hub.
 // A call whose host is farm, or a hub whose language row this machine keeps off, has the peers alone.
-// The one exception is a farm-host release gate call while every listed peer lacks only the release it precedes.
+// The one exception is a farm-host release gate call while every live peer lacks only the release it precedes.
 // It weighs them before it waits and once a second while it waits, and moves the wait when another gets ahead.
 
 package gatecli
@@ -160,7 +160,7 @@ func (e *execution) placeTier(run tierRun, failed map[string]string, spent *time
 		cause := farmsCause(farms)
 		// A call whose host is farm runs here only as a release gate whose every peer lacks just the release it precedes.
 		if e.farmPinned() {
-			cause = fmt.Sprintf("the call runs the gate of %s, every listed peer lacks only a release of this machine's lym, and the call's pass lets this machine sign a newer one: %s",
+			cause = fmt.Sprintf("the call runs the gate of %s, every live peer lacks only a release of this machine's lym, and the call's pass lets this machine sign a newer one: %s",
 				gateslot.ReleaseGateKeyName(), cause)
 		}
 		return placement{cause: cause}
@@ -321,7 +321,7 @@ func pendingFarm(farm peerFarm) bool {
 
 // noLocalCandidate reports whether the call's tier runs wait for a peer rather than weigh this machine:
 // the hub's row is kept off it, or the call is pinned to the farm.
-// A farm-host release gate call still runs here while every listed peer lacks only the release of this machine's own lym.
+// A farm-host release gate call still runs here while every live peer lacks only the release of this machine's own lym.
 func (e *execution) noLocalCandidate() bool {
 	return len(e.keptOff) > 0 || e.farmPinned()
 }
@@ -353,7 +353,7 @@ func (e *execution) farmFirst() bool {
 }
 
 // forgiveReconnected clears the failed mark of each peer whose farm holds a connection made after the mark.
-// It acts only on a run with no local candidate whose every listed peer is marked,
+// It acts only on a run with no local candidate whose every live peer is marked,
 // so the run tries those peers again before it fails.
 func (e *execution) forgiveReconnected(farms []peerFarm, failed map[string]string, failedAt map[string]time.Time) {
 	if !e.noLocalCandidate() || slices.ContainsFunc(farms, func(farm peerFarm) bool { return failed[farm.peer] == "" }) {
@@ -367,7 +367,7 @@ func (e *execution) forgiveReconnected(farms []peerFarm, failed map[string]strin
 	}
 }
 
-// peerFarms returns the farms of the hub's live peers in gate.farm.peers order, each read once.
+// peerFarms returns the farms of the hub's live peers in the order of their names, each read once.
 // A test's single leaser stands for the call's first live peer alone, and a test's leaser of a live peer for that peer.
 func (e *execution) peerFarms() []peerFarm {
 	var farms []peerFarm
@@ -473,7 +473,7 @@ func (e *execution) waitsOutRelease(refusal *farmRefusal) bool {
 }
 
 // farmPinned reports whether the call's runs wait for a peer: its host is farm, or it is a finalize call on the farm.
-// The exception is a release gate call while every listed peer lacks only the release of this machine's own lym.
+// The exception is a release gate call while every live peer lacks only the release of this machine's own lym.
 // An upkeep call with no --host is not: its runs go to a peer while one is up, and run here otherwise.
 func (e *execution) farmPinned() bool {
 	return e.finalizeOnFarm() || e.placeOn == beamsetting.GateHostFarm && !upkeepOnFarm(e.request)
@@ -494,7 +494,7 @@ func (e *execution) awaitPeers(run tierRun, farms []peerFarm, failed map[string]
 	if decision.Route != farmcore.RouteWait {
 		return decision, false
 	}
-	printLine(e.request.stderr, fmt.Sprintf("gate test: %s waits for a listed peer that can take it: %s", tierName(run.number), farmsCause(farms)))
+	printLine(e.request.stderr, fmt.Sprintf("gate test: %s waits for a linked peer that can take it: %s", tierName(run.number), farmsCause(farms)))
 	ticker := time.NewTicker(e.choiceEvery())
 	defer ticker.Stop()
 	started := time.Now()
@@ -550,7 +550,7 @@ func farmsCause(farms []peerFarm) string {
 	return strings.Join(causes, "; ")
 }
 
-// failPlacement fails run, which no listed peer can take while this machine is no candidate, and returns its exit code.
+// failPlacement fails run, which no linked peer can take while this machine is no candidate, and returns its exit code.
 // The cause names each unable peer's own cause and the way forward: the same command again once a peer takes runs.
 // When none comes to, the operator takes the step each peer's cause names on that peer.
 // A peer refusing for lack of this machine's own release also names the deploy:
@@ -575,16 +575,16 @@ func (e *execution) failPlacement(run tierRun, farms []peerFarm, failed map[stri
 		}
 		causes = append(causes, fmt.Sprintf("the peer %s: %s", name, cause))
 	}
-	lead := fmt.Sprintf("the call's host is farm, and no listed peer can take %s", tierName(run.number))
-	way := "way forward: wait until `lym gate status` shows that a listed peer takes runs, as once a release its cause waits for has reached it, " +
+	lead := fmt.Sprintf("the call's host is farm, and no linked peer can take %s", tierName(run.number))
+	way := "way forward: wait until `lym gate status` shows that a linked peer takes runs, as once a release its cause waits for has reached it, " +
 		"then re-run the same command; when none comes to, the operator takes the step each peer's cause names on that peer, " +
 		"such as `lym peer join --farm-for`, its link with this machine or its own keep-off removal"
 	if len(e.keptOff) == 0 && e.finalizeOnFarm() && e.placeOn != beamsetting.GateHostFarm {
-		lead = fmt.Sprintf("a --gate %s call never falls back to this machine, and no listed peer can take %s",
+		lead = fmt.Sprintf("a --gate %s call never falls back to this machine, and no linked peer can take %s",
 			gateslot.FinalizeGateKey, tierName(run.number))
 	}
 	if len(e.keptOff) > 0 {
-		lead = fmt.Sprintf("this machine keeps the %s language row off itself, so %s runs on a listed peer alone, and none can take it",
+		lead = fmt.Sprintf("this machine keeps the %s language row off itself, so %s runs on a linked peer alone, and none can take it",
 			e.cfg.Scoper, tierName(run.number))
 		removals := make([]string, len(e.keptOff))
 		for i, entry := range e.keptOff {

@@ -159,23 +159,14 @@ func admitOverLogin(t *testing.T, dirs peerengine.Dirs, own string, far peerengi
 	}
 }
 
-// recordedHub makes a hub of origin that names beta as its farm peer, and records it under stateDir.
+// recordedHub makes a hub of origin whose farm is on when farmEnabled is set, and records it under stateDir.
 func recordedHub(t *testing.T, stateDir, origin string, farmEnabled bool) {
 	t.Helper()
 	hub := hubforge.NewHub(t, ".")
 	gitkit.Git(t, hub.PrimeWorktree(), "remote", "set-url", "origin", origin)
-	for _, setting := range []struct {
-		layer      configengine.Layer
-		key, value string
-	}{
-		{configengine.LayerDefault, "scoper", "go"},
-		{configengine.LayerDefault, gateslot.FarmEnabledKey, fmt.Sprint(farmEnabled)},
-		{configengine.LayerMachine, gateslot.FarmPeersKey, "[beta]"},
-	} {
-		pairs := []yamlengine.KV{{Key: setting.key, Value: setting.value}}
-		if _, err := configengine.Set(fabricengine.ConfigDirs(hub.Location), gateslot.ConfigSpec(), setting.layer, pairs); err != nil {
-			t.Fatal(err)
-		}
+	pairs := []yamlengine.KV{{Key: "scoper", Value: "go"}, {Key: gateslot.FarmEnabledKey, Value: fmt.Sprint(farmEnabled)}}
+	if _, err := configengine.Set(fabricengine.ConfigDirs(hub.Location), gateslot.ConfigSpec(), configengine.LayerDefault, pairs); err != nil {
+		t.Fatal(err)
 	}
 	records, err := hubregistry.Open(stateDir)
 	if err != nil {
@@ -278,7 +269,7 @@ func TestFarmConnectionsCrossBothWaysOverOneLogin(t *testing.T) {
 	runPeerService(t, &peerservice.Discovery{
 		Dirs: beta, Machine: "beta", Operator: "root", FarmServer: serverEnd("beta"),
 		Facts: fixedHubs{{
-			Origin: askedHub, Peers: []string{"alpha"}, Name: "be", Row: "go", Token: betaToken, Listener: listenerEnd("run two", fromAlpha),
+			Origin: askedHub, Name: "be", Row: "go", Token: betaToken, Listener: listenerEnd("run two", fromAlpha),
 		}},
 	})
 	runPeerService(t, &peerservice.Discovery{

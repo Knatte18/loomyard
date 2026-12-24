@@ -514,13 +514,6 @@ func (l *peerLink) approve(t *testing.T, peers ...peerengine.Peer) {
 	writeSenderRecord(t, l.rig.stateHome, peers...)
 }
 
-// setKeys sets the hub's gate.farm.enabled and gate.farm.peers, a YAML list.
-func (l *peerLink) setKeys(t *testing.T, enabled, peers string) {
-	t.Helper()
-	setGateKey(t, l.rig.hub, configengine.LayerDefault, gateslot.FarmEnabledKey, enabled)
-	setGateKey(t, l.rig.hub, configengine.LayerMachine, gateslot.FarmPeersKey, peers)
-}
-
 // callOn runs a gate call of tier with args and returns its output and the machine its one run went to.
 // The machine is empty for a run on this machine.
 func (l *peerLink) callOn(t *testing.T, tier string, args ...string) (output, machine string) {
@@ -579,7 +572,7 @@ func (l *peerLink) startFarm(t *testing.T) {
 	t.Helper()
 	l.policyPath = farmkit.PolicyFile(t, peerPolicy(farmkit.Origin, 1))
 	l.serverFlags = []string{"-test-policy", l.policyPath, "-test-policy-recheck", "1s"}
-	l.setKeys(t, "true", "["+rigPeerName+"]")
+	l.rig.enableFarm(t)
 	l.rig.startFarm(t, l.serverFlags...)
 	l.awaitAdmitted(t)
 }
@@ -668,7 +661,6 @@ func (r *farmRig) readyListener(t *testing.T) {
 	t.Helper()
 	r.enableFarm(t)
 	writeSenderRecord(t, r.stateHome, farmPeer(rigPeerName, peerLinkFarmSSH))
-	setGateKey(t, r.hub, configengine.LayerMachine, gateslot.FarmPeersKey, "["+rigPeerName+"]")
 	if _, err := ensureFarmToken(farmTokenPath(r.hub.Location), rand.Reader); err != nil {
 		t.Fatal(err)
 	}
@@ -990,7 +982,7 @@ func (r *farmRig) runOnTheFarmThroughAListenerRestart(t *testing.T) {
 	}
 	called := make(chan error, 1)
 	go func() { called <- call.Wait() }()
-	eventually(t, "the call waits for the listener", func() bool { return strings.Contains(read(), "tier6 waits for a listed peer that can take it") })
+	eventually(t, "the call waits for the listener", func() bool { return strings.Contains(read(), "tier6 waits for a linked peer that can take it") })
 	if err := os.WriteFile(release, nil, 0o644); err != nil {
 		t.Fatal(err)
 	}

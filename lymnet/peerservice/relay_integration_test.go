@@ -167,7 +167,12 @@ func admitLogin(t *testing.T, dirs peerengine.Dirs, own string, far peerengine.D
 	if err != nil {
 		t.Fatal(err)
 	}
-	learned, err := peerengine.AdmitPeer(dirs, peerengine.Offer{Machine: name, PublicKey: key, Send: true, Farms: true}, link, true)
+	record, err := peerengine.ReadRecord(far)
+	if err != nil {
+		t.Fatal(err)
+	}
+	offer := peerengine.Offer{Machine: name, PublicKey: key, Send: true, Farms: record.FarmsFor(own)}
+	learned, err := peerengine.AdmitPeer(dirs, offer, link, true)
 	if err != nil || learned.Verdict != peerengine.LearnAdmitted {
 		t.Fatalf("AdmitPeer(%s) = %+v, %v; want it admitted", name, learned, err)
 	}
@@ -183,9 +188,13 @@ func newTrio(t *testing.T, relays bool) *trio {
 		alphaStatus: &mutableStatus{}, gammaStatus: &mutableStatus{},
 		alphaAfter: newFakeAfter(), betaAfter: newFakeAfter(), gammaAfter: newFakeAfter(),
 	}
+	// Beta runs no tier run, so gamma is the one farm alpha's hub sends to.
+	if _, err := peerengine.Join(m.beta, peerengine.JoinRequest{FarmFor: &peerengine.FarmFor{}, FarmUser: true}); err != nil {
+		t.Fatal(err)
+	}
 	setRelay(t, m.beta, relays)
 	m.betaFacts.change(func(hubs []peerservice.Hub) []peerservice.Hub {
-		return []peerservice.Hub{{Origin: firstHub, Peers: []string{"alpha", "gamma"}}}
+		return []peerservice.Hub{{Origin: firstHub}}
 	})
 	return m
 }
@@ -232,7 +241,7 @@ func (m *trio) start(t *testing.T, overSSH bool) {
 
 	alpha := service(m.alpha, "alpha", "127.0.0.2", m.alphaStatus, m.alphaAfter)
 	alpha.Facts = hubsOf{{
-		Origin: firstHub, Peers: []string{"gamma"}, Name: "one", Row: "go", Token: hex.EncodeToString(farmkit.Token),
+		Origin: firstHub, Name: "one", Row: "go", Token: hex.EncodeToString(farmkit.Token),
 		Listener: m.listener.Farms,
 		Calls:    func(peer string) (int, error) { return farmlisten.Calls(m.listener, peer) },
 	}}
@@ -251,7 +260,7 @@ func (m *trio) settle(t *testing.T) {
 	before := len(peerOf(t, m.alpha, "beta").Hubs)
 	m.betaFacts.change(func(hubs []peerservice.Hub) []peerservice.Hub {
 		origin := "https://example.invalid/more-" + strconv.Itoa(len(hubs)) + ".git"
-		return append(hubs, peerservice.Hub{Origin: origin, Peers: []string{"alpha", "gamma"}})
+		return append(hubs, peerservice.Hub{Origin: origin})
 	})
 	m.betaAfter.next(t).fire <- time.Time{}
 	for _, dirs := range []peerengine.Dirs{m.alpha, m.gamma} {

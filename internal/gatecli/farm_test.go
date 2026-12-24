@@ -6,6 +6,7 @@ import (
 	"bytes"
 	"encoding/hex"
 	"errors"
+	"io/fs"
 	"os"
 	"path/filepath"
 	"reflect"
@@ -18,6 +19,7 @@ import (
 	"github.com/Knatte18/loomyard/internal/beamsetting"
 	"github.com/Knatte18/loomyard/internal/configengine"
 	"github.com/Knatte18/loomyard/internal/gateslot"
+	"github.com/Knatte18/loomyard/internal/lock"
 	"github.com/Knatte18/loomyard/internal/lymcwd"
 	"github.com/Knatte18/loomyard/internal/lymdirs"
 	"github.com/Knatte18/loomyard/internal/lymtemp"
@@ -198,9 +200,9 @@ func TestListener(t *testing.T) {
 	)
 	last := gateslot.Config{Farm: gateslot.FarmConfig{Enabled: true}}
 	template := gateslot.FarmConfig{
-		Enabled: false, Listen: "", Transport: gateslot.FarmTransportDirect, Packages: []string{"gcc", "git", "tmux", "jq"}, Toolchains: []string{}, TierParallel: map[string]map[string]int{}, Peers: []string{},
+		Enabled: false, Packages: []string{"gcc", "git", "tmux", "jq"}, Toolchains: []string{}, TierParallel: map[string]map[string]int{},
 	}
-	paired := gateslot.Config{Farm: gateslot.FarmConfig{Enabled: true, Transport: gateslot.FarmTransportDirect}}
+	paired := gateslot.Config{Farm: gateslot.FarmConfig{Enabled: true}}
 	disabled := paired
 	disabled.Farm.Enabled = false
 	current := farmwire.Toolchain{Language: "python", Version: "3.12.7+uv0.13.9"}
@@ -648,13 +650,11 @@ func TestChoosePeerFarm(t *testing.T) {
 	tiergate.Require(t, 0)
 	const septim = "ssh://lymfarm@septim:2222"
 	linked := []peerengine.Peer{{Name: "test-peer", SSH: septim, Mode: peerengine.ModeFarmUser}}
-	listed := gateslot.FarmConfig{Peers: []string{"test-peer"}}
 	tests := []struct {
 		name string
 		// peers are the record's linked peers, nil for no record; unreadable then takes the record's permissions.
 		unreadable bool
 		peers      []peerengine.Peer
-		farm       gateslot.FarmConfig
 		// wantDestination is the SSH destination of the chosen peer.
 		wantDestination string
 		wantBar         farmcore.PeerBar
@@ -663,16 +663,15 @@ func TestChoosePeerFarm(t *testing.T) {
 		// then changes the written record before the choice; nil leaves it.
 		then func(t *testing.T, stateHome string)
 	}{
-		{"ALinkedPeerNamedByGateFarmPeersIsChosen", false, linked, listed, septim, farmcore.PeerChosen, false, nil},
-		{"APeerListThatNamesNoPeer", false, linked, gateslot.FarmConfig{}, "", farmcore.PeerUnnamed, false, nil},
-		{"NoLinkedPeer", false, []peerengine.Peer{}, listed, "", farmcore.PeerNoneLinked, false, nil},
-		{"AnUnreadableRecordReadsAsNoLinkedPeer", true, linked, listed, "", farmcore.PeerNoneLinked, true, nil},
+		{"ALinkedPeerIsChosen", false, linked, septim, farmcore.PeerChosen, false, nil},
+		{"NoLinkedPeer", false, []peerengine.Peer{}, "", farmcore.PeerNoneLinked, false, nil},
+		{"AnUnreadableRecordReadsAsNoLinkedPeer", true, linked, "", farmcore.PeerNoneLinked, true, nil},
 		{"AnOwnUserPeerHasNoDestination", false, []peerengine.Peer{{Name: "test-peer", SSH: septim, Mode: peerengine.ModeOwnUser}},
-			listed, "", farmcore.PeerChosen, false, nil},
-		{"AMachineThatHasNotJoined", false, nil, listed, "", farmcore.PeerNotJoined, false, nil},
-		{"AMachineThatMayNotSend", false, linked, listed, "", farmcore.PeerNotSending, false, stopSending},
-		{"APeerThatDoesNotFarmForThisMachine", false, linked, listed, "", farmcore.PeerNotFarming, false, stopFarmingForUs},
-		{"APeerThatBlocksThisMachine", false, linked, listed, "", farmcore.PeerBlocksUs, false, blockUs},
+			"", farmcore.PeerChosen, false, nil},
+		{"AMachineThatHasNotJoined", false, nil, "", farmcore.PeerNotJoined, false, nil},
+		{"AMachineThatMayNotSend", false, linked, "", farmcore.PeerNotSending, false, stopSending},
+		{"APeerThatDoesNotFarmForThisMachine", false, linked, "", farmcore.PeerNotFarming, false, stopFarmingForUs},
+		{"APeerThatBlocksThisMachine", false, linked, "", farmcore.PeerBlocksUs, false, blockUs},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
@@ -688,7 +687,7 @@ func TestChoosePeerFarm(t *testing.T) {
 				permkit.Chmod(t, peerengine.Dirs{State: filepath.Join(stateHome, "lym")}.RecordPath(), 0)
 			}
 
-			choice := choosePeerFarm(gateslot.Config{Farm: tt.farm})
+			choice := choosePeerFarm()
 
 			if choice.Destination != tt.wantDestination || choice.Bar != tt.wantBar || (choice.RecordError != "") != tt.wantRecordError {
 				t.Errorf("choosePeerFarm() = destination %q, bar %d, record error %q; want destination %q, bar %d, record error named: %t",
@@ -711,7 +710,13 @@ func TestRecordFarmMachines(t *testing.T) {
 	}
 	// The peer with no destination is one that serves as its own user.
 	live := []farmcore.PeerEntry{{Name: "farm-a", Destination: destination}, {Name: "own", OwnUser: true}}
-	recordPath := filepath.Join(stateDir, lymdirs.FarmMachinesDirName, "fe80__1-2222", lymdirs.FarmMachineRecordName)
+	recordPath := filepath.Join(stateDir, lymdirs.FarmMachinesDirName, "farm-a", lymdirs.FarmMachineRecordName)
+	// An earlier build kept the machine under its SSH host and port, with a throttle in force.
+	earlier := writeFarmMachineRecord(t, stateDir, "fe80__1-2222", "", filepath.Join(hubs, "gone"))
+	until := time.Date(2026, 12, 13, 14, 0, 0, 0, time.UTC)
+	if _, err := setFarmThrottle(stateDir, "", earlier.name, until); err != nil {
+		t.Fatal(err)
+	}
 	recorded := func() farmMachine {
 		t.Helper()
 		machine, _, err := state.ReadJSON[farmMachine](recordPath, recordPath+".lock")
@@ -721,12 +726,35 @@ func TestRecordFarmMachines(t *testing.T) {
 		return machine
 	}
 
+	// While a run holds the throttle slot the directory stays, and the hub is recorded in it.
+	slot, acquired, err := lock.TryAcquireWriteLock(filepath.Join(earlier.dir, lymdirs.FarmThrottleSlotLockName))
+	if err != nil || !acquired {
+		t.Fatalf("TryAcquireWriteLock() of the throttle slot = %v, %v; want the slot", acquired, err)
+	}
+	recordFarmMachines(stateDir, hubA, live)
+	held, err := earlier.record()
+	if _, listed := held.Packages[hubA]; err != nil || !listed {
+		t.Errorf("record in the earlier directory = %+v, %v; want it to list hub a", held, err)
+	}
+	if _, err := os.Stat(filepath.Dir(recordPath)); !errors.Is(err, fs.ErrNotExist) {
+		t.Errorf("stat of the directory under the machine name = %v; want none while the slot is held", err)
+	}
+	if err := slot.Release(); err != nil {
+		t.Fatalf("Release() = %v", err)
+	}
+
 	recordFarmMachines(stateDir, hubA, live)
 	recordFarmMachines(stateDir, hubB, live)
 
 	want := farmMachine{SSH: destination, Packages: map[string][]string{hubA: {}, hubB: {}}}
 	if got := recorded(); !reflect.DeepEqual(got, want) {
 		t.Errorf("record after two hubs' calls = %+v; want %+v", got, want)
+	}
+	if throttle, err := gateslot.ReadFarmThrottle(filepath.Dir(recordPath)); err != nil || !throttle.Until.Equal(until) {
+		t.Errorf("throttle under the machine name = %+v, %v; want the earlier directory's until %s", throttle, err, until)
+	}
+	if _, err := os.Stat(earlier.dir); !errors.Is(err, fs.ErrNotExist) {
+		t.Errorf("stat of the earlier directory = %v; want it moved", err)
 	}
 
 	// A call whose hub the record already lists writes nothing, so a hub that is gone stays in it.
@@ -753,7 +781,7 @@ func TestRecordFarmMachines(t *testing.T) {
 	for _, machine := range hubFarmMachines(machines, hubA) {
 		names = append(names, machine.name)
 	}
-	if wantNames := []string{"fe80__1-2222", "septim-2223"}; err != nil || !slices.Equal(names, wantNames) {
+	if wantNames := []string{"farm-a", "farm-b"}; err != nil || !slices.Equal(names, wantNames) {
 		t.Errorf("hubFarmMachines() = %q, %v; want %q", names, err, wantNames)
 	}
 

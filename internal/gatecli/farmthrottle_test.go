@@ -18,11 +18,12 @@ import (
 	"github.com/Knatte18/loomyard/internal/testkit/tiergate"
 )
 
-// writeFarmMachineRecord writes a farm machine record named name under stateDir that lists hubs as paired.
-func writeFarmMachineRecord(t *testing.T, stateDir, name string, hubs ...string) pairedFarmMachine {
+// writeFarmMachineRecord writes the record of the farm machine name under stateDir that lists hubs as paired.
+// The record names destination, and none when it is empty, as an earlier build wrote it.
+func writeFarmMachineRecord(t *testing.T, stateDir, name, destination string, hubs ...string) pairedFarmMachine {
 	t.Helper()
 	dir := filepath.Join(stateDir, lymdirs.FarmMachinesDirName, name)
-	record := farmMachine{Packages: map[string][]string{}}
+	record := farmMachine{SSH: destination, Packages: map[string][]string{}}
 	for _, hub := range hubs {
 		record.Packages[hub] = nil
 	}
@@ -36,9 +37,8 @@ func writeFarmMachineRecord(t *testing.T, stateDir, name string, hubs ...string)
 func TestPickFarmMachine(t *testing.T) {
 	tiergate.Require(t, 0)
 	t.Parallel()
-	neve := pairedFarmMachine{name: "neve.local-2222", dir: "/state/neve.local-2222"}
-	septim := pairedFarmMachine{name: "septim-2222", dir: "/state/septim-2222"}
-	septimOther := pairedFarmMachine{name: "septim-2223", dir: "/state/septim-2223"}
+	neve := pairedFarmMachine{name: "neve", dir: "/state/neve"}
+	septim := pairedFarmMachine{name: "septim", dir: "/state/septim"}
 	tests := []struct {
 		name     string
 		machines []pairedFarmMachine
@@ -50,9 +50,7 @@ func TestPickFarmMachine(t *testing.T) {
 		{"NoNameTakesTheOneMachine", []pairedFarmMachine{neve}, "", nil, neve, false},
 		{"NoNameTakesTheHubsMachine", []pairedFarmMachine{neve, septim}, "", []pairedFarmMachine{septim}, septim, false},
 		{"NoNameAmongSeveralIsRefused", []pairedFarmMachine{neve, septim}, "", nil, pairedFarmMachine{}, true},
-		{"TheFullNamePicks", []pairedFarmMachine{septim, septimOther}, "septim-2223", nil, septimOther, false},
-		{"TheSSHHostPicks", []pairedFarmMachine{neve, septim}, "neve.local", nil, neve, false},
-		{"AnSSHHostTwoMachinesShareIsRefused", []pairedFarmMachine{septim, septimOther}, "septim", nil, pairedFarmMachine{}, true},
+		{"TheMachineNamePicks", []pairedFarmMachine{neve, septim}, "septim", nil, septim, false},
 		{"AnUnknownNameIsRefused", []pairedFarmMachine{neve}, "octavia", nil, pairedFarmMachine{}, true},
 		{"NoMachineIsRefused", nil, "", nil, pairedFarmMachine{}, true},
 	}
@@ -76,9 +74,9 @@ func TestFarmMachines_ListsEveryMachineWithItsPairingOfTheHub(t *testing.T) {
 	if got, err := FarmMachines(stateDir, "/hubs/a"); err != nil || len(got) != 0 {
 		t.Errorf("FarmMachines() with no machine = %+v, %v; want none", got, err)
 	}
-	neve := writeFarmMachineRecord(t, stateDir, "neve.local-2222", "/hubs/a")
-	septim := writeFarmMachineRecord(t, stateDir, "septim-2223", "/hubs/b")
-	unread := writeFarmMachineRecord(t, stateDir, "octavia-2222", "/hubs/a")
+	neve := writeFarmMachineRecord(t, stateDir, "neve", "ssh://lymfarm@neve.local:2222", "/hubs/a")
+	septim := writeFarmMachineRecord(t, stateDir, "septim", "", "/hubs/b")
+	unread := writeFarmMachineRecord(t, stateDir, "octavia", "", "/hubs/a")
 	if err := os.WriteFile(filepath.Join(unread.dir, lymdirs.FarmMachineRecordName), []byte("not json"), 0o600); err != nil {
 		t.Fatal(err)
 	}
@@ -88,9 +86,9 @@ func TestFarmMachines_ListsEveryMachineWithItsPairingOfTheHub(t *testing.T) {
 		t.Fatalf("FarmMachines(a) = %+v, %v; want three machines", got, err)
 	}
 	want := []FarmMachine{
-		{Name: neve.name, Dir: neve.dir, SSHHost: "neve.local", SSHPort: "2222", PairedWithHub: true},
-		{Name: unread.name, Dir: unread.dir, SSHHost: "octavia", SSHPort: "2222", RecordCause: got[1].RecordCause},
-		{Name: septim.name, Dir: septim.dir, SSHHost: "septim", SSHPort: "2223"},
+		{Name: neve.name, Dir: neve.dir, SSHAddress: "neve.local:2222", PairedWithHub: true},
+		{Name: unread.name, Dir: unread.dir, RecordCause: got[1].RecordCause},
+		{Name: septim.name, Dir: septim.dir},
 	}
 	if !reflect.DeepEqual(got, want) || got[1].RecordCause == "" {
 		t.Errorf("FarmMachines(a) = %+v; want %+v, the unread record with its cause", got, want)
@@ -104,15 +102,15 @@ func TestHubThrottle_FollowsTheRecordOfTheHubsFarmMachine(t *testing.T) {
 	tiergate.Require(t, 0)
 	t.Parallel()
 	stateDir := t.TempDir()
-	neve := writeFarmMachineRecord(t, stateDir, "neve.local-2222", "/hubs/a")
-	writeFarmMachineRecord(t, stateDir, "septim-2222", "/hubs/b")
-	now := time.Date(2026, 12, 13, 10, 0, 0, 0, time.UTC)
-	until := now.Add(4 * time.Hour)
 	const (
 		neveAt   = "ssh://lymfarm@neve.local:2222"
-		septimAt = "ssh://lymfarm@septim:2222"
-		brokenAt = "ssh://lymfarm@0broken:2222"
+		septimAt = "ssh://lymfarm@septim.local:2222"
+		brokenAt = "ssh://lymfarm@broken.local:2222"
 	)
+	neve := writeFarmMachineRecord(t, stateDir, "neve", neveAt, "/hubs/a")
+	writeFarmMachineRecord(t, stateDir, "septim", septimAt, "/hubs/b")
+	now := time.Date(2026, 12, 13, 10, 0, 0, 0, time.UTC)
+	until := now.Add(4 * time.Hour)
 
 	if _, err := setFarmThrottle(stateDir, "/hubs/a", "", until); err != nil {
 		t.Fatalf("setFarmThrottle() inside the hub = %v; want it to pick the hub's farm machine", err)
@@ -130,14 +128,14 @@ func TestHubThrottle_FollowsTheRecordOfTheHubsFarmMachine(t *testing.T) {
 		t.Errorf("hubThrottle(a) at the throttle's end = %+v, %v; want none", got, err)
 	}
 	wantListed := []map[string]any{
-		{"machine": "neve.local-2222", "throttled": true, "until": until.Format(time.RFC3339)},
-		{"machine": "septim-2222", "throttled": false},
+		{"machine": "neve", "throttled": true, "until": until.Format(time.RFC3339)},
+		{"machine": "septim", "throttled": false},
 	}
 	if got, err := farmThrottles(stateDir, now); err != nil || !reflect.DeepEqual(got, wantListed) {
 		t.Errorf("farmThrottles() = %v, %v; want %v", got, err, wantListed)
 	}
 
-	if _, err := setFarmThrottle(stateDir, "", "neve.local", time.Time{}); err != nil {
+	if _, err := setFarmThrottle(stateDir, "", "neve", time.Time{}); err != nil {
 		t.Fatalf("setFarmThrottle() off = %v", err)
 	}
 	if got, err := hubThrottle(stateDir, "/hubs/a", neveAt, now); err != nil || got.on() {
@@ -145,11 +143,11 @@ func TestHubThrottle_FollowsTheRecordOfTheHubsFarmMachine(t *testing.T) {
 	}
 
 	// An unreadable record is listed with its cause and hides no other machine's throttle, and `off` rewrites it.
-	broken := writeFarmMachineRecord(t, stateDir, "0broken-2222", "/hubs/a")
+	broken := writeFarmMachineRecord(t, stateDir, "0broken", brokenAt, "/hubs/a")
 	if err := os.WriteFile(gateslot.FarmThrottlePath(broken.dir), []byte("not json"), 0o600); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := setFarmThrottle(stateDir, "", "neve.local", until); err != nil {
+	if _, err := setFarmThrottle(stateDir, "", "neve", until); err != nil {
 		t.Fatalf("setFarmThrottle() on = %v", err)
 	}
 	if got, err := hubThrottle(stateDir, "/hubs/a", neveAt, now); err != nil || got.machine != neve {
@@ -161,17 +159,17 @@ func TestHubThrottle_FollowsTheRecordOfTheHubsFarmMachine(t *testing.T) {
 	if got, err := farmThrottles(stateDir, now); err != nil || len(got) != 3 || got[0]["error"] == nil {
 		t.Errorf("farmThrottles() over an unreadable record = %v, %v; want it listed with an error", got, err)
 	}
-	if _, err := setFarmThrottle(stateDir, "", "0broken-2222", time.Time{}); err != nil {
+	if _, err := setFarmThrottle(stateDir, "", "0broken", time.Time{}); err != nil {
 		t.Fatalf("setFarmThrottle() off over an unreadable record = %v", err)
 	}
-	wantRepaired := map[string]any{"machine": "0broken-2222", "throttled": false}
+	wantRepaired := map[string]any{"machine": "0broken", "throttled": false}
 	if got, err := farmThrottles(stateDir, now); err != nil || len(got) != 3 || !reflect.DeepEqual(got[0], wantRepaired) {
 		t.Errorf("farmThrottles() after off = %v, %v; want %v first", got, err, wantRepaired)
 	}
 }
 
 // TestHoldThrottleSlot_GivesThisMachineOneRunAtATime holds the slot once and waits a second hold out.
-// A wait whose throttle ends takes no slot, and a released slot is taken again.
+// A wait whose throttle ends takes no slot, nor does one whose directory is gone, and a released slot is taken again.
 func TestHoldThrottleSlot_GivesThisMachineOneRunAtATime(t *testing.T) {
 	tiergate.Require(t, 0)
 	t.Parallel()
@@ -189,6 +187,9 @@ func TestHoldThrottleSlot_GivesThisMachineOneRunAtATime(t *testing.T) {
 	if ended, err := holdThrottleSlot(t.Context(), dir, func() bool { return false }, time.Millisecond); err != nil || ended != nil {
 		t.Errorf("holdThrottleSlot() once the throttle ended = %v, %v; want no slot and no error", ended, err)
 	}
+	if moved, err := holdThrottleSlot(t.Context(), filepath.Join(dir, "moved"), holds, time.Millisecond); err != nil || moved != nil {
+		t.Errorf("holdThrottleSlot() of a directory that is gone = %v, %v; want no slot and no error", moved, err)
+	}
 	if err := first.Release(); err != nil {
 		t.Fatalf("Release() = %v", err)
 	}
@@ -203,7 +204,7 @@ func TestFarmBarText(t *testing.T) {
 	tiergate.Require(t, 0)
 	t.Parallel()
 	now := time.Date(2026, 12, 13, 10, 0, 0, 0, time.Local)
-	neve := pairedFarmMachine{name: "neve.local-2222", dir: "/state/neve.local-2222"}
+	neve := pairedFarmMachine{name: "neve", dir: "/state/neve"}
 	tests := []struct {
 		name      string
 		farmState string

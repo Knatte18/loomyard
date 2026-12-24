@@ -1,5 +1,5 @@
 // farmpeerlink_integration_linux_test.go checks, on one live farm, which gate runs reach it under the peer link.
-// The sender's linked peers, the hub's farm keys and the server's policy decide where each call's tier run goes.
+// The sender's linked peers, the hub's farm switch and the server's policy decide where each call's tier run goes.
 // It also checks that an own-user runner, a built farm server in own-user mode, takes a sender's run.
 
 package gatecli
@@ -85,7 +85,7 @@ func requireSubordinateIDs(t *testing.T) {
 // TestPeerLinkFlows drives the peer link over two farm rigs, one per subtest.
 //
 // PeerLinkDecidesWhichRunsReachAFarm drives one hub's gate calls through the peer link.
-// The call that needs no farm runs first, since a changed gate.farm.peers would drain a live listener.
+// The call that needs no farm runs first, since a farm turned off would drain a live listener.
 // Then one farm is started, and each step rewrites the sender's record or the server's policy in place.
 // A step names where its call's tier run went and, for a server refusal, what the listener recorded of it.
 //
@@ -107,13 +107,13 @@ func TestPeerLinkFlows(t *testing.T) {
 
 		link.stayWithNoFarm(t)
 		link.startFarm(t)
-		link.reachFarmOfTheListedPeer(t)
+		link.reachFarmOfTheLinkedPeer(t)
 		link.stayWhenPeerIsAtItsCap(t)
 		link.stayUnderOriginAndPeerRefusals(t)
 		link.stayWhileServingIsOff(t)
 		link.stayWithNoPolicy(t)
 		link.stayAfterEitherSideForgets(t)
-		link.stayWhenAnotherPeerIsChosen(t)
+		link.stayWhenAnotherPeerIsLinked(t)
 		link.dropAnEarlierBuildsPairing(t)
 	})
 
@@ -170,7 +170,6 @@ func TestPeerLinkFlows(t *testing.T) {
 			return err == nil
 		})
 
-		setGateKey(t, rig.hub, configengine.LayerMachine, gateslot.FarmPeersKey, "["+linkRunnerName+"]")
 		rig.mustGate(t, 0, "--tier", "0", "--no-carry")
 		token, err := readFarmToken(farmTokenPath(rig.hub.Location))
 		if err != nil {
@@ -239,7 +238,7 @@ func (l *peerLink) stayWithNoFarm(t *testing.T) {
 	t.Helper()
 	t.Run("TheHubsSwitchOffKeepsEveryRunHere", func(t *testing.T) {
 		l.approve(t, farmPeer(rigPeerName, peerLinkFarmSSH))
-		l.setKeys(t, "false", "["+rigPeerName+"]")
+		setGateKey(t, l.rig.hub, configengine.LayerDefault, gateslot.FarmEnabledKey, "false")
 		l.stays(t, "gate.farm.enabled is false")
 	})
 }
@@ -272,8 +271,8 @@ func (l *peerLink) awaitRefusal(t *testing.T, cause string) farmlisten.State {
 	return record
 }
 
-// reachFarmOfTheListedPeer checks that a run goes to the farm of the peer gate.farm.peers names.
-func (l *peerLink) reachFarmOfTheListedPeer(t *testing.T) {
+// reachFarmOfTheLinkedPeer checks that a run goes to the farm of the one linked peer, which no key of the hub names.
+func (l *peerLink) reachFarmOfTheLinkedPeer(t *testing.T) {
 	t.Helper()
 	l.reaches(t)
 	state, _, err := farmlisten.ReadState(l.rig.paths)
@@ -357,26 +356,24 @@ func (l *peerLink) stayWhenPeerIsAtItsCap(t *testing.T) {
 	}
 }
 
-// stayWhenAnotherPeerIsChosen checks that the connected farm takes no run once another linked peer is chosen:
-// the replaced listener turns it away, and takes it again once its peer is the chosen one.
-func (l *peerLink) stayWhenAnotherPeerIsChosen(t *testing.T) {
+// stayWhenAnotherPeerIsLinked checks that the connected farm takes no run once another peer is linked in its place:
+// the replaced listener turns it away, and takes it again once its peer is the linked one.
+func (l *peerLink) stayWhenAnotherPeerIsLinked(t *testing.T) {
 	t.Helper()
 	record, err := peerengine.ReadRecord(peerengine.Dirs{State: filepath.Join(l.rig.stateHome, "lym")})
 	if err != nil || len(record.Peers) != 1 {
 		t.Fatalf("ReadRecord() = %+v, %v; want one linked farm", record, err)
 	}
-	chosen := record.Peers[0]
+	linked := record.Peers[0]
 
-	l.approve(t, chosen, farmPeer(peerLinkOtherPeer, peerLinkOtherSSH))
-	l.setKeys(t, "true", "["+peerLinkOtherPeer+"]")
+	l.approve(t, farmPeer(peerLinkOtherPeer, peerLinkOtherSSH))
 	l.rig.replaceListener(t)
-	l.rig.awaitState(t, "the listener turns away the farm of the peer no longer chosen", func(s farmlisten.State) bool {
+	l.rig.awaitState(t, "the listener turns away the farm of the peer no longer linked", func(s farmlisten.State) bool {
 		return s.Unchosen != nil && len(s.Farms) == 0
 	})
 	l.staysAuto(t)
 
-	l.approve(t, chosen)
-	l.setKeys(t, "true", "["+chosen.Name+"]")
+	l.approve(t, linked)
 	l.rig.replaceListener(t)
 	l.awaitAdmitted(t)
 	l.reaches(t)

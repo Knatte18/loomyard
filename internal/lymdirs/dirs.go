@@ -416,7 +416,7 @@ const FarmListenerLogName = netdirs.FarmListenerLogName
 const FarmListenerSocketName = netdirs.FarmListenerSocketName
 
 // FarmMachinesDirName is the directory under the per-user lym state directory that holds one directory per farm machine.
-// Each is named by the farm machine's SSH host and port.
+// Each is named by the farm machine's machine name.
 // It holds what every hub on the calling machine shares of that farm machine.
 const FarmMachinesDirName = "farm-machines"
 

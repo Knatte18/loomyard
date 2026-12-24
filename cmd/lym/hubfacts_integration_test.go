@@ -24,7 +24,7 @@ import (
 	"github.com/Knatte18/loomyard/internal/yamlengine"
 )
 
-// hubSettings are the gate settings a contract hub gets besides its origin, farm switch and peers.
+// hubSettings are the gate settings a contract hub gets besides its origin and farm switch.
 type hubSettings struct {
 	// scoper is the hub's language row.
 	scoper string
@@ -54,10 +54,10 @@ func TestHubFacts_TheStandInAnswersAsTheReaderDoes(t *testing.T) {
 			if err != nil {
 				t.Fatal(err)
 			}
-			setKey := func(h *hubforge.Hub, layer configengine.Layer, key, value string) {
+			setKey := func(h *hubforge.Hub, key, value string) {
 				t.Helper()
 				pairs := []yamlengine.KV{{Key: key, Value: value}}
-				if _, err := configengine.Set(fabricengine.ConfigDirs(h.Location), gateslot.ConfigSpec(), layer, pairs); err != nil {
+				if _, err := configengine.Set(fabricengine.ConfigDirs(h.Location), gateslot.ConfigSpec(), configengine.LayerDefault, pairs); err != nil {
 					t.Fatal(err)
 				}
 			}
@@ -70,11 +70,10 @@ func TestHubFacts_TheStandInAnswersAsTheReaderDoes(t *testing.T) {
 
 			for i, hub := range want {
 				h := hubforge.NewHub(t, ".")
-				setKey(h, configengine.LayerDefault, "scoper", settings[name][i].scoper)
-				setKey(h, configengine.LayerDefault, gateslot.FarmEnabledKey, "true")
-				setKey(h, configengine.LayerMachine, gateslot.FarmPeersKey, "["+strings.Join(hub.Peers, ", ")+"]")
+				setKey(h, "scoper", settings[name][i].scoper)
+				setKey(h, gateslot.FarmEnabledKey, "true")
 				if packages := settings[name][i].packages; len(packages) > 0 {
-					setKey(h, configengine.LayerDefault, gateslot.FarmPackagesKey, "["+strings.Join(packages, ", ")+"]")
+					setKey(h, gateslot.FarmPackagesKey, "["+strings.Join(packages, ", ")+"]")
 				}
 				gitkit.Git(t, h.PrimeWorktree(), "remote", "set-url", "origin", hub.Origin)
 				record(h)
