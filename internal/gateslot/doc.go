@@ -140,18 +140,14 @@
 // An open map is one unit in the layer merge, so a partial `gate.tiers` layer would replace all of the hub's tiers.
 // A standalone worktree has no machine layer and sets the key in its own file.
 // `gate.farm.enabled` is a guard key, false in the template, that lets the hub send tier runs to a farm.
-// `gate.farm.listen` is this machine's farm listener address, empty in the template.
+// `gate.farm.listen` decides nothing and is empty in the template.
 // LoadConfig refuses a non-empty one that is no host:port with a port from 1 to 65535,
 // and its way forward unsets the key.
 // `gate.farm.ssh` is the SSH destination this machine starts the farm's server at, empty in the template.
 // LoadConfig refuses one that ssh would read as an option or that holds a space or control character,
 // and its way forward unsets the key.
-// `gate.farm.transport` is how a farm reaches this machine's listener, `direct` in the template.
-// `direct` has the farm dial the listener's address.
-// `ssh` has the listener keep an SSH session to the hub's chosen peer.
-// The session's reverse forward carries the farm's connection.
-// It serves a machine that takes no inbound connection.
-// LoadConfig refuses any other value.
+// `gate.farm.transport` decides nothing and is `direct` in the template.
+// LoadConfig refuses any value but `direct` and `ssh`.
 // `gate.farm.packages` is a guard key naming the OS packages a tier run needs on the farm.
 // It is `[gcc, git, tmux, jq]` in the template.
 // The farm machine installs them in its distribution.

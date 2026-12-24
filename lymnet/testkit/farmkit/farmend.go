@@ -1,4 +1,4 @@
-// farmend.go plays a farm's end of a connection to a listener: the dial that greets it and the frames a farm sends.
+// farmend.go plays a farm's end of a connection to a listener: the greeting and the frames a farm sends.
 
 package farmkit
 
@@ -6,17 +6,16 @@ import (
 	"context"
 	"crypto/rand"
 	"encoding/json"
-	"net"
 	"testing"
 
 	"github.com/Knatte18/lymnet/farmwire"
 )
 
-// GreetAs dials address as a farm that holds Token, says hello and reads the candidates the listener sends back.
+// GreetAs connects to listener as a farm that holds Token and says hello.
 // The returned connection is closed when the test ends.
-func GreetAs(t testing.TB, address string, hello farmwire.Hello) *farmwire.Conn {
+func GreetAs(t testing.TB, listener FarmEnd, hello farmwire.Hello) *farmwire.Conn {
 	t.Helper()
-	raw, err := net.Dial("tcp", address)
+	raw, err := listener.ConnectFarm(context.Background(), Pairing(Token))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -27,9 +26,6 @@ func GreetAs(t testing.TB, address string, hello farmwire.Hello) *farmwire.Conn 
 	t.Cleanup(func() { conn.Close() })
 	if err := conn.Send(FrameOf(farmwire.FrameHello, 0, hello)); err != nil {
 		t.Fatal(err)
-	}
-	if frame, err := Receive(t, conn); err != nil || frame.Type != farmwire.FrameCandidates {
-		t.Fatalf("first frame = %+v, %v; want the candidates", frame, err)
 	}
 	return conn
 }

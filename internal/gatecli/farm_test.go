@@ -8,12 +8,10 @@ import (
 	"encoding/hex"
 	"errors"
 	"fmt"
-	"net"
 	"os"
 	"path/filepath"
 	"reflect"
 	"slices"
-	"strconv"
 	"strings"
 	"testing"
 	"testing/iotest"
@@ -111,15 +109,15 @@ func TestFarmStatusReadsALiveListenerByItsLock(t *testing.T) {
 	t.Parallel()
 	tests := []struct {
 		name string
-		// below are directories under the hub, which can push the socket path past its limit.
-		below string
+		// longSocket pushes the path of the gate call socket past its limit.
+		longSocket bool
 		// socketCause is what the socket cause names; empty means the socket listens.
 		socketCause string
 		// reason is what the reason of the running listener names.
 		reason string
 	}{
-		{"ASocketThatListens", "h", "", "no farm is connected"},
-		{"ASocketPathPastTheLimit", strings.Repeat("d", 108), "hub path", "hub path"},
+		{"ASocketThatListens", false, "", "no farm is connected"},
+		{"ASocketPathPastTheLimit", true, "hub path", "hub path"},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
@@ -133,9 +131,7 @@ func TestFarmStatusReadsALiveListenerByItsLock(t *testing.T) {
 					t.Errorf("remove the hub directory: %v", err)
 				}
 			})
-			location := &lymcwd.Location{HubPath: filepath.Join(dir, tt.below)}
-			var opts farmlisten.Options
-			var stop func()
+			location := &lymcwd.Location{HubPath: filepath.Join(dir, "h")}
 			// status is the farm object, with up, reason and socket_cause checked and taken out.
 			status := func(reason string) map[string]any {
 				t.Helper()
@@ -153,8 +149,12 @@ func TestFarmStatusReadsALiveListenerByItsLock(t *testing.T) {
 				delete(got, "socket_cause")
 				return got
 			}
-			opts, stop = farmkit.StartOnFreePort(t, farmPaths(location))
-			want := map[string]any{"address": opts.Addr, "live": true, "farms": []map[string]any{}}
+			_, stop := farmkit.Listen(t, farmPaths(location), func(opts *farmlisten.Options) {
+				if tt.longSocket {
+					opts.Paths.Socket = filepath.Join(filepath.Dir(opts.Paths.Socket), strings.Repeat("s", 108))
+				}
+			})
+			want := map[string]any{"live": true, "farms": []map[string]any{}}
 			if got := status(tt.reason); !reflect.DeepEqual(got, want) {
 				t.Errorf("farmStatus() of a running listener = %v; want %v", got, want)
 			}
@@ -193,7 +193,7 @@ func TestFarmStatusNamesTheHoldOfTheFarmsQueue(t *testing.T) {
 			})
 			location := &lymcwd.Location{HubPath: filepath.Join(dir, "h")}
 			paths := farmPaths(location)
-			farmkit.StartOnFreePort(t, paths)
+			farmkit.Listen(t, paths)
 			record, found, err := farmlisten.ReadState(paths)
 			if err != nil || !found {
 				t.Fatalf("ReadState() = %v, %v; want the listener's record", found, err)
@@ -228,19 +228,15 @@ func TestListener(t *testing.T) {
 		callReread = "rereadListenerConfig"
 		callDrain  = "listenerDrainCause"
 	)
-	const bound = "0.0.0.0:7"
-	last := gateslot.Config{Farm: gateslot.FarmConfig{Enabled: true, Listen: bound}}
+	last := gateslot.Config{Farm: gateslot.FarmConfig{Enabled: true}}
 	template := gateslot.FarmConfig{
 		Enabled: false, Listen: "", Transport: gateslot.FarmTransportDirect, Packages: []string{"gcc", "git", "tmux", "jq"}, Toolchains: []string{}, TierParallel: map[string]map[string]int{}, Peers: []string{},
 	}
-	paired := gateslot.Config{Farm: gateslot.FarmConfig{Enabled: true, Listen: bound, SSH: "ssh://lymfarm@farm.lan:2222", Transport: gateslot.FarmTransportDirect}}
-	disabled, moved := paired, paired
+	paired := gateslot.Config{Farm: gateslot.FarmConfig{Enabled: true, SSH: "ssh://lymfarm@farm.lan:2222", Transport: gateslot.FarmTransportDirect}}
+	disabled := paired
 	disabled.Farm.Enabled = false
-	moved.Farm.Listen = "0.0.0.0:8"
 	current := farmwire.Toolchain{Language: "python", Version: "3.12.7+uv0.13.9"}
 	unread := farmwire.Toolchain{}
-	dialing := farmcore.PeerLink{Peer: "farm-a"}
-	overSSH := farmcore.PeerLink{Peer: "farm-a", Destination: "ssh://lymfarm@farm.lan:2222"}
 
 	tests := []struct {
 		name string
@@ -273,7 +269,7 @@ func TestListener(t *testing.T) {
 		provisioned farmwire.Toolchain
 		// anchor is the toolchain the anchor worktree resolves to now; one of no language is not read yet.
 		anchor            farmwire.Toolchain
-		links, boundLinks []farmcore.PeerLink
+		peers, boundPeers []string
 		// wantCause is what the drain cause names; empty means no drain.
 		wantCause string
 	}{
@@ -293,9 +289,9 @@ func TestListener(t *testing.T) {
 		{name: "AFarmOfAnotherPeerThanTheChosenOneIsRefused", call: callFarm, peer: "farm-b",
 			connected: &farmlisten.Farm{Machine: "farm-one", Peer: "farm-a", Slots: 2},
 			wantErr:   []string{`started as peer "farm-a", and the run asks the peer farm-b`}},
-		{name: "AFarmThatNamesNoPeerIsRefusedNamingTheStart", call: callFarm, peer: "farm-b",
+		{name: "AFarmThatNamesNoPeerIsRefusedNamingTheNewerRelease", call: callFarm, peer: "farm-b",
 			connected: &farmlisten.Farm{Machine: "farm-one", Slots: 2},
-			wantErr:   []string{"names no peer", "lym gate farm start"}},
+			wantErr:   []string{"names no peer", "a newer signed release reaches the farm machine"}},
 
 		{name: "AReadableFileIsRead", call: callReread, hubFile: gateslot.ConfigTemplate(), wantFarm: template},
 		{name: "AnEmptyFileKeepsTheLast", call: callReread, wantFarm: last.Farm},
@@ -308,8 +304,6 @@ func TestListener(t *testing.T) {
 			wantCause: "binary was replaced"},
 		{name: "TheFarmTurnedOff", call: callDrain, cfg: disabled, digest: "a", provisioned: current, anchor: unread,
 			wantCause: "gate.farm.enabled"},
-		{name: "AnotherListenAddress", call: callDrain, cfg: moved, digest: "a", provisioned: current, anchor: unread,
-			wantCause: "gate.farm.listen"},
 		{name: "AnotherToken", call: callDrain, cfg: paired, digest: "b", provisioned: current, anchor: unread,
 			wantCause: filepath.Join(".lym", "farm", "token")},
 		{name: "ARebuiltAnchorToolchain", call: callDrain, cfg: paired, digest: "a", provisioned: current,
@@ -320,13 +314,11 @@ func TestListener(t *testing.T) {
 		{name: "AnAnchorToolchainTheListenerDidNotReadAtStart", call: callDrain, cfg: paired, digest: "a", provisioned: unread, anchor: current,
 			wantCause: "the hub's anchor worktree now resolves its python toolchain to 3.12.7+uv0.13.9, which the listener did not read as it started"},
 		{name: "AnotherLivePeer", call: callDrain, cfg: paired, digest: "a", provisioned: current, anchor: unread,
-			links: []farmcore.PeerLink{{Peer: "farm-b"}}, boundLinks: []farmcore.PeerLink{dialing}, wantCause: "live peers are now farm-b"},
+			peers: []string{"farm-b"}, boundPeers: []string{"farm-a"}, wantCause: "live peers are now farm-b"},
 		{name: "AFurtherLivePeer", call: callDrain, cfg: paired, digest: "a", provisioned: current, anchor: unread,
-			links: []farmcore.PeerLink{dialing, {Peer: "farm-b"}}, boundLinks: []farmcore.PeerLink{dialing}, wantCause: "live peers are now farm-a, farm-b"},
-		{name: "AnotherSSHSession", call: callDrain, cfg: paired, digest: "a", provisioned: current, anchor: unread,
-			links: []farmcore.PeerLink{overSSH}, boundLinks: []farmcore.PeerLink{dialing}, wantCause: "another SSH session"},
+			peers: []string{"farm-a", "farm-b"}, boundPeers: []string{"farm-a"}, wantCause: "live peers are now farm-a, farm-b"},
 		{name: "NoLivePeerNow", call: callDrain, cfg: paired, digest: "a", provisioned: current, anchor: unread,
-			boundLinks: []farmcore.PeerLink{dialing}},
+			boundPeers: []string{"farm-a"}},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
@@ -345,7 +337,7 @@ func TestListener(t *testing.T) {
 				location := &lymcwd.Location{HubPath: filepath.Join(dir, "h")}
 				paths := farmPaths(location)
 				if !tt.noListener {
-					farmkit.StartOnFreePort(t, paths)
+					farmkit.Listen(t, paths)
 				}
 				if tt.draining || tt.connected != nil {
 					record, found, err := farmlisten.ReadState(paths)
@@ -416,7 +408,7 @@ func TestListener(t *testing.T) {
 					t.Errorf("rereadListenerConfig().Farm = %+v; want %+v", got, tt.wantFarm)
 				}
 			case callDrain:
-				drains, cause := listenerDrainCause(tt.replaced, tt.cfg, bound, tt.boundLinks, tt.links, "a", tt.digest, tt.provisioned, tt.anchor)
+				drains, cause := listenerDrainCause(tt.replaced, tt.cfg, tt.boundPeers, tt.peers, "a", tt.digest, tt.provisioned, tt.anchor)
 				if drains != (tt.wantCause != "") || !strings.Contains(cause, tt.wantCause) || (tt.wantCause == "" && cause != "") {
 					t.Errorf("listenerDrainCause() = %v, %q; want a cause naming %q", drains, cause, tt.wantCause)
 				}
@@ -455,10 +447,8 @@ func TestFarmStatusOfARecord(t *testing.T) {
 		{"AListenerThatIsNotLiveShowsNoFarmAndNoRefusal", farmlisten.State{Farms: connected, Refused: refused}, false,
 			"next `lym gate test` call", 0, false, 0},
 		{"ALiveListenerWithNoFarm", farmlisten.State{Refused: refused}, true, "no farm is connected", 0, true, 0},
-		{"ABindFailureNamesItsCause", farmlisten.State{BindCause: "cannot listen on 0.0.0.0:7"}, true, "cannot listen on 0.0.0.0:7", 0, false, 0},
-		{"AnSSHForwardWhoseSessionEndedNamesItsCause",
-			farmlisten.State{Forward: &farmlisten.ForwardState{Destination: "farm.lan", Cause: "the SSH session to farm.lan ended"}}, true,
-			"the SSH session to farm.lan ended", 0, false, 0},
+		{"ABindFailureNamesItsCause", farmlisten.State{BindCause: "cannot listen on the socket farms.sock"}, true,
+			"cannot listen on the socket farms.sock", 0, false, 0},
 		{"AFurtherPeerThatIsDownAddsItsEntry", farmlisten.State{Farms: connected, Queue: queue, Refused: refused, Peer: "farm-a",
 			Others: []farmlisten.Link{{Peer: "farm-b"}}}, true, "", 1, true, 1},
 	}
@@ -476,12 +466,6 @@ func TestFarmStatusOfARecord(t *testing.T) {
 			shown, _ := got["refused"].(map[string]any)
 			if (shown != nil) != tt.wantRefused || (shown != nil && shown["way_forward"] != "stop the farm server on that machine, or end the connected one") {
 				t.Errorf("farmStatusOf() refused = %v; want shown %v with its way forward", shown, tt.wantRefused)
-			}
-			forward, _ := got["forward"].(map[string]any)
-			cause, _ := forward["cause"].(string)
-			if want := tt.record.Forward; (forward != nil) != (want != nil) ||
-				(want != nil && (forward["destination"] != want.Destination || forward["up"] != want.Up || cause != want.Cause)) {
-				t.Errorf("farmStatusOf() forward = %v; want the record's forward %+v", forward, want)
 			}
 			others, _ := got["others"].([]map[string]any)
 			if len(others) != len(tt.record.Others) {
@@ -513,106 +497,30 @@ func TestFarmStatusOfARecord(t *testing.T) {
 	}
 }
 
-func TestServesLinks(t *testing.T) {
+func TestServesPeers(t *testing.T) {
 	tiergate.Require(t, 0)
 	t.Parallel()
-	const destination = "ssh://lymfarm@farm.lan:2222"
-	direct := gateslot.Config{Farm: gateslot.FarmConfig{Transport: gateslot.FarmTransportDirect}}
-	overSSH := gateslot.Config{Farm: gateslot.FarmConfig{Transport: gateslot.FarmTransportSSH}}
-	farmUser := farmcore.PeerEntry{Name: "farm-a", Destination: destination}
+	farmUser := farmcore.PeerEntry{Name: "farm-a", Destination: "ssh://lymfarm@farm.lan:2222"}
 	ownUser := farmcore.PeerEntry{Name: "own", OwnUser: true}
 	tests := []struct {
 		name   string
 		record farmlisten.State
-		cfg    gateslot.Config
 		peer   farmcore.PeerChoice
 		want   bool
 	}{
-		{"AHubWithNoLivePeerIsServedByAnyListener", farmlisten.State{Peer: "farm-b"}, overSSH, farmcore.PeerChoice{}, true},
-		{"AFarmUserPeerAndItsForward", farmlisten.State{Peer: "farm-a", Forward: &farmlisten.ForwardState{Destination: destination}}, overSSH,
-			farmcore.PeerChoice{Live: []farmcore.PeerEntry{farmUser}}, true},
-		{"AFarmUserPeerUnderTheDirectTransportHasNoForward", farmlisten.State{Peer: "farm-a"}, direct,
-			farmcore.PeerChoice{Live: []farmcore.PeerEntry{farmUser}}, true},
-		{"AFarmUserPeerWhoseForwardMoved", farmlisten.State{Peer: "farm-a", Forward: &farmlisten.ForwardState{Destination: "ssh://lymfarm@other:2222"}}, overSSH,
-			farmcore.PeerChoice{Live: []farmcore.PeerEntry{farmUser}}, false},
-		{"AnOwnUserPeerHasNoForward", farmlisten.State{Peer: "own"}, overSSH, farmcore.PeerChoice{Live: []farmcore.PeerEntry{ownUser}}, true},
-		{"AFurtherPeerAfterTheFirst", farmlisten.State{Peer: "farm-a", Forward: &farmlisten.ForwardState{Destination: destination}, Others: []farmlisten.Link{{Peer: "own"}}}, overSSH,
+		{"AHubWithNoLivePeerIsServedByAnyListener", farmlisten.State{Peer: "farm-b"}, farmcore.PeerChoice{}, true},
+		{"TheOneLivePeer", farmlisten.State{Peer: "farm-a"}, farmcore.PeerChoice{Live: []farmcore.PeerEntry{farmUser}}, true},
+		{"AFurtherPeerAfterTheFirst", farmlisten.State{Peer: "farm-a", Others: []farmlisten.Link{{Peer: "own"}}},
 			farmcore.PeerChoice{Live: []farmcore.PeerEntry{farmUser, ownUser}}, true},
-		{"AFurtherPeerTheListenerDoesNotHold", farmlisten.State{Peer: "farm-a", Forward: &farmlisten.ForwardState{Destination: destination}}, overSSH,
+		{"AFurtherPeerTheListenerDoesNotHold", farmlisten.State{Peer: "farm-a"},
 			farmcore.PeerChoice{Live: []farmcore.PeerEntry{farmUser, ownUser}}, false},
-		{"AListenerThatHoldsAnyFarm", farmlisten.State{}, overSSH, farmcore.PeerChoice{Live: []farmcore.PeerEntry{farmUser}}, false},
+		{"AListenerThatHoldsAnyFarm", farmlisten.State{}, farmcore.PeerChoice{Live: []farmcore.PeerEntry{farmUser}}, false},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			t.Parallel()
-			if got := servesLinks(tt.record, tt.cfg, tt.peer); got != tt.want {
-				t.Errorf("servesLinks() = %v; want %v", got, tt.want)
-			}
-		})
-	}
-}
-
-// listenPort opens a wildcard listener and returns it with its address.
-func listenPort(t *testing.T) (net.Listener, string) {
-	t.Helper()
-	listener, err := net.Listen("tcp", "0.0.0.0:0")
-	if err != nil {
-		t.Fatal(err)
-	}
-	t.Cleanup(func() { listener.Close() })
-	return listener, net.JoinHostPort("0.0.0.0", strconv.Itoa(listener.Addr().(*net.TCPAddr).Port))
-}
-
-func TestPickListenAddress(t *testing.T) {
-	tiergate.Require(t, 0)
-	t.Parallel()
-	bind := func(address string) (net.Listener, error) { return net.Listen("tcp", address) }
-	noBind := func(address string) (net.Listener, error) {
-		return nil, errors.New("a held address was bound: " + address)
-	}
-	freeListener, free := listenPort(t)
-	freeListener.Close()
-	_, taken := listenPort(t)
-	_, takenPort, err := net.SplitHostPort(taken)
-	if err != nil {
-		t.Fatal(err)
-	}
-	tests := []struct {
-		name    string
-		written string
-		asked   string
-		// fallback is the host taken when neither written nor asked names one.
-		fallback    string
-		held        bool
-		bind        func(string) (net.Listener, error)
-		wantChanged bool
-		// wantHost is the host of a changed address.
-		wantHost string
-	}{
-		{"Empty", "", "", "0.0.0.0", false, bind, true, "0.0.0.0"},
-		{"EmptyTakesTheFallbackHost", "", "", "127.0.0.1", false, bind, true, "127.0.0.1"},
-		{"FreePortKept", free, "", "127.0.0.1", false, bind, false, ""},
-		{"HeldByTheListenerKept", taken, "", "0.0.0.0", true, noBind, false, ""},
-		{"PortTakenByAnother", taken, "", "127.0.0.1", false, bind, true, "0.0.0.0"},
-		{"PortTakenOnOneHostKeepsTheHost", net.JoinHostPort("127.0.0.1", takenPort), "", "0.0.0.0", false, bind, true, "127.0.0.1"},
-		{"AskedHostReplacesTheWrittenOne", free, "127.0.0.1", "0.0.0.0", true, bind, true, "127.0.0.1"},
-	}
-	for _, tt := range tests {
-		t.Run(tt.name, func(t *testing.T) {
-			t.Parallel()
-			address, changed, err := pickListenAddress(tt.written, tt.asked, tt.fallback, tt.held, tt.bind)
-			if err != nil || changed != tt.wantChanged {
-				t.Fatalf("pickListenAddress(%q, %q) = %q, %v, %v; want changed %v", tt.written, tt.asked, address, changed, err, tt.wantChanged)
-			}
-			if !tt.wantChanged {
-				if address != tt.written {
-					t.Errorf("pickListenAddress(%q, %q) = %q; want it kept", tt.written, tt.asked, address)
-				}
-				return
-			}
-			host, port, err := net.SplitHostPort(address)
-			if err != nil || host != tt.wantHost || port == "0" || address == tt.written {
-				t.Errorf("pickListenAddress(%q, %q) = %q; want %s with a new port", tt.written, tt.asked, address, tt.wantHost)
+			if got := servesPeers(tt.record, tt.peer); got != tt.want {
+				t.Errorf("servesPeers() = %v; want %v", got, tt.want)
 			}
 		})
 	}
@@ -630,34 +538,19 @@ func TestWriteMachineKey(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	if err := writeMachineKey(dirs, gateslot.FarmListenKey, "0.0.0.0:41234"); err != nil {
+	const destination = "ssh://lymfarm@farm.lan:2222"
+	if err := writeMachineKey(dirs, gateslot.FarmSSHKey, destination); err != nil {
 		t.Fatalf("writeMachineKey() error = %v", err)
 	}
 
 	cfg, err := gateslot.LoadConfig(dirs)
-	if err != nil || cfg.Farm.Listen != "0.0.0.0:41234" {
-		t.Errorf("LoadConfig().Farm.Listen = %q, %v; want 0.0.0.0:41234", cfg.Farm.Listen, err)
+	if err != nil || cfg.Farm.SSH != destination {
+		t.Errorf("LoadConfig().Farm.SSH = %q, %v; want %s", cfg.Farm.SSH, err, destination)
 	}
 	machineFile, _ := configengine.LayerFile(dirs, gateslot.ConfigSpec(), configengine.LayerMachine)
 	data, err := os.ReadFile(machineFile)
-	if err != nil || !strings.Contains(string(data), "0.0.0.0:41234") {
-		t.Errorf("machine file = %q, %v; want it to hold the address", data, err)
-	}
-}
-
-func TestNewFarmPairing(t *testing.T) {
-	tiergate.Require(t, 0)
-	t.Parallel()
-	want := farmwire.Pairing{
-		Hub: "ab", Token: "0a0b", SHA256: "feed", HandshakeVersion: farmwire.HandshakeVersion,
-		InstallDir: lymdirs.FarmInstallDir, Candidates: []string{"neve:41000", "192.168.1.5:41000"},
-		Peer: "osl46", Origin: "https://example.com/hub.git", Row: "go",
-	}
-
-	got := newFarmPairing("ab", "osl46", "https://example.com/hub.git", "go", []byte{0x0a, 0x0b}, "feed", []string{"neve:41000", "192.168.1.5:41000"})
-
-	if !reflect.DeepEqual(got, want) {
-		t.Errorf("newFarmPairing() = %+v; want %+v", got, want)
+	if err != nil || !strings.Contains(string(data), destination) {
+		t.Errorf("machine file = %q, %v; want it to hold the destination", data, err)
 	}
 }
 
@@ -716,7 +609,7 @@ func TestAConnectedFarmThatTakesNoRun(t *testing.T) {
 	})
 	location := &lymcwd.Location{HubPath: filepath.Join(dir, "h")}
 	paths := farmPaths(location)
-	farmkit.StartOnFreePort(t, paths)
+	farmkit.Listen(t, paths)
 	record, found, err := farmlisten.ReadState(paths)
 	if err != nil || !found {
 		t.Fatalf("ReadState() = %v, %v; want the listener's record", found, err)
@@ -801,7 +694,7 @@ func TestAConnectedFarmThatTakesNoRun(t *testing.T) {
 	if record.BinarySHA256, err = lymrelease.FileSHA256(lym); err != nil {
 		t.Fatal(err)
 	}
-	cfg := gateslot.Config{Farm: gateslot.FarmConfig{Enabled: true, Listen: record.Address}}
+	cfg := gateslot.Config{Farm: gateslot.FarmConfig{Enabled: true}}
 	for _, further := range []struct {
 		awaits bool
 		want   farmcore.Replace
@@ -1135,116 +1028,4 @@ func TestFarmLackingWarning(t *testing.T) {
 			t.Errorf("farmLackingWarning() of a malformed notice = %q; want \"\"", got)
 		}
 	})
-}
-
-// interfaceAddrs returns the interface addresses of the IP texts.
-func interfaceAddrs(ips ...string) []net.Addr {
-	addrs := make([]net.Addr, len(ips))
-	for i, ip := range ips {
-		addrs[i] = &net.IPNet{IP: net.ParseIP(ip), Mask: net.CIDRMask(8, 32)}
-	}
-	return addrs
-}
-
-func TestFarmCandidates(t *testing.T) {
-	tiergate.Require(t, 0)
-	t.Parallel()
-	listFailure := errors.New("no interfaces")
-	direct := func(listen string) gateslot.FarmConfig {
-		return gateslot.FarmConfig{Listen: listen, Transport: gateslot.FarmTransportDirect}
-	}
-	tests := []struct {
-		name    string
-		farm    gateslot.FarmConfig
-		addrs   []net.Addr
-		listErr error
-		want    []string
-	}{
-		{
-			"LANAndLoopback", direct("0.0.0.0:41000"), interfaceAddrs("127.0.0.1", "192.168.1.5", "::1", "fd00::2"), nil,
-			[]string{"neve:41000", "192.168.1.5:41000", "[fd00::2]:41000"},
-		},
-		{"LoopbackOnly", direct("0.0.0.0:41000"), interfaceAddrs("127.0.0.1", "127.0.1.1", "::1"), nil, []string{"neve:41000"}},
-		{"ListingFails", direct("0.0.0.0:41000"), nil, listFailure, nil},
-		{"OneHostBoundIsTheOneCandidate", direct("100.64.0.7:41000"), interfaceAddrs("192.168.1.5", "100.64.0.7"), nil, []string{"100.64.0.7:41000"}},
-	}
-	for _, tt := range tests {
-		t.Run(tt.name, func(t *testing.T) {
-			t.Parallel()
-			got, err := farmCandidates(tt.farm,
-				func() (string, error) { return "neve", nil },
-				func() ([]net.Addr, error) { return tt.addrs, tt.listErr })
-			if !errors.Is(err, tt.listErr) {
-				t.Errorf("farmCandidates() error = %v; want %v", err, tt.listErr)
-			}
-			if !slices.Equal(got, tt.want) {
-				t.Errorf("farmCandidates() = %q; want %q", got, tt.want)
-			}
-		})
-	}
-}
-
-// The command is only built, never started.
-func TestFarmForwardCommand(t *testing.T) {
-	tiergate.Require(t, 0)
-	t.Parallel()
-	tests := []struct {
-		name   string
-		listen string
-		// wantForward is the value of the command's -R option.
-		wantForward string
-	}{
-		{"AWildcardListenerIsReachedAtThisMachinesLoopback", "0.0.0.0:41000", "42100:127.0.0.1:41000"},
-		{"AnIPv6WildcardListenerIsReachedAtThisMachinesLoopback", "[::]:41000", "42100:127.0.0.1:41000"},
-		{"AListenerOnOneHostIsReachedThere", "100.64.0.7:41000", "42100:100.64.0.7:41000"},
-		{"AListenerOnOneIPv6HostIsReachedThereInBrackets", "[fd00::2]:41000", "42100:[fd00::2]:41000"},
-	}
-	for _, tt := range tests {
-		t.Run(tt.name, func(t *testing.T) {
-			t.Parallel()
-			args := farmForwardCommand(t.Context(), "/keys/peer-farm-peer", "ssh://lymfarm@farm.lan:2222", tt.listen, 42100).Args
-
-			option := slices.Index(args, "-R")
-			if option < 0 || option+1 >= len(args) || args[option+1] != tt.wantForward {
-				t.Errorf("farmForwardCommand(%q) args = %q; want -R %s", tt.listen, args, tt.wantForward)
-			}
-			key := slices.Index(args, "-i")
-			if key < 0 || key+1 >= len(args) || args[key+1] != "/keys/peer-farm-peer" {
-				t.Errorf("farmForwardCommand(%q) args = %q; want the peer's key after -i", tt.listen, args)
-			}
-			want := []string{"--", "ssh://lymfarm@farm.lan:2222", peerengine.EntryForward}
-			if !slices.Equal(args[len(args)-len(want):], want) || !slices.Contains(args, "ExitOnForwardFailure=yes") {
-				t.Errorf("farmForwardCommand(%q) args = %q; want ExitOnForwardFailure and to end in %q", tt.listen, args, want)
-			}
-		})
-	}
-}
-
-func TestPruneFarmServersKeepsOnlyTheBuildsInUse(t *testing.T) {
-	tiergate.Require(t, 0)
-	t.Parallel()
-	current, connected, old := strings.Repeat("a", 64), strings.Repeat("b", 64), strings.Repeat("c", 64)
-	writing := farmServerKeepPrefix + "123"
-	dir := t.TempDir()
-	for _, name := range []string{current, connected, old, writing} {
-		if err := os.WriteFile(filepath.Join(dir, name), []byte(name), 0o700); err != nil {
-			t.Fatal(err)
-		}
-	}
-
-	if err := pruneFarmServers(dir, []string{current, connected}); err != nil {
-		t.Fatalf("pruneFarmServers() error = %v", err)
-	}
-
-	entries, err := os.ReadDir(dir)
-	if err != nil {
-		t.Fatal(err)
-	}
-	var left []string
-	for _, entry := range entries {
-		left = append(left, entry.Name())
-	}
-	if want := []string{writing, current, connected}; !slices.Equal(left, want) {
-		t.Errorf("kept builds after pruneFarmServers() = %q; want %q", left, want)
-	}
 }

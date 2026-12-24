@@ -329,7 +329,7 @@ func TestTheCommandsModeRunsTheGatesOwnAttempt(t *testing.T) {
 
 	t.Run("AResultTooLargeForAFrameEndsTheRunWithNoResult", func(t *testing.T) {
 		t.Parallel()
-		farm := farmkit.ConnectFarm(t, lymbin.InstallFarm(t, bin), 1, lymbin.StartFarm)
+		farm := farmkit.ConnectFarm(t, lymbin.InstallFarm(t, bin), 1, lymbin.StartFarm, lymbin.FarmServerAt)
 		connected, _, err := farmlisten.ReadState(farm.Paths)
 		if err != nil {
 			t.Fatal(err)

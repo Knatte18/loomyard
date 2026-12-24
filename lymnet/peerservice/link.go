@@ -71,6 +71,14 @@ type heldLink struct {
 	answers []farmwire.PeerMailAck
 	// sentMail holds each letter sent on this link and not yet answered.
 	sentMail map[mailKey]sentLetter
+
+	// farms bounds how often the peer sends farm requests; the reader alone uses it.
+	farms frameRate
+	// farmWake holds one pending signal for the writer to send the waiting farm requests.
+	farmWake chan struct{}
+	// farmMu guards farmRequests, the farm requests that wait for the writer.
+	farmMu       sync.Mutex
+	farmRequests []farmRequest
 }
 
 // frameRate admits perSecond frames a second, after a first burst.
@@ -112,6 +120,7 @@ func (l *heldLink) creditBlocked(blocked time.Duration) {
 	l.offers.credit(blocked)
 	l.links.credit(blocked)
 	l.mail.credit(blocked)
+	l.farms.credit(blocked)
 }
 
 func (l *heldLink) latest() farmwire.PeerLink {
@@ -190,6 +199,7 @@ func (d *Discovery) link(ctx context.Context, conn *farmwire.Conn, peer linkedPe
 		wake: make(chan struct{}, 1), done: make(chan struct{}), theirs: theirs,
 		offers: newFrameRate(now), links: newFrameRate(now), mail: newMailRate(now),
 		mailWake: make(chan struct{}, 1), sentMail: map[mailKey]sentLetter{},
+		farms: newFarmRequestRate(now), farmWake: make(chan struct{}, 1),
 	}
 	if d.links == nil {
 		d.links = map[string]*heldLink{}
@@ -197,6 +207,7 @@ func (d *Discovery) link(ctx context.Context, conn *farmwire.Conn, peer linkedPe
 	d.links[peer.name] = open
 	opened = true
 	d.linkWork.Go(func() { d.serveLink(ctx, open) })
+	d.wakeFarms()
 	return nil
 }
 
@@ -235,6 +246,7 @@ func (d *Discovery) dropLink(open *heldLink) {
 		return
 	}
 	delete(d.links, open.peer)
+	d.forgetPairings(open.peer)
 	if err := d.recordClosed(open); err != nil {
 		netlog.Warn("peerservice: a closed link is not recorded", "peer", open.peer, "err", err)
 	}
@@ -282,6 +294,8 @@ func (d *Discovery) takeFrame(ctx context.Context, open *heldLink, frame farmwir
 		if err != nil {
 			return err
 		}
+		// The peer may have begun to farm for this machine.
+		defer d.wakeFarms()
 		return d.recordWord(open.peer, word)
 	case farmwire.FramePeerVerdict:
 		var theirs farmwire.PeerVerdict
@@ -303,6 +317,8 @@ func (d *Discovery) takeFrame(ctx context.Context, open *heldLink, frame farmwir
 			return fmt.Errorf("decode the peer's link frame: %w", err)
 		}
 		open.setLatest(theirs)
+		// The frame may be the first to say the peer farms.
+		d.wakeFarms()
 		return nil
 	case farmwire.FrameReleasePush:
 		var push farmwire.ReleasePush
@@ -319,6 +335,8 @@ func (d *Discovery) takeFrame(ctx context.Context, open *heldLink, frame farmwir
 		return d.takeLetter(open, frame.Body)
 	case farmwire.FramePeerMailAck:
 		return d.takeAnswer(open, frame.Body)
+	case farmwire.FramePeerFarmRequest:
+		return d.takeFarmRequest(ctx, open, frame.Body)
 	}
 	return fmt.Errorf("the peer sent a frame of type %d on a link", frame.Type)
 }
@@ -329,6 +347,7 @@ func (d *Discovery) takeFrame(ctx context.Context, open *heldLink, frame farmwir
 // It then sends what this machine says of itself, a fresh link frame and any release.
 // Two such rounds are at least sendFloor apart, so wakes within that time count as one.
 // Between them it carries mail: the answers to the peer's letters, and the letters the host holds for the peer.
+// It also sends the farm requests of this machine's hubs then.
 // Every frame of a side goes through its writer, so no letter falls between the parts of a release.
 func (d *Discovery) writeLink(open *heldLink) {
 	// The link step's frames count as the first round.
@@ -344,7 +363,7 @@ func (d *Discovery) writeLink(open *heldLink) {
 			_ = open.conn.Close()
 			return
 		}
-		if !d.carryMailUntilWoken(open, mail) {
+		if !d.carryUntilWoken(open, mail) {
 			return
 		}
 		if !d.stillLinked(open) {
@@ -371,9 +390,10 @@ func (d *Discovery) writeLink(open *heldLink) {
 	}
 }
 
-// carryMailUntilWoken runs the rounds of mail on open until a wake asks for a fresh offer round, and then reports true.
-// It reports false once the link ended, and closes the link when a mail send fails.
-func (d *Discovery) carryMailUntilWoken(open *heldLink, mail *mailPoll) bool {
+// carryUntilWoken runs the rounds of mail and sends the farm requests on open until a wake asks for a fresh offer round.
+// It then reports true.
+// It reports false once the link ended, and closes the link when a send fails.
+func (d *Discovery) carryUntilWoken(open *heldLink, mail *mailPoll) bool {
 	for {
 		select {
 		case <-open.done:
@@ -382,6 +402,12 @@ func (d *Discovery) carryMailUntilWoken(open *heldLink, mail *mailPoll) bool {
 			return true
 		case <-open.mailWake:
 			mail.wake()
+		case <-open.farmWake:
+			if err := d.sendFarmRequests(open); err != nil {
+				netlog.Warn("peerservice: ending a link that takes no more farm requests", "peer", open.peer, "err", err)
+				_ = open.conn.Close()
+				return false
+			}
 		case <-mail.timer:
 			d.frames.RLock()
 			progressed, err := d.sendMail(open)
@@ -404,9 +430,8 @@ func (d *Discovery) stillLinked(open *heldLink) bool {
 		netlog.Warn("peerservice: the peer record is not read, so a link ends", "peer", open.peer, "err", err)
 		return false
 	}
-	return record.Joined && slices.ContainsFunc(record.Peers, func(peer peerengine.Peer) bool {
-		return peer.Name == open.peer && peer.PublicKey == open.publicKey
-	})
+	_, held := heldPeer(record, open.peer, open.publicKey)
+	return held
 }
 
 // endLink closes a link the record no longer holds, after telling a blocked peer of the block.
@@ -460,7 +485,7 @@ func (d *Discovery) sendRound(open *heldLink) error {
 
 // ownLinkFrame returns what this side says about itself to a linked peer.
 func (d *Discovery) ownLinkFrame() (farmwire.PeerLink, error) {
-	own := farmwire.PeerLink{Mail: d.Mail != nil}
+	own := farmwire.PeerLink{Mail: d.Mail != nil, Farms: d.FarmServer != nil}
 	running, _, err := lymrelease.ReleaseSerial(d.Dirs.Release.ReleaseDir())
 	if err != nil {
 		return own, fmt.Errorf("read the release this machine holds: %w", err)
@@ -484,7 +509,10 @@ func (d *Discovery) ownLinkFrame() (farmwire.PeerLink, error) {
 }
 
 // wakeLinks signals the writer of every open link.
+// It ends the farm connections the record no longer holds, and has the keeper look for lacking ones.
 func (d *Discovery) wakeLinks() {
+	d.endFarmsNotHeld()
+	d.rereadFarmHubs()
 	d.linkMu.Lock()
 	defer d.linkMu.Unlock()
 	for _, open := range d.links {
@@ -495,7 +523,9 @@ func (d *Discovery) wakeLinks() {
 // closeLinksNotAdmitted closes every open link over the tailnet whose remote address admits does not hold.
 // Behind a port proxy it spares the links this side accepted, whose remote address is the proxy's.
 // Each closed link ends its own loops and records its meeting as closed.
+// The farm connections to such addresses end the same way.
 func (d *Discovery) closeLinksNotAdmitted(admits func(netip.Addr) bool) {
+	d.endFarmsNotAdmitted(admits)
 	d.linkMu.Lock()
 	defer d.linkMu.Unlock()
 	for _, open := range d.links {

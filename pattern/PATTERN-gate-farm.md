@@ -1,11 +1,11 @@
 # PATTERN-gate-farm
 
-A gate tier run sent to a farm reaches it only through the farm's server and the hub's listener, over one protocol,
-and the farm bounds what the run can reach.
+A gate tier run sent to a farm reaches it only through the farm's server and the hub's listener, over one protocol.
+The two machines' peer services carry it, and the farm bounds what the run can reach.
 
 ## Farm run
 
-Rule: Peer tier runs: only `farmlisten` to `farmserve` over `farmwire`, both machines approving the hub; only the caller's tree, excludes, builds, toolchain, deps, settings travel; RAM, loopback only, no `/run`, no vsock, no root; forced-command logins; home masked; own-user: subuids. (test)
+Rule: Peer tier runs: only `farmlisten` to `farmserve` over `farmwire`, carried by the two peer services inside Tailscale or SSH; each machine enforces its own role; only the caller's tree, excludes, builds, toolchain, deps, settings travel; RAM, loopback only, no `/run`, no vsock, no root; forced-command logins; home masked; own-user: subuids. (test)
 
 Each clause below names what holds it.
 
@@ -22,7 +22,7 @@ Each clause below names what holds it.
 - Vsock refused and a run's caches and environment kept in the run: `TestRunnerMode` in `lymnet/farmserve`,
   which runs in `tier1`, holds them.
 - Loopback only: `TestRunnerNamespacesAndMounts` in `lymnet/farmserve` holds that a runner's network namespace has loopback alone.
-- No other run or peer: the server keeps each peer's pairings, runs and caches in directories of that peer's,
+- No other run or peer: the server keeps each peer's runs and caches in directories of that peer's,
   and a runner binds its own run's directory and its peer's caches alone into an empty view of the RAM root.
   `TestRunnerNamespacesAndMounts` in `lymnet/farmserve` holds the view.
 - No view of the other peers' work: the status record names every peer's runs, so every runner masks its directory.
@@ -46,25 +46,29 @@ Each clause below names what holds it.
 - Root steps lie in two scripts the farm machine's `lym` writes, the Windows script and the peer setup script:
   what needs root, such as installing OS packages, creating the farm user, mounting its RAM root and writing sshd's settings,
   is a step of one of them, which the operator runs on the farm machine; held by review alone.
-- Both machines admit the hub: the sender's `gate.farm.peers` and record, and the server's policy at every lease.
+- Carried by the two peer services: the listener and the server open no TCP port and dial no address.
+  Each takes farm connections on a unix socket from its machine's peer service,
+  and the server closes one of any other user than that service's.
+  The services prove both machines' keys on every farm connection and encrypt what follows,
+  since the token handshake inside it authenticates and does not encrypt.
+  A farm connection runs over the tailnet between addresses the status admits, or over the operator's SSH login.
+  `TestFarmConnectionsCrossBothWaysOverOneLogin` in `cmd/lym` holds the way over SSH;
+  the server's check of the connecting user is held by review alone.
+- Each machine enforces its own role: the sender's peer service hands over only a hub whose farm is on, that names the peer,
+  and only when its record says it sends; the server holds its policy at every lease.
+  The server takes the peer's name from the key its peer service proved, never from what the sender says.
 - Forced-command logins: `lym farm entry` and `lym peer link` serve the command words of their session alone,
   and refuse a peer their machine's record holds no link with.
-  `TestFarmEntryServesItsCommandWordsAlone` in `lymnet/farmserve` and `TestPeerLinkServesOnlyALinkedSendersHub` in `internal/peercli`
-  hold their refusals.
+  `TestFarmEntryServesItsCommandWordsAlone` in `lymnet/farmserve` holds the entry's refusals.
   The farm user's forced command is its login, `/usr/local/lib/lymfarm/login`, which the peer setup script writes owned by root.
   A peer's key reaches sshd through its keys command, `lym farm keys`, which a root-owned wrapper runs as the farm user for the farm user alone;
   the farm user's `authorized_keys` stays empty and root-owned.
   The login serves `release-install` itself, installing only a release the trusted key signed and running no `lym`,
   and hands every other word to `lym farm entry`.
   `TestAProbedReleaseIsInstalled` in `internal/farmlive` holds its refusal of an unsigned release.
-  `TestAPeersLoginIsHeldToItsForcedCommandAndPorts` in `lymnet/farmserve` holds a real sshd to the forced command,
-  the `permitlisten` ports and the refusal of an unnamed key.
+  `TestAPeersLoginIsHeldToItsForcedCommand` in `lymnet/farmserve` holds a real sshd to the forced command,
+  to no port forward and to the refusal of an unnamed key.
   Keepalive and the service's own start rest on sshd(8), held by review alone.
-- Dialling out: the server dials the sender or the one pinned loopback port, or holds an outbound SSH session in own-user mode.
-  A session's pairing is taken only if it names the peer the server logged in to and the hub it asked for;
-  `TestALinksPairingIsTakenOnlyFromItsOwnPeerAndHub` in `lymnet/farmserve` holds that.
-  Under the SSH transport the farm dials a port on its own loopback,
-  which the reverse forward of the SSH session the hub's listener keeps carries to the listener.
 - Which of the caller's files travel: held by review alone; no test enforces it.
 - What travels back: the run's output, its result, its JUnit file and the files its commands wrote in the tree.
   The caller copies those files into its worktree through an `os.Root` of it, so no write leaves the worktree;

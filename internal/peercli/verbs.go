@@ -57,15 +57,8 @@ func setupNote(d deps, dirs peerengine.Dirs, record peerengine.Record, farmUserP
 }
 
 // farmUserNote returns the notes of a verb that changed a farm-user machine's record, ending with the way forward.
-// lead is a note the verb adds first, "" for none.
-func farmUserNote(d deps, dirs peerengine.Dirs, record peerengine.Record, written peerengine.PolicyWrite, lead string) string {
-	var notes []string
-	for _, note := range []string{lead, policyNote(written), setupNote(d, dirs, record, true)} {
-		if note != "" {
-			notes = append(notes, note)
-		}
-	}
-	return strings.Join(notes, "; ")
+func farmUserNote(d deps, dirs peerengine.Dirs, record peerengine.Record, written peerengine.PolicyWrite) string {
+	return joinNotes(policyNote(written), setupNote(d, dirs, record, true))
 }
 
 // poolNote returns the note on a pool of run slots above this machine's hardware threads.

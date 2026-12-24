@@ -99,7 +99,7 @@ func (r *incomingRelease) discard() {
 // verifyPushed returns the manifest of signed when the farm's pinned key signed it for this platform.
 // Its error says why the farm takes no such release, with the way forward.
 func (c *connection) verifyPushed(signed lymrelease.Signed) (lymrelease.Manifest, error) {
-	pin, pinned, err := c.dialer.updates.releases.trusted()
+	pin, pinned, err := c.served.updates.releases.trusted()
 	switch {
 	case err != nil:
 		return lymrelease.Manifest{}, fmt.Errorf("the farm cannot read its release pin: %w; "+
@@ -140,7 +140,7 @@ func (u *updater) pushRefusal(signed lymrelease.Signed, manifest lymrelease.Mani
 
 // refusePush makes the farm grant the caller no run, since it takes no release of it for cause.
 func (c *connection) refusePush(cause string) {
-	netlog.Warn("farmserve: a caller's release is refused", "hub", c.dialer.hub, "cause", cause)
+	netlog.Warn("farmserve: a caller's release is refused", "hub", c.served.hub, "cause", cause)
 	c.refuseRunsAside("the farm takes no release of the caller: " + cause)
 }
 
@@ -150,9 +150,9 @@ func (c *connection) refusePush(cause string) {
 // Its connection is closed once that update ends.
 // Any other release the farm does not take has the caller refused runs.
 func (c *connection) declinePush(signed lymrelease.Signed, manifest lymrelease.Manifest) bool {
-	updates := c.dialer.updates
+	updates := c.served.updates
 	_, running, runs := updates.releases.running()
-	if runs && manifest.Serial == running.Serial && manifest.LymSHA256 == c.dialer.opts.BuildID {
+	if runs && manifest.Serial == running.Serial && manifest.LymSHA256 == c.served.opts.BuildID {
 		c.conn.Close()
 		return true
 	}
@@ -176,10 +176,10 @@ func (c *connection) takeReleasePush(body []byte) {
 	c.pushSeen = true
 	var push farmwire.ReleasePush
 	if err := json.Unmarshal(body, &push); err != nil {
-		netlog.Warn("farmserve: ignored a release push that does not decode", "hub", c.dialer.hub, "err", err)
+		netlog.Warn("farmserve: ignored a release push that does not decode", "hub", c.served.hub, "err", err)
 		return
 	}
-	updates := c.dialer.updates
+	updates := c.served.updates
 	signed := lymrelease.Signed{Manifest: push.Manifest, Signature: push.Signature}
 	manifest, err := c.verifyPushed(signed)
 	if err != nil {
@@ -218,14 +218,14 @@ func (c *connection) receivePlugin(body []byte) {
 		return
 	}
 	if err == nil {
-		err = release.checkPlugin(c.dialer.updates.opts.TempDir)
+		err = release.checkPlugin(c.served.updates.opts.TempDir)
 	}
 	// A repin may have replaced the pin while the plugin tar arrived.
 	if err == nil {
 		_, err = c.verifyPushed(release.signed)
 	}
 	if err != nil {
-		netlog.Warn("farmserve: dropped a pushed release", "hub", c.dialer.hub, "serial", release.manifest.Serial, "err", err)
+		netlog.Warn("farmserve: dropped a pushed release", "hub", c.served.hub, "serial", release.manifest.Serial, "err", err)
 		c.dropRelease()
 		c.conn.Close()
 		return
@@ -237,7 +237,7 @@ func (c *connection) receivePlugin(body []byte) {
 		release.discard()
 		return
 	}
-	if release.manifest.LymSHA256 == c.dialer.opts.BuildID {
+	if release.manifest.LymSHA256 == c.served.opts.BuildID {
 		c.storeRunningRelease(release)
 		return
 	}
@@ -256,7 +256,7 @@ func (c *connection) dropRelease() {
 // so the caller connects again and is told the release is running.
 // A failed store refuses the caller runs and closes the connection after the retry span.
 func (c *connection) storeRunningRelease(release *incomingRelease) {
-	updates := c.dialer.updates
+	updates := c.served.updates
 	var err error
 	if updates.opts.OwnUser == nil {
 		err = updates.releases.store(release, updates.keepsPreviousBinary())
@@ -271,7 +271,7 @@ func (c *connection) storeRunningRelease(release *incomingRelease) {
 	c.refusePush(fmt.Sprintf("the farm could not store it beside the lym it runs: %v; way forward: "+
 		"free the install directory of whatever blocks the write, after which the caller pushes it again", err))
 	// Never at once, since the caller would push the plugin tar again about once a second.
-	c.closeAt(c.dialer.opts.Now().Add(updateRetryAfter))
+	c.closeAt(c.served.opts.Now().Add(updateRetryAfter))
 }
 
 // keepsPreviousBinary reports whether a store of the release whose lym the server runs keeps the previous binary.
@@ -283,7 +283,7 @@ func (u *updater) keepsPreviousBinary() bool {
 
 // takeReleaseUpdate takes release's lym as an update, whose chunks the caller sends next.
 func (c *connection) takeReleaseUpdate(release *incomingRelease) {
-	updates := c.dialer.updates
+	updates := c.served.updates
 	incoming, refusal := updates.begin(c, release.manifest.LymSHA256)
 	if refusal != "" {
 		release.discard()

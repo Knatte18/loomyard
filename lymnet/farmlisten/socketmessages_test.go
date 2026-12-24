@@ -30,7 +30,7 @@ func TestSocketMessages(t *testing.T) {
 	tiercheck.Require(t, 0)
 	t.Parallel()
 	paths := farmkit.ShortPaths(t)
-	startOnFreePort(t, paths)
+	listen(t, paths)
 	tests := []struct {
 		name string
 		sent []byte

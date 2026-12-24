@@ -9,12 +9,16 @@ import (
 	"os"
 	"testing"
 
+	"github.com/Knatte18/lymnet/testkit/farmstart"
+
 	"github.com/Knatte18/loomyard/internal/gitkit"
 	"github.com/Knatte18/loomyard/internal/testkit/testmain"
 )
 
 // TestMain runs HermeticGitEnv() before any test spawns git, then runs the tests under testmain.Main.
+// A copy of the binary that a test started as a part of its sshd container serves that part instead.
 func TestMain(m *testing.M) {
+	farmstart.ServeRole(func([]string) (int, bool) { return 0, false })
 	gitkit.HermeticGitEnv()
 	os.Exit(testmain.Main(m))
 }

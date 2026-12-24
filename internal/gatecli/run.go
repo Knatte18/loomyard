@@ -242,7 +242,8 @@ func runTest(ctx context.Context, out io.Writer, request testRequest) int {
 	exe.request.runsLive = gatecore.RunsLive(gatecore.LiveFacts{NoCarry: request.noCarry, Copies: request.copies, GateKeySet: request.gate != "", KeyReuses: cfg.Gates[request.gate].Reuses()})
 
 	// A plain worktree's tiers run on this machine, so its call starts no farm listener.
-	listener := farmcore.ListenerFacts{InHub: inHub, Plain: plainRoot != "", FarmEnabled: cfg.Farm.Enabled, ListenSet: cfg.Farm.Listen != ""}
+	exe.paired = inHub && FarmPaired(location)
+	listener := farmcore.ListenerFacts{InHub: inHub, Plain: plainRoot != "", FarmEnabled: cfg.Farm.Enabled, Paired: exe.paired}
 	if farmcore.MayStartListener(listener) {
 		exe.placeOn = gateHost(location, request)
 		if exe.placeOn != beamsetting.GateHostLocal {
@@ -515,6 +516,8 @@ type execution struct {
 	inHub bool
 	// plain is whether the call runs in a plain git worktree of a hub's repository, made outside the hub.
 	plain bool
+	// paired is whether the hub holds a farm token.
+	paired bool
 	// peer is the peer the call's farm paths go to, chosen once at the call's start.
 	// The zero choice counts as chosen, so a call that resolved none is barred by no peer.
 	peer farmcore.PeerChoice

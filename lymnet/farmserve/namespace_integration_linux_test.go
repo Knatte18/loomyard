@@ -109,9 +109,9 @@ func TestRunnerNamespacesAndMounts(t *testing.T) {
 		t.Log("no directory looked in holds a root-owned file this test may read, so no owned copy is checked")
 	}
 	binary := farmstart.Install(t)
-	farm := farmkit.ConnectFarm(t, binary, 1, func(tb testing.TB, argv []string, stdin []byte, stderr io.Writer) *exec.Cmd {
-		return farmstart.StartFarm(tb, append(argv, farmArgs...), stdin, stderr)
-	})
+	farm := farmkit.ConnectFarm(t, binary, 1, func(tb testing.TB, argv []string, stderr io.Writer) *exec.Cmd {
+		return farmstart.StartFarm(tb, append(argv, farmArgs...), stderr)
+	}, serverAt)
 	lease := leaseOn(t, farm)
 	// The run sees of the RAM root its own directory and its peer's caches: no other run, peer, tree store or kept build.
 	seen := append(sharedDirNames(), filepath.Base(filepath.Dir(lease.Answer().Tree)))

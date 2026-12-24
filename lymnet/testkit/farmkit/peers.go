@@ -147,7 +147,7 @@ func join(t testing.TB, dirs peerengine.Dirs, request peerengine.JoinRequest) {
 
 // setPeers joins a machine that has not joined, to send and to run tier runs for every linked sender.
 // It then forgets every peer of the record that words does not name, and links the machine of each word.
-// A peer the record holds under the same name and destination keeps its key and its ports.
+// A peer the record holds under the same name and destination keeps its key.
 // A peer the record lacks, or holds at another destination, is linked under a new key.
 func setPeers(t testing.TB, dirs peerengine.Dirs, farmUser bool, words []peerengine.Offer) {
 	t.Helper()

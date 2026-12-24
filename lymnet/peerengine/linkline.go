@@ -19,7 +19,7 @@ const (
 	linkLineLockSuffix = ".authorized-keys.lock"
 	// linkLineDirMode is the mode of an authorized keys directory the package makes.
 	linkLineDirMode = 0o700
-	// linkVerb is the word of the lym command line that serves an own-user runner's session, as in `lym peer link <peer>`.
+	// linkVerb is the word of the lym command line that serves an admitted peer's session, as in `lym peer link <peer>`.
 	linkVerb = "peer link"
 )
 
@@ -37,10 +37,7 @@ func HasLinkLine(dirs Dirs, peer string) (bool, error) {
 }
 
 // SyncLinkLine makes the operator's authorized keys file match the record for peer.
-// A linked peer of a joined machine has one key line in two cases.
-// One is that this machine admitted it over SSH.
-// The other is that it serves as its own user and farms for this machine while this machine joined to send.
-// Any other peer has none.
+// A peer that a joined machine admitted over SSH has one key line, and any other peer has none.
 // It leaves every line that is not the peer's own byte for byte.
 // It touches no file when the content already matches.
 // It writes nothing on a machine whose Dirs name no authorized keys file or no lym.
@@ -63,8 +60,7 @@ func SyncLinkLine(dirs Dirs, peer string) error {
 	}
 	line := ""
 	if index := slices.IndexFunc(record.Peers, func(candidate Peer) bool { return candidate.Name == peer }); index >= 0 && record.Joined {
-		held := record.Peers[index]
-		if held.SSHLink.Admitted || record.Send && held.Mode == ModeOwnUser && held.Farms {
+		if held := record.Peers[index]; held.SSHLink.Admitted {
 			if line, err = linkLine(dirs.Lym, dirs.Path, held); err != nil {
 				return err
 			}

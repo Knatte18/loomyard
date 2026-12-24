@@ -47,8 +47,8 @@ const testToolchainsName = "toolchains"
 // testSelfCheckMismatchFlag is the probe mode's test-only flag that makes its handshake self-check fail.
 const testSelfCheckMismatchFlag = "-test-self-check-mismatch"
 
-// testBackoffFloor is the least wait the test-only backoff flag gives the dial loop.
-const testBackoffFloor = time.Second
+// testRecheckFloor is the least wait a test-only recheck flag gives a loop.
+const testRecheckFloor = time.Second
 
 // testFailStartFlag is the serve mode's test-only flag that fails the start probes of the build it names.
 const testFailStartFlag = "test-fail-start"
@@ -112,7 +112,8 @@ func ModeArgs(args []string) ([]string, bool) {
 // RunMode runs the farm mode that args names, whose first element is the mode word, and returns the exit code.
 // The modes run on the farm machine as its unprivileged farm user.
 //
-// `lym farm serve` reads one pairing from stdin and serves every stored pairing until SIGINT or SIGTERM.
+// `lym farm serve` serves the hubs whose farm connections this machine's peer service hands it, until SIGINT or SIGTERM.
+// It takes those connections on a unix socket in its status directory, and dials nothing.
 // The directory of its own executable is its install directory.
 // It first sets its core file size to 1, soft and hard, so neither it nor any process it starts writes a core dump.
 // It may not raise a hard limit, so a hard limit below 1 ends it with that cause.
@@ -121,13 +122,10 @@ func ModeArgs(args []string) ([]string, bool) {
 // Holding it, it runs every start probe of the machine and refuses to start on one that fails, naming each cause:
 // a server run as root fails one.
 // Once its RAM root is ready it logs to a file there, and before that to its standard error.
-// A start that finds the lock held hands its pairing to the running server and exits 0 once that server serves it.
-// That server drains when it speaks another handshake version.
-// The start then waits for it to exit and serves.
-// It exits 3 when the running server's handoff socket does not answer.
+// A start that finds the lock held exits 3 once the holder takes connections.
+// It waits a bounded time for a holder that takes none, and serves once the lock is free.
 // It exits 4 when the machine fails a start probe, and 1 on any other failure.
-// It also exits 0 once it has drained for a later start.
-// `-swapped` starts a server that reads no pairing and serves the stored ones.
+// `-swapped` starts a server as the binary an update put in place.
 // When its start probes fail it puts the previous binary back and restarts as it.
 //
 // `lym farm --probe` checks the binary and the machine without starting a server.
@@ -139,12 +137,15 @@ func ModeArgs(args []string) ([]string, bool) {
 //
 // Both take `-own-user`, which `lym machine start` passes: the operator's own user then serves the machine's peers.
 // The process starts another in user and mount namespaces of its own, waits for it and exits as it does.
-// That one reads no pairing and prints a line on its standard output once it serves the stored ones.
+// That one prints a line on its standard output once it takes farm connections.
 // It takes its directories from the per-user lym state directory.
 // On a machine that cannot start a runner there as a subordinate id it exits 4, naming what to check.
 // Where an own-user server runs already it exits 3.
 // Once it installed a release a caller pushed and its runs drained, the first process restarts as the installed lym.
 // The `-own-user-entered` flag marks the second process.
+// The probe mode's `-ahead-of-unit` flag beside it says the server is to start through its systemd unit.
+// The unit limits the server's swap, so the probe reads no swap limit of its own cgroup.
+// While swap is on it checks instead that the user's systemd manager holds the memory controller.
 // `-test-subuid <path>` and `-test-subgid <path>` replace the files the operator's subordinate ids are read from.
 //
 // `lym farm run [flags] <run directory>` runs one attempt in that directory.
@@ -168,7 +169,7 @@ func ModeArgs(args []string) ([]string, bool) {
 //
 // `lym farm entry <peer>` is what the farm user's login runs for a peer's SSH session.
 // It serves the one command the session asked for, which it reads from SSH_ORIGINAL_COMMAND, and none else.
-// Those are `forward`, `port <origin>`, `start` and `packages <name>…`.
+// Those are `start` and `packages <name>…`.
 // It takes the serve mode's `-test-` flags after the peer, and nothing of the asked command ever becomes a flag.
 // It exits 1 with one line on stderr when the peer or the command is refused.
 //
@@ -220,14 +221,14 @@ func ModeArgs(args []string) ([]string, bool) {
 // They are none without it.
 // These flags replace the files the start probes read.
 // They are `-test-swaps <path>` for the swap table and `-test-mounts <path>` for the mount table.
+// `-test-cgroup <path>` is for the listing of the server's cgroup.
+// `-test-cgroup-root <dir>` is for the mount point of the cgroup hierarchy.
 // `-test-wsl-conf <path>` is for the WSL settings, and `-test-kernel-release <path>` for the kernel's release.
 // `-test-wsl-interop <path>` is for the WSLInterop file.
 // `-test-closed-port <address>` replaces the closed loopback port they connect to,
 // and `-test-refuse-within <duration>` the bound on its refusal.
 // `-test-handshake-version <n>` makes the server speak, and the probe print, handshake version n instead of its own.
 // `-test-dpkg-status <path>` replaces the dpkg status file it reads the installed packages from.
-// `-test-backoff <duration>` replaces the dial loop's backoff, its first wait and its ceiling alike.
-// A positive duration below one second counts as one second, with a warning on standard error.
 // `-test-fail-start <sha256>` fails the start probes of a server whose own build id it names.
 // A broken update's start fails them the same way.
 func RunMode(host Host, args []string) int {
@@ -289,7 +290,7 @@ func runTailnetFeedMode(host Host, args []string) int {
 }
 
 // runEntryMode runs the entry mode over args: the mode word, the peer and the serve mode's flags.
-// It serves the command in SSH_ORIGINAL_COMMAND from the standard streams.
+// It serves the command in SSH_ORIGINAL_COMMAND.
 func runEntryMode(host Host, args []string) int {
 	opts, _, ok := serveOptions(host, append([]string{args[0]}, args[2:]...))
 	if !ok {
@@ -308,7 +309,7 @@ func runEntryMode(host Host, args []string) int {
 		return fail(exitFailure, err)
 	}
 	opts.InstallDir, opts.RunnerBinary, opts.Machine = filepath.Dir(executable), lym, machine
-	if err := RunEntry(opts, args[1], os.Getenv(peerengine.OriginalCommandEnv), os.Stdin, os.Stdout); err != nil {
+	if err := RunEntry(opts, args[1], os.Getenv(peerengine.OriginalCommandEnv), os.Stdout); err != nil {
 		return fail(exitFailure, err)
 	}
 	return 0
@@ -433,6 +434,8 @@ func serveOptions(host Host, args []string) (Options, string, bool) {
 	})
 	probes := DefaultProbes()
 	flags.StringVar(&probes.Swaps, "test-swaps", probes.Swaps, "")
+	flags.StringVar(&probes.Cgroup, "test-cgroup", probes.Cgroup, "")
+	flags.StringVar(&probes.CgroupRoot, "test-cgroup-root", probes.CgroupRoot, "")
 	flags.StringVar(&probes.Mounts, "test-mounts", probes.Mounts, "")
 	flags.StringVar(&probes.WSLConf, "test-wsl-conf", probes.WSLConf, "")
 	flags.StringVar(&probes.KernelRelease, "test-kernel-release", probes.KernelRelease, "")
@@ -441,15 +444,14 @@ func serveOptions(host Host, args []string) (Options, string, bool) {
 	flags.DurationVar(&probes.RefuseWithin, "test-refuse-within", probes.RefuseWithin, "")
 	handshakeVersion := flags.Int("test-handshake-version", farmwire.HandshakeVersion, "")
 	dpkgStatus := flags.String("test-dpkg-status", "", "")
-	testBackoff := flags.Duration("test-backoff", 0, "")
 	testPolicy := flags.String("test-policy", "", "")
 	testPolicyRecheck := flags.Duration("test-policy-recheck", 0, "")
-	testHubsRecheck := flags.Duration("test-hubs-recheck", 0, "")
 	failStart := flags.String(testFailStartFlag, "", "")
 	swapped := flags.Bool(strings.TrimPrefix(farmwire.SwappedFlag, "-"), false, "")
 	// Read from the command line itself before the flags are parsed.
 	flags.Bool(strings.TrimPrefix(OwnUserFlag, "-"), false, "")
 	flags.Bool(strings.TrimPrefix(OwnUserEnteredFlag, "-"), false, "")
+	aheadOfUnit := flags.Bool(strings.TrimPrefix(AheadOfUnitFlag, "-"), false, "")
 	var idFiles IDFiles
 	flags.StringVar(&idFiles.UIDs, "test-subuid", "", "")
 	flags.StringVar(&idFiles.GIDs, "test-subgid", "", "")
@@ -464,6 +466,7 @@ func serveOptions(host Host, args []string) (Options, string, bool) {
 		Threads:          runtime.NumCPU(),
 		Steps:            DefaultMountSteps(),
 		Probes:           probes,
+		AheadOfUnit:      *aheadOfUnit,
 		HandshakeVersion: *handshakeVersion,
 		DpkgStatus:       *dpkgStatus,
 		Floors:           host.Floors,
@@ -471,22 +474,13 @@ func serveOptions(host Host, args []string) (Options, string, bool) {
 		TempDir:          host.TempDir,
 		Args:             slices.Clone(args[1:]),
 		Swapped:          *swapped,
-		Backoff:          DefaultBackoff(),
 		IDFiles:          idFiles,
 		PolicyFile:       filepath.Join(netdirs.FarmPolicyDir, netdirs.FarmPolicyFileName),
 		ReleaseShare:     netdirs.FarmReleaseShareDir,
 	}
-	if *testBackoff > 0 {
-		if *testBackoff < testBackoffFloor {
-			fmt.Fprintf(os.Stderr, "lym farm: -test-backoff %s is below the floor, so %s stands\n", *testBackoff, testBackoffFloor)
-		}
-		wait := max(*testBackoff, testBackoffFloor)
-		opts.Backoff = Backoff{First: wait, Max: wait}
-	}
 	if *testRoot != "" {
 		opts.RAMRoot, opts.StandIns, opts.Steps = filepath.Join(*testRoot, testRAMRootName), true, testSteps
 		opts.StatusDir = filepath.Join(*testRoot, testStatusName)
-		opts.AnyLoopback = true
 		opts.ToolchainParent = filepath.Join(*testRoot, testToolchainsName)
 		if *testToolchains != "" {
 			opts.ToolchainParent = *testToolchains
@@ -501,7 +495,6 @@ func serveOptions(host Host, args []string) (Options, string, bool) {
 			opts.PolicyFile = *testPolicy
 		}
 		opts.PolicyRecheck = *testPolicyRecheck
-		opts.HubsRecheck = *testHubsRecheck
 		// A test's server never takes the release the machine running the test shares.
 		opts.ReleaseShare = ""
 	}
@@ -561,7 +554,6 @@ func runAttemptInRunDir(host Host, runDir, toolchains string) error {
 
 // serveFromExecutable runs the serve mode of opts from the directory of this executable, which serves as its runner too.
 // It refuses to start on a machine that fails a start probe, and otherwise runs until a signal ends it.
-// A start that finds another server running hands it the pairing instead.
 // failStart, when it names this executable's build id, fails the start probes.
 func serveFromExecutable(host Host, opts Options, failStart string) error {
 	executable, err := os.Executable()
@@ -580,7 +572,6 @@ func serveFromExecutable(host Host, opts Options, failStart string) error {
 		}
 		return ProbeMachine(probed)
 	}
-	opts.Notices = os.Stderr
 	machine, err := host.Machine()
 	if err != nil {
 		return err
@@ -588,7 +579,6 @@ func serveFromExecutable(host Host, opts Options, failStart string) error {
 	ctx, stop := signal.NotifyContext(context.Background(), syscall.SIGINT, syscall.SIGTERM)
 	defer stop()
 	opts.InstallDir = filepath.Dir(executable)
-	opts.Pairing = os.Stdin
 	opts.BuildID = buildID
 	opts.Machine = machine
 	opts.Timing = farmwire.DefaultTiming()

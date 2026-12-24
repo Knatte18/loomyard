@@ -45,7 +45,7 @@ type PolicyPeer struct {
 	Name string `json:"name"`
 	// PublicKey is the peer's public key for this machine, empty in a policy an earlier build wrote.
 	PublicKey string `json:"public_key"`
-	// Hubs are the hubs the machine accepts work from the peer for, with their pinned ports.
+	// Hubs are the hubs the machine accepts work from the peer for.
 	Hubs []AcceptedHub `json:"hubs"`
 }
 
@@ -151,7 +151,7 @@ func policyOf(record Record) Policy {
 
 // KeyLines returns the farm user's authorized-key lines for policy, one for each covered peer.
 // Each line holds the peer's key to the farm user's login as its forced command, given the peer's name.
-// It lets the key listen on the ports of the peer's accepted hubs alone.
+// It lets the key forward nothing.
 // It refuses a peer with no public key, and one whose name or key does not parse.
 func KeyLines(policy Policy) (string, error) {
 	var text strings.Builder
@@ -167,16 +167,7 @@ func KeyLines(policy Policy) (string, error) {
 		if err != nil {
 			return "", fmt.Errorf("peer %s: %w", peer.Name, err)
 		}
-		options := []string{"restrict"}
-		// port-forwarding with no permitlisten would let the peer listen on every port.
-		if len(peer.Hubs) > 0 {
-			options = append(options, "port-forwarding")
-			for _, hub := range peer.Hubs {
-				options = append(options, fmt.Sprintf(`permitlisten="localhost:%d"`, hub.Port))
-			}
-		}
-		options = append(options, fmt.Sprintf(`command="%s %s"`, loginPath(), peer.Name))
-		text.WriteString(strings.Join(options, ",") + " " + key + " " + peerKeyCommentPrefix + peer.Name + "\n")
+		text.WriteString(fmt.Sprintf(`restrict,command="%s %s" %s %s%s`, loginPath(), peer.Name, key, peerKeyCommentPrefix, peer.Name) + "\n")
 	}
 	return text.String(), nil
 }

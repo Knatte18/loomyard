@@ -234,12 +234,7 @@ type incomingUpdate struct {
 func (u *updater) begin(c *connection, build string) (*incomingUpdate, string) {
 	u.mu.Lock()
 	defer u.mu.Unlock()
-	facts := updateBeginFacts{draining: u.sched.draining()}
-	// A draining farm is refused before the update record is read.
-	if refusal, _ := updateBeginRefusal(facts); refusal != "" {
-		return nil, refusal
-	}
-	facts.recordRefusal = readUpdateRecord(u.opts.InstallDir).refusal(build)
+	facts := updateBeginFacts{recordRefusal: readUpdateRecord(u.opts.InstallDir).refusal(build)}
 	if p := u.pending; p != nil {
 		facts.pending, facts.installed, facts.shared, facts.pendingBuild = true, p.installed, p.shared, p.build
 	}
@@ -263,7 +258,7 @@ func (u *updater) begin(c *connection, build string) (*incomingUpdate, string) {
 	u.pending = p
 	idle := u.sched.holdForUpdate("update: the farm takes lym build " + shortBuild(build) +
 		" once its active runs end; new runs wait for it")
-	netlog.Info("farmserve: taking an update", "hub", c.dialer.hub, "build", build)
+	netlog.Info("farmserve: taking an update", "hub", c.served.hub, "build", build)
 	u.goroutines.Go(func() { u.await(p, idle) })
 	return p, ""
 }
@@ -315,7 +310,7 @@ func (u *updater) receive(p *incomingUpdate, body []byte) {
 	u.mu.Unlock()
 	if cause != "" {
 		netlog.Warn("farmserve: gave up an update", "build", p.build, "cause", cause)
-		p.conn.dialer.running.Go(func() {
+		p.conn.served.running.Go(func() {
 			u.giveUp(p, "the farm received no whole lym build "+shortBuild(p.build)+": "+cause+
 				"; way forward: the caller's next connection sends it again")
 			p.conn.conn.Close()
@@ -617,7 +612,7 @@ func (u *updater) probe(path string) string {
 	case err == nil && printed == strconv.Itoa(u.opts.HandshakeVersion):
 		return ""
 	case err == nil:
-		return fmt.Sprintf("its probe prints handshake version %q, and this farm's pairings speak %d; way forward: %s",
+		return fmt.Sprintf("its probe prints handshake version %q, and this farm speaks %d; way forward: %s",
 			printed, u.opts.HandshakeVersion, refusedWayForward)
 	case errors.As(err, &exited) && exited.ExitCode() == farmwire.ProbeMachineExit:
 		return fmt.Sprintf("its start probes fail on this machine: %s; way forward: %s", output, refusedWayForward)

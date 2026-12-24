@@ -23,14 +23,12 @@ func outcomeOf[T any](t *testing.T, outcome <-chan T) T {
 
 var (
 	farmToken       = farmkit.Token
-	freeAddress     = farmkit.FreeAddress
 	listenerOptions = farmkit.ListenerOptions
 )
 
 var (
-	startListener   = farmkit.StartListener
-	startOnFreePort = farmkit.StartOnFreePort
-	waitState       = farmkit.WaitState
+	listen    = farmkit.Listen
+	waitState = farmkit.WaitState
 )
 
 var (

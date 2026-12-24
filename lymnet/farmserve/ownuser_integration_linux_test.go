@@ -80,7 +80,7 @@ func (m ownUserMachine) start(t *testing.T) *exec.Cmd {
 	argv := slices.Concat(
 		[]string{"env", "HOME=" + m.home, "LYM_STATE_HOME=" + m.stateHome, operatorSecret, m.binary}, OwnUserServeArgs(),
 		[]string{"-test-root", t.TempDir(), "-test-bound", "1"}, m.probeFlags)
-	return farmstart.StartUnprivilegedFarm(t, argv, nil, stderr)
+	return farmstart.StartUnprivilegedFarm(t, argv, stderr)
 }
 
 func TestOwnUserServerConfinesAPeersRun(t *testing.T) {
@@ -89,8 +89,12 @@ func TestOwnUserServerConfinesAPeersRun(t *testing.T) {
 	t.Parallel()
 	account, ids := requireSubordinateIDs(t)
 	identity, _ := ids.identityAt(0)
+	// Swap is on, and the cgroup of the unit the server runs in keeps it out of it.
+	cgroups := farmkit.WriteCgroups(t, "0", "cpu memory pids")
 	m := ownUserMachine{
-		binary: farmstart.Install(t), home: t.TempDir(), stateHome: t.TempDir(), probeFlags: farmkit.ProbeFlags(t),
+		binary: farmstart.Install(t), home: t.TempDir(), stateHome: farmkit.ShortDir(t),
+		probeFlags: append(farmkit.ProbeFlags(t),
+			"-test-swaps", farmkit.Probes(t).NeveSwaps, "-test-cgroup", cgroups.Listing, "-test-cgroup-root", cgroups.Root),
 	}
 	stores := filepath.Join(m.installDir(), netdirs.OwnFarmStoresDirName)
 	// The caches belong to a subordinate id, so a test that fails before the server removes them leaves them to this.
@@ -107,15 +111,19 @@ func TestOwnUserServerConfinesAPeersRun(t *testing.T) {
 	farmkit.WriteSenderRecord(t, m.stateDir(), peerengine.Peer{
 		Name: farmkit.Peer, Mode: peerengine.ModeNone, Hubs: []peerengine.AcceptedHub{{Origin: farmkit.Origin}},
 	})
-	listener, _ := farmkit.StartOnFreePort(t, farmkit.ShortPaths(t))
-	pairing, err := farmwire.DecodePairing(bytes.NewReader(farmkit.Pairing(t, farmkit.Token, m.installDir(), listener.Addr)))
-	mustDo(t, err)
-	mustDo(t, storePairing(m.installDir(), pairing))
+	listener, _ := farmkit.Listen(t, farmkit.ShortPaths(t))
+	// The probe that a start through the unit runs first, outside the unit's cgroup.
+	probe := slices.Concat([]string{farmwire.FarmCommand, probeMode, OwnUserFlag, AheadOfUnitFlag, "-test-root", t.TempDir()}, m.probeFlags)
+	env := []string{"HOME=" + m.home, "LYM_STATE_HOME=" + m.stateHome}
+	if _, stderr, code, err := farmstart.Run(m.binary, m.home, env, farmServerBound, probe...); err != nil || code != 0 {
+		t.Fatalf("lym farm --probe -own-user -ahead-of-unit = exit %d, %v; want exit 0\n%s", code, err, stderr)
+	}
 	m.start(t)
+	statusDir := filepath.Join(m.stateDir(), netdirs.OwnFarmStatusDirName)
+	farmkit.Carry(t, listener.Paths.Farms, serverAt(statusDir), farmkit.Pairing(farmkit.Token))
 	farmkit.WaitState(t, listener.Paths, func(s farmlisten.State) bool { return len(s.Farms) == 1 })
 
 	// A record that is not there would read as refused, mask or no mask.
-	statusDir := filepath.Join(m.stateDir(), netdirs.OwnFarmStatusDirName)
 	if status, err := ReadPeerStatus(statusDir); err != nil || !status.Serving {
 		t.Fatalf("ReadPeerStatus() = %+v, %v; want the record of the live server", status, err)
 	}
@@ -166,7 +174,7 @@ func TestOwnUserModeRefusesAMachineThatLacksItsNeeds(t *testing.T) {
 		[]string{"-test-root", t.TempDir(), "-test-subuid", ids, "-test-subgid", ids}, farmkit.ProbeFlags(t))
 	var stderr bytes.Buffer
 
-	err := farmstart.StartFarm(t, argv, nil, &stderr).Wait()
+	err := farmstart.StartFarm(t, argv, &stderr).Wait()
 
 	var exited *exec.ExitError
 	if !errors.As(err, &exited) || exited.ExitCode() != farmwire.ProbeMachineExit {

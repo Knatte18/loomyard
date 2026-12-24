@@ -85,7 +85,8 @@ func TestViewFarm_SwitchesRunTheirVerbsAndAHungChildEnds(t *testing.T) {
 	t.Parallel()
 
 	bin := lymbin.Build(t)
-	hub := hubforge.CopyHub(t, hubforge.Shape{Anchor: "."})
+	// The farm listener binds unix sockets below the hub, so the hub's path stays short.
+	hub := hubforge.CopyHub(hubforge.WithShortTempDir(t), hubforge.Shape{Anchor: "."})
 	if err := fabricengine.WriteShortname(fabriclayout.BoltDir(hub.Path), "farmed"); err != nil {
 		t.Fatal(err)
 	}

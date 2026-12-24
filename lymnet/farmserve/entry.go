@@ -5,63 +5,40 @@ package farmserve
 import (
 	"cmp"
 	"context"
-	"encoding/json"
 	"errors"
 	"fmt"
 	"io"
 	"os"
 	"path/filepath"
-	"slices"
 	"strings"
-	"time"
 
 	"github.com/Knatte18/lymnet/farmwire"
 	"github.com/Knatte18/lymnet/netdirs"
-	"github.com/Knatte18/lymnet/netlog"
 	"github.com/Knatte18/lymnet/peerengine"
 	"github.com/Knatte18/lymnet/spawn"
 )
 
-// handoffBoundBytes bounds the handoff a start reads, so the pairing it holds fits a pipe's capacity.
-const handoffBoundBytes = 32 << 10
-
-// forwardRecheck is the wait between two rereads of the policy while a peer's forward holds.
-const forwardRecheck = time.Minute
-
-// minForwardRecheck is the shortest such wait the options can name.
-const minForwardRecheck = time.Second
-
-// RunEntry serves the one command a peer's SSH session asked for, reading stdin from in and printing to out.
+// RunEntry serves the one command a peer's SSH session asked for, printing to out.
 // It refuses a peer the machine's farm role does not cover, whatever the command.
 // The commands are the peerengine words.
-// `forward` prints the ready line, then holds while in stays open and the policy keeps the peer's ports.
-// `port <origin>` prints the loopback port pinned for that hub of the peer.
-// `start` reads a handoff from in and starts or reaches the farm server that serves the peer's hub.
+// `start` starts the farm server, which ends at once when one runs already.
 // `packages <name>…` prints the named OS packages the machine lacks, one per line.
 // Any other command is refused with the words that are served.
-func RunEntry(opts Options, peer, command string, in io.Reader, out io.Writer) error {
-	policy := readPolicy(opts)
-	if refusal := roleRefusal(policy, opts.Machine, peer); refusal != "" {
+func RunEntry(opts Options, peer, command string, out io.Writer) error {
+	if refusal := roleRefusal(readPolicy(opts), opts.Machine, peer); refusal != "" {
 		return errors.New("farmserve: " + refusal)
 	}
-	entry, _ := policy.Accepts(peer)
 	fields := strings.Fields(command)
-	if len(fields) == 0 {
-		return refuseCommand(command)
-	}
-	word, arguments := fields[0], fields[1:]
 	switch {
-	case word == peerengine.EntryForward && len(arguments) == 0:
-		if _, err := fmt.Fprintln(out, farmwire.ForwardReadyLine); err != nil {
-			return fmt.Errorf("farmserve: print the forward's ready line: %w", err)
+	case len(fields) == 1 && fields[0] == peerengine.EntryStart:
+		logPath, err := startEntryServer(opts, peer)
+		if err != nil {
+			return err
 		}
-		return holdForward(opts, peer, hubPorts(entry), in)
-	case word == peerengine.EntryPort && len(arguments) == 1:
-		return printPinnedPort(opts, peer, entry, arguments[0], out)
-	case word == peerengine.EntryStart && len(arguments) == 0:
-		return startForPeer(opts, peer, in, out)
-	case word == peerengine.EntryPackages && len(arguments) > 0:
-		missing, err := peerengine.MissingPackages(cmp.Or(opts.DpkgStatus, netdirs.FarmDpkgStatusFile), arguments)
+		_, err = fmt.Fprintf(out, "started the farm server; its log is %s\n", logPath)
+		return err
+	case len(fields) > 1 && fields[0] == peerengine.EntryPackages:
+		missing, err := peerengine.MissingPackages(cmp.Or(opts.DpkgStatus, netdirs.FarmDpkgStatusFile), fields[1:])
 		if err != nil {
 			return err
 		}
@@ -70,134 +47,31 @@ func RunEntry(opts Options, peer, command string, in io.Reader, out io.Writer) e
 		}
 		return nil
 	}
-	return refuseCommand(command)
+	return fmt.Errorf("farmserve: command %.60q is neither `%s` nor `%s <name>…`; "+
+		"way forward: ask for one of those words; a sender of an earlier build installs this build's lym",
+		command, peerengine.EntryStart, peerengine.EntryPackages)
 }
 
-// holdForward holds a peer's forward session while in stays open, and returns nil at its end.
-// Every recheck period it rereads the policy.
-// It returns an error once the policy no longer covers peer.
-// It also returns an error once the policy gives peer another set of ports than held, which is sorted.
-// A policy that cannot be read is no change.
-func holdForward(opts Options, peer string, held []int, in io.Reader) error {
-	ended := make(chan error, 1)
-	go func() {
-		_, err := io.Copy(io.Discard, in)
-		ended <- err
-	}()
-	ticker := time.NewTicker(max(cmp.Or(opts.PolicyRecheck, forwardRecheck), minForwardRecheck))
-	defer ticker.Stop()
-	for {
-		select {
-		case err := <-ended:
-			return err
-		case <-ticker.C:
-		}
-		policy, err := opts.policy()
-		if err != nil {
-			netlog.Debug("farmserve: the forward holds over an unreadable policy", "path", opts.PolicyFile, "err", err)
-			continue
-		}
-		if refusal := roleRefusal(policy, opts.Machine, peer); refusal != "" {
-			return fmt.Errorf("farmserve: the forward of %s ends: %s", peer, refusal)
-		}
-		if entry, _ := policy.Accepts(peer); !slices.Equal(hubPorts(entry), held) {
-			return fmt.Errorf("farmserve: %s changed the ports of peer %s, so its forward ends; "+
-				"the sender's listener asks for its port again", opts.Machine, peer)
-		}
-	}
-}
-
-// hubPorts returns the ports of the peer's accepted hubs, sorted.
-func hubPorts(entry peerengine.PolicyPeer) []int {
-	ports := make([]int, len(entry.Hubs))
-	for i, hub := range entry.Hubs {
-		ports[i] = hub.Port
-	}
-	slices.Sort(ports)
-	return ports
-}
-
-// refuseCommand returns the refusal of a command none of the entry's words matches.
-func refuseCommand(command string) error {
-	return fmt.Errorf("farmserve: command %.60q is none of `%s`, `%s <origin>`, `%s` and `%s <name>…`; "+
-		"way forward: ask for one of those words; a sender of an earlier build, which sends a bash program, "+
-		"installs this build's lym on that sender",
-		command, peerengine.EntryForward, peerengine.EntryPort, peerengine.EntryStart, peerengine.EntryPackages)
-}
-
-// printPinnedPort prints the loopback port the policy pins for the hub of origin under peer.
-// A hub the peer has not named is refused.
-func printPinnedPort(opts Options, peer string, entry peerengine.PolicyPeer, origin string, out io.Writer) error {
-	index := slices.IndexFunc(entry.Hubs, func(hub peerengine.AcceptedHub) bool { return hub.Origin == origin })
-	if index < 0 {
-		return fmt.Errorf("farmserve: %s pins no port for hub %s of %s, since the sender has not named that hub yet; %s",
-			opts.Machine, origin, peer, unnamedHubWayForward(opts.Machine, peer))
-	}
-	_, err := fmt.Fprintln(out, entry.Hubs[index].Port)
-	return err
-}
-
-// startForPeer reads a handoff from in and starts the farm server that serves its pairing, or reaches the one running.
-// It refuses a pairing that names a peer other than the one whose login runs it.
-func startForPeer(opts Options, peer string, in io.Reader, out io.Writer) error {
-	handoff, err := farmwire.DecodeHandoff(io.LimitReader(in, handoffBoundBytes))
-	if err != nil {
-		return err
-	}
-	if err := checkServable(handoff.Pairing, cmp.Or(opts.HandshakeVersion, farmwire.HandshakeVersion)); err != nil {
-		return err
-	}
-	if handoff.Pairing.Peer != peer {
-		return fmt.Errorf("farmserve: the pairing names peer %s, and this login is peer %s's; "+
-			"way forward: set the sender's name with `lym machine name %s` there, "+
-			"or link the two machines again under the new name",
-			handoff.Pairing.Peer, peer, peer)
-	}
-	logPath, err := startEntryServer(opts, handoff)
-	if err != nil {
-		return err
-	}
-	_, err = fmt.Fprintf(out, "started the farm server for hub %s; its log is %s\n", handoff.Pairing.Hub, logPath)
-	return err
-}
-
-// startEntryServer starts the farm server that serves handoff's pairing, detached from the caller, and returns its log.
-// The server reads the pairing from a pipe that already holds it, so the caller may end at once.
-// A server that runs already takes the pairing through the handoff socket, and the one started ends.
+// startEntryServer starts the farm server for peer, detached from the caller, and returns the path of its log.
 // The log is in the peer's directory under the install directory, which only the farm user may enter.
-func startEntryServer(opts Options, handoff farmwire.Handoff) (string, error) {
-	pairing := handoff.Pairing
-	directory := filepath.Join(opts.InstallDir, pairing.Peer)
+func startEntryServer(opts Options, peer string) (string, error) {
+	directory := filepath.Join(opts.InstallDir, peer)
 	if err := os.MkdirAll(directory, 0o700); err != nil {
 		return "", fmt.Errorf("farmserve: create the peer's directory: %w", err)
 	}
-	logPath := filepath.Join(directory, netdirs.FarmStartScriptPrefix+pairing.Hub+netdirs.FarmStartLogSuffix)
+	logPath := filepath.Join(directory, netdirs.FarmStartLogName)
 	logFile, err := os.OpenFile(logPath, os.O_APPEND|os.O_CREATE|os.O_WRONLY, 0o600)
 	if err != nil {
 		return "", fmt.Errorf("farmserve: open the start log: %w", err)
 	}
 	defer logFile.Close()
 
-	body, err := json.Marshal(pairing)
-	if err != nil {
-		return "", fmt.Errorf("farmserve: encode the pairing: %w", err)
-	}
-	reader, writer, err := os.Pipe()
-	if err != nil {
-		return "", fmt.Errorf("farmserve: open the server's stdin: %w", err)
-	}
-	defer reader.Close()
-	_, writeErr := writer.Write(body)
-	if err := writer.Close(); writeErr != nil || err != nil {
-		return "", fmt.Errorf("farmserve: fill the server's stdin: %w", cmp.Or(writeErr, err))
-	}
-
 	arguments := append([]string{farmwire.FarmCommand, farmwire.ServeMode}, opts.Args...)
 	// The server outlives this login, so no context of the login binds it.
 	cmd := spawn.Command(context.Background(), opts.RunnerBinary, arguments...)
-	cmd.Stdin, cmd.Stdout, cmd.Stderr = reader, logFile, logFile
+	cmd.Stdout, cmd.Stderr = logFile, logFile
 	spawn.Detach(cmd)
-	what := "farm server for hub " + pairing.Hub + " of peer " + pairing.Peer
+	what := "farm server for peer " + peer
 	if err := spawn.Start(cmd, what); err != nil {
 		return "", fmt.Errorf("farmserve: start the farm server %s: %w", opts.RunnerBinary, err)
 	}

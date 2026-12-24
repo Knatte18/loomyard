@@ -37,8 +37,8 @@ type UnitStarts struct {
 	Lym string
 	// StateDir is the per-user lym state directory.
 	StateDir string
-	// Probe runs the own-user start probe; nil runs Lym's.
-	Probe func(lym string) error
+	// Probe runs the own-user start probe with flags beside its own; nil runs Lym's.
+	Probe func(lym string, flags ...string) error
 	// SpawnOwnUser starts the own-user server detached and reports whether one served already;
 	// nil starts the process.
 	SpawnOwnUser func(lym, stateDir string) (bool, error)
@@ -61,6 +61,7 @@ type StartOutcome struct {
 
 // OwnUserServer starts the own-user farm server unless one serves already.
 // A start through the unit runs the start probe first, whose refusal the unit's start would not show.
+// The probe leaves swap to a unit whose loaded file limits it, and judges any other start by the swap of this process.
 func (s UnitStarts) OwnUserServer(ctx context.Context) (StartOutcome, error) {
 	probe, spawnServer := s.Probe, s.SpawnOwnUser
 	if probe == nil {
@@ -91,7 +92,11 @@ func (s UnitStarts) OwnUserServer(ctx context.Context) (StartOutcome, error) {
 	if serves {
 		return StartOutcome{Running: true, Outside: true, PID: pid}, nil
 	}
-	if err := probe(s.Lym); err != nil {
+	var flags []string
+	if !state.NeedDaemonReload && s.Units.limitsSwap(netdirs.OwnFarmServerUnitName) {
+		flags = append(flags, AheadOfUnitFlag)
+	}
+	if err := probe(s.Lym, flags...); err != nil {
 		return StartOutcome{}, err
 	}
 	return StartOutcome{}, s.Units.Start(ctx, netdirs.OwnFarmServerUnitName)
@@ -310,11 +315,12 @@ func readCommandLine(pid int) []string {
 	return strings.Split(strings.TrimSuffix(string(data), "\x00"), "\x00")
 }
 
-// probeOwnUser runs the own-user start probe of lym and returns what a failed one wrote as its error.
-func probeOwnUser(lym string) error {
+// probeOwnUser runs the own-user start probe of lym with flags and returns what a failed one wrote as its error.
+func probeOwnUser(lym string, flags ...string) error {
 	ctx, cancel := context.WithTimeout(context.Background(), farmServerBound)
 	defer cancel()
-	cmd := spawn.Command(ctx, lym, farmwire.FarmCommand, probeMode, OwnUserFlag)
+	args := append([]string{farmwire.FarmCommand, probeMode, OwnUserFlag}, flags...)
+	cmd := spawn.Command(ctx, lym, args...)
 	var written bytes.Buffer
 	cmd.Stdout, cmd.Stderr = &written, &written
 	err := spawn.Run(cmd, "the own-user start probe")
@@ -324,6 +330,6 @@ func probeOwnUser(lym string) error {
 	if text := strings.TrimSpace(written.String()); text != "" {
 		return errors.New(text)
 	}
-	return fmt.Errorf("farmserve: the own-user start probe wrote nothing: %w; way forward: run `%s %s %s %s`",
-		err, lym, farmwire.FarmCommand, probeMode, OwnUserFlag)
+	return fmt.Errorf("farmserve: the own-user start probe wrote nothing: %w; way forward: run `%s %s`",
+		err, lym, strings.Join(args, " "))
 }

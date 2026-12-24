@@ -1,6 +1,6 @@
 // farmpeer.go chooses the linked peer a hub's farm paths go to and words why a hub has none.
-// The chosen peer's destination replaces gate.farm.ssh as the farm machine every farm path starts and forwards to.
-// A chosen peer that serves as its own user has no destination, since it dials this machine itself.
+// The chosen peer's destination replaces gate.farm.ssh as the farm machine whose server this machine starts.
+// A chosen peer that takes no login as the farm user has no destination.
 
 package gatecli
 
@@ -39,7 +39,6 @@ func resolvePeer(cfg gateslot.Config) (farmcore.PeerChoice, error) {
 	for i, peer := range record.Peers {
 		entries[i] = farmcore.PeerEntry{
 			Name: peer.Name, Destination: peer.SSH, OwnUser: peer.Mode == peerengine.ModeOwnUser, Farms: peer.Farms, BlockedBy: peer.BlockedBy,
-			SSHOnly: peer.SSHOnly(),
 		}
 	}
 	return farmcore.ChoosePeer(farmcore.PeerFacts{
@@ -49,7 +48,7 @@ func resolvePeer(cfg gateslot.Config) (farmcore.PeerChoice, error) {
 }
 
 // choosePeerFarm returns cfg with gate.farm.ssh replaced by the chosen peer's destination, and the choice.
-// A chosen peer that serves as its own user has no destination, so gate.farm.ssh reads empty.
+// For a chosen peer that takes no login as the farm user, gate.farm.ssh so reads empty.
 // A barred choice leaves cfg as it was.
 // A record that cannot be read reads as no linked peer, and its error is named in the choice's cause.
 func choosePeerFarm(cfg gateslot.Config) (gateslot.Config, farmcore.PeerChoice) {
@@ -89,15 +88,14 @@ func keptOffEntries(cfg gateslot.Config) []string {
 // otherPeerLine returns why a pairing that passed --ssh as asked starts no server when peer is chosen elsewhere.
 // The line names the way forward.
 // It returns "" for a peer at the asked destination, for no chosen peer and for an empty asked.
-// A chosen peer that serves as its own user has no destination to match.
-// Its line says that it dials this machine itself.
+// A chosen peer that takes no login as the farm user has no destination to match, and its line says so.
 func otherPeerLine(asked string, peer farmcore.PeerChoice) string {
 	if asked == "" || peer.Bar != farmcore.PeerChosen || asked == peer.Destination {
 		return ""
 	}
-	if peer.OwnUser {
-		return fmt.Sprintf("the farm's server is not started: --%s names %s, while the hub's chosen peer is %s, which serves as its own user and dials this machine itself; "+
-			"way forward: run `lym gate farm pair` without --%s, then `lym machine start` on %s once the two machines are linked",
+	if peer.Destination == "" {
+		return fmt.Sprintf("the farm's server is not started: --%s names %s, while the hub's chosen peer is %s, which takes no login of the farm user; "+
+			"way forward: run `lym gate farm pair` without --%s, then `lym machine start` on %s",
 			sshFlag, asked, peer.Name, sshFlag, peer.Name)
 	}
 	first, firstParsed := sshdest.Parse(asked)
@@ -147,10 +145,9 @@ func peerCause(choice farmcore.PeerChoice, cfg gateslot.Config) string {
 			keyName(gateslot.FarmPeersKey), strings.Join(choice.Unlinked, ", "))
 	case farmcore.PeerUnreachable:
 		skipped := strings.Join(choice.Skipped, ", ")
-		return fmt.Sprintf("this lym reaches a peer at an SSH destination of the farm user %s, or as its own user when %s names it, "+
-			"and %s takes no connection either way; way forward, each step the operator's from a shell outside any lym session: "+
-			"on %s run `lym peer start` and the root steps it prints, or `lym peer join --own-user` there and name it in %s here",
-			lymdirs.FarmUserName, keyName(gateslot.FarmPeersKey), skipped, skipped, keyName(gateslot.FarmPeersKey))
+		return fmt.Sprintf("%s alone names %s, which takes no login of the farm user %s; "+
+			"way forward: name it in %s from the prime with `lym config gate --set %s=[<peer>]`",
+			keyName(gateslot.FarmSSHKey), skipped, lymdirs.FarmUserName, keyName(gateslot.FarmPeersKey), gateslot.FarmPeersKey)
 	case farmcore.PeerNotFarming:
 		return fmt.Sprintf("no linked peer the hub lists runs tier runs for this machine (%s), so no tier run of the hub leaves it; "+
 			"way forward: the operator runs `%s` on such a peer from a shell outside any lym session, "+
@@ -160,10 +157,6 @@ func peerCause(choice farmcore.PeerChoice, cfg gateslot.Config) string {
 		return fmt.Sprintf("every linked peer the hub lists blocks this machine (%s), so no tier run of the hub leaves it; "+
 			"way forward: the operator runs `lym peer block %s --remove` on such a peer from a shell outside any lym session",
 			strings.Join(choice.Blocking, ", "), choice.Machine)
-	case farmcore.PeerSSHOnly:
-		return fmt.Sprintf("every linked peer the hub lists is linked over SSH alone (%s), and runs need both machines on one tailnet, "+
-			"so no tier run of the hub leaves this machine; way forward: the operator joins both machines to one tailnet "+
-			"as untagged nodes, from a shell outside any lym session", strings.Join(choice.SSHOnly, ", "))
 	}
 	panic(fmt.Sprintf("gate farm: peer bar %d has no cause", choice.Bar))
 }

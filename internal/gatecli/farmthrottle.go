@@ -405,7 +405,7 @@ func farmBarText(farmState, gateHost string, throttle activeThrottle, now time.T
 // FarmBarLine returns the farm field of reed's status bar for the hub at hubPath at now.
 // It is empty for a hub that no farm machine on this machine is paired with and whose listener names no peer.
 // Such a hub draws no field.
-// A peer that dials in writes no farm machine record.
+// A peer that connects writes no farm machine record.
 // So a listener that names a peer draws the field with no throttle part.
 // The field says whether a farm is connected to the hub's listener, the prime's beam.gate_host,
 // and the throttle of the hub's farm machine with its end while one holds.

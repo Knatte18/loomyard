@@ -23,7 +23,7 @@ func TestGateRows_ShowTheHubsRunOfItsListenersQueueReport(t *testing.T) {
 
 	// The listener's socket lies below the hub, so the hub's path is short.
 	hubPath := farmkit.ShortDir(t)
-	farm := farmkit.ConnectFarm(t, lymbin.InstallFarm(t, lymbin.Build(t)), 2, lymbin.StartFarm,
+	farm := farmkit.ConnectFarm(t, lymbin.InstallFarm(t, lymbin.Build(t)), 2, lymbin.StartFarm, lymbin.FarmServerAt,
 		func(opts *farmlisten.Options) { opts.Paths = farmlisten.NewPaths(fabriclayout.HubScratchDir(hubPath)) })
 	for _, worktree := range []string{filepath.Join(hubPath, "ours"), "/elsewhere/hub/theirs"} {
 		lease, err := farmlisten.RequestFarmLease(t.Context(), farm.Paths.Socket,

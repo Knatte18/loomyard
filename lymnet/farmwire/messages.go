@@ -10,7 +10,7 @@ import (
 // ProtocolVersion is the version of the protocol past its frozen part.
 const ProtocolVersion = 18
 
-// HandshakeVersion is the version of the frozen part: the handshake, a stored pairing and a handoff.
+// HandshakeVersion is the version of the frozen part: the handshake and the messages of a fixed shape.
 const HandshakeVersion = 1
 
 // MaxChunkBytes caps the piece of a binary one UpdateChunk carries.
@@ -42,9 +42,9 @@ const (
 type FrameType byte
 
 // The frame types. Their values travel on the wire and never change.
+// The number 2 stays taken by a frame that no build sends any more.
 const (
 	FrameHello         FrameType = 1
-	FrameCandidates    FrameType = 2
 	FrameHeartbeat     FrameType = 3
 	FrameUpdateRequest FrameType = 4
 	FrameUpdateChunk   FrameType = 5
@@ -92,6 +92,12 @@ const (
 	FrameWrittenChunk FrameType = 30
 	// FramePeerVerdict carries each peer service's PeerVerdict, in both directions, and carries no run id.
 	FramePeerVerdict FrameType = 31
+	// FramePeerFarmRequest carries a PeerFarmRequest over a link, from the machine that sends runs to the one that farms.
+	// It goes only to a side whose PeerLink says it farms, and carries no run id.
+	FramePeerFarmRequest FrameType = 32
+	// FramePeerFarmData carries a piece of a farm connection's bytes between two peer services, in both directions.
+	// Its body is the bytes as they are, and it carries no run id.
+	FramePeerFarmData FrameType = 33
 )
 
 // Hello is the farm's first message after the proofs: what it runs and what it offers.
@@ -103,7 +109,7 @@ type Hello struct {
 	// Slots is the farm's pool of run slots when it says Hello, 0 while it holds no peer.
 	Slots   int    `json:"slots"`
 	Machine string `json:"machine"`
-	// PeerName is the caller's name for the farm machine, as the pairing the server dials under names it.
+	// PeerName is the caller's name for the farm machine, as the pairing the server serves under names it.
 	PeerName string `json:"peer_name,omitempty"`
 	// GoVersions are the Go versions the farm holds, as `go env GOVERSION` prints them.
 	GoVersions []string `json:"go_versions"`
@@ -140,11 +146,6 @@ type ReleaseRefusal struct {
 	Build string `json:"build"`
 	// Cause says why the farm refused it.
 	Cause string `json:"cause"`
-}
-
-// Candidates is the list of addresses the farm may dial the caller at.
-type Candidates struct {
-	Addresses []string `json:"addresses"`
 }
 
 // UpdateRequest asks for the farm server binary with the SHA-256 it names, in hex.
@@ -251,6 +252,26 @@ type PeerLink struct {
 	// Mail says the sender takes letters on the link and answers each.
 	// A side that never sets it ends a link that carries it a letter, so no letter goes to such a side.
 	Mail bool `json:"mail,omitempty"`
+	// Farms says the sender hands farm connections to a farm server of its machine.
+	// A side that never sets it ends a link that carries it a FramePeerFarmRequest, so none goes to such a side.
+	Farms bool `json:"farms,omitempty"`
+}
+
+// PeerFarm names the farm connection that a connection between two peer services is.
+type PeerFarm struct {
+	// Origin is the origin repository of the hub the connection is for.
+	Origin string `json:"origin"`
+	// Hub is the hub's short name, which tells apart two hubs of one origin.
+	Hub string `json:"hub"`
+	// FromFarm says the dialling side holds the farm server, and otherwise it holds the hub's listener.
+	FromFarm bool `json:"from_farm,omitempty"`
+}
+
+// PeerFarmRequest hands the machine that farms the pairing of one hub, for the farm connection to come.
+type PeerFarmRequest struct {
+	Pairing Pairing `json:"pairing"`
+	// Dial asks the receiver to open the farm connection, since it alone holds a login between the two machines.
+	Dial bool `json:"dial,omitempty"`
 }
 
 // PeerMail is one letter from an orch of the sending machine to an orch of the receiving one.
@@ -276,25 +297,5 @@ type PeerMailAck struct {
 	From string `json:"from"`
 	ID   int64  `json:"id"`
 	// Refusal is the receiving hub's refusal, empty when it took the letter.
-	Refusal string `json:"refusal,omitempty"`
-}
-
-// Handoff is what a newly started farm server tells the one already running.
-type Handoff struct {
-	HandshakeVersion int     `json:"handshake_version"`
-	Pairing          Pairing `json:"pairing"`
-	// Slots is a run slot count a server of an earlier build named.
-	// A later build sends none and ignores one, since the policy sizes a server's pool.
-	Slots int `json:"slots,omitempty"`
-}
-
-// HandoffAnswer is the running farm server's answer to a Handoff.
-type HandoffAnswer struct {
-	// Joined says the running server stored the pairing and serves it from now on.
-	Joined bool `json:"joined"`
-	// Draining says the running server speaks another handshake version than the handoff names:
-	// it grants nothing new and exits once its active runs end.
-	Draining bool `json:"draining"`
-	// Refusal says why the running server took neither step, with the way forward.
 	Refusal string `json:"refusal,omitempty"`
 }

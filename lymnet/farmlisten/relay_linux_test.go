@@ -28,7 +28,7 @@ func TestALeaseRelayedBeforeTheDownCauseIsRecordedIsRefused(t *testing.T) {
 	if err := syscall.Mkfifo(pipe, 0o600); err != nil {
 		t.Fatal(err)
 	}
-	opts, _ := startOnFreePort(t, farmkit.ShortPaths(t), func(opts *farmlisten.Options) {
+	opts, _ := listen(t, farmkit.ShortPaths(t), func(opts *farmlisten.Options) {
 		opts.FarmBinary = pipe
 	})
 	// Registered after the start, so it runs ahead of the listener's stop, which waits on the pipe's read.
@@ -38,7 +38,7 @@ func TestALeaseRelayedBeforeTheDownCauseIsRecordedIsRefused(t *testing.T) {
 		}
 	})
 	farmBuild := strings.Repeat("0", 64)
-	conn := greetAs(t, opts.Addr, farmwire.Hello{
+	conn := greetAs(t, opts.Paths.Farms, farmwire.Hello{
 		BuildID: farmBuild, Protocol: farmwire.ProtocolVersion, Slots: 1, Machine: "septim",
 	})
 	waitState(t, opts.Paths, func(s farmlisten.State) bool { return len(s.Farms) == 1 })

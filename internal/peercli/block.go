@@ -18,9 +18,6 @@ import (
 )
 
 const (
-	// parkedNote says what a farm-user machine keeps of a dropped peer's ports.
-	parkedNote = "a dropped peer's ports stay parked until this machine's next boot after the drop-in's root step, " +
-		"and a forward the peer holds ends within a minute"
 	// outsideShell ends the words of a step only the operator takes.
 	outsideShell = ", from a shell outside any lym session"
 	// killPeerService ends a peer service that runs outside its unit.
@@ -54,9 +51,6 @@ func runLeave(ctx context.Context, out io.Writer, d deps) int {
 	if farmUser {
 		notes = append(notes, "the farm server runs as the farm user, so this leave cannot stop it, and it gives no lease from now on; "+
 			"way forward: end it as root with `sudo pkill -u "+netdirs.FarmUserName+" -f '^"+netdirs.FarmInstallDir+"/'`")
-		if len(before.Peers) > 0 {
-			notes = append(notes, parkedNote)
-		}
 	}
 	dropped := make([]string, len(before.Peers))
 	for i, peer := range before.Peers {
@@ -211,7 +205,7 @@ func reportDropped(ctx context.Context, out io.Writer, d deps, dirs peerengine.D
 	}
 	notes := []string{servingAgainNote(record, done)}
 	if d.farmUser() {
-		notes = append(notes, farmUserNote(d, dirs, record, done.written, parkedNote))
+		notes = append(notes, farmUserNote(d, dirs, record, done.written))
 	}
 	key := "blocked"
 	if done.verb == "forget" {

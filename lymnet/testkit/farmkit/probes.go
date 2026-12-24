@@ -5,12 +5,15 @@ package farmkit
 
 import (
 	"embed"
+	"errors"
 	"os"
 	"path"
 	"path/filepath"
+	"strconv"
 	"strings"
 	"testing"
 
+	"github.com/Knatte18/lymnet/netdirs"
 	"github.com/Knatte18/lymnet/peerengine"
 )
 
@@ -69,6 +72,37 @@ func Probes(t testing.TB) ProbeRecordings {
 		NeveKernelRelease:   write("neve-osrelease", recorded("neve-osrelease")),
 		SeptimKernelRelease: write("septim-osrelease", recorded("septim-osrelease")),
 	}
+}
+
+// Cgroups is a cgroup hierarchy written below a directory of the test's own.
+type Cgroups struct {
+	// Listing names the cgroup of a farm server, as /proc/self/cgroup does.
+	Listing string
+	// Root stands in for the mount point of the hierarchy.
+	Root string
+}
+
+// WriteCgroups writes the cgroup of the test user's systemd manager, which holds controllers.
+// Below it lies the cgroup of a farm server's unit, whose memory.swap.max is swapMax, and in that one the server's own.
+func WriteCgroups(t testing.TB, swapMax, controllers string) Cgroups {
+	t.Helper()
+	uid := strconv.Itoa(os.Getuid())
+	dir := t.TempDir()
+	manager := path.Join("user.slice", "user-"+uid+".slice", "user@"+uid+".service")
+	unit := path.Join(manager, "app.slice", netdirs.OwnFarmServerUnitName)
+	cgroups := Cgroups{Listing: filepath.Join(dir, "listing"), Root: filepath.Join(dir, "cgroup")}
+	files := map[string]string{
+		cgroups.Listing: "0::/" + path.Join(unit, "server") + "\n",
+		filepath.Join(cgroups.Root, manager, "cgroup.controllers"):     controllers + "\n",
+		filepath.Join(cgroups.Root, unit, "memory.swap.max"):           swapMax + "\n",
+		filepath.Join(cgroups.Root, unit, "server", "memory.swap.max"): "max\n",
+	}
+	for file, content := range files {
+		if err := errors.Join(os.MkdirAll(filepath.Dir(file), 0o755), os.WriteFile(file, []byte(content), 0o644)); err != nil {
+			t.Fatal(err)
+		}
+	}
+	return cgroups
 }
 
 // Peer is the machine name the kit's pairing names as its sender.

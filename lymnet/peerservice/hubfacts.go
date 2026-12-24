@@ -1,8 +1,11 @@
-// hubfacts.go declares the hub facts the peer service asks its host for each time it says what this machine is.
+// hubfacts.go declares the hub facts the peer service asks its host for.
+// They are what it says of this machine's hubs and how it reaches each hub's farm listener.
 
 package peerservice
 
-// Hub is the part of one hub's facts that an offer carries.
+import "github.com/Knatte18/lymnet/farmwire"
+
+// Hub is what the peer service needs of one hub.
 type Hub struct {
 	// Origin is the hub's origin repository without credentials.
 	Origin string
@@ -10,6 +13,22 @@ type Hub struct {
 	Peers []string
 	// Packages are the OS packages a machine needs to run the hub's work, each once.
 	Packages []string
+	// Name is the hub's short name.
+	Name string
+	// Row is the hub's language row.
+	Row string
+	// Token is the hub's farm token in hex, empty while the hub has none.
+	// A hub without one gets no farm connection.
+	Token string
+	// Listener is the hub's farm listener, nil for a hub that gets no farm connection.
+	Listener FarmEnd
+}
+
+// pairing returns what the machine peer needs to serve the hub.
+func (h Hub) pairing(peer string) farmwire.Pairing {
+	return farmwire.Pairing{
+		Hub: h.Name, Token: h.Token, HandshakeVersion: farmwire.HandshakeVersion, Farm: peer, Origin: h.Origin, Row: h.Row,
+	}
 }
 
 // HubFacts reads this machine's hubs for the peer service.

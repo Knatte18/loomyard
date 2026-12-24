@@ -251,9 +251,9 @@ func peerServiceTestFlags(args []string) (listen, peer string, recheck time.Dura
 			return "", "", 0, fmt.Errorf("farmserve: the test address %q is no loopback IP and port; %s", address, wayForward)
 		}
 	}
-	if recheck > 0 && recheck < testBackoffFloor {
-		fmt.Fprintf(os.Stderr, "lym farm: -test-recheck %s is below the floor, so %s stands\n", recheck, testBackoffFloor)
-		recheck = testBackoffFloor
+	if recheck > 0 && recheck < testRecheckFloor {
+		fmt.Fprintf(os.Stderr, "lym farm: -test-recheck %s is below the floor, so %s stands\n", recheck, testRecheckFloor)
+		recheck = testRecheckFloor
 	}
 	return listen, peer, recheck, nil
 }
@@ -316,11 +316,13 @@ func runPeerServiceMode(host Host, args []string) int {
 		return fail(exitFailure, fmt.Errorf("find the operator's home directory: %w", err))
 	}
 	service := PeerService{}
+	statusDirs := StatusDirs(dirs.State)
 	// An own-user peer's relay key line runs this lym with this PATH.
 	dirs.Lym, dirs.Path = lym, os.Getenv("PATH")
 	dirs.AuthorizedKeys = filepath.Join(home, ".ssh", "authorized_keys")
 	if listen != "" {
-		// No test writes the machine's real policy or authorized keys.
+		// No test writes the machine's real policy or authorized keys, or reaches the server of its real farm user.
+		statusDirs = []string{filepath.Join(dirs.State, netdirs.OwnFarmStatusDirName)}
 		dirs.PolicyFile = filepath.Join(dirs.State, netdirs.PeersDirName, "test-"+netdirs.FarmPolicyFileName)
 		dirs.AuthorizedKeys = ""
 		service.FarmUser = func() bool { return false }
@@ -339,6 +341,7 @@ func runPeerServiceMode(host Host, args []string) int {
 	discovery := &peerservice.Discovery{
 		Dirs:         dirs,
 		Facts:        host.HubFacts,
+		FarmServer:   FarmServer{StatusDirs: statusDirs},
 		Mail:         host.Mail,
 		Machine:      machine,
 		FarmUser:     peerengine.HasFarmUser(),

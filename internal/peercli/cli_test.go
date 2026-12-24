@@ -234,8 +234,8 @@ func TestPeerVerbs(t *testing.T) {
 		}
 
 		code, out = neve.run(t, "forget", "septim")
-		if code != 0 || !strings.Contains(out, "parked") || !strings.Contains(out, "lym peer start") || strings.Contains(out, "authorized_keys") {
-			t.Errorf("forget exit = %d, output %q; want it to say the ports stay parked and name `lym peer start`", code, out)
+		if code != 0 || !strings.Contains(out, "lym peer start") || strings.Contains(out, "authorized_keys") {
+			t.Errorf("forget exit = %d, output %q; want it to name `lym peer start` and no key file", code, out)
 		}
 		code, out = neve.run(t, "list")
 		if code != 0 || strings.Contains(out, `"link":"tailnet"`) {
@@ -244,7 +244,7 @@ func TestPeerVerbs(t *testing.T) {
 
 		neve.link(t, septim, peerengine.ModeFarmUser, farmSSH, hub)
 		code, out = neve.run(t, "list")
-		if code != 0 || !strings.Contains(out, `"link":"tailnet"`) || strings.Contains(out, "parked until") {
+		if code != 0 || !strings.Contains(out, `"link":"tailnet"`) {
 			t.Errorf("list after a second link exit = %d, output %q; want septim as linked alone", code, out)
 		}
 
@@ -292,7 +292,7 @@ func TestPeerVerbs(t *testing.T) {
 			{"taker", "tailnet", "`lym peer join --farm-for many` on taker", "possible"},
 			{"giver", "tailnet", "possible", "`lym peer join --farm-for both,taker,gone,shell,giver` on this machine"},
 			{"gone", "away", "gone is away", "gone is away"},
-			{"shell", "ssh", "linked over SSH alone", "linked over SSH alone"},
+			{"shell", "ssh", "possible", "possible"},
 		}
 		if len(listed.Peer.Peers) != len(wants) {
 			t.Fatalf("list peers = %+v; want %d", listed.Peer.Peers, len(wants))
@@ -415,7 +415,7 @@ func TestPeerVerbs(t *testing.T) {
 		}
 	})
 
-	t.Run("a link, a forget, a block and a leave keep the relay key lines in step and leave a foreign line", func(t *testing.T) {
+	t.Run("an SSH admission, a forget, a block and a leave keep the key lines in step and leave a foreign line", func(t *testing.T) {
 		t.Parallel()
 		neve := newHarness(t, "neve", false)
 		septim := newHarness(t, "septim", false)
@@ -424,7 +424,21 @@ func TestPeerVerbs(t *testing.T) {
 			t.Helper()
 			neve.link(t, septim, peerengine.ModeOwnUser, "", hub)
 		}
-		// wantKeys is the authorized keys file while septim is linked and serves as its own user.
+		// admit takes sender as a peer whose login over SSH neve admits.
+		admit := func(sender *harness) {
+			t.Helper()
+			word, err := peerengine.BuildOffer(sender.dirs, peerengine.OfferRequest{
+				Machine: sender.name, Peer: neve.name, Mode: peerengine.ModeOwnUser, Hubs: []peerengine.OfferHub{hub}, Send: true, Farms: true,
+			})
+			if err != nil {
+				t.Fatal(err)
+			}
+			learned, err := peerengine.AdmitPeer(neve.dirs, word, peerengine.SSHLink{Admitted: true}, neve.d.farmUser())
+			if err != nil || learned.Verdict != peerengine.LearnAdmitted {
+				t.Fatalf("AdmitPeer(%s) = %+v, %v; want the machine admitted", sender.name, learned, err)
+			}
+		}
+		// wantKeys is the authorized keys file while septim's login over SSH is admitted.
 		wantKeys := func() string {
 			key := strings.Fields(neve.record(t).Peers[0].PublicKey)
 			return foreignKeyLine + `restrict,command="PATH='/usr/bin:/bin' '/opt/operator/lym' peer link septim" ` +
@@ -442,13 +456,13 @@ func TestPeerVerbs(t *testing.T) {
 		}
 
 		linkOwnUser()
-		checkKeys("an own-user link", wantKeys())
+		checkKeys("an own-user link", foreignKeyLine)
+
+		admit(septim)
+		checkKeys("an SSH admission", wantKeys())
 
 		neve.link(t, septim, peerengine.ModeFarmUser, farmSSH, hub)
-		checkKeys("the peer says it serves as a farm user", foreignKeyLine)
-
-		linkOwnUser()
-		checkKeys("the peer says it serves as its own user again", wantKeys())
+		checkKeys("the admitted peer says it serves as a farm user", wantKeys())
 
 		if code, out := neve.run(t, "forget", "septim"); code != 0 {
 			t.Fatalf("forget exit = %d, output %q; want 0", code, out)
@@ -456,7 +470,8 @@ func TestPeerVerbs(t *testing.T) {
 		checkKeys("a forget", foreignKeyLine)
 
 		// A block of the one machine the farm role names drops that role and disables the server's unit with no stop.
-		linkOwnUser()
+		admit(septim)
+		checkKeys("a second SSH admission", wantKeys())
 		neve.joinAs(t, peerengine.JoinRequest{OwnUser: true, FarmFor: &peerengine.FarmFor{Machines: []string{"septim"}}})
 		neve.startServing(t)
 		code, out := neve.run(t, "block", "septim")
@@ -470,7 +485,7 @@ func TestPeerVerbs(t *testing.T) {
 		}
 		checkKeys("a block", foreignKeyLine)
 
-		neve.link(t, newHarness(t, "twin", false), peerengine.ModeOwnUser, "", hub)
+		admit(newHarness(t, "twin", false))
 		neve.systemd.SetState(netdirs.OwnFarmServerUnitName, "active")
 		before := len(neve.systemd.Calls)
 		code, out = neve.run(t, "leave")
@@ -573,7 +588,7 @@ func TestPeerVerbs(t *testing.T) {
 			t.Fatal(err)
 		}
 
-		whole := linkedHub{Scoper: row, Enabled: true, Peers: []string{"septim"}, Listen: "0.0.0.0:1", FarmLanguage: true}
+		whole := linkedHub{Scoper: row, Enabled: true, Peers: []string{"septim"}, Paired: true, FarmLanguage: true}
 		hubNamed := func(name string, change func(*linkedHub)) linkedHub {
 			hub := whole
 			hub.Shortname = name
@@ -589,7 +604,7 @@ func TestPeerVerbs(t *testing.T) {
 				hubNamed("gamma", nil),
 				hubNamed("delta", func(hub *linkedHub) { hub.Scoper, hub.Enabled = "no-such-row", false }),
 				hubNamed("epsilon", func(hub *linkedHub) { hub.Peers, hub.SSH = nil, farmSSH }),
-				hubNamed("zeta", func(hub *linkedHub) { hub.Listen = "" }),
+				hubNamed("zeta", func(hub *linkedHub) { hub.Paired = false }),
 				hubNamed("eta", func(hub *linkedHub) { hub.Peers = []string{"unlinked"} }),
 				hubNamed("theta", func(hub *linkedHub) { hub.FarmLanguage = false }),
 				hubNamed("iota", func(hub *linkedHub) { hub.Peers = []string{"quiet"} }),
@@ -599,7 +614,7 @@ func TestPeerVerbs(t *testing.T) {
 		neve.d.localBeams = func(*lymcwd.Location) ([]string, error) { return []string{"", "beam-one"}, nil }
 		code, out = neve.run(t, "list")
 		for _, want := range []string{
-			"hub alpha:", "gate.farm.enabled", "hub beta:", "hub zeta:", "gate.farm.listen", "hub eta:", "hub theta:",
+			"hub alpha:", "gate.farm.enabled", "hub beta:", "hub zeta:", "holds no farm token", "hub eta:", "hub theta:",
 			"the root of hub gamma:", "beam beam-one of hub gamma:", "beam beam-one of hub epsilon:",
 			"hub iota:", "`lym peer join --farm-for neve`", "hub kappa:", "`lym peer block neve --remove`",
 		} {
@@ -641,36 +656,22 @@ func TestPeerVerbs(t *testing.T) {
 	})
 }
 
-func TestPeerLinkServesOnlyALinkedSendersHub(t *testing.T) {
+func TestPeerLinkRefusesALoginItDoesNotServe(t *testing.T) {
 	tiergate.Require(t, 0)
 	t.Parallel()
-	hub := func(shortname string, enabled bool, peers ...string) linkedHub {
-		return linkedHub{
-			Shortname: shortname, Enabled: enabled, Peers: peers,
-			Prime: &lymcwd.Location{HubPath: "/hubs/" + shortname, WorktreeName: "main"},
-		}
-	}
-	hubs := []linkedHub{hub("alpha", true, "septim"), hub("beta", false, "septim"), hub("gamma", true, "twin")}
 	tests := []struct {
 		name       string
 		peer       string
 		command    string
 		connection string
-		// want is the whole output when it starts with a brace, and otherwise the text the refusal holds.
+		// want is a text the refusal holds.
 		want string
-		// sendOff takes the send role from the machine that serves the login.
-		sendOff bool
 	}{
-		{"WithNoCommand", "septim", "", "c", "are not both set", false},
-		{"WithNoConnection", "septim", "hubs", "", "are not both set", false},
-		{"AnUnlinkedPeer", "stranger", "hubs", "c", "lym peer join", false},
-		{"AMachineThatDoesNotSend", "septim", "hubs", "c", "lym peer join --send", true},
-		{"ThePeerWordForAMachineNotAdmittedOverSSH", "septim", "peer", "c", "lym peer join --ssh", false},
-		{"AnotherCommand", "septim", "shell", "c", "`hubs` or `hub \\u003cshortname\\u003e`", false},
-		{"AHubThatIsOff", "septim", "hub beta", "c", "lym config gate --set farm.enabled=true", false},
-		{"AHubThatDoesNotNameThePeer", "septim", "hub gamma", "c", "--set 'farm.peers=[twin, septim]'", false},
-		{"AHubNoLiveEntryNames", "septim", "hub delta", "c", "no live hub of this machine has the short name delta", false},
-		{"HubsListsTheHubThatIsOnAndNamesThePeer", "septim", "hubs", "c", `{"ok":true,"peer":{"hubs":["alpha"]}}`, false},
+		{"WithNoCommand", "septim", "", "c", "are not both set"},
+		{"WithNoConnection", "septim", "peer", "", "are not both set"},
+		{"AnUnlinkedPeer", "stranger", "peer", "c", "lym peer join"},
+		{"AnotherCommand", "septim", "shell", "c", "ask for `peer`"},
+		{"ThePeerWordForAMachineNotAdmittedOverSSH", "septim", "peer", "c", "lym peer join --ssh"},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
@@ -678,22 +679,11 @@ func TestPeerLinkServesOnlyALinkedSendersHub(t *testing.T) {
 			septim := newHarness(t, "septim", false)
 			neve := newHarness(t, "neve", false)
 			neve.link(t, septim, peerengine.ModeNone, "", peerengine.OfferHub{Origin: peerHub})
-			if tt.sendOff {
-				send := false
-				neve.joinAs(t, peerengine.JoinRequest{Send: &send})
-			}
 			neve.d.sshSession = func() (string, string) { return tt.command, tt.connection }
-			neve.d.liveHubs = func() ([]linkedHub, error) { return hubs, nil }
 			var out bytes.Buffer
 
 			code := runLink(t.Context(), strings.NewReader(""), &out, neve.d, tt.peer)
 
-			if strings.HasPrefix(tt.want, "{") {
-				if code != 0 || strings.TrimSpace(out.String()) != tt.want {
-					t.Errorf("runLink() = %d, %q; want 0, %q", code, out.String(), tt.want)
-				}
-				return
-			}
 			if code == 0 || !strings.Contains(out.String(), tt.want) {
 				t.Errorf("runLink() = %d, %q; want a refusal holding %q", code, out.String(), tt.want)
 			}

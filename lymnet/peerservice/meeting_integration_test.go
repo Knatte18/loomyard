@@ -1,5 +1,5 @@
 // meeting_integration_test.go has peer services meet over loopback sockets, one test through a relay between two.
-// It checks what each records of the others, which links open and the letters a link carries.
+// It checks what each records of the others, which links open, the letters a link carries and the farm connections.
 
 package peerservice_test
 
@@ -26,7 +26,6 @@ import (
 
 	"github.com/Knatte18/lymnet/farmwire"
 	"github.com/Knatte18/lymnet/lymrelease"
-	"github.com/Knatte18/lymnet/netdirs"
 	"github.com/Knatte18/lymnet/peerengine"
 	"github.com/Knatte18/lymnet/peerservice"
 	"github.com/Knatte18/lymnet/tailnet"
@@ -61,7 +60,8 @@ func (f *mutableFacts) Hubs() ([]peerservice.Hub, error) {
 	defer f.mu.Unlock()
 	hubs := make([]peerservice.Hub, len(f.hubs))
 	for i, hub := range f.hubs {
-		hubs[i] = peerservice.Hub{Origin: hub.Origin, Peers: append([]string(nil), hub.Peers...), Packages: append([]string(nil), hub.Packages...)}
+		hubs[i] = hub
+		hubs[i].Peers, hubs[i].Packages = slices.Clone(hub.Peers), slices.Clone(hub.Packages)
 	}
 	return hubs, nil
 }
@@ -71,6 +71,50 @@ func (f *mutableFacts) change(edit func(hubs []peerservice.Hub) []peerservice.Hu
 	f.mu.Lock()
 	defer f.mu.Unlock()
 	f.hubs = edit(f.hubs)
+}
+
+// pipeFarmEnd is a FarmEnd that hands out one end of a pipe for each connection and keeps the other for the test.
+type pipeFarmEnd struct{ connected chan pipeConnection }
+
+// pipeConnection is one connection a pipeFarmEnd took: the pairing it was asked with and the test's end of the pipe.
+type pipeConnection struct {
+	pairing farmwire.Pairing
+	far     net.Conn
+}
+
+func newPipeFarmEnd() pipeFarmEnd {
+	return pipeFarmEnd{connected: make(chan pipeConnection, 16)}
+}
+
+func (e pipeFarmEnd) ConnectFarm(_ context.Context, pairing farmwire.Pairing) (net.Conn, error) {
+	near, far := net.Pipe()
+	e.connected <- pipeConnection{pairing: pairing, far: far}
+	return near, nil
+}
+
+// next returns the next connection the end took.
+// A read or write of its far end fails after waitBound.
+func (e pipeFarmEnd) next(t *testing.T) pipeConnection {
+	t.Helper()
+	select {
+	case taken := <-e.connected:
+		t.Cleanup(func() { _ = taken.far.Close() })
+		// A pipe whose other end is closed already takes no deadline, and fails its reads and writes at once.
+		_ = taken.far.SetDeadline(time.Now().Add(waitBound))
+		return taken
+	case <-time.After(waitBound):
+		t.Fatal("the farm end took no connection")
+		return pipeConnection{}
+	}
+}
+
+// wantBytes fails the test unless the next bytes of from are want.
+func wantBytes(t *testing.T, from io.Reader, want string) {
+	t.Helper()
+	got := make([]byte, len(want))
+	if _, err := io.ReadFull(from, got); err != nil || string(got) != want {
+		t.Fatalf("ReadFull() = %q, %v; want %q", got, err, want)
+	}
 }
 
 // signalConn is a connection that tells the test when this side closed it, which is when its exchange ended.
@@ -172,6 +216,10 @@ type pairSetup struct {
 	others []string
 	// node changes the node each machine's status lists for the other.
 	node func(node *tailnet.Node)
+	// facts are alpha's hubs, nil for the stand-in set "one".
+	facts peerservice.HubFacts
+	// betaFarmServer is beta's farm server, nil for none.
+	betaFarmServer peerservice.FarmEnd
 }
 
 // startPair starts both services on the machines' directories.
@@ -190,6 +238,9 @@ func startPairWith(t *testing.T, alpha, beta peerengine.Dirs, setup pairSetup) *
 	if setup.route == nil {
 		setup.route = func(address string) string { return address }
 	}
+	if setup.facts == nil {
+		setup.facts = netkit.StandInHubFacts{Set: "one"}
+	}
 	p := &pair{
 		alpha: alpha, beta: beta, port: setup.port, betaFacts: newMutableFacts(t),
 		after: newFakeAfter(), betaAfter: newFakeAfter(), exchanges: make(chan chan struct{}, 16),
@@ -204,7 +255,7 @@ func startPairWith(t *testing.T, alpha, beta peerengine.Dirs, setup pairSetup) *
 	betaScript := &statusScript{results: []statusResult{{status: status("127.0.0.3", "127.0.0.2")}}}
 	p.stopBeta = run(t, &peerservice.Discovery{
 		Dirs: beta, Facts: p.betaFacts, Machine: "beta", FarmUser: true, Operator: "operator",
-		Status: betaScript.read, Port: p.port, After: p.betaAfter.After,
+		Status: betaScript.read, Port: p.port, After: p.betaAfter.After, FarmServer: setup.betaFarmServer,
 		// A dial of beta's own would pass by whatever stands on alpha's way to it.
 		Dial: func(context.Context, string) (net.Conn, error) { return nil, errors.New("beta only answers") },
 	})
@@ -223,7 +274,7 @@ func startPairWith(t *testing.T, alpha, beta peerengine.Dirs, setup pairSetup) *
 	}}
 	dial := dialFrom("127.0.0.2")
 	dialling := &peerservice.Discovery{
-		Dirs: alpha, Facts: netkit.StandInHubFacts{Set: "one"}, Machine: "alpha", FarmUser: true, Operator: "operator",
+		Dirs: alpha, Facts: setup.facts, Machine: "alpha", FarmUser: true, Operator: "operator",
 		Status: script.read, Port: p.port, After: p.after.After,
 		Dial: func(ctx context.Context, address string) (net.Conn, error) {
 			conn, err := dial(ctx, setup.route(address))
@@ -662,7 +713,7 @@ func TestJoinedMachinesLinkAndNoOtherDoes(t *testing.T) {
 			Sends, Farms bool
 			Hubs         []peerengine.AcceptedHub
 		}
-		hubs := []peerengine.AcceptedHub{{Origin: firstHub, Port: netdirs.PeerPortFirst, Packages: oneHubPackages}}
+		hubs := []peerengine.AcceptedHub{{Origin: firstHub, Packages: oneHubPackages}}
 		for _, tt := range []struct {
 			dirs peerengine.Dirs
 			want said
@@ -858,17 +909,67 @@ func TestJoinedMachinesLinkAndNoOtherDoes(t *testing.T) {
 		})
 	}
 
-	t.Run("APeerBlockedWhileLinkedLosesTheLinkAndStaysOut", func(t *testing.T) {
+	t.Run("APeerBlockedWhileLinkedLosesTheLinkAndItsFarmConnectionAndStaysOut", func(t *testing.T) {
 		t.Parallel()
 		alpha, beta := machine(t, "alpha"), machine(t, "beta")
-		p := startPair(t, alpha, beta)
+		listener, twin, unnamed, server := newPipeFarmEnd(), newPipeFarmEnd(), newPipeFarmEnd(), newPipeFarmEnd()
+		const token = "00112233445566778899aabbccddeeff00112233445566778899aabbccddeeff"
+		facts := &mutableFacts{hubs: []peerservice.Hub{
+			{Origin: firstHub, Peers: []string{"beta"}, Name: "one", Row: "go", Token: token, Listener: listener},
+			{Origin: secondHub, Peers: []string{"gamma"}, Name: "second", Row: "go", Token: token, Listener: unnamed},
+			{Origin: firstHub, Peers: []string{"beta"}, Name: "twin", Row: "go", Token: token, Listener: twin},
+		}}
+		p := startPairWith(t, alpha, beta, pairSetup{facts: facts, betaFarmServer: server})
 		linkThrough(t, p)
+
+		// The two hubs of one origin each get a connection, in either order.
+		byHub := map[string]pipeConnection{}
+		for range 2 {
+			connection := server.next(t)
+			byHub[connection.pairing.Hub] = connection
+		}
+		served, twinServed := byHub["one"], byHub["twin"]
+		if served.far == nil || twinServed.far == nil {
+			t.Fatalf("beta's farm server took connections of %v; want one of hub one and one of hub twin", slices.Collect(maps.Keys(byHub)))
+		}
+		want := farmwire.Pairing{
+			Hub: "one", Token: token, HandshakeVersion: farmwire.HandshakeVersion,
+			Peer: "alpha", Farm: "beta", Origin: firstHub, Row: "go",
+		}
+		if diff := cmp.Diff(want, served.pairing); diff != "" {
+			t.Errorf("the pairing beta's farm server took mismatch (-want +got):\n%s", diff)
+		}
+		// A try that beta refused left the listener's end closed, so the connection carried is the first that takes bytes.
+		taken := listener.next(t)
+		for {
+			if _, err := taken.far.Write([]byte("to the farm")); err == nil {
+				break
+			}
+			taken = listener.next(t)
+		}
+		wantBytes(t, served.far, "to the farm")
+		if _, err := served.far.Write([]byte("to the hub")); err != nil {
+			t.Fatalf("Write() = %v", err)
+		}
+		wantBytes(t, taken.far, "to the hub")
+		if len(unnamed.connected) != 0 {
+			t.Error("a hub that does not name beta got a farm connection; want none")
+		}
+		// The farm connection was dialled as an exchange is, and only exchanges are to be awaited below.
+		for len(p.exchanges) > 0 {
+			<-p.exchanges
+		}
 
 		if _, _, err := peerengine.BlockPeer(alpha, "beta", true); err != nil {
 			t.Fatal(err)
 		}
 		p.fire(t)
 
+		for side, far := range map[string]net.Conn{"the listener": taken.far, "the farm server": served.far} {
+			if _, err := far.Read(make([]byte, 1)); !errors.Is(err, io.EOF) {
+				t.Errorf("Read() on %s's end after the block = %v; want end-of-file", side, err)
+			}
+		}
 		awaitLinked(t, "alpha blocked beta", alpha, "beta", false)
 		waitFor(t, "beta records the block", func() bool { return peersOf(t, beta)[0].BlockedBy })
 		p.recheck(t)

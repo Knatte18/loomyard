@@ -9,7 +9,6 @@ import (
 	"slices"
 
 	"github.com/Knatte18/lymnet/internal/records"
-	"github.com/Knatte18/lymnet/netlog"
 )
 
 // peerCap is the most peers a machine holds.
@@ -77,7 +76,7 @@ func LearnPeer(dirs Dirs, sighting Sighting, farmUser bool) (Learned, error) {
 	var learned Learned
 	var renamedFrom string
 	err = records.UpdateJSON(dirs.RecordPath(), dirs.recordLockPath(), func(current Record, _ bool) (Record, error) {
-		next := dropFreedParks(dirs, current)
+		next := current
 		next.Peers = slices.Clone(next.Peers)
 		var verdict LearnVerdict
 		var index int
@@ -270,7 +269,7 @@ func AdmitPeer(dirs Dirs, word Offer, link SSHLink, farmUser bool) (Learned, err
 	var learned Learned
 	var renamedFrom string
 	err = records.UpdateJSON(dirs.RecordPath(), dirs.recordLockPath(), func(current Record, _ bool) (Record, error) {
-		next := dropFreedParks(dirs, current)
+		next := current
 		next.Peers = slices.Clone(next.Peers)
 		learned, _, renamedFrom = next.admit(word, link)
 		if learned.Verdict != LearnAdmitted {
@@ -324,9 +323,6 @@ func samePeerLearned(a, b Peer) bool {
 
 // RecordPeerWord records what the linked machine called peer says of itself, when that differs from the record.
 // It records the peer's mode, SSH destination, hubs with their packages and role halves, and clears a block it put here.
-// Each hub named gets a loopback port and keeps the one it has.
-// On a farm-user machine the port of a hub no longer named stays parked.
-// With no port left it logs so and keeps the earlier hubs.
 // It refuses a package name that is no Debian package name.
 // The policy is rewritten in the same step, and PolicyNone is returned when nothing changed.
 func RecordPeerWord(dirs Dirs, peer string, word Offer, farmUser bool) (PolicyWrite, error) {
@@ -334,61 +330,28 @@ func RecordPeerWord(dirs Dirs, peer string, word Offer, farmUser bool) (PolicyWr
 		return PolicyNone, fmt.Errorf("what machine %s says of itself is refused: %w; "+
 			"way forward: the operator of %s corrects that hub's farm packages there", peer, err, peer)
 	}
-	var named []string
-	for _, hub := range word.Hubs {
-		named = append(named, hub.Origin)
-	}
-	origins, err := cleanOrigins(named)
+	hubs, err := acceptedHubs(word.Hubs)
 	if err != nil {
 		return PolicyNone, err
 	}
-	parked := ""
-	if farmUser {
-		setup, err := ReadSetupRecords(dirs)
-		if err != nil {
-			return PolicyNone, err
-		}
-		parked = parkedWayForward(setup)
-	}
-	boot, _ := readBoot(dirs)
 
 	written := PolicyNone
 	err = records.UpdateJSON(dirs.RecordPath(), dirs.recordLockPath(), func(current Record, _ bool) (Record, error) {
-		next := dropFreedParks(dirs, current)
+		next := current
 		index := slices.IndexFunc(next.Peers, func(held Peer) bool { return held.Name == peer })
 		if index < 0 {
 			return Record{}, fmt.Errorf("machine %s is not linked with this machine: `lym peer list` names the linked machines", peer)
 		}
 		held := next.Peers[index]
 		entry := held
-		entry.Mode, entry.SSH = word.Mode, word.SSH
+		entry.Mode, entry.SSH, entry.Hubs = word.Mode, word.SSH, hubs
 		entry.Sends, entry.Farms, entry.BlockedBy = word.Send, word.Farms, false
-
-		hubs, err := pinHubs(next, held, origins, parked)
-		if err != nil {
-			netlog.Warn("peerengine: the hubs a peer names are not taken", "peer", peer, "err", err)
-		} else {
-			for i := range hubs {
-				at := slices.IndexFunc(word.Hubs, func(hub OfferHub) bool { return StripOriginCredentials(hub.Origin) == hubs[i].Origin })
-				if at >= 0 {
-					hubs[i].Packages = word.Hubs[at].Packages
-				}
-			}
-			entry.Hubs = hubs
-		}
 		if samePeerWord(held, entry) {
 			return Record{}, errRecordUnchanged
 		}
 
 		next.Peers = slices.Clone(next.Peers)
 		next.Peers[index] = entry
-		dropped := slices.DeleteFunc(slices.Clone(held.Hubs), func(hub AcceptedHub) bool {
-			return slices.ContainsFunc(entry.Hubs, func(kept AcceptedHub) bool { return kept.Origin == hub.Origin })
-		})
-		// The peer's connection may still listen on a dropped hub's port until a boot ends it.
-		if farmUser && len(dropped) > 0 {
-			next.Revoked = withRevokedPorts(next.Revoked, Peer{Name: peer, Hubs: dropped}, boot)
-		}
 		if written, err = writePolicy(dirs, next, farmUser); err != nil {
 			return Record{}, err
 		}
@@ -407,7 +370,7 @@ func RecordPeerWord(dirs Dirs, peer string, word Offer, farmUser bool) (PolicyWr
 func samePeerWord(a, b Peer) bool {
 	return a.Mode == b.Mode && a.SSH == b.SSH && a.Sends == b.Sends && a.Farms == b.Farms && a.BlockedBy == b.BlockedBy &&
 		slices.EqualFunc(a.Hubs, b.Hubs, func(x, y AcceptedHub) bool {
-			return x.Origin == y.Origin && x.Port == y.Port && slices.Equal(x.Packages, y.Packages)
+			return x.Origin == y.Origin && slices.Equal(x.Packages, y.Packages)
 		})
 }
 
@@ -415,7 +378,7 @@ func samePeerWord(a, b Peer) bool {
 // A machine the record holds no entry for changes nothing.
 func RecordBlockedBy(dirs Dirs, peer string) error {
 	err := records.UpdateJSON(dirs.RecordPath(), dirs.recordLockPath(), func(current Record, _ bool) (Record, error) {
-		next := dropFreedParks(dirs, current)
+		next := current
 		index := slices.IndexFunc(next.Peers, func(held Peer) bool { return held.Name == peer })
 		if index < 0 || next.Peers[index].BlockedBy {
 			return Record{}, errRecordUnchanged

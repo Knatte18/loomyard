@@ -24,7 +24,6 @@ import (
 
 // Install copies the running test binary into a fresh temp install directory as the farm server and returns its path.
 // The copy takes the name a farm's install directory gives the server.
-// The directory's path is short, so the server's handoff socket in it stays within the system's limit.
 // Cleanup removes the directory.
 func Install(tb testing.TB) string {
 	tb.Helper()

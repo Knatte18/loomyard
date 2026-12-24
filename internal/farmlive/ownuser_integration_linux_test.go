@@ -5,7 +5,6 @@
 package farmlive_test
 
 import (
-	"bytes"
 	"context"
 	"errors"
 	"os"
@@ -13,7 +12,6 @@ import (
 	"slices"
 	"strings"
 	"testing"
-	"time"
 
 	"github.com/Knatte18/loomyard/internal/lymtemp"
 	"github.com/Knatte18/loomyard/internal/testkit/lymbin"
@@ -28,15 +26,15 @@ import (
 	"github.com/Knatte18/lymnet/testkit/netkit"
 )
 
-// farmUserOptions returns the options of a server of installDir that runs in this process and admits the kit's peer.
-func farmUserOptions(t *testing.T, installDir, buildID, runnerBinary string) farmserve.Options {
+// serverOptions returns the options of a server of installDir that runs in this process, before it has a mode.
+func serverOptions(t *testing.T, installDir, buildID, runnerBinary string) farmserve.Options {
 	t.Helper()
-	policy := farmkit.PolicyFile(t, farmkit.PeerPolicy(1))
 	return farmserve.Options{
-		InstallDir: installDir, ToolchainParent: t.TempDir(), StatusDir: t.TempDir(), PolicyFile: policy,
-		ToolLines: func() (string, string) { return "", "" }, AnyLoopback: true, StandIns: true,
+		// The status directory holds the server's socket, whose path the system bounds.
+		InstallDir: installDir, ToolchainParent: t.TempDir(), StatusDir: farmkit.ShortDir(t),
+		ToolLines: func() (string, string) { return "", "" }, StandIns: true,
 		BuildID: buildID, RunnerBinary: runnerBinary, Machine: "osl46",
-		Timing: farmwire.DefaultTiming(), Backoff: farmserve.DefaultBackoff(),
+		Timing: farmwire.DefaultTiming(),
 	}
 }
 
@@ -72,34 +70,13 @@ func startServer(t *testing.T, opts farmserve.Options) <-chan error {
 	return ended
 }
 
-// storePairingByAStart runs a farm user's server of opts over a pairing with the listener at address.
-// The server runs until it has stored the pairing.
-// Nothing may listen on address meanwhile: a server that met a pushed release would replace the test process.
-func storePairingByAStart(t *testing.T, opts farmserve.Options, address string) {
+// listenFor runs a listener that holds machine's release and connects the server of opts to it.
+// It returns the listener's options and its stop.
+func listenFor(t *testing.T, opts farmserve.Options, machine lymrelease.Machine) (farmlisten.Options, func()) {
 	t.Helper()
-	ready := make(chan struct{})
-	opts.Pairing = bytes.NewReader(farmkit.Pairing(t, farmkit.Token, opts.InstallDir, address))
-	opts.Ready = func() { close(ready) }
-	ctx, cancel := context.WithCancel(context.Background())
-	defer cancel()
-	ended := make(chan error, 1)
-	go func() { ended <- farmserve.Run(ctx, opts) }()
-	select {
-	case <-ready:
-	case err := <-ended:
-		t.Fatalf("Run() of the storing start = %v before it served; want it to store the pairing", err)
-	case <-time.After(sessionDeadline):
-		t.Fatal("the storing start never served")
-	}
-	cancel()
-	mustDo(t, farmkit.OutcomeOf(t, ended))
-}
-
-// listenAt runs a listener on address, which holds machine's release, and returns its options and its stop.
-func listenAt(t *testing.T, address string, machine lymrelease.Machine) (farmlisten.Options, func()) {
-	t.Helper()
-	draw := func(testing.TB) string { return address }
-	return farmkit.StartOnAddressFrom(t, draw, farmkit.ShortPaths(t), holding(machine))
+	listener, stop := farmkit.Listen(t, farmkit.ShortPaths(t), holding(machine))
+	farmkit.Carry(t, listener.Paths.Farms, lymbin.FarmServerAt(opts.StatusDir), farmkit.Pairing(farmkit.Token))
+	return listener, stop
 }
 
 // awaitRestart fails the test unless the server whose end ended reports ends to restart as the lym it installed.
@@ -127,10 +104,8 @@ func TestAReleaseOfTheServersMachineInstallsOnTheMachineItServes(t *testing.T) {
 	receiver := netkit.Machine(t, older)
 	netkit.Pin(t, receiver, signer)
 
-	opts := farmUserOptions(t, farmkit.ShortDir(t), earlierBuild, serving.Lym)
-	address := addressBelowEphemeralPorts(t)
-	storePairingByAStart(t, opts, address)
-	listener, _ := listenAt(t, address, receiver)
+	opts := serverOptions(t, farmkit.ShortDir(t), earlierBuild, serving.Lym)
+	listener, _ := listenFor(t, opts, receiver)
 
 	first := startServer(t, ownUserOptions(t, opts, serving))
 	farmkit.WaitState(t, listener.Paths, func(s farmlisten.State) bool { return len(s.Farms) == 1 })
@@ -185,10 +160,8 @@ func TestOwnUserFarmInstallsAReleaseAsItsMachineDoes(t *testing.T) {
 			netkit.Hold(t, sender, netkit.Release(t, signer, 30, tt.commit, bin, ref, pluginTar), pluginTar)
 
 			// The server's build is another than the release's, since a push of its own build is stored without an install.
-			opts := farmUserOptions(t, farmkit.ShortDir(t), strings.Repeat("e", 64), installed)
-			address := addressBelowEphemeralPorts(t)
-			storePairingByAStart(t, opts, address)
-			listener, stop := listenAt(t, address, sender)
+			opts := serverOptions(t, farmkit.ShortDir(t), strings.Repeat("e", 64), installed)
+			listener, stop := listenFor(t, opts, sender)
 
 			ended := startServer(t, ownUserOptions(t, opts, receiver))
 

@@ -69,6 +69,7 @@ func (r connectionRoute) dialling() bool {
 // It trades verdicts and what each machine says of itself, and then hands the connection to link.
 // The side that opened the connection sends first.
 // Over SSH it learns nothing, and links only a peer the record already holds for that login.
+// A connection the far side opened as a farm connection is carried as one instead, and learns nothing either.
 // It closes conn unless a link holds it open, and ctx bounds that link's life.
 func (d *Discovery) exchange(ctx context.Context, conn net.Conn, way connectionRoute) error {
 	d.frames.RLock()
@@ -96,14 +97,26 @@ func (d *Discovery) exchange(ctx context.Context, conn net.Conn, way connectionR
 		}
 	}()
 
+	// The dialling side sends its verdict first, which also says what the connection is.
+	var opening farmwire.PeerVerdict
+	if !dialling {
+		if err := receiveFrame(link, farmwire.FramePeerVerdict, &opening); err != nil {
+			return err
+		}
+		if opening.Farm != nil {
+			handedOn = true
+			return d.answerFarm(ctx, bounded, link, peer, remote, *opening.Farm, way)
+		}
+	}
+
 	var name string
 	host := d.hostAddress()
 	if way.ssh {
 		// A destination formed of a tailnet address says nothing of a link over SSH.
 		host = ""
-		name, err = d.agreeOverSSH(link, peer, way.peer)
+		name, err = d.agreeOverSSH(link, peer, way.peer, opening)
 	} else {
-		name, err = d.learnAndAgree(link, peer, remote, dialling)
+		name, err = d.learnAndAgree(link, peer, remote, dialling, opening)
 	}
 	if err != nil {
 		return err
@@ -145,10 +158,12 @@ func (d *Discovery) exchange(ctx context.Context, conn net.Conn, way connectionR
 }
 
 // agreeOverSSH trades verdicts with the proven peer of a connection over SSH and returns the name of the peer's entry.
-// dialled names the entry this side logged in to, and is empty on the answering side.
+// dialled names the entry this side logged in to, and is empty on the answering side, which holds the peer's opening.
 // The answering side admits a key only of an entry that logs in here, and the other side only the key of that entry.
 // A refusal of a connection this side opened is recorded as a meeting with its cause.
-func (d *Discovery) agreeOverSSH(link *farmwire.Conn, peer provedPeer, dialled string) (string, error) {
+func (d *Discovery) agreeOverSSH(
+	link *farmwire.Conn, peer provedPeer, dialled string, opening farmwire.PeerVerdict,
+) (string, error) {
 	record, err := peerengine.ReadRecord(d.Dirs)
 	if err != nil {
 		return "", err
@@ -164,7 +179,7 @@ func (d *Discovery) agreeOverSSH(link *farmwire.Conn, peer provedPeer, dialled s
 	case dialled != "" && record.Peers[at].Name == dialled && record.Peers[at].SSHLink.Destination != "":
 		name, ours = dialled, ""
 	}
-	theirs, err := swapVerdicts(link, dialled != "", ours)
+	theirs, err := swapVerdicts(link, dialled != "", ours, opening)
 	if err != nil {
 		return "", err
 	}
@@ -188,9 +203,12 @@ func (d *Discovery) agreeOverSSH(link *farmwire.Conn, peer provedPeer, dialled s
 }
 
 // learnAndAgree learns the proven peer at remote and trades verdicts with it.
+// opening is the verdict a peer that opened the connection sent already.
 // It returns the name of the peer's entry, or the error that ends the connection, a refusal of either side among them.
 // A refused connection is recorded as a meeting with its cause.
-func (d *Discovery) learnAndAgree(link *farmwire.Conn, peer provedPeer, remote netip.Addr, dialling bool) (string, error) {
+func (d *Discovery) learnAndAgree(
+	link *farmwire.Conn, peer provedPeer, remote netip.Addr, dialling bool, opening farmwire.PeerVerdict,
+) (string, error) {
 	node, vouched := d.currentStatus().NodeAt(remote)
 	// The address of a connection accepted behind a port proxy says nothing of its caller.
 	hidden := d.HiddenSource && !dialling
@@ -209,7 +227,7 @@ func (d *Discovery) learnAndAgree(link *farmwire.Conn, peer provedPeer, remote n
 	if unplaced {
 		ours = refusalUnlearned
 	}
-	theirs, err := swapVerdicts(link, dialling, ours)
+	theirs, err := swapVerdicts(link, dialling, ours, opening)
 	if err != nil {
 		return "", err
 	}
@@ -331,24 +349,18 @@ func (d *Discovery) peerKey(peer string) (ed25519.PrivateKey, error) {
 }
 
 // swapVerdicts sends this machine's verdict on the peer of link, whose refusal is ours.
-// It also reads the peer's verdict.
-// The dialling side sends first.
+// The dialling side sends first and then reads the peer's verdict; the answering side holds that one as opening.
 // It returns the peer's refusal, empty when the peer admits this machine.
-func swapVerdicts(link *farmwire.Conn, dialling bool, ours string) (string, error) {
-	verdict := farmwire.PeerVerdict{Refusal: ours}
-	if dialling {
-		if err := sendFrame(link, farmwire.FramePeerVerdict, verdict); err != nil {
-			return "", err
-		}
+func swapVerdicts(link *farmwire.Conn, dialling bool, ours string, opening farmwire.PeerVerdict) (string, error) {
+	if err := sendFrame(link, farmwire.FramePeerVerdict, farmwire.PeerVerdict{Refusal: ours}); err != nil {
+		return "", err
+	}
+	if !dialling {
+		return opening.Refusal, nil
 	}
 	var theirs farmwire.PeerVerdict
 	if err := receiveFrame(link, farmwire.FramePeerVerdict, &theirs); err != nil {
 		return "", err
-	}
-	if !dialling {
-		if err := sendFrame(link, farmwire.FramePeerVerdict, verdict); err != nil {
-			return "", err
-		}
 	}
 	return theirs.Refusal, nil
 }

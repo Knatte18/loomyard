@@ -18,32 +18,16 @@ func validPairing() farmwire.Pairing {
 	return farmwire.Pairing{
 		Hub:              "ly",
 		Token:            strings.Repeat("0a", 32),
-		SHA256:           strings.Repeat("b1", 32),
 		HandshakeVersion: farmwire.HandshakeVersion,
-		InstallDir:       "/var/lib/lymfarm",
-		Candidates:       []string{"192.0.2.1:7000"},
 	}
-}
-
-// handoffJSON renders a handoff of version carrying pairing.
-func handoffJSON(t *testing.T, version int, pairing farmwire.Pairing) string {
-	t.Helper()
-	encoded, err := json.Marshal(farmwire.Handoff{HandshakeVersion: version, Pairing: pairing})
-	if err != nil {
-		t.Fatal(err)
-	}
-	return string(encoded)
 }
 
 //lym:seam lymnet/farmwire#Pairing
 //lym:seam lymnet/farmwire#Hello
-//lym:seam lymnet/farmwire#Candidates
 //lym:seam lymnet/farmwire#UpdateRequest
 //lym:seam lymnet/farmwire#UpdateChunk
 //lym:seam lymnet/farmwire#ResultsChunk
 //lym:seam lymnet/farmwire#WrittenChunk
-//lym:seam lymnet/farmwire#Handoff
-//lym:seam lymnet/farmwire#HandoffAnswer
 //lym:seam lymnet/farmwire#LeaseRequest
 //lym:seam lymnet/farmwire#LeaseAnswer
 //lym:seam lymnet/farmwire#TierCommand
@@ -68,6 +52,8 @@ func handoffJSON(t *testing.T, version int, pairing farmwire.Pairing) string {
 //lym:seam lymnet/farmwire#PeerVerdict
 //lym:seam lymnet/farmwire#PeerOffer
 //lym:seam lymnet/farmwire#PeerLink
+//lym:seam lymnet/farmwire#PeerFarm
+//lym:seam lymnet/farmwire#PeerFarmRequest
 func TestDecodePairing(t *testing.T) {
 	tiercheck.Require(t, 0)
 	t.Parallel()
@@ -84,11 +70,7 @@ func TestDecodePairing(t *testing.T) {
 		{name: "NegativeVersion", change: func(p *farmwire.Pairing) { p.HandshakeVersion = -1 }, wantField: "handshake_version"},
 		{name: "ShortToken", change: func(p *farmwire.Pairing) { p.Token = "0a" }, wantField: "token"},
 		{name: "TokenNotHex", change: func(p *farmwire.Pairing) { p.Token = strings.Repeat("zz", 32) }, wantField: "token"},
-		{name: "ShortSHA256", change: func(p *farmwire.Pairing) { p.SHA256 = "b1" }, wantField: "sha256"},
 		{name: "EmptyHub", change: func(p *farmwire.Pairing) { p.Hub = "" }, wantField: "hub"},
-		{name: "EmptyInstallDir", change: func(p *farmwire.Pairing) { p.InstallDir = "" }, wantField: "install_dir"},
-		{name: "RelativeInstallDir", change: func(p *farmwire.Pairing) { p.InstallDir = "lymfarm" }, wantField: "install_dir"},
-		{name: "NoCandidates", change: func(p *farmwire.Pairing) { p.Candidates = nil }, wantField: "candidates"},
 		{name: "NamesPeerAndOrigin", change: func(p *farmwire.Pairing) {
 			p.Peer = "septim"
 			p.Origin = "git@example.com:org/hub.git"
@@ -118,45 +100,16 @@ func TestDecodePairing(t *testing.T) {
 		})
 	}
 
-	for _, tt := range []struct {
-		name    string
-		handoff string
-		// wantErr is part of the refusal; empty means the handoff decodes.
-		wantErr string
-	}{
-		{"AnotherHandshakeVersionDecodes", handoffJSON(t, farmwire.HandshakeVersion+1, validPairing()), ""},
-		{"NoVersion", handoffJSON(t, 0, validPairing()), "handoff field handshake_version"},
-		{"AnIncompletePairing", handoffJSON(t, farmwire.HandshakeVersion, farmwire.Pairing{Hub: "ly"}), "pairing field"},
-		{"NoJSON", "{", "decode the handoff"},
-	} {
-		t.Run("Handoff"+tt.name, func(t *testing.T) {
-			t.Parallel()
-
-			got, err := farmwire.DecodeHandoff(strings.NewReader(tt.handoff))
-
-			if tt.wantErr == "" {
-				want := farmwire.Handoff{HandshakeVersion: farmwire.HandshakeVersion + 1, Pairing: validPairing()}
-				if err != nil || !reflect.DeepEqual(got, want) {
-					t.Errorf("DecodeHandoff(%s) = %+v, %v; want %+v", tt.handoff, got, err, want)
-				}
-				return
-			}
-			if err == nil || !strings.Contains(err.Error(), tt.wantErr) {
-				t.Errorf("DecodeHandoff(%s) error = %v; want a refusal naming %q", tt.handoff, err, tt.wantErr)
-			}
-		})
-	}
-
-	// A start script written by an earlier build calls a later one, so what it relies on is fixed.
-	t.Run("StartScriptContract", func(t *testing.T) {
+	// A server or a login script of one build runs a lym of another with these, so they are fixed.
+	t.Run("ServerCommandContract", func(t *testing.T) {
 		t.Parallel()
 		got := []any{
 			farmwire.FarmCommand, farmwire.ServeMode, farmwire.ProbeMode, farmwire.ProbeMachineExit, farmwire.ProbeBinaryExit,
-			farmwire.BootstrapRequest, farmwire.RefuseReleaseMode, farmwire.RefusePreviousFlag,
+			farmwire.RefuseReleaseMode, farmwire.RefusePreviousFlag,
 		}
-		want := []any{"farm", "serve", "--probe", 4, 5, "lymfarm-bootstrap ", "refuse-release", "-previous"}
+		want := []any{"farm", "serve", "--probe", 4, 5, "refuse-release", "-previous"}
 		if !slices.Equal(got, want) {
-			t.Errorf("start script contract = %v; want %v", got, want)
+			t.Errorf("server command contract = %v; want %v", got, want)
 		}
 	})
 
@@ -169,10 +122,11 @@ func TestDecodePairing(t *testing.T) {
 	})
 
 	// Both ends of a connection may be different builds, so each frame type's number is fixed.
+	// The number 2 stays unused, since an earlier build sends a frame of it.
 	t.Run("FrameTypeValues", func(t *testing.T) {
 		t.Parallel()
 		got := []farmwire.FrameType{
-			farmwire.FrameHello, farmwire.FrameCandidates, farmwire.FrameHeartbeat, farmwire.FrameUpdateRequest,
+			farmwire.FrameHello, farmwire.FrameHeartbeat, farmwire.FrameUpdateRequest,
 			farmwire.FrameUpdateChunk, farmwire.FrameRunData, farmwire.FrameRunEnd,
 			farmwire.FrameLeaseRequest, farmwire.FrameLeaseAnswer, farmwire.FrameRunCancel,
 			farmwire.FrameQueueReport, farmwire.FrameRunStart, farmwire.FrameProvision, farmwire.FrameToolchainData,
@@ -180,9 +134,11 @@ func TestDecodePairing(t *testing.T) {
 			farmwire.FrameResultsChunk, farmwire.FrameReleaseOffer, farmwire.FrameReleaseFetch, farmwire.FrameReleaseChunk,
 			farmwire.FrameReleaseHeld, farmwire.FrameReleasePush, farmwire.FrameReleasePushChunk, farmwire.FrameRepin,
 			farmwire.FramePeerHello, farmwire.FramePeerOffer, farmwire.FramePeerLink, farmwire.FramePeerMail, farmwire.FramePeerMailAck,
-			farmwire.FrameWrittenChunk, farmwire.FramePeerVerdict,
+			farmwire.FrameWrittenChunk, farmwire.FramePeerVerdict, farmwire.FramePeerFarmRequest, farmwire.FramePeerFarmData,
 		}
-		want := []farmwire.FrameType{1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20, 21, 22, 23, 24, 25, 26, 27, 28, 29, 30, 31}
+		want := []farmwire.FrameType{
+			1, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20, 21, 22, 23, 24, 25, 26, 27, 28, 29, 30, 31, 32, 33,
+		}
 		if !slices.Equal(got, want) {
 			t.Errorf("frame type values = %v; want %v", got, want)
 		}
@@ -195,7 +151,7 @@ func TestDecodePairing(t *testing.T) {
 			message any
 			want    []string
 		}{
-			{farmwire.Pairing{}, []string{"hub", "token", "sha256", "handshake_version", "install_dir", "candidates", "peer,omitempty", "farm,omitempty", "origin,omitempty", "row,omitempty"}},
+			{farmwire.Pairing{}, []string{"hub", "token", "handshake_version", "peer,omitempty", "farm,omitempty", "origin,omitempty", "row,omitempty"}},
 			{farmwire.Hello{}, []string{
 				"build_id", "protocol_version", "slots", "machine", "peer_name,omitempty", "go_versions", "git_version", "tmux_version", "packages", "threads",
 				"toolchains", "release_running,omitempty", "release_pending,omitempty", "release_refused,omitempty",
@@ -208,9 +164,11 @@ func TestDecodePairing(t *testing.T) {
 			{farmwire.PeerHello{}, []string{"machine", "share", "asking,omitempty", "public_key,omitempty", "release_key,omitempty"}},
 			{farmwire.PeerKey{}, []string{"public_key"}},
 			{farmwire.PeerProof{}, []string{"public_key,omitempty", "signature"}},
-			{farmwire.PeerVerdict{}, []string{"refusal,omitempty"}},
+			{farmwire.PeerVerdict{}, []string{"refusal,omitempty", "farm,omitempty"}},
+			{farmwire.PeerFarm{}, []string{"origin", "hub", "from_farm,omitempty"}},
+			{farmwire.PeerFarmRequest{}, []string{"pairing", "dial,omitempty"}},
 			{farmwire.PeerOffer{}, []string{"token"}},
-			{farmwire.PeerLink{}, []string{"release_running", "release_refused", "release_key", "mail,omitempty"}},
+			{farmwire.PeerLink{}, []string{"release_running", "release_refused", "release_key", "mail,omitempty", "farms,omitempty"}},
 			{farmwire.PeerMail{}, []string{"from", "id", "to", "reply_to,omitempty", "delivered_to,omitempty", "body", "posted"}},
 			{farmwire.PeerMailAck{}, []string{"from", "id", "refusal,omitempty"}},
 			{farmwire.ReleaseOffer{}, []string{"manifest", "signature"}},
@@ -220,13 +178,10 @@ func TestDecodePairing(t *testing.T) {
 				"toolchain", "sends_toolchain", "extra_toolchains", "sends_extra_toolchains", "packages",
 			}},
 			{farmwire.ProvisionState{}, []string{"ready", "down"}},
-			{farmwire.Candidates{}, []string{"addresses"}},
 			{farmwire.UpdateRequest{}, []string{"sha256"}},
 			{farmwire.UpdateChunk{}, []string{"offset", "data", "last"}},
 			{farmwire.ResultsChunk{}, []string{"offset", "data", "last"}},
 			{farmwire.WrittenChunk{}, []string{"path", "mode", "offset", "data", "last"}},
-			{farmwire.Handoff{}, []string{"handshake_version", "pairing", "slots,omitempty"}},
-			{farmwire.HandoffAnswer{}, []string{"joined", "draining", "refusal,omitempty"}},
 			{farmwire.LeaseRequest{}, []string{
 				"run_id", "slots", "priority", "expected_seconds", "worktree", "tier", "language", "dependencies", "peer,omitempty",
 			}},

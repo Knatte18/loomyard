@@ -45,7 +45,7 @@ func TestProvisionSendsTheCallersGoAndTheNextRunUsesIt(t *testing.T) {
 	// As in Ubuntu's golang package, src is a relative link to a directory outside the distribution.
 	mustDo(t, os.Symlink("../share/src", filepath.Join(goRoot, "src")))
 
-	farm := farmkit.ConnectFarm(t, farmstart.Install(t), 1, farmstart.StartFarm, func(opts *farmlisten.Options) {
+	farm := farmkit.ConnectFarm(t, farmstart.Install(t), 1, farmstart.StartFarm, serverAt, func(opts *farmlisten.Options) {
 		opts.Toolchain = farmwire.Toolchain{Language: farmwire.LanguageGo, Version: "go1.99.0"}
 		opts.Channels = []farmlisten.Channel{farmcaller.ProvisionChannel(
 			farmcaller.Provision{Toolchain: opts.Toolchain, Root: goRoot}, netkit.ShippedFarmLanguages())}

@@ -52,7 +52,7 @@
 - `PATTERN-tolerant-records` — Go-written JSON records: never refuse an unknown key; rewrite via `internal/state`. (test) — [background](pattern/PATTERN-tolerant-records.md)
 - `PATTERN-hub-events` — Recording a hub event or web lookup: only `internal/hubevents`, under the board's write lock; a failed write fails no verb. — [background](pattern/PATTERN-hub-events.md)
 - `PATTERN-gate-slot` — Running or clearing a gate: in held `internal/gateslot` slots, verify via `verifytree.Verify`; a cold fixer only via `gatefixer`, judged by Go's re-run. (test) — [background](pattern/PATTERN-gate-slot.md)
-- `PATTERN-gate-farm` — Peer tier runs: only `farmlisten` to `farmserve` over `farmwire`, both machines approving the hub; only the run's inputs travel; RAM and loopback only, no `/run`, vsock or root. (test) — [background](pattern/PATTERN-gate-farm.md)
+- `PATTERN-gate-farm` — Peer tier runs: only `farmlisten` to `farmserve` over `farmwire`, carried by the two peer services inside Tailscale or SSH; each machine enforces its own role; only the run's inputs travel; RAM and loopback only, no `/run`, vsock or root. (test) — [background](pattern/PATTERN-gate-farm.md)
 - `PATTERN-peer-join` — Joining a peer: only the operator's `lym peer join` at a terminal; keys only from their untagged tailnet nodes, SSH or a linked relay, proven on every connection; a LAN announcement links nothing; release key pinned only in a join; farm keys only via `AuthorizedKeysCommand`. (test) — [background](pattern/PATTERN-peer-join.md)
 - `PATTERN-sole-parsers` — Parsing an on-disk format its background lists, or classifying a plan ref: only its sole parser. (test) — [background](pattern/PATTERN-sole-parsers.md)
 

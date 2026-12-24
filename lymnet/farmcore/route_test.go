@@ -53,7 +53,7 @@ func TestDecideRoute(t *testing.T) {
 		{"AKeptOffRowHasNoLocalFallbackWhenNoPeerIsConnectedOrExpected",
 			farmcore.RouteFacts{KeptOff: true, Peers: []farmcore.PeerStanding{{Name: "septim"}, failed("osl46")}},
 			farmcore.RouteDecision{Route: farmcore.RouteFail, Unable: []string{"septim", "osl46"}}},
-		{"AKeptOffRowWaitsForAPeerExpectedToDial",
+		{"AKeptOffRowWaitsForAPeerExpectedToConnect",
 			farmcore.RouteFacts{KeptOff: true, Peers: []farmcore.PeerStanding{{Name: "septim", Expected: true}}},
 			farmcore.RouteDecision{Route: farmcore.RouteWait}},
 		{"AKeptOffRowWaitsOutARefusalWithinTheRedialGrace",

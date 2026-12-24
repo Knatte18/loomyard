@@ -1,47 +1,22 @@
 // doc.go carries the package-level doc comment for farmlisten.
 
-// Package farmlisten is the caller side of the gate farm: the listener that farm servers dial.
+// Package farmlisten is the caller side of the gate farm: the listener that holds a hub's farms.
 //
 // A hub has one listener, held by a lock while it serves.
-// It proves and checks the farm token on every connection, and a peer that fails the proof is closed.
-// A farm then says Hello, is sent the caller's candidate addresses and stays connected until the connection ends.
+// It opens no TCP port, and takes farms on the unix socket of Paths.Farms, which only its owner may connect to.
+// FarmSocket connects to that socket.
+// The listener proves and checks the farm token on every connection, and a farm that fails the proof is closed.
+// A farm then says Hello and stays connected until the connection ends.
 // The listener holds one farm per peer Options.Peers names, each with its own runs, queue, toolchains and loss.
 // It holds one farm of any machine when Options.Peers names none.
 // A second farm of a peer whose farm is held is closed, as is a farm of a peer that Options.Peers lacks.
 // A farm that names no peer counts as the first peer's.
-// A farm that lost its connection is dropped once the connection fails, after which its redial is held.
+// A farm that lost its connection is dropped once the connection fails, after which its next connection is held.
 // A connection fails when the peer sends no frame within the silence bound of farmwire.DefaultTiming.
 // That bound spans tens of seconds, so a farm that load stalls stays held.
-// A farm lost less than RedialGrace ago is expected to dial again, and State.Redialing reports so.
-// A listener that started less than FirstDialGrace ago and has held no farm since expects its first dial.
-// A farm server whose earlier listener ended dials the new one within its longest wait between dials.
+// A farm lost less than RedialGrace ago is expected to connect again, and State.Redialing reports so.
+// A listener that started less than FirstDialGrace ago and has held no farm since expects its first farm.
 // State.AwaitsFirstDial reports so.
-//
-// # SSH forward
-//
-// A machine that takes no inbound connection gives the listener a Forward for each peer reached over SSH.
-// A Forward is an SSH session to that peer's farm machine.
-// Its reverse forward carries a farm's dial of a port on the farm machine's loopback to the listener.
-// The farm machine pins that port for the hub, and the listener asks for it before each session.
-// The farm still dials out, to that port, so only the session's own outbound connection leaves this machine.
-// The listener starts the sessions once it is bound and ends them when it returns.
-// Each session first takes this machine's one claim on the port, which hubs of one origin share.
-// It gives the claim back at its end.
-// A session prints farmwire.ForwardReadyLine once its forward holds, and holds while its stdin stays open.
-// A session that ends is followed by the next after a wait.
-// The wait starts at a second and doubles to farmwire.RedialBackoffCeiling while no session's forward holds.
-// A farm server's dial loop waits the same way.
-// A failed ask or claim counts as a session whose forward held none.
-// After a capped count of sessions in a row whose forward never held, the forward is marked given up.
-// Its sessions go on.
-// A session whose forward holds clears the mark.
-// The listener drains for given-up forwards only while it holds no farm and every forward of its peers is given up.
-// It does not drain while a link is redialing or awaiting its first dial.
-// So one unreachable peer never cuts another's runs, and a peer that dials in by itself keeps the listener.
-// A farm is told the loopback port of its own link's forward once that port is known.
-// Until then it is told the addresses of Options.Candidates.
-// The state record shows each forward's port, whether it holds and why its last session ended, with the way forward,
-// and that cause is the link's down reason while no farm is held.
 //
 // # Channels
 //
@@ -138,19 +113,6 @@
 // The farm's next connection deploys again.
 // A login that does not serve the install sends this listener's later releases to that peer over the link.
 //
-// # Bootstrap request
-//
-// The listener's address also answers the bootstrap request.
-// A start script of an earlier build fetches the server through it.
-// A connection whose opening bytes are the request's is answered with the kept binary of the digest it names,
-// and any other connection goes on to the handshake.
-// The listener so reads a peer's opening bytes before it sends its own challenge;
-// a farm sends its challenge without waiting for the listener's, as the handshake has each end do.
-// The request carries no token, so the listener serves only the binaries a pairing of the hub named.
-// They are kept in the hub's farm directory under their SHA-256.
-// The listener answers nothing for another digest.
-// That script checks the binary's digest before it runs it.
-//
 // # Runs
 //
 // A run is leased from the held farm, sent to it with its tree, and its output relayed back to the gate client.
@@ -169,7 +131,7 @@
 //
 // # Gate calls
 //
-// Gate calls reach the farm only through the listener's unix socket, in the farm directory.
+// Gate calls reach the farm only through a unix socket of their own, in the farm directory.
 // RequestFarmLease is the socket's client.
 // The socket carries farmwire.SocketMessage values as JSON, one lease per connection and its runs one after another.
 // A lease request names the peer whose farm it asks for, and the request the farm gets names none.
@@ -187,7 +149,7 @@
 // Rendering them in the listener would bound nothing:
 // the call's own tree's tests run any code on the farm, and the farm's sandbox is what bounds that code.
 // A call that closes its connection cancels its lease or run.
-// A socket path past the system's limit leaves the listener holding its farm with no socket.
+// A gate call socket that cannot be listened on leaves the listener holding its farms with no such socket.
 //
 // # Drain
 //
@@ -205,8 +167,8 @@
 //
 // # State record
 //
-// The listener keeps a state record of its pid, its address, a digest of its token and when it started.
-// The record also says why the listener could not bind, and holds the connected farm and its last queue report.
+// The listener keeps a state record of its pid, a digest of its token and when it started.
+// The record also says why the listener could not take farms, and holds the connected farm and its last queue report.
 // A refusal the farm's queue report names is kept with the time it was first reported,
 // and it is the record's down reason while the farm stays connected.
 // The connected farm carries the build id, protocol version, slot count and thread count its Hello names.
@@ -218,8 +180,6 @@
 // and the last farm lost with the time it was lost, until a farm is held again.
 // It counts the runs being relayed, and says why there is no socket and why the listener drains.
 // It holds the toolchains the listener provisions, and those the connected farm's Hello reports holding.
-// A listener that keeps an SSH forward records its destination and its port.
-// It also records whether the forward holds and why its last session ended.
 // The record stays after the listener ends, so only the held lock says that one runs.
 // The record, the lock and the log sit in the farm directory of the hub's never-tracked directory,
 // and the record is readable by its owner alone.

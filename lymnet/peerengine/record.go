@@ -12,7 +12,6 @@ import (
 	"strings"
 
 	"github.com/Knatte18/lymnet/internal/records"
-	"github.com/Knatte18/lymnet/netdirs"
 )
 
 // Mode is how a machine serves the work its peers send.
@@ -27,12 +26,10 @@ const (
 	ModeNone Mode = "none"
 )
 
-// AcceptedHub is a hub this machine accepts work from, with the loopback port the record pins for it.
+// AcceptedHub is a hub this machine accepts work from.
 type AcceptedHub struct {
 	// Origin is the hub's origin repository.
 	Origin string `json:"origin"`
-	// Port is the loopback port pinned for the hub, taken from the range netdirs names.
-	Port int `json:"port"`
 	// Packages are the OS packages the peer named for the hub.
 	Packages []string `json:"packages,omitempty"`
 }
@@ -80,24 +77,6 @@ type Peer struct {
 	SSHLink SSHLink `json:"ssh_link,omitzero"`
 }
 
-// SSHOnly reports whether the peer is linked over SSH alone, with no tailnet connection that has shown its node.
-func (p Peer) SSHOnly() bool {
-	return p.SSHLink != (SSHLink{}) && p.Node == ""
-}
-
-// RevokedPeer is a peer, or a key of one, whose connection may still hold its ports, so they stay pinned.
-// The entry is a dropped peer's, or that of a peer that named fewer hubs, whose dropped ports it holds.
-// A boot after the peer setup script's drop-in ends every such connection, and frees the ports.
-type RevokedPeer struct {
-	// Name is the peer's machine name.
-	Name string `json:"name"`
-	// Ports are the loopback ports the peer had pinned.
-	Ports []int `json:"ports"`
-	// Boot is the id of the boot the removal or the narrowing ran in.
-	// An entry an earlier build wrote has none, and is freed by the root step's boot alone.
-	Boot string `json:"boot,omitempty"`
-}
-
 // Record is the machine-wide record of peers.
 // The zero Record is a machine that has not joined, serves in no mode yet and has no peer.
 type Record struct {
@@ -116,8 +95,6 @@ type Record struct {
 	// KeptOff are the language rows whose gates never run on this machine, for its own hubs and its peers' alike.
 	// The entry "all" keeps every row off.
 	KeptOff []string `json:"kept_off,omitempty"`
-	// Revoked are the peers whose ports no other peer may take yet.
-	Revoked []RevokedPeer `json:"revoked,omitempty"`
 	// Blocked are the machines the operator keeps out.
 	Blocked []BlockedPeer `json:"blocked,omitempty"`
 	// SSH is the destination an earlier build stored for this machine, empty on any other.
@@ -143,13 +120,12 @@ func (r Record) ServingMode(farmUser bool) Mode {
 
 // ReadRecord reads the peer record.
 // A machine with no record reads as the zero Record.
-// A revoked entry that a boot has freed is left out.
 func ReadRecord(dirs Dirs) (Record, error) {
 	record, _, err := records.ReadJSON[Record](dirs.RecordPath(), dirs.recordLockPath())
 	if err != nil {
 		return Record{}, fmt.Errorf("read peer record: %w", err)
 	}
-	return dropFreedParks(dirs, record), nil
+	return record, nil
 }
 
 // coveredPackages returns the sorted union of the packages of the hubs of each peer the machine's farm role covers.
@@ -186,79 +162,28 @@ func StripOriginCredentials(origin string) string {
 	return parsed.String()
 }
 
-// cleanOrigins trims the hub origins, strips their credentials, drops duplicates and refuses an empty origin.
-func cleanOrigins(origins []string) ([]string, error) {
-	var cleaned []string
-	for _, origin := range origins {
-		origin = StripOriginCredentials(strings.TrimSpace(origin))
-		if origin == "" {
-			return nil, errors.New("a hub origin is empty: name each accepted hub by its origin repository")
-		}
-		if !slices.Contains(cleaned, origin) {
-			cleaned = append(cleaned, origin)
-		}
+// cleanOrigin returns origin trimmed and without credentials, and refuses an empty one.
+func cleanOrigin(origin string) (string, error) {
+	origin = StripOriginCredentials(strings.TrimSpace(origin))
+	if origin == "" {
+		return "", errors.New("a hub origin is empty: name each accepted hub by its origin repository")
 	}
-	return cleaned, nil
+	return origin, nil
 }
 
-// pinHubs returns the accepted hubs for origins.
-// It keeps the port the peer already has for an origin.
-// It pins the lowest port free across every peer and every revoked entry for each other.
-// parked words the steps that free parked ports for a refusal, and is empty on a machine with no farm user.
-func pinHubs(record Record, peer Peer, origins []string, parked string) ([]AcceptedHub, error) {
-	used := map[int]bool{}
-	for _, other := range record.Peers {
-		if other.Name == peer.Name {
-			continue
+// acceptedHubs returns the hubs named, each origin once and without its credentials, and refuses an empty origin.
+func acceptedHubs(named []OfferHub) ([]AcceptedHub, error) {
+	hubs := make([]AcceptedHub, 0, len(named))
+	for _, hub := range named {
+		origin, err := cleanOrigin(hub.Origin)
+		if err != nil {
+			return nil, err
 		}
-		for _, hub := range other.Hubs {
-			used[hub.Port] = true
+		if !slices.ContainsFunc(hubs, func(held AcceptedHub) bool { return held.Origin == origin }) {
+			hubs = append(hubs, AcceptedHub{Origin: origin, Packages: hub.Packages})
 		}
-	}
-	for _, revoked := range record.Revoked {
-		for _, port := range revoked.Ports {
-			used[port] = true
-		}
-	}
-
-	kept := map[string]int{}
-	for _, hub := range peer.Hubs {
-		if slices.Contains(origins, hub.Origin) {
-			kept[hub.Origin] = hub.Port
-			used[hub.Port] = true
-		}
-	}
-
-	hubs := make([]AcceptedHub, 0, len(origins))
-	for _, origin := range origins {
-		port, found := kept[origin]
-		if !found {
-			var err error
-			if port, err = lowestFreePort(used, origin, parked); err != nil {
-				return nil, err
-			}
-			used[port] = true
-		}
-		hubs = append(hubs, AcceptedHub{Origin: origin, Port: port})
 	}
 	return hubs, nil
-}
-
-// lowestFreePort returns the lowest port in the range that used does not hold.
-// When none is left, the refusal also names parked, the steps that free parked ports, unless it is empty.
-func lowestFreePort(used map[int]bool, origin, parked string) (int, error) {
-	for port := netdirs.PeerPortFirst; port <= netdirs.PeerPortLast; port++ {
-		if !used[port] {
-			return port, nil
-		}
-	}
-	wayForward := "run `lym peer block <machine>` for a peer this machine no longer uses, " +
-		"or `lym peer leave` on the machine no longer used"
-	if parked != "" {
-		wayForward += "; to free parked ports, " + parked
-	}
-	return 0, fmt.Errorf("no free loopback port from %d to %d is left for hub %s: %s",
-		netdirs.PeerPortFirst, netdirs.PeerPortLast, origin, wayForward)
 }
 
 // SetSlots sets the machine's pool of run slots and rewrites the policy in the same step.
@@ -269,7 +194,7 @@ func SetSlots(dirs Dirs, slots int, farmUser bool) (Record, int, PolicyWrite, er
 	var result Record
 	var replaced int
 	err := records.UpdateJSON(dirs.RecordPath(), dirs.recordLockPath(), func(current Record, _ bool) (Record, error) {
-		next := dropFreedParks(dirs, current)
+		next := current
 		replaced = next.Slots
 		next.Slots = max(slots, 1)
 		var err error
@@ -285,27 +210,6 @@ func SetSlots(dirs Dirs, slots int, farmUser bool) (Record, int, PolicyWrite, er
 	return result, replaced, written, nil
 }
 
-// withRevokedPorts returns revoked with the peer's pinned ports added to its entry, making the entry when there is none.
-// The entry takes boot, empty when the boot is unknown.
-// The latest change that added a port therefore decides when the entry's ports are freed.
-func withRevokedPorts(revoked []RevokedPeer, peer Peer, boot string) []RevokedPeer {
-	next := slices.Clone(revoked)
-	index := slices.IndexFunc(next, func(entry RevokedPeer) bool { return entry.Name == peer.Name })
-	if index < 0 {
-		next = append(next, RevokedPeer{Name: peer.Name})
-		index = len(next) - 1
-	}
-	ports := slices.Clone(next[index].Ports)
-	for _, hub := range peer.Hubs {
-		if !slices.Contains(ports, hub.Port) {
-			ports = append(ports, hub.Port)
-		}
-	}
-	next[index].Ports = ports
-	next[index].Boot = boot
-	return next
-}
-
 // SetKeptOff keeps the language row off this machine, or with remove lets it run here again.
 // The row "all" keeps every row off; the caller has checked that the row is one the language table names.
 // It rewrites the policy in the same step.
@@ -314,7 +218,7 @@ func SetKeptOff(dirs Dirs, row string, remove bool, farmUser bool) (Record, Poli
 	var written PolicyWrite
 	var result Record
 	err := records.UpdateJSON(dirs.RecordPath(), dirs.recordLockPath(), func(current Record, _ bool) (Record, error) {
-		next := dropFreedParks(dirs, current)
+		next := current
 		next.KeptOff = slices.Clone(current.KeptOff)
 		switch {
 		case remove && !slices.Contains(next.KeptOff, row):

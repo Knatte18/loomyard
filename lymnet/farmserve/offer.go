@@ -20,7 +20,7 @@ import (
 // A caller of a release key other than the pin is offered nothing.
 // It sends aside, since a send can block on the peer.
 func (c *connection) offerRelease(held farmwire.ReleaseHeld) {
-	releases := c.dialer.updates.releases
+	releases := c.served.updates.releases
 	signed, manifest, runs := releases.running()
 	if !runs || manifest.Serial <= held.Serial {
 		return
@@ -35,7 +35,7 @@ func (c *connection) offerRelease(held farmwire.ReleaseHeld) {
 	c.offered = manifest.Serial
 	c.mu.Unlock()
 	offer := farmwire.ReleaseOffer{Manifest: signed.Manifest, Signature: signed.Signature}
-	c.dialer.running.Go(func() { c.send(farmwire.FrameReleaseOffer, 0, offer) })
+	c.served.running.Go(func() { c.send(farmwire.FrameReleaseOffer, 0, offer) })
 }
 
 // sendRelease sends the caller the parts of the release body asks for, when it is the one the farm runs.
@@ -46,13 +46,13 @@ func (c *connection) offerRelease(held farmwire.ReleaseHeld) {
 func (c *connection) sendRelease(body []byte) {
 	var fetch farmwire.ReleaseFetch
 	if err := json.Unmarshal(body, &fetch); err != nil {
-		netlog.Warn("farmserve: ignored a release fetch that does not decode", "hub", c.dialer.hub, "err", err)
+		netlog.Warn("farmserve: ignored a release fetch that does not decode", "hub", c.served.hub, "err", err)
 		return
 	}
-	releases := c.dialer.updates.releases
+	releases := c.served.updates.releases
 	signed, manifest, runs := releases.running()
 	if !runs || manifest.Serial != fetch.Serial {
-		netlog.Warn("farmserve: ignored a fetch of a release the farm does not run", "hub", c.dialer.hub, "serial", fetch.Serial)
+		netlog.Warn("farmserve: ignored a fetch of a release the farm does not run", "hub", c.served.hub, "serial", fetch.Serial)
 		return
 	}
 	c.mu.Lock()
@@ -61,16 +61,16 @@ func (c *connection) sendRelease(body []byte) {
 	c.mu.Unlock()
 	offer := farmwire.ReleaseOffer{Manifest: signed.Manifest, Signature: signed.Signature}
 	tar := filepath.Join(releases.dirs().ReleaseDir(), netdirs.ReleasePluginTarFileName)
-	c.dialer.running.Go(func() {
+	c.served.running.Go(func() {
 		if unoffered {
 			c.send(farmwire.FrameReleaseOffer, 0, offer)
 		}
 		err := c.sendReleasePart(farmwire.ReleasePartPlugin, tar)
 		if err == nil {
-			err = c.sendReleasePart(farmwire.ReleasePartLym, c.dialer.opts.RunnerBinary)
+			err = c.sendReleasePart(farmwire.ReleasePartLym, c.served.opts.RunnerBinary)
 		}
 		if err != nil {
-			netlog.Warn("farmserve: a caller got no whole release", "hub", c.dialer.hub, "serial", fetch.Serial, "err", err)
+			netlog.Warn("farmserve: a caller got no whole release", "hub", c.served.hub, "serial", fetch.Serial, "err", err)
 		}
 	})
 }

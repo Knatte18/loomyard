@@ -82,10 +82,10 @@ func TestACallerWhoseUpdateTheFarmCannotPutInPlaceIsClosedWhenTheRefusalLifts(t 
 	release := releaseOfScript(t, installDir, script, 2)
 	farmEnd, callerEnd := callerPair(t)
 	c := connectionOn(farmEnd, &machine{toolchains: t.TempDir()})
-	c.dialer.updates = u
-	c.dialer.opts.Now = u.opts.Now
+	c.served.updates = u
+	c.served.opts.Now = u.opts.Now
 	lifted, waits := make(chan time.Time), make(chan time.Duration, 1)
-	c.dialer.opts.After = func(wait time.Duration) <-chan time.Time {
+	c.served.opts.After = func(wait time.Duration) <-chan time.Time {
 		waits <- wait
 		return lifted
 	}

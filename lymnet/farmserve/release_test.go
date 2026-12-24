@@ -78,7 +78,7 @@ func TestFarmReleaseRecords(t *testing.T) {
 		u := updaterIn(t, installDir)
 		farmEnd, callerEnd := callerPair(t)
 		c := connectionOn(farmEnd, &machine{toolchains: t.TempDir()})
-		c.dialer.updates = u
+		c.served.updates = u
 		return c, callerEnd, u, installDir
 	}
 	helloOf := func(u *updater) farmwire.Hello {
@@ -108,7 +108,7 @@ func TestFarmReleaseRecords(t *testing.T) {
 		var state farmwire.ProvisionState
 		frame := receiveEach(t, callerEnd, farmwire.FrameProvisionState)[farmwire.FrameProvisionState]
 		mustDo(t, json.Unmarshal(frame.Body, &state))
-		c.dialer.running.Wait()
+		c.served.running.Wait()
 		if state.Ready || !strings.Contains(state.Down, encodedKey(signer)) || !strings.Contains(state.Down, encodedKey(other)) {
 			t.Errorf("provision state = %+v; want it down with a cause naming both keys", state)
 		}
@@ -123,8 +123,8 @@ func TestFarmReleaseRecords(t *testing.T) {
 		u.releases.machine = &receiver
 		retry := make(chan time.Time)
 		var retryAfter atomic.Int64
-		c.dialer.opts.Now = time.Now
-		c.dialer.opts.After = func(wait time.Duration) <-chan time.Time {
+		c.served.opts.Now = time.Now
+		c.served.opts.After = func(wait time.Duration) <-chan time.Time {
 			retryAfter.Store(int64(wait))
 			return retry
 		}
@@ -136,7 +136,7 @@ func TestFarmReleaseRecords(t *testing.T) {
 		frame := receiveEach(t, callerEnd, farmwire.FrameProvisionState)[farmwire.FrameProvisionState]
 		mustDo(t, json.Unmarshal(frame.Body, &state))
 		close(retry)
-		c.dialer.running.Wait()
+		c.served.running.Wait()
 		// The farm hears of no change of its machine's trust, so the connection closes for the caller to be judged anew.
 		if retryAfter.Load() <= 0 {
 			t.Fatal("the refused caller's connection is never closed; want a close after the retry span")
@@ -281,7 +281,7 @@ func TestFarmReleaseRecords(t *testing.T) {
 		reporting := func(key ed25519.PrivateKey) (<-chan string, <-chan struct{}) {
 			farmEnd, callerEnd := callerPair(t)
 			followed := connectionOn(farmEnd, &machine{toolchains: t.TempDir()})
-			followed.dialer.updates = u
+			followed.served.updates = u
 			ctx, cancel := context.WithCancel(context.Background())
 			followed.ctx = ctx
 			changed, unwatch := u.releases.watch()

@@ -287,13 +287,12 @@ func TestAFailedToolchainSendClosesTheConnectionWithNoEndFrame(t *testing.T) {
 	// The link sorts after bin/go, so the stream is cut after a whole entry, which reads as a complete archive.
 	mustDo(t, os.MkdirAll(filepath.Join(root, "misc"), 0o755))
 	mustDo(t, os.Symlink("../nowhere", filepath.Join(root, "misc", "dangling")))
-	opts, _ := farmkit.StartOnFreePort(t, farmlisten.NewPaths(t.TempDir()), func(opts *farmlisten.Options) {
-		opts.Candidates = func() []string { return []string{"10.0.0.1:7"} }
+	opts, _ := farmkit.Listen(t, farmkit.ShortPaths(t), func(opts *farmlisten.Options) {
 		opts.Toolchain = goToolchain
 		opts.Channels = []farmlisten.Channel{farmcaller.ProvisionChannel(
 			farmcaller.Provision{Toolchain: goToolchain, Root: root}, netkit.ShippedFarmLanguages())}
 	})
-	conn := farmkit.GreetAs(t, opts.Addr, farmwire.Hello{
+	conn := farmkit.GreetAs(t, opts.Paths.Farms, farmwire.Hello{
 		BuildID: "build-1", Protocol: farmwire.ProtocolVersion, Slots: 1, Machine: "septim", PeerName: "septim",
 	})
 

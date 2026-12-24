@@ -38,7 +38,7 @@ func TestSocket(t *testing.T) {
 	t.Run("ALeaseWithNoFarmIsRefused", func(t *testing.T) {
 		t.Parallel()
 		paths := farmkit.ShortPaths(t)
-		startOnFreePort(t, paths)
+		listen(t, paths)
 
 		got := outcomeOf(t, askLease(context.Background(), paths.Socket))
 
@@ -53,7 +53,7 @@ func TestSocket(t *testing.T) {
 		fired := make(chan time.Time)
 		close(fired)
 		var waits atomic.Int64
-		startOnFreePort(t, paths, func(opts *farmlisten.Options) {
+		listen(t, paths, func(opts *farmlisten.Options) {
 			opts.Draining = func() (bool, string) { return drain.Load(), "the file changed" }
 			opts.DrainFiles = []string{file}
 			// Each turn of the drain wait asks for a floor and then a period: every floor is over at once, and no period is.
@@ -79,24 +79,29 @@ func TestSocket(t *testing.T) {
 		})
 	})
 
-	t.Run("ADeadListenersSocketFileIsReplaced", func(t *testing.T) {
+	t.Run("ADeadListenersSocketFilesAreReplaced", func(t *testing.T) {
 		t.Parallel()
 		paths := farmkit.ShortPaths(t)
 		if err := os.MkdirAll(filepath.Dir(paths.Socket), 0o700); err != nil {
 			t.Fatal(err)
 		}
-		if err := os.WriteFile(paths.Socket, nil, 0o644); err != nil {
-			t.Fatal(err)
+		sockets := []string{paths.Socket, string(paths.Farms)}
+		for _, socket := range sockets {
+			if err := os.WriteFile(socket, nil, 0o644); err != nil {
+				t.Fatal(err)
+			}
 		}
 
-		startOnFreePort(t, paths)
+		listen(t, paths)
 
 		requireRefusal(t, outcomeOf(t, askLease(context.Background(), paths.Socket)).Err, "no farm is connected")
 		if runtime.GOOS == "windows" {
 			return
 		}
-		if info, err := os.Stat(paths.Socket); err != nil || info.Mode().Perm() != 0o600 {
-			t.Errorf("stat of the socket = %v, %v; want mode 0600", info, err)
+		for _, socket := range sockets {
+			if info, err := os.Stat(socket); err != nil || info.Mode().Perm() != 0o600 {
+				t.Errorf("stat of the socket %s = %v, %v; want mode 0600", socket, info, err)
+			}
 		}
 	})
 }

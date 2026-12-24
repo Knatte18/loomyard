@@ -442,7 +442,7 @@ func TestMux(t *testing.T) {
 		{Type: farmwire.FrameRunEnd, RunID: 2, Body: []byte("b")},
 		{Type: farmwire.FrameResultsChunk, RunID: 2, Body: []byte("f")},
 		{Type: farmwire.FrameWrittenChunk, RunID: 2, Body: []byte("w")},
-		{Type: farmwire.FrameCandidates, Body: []byte("c")},
+		{Type: farmwire.FrameProvision, Body: []byte("c")},
 		{Type: farmwire.FrameRunData, RunID: 3, Body: []byte("d")},
 	} {
 		if err := c.farm.Send(frame); err != nil {

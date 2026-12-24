@@ -153,7 +153,7 @@ func TestAReleaseOfferShortOfTheProbeInstallsNothing(t *testing.T) {
 		first, fetches := listener.Connect(t, farmwire.Hello{PeerName: "one"})
 		send(t, first, offerOf(t, receiving.signer, stalled))
 		outcomeOf(t, fetches)
-		second := greetAs(t, listener.Address, farmwire.Hello{
+		second := greetAs(t, listener.Paths.Farms, farmwire.Hello{
 			PeerName: "two", Protocol: farmwire.ProtocolVersion, Slots: 1, Machine: "octavia",
 		})
 		send(t, second, offerOf(t, receiving.signer, newer))

@@ -39,7 +39,6 @@ type Dropped struct {
 // Leave takes this machine out: it clears the join, the send and farm roles and every peer.
 // Blocks, kept-off rows, the pool, the mode and the SSH port stay, and so does every key of this machine.
 // It rewrites the policy in the same step and removes every key line and confirmed host key.
-// On a farm-user machine the removed peers' ports stay parked.
 // An error from a step after the record changed comes with the changed record.
 func Leave(dirs Dirs, farmUser bool) (Record, PolicyWrite, error) {
 	// A line whose earlier removal failed names a peer the record no longer holds.
@@ -47,14 +46,12 @@ func Leave(dirs Dirs, farmUser bool) (Record, PolicyWrite, error) {
 	if err != nil {
 		return Record{}, PolicyNone, err
 	}
-	record, written, err := dropPeers(dirs, farmUser, func(next *Record) ([]Peer, error) {
-		gone := next.Peers
-		next.Joined, next.Send, next.FarmAll, next.Peers = false, false, false, nil
-		return gone, nil
-	}, func(gone []Peer) {
-		for _, peer := range gone {
+	record, written, err := updateRecordAndPolicy(dirs, farmUser, func(next *Record) error {
+		for _, peer := range next.Peers {
 			names = append(names, peer.Name)
 		}
+		next.Joined, next.Send, next.FarmAll, next.Peers = false, false, false, nil
+		return nil
 	})
 	if err != nil {
 		return Record{}, PolicyNone, err
@@ -65,13 +62,12 @@ func Leave(dirs Dirs, farmUser bool) (Record, PolicyWrite, error) {
 
 // BlockPeer removes the entry of peer, if any, and records that the machine is kept out.
 // It rewrites the policy in the same step and removes the peer's key line and confirmed host key.
-// On a farm-user machine the peer's ports stay parked.
 func BlockPeer(dirs Dirs, peer string, farmUser bool) (Dropped, PolicyWrite, error) {
 	if err := validateMachineName(peer); err != nil {
 		return Dropped{}, PolicyNone, err
 	}
 	var dropped Dropped
-	_, written, err := dropPeers(dirs, farmUser, func(next *Record) ([]Peer, error) {
+	_, written, err := updateRecordAndPolicy(dirs, farmUser, func(next *Record) error {
 		at := slices.IndexFunc(next.Blocked, func(blocked BlockedPeer) bool { return blocked.Name == peer })
 		next.Blocked = slices.Clone(next.Blocked)
 		if at < 0 {
@@ -80,12 +76,12 @@ func BlockPeer(dirs Dirs, peer string, farmUser bool) (Dropped, PolicyWrite, err
 		}
 		held, bound, found := removeEntry(next, peer)
 		if !found {
-			return nil, nil
+			return nil
 		}
 		next.Blocked[at].PublicKey, next.Blocked[at].NodeID = held.PublicKey, held.Node
 		dropped = bound
-		return []Peer{held}, nil
-	}, nil)
+		return nil
+	})
 	if err != nil {
 		return Dropped{}, PolicyNone, err
 	}
@@ -95,59 +91,46 @@ func BlockPeer(dirs Dirs, peer string, farmUser bool) (Dropped, PolicyWrite, err
 // UnblockPeer lifts the block of peer and rewrites the policy in the same step.
 // Lifting a block the record does not hold is an error that names the list verb.
 func UnblockPeer(dirs Dirs, peer string, farmUser bool) (PolicyWrite, error) {
-	_, written, err := dropPeers(dirs, farmUser, func(next *Record) ([]Peer, error) {
+	_, written, err := updateRecordAndPolicy(dirs, farmUser, func(next *Record) error {
 		kept := slices.DeleteFunc(slices.Clone(next.Blocked), func(blocked BlockedPeer) bool { return blocked.Name == peer })
 		if len(kept) == len(next.Blocked) {
-			return nil, fmt.Errorf("machine %s is not blocked on this machine: `lym peer list` names the blocked machines", peer)
+			return fmt.Errorf("machine %s is not blocked on this machine: `lym peer list` names the blocked machines", peer)
 		}
 		next.Blocked = kept
-		return nil, nil
-	}, nil)
+		return nil
+	})
 	return written, err
 }
 
 // ForgetPeer removes the entry of peer and records nothing about it.
 // It rewrites the policy in the same step and removes the peer's key line and confirmed host key.
-// On a farm-user machine the peer's ports stay parked.
 // Forgetting a machine with no entry is an error that names the list verb.
 func ForgetPeer(dirs Dirs, peer string, farmUser bool) (Dropped, PolicyWrite, error) {
 	var dropped Dropped
-	_, written, err := dropPeers(dirs, farmUser, func(next *Record) ([]Peer, error) {
-		held, bound, found := removeEntry(next, peer)
+	_, written, err := updateRecordAndPolicy(dirs, farmUser, func(next *Record) error {
+		_, bound, found := removeEntry(next, peer)
 		if !found {
-			return nil, fmt.Errorf("machine %s is not linked with this machine: `lym peer list` names the linked machines", peer)
+			return fmt.Errorf("machine %s is not linked with this machine: `lym peer list` names the linked machines", peer)
 		}
 		dropped = bound
-		return []Peer{held}, nil
-	}, nil)
+		return nil
+	})
 	if err != nil {
 		return Dropped{}, PolicyNone, err
 	}
 	return dropped, written, removeLinkTraces(dirs, []string{peer})
 }
 
-// dropPeers applies change to the record under its lock and rewrites the policy in the same step.
-// change returns the peers it removed, whose ports a farm-user machine keeps parked.
-// seen, unless nil, takes those peers too.
-func dropPeers(
-	dirs Dirs, farmUser bool, change func(next *Record) ([]Peer, error), seen func(gone []Peer),
-) (Record, PolicyWrite, error) {
-	boot, _ := readBoot(dirs)
+// updateRecordAndPolicy applies change to the record under its lock and rewrites the policy in the same step.
+// It returns the changed record.
+func updateRecordAndPolicy(dirs Dirs, farmUser bool, change func(next *Record) error) (Record, PolicyWrite, error) {
 	var written PolicyWrite
 	var result Record
 	err := records.UpdateJSON(dirs.RecordPath(), dirs.recordLockPath(), func(current Record, _ bool) (Record, error) {
-		next := dropFreedParks(dirs, current)
-		gone, err := change(&next)
+		next := current
+		err := change(&next)
 		if err != nil {
 			return Record{}, err
-		}
-		if farmUser {
-			for _, peer := range gone {
-				next.Revoked = withRevokedPorts(next.Revoked, peer, boot)
-			}
-		}
-		if seen != nil {
-			seen(gone)
 		}
 		if written, err = writePolicy(dirs, next, farmUser); err != nil {
 			return Record{}, err

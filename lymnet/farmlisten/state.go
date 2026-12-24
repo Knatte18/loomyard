@@ -27,6 +27,8 @@ type Paths struct {
 	Log   string
 	// Socket is the unix socket gate calls reach the listener on.
 	Socket string
+	// Farms is the unix socket farms connect to the listener on.
+	Farms FarmSocket
 	// Repin is the mark a farm start that asks for a new release pin leaves for the listener.
 	Repin string
 }
@@ -39,6 +41,7 @@ func NewPaths(hubScratchDir string) Paths {
 		Lock:   filepath.Join(dir, netdirs.FarmListenerLockName),
 		Log:    filepath.Join(dir, netdirs.FarmListenerLogName),
 		Socket: filepath.Join(dir, netdirs.FarmListenerSocketName),
+		Farms:  FarmSocket(filepath.Join(dir, netdirs.FarmConnectionSocketName)),
 		Repin:  filepath.Join(dir, netdirs.FarmRepinMarkName),
 	}
 }
@@ -47,13 +50,11 @@ func NewPaths(hubScratchDir string) Paths {
 // Its fields of one farm are those of the listener's first peer, and Others holds them for each further peer.
 type State struct {
 	PID int `json:"pid"`
-	// Address is the listen address as the listener was told it.
-	Address string `json:"address"`
 	// TokenSHA256 is the digest of the token the listener serves, as TokenDigest returns it.
 	TokenSHA256 string `json:"token_sha256"`
 	// Started is when the listener started serving, zero in a record of a listener that recorded none.
 	Started time.Time `json:"started,omitzero"`
-	// BindCause says why the listener could not bind, with the way forward; empty once it is bound.
+	// BindCause says why the listener could not take farms, with the way forward; empty once its farm socket is bound.
 	BindCause string `json:"bind_cause,omitempty"`
 	// Farms holds the connected farm, and is empty while none is connected.
 	Farms []Farm `json:"farms"`
@@ -84,8 +85,6 @@ type State struct {
 	// Held are the toolchains the connected farm's Hello reports holding, rewritten on each Hello.
 	// It names none while no farm is held.
 	Held []farmwire.Toolchain `json:"held,omitempty"`
-	// Forward is the SSH session that carries a farm's connection to the listener, nil for a farm that dials its address.
-	Forward *ForwardState `json:"forward,omitempty"`
 	// BinarySHA256 is the SHA-256 in hex of the lym binary the listener runs.
 	// A record without one names another binary than any installed.
 	BinarySHA256 string `json:"binary_sha256,omitempty"`
@@ -103,7 +102,6 @@ type Link struct {
 	Refused      *RefusedFarm          `json:"refused,omitempty"`
 	Lost         *LostFarm             `json:"lost,omitempty"`
 	Held         []farmwire.Toolchain  `json:"held,omitempty"`
-	Forward      *ForwardState         `json:"forward,omitempty"`
 }
 
 // For returns the record with the first peer's fields replaced by those of the peer named peer,
@@ -119,7 +117,7 @@ func (s State) For(peer string) State {
 		named = s.Others[i]
 	}
 	s.Peer, s.Farms, s.Queue, s.RefusedSince = named.Peer, named.Farms, named.Queue, named.RefusedSince
-	s.Refused, s.Lost, s.Held, s.Forward = named.Refused, named.Lost, named.Held, named.Forward
+	s.Refused, s.Lost, s.Held = named.Refused, named.Lost, named.Held
 	return s
 }
 
@@ -145,13 +143,10 @@ func (s State) DownReason(live bool) string {
 		return s.SocketCause
 	case s.Draining:
 		return "the farm listener is draining: " + s.DrainCause + "; way forward: once it has ended, a later `lym gate test` call starts a new listener"
-	case s.Forward != nil && !s.Forward.Up && len(s.Farms) == 0 && s.Forward.Cause != "":
-		return s.Forward.Cause
-	case s.Forward != nil && !s.Forward.Up && len(s.Farms) == 0:
-		return fmt.Sprintf("the SSH session to %s that carries the farm's connection holds no forward yet; "+
-			"way forward: wait a few seconds, after which `lym gate status` names why it failed when it did", s.Forward.Destination)
 	case len(s.Farms) == 0:
-		return "no farm is connected; way forward: it connects once `lym gate farm start`, or a gate call while the farm machine answers over SSH, starts its server; " +
+		return "no farm is connected; way forward: it connects through the peer services of the two machines, " +
+			"so `lym peer list` on this machine must show an open link to the farm machine, " +
+			"whose farm server `lym gate farm start`, or a gate call while the farm machine answers over SSH, starts; " +
 			"when the start's log on the farm machine names a failed start probe, fix the cause it names, " +
 			"and the installed `lym farm --probe` on the farm lists every cause; " +
 			"a peer that serves as its own user connects once `lym machine start` runs on it"
@@ -189,8 +184,8 @@ func (s State) HubDownReason(live bool) string {
 	return reason
 }
 
-// RedialGrace is how long after its connection was lost a farm is expected to have dialled the listener again.
-// A farm that load stalled dials again once it runs, so a gate call waits that long for it before it runs elsewhere.
+// RedialGrace is how long after its connection was lost a farm is expected to be connected to the listener again.
+// A farm that load stalled comes back once it runs, so a gate call waits that long for it before it runs elsewhere.
 const RedialGrace = 30 * time.Second
 
 // Redialing reports whether no farm is connected and the last one was lost less than RedialGrace before now.
@@ -198,10 +193,9 @@ func (s State) Redialing(now time.Time) bool {
 	return len(s.Farms) == 0 && s.Lost != nil && now.Sub(s.Lost.At) < RedialGrace
 }
 
-// FirstDialGrace is how long after it started a listener that has held no farm yet expects one to dial it.
-// A farm server whose earlier listener ended dials again within its longest wait between dials,
-// and the grace adds one candidate's dial timeout.
-// A farm server whose pass first waits out an unreachable candidate may dial later than the grace.
+// FirstDialGrace is how long after it started a listener that has held no farm yet expects one to connect.
+// A farm connection whose listener did not run is tried again within farmwire.RedialBackoffCeiling,
+// and the grace adds the time one takes to open.
 // After the grace the call runs here.
 const FirstDialGrace = farmwire.RedialBackoffCeiling + 15*time.Second
 
@@ -225,7 +219,7 @@ type LostFarm struct {
 // Farm is one connected farm.
 type Farm struct {
 	Machine string `json:"machine"`
-	// Peer is this machine's name for the farm machine, as the pairing the farm dials under names it.
+	// Peer is this machine's name for the farm machine, as the pairing the farm serves under names it.
 	Peer     string `json:"peer,omitempty"`
 	BuildID  string `json:"build_id"`
 	Protocol int    `json:"protocol_version"`

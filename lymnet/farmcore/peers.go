@@ -12,25 +12,14 @@ import (
 type PeerEntry struct {
 	// Name is the peer's machine name.
 	Name string
-	// Destination is the peer's SSH destination, empty for a peer that takes no inbound connection.
+	// Destination is the peer's SSH destination, empty for a peer that names none.
 	Destination string
-	// OwnUser says the peer serves as its own user, so it dials this machine and nothing logs in to it.
+	// OwnUser says the peer serves as its own user, so no login of this machine starts its server.
 	OwnUser bool
 	// Farms says the peer runs tier runs for this machine.
 	Farms bool
 	// BlockedBy says the peer blocks this machine.
 	BlockedBy bool
-	// SSHOnly says the peer is linked over SSH alone, so no run goes to it or comes from it.
-	SSHOnly bool
-}
-
-// PeerLink is a live peer's name with the SSH destination whose session carries its link to the listener.
-// The destination is empty for a peer that dials the listener's address, and for one that dials in by itself.
-type PeerLink struct {
-	// Peer is the peer's machine name.
-	Peer string
-	// Destination is the SSH destination of the session that carries the link, empty for none.
-	Destination string
 }
 
 // PeerFacts are the facts ChoosePeer reads.
@@ -64,7 +53,7 @@ const (
 	// PeerUnlisted says no candidate of the hub is a peer the record holds.
 	PeerUnlisted
 	// PeerUnreachable says no linked candidate is live.
-	// None logs in as the farm user, and none that serves as its own user is named by gate.farm.peers.
+	// Only gate.farm.ssh names one, and that one takes no login as the farm user.
 	PeerUnreachable
 	// PeerNotJoined says this machine has not joined.
 	PeerNotJoined
@@ -74,21 +63,19 @@ const (
 	PeerNotFarming
 	// PeerBlocksUs says every linked candidate blocks this machine.
 	PeerBlocksUs
-	// PeerSSHOnly says no linked candidate is live and at least one is linked over SSH alone.
-	PeerSSHOnly
 )
 
 // PeerChoice is the outcome of ChoosePeer.
 type PeerChoice struct {
 	// Name is the chosen peer's machine name, empty unless Bar is PeerChosen.
 	Name string
-	// Destination is the chosen peer's SSH destination, empty unless Bar is PeerChosen.
-	// It is empty for a peer that serves as its own user, whatever destination it names, since nothing logs in to it.
+	// Destination is the SSH destination at which the farm user of the chosen peer takes a login.
+	// It is empty unless Bar is PeerChosen, and for a peer that takes no such login.
 	Destination string
 	// OwnUser says the chosen peer serves as its own user.
 	OwnUser bool
 	// Live are the live candidates in order, the chosen peer first.
-	// A live peer that serves as its own user has no destination.
+	// Only a live peer that takes a login as the farm user has a destination.
 	Live []PeerEntry
 	// Bar is PeerChosen when a peer was chosen, otherwise why none was.
 	Bar PeerBar
@@ -96,14 +83,13 @@ type PeerChoice struct {
 	SSHMatches int
 	// Unlinked are the names in gate.farm.peers that no entry holds.
 	Unlinked []string
-	// Skipped are the linked candidates passed over because no SSH login or listing reaches them.
+	// Skipped are the linked candidates passed over that gate.farm.ssh alone names.
+	// They take no login as the farm user.
 	Skipped []string
 	// NotFarming are the linked candidates passed over because they run no tier run for this machine.
 	NotFarming []string
 	// Blocking are the linked candidates passed over because they block this machine.
 	Blocking []string
-	// SSHOnly are the linked candidates passed over because they are linked over SSH alone.
-	SSHOnly []string
 	// Machine is this machine's own name, set with Bar PeerNotFarming or PeerBlocksUs and empty otherwise.
 	Machine string
 	// RecordError is why the caller could not read the sender's record, empty when it read one.
@@ -111,15 +97,13 @@ type PeerChoice struct {
 	RecordError string
 }
 
-// ChoosePeer picks the linked peer a hub's farm paths start and forward to, and lists every live candidate.
+// ChoosePeer picks the linked peer a hub's farm paths go to, and lists every live candidate.
 // A machine that has not joined, or that may not send, has no peer, whatever its entries say.
 // An entry whose destination matches gate.farm.ssh counts as the hub's first peer when exactly one does.
 // gate.farm.peers orders the rest.
 // This machine's own name is skipped, so one list serves every machine.
-// A candidate that blocks this machine, that is linked over SSH alone or that runs no tier run for it is never live.
-// Any other candidate is live when its destination logs in as the farm user.
-// It is live too when it serves as its own user and gate.farm.peers names it.
-// That list alone admits a peer that dials in.
+// A candidate that blocks this machine or that runs no tier run for it is never live.
+// Any other candidate is live when gate.farm.peers names it or its destination logs in as the farm user.
 // The first live candidate is chosen.
 func ChoosePeer(facts PeerFacts) PeerChoice {
 	var choice PeerChoice
@@ -178,27 +162,16 @@ func ChoosePeer(facts PeerFacts) PeerChoice {
 			choice.Blocking = append(choice.Blocking, name)
 			continue
 		}
-		if entry.SSHOnly {
-			choice.SSHOnly = append(choice.SSHOnly, name)
-			continue
-		}
 		if !entry.Farms {
 			choice.NotFarming = append(choice.NotFarming, name)
 			continue
 		}
-		if entry.OwnUser {
+		if endpoint, parsed := sshdest.Parse(entry.Destination); entry.OwnUser || !parsed || endpoint.User != facts.FarmUser {
 			if !slices.Contains(facts.Peers, name) {
 				choice.Skipped = append(choice.Skipped, name)
 				continue
 			}
 			entry.Destination = ""
-			choice.Live = append(choice.Live, entry)
-			continue
-		}
-		endpoint, parsed := sshdest.Parse(entry.Destination)
-		if !parsed || endpoint.User != facts.FarmUser {
-			choice.Skipped = append(choice.Skipped, name)
-			continue
 		}
 		choice.Live = append(choice.Live, entry)
 	}
@@ -216,8 +189,6 @@ func ChoosePeer(facts PeerFacts) PeerChoice {
 		choice.Bar, choice.Machine = PeerBlocksUs, facts.Machine
 	case len(choice.NotFarming) > 0:
 		choice.Bar, choice.Machine = PeerNotFarming, facts.Machine
-	case len(choice.SSHOnly) > 0:
-		choice.Bar = PeerSSHOnly
 	default:
 		choice.Bar = PeerUnreachable
 	}

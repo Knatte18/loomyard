@@ -573,8 +573,9 @@ func (r *farmRig) runFallbackCase(t *testing.T, tt fallbackCase) {
 			},
 		},
 		cfg: gateslot.Config{
-			Scoper: "go", Languages: langtable.Shipped(), Farm: gateslot.FarmConfig{Enabled: true, Listen: "127.0.0.1:1"},
+			Scoper: "go", Languages: langtable.Shipped(), Farm: gateslot.FarmConfig{Enabled: true},
 		},
+		paired:     true,
 		location:   location,
 		pool:       pool,
 		priority:   gateslot.Priority(2),

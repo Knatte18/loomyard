@@ -21,7 +21,7 @@ func TestRunBar(t *testing.T) {
 		{"AGoJSONTierGoes", func(*farmcore.RunFacts) {}, farmcore.BarNone},
 		{"AHubWithTheFarmOffStaysLocal", func(f *farmcore.RunFacts) { f.FarmEnabled, f.FarmAsked = false, true }, farmcore.BarFarmOff},
 		{"AHubWithNoChosenPeerStaysLocal", func(f *farmcore.RunFacts) { f.Peer = farmcore.PeerUnlisted }, farmcore.BarNoPeer},
-		{"AMachineWithNoListenAddressStaysLocal", func(f *farmcore.RunFacts) { f.ListenSet, f.FarmAsked = false, true }, farmcore.BarNoListen},
+		{"AnUnpairedHubStaysLocal", func(f *farmcore.RunFacts) { f.Paired, f.FarmAsked = false, true }, farmcore.BarUnpaired},
 		{"AScoperWhoseRowNamesNoFarmLanguageStaysLocal", func(f *farmcore.RunFacts) { f.FarmLanguage = false }, farmcore.BarNoFarmLanguage},
 		{"ACallWhoseHostIsLocalStaysLocal", func(f *farmcore.RunFacts) { f.HostLocal = true }, farmcore.BarHostLocal},
 		{"AnOverlayFlagStaysLocal", func(f *farmcore.RunFacts) { f.Overlay = true }, farmcore.BarOverlay},
@@ -46,7 +46,7 @@ func TestRunBar(t *testing.T) {
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			t.Parallel()
-			facts := farmcore.RunFacts{FarmEnabled: true, ListenSet: true, FarmLanguage: true, InHub: true, Invocations: 1}
+			facts := farmcore.RunFacts{FarmEnabled: true, Paired: true, FarmLanguage: true, InHub: true, Invocations: 1}
 			tt.change(&facts)
 
 			if got := farmcore.RunBar(facts); got != tt.want {

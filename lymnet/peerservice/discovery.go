@@ -15,6 +15,7 @@ import (
 	"sync/atomic"
 	"time"
 
+	"github.com/Knatte18/lymnet/farmwire"
 	"github.com/Knatte18/lymnet/lymrelease"
 	"github.com/Knatte18/lymnet/netdirs"
 	"github.com/Knatte18/lymnet/netlog"
@@ -80,6 +81,9 @@ type Discovery struct {
 	// Mail is the host's mail between the orchs of this machine and those of its peers, which the links carry.
 	// Nil carries none, and tells each peer so.
 	Mail MachineMail
+	// FarmServer is this machine's farm server, which takes the farm connections of its linked peers.
+	// Nil takes none, and tells each peer so.
+	FarmServer FarmEnd
 
 	// roundEnded, when set, is called once a round of dials has ended and the next one can start.
 	roundEnded func()
@@ -98,6 +102,20 @@ type Discovery struct {
 	linkWork sync.WaitGroup
 	// frames is read-locked while an exchange or a link is mid-frame, and locked to end every link between frames.
 	frames sync.RWMutex
+
+	// farmMu guards the fields below.
+	farmMu sync.Mutex
+	// farms are the farm connections this machine carries, and farmsOpening those it opens at a peer's request.
+	farms        map[farmKey]*farmConnection
+	farmsOpening map[farmKey]bool
+	// pairings are the pairings the linked peers sent, held in memory alone.
+	pairings map[farmKey]farmwire.Pairing
+	// farmTries paces the farm connections this machine's hubs need.
+	farmTries map[farmKey]*farmTry
+	farmWake  chan struct{}
+	// hubsHeld are this machine's hubs as the keeper last read them, and farmHubsRead says that reading still stands.
+	hubsHeld     []Hub
+	farmHubsRead bool
 }
 
 // Kick wakes the loop of Run for a pass that checks each open link and dials each peer of the current status at once.
@@ -172,6 +190,7 @@ var ErrNotJoined = errors.New("peerservice: this machine has not joined")
 // With HiddenSource it listens on WSLAddress alone and answers every connection, and dials as above.
 // A caller whose proven key the record does not hold is then learned by no connection it opens.
 // While the status feed is stale it dials no one and ends no link.
+// While a hub's listener takes farm connections, it keeps one for that hub to each linked peer that farms for it.
 // It returns an error at once when Status is nil.
 // With or without a tailnet, it listens on the link socket and serves there a peer admitted over SSH.
 // At each read it also opens a session to each peer with an SSH destination that no link is open to.
@@ -195,6 +214,9 @@ func (d *Discovery) Run(ctx context.Context) error {
 	if err != nil {
 		return err
 	}
+	d.rereadFarmHubs()
+	running.work.Add(1)
+	go running.keepFarms()
 	timer := after(wait)
 	for {
 		select {

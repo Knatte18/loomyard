@@ -15,9 +15,6 @@ const (
 	sendJoinCommand = "lym peer join --send"
 	// operatorRuns opens a way forward in which the operator runs a command.
 	operatorRuns = "; way forward: the operator, from a shell outside any lym session, runs "
-	// oneTailnetNeeded is why two machines linked over SSH alone pass no run, with its way forward.
-	oneTailnetNeeded = "runs need both machines on one tailnet; way forward: the operator joins both machines " +
-		"to one tailnet as untagged nodes, from a shell outside any lym session"
 )
 
 // unblockCommand returns the command that lifts a block of machine.
@@ -65,8 +62,6 @@ func linkBar(peer peerengine.Peer, meeting peerservice.Meeting, machine string) 
 	switch {
 	case !meeting.Linked && peer.SSHLink != (peerengine.SSHLink{}) && meeting.Cause != "":
 		return peer.Name + " is away: " + linkCause(peer, meeting.Cause, machine)
-	case peer.SSHOnly(), meeting.Linked && meeting.SSH:
-		return peer.Name + " is linked over SSH alone, and " + oneTailnetNeeded
 	case !meeting.Linked:
 		return peer.Name + " is away; way forward: see that its lym runs there"
 	}

@@ -75,6 +75,29 @@
 // The receiver installs it through lymrelease.Install, which verifies it, orders it and probes its lym.
 // Once it installed one, Run ends every link and returns ErrInstalled.
 //
+// # Farm connections
+//
+// The runs of a hub travel over a farm connection between the hub's farm listener and a peer's farm server.
+// The two peer services carry it over a connection of its own, beside the link.
+// Such a connection opens with the key proof of a link, and its verdict then names the hub instead of admitting a link.
+// Its bytes travel as frames of the encrypted connection, and neither service reads them.
+// Each service reaches its own end through a FarmEnd.
+// That is Hub.Listener on the hub's machine and Discovery.FarmServer on the other.
+//
+// The hub's machine keeps one farm connection per hub and peer while a link to the peer stands.
+// The hub must name the peer, hold a token and have a listener that answers, and the peer must farm for this machine.
+// It first hands the peer the hub's pairing over the link, which carries the hub's token.
+// The receiving side names the pairing's peer itself, by the key the link proved, and holds the pairing in memory alone.
+// It holds a bounded count per peer, and drops them all when the link to the peer ends.
+// Over the tailnet the hub's machine then dials the peer's discovery port.
+// Over SSH the side that holds the login opens a session through DialSSH, for the runs of either machine.
+// The hub's machine asks the peer over the link to open it when it holds no login itself.
+//
+// A connection that does not open or does not last is tried again after a wait that doubles to a ceiling.
+// A farm connection ends when the record no longer holds its peer under the key it proved.
+// One over the tailnet also ends when the status no longer admits its address.
+// A service that ends cuts the connections it carries, and the runs on them end with no result.
+//
 // # Mail
 //
 // A Discovery with Mail carries its host's letters between the orchs of two machines over each link.

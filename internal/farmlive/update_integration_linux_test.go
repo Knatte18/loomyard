@@ -7,8 +7,6 @@ import (
 	"context"
 	"crypto/ed25519"
 	"encoding/base64"
-	"encoding/hex"
-	"encoding/json"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -39,6 +37,8 @@ type updatingFarm struct {
 	stopListener func()
 	server       *exec.Cmd
 	installed    string
+	// testRoot is the server's test root, which every server of installed shares so each takes over the hubs' connections.
+	testRoot string
 }
 
 // releaseMachine returns a machine that signs releases and holds one with serial of the binary at path lym.
@@ -52,21 +52,29 @@ func releaseMachine(t *testing.T, lym string, serial uint64) lymrelease.Machine 
 	return machine
 }
 
-// startUpdatingFarm starts a listener and the farm server installed at installed, paired with it.
+// startUpdatingFarm starts a listener and the farm server installed at installed, connected to it.
 // The listener's farm server binary is callerBinary, of which its machine holds a release with serial.
-// The listener holds an address it can start on again.
 // The server's stderr is logged when the test fails.
 func startUpdatingFarm(t *testing.T, installed, callerBinary string, serial uint64) updatingFarm {
 	t.Helper()
-	opts, stop := farmkit.StartOnAddressFrom(t, addressBelowEphemeralPorts, farmkit.ShortPaths(t),
-		holding(releaseMachine(t, callerBinary, serial)))
+	opts, stop := farmkit.Listen(t, farmkit.ShortPaths(t), holding(releaseMachine(t, callerBinary, serial)))
 	return serveUpdatingFarm(t, opts, stop, installed)
 }
 
 // serveUpdatingFarm starts the farm server installed at installed with flags beside the kit's own.
-// The server is paired with the running listener of opts that stop ends.
+// The server is connected to the running listener of opts that stop ends.
 // The server's stderr is logged when the test fails.
 func serveUpdatingFarm(t *testing.T, opts farmlisten.Options, stop func(), installed string, flags ...string) updatingFarm {
+	t.Helper()
+	testRoot := farmkit.ShortDir(t)
+	server := startFarmServer(t, installed, testRoot, flags...)
+	carryHub(t, testRoot, "hub", opts.Paths)
+	return updatingFarm{listener: opts, stopListener: stop, server: server, installed: installed, testRoot: testRoot}
+}
+
+// startFarmServer starts the farm server installed at installed over testRoot, with flags beside the kit's own.
+// The server's stderr is logged when the test fails.
+func startFarmServer(t *testing.T, installed, testRoot string, flags ...string) *exec.Cmd {
 	t.Helper()
 	stderr := &bytes.Buffer{}
 	// Registered before the start, so it runs once the server has ended and nothing writes the buffer.
@@ -75,64 +83,35 @@ func serveUpdatingFarm(t *testing.T, opts farmlisten.Options, stop func(), insta
 			t.Logf("farm server stderr:\n%s", stderr)
 		}
 	})
-	argv := append(append([]string{installed, farmwire.FarmCommand, farmwire.ServeMode, "-test-root", farmkit.ShortDir(t)},
+	argv := append(append([]string{installed, farmwire.FarmCommand, farmwire.ServeMode, "-test-root", testRoot},
 		farmkit.ProbeFlagsWithPolicy(t, farmkit.PolicyFile(t, farmkit.PeerPolicy(1)))...), flags...)
-	server := lymbin.StartFarm(t, argv, farmkit.Pairing(t, farmkit.Token, filepath.Dir(installed), opts.Addr), stderr)
-	return updatingFarm{listener: opts, stopListener: stop, server: server, installed: installed}
+	return lymbin.StartFarm(t, argv, stderr)
 }
 
-// joinHub hands the server running in installed's directory a pairing of hub with a listener of its own.
+// joinHub connects the server of testRoot to a listener of its own as the hub named hub.
 // That listener's lym is machine's, and it holds machine's release, unless configure changes its options.
-// It returns that listener's files once the handing start exited.
+// It returns that listener's files.
 func joinHub(
-	t *testing.T, installed, hub string, machine lymrelease.Machine, configure ...func(*farmlisten.Options),
+	t *testing.T, testRoot, hub string, machine lymrelease.Machine, configure ...func(*farmlisten.Options),
 ) farmlisten.Paths {
 	t.Helper()
 	configure = append([]func(*farmlisten.Options){holding(machine)}, configure...)
-	opts, _ := farmkit.StartOnFreePort(t, farmkit.ShortPaths(t), configure...)
-	handPairing(t, installed, hub, opts.Addr)
+	opts, _ := farmkit.Listen(t, farmkit.ShortPaths(t), configure...)
+	carryHub(t, testRoot, hub, opts.Paths)
 	return opts.Paths
 }
 
-// handPairing hands the server running in installed's directory a pairing of hub with the listener at address.
-// It returns once the handing start exited.
-func handPairing(t *testing.T, installed, hub, address string) {
+// carryHub connects the server of testRoot to the listener of paths as the hub named hub, until the test ends.
+func carryHub(t *testing.T, testRoot, hub string, paths farmlisten.Paths) {
 	t.Helper()
-	pairing, err := json.Marshal(farmwire.Pairing{
-		Hub: hub, Token: hex.EncodeToString(farmkit.Token), SHA256: strings.Repeat("a", 64),
-		HandshakeVersion: farmwire.HandshakeVersion, InstallDir: filepath.Dir(installed), Candidates: []string{address},
-		Peer: farmkit.Peer, Origin: farmkit.Origin,
-	})
-	if err != nil {
-		t.Fatal(err)
-	}
-	var stderr bytes.Buffer
-	argv := append([]string{installed, farmwire.FarmCommand, farmwire.ServeMode, "-test-root", farmkit.ShortDir(t)}, farmkit.ProbeFlags(t)...)
-	if code := exitCode(t, lymbin.StartFarm(t, argv, pairing, &stderr)); code != 0 {
-		t.Fatalf("the handing start = exit %d, stderr %q; want exit 0", code, stderr.String())
-	}
+	pairing := farmkit.Pairing(farmkit.Token)
+	pairing.Hub = hub
+	farmkit.Carry(t, paths.Farms, lymbin.FarmServerAt(farmkit.StatusDir(testRoot)), pairing)
 }
 
 // running reports whether cmd's process still runs.
 func running(cmd *exec.Cmd) bool {
 	return syscall.Kill(cmd.Process.Pid, 0) == nil
-}
-
-// exitCode waits for cmd, bounded by sessionDeadline, and returns its exit code.
-func exitCode(t *testing.T, cmd *exec.Cmd) int {
-	t.Helper()
-	done := make(chan struct{})
-	go func() {
-		defer close(done)
-		_ = cmd.Wait()
-	}()
-	select {
-	case <-done:
-		return cmd.ProcessState.ExitCode()
-	case <-time.After(sessionDeadline):
-		t.Fatal("the farm server did not exit")
-		return -1
-	}
 }
 
 // farmOf returns a state check that holds once a farm of build is connected.
@@ -285,20 +264,18 @@ func TestAFarmSwapsOnlyToAVerifiedNewerReleaseAndCarriesItOn(t *testing.T) {
 		}
 	}
 
-	// The first listener restarts on its address below, so the address must stay free while it is down.
-	first, stopFirst := farmkit.StartOnAddressFrom(t, addressBelowEphemeralPorts, farmkit.ShortPaths(t),
-		holding(netkit.Machine(t, r0)))
+	first, stopFirst := farmkit.Listen(t, farmkit.ShortPaths(t), holding(netkit.Machine(t, r0)))
 	farm := serveUpdatingFarm(t, first, stopFirst, installed)
 	farmkit.WaitState(t, first.Paths, farmOf(r0Build, ""))
 	restartFirst := func(machine lymrelease.Machine) {
 		t.Helper()
 		stopFirst()
 		holding(machine)(&first)
-		stopFirst = farmkit.RestartListener(t, first)
+		stopFirst = farmkit.StartListener(t, first)
 	}
 
 	pinning := receives(signer, r0, "older")
-	joinHub(t, installed, "pinning", pinning)
+	joinHub(t, farm.testRoot, "pinning", pinning)
 	waitUntil(t, "the pin of the signer's key", farmDirs.PinDir(), func() bool { return pins(signer) })
 
 	signed0 := release(signer, 5, r0, commit)
@@ -328,7 +305,7 @@ func TestAFarmSwapsOnlyToAVerifiedNewerReleaseAndCarriesItOn(t *testing.T) {
 
 	receiver := receives(signer, r0, "receiver")
 	netkit.RecordPlugin(t, receiver.Home)
-	receiverPaths := joinHub(t, installed, "receiver", receiver)
+	receiverPaths := joinHub(t, farm.testRoot, "receiver", receiver)
 	installs(receiver, r1Build)
 	checkPlugin(receiver)
 	if got := storedSerial(t, receiver.Dirs.ReleaseDir(), signer); got != 10 {
@@ -339,7 +316,7 @@ func TestAFarmSwapsOnlyToAVerifiedNewerReleaseAndCarriesItOn(t *testing.T) {
 	netkit.RecordPlugin(t, matching.Home)
 	mustDo(t, os.MkdirAll(filepath.Dir(cached(matching)), 0o700))
 	mustDo(t, os.WriteFile(cached(matching), []byte("other content"), 0o600))
-	joinHub(t, installed, "matching", matching)
+	joinHub(t, farm.testRoot, "matching", matching)
 	// The release record is written after the plugin, and the lym needs no change.
 	waitUntil(t, "the install on the machine of the farm's build", matching.Dirs.ReleaseDir(), func() bool {
 		return storedSerial(t, matching.Dirs.ReleaseDir(), signer) == 10
@@ -347,7 +324,7 @@ func TestAFarmSwapsOnlyToAVerifiedNewerReleaseAndCarriesItOn(t *testing.T) {
 	checkPlugin(matching)
 
 	signedByStranger := release(stranger, 30, r1, commit)
-	strangerPaths := joinHub(t, installed, "stranger", signs(stranger, r1, signedByStranger))
+	strangerPaths := joinHub(t, farm.testRoot, "stranger", signs(stranger, r1, signedByStranger))
 	farmkit.WaitState(t, strangerPaths, func(s farmlisten.State) bool {
 		reason := s.DownReason(true)
 		return strings.Contains(reason, encodedKey(signer)) && strings.Contains(reason, encodedKey(stranger))
@@ -355,7 +332,7 @@ func TestAFarmSwapsOnlyToAVerifiedNewerReleaseAndCarriesItOn(t *testing.T) {
 
 	behind := receives(signer, r0, "")
 	netkit.Hold(t, behind, signed0, pluginTar)
-	behindPaths := joinHub(t, installed, "behind", behind)
+	behindPaths := joinHub(t, farm.testRoot, "behind", behind)
 	installs(behind, r1Build)
 	behindState := farmkit.WaitState(t, behindPaths, func(s farmlisten.State) bool { return len(s.Farms) == 1 })
 	if down := behindState.Farms[0].Down; strings.Contains(down, "release") {
@@ -363,7 +340,7 @@ func TestAFarmSwapsOnlyToAVerifiedNewerReleaseAndCarriesItOn(t *testing.T) {
 	}
 
 	other, _ := buildOf(t, r0, "no release")
-	bare := joinHub(t, installed, "bare", netkit.Machine(t, other),
+	bare := joinHub(t, farm.testRoot, "bare", netkit.Machine(t, other),
 		func(opts *farmlisten.Options) { opts.Release = nil })
 	farmkit.WaitState(t, bare, func(s farmlisten.State) bool { return len(s.Farms) == 1 && s.Farms[0].BuildDown != "" })
 	checkFarm(r1Build, signer, 10)
@@ -377,7 +354,7 @@ func TestAFarmSwapsOnlyToAVerifiedNewerReleaseAndCarriesItOn(t *testing.T) {
 		return strings.Contains(s.DownReason(true), "the farm refused lym build")
 	})
 	stopFirst()
-	stopFirst = farmkit.RestartListener(t, first)
+	stopFirst = farmkit.StartListener(t, first)
 	refused := farmkit.WaitState(t, first.Paths, func(s farmlisten.State) bool {
 		return len(s.Farms) == 1 && slices.Contains(s.Farms[0].ReleaseSerials, 20) && s.Farms[0].ReleaseDown != ""
 	})
@@ -395,16 +372,16 @@ func TestAFarmSwapsOnlyToAVerifiedNewerReleaseAndCarriesItOn(t *testing.T) {
 	// so the farm is seen between the repin and that key's release.
 	unreleased := netkit.Machine(t, r3)
 	netkit.OwnKey(t, unreleased, second)
-	secondListener, stopSecond := farmkit.StartOnAddressFrom(t, addressBelowEphemeralPorts, farmkit.ShortPaths(t),
+	secondListener, stopSecond := farmkit.Listen(t, farmkit.ShortPaths(t),
 		holding(unreleased), func(opts *farmlisten.Options) { mustDo(t, farmlisten.MarkRepin(opts.Paths)) })
-	handPairing(t, installed, "second", secondListener.Addr)
+	carryHub(t, farm.testRoot, "second", secondListener.Paths)
 	waitUntil(t, "the pin of the second key", farmDirs.PinDir(), func() bool { return pins(second) })
 	if got := storedSerial(t, storedDir, second); got != 0 {
 		t.Errorf("stored release serial after the repin = %d; want the old key's release dropped", got)
 	}
 	follower := receives(second, r0, "follower")
 	followerBuild := buildIDOf(t, follower.Lym)
-	followerPaths := joinHub(t, installed, "follower", follower)
+	followerPaths := joinHub(t, farm.testRoot, "follower", follower)
 	farmkit.WaitState(t, followerPaths, func(s farmlisten.State) bool { return len(s.Farms) == 1 })
 	if got := buildIDOf(t, follower.Lym); got != followerBuild || storedSerial(t, follower.Dirs.ReleaseDir(), second) != 0 {
 		t.Errorf("follower's lym build = %s; want nothing installed before the second key's release", got)
@@ -413,7 +390,7 @@ func TestAFarmSwapsOnlyToAVerifiedNewerReleaseAndCarriesItOn(t *testing.T) {
 	signed3 := release(second, 30, r3, commit)
 	stopSecond()
 	holding(signs(second, r3, signed3))(&secondListener)
-	stopSecond = farmkit.RestartListener(t, secondListener)
+	stopSecond = farmkit.StartListener(t, secondListener)
 	repinned := farmkit.WaitState(t, secondListener.Paths, farmHolding(r3Build, 30))
 	checkFarm(r3Build, second, 30)
 	if !pins(second) {
@@ -470,17 +447,17 @@ func TestAFarmSwapsOnlyToAVerifiedNewerReleaseAndCarriesItOn(t *testing.T) {
 	serveStarted := func() {
 		t.Helper()
 		started := farmkit.OutcomeOf(t, starts)
-		serveUpdatingFarm(t, secondListener, stopSecond, installed)
+		startFarmServer(t, installed, farm.testRoot)
 		close(started)
 	}
-	stopSecond = farmkit.RestartListener(t, secondListener)
+	stopSecond = farmkit.StartListener(t, secondListener)
 	keptDir := filepath.Join(deployDir, lymdirs.DeployKeptDirName)
 	waitUntil(t, "the keep of release 30", keptDir, func() bool { return storedSerial(t, keptDir, second) == 30 })
 
 	stuck := scriptRunner(t, "exec sleep 600")
 	stopSecond()
 	holding(signs(second, stuck, release(second, 40, stuck, commit)))(&secondListener)
-	stopSecond = farmkit.RestartListener(t, secondListener)
+	stopSecond = farmkit.StartListener(t, secondListener)
 	serveStarted()
 	serveStarted()
 	line := farmkit.OutcomeOf(t, reports)
@@ -503,7 +480,7 @@ func TestAFarmSwapsOnlyToAVerifiedNewerReleaseAndCarriesItOn(t *testing.T) {
 	netkit.Hold(t, mismatched, signed50, otherTar)
 	stopSecond()
 	holding(mismatched)(&secondListener)
-	stopSecond = farmkit.RestartListener(t, secondListener)
+	stopSecond = farmkit.StartListener(t, secondListener)
 	serveStarted()
 	serveStarted()
 	line = farmkit.OutcomeOf(t, reports)
@@ -521,7 +498,7 @@ func TestAFarmSwapsOnlyToAVerifiedNewerReleaseAndCarriesItOn(t *testing.T) {
 	stopSecond()
 	secondListener.Deploys[0].Dir = freshDir
 	holding(signs(second, lym60, release(second, 60, lym60, commit)))(&secondListener)
-	stopSecond = farmkit.RestartListener(t, secondListener)
+	stopSecond = farmkit.StartListener(t, secondListener)
 	freshKept := filepath.Join(freshDir, lymdirs.DeployKeptDirName)
 	waitUntil(t, "the keep of the farm's release 30", freshKept, func() bool { return storedSerial(t, freshKept, second) == 30 })
 	serveStarted()
@@ -541,10 +518,7 @@ func TestUpdate(t *testing.T) {
 		installed := lymbin.InstallFarm(t, bin)
 		own, _ := buildOf(t, bin, "")
 		dirty, dirtyBuild := buildOf(t, bin, "dirty")
-		// The first hub's listener restarts on its address below, so the address must stay free while it is down.
-		firstListener, stopFirst := farmkit.StartOnAddressFrom(t, addressBelowEphemeralPorts, farmkit.ShortPaths(t),
-			holding(releaseMachine(t, own, 1)))
-		first := serveUpdatingFarm(t, firstListener, stopFirst, installed)
+		first := startUpdatingFarm(t, installed, own, 1)
 		// The farm runs own's lym, so it stores the pushed release and connects again.
 		farmkit.WaitState(t, first.listener.Paths, farmHolding(built, 1))
 		active := leaseThrough(t, first.listener.Paths)
@@ -555,7 +529,7 @@ func TestUpdate(t *testing.T) {
 		waitUntil(t, "the marker "+marker, filepath.Dir(marker), func() bool { return exists(marker) })
 
 		dirtyMachine := releaseMachine(t, dirty, 2)
-		second := joinHub(t, installed, "two", dirtyMachine)
+		second := joinHub(t, first.testRoot, "two", dirtyMachine)
 
 		farmkit.WaitState(t, second, farmOf(built, "the farm takes this machine's release 2 once its active runs end"))
 		held := farmkit.WaitState(t, first.listener.Paths, func(s farmlisten.State) bool { return s.Queue != nil && s.Queue.Hold != "" })
@@ -583,7 +557,7 @@ func TestUpdate(t *testing.T) {
 		first.stopListener()
 		redeployed := first.listener
 		holding(dirtyMachine)(&redeployed)
-		farmkit.RestartListener(t, redeployed)
+		farmkit.StartListener(t, redeployed)
 		farmkit.WaitState(t, second, farmOf(dirtyBuild, ""))
 		farmkit.WaitState(t, redeployed.Paths, farmOf(dirtyBuild, ""))
 		if !running(first.server) {
@@ -671,9 +645,7 @@ func TestUpdate(t *testing.T) {
 		installed := lymbin.InstallFarm(t, bin)
 		own, _ := buildOf(t, bin, "")
 		failing, failingBuild := buildOf(t, bin, "fails its start")
-		// The listener restarts on its address below, so the address must stay free while it is down.
-		listener, stop := farmkit.StartOnAddressFrom(t, addressBelowEphemeralPorts, farmkit.ShortPaths(t),
-			holding(releaseMachine(t, failing, 2)))
+		listener, stop := farmkit.Listen(t, farmkit.ShortPaths(t), holding(releaseMachine(t, failing, 2)))
 		storeOnFarm(t, filepath.Dir(installed), installed, 1)
 		farm := serveUpdatingFarm(t, listener, stop, installed, "-test-fail-start", failingBuild)
 
@@ -700,7 +672,7 @@ func TestUpdate(t *testing.T) {
 		farm.stopListener()
 		opts := farm.listener
 		holding(releaseMachine(t, own, 1))(&opts)
-		farmkit.RestartListener(t, opts)
+		farmkit.StartListener(t, opts)
 		farmkit.WaitState(t, opts.Paths, farmOf(built, ""))
 		checkRuns(t, opts.Paths)
 	})
@@ -709,7 +681,7 @@ func TestUpdate(t *testing.T) {
 		t.Parallel()
 		installed := lymbin.InstallFarm(t, bin)
 		other, otherBuild := buildOf(t, bin, "other")
-		listener, stop := farmkit.StartOnFreePort(t, farmkit.ShortPaths(t),
+		listener, stop := farmkit.Listen(t, farmkit.ShortPaths(t),
 			func(opts *farmlisten.Options) { opts.FarmBinary = other })
 		farm := serveUpdatingFarm(t, listener, stop, installed)
 

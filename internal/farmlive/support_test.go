@@ -9,13 +9,10 @@ import (
 	"errors"
 	"fmt"
 	"io"
-	"net"
 	"os"
 	"path/filepath"
 	"slices"
-	"strconv"
 	"strings"
-	"sync"
 	"syscall"
 	"testing"
 	"time"
@@ -156,51 +153,13 @@ func storedSerial(t *testing.T, dir string, signer ed25519.PrivateKey) uint64 {
 	return manifest.Serial
 }
 
-// lowPortsHandedOut holds the ports addressBelowEphemeralPorts returned in this process, which it never returns again.
-var lowPortsHandedOut sync.Map
-
-// addressBelowEphemeralPorts returns a free loopback address whose port lies below the machine's ephemeral port range.
-// Neither an outgoing connection nor a bind to port 0 takes such a port,
-// so a listener stopped there can start there again.
-// The search starts at an offset taken from the process id, so test processes running at once probe apart,
-// and it skips every port it returned before, so the tests of one process never share one.
-func addressBelowEphemeralPorts(t testing.TB) string {
-	t.Helper()
-	const lowestUnprivileged = 1024
-	data, err := os.ReadFile("/proc/sys/net/ipv4/ip_local_port_range")
-	if err != nil {
-		t.Fatal(err)
-	}
-	firstEphemeral, err := strconv.Atoi(strings.Fields(string(data))[0])
-	if err != nil {
-		t.Fatal(err)
-	}
-	span := firstEphemeral - lowestUnprivileged
-	for i := range span {
-		port := lowestUnprivileged + (os.Getpid()+i)%span
-		if _, taken := lowPortsHandedOut.LoadOrStore(port, true); taken {
-			continue
-		}
-		listener, err := net.Listen("tcp", net.JoinHostPort("127.0.0.1", strconv.Itoa(port)))
-		if err != nil {
-			continue
-		}
-		address := listener.Addr().String()
-		listener.Close()
-		return address
-	}
-	t.Fatalf("no free loopback port below the ephemeral range, which starts at %d", firstEphemeral)
-	return ""
-}
-
 // checkRefused restarts the listener of opts, which stop ends, so the farm greets it anew.
 // It then checks that the farm names the release with serial as refused.
 // It returns the listener's state and the stop of the new listener.
-// The address of opts must lie where no other socket takes it while the listener is down.
 func checkRefused(t *testing.T, opts farmlisten.Options, stop func(), serial uint64) (farmlisten.State, func()) {
 	t.Helper()
 	stop()
-	restarted := farmkit.RestartListener(t, opts)
+	restarted := farmkit.StartListener(t, opts)
 	refused := fmt.Sprintf("refused release %d", serial)
 	record := farmkit.WaitState(t, opts.Paths, func(s farmlisten.State) bool {
 		return len(s.Farms) == 1 && slices.Contains(s.Farms[0].ReleaseSerials, serial) &&

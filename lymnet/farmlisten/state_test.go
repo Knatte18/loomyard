@@ -32,13 +32,8 @@ func TestDownReason(t *testing.T) {
 	}{
 		{"NotLive", farmlisten.State{Farms: connected, SocketCause: "no socket"}, false, "next `lym gate test` call"},
 		{"BindCause", farmlisten.State{BindCause: "cannot listen"}, false, "cannot listen"},
-		{"NoFarm", farmlisten.State{}, true, "no farm is connected; way forward: it connects once `lym gate farm start`"},
-		{"AnSSHForwardThatHoldsWithNoFarm", farmlisten.State{Forward: &farmlisten.ForwardState{Destination: "farm.lan", Up: true}}, true,
-			"no farm is connected; way forward: it connects once `lym gate farm start`"},
-		{"AnSSHForwardNotHeldYet", farmlisten.State{Forward: &farmlisten.ForwardState{Destination: "farm.lan"}}, true,
-			"the SSH session to farm.lan that carries the farm's connection holds no forward yet"},
-		{"AnSSHForwardWhoseSessionEnded", farmlisten.State{Forward: &farmlisten.ForwardState{Destination: "farm.lan", Cause: "the SSH session to farm.lan ended"}}, true,
-			"the SSH session to farm.lan ended"},
+		{"NoFarm", farmlisten.State{}, true, "no farm is connected; way forward: it connects through the peer services of the two machines, " +
+			"so `lym peer list` on this machine must show an open link to the farm machine, whose farm server `lym gate farm start`"},
 		{"Draining", farmlisten.State{Farms: connected, Draining: true, DrainCause: "a new binary"}, true,
 			"draining: a new binary; way forward: once it has ended, a later `lym gate test` call starts a new listener"},
 		{"SocketCause", farmlisten.State{Farms: connected, SocketCause: "no socket"}, true, "no socket"},

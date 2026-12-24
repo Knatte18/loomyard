@@ -116,7 +116,7 @@ func SizeRAMRoot(dirs Dirs, record Record, threads int) (RAMRootSize, error) {
 func SetRAMRoot(dirs Dirs, sizeMB int64) (Record, error) {
 	var result Record
 	err := records.UpdateJSON(dirs.RecordPath(), dirs.recordLockPath(), func(current Record, _ bool) (Record, error) {
-		next := dropFreedParks(dirs, current)
+		next := current
 		next.RAMRootMB = max(sizeMB, 0)
 		result = next
 		return next, nil

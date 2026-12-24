@@ -28,25 +28,15 @@ const FarmKeysMode = "keys"
 
 // The commands the farm entry serves, each the first word of the command a peer's session asks for.
 const (
-	// EntryForward holds the session open for a reverse forward, and takes no argument.
-	EntryForward = "forward"
-	// EntryPort prints the loopback port pinned for the hub whose origin follows it.
-	EntryPort = "port"
-	// EntryStart reads a hub's handoff on stdin and starts or reaches the peer's farm server.
+	// EntryStart starts the machine's farm server unless one runs, and takes no argument.
 	EntryStart = "start"
 	// EntryPackages prints which of the OS packages named after it the machine lacks.
 	EntryPackages = "packages"
 )
 
-// The commands the sender's forced command `lym peer link <peer>` serves, each the first word of the command asked for.
-const (
-	// LinkHubs prints the hubs of the sender that a peer may link to.
-	LinkHubs = "hubs"
-	// LinkHub takes the short name of one such hub, prints its pairing and relays the session to its listener.
-	LinkHub = "hub"
-	// LinkPeer relays the session to the running peer service, for a peer this machine admitted over SSH.
-	LinkPeer = "peer"
-)
+// LinkPeer is the command that the forced command `lym peer link <peer>` serves.
+// It relays the session to the running peer service, for a peer this machine admitted over SSH.
+const LinkPeer = "peer"
 
 // OriginalCommandEnv is the environment variable sshd sets to the command the client asked for.
 // A forced command runs in its place, and reads the asked command from here.

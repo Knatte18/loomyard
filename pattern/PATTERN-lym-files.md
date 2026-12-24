@@ -146,10 +146,8 @@ since a confined session is granted its worktree's `.lym`.
   The peer setup script's last step writes `netdirs.PeerSetupRecordName` into the root-owned `netdirs.FarmSetupRecordDir`,
   with the script's revision, the boot it ran in and its SSH port.
   The Windows host script records itself there as `netdirs.WindowsSetupRecordName`.
-  Its subdirectory `netdirs.PeerForwardsDirName` holds one claim lock and one record per forwarded peer port,
-  taken through the module's `filelock` and rewritten through its `records`.
 - The own-user farm server's directory `lymdirs.OwnFarmInstallDirName` holds its lock, pid file and logs.
-  It also holds the stored pairings with their tokens, and each peer's caches, which belong to that peer's subordinate id.
+  It also holds each peer's caches, which belong to that peer's subordinate id.
   Its toolchain parent is `lymdirs.OwnFarmToolchainDirName`.
   The server mounts both, in its own mount namespace, at the `/srv` paths `lymdirs` names beside them.
 - The own-user farm server's status directory `lymdirs.OwnFarmStatusDirName` holds the record of its runs for peers.

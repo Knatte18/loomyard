@@ -1,4 +1,4 @@
-// setuprecord.go reads the records the root steps leave and decides from them which parked ports a boot has freed.
+// setuprecord.go reads the records the root steps leave.
 
 package peerengine
 
@@ -9,7 +9,6 @@ import (
 	"io/fs"
 	"os"
 	"path/filepath"
-	"strings"
 
 	"github.com/Knatte18/lymnet/netdirs"
 )
@@ -23,18 +22,12 @@ const (
 	WindowsSetupRevision = 4
 	// statusFeedRevision is the Windows script revision at which the script first registers the status feed.
 	statusFeedRevision = 4
-	// KeysDropInRevision is the peer setup script revision at which the script first writes the keys-command drop-in.
-	// From it on, sshd no longer reads the key lines an earlier script wrote.
-	// A boot after that ends every connection of a revoked key.
-	KeysDropInRevision = 1
 )
 
 // SetupRecord is what one root step recorded of its last run.
 type SetupRecord struct {
 	// Revision is the revision of the script that ran.
 	Revision int `json:"revision"`
-	// Boot is the boot id of the boot the script ran in, empty when the script could not read it.
-	Boot string `json:"boot"`
 	// Port is the SSH port the script set.
 	Port string `json:"port"`
 	// RAMRootMB is the size in MB of the RAM root the Windows script mounted, 0 in the peer setup script's record.
@@ -93,60 +86,4 @@ func readSetupRecord(file string) (*SetupRecord, error) {
 		return nil, fmt.Errorf("parse setup record %s: %w", file, err)
 	}
 	return &record, nil
-}
-
-// readBoot returns the id of the current boot, and false when it is unknown.
-func readBoot(dirs Dirs) (string, bool) {
-	if dirs.BootIDFile == "" {
-		return "", false
-	}
-	content, err := os.ReadFile(dirs.BootIDFile)
-	if err != nil {
-		return "", false
-	}
-	boot := strings.TrimSpace(string(content))
-	return boot, boot != ""
-}
-
-// parkFreed reports whether a boot has freed the ports of a revoked entry.
-// The peer setup script must have reached KeysDropInRevision, so a boot ends every connection of the revoked key,
-// and the current boot must differ from the boot the script last ran in and from the boot the entry was made in.
-// An entry with no boot, which an earlier build wrote, needs only the first difference.
-func parkFreed(entry RevokedPeer, setup SetupRecords, boot string) bool {
-	if setup.Peer == nil || setup.Peer.Revision < KeysDropInRevision || boot == "" || boot == setup.Peer.Boot {
-		return false
-	}
-	return entry.Boot == "" || boot != entry.Boot
-}
-
-// dropFreedParks returns record without the revoked entries a boot has freed.
-// Unreadable setup records or an unknown boot free nothing.
-func dropFreedParks(dirs Dirs, record Record) Record {
-	if len(record.Revoked) == 0 {
-		return record
-	}
-	setup, err := ReadSetupRecords(dirs)
-	if err != nil {
-		return record
-	}
-	boot, _ := readBoot(dirs)
-	var kept []RevokedPeer
-	for _, entry := range record.Revoked {
-		if !parkFreed(entry, setup, boot) {
-			kept = append(kept, entry)
-		}
-	}
-	record.Revoked = kept
-	return record
-}
-
-// parkedWayForward returns the steps that free parked ports, as the refusal of a port that no longer fits words them.
-func parkedWayForward(setup SetupRecords) string {
-	if setup.Peer == nil || setup.Peer.Revision < KeysDropInRevision {
-		return "run `lym peer start` and the root step it prints, then reboot the farm machine, " +
-			"since only a boot after that root step frees a dropped peer's ports"
-	}
-	return "reboot the farm machine, or on the Windows host of a WSL farm run `wsl --shutdown` and then " +
-		"`schtasks /run /tn \"" + FarmLogonTask + "\"`, which starts the farm again, " +
-		"since only a boot frees a dropped peer's ports"
 }

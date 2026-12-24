@@ -13,8 +13,8 @@ const (
 	BarFarmOff
 	// BarNoPeer says the hub has no linked peer to send the run to.
 	BarNoPeer
-	// BarNoListen says this machine names no listen address.
-	BarNoListen
+	// BarUnpaired says the hub holds no farm token.
+	BarUnpaired
 	// BarNoFarmLanguage says the hub's scoper names no language the farm runs.
 	BarNoFarmLanguage
 	// BarHostLocal says the call's host is this machine.
@@ -52,8 +52,8 @@ type RunFacts struct {
 	FarmEnabled bool
 	// Peer says why the hub has no peer to send the run to, PeerChosen when it has one.
 	Peer PeerBar
-	// ListenSet says this machine names a listen address.
-	ListenSet bool
+	// Paired says the hub holds a farm token.
+	Paired bool
 	// FarmLanguage says the hub's scoper names a language the farm runs.
 	FarmLanguage bool
 	// HostLocal says the call's host, its own or its worktree's setting, is this machine.
@@ -104,8 +104,8 @@ func RunBar(facts RunFacts) Bar {
 		return BarFarmOff
 	case facts.Peer != PeerChosen:
 		return BarNoPeer
-	case !facts.ListenSet:
-		return BarNoListen
+	case !facts.Paired:
+		return BarUnpaired
 	case !facts.FarmLanguage:
 		return BarNoFarmLanguage
 	case facts.HostLocal:

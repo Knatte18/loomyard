@@ -5,7 +5,7 @@
 package netdirs
 
 // FarmDirName is the directory under the hub's board-level `.lym`, on the calling machine, for the hub's gate farm.
-// It holds the hub's farm token, the kept farm server binaries and the listener's state record, locks, log and socket.
+// It holds the hub's farm token and the listener's state record, locks, log and sockets.
 // It also keeps the dependencies fetched on this machine for its farm.
 const FarmDirName = "farm"
 
@@ -20,9 +20,17 @@ const FarmListenerLockName = "listener.lock"
 // FarmListenerLogName is the file under the farm directory, on the calling machine, that holds the farm listener's log.
 const FarmListenerLogName = "listener.log"
 
-// FarmListenerSocketName is the unix socket under the farm directory that the farm listener serves.
+// FarmListenerSocketName is the unix socket under the farm directory on which the farm listener takes gate calls.
 // It sits on the calling machine.
 const FarmListenerSocketName = "listener.sock"
+
+// FarmConnectionSocketName is the unix socket under the farm directory on which the farm listener takes farms.
+// It sits on the calling machine.
+const FarmConnectionSocketName = "farms.sock"
+
+// FarmServerSocketName is the unix socket in the farm status directory of either mode.
+// The farm server takes the farm connections of this machine's peer service on it.
+const FarmServerSocketName = "farm.sock"
 
 // FarmRepinMarkName is the mark in a hub's farm directory that a farm start asking for a new pin leaves.
 // The hub's listener reads it.
@@ -44,10 +52,6 @@ const FarmRAMRootDir = "/srv/lf"
 // It names each connected peer and each run the farm server runs for a peer, and the server rewrites it at every change.
 const FarmStatusRecordName = "peer-runs.json"
 
-// FarmHandoffSocketName is the unix socket under the farm's install directory.
-// A newly started farm server reaches the running one over it.
-const FarmHandoffSocketName = "handoff.sock"
-
 // FarmPreviousServerName is the file under the farm's install directory.
 // It keeps the farm server an update replaced.
 // A server whose swapped start fails its start probes puts it back.
@@ -67,17 +71,13 @@ const FarmUpdatePrefix = ".update-"
 // when it last put one in place, and each build it refused for good, with its cause, within a bound.
 const FarmUpdateRecordName = "update.json"
 
-// FarmPairingsDirName is the directory under the farm's install directory that holds one stored pairing per hub.
+// FarmPairingsDirName is the directory under the farm's install directory in which an earlier build stored pairings.
+// The farm server removes it at its start.
 const FarmPairingsDirName = "pairings"
 
-// FarmStartScriptPrefix opens the name of each hub's start log under the farm's install directory;
-// the hub's short name follows it.
-// The farm entry writes the log in the directory of the hub machine's peer name under the install directory.
-const FarmStartScriptPrefix = "start-"
-
-// FarmStartLogSuffix closes the name of a hub's start log.
-// The log holds the output of the farm server the entry starts for that hub.
-const FarmStartLogSuffix = ".log"
+// FarmStartLogName is the file that holds the output of the farm server a peer's login starts.
+// It lies in the directory of that peer's name under the farm's install directory.
+const FarmStartLogName = "start.log"
 
 // farmToolchainDirPrefix opens the name of a language's toolchain directory under FarmToolchainParent.
 const farmToolchainDirPrefix = "lymfarm-"
@@ -167,7 +167,7 @@ const FarmTreeListName = "held"
 const OwnFarmStatusDirName = "farm-own-user-status"
 
 // OwnFarmInstallDirName is the directory under the per-user lym state directory of a farm server in own-user mode.
-// It holds that server's lock, pid file, log and stored pairings, and each peer's caches.
+// It holds that server's lock, pid file and log, and each peer's caches.
 // A peer's caches belong to that peer's subordinate id, so only the server removes them.
 const OwnFarmInstallDirName = "farm-own-user"
 

@@ -154,16 +154,18 @@ An unbounded wait is a loop that lives as long as a run or a session and has no 
 - the farm connection's heartbeat and silence wait in `lymnet/farmwire/heartbeat.go`:
   it wakes once per heartbeat period, 5 seconds in production, while the connection lives;
   it spawns nothing,
-- the farm server's dial loop in `lymnet/farmserve/dial.go`:
-  while no candidate completes a handshake its wait runs from 1 second doubling to 30 seconds,
-  and at least 1 second separates a lost connection's dial from the redial after it,
+- the farm connection keeper in `lymnet/peerservice/farmkeep.go`:
+  a wake signal or the end of a wait wakes it,
+  each connection's wait goes from one second doubling to 30 seconds while none lasts,
+  a try over SSH spawns one ssh,
+  and with nothing to retry it has no timed wake,
+- the farm server's accept loop in `lymnet/farmserve/farmsocket.go`:
+  it blocks on accept with no timed wake, waits one second after a failed accept,
+  and spawns nothing,
 - the farm server's policy recheck in `lymnet/farmserve/connection.go`, one per held connection:
   it waits from five seconds, doubling to a minute while the refusal and the slots it reports are unchanged;
   a `lymnet/internal/watch` event on the policy file also wakes it, never within a second of its previous read,
   and it spawns nothing,
-- the policy recheck of a peer's held forward in `lymnet/farmserve/entry.go`:
-  it rereads the policy once a minute while the peer's ports there are unchanged, and ends once they change;
-  it spawns nothing,
 - the peer service's policy sync in `lymnet/farmserve/peerservice.go`:
   it syncs the policy from the peer record once a minute;
   a `lymnet/internal/watch` event on the record also wakes it, and no two syncs start within a second of each other;
@@ -185,20 +187,6 @@ An unbounded wait is a loop that lives as long as a run or a session and has no 
   a `lymnet/internal/watch` event on the gate config or the farm token file also wakes it,
   never within a second of the previous read;
   it spawns nothing,
-- the farm listener's SSH forward in `lymnet/farmlisten/forward.go`:
-  it starts the next SSH session a second after one whose forward held,
-  and from one second doubling to 30 seconds while no session's forward holds;
-  each round first asks the farm machine for its pinned port, a bounded login;
-  it gives up after a capped count of such sessions in a row, marking the forward given up,
-  and goes on at the 30-second ceiling wait; it does not wake while a session holds,
-- the farm server's handoff in `lymnet/farmserve/handoff.go`:
-  its accept loop blocks on accept with no timed wake and spawns nothing;
-  a handing start's wait for a draining server wakes from one second, doubling to eight seconds while that server drains,
-  and spawns nothing,
-- the own-user farm server's sender loops in `lymnet/farmserve/link.go`:
-  each loop asks its sender for the hubs once a minute, at least a second apart,
-  waits by the doubling backoff, from one second to 30 seconds, after a failed ask,
-  and spawns one ssh per ask,
 - the own-user farm server's read of the release its machine installed in `lymnet/farmserve/installedrelease.go`:
   it waits from five seconds, doubling to a minute while no other release is installed;
   a `lymnet/internal/watch` event on the release directory also wakes it, never within a second of that event,

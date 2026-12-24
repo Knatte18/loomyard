@@ -142,10 +142,15 @@ var (
 // startedFarm is a listener with an installed farm server connected to it.
 type startedFarm = farmkit.Farm[*exec.Cmd]
 
+// serverAt returns the end that hands farm connections to the server whose status directory is statusDir.
+func serverAt(statusDir string) farmkit.FarmEnd {
+	return FarmServer{StatusDirs: []string{statusDir}}
+}
+
 // startFarm starts a listener and an installed farm server of slots run slots.
 func startFarm(t *testing.T, slots int, configure ...func(*farmlisten.Options)) startedFarm {
 	t.Helper()
-	return farmkit.ConnectFarm(t, farmstart.Install(t), slots, farmstart.StartFarm, configure...)
+	return farmkit.ConnectFarm(t, farmstart.Install(t), slots, farmstart.StartFarm, serverAt, configure...)
 }
 
 // lose kills the farm server and waits until the listener has dropped it and its queue report.

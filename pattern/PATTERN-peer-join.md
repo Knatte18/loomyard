@@ -49,10 +49,11 @@ the session proves the same keys as any connection, and nothing is learned over 
 - The key line it writes is restricted to one forced command, which serves the session of a peer admitted over SSH
   through a socket only the operator's user reaches.
 - The peer service serves that socket only for a proven key of an entry admitted over SSH.
-- A machine linked over SSH alone runs no tier run and gets none.
+- Gate runs go either way between two machines linked over SSH alone, over sessions the machine with the login opens.
 
 Held by `TestPeerJoin` and `TestPeerVerbs` in `internal/peercli`,
-and by `TestJoinedMachinesLinkAndNoOtherDoes` in `lymnet/peerservice`.
+by `TestJoinedMachinesLinkAndNoOtherDoes` in `lymnet/peerservice`,
+and by `TestFarmConnectionsCrossBothWaysOverOneLogin` in `cmd/lym`.
 
 ## The operator's opt-in
 
@@ -84,7 +85,7 @@ Held by `TestPeerJoin` in `internal/peercli`.
 
 Rule: A peer's key reaches sshd on a farm-user machine only through `AuthorizedKeysCommand`, which a root-owned wrapper runs as the farm user for the farm user alone; the farm user's `authorized_keys` stays empty and root-owned. (test)
 
-Held by `TestAPeersLoginIsHeldToItsForcedCommandAndPorts` in `lymnet/farmserve`.
+Held by `TestAPeersLoginIsHeldToItsForcedCommand` in `lymnet/farmserve`.
 
 ## Root steps
 

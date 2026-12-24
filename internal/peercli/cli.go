@@ -75,7 +75,7 @@ type deps struct {
 	strandName func() string
 	// hubFarm returns the peer keys of the hub that holds cwd, and false when cwd lies in no hub.
 	hubFarm func(cwd string) (hubFarm, bool, error)
-	// liveHubs returns the live hubs of this machine with the gate config the link verb reads.
+	// liveHubs returns the live hubs of this machine with the gate config that decides where their runs may go.
 	liveHubs func() ([]linkedHub, error)
 	// localBeams returns the slugs of the beams of the hub with the given prime whose beam.gate_host is local.
 	// The empty slug stands for the hub's root.
@@ -339,10 +339,9 @@ different keys it pins none.
 --ssh links one more machine over the operator's own SSH login, with no shared
 tailnet. It opens one ssh session to the destination, which asks to confirm the
 host key and for any password, and runs lym peer admit there. The same yes
-records both machines, and an answer of no records nothing on either. The two
-then exchange releases and mail, and no tier run passes between them until they
-share a tailnet. The machine behind --ssh counts as found, so --farm-for and
---trust-orch may name it.
+records both machines, and an answer of no records nothing on either. Releases,
+mail and tier runs then pass both ways over sessions this machine opens. The
+machine behind --ssh counts as found, so --farm-for and --trust-orch may name it.
 
 The join shows the role, what it grants and what it drops, and asks for one yes
 at a terminal. It then does all lym peer start does and restarts a running peer
@@ -426,9 +425,7 @@ Example:
 		Long: `block drops machine's entry, removes its relay key line and keeps it out: no
 lease to or from it starts after, and a run already granted finishes. A machine
 with no entry is blocked by its name. --remove lifts the block, and the machine is
-learned anew; it refuses in a process whose environment names a lym strand. On a
-machine with the farm user, the dropped peer's ports stay parked until this
-machine's next boot after the drop-in's root step.
+learned anew; it refuses in a process whose environment names a lym strand.
 
 Example:
   lym peer block septim
@@ -531,15 +528,12 @@ Example:
 
 	link := &cobra.Command{
 		Use:         "link <machine>",
-		Short:       "serve a peer's session to this machine's hubs; sshd runs it, not an operator",
+		Short:       "relay an admitted peer's session to the peer service; sshd runs it, not an operator",
 		Annotations: map[string]string{clihelp.AudienceAnnotation: clihelp.AudienceInternal},
-		Long: `link is the forced command of an own-user runner's key on this machine. It reads
-the command the login asked for. hubs lists the hubs that are on and name the
-machine in gate.farm.peers. hub <shortname> prints that hub's pairing as one
-line and relays the session to the hub's farm listener. Those two need a machine
-joined with --send. peer relays the session of a machine admitted over SSH to
-the running peer service. It refuses outside a login and for a machine this
-machine is not linked with.
+		Long: `link is the forced command of the key of a machine admitted over SSH. The login
+asks for the command peer, and link relays the session to the running peer
+service. It refuses any other command, refuses outside a login, and refuses a
+machine this machine admitted no login of.
 
 Example:
   lym peer link septim`,

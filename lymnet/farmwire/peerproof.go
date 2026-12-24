@@ -51,6 +51,9 @@ type PeerProof struct {
 type PeerVerdict struct {
 	// Refusal says why the sender does not admit the receiver, and is empty when it does.
 	Refusal string `json:"refusal,omitempty"`
+	// Farm makes the connection a farm connection for the hub it names, and is nil on a link.
+	// An answering side that takes the farm connection repeats what the dialling side named.
+	Farm *PeerFarm `json:"farm,omitempty"`
 }
 
 // PeerHandshake is a connection between two peers after their hellos and before their proofs.

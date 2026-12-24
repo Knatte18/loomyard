@@ -79,7 +79,6 @@ func TestStartProbes(t *testing.T) {
 	tiercheck.Require(t, 1)
 	t.Parallel()
 	binary := farmstart.Install(t)
-	pairing := farmkit.Pairing(t, farmkit.Token, filepath.Dir(binary), farmkit.FreeAddress(t))
 	tests := []struct {
 		name string
 		// flags point the probes at the machine.
@@ -114,7 +113,7 @@ func TestStartProbes(t *testing.T) {
 			var probeOutput bytes.Buffer
 			// The shell sends the probe mode's standard output to its standard error, which the buffer takes.
 			probe := start(t,
-				append([]string{"bash", "-c", `exec "$@" >&2`, "bash", binary, farmwire.FarmCommand, farmwire.ProbeMode}, testFlags...), nil, &probeOutput)
+				append([]string{"bash", "-c", `exec "$@" >&2`, "bash", binary, farmwire.FarmCommand, farmwire.ProbeMode}, testFlags...), &probeOutput)
 			code := farmExit(t, probe)
 
 			if tt.wantCause == "" {
@@ -129,7 +128,7 @@ func TestStartProbes(t *testing.T) {
 				t.Errorf("lym farm --probe = exit %d, output %q; want exit 4 naming %q", code, probeOutput.String(), tt.wantCause)
 			}
 			var serveOutput bytes.Buffer
-			server := farmstart.StartFarm(t, append([]string{binary, farmwire.FarmCommand, farmwire.ServeMode}, testFlags...), pairing, &serveOutput)
+			server := farmstart.StartFarm(t, append([]string{binary, farmwire.FarmCommand, farmwire.ServeMode}, testFlags...), &serveOutput)
 			if code := farmExit(t, server); code != 4 || !strings.Contains(serveOutput.String(), tt.wantCause) {
 				t.Errorf("lym farm serve = exit %d, stderr %q; want exit 4 naming %q", code, serveOutput.String(), tt.wantCause)
 			}
@@ -147,7 +146,7 @@ func TestProbeSelfCheckThatFailsExitsFive(t *testing.T) {
 		append([]string{
 			"bash", "-c", `exec "$@" >&2`, "bash", binary, farmwire.FarmCommand, farmwire.ProbeMode,
 			"-test-root", t.TempDir(), "-test-self-check-mismatch",
-		}, farmkit.ProbeFlags(t)...), nil, &probeOutput)
+		}, farmkit.ProbeFlags(t)...), &probeOutput)
 	const wantLine = "the farm server binary failed its handshake self-check"
 	if code := farmExit(t, probe); code != 5 || !strings.Contains(probeOutput.String(), wantLine) {
 		t.Errorf("lym farm --probe -test-self-check-mismatch = exit %d, output %q; want exit 5 naming %q",

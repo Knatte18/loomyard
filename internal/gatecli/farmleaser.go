@@ -35,11 +35,11 @@ type farmView struct {
 	since time.Time
 }
 
-// errFarmExpected says no farm is connected but one is expected to dial the listener soon.
-var errFarmExpected = errors.New("a farm is expected to dial the listener soon")
+// errFarmExpected says no farm is connected but one is expected to connect to the listener soon.
+var errFarmExpected = errors.New("a farm is expected to connect to the listener soon")
 
 // errListenerPending says the hub's farm listener is draining or not running.
-// A farm of the hub dials again once the drain has ended and a new listener has started.
+// A farm of the hub connects again once the drain has ended and a new listener has started.
 var errListenerPending = errors.New("the farm listener is to be replaced by a new one")
 
 // listenerLeaser is the farmLeaser of the farm listener of the hub of location.
@@ -49,7 +49,7 @@ type listenerLeaser struct {
 	peer string
 	// chosen says peer is the hub's chosen peer, whose server a gate call starts over SSH.
 	chosen bool
-	// asksForFarm says the call expects the farm, so it also waits for the dial awaitedDial names.
+	// asksForFarm says the call expects the farm, so it also waits for the farm awaitedFarm names.
 	asksForFarm bool
 	// deployLock is the lock a deploy here holds while it installs and signs, empty when the call could not name it.
 	deployLock string
@@ -65,8 +65,8 @@ type listenerLeaser struct {
 // A record that dates no cause dates it from the connection.
 // A farm whose last queue report names a refusal is a *farmRefusal naming that refusal and when it was first reported.
 // A call with this machine as a candidate then places its run here at once, unless its host is farm-first.
-// With no farm connected, an error wrapping errFarmExpected says a farm is expected to dial the listener soon:
-// the farm lost less than farmlisten.RedialGrace ago, or, for a call that expects the farm, the one awaitedDial names.
+// With no farm connected, an error wrapping errFarmExpected says one is expected to connect to the listener soon:
+// the farm lost less than farmlisten.RedialGrace ago, or, for a call that expects the farm, the one awaitedFarm names.
 // A listener that is draining gives an error wrapping errListenerPending.
 // So does one that is not running with no bind failure recorded.
 func (l listenerLeaser) Farm() (farmView, error) {
@@ -90,14 +90,14 @@ func (l listenerLeaser) Farm() (farmView, error) {
 			record.Lost.Machine, record.Lost.At.Format(time.RFC3339), errFarmExpected)
 	case len(record.Farms) == 0:
 		if l.asksForFarm {
-			if awaited := awaitedDial(paths, record, now, l.chosen); awaited != "" {
+			if awaited := awaitedFarm(paths, record, now, l.chosen); awaited != "" {
 				return farmView{}, fmt.Errorf("%s: %w", awaited, errFarmExpected)
 			}
 		}
 		return farmView{}, errors.New("no farm is connected to the farm listener")
 	case record.Farms[0].Peer == "" && l.peer != "":
 		return farmView{}, fmt.Errorf("the farm connected on %s names no peer, as one of an earlier build does; "+
-			"way forward: it takes runs once it runs this hub's build, which happens when %s, and a start hands it its name, which `lym gate farm start` does",
+			"way forward: it takes runs once it runs this hub's build, which happens when %s",
 			record.Farms[0].Machine, farmlisten.LymWaysForward)
 	case record.Farms[0].Peer != l.peer:
 		machine := record.Farms[0].Machine
@@ -127,19 +127,19 @@ func (l listenerLeaser) Farm() (farmView, error) {
 	return view, nil
 }
 
-// awaitedDial returns why a farm is expected to dial the listener of paths soon, or "" when none is.
+// awaitedFarm returns why a farm is expected to connect to the listener of paths soon, or "" when none is.
 // record is that listener's state.
-// A listener that has held no farm since it started less than farmlisten.FirstDialGrace before now awaits its first dial:
-// a farm server whose earlier listener ended, as a replaced lym binary ends it, dials the new one.
+// A listener that has held no farm since it started less than farmlisten.FirstDialGrace before now awaits its first one:
+// a farm whose earlier listener ended, as a replaced lym binary ends it, connects to the new one.
 // A start of the farm's server over SSH less than the start retry span before now awaits the server it started.
 // That counts only when chosen says the peer is the one whose server a call starts.
-// That server dials once its start probe passes, and a start that failed leaves the wait to run out.
-func awaitedDial(paths farmlisten.Paths, record farmlisten.State, now time.Time, chosen bool) string {
+// That server takes a connection once its start probe passes, and a start that failed leaves the wait to run out.
+func awaitedFarm(paths farmlisten.Paths, record farmlisten.State, now time.Time, chosen bool) string {
 	if record.AwaitsFirstDial(now) {
-		return fmt.Sprintf("the farm listener started at %s, and no farm has dialled it yet", record.Started.Format(time.RFC3339))
+		return fmt.Sprintf("the farm listener started at %s, and no farm has connected to it yet", record.Started.Format(time.RFC3339))
 	}
 	if started := lastFarmStart(paths); chosen && now.Sub(started) < farmcore.StartRetry {
-		return fmt.Sprintf("a start of the farm's server over SSH began at %s, and no farm has dialled since", started.Format(time.RFC3339))
+		return fmt.Sprintf("a start of the farm's server over SSH began at %s, and no farm has connected since", started.Format(time.RFC3339))
 	}
 	return ""
 }

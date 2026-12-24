@@ -92,14 +92,16 @@ func TestUnitStartsChooseTheUnitOrTheDirectStart(t *testing.T) {
 	refusal := errors.New("the machine fails a start probe")
 
 	// counts is how often each seam ran.
-	type counts struct{ probes, serverSpawns, serviceSpawns int }
+	type counts struct{ probes, probesAheadOfUnit, serverSpawns, serviceSpawns int }
 	tests := []struct {
 		name        string
 		peerService bool
 		unit        string
-		noBus       bool
-		notBooted   bool
-		pidFile     bool
+		// kept says the server's unit file is the one this lym writes, and no file of it is kept otherwise.
+		kept      bool
+		noBus     bool
+		notBooted bool
+		pidFile   bool
 		// commandLine is what the pid file's process was started with; nil reads this test process's own.
 		commandLine []string
 		lockHeld    bool
@@ -119,7 +121,10 @@ func TestUnitStartsChooseTheUnitOrTheDirectStart(t *testing.T) {
 			name: "PidFileNamingAnotherProgram", unit: "enabled-inactive", pidFile: true,
 			wantCounts: counts{probes: 1}, wantStart: serverStarted,
 		},
-		{name: "LoadedServerUnit", unit: "enabled-inactive", wantCounts: counts{probes: 1}, wantStart: serverStarted},
+		{
+			name: "LoadedServerUnitThatLimitsSwap", unit: "enabled-inactive", kept: true,
+			wantCounts: counts{probes: 1, probesAheadOfUnit: 1}, wantStart: serverStarted,
+		},
 		{
 			name: "FailingProbe", unit: "enabled-inactive", probeErr: refusal,
 			wantErr: refusal, wantCounts: counts{probes: 1},
@@ -149,6 +154,11 @@ func TestUnitStartsChooseTheUnitOrTheDirectStart(t *testing.T) {
 			}
 			units := recordedUnits(t, systemd)
 			units.Booted = func() bool { return !tt.notBooted }
+			if tt.kept {
+				if _, err := units.Keep(context.Background(), farmserve.OwnUserServerUnit("/opt/lym", nil)); err != nil {
+					t.Fatal(err)
+				}
+			}
 			state := t.TempDir()
 			if tt.pidFile {
 				installDir := filepath.Join(state, netdirs.OwnFarmInstallDirName)
@@ -174,8 +184,11 @@ func TestUnitStartsChooseTheUnitOrTheDirectStart(t *testing.T) {
 			var ran counts
 			starts := farmserve.UnitStarts{
 				Units: units, Lym: "/opt/lym", StateDir: state,
-				Probe: func(string) error {
+				Probe: func(_ string, flags ...string) error {
 					ran.probes++
+					if slices.Contains(flags, farmserve.AheadOfUnitFlag) {
+						ran.probesAheadOfUnit++
+					}
 					return tt.probeErr
 				},
 				SpawnOwnUser: func(string, string) (bool, error) {

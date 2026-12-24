@@ -53,7 +53,7 @@ func farmBar(cfg gateslot.Config, run tierRun, e *execution) (cause string, prin
 	}
 	bar := farmcore.RunBar(farmcore.RunFacts{
 		FarmEnabled:                 cfg.Farm.Enabled,
-		ListenSet:                   cfg.Farm.Listen != "",
+		Paired:                      e.paired,
 		FarmLanguage:                farmLanguage(cfg) != "",
 		HostLocal:                   e.placeOn == beamsetting.GateHostLocal,
 		Overlay:                     slices.ContainsFunc(e.request.args, func(arg string) bool { return testFlagName(arg) == "overlay" }),
@@ -85,8 +85,8 @@ func farmBar(cfg gateslot.Config, run tierRun, e *execution) (cause string, prin
 		return keyName(gateslot.FarmEnabledKey) + " is false", false
 	case farmcore.BarNoPeer:
 		return peerCause(e.peer, cfg), false
-	case farmcore.BarNoListen:
-		return keyName(gateslot.FarmListenKey) + " is empty", false
+	case farmcore.BarUnpaired:
+		return "the hub holds no farm token, which `lym gate farm pair` makes", false
 	case farmcore.BarNoFarmLanguage:
 		return fmt.Sprintf("the %s scoper names no farm language, so its tier runs stay on this machine", cfg.Scoper), false
 	case farmcore.BarHostLocal:

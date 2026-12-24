@@ -1,4 +1,4 @@
-// run_test.go covers the listener's bind, lock, proof check and the farms it records, with farm ends in the test.
+// run_test.go covers the listener's farm socket, lock, proof check and the farms it records, with farm ends in the test.
 
 package farmlisten_test
 
@@ -12,7 +12,6 @@ import (
 	"os"
 	"path/filepath"
 	"runtime"
-	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -24,48 +23,41 @@ import (
 	"github.com/Knatte18/lymnet/testkit/tiercheck"
 )
 
-// connectFarm dials address as a farm of machine, says Hello and returns the connection and the frame it reads back.
-func connectFarm(t *testing.T, address, machine string, slots int) (*farmwire.Conn, farmwire.Frame) {
+// connectFarm greets the listener on socket as a farm of machine with slots run slots.
+func connectFarm(t *testing.T, socket farmlisten.FarmSocket, machine string, slots int) *farmwire.Conn {
 	t.Helper()
-	return connectFarmHolding(t, address, machine, slots, nil)
+	return connectFarmHolding(t, socket, machine, slots, nil)
 }
 
-// connectFarmHolding dials address as a farm of machine, whose peer name is machine.
+// connectFarmHolding greets the listener on socket as a farm of machine, whose peer name is machine.
 // Its Hello reports holding toolchains.
-// It returns the connection and the frame it reads back.
-func connectFarmHolding(t *testing.T, address, machine string, slots int, toolchains []farmwire.Toolchain) (*farmwire.Conn, farmwire.Frame) {
+func connectFarmHolding(
+	t *testing.T, socket farmlisten.FarmSocket, machine string, slots int, toolchains []farmwire.Toolchain,
+) *farmwire.Conn {
 	t.Helper()
-	raw, err := net.Dial("tcp", address)
-	if err != nil {
-		t.Fatal(err)
-	}
-	conn, err := farmwire.Handshake(context.Background(), raw, farmwire.RoleFarm, farmToken, rand.Reader, farmwire.DefaultTiming())
-	if err != nil {
-		t.Fatal(err)
-	}
-	t.Cleanup(func() { conn.Close() })
-	hello, err := json.Marshal(farmwire.Hello{BuildID: "build-1", Protocol: farmwire.ProtocolVersion, Slots: slots, Machine: machine, PeerName: machine, Threads: 16, Toolchains: toolchains})
-	if err != nil {
-		t.Fatal(err)
-	}
-	if err := conn.Send(farmwire.Frame{Type: farmwire.FrameHello, Body: hello}); err != nil {
-		t.Fatal(err)
-	}
-	frame, err := farmkit.Receive(t, conn)
-	if err != nil {
-		t.Fatal(err)
-	}
-	return conn, frame
+	return greetAs(t, socket, farmwire.Hello{
+		BuildID: "build-1", Protocol: farmwire.ProtocolVersion, Slots: slots, Machine: machine, PeerName: machine,
+		Threads: 16, Toolchains: toolchains,
+	})
 }
 
-// listening starts a listener of its own and returns its address and files.
-func listening(t *testing.T) (string, farmlisten.Paths) {
+// listening starts a listener of its own and returns its files.
+func listening(t *testing.T) farmlisten.Paths {
 	t.Helper()
-	paths := farmlisten.NewPaths(t.TempDir())
-	opts, _ := startOnFreePort(t, paths, func(opts *farmlisten.Options) {
-		opts.Candidates = func() []string { return []string{"10.0.0.1:7"} }
-	})
-	return opts.Addr, paths
+	paths := farmkit.ShortPaths(t)
+	listen(t, paths)
+	return paths
+}
+
+// farmSocketEnd connects to the farm socket of paths with no handshake.
+func farmSocketEnd(t *testing.T, paths farmlisten.Paths) net.Conn {
+	t.Helper()
+	raw, err := paths.Farms.ConnectFarm(context.Background(), farmwire.Pairing{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { raw.Close() })
+	return raw
 }
 
 // serveRuns answers each lease request the listener relays over conn with a grant.
@@ -124,13 +116,10 @@ func TestRunToolchainAdmission(t *testing.T) {
 		t.Run(tt.name, func(t *testing.T) {
 			t.Parallel()
 			paths := farmkit.ShortPaths(t)
-			opts, _ := startOnFreePort(t, paths, func(opts *farmlisten.Options) {
-				opts.Candidates = func() []string { return []string{"10.0.0.1:7"} }
-				opts.Toolchain = provisioned
-			})
-			conn, _ := connectFarmHolding(t, opts.Addr, "septim", 1, []farmwire.Toolchain{provisioned, held})
+			listen(t, paths, func(opts *farmlisten.Options) { opts.Toolchain = provisioned })
+			conn := connectFarmHolding(t, paths.Farms, "septim", 1, []farmwire.Toolchain{provisioned, held})
 			requests := serveRuns(conn)
-			// The listener holds the farm only after it has answered the Hello, so a lease asked at once may find none.
+			// The listener holds the farm only after it has read the Hello, so a lease asked at once may find none.
 			waitState(t, paths, func(s farmlisten.State) bool { return len(s.Farms) == 1 })
 			granted := outcomeOf(t, askLease(context.Background(), paths.Socket))
 			if granted.Err != nil {
@@ -162,22 +151,21 @@ func TestRun(t *testing.T) {
 	tiercheck.Require(t, 0)
 	t.Parallel()
 
-	t.Run("AHeldAddressIsRecordedWithTheWayForward", func(t *testing.T) {
+	t.Run("AFarmSocketThatCannotBeListenedOnIsRecordedWithTheWayForward", func(t *testing.T) {
 		t.Parallel()
-		holder, err := net.Listen("tcp", "127.0.0.1:0")
-		if err != nil {
+		paths := farmkit.ShortPaths(t)
+		// A directory that holds something cannot be removed, so it keeps the socket's path taken.
+		if err := os.MkdirAll(filepath.Join(string(paths.Farms), "taken"), 0o700); err != nil {
 			t.Fatal(err)
 		}
-		t.Cleanup(func() { holder.Close() })
-		paths := farmlisten.NewPaths(t.TempDir())
 
-		err = farmlisten.Run(context.Background(), listenerOptions(holder.Addr().String(), paths))
+		err := farmlisten.Run(context.Background(), listenerOptions(paths))
 
 		record, found, readErr := farmlisten.ReadState(paths)
 		if readErr != nil || !found || err == nil || err.Error() != record.BindCause {
 			t.Fatalf("Run() error = %v, state = %+v, %v, %v; want the error recorded as the cause", err, record, found, readErr)
 		}
-		for _, want := range []string{holder.Addr().String(), "`lym gate farm pair`", "gate.farm.listen"} {
+		for _, want := range []string{string(paths.Farms), "way forward: "} {
 			if !strings.Contains(record.BindCause, want) {
 				t.Errorf("BindCause = %q; want it to name %q", record.BindCause, want)
 			}
@@ -196,7 +184,7 @@ func TestRun(t *testing.T) {
 		}
 		t.Cleanup(func() { held.Release() })
 
-		err = farmlisten.Run(context.Background(), listenerOptions(freeAddress(t), paths))
+		err = farmlisten.Run(context.Background(), listenerOptions(paths))
 
 		if !errors.Is(err, farmlisten.ErrRunning) {
 			t.Errorf("Run() error = %v; want ErrRunning", err)
@@ -205,12 +193,8 @@ func TestRun(t *testing.T) {
 
 	t.Run("APeerThatFailsTheProofIsClosed", func(t *testing.T) {
 		t.Parallel()
-		address, paths := listening(t)
-		raw, err := net.Dial("tcp", address)
-		if err != nil {
-			t.Fatal(err)
-		}
-		t.Cleanup(func() { raw.Close() })
+		paths := listening(t)
+		raw := farmSocketEnd(t, paths)
 		if err := raw.SetDeadline(time.Now().Add(time.Minute)); err != nil {
 			t.Fatal(err)
 		}
@@ -234,12 +218,8 @@ func TestRun(t *testing.T) {
 
 	t.Run("AFirstFrameThatIsNotHelloIsClosed", func(t *testing.T) {
 		t.Parallel()
-		address, paths := listening(t)
-		raw, err := net.Dial("tcp", address)
-		if err != nil {
-			t.Fatal(err)
-		}
-		conn, err := farmwire.Handshake(context.Background(), raw, farmwire.RoleFarm, farmToken, rand.Reader, farmwire.DefaultTiming())
+		paths := listening(t)
+		conn, err := farmwire.Handshake(context.Background(), farmSocketEnd(t, paths), farmwire.RoleFarm, farmToken, rand.Reader, farmwire.DefaultTiming())
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -250,7 +230,7 @@ func TestRun(t *testing.T) {
 			t.Fatal(err)
 		}
 
-		if err := conn.Send(farmwire.Frame{Type: farmwire.FrameCandidates, Body: body}); err != nil {
+		if err := conn.Send(farmwire.Frame{Type: farmwire.FrameProvisionState, Body: body}); err != nil {
 			t.Fatal(err)
 		}
 
@@ -267,7 +247,7 @@ func TestRun(t *testing.T) {
 		if runtime.GOOS == "windows" {
 			t.Skip("Windows keeps no owner-only mode bits")
 		}
-		_, paths := listening(t)
+		paths := listening(t)
 
 		info, err := os.Stat(paths.State)
 
@@ -276,61 +256,17 @@ func TestRun(t *testing.T) {
 		}
 	})
 
-	binaries := t.TempDir()
-	kept := strings.Repeat("ab", 32)
-	if err := os.WriteFile(filepath.Join(binaries, kept), []byte("kept binary"), 0o600); err != nil {
-		t.Fatal(err)
-	}
-	for _, tt := range []struct {
-		name    string
-		request string
-		want    string
-	}{
-		{"AKeptDigestIsAnsweredWithItsBinary", farmwire.BootstrapRequest + kept + "\n", "kept binary"},
-		{"AnotherDigestGetsNoAnswer", farmwire.BootstrapRequest + strings.Repeat("cd", 32) + "\n", ""},
-		{"ADigestThatIsNoHexGetsNoAnswer", farmwire.BootstrapRequest + "../" + kept[3:] + "\n", ""},
-		{"ADigestLineWithNoNewlineGetsNoAnswer", farmwire.BootstrapRequest + kept + "x", ""},
-	} {
-		t.Run(tt.name, func(t *testing.T) {
-			t.Parallel()
-			opts, _ := startOnFreePort(t, farmlisten.NewPaths(t.TempDir()), func(opts *farmlisten.Options) {
-				opts.Binaries = binaries
-			})
-			raw, err := net.Dial("tcp", opts.Addr)
-			if err != nil {
-				t.Fatal(err)
-			}
-			t.Cleanup(func() { raw.Close() })
-			if err := raw.SetDeadline(time.Now().Add(time.Minute)); err != nil {
-				t.Fatal(err)
-			}
-
-			if _, err := io.WriteString(raw, tt.request); err != nil {
-				t.Fatal(err)
-			}
-
-			if got, err := io.ReadAll(raw); err != nil || string(got) != tt.want {
-				t.Errorf("answer to %q = %q, %v; want %q and the connection closed", tt.request, got, err, tt.want)
-			}
-		})
-	}
-
-	t.Run("AFarmIsRecordedSentTheCandidatesAndRecordedLostWhenItLeaves", func(t *testing.T) {
+	t.Run("AFarmIsRecordedAndRecordedLostWhenItLeaves", func(t *testing.T) {
 		t.Parallel()
-		address, paths := listening(t)
+		paths := listening(t)
 
-		conn, frame := connectFarm(t, address, "septim", 3)
+		conn := connectFarm(t, paths.Farms, "septim", 3)
 
-		var candidates farmwire.Candidates
-		if err := json.Unmarshal(frame.Body, &candidates); err != nil || frame.Type != farmwire.FrameCandidates ||
-			!slices.Equal(candidates.Addresses, []string{"10.0.0.1:7"}) {
-			t.Errorf("first frame = %d %s, %v; want the candidates", frame.Type, frame.Body, err)
-		}
 		record := waitState(t, paths, func(s farmlisten.State) bool { return len(s.Farms) == 1 })
 		farm := record.Farms[0]
-		if record.PID != os.Getpid() || record.Address != address || farm.Machine != "septim" || farm.Slots != 3 || farm.Threads != 16 ||
+		if record.PID != os.Getpid() || farm.Machine != "septim" || farm.Slots != 3 || farm.Threads != 16 ||
 			farm.BuildID != "build-1" || farm.Protocol != farmwire.ProtocolVersion || farm.Since.IsZero() || record.Lost != nil {
-			t.Errorf("state = %+v; want this process, the address as given, the farm's Hello and no farm lost", record)
+			t.Errorf("state = %+v; want this process, the farm's Hello and no farm lost", record)
 		}
 
 		conn.Close()
@@ -342,19 +278,16 @@ func TestRun(t *testing.T) {
 			t.Errorf("Redialing(%s after the loss) = true; want false once the grace has passed", farmlisten.RedialGrace)
 		}
 
-		connectFarm(t, address, "septim", 3)
+		connectFarm(t, paths.Farms, "septim", 3)
 		waitState(t, paths, func(s farmlisten.State) bool { return len(s.Farms) == 1 && s.Lost == nil })
 	})
 
 	t.Run("TheFarmsOfTwoPeersAreHeldApart", func(t *testing.T) {
 		t.Parallel()
 		paths := farmkit.ShortPaths(t)
-		opts, _ := startOnFreePort(t, paths, func(opts *farmlisten.Options) {
-			opts.Peers = []string{"septim", "skyrim"}
-			opts.Candidates = func() []string { return []string{"10.0.0.1:7"} }
-		})
-		first, _ := connectFarm(t, opts.Addr, "septim", 1)
-		second, _ := connectFarm(t, opts.Addr, "skyrim", 1)
+		listen(t, paths, func(opts *farmlisten.Options) { opts.Peers = []string{"septim", "skyrim"} })
+		first := connectFarm(t, paths.Farms, "septim", 1)
+		second := connectFarm(t, paths.Farms, "skyrim", 1)
 		serveRuns(second)
 		waitState(t, paths, func(s farmlisten.State) bool { return len(s.Farms) == 1 && len(s.For("skyrim").Farms) == 1 })
 

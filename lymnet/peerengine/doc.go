@@ -6,14 +6,13 @@
 // The record lives in one machine-wide file under the per-user lym state directory.
 // The caller hands that directory in.
 // Per peer it holds what the peer says of itself and the name of this machine's key for that peer.
-// It also holds the hubs this machine accepts from the peer, with a loopback port pinned for each.
+// It also holds the hubs this machine accepts from the peer.
 // It holds the peer's tailnet node, whether its key is proven, its role halves and whether it blocks this machine.
 // It holds the machine's pool of run slots, which every peer's runs share and SetSlots changes alone.
 // It also holds the serving mode.
 // It also holds the language rows kept off this machine, whose gates never run here for its own hubs or its peers'.
 // SetKeptOff keeps a row off or lets it run again, and the policy carries the same rows.
 // It also holds the size the operator set for the farm's RAM root, which SetRAMRoot sets or drops.
-// Ports are pinned from one range, lowest free first, distinct across every peer.
 //
 // The record also holds whether the operator joined the machine, and the role the join gave it.
 // The machine's own half is that its hubs may send tier runs, that it runs them for every sender, and its pool.
@@ -26,7 +25,7 @@
 // A record that has not joined loses its peers, their keys and their relay key lines at its first join.
 // Farms and FarmsFor read whom the machine runs tier runs for, and FarmForCommand names the join that adds a sender.
 //
-// Three verbs drop peers, and each parks a farm-user machine's ports, rewrites the policy and removes relay key lines.
+// Three verbs drop peers, and each rewrites the policy and removes relay key lines.
 // Leave clears the join, the roles and every peer.
 // BlockPeer drops one entry and records the machine as blocked, which UnblockPeer lifts, and ForgetPeer records nothing.
 // None removes a key of this machine, so a machine that comes back proves the key the other side still records.
@@ -50,7 +49,6 @@
 // AdmitPeer records such a peer as proven at once, with its SSHLink: the destination this machine logs in to,
 // or that the peer logs in to this machine. Admitting says what AdmitPeer would leave without storing it.
 // The host key the operator confirmed lies at HostKeyPath, which a rename moves and a drop removes.
-// A peer with such a link and no tailnet node is linked over SSH alone, which SSHOnly reports.
 //
 // What a machine says of itself on a link is an Offer.
 // It holds the machine's name, its public key for that peer and its SSH destination.
@@ -63,7 +61,7 @@
 // The login user is the farm user on a farm-user machine.
 // Elsewhere it is the operator's user, named only while an sshd answers on the recorded port.
 // It holds no secret.
-// RecordPeerWord records it, each named hub with its OS packages and a pinned port.
+// RecordPeerWord records it, each named hub with its OS packages.
 // It grants no role of this machine, which the join alone does.
 //
 // A key that DiscoveryKey made is marked until a connection proves it.
@@ -109,10 +107,6 @@
 // For a farm it also holds that the script set one up, and the size of the RAM root it mounted.
 // FeedsStatus reports whether that record is of a script that registers the status feed.
 // PeerSetupRevision and WindowsSetupRevision name the revisions, which rise only when a script itself changes.
-// A dropped peer's connection may still listen on its ports, so they stay parked in the record's revoked entries.
-// An entry is freed once the record's revision is KeysDropInRevision or later,
-// and the current boot differs from both the entry's boot and the boot the script ran in.
-// A peer that names fewer hubs has the dropped hubs' ports parked the same way.
 //
 // Start is a machine's start step.
 // On a first run, one whose record holds no mode, it records the serving mode.
@@ -145,15 +139,9 @@
 // SSHCommand builds every sender's login to a peer.
 // It offers this machine's key for that peer alone and asks for those words.
 //
-// An own-user runner's key on a sender runs `lym peer link <peer>`, which serves LinkHubs and LinkHub.
-// A peer admitted over SSH runs the same command, which also serves LinkPeer for it.
-// The commands and ConnectionEnv, which only a login sets, are declared here.
+// The key of a peer admitted over SSH runs `lym peer link <peer>`, which serves LinkPeer.
+// The command and ConnectionEnv, which only a login sets, are declared here.
 // SyncLinkLine keeps that key's line in the operator's own authorized keys file matching the record.
-// There is one line for each admitted peer.
-// There is also one for each own-user peer that farms for this machine while it joined to send.
+// Each admitted peer has one line there.
 // It works under a lock of its own beside the record, and leaves every other line of the file as it is.
-//
-// Hubs of one machine that name one origin share the port a peer pins for it.
-// ClaimForward takes this machine's one claim on that port.
-// The claim is a lock file with a record of the hub that holds it, under a directory of the peers directory.
 package peerengine

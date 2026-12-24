@@ -364,7 +364,6 @@ func TestPeerJoin(t *testing.T) {
 		}},
 		{"a record of an earlier build loses its peers, their keys and key lines", true, func(t *testing.T, neve *harness) {
 			neve.linkSeptim(t)
-			port := neve.record(t).Peers[0].Hubs[0].Port
 			// The earlier build wrote the key line of a peer on a machine that had not joined.
 			earlier := foreignKeyLine + "ssh-ed25519 AAAAseptim lym-peer-septim\n"
 			if err := os.WriteFile(neve.dirs.AuthorizedKeys, []byte(earlier), 0o600); err != nil {
@@ -377,8 +376,8 @@ func TestPeerJoin(t *testing.T) {
 				t.Fatalf("join = exit %d, %+v, asked %q; want 0 and septim shown and dropped", code, got, neve.asked)
 			}
 			record := neve.record(t)
-			if len(record.Peers) != 0 || len(record.Revoked) != 1 || cmp.Diff([]int{port}, record.Revoked[0].Ports) != "" {
-				t.Errorf("record = %+v; want no peer and port %d parked", record, port)
+			if len(record.Peers) != 0 {
+				t.Errorf("record = %+v; want no peer", record)
 			}
 			if _, err := os.Stat(neve.dirs.KeyPath("septim")); !errors.Is(err, fs.ErrNotExist) {
 				t.Errorf("Stat(septim's key) = %v; want it gone", err)

@@ -128,11 +128,11 @@ const PackageCPUFactorKey = "package_cpu_factor"
 type FarmConfig struct {
 	// Enabled lets the hub send tier runs to a farm.
 	Enabled bool `yaml:"enabled"`
-	// Listen is this machine's farm listener address as host:port, empty when none is paired.
+	// Listen is the value of gate.farm.listen, which decides nothing.
 	Listen string `yaml:"listen"`
 	// SSH is the SSH destination this machine starts the farm's server at, empty when none is set.
 	SSH string `yaml:"ssh"`
-	// Transport is how a farm reaches this machine's listener: FarmTransportDirect or FarmTransportSSH.
+	// Transport is FarmTransportDirect or FarmTransportSSH, and decides nothing.
 	Transport string `yaml:"transport"`
 	// Packages are the OS packages a tier run of the hub needs on the farm.
 	// The farm machine installs them in its distribution.
@@ -148,20 +148,11 @@ type FarmConfig struct {
 	Peers []string `yaml:"peers"`
 }
 
-// The values of gate.farm.transport.
+// The values gate.farm.transport takes.
 const (
-	// FarmTransportDirect has the farm dial the listener's address, which takes an inbound connection on its port.
 	FarmTransportDirect = "direct"
-	// FarmTransportSSH has the listener keep an SSH session to the farm machine.
-	// The session's reverse forward carries the farm's connection from a port on the farm machine's loopback.
-	// It serves a machine that takes no inbound connection but reaches the farm machine over SSH.
-	FarmTransportSSH = "ssh"
+	FarmTransportSSH    = "ssh"
 )
-
-// OverSSH reports whether the farm reaches this machine's listener through an SSH session this machine keeps.
-func (f FarmConfig) OverSSH() bool {
-	return f.Transport == FarmTransportSSH
-}
 
 // farmFile is the gate.yaml farm mapping as it is spelled, before validation.
 // A gate.farm.tier_parallel entry is a node, decoded per farm machine, because a scalar --set writes a count as a string.
@@ -589,7 +580,7 @@ func decodeConfig(data []byte, machineLayerApplies bool, languages langtable.Tab
 		return Config{}, err
 	}
 	if file.Farm.Transport != FarmTransportDirect && file.Farm.Transport != FarmTransportSSH {
-		return Config{}, fmt.Errorf("config key %q: %q; want %s, where the farm dials this machine's listener, or %s, where the listener reaches the farm machine over SSH",
+		return Config{}, fmt.Errorf("config key %q: %q; want %s or %s, which both leave the way of a farm run to the peer services",
 			keyName(FarmTransportKey), file.Farm.Transport, FarmTransportDirect, FarmTransportSSH)
 	}
 	for i, name := range file.Farm.Toolchains {
@@ -703,7 +694,7 @@ func decodeFarmTierParallel(entries map[string]yaml.Node, tiers map[string]Tier,
 }
 
 // checkFarmListen refuses a non-empty listener address that is no host:port with a port from 1 to 65535.
-// The way forward is to unset it, since writing a fresh address loads the same config and meets the same refusal.
+// The way forward is to unset it.
 func checkFarmListen(listen string) error {
 	if listen == "" {
 		return nil
@@ -713,7 +704,7 @@ func checkFarmListen(listen string) error {
 			return nil
 		}
 	}
-	return guidedError{fmt.Errorf("config key %q: %q; want host:port with a port from 1 to 65535; unset it with \"lym config gate --layer machine --unset %s\" from the prime, after which \"lym gate farm pair\" writes a fresh address%s", keyName(FarmListenKey), listen, FarmListenKey, roleClause)}
+	return guidedError{fmt.Errorf("config key %q: %q; want host:port with a port from 1 to 65535; unset it with \"lym config gate --layer machine --unset %s\" from the prime, since no farm needs it%s", keyName(FarmListenKey), listen, FarmListenKey, roleClause)}
 }
 
 // CheckFarmSSH refuses an SSH destination that ssh would read as an option or that holds a space or control character.

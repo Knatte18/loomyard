@@ -99,7 +99,7 @@ func Start(dirs Dirs, request StartRequest) (StartResult, error) {
 	var result StartResult
 	var record Record
 	err := records.UpdateJSON(dirs.RecordPath(), dirs.recordLockPath(), func(current Record, _ bool) (Record, error) {
-		next := dropFreedParks(dirs, current)
+		next := current
 		// Such a distribution serves as neither kind of user.
 		unserving := request.WSL && !request.FarmUser && next.Mode == ""
 		result.Exception = unserving && !next.Joined

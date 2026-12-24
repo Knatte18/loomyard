@@ -53,15 +53,11 @@ func machineUnder(t *testing.T, base, name string) peerengine.Dirs {
 		State:          state,
 		PolicyFile:     filepath.Join(root, "policy", netdirs.FarmPolicyFileName),
 		SetupRecordDir: filepath.Join(root, "setup"),
-		BootIDFile:     filepath.Join(root, "boot_id"),
 	}
 	for _, dir := range []string{dirs.Release.Credential, filepath.Dir(dirs.PolicyFile), filepath.Dir(dirs.RecordPath())} {
 		if err := os.MkdirAll(dir, 0o700); err != nil {
 			t.Fatal(err)
 		}
-	}
-	if err := os.WriteFile(dirs.BootIDFile, []byte("boot-1\n"), 0o644); err != nil {
-		t.Fatal(err)
 	}
 	if err := lymrelease.StoreKey(dirs.Release, netkit.Signer(trustedSeed)); err != nil {
 		t.Fatal(err)

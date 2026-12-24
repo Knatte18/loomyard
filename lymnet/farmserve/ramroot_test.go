@@ -54,7 +54,7 @@ func TestPruneRemovesThePeersThePolicyNoLongerCovers(t *testing.T) {
 		wantKept   bool
 	}{
 		{"AWrittenPolicy", func(t *testing.T) string { return farmkit.PolicyFile(t, kitPolicy(1, farmkit.Origin)) }, false},
-		// A policy that is not there says nothing of any peer, so every peer's pairings and caches stay.
+		// A policy that is not there says nothing of any peer, so every peer's caches stay.
 		{"NoPolicy", func(t *testing.T) string { return filepath.Join(t.TempDir(), "missing") }, true},
 	}
 	for _, tt := range tests {
@@ -62,11 +62,8 @@ func TestPruneRemovesThePeersThePolicyNoLongerCovers(t *testing.T) {
 			t.Parallel()
 			root := &ramRoot{dir: t.TempDir()}
 			opts := Options{InstallDir: t.TempDir(), PolicyFile: tt.policyFile(t)}
-			dirsOf := func(peer string) []string {
-				return []string{filepath.Join(pairingsDir(opts.InstallDir), peer), root.peerAt(peer).dir}
-			}
-			revoked := dirsOf("revoked")
-			for _, dir := range append(dirsOf(farmkit.Peer), revoked...) {
+			covered, revoked := root.peerAt(farmkit.Peer).dir, root.peerAt("revoked").dir
+			for _, dir := range []string{covered, revoked} {
 				mustDo(t, os.MkdirAll(filepath.Join(dir, "m@v1.0.0"), 0o700))
 				// Go extracts a module read-only.
 				mustDo(t, os.Chmod(filepath.Join(dir, "m@v1.0.0"), 0o500))
@@ -74,15 +71,11 @@ func TestPruneRemovesThePeersThePolicyNoLongerCovers(t *testing.T) {
 
 			pruneRevokedPeers(opts, root)
 
-			for _, dir := range dirsOf(farmkit.Peer) {
-				if _, err := os.Stat(dir); err != nil {
-					t.Errorf("stat of the covered peer's %s = %v; want it kept", dir, err)
-				}
+			if _, err := os.Stat(covered); err != nil {
+				t.Errorf("stat of the covered peer's %s = %v; want it kept", covered, err)
 			}
-			for _, dir := range revoked {
-				if _, err := os.Stat(dir); (err == nil) != tt.wantKept {
-					t.Errorf("stat of the revoked peer's %s = %v; want it kept: %v", dir, err, tt.wantKept)
-				}
+			if _, err := os.Stat(revoked); (err == nil) != tt.wantKept {
+				t.Errorf("stat of the revoked peer's %s = %v; want it kept: %v", revoked, err, tt.wantKept)
 			}
 		})
 	}

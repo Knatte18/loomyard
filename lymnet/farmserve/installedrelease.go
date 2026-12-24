@@ -107,11 +107,11 @@ func (u *updater) installedBuild() (string, bool) {
 
 // takeInstalled restarts the server as the machine's installed lym, of build, once its runs have ended.
 // New grants wait meanwhile, as for a release a caller pushes.
-// It reports false, and takes nothing, while another update is taken or the server drains.
+// It reports false, and takes nothing, while another update is taken.
 func (u *updater) takeInstalled(build string) bool {
 	u.mu.Lock()
 	defer u.mu.Unlock()
-	if u.pending != nil || u.sched.draining() {
+	if u.pending != nil {
 		return false
 	}
 	p := &incomingUpdate{build: build, installed: true, arrived: true, whole: make(chan struct{}), over: make(chan struct{})}

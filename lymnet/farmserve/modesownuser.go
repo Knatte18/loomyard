@@ -7,12 +7,10 @@ import (
 	"errors"
 	"fmt"
 	"os"
-	"os/exec"
 	"os/signal"
 	"os/user"
 	"path/filepath"
 	"slices"
-	"strconv"
 	"syscall"
 
 	"github.com/Knatte18/lymnet/farmwire"
@@ -121,7 +119,7 @@ func ownUserOptions(host Host, opts Options) (Options, error) {
 	if err := MountOwnUser(dirs.State, ramRootMB); err != nil {
 		return opts, err
 	}
-	own := OwnUser{Release: machine, Homes: homes, IDs: ids, Senders: ownUserSenders(dirs, account.HomeDir)}
+	own := OwnUser{Release: machine, Homes: homes, IDs: ids}
 	opts = opts.AsOwnUser(own, dirs.RecordPath())
 	opts.SizeRAMRoot = sizeRAMRoot
 	opts.StatusDir = filepath.Join(dirs.State, netdirs.OwnFarmStatusDirName)
@@ -140,44 +138,6 @@ func ownUserRAMRootSize(dirs peerengine.Dirs, threads int) func() (int64, error)
 		}
 		size, err := peerengine.SizeRAMRoot(dirs, record, threads)
 		return size.MB, err
-	}
-}
-
-// ownUserSenders returns the reader of the senders an own-user server logs in to:
-// the peers of the record at dirs that the machine's farm role covers and that have a destination and no SSH link alone.
-// A login names the operator's ssh config in home, or none when home holds no such file.
-// The server's user namespace shows the files of /etc/ssh/ssh_config.d as owned by no known user, which ssh refuses,
-// and a named config leaves the system's out.
-func ownUserSenders(dirs peerengine.Dirs, home string) func() ([]Sender, error) {
-	return func() ([]Sender, error) {
-		record, err := peerengine.ReadRecord(dirs)
-		if err != nil {
-			return nil, err
-		}
-		config := "none"
-		userConfig := filepath.Join(home, ".ssh", "config")
-		if _, err := os.Stat(userConfig); err == nil {
-			config = userConfig
-		}
-		options := []string{
-			"-F", config,
-			"-o", "ServerAliveInterval=" + strconv.Itoa(peerengine.SSHAliveSeconds),
-			"-o", "ServerAliveCountMax=" + strconv.Itoa(peerengine.SSHAliveCount),
-		}
-		senders := make([]Sender, 0, len(record.Peers))
-		for _, peer := range record.Peers {
-			if !record.FarmsFor(peer.Name) || peer.SSHOnly() || peer.SSH == "" {
-				continue
-			}
-			key := dirs.KeyPath(peer.Name)
-			senders = append(senders, Sender{
-				Name: peer.Name, Destination: peer.SSH,
-				Command: func(ctx context.Context, words ...string) *exec.Cmd {
-					return peerengine.SSHCommand(ctx, key, peer.SSH, options, words...)
-				},
-			})
-		}
-		return senders, nil
 	}
 }
 

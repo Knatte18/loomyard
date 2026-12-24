@@ -29,19 +29,19 @@ import (
 // restartScript starts the server twice over one RAM root and kills each before the next.
 // It prints the root's mounts and entries after each start.
 // One shell starts them both, so they share the namespace that holds the mount.
-// Its arguments past the sixth are the flags of the servers' start probes.
+// Its arguments past the fifth are the flags of the servers' start probes.
 const restartScript = `
 set -eu
 exec 1>&2
-server=$1 testroot=$2 pairing=$3 pidfile=$4 leftover=$5 cache=$6
-shift 6
+server=$1 testroot=$2 pidfile=$3 leftover=$4 cache=$5
+shift 5
 probes=("$@")
 ramroot=$testroot/ram
 log=$testroot/server.log
 trap 'kill -9 $(jobs -p) 2>/dev/null || true' EXIT
 
 start() {
-	"$server" ` + farmwire.FarmCommand + ` ` + farmwire.ServeMode + ` -test-root "$testroot" "${probes[@]}" <"$pairing" 2>"$log" &
+	"$server" ` + farmwire.FarmCommand + ` ` + farmwire.ServeMode + ` -test-root "$testroot" "${probes[@]}" 2>"$log" &
 	pid=$!
 	tries=0
 	# A killed server's pid file stays behind, so only the new pid says the new server is up.
@@ -79,26 +79,18 @@ func TestServerReusesItsRAMRoot(t *testing.T) {
 	t.Parallel()
 	server := farmstart.Install(t)
 	// The mount table names resolved paths, which the script compares against.
-	testRoot, err := filepath.EvalSymlinks(t.TempDir())
+	testRoot, err := filepath.EvalSymlinks(farmkit.ShortDir(t))
 	if err != nil {
-		t.Fatal(err)
-	}
-	pairing, err := io.ReadAll(pairingJSON(t, "hub", tokenOne, farmwire.HandshakeVersion, "127.0.0.1:1"))
-	if err != nil {
-		t.Fatal(err)
-	}
-	pairingPath := filepath.Join(testRoot, "pairing.json")
-	if err := os.WriteFile(pairingPath, pairing, 0o600); err != nil {
 		t.Fatal(err)
 	}
 	const leftover = "ab12"
 	var output bytes.Buffer
 
 	shell := farmstart.StartFarm(t, append([]string{
-		"bash", "-c", restartScript, "bash", server, testRoot, pairingPath,
+		"bash", "-c", restartScript, "bash", server, testRoot,
 		filepath.Join(filepath.Dir(server), netdirs.FarmServerPidName), leftover,
 		filepath.Join(netdirs.FarmPeersDirName, farmkit.Peer, netdirs.FarmGoCacheDirName),
-	}, farmkit.ProbeFlags(t)...), nil, &output)
+	}, farmkit.ProbeFlags(t)...), &output)
 
 	if err := shell.Wait(); err != nil {
 		t.Fatalf("restart script: %v\n%s", err, output.String())
@@ -131,10 +123,10 @@ func TestServerLogsToItsRAMRoot(t *testing.T) {
 	t.Parallel()
 	var standardError bytes.Buffer
 	farm := farmkit.ConnectFarm(t, farmstart.Install(t), 1,
-		func(tb testing.TB, argv []string, stdin []byte, stderr io.Writer) *exec.Cmd {
+		func(tb testing.TB, argv []string, stderr io.Writer) *exec.Cmd {
 			withInfo := append([]string{"env", "LYM_LOG_LEVEL=info"}, argv...)
-			return farmstart.StartFarm(tb, withInfo, stdin, io.MultiWriter(stderr, &standardError))
-		})
+			return farmstart.StartFarm(tb, withInfo, io.MultiWriter(stderr, &standardError))
+		}, serverAt)
 	ctx, cancel := context.WithTimeout(context.Background(), time.Minute)
 	defer cancel()
 	lease, err := farmlisten.RequestFarmLease(ctx, farm.Paths.Socket, farmwire.LeaseRequest{Slots: 1, Tier: "tier1"})
@@ -153,7 +145,7 @@ func TestServerLogsToItsRAMRoot(t *testing.T) {
 		t.Fatalf("Run() = %v, %v; want a result", ok, err)
 	}
 
-	statusDir := filepath.Join(farm.TestRoot, "status")
+	statusDir := farmkit.StatusDir(farm.TestRoot)
 	t.Run("TheStatusRecordShowsTheRunHereAndIsMaskedFromIt", func(t *testing.T) {
 		for deadline := time.Now().Add(time.Minute); ; time.Sleep(10 * time.Millisecond) {
 			status, err := ReadPeerStatus(statusDir)
@@ -202,9 +194,9 @@ func TestServerLogsToItsRAMRoot(t *testing.T) {
 func connectWithFlags(t *testing.T, slots int, flags ...string) farmkit.Farm[*exec.Cmd] {
 	t.Helper()
 	return farmkit.ConnectFarm(t, farmstart.Install(t), slots,
-		func(tb testing.TB, argv []string, stdin []byte, stderr io.Writer) *exec.Cmd {
-			return farmstart.StartFarm(tb, append(argv, flags...), stdin, stderr)
-		})
+		func(tb testing.TB, argv []string, stderr io.Writer) *exec.Cmd {
+			return farmstart.StartFarm(tb, append(argv, flags...), stderr)
+		}, serverAt)
 }
 
 // awaitPath waits until a file is at path.

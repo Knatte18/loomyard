@@ -10,6 +10,7 @@ import (
 	"io/fs"
 	"os"
 	"path/filepath"
+	"slices"
 	"strconv"
 	"strings"
 
@@ -28,6 +29,11 @@ const noSessionAnswer = "is not logged in or lingering"
 // ErrNoUserBus says systemctl could not reach the bus of the user's systemd manager, so no unit can be used.
 var ErrNoUserBus = errors.New("farmserve: the user's systemd manager is not reachable")
 
+// noSwapSetting is the unit setting that keeps the memory of a service's processes out of swap.
+// That covers the tmpfs files they write.
+// A user manager that holds no memory controller ignores it.
+const noSwapSetting = "MemorySwapMax=0"
+
 // Unit is a systemd user unit: its file's name and text.
 type Unit struct {
 	Name string
@@ -39,6 +45,8 @@ type UnitState struct {
 	Loaded  bool
 	Enabled bool
 	Active  bool
+	// NeedDaemonReload says the unit's file changed since systemd loaded it.
+	NeedDaemonReload bool
 }
 
 // UserUnits reaches the systemd manager of the operator's user.
@@ -87,7 +95,7 @@ func PeerServiceUnit(lym string, env []string) Unit {
 	return Unit{
 		Name: netdirs.PeerServiceUnitName,
 		Text: unitText("lym peer service", lym, []string{farmwire.FarmCommand, peerServiceMode}, env,
-			"always", strconv.Itoa(RunningExit)),
+			"Restart=always", "RestartPreventExitStatus="+strconv.Itoa(RunningExit)),
 	}
 }
 
@@ -95,18 +103,19 @@ func PeerServiceUnit(lym string, env []string) Unit {
 // The server gets env in its environment.
 // env holds NAME=value entries, for what the user's systemd manager does not inherit from the operator's shell.
 // It restarts a server that failed, except where another one runs or the machine fails a start probe.
+// It keeps the server, its runs and the files they write in memory out of swap.
 func OwnUserServerUnit(lym string, env []string) Unit {
 	return Unit{
 		Name: netdirs.OwnFarmServerUnitName,
 		Text: unitText("lym farm server", lym, OwnUserServeArgs(), env,
-			"on-failure", strconv.Itoa(RunningExit)+" "+strconv.Itoa(farmwire.ProbeMachineExit)),
+			"Restart=on-failure", "RestartPreventExitStatus="+strconv.Itoa(RunningExit)+" "+strconv.Itoa(farmwire.ProbeMachineExit),
+			noSwapSetting),
 	}
 }
 
 // unitText returns the text of a unit that runs program with args from the user's login on.
-// env holds its NAME=value entries.
-// restart is its Restart= value, and finalExits the exit statuses that are never restarted.
-func unitText(description, program string, args, env []string, restart, finalExits string) string {
+// env holds its NAME=value entries, and settings the further lines of its service section.
+func unitText(description, program string, args, env []string, settings ...string) string {
 	var environment strings.Builder
 	for _, entry := range env {
 		environment.WriteString("Environment=" + unitQuote(entry) + "\n")
@@ -114,7 +123,7 @@ func unitText(description, program string, args, env []string, restart, finalExi
 	return "[Unit]\nDescription=" + description + "\n\n" +
 		"[Service]\n" + environment.String() +
 		"ExecStart=" + unitQuote(program) + " " + strings.Join(args, " ") + "\n" +
-		"Restart=" + restart + "\nRestartPreventExitStatus=" + finalExits + "\n\n" +
+		strings.Join(settings, "\n") + "\n\n" +
 		"[Install]\nWantedBy=default.target\n"
 }
 
@@ -123,7 +132,7 @@ func unitQuote(word string) string {
 	return `"` + strings.NewReplacer(`\`, `\\`, `"`, `\"`, `%`, `%%`).Replace(word) + `"`
 }
 
-// Keep writes unit's file when it is missing or differs, and enables the unit when it is not enabled.
+// Keep writes unit's file when it is missing or differs, has systemd load what it has not, and enables the unit.
 // It reports whether it changed anything.
 func (u UserUnits) Keep(ctx context.Context, unit Unit) (bool, error) {
 	changed := false
@@ -148,6 +157,13 @@ func (u UserUnits) Keep(ctx context.Context, unit Unit) (bool, error) {
 	if err != nil {
 		return changed, err
 	}
+	// An earlier reload may have failed after the file was written.
+	if state.NeedDaemonReload {
+		if _, err := u.systemctl(ctx, "daemon-reload"); err != nil {
+			return changed, err
+		}
+		changed = true
+	}
 	if state.Enabled {
 		return changed, nil
 	}
@@ -157,9 +173,16 @@ func (u UserUnits) Keep(ctx context.Context, unit Unit) (bool, error) {
 	return true, nil
 }
 
+// limitsSwap reports whether the kept file of the unit name sets noSwapSetting.
+// A unit whose file is missing or was written without the setting does not.
+func (u UserUnits) limitsSwap(name string) bool {
+	text, err := os.ReadFile(filepath.Join(u.Dir, name))
+	return err == nil && slices.Contains(strings.Split(string(text), "\n"), noSwapSetting)
+}
+
 // State returns what systemd knows of the unit name.
 func (u UserUnits) State(ctx context.Context, name string) (UnitState, error) {
-	output, err := u.systemctl(ctx, "show", "--property=LoadState,UnitFileState,ActiveState", name)
+	output, err := u.systemctl(ctx, "show", "--property=LoadState,UnitFileState,ActiveState,NeedDaemonReload", name)
 	if err != nil {
 		return UnitState{}, err
 	}
@@ -233,7 +256,8 @@ func (u UserUnits) KeepLinger(ctx context.Context, user string) (bool, error) {
 	return true, nil
 }
 
-// parseUnitState reads the Key=Value lines `systemctl show` writes of a unit's load, file and active states.
+// parseUnitState reads the Key=Value lines `systemctl show` writes of a unit's states.
+// Whether the unit needs a reload reads as no when no line says.
 func parseUnitState(output []byte) (UnitState, error) {
 	values := map[string]string{}
 	for line := range strings.Lines(string(output)) {
@@ -247,8 +271,9 @@ func parseUnitState(output []byte) (UnitState, error) {
 		}
 	}
 	return UnitState{
-		Loaded:  values["LoadState"] == "loaded",
-		Enabled: values["UnitFileState"] == "enabled",
-		Active:  values["ActiveState"] == "active",
+		Loaded:           values["LoadState"] == "loaded",
+		Enabled:          values["UnitFileState"] == "enabled",
+		Active:           values["ActiveState"] == "active",
+		NeedDaemonReload: values["NeedDaemonReload"] == "yes",
 	}, nil
 }

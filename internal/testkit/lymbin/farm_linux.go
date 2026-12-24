@@ -4,7 +4,6 @@
 package lymbin
 
 import (
-	"bytes"
 	"io"
 	"os"
 	"os/exec"
@@ -16,12 +15,19 @@ import (
 
 	"github.com/Knatte18/loomyard/internal/logger"
 	"github.com/Knatte18/loomyard/internal/testkit/costkit"
+	"github.com/Knatte18/lymnet/farmserve"
+	"github.com/Knatte18/lymnet/peerservice"
 )
 
 // farmPipeWaitDelay bounds how long Wait goes on reading a started process's output after the process exited.
 const farmPipeWaitDelay = 10 * time.Second
 
-// StartFarm starts argv, a built farm server or a program that starts one, with stdin fed to it and its stderr in stderr.
+// FarmServerAt returns the end that hands farm connections to the farm server whose status directory is statusDir.
+func FarmServerAt(statusDir string) peerservice.FarmEnd {
+	return farmserve.FarmServer{StatusDirs: []string{statusDir}}
+}
+
+// StartFarm starts argv, a built farm server or a program that starts one, with its stderr in stderr.
 // The process runs in a new session, so it has no controlling terminal.
 // It also runs in an unprivileged user and mount namespace mapped to the test's uid.
 // It holds CAP_SYS_ADMIN, CAP_NET_ADMIN and CAP_SYS_RESOURCE there as ambient capabilities.
@@ -29,9 +35,9 @@ const farmPipeWaitDelay = 10 * time.Second
 // They can also write that namespace's sysctls, such as user.max_user_namespaces.
 // A host that refuses an unprivileged user namespace fails the test.
 // The test may wait on the returned command; cleanup ends a process it did not wait on and checks that it exited.
-func StartFarm(tb testing.TB, argv []string, stdin []byte, stderr io.Writer) *exec.Cmd {
+func StartFarm(tb testing.TB, argv []string, stderr io.Writer) *exec.Cmd {
 	tb.Helper()
-	return startFarmProcess(tb, argv, stdin, stderr, &syscall.SysProcAttr{
+	return startFarmProcess(tb, argv, stderr, &syscall.SysProcAttr{
 		Setsid:      true,
 		Cloneflags:  syscall.CLONE_NEWUSER | syscall.CLONE_NEWNS,
 		UidMappings: []syscall.SysProcIDMap{{ContainerID: os.Getuid(), HostID: os.Getuid(), Size: 1}},
@@ -41,22 +47,21 @@ func StartFarm(tb testing.TB, argv []string, stdin []byte, stderr io.Writer) *ex
 	})
 }
 
-// StartUnprivilegedFarm starts argv, a built farm server or a program that starts one, with stdin fed to it.
+// StartUnprivilegedFarm starts argv, a built farm server or a program that starts one.
 // Its stderr goes to stderr.
 // The process runs in a new session, so it has no controlling terminal.
 // It runs as the test's own user in the test's namespaces and holds no capability.
 // That is how a farm machine's unprivileged farm user starts its server.
 // The test may wait on the returned command; cleanup ends a process it did not wait on and checks that it exited.
-func StartUnprivilegedFarm(tb testing.TB, argv []string, stdin []byte, stderr io.Writer) *exec.Cmd {
+func StartUnprivilegedFarm(tb testing.TB, argv []string, stderr io.Writer) *exec.Cmd {
 	tb.Helper()
-	return startFarmProcess(tb, argv, stdin, stderr, &syscall.SysProcAttr{Setsid: true})
+	return startFarmProcess(tb, argv, stderr, &syscall.SysProcAttr{Setsid: true})
 }
 
-// startFarmProcess starts argv with attributes, stdin fed to it and its stderr in stderr, and ends it at cleanup.
-func startFarmProcess(tb testing.TB, argv []string, stdin []byte, stderr io.Writer, attributes *syscall.SysProcAttr) *exec.Cmd {
+// startFarmProcess starts argv with attributes and its stderr in stderr, and ends it at cleanup.
+func startFarmProcess(tb testing.TB, argv []string, stderr io.Writer, attributes *syscall.SysProcAttr) *exec.Cmd {
 	tb.Helper()
 	cmd := exec.Command(argv[0], argv[1:]...)
-	cmd.Stdin = bytes.NewReader(stdin)
 	cmd.Stderr = stderr
 	cmd.WaitDelay = farmPipeWaitDelay
 	cmd.SysProcAttr = attributes

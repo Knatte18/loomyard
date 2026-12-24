@@ -247,15 +247,15 @@ func ReadOffer(token string) (Offer, error) {
 		offer.ReleaseKey = lymrelease.EncodeKey(key)
 	}
 	for i, hub := range offer.Hubs {
-		origins, err := cleanOrigins([]string{hub.Origin})
+		origin, err := cleanOrigin(hub.Origin)
 		if err != nil {
 			return Offer{}, fmt.Errorf("the peer names a hub with no origin (%w); %s", err, wayForward)
 		}
-		if strings.IndexFunc(origins[0], func(r rune) bool { return !unicode.IsPrint(r) }) >= 0 {
+		if strings.IndexFunc(origin, func(r rune) bool { return !unicode.IsPrint(r) }) >= 0 {
 			return Offer{}, fmt.Errorf("machine %s names a hub origin with a character that does not print; "+
 				"way forward: the operator of %s corrects that hub's origin there", offer.Machine, offer.Machine)
 		}
-		offer.Hubs[i].Origin = origins[0]
+		offer.Hubs[i].Origin = origin
 	}
 	if err := checkPackages(offer.Hubs); err != nil {
 		return Offer{}, fmt.Errorf("what machine %s says of itself is refused: %w; way forward: the operator of %s corrects "+

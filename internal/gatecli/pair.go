@@ -1,8 +1,7 @@
 // pair.go implements `lym gate farm pair`, which pairs a farm machine with this hub.
 // A hub that names no farm machine takes its chosen peer's, or else the one farm machine this machine is paired with.
-// A chosen peer that serves as its own user is no login target.
-// For it, pair readies this machine's side alone and starts no server.
-// It keeps the hub's token and farm server binary and starts the listener.
+// A chosen peer that takes no login as the farm user has pair ready this machine's side alone and start no server.
+// It makes the hub's token and starts the listener.
 // It records the pairing in the farm machine's record.
 // It asks the farm machine over SSH which of the hub's packages it lacks.
 // It then starts the farm.
@@ -11,7 +10,6 @@
 package gatecli
 
 import (
-	"cmp"
 	"context"
 	"crypto/rand"
 	"encoding/hex"
@@ -19,11 +17,9 @@ import (
 	"fmt"
 	"io"
 	"io/fs"
-	"net"
 	"os"
 	"os/exec"
 	"path/filepath"
-	"slices"
 	"strings"
 	"time"
 
@@ -34,7 +30,6 @@ import (
 	"github.com/Knatte18/loomyard/internal/fabricengine"
 	"github.com/Knatte18/loomyard/internal/fabriclayout"
 	"github.com/Knatte18/loomyard/internal/fsx"
-	"github.com/Knatte18/loomyard/internal/gaterun"
 	"github.com/Knatte18/loomyard/internal/gateslot"
 	"github.com/Knatte18/loomyard/internal/lock"
 	"github.com/Knatte18/loomyard/internal/logger"
@@ -70,15 +65,9 @@ const (
 // sshFlag is the `lym gate farm pair` flag, without its dashes, that writes the farm's SSH destination.
 const sshFlag = "ssh"
 
-// listenFlag is the `lym gate farm pair` flag, without its dashes, that names the host the hub's listener serves.
-const listenFlag = "listen"
-
-// farmServerKeepPrefix opens the name of a farm server copy that a keep is still writing into the hub's binary directory.
-const farmServerKeepPrefix = ".keep-"
-
 // farmPairCmd builds `lym gate farm pair`.
 func farmPairCmd() *cobra.Command {
-	var destination, listenHost string
+	var destination string
 	cmd := &cobra.Command{
 		Use:         "pair",
 		Short:       "pair a farm machine with this hub over SSH",
@@ -88,30 +77,27 @@ func farmPairCmd() *cobra.Command {
 It refuses a destination that logs in as any other user, root above all.
 A pairing holds for every hub on this machine: without --ssh, a hub whose ` + keyName(gateslot.FarmSSHKey) + ` is empty
 takes the chosen peer's destination, or else, with no gate.farm.peers, the paired farm machine's.
---listen names the address of this machine the hub's listener serves, such as its address on a private network.
-Without --listen the host ` + keyName(gateslot.FarmListenKey) + ` holds is kept, and a first pairing serves every address of this machine.
-Under ` + keyName(gateslot.FarmTransportKey) + ` ssh a first pairing serves this machine's loopback alone, which the SSH forward reaches.
-It creates the hub's farm token when there is none, keeps this lym as the farm's server, writes ` + keyName(gateslot.FarmListenKey) + ` and starts the hub's listener.
-For a chosen peer that serves as its own user, pair with no --ssh does the steps above alone:
-that peer connects by itself once ` + "`lym machine start`" + ` runs on it.
+It creates the hub's farm token when there is none and starts the hub's listener, which opens no TCP port.
+The peer services of the two machines carry the token and every run over the link between them.
+For a chosen peer that takes no login as the farm user, pair with no --ssh does the steps above alone:
+that peer's farm connects by itself once ` + "`lym machine start`" + ` runs on it.
 For any other peer it records the pairing in the farm machine's record, one per farm machine, in the per-user lym state directory.
 It writes no SSH key and no sshd setting: the farm machine's root steps, which ` + "`lym peer start`" + ` there prints, do.
 pair then logs in to the farm machine over SSH as the farm user and asks which of this hub's packages it holds.
 A farm machine that refuses this machine's key or does not answer needs ` + "`lym peer start`" + ` run in its distribution, as pair prints.
-pair then starts the farm's server over SSH as lym gate farm start does, handing a running farm server the pairing again.
-It hands every other live farm-user peer of the hub the pairing too, and prints a line for one whose hand-off fails.
+pair then starts the farm's server over SSH as lym gate farm start does.
+It starts the server of every other live farm-user peer of the hub too, and prints a line for one whose start fails.
 A start that fails for another cause is a refusal naming it.`,
 		Args: cobra.NoArgs,
 		RunE: func(cmd *cobra.Command, _ []string) error {
 			if clihelp.ShouldAbort(cmd.Context()) {
 				return nil
 			}
-			clihelp.SetExit(cmd.Context(), runFarmPair(cmd.Context(), cmd.OutOrStdout(), destination, listenHost, pairSeams{}))
+			clihelp.SetExit(cmd.Context(), runFarmPair(cmd.Context(), cmd.OutOrStdout(), destination, pairSeams{}))
 			return nil
 		},
 	}
 	cmd.Flags().StringVar(&destination, sshFlag, "", "the farm machine's SSH destination as the farm user, such as ssh://"+lymdirs.FarmUserName+"@farm.lan:2222, written to "+keyName(gateslot.FarmSSHKey))
-	cmd.Flags().StringVar(&listenHost, listenFlag, "", "the address of this machine the hub's listener serves, with no port; written to "+keyName(gateslot.FarmListenKey)+" with a free port")
 	return cmd
 }
 
@@ -121,10 +107,6 @@ type pairSeams struct {
 	dir string
 	// random is what a new token is read from.
 	random io.Reader
-	// bind opens a listener on an address, to try whether its port is free.
-	bind func(address string) (net.Listener, error)
-	// farmBinary returns the path of the lym binary to keep as the farm's server.
-	farmBinary func() (string, error)
 	// startListener starts the hub's farm listener.
 	startListener func(location *lymcwd.Location) error
 	// startBound is how long a started listener may take to record itself.
@@ -134,16 +116,9 @@ type pairSeams struct {
 // runFarmPair pairs the hub that contains the seam directory and records the pairing with the farm machine.
 // It starts the farm once the farm machine trusts this machine's key, and returns the verb's exit code.
 // A non-empty destination is written as the farm's SSH destination once ssh resolves it.
-// A non-empty listenHost is the host the hub's listener is to serve.
-func runFarmPair(ctx context.Context, out io.Writer, destination, listenHost string, seams pairSeams) int {
+func runFarmPair(ctx context.Context, out io.Writer, destination string, seams pairSeams) int {
 	if seams.random == nil {
 		seams.random = rand.Reader
-	}
-	if seams.bind == nil {
-		seams.bind = func(address string) (net.Listener, error) { return net.Listen("tcp", address) }
-	}
-	if seams.farmBinary == nil {
-		seams.farmBinary = selfexec.LymBinary
 	}
 	if seams.startBound == 0 {
 		seams.startBound = listenerStartBound
@@ -178,17 +153,12 @@ func runFarmPair(ctx context.Context, out io.Writer, destination, listenHost str
 	if !cfg.Farm.Enabled {
 		return refuse("%s is false; way forward: run `lym config gate --set %s=true` from the prime%s", keyName(gateslot.FarmEnabledKey), gateslot.FarmEnabledKey, roleClause)
 	}
-	const deploy = "; way forward: run `go run ./tools/deploy` in lym's repository, then re-run the same command"
-	binary, err := seams.farmBinary()
-	if err != nil {
-		return refuse("cannot locate the running lym: %v%s", err, deploy)
-	}
-	if _, err := os.Stat(binary); err != nil {
-		return refuse("no lym at %s: %v%s", binary, err, deploy)
-	}
 	hubName, found := fabricengine.ReadShortname(dirs.Board)
 	if !found {
 		return refuse("the hub has no short name; way forward: record one with `lym fabric shortname <shortname>` from the prime, then re-run the same command")
+	}
+	if err := checkHubOrigin(location); err != nil {
+		return refuse("%v", err)
 	}
 
 	// A machine that has not joined, or may not send, is paired with no farm machine, whatever destination is named.
@@ -216,8 +186,8 @@ func runFarmPair(ctx context.Context, out io.Writer, destination, listenHost str
 		cfg.Farm.SSH = destination
 	}
 	cfg, peer := choosePeerFarm(cfg)
-	if peer.OwnUser && asked == "" {
-		return pairDialingPeer(ctx, out, location, cfg, peer, hubName, listenHost, seams)
+	if peer.Bar == farmcore.PeerChosen && peer.Destination == "" && asked == "" {
+		return pairPeerWithoutLogin(ctx, out, location, cfg, peer, hubName, seams)
 	}
 	// The chosen peer's destination never replaces --ssh, and a start would choose again, so none is made while they differ.
 	otherPeer := otherPeerLine(asked, peer)
@@ -226,9 +196,6 @@ func runFarmPair(ctx context.Context, out io.Writer, destination, listenHost str
 	}
 	if cfg.Farm.SSH == "" {
 		return refuse("%s", peerCause(peer, cfg))
-	}
-	if listenHost, err = listenHostOf(listenHost); err != nil {
-		return refuse("%v", err)
 	}
 	packages, err := farmSetupPackages(cfg)
 	if err != nil {
@@ -245,24 +212,9 @@ func runFarmPair(ctx context.Context, out io.Writer, destination, listenHost str
 		}
 	}
 
-	if _, err := ensureFarmToken(farmTokenPath(location), seams.random); err != nil {
+	if err := readyListener(location, seams); err != nil {
 		return refuse("%v", err)
 	}
-	digest, err := keepFarmServer(binary, farmServerBinDir(location))
-	if err != nil {
-		return refuse("keep the farm server: %v; way forward: re-run the same command", err)
-	}
-
-	paths := farmPaths(location)
-	fallbackHost := wildcardHost
-	if cfg.Farm.OverSSH() {
-		fallbackHost = loopbackHost
-	}
-	address, changed, err := startPairedListener(location, dirs, cfg.Farm.Listen, listenHost, fallbackHost, seams)
-	if err != nil {
-		return refuse("%v", err)
-	}
-	cfg.Farm.Listen = address
 
 	if err := writeFarmMachineSetup(stateDir, location.HubPath, target, cfg.Farm.SSH, packages); err != nil {
 		return refuse("record the pairing with the farm machine: %v", err)
@@ -314,19 +266,19 @@ func runFarmPair(ctx context.Context, out io.Writer, destination, listenHost str
 		}
 	}
 	if probeErr == nil && peer.Bar == farmcore.PeerChosen && otherPeer == "" {
-		starting, err := lock.AcquireWriteLock(filepath.Join(filepath.Dir(paths.Lock), lymdirs.FarmStartLockName))
+		starting, err := lock.AcquireWriteLock(filepath.Join(filepath.Dir(farmPaths(location).Lock), lymdirs.FarmStartLockName))
 		if err != nil {
 			return refuse("lock the farm's start: %v; way forward: re-run the same command", err)
 		}
 		defer starting.Release()
-		farmStart, err = startFarmOverSSH(ctx, location, cfg, true)
+		farmStart, err = startFarmOverSSH(ctx, location, cfg)
 		switch {
 		case errors.Is(err, errFarmUnreachable):
 			farmStart = fmt.Sprintf("the farm's server is not started yet: %v; the hub's gate calls start it once the farm machine answers over SSH", err)
 		case err != nil:
 			return refuse("recorded the pairing with the farm machine, but the farm's start failed: %v", err)
 		}
-		furtherPeers = handFurtherPeers(ctx, location, cfg, peer, digest)
+		furtherPeers = startFurtherPeers(ctx, peer)
 	}
 	if peer.Bar != farmcore.PeerChosen {
 		farmStart = "the farm's server is not started: " + peerCause(peer, cfg)
@@ -343,26 +295,24 @@ func runFarmPair(ctx context.Context, out io.Writer, destination, listenHost str
 		return refuse("print the pairing's result: %v; way forward: re-run the same command", err)
 	}
 	return output.Ok(out, map[string]any{
-		"hub": hubName, "listen": address, "sha256": digest, "listen_changed": changed,
-		"ssh": cfg.Farm.SSH, "farm_trusts_key": trustsKey, "farm_lacks": lacking,
+		"hub": hubName, "ssh": cfg.Farm.SSH, "farm_trusts_key": trustsKey, "farm_lacks": lacking,
 		"farm_start": farmStart, "further_peers": furtherPeers, "toolchain_unread": toolchainUnread,
 	})
 }
 
-// handFurtherPeers hands the hub's pairing to each live farm-user peer after the chosen one, and returns a line for each.
-// peer is the call's peer choice, and digest names the kept farm server build the pairings carry.
-// The pairing names the language row the hub keeps, which a peer that keeps any row off judges a lease by.
-// A peer that serves as its own user is not handed one, since its link writes the pairing at each connection.
-// A peer whose hand-off fails gets a line naming it and the cause, never a failed pairing.
-func handFurtherPeers(ctx context.Context, location *lymcwd.Location, cfg gateslot.Config, peer farmcore.PeerChoice, digest string) []string {
+// startFurtherPeers starts the farm's server of each live farm-user peer after the chosen one.
+// It returns a line for each.
+// peer is the call's peer choice.
+// A peer whose start fails gets a line naming it and the cause, never a failed pairing.
+func startFurtherPeers(ctx context.Context, peer farmcore.PeerChoice) []string {
 	var lines []string
 	for _, further := range peer.Live[1:] {
 		if further.Destination == "" {
 			continue
 		}
-		line, err := handFarmPairing(ctx, location, cfg, further, digest)
+		line, err := startFarmServer(ctx, further)
 		if err != nil {
-			line = fmt.Sprintf("the peer %s was handed no pairing: %v", further.Name, err)
+			line = fmt.Sprintf("the server of the peer %s was not started: %v", further.Name, err)
 		} else {
 			line = fmt.Sprintf("the peer %s: %s", further.Name, line)
 		}
@@ -392,99 +342,30 @@ func anchorToolchainLine(ctx context.Context, cfg gateslot.Config, location *lym
 	return ""
 }
 
-// listenHostOf returns the host the hub's listener is to serve from the value of --listen.
-// A bracketed IPv6 host is taken as its address, since the listener's address is bracketed when it is joined with a port.
-// A value that names a port is an error that names the way forward.
-func listenHostOf(listenHost string) (string, error) {
-	if strings.HasPrefix(listenHost, "[") && strings.HasSuffix(listenHost, "]") {
-		listenHost = listenHost[1 : len(listenHost)-1]
-	}
-	if listenHost != "" {
-		if _, _, err := net.SplitHostPort(listenHost); err == nil {
-			return "", fmt.Errorf("--%s %q names a port; way forward: pass the host alone, such as this machine's private network address, and pair picks the port",
-				listenFlag, listenHost)
-		}
-	}
-	return listenHost, nil
-}
-
-// startPairedListener picks the address the hub's listener serves and writes it to the machine layer when it changed.
-// It then starts the listener.
-// written is the address the config holds now.
-// The host is listenHost, or else written's host, or else fallbackHost.
-// It returns the address and whether it differs from written.
+// readyListener makes the hub's farm token when there is none and starts the hub's farm listener.
 // Every error names its way forward.
-func startPairedListener(location *lymcwd.Location, dirs configengine.Dirs, written, listenHost, fallbackHost string, seams pairSeams) (string, bool, error) {
-	paths := farmPaths(location)
-	record, recorded, err := farmlisten.ReadState(paths)
-	if err != nil {
-		return "", false, fmt.Errorf("read the farm listener's state: %w; way forward: re-run the same command", err)
-	}
-	held := false
-	if recorded && record.Address == written {
-		if held, err = liveListener(paths, record); err != nil {
-			return "", false, fmt.Errorf("read the farm listener's state: %w; way forward: re-run the same command", err)
-		}
-	}
-	address, changed, err := pickListenAddress(written, listenHost, fallbackHost, held, seams.bind)
-	if err != nil {
-		return "", false, fmt.Errorf("pick a listen address: %w; way forward: bring up the network that holds the address, "+
-			"or pass --%s naming another address of this machine, then re-run the same command", err, listenFlag)
-	}
-	if changed {
-		if err := writeMachineKey(dirs, gateslot.FarmListenKey, address); err != nil {
-			return "", false, fmt.Errorf("write %s: %w; way forward: take the step it names, then re-run the same command", keyName(gateslot.FarmListenKey), err)
-		}
+func readyListener(location *lymcwd.Location, seams pairSeams) error {
+	if _, err := ensureFarmToken(farmTokenPath(location), seams.random); err != nil {
+		return err
 	}
 	if err := seams.startListener(location); err != nil {
-		return "", false, fmt.Errorf("start the farm listener: %w; way forward: re-run the same command", err)
+		return fmt.Errorf("start the farm listener: %w; way forward: re-run the same command", err)
 	}
-	return address, changed, nil
+	return nil
 }
 
-// pairWithDialingPeer readies this machine's side of a hub whose chosen peer serves as its own user.
-// It returns the listen address, and reports whether it differs from the one the config held.
-// It makes the hub's token, keeps this lym as the farm's server, picks and writes the address and starts the listener.
-// The address's host is listenHost, or else the written one, or else this machine's loopback.
-// The peer's relay reaches the loopback.
-// It records no farm machine and logs in nowhere, since the peer dials this machine itself.
-// seams must hold every field a pairing needs.
-func pairWithDialingPeer(location *lymcwd.Location, cfg gateslot.Config, peer farmcore.PeerChoice, listenHost string, seams pairSeams) (string, bool, error) {
-	binary, err := seams.farmBinary()
-	if err != nil {
-		return "", false, fmt.Errorf("cannot locate the running lym: %w", err)
-	}
-	if _, err := ensureFarmToken(farmTokenPath(location), seams.random); err != nil {
-		return "", false, err
-	}
-	if _, err := keepFarmServer(binary, farmServerBinDir(location)); err != nil {
-		return "", false, fmt.Errorf("keep the farm server: %w; way forward: re-run the same command", err)
-	}
-	address, changed, err := startPairedListener(location, configDirs(location, true), cfg.Farm.Listen, listenHost, loopbackHost, seams)
-	if err != nil {
-		return "", false, err
-	}
-	logger.Info("gate farm pair: readied the listener of a peer that dials this machine itself", "peer", peer.Name, "address", address)
-	return address, changed, nil
-}
-
-// pairDialingPeer pairs the hub with a chosen peer that serves as its own user, and returns the verb's exit code.
-// It readies this machine's side through pairWithDialingPeer and says that the peer connects by itself.
-func pairDialingPeer(ctx context.Context, out io.Writer, location *lymcwd.Location, cfg gateslot.Config, peer farmcore.PeerChoice,
-	hubName, listenHost string, seams pairSeams) int {
+// pairPeerWithoutLogin pairs the hub with a chosen peer that takes no login as the farm user.
+// It readies this machine's side alone, says who starts that peer's server and returns the verb's exit code.
+func pairPeerWithoutLogin(ctx context.Context, out io.Writer, location *lymcwd.Location, cfg gateslot.Config, peer farmcore.PeerChoice,
+	hubName string, seams pairSeams) int {
 	refuse := func(format string, args ...any) int {
 		return output.Err(out, "gate farm pair: "+fmt.Sprintf(format, args...))
 	}
-	host, err := listenHostOf(listenHost)
-	if err != nil {
+	if err := readyListener(location, seams); err != nil {
 		return refuse("%v", err)
 	}
-	address, changed, err := pairWithDialingPeer(location, cfg, peer, host, seams)
-	if err != nil {
-		return refuse("%v", err)
-	}
-	farmStart := fmt.Sprintf("%s serves as its own user, so no login starts its server and it connects to this machine by itself: "+
-		"run `lym machine start` on it once the two machines are linked", peer.Name)
+	farmStart := fmt.Sprintf("no login here starts the farm's server on %s, and its farm connects by itself once the two machines are linked: "+
+		"run `lym machine start` on it", peer.Name)
 	lines := []string{farmStart}
 	toolchainUnread := anchorToolchainLine(ctx, cfg, location)
 	if toolchainUnread != "" {
@@ -494,7 +375,7 @@ func pairDialingPeer(ctx context.Context, out io.Writer, location *lymcwd.Locati
 		return refuse("print the pairing's outcome: %v; way forward: re-run the same command", err)
 	}
 	return output.Ok(out, map[string]any{
-		"hub": hubName, "listen": address, "listen_changed": changed, "peer": peer.Name,
+		"hub": hubName, "peer": peer.Name,
 		"farm_start": farmStart, "toolchain_unread": toolchainUnread,
 	})
 }
@@ -540,86 +421,6 @@ func readFarmToken(path string) ([]byte, error) {
 	return token, nil
 }
 
-// keepFarmServer copies farmBinary into binDir under the copy's SHA-256 and returns that digest.
-// It replaces a copy already under that name.
-func keepFarmServer(farmBinary, binDir string) (string, error) {
-	source, err := os.Open(farmBinary)
-	if err != nil {
-		return "", err
-	}
-	defer source.Close()
-	if err := os.MkdirAll(binDir, 0o700); err != nil {
-		return "", err
-	}
-	// The rename makes the copy appear under its digest only once it is whole.
-	partial, err := os.CreateTemp(binDir, farmServerKeepPrefix+"*")
-	if err != nil {
-		return "", err
-	}
-	defer os.Remove(partial.Name())
-	_, copyErr := io.Copy(partial, source)
-	if err := errors.Join(copyErr, partial.Chmod(0o700), partial.Close()); err != nil {
-		return "", err
-	}
-	// The digest is the copy's own, so a binary replaced meanwhile is never stored under another's digest.
-	digest, err := gaterun.FileSHA256(partial.Name())
-	if err != nil {
-		return "", err
-	}
-	return digest, os.Rename(partial.Name(), filepath.Join(binDir, digest))
-}
-
-// pruneFarmServers removes from binDir every kept farm server binary whose SHA-256 inUse does not name,
-// so the hub keeps only the builds a start sends or a connected farm runs.
-// A copy a keep is still writing stays.
-// It tries every file and returns the errors of those it could not remove.
-func pruneFarmServers(binDir string, inUse []string) error {
-	entries, err := os.ReadDir(binDir)
-	if err != nil {
-		return err
-	}
-	var failed []error
-	for _, entry := range entries {
-		name := entry.Name()
-		if strings.HasPrefix(name, farmServerKeepPrefix) || slices.Contains(inUse, name) {
-			continue
-		}
-		if err := os.Remove(filepath.Join(binDir, name)); err != nil && !errors.Is(err, fs.ErrNotExist) {
-			failed = append(failed, err)
-		}
-	}
-	return errors.Join(failed...)
-}
-
-// wildcardHost is the IPv4 host a listener binds to answer on every interface.
-const wildcardHost = "0.0.0.0"
-
-// pickListenAddress returns the address the listener is to serve, and whether it differs from written.
-// Its host is asked, or else written's host, or else fallback.
-// A written address on that host is kept when the hub's own listener holds it, or when bind can open it.
-// Otherwise the address is that host with a port the kernel gave.
-func pickListenAddress(written, asked, fallback string, held bool, bind func(address string) (net.Listener, error)) (address string, changed bool, err error) {
-	writtenHost, _, splitErr := net.SplitHostPort(written)
-	host := cmp.Or(asked, writtenHost, fallback)
-	if splitErr == nil && writtenHost == host {
-		if held {
-			return written, false, nil
-		}
-		if listener, err := bind(written); err == nil {
-			return written, false, listener.Close()
-		}
-	}
-	listener, err := bind(net.JoinHostPort(host, "0"))
-	if err != nil {
-		return "", false, err
-	}
-	_, port, err := net.SplitHostPort(listener.Addr().String())
-	if err := errors.Join(err, listener.Close()); err != nil {
-		return "", false, err
-	}
-	return net.JoinHostPort(host, port), true, nil
-}
-
 // writeMachineKey writes value to the gate key key in the machine layer of the gate config.
 func writeMachineKey(dirs configengine.Dirs, key, value string) error {
 	_, err := configengine.Set(dirs, gateslot.ConfigSpec(), configengine.LayerMachine, []yamlengine.KV{{Key: key, Value: value}})
@@ -628,8 +429,8 @@ func writeMachineKey(dirs configengine.Dirs, key, value string) error {
 
 // startFarmListener starts the farm listener of the hub of location as a detached process and returns once it is bound.
 // Concurrent calls start one listener.
-// It starts none when one is live on the written address with the hub's token and the SSH forward the config names.
-// A listener live on another address, token or forward is ended first when it records no active run.
+// It starts none when one is live with the hub's token and the hub's live peers.
+// A listener live on another token or other peers is ended first when it records no active run.
 // One with an active run is instead waited for until it has drained, so no run in flight is cut.
 // It fails when the started listener cannot bind, exits or records nothing within bound.
 func startFarmListener(location *lymcwd.Location, bound time.Duration) error {
@@ -656,8 +457,8 @@ func farmListenerStartLockPath(location *lymcwd.Location) (string, error) {
 }
 
 // startFarmListenerUnderStartLock starts the farm listener of the hub of location for a caller that holds its start lock.
-// It starts none when one is live on the written address with the hub's token and the links of the hub's live peers.
-// A listener live on another address, token or link is ended first, or waited for while it records an active run.
+// It starts none when one is live with the hub's token and the hub's live peers.
+// A listener live on another token or other peers is ended first, or waited for while it records an active run.
 // The started listener must be bound within bound.
 func startFarmListenerUnderStartLock(location *lymcwd.Location, bound time.Duration) error {
 	paths := farmPaths(location)
@@ -665,7 +466,7 @@ func startFarmListenerUnderStartLock(location *lymcwd.Location, bound time.Durat
 	if err != nil {
 		return err
 	}
-	cfg, peer := choosePeerFarm(cfg)
+	_, peer := choosePeerFarm(cfg)
 	record, live, err := readListener(paths)
 	if err != nil {
 		return err
@@ -675,15 +476,15 @@ func startFarmListenerUnderStartLock(location *lymcwd.Location, bound time.Durat
 		if err != nil {
 			return err
 		}
-		if record.Address == cfg.Farm.Listen && record.TokenSHA256 == farmlisten.TokenDigest(token) && servesLinks(record, cfg, peer) {
+		if record.TokenSHA256 == farmlisten.TokenDigest(token) && servesPeers(record, peer) {
 			return nil
 		}
 		if record.ActiveRuns > 0 {
 			if err := awaitListenerDrain(paths, record); err != nil {
-				return fmt.Errorf("wait for the listener on %s to drain: %w", record.Address, err)
+				return fmt.Errorf("wait for the listener, pid %d, to drain: %w", record.PID, err)
 			}
 		} else if _, err := runproc.EndRole(fabriclayout.RunProcDir(location.HubPath), runproc.HubOwner, runproc.RoleFarmListener, os.Getpid()); err != nil {
-			return fmt.Errorf("end the listener on %s: %w", record.Address, err)
+			return fmt.Errorf("end the listener, pid %d: %w", record.PID, err)
 		}
 	}
 	lym, err := selfexec.LymBinary()
@@ -712,11 +513,11 @@ func startFarmListenerUnderStartLock(location *lymcwd.Location, bound time.Durat
 }
 
 // awaitListenerDrain says on stderr that it waits, and returns once the listener that wrote record has exited.
-// The listener starts its own drain on a changed address or token, which bounds the wait.
+// The listener starts its own drain on a changed token or other live peers, which bounds the wait.
 // It reads the listener's lock on a wait that doubles while the lock stays held, and spawns nothing.
 // A test wait in the environment replaces the wait's first period and its ceiling alike.
 func awaitListenerDrain(paths farmlisten.Paths, record farmlisten.State) error {
-	printLine(os.Stderr, fmt.Sprintf("gate farm: waiting for the farm listener on %s to end its %d active runs before the new one starts", record.Address, record.ActiveRuns))
+	printLine(os.Stderr, fmt.Sprintf("gate farm: waiting for the farm listener, pid %d, to end its %d active runs before the new one starts", record.PID, record.ActiveRuns))
 	wait, ceiling := listenerDrainWaitBase, listenerDrainWaitCeiling
 	if test := farmlisten.TestWait(); test > 0 {
 		wait, ceiling = test, test

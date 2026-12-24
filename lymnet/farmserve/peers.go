@@ -14,7 +14,7 @@ import (
 	"github.com/Knatte18/lymnet/peerengine"
 )
 
-// pairingKey returns the key that names pairing to the server's dialers and scheduler: `<peer>/<hub>`.
+// pairingKey returns the key that names pairing's hub to the server and its scheduler: `<peer>/<hub>`.
 // Both names are plain base names, so no two pairings share a key.
 func pairingKey(pairing farmwire.Pairing) string {
 	return pairing.Peer + "/" + pairing.Hub
@@ -119,15 +119,15 @@ func unnamedHubWayForward(machine, peer string) string {
 // It resizes the farm's pool to the policy's, so a change of the pool takes effect live.
 // A policy that is missing or unreadable covers no peer.
 func (c *connection) admit() (farmcore.Admission, string) {
-	pairing, _ := c.dialer.current()
-	policy := readPolicy(c.dialer.opts)
+	pairing := c.served.current()
+	policy := readPolicy(c.served.opts)
 	entry, covered := policy.Accepts(pairing.Peer)
-	c.dialer.sched.resize(policy.Pool())
+	c.served.sched.resize(policy.Pool())
 	origins := make([]string, 0, len(entry.Hubs))
 	for _, hub := range entry.Hubs {
 		origins = append(origins, hub.Origin)
 	}
-	machine := c.dialer.opts.Machine
+	machine := c.served.opts.Machine
 	admission := farmcore.Admit(farmcore.AdmitFacts{
 		PeerBlocked:    slices.Contains(policy.Blocked, pairing.Peer),
 		ServingOff:     policy.ServingOff,
@@ -148,8 +148,7 @@ func (c *connection) admit() (farmcore.Admission, string) {
 			machine, pairing.Origin, pairing.Peer, unnamedHubWayForward(machine, pairing.Peer))
 	case farmcore.AdmitRowUnnamed:
 		return admission, fmt.Sprintf("%s keeps language rows off itself and the pairing of hub %s from peer %s "+
-			"names no row, as one of an earlier build does; "+
-			"way forward: install this build's lym on %s, whose next `lym gate farm pair` hands the farm a pairing that names its row, "+
+			"names no row; way forward: set gate.scoper of that hub on %s, "+
 			"or the operator runs `lym peer keep-off --remove <entry>` on %s for each of %s "+
 			"from a shell outside any lym session",
 			machine, pairing.Origin, pairing.Peer, pairing.Peer, machine, strings.Join(policy.KeptOff, ", "))
@@ -178,9 +177,9 @@ func (c *connection) admit() (farmcore.Admission, string) {
 // Its refusal is empty while the pairing is admitted, and a refused peer can take no slot.
 // It also returns the verdict that report rests on.
 func (c *connection) queueReport() (farmwire.QueueReport, farmcore.Admission) {
-	pairing, _ := c.dialer.current()
+	pairing := c.served.current()
 	admission, refusal := c.admit()
-	report := c.dialer.sched.report(pairing.Peer)
+	report := c.served.sched.report(pairing.Peer)
 	if refusal != "" {
 		report.Slots = 0
 	}

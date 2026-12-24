@@ -21,6 +21,9 @@ const OwnUserFlag = "-own-user"
 // OwnUserEnteredFlag marks the process that own-user mode started in the server's own namespaces.
 const OwnUserEnteredFlag = "-own-user-entered"
 
+// AheadOfUnitFlag is the probe mode's flag that leaves the server's swap limit to the unit that is to start it.
+const AheadOfUnitFlag = "-ahead-of-unit"
+
 // OwnUserReadyLine is the line an own-user server prints on its standard output once it serves.
 const OwnUserReadyLine = "serving"
 
@@ -43,9 +46,6 @@ type OwnUser struct {
 	Homes []string
 	// IDs are the operator's subordinate ids, of which each peer's runs get one.
 	IDs SubordinateIDs
-	// Senders lists the peers of this machine's record, read anew at each call.
-	// The server logs in to each of them for its hubs; nil serves stored pairings alone.
-	Senders func() ([]Sender, error)
 }
 
 // AsOwnUser returns opts as own-user mode serves them.

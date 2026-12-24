@@ -25,7 +25,7 @@ type PeerStanding struct {
 	Name string
 	// Up says the peer's farm is connected and takes runs now.
 	Up bool
-	// Expected says no farm of the peer is connected, and the listener expects one to dial.
+	// Expected says no farm of the peer is connected, and the listener expects one to connect.
 	// It expects one within its first-dial or redial grace.
 	// A run with no local candidate waits for it, and a farm-first run for up to FarmFirstWait.
 	Expected bool
@@ -101,12 +101,12 @@ type RouteDecision struct {
 // A farm-host release gate run has it as a candidate while every listed peer refuses only for lack of the release:
 // that release is signed once the run passes, so no peer could take the run before it.
 // Nor is it while a peer that failed the run leaves another candidate, so the next peer is tried before this machine.
-// A run with no local candidate and no peer to weigh waits while a peer is expected to dial.
+// A run with no local candidate and no peer to weigh waits while a peer is expected to connect.
 // It also waits while a peer's refusal is not past its grace,
 // so a short stop of serving holds runs and fails none.
 // A farm-first run with this machine as a candidate waits the same way until it has waited FarmFirstWait,
 // so a listener's restart or a farm's update sends no run here.
-// Any other run with this machine as a candidate waits for no peer, so a peer that is down costs it no dial wait.
+// Any other run with this machine as a candidate waits for no peer, so a peer that is down costs it no wait.
 // With no peer to wait for, a run with this machine as a candidate runs here, and one with none fails.
 func DecideRoute(facts RouteFacts) RouteDecision {
 	var decision RouteDecision

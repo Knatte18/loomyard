@@ -1,5 +1,5 @@
-// socket.go serves the unix socket that gate calls reach the farm through:
-// each connection carries one lease and the runs under it, one after another.
+// socket.go declares the unix socket farms connect on and serves the one that gate calls reach the farm through.
+// Each gate call's connection carries one lease and the runs under it, one after another.
 
 package farmlisten
 
@@ -18,6 +18,19 @@ import (
 	"github.com/Knatte18/lymnet/farmwire"
 	"github.com/Knatte18/lymnet/netlog"
 )
+
+// FarmSocket is the path of the unix socket on which a hub's listener takes farms.
+type FarmSocket string
+
+// ConnectFarm connects to the listener on the socket, which serves one hub, so pairing goes unread.
+func (s FarmSocket) ConnectFarm(ctx context.Context, _ farmwire.Pairing) (net.Conn, error) {
+	var dialer net.Dialer
+	conn, err := dialer.DialContext(ctx, "unix", string(s))
+	if err != nil {
+		return nil, fmt.Errorf("farmlisten: the hub's farm listener does not answer: %w", err)
+	}
+	return conn, nil
+}
 
 // listenSocket listens on the unix socket at path, which only its owner may connect to.
 // The caller holds the listener lock, so a file already at path is a dead listener's and is removed.

@@ -1,4 +1,4 @@
-// serve.go holds the serve mode's entry point: its options, the one-server lock and the start of the dial loops.
+// serve.go holds the serve mode's entry point: its options, the one-server lock and the server's start and end.
 
 package farmserve
 
@@ -6,7 +6,6 @@ import (
 	"context"
 	"errors"
 	"fmt"
-	"io"
 	"net"
 	"os"
 	"path/filepath"
@@ -26,19 +25,23 @@ import (
 	"github.com/Knatte18/lymnet/spawn"
 )
 
-// dialTimeout bounds one dial of a candidate address,
-// so a candidate that does not answer delays a dial pass by no more than this.
-const dialTimeout = 15 * time.Second
+// lockAttempts bounds how often a start tries a held server lock, one lockRetry apart.
+// A holder that answers on no socket is starting or ending, which takes seconds.
+const (
+	lockAttempts = 60
+	lockRetry    = time.Second
+)
 
 // ErrRunning says another farm server holds the install directory's lock.
 var ErrRunning = errors.New("farmserve: a farm server is already running")
 
 // Options is what one serve mode run works with.
 type Options struct {
-	// InstallDir holds the server's lock, pid file and stored pairings.
+	// InstallDir holds the server's lock, pid file and release.
 	InstallDir string
-	// StatusDir is the directory of the status record of the runs for peers, which every runner masks.
-	// An own-user server and one in the test-only mode make it; empty keeps no record.
+	// StatusDir is the directory of the server's socket and of the status record of the runs for peers.
+	// Every runner masks it.
+	// An own-user server and one in the test-only mode make it.
 	StatusDir string
 	// RAMRoot is the directory the server mounts its in-memory root at; empty mounts nothing.
 	RAMRoot string
@@ -51,13 +54,10 @@ type Options struct {
 	// CacheBoundMB bounds what the root's Go caches, prebuilt binaries and log hold together, in MB;
 	// 0 means DefaultCacheBoundMB.
 	CacheBoundMB int64
-	// Pairing yields the one pairing this start stores.
-	Pairing io.Reader
 	// Args are the serve mode's flags this server was started with, past the mode word.
 	// An update's probe and the restart into it take them too.
 	Args []string
 	// Swapped says this start follows an update that put the server's binary in place.
-	// It reads no pairing and serves the stored ones.
 	// It waits on the children the replaced image left, before it starts a child of its own.
 	// When its start probes fail, it puts the previous binary back and restarts as it.
 	Swapped bool
@@ -78,6 +78,8 @@ type Options struct {
 	Steps MountSteps
 	// Probes are the files and the address the start probes read.
 	Probes Probes
+	// AheadOfUnit says the start probes run ahead of a start through the server's unit, whose cgroup limits its swap.
+	AheadOfUnit bool
 	// Probe runs the start probes once the lock is held; nil runs none.
 	Probe func() error
 	// ToolchainParent holds the toolchain directory of each language.
@@ -102,32 +104,20 @@ type Options struct {
 	TempDir func() (string, error)
 	// HandshakeVersion is the version of the protocol's frozen part this server speaks; 0 means farmwire.HandshakeVersion.
 	HandshakeVersion int
-	// Notices takes the lines a start that finds another server running prints for the operator; nil discards them.
-	Notices io.Writer
-	// Dial opens a connection to a candidate address.
-	// Nil dials over the network and never connects to a loopback address other than the pinned port.
-	Dial func(ctx context.Context, network, address string) (net.Conn, error)
-	// AnyLoopback lets the server dial any loopback port, which tests need for listeners on free ports.
-	// Without it a loopback candidate is dialled only at the port the policy pins for its pairing.
-	AnyLoopback bool
 	// Timing is the timing of every connection.
 	Timing farmwire.Timing
-	// Backoff is the wait between passes in which no candidate answers.
-	Backoff Backoff
 	// After waits as time.After does; nil means time.After.
 	After func(time.Duration) <-chan time.Time
-	// Now tells the time the redial floor is measured by; nil means time.Now.
+	// Now tells the time; nil means time.Now.
 	Now func() time.Time
 	// PolicyFile is the policy file the server rereads at every lease; an empty path reads as no file and covers no peer.
 	// In own-user mode it is the peer record, which states the policy.
+	// Its owner, or its directory's while there is no file, is the one user the server takes farm connections from.
 	// The slot count is the server's pool of run slots while the policy covers a peer.
 	PolicyFile string
 	// PolicyRecheck is a connection's first wait before it rereads the policy to report a change; 0 means 5 seconds.
 	// The wait doubles while nothing changes, up to a minute, and is at least a second.
 	PolicyRecheck time.Duration
-	// HubsRecheck is the wait between two asks of an own-user server's sender for its hubs; 0 means a minute.
-	// It is at least a second.
-	HubsRecheck time.Duration
 	// IDFiles are the files the operator's subordinate ids are read from in own-user mode.
 	IDFiles IDFiles
 	// OwnUser is set in own-user mode, as AsOwnUser sets it; nil for a farm user's server.
@@ -136,19 +126,8 @@ type Options struct {
 	// The server takes that release by the checks of a caller's push.
 	// Empty, and every start in own-user mode, follows none.
 	ReleaseShare string
-	// Ready is called once the server is about to serve its stored pairings; nil calls nothing.
+	// Ready is called once the server takes farm connections; nil calls nothing.
 	Ready func()
-}
-
-// Backoff is a wait that doubles from First up to Max.
-type Backoff struct {
-	First time.Duration
-	Max   time.Duration
-}
-
-// DefaultBackoff returns the backoff a server uses outside tests.
-func DefaultBackoff() Backoff {
-	return Backoff{First: time.Second, Max: farmwire.RedialBackoffCeiling}
 }
 
 // BuildID returns the identity of the farm server binary at path: its SHA-256 in hex.
@@ -156,13 +135,12 @@ func BuildID(path string) (string, error) {
 	return lymrelease.FileSHA256(path)
 }
 
-// Run serves until ctx ends, or until a drain has no active run left.
+// Run serves until ctx ends.
 // It takes the install directory's lock before anything else, and then runs opts.Probe.
-// It mounts and empties the RAM root.
-// It stores the pairing opts yields and holds a connection per stored pairing.
+// It mounts and empties the RAM root, and removes the pairings an earlier build stored.
+// It dials nothing: it takes one farm connection per hub on its unix socket, from the machine's peer service.
 // Over each connection it runs that caller's runs, and all runs share the farm's slots.
 // Their pool is the policy's, read again at every lease and resized live.
-// It listens on the handoff socket, through which a later start joins a pairing or makes this server drain.
 // It holds the toolchain parent's live lock shared while it serves.
 // When it can take that lock exclusive first, no other live server shares the parent.
 // Only then does it remove the staging directories an earlier server left in any language's toolchain directory.
@@ -172,22 +150,17 @@ func BuildID(path string) (string, error) {
 // It keeps the status record of the runs for peers while it serves.
 // Every runner masks the install directory and the status directory.
 // It sees of the RAM root its own run and its peer's caches alone.
-// The directories of each peer the policy no longer names are removed before any pairing is served.
-// When another server holds the lock, Run reads the pairing and hands it to that server.
-// It returns nil once that server joined it.
-// When that server drains instead, it keeps handing over until it serves,
-// or the server that then runs joins the pairing, which returns nil, or refuses it.
-// It returns ErrRunning, with the way to stop the holder, when that server's handoff socket answers no try.
-// It returns an error naming the field for a pairing it cannot serve,
-// and an error wrapping ctx's error when ctx ends before the pairing is read.
+// The directories of each peer the policy no longer names are removed before any hub is served.
+// When another server holds the lock and takes connections, Run returns ErrRunning.
+// It waits a bounded time for a holder that takes none, which is starting or ending.
 // A caller may update the server by pushing a release the pinned key signed, newer than the one it runs.
 // A farm user's server takes such a release from opts.ReleaseShare too, where its machine shares the one it holds.
 // Run then replaces the process with a swapped start of the binary the update put in place.
 // It returns only when that fails.
-// A swapped start reads no pairing, and returns ErrRunning when another server holds the lock.
-// When its start probes fail it puts the previous binary back and restarts as it.
-// A start in own-user mode reads no pairing either, and hands none over.
-// It returns ErrRestart once its runs drained for a release it installed, whose lym its starter then runs.
+// A swapped start, and one in own-user mode, returns ErrRunning at once when another server holds the lock.
+// When a swapped start's probes fail it puts the previous binary back and restarts as it.
+// A server in own-user mode returns ErrRestart once its runs drained for a release it installed.
+// Its starter then runs that release's lym.
 func Run(ctx context.Context, opts Options) error {
 	if opts.After == nil {
 		opts.After = time.After
@@ -197,9 +170,6 @@ func Run(ctx context.Context, opts Options) error {
 	}
 	if opts.HandshakeVersion == 0 {
 		opts.HandshakeVersion = farmwire.HandshakeVersion
-	}
-	if opts.Notices == nil {
-		opts.Notices = io.Discard
 	}
 	if opts.ToolchainParent == "" {
 		opts.ToolchainParent = netdirs.FarmToolchainParent
@@ -213,11 +183,11 @@ func Run(ctx context.Context, opts Options) error {
 	if opts.CacheBoundMB == 0 {
 		opts.CacheBoundMB = DefaultCacheBoundMB
 	}
-	// A run's commands may run as the server's user, so only the mask keeps them from the pairings' tokens there.
+	// A run's commands may run as the server's user, so only the mask keeps them from the server's binary and release there.
 	if opts.InstallDir != "" {
 		opts.Steps.Masks = append(slices.Clone(opts.Steps.Masks), opts.InstallDir)
 	}
-	// The record names every peer's hubs and runs, which no other peer's run is to read or write.
+	// The record names every peer's hubs and runs, which no other peer's run is to read or write, nor reach the socket.
 	if opts.StatusDir != "" {
 		opts.Steps.Masks = append(slices.Clone(opts.Steps.Masks), opts.StatusDir)
 	}
@@ -233,34 +203,42 @@ func Run(ctx context.Context, opts Options) error {
 	return restartAs(restart, opts.Args)
 }
 
-// serveHeld serves under the install directory's lock until ctx ends, a drain does or an update is put in place.
+// takeLock returns the server lock at lockPath held.
+// While a holder answers on no socket it is starting or ending, and takeLock tries again a bounded number of times.
+// It returns ErrRunning when the holder serves, or keeps the lock past the last try.
+func takeLock(ctx context.Context, opts Options, lockPath, pidPath string) (*filelock.Lock, error) {
+	for attempt := 1; ; attempt++ {
+		held, ok, err := filelock.TryAcquire(lockPath)
+		switch {
+		case err != nil:
+			return nil, fmt.Errorf("farmserve: lock %s: %w", lockPath, err)
+		case ok:
+			return held, nil
+		case opts.OwnUser != nil:
+			return nil, fmt.Errorf("%w in own-user mode: %s; way forward: none is needed while it serves; "+
+				"to start it anew, end that process, then run `lym machine start`", ErrRunning, describeHolder(lockPath, pidPath))
+		case !opts.Swapped && answers(ctx, opts.StatusDir):
+			return nil, fmt.Errorf("%w: %s; way forward: none is needed, since it serves every peer",
+				ErrRunning, describeHolder(lockPath, pidPath))
+		case opts.Swapped || attempt == lockAttempts:
+			return nil, runningError(lockPath, pidPath)
+		}
+		select {
+		case <-ctx.Done():
+			return nil, ctx.Err()
+		case <-opts.After(lockRetry):
+		}
+	}
+}
+
+// serveHeld serves under the install directory's lock until ctx ends or an update is put in place.
 // It returns the binary to restart as once the server ended for an update, or a swapped start put the previous one back.
 func serveHeld(ctx context.Context, opts Options) (string, error) {
 	lockPath := filepath.Join(opts.InstallDir, netdirs.FarmServerLockName)
 	pidPath := filepath.Join(opts.InstallDir, netdirs.FarmServerPidName)
-	held, ok, err := filelock.TryAcquire(lockPath)
+	held, err := takeLock(ctx, opts, lockPath, pidPath)
 	if err != nil {
-		return "", fmt.Errorf("farmserve: lock %s: %w", lockPath, err)
-	}
-	// A start that hands its pairing over reads it first; one that holds the lock reads it once the root is ready.
-	var handed *farmwire.Pairing
-	if !ok {
-		// A swapped start has no pairing to hand over, so the server that took the lock meanwhile serves alone.
-		if opts.Swapped {
-			return "", runningError(lockPath, pidPath)
-		}
-		if opts.OwnUser != nil {
-			return "", fmt.Errorf("%w in own-user mode: %s; way forward: none is needed while it serves; "+
-				"to start it anew, end that process, then run `lym machine start`", ErrRunning, describeHolder(lockPath, pidPath))
-		}
-		pairing, err := readPairingUntilDone(ctx, opts)
-		if err != nil {
-			return "", err
-		}
-		if held, err = handOff(ctx, opts, pairing, lockPath, pidPath); held == nil {
-			return "", err
-		}
-		handed = &pairing
+		return "", err
 	}
 	defer held.Release()
 	if opts.Swapped {
@@ -281,6 +259,7 @@ func serveHeld(ctx context.Context, opts Options) (string, error) {
 	}
 	defer holdToolchainParent(opts.ToolchainParent)()
 	removeUpdateLeftovers(opts.InstallDir)
+	removeStoredPairings(opts.InstallDir)
 	// Before the pid file, so a pid file names a server whose root is already mounted and swept.
 	var root *ramRoot
 	if opts.RAMRoot != "" {
@@ -293,26 +272,14 @@ func serveHeld(ctx context.Context, opts Options) (string, error) {
 	// Deferred after the lock's release, so it runs before it and never removes a later holder's file.
 	defer os.Remove(pidPath)
 
-	if handed == nil && !opts.Swapped && opts.OwnUser == nil {
-		pairing, err := readPairingUntilDone(ctx, opts)
-		if err != nil {
-			return "", err
-		}
-		handed = &pairing
-	}
-	if handed != nil {
-		if err := storePairing(opts.InstallDir, *handed); err != nil {
-			return "", err
-		}
-	}
-	stored, err := loadPairings(opts.InstallDir)
+	listener, err := listenFarms(opts)
 	if err != nil {
 		return "", err
 	}
 	if opts.Ready != nil {
 		opts.Ready()
 	}
-	return serveStored(ctx, opts, root, stored), nil
+	return serveHubs(ctx, opts, root, listener), nil
 }
 
 // reapReplacedImageChildren waits in the background on every child the replaced image left, so none stays a zombie.
@@ -326,48 +293,33 @@ func reapReplacedImageChildren() {
 	netlog.Info("farmserve: waiting on the children of the replaced image", "pids", pids)
 }
 
-// readPairingUntilDone reads the pairing opts yields and refuses one this server cannot serve.
-// It returns an error wrapping ctx's error when ctx ends first.
-func readPairingUntilDone(ctx context.Context, opts Options) (farmwire.Pairing, error) {
-	input, closeInput := readerUntilDone(ctx, opts.Pairing)
-	defer closeInput()
-	return readNewPairing(input, opts.HandshakeVersion)
-}
-
-// server is a running farm server's dial loops, with the slots, the RAM root and the machine their runs share.
+// server is a running farm server: the hubs it serves, with the slots, the RAM root and the machine their runs share.
 type server struct {
 	opts    Options
 	sched   *scheduler
 	root    *ramRoot
 	machine *machine
 	updates *updater
-	// links holds the peers the dial loops have a connection to.
+	// links holds the peers a connection is served of.
 	links *peerLinks
 	// ctx ends the server, and stop ends ctx.
 	ctx  context.Context
 	stop context.CancelFunc
-	// loops counts the dial loops and the server's other goroutines.
+	// loops counts the connections served and the server's other goroutines.
 	loops sync.WaitGroup
 
-	// mu guards dialers, followed, linked, draining, closed and restart.
-	mu      sync.Mutex
-	dialers map[string]*dialer
-	// followed holds the names of the senders whose loop runs, and linked the `<sender>/<hub>` keys of the hubs' dial loops.
-	followed map[string]struct{}
-	linked   map[string]struct{}
-	// draining is set once the server drains for a server of another handshake version.
-	draining bool
-	// closed is set once ctx has ended, after which no dial loop starts.
-	closed bool
+	// mu guards hubs and restart.
+	mu sync.Mutex
+	// hubs holds each hub that has connected, by its `<peer>/<hub>`.
+	hubs map[string]*servedHub
 	// restart is the binary an update put in place, which the server restarts as once it has ended.
 	restart string
 }
 
-// serveStored holds a connection per stored pairing and takes the handoffs of later starts and the updates of callers.
-// In own-user mode it also holds a session to each hub of each sender the machine's farm role covers.
-// It runs until ctx ends, a drain does or an update is put in place.
-// It returns once every dial loop and the runs of each have ended, with the binary an update put in place, if any.
-func serveStored(ctx context.Context, opts Options, root *ramRoot, stored []farmwire.Pairing) string {
+// serveHubs serves the farm connections listener accepts, one per hub, and takes the updates of their callers.
+// It runs until ctx ends or an update is put in place, and closes listener.
+// It returns once every connection and the runs of each have ended, with the binary an update put in place, if any.
+func serveHubs(ctx context.Context, opts Options, root *ramRoot, listener net.Listener) string {
 	var gauge rootGauge = noRoot{dir: opts.RAMRoot}
 	if root != nil {
 		gauge = root
@@ -380,7 +332,7 @@ func serveStored(ctx context.Context, opts Options, root *ramRoot, stored []farm
 			toolchains: opts.ToolchainParent, dpkgStatus: opts.DpkgStatus, readTools: opts.ToolLines, ownUser: opts.OwnUser != nil,
 			floors: opts.Floors,
 		},
-		links: newPeerLinks(), ctx: serving, stop: stop, dialers: map[string]*dialer{}, followed: map[string]struct{}{}, linked: map[string]struct{}{},
+		links: newPeerLinks(), ctx: serving, stop: stop, hubs: map[string]*servedHub{},
 	}
 	s.updates = &updater{
 		opts: opts, sched: s.sched, machine: s.machine, ctx: serving, restart: s.restartInto, goroutines: &s.loops,
@@ -393,48 +345,25 @@ func serveStored(ctx context.Context, opts Options, root *ramRoot, stored []farm
 		// A farm user's login installs a release without reading its plugin, so the server checks it before it serves.
 		s.updates.releases.checkStoredPlugin(opts.TempDir)
 	}
-	s.mu.Lock()
-	for _, pairing := range stored {
-		s.startLocked(pairing)
-	}
-	s.mu.Unlock()
 	if opts.OwnUser != nil {
 		s.loops.Go(s.updates.followInstalled)
-		if opts.OwnUser.Senders != nil {
-			s.loops.Go(s.followSenders)
-		}
 	} else if opts.ReleaseShare != "" {
 		s.loops.Go(s.updates.followShared)
 	}
-	if opts.StatusDir != "" {
-		readyStatusDir(opts)
-		changed, unwatch := s.sched.watch()
-		s.loops.Go(func() {
-			defer unwatch()
-			s.keepPeerRuns(changed)
-		})
-	}
-	if listener, err := listenHandoff(opts.InstallDir); err != nil {
-		netlog.Warn("farmserve: a later start cannot hand this server its pairing; "+
-			"way forward: start the farm again once this server has ended", "err", err)
-	} else {
-		s.loops.Go(func() { s.serveHandoffs(listener) })
-	}
+	changed, unwatch := s.sched.watch()
+	s.loops.Go(func() {
+		defer unwatch()
+		s.keepPeerRuns(changed)
+	})
+	s.loops.Go(func() { s.acceptFarms(listener) })
 	<-serving.Done()
-	s.mu.Lock()
-	s.closed = true
-	s.mu.Unlock()
 	s.loops.Wait()
 	s.mu.Lock()
 	defer s.mu.Unlock()
+	for _, hub := range s.hubs {
+		hub.running.Wait()
+	}
 	return s.restart
-}
-
-// startLocked starts the dial loop of pairing, which is stored already; the caller holds mu.
-func (s *server) startLocked(pairing farmwire.Pairing) {
-	d := s.newDialer(pairing)
-	s.dialers[d.key] = d
-	s.loops.Go(func() { d.loop(s.ctx) })
 }
 
 // restartInto ends the server, which then restarts as binary.
@@ -443,25 +372,6 @@ func (s *server) restartInto(binary string) {
 	s.restart = binary
 	s.mu.Unlock()
 	s.stop()
-}
-
-// join stores pairing and serves it from now on, beside the server's other pairings.
-// A pairing of a peer and hub the server serves replaces that pairing for its next dial.
-// The runs of its held connection go on.
-func (s *server) join(pairing farmwire.Pairing) error {
-	s.mu.Lock()
-	defer s.mu.Unlock()
-	if s.closed || s.draining {
-		return errors.New("farmserve: the farm server is ending; way forward: start the farm again once it has exited")
-	}
-	if d := s.dialers[pairingKey(pairing)]; d != nil {
-		return d.replace(pairing)
-	}
-	if err := storePairing(s.opts.InstallDir, pairing); err != nil {
-		return err
-	}
-	s.startLocked(pairing)
-	return nil
 }
 
 // prepareRAMRoot opens the RAM root opts names and removes what an earlier server left in it.
@@ -498,23 +408,6 @@ func withLog(root *ramRoot) *ramRoot {
 		netlog.Warn("farmserve: the server logs to its standard error", "err", err)
 	}
 	return root
-}
-
-// readerUntilDone returns a reader of r whose reads fail with ctx's error once ctx ends,
-// and the function that releases it.
-// A read of r that is blocked then stays behind, since r offers no way to end it.
-func readerUntilDone(ctx context.Context, r io.Reader) (io.Reader, func()) {
-	reader, writer := io.Pipe()
-	go func() {
-		_, err := io.Copy(writer, r)
-		writer.CloseWithError(err)
-	}()
-	// Closing the write end hands ctx's error to the reads; closing the read end would not.
-	stop := context.AfterFunc(ctx, func() { writer.CloseWithError(ctx.Err()) })
-	return reader, func() {
-		stop()
-		reader.Close()
-	}
 }
 
 // runningError wraps ErrRunning with the holder pidPath names, or with lockPath when it names none.

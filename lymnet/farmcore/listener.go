@@ -22,29 +22,29 @@ type ListenerFacts struct {
 	Plain bool
 	// FarmEnabled says the hub's farm is turned on.
 	FarmEnabled bool
-	// ListenSet says this machine names a listen address.
-	ListenSet bool
+	// Paired says the hub holds a farm token.
+	Paired bool
 }
 
 // MayStartListener reports whether a gate call may start the hub's farm listener.
 // Only a call in a hub's own worktree with the farm turned on and paired may.
 func MayStartListener(facts ListenerFacts) bool {
-	return facts.InHub && !facts.Plain && facts.FarmEnabled && facts.ListenSet
+	return facts.InHub && !facts.Plain && facts.FarmEnabled && facts.Paired
 }
 
 // JoinRetry is how long a gate call leaves its hub unpaired after an earlier gate call started the hub's pairing.
 const JoinRetry = 10 * time.Minute
 
 // MayJoinFarm reports whether a gate call may pair its hub with the farm machine the calling machine is paired with.
-// Only a call in a hub's own worktree with the farm turned on and no listen address, which a pairing writes, may.
+// Only a call in a hub's own worktree with the farm turned on and no farm token, which a pairing makes, may.
 func MayJoinFarm(facts ListenerFacts) bool {
-	return facts.InHub && !facts.Plain && facts.FarmEnabled && !facts.ListenSet
+	return facts.InHub && !facts.Plain && facts.FarmEnabled && !facts.Paired
 }
 
 // JoinFacts are the facts about the calling machine's farm pairing and the hub's last pairing that JoinDue reads.
 type JoinFacts struct {
 	// MachinePaired says the hub has a machine to pair with:
-	// its chosen peer, which names a destination unless it serves as its own user and dials in,
+	// its chosen peer,
 	// or the one farm machine paired with the calling machine that lists a paired hub.
 	MachinePaired bool
 	// SinceLastJoin is how long ago a gate call last started the hub's pairing.
@@ -53,8 +53,7 @@ type JoinFacts struct {
 
 // JoinDue reports whether a gate call that MayJoinFarm admits starts its hub's pairing.
 // The hub must have a machine to pair with.
-// It is its chosen peer, whether that peer names a destination or dials this machine itself.
-// Failing that, it is the one farm machine paired with the calling machine.
+// It is its chosen peer, or failing that the one farm machine paired with the calling machine.
 // That machine must name its SSH destination and list a paired hub.
 // The last pairing a gate call started must lie JoinRetry or more back.
 func JoinDue(facts JoinFacts) bool {
@@ -69,14 +68,14 @@ type StartFacts struct {
 	FarmConnected bool
 	// Draining says it drains.
 	Draining bool
-	// Redialing says it expects a farm it lost to dial again.
+	// Redialing says it expects a farm it lost to connect again.
 	Redialing bool
 	// SinceLastStart is how long ago a gate call last started the farm's server.
 	SinceLastStart time.Duration
 }
 
 // StartDue reports whether a gate call starts the farm's server over SSH.
-// The listener must be live with no farm, neither draining nor expecting a lost farm to dial again,
+// The listener must be live with no farm, neither draining nor expecting a lost farm to connect again,
 // and the last start must lie StartRetry or more back.
 func StartDue(facts StartFacts) bool {
 	return facts.Live && !facts.FarmConnected && !facts.Draining && !facts.Redialing && facts.SinceLastStart >= StartRetry
@@ -89,7 +88,7 @@ type ReplaceFacts struct {
 	FarmOn bool
 	// Live says a listener is running and bound.
 	Live bool
-	// ServesConfig says the live listener serves the configured address, token and SSH forward.
+	// ServesConfig says the live listener serves the hub's token and the hub's live peers.
 	ServesConfig bool
 	// RecordedBinary is the SHA-256 the live listener records of the lym binary it runs, empty when it records none.
 	RecordedBinary string
@@ -154,11 +153,6 @@ type ListenFacts struct {
 	ConfigEmpty bool
 	// FarmEnabled says the hub's farm is turned on.
 	FarmEnabled bool
-	// ListenSet says this machine names a listen address.
-	ListenSet bool
-	// ForwardUnset says the farm reaches the listener through an SSH session.
-	// It says too that this machine names no SSH destination and no peer of the hub is live.
-	ForwardUnset bool
 	// Token is what the read of the hub's farm token found.
 	Token TokenState
 }
@@ -176,20 +170,14 @@ const (
 	ListenConfigEmpty
 	// ListenFarmOff says the hub's farm is turned off.
 	ListenFarmOff
-	// ListenUnpaired says this machine names no listen address, which a pairing writes.
-	ListenUnpaired
-	// ListenForwardUnset says the farm is to reach the listener over SSH.
-	// It says too that this machine names no SSH destination and has no live peer.
-	ListenForwardUnset
-	// ListenTokenUnreadable says the farm token cannot be read.
+	// ListenTokenUnreadable says the farm token, which a pairing makes, cannot be read.
 	ListenTokenUnreadable
 	// ListenTokenInvalid says the farm token's file holds no token.
 	ListenTokenInvalid
 )
 
 // ListenRefusal returns why `lym gate farm listen` does not serve, or ListenServes when it does.
-// It serves only in a hub whose gate config is whole, with the farm turned on and paired and the token readable.
-// A farm that reaches the listener over SSH needs a live peer or the SSH destination too.
+// It serves only in a hub whose gate config is whole, with the farm turned on and the token readable.
 // An empty config file loads as its template, which reads as the farm off, so it refuses rather than serve that.
 func ListenRefusal(facts ListenFacts) ListenBar {
 	switch {
@@ -199,10 +187,6 @@ func ListenRefusal(facts ListenFacts) ListenBar {
 		return ListenConfigEmpty
 	case !facts.FarmEnabled:
 		return ListenFarmOff
-	case !facts.ListenSet:
-		return ListenUnpaired
-	case facts.ForwardUnset:
-		return ListenForwardUnset
 	case facts.Token == TokenUnreadable:
 		return ListenTokenUnreadable
 	case facts.Token == TokenInvalid:
@@ -223,11 +207,9 @@ type DrainFacts struct {
 	Replaced bool
 	// FarmEnabled says the hub's farm is turned on now.
 	FarmEnabled bool
-	// Listen is the listen address the config names now, and Bound the one the listener serves.
-	Listen, Bound string
-	// Links are the links of the hub's live peers as the config and the peer record name them now, in order.
-	// BoundLinks are the ones the listener keeps, empty when it holds any farm.
-	Links, BoundLinks []PeerLink
+	// Peers are the hub's live peers as the config and the peer record name them now, in order.
+	// BoundPeers are the ones whose farms the listener holds, empty when it holds any farm.
+	Peers, BoundPeers []string
 	// BoundTokenDigest is the digest of the token the listener serves, and TokenDigest that of the one on disk now.
 	BoundTokenDigest, TokenDigest string
 	// Provisioned is the toolchain the listener provisions; one of no version was not read as it started.
@@ -247,12 +229,8 @@ const (
 	DrainReplaced
 	// DrainFarmOff says the hub's farm was turned off.
 	DrainFarmOff
-	// DrainListenMoved says the config names another listen address.
-	DrainListenMoved
 	// DrainPeerMoved says the live peers of the hub are other names, or in another order, than the listener holds.
 	DrainPeerMoved
-	// DrainForwardMoved says the same peers now have another SSH session, or none, to carry their farms' connections.
-	DrainForwardMoved
 	// DrainTokenChanged says the farm token changed.
 	DrainTokenChanged
 	// DrainToolchainUnread says the anchor worktree resolves a toolchain the listener did not read as it started.
@@ -262,12 +240,8 @@ const (
 )
 
 // ListenerDrain returns why a running farm listener drains, or DrainNone when it keeps serving.
-// It drains once anything it serves under changes: its binary, the farm's config, the token,
+// It drains once anything it serves under changes: its binary, the farm's switch, the hub's live peers, the token,
 // or the toolchain the hub's anchor worktree resolves to.
-// The farm's config covers its listen address and the hub's live peers.
-// It covers the SSH session that carries each one's connection too.
-// Other names or another order of live peers drain as DrainPeerMoved.
-// The same names with another destination drain as DrainForwardMoved.
 // An anchor toolchain not read yet drains nothing.
 // So does a hub with no live peer, whose calls send the farm no run.
 func ListenerDrain(facts DrainFacts) Drain {
@@ -276,12 +250,8 @@ func ListenerDrain(facts DrainFacts) Drain {
 		return DrainReplaced
 	case !facts.FarmEnabled:
 		return DrainFarmOff
-	case facts.Listen != facts.Bound:
-		return DrainListenMoved
-	case len(facts.Links) > 0 && !slices.EqualFunc(facts.Links, facts.BoundLinks, func(link, bound PeerLink) bool { return link.Peer == bound.Peer }):
+	case len(facts.Peers) > 0 && !slices.Equal(facts.Peers, facts.BoundPeers):
 		return DrainPeerMoved
-	case len(facts.Links) > 0 && !slices.Equal(facts.Links, facts.BoundLinks):
-		return DrainForwardMoved
 	case facts.TokenDigest != facts.BoundTokenDigest:
 		return DrainTokenChanged
 	case facts.Anchor.Language != "" && facts.Anchor != facts.Provisioned && facts.Provisioned.Version == "":

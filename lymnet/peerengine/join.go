@@ -216,10 +216,8 @@ func PinReleaseKey(dirs Dirs, machine, key string) error {
 // Join records this machine's join and role in one update of the record, and rewrites the policy in the same step.
 // A record that has not joined loses every peer, with its key files and its relay key line.
 // This machine keeps a key for each found machine it adds.
-// On a farm-user machine the removed peers' ports stay parked, as a block leaves them.
 // An error from a step after the record changed comes with the result, since the join stands.
 func Join(dirs Dirs, request JoinRequest) (JoinResult, error) {
-	boot, _ := readBoot(dirs)
 	var result JoinResult
 	for _, machine := range request.Found {
 		if err := unmarkKey(dirs, machine.Name); err != nil {
@@ -227,20 +225,13 @@ func Join(dirs Dirs, request JoinRequest) (JoinResult, error) {
 		}
 	}
 	err := records.UpdateJSON(dirs.RecordPath(), dirs.recordLockPath(), func(current Record, _ bool) (Record, error) {
-		held := dropFreedParks(dirs, current)
-		next, dropped, err := held.Joining(request)
+		next, dropped, err := current.Joining(request)
 		if err != nil {
 			return Record{}, err
 		}
-		for _, peer := range held.Peers {
-			if !slices.Contains(dropped, peer.Name) {
-				continue
-			}
-			if err := removePeerKey(dirs, peer.Name); err != nil {
+		for _, name := range dropped {
+			if err := removePeerKey(dirs, name); err != nil {
 				return Record{}, err
-			}
-			if request.FarmUser {
-				next.Revoked = withRevokedPorts(next.Revoked, peer, boot)
 			}
 		}
 		for _, machine := range request.Found {

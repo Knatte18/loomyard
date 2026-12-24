@@ -1,4 +1,5 @@
 // prune.go removes at a server's start what it keeps of each peer the machine's farm role no longer covers.
+// It also removes the pairings an earlier build stored.
 
 package farmserve
 
@@ -9,11 +10,26 @@ import (
 	"os"
 	"path/filepath"
 
+	"github.com/Knatte18/lymnet/netdirs"
 	"github.com/Knatte18/lymnet/netlog"
 	"github.com/Knatte18/lymnet/peerengine"
 )
 
-// pruneRevokedPeers removes the directory of each peer the policy does not cover, from each place root and opts name.
+// removeStoredPairings removes the pairings an earlier build stored in installDir, tokens included.
+// A removal that fails is warned about.
+func removeStoredPairings(installDir string) {
+	dir := filepath.Join(installDir, netdirs.FarmPairingsDirName)
+	if _, err := os.Lstat(dir); errors.Is(err, fs.ErrNotExist) {
+		return
+	}
+	if err := os.RemoveAll(dir); err != nil {
+		netlog.Warn("farmserve: the pairings an earlier build stored stay", "dir", dir, "err", err)
+		return
+	}
+	netlog.Info("farmserve: removed the pairings an earlier build stored", "dir", dir)
+}
+
+// pruneRevokedPeers removes the directory of each peer the policy does not cover from each place in root, nil for none.
 // A policy that is missing or cannot be read says nothing about any peer, so it removes nothing.
 // A removal that fails is warned about.
 func pruneRevokedPeers(opts Options, root *ramRoot) {
@@ -22,12 +38,12 @@ func pruneRevokedPeers(opts Options, root *ramRoot) {
 		netlog.Warn("farmserve: no peer's directory is removed, since the policy is not read", "path", opts.PolicyFile, "err", err)
 		return
 	}
-	parents := []string{pairingsDir(opts.InstallDir)}
-	if root != nil {
-		parents = append(parents, root.peersDir())
-		if root.own != nil {
-			parents = append(parents, root.storesDir())
-		}
+	if root == nil {
+		return
+	}
+	parents := []string{root.peersDir()}
+	if root.own != nil {
+		parents = append(parents, root.storesDir())
 	}
 	for _, parent := range parents {
 		names, err := dirNames(parent)

@@ -1,4 +1,4 @@
-// run.go holds the listener's entry point: its options, the one-listener lock, the binds and what it then serves.
+// run.go holds the listener's entry point: its options, the one-listener lock, its sockets and what it then serves.
 
 package farmlisten
 
@@ -6,7 +6,6 @@ import (
 	"context"
 	"errors"
 	"fmt"
-	"net"
 	"os"
 	"path/filepath"
 	"sync"
@@ -27,18 +26,11 @@ const ReplaceListenerVerb = "replace-listener"
 
 // Options is what one listener works with.
 type Options struct {
-	// Addr is the host:port the listener binds.
-	Addr string
 	// Token is the token every farm must prove it holds.
 	Token []byte
 	// Peers are this machine's names for the farm machines whose farms the listener holds, one farm each, in the hub's order.
 	// Empty holds one farm, of any machine that proves the token.
 	Peers []string
-	// Candidates returns the addresses a connected farm is told to dial from now on.
-	Candidates func() []string
-	// Forwards are the SSH sessions the listener keeps to carry a farm's connection to it, one per peer reached over SSH.
-	// A peer with none dials the listener's address.
-	Forwards []Forward
 	// Paths are the listener's files.
 	Paths Paths
 	// Toolchain is this machine's toolchain of the hub's language, which the record names and a run is admitted by.
@@ -50,12 +42,6 @@ type Options struct {
 	Channels []Channel
 	// Machine is this machine's name, as a farm is told it with a release and a repin; empty names none.
 	Machine string
-	// AddrKey is the full name of the config key that holds Addr, which a failed bind names.
-	AddrKey string
-	// Binaries is the directory that keeps the farm server binaries a pairing of the hub named.
-	// Each is kept under its SHA-256 in hex.
-	// The bootstrap request is answered from it; empty answers none.
-	Binaries string
 	// FarmBinary is this hub's own lym binary, whose build the listener compares with the farm's.
 	// A farm of another build that takes no releases is sent the lym of the release this machine holds.
 	// Empty compares and sends nothing.
@@ -91,10 +77,9 @@ type Options struct {
 // Run serves farms and gate calls until ctx ends, or until a drain has no active run left.
 // It returns ErrRunning when the hub already has a listener.
 // It returns an error for two channels of one name, and for a frame type claimed twice or read by the listener itself.
-// A bind of the address that fails is written to the state record and returned, with the way forward.
-// A socket that cannot be listened on is written to the state record, and farms are served without it.
-// Once bound it keeps the session of each of opts.Forwards until it returns.
-// It drains once it holds no farm and gave up every peer's forward, and every peer it holds has one.
+// It takes farms on the farm socket of opts.Paths and gate calls on the gate call socket, and opens no TCP port.
+// A farm socket that cannot be listened on is written to the state record and returned, with the way forward.
+// A gate call socket that cannot be listened on is written to the state record, and farms are served without it.
 // It returns only once no release install is under way, and once each deploy has ended or left its check pending.
 // It takes up the check of a deploy an earlier listener left pending.
 func Run(ctx context.Context, opts Options) error {
@@ -118,18 +103,15 @@ func Run(ctx context.Context, opts Options) error {
 	}
 
 	record := State{
-		PID: os.Getpid(), Address: opts.Addr, TokenSHA256: TokenDigest(opts.Token), Started: time.Now().UTC(),
+		PID: os.Getpid(), TokenSHA256: TokenDigest(opts.Token), Started: time.Now().UTC(),
 		Provisioned:  append([]farmwire.Toolchain{opts.Toolchain}, opts.ExtraToolchains...),
 		BinarySHA256: opts.BinarySHA256,
 	}
 	farms := newHub(opts, record)
-	listener, err := net.Listen("tcp", opts.Addr)
+	listener, err := listenSocket(string(opts.Paths.Farms))
 	if err != nil {
-		cause := fmt.Errorf("farmlisten: cannot listen on %s: %w; way forward: run `lym gate farm pair`, "+
-			"which picks a free port when the one in %s is held",
-			opts.Addr, err, opts.AddrKey)
-		farms.record.BindCause = cause.Error()
-		return errors.Join(cause, writeState(opts.Paths, farms.stateRecord()))
+		farms.record.BindCause = err.Error()
+		return errors.Join(err, writeState(opts.Paths, farms.stateRecord()))
 	}
 	defer listener.Close()
 	// The socket is listened on before the state is written, so a call that reads the state finds it.
@@ -166,15 +148,8 @@ func Run(ctx context.Context, opts Options) error {
 			}
 		})
 	}
-	draining := opts.Draining
-	for _, forward := range opts.Forwards {
-		serving.Go(func() { farms.keepForward(ctx, forward) })
-	}
-	if len(opts.Forwards) > 0 {
-		draining = farms.drainingWithForward(draining)
-	}
-	if draining != nil {
-		serving.Go(func() { farms.drainWhen(ctx, draining, stop) })
+	if opts.Draining != nil {
+		serving.Go(func() { farms.drainWhen(ctx, opts.Draining, stop) })
 	}
 	return accept(ctx, listener, farms)
 }

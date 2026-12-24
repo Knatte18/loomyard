@@ -3,7 +3,6 @@
 package farmserve
 
 import (
-	"bufio"
 	"context"
 	"encoding/json"
 	"errors"
@@ -18,49 +17,6 @@ import (
 	"github.com/Knatte18/lymnet/testkit/farmkit"
 	"github.com/Knatte18/lymnet/testkit/tiercheck"
 )
-
-func TestALinksPairingIsTakenOnlyFromItsOwnPeerAndHub(t *testing.T) {
-	tiercheck.Require(t, 0)
-	t.Parallel()
-	pairing := func(peer, hub string) string {
-		line, err := json.Marshal(farmwire.Pairing{
-			Hub: hub, Token: strings.Repeat("ab", 32), SHA256: strings.Repeat("a", 64), HandshakeVersion: farmwire.HandshakeVersion,
-			InstallDir: "/var/lib/lymfarm", Candidates: []string{"127.0.0.1:1"}, Peer: peer, Origin: farmkit.Origin,
-		})
-		mustDo(t, err)
-		return string(line) + "\n"
-	}
-	const firstHandshakeByte = 0x07
-	tests := []struct {
-		name    string
-		session string
-		wantErr string
-	}{
-		{"TheRightPairingLeavesTheFirstHandshakeByteUnread", pairing("sender", "hub") + string(rune(firstHandshakeByte)), ""},
-		{"AnotherPeersPairing", pairing("other", "hub"), `names the peer "other"`},
-		{"AnotherHubsPairing", pairing("sender", "other"), `pairing of hub "other"`},
-		{"AnErrorEnvelope", "{\"ok\":false,\"error\":\"the hub is off\"}\n", "the hub is off"},
-	}
-	for _, tt := range tests {
-		t.Run(tt.name, func(t *testing.T) {
-			t.Parallel()
-			reader := bufio.NewReader(strings.NewReader(tt.session))
-			got, err := readLinkPairing(reader, "sender", "hub", farmwire.HandshakeVersion)
-			if tt.wantErr != "" {
-				if err == nil || !strings.Contains(err.Error(), tt.wantErr) {
-					t.Errorf("readLinkPairing() error = %v; want one containing %q", err, tt.wantErr)
-				}
-				return
-			}
-			if err != nil || got.Peer != "sender" || got.Hub != "hub" {
-				t.Fatalf("readLinkPairing() = %+v, %v; want the pairing of hub of sender", got, err)
-			}
-			if next, err := reader.ReadByte(); err != nil || next != firstHandshakeByte {
-				t.Errorf("the byte after the pairing = %#x, %v; want %#x left unread", next, err, firstHandshakeByte)
-			}
-		})
-	}
-}
 
 func TestALeaseThatWaitedIsAnsweredByThePolicyAsItThenReads(t *testing.T) {
 	tiercheck.Require(t, 0)
@@ -104,17 +60,17 @@ func TestALeaseThatWaitedIsAnsweredByThePolicyAsItThenReads(t *testing.T) {
 			t.Parallel()
 			farmEnd, callerEnd := callerPair(t)
 			c := connectionOn(farmEnd, &machine{})
-			c.dialer.pairing = farmwire.Pairing{Hub: "hub", Peer: farmkit.Peer, Origin: farmkit.Origin}
+			c.served.pairing = farmwire.Pairing{Hub: "hub", Peer: farmkit.Peer, Origin: farmkit.Origin}
 			policyFile := farmkit.PolicyFile(t, kitPolicy(4, farmkit.Origin))
-			c.dialer.opts.PolicyFile = policyFile
+			c.served.opts.PolicyFile = policyFile
 			if tt.ownUser {
-				c.dialer.opts.OwnUser = &OwnUser{}
+				c.served.opts.OwnUser = &OwnUser{}
 				writeRecord(t, policyFile, farmkit.Peer, tt.farmAll)
 			}
-			c.dialer.root = &ramRoot{dir: t.TempDir()}
-			c.dialer.trees = newTreeStore(c.dialer.root.peerAt(farmkit.Peer).dir, "hub")
-			c.dialer.sched = newScheduler(4, &fakeRoot{free: 1 << 20}, time.Now)
-			c.dialer.sched.request("other#1", farmwire.LeaseRequest{RunID: 1, Slots: 4}, func(farmwire.LeaseAnswer) {})
+			c.served.root = &ramRoot{dir: t.TempDir()}
+			c.served.trees = newTreeStore(c.served.root.peerAt(farmkit.Peer).dir, "hub")
+			c.served.sched = newScheduler(4, &fakeRoot{free: 1 << 20}, time.Now)
+			c.served.sched.request("other#1", farmwire.LeaseRequest{RunID: 1, Slots: 4}, func(farmwire.LeaseAnswer) {})
 			close(c.provisioned)
 			lease, err := json.Marshal(farmwire.LeaseRequest{RunID: 7, Slots: 4, Tier: "tier1"})
 			mustDo(t, err)
@@ -130,10 +86,10 @@ func TestALeaseThatWaitedIsAnsweredByThePolicyAsItThenReads(t *testing.T) {
 			} else {
 				farmkit.WritePolicy(t, policyFile, tt.policy)
 			}
-			c.dialer.sched.release("other#1", 1)
+			c.served.sched.release("other#1", 1)
 
 			frame := receiveEach(t, callerEnd, farmwire.FrameLeaseAnswer)[farmwire.FrameLeaseAnswer]
-			c.dialer.running.Wait()
+			c.served.running.Wait()
 			// The close frees a blocked send, so the wait returns and only the timer tells that it blocked.
 			if !stop.Stop() {
 				t.Error("a send stayed blocked until the bound closed the caller's end; want every frame sent to be read")
@@ -146,46 +102,8 @@ func TestALeaseThatWaitedIsAnsweredByThePolicyAsItThenReads(t *testing.T) {
 			if tt.farmAll && strings.Contains(answer.Refusal, "--farm-for") {
 				t.Errorf("refusal = %q; want no step that would narrow a role for every sender", answer.Refusal)
 			}
-			if report, _ := c.queueReport(); tt.wantRefusal != "" && (report.Slots != 0 || len(c.dialer.sched.report("").Holders) != 0) {
+			if report, _ := c.queueReport(); tt.wantRefusal != "" && (report.Slots != 0 || len(c.served.sched.report("").Holders) != 0) {
 				t.Errorf("queueReport() = %+v after a refusal; want no slot for the peer and none held", report)
-			}
-		})
-	}
-}
-
-func TestAPairingThatRenamesTheFarmClosesTheHeldConnection(t *testing.T) {
-	tiercheck.Require(t, 0)
-	t.Parallel()
-	pairing := farmwire.Pairing{Hub: "hub", Peer: farmkit.Peer, Token: strings.Repeat("01", 32), Farm: "farm-a"}
-	tests := []struct {
-		name       string
-		farm       string
-		wantClosed bool
-	}{
-		{"TheSameName", "", false},
-		{"AnotherName", "farm-a", true},
-	}
-	for _, tt := range tests {
-		t.Run(tt.name, func(t *testing.T) {
-			t.Parallel()
-			farmEnd, callerEnd := callerPair(t)
-			go func() {
-				for {
-					if _, err := callerEnd.Receive(); err != nil {
-						return
-					}
-				}
-			}()
-			d := &dialer{opts: Options{InstallDir: t.TempDir()}}
-			d.hold(farmEnd, "")
-			next := pairing
-			next.Farm = tt.farm
-
-			mustDo(t, d.replace(next))
-
-			err := farmEnd.Send(farmwire.Frame{Type: farmwire.FrameQueueReport, Body: []byte("{}")})
-			if (err != nil) != tt.wantClosed {
-				t.Errorf("Send() after replace error = %v; want the connection closed: %v", err, tt.wantClosed)
 			}
 		})
 	}
@@ -209,8 +127,8 @@ func TestEndRunKeepsTheLeaseOnlyWhenTheDirectoryWasEmptied(t *testing.T) {
 			farmEnd, _ := callerPair(t)
 			c := connectionOn(farmEnd, &machine{})
 			c.mux = farmwire.NewMux(farmEnd)
-			c.dialer.sched = newScheduler(1, &fakeRoot{free: 1 << 20}, time.Now)
-			c.dialer.sched.request(c.caller, farmwire.LeaseRequest{RunID: 1}, func(farmwire.LeaseAnswer) {})
+			c.served.sched = newScheduler(1, &fakeRoot{free: 1 << 20}, time.Now)
+			c.served.sched.request(c.caller, farmwire.LeaseRequest{RunID: 1}, func(farmwire.LeaseAnswer) {})
 			run := &callerRun{cancel: func() {}}
 			c.runs[1] = run
 
@@ -219,7 +137,7 @@ func TestEndRunKeepsTheLeaseOnlyWhenTheDirectoryWasEmptied(t *testing.T) {
 			if _, known := c.runs[1]; known != tt.wantKnown {
 				t.Errorf("lease known after endRun(emptied %v) = %v; want %v", tt.emptied, known, tt.wantKnown)
 			}
-			if held := c.dialer.sched.report("").Holders; len(held) != tt.wantHolders {
+			if held := c.served.sched.report("").Holders; len(held) != tt.wantHolders {
 				t.Errorf("holders after endRun(emptied %v) = %+v; want %d", tt.emptied, held, tt.wantHolders)
 			}
 		})
@@ -254,8 +172,8 @@ func TestBeginProvisionRefusesWhatItCannotMeet(t *testing.T) {
 			farmEnd, callerEnd := callerPair(t)
 			c := connectionOn(farmEnd, &machine{toolchains: t.TempDir()})
 			if tt.keptOff != nil {
-				c.dialer.pairing = farmwire.Pairing{Hub: "hub", Peer: farmkit.Peer, Origin: farmkit.Origin, Row: tt.row}
-				c.dialer.opts.PolicyFile = farmkit.PolicyFile(t, keptOffPolicy(tt.keptOff...))
+				c.served.pairing = farmwire.Pairing{Hub: "hub", Peer: farmkit.Peer, Origin: farmkit.Origin, Row: tt.row}
+				c.served.opts.PolicyFile = farmkit.PolicyFile(t, keptOffPolicy(tt.keptOff...))
 			}
 
 			c.beginProvision([]byte(tt.body))
@@ -350,7 +268,7 @@ func TestBeginProvisionRefusesWhatItCannotMeet(t *testing.T) {
 
 		c.beginProvision([]byte("{"))
 		c.beginProvision([]byte(`{"toolchain":{"language":"go","version":"../x"},"sends_toolchain":true}`))
-		c.dialer.running.Wait()
+		c.served.running.Wait()
 		farmEnd.Close()
 
 		if got := <-received; got != 1 {
@@ -385,7 +303,7 @@ func TestALeaseThatWaitsForAProvisionHeldByAnUpdateIsRefusedOnceTheServerEnds(t 
 	}
 	endServer()
 	frames := receiveEach(t, callerEnd, farmwire.FrameLeaseAnswer, farmwire.FrameProvisionState)
-	c.dialer.running.Wait()
+	c.served.running.Wait()
 
 	var answer farmwire.LeaseAnswer
 	mustDo(t, json.Unmarshal(frames[farmwire.FrameLeaseAnswer].Body, &answer))

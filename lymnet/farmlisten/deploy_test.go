@@ -56,12 +56,12 @@ func TestAListenerThatKeepsNoReleaseFetchesTheOneTheFarmRuns(t *testing.T) {
 			const farmLym = "the farm's lym"
 			running := netkit.Release(t, signer, 3, "c0ffee", writeLym(t, farmLym), ref, tar)
 			deployDir := t.TempDir()
-			opts, _ := startOnFreePort(t, farmkit.ShortPaths(t), func(opts *farmlisten.Options) {
+			opts, _ := listen(t, farmkit.ShortPaths(t), func(opts *farmlisten.Options) {
 				opts.FarmBinary, opts.Release, opts.Machine = callerLym, &machine, "the-hub-machine"
 				opts.Deploys = []farmlisten.Deploy{{Dir: deployDir}}
 			})
 
-			conn := greetAs(t, opts.Addr, hello)
+			conn := greetAs(t, opts.Paths.Farms, hello)
 
 			receiveMessage[farmwire.ReleaseHeld](t, conn, farmwire.FrameReleaseHeld)
 			if fetch := receiveMessage[farmwire.ReleaseFetch](t, conn, farmwire.FrameReleaseFetch); fetch.Serial != 3 {
@@ -97,7 +97,7 @@ func TestAListenerThatKeepsNoReleaseFetchesTheOneTheFarmRuns(t *testing.T) {
 				}
 				return
 			}
-			conn = greetAs(t, opts.Addr, hello)
+			conn = greetAs(t, opts.Paths.Farms, hello)
 			_, plugin, lym := receivePush(t, conn, nil)
 			if !bytes.Equal(plugin, tar) || string(lym) != "the caller's lym" {
 				t.Errorf("push = %d plugin and %d lym bytes; want the caller's release over the link", len(plugin), len(lym))

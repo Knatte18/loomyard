@@ -22,41 +22,33 @@ import (
 	"github.com/Knatte18/loomyard/internal/configengine"
 	"github.com/Knatte18/loomyard/internal/gaterun"
 	"github.com/Knatte18/loomyard/internal/gateslot"
-	"github.com/Knatte18/loomyard/internal/hubforge"
 	"github.com/Knatte18/loomyard/internal/lymdirs"
 	"github.com/Knatte18/loomyard/internal/machinename"
 	"github.com/Knatte18/loomyard/internal/testkit/execkit"
 	"github.com/Knatte18/loomyard/internal/testkit/lymbin"
-	"github.com/Knatte18/loomyard/internal/testkit/testmain"
 	"github.com/Knatte18/loomyard/internal/testkit/tiergate"
 	"github.com/Knatte18/lymnet/farmwire"
 	"github.com/Knatte18/lymnet/testkit/farmkit"
 )
 
 // TestFarmListenAuthenticatesTheFarm serves one listener and has it hold the farm that proves the hub's token.
-// Before it, the listen verb refuses outside a hub, with the farm off and with no listen address.
-// It also refuses with no token, with a truncated token and with a non-hex token.
+// Before it, the listen verb refuses outside a hub, with the farm off and with no token.
+// It also refuses with a truncated token and with a non-hex token.
 // It shuts out a farm of another token, a client that reflects its own proof and a frame with a flipped byte.
 // No side's output names a token.
-// A held port then refuses the listener and shows its cause.
+// A farm socket it cannot listen on then refuses the listener and shows its cause.
 func TestFarmListenAuthenticatesTheFarm(t *testing.T) {
 	tiergate.Require(t, 1)
 	t.Parallel()
 	holdHeavyTree(t, lightTreeUnits)
 	lym := lymbin.Build(t)
-	h := hubforge.CopyHub(t, hubforge.Shape{Anchor: "."})
-	testmain.KillPushersOnCleanup(t, h.Path)
+	// The listener binds unix sockets below the hub, so the hub's path stays short.
+	h := newShortHub(t)
 	prime := h.PrimeWorktree()
 
 	requireRefusal(t, lym, t.TempDir(), "listen", "from a directory inside the hub's worktrees")
 	requireRefusal(t, lym, prime, "listen", "lym config gate --set farm.enabled=true")
 	setGateKey(t, h, configengine.LayerDefault, gateslot.FarmEnabledKey, "true")
-	requireRefusal(t, lym, prime, "listen", "lym gate farm pair")
-
-	port := freePort(t)
-	written := "0.0.0.0:" + strconv.Itoa(port)
-	loopback := "127.0.0.1:" + strconv.Itoa(port)
-	setGateKey(t, h, configengine.LayerMachine, gateslot.FarmListenKey, written)
 	requireRefusal(t, lym, prime, "listen", "lym gate farm pair")
 
 	token := strings.Repeat("11", 32)
@@ -76,7 +68,7 @@ func TestFarmListenAuthenticatesTheFarm(t *testing.T) {
 	}
 	startListen := func() (*exec.Cmd, func() string) {
 		stderr, read := captureStderr(t)
-		cmd := execkit.Command(lym, "gate", "farm", "listen", "--candidate", loopback)
+		cmd := execkit.Command(lym, "gate", "farm", "listen")
 		cmd.Dir = prime
 		cmd.Stderr = stderr
 		if err := cmd.Start(); err != nil {
@@ -91,14 +83,14 @@ func TestFarmListenAuthenticatesTheFarm(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		pairing := farmkit.Pairing(t, key, filepath.Dir(binary), loopback)
 		stderr, read := captureStderr(t)
-		root := t.TempDir()
+		root := newFarmTestRoot(t)
 		argv := slices.Concat(
-			[]string{binary, farmwire.FarmCommand, farmwire.ServeMode, "-test-root", root, "-test-backoff", farmTestWait},
+			[]string{binary, farmwire.FarmCommand, farmwire.ServeMode, "-test-root", root},
 			sharedFarmFlags(t, false), farmkit.ProbeFlags(t),
 		)
-		server := lymbin.StartFarm(t, argv, pairing, stderr)
+		server := lymbin.StartFarm(t, argv, stderr)
+		farmkit.Carry(t, farmPaths(h.Location).Farms, lymbin.FarmServerAt(farmkit.StatusDir(root)), farmkit.Pairing(key))
 		// The tmpfs of the RAM root is mounted in the server's mount namespace alone, which its root link reaches.
 		// Once the root is ready the server logs there, and the file is absent until then.
 		logPath := filepath.Join("/proc", strconv.Itoa(server.Process.Pid), "root", root, "ram", lymdirs.FarmLogName)
@@ -134,8 +126,8 @@ func TestFarmListenAuthenticatesTheFarm(t *testing.T) {
 	if got := status.Farms[0]; got.Machine != machine || got.Slots < 1 || got.BuildID != buildID {
 		t.Errorf("farm = %+v; want machine %q, at least one slot and build id %s", got, machine, buildID)
 	}
-	if !status.Live || status.Address != written {
-		t.Errorf("farm status = %+v; want a live listener on %s", status, written)
+	if !status.Live {
+		t.Errorf("farm status = %+v; want a live listener", status)
 	}
 
 	wrong, _, wrongStderr := startServer(wrongToken)
@@ -146,11 +138,11 @@ func TestFarmListenAuthenticatesTheFarm(t *testing.T) {
 	}
 	endProcess(t, wrong, syscall.SIGKILL)
 
-	if err := reflectingClient(t, loopback); !errors.Is(err, io.EOF) {
+	if err := reflectingClient(t, paths.Farms); !errors.Is(err, io.EOF) {
 		t.Errorf("reflectingClient() = %v; want end of stream", err)
 	}
 
-	raw, err := net.Dial("tcp", loopback)
+	raw, err := net.Dial("unix", string(paths.Farms))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -177,14 +169,17 @@ func TestFarmListenAuthenticatesTheFarm(t *testing.T) {
 	}
 
 	endProcess(t, listener, syscall.SIGTERM)
-	holder, err := net.Listen("tcp", written)
-	if err != nil {
+	// A directory that is not empty stands where the farm socket goes, so no listener can listen there.
+	if err := os.RemoveAll(string(paths.Farms)); err != nil {
 		t.Fatal(err)
 	}
-	defer holder.Close()
-	requireRefusal(t, lym, prime, "listen", written)
+	if err := os.MkdirAll(filepath.Join(string(paths.Farms), "held"), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	refused := "cannot listen on the socket " + string(paths.Farms)
+	requireRefusal(t, lym, prime, "listen", refused)
 	got := waitFarmStatus(t, lym, prime, paths, func(s farmStatusDoc) bool { return s.BindCause != "" })
-	if got.Live || !strings.Contains(got.BindCause, written) || !strings.Contains(got.BindCause, "lym gate farm pair") {
-		t.Errorf("farm status = %+v; want no live listener and a cause naming %s and lym gate farm pair", got, written)
+	if got.Live || !strings.Contains(got.BindCause, refused) || !strings.Contains(got.BindCause, "way forward") {
+		t.Errorf("farm status = %+v; want no live listener and a cause naming %s with its way forward", got, paths.Farms)
 	}
 }

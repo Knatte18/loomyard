@@ -70,16 +70,16 @@ func TestChoosePeer(t *testing.T) {
 			Machine: "neve", FarmUser: "farm", Peers: []string{"septim"},
 			Entries: []farmcore.PeerEntry{septim},
 		}, farmcore.PeerChoice{Name: "septim", Destination: "farm@septim.example", Live: []farmcore.PeerEntry{septim}}},
-		{"APeerThatLogsInAsAnotherUserIsSkippedForTheNext", farmcore.PeerFacts{
-			Machine: "neve", FarmUser: "farm", Peers: []string{"septim", "osl46"},
-			Entries: []farmcore.PeerEntry{{Name: "septim", Destination: "alice@septim.example", Farms: true}, osl46},
+		{"ListedPeersThatTakeNoFarmUserLoginAreLiveWithNoDestination", farmcore.PeerFacts{
+			Machine: "neve", FarmUser: "farm", Peers: []string{"septim", "tarn"},
+			Entries: []farmcore.PeerEntry{{Name: "septim", Destination: "alice@septim.example", Farms: true}, {Name: "tarn", Farms: true}},
 		}, farmcore.PeerChoice{
-			Name: "osl46", Destination: "ssh://farm@osl46.example:2222", Skipped: []string{"septim"}, Live: []farmcore.PeerEntry{osl46},
+			Name: "septim", Live: []farmcore.PeerEntry{{Name: "septim", Farms: true}, {Name: "tarn", Farms: true}},
 		}},
 		{"EveryLinkedCandidateSkippedIsUnreachable", farmcore.PeerFacts{
-			Machine: "neve", FarmUser: "farm", Peers: []string{"septim", "osl46", "ghost"},
-			Entries: []farmcore.PeerEntry{{Name: "septim", Destination: "alice@septim.example", Farms: true}, {Name: "osl46", Farms: true}},
-		}, farmcore.PeerChoice{Bar: farmcore.PeerUnreachable, Skipped: []string{"septim", "osl46"}, Unlinked: []string{"ghost"}}},
+			Machine: "neve", FarmUser: "farm", SSH: "alice@septim.example", Peers: []string{"ghost"},
+			Entries: []farmcore.PeerEntry{{Name: "septim", Destination: "alice@septim.example", Farms: true}},
+		}, farmcore.PeerChoice{Bar: farmcore.PeerUnreachable, SSHMatches: 1, Skipped: []string{"septim"}, Unlinked: []string{"ghost"}}},
 		{"APeerThatFarmsForNoOneHereIsSkippedForTheNext", farmcore.PeerFacts{
 			Machine: "neve", FarmUser: "farm", Peers: []string{"septim", "osl46"},
 			Entries: []farmcore.PeerEntry{quietSeptim, osl46},
@@ -94,10 +94,6 @@ func TestChoosePeer(t *testing.T) {
 			Machine: "neve", FarmUser: "farm", Peers: []string{"septim"},
 			Entries: []farmcore.PeerEntry{blockingSeptim},
 		}, farmcore.PeerChoice{Bar: farmcore.PeerBlocksUs, Blocking: []string{"septim"}, Machine: "neve"}},
-		{"AnOwnUserPeerLinkedOverSSHAloneIsBarred", farmcore.PeerFacts{
-			Machine: "neve", FarmUser: "farm", Peers: []string{"osl46"},
-			Entries: []farmcore.PeerEntry{{Name: "osl46", OwnUser: true, Farms: true, SSHOnly: true}},
-		}, farmcore.PeerChoice{Bar: farmcore.PeerSSHOnly, SSHOnly: []string{"osl46"}}},
 		{"NoEntryIsNoneLinked", farmcore.PeerFacts{
 			Machine: "neve", FarmUser: "farm", Peers: []string{"septim"},
 		}, farmcore.PeerChoice{Bar: farmcore.PeerNoneLinked}},

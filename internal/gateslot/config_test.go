@@ -782,7 +782,7 @@ inert_paths: ["*.md", "docs/*"]
 		{
 			name: "a machine farm.transport of neither value is refused", hub: baseKeys, machine: "farm:\n  transport: tunnel\n",
 			wantContains: func(string, string) []string {
-				return []string{`config key "gate.farm.transport": "tunnel"; want direct, where the farm dials this machine's listener, or ssh`}
+				return []string{`config key "gate.farm.transport": "tunnel"; want direct or ssh`}
 			},
 		},
 		{

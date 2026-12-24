@@ -1,5 +1,5 @@
-// serve_test.go covers the serve mode's flows with a hub, its lock, pairing store, dial loop and slot count.
-// Its callers answer over in-memory pipes.
+// serve_test.go covers the serve mode's flows with a hub, its lock, its farm connections and what a start removes.
+// The test holds the hub's end of each connection to the server's socket.
 
 package farmserve
 
@@ -10,14 +10,11 @@ import (
 	"encoding/hex"
 	"encoding/json"
 	"errors"
-	"io"
-	"net"
 	"os"
 	"path/filepath"
 	"reflect"
 	"runtime"
 	"slices"
-	"strconv"
 	"strings"
 	"sync"
 	"testing"
@@ -32,6 +29,36 @@ import (
 	"github.com/Knatte18/lymnet/testkit/tiercheck"
 )
 
+// startServer runs a server over opts and returns once it takes farm connections.
+// The returned stop ends it, waits for it and fails the test when it ended with an error; cleanup calls it too.
+func startServer(t *testing.T, opts Options) (stop func()) {
+	t.Helper()
+	ctx, cancel := context.WithCancel(context.Background())
+	ready, ended := make(chan struct{}), make(chan struct{})
+	opts.Ready = func() { close(ready) }
+	var runErr error
+	go func() {
+		defer close(ended)
+		runErr = Run(ctx, opts)
+	}()
+	stop = sync.OnceFunc(func() {
+		cancel()
+		<-ended
+		if runErr != nil {
+			t.Errorf("Run() error = %v", runErr)
+		}
+	})
+	t.Cleanup(stop)
+	select {
+	case <-ready:
+	case <-ended:
+		t.Fatalf("Run() ended with %v before it took farm connections", runErr)
+	case <-time.After(time.Minute):
+		t.Fatal("the server took no farm connection within a minute")
+	}
+	return stop
+}
+
 // hubSession is a hub's end of one connection to a server, past the server's Hello.
 type hubSession struct {
 	conn  *farmwire.Conn
@@ -40,23 +67,28 @@ type hubSession struct {
 	frames <-chan farmwire.Frame
 }
 
-// sessionCaller answers a dial as a hub with token, which hands its session to sessions once it has read the Hello.
-func sessionCaller(token []byte, sessions chan<- *hubSession) answer {
-	return func(callerEnd net.Conn) {
-		conn, err := farmwire.Handshake(context.Background(), callerEnd, farmwire.RoleCaller, token, rand.Reader, farmwire.DefaultTiming())
-		if err != nil {
-			return
-		}
-		defer conn.Close()
-		first, err := conn.Receive()
-		var hello farmwire.Hello
-		if err != nil || first.Type != farmwire.FrameHello || json.Unmarshal(first.Body, &hello) != nil {
-			return
-		}
-		// Wide enough for every frame a flow leaves unread, so the server's sends never block.
-		frames := make(chan farmwire.Frame, 64)
+// connectHub connects pairing's hub to the server that runs over opts, and returns once the hub has read its Hello.
+// The connection is closed when the test ends.
+func connectHub(t *testing.T, opts Options, pairing farmwire.Pairing) *hubSession {
+	t.Helper()
+	ctx, cancel := context.WithTimeout(context.Background(), time.Minute)
+	defer cancel()
+	raw, err := FarmServer{StatusDirs: []string{opts.StatusDir}}.ConnectFarm(ctx, pairing)
+	mustDo(t, err)
+	t.Cleanup(func() { raw.Close() })
+	token, err := hex.DecodeString(pairing.Token)
+	mustDo(t, err)
+	conn, err := farmwire.Handshake(ctx, raw, farmwire.RoleCaller, token, rand.Reader, farmwire.DefaultTiming())
+	mustDo(t, err)
+	first, err := farmkit.Receive(t, conn)
+	mustDo(t, err)
+	if first.Type != farmwire.FrameHello {
+		t.Fatalf("first frame = %+v; want the server's Hello", first)
+	}
+	// Wide enough for every frame a flow leaves unread, so the server's sends never block.
+	frames := make(chan farmwire.Frame, 64)
+	go func() {
 		defer close(frames)
-		sessions <- &hubSession{conn: conn, hello: hello, frames: frames}
 		for {
 			frame, err := conn.Receive()
 			if err != nil {
@@ -64,7 +96,8 @@ func sessionCaller(token []byte, sessions chan<- *hubSession) answer {
 			}
 			frames <- frame
 		}
-	}
+	}()
+	return &hubSession{conn: conn, hello: bodyOf[farmwire.Hello](t, first), frames: frames}
 }
 
 // send sends message to the server as a frame of frameType for the run runID.
@@ -89,6 +122,13 @@ func (h *hubSession) receive(t *testing.T, types ...farmwire.FrameType) map[farm
 		}
 	}
 	return got
+}
+
+// provision sends request as the hub's Provision and returns the server's answer.
+func (h *hubSession) provision(t *testing.T, request farmwire.Provision) farmwire.ProvisionState {
+	t.Helper()
+	h.send(t, farmwire.FrameProvision, 0, request)
+	return bodyOf[farmwire.ProvisionState](t, h.receive(t, farmwire.FrameProvisionState)[farmwire.FrameProvisionState])
 }
 
 // closed reads frames until the server ends the connection.
@@ -119,29 +159,11 @@ func bodyOf[T any](t *testing.T, frame farmwire.Frame) T {
 	return message
 }
 
-// runInBackground runs a server over opts and returns the channel that closes once it ended.
-// The test's end stops the server and fails the test when it ended with an error.
-func runInBackground(t *testing.T, opts Options) <-chan struct{} {
-	t.Helper()
-	ctx, cancel := context.WithCancel(context.Background())
-	ended := make(chan struct{})
-	var runErr error
-	go func() {
-		defer close(ended)
-		runErr = Run(ctx, opts)
-	}()
-	t.Cleanup(func() {
-		cancel()
-		<-ended
-		if runErr != nil {
-			t.Errorf("Run() error = %v", runErr)
-		}
-	})
-	return ended
-}
-
 func TestRun(t *testing.T) {
 	tiercheck.Require(t, 0)
+	if runtime.GOOS != "linux" {
+		t.Skip("a farm server takes connections on Linux alone")
+	}
 	t.Parallel()
 
 	own, other := strings.Repeat("a", 64), strings.Repeat("b", 64)
@@ -166,8 +188,7 @@ func TestRun(t *testing.T) {
 			name: "ACoveredPeerIsAdmittedAndAnsweredItsShare", policy: kitPolicy(2, farmkit.Origin),
 			drive: func(t *testing.T, hub *hubSession, _ string) {
 				report := bodyOf[farmwire.QueueReport](t, hub.receive(t, farmwire.FrameQueueReport)[farmwire.FrameQueueReport])
-				hub.send(t, farmwire.FrameProvision, 0, farmwire.Provision{})
-				state := bodyOf[farmwire.ProvisionState](t, hub.receive(t, farmwire.FrameProvisionState)[farmwire.FrameProvisionState])
+				state := hub.provision(t, farmwire.Provision{})
 				if hub.hello.Slots != 2 || report.Slots != 2 || !state.Ready {
 					t.Errorf("pool %d, peer's slots %d, provision %+v; want 2 of 2 and it ready", hub.hello.Slots, report.Slots, state)
 				}
@@ -176,8 +197,7 @@ func TestRun(t *testing.T) {
 		{
 			name: "AKeptOffHubIsRefusedAtItsProvisionAndClosedOnceTheKeepOffIsRemoved", policy: keptOffPolicy("go"), row: "go",
 			drive: func(t *testing.T, hub *hubSession, policyFile string) {
-				hub.send(t, farmwire.FrameProvision, 0, farmwire.Provision{})
-				state := bodyOf[farmwire.ProvisionState](t, hub.receive(t, farmwire.FrameProvisionState)[farmwire.FrameProvisionState])
+				state := hub.provision(t, farmwire.Provision{})
 				if state.Ready || !strings.Contains(state.Down, "keeps the go language row off itself") {
 					t.Errorf("provision state = %+v; want it down for the kept-off row", state)
 				}
@@ -228,28 +248,23 @@ func TestRun(t *testing.T) {
 	} {
 		t.Run(tt.name, func(t *testing.T) {
 			t.Parallel()
-			pairing, err := json.Marshal(farmwire.Pairing{
-				Hub: "hub", Token: hex.EncodeToString(tokenOne), SHA256: own, HandshakeVersion: 1,
-				InstallDir: "/var/lib/lymfarm", Candidates: []string{"a:1"}, Peer: farmkit.Peer, Origin: farmkit.Origin, Row: tt.row,
-			})
-			mustDo(t, err)
-			sessions := make(chan *hubSession, 1)
-			opts := options(t, t.TempDir(), strings.NewReader(string(pairing)))
+			opts := options(t, t.TempDir())
 			opts.BuildID, opts.DpkgStatus, opts.PolicyRecheck = own, dpkgRecording, time.Second
 			opts.PolicyFile = farmkit.PolicyFile(t, tt.policy)
-			opts.Dial = pipeDial(map[string][]answer{"a:1": {sessionCaller(tokenOne, sessions)}})
-			runInBackground(t, opts)
+			startServer(t, opts)
+			pairing := pairingOf("hub", tokenOne)
+			pairing.Row = tt.row
 
-			tt.drive(t, awaited(t, sessions, "connection"), opts.PolicyFile)
+			tt.drive(t, connectHub(t, opts, pairing), opts.PolicyFile)
 		})
 	}
 
 	// releasing returns the options of a run over dir whose own build is the stored release of serial 20 under a pinned key.
 	signer := netkit.Signer(1)
-	releasing := func(t *testing.T, dir string, pairing io.Reader) Options {
+	releasing := func(t *testing.T, dir string) Options {
 		t.Helper()
 		pinRelease(t, dir, signer)
-		opts := options(t, dir, pairing)
+		opts := options(t, dir)
 		opts.BuildID = storeRelease(t, releaseDirs(dir).ReleaseDir(), signer, 20, "own lym")
 		return opts
 	}
@@ -270,16 +285,9 @@ func TestRun(t *testing.T) {
 
 	t.Run("AReleaseTakenFromOneHubIsRefusedToTheNextWhoseConnectionClosesOnceThatUpdateEnds", func(t *testing.T) {
 		t.Parallel()
-		dir := t.TempDir()
-		mustDo(t, storeOnly(t, dir, pairingJSON(t, "one", tokenOne, 1, "one:1")))
-		ones, twos := make(chan *hubSession, 1), make(chan *hubSession, 1)
-		opts := releasing(t, dir, pairingJSON(t, "two", tokenTwo, 1, "two:1"))
-		opts.Dial = pipeDial(map[string][]answer{
-			"one:1": {sessionCaller(tokenOne, ones)},
-			"two:1": {sessionCaller(tokenTwo, twos)},
-		})
-		runInBackground(t, opts)
-		one, two := awaited(t, ones, "connection of hub one"), awaited(t, twos, "connection of hub two")
+		opts := releasing(t, t.TempDir())
+		startServer(t, opts)
+		one, two := connectHub(t, opts, pairingOf("one", tokenOne)), connectHub(t, opts, pairingOf("two", tokenTwo))
 		push(t, one, nil)
 		// The answer to a later frame tells that the server has taken the pushed frames.
 		one.send(t, farmwire.FrameRunStart, 7, farmwire.RunRequest{})
@@ -298,11 +306,9 @@ func TestRun(t *testing.T) {
 	t.Run("AReleaseWhosePluginTarDoesNotMatchItsTreeHashIsGivenUp", func(t *testing.T) {
 		t.Parallel()
 		dir := t.TempDir()
-		sessions := make(chan *hubSession, 1)
-		opts := releasing(t, dir, pairingJSON(t, "hub", tokenOne, 1, "a:1"))
-		opts.Dial = pipeDial(map[string][]answer{"a:1": {sessionCaller(tokenOne, sessions)}})
-		runInBackground(t, opts)
-		hub := awaited(t, sessions, "connection")
+		opts := releasing(t, dir)
+		startServer(t, opts)
+		hub := connectHub(t, opts, pairingOf("hub", tokenOne))
 		_, otherTar := netkit.Plugin(t, "another plugin")
 
 		push(t, hub, otherTar)
@@ -313,71 +319,30 @@ func TestRun(t *testing.T) {
 		}
 	})
 
-	t.Run("AStartOfAnotherHandshakeVersionDrainsTheRunningServer", func(t *testing.T) {
-		t.Parallel()
-		// Short, since the handoff socket's path lies in it.
-		dir := farmkit.ShortDir(t)
-		sessions := make(chan *hubSession, 1)
-		opts := options(t, dir, pairingJSON(t, "hub", tokenOne, 1, "a:1"))
-		opts.Dial = pipeDial(map[string][]answer{"a:1": {sessionCaller(tokenOne, sessions)}})
-		ended := runInBackground(t, opts)
-		hub := awaited(t, sessions, "connection")
-		var notices strings.Builder
-		ready := make(chan struct{})
-		next := options(t, dir, pairingJSON(t, "hub", tokenOne, 2, "a:1"))
-		next.HandshakeVersion, next.Notices = 2, &notices
-		next.Ready = func() { close(ready) }
-		next.Dial = pipeDial(map[string][]answer{})
-		// The running server's socket opens after its first dial, so the tries are spaced out to outlast that.
-		next.After = func(time.Duration) <-chan time.Time { return time.After(50 * time.Millisecond) }
-
-		runInBackground(t, next)
-
-		hub.closed(t)
-		awaited(t, ended, "end of the drained server")
-		awaited(t, ready, "start of the server that waited")
-		if got := notices.String(); !strings.Contains(got, "so it drains") {
-			t.Errorf("notices = %q; want them to say the running server drains", got)
-		}
-	})
-
-	t.Run("AStartIsRefusedWhileTheServerDrainsOrHasEnded", func(t *testing.T) {
-		t.Parallel()
-		for state, s := range map[string]*server{"draining": {draining: true}, "ended": {closed: true}} {
-			if err := s.join(farmwire.Pairing{}); err == nil || !strings.Contains(err.Error(), "the farm server is ending") {
-				t.Errorf("join() of a server that is %s = %v; want the ending refusal", state, err)
-			}
-		}
-	})
-
 	for _, tt := range []struct {
 		name    string
 		pid     string
 		wantErr []string
 	}{
-		{"AHeldLockWhoseHandoffSocketNeverAnswersNamesTheHolder", "4242\n", []string{"pid 4242", "`kill 4242` as the farm user"}},
+		{"AHeldLockWhoseHolderTakesNoConnectionNamesTheHolder", "4242\n", []string{"pid 4242", "`kill 4242` as the farm user"}},
 		{"AHeldLockWithNoPidFileNamesTheLock", "", []string{netdirs.FarmServerLockName, "`kill <pid>` as the farm user"}},
 	} {
 		t.Run(tt.name, func(t *testing.T) {
 			t.Parallel()
 			dir := t.TempDir()
 			held, err := filelock.Acquire(filepath.Join(dir, netdirs.FarmServerLockName))
-			if err != nil {
-				t.Fatal(err)
-			}
+			mustDo(t, err)
 			t.Cleanup(func() { held.Release() })
 			if tt.pid != "" {
-				if err := os.WriteFile(filepath.Join(dir, netdirs.FarmServerPidName), []byte(tt.pid), 0o600); err != nil {
-					t.Fatal(err)
-				}
+				mustDo(t, os.WriteFile(filepath.Join(dir, netdirs.FarmServerPidName), []byte(tt.pid), 0o600))
 			}
-			opts := options(t, dir, pairingJSON(t, "hub", tokenOne, 1, "a:1"))
+			opts := options(t, dir)
 			probed := false
 			opts.Probe = func() error {
 				probed = true
 				return nil
 			}
-			// Every try at the handoff socket follows the last at once.
+			// Every try at the lock follows the last at once.
 			opts.After = func(time.Duration) <-chan time.Time {
 				ready := make(chan time.Time, 1)
 				ready <- time.Time{}
@@ -389,16 +354,13 @@ func TestRun(t *testing.T) {
 			if !errors.Is(err, ErrRunning) {
 				t.Fatalf("Run() error = %v; want ErrRunning", err)
 			}
-			for _, want := range append(tt.wantErr, "handoff socket answered no try") {
+			for _, want := range tt.wantErr {
 				if !strings.Contains(err.Error(), want) {
 					t.Errorf("Run() error = %q; want it to name %q", err, want)
 				}
 			}
 			if probed {
 				t.Error("Run() ran the start probe while another server held the lock; want none")
-			}
-			if _, err := os.Stat(filepath.Join(dir, netdirs.FarmPairingsDirName)); !os.IsNotExist(err) {
-				t.Errorf("pairings directory stat error = %v; want nothing stored beside the running server", err)
 			}
 		})
 	}
@@ -412,211 +374,88 @@ func TestRun(t *testing.T) {
 		peer    string
 		wantErr string
 	}{
-		{"AShortToken", "hub", []byte{1}, 1, "", "field token"},
-		{"AHubNameThatIsAPath", "../hub", tokenOne, 1, "", "field hub"},
-		{"APeerNameThatIsAPath", "hub", tokenOne, 1, "..", "field peer"},
-		{"AnotherHandshakeVersion", "hub", tokenOne, 2, "", "field handshake_version"},
+		{"AShortToken", "hub", []byte{1}, farmwire.HandshakeVersion, "", "field token"},
+		{"AHubNameThatIsAPath", "../hub", tokenOne, farmwire.HandshakeVersion, "", "field hub"},
+		{"APeerNameThatIsAPath", "hub", tokenOne, farmwire.HandshakeVersion, "..", "field peer"},
+		{"AnotherHandshakeVersion", "hub", tokenOne, farmwire.HandshakeVersion + 1, "", "field handshake_version"},
 	} {
 		t.Run(tt.name, func(t *testing.T) {
 			t.Parallel()
-			dir := t.TempDir()
+			opts := options(t, t.TempDir())
+			startServer(t, opts)
+			pairing := pairingOf(tt.hub, tt.token)
+			pairing.Peer, pairing.HandshakeVersion = cmp.Or(tt.peer, farmkit.Peer), tt.version
 
-			err := storeOnly(t, dir, pairingJSONFromPeer(t, cmp.Or(tt.peer, farmkit.Peer), tt.hub, tt.token, tt.version, "a:1"))
+			conn, err := FarmServer{StatusDirs: []string{opts.StatusDir}}.ConnectFarm(context.Background(), pairing)
 
-			if err == nil || !strings.Contains(err.Error(), tt.wantErr) {
-				t.Errorf("Run() error = %v; want a refusal naming %q", err, tt.wantErr)
+			if err == nil {
+				conn.Close()
 			}
-			if _, err := os.Stat(filepath.Join(dir, netdirs.FarmPairingsDirName)); !os.IsNotExist(err) {
-				t.Errorf("pairings directory stat error = %v; want nothing stored", err)
+			if err == nil || !strings.Contains(err.Error(), tt.wantErr) {
+				t.Errorf("ConnectFarm() error = %v; want the server's refusal naming %q", err, tt.wantErr)
 			}
 		})
 	}
 
-	t.Run("APairingIsStoredPrivatelyAndReplacedByItsHubsNext", func(t *testing.T) {
+	t.Run("EachHubIsGreetedAndItsNextConnectionEndsItsEarlierOneAlone", func(t *testing.T) {
 		t.Parallel()
-		dir := t.TempDir()
-		path := filepath.Join(dir, netdirs.FarmPairingsDirName, farmkit.Peer, "hub.json")
-
-		for _, address := range []string{"first:1", "second:2"} {
-			if err := storeOnly(t, dir, pairingJSON(t, "hub", tokenOne, 1, address)); err != nil {
-				t.Fatalf("Run() error = %v", err)
-			}
-		}
-
-		file, err := os.Open(path)
-		if err != nil {
-			t.Fatal(err)
-		}
-		defer file.Close()
-		info, err := file.Stat()
-		if err != nil {
-			t.Fatal(err)
-		}
-		if runtime.GOOS != "windows" && info.Mode().Perm() != 0o600 {
-			t.Errorf("stored pairing mode = %v; want 0600", info.Mode().Perm())
-		}
-		stored, err := farmwire.DecodePairing(file)
-		if err != nil || !slices.Equal(stored.Candidates, []string{"second:2"}) {
-			t.Errorf("stored pairing = %+v, %v; want the second pairing", stored, err)
-		}
-	})
-
-	t.Run("EveryStoredPairingIsDialledAndGreeted", func(t *testing.T) {
-		t.Parallel()
-		dir := t.TempDir()
-		if err := storeOnly(t, dir, pairingJSON(t, "one", tokenOne, 1, "one:1")); err != nil {
-			t.Fatal(err)
-		}
-		ctx, cancel := context.WithCancel(context.Background())
-		defer cancel()
-		hellosOne, hellosTwo := make(chan farmwire.Hello, 1), make(chan farmwire.Hello, 1)
-		opts := options(t, dir, pairingJSON(t, "two", tokenTwo, 1, "two:1"))
-		opts.Dial = pipeDial(map[string][]answer{
-			"one:1": {caller(tokenOne, hellosOne, true)},
-			"two:1": {caller(tokenTwo, hellosTwo, true)},
-		})
-		done := make(chan error, 1)
-		go func() { done <- Run(ctx, opts) }()
-
+		opts := options(t, t.TempDir())
+		startServer(t, opts)
+		one, two := connectHub(t, opts, pairingOf("one", tokenOne)), connectHub(t, opts, pairingOf("two", tokenTwo))
 		want := farmwire.Hello{
-			BuildID: "build-1", Protocol: farmwire.ProtocolVersion, Slots: 3, Machine: "septim",
+			BuildID: "build-1", Protocol: farmwire.ProtocolVersion, Slots: 3, Machine: "septim", PeerName: farmkit.FarmPeer,
 			GoVersions: []string{}, Toolchains: []farmwire.Toolchain{}, Packages: []string{},
 			Releases: true,
 		}
-		for hub, hellos := range map[string]chan farmwire.Hello{"one": hellosOne, "two": hellosTwo} {
-			if got := awaitHello(t, hellos, done); !reflect.DeepEqual(got, want) {
+		for hub, got := range map[string]farmwire.Hello{"one": one.hello, "two": two.hello} {
+			if !reflect.DeepEqual(got, want) {
 				t.Errorf("hub %s read Hello %+v; want %+v", hub, got, want)
 			}
 		}
-		cancel()
-		if err := <-done; err != nil {
-			t.Errorf("Run() error = %v; want none once its context ends", err)
+
+		again := connectHub(t, opts, pairingOf("one", tokenOne))
+
+		one.closed(t)
+		for hub, session := range map[string]*hubSession{"one": again, "two": two} {
+			if state := session.provision(t, farmwire.Provision{}); !state.Ready {
+				t.Errorf("provision state of hub %s = %+v; want its connection served", hub, state)
+			}
 		}
 	})
 
-	t.Run("AnEndedContextEndsTheWaitForThePairing", func(t *testing.T) {
-		t.Parallel()
-		silent, writer := io.Pipe()
-		t.Cleanup(func() { writer.Close() })
-		ctx, cancel := context.WithCancel(context.Background())
-		cancel()
-
-		err := Run(ctx, options(t, t.TempDir(), silent))
-
-		if !errors.Is(err, context.Canceled) {
-			t.Errorf("Run() error = %v; want context.Canceled", err)
-		}
-	})
-
-	for _, tt := range []struct {
-		name string
-		body string
-		want []string
-	}{
-		{"AReceivedCandidateListIsStored", `{"addresses":["new:1","new:2"]}`, []string{"new:1", "new:2"}},
-		{"AnEmptyCandidateListIsIgnored", `{"addresses":[]}`, []string{"a:1"}},
-		{"AMalformedCandidateListIsIgnored", `{`, []string{"a:1"}},
-	} {
-		t.Run(tt.name, func(t *testing.T) {
-			t.Parallel()
-			dir := t.TempDir()
-			ctx, cancel := context.WithCancel(context.Background())
-			defer cancel()
-			opts := options(t, dir, pairingJSON(t, "hub", tokenOne, 1, "a:1"))
-			opts.Dial = pipeDial(map[string][]answer{"a:1": {sendsCandidates(tokenOne, tt.body)}})
-			// The first wait is the redial floor after the connection ends.
-			opts.After = (&waitRecorder{last: 1, cancel: cancel}).after
-
-			if err := Run(ctx, opts); err != nil {
-				t.Fatalf("Run() error = %v", err)
-			}
-
-			file, err := os.Open(filepath.Join(dir, netdirs.FarmPairingsDirName, farmkit.Peer, "hub.json"))
-			if err != nil {
-				t.Fatal(err)
-			}
-			defer file.Close()
-			stored, err := farmwire.DecodePairing(file)
-			if err != nil || !slices.Equal(stored.Candidates, tt.want) {
-				t.Errorf("stored pairing = %+v, %v; want candidates %q", stored, err, tt.want)
-			}
-		})
-	}
-
-	t.Run("APairingAnEarlierBuildStoredIsRemovedWhileAPairingOfAPeerIsServed", func(t *testing.T) {
+	t.Run("AStartRemovesThePairingsAnEarlierBuildStored", func(t *testing.T) {
 		t.Parallel()
 		dir := t.TempDir()
 		pairings := filepath.Join(dir, netdirs.FarmPairingsDirName)
-		if err := os.MkdirAll(pairings, 0o700); err != nil {
-			t.Fatal(err)
+		mustDo(t, os.MkdirAll(filepath.Join(pairings, farmkit.Peer), 0o700))
+		for _, path := range []string{"old.json", filepath.Join(farmkit.Peer, "hub.json")} {
+			mustDo(t, os.WriteFile(filepath.Join(pairings, path), []byte(`{"hub":"hub","candidates":["old:1"]}`), 0o600))
 		}
-		earlier, err := json.Marshal(farmwire.Pairing{
-			Hub: "old", Token: hex.EncodeToString(tokenTwo), SHA256: strings.Repeat("a", 64), HandshakeVersion: 1,
-			InstallDir: "/var/lib/lymfarm", Candidates: []string{"old:1"},
-		})
-		if err != nil {
-			t.Fatal(err)
-		}
-		earlierPath := filepath.Join(pairings, "old.json")
-		if err := os.WriteFile(earlierPath, earlier, 0o600); err != nil {
-			t.Fatal(err)
-		}
-		ctx, cancel := context.WithCancel(context.Background())
-		defer cancel()
-		greeted := make(chan farmwire.Hello, 1)
-		opts := options(t, dir, pairingJSON(t, "hub", tokenOne, 1, "a:1"))
-		opts.Dial = pipeDial(map[string][]answer{"a:1": {caller(tokenOne, greeted, true)}})
-		done := make(chan error, 1)
-		go func() { done <- Run(ctx, opts) }()
 
-		awaitHello(t, greeted, done)
-		cancel()
+		startServer(t, options(t, dir))
 
-		if err := <-done; err != nil {
-			t.Errorf("Run() error = %v", err)
-		}
-		if _, err := os.Stat(earlierPath); !os.IsNotExist(err) {
-			t.Errorf("earlier build's pairing stat error = %v; want it removed", err)
-		}
-		if _, err := os.Stat(filepath.Join(pairings, farmkit.Peer, "hub.json")); err != nil {
-			t.Errorf("stat of the pairing of the peer = %v; want it stored", err)
+		if _, err := os.Stat(pairings); !os.IsNotExist(err) {
+			t.Errorf("stat of the earlier build's pairings = %v; want them removed", err)
 		}
 	})
 
-	t.Run("AStoredPairingThatCannotBeDecodedLeavesTheOthersServed", func(t *testing.T) {
+	t.Run("TheToolchainParentsLiveLockIsHeldSharedWhileTheServerRuns", func(t *testing.T) {
 		t.Parallel()
 		dir := t.TempDir()
-		pairings := filepath.Join(dir, netdirs.FarmPairingsDirName, farmkit.Peer)
-		if err := os.MkdirAll(pairings, 0o700); err != nil {
-			t.Fatal(err)
-		}
-		if err := os.WriteFile(filepath.Join(pairings, "broken.json"), []byte("{"), 0o600); err != nil {
-			t.Fatal(err)
-		}
-		ctx, cancel := context.WithCancel(context.Background())
-		defer cancel()
-		greeted := make(chan farmwire.Hello, 1)
-		opts := options(t, dir, pairingJSON(t, "hub", tokenOne, 1, "a:1"))
-		opts.Dial = pipeDial(map[string][]answer{"a:1": {caller(tokenOne, greeted, true)}})
-		done := make(chan error, 1)
-		go func() { done <- Run(ctx, opts) }()
-
-		awaitHello(t, greeted, done)
 		liveLock := filepath.Join(dir, netdirs.FarmToolchainLiveLockName)
+		stop := startServer(t, options(t, dir))
 		if sole, ok, err := filelock.TryAcquire(liveLock); err != nil || ok {
-			t.Errorf("TryAcquireWriteLock() while serving = ok %v, %v; want the serving Run to hold the live lock shared", ok, err)
+			t.Errorf("TryAcquire() while serving = ok %v, %v; want the serving Run to hold the live lock shared", ok, err)
 			if ok {
 				_ = sole.Release()
 			}
 		}
-		cancel()
 
-		if err := <-done; err != nil {
-			t.Errorf("Run() error = %v", err)
-		}
+		stop()
+
 		sole, ok, err := filelock.TryAcquire(liveLock)
 		if err != nil || !ok {
-			t.Fatalf("TryAcquireWriteLock() after Run = ok %v, %v; want the live lock released", ok, err)
+			t.Fatalf("TryAcquire() after Run = ok %v, %v; want the live lock released", ok, err)
 		}
 		_ = sole.Release()
 	})
@@ -637,25 +476,17 @@ func TestRun(t *testing.T) {
 			dir := t.TempDir()
 			if tt.liveServer {
 				live, err := filelock.AcquireShared(filepath.Join(dir, netdirs.FarmToolchainLiveLockName))
-				if err != nil {
-					t.Fatal(err)
-				}
+				mustDo(t, err)
 				t.Cleanup(func() { _ = live.Release() })
 			}
 			toolchains := filepath.Join(dir, netdirs.FarmToolchainDirName(string(tt.language)))
 			staging, kept := filepath.Join(toolchains, ".incoming-x"), filepath.Join(toolchains, tt.version)
 			for _, made := range []string{staging, kept} {
-				if err := os.MkdirAll(made, 0o755); err != nil {
-					t.Fatal(err)
-				}
+				mustDo(t, os.MkdirAll(made, 0o755))
 			}
-			if err := os.WriteFile(filepath.Join(staging, "toolchain.tar"), []byte("partial"), 0o600); err != nil {
-				t.Fatal(err)
-			}
+			mustDo(t, os.WriteFile(filepath.Join(staging, "toolchain.tar"), []byte("partial"), 0o600))
 
-			if err := storeOnly(t, dir, pairingJSON(t, "hub", tokenOne, 1, "a:1")); err != nil {
-				t.Fatalf("Run() error = %v", err)
-			}
+			startServer(t, options(t, dir))
 
 			if _, err := os.Stat(staging); os.IsNotExist(err) != !tt.liveServer {
 				t.Errorf("staging directory stat error = %v; want it removed only with no other live server", err)
@@ -670,13 +501,9 @@ func TestRun(t *testing.T) {
 		t.Parallel()
 		dir := t.TempDir()
 		leftover := filepath.Join(dir, netdirs.FarmUpdatePrefix+"x")
-		if err := os.WriteFile(leftover, []byte("partial"), 0o600); err != nil {
-			t.Fatal(err)
-		}
+		mustDo(t, os.WriteFile(leftover, []byte("partial"), 0o600))
 
-		if err := storeOnly(t, dir, pairingJSON(t, "hub", tokenOne, 1, "a:1")); err != nil {
-			t.Fatalf("Run() error = %v", err)
-		}
+		startServer(t, options(t, dir))
 
 		if _, err := os.Stat(leftover); !os.IsNotExist(err) {
 			t.Errorf("update file stat error = %v; want it removed", err)
@@ -690,30 +517,16 @@ func TestRun(t *testing.T) {
 			filepath.Join(dir, netdirs.FarmToolchainDirName("go"), "go1.99.0", "bin", "go"),
 			filepath.Join(dir, netdirs.FarmToolchainDirName("dotnet"), "8.0.100", "dotnet"),
 		} {
-			if err := os.MkdirAll(filepath.Dir(binary), 0o755); err != nil {
-				t.Fatal(err)
-			}
-			if err := os.WriteFile(binary, []byte("binary"), 0o755); err != nil {
-				t.Fatal(err)
-			}
+			mustDo(t, os.MkdirAll(filepath.Dir(binary), 0o755))
+			mustDo(t, os.WriteFile(binary, []byte("binary"), 0o755))
 		}
-		ctx, cancel := context.WithCancel(context.Background())
-		defer cancel()
-		second := make(chan farmwire.Hello, 1)
-		opts := options(t, dir, pairingJSON(t, "hub", tokenOne, 1, "a:1"))
+		opts := options(t, dir)
 		opts.DpkgStatus = dpkgRecording
-		opts.Dial = pipeDial(map[string][]answer{"a:1": {
-			provisions(tokenOne, farmwire.Provision{Packages: []string{"gcc", "jq"}}, nil),
-			caller(tokenOne, second, false),
-		}})
-		// Each connection's end waits out the redial floor; the run ends at the second.
-		opts.After = (&waitRecorder{last: 2, cancel: cancel}).after
+		startServer(t, opts)
+		connectHub(t, opts, pairingOf("hub", tokenOne)).provision(t, farmwire.Provision{Packages: []string{"gcc", "jq"}})
 
-		if err := Run(ctx, opts); err != nil {
-			t.Fatalf("Run() error = %v", err)
-		}
+		got := connectHub(t, opts, pairingOf("hub", tokenOne)).hello
 
-		got := awaitHello(t, second, nil)
 		if want := []string{"go1.99.0"}; !slices.Equal(got.GoVersions, want) {
 			t.Errorf("second Hello GoVersions = %q; want %q", got.GoVersions, want)
 		}
@@ -741,205 +554,17 @@ func TestRun(t *testing.T) {
 	} {
 		t.Run(tt.name, func(t *testing.T) {
 			t.Parallel()
-			ctx, cancel := context.WithCancel(context.Background())
-			defer cancel()
-			states := make(chan farmwire.ProvisionState, 1)
-			opts := options(t, t.TempDir(), pairingJSON(t, "hub", tokenOne, 1, "a:1"))
+			opts := options(t, t.TempDir())
 			// The recorded dpkg status lacks jq, which the server never installs.
 			opts.DpkgStatus = dpkgRecording
 			opts.ToolLines = func() (string, string) { return tt.gitLine, "" }
-			opts.Dial = pipeDial(map[string][]answer{"a:1": {
-				provisions(tokenOne, farmwire.Provision{Packages: []string{"jq"}}, states),
-			}})
-			// The connection's end waits out the redial floor, where the run ends.
-			opts.After = (&waitRecorder{last: 1, cancel: cancel}).after
+			startServer(t, opts)
 
-			if err := Run(ctx, opts); err != nil {
-				t.Fatalf("Run() error = %v", err)
-			}
+			got := connectHub(t, opts, pairingOf("hub", tokenOne)).provision(t, farmwire.Provision{Packages: []string{"jq"}})
 
-			select {
-			case got := <-states:
-				if got.Ready != tt.wantReady || !strings.Contains(got.Down, tt.wantDown) || (tt.wantDown == "") != (got.Down == "") {
-					t.Errorf("provision state = %+v; want ready %v with a refusal naming %q", got, tt.wantReady, tt.wantDown)
-				}
-			default:
-				t.Error("the caller read no provision state; want one")
+			if got.Ready != tt.wantReady || !strings.Contains(got.Down, tt.wantDown) || (tt.wantDown == "") != (got.Down == "") {
+				t.Errorf("provision state = %+v; want ready %v with a refusal naming %q", got, tt.wantReady, tt.wantDown)
 			}
 		})
 	}
-
-	hellos := make(chan farmwire.Hello, 8)
-	for _, tt := range []struct {
-		name    string
-		answers []answer
-		// step is how far the clock advances each time it is read.
-		step time.Duration
-		want []time.Duration
-	}{
-		{
-			"RefusedPassesBackOff", nil, 0,
-			[]time.Duration{time.Second, 2 * time.Second, 4 * time.Second, 8 * time.Second, 16 * time.Second, 30 * time.Second, 30 * time.Second},
-		},
-		{
-			"ACompletedHandshakeResetsTheBackoff",
-			[]answer{nil, caller(otherToken, nil, false), caller(tokenOne, hellos, false)}, 0,
-			[]time.Duration{time.Second, 2 * time.Second, time.Second, time.Second},
-		},
-		{"AStreamEndingInTheHandshakeFailsThePass", []answer{closes, closes}, 0, []time.Duration{time.Second, 2 * time.Second}},
-		{"ALostConnectionWaitsOutTheRedialFloor", []answer{caller(tokenOne, nil, false)}, 0, []time.Duration{time.Second}},
-		// Both waits are the backoff of refused passes, so no floor wait came before them.
-		{"AConnectionLostPastTheFloorIsRedialledAtOnce", []answer{caller(tokenOne, nil, false)}, 2 * time.Second, []time.Duration{time.Second, 2 * time.Second}},
-	} {
-		t.Run(tt.name, func(t *testing.T) {
-			t.Parallel()
-			ctx, cancel := context.WithCancel(context.Background())
-			defer cancel()
-			recorder := &waitRecorder{last: len(tt.want), cancel: cancel}
-			opts := options(t, t.TempDir(), pairingJSON(t, "hub", tokenOne, 1, "a:1"))
-			opts.Dial = pipeDial(map[string][]answer{"a:1": tt.answers})
-			opts.After = recorder.after
-			// One dial loop reads the clock, so it needs no lock.
-			now := time.Unix(0, 0)
-			opts.Now = func() time.Time {
-				now = now.Add(tt.step)
-				return now
-			}
-
-			if err := Run(ctx, opts); err != nil {
-				t.Fatalf("Run() error = %v", err)
-			}
-
-			if got := recorder.recorded(); !slices.Equal(got, tt.want) {
-				t.Errorf("waits = %v; want %v", got, tt.want)
-			}
-		})
-	}
-
-	t.Run("AFailedCandidateGivesWayToTheNextInTheSamePass", func(t *testing.T) {
-		t.Parallel()
-		ctx, cancel := context.WithCancel(context.Background())
-		defer cancel()
-		recorder := &waitRecorder{last: 1, cancel: cancel}
-		greeted := make(chan farmwire.Hello, 1)
-		opts := options(t, t.TempDir(), pairingJSON(t, "hub", tokenOne, 1, "a:1", "b:1"))
-		opts.Dial = pipeDial(map[string][]answer{
-			"a:1": {caller(otherToken, nil, false)},
-			"b:1": {caller(tokenOne, greeted, true)},
-		})
-		opts.After = recorder.after
-		done := make(chan error, 1)
-		go func() { done <- Run(ctx, opts) }()
-
-		awaitHello(t, greeted, done)
-		cancel()
-
-		if err := <-done; err != nil {
-			t.Fatalf("Run() error = %v", err)
-		}
-		if got := recorder.recorded(); len(got) != 0 {
-			t.Errorf("waits = %v; want none", got)
-		}
-	})
-
-	t.Run("ALoopbackCandidateIsDialledOnlyAtThePinnedPort", func(t *testing.T) {
-		t.Parallel()
-		ctx, cancel := context.WithCancel(context.Background())
-		defer cancel()
-		listener, err := net.Listen("tcp", "127.0.0.1:0")
-		if err != nil {
-			t.Fatal(err)
-		}
-		t.Cleanup(func() { listener.Close() })
-		// What the listener reads from the connection the farm opened to it: the length before it ended.
-		received := make(chan int, 1)
-		go func() {
-			conn, err := listener.Accept()
-			if err != nil {
-				return
-			}
-			defer conn.Close()
-			n, _ := io.Copy(io.Discard, conn)
-			received <- int(n)
-		}()
-
-		pinned := "127.0.0.1:" + strconv.Itoa(netdirs.PeerPortFirst)
-		other := "127.0.0.1:" + strconv.Itoa(netdirs.PeerPortFirst+1)
-		named := "localhost:" + strconv.Itoa(netdirs.PeerPortFirst+2)
-		resolving := "resolves-to-loopback.test:1"
-		greeted := make(chan farmwire.Hello, 1)
-		piped := pipeDial(map[string][]answer{pinned: {caller(tokenOne, greeted, true)}})
-		var mu sync.Mutex
-		var dialled []string
-		opts := options(t, t.TempDir(), pairingJSON(t, "hub", tokenOne, 1, other, named, resolving, pinned))
-		opts.Dial = func(ctx context.Context, network, address string) (net.Conn, error) {
-			mu.Lock()
-			dialled = append(dialled, address)
-			mu.Unlock()
-			if address == resolving {
-				return net.Dial("tcp", listener.Addr().String())
-			}
-			return piped(ctx, network, address)
-		}
-		opts.After = (&waitRecorder{last: 1, cancel: cancel}).after
-		done := make(chan error, 1)
-		go func() { done <- Run(ctx, opts) }()
-
-		awaitHello(t, greeted, done)
-		cancel()
-
-		if err := <-done; err != nil {
-			t.Fatalf("Run() error = %v", err)
-		}
-		if want := []string{resolving, pinned}; !slices.Equal(dialled, want) {
-			t.Errorf("dialled = %v; want %v", dialled, want)
-		}
-		if got := <-received; got != 0 {
-			t.Errorf("the resolved loopback connection received %d bytes; want it closed before any", got)
-		}
-	})
-
-	t.Run("TheDefaultDialNeverConnectsToAnUnpinnedLoopbackPort", func(t *testing.T) {
-		t.Parallel()
-		ctx, cancel := context.WithCancel(context.Background())
-		defer cancel()
-		listener, err := net.Listen("tcp", "127.0.0.1:0")
-		if err != nil {
-			t.Fatal(err)
-		}
-		connected := make(chan struct{})
-		finished := make(chan struct{})
-		go func() {
-			defer close(finished)
-			conn, err := listener.Accept()
-			if err != nil {
-				return
-			}
-			defer conn.Close()
-			close(connected)
-			_, _ = io.Copy(io.Discard, conn)
-		}()
-
-		// The trailing dot keeps the name from being a loopback name before the dial, and it resolves to the loopback.
-		if _, err := net.DefaultResolver.LookupHost(ctx, "localhost."); err != nil {
-			t.Skipf("localhost. does not resolve on this machine: %v", err)
-		}
-		_, port, err := net.SplitHostPort(listener.Addr().String())
-		if err != nil {
-			t.Fatal(err)
-		}
-		opts := options(t, t.TempDir(), pairingJSON(t, "hub", tokenOne, 1, "localhost.:"+port))
-		opts.After = (&waitRecorder{last: 1, cancel: cancel}).after
-
-		if err := Run(ctx, opts); err != nil {
-			t.Fatalf("Run() error = %v", err)
-		}
-		listener.Close()
-		<-finished
-		select {
-		case <-connected:
-			t.Error("the listener accepted a connection; want the default dial to refuse the loopback port before it connects")
-		default:
-		}
-	})
 }

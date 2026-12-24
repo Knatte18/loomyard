@@ -33,7 +33,8 @@ const maxPolicyRecheck = time.Minute
 
 // connection is one held connection and the runs its caller asked for.
 type connection struct {
-	dialer *dialer
+	// served is the hub whose connection this is.
+	served *servedHub
 	conn   *farmwire.Conn
 	mux    *farmwire.Mux
 	// caller names this connection to the scheduler,
@@ -111,21 +112,21 @@ type callerRun struct {
 // It also sends it again when a recheck of the policy finds its verdict changed.
 // A connection whose Provision was refused for a kept-off row ends once a recheck finds the row no longer kept off.
 // A release the farm stores and a pin it replaces meanwhile have a caller that reported what it holds judged anew.
-func (d *dialer) serveRuns(ctx context.Context, conn *farmwire.Conn) error {
-	d.connections++
+func (h *servedHub) serveRuns(ctx context.Context, conn *farmwire.Conn) error {
+	h.connections++
 	serverCtx := ctx
 	ctx, cancel := context.WithCancel(ctx)
 	defer cancel()
 	c := &connection{
-		dialer: d, conn: conn, mux: farmwire.NewMux(conn), ctx: ctx, serverCtx: serverCtx,
-		caller:      connectionCaller(d.key, d.connections),
+		served: h, conn: conn, mux: farmwire.NewMux(conn), ctx: ctx, serverCtx: serverCtx,
+		caller:      connectionCaller(h.key, h.connections),
 		reported:    make(chan struct{}),
 		provisioned: make(chan struct{}),
 		runs:        map[uint32]*callerRun{},
 	}
-	changed, unwatch := d.sched.watch()
+	changed, unwatch := h.sched.watch()
 	defer unwatch()
-	stored, unwatchStored := d.updates.releases.watch()
+	stored, unwatchStored := h.updates.releases.watch()
 	defer unwatchStored()
 	var reporting sync.WaitGroup
 	reporting.Go(func() { c.followRecords(stored) })
@@ -142,7 +143,7 @@ func (d *dialer) serveRuns(ctx context.Context, conn *farmwire.Conn) error {
 		c.cancelRun(id)
 	}
 	c.dropRelease()
-	d.updates.leave(c)
+	h.updates.leave(c)
 	return err
 }
 
@@ -153,7 +154,7 @@ func (d *dialer) serveRuns(ctx context.Context, conn *farmwire.Conn) error {
 // The caller then connects again, and its Provision is judged anew.
 // The timer starts at the recheck interval and doubles while neither changes, up to maxPolicyRecheck.
 func (c *connection) reportQueue(changed <-chan struct{}) {
-	recheck := max(cmp.Or(c.dialer.opts.PolicyRecheck, defaultPolicyRecheck), minPolicyRecheck)
+	recheck := max(cmp.Or(c.served.opts.PolicyRecheck, defaultPolicyRecheck), minPolicyRecheck)
 	wait := recheck
 	timer := time.NewTimer(wait)
 	defer timer.Stop()
@@ -162,7 +163,7 @@ func (c *connection) reportQueue(changed <-chan struct{}) {
 	var events <-chan watch.Event
 	// watch opens the policy file's watch once its directory exists; the timer covers the time before.
 	watch := func() {
-		path := c.dialer.opts.PolicyFile
+		path := c.served.opts.PolicyFile
 		if watcher != nil || path == "" {
 			return
 		}
@@ -273,10 +274,10 @@ func (c *connection) judgeAgain() {
 	if held == nil {
 		return
 	}
-	refusal, err := c.dialer.updates.releases.take(*held)
+	refusal, err := c.served.updates.releases.take(*held)
 	switch judgeReport(judgeFacts{takeFailed: err != nil, refusal: refusal, keyRefused: keyRefused, mismatch: mismatch}) {
 	case judgeWarn:
-		netlog.Warn("farmserve: the caller's release key is not judged", "hub", c.dialer.hub, "err", err)
+		netlog.Warn("farmserve: the caller's release key is not judged", "hub", c.served.hub, "err", err)
 	case judgeClose:
 		c.conn.Close()
 	case judgeRefuseKey:
@@ -288,14 +289,14 @@ func (c *connection) judgeAgain() {
 
 // refuseForKey makes the farm grant no run of the caller, whose release key differs from the pin, for cause.
 func (c *connection) refuseForKey(cause string) {
-	netlog.Warn("farmserve: a caller of another release key is refused runs", "hub", c.dialer.hub, "cause", cause)
+	netlog.Warn("farmserve: a caller of another release key is refused runs", "hub", c.served.hub, "cause", cause)
 	c.mu.Lock()
 	c.keyRefused = true
 	c.mu.Unlock()
 	c.refuseRunsAside(cause)
 	// An own-user farm hears of no change of the key its machine trusts, so the caller connects again to be judged anew.
-	if c.dialer.updates.opts.OwnUser != nil {
-		c.closeAt(c.dialer.opts.Now().Add(updateRetryAfter))
+	if c.served.updates.opts.OwnUser != nil {
+		c.closeAt(c.served.opts.Now().Add(updateRetryAfter))
 	}
 }
 
@@ -303,8 +304,6 @@ func (c *connection) refuseForKey(cause string) {
 // It runs on the goroutine that reads every run's frames, so it never waits on a run or sends.
 func (c *connection) control(frame farmwire.Frame) {
 	switch frame.Type {
-	case farmwire.FrameCandidates:
-		c.dialer.replaceCandidates(frame.Body)
 	case farmwire.FrameLeaseRequest:
 		c.requestLease(frame.Body)
 	case farmwire.FrameRunStart:
@@ -324,7 +323,7 @@ func (c *connection) control(frame farmwire.Frame) {
 		c.requestUpdate(frame.Body)
 	case farmwire.FrameUpdateChunk:
 		if c.incoming != nil {
-			c.dialer.updates.receive(c.incoming, frame.Body)
+			c.served.updates.receive(c.incoming, frame.Body)
 		}
 	case farmwire.FrameReleaseHeld:
 		c.takeReleaseHeld(frame.Body)
@@ -349,20 +348,20 @@ func (c *connection) takeReleaseHeld(body []byte) {
 		_, err = releaseKey(held.PublicKey)
 	}
 	if err != nil {
-		netlog.Warn("farmserve: ignored a release report", "hub", c.dialer.hub, "err", err)
+		netlog.Warn("farmserve: ignored a release report", "hub", c.served.hub, "err", err)
 		return
 	}
 	// Recorded ahead of the judgment, so a pin replaced meanwhile is judged against this report.
 	c.mu.Lock()
 	c.held = &held
 	c.mu.Unlock()
-	refusal, err := c.dialer.updates.releases.take(held)
+	refusal, err := c.served.updates.releases.take(held)
 	if err != nil {
 		c.mu.Lock()
 		c.held = nil
 		c.mu.Unlock()
 		c.pinFailure = err
-		netlog.Warn("farmserve: the caller's release key is not pinned", "hub", c.dialer.hub, "err", err)
+		netlog.Warn("farmserve: the caller's release key is not pinned", "hub", c.served.hub, "err", err)
 		return
 	}
 	if refusal != "" {
@@ -382,21 +381,21 @@ func (c *connection) takeRepin(body []byte) {
 		key, err = releaseKey(repin.PublicKey)
 	}
 	if err != nil {
-		netlog.Warn("farmserve: ignored a repin", "hub", c.dialer.hub, "err", err)
+		netlog.Warn("farmserve: ignored a repin", "hub", c.served.hub, "err", err)
 		return
 	}
-	if c.dialer.updates.opts.OwnUser != nil {
+	if c.served.updates.opts.OwnUser != nil {
 		netlog.Warn("farmserve: ignored a repin, since an own-user farm trusts the key its machine does; "+
-			"way forward: the operator runs `lym machine release trust` on that machine", "hub", c.dialer.hub, "machine", repin.Machine)
+			"way forward: the operator runs `lym machine release trust` on that machine", "hub", c.served.hub, "machine", repin.Machine)
 		return
 	}
-	changed, err := c.dialer.updates.releases.repin(repin)
+	changed, err := c.served.updates.releases.repin(repin)
 	if err != nil {
-		netlog.Warn("farmserve: the release pin is not replaced", "hub", c.dialer.hub, "err", err)
+		netlog.Warn("farmserve: the release pin is not replaced", "hub", c.served.hub, "err", err)
 		return
 	}
 	if changed {
-		c.dialer.updates.dropUnpinned(key)
+		c.served.updates.dropUnpinned(key)
 		c.conn.Close()
 	}
 }
@@ -411,10 +410,10 @@ func (c *connection) requestUpdate(body []byte) {
 	c.updateSeen = true
 	var request farmwire.UpdateRequest
 	if err := json.Unmarshal(body, &request); err != nil || !farmwire.IsHex256(request.SHA256) {
-		netlog.Warn("farmserve: ignored an update request that names no SHA-256", "hub", c.dialer.hub, "err", err)
+		netlog.Warn("farmserve: ignored an update request that names no SHA-256", "hub", c.served.hub, "err", err)
 		return
 	}
-	own := c.dialer.opts.BuildID
+	own := c.served.opts.BuildID
 	if request.SHA256 == own {
 		return
 	}
@@ -422,7 +421,7 @@ func (c *connection) requestUpdate(body []byte) {
 		"and it takes a new lym only as a release signed by the key it pins and newer than the one it runs, "+
 		"so it grants the caller no run; way forward: deploy a signed lym, after which the farm takes this hub's gate runs",
 		shortBuild(own), shortBuild(request.SHA256))
-	netlog.Warn("farmserve: a caller of another build is refused its update", "hub", c.dialer.hub, "cause", refusal)
+	netlog.Warn("farmserve: a caller of another build is refused its update", "hub", c.served.hub, "cause", refusal)
 	c.refuseRunsAside(refusal)
 }
 
@@ -432,7 +431,7 @@ func (c *connection) refuseRunsAside(cause string) {
 	c.mu.Lock()
 	c.mismatch = cause
 	c.mu.Unlock()
-	c.dialer.running.Go(func() { c.refuseRuns(cause) })
+	c.served.running.Go(func() { c.refuseRuns(cause) })
 }
 
 // refuseRuns makes the farm grant no run of the caller from now on, for cause, and tells the caller why.
@@ -446,10 +445,10 @@ func (c *connection) refuseRuns(cause string) {
 
 // closeAt closes the connection at until, so the caller connects again then; a connection that ended first is left alone.
 func (c *connection) closeAt(until time.Time) {
-	wait := until.Sub(c.dialer.opts.Now())
-	c.dialer.running.Go(func() {
+	wait := until.Sub(c.served.opts.Now())
+	c.served.running.Go(func() {
 		select {
-		case <-c.dialer.opts.After(wait):
+		case <-c.served.opts.After(wait):
 			c.conn.Close()
 		case <-c.ctx.Done():
 		}
@@ -470,16 +469,16 @@ func (c *connection) beginProvision(body []byte) {
 		c.mu.Lock()
 		c.keptOffRefused = true
 		c.mu.Unlock()
-		c.dialer.running.Go(func() { c.finishProvision(down) })
+		c.served.running.Go(func() { c.finishProvision(down) })
 		return
 	}
 	var request farmwire.Provision
 	facts.decodeErr = json.Unmarshal(body, &request)
 	if down, _ := provisionStartRefusal(facts); down != "" {
-		c.dialer.running.Go(func() { c.finishProvision(down) })
+		c.served.running.Go(func() { c.finishProvision(down) })
 		return
 	}
-	c.dialer.rememberPackages(provisionPackages(request))
+	c.served.rememberPackages(provisionPackages(request))
 	var sent []farmwire.Toolchain
 	if request.SendsToolchain {
 		sent = append(sent, request.Toolchain)
@@ -487,19 +486,19 @@ func (c *connection) beginProvision(body []byte) {
 	sent = append(sent, request.SendsExtraToolchains...)
 	var streams []toolchainStream
 	for _, toolchain := range sent {
-		staging, spool, err := c.dialer.machine.openToolchainStream(toolchain)
+		staging, spool, err := c.served.machine.openToolchainStream(toolchain)
 		if err != nil {
 			discardToolchainStreams(streams)
 			c.toolchainSpools = nil
 			facts.streamErr = err
 			down, _ := provisionStartRefusal(facts)
-			c.dialer.running.Go(func() { c.finishProvision(down) })
+			c.served.running.Go(func() { c.finishProvision(down) })
 			return
 		}
 		streams = append(streams, toolchainStream{toolchain: toolchain, spool: spool, staging: staging})
 		c.toolchainSpools = append(c.toolchainSpools, spool)
 	}
-	c.dialer.running.Go(func() {
+	c.served.running.Go(func() {
 		// A read of a stream waits for frames, which a lost connection never sends.
 		stop := context.AfterFunc(c.ctx, func() {
 			for _, stream := range streams {
@@ -507,7 +506,7 @@ func (c *connection) beginProvision(body []byte) {
 			}
 		})
 		defer stop()
-		c.finishProvision(c.dialer.machine.provision(c.serverCtx, request, streams))
+		c.finishProvision(c.served.machine.provision(c.serverCtx, request, streams))
 	})
 }
 
@@ -531,7 +530,7 @@ func (c *connection) finishProvision(down string) {
 		}
 	}
 	if down != "" {
-		netlog.Warn("farmserve: the farm takes no run of a caller", "hub", c.dialer.hub, "cause", down)
+		netlog.Warn("farmserve: the farm takes no run of a caller", "hub", c.served.hub, "cause", down)
 	}
 	c.send(farmwire.FrameProvisionState, 0, farmwire.ProvisionState{Ready: down == "", Down: down})
 }
@@ -544,17 +543,17 @@ func (c *connection) finishProvision(down string) {
 func (c *connection) requestLease(body []byte) {
 	var request farmwire.LeaseRequest
 	if err := json.Unmarshal(body, &request); err != nil {
-		netlog.Warn("farmserve: ignored a lease request that does not decode", "hub", c.dialer.hub, "err", err)
+		netlog.Warn("farmserve: ignored a lease request that does not decode", "hub", c.served.hub, "err", err)
 		return
 	}
 	run := &callerRun{dependencies: request.Dependencies}
 	_, refusal := c.admit()
 	c.mu.Lock()
 	if cause := cmp.Or(c.mismatch, refusal); cause != "" {
-		answer := farmwire.LeaseAnswer{RunID: request.RunID, Machine: c.dialer.opts.Machine, Refusal: cause}
+		answer := farmwire.LeaseAnswer{RunID: request.RunID, Machine: c.served.opts.Machine, Refusal: cause}
 		c.mu.Unlock()
 		// Sent aside, since a send can block on the peer.
-		c.dialer.running.Go(func() { c.sendLeaseAnswer(request.RunID, answer) })
+		c.served.running.Go(func() { c.sendLeaseAnswer(request.RunID, answer) })
 		return
 	}
 	if _, known := c.runs[request.RunID]; known {
@@ -591,25 +590,25 @@ func (c *connection) queueLease(request farmwire.LeaseRequest, run *callerRun) {
 		}
 		c.mu.Unlock()
 		if current {
-			refusal := farmwire.LeaseAnswer{RunID: request.RunID, Machine: c.dialer.opts.Machine, Refusal: cause}
+			refusal := farmwire.LeaseAnswer{RunID: request.RunID, Machine: c.served.opts.Machine, Refusal: cause}
 			// Sent aside, since a send can block on the peer.
-			c.dialer.running.Go(func() { c.sendLeaseAnswer(request.RunID, refusal) })
+			c.served.running.Go(func() { c.sendLeaseAnswer(request.RunID, refusal) })
 		}
 		return
 	}
-	c.dialer.sched.request(c.caller, request, func(answer farmwire.LeaseAnswer) {
+	c.served.sched.request(c.caller, request, func(answer farmwire.LeaseAnswer) {
 		c.mu.Lock()
 		defer c.mu.Unlock()
 		// A cancelled request is gone from the runs, and its cancel releases what was granted.
 		if c.runs[request.RunID] == run {
-			c.dialer.running.Go(func() { c.answerLease(run, request, answer) })
+			c.served.running.Go(func() { c.answerLease(run, request, answer) })
 		}
 	})
 	c.mu.Lock()
 	cancelled := c.runs[request.RunID] != run
 	c.mu.Unlock()
 	if cancelled {
-		c.dialer.sched.cancel(c.caller, request.RunID)
+		c.served.sched.cancel(c.caller, request.RunID)
 	}
 }
 
@@ -620,10 +619,10 @@ func (c *connection) queueLease(request farmwire.LeaseRequest, run *callerRun) {
 // A grant comes with a new run directory, the dependencies of the request that the peer's cache of its language lacks,
 // and the trees the hub's tree store holds.
 func (c *connection) answerLease(run *callerRun, request farmwire.LeaseRequest, answer farmwire.LeaseAnswer) {
-	answer.Machine = c.dialer.opts.Machine
+	answer.Machine = c.served.opts.Machine
 	if answer.Granted {
 		if _, refusal := c.admit(); refusal != "" {
-			c.dialer.sched.release(c.caller, answer.RunID)
+			c.served.sched.release(c.caller, answer.RunID)
 			answer.Granted, answer.Slots, answer.Refusal = false, 0, refusal
 		}
 	}
@@ -643,11 +642,11 @@ func (c *connection) answerLease(run *callerRun, request farmwire.LeaseRequest, 
 			}
 		}
 		if err != nil {
-			netlog.Warn("farmserve: a granted run got no directory", "hub", c.dialer.hub, "err", err)
-			c.dialer.sched.release(c.caller, answer.RunID)
+			netlog.Warn("farmserve: a granted run got no directory", "hub", c.served.hub, "err", err)
+			c.served.sched.release(c.caller, answer.RunID)
 			answer.Granted, answer.Slots, answer.Refusal = false, 0, err.Error()
 		} else {
-			answer.Trees = c.dialer.trees.joinLease()
+			answer.Trees = c.served.trees.joinLease()
 		}
 		dir = created
 	}
@@ -673,8 +672,8 @@ func (c *connection) answerLease(run *callerRun, request farmwire.LeaseRequest, 
 
 // newRun creates a run directory among those of this connection's peer.
 func (c *connection) newRun() (runDir, error) {
-	pairing, _ := c.dialer.current()
-	peer, err := c.dialer.root.peer(pairing.Peer)
+	pairing := c.served.current()
+	peer, err := c.served.root.peer(pairing.Peer)
 	if err != nil {
 		return runDir{}, err
 	}
@@ -688,10 +687,10 @@ func (c *connection) newRun() (runDir, error) {
 func (c *connection) startRun(runID uint32, body []byte) {
 	var request farmwire.RunRequest
 	if err := json.Unmarshal(body, &request); err != nil {
-		netlog.Warn("farmserve: a run request does not decode", "hub", c.dialer.hub, "run", runID, "err", err)
+		netlog.Warn("farmserve: a run request does not decode", "hub", c.served.hub, "run", runID, "err", err)
 		c.cancelRun(runID)
 		// Sent aside, since a send can block on the peer.
-		c.dialer.running.Go(func() { c.sendRunEnd(runID, farmwire.RunResult{}, false) })
+		c.served.running.Go(func() { c.sendRunEnd(runID, farmwire.RunResult{}, false) })
 		return
 	}
 	c.mu.Lock()
@@ -699,7 +698,7 @@ func (c *connection) startRun(runID uint32, body []byte) {
 	run := c.runs[runID]
 	if run == nil {
 		// Sent aside, since a send can block on the peer.
-		c.dialer.running.Go(func() { c.sendRunEnd(runID, farmwire.RunResult{}, false) })
+		c.served.running.Go(func() { c.sendRunEnd(runID, farmwire.RunResult{}, false) })
 		return
 	}
 	if run.dir.path == "" || run.cancel != nil {
@@ -713,16 +712,16 @@ func (c *connection) startRun(runID uint32, body []byte) {
 	session := &runSession{
 		dir: run.dir,
 		launch: launch{
-			binary: c.dialer.opts.RunnerBinary, toolchains: c.dialer.opts.ToolchainParent,
-			standIns: c.dialer.opts.StandIns, steps: c.dialer.opts.Steps, log: c.dialer.root.log, as: run.dir.peer.as,
+			binary: c.served.opts.RunnerBinary, toolchains: c.served.opts.ToolchainParent,
+			standIns: c.served.opts.StandIns, steps: c.served.opts.Steps, log: c.served.root.log, as: run.dir.peer.as,
 		},
 		output:       farmwire.NewRunWriter(c.conn, runID),
 		dependencies: run.dependencies,
 		stores:       run.dir.peer.stores,
-		freeMB:       c.dialer.sched.freeMB,
-		after:        c.dialer.opts.After,
-		trees:        c.dialer.trees,
-		builds:       c.dialer.builds,
+		freeMB:       c.served.sched.freeMB,
+		after:        c.served.opts.After,
+		trees:        c.served.trees,
+		builds:       c.served.builds,
 		release:      func(emptied bool) { c.endRun(runID, run, emptied) },
 		sendResults: func(chunks []farmwire.ResultsChunk) {
 			for _, chunk := range chunks {
@@ -735,7 +734,7 @@ func (c *connection) startRun(runID uint32, body []byte) {
 			}
 		},
 	}
-	c.dialer.running.Go(func() {
+	c.served.running.Go(func() {
 		defer cancel()
 		defer tree.Close()
 		result, ok := session.run(ctx, request, tree)
@@ -760,7 +759,7 @@ func (c *connection) endRun(runID uint32, run *callerRun, emptied bool) {
 	c.mu.Unlock()
 	if over {
 		c.endLease(run.dir)
-		c.dialer.sched.release(c.caller, runID)
+		c.served.sched.release(c.caller, runID)
 	}
 }
 
@@ -783,7 +782,7 @@ func (c *connection) cancelRun(runID uint32) {
 	delete(c.runs, runID)
 	c.mu.Unlock()
 	c.endLease(run.dir)
-	c.dialer.sched.cancel(c.caller, runID)
+	c.served.sched.cancel(c.caller, runID)
 }
 
 // endLease removes the run directory of a lease that ended and takes the lease off the hub's tree store.
@@ -795,7 +794,7 @@ func (c *connection) endLease(dir runDir) {
 	if err := dir.remove(); err != nil {
 		netlog.Warn("farmserve: a run directory is left behind", "dir", dir.path, "err", err)
 	}
-	c.dialer.trees.leaveLease()
+	c.served.trees.leaveLease()
 }
 
 // sendRunEnd ends the run for the caller, with result as its body, or with an empty one for a run that has none.
@@ -827,6 +826,6 @@ func (c *connection) send(frameType farmwire.FrameType, runID uint32, message an
 // sendFrame sends frame. A failed send is only logged, since it leaves the caller nothing to be told.
 func (c *connection) sendFrame(frame farmwire.Frame) {
 	if err := c.conn.Send(frame); err != nil {
-		netlog.Debug("farmserve: a frame was not sent", "hub", c.dialer.hub, "type", frame.Type, "run", frame.RunID, "err", err)
+		netlog.Debug("farmserve: a frame was not sent", "hub", c.served.hub, "type", frame.Type, "run", frame.RunID, "err", err)
 	}
 }

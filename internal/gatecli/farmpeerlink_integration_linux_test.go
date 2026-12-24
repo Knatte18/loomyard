@@ -1,6 +1,6 @@
 // farmpeerlink_integration_linux_test.go checks, on one live farm, which gate runs reach it under the peer link.
 // The sender's linked peers, the hub's farm keys and the server's policy decide where each call's tier run goes.
-// It also checks the relay an own-user runner, a built farm server in own-user mode, reaches a sender's hub through.
+// It also checks that an own-user runner, a built farm server in own-user mode, takes a sender's run.
 
 package gatecli
 
@@ -12,7 +12,6 @@ import (
 	"os/user"
 	"path/filepath"
 	"slices"
-	"strconv"
 	"strings"
 	"testing"
 	"time"
@@ -23,13 +22,10 @@ import (
 	"github.com/Knatte18/loomyard/internal/configengine"
 	"github.com/Knatte18/loomyard/internal/fabricengine"
 	"github.com/Knatte18/loomyard/internal/gateslot"
-	"github.com/Knatte18/loomyard/internal/hubforge"
-	"github.com/Knatte18/loomyard/internal/hubregistry"
 	"github.com/Knatte18/loomyard/internal/lymdirs"
 	"github.com/Knatte18/loomyard/internal/standalonestate"
 	"github.com/Knatte18/loomyard/internal/testkit/execkit"
 	"github.com/Knatte18/loomyard/internal/testkit/lymbin"
-	"github.com/Knatte18/loomyard/internal/testkit/sshkit"
 	"github.com/Knatte18/loomyard/internal/testkit/tiergate"
 	"github.com/Knatte18/lymnet/farmlisten"
 	"github.com/Knatte18/lymnet/farmserve"
@@ -63,14 +59,8 @@ type peerLink struct {
 	serverFlags []string
 }
 
-const (
-	// linkRunnerName is the machine name the sender's record gives the own-user runner.
-	linkRunnerName = "osl46"
-	// linkSenderSSH is the destination the runner's record gives the sender, which the stand-in for sshd ignores.
-	linkSenderSSH = "ssh://operator@127.0.0.1:2222"
-	// linkHubsRecheck is the wait between the runner's asks of the sender for its hubs.
-	linkHubsRecheck = "1s"
-)
+// linkRunnerName is the machine name the sender's record gives the own-user runner.
+const linkRunnerName = "osl46"
 
 // requireSubordinateIDs skips the test, naming what the host lacks, where this process can map no subordinate id.
 func requireSubordinateIDs(t *testing.T) {
@@ -100,11 +90,9 @@ func requireSubordinateIDs(t *testing.T) {
 // A step names where its call's tier run went and, for a server refusal, what the listener recorded of it.
 //
 // AnOwnUserRunnerTakesRunsOverThePeerLink drives a sender's hub and an own-user runner through the peer link.
-// The sender refuses the hub until its gate.farm.peers names the runner.
-// The runner starts before any hub names it, so only a later ask for the sender's hubs finds the hub.
-// A pairing with no --ssh readies the sender's listener alone, and the runner connects to it over the sender's relay.
-// A tier run sent to the runner passes there.
-// Once the sender blocks the runner, its key line is gone and the relay refuses a new session.
+// A pairing with no --ssh readies the sender's listener alone, and no login starts the runner's server.
+// The kit carries the runner's farm connection as the two peer services do.
+// A tier run sent to the runner then passes there.
 //
 //lym:only finalize
 func TestPeerLinkFlows(t *testing.T) {
@@ -135,57 +123,22 @@ func TestPeerLinkFlows(t *testing.T) {
 		requireSubordinateIDs(t)
 		rig := newFarmRig(t)
 		senderHome := t.TempDir()
-		senderState := filepath.Join(rig.stateHome, "lym")
-		senderCall := callEnv("HOME="+senderHome, rig.stateHomeEntry())
 
-		// The sender's hub is on the machine's record of hubs, and its record holds the runner as an own-user server.
-		rig.listen(t)
-		registry, err := hubregistry.Open(senderState)
-		if err != nil {
-			t.Fatal(err)
-		}
-		entry := hubregistry.Entry{HubPath: rig.hub.Location.HubPath, Shortname: hubforge.TestShortname, RecordedAt: time.Now()}
-		if err := registry.Record(entry); err != nil {
-			t.Fatal(err)
-		}
+		// The sender's record holds the runner as an own-user server.
+		rig.enableFarm(t)
 		writeSenderRecord(t, rig.stateHome, peerengine.Peer{Name: linkRunnerName, Mode: peerengine.ModeOwnUser})
-		asked := func(command string) (string, int) {
-			t.Helper()
-			env := slices.Concat(senderCall, []string{
-				peerengine.OriginalCommandEnv + "=" + command, peerengine.ConnectionEnv + "=127.0.0.1 1 127.0.0.1 22",
-			})
-			out, code, err := lymbin.RunWithEnv(rig.lym, rig.prime, env, time.Minute, "peer", "link", linkRunnerName)
-			if err != nil {
-				t.Fatalf("peer link: %v", err)
-			}
-			return out, code
-		}
-		hubCommand := peerengine.LinkHub + " " + hubforge.TestShortname
-		if out, code := asked(hubCommand); code == 0 || !strings.Contains(out, gateslot.FarmPeersKeyName()) {
-			t.Errorf("peer link %q while gate.farm.peers names no peer = exit %d, %s; want a refusal naming %s",
-				hubCommand, code, out, gateslot.FarmPeersKeyName())
-		}
 
-		// The runner reaches the sender through a stand-in for sshd that runs the sender's forced command.
-		installedSSH, err := exec.LookPath(sshProgram)
-		if err != nil {
-			t.Fatal(err)
-		}
-		// The stand-in starts the forced command inside the runner's user namespace, as sshd never does.
-		// A hub's session therefore waits for the listener the pairing starts, which runs outside that namespace.
-		relayGate := filepath.Join(t.TempDir(), "relay-go")
-		const holdHubSession = `case "$SSH_ORIGINAL_COMMAND" in hub\ *) until [ -e "$1" ]; do sleep 1; done;; esac; shift; exec "$@"`
-		forced := sshkit.ForcedCommand(t, installedSSH, slices.Concat(
-			[]string{"sh", "-c", holdHubSession, "hold", relayGate, "env"}, senderCall, []string{rig.lym, "peer", "link", linkRunnerName})...)
 		origin, err := fabricengine.HubOriginURL(rig.hub.Location.HubPath)
 		if err != nil {
 			t.Fatal(err)
 		}
-		runnerHome, runnerStateHome := t.TempDir(), t.TempDir()
+		origin = peerengine.StripOriginCredentials(origin)
+		// The runner's server takes farm connections on a socket below its state directory, so that path is short.
+		runnerHome, runnerStateHome := t.TempDir(), farmkit.ShortDir(t)
 		runnerState := filepath.Join(runnerStateHome, "lym")
 		farmkit.WriteSenderRecord(t, runnerState, peerengine.Peer{
-			Name: rig.machine, SSH: linkSenderSSH, Mode: peerengine.ModeNone,
-			Hubs: []peerengine.AcceptedHub{{Origin: peerengine.StripOriginCredentials(origin)}},
+			Name: rig.machine, Mode: peerengine.ModeNone,
+			Hubs: []peerengine.AcceptedHub{{Origin: origin}},
 		})
 		installDir := filepath.Join(runnerState, lymdirs.OwnFarmInstallDirName)
 		stores := filepath.Join(installDir, lymdirs.OwnFarmStoresDirName)
@@ -204,34 +157,35 @@ func TestPeerLinkFlows(t *testing.T) {
 		})
 		argv := slices.Concat(
 			[]string{
-				"env", "HOME=" + runnerHome, standalonestate.StateHomeEnv + "=" + runnerStateHome, forced,
+				"env", "HOME=" + runnerHome, standalonestate.StateHomeEnv + "=" + runnerStateHome,
 				lymbin.InstallFarm(t, lymbin.Build(t)),
 			},
 			farmserve.OwnUserServeArgs(),
-			[]string{
-				"-test-root", newFarmTestRoot(t), "-test-bound", "1",
-				"-test-backoff", farmTestWait, "-test-hubs-recheck", linkHubsRecheck,
-			},
+			[]string{"-test-root", newFarmTestRoot(t), "-test-bound", "1"},
 			farmkit.ProbeFlagsWithPolicy(t, farmkit.PolicyFile(t, farmkit.PeerPolicy(1))),
 		)
-		lymbin.StartUnprivilegedFarm(t, argv, nil, stderr)
+		lymbin.StartUnprivilegedFarm(t, argv, stderr)
 		pidFile := filepath.Join(installDir, lymdirs.FarmServerPidName)
 		eventuallyAt(t, "the runner serves", pidFile, func() bool {
 			_, err := os.Stat(pidFile)
 			return err == nil
 		})
 
-		// The hub names the runner only now, and a pairing that names no --ssh asks nothing of a farm machine's sshd.
+		// A pairing that names no --ssh asks nothing of a farm machine's sshd.
 		setGateKey(t, rig.hub, configengine.LayerMachine, gateslot.FarmPeersKey, "["+linkRunnerName+"]")
 		pairEnv := []string{"HOME=" + senderHome, farmWaitEnv, rig.stateHomeEntry()}
 		out, code, err := lymbin.RunWithEnv(rig.lym, rig.prime, pairEnv, farmCallBound, "gate", "farm", "pair")
-		if err != nil || code != 0 || strings.Contains(out, "setup script") {
-			t.Fatalf("gate farm pair = exit %d, %v, %s; want a listener readied and no setup script named", code, err, out)
+		if err != nil || code != 0 || !strings.Contains(out, "lym machine start") || strings.Contains(out, "setup script") {
+			t.Fatalf("gate farm pair = exit %d, %v, %s; want a listener readied, `lym machine start` named and no setup script", code, err, out)
 		}
-		if err := os.WriteFile(relayGate, nil, 0o600); err != nil {
+		token, err := readFarmToken(farmTokenPath(rig.hub.Location))
+		if err != nil {
 			t.Fatal(err)
 		}
-		rig.awaitState(t, "the runner connects over the relay", func(s farmlisten.State) bool { return len(s.Farms) == 1 })
+		pairing := farmkit.Pairing(token)
+		pairing.Peer, pairing.Origin, pairing.Farm = rig.machine, origin, linkRunnerName
+		farmkit.Carry(t, rig.paths.Farms, lymbin.FarmServerAt(filepath.Join(runnerState, lymdirs.OwnFarmStatusDirName)), pairing)
+		rig.awaitState(t, "the runner connects", func(s farmlisten.State) bool { return len(s.Farms) == 1 })
 
 		before := len(rig.records(t))
 		output := rig.mustGate(t, 0, "--tier", "0", "--no-carry", "--"+hostFlag, beamsetting.GateHostFarm)
@@ -239,29 +193,6 @@ func TestPeerLinkFlows(t *testing.T) {
 		if len(records) != before+1 || records[before].Host != rig.machine {
 			t.Errorf("gate call = %d run records, the last on %q; want one more than %d, on the runner %q, output %s",
 				len(records), records[len(records)-1].Host, before, rig.machine, output)
-		}
-
-		// The relay's key line is the sender's way of letting the runner in, and a block takes it away with the link.
-		dirs := peerengine.Dirs{
-			State: senderState, PolicyFile: filepath.Join(t.TempDir(), "policy"), Lym: rig.lym,
-			AuthorizedKeys: filepath.Join(senderHome, ".ssh", "authorized_keys"), Path: os.Getenv("PATH"),
-		}
-		if err := peerengine.SyncLinkLine(dirs, linkRunnerName); err != nil {
-			t.Fatal(err)
-		}
-		if held, err := peerengine.HasLinkLine(dirs, linkRunnerName); err != nil || !held {
-			t.Fatalf("HasLinkLine() = %v, %v after SyncLinkLine; want the runner's line", held, err)
-		}
-		out, code, err = lymbin.RunWithEnv(rig.lym, rig.prime, senderCall, time.Minute, "peer", "block", linkRunnerName)
-		if err != nil || code != 0 {
-			t.Fatalf("peer block = exit %d, %v, %s", code, err, out)
-		}
-		if held, err := peerengine.HasLinkLine(dirs, linkRunnerName); err != nil || held {
-			t.Errorf("HasLinkLine() = %v, %v after the block; want no line", held, err)
-		}
-		if out, code := asked(peerengine.LinkHubs); code == 0 || !strings.Contains(out, "is not linked with the machine") {
-			t.Errorf("peer link %q after the block = exit %d, %s; want a refusal that the two machines are not linked",
-				peerengine.LinkHubs, code, out)
 		}
 	})
 }
@@ -548,33 +479,22 @@ func (l *peerLink) stayAfterEitherSideForgets(t *testing.T) {
 	l.awaitAdmitted(t)
 }
 
-// dropAnEarlierBuildsPairing checks that a restarted server removes a pairing an earlier build stored,
-// and that it serves this build's.
+// dropAnEarlierBuildsPairing checks that a restarted server removes the pairings an earlier build stored,
+// and that it serves the hub again.
 func (l *peerLink) dropAnEarlierBuildsPairing(t *testing.T) {
 	t.Helper()
 	pairings := filepath.Join(filepath.Dir(l.rig.farm), lymdirs.FarmPairingsDirName)
-	earlier := filepath.Join(pairings, "hub.json")
-	if err := os.WriteFile(earlier, []byte(`{"hub":"hub"}`), 0o600); err != nil {
+	if err := os.MkdirAll(pairings, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(pairings, "hub.json"), []byte(`{"hub":"hub"}`), 0o600); err != nil {
 		t.Fatal(err)
 	}
 	killServer(t, l.rig.server)
 	l.rig.reconnect(t, l.serverFlags...)
 
-	if _, err := os.Stat(earlier); !errors.Is(err, fs.ErrNotExist) {
-		t.Errorf("stat %s = %v; want the earlier build's pairing removed at the start", earlier, err)
-	}
-	stored := filepath.Join(pairings, farmkit.Peer, "hub.json")
-	if _, err := os.Stat(stored); err != nil {
-		t.Errorf("stat %s = %v; want this build's pairing stored", stored, err)
-	}
-	// The RAM root is mounted in the server's own namespace, which its root directory in /proc reaches.
-	logPath := filepath.Join("/proc", strconv.Itoa(l.rig.server.Process.Pid), "root", l.rig.ramRoot, lymdirs.FarmLogName)
-	log, err := os.ReadFile(logPath)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if !strings.Contains(string(log), "lym peer join") {
-		t.Errorf("server log = %s; want it to name `lym peer join`", log)
+	if _, err := os.Stat(pairings); !errors.Is(err, fs.ErrNotExist) {
+		t.Errorf("stat %s = %v; want the earlier build's pairings removed at the start", pairings, err)
 	}
 	l.awaitAdmitted(t)
 	l.reaches(t)

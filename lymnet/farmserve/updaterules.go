@@ -10,7 +10,6 @@ import (
 
 // updateBeginFacts is what has been read about a caller's request to update the farm to a build.
 type updateBeginFacts struct {
-	draining bool
 	// recordRefusal is why the update record refuses the build for good, empty when it does not.
 	recordRefusal string
 	// pending says another update is being taken; installed, shared and pendingBuild describe it.
@@ -24,8 +23,6 @@ type updateBeginFacts struct {
 // blocked says the caller was refused for the pending update, so its connection is closed once that update ends.
 func updateBeginRefusal(f updateBeginFacts) (refusal string, blocked bool) {
 	switch {
-	case f.draining:
-		return drainRefusal, false
 	case f.recordRefusal != "":
 		return f.recordRefusal, false
 	case !f.pending:

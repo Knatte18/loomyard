@@ -1,6 +1,5 @@
-// pairing.go declares a farm's stored pairing with one hub, with its sole parser and the parser of a handoff.
-// It also declares what a start script of an earlier build relies on.
-// That is the server's command word, modes, mode flag, probe exit codes and the bootstrap request.
+// pairing.go declares what a farm needs to serve one hub, with its sole parser.
+// It also declares the server's command word, modes, mode flags and probe exit codes.
 // A test flag of the serve mode, which only a test binary passes, is declared here too.
 
 package farmwire
@@ -10,16 +9,14 @@ import (
 	"encoding/json"
 	"fmt"
 	"io"
-	"path"
 )
 
 // The farm server's command word, modes, mode flag and probe exit codes.
-// A start script of an earlier build relies on them.
-// Such a script stays on the farm machine across builds, so none of them changes in a later build.
+// A server and a login script of one build pass them to a lym of another, so none of them changes in a later build.
 const (
 	// FarmCommand is the lym command word ahead of a farm server mode, as in `lym farm serve`.
 	FarmCommand = "farm"
-	// ServeMode starts the server, which reads its pairing from stdin.
+	// ServeMode starts the server.
 	ServeMode = "serve"
 	// ProbeMode checks the binary and the machine, and prints the binary's handshake version once both pass.
 	ProbeMode = "--probe"
@@ -36,7 +33,6 @@ const (
 )
 
 // SwappedFlag is the serve mode's flag with which a farm server restarts as the binary an update put in place.
-// A server started with it reads no pairing and serves the stored ones.
 // A server of one build passes it to a server of another, so it never changes in a later build.
 const SwappedFlag = "-swapped"
 
@@ -57,43 +53,22 @@ const TestToolchainsFlag = "-test-toolchains"
 // It takes effect only beside the test root flag.
 const TestCachesFlag = "-test-caches"
 
-// BootstrapRequest opens the one line sent to the listener's address to fetch a farm server binary.
-// A start script of an earlier build sends it.
-// The binary's SHA-256 in hex and a newline follow it.
-// The listener answers with the binary's bytes and then closes the connection.
-// It closes the connection with no answer when it keeps no binary of that digest.
-// The request carries no token, and its form never changes in a later build.
-const BootstrapRequest = "lymfarm-bootstrap "
-
-// ForwardReadyLine is the line the forward command of a peer's SSH login prints on its stdout.
-// The command prints it once its reverse forward holds.
-// The command then holds while its stdin stays open.
-const ForwardReadyLine = "lymfarm-forward-ready"
-
 // Pairing is what a farm needs to serve one hub.
+// It carries the hub's token, so it travels only between machines that proved who they are, and is stored nowhere.
 type Pairing struct {
 	// Hub is the hub's short name.
 	Hub string `json:"hub"`
 	// Token is the token both ends prove they hold, in hex.
-	Token string `json:"token"`
-	// SHA256 is the farm server binary's SHA-256, in hex.
-	SHA256           string `json:"sha256"`
+	Token            string `json:"token"`
 	HandshakeVersion int    `json:"handshake_version"`
-	// InstallDir is the absolute install directory on the farm.
-	InstallDir string `json:"install_dir"`
-	// Candidates are the addresses the farm may dial the caller at.
-	Candidates []string `json:"candidates"`
-	// Peer is the sender machine's name as the server's policy names it.
-	// A pairing an earlier build stored names none.
+	// Peer is the sender machine's name as the farm's machine knows it, which that machine sets itself.
 	Peer string `json:"peer,omitempty"`
 	// Farm is the sender's name for the machine it sends the pairing to, which the server names back in its Hello.
 	// The server's own machine name may differ from it, since each user of a machine may set one.
 	Farm string `json:"farm,omitempty"`
 	// Origin is the hub's origin repository.
-	// A pairing an earlier build stored names none.
 	Origin string `json:"origin,omitempty"`
 	// Row is the hub's language row, its gate.scoper, which a farm that keeps rows off holds against its own list.
-	// A pairing an earlier build stored names none.
 	Row string `json:"row,omitempty"`
 }
 
@@ -113,22 +88,6 @@ func DecodePairing(r io.Reader) (Pairing, error) {
 	return pairing, nil
 }
 
-// DecodeHandoff reads one Handoff from r and refuses one whose pairing is incomplete, naming the field.
-// A handshake version other than HandshakeVersion decodes as it is, for the running server to act on.
-func DecodeHandoff(r io.Reader) (Handoff, error) {
-	var handoff Handoff
-	if err := json.NewDecoder(r).Decode(&handoff); err != nil {
-		return Handoff{}, fmt.Errorf("farmwire: decode the handoff: %w", err)
-	}
-	if handoff.HandshakeVersion <= 0 {
-		return Handoff{}, fmt.Errorf("farmwire: handoff field handshake_version is missing or not positive")
-	}
-	if err := checkPairing(handoff.Pairing); err != nil {
-		return Handoff{}, err
-	}
-	return handoff, nil
-}
-
 // checkPairing returns an error naming the first field of pairing that is missing or malformed.
 func checkPairing(pairing Pairing) error {
 	switch {
@@ -136,17 +95,8 @@ func checkPairing(pairing Pairing) error {
 		return fmt.Errorf("farmwire: pairing field handshake_version is missing or not positive")
 	case !IsHex256(pairing.Token):
 		return fmt.Errorf("farmwire: pairing field token is not %d hex digits", hexDigits)
-	case !IsHex256(pairing.SHA256):
-		return fmt.Errorf("farmwire: pairing field sha256 is not %d hex digits", hexDigits)
 	case pairing.Hub == "":
 		return fmt.Errorf("farmwire: pairing field hub is empty")
-	case pairing.InstallDir == "":
-		return fmt.Errorf("farmwire: pairing field install_dir is empty")
-	// The farm runs Linux, so its paths are slash paths on whatever machine reads the pairing.
-	case !path.IsAbs(pairing.InstallDir):
-		return fmt.Errorf("farmwire: pairing field install_dir %q is not absolute", pairing.InstallDir)
-	case len(pairing.Candidates) == 0:
-		return fmt.Errorf("farmwire: pairing field candidates is empty")
 	}
 	return nil
 }

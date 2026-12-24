@@ -34,9 +34,24 @@ func TestProbeMachine(t *testing.T) {
 		t.Fatal(err)
 	}
 	t.Cleanup(func() { listener.Close() })
+	// swapping are the probes of a native Linux machine with swap on, whose server lies in the cgroups below root.
+	swapping := func(cgroups farmkit.Cgroups) farmserve.Probes {
+		return farmserve.Probes{
+			Swaps: recordings.NeveSwaps, Cgroup: cgroups.Listing, CgroupRoot: cgroups.Root, Mounts: recordings.NeveMounts,
+			WSLConf: missingWSLConf, KernelRelease: recordings.NeveKernelRelease, WSLInterop: missingWSLInterop,
+			EffectiveUID: os.Getuid,
+		}
+	}
+	limited, unlimited := farmkit.WriteCgroups(t, "0", "cpu memory pids"), farmkit.WriteCgroups(t, "max", "cpu pids")
+	ownUser := &farmserve.OwnUser{IDs: farmserve.SubordinateIDs{
+		UIDs: []farmserve.IDRange{{First: 100000, Count: 1}}, GIDs: []farmserve.IDRange{{First: 100000, Count: 1}},
+	}}
+	const swapRefusal = "lists the swap /swapfile"
 	tests := []struct {
-		name   string
-		probes farmserve.Probes
+		name        string
+		probes      farmserve.Probes
+		ownUser     *farmserve.OwnUser
+		aheadOfUnit bool
 		// want are parts of the refusal; wantAbsent are parts it must not hold.
 		want, wantAbsent []string
 	}{
@@ -80,11 +95,19 @@ func TestProbeMachine(t *testing.T) {
 		{name: "AClosedPortThatAcceptsIsRefused",
 			probes: farmserve.Probes{ClosedPort: listener.Addr().String(), EffectiveUID: func() int { return 1000 }},
 			want:   []string{"was accepted"}},
+		{name: "SwapThatACgroupAboveTheServersKeepsItOutOfPasses", probes: swapping(limited), ownUser: ownUser,
+			wantAbsent: []string{swapRefusal}},
+		{name: "SwapWithNoLimitIsRefusedInOwnUserModeNamingTheUnit", probes: swapping(unlimited), ownUser: ownUser,
+			want: []string{swapRefusal, "run `lym peer start`", "sudo swapoff -a"}},
+		{name: "SwapAheadOfAUnitPassesWithTheMemoryController", probes: swapping(limited), ownUser: ownUser, aheadOfUnit: true,
+			wantAbsent: []string{swapRefusal}},
+		{name: "SwapAheadOfAUnitIsRefusedWithoutTheMemoryController", probes: swapping(unlimited), ownUser: ownUser, aheadOfUnit: true,
+			want: []string{swapRefusal, "names no memory controller", "sudo swapoff -a"}},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			t.Parallel()
-			err := farmserve.ProbeMachine(farmserve.Options{Probes: tt.probes})
+			err := farmserve.ProbeMachine(farmserve.Options{Probes: tt.probes, OwnUser: tt.ownUser, AheadOfUnit: tt.aheadOfUnit})
 			if err == nil {
 				t.Fatal("ProbeMachine() error = nil; want the namespace probe to fail")
 			}

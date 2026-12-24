@@ -1,6 +1,7 @@
 // Package farmkit starts a farm listener in the test's process and connects a farm server to it.
 // The listener is the real one.
 // The server is the built binary the test hands it, started by the function the test hands it.
+// Carry stands in for the two peer services between them, with no link and no encryption.
 // The kit also hands tests the recordings of the files the server's start probes read.
 // A test that plays one end of a connection reads its frames through Receive, which bounds each read.
 package farmkit
@@ -9,16 +10,12 @@ import (
 	"bytes"
 	"context"
 	"encoding/hex"
-	"encoding/json"
-	"errors"
 	"io"
-	"net"
 	"os"
 	"path/filepath"
 	"strconv"
 	"strings"
 	"sync"
-	"syscall"
 	"testing"
 	"time"
 
@@ -42,18 +39,6 @@ func SkipInsideFarmRun(t testing.TB, why string) {
 	}
 }
 
-// FreeAddress returns a loopback address that nothing listens on.
-func FreeAddress(t testing.TB) string {
-	t.Helper()
-	listener, err := net.Listen("tcp", "127.0.0.1:0")
-	if err != nil {
-		t.Fatal(err)
-	}
-	address := listener.Addr().String()
-	listener.Close()
-	return address
-}
-
 // ShortDir returns a new directory with a short path, removed with the test,
 // so a unix socket path below it stays within the system's limit.
 func ShortDir(t testing.TB) string {
@@ -72,37 +57,36 @@ func ShortPaths(t testing.TB, below ...string) farmlisten.Paths {
 	return farmlisten.NewPaths(filepath.Join(append([]string{ShortDir(t)}, below...)...))
 }
 
-// ListenerOptions returns the options of a listener on address that tells its farms to dial candidates.
+// ListenerOptions returns the options of a listener of the files at paths.
 // Its farms run Go, the go on the farm server's PATH, since a relayed run takes the toolchain the listener provisions.
-func ListenerOptions(address string, paths farmlisten.Paths, candidates ...string) farmlisten.Options {
+func ListenerOptions(paths farmlisten.Paths) farmlisten.Options {
 	toolchain := farmwire.Toolchain{Language: farmwire.LanguageGo}
 	return farmlisten.Options{
-		Addr: address, Token: Token, Paths: paths,
-		Toolchain:  toolchain,
-		Channels:   []farmlisten.Channel{farmcaller.ProvisionChannel(farmcaller.Provision{Toolchain: toolchain}, netkit.ShippedFarmLanguages())},
-		AddrKey:    "gate.farm.listen",
-		Candidates: func() []string { return candidates },
-		Register:   func() error { return nil },
-		Timing:     farmwire.DefaultTiming(),
+		Token: Token, Paths: paths,
+		Toolchain: toolchain,
+		Channels:  []farmlisten.Channel{farmcaller.ProvisionChannel(farmcaller.Provision{Toolchain: toolchain}, netkit.ShippedFarmLanguages())},
+		Register:  func() error { return nil },
+		Timing:    farmwire.DefaultTiming(),
 	}
 }
 
-// StartListener runs a listener and returns once it is bound.
+// Listen runs a listener of the files at paths under ListenerOptions, each of configure applied to them.
+// Once it is bound, it returns those options and a stop that ends it and waits for it; cleanup calls it too.
+func Listen(t testing.TB, paths farmlisten.Paths, configure ...func(*farmlisten.Options)) (farmlisten.Options, func()) {
+	t.Helper()
+	opts := ListenerOptions(paths)
+	for _, change := range configure {
+		change(&opts)
+	}
+	return opts, StartListener(t, opts)
+}
+
+// StartListener runs a listener and returns once it is bound, also over the files of one that stopped.
 // The returned stop ends it and waits for it; cleanup calls it too.
 // A listener that ends with an error fails the test.
 func StartListener(t testing.TB, opts farmlisten.Options) (stop func()) {
 	t.Helper()
-	stop, failed := start(t, opts)
-	if failed != nil {
-		t.Fatalf("Run() of the listener error = %v", failed)
-	}
-	return stop
-}
-
-// start runs a listener and returns once it is bound, or with the error it ended with before that.
-// A listener that ends with an error later fails the test.
-func start(t testing.TB, opts farmlisten.Options) (stop func(), failed error) {
-	t.Helper()
+	began := time.Now()
 	ctx, cancel := context.WithCancel(context.Background())
 	done := make(chan struct{})
 	var ended error
@@ -113,27 +97,20 @@ func start(t testing.TB, opts farmlisten.Options) (stop func(), failed error) {
 	stop = sync.OnceFunc(func() {
 		cancel()
 		<-done
-		if ended != nil && failed == nil {
+		if ended != nil {
 			t.Errorf("Run() of the listener error = %v", ended)
 		}
 	})
 	t.Cleanup(stop)
 	// A listener may end before it writes any record, so its end is watched beside the record.
 	record, found, held := awaitState(t, opts.Paths, done, func(s farmlisten.State) bool {
-		// A record an earlier listener left at the paths names its bind cause, so only this one's counts.
-		return s.Address == opts.Addr && s.BindCause == ""
+		// An earlier listener may have left a record at the paths, so only one written since the start counts.
+		return !s.Started.Before(began) && s.BindCause == ""
 	})
-	if held {
-		return stop, nil
+	if !held {
+		t.Fatalf("the listener of %s never bound; last record = %+v, found %v", opts.Paths.State, record, found)
 	}
-	select {
-	case <-done:
-		failed = ended
-		return stop, failed
-	default:
-	}
-	t.Fatalf("the listener on %s never bound; last record = %+v, found %v", opts.Addr, record, found)
-	return stop, nil
+	return stop
 }
 
 // stateWaitBound bounds a wait on a state record; no passing wait comes near it.
@@ -235,28 +212,6 @@ func awaitState(
 	}
 }
 
-// RestartListener runs a listener on the address and files of one that stopped, and returns once it is bound.
-// The returned stop ends it and waits for it; cleanup calls it too.
-// The record the stopped listener left is removed first, so only the new listener's record counts as bound.
-// Another process may hold the address for a moment, so a bind that fails with it in use is tried again for a minute.
-func RestartListener(t testing.TB, opts farmlisten.Options) (stop func()) {
-	t.Helper()
-	if err := os.Remove(opts.Paths.State); err != nil && !errors.Is(err, os.ErrNotExist) {
-		t.Fatal(err)
-	}
-	deadline := time.Now().Add(time.Minute)
-	for {
-		stop, failed := start(t, opts)
-		if failed == nil {
-			return stop
-		}
-		if !errors.Is(failed, syscall.EADDRINUSE) || time.Now().After(deadline) {
-			t.Fatalf("Run() of the listener error = %v", failed)
-		}
-		time.Sleep(50 * time.Millisecond)
-	}
-}
-
 // WaitState reads the state record each time the listener replaces it, until it satisfies holds, and returns it.
 // A wait past a minute fails the test.
 func WaitState(t testing.TB, paths farmlisten.Paths, holds func(farmlisten.State) bool) farmlisten.State {
@@ -268,68 +223,18 @@ func WaitState(t testing.TB, paths farmlisten.Paths, holds func(farmlisten.State
 	return record
 }
 
-// Pairing returns what a farm server installed in installDir reads to pair with a caller of token at candidates.
+// Pairing returns what a farm server needs to serve a listener of token.
 // It names Peer and Origin, which the policy ProbeFlags names admits, and FarmPeer as the farm machine.
-func Pairing(t testing.TB, token []byte, installDir string, candidates ...string) []byte {
-	t.Helper()
-	pairing, err := json.Marshal(farmwire.Pairing{
-		Hub: "hub", Token: hex.EncodeToString(token), SHA256: strings.Repeat("a", 64),
-		HandshakeVersion: farmwire.HandshakeVersion, InstallDir: installDir, Candidates: candidates,
+func Pairing(token []byte) farmwire.Pairing {
+	return farmwire.Pairing{
+		Hub: "hub", Token: hex.EncodeToString(token), HandshakeVersion: farmwire.HandshakeVersion,
 		Peer: Peer, Origin: Origin, Farm: FarmPeer,
-	})
-	if err != nil {
-		t.Fatal(err)
 	}
-	return pairing
 }
 
-// Handoff returns what a farm entry's start reads on stdin: Pairing's value under the current handshake version.
-func Handoff(t testing.TB, token []byte, installDir string, candidates ...string) []byte {
-	t.Helper()
-	var pairing farmwire.Pairing
-	if err := json.Unmarshal(Pairing(t, token, installDir, candidates...), &pairing); err != nil {
-		t.Fatal(err)
-	}
-	handoff, err := json.Marshal(farmwire.Handoff{HandshakeVersion: farmwire.HandshakeVersion, Pairing: pairing})
-	if err != nil {
-		t.Fatal(err)
-	}
-	return handoff
-}
-
-// StartOnFreePort runs a listener of the files at paths on a free loopback port.
-// Once it is bound, it returns the listener's options and a stop that ends it and waits for it; cleanup calls it too.
-// Each of configure changes the options before it starts.
-// Another socket may take a free port before the listener binds it, so such a failed bind draws a new one.
-func StartOnFreePort(
-	t testing.TB, paths farmlisten.Paths, configure ...func(*farmlisten.Options),
-) (farmlisten.Options, func()) {
-	t.Helper()
-	return StartOnAddressFrom(t, FreeAddress, paths, configure...)
-}
-
-// StartOnAddressFrom runs a listener of the files at paths on an address that draw returns.
-// draw returns an address nothing listens on, such as one of a port range the test keeps to.
-// Once it is bound, it returns the listener's options and a stop that ends it and waits for it; cleanup calls it too.
-// Each of configure changes the options before it starts.
-// Another socket may take a drawn address before the listener binds it, so such a failed bind draws a new one.
-func StartOnAddressFrom(
-	t testing.TB, draw func(testing.TB) string, paths farmlisten.Paths, configure ...func(*farmlisten.Options),
-) (farmlisten.Options, func()) {
-	t.Helper()
-	for attempt := 1; ; attempt++ {
-		opts := ListenerOptions(draw(t), paths)
-		for _, change := range configure {
-			change(&opts)
-		}
-		stop, failed := start(t, opts)
-		if failed == nil {
-			return opts, stop
-		}
-		if attempt == 5 || !errors.Is(failed, syscall.EADDRINUSE) {
-			t.Fatalf("Run() of the listener error = %v", failed)
-		}
-	}
+// StatusDir returns the status directory of a farm server whose test root is testRoot, which holds its socket.
+func StatusDir(testRoot string) string {
+	return filepath.Join(testRoot, "status")
 }
 
 // Farm is a listener with a farm server connected to it.
@@ -338,6 +243,8 @@ type Farm[P any] struct {
 	Paths farmlisten.Paths
 	// Server is what starting the server returned.
 	Server P
+	// StopCarrying ends the connection between the two, and opens no other.
+	StopCarrying func()
 	// TestRoot is the server's test root, below which it keeps its runs.
 	TestRoot string
 	// PolicyFile is the policy file the server reads, which sets its pool.
@@ -383,16 +290,17 @@ func ProcessesWhere(t testing.TB, holds func(argv []string) bool) []int {
 // ConnectFarm starts a listener and a farm server of slots run slots, and returns once the listener holds the server.
 // The pool is slots because the policy file, which Farm names, states a pool of slots.
 // serve starts the built server binary.
+// server returns the end that reaches the farm server whose socket lies in the status directory it is given.
 // binary is installed in a directory of its own, which becomes the server's install directory.
 // The server runs in the test mode, with the start probes ProbeFlagsWithPolicy names.
 // Each of configure changes the listener's options before it starts.
 // The server's stderr is logged when the test fails.
 func ConnectFarm[P any](
-	t testing.TB, binary string, slots int, serve func(testing.TB, []string, []byte, io.Writer) P,
+	t testing.TB, binary string, slots int, serve func(testing.TB, []string, io.Writer) P, server func(statusDir string) FarmEnd,
 	configure ...func(*farmlisten.Options),
 ) Farm[P] {
 	t.Helper()
-	opts, _ := StartOnFreePort(t, ShortPaths(t), configure...)
+	opts, _ := Listen(t, ShortPaths(t), configure...)
 	testRoot, err := filepath.EvalSymlinks(ShortDir(t))
 	if err != nil {
 		t.Fatal(err)
@@ -406,7 +314,8 @@ func ConnectFarm[P any](
 	})
 	policyFile := PolicyFile(t, PeerPolicy(slots))
 	argv := append([]string{binary, farmwire.FarmCommand, farmwire.ServeMode, "-test-root", testRoot}, ProbeFlagsWithPolicy(t, policyFile)...)
-	server := serve(t, argv, Pairing(t, Token, filepath.Dir(binary), opts.Addr), stderr)
+	started := serve(t, argv, stderr)
+	stop := Carry(t, opts.Paths.Farms, server(StatusDir(testRoot)), Pairing(opts.Token))
 	WaitState(t, opts.Paths, func(s farmlisten.State) bool { return len(s.Farms) == 1 })
-	return Farm[P]{Paths: opts.Paths, Server: server, TestRoot: testRoot, PolicyFile: policyFile}
+	return Farm[P]{Paths: opts.Paths, Server: started, StopCarrying: stop, TestRoot: testRoot, PolicyFile: policyFile}
 }

@@ -72,8 +72,8 @@ func TestACallerOfAnotherBuildIsGrantedNoRun(t *testing.T) {
 		u.releases = newReleaseStore(installDir, running)
 		farmEnd, callerEnd := callerPair(t)
 		c := connectionOn(farmEnd, &machine{toolchains: t.TempDir()})
-		c.dialer.opts.BuildID = running
-		c.dialer.updates = u
+		c.served.opts.BuildID = running
+		c.served.updates = u
 		return c, callerEnd, u
 	}
 	// push returns the push of a release with serial, signed by key.
@@ -135,7 +135,7 @@ func TestACallerOfAnotherBuildIsGrantedNoRun(t *testing.T) {
 			var state farmwire.ProvisionState
 			frame := receiveEach(t, callerEnd, farmwire.FrameProvisionState)[farmwire.FrameProvisionState]
 			mustDo(t, json.Unmarshal(frame.Body, &state))
-			c.dialer.running.Wait()
+			c.served.running.Wait()
 			if state.Ready || !strings.Contains(state.Down, tt.want) {
 				t.Errorf("provision state = %+v; want it down with a cause naming %q", state, tt.want)
 			}
@@ -149,7 +149,7 @@ func TestACallerOfAnotherBuildIsGrantedNoRun(t *testing.T) {
 		t.Parallel()
 		farmEnd, _ := callerPair(t)
 		c := connectionOn(farmEnd, &machine{toolchains: t.TempDir()})
-		c.dialer.opts.BuildID = own
+		c.served.opts.BuildID = own
 		admitKitPeer(t, c)
 
 		c.requestUpdate(updateRequestBody(t, own))
@@ -167,7 +167,7 @@ func TestACallerOfAnotherBuildIsGrantedNoRun(t *testing.T) {
 		t.Parallel()
 		farmEnd, _ := callerPair(t)
 		c := connectionOn(farmEnd, &machine{toolchains: t.TempDir()})
-		c.dialer.opts.BuildID = own
+		c.served.opts.BuildID = own
 
 		c.requestUpdate(updateRequestBody(t, "not a SHA-256"))
 
@@ -202,7 +202,7 @@ func TestAnUpdateThatArrivesBrokenIsGivenUp(t *testing.T) {
 			u := updaterIn(t, installDir)
 			farmEnd, callerEnd := callerPair(t)
 			c := connectionOn(farmEnd, &machine{toolchains: t.TempDir()})
-			c.dialer.updates = u
+			c.served.updates = u
 			closed := closedBy(callerEnd)
 			p, refusal := u.begin(c, build)
 			if p == nil {
@@ -219,7 +219,7 @@ func TestAnUpdateThatArrivesBrokenIsGivenUp(t *testing.T) {
 			u.receive(p, body)
 
 			awaited(t, closed, "close of the caller's connection")
-			c.dialer.running.Wait()
+			c.served.running.Wait()
 			if leftovers, _ := filepath.Glob(filepath.Join(installDir, netdirs.FarmUpdatePrefix+"*")); len(leftovers) != 0 {
 				t.Errorf("files of the update left = %v; want none", leftovers)
 			}
@@ -238,10 +238,10 @@ func TestACallerWhoseUpdateTheFarmCannotReceiveIsClosedWhenTheRetrySpanPasses(t 
 	u.opts.Now = func() time.Time { return now }
 	farmEnd, callerEnd := callerPair(t)
 	c := connectionOn(farmEnd, &machine{toolchains: t.TempDir()})
-	c.dialer.updates = u
-	c.dialer.opts.Now = u.opts.Now
+	c.served.updates = u
+	c.served.opts.Now = u.opts.Now
 	lifted, waits := make(chan time.Time), make(chan time.Duration, 1)
-	c.dialer.opts.After = func(wait time.Duration) <-chan time.Time {
+	c.served.opts.After = func(wait time.Duration) <-chan time.Time {
 		waits <- wait
 		return lifted
 	}
@@ -263,20 +263,9 @@ func TestACallerWhoseUpdateTheFarmCannotReceiveIsClosedWhenTheRetrySpanPasses(t 
 	awaited(t, closed, "close of the caller's connection")
 }
 
-func TestBeginRefusesWhileTheFarmDrains(t *testing.T) {
+func TestTheRefusalOfAnUpdateNamesWhatStandsBeforeIt(t *testing.T) {
 	tiercheck.Require(t, 0)
 	t.Parallel()
-	u := updaterIn(t, t.TempDir())
-	u.sched.drain()
-	farmEnd, _ := callerPair(t)
-	c := connectionOn(farmEnd, &machine{toolchains: t.TempDir()})
-
-	p, refusal := u.begin(c, strings.Repeat("b", 64))
-
-	if p != nil || refusal != drainRefusal {
-		t.Errorf("begin() = %v, %q; want the drain's refusal %q", p, refusal, drainRefusal)
-	}
-
 	other := strings.Repeat("c", 64)
 	tests := []struct {
 		name  string
@@ -285,8 +274,6 @@ func TestBeginRefusesWhileTheFarmDrains(t *testing.T) {
 		want        string
 		wantBlocked bool
 	}{
-		{"ADrainingFarm", updateBeginFacts{draining: true, recordRefusal: "refused for good", pending: true},
-			"the farm server is draining", false},
 		{"ABuildRefusedForGood", updateBeginFacts{recordRefusal: "refused for good", pending: true}, "refused for good", false},
 		{"AnInstalledPendingUpdate", updateBeginFacts{pending: true, installed: true, pendingBuild: other},
 			"the farm restarts as lym build cccccccccccc, which its machine installed", true},

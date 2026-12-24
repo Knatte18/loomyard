@@ -90,7 +90,7 @@ func (u *updater) takeShared() bool {
 	}
 	u.mu.Lock()
 	defer u.mu.Unlock()
-	if u.pending != nil || u.sched.draining() {
+	if u.pending != nil {
 		release.discard()
 		removeStaged(binary)
 		return false
@@ -108,11 +108,11 @@ func (u *updater) takeShared() bool {
 	return true
 }
 
-// busy reports whether the farm takes an update or drains, so it takes no other.
+// busy reports whether the farm takes an update, so it takes no other.
 func (u *updater) busy() bool {
 	u.mu.Lock()
 	defer u.mu.Unlock()
-	return u.pending != nil || u.sched.draining()
+	return u.pending != nil
 }
 
 // sharedOffer returns the release in the share directory when the farm is to take it.

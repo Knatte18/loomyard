@@ -1,4 +1,4 @@
-// farmchoice_test.go covers the modules a farm request carries and the wait for a farm expected to dial.
+// farmchoice_test.go covers the modules a farm request carries and the wait for a farm expected to connect.
 // It also covers where a tier run is placed, and what a run kept on this machine prints and records.
 
 package gatecli
@@ -129,7 +129,7 @@ func TestAwaitPeers(t *testing.T) {
 		name string
 		// keptOff keeps the run off this machine, so only a run with it set waits for a farm that is down.
 		keptOff []string
-		// redialing says the farm is expected to dial again until the run has said that it waits.
+		// redialing says the farm is expected to connect again until the run has said that it waits.
 		redialing bool
 		// draining says the farm listener drains until the run starts it again.
 		draining    bool
@@ -369,7 +369,7 @@ func leasesThatRunNothing(gate string, keptOff ...string) placementArrange {
 			scriptedLeaser{farm: upFarm("osl46"), request: granted(&requests[1])})
 		// The request's root is a directory outside any repository, so its commit cannot be read.
 		// Each granted lease therefore runs nothing.
-		e.cfg.Farm = gateslot.FarmConfig{Enabled: true, Listen: "127.0.0.1:1"}
+		e.cfg.Farm, e.paired = gateslot.FarmConfig{Enabled: true}, true
 		e.request.gate = gate
 		e.keptOff = keptOff
 	}
@@ -409,7 +409,7 @@ func throttleDuringAWait(t *testing.T, e *execution, requests *[2]atomic.Int32) 
 func keptHereByTheWeighing(_ *testing.T, e *execution, _ *[2]atomic.Int32) {
 	weighedAt := time.Unix(1_700_000_000, 0)
 	busy := farmwire.QueueReport{Slots: 1, Holders: []farmwire.QueueHolder{{Tier: "tier2", Slots: 1, Since: weighedAt, ExpectedSeconds: 600}}}
-	e.cfg.Farm = gateslot.FarmConfig{Enabled: true, Listen: "127.0.0.1:1"}
+	e.cfg.Farm, e.paired = gateslot.FarmConfig{Enabled: true}, true
 	e.choiceClock = func() time.Time { return weighedAt }
 	e.farmLeaser = scriptedLeaser{
 		farm:    func() (farmView, error) { return farmView{machine: "septim", queue: busy}, nil },
@@ -421,7 +421,7 @@ func keptHereByTheWeighing(_ *testing.T, e *execution, _ *[2]atomic.Int32) {
 // placeOn is where the call's beam.gate_host places its tier runs, and hostFlag its --host value.
 func barredFromTheFarm(farmDisabled bool, placeOn, hostFlag string) placementArrange {
 	return func(_ *testing.T, e *execution, _ *[2]atomic.Int32) {
-		e.cfg.Farm = gateslot.FarmConfig{Enabled: !farmDisabled, Listen: "127.0.0.1:1"}
+		e.cfg.Farm, e.paired = gateslot.FarmConfig{Enabled: !farmDisabled}, true
 		e.location = nil
 		e.pool = &gateslot.Pool{}
 		e.placeOn = placeOn
@@ -433,7 +433,7 @@ func barredFromTheFarm(farmDisabled bool, placeOn, hostFlag string) placementArr
 func onEnabledFarms(septim, osl46 farmLeaser) placementArrange {
 	return func(_ *testing.T, e *execution, _ *[2]atomic.Int32) {
 		onTwoPeers(e, septim, osl46)
-		e.cfg.Farm = gateslot.FarmConfig{Enabled: true, Listen: "127.0.0.1:1"}
+		e.cfg.Farm, e.paired = gateslot.FarmConfig{Enabled: true}, true
 	}
 }
 

@@ -6,11 +6,14 @@ import (
 	"slices"
 
 	"github.com/Knatte18/loomyard/internal/fabricengine"
+	"github.com/Knatte18/loomyard/internal/fabriclayout"
+	"github.com/Knatte18/loomyard/internal/gatecli"
 	"github.com/Knatte18/loomyard/internal/gateslot"
 	"github.com/Knatte18/loomyard/internal/hubgeom"
 	"github.com/Knatte18/loomyard/internal/hubregistry"
 	"github.com/Knatte18/loomyard/internal/logger"
 	"github.com/Knatte18/loomyard/internal/netstate"
+	"github.com/Knatte18/lymnet/farmlisten"
 	"github.com/Knatte18/lymnet/peerengine"
 	"github.com/Knatte18/lymnet/peerservice"
 )
@@ -60,6 +63,10 @@ func (r hubFactsReader) Hubs() ([]peerservice.Hub, error) {
 			Origin:   peerengine.StripOriginCredentials(origin),
 			Peers:    config.Farm.Peers,
 			Packages: config.OfferPackages(),
+			Name:     entry.Shortname,
+			Row:      config.Scoper,
+			Token:    gatecli.FarmToken(prime),
+			Listener: farmlisten.NewPaths(fabriclayout.HubScratchDir(entry.HubPath)).Farms,
 		})
 	}
 	slices.SortStableFunc(hubs, func(a, b peerservice.Hub) int {

@@ -80,7 +80,7 @@ func runList(out io.Writer, d deps, cwd string) int {
 	if err != nil {
 		self = "<this machine>"
 	}
-	peers := make([]map[string]any, 0, len(record.Peers)+len(record.Revoked))
+	peers := make([]map[string]any, 0, len(record.Peers))
 	linked := func(name string) bool {
 		return slices.ContainsFunc(record.Peers, func(peer peerengine.Peer) bool { return peer.Name == name })
 	}
@@ -100,7 +100,7 @@ func runList(out io.Writer, d deps, cwd string) int {
 		switch {
 		case !meeting.Linked:
 			link = "away"
-		case peer.SSHOnly(), meeting.SSH:
+		case meeting.SSH:
 			link = "ssh"
 		}
 		sendsThere, runsHere := peerRuns(record, peer, meeting, self)
@@ -120,15 +120,6 @@ func runList(out io.Writer, d deps, cwd string) int {
 			row["unbound"] = note
 		}
 		peers = append(peers, row)
-	}
-	for _, revoked := range record.Revoked {
-		// A peer linked again keeps its entry, which holds its ports back, and is listed as linked alone.
-		if linked(revoked.Name) || blocked(revoked.Name) {
-			continue
-		}
-		peers = append(peers, map[string]any{
-			"name": revoked.Name, "link": "dropped, its ports parked until this machine's next boot",
-		})
 	}
 	for _, meeting := range meetings {
 		if meeting.Cause == "" || linked(meeting.Machine) || blocked(meeting.Machine) {
@@ -225,7 +216,6 @@ func (d deps) keptOffStays(record peerengine.Record, machine string) ([]string, 
 	for i, peer := range record.Peers {
 		entries[i] = farmcore.PeerEntry{
 			Name: peer.Name, Destination: peer.SSH, OwnUser: peer.Mode == peerengine.ModeOwnUser, Farms: peer.Farms, BlockedBy: peer.BlockedBy,
-			SSHOnly: peer.SSHOnly(),
 		}
 	}
 	var lines []string
@@ -268,8 +258,8 @@ func noFarmCause(hub linkedHub, choice farmcore.PeerChoice) string {
 	case !hub.Enabled:
 		return gateslot.FarmEnabledKeyName() + " is off; way forward: from the prime of the hub, run `lym config gate --set " +
 			gateslot.FarmEnabledKey + "=true`"
-	case hub.Listen == "":
-		return gateslot.FarmListenKeyName() + " is empty; way forward: from the prime of the hub, set it to the address its farm listener binds"
+	case !hub.Paired:
+		return "the hub holds no farm token; way forward: from the prime of the hub, run `lym gate farm pair`, which makes it"
 	case !hub.FarmLanguage:
 		return "its language row " + hub.Scoper + " names no farm language; way forward: set gate.scoper of the hub to a row that names one"
 	}
@@ -289,9 +279,8 @@ func noFarmCause(hub linkedHub, choice farmcore.PeerChoice) string {
 		return gateslot.FarmPeersKeyName() + " names no peer this machine is linked with; way forward: add a linked peer " +
 			"to it from the prime, or have the operator run `lym peer join` on a listed one from a shell outside any lym session"
 	case farmcore.PeerUnreachable:
-		return "no linked peer the hub lists names a farm-user destination; way forward: the operator, from a shell outside any " +
-			"lym session, runs `lym peer start` on that machine and the root steps it prints, or `lym peer join --own-user` there " +
-			"and names that machine in " + gateslot.FarmPeersKeyName() + " here"
+		return gateslot.FarmSSHKeyName() + " alone names " + strings.Join(choice.Skipped, ", ") +
+			", which takes no login of the farm user; way forward: name it in " + gateslot.FarmPeersKeyName() + " from the prime"
 	case farmcore.PeerNotFarming:
 		return "no linked peer the hub lists runs tier runs for this machine (" + strings.Join(choice.NotFarming, ", ") +
 			"); way forward: the operator, from a shell outside any lym session, runs `" + peerengine.FarmForCommand(nil, choice.Machine) +
@@ -299,9 +288,6 @@ func noFarmCause(hub linkedHub, choice farmcore.PeerChoice) string {
 	case farmcore.PeerBlocksUs:
 		return "every linked peer the hub lists blocks this machine (" + strings.Join(choice.Blocking, ", ") +
 			")" + operatorRuns + "`" + unblockCommand(choice.Machine) + "` on such a peer"
-	case farmcore.PeerSSHOnly:
-		return "every linked peer the hub lists is linked over SSH alone (" + strings.Join(choice.SSHOnly, ", ") +
-			"), and " + oneTailnetNeeded
 	}
 	return ""
 }
@@ -341,7 +327,6 @@ func localBeamsOf(prime *lymcwd.Location) ([]string, error) {
 // It adds one line for a gate.farm.ssh that no linked peer matches by user, host and port,
 // or that several match while gate.farm.peers names none, since the hub then has no peer.
 // A peer that serves as its own user counts as a match only when gate.farm.peers names it.
-// It dials in, so that list alone links it.
 func unlinkedHubPeers(record peerengine.Record, hub hubFarm, machine string) []string {
 	var lines []string
 	for _, name := range hub.Peers {

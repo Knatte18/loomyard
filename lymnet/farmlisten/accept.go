@@ -56,7 +56,7 @@ type hub struct {
 }
 
 // newHub returns a hub with no farm and no gate call.
-// Its state record starts with the listener's own fields of record, and each forward of opts starts its peer's.
+// Its state record starts with the listener's own fields of record.
 func newHub(opts Options, record State) *hub {
 	peers := opts.Peers
 	if len(peers) == 0 {
@@ -78,9 +78,6 @@ func newHub(opts Options, record State) *hub {
 	for _, deploy := range opts.Deploys {
 		farms.deploys[deploy.Peer] = &deployLink{deploy: deploy}
 	}
-	for _, forward := range opts.Forwards {
-		farms.linkOf(forward.Peer).record.Forward = &ForwardState{Destination: forward.Destination}
-	}
 	return farms
 }
 
@@ -90,8 +87,6 @@ type peerLink struct {
 	held *heldFarm
 	// record is the peer's part of the state record, which names the peer.
 	record Link
-	// gaveUp is why the listener gave the peer's SSH forward up, empty while it has not; the hub's mu guards it.
-	gaveUp string
 }
 
 // linkOf returns the link of the peer a farm or a lease names, or nil for a peer the listener holds no farm of.
@@ -155,32 +150,18 @@ func accept(ctx context.Context, listener net.Listener, farms *hub) error {
 	}
 }
 
-// serve answers a bootstrap request on raw.
-// Any other peer it proves on raw, reads its Hello, sends it the candidates and holds it until the connection ends.
+// serve proves the farm on raw, reads its Hello and holds it until the connection ends.
 // A farm of a peer whose farm is already held is closed instead, as is one of no peer the listener holds.
 func (h *hub) serve(ctx context.Context, raw net.Conn) {
-	remote := raw.RemoteAddr().String()
-	closeOnEnd := context.AfterFunc(ctx, func() { raw.Close() })
-	defer closeOnEnd()
-	routed, bootstrap, err := h.route(raw)
-	if err != nil {
-		netlog.Debug("farmlisten: a connection sent no opening", "remote", remote, "err", err)
-		raw.Close()
-		return
-	}
-	if bootstrap {
-		h.serveBootstrap(routed)
-		return
-	}
-	conn, err := farmwire.Handshake(ctx, routed, farmwire.RoleCaller, h.opts.Token, rand.Reader, h.opts.Timing)
+	conn, err := farmwire.Handshake(ctx, raw, farmwire.RoleCaller, h.opts.Token, rand.Reader, h.opts.Timing)
 	if errors.Is(err, farmwire.ErrProof) {
-		line := fmt.Sprintf("farmlisten: %s failed the proof of the farm token and was closed", remote)
+		const line = "farmlisten: a farm failed the proof of the farm token and was closed"
 		netlog.Warn(line)
 		fmt.Fprintln(os.Stderr, line)
 		return
 	}
 	if err != nil {
-		netlog.Debug("farmlisten: a handshake failed", "remote", remote, "err", err)
+		netlog.Debug("farmlisten: a handshake failed", "err", err)
 		return
 	}
 	defer conn.Close()
@@ -189,7 +170,7 @@ func (h *hub) serve(ctx context.Context, raw net.Conn) {
 
 	farm, hello, err := h.greet(conn)
 	if err != nil {
-		netlog.Warn("farmlisten: a farm was closed before it was held", "remote", remote, "err", err)
+		netlog.Warn("farmlisten: a farm was closed before it was held", "err", err)
 		return
 	}
 	if !h.admits(farm) {
@@ -208,7 +189,7 @@ func (h *hub) serve(ctx context.Context, raw net.Conn) {
 	h.mu.Lock()
 	held.takesReleases, held.releasePin = hello.Releases, hello.ReleasePin
 	h.mu.Unlock()
-	netlog.Info("farmlisten: a farm connected", "machine", farm.Machine, "remote", remote)
+	netlog.Info("farmlisten: a farm connected", "machine", farm.Machine, "peer", farm.Peer)
 	// The frames are read while the channels open, since what one sends may take a while.
 	var opening sync.WaitGroup
 	opening.Go(func() { h.openChannels(held, hello) })
@@ -299,8 +280,7 @@ func (h *hub) recordProvision(held *heldFarm, ready bool, down string) {
 	h.recordHeld(held)
 }
 
-// greet reads the farm's Hello from conn and answers with the candidates.
-// It returns the farm and its Hello.
+// greet reads the farm's Hello from conn and returns the farm and its Hello.
 func (h *hub) greet(conn *farmwire.Conn) (Farm, farmwire.Hello, error) {
 	frame, err := conn.Receive()
 	if err != nil {
@@ -312,18 +292,6 @@ func (h *hub) greet(conn *farmwire.Conn) (Farm, farmwire.Hello, error) {
 	var hello farmwire.Hello
 	if err := json.Unmarshal(frame.Body, &hello); err != nil {
 		return Farm{}, farmwire.Hello{}, fmt.Errorf("farmlisten: decode the Hello: %w", err)
-	}
-	// A link whose forward port is not known yet is told the listener's own addresses, as a farm that dials direct is.
-	addresses := h.forwardCandidates(hello.PeerName)
-	if addresses == nil {
-		addresses = h.opts.Candidates()
-	}
-	body, err := json.Marshal(farmwire.Candidates{Addresses: addresses})
-	if err != nil {
-		panic(err)
-	}
-	if err := conn.Send(farmwire.Frame{Type: farmwire.FrameCandidates, Body: body}); err != nil {
-		return Farm{}, farmwire.Hello{}, err
 	}
 	farm := Farm{
 		Machine: hello.Machine, Peer: hello.PeerName, BuildID: hello.BuildID, Protocol: hello.Protocol, Slots: hello.Slots, Threads: hello.Threads,
@@ -419,7 +387,7 @@ func (h *hub) stateRecord() State {
 	record := h.record
 	first := h.links[0].record
 	record.Peer, record.Farms, record.Queue, record.RefusedSince = first.Peer, first.Farms, first.Queue, first.RefusedSince
-	record.Refused, record.Lost, record.Held, record.Forward = first.Refused, first.Lost, first.Held, first.Forward
+	record.Refused, record.Lost, record.Held = first.Refused, first.Lost, first.Held
 	for _, link := range h.links[1:] {
 		record.Others = append(record.Others, link.record)
 	}

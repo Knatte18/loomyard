@@ -230,7 +230,7 @@ func TestStartRecordsTheModeAndPortAndNamesTheLackingRootSteps(t *testing.T) {
 				dirs.MemInfo = writeMemInfo(t, "MemTotal:       50331648 kB\n")
 				record := fmt.Sprintf(`{"joined":true,"farm_all":true,"ssh_port":"2222","ram_root_mb":%d,"slots":4,`+
 					`"peers":[{"name":"alpha","mode":"farm-user",`+
-					`"hubs":[{"origin":"%s","port":42100}]}]}`, tt.setMB, hubOne)
+					`"hubs":[{"origin":"%s"}]}]}`, tt.setMB, hubOne)
 				if err := os.MkdirAll(filepath.Dir(dirs.RecordPath()), 0o700); err != nil {
 					t.Fatal(err)
 				}
@@ -325,7 +325,7 @@ func TestStartRecordsTheModeAndPortAndNamesTheLackingRootSteps(t *testing.T) {
 					t.Fatal(err)
 				}
 				record := `{"joined":true,"farm_all":true,"mode":"farm-user","ssh_port":"22","peers":[{"name":"alpha","mode":"farm-user","slots":1,` +
-					`"hubs":[{"origin":"` + hubOne + `","port":42100` + tt.packages + `}]}]}`
+					`"hubs":[{"origin":"` + hubOne + `"` + tt.packages + `}]}]}`
 				if err := os.MkdirAll(filepath.Dir(dirs.RecordPath()), 0o700); err != nil {
 					t.Fatal(err)
 				}

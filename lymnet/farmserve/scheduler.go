@@ -92,19 +92,11 @@ type scheduler struct {
 	liveTrimming, liveTrimSpent bool
 	// watchers are signalled when the holders, the queue or the hold change.
 	watchers map[chan struct{}]bool
-	// idle is made once the scheduler drains, and closed once no run holds slots after that; nil while it does not drain.
-	idle       chan struct{}
-	idleClosed bool
 	// update names the update every new grant waits for, "" while none is pending.
 	// updateIdle is closed once no run holds slots while update is set; nil once closed and while none is pending.
 	update     string
 	updateIdle chan struct{}
 }
-
-// drainRefusal is the refusal of every request a draining scheduler answers.
-const drainRefusal = "the farm server is draining: it ends once its active runs do, " +
-	"since a farm server of another handshake version starts on the farm machine; " +
-	"way forward: a later run takes the new server once it has connected"
 
 // newScheduler returns a scheduler of slots slots, which weighs root before a grant.
 // now tells the time a report names.
@@ -250,7 +242,7 @@ type measurement struct {
 }
 
 // measure reads the RAM root's pressure when a weighing of the next request needs it:
-// the scheduler does not drain or trim, and the slots of the queue's head are free.
+// the scheduler does not trim, and the slots of the queue's head are free.
 // The root's caches are walked, so it never runs under the lock.
 func (s *scheduler) measure() measurement {
 	s.mu.Lock()
@@ -259,7 +251,7 @@ func (s *scheduler) measure() measurement {
 		free -= held.slots
 	}
 	next := s.nextLocked()
-	needed := next >= 0 && s.idle == nil && s.update == "" && !s.trimming && s.queue[next].slots <= free
+	needed := next >= 0 && s.update == "" && !s.trimming && s.queue[next].slots <= free
 	active := len(s.holders)
 	s.mu.Unlock()
 	if !needed {
@@ -290,7 +282,7 @@ func (s *scheduler) nextLocked() int {
 func (s *scheduler) grantHeads(measured measurement) (pass grantPass) {
 	var answers []func()
 	s.mu.Lock()
-	if s.update != "" && s.idle == nil {
+	if s.update != "" {
 		s.hold = s.update
 		if len(s.holders) == 0 && s.updateIdle != nil {
 			close(s.updateIdle)
@@ -306,15 +298,14 @@ func (s *scheduler) grantHeads(measured measurement) (pass grantPass) {
 	}
 	var verdict admission
 	weighed := false
-	// A draining scheduler refuses the whole queue, whatever slots each request asks for.
 	for {
 		next := s.nextLocked()
-		if next < 0 || (s.idle == nil && s.queue[next].slots > free) {
+		if next < 0 || s.queue[next].slots > free {
 			break
 		}
-		// A weighing that a drain or a running trim answers needs no pressure.
+		// A weighing that a running trim answers needs no pressure.
 		outdated := !measured.taken || len(s.holders) != measured.active
-		if outdated && s.idle == nil && !s.trimming {
+		if outdated && !s.trimming {
 			pass.again = true
 			break
 		}
@@ -359,10 +350,6 @@ func (s *scheduler) grantHeads(measured measurement) (pass grantPass) {
 		}
 	}
 	pass.shortMB = measured.pressure.shortMB
-	if s.idle != nil && !s.idleClosed && len(s.holders) == 0 {
-		close(s.idle)
-		s.idleClosed = true
-	}
 	s.signalWatchersLocked()
 	s.mu.Unlock()
 	for _, answer := range answers {
@@ -402,13 +389,6 @@ func (s *scheduler) endUpdateHold() {
 	s.grant()
 }
 
-// draining reports whether the scheduler drains.
-func (s *scheduler) draining() bool {
-	s.mu.Lock()
-	defer s.mu.Unlock()
-	return s.idle != nil
-}
-
 // admission is how the head of the queue is answered: held for a trim, refused, or granted when both are empty.
 type admission struct {
 	hold, refusal string
@@ -416,12 +396,12 @@ type admission struct {
 
 // weigh returns how the head of the queue is answered now, by the root's pressure as measured gives it.
 // The caller holds mu.
-// A drain refuses it, and so does a RAM root that cannot be read.
+// A RAM root that cannot be read refuses it.
 // Caches over their bound, or free space under its floor, hold it for a live trim or a trim.
 // Right after a trim, only free space still under its floor refuses it, as busy.
 func (s *scheduler) weigh(measured measurement) admission {
 	answer, markConsumed, checkDue := weighRoot(weighFacts{
-		draining: s.idle != nil, trimming: s.trimming, hold: s.hold, trimmed: s.trimmed,
+		trimming: s.trimming, hold: s.hold, trimmed: s.trimmed,
 		measured: measured, ownUser: s.ownUser,
 	})
 	if markConsumed {
@@ -451,19 +431,6 @@ func noRootRefusal(err error, ownUser bool) string {
 		forward = "end the farm server on that machine, then run `lym machine start` there"
 	}
 	return fmt.Sprintf("the farm has no usable RAM root: %v; way forward: %s", err, forward)
-}
-
-// drain makes the scheduler refuse every queued request and every later one, while its granted runs go on.
-// It returns a channel that is closed once no run holds slots.
-func (s *scheduler) drain() <-chan struct{} {
-	s.mu.Lock()
-	if s.idle == nil {
-		s.idle = make(chan struct{})
-	}
-	idle := s.idle
-	s.mu.Unlock()
-	s.grant()
-	return idle
 }
 
 // freeMB returns the RAM root's free space in MB.

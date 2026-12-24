@@ -31,7 +31,9 @@ func TestFarmBar(t *testing.T) {
 	if err != nil {
 		t.Fatalf("Parse() error = %v; want nil", err)
 	}
-	farmOn := gateslot.FarmConfig{Enabled: true, Listen: "127.0.0.1:1"}
+	// unpairedRow names the one row whose hub holds no farm token.
+	const unpairedRow = "a hub with no farm token stays local"
+	farmOn := gateslot.FarmConfig{Enabled: true}
 	on := gateslot.Config{Scoper: "go", Languages: langtable.Shipped(), Farm: farmOn}
 	extraHub := gateslot.Config{Scoper: "extra", Languages: extraTable, Farm: farmOn}
 	pythonHub := gateslot.Config{Scoper: "python", Languages: langtable.Shipped(), Farm: farmOn}
@@ -77,8 +79,9 @@ func TestFarmBar(t *testing.T) {
 		{"a go-json tier goes", on, nil, "", false, goJSON, 1, false, "", "", "", false, 0, nil, none, "", false},
 		{"a scoper whose row names no farm language stays local", extraHub, nil, "", false, goJSON, 1, false, "", "", "", false, 0, nil, none,
 			"the extra scoper names no farm language, so its tier runs stay on this machine", false},
-		{"a hub with the farm off stays local", gateslot.Config{Farm: gateslot.FarmConfig{Listen: "127.0.0.1:1"}}, nil, "", false, goJSON, 1, false, "", farmHost, "", false, 0, nil, none, "gate.farm.enabled is false", false},
-		{"a machine with no listen address stays local", gateslot.Config{Farm: gateslot.FarmConfig{Enabled: true}}, nil, "", false, goJSON, 1, false, "", farmHost, "", false, 0, nil, none, "gate.farm.listen is empty", false},
+		{"a hub with the farm off stays local", gateslot.Config{}, nil, "", false, goJSON, 1, false, "", farmHost, "", false, 0, nil, none, "gate.farm.enabled is false", false},
+		{unpairedRow, gateslot.Config{Farm: farmOn}, nil, "", false, goJSON, 1, false, "", farmHost, "", false, 0, nil, none,
+			"the hub holds no farm token, which `lym gate farm pair` makes", false},
 		{"an overlay flag with its file stays local", on, []string{"-overlay=/tmp/overlay.json", "-run=^(TestA)$"}, "", false, goJSON, 1, false, "", "", "", false, 0, nil, none,
 			"the call holds an -overlay flag, whose files are on this machine alone", false},
 		{"an overlay flag spelled apart from its file stays local", on, []string{"--overlay", "/tmp/overlay.json"}, "", false, goJSON, 1, false, "", "", "", false, 0, nil, none,
@@ -136,9 +139,6 @@ func TestFarmBar(t *testing.T) {
 		{"a hub whose peer blocks this machine stays local naming the unblock there", on, nil, "", false, goJSON, 1, false, "", "", "", false, 0, nil,
 			farmcore.PeerChoice{Bar: farmcore.PeerBlocksUs, Blocking: []string{"rig-a"}, Machine: "neve"},
 			"holds:(rig-a), so no tier run of the hub leaves it; way forward: the operator runs `lym peer block neve --remove` on such a peer", false},
-		{"a hub whose peer is linked over SSH alone stays local naming the tailnet", on, nil, "", false, goJSON, 1, false, "", "", "", false, 0, nil,
-			farmcore.PeerChoice{Bar: farmcore.PeerSSHOnly, SSHOnly: []string{"rig-a"}},
-			"holds:(rig-a), and runs need both machines on one tailnet", false},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
@@ -147,7 +147,7 @@ func TestFarmBar(t *testing.T) {
 			root := t.TempDir()
 			want := strings.NewReplacer("{root}", filepath.ToSlash(root), "{native}", root).Replace(tt.want)
 			exe := &execution{cfg: tt.cfg, pool: &gateslot.Pool{}, plain: tt.plain, inherited: tt.inherited, placeOn: tt.host, peer: tt.peer,
-				ctx: t.Context(), location: &lymcwd.Location{AnchorRel: "."},
+				ctx: t.Context(), location: &lymcwd.Location{AnchorRel: "."}, paired: tt.name != unpairedRow,
 				request: testRequest{root: root, args: tt.args, checkoutRoot: tt.checkout, host: tt.hostFlag, gate: tt.gate, copies: tt.copies}}
 			// The call's one read of the worktree's toolchain is settled here, so no row starts a toolchain program.
 			exe.toolchainOnce.Do(func() {

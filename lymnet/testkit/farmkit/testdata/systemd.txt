@@ -1,31 +1,35 @@
 == not-found
-# systemctl --user show --property=LoadState,UnitFileState,ActiveState lym-recording-probe.service
-# 2026-12-18, systemd 259 (259.9-0ubuntu0.1)
+# systemctl --user show --property=LoadState,UnitFileState,ActiveState,NeedDaemonReload lym-recording-probe.service
+# 2026-12-24, systemd 259 (259.9-0ubuntu0.1)
 exit 0
 LoadState=not-found
 ActiveState=inactive
 UnitFileState=
+NeedDaemonReload=no
 == disabled
-# systemctl --user show --property=LoadState,UnitFileState,ActiveState lym-recording-probe.service
-# 2026-12-18, systemd 259 (259.9-0ubuntu0.1)
+# systemctl --user show --property=LoadState,UnitFileState,ActiveState,NeedDaemonReload orca.service
+# 2026-12-24, systemd 259 (259.9-0ubuntu0.1)
 exit 0
 LoadState=loaded
 ActiveState=inactive
 UnitFileState=disabled
+NeedDaemonReload=no
 == enabled-inactive
-# systemctl --user show --property=LoadState,UnitFileState,ActiveState lym-recording-probe.service
-# 2026-12-18, systemd 259 (259.9-0ubuntu0.1)
+# systemctl --user show --property=LoadState,UnitFileState,ActiveState,NeedDaemonReload drkonqi-coredump-cleanup.service
+# 2026-12-24, systemd 259 (259.9-0ubuntu0.1)
 exit 0
 LoadState=loaded
 ActiveState=inactive
 UnitFileState=enabled
+NeedDaemonReload=no
 == active
-# systemctl --user show --property=LoadState,UnitFileState,ActiveState lym-recording-probe.service
-# 2026-12-18, systemd 259 (259.9-0ubuntu0.1)
+# systemctl --user show --property=LoadState,UnitFileState,ActiveState,NeedDaemonReload pipewire.service
+# 2026-12-24, systemd 259 (259.9-0ubuntu0.1)
 exit 0
 LoadState=loaded
 ActiveState=active
 UnitFileState=enabled
+NeedDaemonReload=no
 == restart
 # systemctl --user restart lym-recording-probe.service
 # systemctl(1) of systemd 259: a restart that succeeds writes nothing; taken from the manual, not from a run

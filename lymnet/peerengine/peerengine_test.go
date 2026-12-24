@@ -7,7 +7,6 @@ import (
 	"encoding/binary"
 	"encoding/json"
 	"errors"
-	"fmt"
 	"os"
 	"path/filepath"
 	"regexp"
@@ -38,7 +37,7 @@ const (
 
 // machineDirs returns the directories of a machine whose own release key is the key of seed, or of no key when seed is 0.
 // Its policy directory exists only when withPolicyDir is set.
-// It starts in boot "boot-1" with no root step recorded.
+// It has no root step recorded.
 func machineDirs(t *testing.T, seed byte, withPolicyDir bool) peerengine.Dirs {
 	t.Helper()
 	state := t.TempDir()
@@ -53,9 +52,7 @@ func machineDirs(t *testing.T, seed byte, withPolicyDir bool) peerengine.Dirs {
 		State:          state,
 		PolicyFile:     filepath.Join(policyDir, netdirs.FarmPolicyFileName),
 		SetupRecordDir: filepath.Join(t.TempDir(), "setup"),
-		BootIDFile:     filepath.Join(t.TempDir(), "boot_id"),
 	}
-	setBoot(t, dirs, "boot-1")
 	if seed != 0 {
 		if err := os.MkdirAll(dirs.Release.Credential, 0o700); err != nil {
 			t.Fatal(err)
@@ -65,27 +62,6 @@ func machineDirs(t *testing.T, seed byte, withPolicyDir bool) peerengine.Dirs {
 		}
 	}
 	return dirs
-}
-
-// setBoot makes the machine of dirs run in the boot with the given id.
-func setBoot(t *testing.T, dirs peerengine.Dirs, boot string) {
-	t.Helper()
-	if err := os.WriteFile(dirs.BootIDFile, []byte(boot+"\n"), 0o644); err != nil {
-		t.Fatal(err)
-	}
-}
-
-// writePeerSetupRecord writes the peer setup record that the script of the given revision leaves after a run in boot.
-// It writes the JSON the script prints, with the port 22.
-func writePeerSetupRecord(t *testing.T, dirs peerengine.Dirs, revision int, boot string) {
-	t.Helper()
-	if err := os.MkdirAll(dirs.SetupRecordDir, 0o755); err != nil {
-		t.Fatal(err)
-	}
-	content := fmt.Sprintf("{\"revision\":%d,\"boot\":%q,\"port\":\"22\"}\n", revision, boot)
-	if err := os.WriteFile(filepath.Join(dirs.SetupRecordDir, netdirs.PeerSetupRecordName), []byte(content), 0o644); err != nil {
-		t.Fatal(err)
-	}
 }
 
 // peerWord returns what the machine called name, which serves under a farm user, says of itself to the machine "home".
@@ -176,7 +152,7 @@ func TestSeveralSendersShareTheMachinesOnePool(t *testing.T) {
 	}
 }
 
-func TestKeyLinesHoldEachLinkedPeerToItsForcedCommandAndPorts(t *testing.T) {
+func TestKeyLinesHoldEachLinkedPeerToItsForcedCommand(t *testing.T) {
 	tiercheck.Require(t, 0)
 	t.Parallel()
 
@@ -202,11 +178,9 @@ func TestKeyLinesHoldEachLinkedPeerToItsForcedCommandAndPorts(t *testing.T) {
 		if err != nil {
 			t.Fatalf("KeyLines() failed: %v", err)
 		}
-		want := `restrict,port-forwarding,permitlisten="localhost:42100",permitlisten="localhost:42101",` +
-			`command="/usr/local/lib/lymfarm/login alpha" ` + alphaKey + " lym-peer-alpha\n" +
+		want := `restrict,command="/usr/local/lib/lymfarm/login alpha" ` + alphaKey + " lym-peer-alpha\n" +
 			`restrict,command="/usr/local/lib/lymfarm/login beta" ` + betaKey + " lym-peer-beta\n" +
-			`restrict,port-forwarding,permitlisten="localhost:42102",` +
-			`command="/usr/local/lib/lymfarm/login gamma" ` + gammaKey + " lym-peer-gamma\n"
+			`restrict,command="/usr/local/lib/lymfarm/login gamma" ` + gammaKey + " lym-peer-gamma\n"
 		if got != want {
 			t.Errorf("KeyLines() = %q; want %q", got, want)
 		}
@@ -462,15 +436,6 @@ func TestPolicyFileFollowsEveryChange(t *testing.T) {
 		return policy
 	}
 	hub := func(name string) string { return "git@example.com:org/" + name + ".git" }
-	portOf := func(t *testing.T, dirs peerengine.Dirs, peer string) int {
-		t.Helper()
-		entry, accepted := readPolicy(t, dirs.PolicyFile).Accepts(peer)
-		if !accepted || len(entry.Hubs) == 0 {
-			t.Fatalf("Accepts(%s) = %v, %v; want a peer with a hub", peer, entry, accepted)
-		}
-		return entry.Hubs[0].Port
-	}
-
 	t.Run("FarmUserMachineKeepsPolicyThroughLinkSlotsJoinAndBlock", func(t *testing.T) {
 		t.Parallel()
 		dirs := machineDirs(t, trustedSeed, true)
@@ -482,7 +447,7 @@ func TestPolicyFileFollowsEveryChange(t *testing.T) {
 		want := peerengine.Policy{FarmAll: true, Peers: []peerengine.PolicyPeer{{
 			Name:      "alpha",
 			PublicKey: wordOf(t, "alpha").PublicKey,
-			Hubs:      []peerengine.AcceptedHub{{Origin: hubOne, Port: 42100}, {Origin: hubTwo, Port: 42101}},
+			Hubs:      []peerengine.AcceptedHub{{Origin: hubOne}, {Origin: hubTwo}},
 		}}}
 		if diff := cmp.Diff(want, readPolicy(t, dirs.PolicyFile)); diff != "" {
 			t.Errorf("policy after linking alpha mismatch (-want +got):\n%s", diff)
@@ -498,15 +463,15 @@ func TestPolicyFileFollowsEveryChange(t *testing.T) {
 		link(t, dirs, "beta", true, hubThree)
 		policy := readPolicy(t, dirs.PolicyFile)
 		beta, accepted := policy.Accepts("beta")
-		if !accepted || len(beta.Hubs) != 1 || beta.Hubs[0].Port != 42102 {
-			t.Errorf("Accepts(beta) = %v, %v; want hub three pinned to 42102", beta, accepted)
+		if !accepted || len(beta.Hubs) != 1 || beta.Hubs[0].Origin != hubThree {
+			t.Errorf("Accepts(beta) = %v, %v; want hub three", beta, accepted)
 		}
 		if _, replaced, write, err := peerengine.SetSlots(dirs, 3, true); err != nil || write != peerengine.PolicyWritten || replaced != 0 {
 			t.Fatalf("SetSlots(3) = replaced %d, %v, %v; want replaced 0, PolicyWritten", replaced, write, err)
 		}
 		policy = readPolicy(t, dirs.PolicyFile)
-		if beta, _ := policy.Accepts("beta"); policy.Slots != 3 || len(beta.Hubs) != 1 || beta.Hubs[0].Port != 42102 {
-			t.Errorf("policy after SetSlots = %+v; want a pool of 3 with beta's hub three kept at 42102", policy)
+		if beta, _ := policy.Accepts("beta"); policy.Slots != 3 || len(beta.Hubs) != 1 || beta.Hubs[0].Origin != hubThree {
+			t.Errorf("policy after SetSlots = %+v; want a pool of 3 with beta's hub three kept", policy)
 		}
 
 		dropped := join(t, dirs, peerengine.JoinRequest{FarmFor: &peerengine.FarmFor{Machines: []string{"beta"}}, FarmUser: true})
@@ -523,7 +488,6 @@ func TestPolicyFileFollowsEveryChange(t *testing.T) {
 		}
 		joinFarm(t, dirs)
 
-		// Alpha is blocked in boot-1, which holds ports 42100 and 42101.
 		if _, _, err := peerengine.BlockPeer(dirs, "alpha", true); err != nil {
 			t.Fatalf("BlockPeer(alpha) failed: %v", err)
 		}
@@ -546,81 +510,12 @@ func TestPolicyFileFollowsEveryChange(t *testing.T) {
 			}
 		}
 
-		parkedRows := []struct {
-			name string
-			// prepare moves the machine to the row's boot and root step record.
-			prepare func(t *testing.T)
-			peer    string
-			want    int
-		}{
-			{"NoPeerSetupRecord", func(t *testing.T) {}, "gamma", 42103},
-			{"BootEqualToTheBlocksBootAfterTheDropInRan", func(t *testing.T) {
-				writePeerSetupRecord(t, dirs, peerengine.KeysDropInRevision, "boot-0")
-			}, "delta", 42104},
-			{"BootEqualToTheRootStepsBoot", func(t *testing.T) {
-				setBoot(t, dirs, "boot-2")
-				writePeerSetupRecord(t, dirs, peerengine.KeysDropInRevision, "boot-2")
-			}, "epsilon", 42105},
-			{"RootStepBelowTheDropInAfterABootChange", func(t *testing.T) {
-				setBoot(t, dirs, "boot-3")
-				writePeerSetupRecord(t, dirs, peerengine.KeysDropInRevision-1, "boot-2")
-			}, "zeta", 42106},
-			{"NoPeerSetupRecordAfterABootChange", func(t *testing.T) {
-				if err := os.Remove(filepath.Join(dirs.SetupRecordDir, netdirs.PeerSetupRecordName)); err != nil {
-					t.Fatal(err)
-				}
-			}, "eta", 42107},
-			{"BootDiffersFromTheBlocksAndTheRootStepsAfterTheDropIn", func(t *testing.T) {
-				writePeerSetupRecord(t, dirs, peerengine.KeysDropInRevision, "boot-2")
-			}, "theta", 42100},
-		}
-		for _, row := range parkedRows {
-			row.prepare(t)
-			link(t, dirs, row.peer, true, hub(row.peer))
-			if got := portOf(t, dirs, row.peer); got != row.want {
-				t.Errorf("%s: %s's port = %d; want %d", row.name, row.peer, got, row.want)
-			}
-		}
-		link(t, dirs, "alpha-again", true, hub("again"))
-		if got := portOf(t, dirs, "alpha-again"); got != 42101 {
-			t.Errorf("alpha-again's port = %d; want alpha's second port 42101, freed with the first", got)
-		}
-
-		// Narrowing iota to one hub parks the dropped hub's port in the boot the narrowing ran in.
+		// A peer that names fewer hubs is no longer accepted for the dropped one.
 		link(t, dirs, "iota", true, hub("seven"), hub("eight"))
 		link(t, dirs, "iota", true, hub("seven"))
-		link(t, dirs, "kappa", true, hub("nine"))
-		if got := portOf(t, dirs, "kappa"); got != 42110 {
-			t.Errorf("kappa's port = %d; want 42110, since iota's dropped port 42109 stays parked in the boot of its narrowing", got)
-		}
-		setBoot(t, dirs, "boot-4")
-		link(t, dirs, "lambda", true, hub("ten"))
-		if got := portOf(t, dirs, "lambda"); got != 42109 {
-			t.Errorf("lambda's port = %d; want iota's dropped port 42109 once a boot freed it", got)
-		}
-	})
-
-	t.Run("EntryOfAnEarlierBuildIsFreedByTheRootStepsBootChange", func(t *testing.T) {
-		t.Parallel()
-		dirs := machineDirs(t, trustedSeed, true)
-		const earlierRecord = `{"serving_off":false,"peers":[],"revoked":[{"name":"old","ports":[42100],"setup":3}],"setup":3}`
-		if err := os.MkdirAll(filepath.Dir(dirs.RecordPath()), 0o755); err != nil {
-			t.Fatal(err)
-		}
-		if err := os.WriteFile(dirs.RecordPath(), []byte(earlierRecord), 0o644); err != nil {
-			t.Fatal(err)
-		}
-		joinFarm(t, dirs)
-
-		link(t, dirs, "alpha", true, hubOne)
-		if got := portOf(t, dirs, "alpha"); got != 42101 {
-			t.Errorf("alpha's port = %d; want 42101, since the earlier entry's port 42100 stays parked with no peer setup record", got)
-		}
-		writePeerSetupRecord(t, dirs, peerengine.KeysDropInRevision, "boot-1")
-		setBoot(t, dirs, "boot-2")
-		link(t, dirs, "beta", true, hubTwo)
-		if got := portOf(t, dirs, "beta"); got != 42100 {
-			t.Errorf("beta's port = %d; want the earlier entry's port 42100 once the boot changed since the root step", got)
+		iota, accepted := readPolicy(t, dirs.PolicyFile).Accepts("iota")
+		if diff := cmp.Diff([]peerengine.AcceptedHub{{Origin: hub("seven")}}, iota.Hubs); !accepted || diff != "" {
+			t.Errorf("hubs accepted from iota, accepted %v, mismatch (-want +got):\n%s", accepted, diff)
 		}
 	})
 

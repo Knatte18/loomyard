@@ -521,11 +521,11 @@ func TestRunSession(t *testing.T) {
 	t.Run("ARunnerWhoseNestedUserNamespaceIsRefusedRunsInTheServers", func(t *testing.T) {
 		t.Parallel()
 		farm := farmkit.ConnectFarm(t, farmstart.Install(t), 1,
-			func(tb testing.TB, argv []string, stdin []byte, stderr io.Writer) *exec.Cmd {
+			func(tb testing.TB, argv []string, stderr io.Writer) *exec.Cmd {
 				// The limit is lowered in the server's own user namespace, so the kernel refuses every one below it.
 				lowered := append([]string{"sh", "-c", `echo 0 >/proc/sys/user/max_user_namespaces && exec "$@"`, "sh"}, argv...)
-				return farmstart.StartFarm(tb, lowered, stdin, stderr)
-			})
+				return farmstart.StartFarm(tb, lowered, stderr)
+			}, serverAt)
 		lease := leaseOn(t, farm)
 		ctx, cancel := context.WithTimeout(context.Background(), sessionDeadline)
 		defer cancel()
@@ -761,9 +761,13 @@ func TestRunSession(t *testing.T) {
 		}
 	})
 
-	t.Run("ASocketPathPastTheLimitIsRecordedAndTheFarmStillHeld", func(t *testing.T) {
+	t.Run("AGateCallSocketThatCannotBeListenedOnIsRecordedAndTheFarmStillHeld", func(t *testing.T) {
 		t.Parallel()
-		paths := farmkit.ShortPaths(t, strings.Repeat("d", 108))
+		paths := farmkit.ShortPaths(t)
+		// A directory that holds something cannot be removed, so it keeps the socket's path taken.
+		if err := os.MkdirAll(filepath.Join(paths.Socket, "taken"), 0o700); err != nil {
+			t.Fatal(err)
+		}
 
 		farm := startFarm(t, 1, func(opts *farmlisten.Options) { opts.Paths = paths })
 

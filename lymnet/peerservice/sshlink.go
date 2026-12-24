@@ -114,12 +114,8 @@ func (l *loop) dialSSHPeers() {
 // dialSSHPeer opens a session to peer and its link, and records a refused login or host key as the meeting's cause.
 func (l *loop) dialSSHPeer(peer peerengine.Peer) {
 	d := l.discovery
-	dial := d.DialSSH
-	if dial == nil {
-		dial = dialSSH
-	}
 	key := "ssh " + peer.Name
-	conn, err := dial(l.ctx, d.Dirs, peer)
+	conn, err := d.dialSSHFunc()(l.ctx, d.Dirs, peer)
 	if err != nil {
 		d.warnOnce(key, "peerservice: no SSH session to a peer starts", err)
 		return

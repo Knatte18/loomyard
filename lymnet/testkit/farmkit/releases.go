@@ -54,8 +54,6 @@ func OfferOf(t testing.TB, signer ed25519.PrivateKey, manifest lymrelease.Manife
 
 // ReleaseListener is a listener that takes the releases offered to one machine.
 type ReleaseListener struct {
-	// Address is the address the listener holds.
-	Address string
 	// Paths are the listener's files.
 	Paths farmlisten.Paths
 }
@@ -66,8 +64,8 @@ func ListenForReleases(t testing.TB, machine lymrelease.Machine, configure ...fu
 	t.Helper()
 	paths := ShortPaths(t)
 	configure = append([]func(*farmlisten.Options){func(opts *farmlisten.Options) { opts.Release = &machine }}, configure...)
-	opts, _ := StartOnFreePort(t, paths, configure...)
-	return ReleaseListener{Address: opts.Addr, Paths: paths}
+	Listen(t, paths, configure...)
+	return ReleaseListener{Paths: paths}
 }
 
 // Connect greets the listener as a farm whose Hello is hello, and waits until the farm is held.
@@ -75,7 +73,7 @@ func ListenForReleases(t testing.TB, machine lymrelease.Machine, configure ...fu
 func (l ReleaseListener) Connect(t testing.TB, hello farmwire.Hello) (*farmwire.Conn, <-chan uint64) {
 	t.Helper()
 	hello.Protocol, hello.Slots, hello.Machine = farmwire.ProtocolVersion, 1, "septim"
-	conn := GreetAs(t, l.Address, hello)
+	conn := GreetAs(t, l.Paths.Farms, hello)
 	WaitState(t, l.Paths, func(s farmlisten.State) bool { return len(s.Farms) == 1 })
 	fetches := make(chan uint64, 4)
 	go func() {

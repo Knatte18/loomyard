@@ -51,7 +51,7 @@ const ReleaseRefusedFileName = "refused.json"
 const PeersDirName = "peers"
 
 // PeerRecordName is the machine-wide peer record in the peers directory.
-// It names each linked peer, what each says of itself and the loopback ports pinned for it.
+// It names each linked peer and what each says of itself.
 const PeerRecordName = "peers.json"
 
 // PeerPendingName is the store in the peers directory of the keys made for machines that no connection has proved.
@@ -121,10 +121,6 @@ const MemInfoFile = "/proc/meminfo"
 // the peer's machine name follows it, and the public half sits beside it with a `.pub` suffix.
 const PeerKeyPrefix = "peer-"
 
-// PeerForwardsDirName is the directory in the peers directory that holds the claims on the ports a sender forwards.
-// A claim is a lock file and a record of the hub that holds it, which the kernel frees with its holder.
-const PeerForwardsDirName = "forwards"
-
 // PeerDeploysDirName is the directory in the peers directory that holds a directory per peer, under its machine name.
 // That directory keeps what this machine's deploys over SSH to the peer's farm machine leave.
 // Every hub on this machine that deploys there shares it.
@@ -149,14 +145,8 @@ const DeployPendingName = "pending.json"
 // DeployLockName is the lock file in a peer's deploy directory that a deploy holds from its install to its check's end.
 const DeployLockName = "deploy.lock"
 
-// PeerPortFirst is the lowest loopback port the peer record pins for a hub a peer sends work from.
-const PeerPortFirst = 42100
-
-// PeerPortLast is the highest loopback port the peer record pins for such a hub.
-const PeerPortLast = 42999
-
 // PeerDiscoveryPort is the port the peer discovery of a farm machine listens on.
-// It lies below the pinned range, so the Windows logon task can proxy it on the host's tailnet address alone.
+// The Windows logon task proxies it on the host's tailnet address alone.
 const PeerDiscoveryPort = 42099
 
 // FarmPolicyDir is the absolute directory on a farm-user machine that holds the policy file.
@@ -165,7 +155,7 @@ const FarmPolicyDir = "/var/lib/lymfarm-policy"
 
 // FarmPolicyFileName is the policy file in the policy directory.
 // The farm user's server reads it.
-// It names each covered peer with the hubs and ports it may use, and it names the pool of run slots.
+// It names each covered peer with the hubs it may send work for, and it names the pool of run slots.
 const FarmPolicyFileName = "policy.json"
 
 // FarmReleaseShareDir is the absolute directory on a farm-user machine that holds the release the machine holds.
@@ -181,8 +171,8 @@ const ReleaseShareLymName = "lym"
 const FarmStatusDir = "/var/lib/lymfarm-status"
 
 // FarmInstallDir is the absolute install directory on the farm machine, inside its Linux file system.
-// It holds the installed farm server and that server's lock, pid file and handoff socket.
-// It also holds the stored pairings, each hub's start log, the server an update replaced and the update record.
+// It holds the installed farm server and that server's lock and pid file.
+// It also holds the log of each peer's starts, the server an update replaced and the update record.
 // The farm machine's setup creates it for the farm user, readable by that user alone.
 const FarmInstallDir = "/var/lib/lymfarm"
 

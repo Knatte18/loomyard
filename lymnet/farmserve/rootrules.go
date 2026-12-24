@@ -53,7 +53,7 @@ func cachePressure(f pressureFacts) rootPressure {
 
 // weighFacts is what the weighing of the queue's head goes by.
 type weighFacts struct {
-	draining, trimming bool
+	trimming bool
 	// hold names the trim new grants wait for.
 	hold string
 	// trimmed says a trim ran since the last weighing.
@@ -63,15 +63,13 @@ type weighFacts struct {
 }
 
 // weighRoot returns how the head of the queue is answered.
-// A drain refuses it, a running trim keeps its hold, and a RAM root that cannot be read refuses it.
+// A running trim keeps its hold, and a RAM root that cannot be read refuses it.
 // A root under pressure holds it for a trim on a first pass.
 // markConsumed says the mark that a trim ran is spent by this weighing.
 // checkDue says the pass follows a trim that left the root under pressure:
 // the free space is then to be read anew, and the answer is empty until it is.
 func weighRoot(f weighFacts) (answer admission, markConsumed, checkDue bool) {
 	switch {
-	case f.draining:
-		return admission{refusal: drainRefusal}, false, false
 	case f.trimming:
 		return admission{hold: f.hold}, false, false
 	case f.measured.err != nil:

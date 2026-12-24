@@ -121,19 +121,19 @@ func (g machineGrant) granted() bool {
 // failed names the peers whose farms already failed the run, each with its cause, and gains the peers that fail it here.
 // A run with no local candidate first waits while a peer is expected to take it.
 // So does a farm-first run, until its waits for peers, which spent holds and gains, reach farmcore.FarmFirstWait.
-// A peer lost a moment ago, a draining listener and a first dial that is due each count.
+// A peer lost a moment ago, a draining listener and a first connection that is due each count.
 // So does a refusal no older than the redial grace, or an update's or deploy's no older than farmcore.FarmFirstWait.
 // A run with no local candidate holds an update's or deploy's up to farmcore.ReleaseWait, bar to a release gate call.
 // So does a lack of only this machine's own release while a deploy here installs and signs, bar to a release gate call.
 // With no peer to wait for, a run with this machine as a candidate returns the farms' cause with nothing held,
 // so it waits locally exactly as with no farm, and a run with none fails, naming each peer's cause and the way forward.
 // While it waits it weighs the candidates once each choice period.
-// A wait on a peer keeps its weighing while that peer is expected to dial, and a wait on this machine stays here.
+// A wait on a peer keeps its weighing while that peer is expected to connect, and a wait on this machine stays here.
 // So does a farm-first run's wait on a peer whose listener drains.
 // It moves the wait when the chooser says so, cancelling the request it leaves.
 // A grant that arrives meanwhile is kept, with the weighing that picked the wait it came from.
 // A farm that goes down meanwhile leaves the last weighing with a farm as the run's, and a local grant then says so.
-// A farm request that fails while its peer is expected to dial marks the peer failed no more.
+// A farm request that fails while its peer is expected to connect marks the peer failed no more.
 // Nor does one that fails once the peer holds a newer connection than it was made on.
 // Nor does one that fails once the peer reports a refusal.
 // The run then weighs again, and the peer returns as a candidate once it is up.
@@ -276,7 +276,7 @@ func (e *execution) placeTier(run tierRun, failed map[string]string, spent *time
 }
 
 // lostBriefly reports whether the failed lease request of peer, made at started, says nothing against the peer.
-// That holds when its farm is expected to dial again or holds a connection newer than the request was made on.
+// That holds when its farm is expected to connect again or holds a connection newer than the request was made on.
 // It holds when the farm reports a refusal, or sits behind a listener that is draining or not yet running.
 // waited says the run waited for the farms since the request failed, so a farm that is up again was lost meanwhile.
 // A run with no local candidate that finds none of this reads the farms again.
@@ -313,7 +313,7 @@ func (e *execution) lostBriefly(farms []peerFarm, peer string, started time.Time
 }
 
 // pendingFarm reports whether farm takes no run now for a cause expected to clear:
-// it is expected to dial, sits behind a listener that is draining or not yet running, or reports a refusal.
+// it is expected to connect, sits behind a listener that is draining or not yet running, or reports a refusal.
 func pendingFarm(farm peerFarm) bool {
 	var refusal *farmRefusal
 	return errors.Is(farm.err, errFarmExpected) || errors.Is(farm.err, errListenerPending) || errors.As(farm.err, &refusal)
@@ -424,13 +424,13 @@ func candidateFarms(farms []peerFarm, decision farmcore.RouteDecision) []peerFar
 }
 
 // decideRoute returns the way a tier run goes as farms read now, with the peers in failed already tried.
-// keep names the peer the run waits on, which counts as up while it is expected to dial again; empty names none.
+// keep names the peer the run waits on, which counts as up while it is expected to connect again; empty names none.
 // For a farm-first run it also counts as up while its listener is draining or not running.
 // A refusal past farmlisten.RedialGrace counts as the peer being unable to take the run.
 // An update's or deploy's refusal has farmcore.FarmFirstWait instead.
 // In a run with no local candidate, bar to the release gate, it has farmcore.ReleaseWait.
 // So has a lack of only this machine's own release while a deploy here installs and signs, bar to the release gate.
-// A listener that is draining or not yet running counts as a peer expected to dial.
+// A listener that is draining or not yet running counts as a peer expected to connect.
 // A run with no local candidate waits for such a peer.
 // So does a farm-first run while waited, the time it has waited for one, is under farmcore.FarmFirstWait.
 func (e *execution) decideRoute(farms []peerFarm, failed map[string]string, keep string, waited time.Duration) farmcore.RouteDecision {

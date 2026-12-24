@@ -14,6 +14,9 @@ import (
 	"net"
 	"os"
 	"os/exec"
+	"path"
+	"path/filepath"
+	"slices"
 	"strconv"
 	"strings"
 	"syscall"
@@ -40,6 +43,18 @@ const (
 	wslConfFile = "/etc/wsl.conf"
 	// fileSystemTable lists the file systems, swaps included, that the machine mounts at boot.
 	fileSystemTable = "/etc/fstab"
+	// cgroupListing names the cgroup of the reading process.
+	cgroupListing = "/proc/self/cgroup"
+	// cgroupRoot is where the cgroup v2 hierarchy is mounted.
+	cgroupRoot = "/sys/fs/cgroup"
+)
+
+// The files of a cgroup that tell its swap limit and the controllers it holds, and the names the swap probe looks for.
+const (
+	cgroupSwapMaxFile     = "memory.swap.max"
+	cgroupControllersFile = "cgroup.controllers"
+	memoryController      = "memory"
+	noSwapLimit           = "0"
 )
 
 // defaultRefuseWithin bounds the wait for a connect to a closed loopback port to be refused.
@@ -70,8 +85,12 @@ var ErrSelfCheck = errors.New("farmserve: the farm server binary failed its hand
 
 // Probes is the one set of files and addresses the start probes read.
 type Probes struct {
-	// Swaps is the swap table, which must list no swap.
+	// Swaps is the swap table, which may list a swap only where a cgroup keeps the server out of it.
 	Swaps string
+	// Cgroup names the server's cgroup, as /proc/self/cgroup does.
+	Cgroup string
+	// CgroupRoot is the directory the cgroup v2 hierarchy is mounted at.
+	CgroupRoot string
 	// Mounts is the mount table, which in a WSL distribution must hold no Windows drive.
 	Mounts string
 	// WSLConf is the WSL settings file, which in a WSL distribution must turn Windows interop off.
@@ -92,7 +111,7 @@ type Probes struct {
 // DefaultProbes returns the probes of a farm machine outside tests.
 func DefaultProbes() Probes {
 	return Probes{
-		Swaps: swapTable, Mounts: mountTable, WSLConf: wslConfFile,
+		Swaps: swapTable, Cgroup: cgroupListing, CgroupRoot: cgroupRoot, Mounts: mountTable, WSLConf: wslConfFile,
 		KernelRelease: peerservice.KernelReleaseFile, WSLInterop: peerservice.WSLInteropFile,
 		RefuseWithin: defaultRefuseWithin, EffectiveUID: os.Geteuid,
 	}
@@ -102,7 +121,8 @@ func DefaultProbes() Probes {
 // Each line names the cause and the way forward.
 // The process must not run as root.
 // A connect to a closed loopback port must be refused in time.
-// The swap table must list no swap.
+// The swap table must list no swap, unless the cgroup of the process or one above it holds a swap limit of 0.
+// With opts.AheadOfUnit a listed swap takes a user's systemd manager that holds the memory controller instead.
 // In a WSL distribution, which the kernel's release or the WSLInterop file tells, the WSL settings must turn interop off,
 // and the mount table must hold no Windows drive; another machine has neither to probe.
 // A process of opts.RunnerBinary, started as opts starts each runner, must make a runner's namespaces.
@@ -125,7 +145,7 @@ func ProbeMachine(opts Options) error {
 		probeNotRoot(probes.EffectiveUID()),
 		probeClosedPort(probes.ClosedPort, probes.RefuseWithin),
 		kernelReleaseErr,
-		probeSwaps(probes.Swaps, inWSL),
+		probeSwaps(opts, inWSL),
 	}
 	if inWSL {
 		checks = append(checks, probeInterop(probes.WSLConf), probeWindowsDrives(probes.Mounts))
@@ -203,23 +223,79 @@ func probeInWSL(interopPath, releasePath string) (bool, error) {
 	return peerservice.WSLKernelRelease(release), nil
 }
 
-// probeSwaps returns an error naming each swap the swap table at path lists.
+// probeSwaps returns an error naming each swap the swap table lists.
+// It returns none where a cgroup keeps the server's memory out of them.
 // A run's files live in memory, and a swap would page them to disk.
 // The way forward turns swap off in WSL's settings when inWSL, and in the machine's own boot setup otherwise.
-func probeSwaps(path string, inWSL bool) error {
-	swaps, err := ReadSwaps(path)
+// In own-user mode it first names the systemd unit that sets the limit.
+func probeSwaps(opts Options, inWSL bool) error {
+	probes := opts.Probes
+	swaps, err := ReadSwaps(probes.Swaps)
 	if err != nil {
 		return err
 	}
 	if len(swaps) == 0 {
 		return nil
 	}
-	wayForward := "run `sudo swapoff -a` and remove what turns each swap on at boot, its line in " + fileSystemTable +
+	listed := probes.Swaps + " lists the swap " + strings.Join(swaps, ", ")
+	swapOff := "run `sudo swapoff -a` and remove what turns each swap on at boot, its line in " + fileSystemTable +
 		" or its systemd swap or zram unit"
 	if inWSL {
-		wayForward = "set swap=0 under [wsl2] in the Windows user's .wslconfig and " + restartWSLStep
+		swapOff = "set swap=0 under [wsl2] in the Windows user's .wslconfig and " + restartWSLStep
 	}
-	return fmt.Errorf("%s lists the swap %s; way forward: %s", path, strings.Join(swaps, ", "), wayForward)
+	switch {
+	case opts.AheadOfUnit:
+		controllers := userManagerControllers(probes.CgroupRoot, probes.EffectiveUID())
+		if holdsMemoryController(controllers) {
+			return nil
+		}
+		return fmt.Errorf("%s, and %s names no %s controller, so the farm server's unit cannot keep its memory out of it; "+
+			"way forward: have the user's systemd manager hold that controller, or %s", listed, controllers, memoryController, swapOff)
+	case swapLimited(probes.Cgroup, probes.CgroupRoot):
+		return nil
+	case opts.OwnUser != nil:
+		return fmt.Errorf("%s, and no unit keeps the farm server's memory out of it; way forward: run `lym peer start`, "+
+			"which starts the server through its unit where the user's systemd manager holds the %s controller, or %s",
+			listed, memoryController, swapOff)
+	}
+	return fmt.Errorf("%s; way forward: %s", listed, swapOff)
+}
+
+// swapLimited reports whether the cgroup that the file at listing names, or one above it, may use no swap.
+// The hierarchy is mounted at root.
+// A process in no cgroup v2 hierarchy has no such limit.
+func swapLimited(listing, root string) bool {
+	data, err := os.ReadFile(listing)
+	if err != nil {
+		return false
+	}
+	for line := range strings.Lines(string(data)) {
+		cgroup, unified := strings.CutPrefix(strings.TrimSpace(line), "0::")
+		if !unified {
+			continue
+		}
+		// Rooted before the walk, so a listing of `/../..` from another cgroup namespace ends it too.
+		for cgroup = path.Clean("/" + cgroup); cgroup != "/"; cgroup = path.Dir(cgroup) {
+			limit, err := os.ReadFile(filepath.Join(root, filepath.FromSlash(cgroup), cgroupSwapMaxFile))
+			if err == nil && strings.TrimSpace(string(limit)) == noSwapLimit {
+				return true
+			}
+		}
+	}
+	return false
+}
+
+// userManagerControllers returns the file that lists the controllers the systemd manager of the user uid holds.
+// The cgroup hierarchy is mounted at root.
+func userManagerControllers(root string, uid int) string {
+	user := strconv.Itoa(uid)
+	return filepath.Join(root, "user.slice", "user-"+user+".slice", "user@"+user+".service", cgroupControllersFile)
+}
+
+// holdsMemoryController reports whether the cgroup controllers file at path lists the memory controller.
+func holdsMemoryController(path string) bool {
+	controllers, err := os.ReadFile(path)
+	return err == nil && slices.Contains(strings.Fields(string(controllers)), memoryController)
 }
 
 // probeInterop returns an error unless the WSL settings file at path turns Windows interop off.
@@ -429,7 +505,7 @@ func SelfCheck(ctx context.Context, callerToken []byte) error {
 	if err := relayFrame(farm, caller.conn, farmwire.Frame{Type: farmwire.FrameHello, Body: selfCheckBody}); err != nil {
 		return fmt.Errorf("%w: a frame from the farm end: %w", ErrSelfCheck, err)
 	}
-	if err := relayFrame(caller.conn, farm, farmwire.Frame{Type: farmwire.FrameCandidates, Body: selfCheckBody}); err != nil {
+	if err := relayFrame(caller.conn, farm, farmwire.Frame{Type: farmwire.FrameProvision, Body: selfCheckBody}); err != nil {
 		return fmt.Errorf("%w: a frame from the caller end: %w", ErrSelfCheck, err)
 	}
 	return nil

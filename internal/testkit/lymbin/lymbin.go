@@ -261,7 +261,6 @@ func PutFirstOnPath(t *testing.T) {
 
 // InstallFarm copies the lym binary bin into a fresh temp install directory as the farm server and returns its path.
 // The copy takes the name a farm's install directory gives the server.
-// The directory's path is short, so the server's handoff socket in it stays within the system's limit.
 func InstallFarm(tb testing.TB, bin string) string {
 	tb.Helper()
 	dir, err := lymtemp.MkdirTemp("f")

@@ -92,7 +92,7 @@
 // It still names its Go versions alone too, a field of the frozen Hello.
 // It names the OS packages it has of those its caller asked for before, its language's own included.
 // It also names the machine's hardware thread count, by which the caller sizes the parallelism of a run's commands.
-// After the candidates the caller sends a Provision naming its toolchain and the packages its runs need.
+// After the Hello the caller sends a Provision naming its toolchain and the packages its runs need.
 // When the Hello lacks that toolchain, the caller's distribution of it follows.
 // It travels as a tar stream of FrameToolchainData frames.
 // An empty FrameToolchainEnd frame ends the stream.
@@ -182,39 +182,32 @@
 // A side that ends a link over a block sends one FramePeerVerdict that says so first.
 // It also pushes a release with a FrameReleasePush, its FrameReleasePushChunk frames and its FrameUpdateChunk frames.
 // Between sides whose PeerLink sets Mail, it also carries FramePeerMail letters and FramePeerMailAck answers.
+// To a side whose PeerLink sets Farms, the other side also sends a FramePeerFarmRequest holding a PeerFarmRequest.
 // A link ends on any other frame.
+//
+// A connection whose dialling side sets Farm in its verdict is a farm connection for one hub instead of a link.
+// The answering side repeats that Farm in its verdict, or names a refusal.
+// An answering side of an earlier build repeats nothing, and the dialling side then closes the connection.
+// After the verdicts the connection carries FramePeerFarmData frames alone.
+// Their bodies are the bytes of the token handshake and frames between a hub's listener and a farm server,
+// so the token's proofs hold end to end while the network sees only encrypted frames.
 //
 // # Frozen messages
 //
 // The messages travel as JSON bodies whose field names are fixed.
-// Hello is the farm's first frame after the proofs, and Candidates is the caller's address list, sent on every connect.
+// Hello is the farm's first frame after the proofs.
 // UpdateRequest names a farm server binary by its SHA-256, and UpdateChunk carries one piece of it.
 // ReleaseOffer carries a release's signed manifest, ReleaseFetch asks for its parts, and ReleaseChunk carries one piece.
 // ReleaseHeld reports the release a caller holds, ReleasePush opens a push of one, and Repin names a key to pin.
-// Pairing is what a farm stores of one hub, and Handoff hands a pairing to a server that already runs.
-// HandoffAnswer says whether that server joined the pairing or drains.
-// It drains for a server of another handshake version.
-// DecodePairing is the one parser of a stored pairing, and DecodeHandoff checks a handoff's pairing the same way.
+// The server's modes are frozen too, among them refuse-release and its flag, as are the probe mode's exit codes:
+// a server or a login script of one build runs a lym of another with them.
+// The handshake and these messages never change their shape in a later build, but for fields appended to Hello.
+// An earlier end ignores those fields.
 //
-// # Start script of an earlier build
+// # Pairing
 //
-// A start script of an earlier build stays on the farm machine, so what it relies on is frozen too:
-// the server's modes, among them refuse-release and its flag, the probe mode's exit codes and the bootstrap request.
-// The bootstrap request is one text line on the listener's address, which carries no token,
-// and its answer is the raw bytes of the farm server binary it names by SHA-256.
-//
-// # Forward
-//
-// A peer's SSH login that asks for the forward command holds its session open for a reverse forward.
-// It prints ForwardReadyLine once the forward holds, and the listener's session reads that line.
-// A start sends a Handoff on stdin.
-// It holds the hub's pairing and the slot count its config names, which a Pairing has no field for.
-//
-// The handshake, Pairing, Handoff and HandoffAnswer are frozen, as are these messages.
-// So is the part that an earlier build's start script relies on.
-// Their shape never changes in a later build, but for fields a later build appends to Hello or Handoff.
-// An earlier end ignores those fields, and a Handoff field it omits reads as its zero value.
-// HandshakeVersion is the version of the frozen part, carried by Pairing and Handoff.
-// Hello carries ProtocolVersion alone,
-// so a protocol bump leaves every stored pairing and every handoff decodable.
+// A Pairing is what a farm needs to serve one hub, the hub's token included.
+// It travels in a PeerFarmRequest and on the farm server's unix socket, and DecodePairing is its one parser there.
+// It names the HandshakeVersion of its sender, which is the version of the frozen part.
+// Hello carries ProtocolVersion alone, so a protocol bump leaves every pairing decodable.
 package farmwire

@@ -34,9 +34,6 @@
 // `keep-off` and `ram-root` name the root steps a machine lags in,
 // and `start` as the way forward.
 // Their notes, and the `root_steps` of `list`, hold each step with its command.
-// On a machine with the farm user, `leave`, `block` and `forget` say that the dropped peers' ports stay parked.
-// The ports stay parked until the next boot after the drop-in's root step.
-// The verbs also say that a forward a peer holds ends within a minute.
 // Run in the production seams, the verbs hand peerengine the running lym as the one the scripts install.
 //
 // `slots <count>` changes the machine's pool.
@@ -56,7 +53,7 @@
 // After a change its `note` names the root steps the machine lacks, such as a Windows script whose RAM root differs.
 //
 // `leave`, `block` and `forget` also keep the operator's own `authorized_keys` matching the record:
-// a linked own-user peer that farms for this machine, joined to send, has one relay key line there, and no other has any.
+// a peer this machine admitted over SSH has one relay key line there, and no other has any.
 // A failure to write it is a refusal that says the record did change.
 // The refusal names the file and tells the operator to run the command again.
 // `keep-off <row>|all` records a language row of the language table, or every row, whose gates never run on this machine.
@@ -68,14 +65,14 @@
 // and the meeting record's `linked` and `mail` state.
 // It shows the runs possible each way as `runs_there` and `runs_here`.
 // Each is `possible` or its cause with the machine to change and the command to run on it.
-// No run passes to or from a peer linked over SSH alone or away.
+// No run passes to or from a peer that is away.
 // For a peer and for a machine refused a link, it shows why no link stands, with the way forward.
 // It shows which join flags a peer lost with a key it never proved.
 // `list` shows the rows as `kept_off`.
 // While a row is kept off, `list` also names each live hub of that row whose runs stay here.
 // It names them under `keep_off_does_not_move`.
 // Such a hub has no farm to send a run to.
-// Its farm is off, it has no listen address or no farm language, or no linked, live peer is listed for it.
+// Its farm is off, it has no farm token or no farm language, or no linked, live peer is listed for it.
 // Each line names the one cause that holds, with its way forward.
 // It names each beam of another hub of that row whose `beam.gate_host` is local.
 // It names that hub's root too when the root's `beam.gate_host` is local, and the `localBeams` seam reads them.
@@ -134,14 +131,10 @@
 // # Link
 //
 // `link <peer>` is not a verb an operator runs.
-// It is the forced command of a peer's key in the operator's `authorized_keys`:
-// an own-user runner's, or that of a machine admitted over SSH.
-// sshd runs it with the command the login asked for.
-// `peer` copies the session to the peer service's socket and back, for a peer admitted over SSH alone.
-// `hubs` lists the live hubs whose `gate.farm.enabled` is on and whose `gate.farm.peers` names the peer.
-// `hub <shortname>` prints that hub's pairing and relays the session to the hub's farm listener, through gatecli.
-// It refuses outside a login, and `hubs` and `hub` on a machine not joined with `--send`.
-// It refuses a peer the record does not hold, and a hub that does not admit the peer.
+// It is the forced command of the key of a machine admitted over SSH, in the operator's `authorized_keys`.
+// sshd runs it with the command the login asked for, which is `peer`.
+// It copies the session to the peer service's socket and back, and that service tells the link from a farm connection.
+// It refuses outside a login, any other command, and a peer that this machine did not admit.
 // Each refusal is the error envelope on stdout and names its way forward.
 //
 // # Granting verbs

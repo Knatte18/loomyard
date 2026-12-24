@@ -1,7 +1,8 @@
 // doc.go carries the package-level doc comment for farmserve.
 
 // Package farmserve is the farm side of the gate farm.
-// Its serve mode is the server on the farm machine that dials each paired hub's listener and holds a connection to it.
+// Its serve mode is the server on the farm machine that holds a connection to the farm listener of each hub it serves.
+// The machine's peer service hands it those connections, so the server itself dials nothing.
 // Its runner mode runs one attempt of a tier in a run directory.
 //
 // # Modes
@@ -17,6 +18,7 @@
 // On a machine with the farm user each sync also shares the release the machine holds, and its lym.
 // It copies them into the release share the peer setup script makes, for the farm user's server to follow.
 // It runs peerservice's discovery beside the sync, with the hubs the Host's HubFacts returns.
+// It has discovery hand the farm connections of its peers' hubs to this machine's farm server.
 // Its links carry the mail of the Host's Mail, and none when the Host has no Mail.
 // It runs discovery again after a minute when it returns an error.
 // A discovery that installed a release a peer pushed ends the service,
@@ -36,6 +38,8 @@
 // UnitStarts is the one choice between a start through a unit and a detached process.
 // It also restarts a peer service through its unit, and reports one that runs outside it.
 // The units' processes run under no memory cap of their starter, and bound themselves as the server does.
+// The server's unit sets MemorySwapMax=0.
+// The server, its runs and the files they write in the RAM root then stay out of swap.
 //
 // # Start probes
 //
@@ -45,7 +49,10 @@
 // The server must not run as root, since root in the farm's distribution reaches the Windows host's files.
 // A connect to a closed loopback port must be refused within a second, which WSL's mirrored networking hangs.
 // The swap table must list no swap, since a run's files live in memory and a swap would page them to disk.
-// Its way forward turns swap off in WSL's settings in a WSL distribution.
+// A listed swap passes where the server's cgroup, or one above it, holds a memory.swap.max of 0.
+// The probe that runs ahead of a start through the own-user server's unit is in another cgroup than the server will be.
+// It asks instead whether the user's systemd manager holds the memory controller, without which the unit limits nothing.
+// The way forward turns swap off in WSL's settings in a WSL distribution.
 // On another machine it names /etc/fstab and the systemd swap or zram units.
 // A WSL distribution is told by its kernel's release naming Microsoft, or by WSL's binfmt entry.
 // A server started from a systemd unit with interop off sees the release alone.
@@ -60,20 +67,14 @@
 // The probes read their files and the closed port through one set, which tests point at recordings.
 // SelfCheck runs the handshake between a farm end and a caller end of the binary over a fixed test token.
 //
-// # Lock, handoff and drain
+// # Lock
 //
-// One server runs per install directory.
+// One server runs per install directory, and it serves every peer.
 // Run takes an exclusive lock there before anything else.
 // It then runs the start probes and writes its pid to a file beside the lock.
-// It listens on a handoff socket in the install directory, which only its owner, the farm user, may connect to.
-// A start that finds the lock held reads its pairing and hands it to the running server over that socket, and then ends.
-// The running server stores the pairing and serves it beside its others, so none of its live runs is cut;
-// a pairing of a hub it serves already replaces that hub's for the next dial.
-// A handoff of another handshake version makes it drain instead:
-// it refuses every queued and later lease, and ends once no run holds slots.
-// The handing start waits for the lock meanwhile, and then serves as any start does.
-// A start whose handoff the socket answers on none of its tries, a second apart, returns ErrRunning.
-// The error names the holder's pid and the command that stops it.
+// A start that finds the lock held by a server that takes farm connections returns ErrRunning at once.
+// A holder that takes none is starting or ending, so the start tries the lock again a second apart, a bounded time.
+// The error then names the holder's pid and the command that stops it.
 //
 // # Update
 //
@@ -105,7 +106,7 @@
 // A server that ran a release keeps its own binary as the previous one, with that release's record.
 // One that ran none keeps no previous binary, unless a start script of an earlier build started it as that binary.
 // A release that cannot be put in place or stored leaves the binaries and both releases' records as they were.
-// The restart keeps the pid, the namespaces and the RAM root, reads no pairing and serves the stored ones.
+// The restart keeps the pid, the namespaces and the RAM root, and the peer service then hands each hub over anew.
 // Once it has connected to a caller it removes the previous binary, unless that is an earlier release's lym.
 // A swapped start whose start probes fail puts the previous binary back and restarts as it.
 // A release whose lym fails the probe, or whose swapped start failed so, is refused for good by its build and serial,
@@ -175,7 +176,7 @@
 // every language's and the prebuilt binaries.
 // So no two peers share a cache, and a trim's bound covers the caches of all of them.
 // A start removes everything in the root but each peer's stores and caches.
-// It also removes, here and among the pairings, the directory of each peer the policy no longer covers.
+// It also removes, here and in the install directory, the directory of each peer the policy no longer covers.
 // A policy that is missing or cannot be read removes nothing.
 // A test server may keep every language's caches in a directory outside the root.
 // Each peer's directory then links to each cache there,
@@ -196,8 +197,8 @@
 // Every run's commands run as that user too.
 // The farm machine's setup creates the user, its install directory, its toolchain parent and its RAM root.
 // The install directory is the farm user's alone.
-// Each runner masks the install directory, which holds the pairings' tokens,
-// and sees of the RAM root its own run's directory and its peer's caches alone.
+// Each runner masks the install directory, which holds the server's binary and release.
+// It sees of the RAM root its own run's directory and its peer's caches alone.
 // So no run's command reaches the server's own files, another run or another peer's directory.
 //
 // # Own-user mode
@@ -222,22 +223,7 @@
 // A machine that refuses it, or the namespaces, ranges or mapping ahead of it, serves no peer.
 // The refusal names the kernel settings, the files and the package to check, and no runner is ever started without them.
 // The peer record states the policy, so the farm role and whom it covers hold at every lease here too.
-// The server reads no pairing from its starter and serves the stored ones, and a handoff may join one.
-// It also logs in to each peer its farm role covers over SSH, as the operator's own user with its key for that peer.
-// Each login names the operator's ssh config, or none, since the system's files are owned by no known user there.
-// Some peers are not asked.
-// They are one that names no destination, one linked over SSH alone and one whose destination logs in as the farm user.
-// The server asks a peer for its hubs at once and then once per recheck, a failed ask waiting by the doubling backoff.
-// For each hub a peer lists it holds one session and speaks the handshake over it, as over a dialled connection.
-// Each redial reads the record anew and asks the peer for its hubs.
-// A new destination, a dropped peer and an unlisted hub take effect at the next redial;
-// a session under way ends by itself and its active run finishes.
-// The session opens with one line, the hub's pairing, which names the peer logged in to and the hub asked for.
-// A pairing that names another peer or hub is refused.
-// A peer could otherwise take another peer's slots, hubs and caches.
-// A failed login is worded by its cause: a refused key, a changed host key or an unreachable peer.
-// The cause is the server's log line, warned once per episode and logged at debug while it repeats.
-// It trusts the release key its machine trusts, so a caller neither pins nor repins one.
+// The server trusts the release key its machine trusts, so a caller neither pins nor repins one.
 // A release a caller pushes is installed through lymrelease.Install, under the lock every install on the machine takes.
 // The server then ends, once no run holds slots, and the process that started it restarts as the installed lym.
 // Its machine may also install a release by another way, such as a deploy there or a listener of its own hubs.
@@ -246,38 +232,18 @@
 // Bound: the mode confines the runs, not the server.
 // A file outside the operator's home that every user may read stays readable to a run.
 //
-// # Pairing store
+// # Farm connections
 //
-// A start reads one pairing and stores it as `<hub>.json` in a directory per peer under the pairings directory.
-// A pairing names the sender's machine as its peer and the hub's origin repository, and both must be set.
+// The server takes farm connections on a unix socket in its status directory, and FarmServer connects to it.
+// It closes a connection of any user but the one that owns the policy, which the machine's peer service runs as.
+// A connection opens with one line, the hub's pairing, and the server answers with one line.
+// The pairing names the sender's machine as its peer and the hub's origin repository, and both must be set.
 // The peer and the hub are plain base names, so the pairing's key `<peer>/<hub>` is its own.
-// The file is readable by its owner alone and replaces that peer's earlier pairing of the hub.
-// A pairing file an earlier build stored directly in the pairings directory names no peer and no origin.
-// A start removes it, and a `-swapped` start too.
-// It warns with `lym peer join` on both machines as the way forward.
-// It then serves every stored pairing; one it cannot read is warned about and left out.
-// A caller that sends a new candidate list replaces the stored pairing's candidates,
-// so the next dial reaches a caller whose address or port changed.
-//
-// # Dial loop
-//
-// Each pairing has one dial loop, which holds at most one connection to its caller.
-// A pass dials the candidates in order and ends at the first one that completes the handshake;
-// a candidate that refuses the dial or fails the handshake is closed, and the pass goes on.
-// The farm then says Hello and serves the connection until it ends.
-// A lost connection is redialled at once, but never within a second of the previous dial's start.
-// A candidate is the caller's word,
-// so the server dials a loopback address, or `localhost`, only at one port.
-// That port is the one the policy pins for the pairing's origin under its peer.
-// A policy that cannot be read, an uncovered peer and an origin the peer has not named pin no port,
-// so no loopback candidate is dialled.
-// The default dial refuses a host name that resolves to such a loopback address before it connects.
-// A dial the options inject is checked by its connection's remote address,
-// and that connection is closed before a byte is sent.
-// A candidate so passed over is logged as one that refuses the dial is.
-// The test-only mode dials any loopback port.
-// A dial of one candidate gives up after 15 seconds, so an unreachable candidate delays a pass for no longer than that.
-// A pass in which no candidate completes the handshake waits out a doubling backoff.
+// The connection then carries the hub listener's bytes.
+// The server runs the farm end of the handshake with the pairing's token over it, says Hello and serves runs.
+// A hub has one connection at a time, and a new one ends the earlier one.
+// A pairing is held in memory alone.
+// A start removes the pairings an earlier build stored, a `-swapped` start too, and connects to none of their addresses.
 //
 // # Policy
 //
@@ -288,7 +254,7 @@
 // A missing or unreadable file covers no peer.
 // The policy says whether the machine has a farm role, and holds the farm's pool of run slots.
 // It lists the peers that role covers, each with the hubs' origins the peer named.
-// A pairing whose peer the policy does not cover is still dialled, so its listener is told why.
+// A hub of a peer the policy does not cover is still connected, so its listener is told why.
 // It is granted no lease.
 // A lease is refused at once with the cause and way forward when the machine has no farm role.
 // So is one of a peer the role does not cover, and one whose pairing's origin is not among the peer's hubs.
@@ -306,7 +272,7 @@
 // so a change that raises it grows it at once.
 // A pool that shrinks leaves granted runs their slots and grants nothing new until enough of them end.
 // A pool above the machine's hardware threads is the operator's choice, and the server serves it.
-// The pairing's peer is the one the forced command of the sender's login names, which RunEntry checks.
+// The pairing's peer is the one whose key the sender's peer service proved, whatever name the sender gave.
 //
 // # Entry
 //
@@ -314,17 +280,9 @@
 // That login installs a release itself and hands every other command to `lym farm entry <peer>`, which RunEntry serves.
 // It refuses a peer the policy does not cover before anything else.
 // It then serves the one command the session asked for, which sshd leaves in SSH_ORIGINAL_COMMAND.
-// `forward` holds while stdin stays open, and rereads the policy each minute.
-// It ends once the policy no longer covers the peer or changed its ports, so a blocked peer's session ends.
-// The ports stay parked all the same, since sshd keeps a forward it granted.
-// `port <origin>` prints the loopback port the policy pins for that hub.
-// `start` reads a handoff on stdin.
+// `start` starts the server detached and hands it nothing, and a start while one serves ends at once.
+// It appends the server's output to a log in the peer's directory under the install directory, and prints the log's path.
 // `packages <name>…` prints the named OS packages the machine lacks.
-// A start refuses a pairing whose peer is not the forced command's, so a pairing's peer name cannot be forged.
-// It starts the server detached with the pairing on its stdin and the slot count of the handoff.
-// It appends the server's output to a log in the peer's directory under the install directory.
-// It prints the log's path.
-// A server that runs already takes the pairing through the handoff socket, so one server serves every peer.
 // Any other command is refused with the words that are served.
 //
 // # Leases

@@ -40,6 +40,9 @@ A new consumer reads this list before it picks its frame types, and adds itself 
 
 - The hub facts interface `peerservice.HubFacts`, which lym implements, and which the peer service asks at each exchange with a peer.
   `TestHubFacts_TheStandInAnswersAsTheReaderDoes` in `cmd/lym` holds the module's stand-in to lym's reader.
+- The farm end interface `peerservice.FarmEnd`, through which the peer service hands a farm connection on.
+  `farmlisten.FarmSocket` and `farmserve.FarmServer` implement it, `HubFacts` names the first per hub
+  and `farmserve` hands discovery the second.
 - The machine mail interface `peerservice.MachineMail`, which lym implements over creel, and whose letters the links carry.
   `TestMachineMail_TheStandInAnswersAsTheCarrierDoes` in `cmd/lym` holds the module's stand-in to lym's carrier.
 

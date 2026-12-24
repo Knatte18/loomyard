@@ -4,10 +4,8 @@ package gatecli
 
 import (
 	"bytes"
-	"encoding/json"
 	"errors"
 	"io/fs"
-	"net"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -20,21 +18,16 @@ import (
 	"github.com/Knatte18/loomyard/internal/configengine"
 	"github.com/Knatte18/loomyard/internal/fabricengine"
 	"github.com/Knatte18/loomyard/internal/fabriclayout"
-	"github.com/Knatte18/loomyard/internal/gaterun"
 	"github.com/Knatte18/loomyard/internal/gateslot"
-	"github.com/Knatte18/loomyard/internal/hubforge"
 	"github.com/Knatte18/loomyard/internal/lymdirs"
-	"github.com/Knatte18/loomyard/internal/machinename"
 	"github.com/Knatte18/loomyard/internal/proc"
 	"github.com/Knatte18/loomyard/internal/runproc"
 	"github.com/Knatte18/loomyard/internal/shell"
 	"github.com/Knatte18/loomyard/internal/standalonestate"
 	"github.com/Knatte18/loomyard/internal/testkit/lymbin"
 	"github.com/Knatte18/loomyard/internal/testkit/sshkit"
-	"github.com/Knatte18/loomyard/internal/testkit/testmain"
 	"github.com/Knatte18/loomyard/internal/testkit/tiergate"
 	"github.com/Knatte18/lymnet/farmlisten"
-	"github.com/Knatte18/lymnet/farmwire"
 	"github.com/Knatte18/lymnet/peerengine"
 	"github.com/Knatte18/lymnet/testkit/farmkit"
 )
@@ -107,12 +100,10 @@ func TestFarmPair(t *testing.T) {
 	t.Parallel()
 	// No farm server answers the pairings, so no run builds anything.
 	holdHeavyTree(t, lightTreeUnits)
-	// The pairing sends the running lym as the farm server, so the installed copy is both.
-	farm := lymbin.InstallFarm(t, lymbin.Build(t))
-	lym := farm
+	lym := lymbin.Build(t)
 
-	h := hubforge.CopyHub(t, hubforge.Shape{Anchor: "."})
-	testmain.KillPushersOnCleanup(t, h.Path)
+	// The listener binds unix sockets below the hub, so the hub's path stays short.
+	h := newShortHub(t)
 	prime := h.PrimeWorktree()
 	tokenPath := farmTokenPath(h.Location)
 	t.Cleanup(func() {
@@ -181,57 +172,30 @@ func TestFarmPair(t *testing.T) {
 	stateEntry := standalonestate.StateHomeEnv + "=" + stateHome
 	env = append(env, stateEntry)
 
-	// pair runs the verb and waits for a live listener on the address it leaves written.
-	// It returns that address, the listener's record and the verb's output.
-	pair := func() (string, farmlisten.State, string) {
+	// pair runs the verb and waits for a live listener.
+	// It returns the listener's record and the verb's output.
+	pair := func() (farmlisten.State, string) {
 		out, code, err := lymbin.RunWithEnv(lym, prime, env, time.Minute, "gate", "farm", "pair", "--ssh", destination)
 		if err != nil || code != 0 {
 			t.Fatalf("gate farm pair = exit %d, %v, %s", code, err, out)
 		}
-		cfg, err := gateslot.LoadConfig(fabricengine.ConfigDirs(h.Location))
-		if err != nil {
-			t.Fatal(err)
-		}
-		var listen string
-		for line := range strings.Lines(out) {
-			var envelope struct {
-				Listen string `json:"listen"`
-			}
-			if json.Unmarshal([]byte(line), &envelope) == nil && envelope.Listen != "" {
-				listen = envelope.Listen
-			}
-		}
-		if listen != cfg.Farm.Listen {
-			t.Errorf("gate farm pair answered listen %q; the config holds %q", listen, cfg.Farm.Listen)
-		}
-		waitFarmStatus(t, lym, prime, farmPaths(h.Location), func(s farmStatusDoc) bool { return s.Live && s.Address == cfg.Farm.Listen })
+		waitFarmStatus(t, lym, prime, farmPaths(h.Location), func(s farmStatusDoc) bool { return s.Live })
 		record, _, err := farmlisten.ReadState(farmPaths(h.Location))
 		if err != nil {
 			t.Fatal(err)
 		}
-		return cfg.Farm.Listen, record, out
+		return record, out
 	}
 
-	address, first, printed := pair()
-	if host, _, err := net.SplitHostPort(address); err != nil || host != "0.0.0.0" {
-		t.Errorf("written address = %q; want 0.0.0.0 with a port", address)
-	}
+	first, printed := pair()
 	machineFile, _ := configengine.LayerFile(fabricengine.ConfigDirs(h.Location), gateslot.ConfigSpec(), configengine.LayerMachine)
-	if data, err := os.ReadFile(machineFile); err != nil || !strings.Contains(string(data), address) {
-		t.Errorf("machine file = %q, %v; want it to hold %s", data, err, address)
+	if data, err := os.ReadFile(machineFile); err != nil || !strings.Contains(string(data), destination) {
+		t.Errorf("machine file = %q, %v; want it to hold %s", data, err, destination)
 	}
 	requireMode(t, tokenPath, 0o600)
 	token, err := os.ReadFile(tokenPath)
 	if err != nil {
 		t.Fatal(err)
-	}
-	digest, err := gaterun.FileSHA256(farm)
-	if err != nil {
-		t.Fatal(err)
-	}
-	kept := filepath.Join(filepath.Dir(tokenPath), lymdirs.FarmServerBinDirName, digest)
-	if keptDigest, err := gaterun.FileSHA256(kept); err != nil || keptDigest != digest {
-		t.Errorf("kept farm server %s = %q, %v; want digest %s", kept, keptDigest, err, digest)
 	}
 	if cfg, err := gateslot.LoadConfig(fabricengine.ConfigDirs(h.Location)); err != nil || cfg.Farm.SSH != destination {
 		t.Errorf("LoadConfig().Farm.SSH = %q, %v; want %s", cfg.Farm.SSH, err, destination)
@@ -248,32 +212,25 @@ func TestFarmPair(t *testing.T) {
 		t.Errorf("gate farm pair printed %q; want `lym peer start` named and the farm machine found unreachable", printed)
 	}
 
-	again, second, _ := pair()
+	second, _ := pair()
 	secondToken, err := os.ReadFile(tokenPath)
 	if err != nil || !bytes.Equal(secondToken, token) {
 		t.Errorf("token after a second pair = %q, %v; want it unchanged", secondToken, err)
 	}
-	if again != address || second.PID != first.PID {
-		t.Errorf("second pair: address %s pid %d; want %s pid %d", again, second.PID, address, first.PID)
+	if second.PID != first.PID {
+		t.Errorf("second pair: pid %d; want %d", second.PID, first.PID)
 	}
 
-	moved := "0.0.0.0:" + strconv.Itoa(freePort(t))
-	setGateKey(t, h, configengine.LayerMachine, gateslot.FarmListenKey, moved)
-	third, listener, _ := pair()
-	if third != moved || listener.PID == first.PID {
-		t.Errorf("third pair: address %s pid %d; want %s and a new listener", third, listener.PID, moved)
-	}
-	if proc.IsRunning(first.PID) {
-		t.Errorf("the listener on %s, pid %d, still runs", address, first.PID)
-	}
-
-	// A new token on the same address needs a new listener.
+	// A new token needs a new listener.
 	if err := os.Remove(tokenPath); err != nil {
 		t.Fatal(err)
 	}
-	fourth, renewed, _ := pair()
-	if fourth != moved || renewed.PID == listener.PID {
-		t.Errorf("pair after the token was removed: address %s pid %d; want %s and a new listener", fourth, renewed.PID, moved)
+	renewed, _ := pair()
+	if renewed.PID == first.PID {
+		t.Errorf("pair after the token was removed: pid %d; want a new listener", renewed.PID)
+	}
+	if proc.IsRunning(first.PID) {
+		t.Errorf("the listener of the removed token, pid %d, still runs", first.PID)
 	}
 
 	// A farm machine that answers over SSH already trusts this machine's key.
@@ -283,7 +240,7 @@ func TestFarmPair(t *testing.T) {
 		t.Fatal(err)
 	}
 	env = []string{env[0], answeringSSH(t, answer), stateEntry}
-	if _, _, lacking := pair(); !strings.Contains(lacking, "already trusts this machine's key, but lacks tmux") || !strings.Contains(lacking, "run `lym peer start` on the farm machine") {
+	if _, lacking := pair(); !strings.Contains(lacking, "already trusts this machine's key, but lacks tmux") || !strings.Contains(lacking, "run `lym peer start` on the farm machine") {
 		t.Errorf("gate farm pair with tmux lacking printed %q; want the lacking tmux and `lym peer start` named", lacking)
 	}
 	// The hub's gate calls warn of the lacking package until a pairing finds it held.
@@ -294,7 +251,7 @@ func TestFarmPair(t *testing.T) {
 	if err := os.WriteFile(answer, nil, 0o600); err != nil {
 		t.Fatal(err)
 	}
-	if _, _, held := pair(); !strings.Contains(held, "holds this hub's packages, so this hub needs no setup step there") {
+	if _, held := pair(); !strings.Contains(held, "holds this hub's packages, so this hub needs no setup step there") {
 		t.Errorf("gate farm pair with every package held printed %q; want no setup step asked for", held)
 	}
 	if warning := farmLackingWarning(notice, destination); warning != "" {
@@ -332,16 +289,14 @@ func TestFarmPair(t *testing.T) {
 		t.Errorf("LoadConfig().Farm.SSH = %q, %v; want %s", cfg.Farm.SSH, err, other)
 	}
 
-	// A start logs in with the word start and hands the farm machine's entry the hub's pairing and no slot count.
+	// A start logs in with the word start and hands the farm machine's entry nothing on stdin.
 	// The stand-in for sshd runs a program that records the command word and the stdin of that login.
-	listen := "127.0.0.1:" + strconv.Itoa(freePort(t))
-	setGateKey(t, h, configengine.LayerMachine, gateslot.FarmListenKey, listen)
 	pair()
 	recorded := t.TempDir()
-	wordFile, handoffFile := filepath.Join(recorded, "word"), filepath.Join(recorded, "handoff")
+	wordFile, stdinFile := filepath.Join(recorded, "word"), filepath.Join(recorded, "stdin")
 	quote := shell.Posix().Quote
 	entry := filepath.Join(recorded, "entry")
-	writeExecutable(t, entry, []byte("#!/bin/sh\nprintf '%s' \"$SSH_ORIGINAL_COMMAND\" >"+quote(wordFile)+"\ncat >"+quote(handoffFile)+"\n"))
+	writeExecutable(t, entry, []byte("#!/bin/sh\nprintf '%s' \"$SSH_ORIGINAL_COMMAND\" >"+quote(wordFile)+"\ncat >"+quote(stdinFile)+"\n"))
 	installedSSH, err := exec.LookPath(sshProgram)
 	if err != nil {
 		t.Fatal(err)
@@ -355,71 +310,27 @@ func TestFarmPair(t *testing.T) {
 	if err != nil || string(word) != peerengine.EntryStart {
 		t.Errorf("command word of the start = %q, %v; want %q", word, err, peerengine.EntryStart)
 	}
-	sent, err := os.Open(handoffFile)
-	if err != nil {
-		t.Fatal(err)
-	}
-	defer sent.Close()
-	handoff, err := farmwire.DecodeHandoff(sent)
-	if err != nil {
-		t.Fatalf("DecodeHandoff() of the start's stdin error = %v; want a handoff", err)
-	}
-	origin, err := fabricengine.HubOriginURL(h.Location.HubPath)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if handoff.Pairing.Farm != "farm-peer" || handoff.Pairing.Origin != origin || len(handoff.Pairing.Candidates) != 1 || handoff.Pairing.Candidates[0] != listen || handoff.Slots != 0 {
-		t.Errorf("handoff of the start = %+v; want the chosen peer farm-peer, origin %s, the one candidate %s and no slot count", handoff, origin, listen)
+	if sent, err := os.ReadFile(stdinFile); err != nil || len(sent) != 0 {
+		t.Errorf("stdin of the start = %q, %v; want it empty", sent, err)
 	}
 
-	// Under the SSH transport the listener asks the farm machine's entry for the port it pins for the hub, and forwards it.
-	// The stand-in for sshd runs the installed lym as the entry of this machine's name, over a policy that covers the hub.
-	// The entry serves the words port and forward and starts no server.
-	machine, err := machinename.Name()
-	if err != nil {
-		t.Fatal(err)
-	}
-	policyFile := farmkit.PolicyFile(t, peerengine.Policy{Slots: 2, Peers: []peerengine.PolicyPeer{{
-		Name: machine, Hubs: []peerengine.AcceptedHub{{Origin: peerengine.StripOriginCredentials(origin)}},
-	}}})
-	policy, err := peerengine.ReadPolicy(policyFile)
-	if err != nil || len(policy.Peers) != 1 || len(policy.Peers[0].Hubs) != 1 {
-		t.Fatalf("ReadPolicy() = %+v, %v; want the one hub the policy covers", policy, err)
-	}
-	pinned := policy.Peers[0].Hubs[0].Port
-	flags := append([]string{"-test-root", farmkit.ShortDir(t)}, farmkit.ProbeFlags(t)...)
-	flags = append(flags, "-test-policy", policyFile)
-	entryCommand := append([]string{lym, farmwire.FarmCommand, peerengine.FarmEntryMode, machine}, flags...)
-	entryEnv := []string{env[0], sshkit.ForcedCommand(t, installedSSH, entryCommand...), stateEntry}
-	setGateKey(t, h, configengine.LayerMachine, gateslot.FarmTransportKey, gateslot.FarmTransportSSH)
-	replaceOut, replaceCode, replaceErr := lymbin.RunWithEnv(lym, prime, entryEnv, time.Minute, "gate", "farm", "replace-listener")
-	if replaceErr != nil || replaceCode != 0 {
-		t.Fatalf("gate farm replace-listener = exit %d, %v, %s", replaceCode, replaceErr, replaceOut)
-	}
-	record := farmkit.WaitState(t, farmPaths(h.Location), func(s farmlisten.State) bool {
-		return s.Forward != nil && s.Forward.Up && s.Forward.Port == pinned
-	})
-	if record.Forward.Destination != destination {
-		t.Errorf("forward destination = %q; want the chosen peer's %s", record.Forward.Destination, destination)
-	}
-
-	// A chosen peer that serves as its own user dials this machine itself, so pair readies the listener alone.
-	// The listener then holds that peer first and the farm-user peer after it, whose forward still holds.
+	// No login starts the server of a chosen peer that serves as its own user, so pair readies the listener alone.
+	// The listener then holds that peer first and the farm-user peer after it.
+	// Both peers name the hub's destination, so gate.farm.peers alone orders them.
 	writeSenderRecord(t, stateHome,
 		peerengine.Peer{Name: "own-peer", SSH: destination, Mode: peerengine.ModeOwnUser},
 		peerengine.Peer{Name: "farm-peer", SSH: destination, Mode: peerengine.ModeFarmUser})
 	setGateKey(t, h, configengine.LayerMachine, gateslot.FarmPeersKey, "[own-peer,farm-peer]")
-	dialingOut, dialingCode, dialingErr := lymbin.RunWithEnv(lym, prime, entryEnv, time.Minute, "gate", "farm", "pair")
-	if dialingErr != nil || dialingCode != 0 || !strings.Contains(dialingOut, "own-peer serves as its own user") ||
-		!strings.Contains(dialingOut, "connects to this machine by itself") {
-		t.Errorf("gate farm pair of a hub whose chosen peer serves as its own user = exit %d, %v, %s; want it readied for a peer that dials in",
-			dialingCode, dialingErr, dialingOut)
+	ownOut, ownCode, ownErr := lymbin.RunWithEnv(lym, prime, env, time.Minute, "gate", "farm", "pair")
+	if ownErr != nil || ownCode != 0 || !strings.Contains(ownOut, "no login here starts the farm's server on own-peer") ||
+		!strings.Contains(ownOut, "lym machine start") {
+		t.Errorf("gate farm pair of a hub whose chosen peer serves as its own user = exit %d, %v, %s; want `lym machine start` named",
+			ownCode, ownErr, ownOut)
 	}
 	if cfg, err := gateslot.LoadConfig(fabricengine.ConfigDirs(h.Location)); err != nil || cfg.Farm.SSH != destination {
 		t.Errorf("LoadConfig().Farm.SSH = %q, %v; want %s left as it was", cfg.Farm.SSH, err, destination)
 	}
 	farmkit.WaitState(t, farmPaths(h.Location), func(s farmlisten.State) bool {
-		return s.Peer == "own-peer" && len(s.Others) == 1 && s.Others[0].Peer == "farm-peer" &&
-			s.Others[0].Forward != nil && s.Others[0].Forward.Up
+		return s.Peer == "own-peer" && len(s.Others) == 1 && s.Others[0].Peer == "farm-peer"
 	})
 }

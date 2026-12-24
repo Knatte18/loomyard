@@ -48,7 +48,7 @@ type Deploy struct {
 	Peer string
 	// Install returns the login that reads a release payload on its stdin and installs it, running no lym there.
 	Install func(ctx context.Context) *exec.Cmd
-	// Start starts the farm server on the farm machine, which then dials the listener.
+	// Start starts the farm server on the farm machine, which the peer services then connect to the listener.
 	Start func(ctx context.Context) error
 	// Dir is this machine's directory for the peer's deploys, which every hub that deploys there shares.
 	Dir string

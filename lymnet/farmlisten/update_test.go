@@ -133,7 +133,7 @@ func TestAListenerReportsItsReleaseAndPushesOnlyAVerifiedNewerOne(t *testing.T) 
 	}
 	start := func(t *testing.T, farmBinary string, machine *lymrelease.Machine) (farmlisten.Options, func()) {
 		t.Helper()
-		return startOnFreePort(t, farmkit.ShortPaths(t), func(opts *farmlisten.Options) {
+		return listen(t, farmkit.ShortPaths(t), func(opts *farmlisten.Options) {
 			opts.FarmBinary, opts.Release, opts.Machine = farmBinary, machine, name
 		})
 	}
@@ -173,7 +173,7 @@ func TestAListenerReportsItsReleaseAndPushesOnlyAVerifiedNewerOne(t *testing.T) 
 		machine, _ := receiving(t)
 		opts, _ := start(t, path, &machine)
 
-		conn := greetAs(t, opts.Addr, helloOf(otherBuild))
+		conn := greetAs(t, opts.Paths.Farms, helloOf(otherBuild))
 
 		asked, got := receiveBinary(t, conn)
 		if asked != build || !bytes.Equal(got, binary) {
@@ -234,7 +234,7 @@ func TestAListenerReportsItsReleaseAndPushesOnlyAVerifiedNewerOne(t *testing.T) 
 			machine := tt.machine(t)
 			opts, stop := start(t, path, &machine)
 
-			conn := greetAs(t, opts.Addr, helloOf(otherBuild))
+			conn := greetAs(t, opts.Paths.Farms, helloOf(otherBuild))
 
 			record := waitState(t, opts.Paths, buildDownNaming("build "+otherBuild[:12], "build "+build[:12], tt.lacking))
 			if got := record.Farms[0].AwaitsOwnRelease; got != tt.awaitsOwn {
@@ -242,7 +242,7 @@ func TestAListenerReportsItsReleaseAndPushesOnlyAVerifiedNewerOne(t *testing.T) 
 			}
 			stop()
 			if frame, err := farmkit.Receive(t, conn); err == nil {
-				t.Errorf("frame after the candidates = type %d; want none", frame.Type)
+				t.Errorf("frame after the Hello = type %d; want none", frame.Type)
 			}
 		})
 	}
@@ -252,7 +252,7 @@ func TestAListenerReportsItsReleaseAndPushesOnlyAVerifiedNewerOne(t *testing.T) 
 		machine, tar := receiving(t)
 		opts, _ := start(t, path, &machine)
 
-		conn := greetAs(t, opts.Addr, releasesHello(otherBuild, 3))
+		conn := greetAs(t, opts.Paths.Farms, releasesHello(otherBuild, 3))
 
 		held, plugin, lym := receivePush(t, conn, nil)
 		if want := (farmwire.ReleaseHeld{Machine: name, PublicKey: keyOf(signer), Serial: 5}); held != want {
@@ -268,7 +268,7 @@ func TestAListenerReportsItsReleaseAndPushesOnlyAVerifiedNewerOne(t *testing.T) 
 		machine, tar := receiving(t)
 		opts, stop := start(t, path, &machine)
 
-		conn := greetAs(t, opts.Addr, releasesHello(build, 0))
+		conn := greetAs(t, opts.Paths.Farms, releasesHello(build, 0))
 
 		_, plugin, lym := receivePush(t, conn, stop)
 		if !bytes.Equal(plugin, tar) || lym != nil {
@@ -284,7 +284,7 @@ func TestAListenerReportsItsReleaseAndPushesOnlyAVerifiedNewerOne(t *testing.T) 
 		hello.ReleaseRefused = []uint64{5}
 		hello.ReleaseRefusals = []farmwire.ReleaseRefusal{{Serial: 5, Build: build, Cause: "the probe crashed"}}
 
-		conn := greetAs(t, opts.Addr, hello)
+		conn := greetAs(t, opts.Paths.Farms, hello)
 
 		record := waitState(t, opts.Paths, buildDownNaming("build "+build[:12]))
 		if got := record.Farms[0].ReleaseDown; !strings.Contains(got, "septim refused release 5: the probe crashed") {
@@ -300,7 +300,7 @@ func TestAListenerReportsItsReleaseAndPushesOnlyAVerifiedNewerOne(t *testing.T) 
 		hello := releasesHello(otherBuild, 0)
 		hello.ReleasePin, hello.ReleasePinMachine = keyOf(other), "vault"
 
-		conn := greetAs(t, opts.Addr, hello)
+		conn := greetAs(t, opts.Paths.Farms, hello)
 
 		receiveMessage[farmwire.ReleaseHeld](t, conn, farmwire.FrameReleaseHeld)
 		waitState(t, opts.Paths, buildDownNaming("build "+build[:12]))
@@ -338,7 +338,7 @@ func TestAListenerReportsItsReleaseAndPushesOnlyAVerifiedNewerOne(t *testing.T) 
 			t.Fatal(err)
 		}
 
-		conn := greetAs(t, opts.Addr, releasesHello(build, 0))
+		conn := greetAs(t, opts.Paths.Farms, releasesHello(build, 0))
 
 		asked := receiveMessage[farmwire.Repin](t, conn, farmwire.FrameRepin)
 		if want := (farmwire.Repin{Machine: name, PublicKey: keyOf(signer)}); asked != want {
@@ -349,7 +349,7 @@ func TestAListenerReportsItsReleaseAndPushesOnlyAVerifiedNewerOne(t *testing.T) 
 		waitState(t, opts.Paths, func(s farmlisten.State) bool { return len(s.Farms) == 0 })
 		pinned := releasesHello(build, 0)
 		pinned.ReleasePin = keyOf(signer)
-		conn = greetAs(t, opts.Addr, pinned)
+		conn = greetAs(t, opts.Paths.Farms, pinned)
 		receiveMessage[farmwire.ReleaseHeld](t, conn, farmwire.FrameReleaseHeld)
 		if _, err := os.Stat(opts.Paths.Repin); !errors.Is(err, fs.ErrNotExist) {
 			t.Errorf("Stat(repin mark) error = %v; want the mark removed", err)
@@ -372,7 +372,7 @@ func TestAListenerReportsItsReleaseAndPushesOnlyAVerifiedNewerOne(t *testing.T) 
 			opts, _ := start(t, path, &machine)
 			hello := releasesHello(build, 0)
 			hello.ReleasePin = tt.pinned
-			conn := greetAs(t, opts.Addr, hello)
+			conn := greetAs(t, opts.Paths.Farms, hello)
 			receiveMessage[farmwire.ReleaseHeld](t, conn, farmwire.FrameReleaseHeld)
 			receiveMessage[farmwire.Provision](t, conn, farmwire.FrameProvision)
 
@@ -425,7 +425,7 @@ func TestAListenerReportsItsReleaseAndPushesOnlyAVerifiedNewerOne(t *testing.T) 
 			machine := tt.machine(t)
 			opts, stop := start(t, path, &machine)
 
-			conn := greetAs(t, opts.Addr, releasesHello(otherBuild, tt.running))
+			conn := greetAs(t, opts.Paths.Farms, releasesHello(otherBuild, tt.running))
 
 			record := waitState(t, opts.Paths, buildDownNaming(tt.lacking))
 			if got := record.Farms[0].AwaitsOwnRelease; got != tt.awaitsOwn {
@@ -439,7 +439,7 @@ func TestAListenerReportsItsReleaseAndPushesOnlyAVerifiedNewerOne(t *testing.T) 
 		t.Parallel()
 		opts, _ := start(t, path, nil)
 
-		conn := greetAs(t, opts.Addr, releasesHello(build, 0))
+		conn := greetAs(t, opts.Paths.Farms, releasesHello(build, 0))
 
 		held := receiveMessage[farmwire.ReleaseHeld](t, conn, farmwire.FrameReleaseHeld)
 		if want := (farmwire.ReleaseHeld{Machine: name}); held != want {
@@ -454,7 +454,7 @@ func TestAListenerReportsItsReleaseAndPushesOnlyAVerifiedNewerOne(t *testing.T) 
 		t.Parallel()
 		opts, _ := start(t, filepath.Join(t.TempDir(), "missing"), nil)
 
-		greetAs(t, opts.Addr, helloOf(build))
+		greetAs(t, opts.Paths.Farms, helloOf(build))
 
 		waitState(t, opts.Paths, func(s farmlisten.State) bool {
 			return len(s.Farms) == 1 && strings.Contains(s.Farms[0].Down, "cannot read its own lym binary")

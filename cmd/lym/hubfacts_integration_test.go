@@ -11,6 +11,7 @@ import (
 	"github.com/google/go-cmp/cmp"
 	"github.com/google/go-cmp/cmp/cmpopts"
 
+	"github.com/Knatte18/lymnet/peerservice"
 	"github.com/Knatte18/lymnet/testkit/netkit"
 
 	"github.com/Knatte18/loomyard/internal/configengine"
@@ -88,7 +89,9 @@ func TestHubFacts_TheStandInAnswersAsTheReaderDoes(t *testing.T) {
 			if err != nil {
 				t.Fatal(err)
 			}
-			if diff := cmp.Diff(standIn, got, cmpopts.EquateEmpty()); diff != "" {
+			// The stand-in holds what a hub is named by to a peer, and no listener that takes farm connections.
+			ownEnd := cmpopts.IgnoreFields(peerservice.Hub{}, "Name", "Row", "Token", "Listener")
+			if diff := cmp.Diff(standIn, got, cmpopts.EquateEmpty(), ownEnd); diff != "" {
 				t.Errorf("hubFactsReader.Hubs() differs from the stand-in's %q set (-stand-in +reader):\n%s", name, diff)
 			}
 		})

@@ -26,18 +26,15 @@ type Dirs struct {
 	// The peer setup script installs it as the farm server, and the Windows script runs it in the distribution.
 	// WriteRootSteps refuses it empty.
 	Lym string
-	// AuthorizedKeys is the path of the operator's own authorized keys file, which holds an own-user peer's relay key line.
+	// AuthorizedKeys is the path of the operator's own authorized keys file, which holds an admitted peer's relay key line.
 	// Empty writes no such line.
 	AuthorizedKeys string
 	// Path is the PATH of the writing process, which the relay key line's command runs with.
 	// Empty leaves the PATH out of the line.
 	Path string
 	// SetupRecordDir is the directory the root steps record what they ran in.
-	// Empty reads as no record, which frees no parked port.
+	// Empty reads as no record.
 	SetupRecordDir string
-	// BootIDFile is the file that holds the current boot's id.
-	// Empty reads as an unknown boot, which frees no parked port.
-	BootIDFile string
 	// DpkgStatus is the dpkg status file the base packages are checked in.
 	// Empty checks no package, and so does a missing file, as on a machine with no dpkg.
 	DpkgStatus string
@@ -54,7 +51,6 @@ func UserDirs(state string) Dirs {
 		PolicyFile:     filepath.Join(netdirs.FarmPolicyDir, netdirs.FarmPolicyFileName),
 		ReleaseShare:   netdirs.FarmReleaseShareDir,
 		SetupRecordDir: netdirs.FarmSetupRecordDir,
-		BootIDFile:     netdirs.BootIDFile,
 		DpkgStatus:     netdirs.FarmDpkgStatusFile,
 		MemInfo:        netdirs.MemInfoFile,
 	}
@@ -104,11 +100,6 @@ func (d Dirs) HostKeyPath(peer string) string {
 // Every hub on this machine that deploys there shares it.
 func (d Dirs) DeployDir(peer string) string {
 	return filepath.Join(d.State, netdirs.PeersDirName, netdirs.PeerDeploysDirName, peer)
-}
-
-// forwardsDir returns the directory that holds the claims on the ports a sender forwards, under the peers directory.
-func (d Dirs) forwardsDir() string {
-	return filepath.Join(d.State, netdirs.PeersDirName, netdirs.PeerForwardsDirName)
 }
 
 func (d Dirs) recordLockPath() string {

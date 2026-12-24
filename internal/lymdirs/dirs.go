@@ -311,19 +311,13 @@ const DeployDirName = "deploy"
 // A deploy that signs releases holds it shared from just before its install until it ends.
 const DeployLockName = "running.lock"
 
-// PeerPortFirst is the lowest loopback port the peer record pins for a hub a peer sends work from.
-const PeerPortFirst = netdirs.PeerPortFirst
-
-// PeerPortLast is the highest loopback port the peer record pins for such a hub.
-const PeerPortLast = netdirs.PeerPortLast
-
 // FarmPolicyDir is the absolute directory on a farm-user machine that holds the policy file.
 // The peer setup script makes it, owned by the operator's user and readable by the farm user, which writes nothing there.
 const FarmPolicyDir = netdirs.FarmPolicyDir
 
 // FarmPolicyFileName is the policy file in the policy directory.
 // The farm user's server reads it.
-// It names each linked peer with the hubs and ports it may use, and it names the pool of run slots.
+// It names each linked peer with the hubs it may send work for, and it names the pool of run slots.
 const FarmPolicyFileName = netdirs.FarmPolicyFileName
 
 // ParentReviewDirName is the directory under a worktree's `.lym` that holds a run's parent-review asks.
@@ -392,17 +386,13 @@ const HardenSandboxDirName = "harden-sandbox"
 const HardenDirName = "harden"
 
 // FarmDirName is the directory under the hub's board-level `.lym`, on the calling machine, for the hub's gate farm.
-// It holds the hub's farm token, the kept farm server binaries and the listener's state record, locks, log and socket.
+// It holds the hub's farm token and the listener's state record, locks, log and sockets.
 // It also keeps the dependencies fetched on this machine for its farm.
 const FarmDirName = netdirs.FarmDirName
 
 // FarmTokenFileName is the file under the farm directory, on the calling machine, that holds the hub's farm token.
 // The token is this machine's alone and the file has mode 0600.
 const FarmTokenFileName = "token"
-
-// FarmServerBinDirName is the directory under the farm directory that holds the lym binaries kept for the farm's server.
-// It sits on the calling machine, and each binary is named by its SHA-256.
-const FarmServerBinDirName = "lymfarm-bin"
 
 // FarmListenerStateName is the file under the farm directory that holds the farm listener's state record.
 // It sits on the calling machine.
@@ -420,7 +410,7 @@ const FarmListenerStartLockName = "listener-start.lock"
 // FarmListenerLogName is the file under the farm directory, on the calling machine, that holds the farm listener's log.
 const FarmListenerLogName = netdirs.FarmListenerLogName
 
-// FarmListenerSocketName is the unix socket under the farm directory that the farm listener serves.
+// FarmListenerSocketName is the unix socket under the farm directory on which the farm listener serves gate calls.
 // It sits on the calling machine.
 const FarmListenerSocketName = netdirs.FarmListenerSocketName
 
@@ -477,8 +467,8 @@ const FarmThrottleRecordName = "throttle.json"
 const FarmThrottleSlotLockName = "throttle-slot.lock"
 
 // FarmInstallDir is the absolute install directory on the farm machine, inside its Linux file system.
-// It holds the installed farm server and that server's lock, pid file and handoff socket.
-// It also holds the stored pairings, each hub's start log, the server an update replaced and the update record.
+// It holds the installed farm server and that server's lock and pid file.
+// It also holds the log of each peer's starts, the server an update replaced and the update record.
 // The farm machine's setup creates it for the farm user, readable by that user alone.
 const FarmInstallDir = netdirs.FarmInstallDir
 
@@ -499,7 +489,7 @@ const OwnFarmStatusDirName = netdirs.OwnFarmStatusDirName
 const FarmStatusRecordName = netdirs.FarmStatusRecordName
 
 // OwnFarmInstallDirName is the directory under the per-user lym state directory of a farm server in own-user mode.
-// It holds that server's lock, pid file, log and stored pairings, and each peer's caches.
+// It holds that server's lock, pid file and log, and each peer's caches.
 // A peer's caches belong to that peer's subordinate id, so only the server removes them.
 const OwnFarmInstallDirName = netdirs.OwnFarmInstallDirName
 
@@ -556,10 +546,6 @@ const FarmServerLockName = netdirs.FarmServerLockName
 // FarmServerPidName is the file under the farm's install directory that holds the pid of the farm server's lock holder.
 const FarmServerPidName = netdirs.FarmServerPidName
 
-// FarmHandoffSocketName is the unix socket under the farm's install directory.
-// A newly started farm server reaches the running one over it.
-const FarmHandoffSocketName = netdirs.FarmHandoffSocketName
-
 // FarmServerName is the file under the farm's install directory that holds the installed farm server, a lym binary.
 // The server and each run's runner are its farm modes.
 const FarmServerName = netdirs.FarmServerName
@@ -595,17 +581,9 @@ const FarmUpdatePrefix = netdirs.FarmUpdatePrefix
 // when it last put one in place, and each build it refused for good, with its cause, within a bound.
 const FarmUpdateRecordName = netdirs.FarmUpdateRecordName
 
-// FarmPairingsDirName is the directory under the farm's install directory that holds one stored pairing per hub.
+// FarmPairingsDirName is the directory under the farm's install directory in which an earlier build stored pairings.
+// The farm server removes it at its start.
 const FarmPairingsDirName = netdirs.FarmPairingsDirName
-
-// FarmStartScriptPrefix opens the name of each hub's start log under the farm's install directory;
-// the hub's short name follows it.
-// The farm entry writes the log in the directory of the hub machine's peer name under the install directory.
-const FarmStartScriptPrefix = netdirs.FarmStartScriptPrefix
-
-// FarmStartLogSuffix closes the name of a hub's start log.
-// The log holds the output of the farm server the entry starts for that hub.
-const FarmStartLogSuffix = netdirs.FarmStartLogSuffix
 
 // FarmRAMRootDir is the absolute directory on the farm machine, in memory, that holds the files of a run on the farm.
 // A tmpfs of the farm user is mounted at it at every start of the distribution, as the farm machine's setup writes it,
