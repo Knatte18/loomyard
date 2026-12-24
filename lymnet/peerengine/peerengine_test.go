@@ -310,8 +310,10 @@ func TestRootStepScriptsCarryNoPeerDataAndRunNoFarmUserFileAsRoot(t *testing.T) 
 			"Unregister-ScheduledTask", "lymfarm-setup.cmd", "lymfarm SSH", "-LogonType Interactive", "-RunLevel Highest",
 			// A RAM root of the least 16384 MB beside 4 slots of 2048 MB and 4096 MB for the distribution: 28 GB.
 			// Windows keeps 8192 MB of the host's memory.
-			"$gb=[Math]::Max([int64]28,[int64][Math]::Floor(($hostmb-8192)/1024))", "elseif ($have -lt $gb*1024)",
-			"'vmIdleTimeout=-1','swap=0'", "$keys+=('memory='+$gb+'GB')",
+			"$gb=[Math]::Max([int64]28,[int64][Math]::Floor(($hostmb-8192)/1024))", "'vmIdleTimeout=-1','swap=0'",
+			// A memory line the operator wrote stays, and only its absence sets one.
+			"if ($line.Success) { if (-not $m.Success -or $have -lt $gb*1024) { Write-Host ('Kept memory=' + $set + ' of .wslconfig; " +
+				"the farm would like memory=' + $gb + 'GB') } } elseif ($have -lt $gb*1024) { $keys+=('memory='+$gb+'GB') };",
 			"case $r in ''|*[!0-9]*) echo cannot read the size of /srv/lf >&2; exit 1;; esac;",
 			"s=0; [ $s -gt 0 ] || s=$(( $(awk '/^MemTotal:/ {print $2}' /proc/meminfo) / 1024 - 12288 )); [ $s -ge 16384 ] || s=16384;",
 			"[ $s -le 16384 ] || [ $s -le $m ] || {",
@@ -391,6 +393,10 @@ func TestRootStepScriptsCarryNoPeerDataAndRunNoFarmUserFileAsRoot(t *testing.T) 
 			if strings.Contains(windows+logon, unwanted) {
 				t.Errorf("the script of no farm holds %q; want no farm user, memory, SSH port or window step", unwanted)
 			}
+		}
+		wantLast := `wsl.exe -d ` + distro + ` -u ` + operator + ` -e "` + lym + `" peer start & pause`
+		if !strings.HasSuffix(windows, "\r\n"+wantLast+"\r\n") {
+			t.Errorf("the script of no farm = %q; want it to end with %q", windows, wantLast)
 		}
 		if _, err := os.Stat(feedDirs.FarmWindowScriptPath()); !errors.Is(err, os.ErrNotExist) {
 			t.Errorf("stat of the farm window's script = %v; want none written", err)

@@ -159,8 +159,10 @@ func readPeerRuns(dir string) (record PeerRuns, live bool, err error) {
 // The first line says whether the farm runs.
 // Under it stand the connected peers, unless status does not tell, and one line per run under a head line.
 // readErr is why a status record was not read, nil when each was; its text follows the first line.
+// missing names the step the machine lacks before its farm can run, empty for none.
+// It stands under the first line while the farm does not run.
 // window says the view stands in the farm window, whose first line also says what closing it does.
-func WatchLines(status PeerStatus, readErr error, window bool, now time.Time) []string {
+func WatchLines(status PeerStatus, readErr error, missing string, window bool, now time.Time) []string {
 	var state string
 	switch {
 	case status.Serving:
@@ -178,8 +180,13 @@ func WatchLines(status PeerStatus, readErr error, window bool, now time.Time) []
 		lines = append(lines, strings.Split(readErr.Error(), "\n")...)
 	}
 	if !status.Serving {
-		if window && readErr == nil {
-			lines = append(lines, "Once this machine's setup steps have run, its peer service starts it.")
+		switch {
+		case readErr != nil:
+		case missing != "":
+			lines = append(lines, missing)
+		default:
+			lines = append(lines, "The join and the setup scripts are in place. Run `lym peer start`, which has the peer service start the farm; "+
+				"when the farm stays down, `lym peer list` and the farm server's log name the cause.")
 		}
 		return lines
 	}

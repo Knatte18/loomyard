@@ -47,13 +47,14 @@ The Windows script is `lym-farm-setup.cmd`, which the farm machine's Windows hos
 Run it from Windows when `lym peer start` or `lym peer join` asks for it.
 It has two forms.
 On a machine that joins with `--send` alone it holds only the status feed, which Peers below describes,
-and the step that points the discovery port at WSL, at once and at every logon.
+and the step that points the discovery port at WSL, at once and at every logon, and it ends with `lym peer start`.
 It then creates no farm user and changes no memory, SSH port or window.
 For a machine that runs tier runs it asks for administrator rights, and then:
 
 - in `%UserProfile%\.wslconfig`, under `[wsl2]`, adds `networkingMode=nat`, `vmIdleTimeout=-1` and `swap=0` where the key is missing;
-- raises `memory` there to the host's memory less 8 GB for Windows, and never under what the farm needs,
-  where the present value is smaller, a missing key counting as WSL's default of half the host's memory, see RAM root size below;
+- where `memory` is missing there, sets it to the host's memory less 8 GB for Windows, and never under what the farm needs,
+  unless WSL's default of half the host's memory is as much, see RAM root size below;
+- keeps a `memory` that is set, and says what the farm would like when that is more or the value cannot be read;
 - in `/etc/wsl.conf`, turns on systemd and adds `[automount] enabled=false` and `[interop] enabled=false` where the section is missing;
 - restarts WSL when it changed either file;
 - installs no package: the peer setup script installs them;
@@ -79,7 +80,7 @@ For a machine that runs tier runs it asks for administrator rights, and then:
 - turns hibernation off, which also turns fast startup off;
 - closes the windows `lymfarm SSH` and `lymfarm watch` of an earlier setup, once the window that replaces both is open;
 - records its revision and port in a root-owned file under `/var/lib/lymfarm-setup`, only when every step succeeded;
-- runs `lym peer start` as the operator's user, as its last step, which takes up the farm user the script made and prints the peer setup script to run;
+- runs `lym peer start` as the operator's user, as its last step, which takes up the farm user the script made, starts the peer service and prints the peer setup script to run;
   in a distribution that has not joined it refuses, and `lym peer join` there does the step.
 
 It ends with `Ready` when every step succeeded, and otherwise with `Setup failed`, below the messages of the failed step.
@@ -195,7 +196,12 @@ so no connection it accepts tells it who called: it serves a caller whose key it
 and over the tailnet learns a peer only by dialling it.
 A connection through a relay is learned on either side, on the relay's introduction.
 While the feed is older than three minutes it dials no one and keeps the peers it knows.
-On a new WSL machine `lym peer join` first writes the Windows script and stops; run the script, then the join again.
+On a new WSL machine `lym peer join` records the role on its yes, writes the Windows script and starts nothing.
+The role takes effect once the scripts it names have run: the Windows script starts the peer service, and no second join is needed.
+Such a join asks no machine who it is, since the distribution reads no tailnet status yet, so it pins no release key:
+on a machine that trusts none, `lym machine release trust` or a later join pins one.
+A `--farm-for` or `--trust-orch` that names a machine not linked yet cannot bind the name to a key there.
+That join records nothing and asks for the same join after the script; `--farm-for all` needs no such name.
 To check the feed, run `lym peer list` in the distribution, which names a missing or stale one and the way forward.
 An own-user WSL machine gets no Windows script: install `tailscale` in it, or link it with `--ssh`.
 A distribution with its own `tailscale` needs no feed and behaves as any other machine.
@@ -426,6 +432,7 @@ and its `farm` panel lists this machine's peers, see [hub-view.md](hub-view.md).
 
 On a WSL farm machine the `lym farm logon` task opens one window at every logon, titled `lym farm - keep open`.
 It holds WSL up and shows the same view, and its first line also says that closing the window stops the farm.
+While the farm does not run, the view names the step that is missing: the join, the farm role or the setup script to run.
 When the view fails, the window shows the cause and tries again, and it holds WSL up all the while.
 Ctrl-C in it only draws the view anew.
 After the window was closed, `schtasks /run /tn "lym farm logon"` on the Windows host opens it again.
@@ -592,9 +599,12 @@ A farm whose machines were linked before `lym peer join` existed moves in one ro
 
 1. Install the new `lym` there.
 2. Run `lym peer join` with the role wanted, `--send` or `--farm-for all`, from a shell outside any lym session.
-   It forgets the peers of the earlier build, with their keys and key lines, and restarts a running peer service through its unit.
+   It forgets the peers of the earlier build, with their keys and key lines,
+   and restarts a running peer service through its unit.
    For a service outside its unit it names the process to end.
+   A WSL machine that reads no tailnet status until its Windows script has run restarts nothing at the join.
 3. On a farm with a farm user, run the peer setup script the join prints.
+   On a WSL farm, first run the Windows script when the join names it, which ends with `lym peer start`.
    It installs the new `lym` for the farm user, with the login the peer service uses.
    The join and `lym peer list` name the script as lacking until it has run.
 
@@ -611,10 +621,9 @@ cat "$cgroup/memory.swap.max" "$cgroup/memory.swap.current"
 
 ## Settings the Windows script leaves alone
 
-The Windows script adds a missing setting and never changes one that is present, bar a `memory` below its target,
-which RAM root size below names.
-A `memory` value it cannot read, such as one with a `G` unit or a decimal, stays as it is,
-and the script prints the value with the memory the farm needs.
+The Windows script adds a missing setting and never changes one that is present.
+Beside a `memory` that is smaller than its target, or that it cannot read,
+such as one with a `G` unit, a decimal or plain bytes, it prints the target RAM root size below names.
 The server's start probe names a wrong one, as the last section lists.
 
 - `networkingMode=nat` is required.
@@ -628,7 +637,8 @@ The server's start probe names a wrong one, as the last section lists.
 - `[interop] enabled=false` keeps a run from starting Windows programs.
   The server refuses to start while the file lacks the setting.
 
-`memory` is the operator's own above that target: a larger value stays, and the RAM root grows with it.
+A `memory` that is set stays the operator's own, larger or smaller than the target.
+The RAM root follows it and never goes below its least size.
 `guiApplications=false` stays the operator's own too; it leaves out the GUI layer a farm never uses.
 
 Run `wsl --shutdown` from Windows after a change, so the next start reads the file,
@@ -908,6 +918,7 @@ The slots are the machine's pool, or two per 16 hardware threads while none is s
 In WSL the memory is what WSL has, which `memory` in `.wslconfig` sets.
 The Windows script's target for it is the host's memory less 8 GB for Windows,
 and never less than the farm needs: the least or set root size beside the slots' and the machine's own memory.
+It sets that target only where `memory` is missing, and keeps a value the operator set.
 An own-user machine in WSL gets no Windows script:
 WSL's memory, which `.wslconfig` `memory` sets and which defaults to half the host's, bounds the root,
 and a larger memory there grows it.

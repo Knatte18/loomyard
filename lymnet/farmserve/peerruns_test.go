@@ -64,7 +64,7 @@ func TestTheStatusRecordFollowsThePeersAndRunsAndRendersAsWatchLines(t *testing.
 			}
 		}
 	}
-	lines := func(status PeerStatus) []string { return WatchLines(status, nil, false, started.Add(time.Minute)) }
+	lines := func(status PeerStatus) []string { return WatchLines(status, nil, "", false, started.Add(time.Minute)) }
 
 	idle := []string{"The farm is running.", "No machine is connected.", "Nothing runs for another machine now."}
 	if got := lines(recorded(0)); !slices.Equal(got, idle) {
@@ -139,18 +139,19 @@ func TestTheFarmWindowSaysWhetherTheFarmRunsWhenItsServerIsGoneOrItsRecordIsBrok
 	if !reflect.DeepEqual(gone, PeerStatus{}) || goneErr != nil {
 		t.Errorf("ReadPeerStatus() of a dead server = %+v, %v; want the zero status", gone, goneErr)
 	}
+	const missing = "This machine has not joined."
 	want := []string{
 		"The farm is not running: no farm server runs on this machine. Keep this window open: closing it stops the farm.",
-		"Once this machine's setup steps have run, its peer service starts it.",
+		missing,
 	}
-	if got := WatchLines(gone, goneErr, true, time.Now()); !slices.Equal(got, want) {
+	if got := WatchLines(gone, goneErr, missing, true, time.Now()); !slices.Equal(got, want) {
 		t.Errorf("WatchLines() with no server = %q; want %q", got, want)
 	}
 	if !reflect.DeepEqual(unread, PeerStatus{}) || err == nil || !strings.Contains(err.Error(), broken) {
 		t.Fatalf("ReadPeerStatus() = %+v, %v; want the zero status and the cause of the broken record", unread, err)
 	}
 	want = []string{"The farm's state cannot be read. Keep this window open: closing it stops the farm.", err.Error()}
-	if got := WatchLines(unread, err, true, time.Now()); !slices.Equal(got, want) {
+	if got := WatchLines(unread, err, missing, true, time.Now()); !slices.Equal(got, want) {
 		t.Errorf("WatchLines() of a broken record = %q; want %q", got, want)
 	}
 }

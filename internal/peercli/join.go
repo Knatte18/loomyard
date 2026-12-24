@@ -87,8 +87,8 @@ type releasePin struct {
 // On a machine that trusts no release key, it pins the one key they name.
 // It refuses under a strand, with no terminal and for a slot count below 1.
 // It also refuses a name that is neither linked nor among the machines that answered.
-// A WSL distribution with no tailscale of its own, outside own-user mode, needs the Windows script's status feed.
-// Until that script has run there the join writes it, records no role and names it as the step that comes first.
+// On a machine that awaits its Windows script the join records the role and names the script, and starts nothing.
+// It asks no machine there, so a list that names a machine not linked yet records nothing until the script has run.
 // With an SSH destination it also links the machine behind it, which counts as found.
 // So it does with a machine found on the local network, whose host key the operator confirms first.
 func runJoin(ctx context.Context, out io.Writer, d deps, request joinRequest) int {
@@ -117,15 +117,9 @@ func runJoin(ctx context.Context, out io.Writer, d deps, request joinRequest) in
 		Send: request.send, Relay: request.relay, FarmFor: request.farmFor, TrustOrch: request.trustOrch,
 		Slots: request.slots, OwnUser: request.ownUser, FarmUser: d.farmUser(),
 	}
-	if _, inWSL := d.wsl(); inWSL && !d.ownTailscale() && record.Mode != peerengine.ModeOwnUser && !request.ownUser {
-		setup, err := peerengine.ReadSetupRecords(dirs)
-		if err != nil {
-			return outputErr(out, "join", err.Error())
-		}
-		if !setup.FeedsStatus() {
-			farm := request.farmFor != nil && (request.farmFor.All || len(request.farmFor.Machines) > 0)
-			return runJoinAwaitingWindows(ctx, out, d, dirs, farm)
-		}
+	awaiting, err := awaitsWindowsScript(d, dirs, record, request.ownUser)
+	if err != nil {
+		return outputErr(out, "join", err.Error())
 	}
 	machine, err := d.machine()
 	if err != nil {
@@ -138,7 +132,11 @@ func runJoin(ctx context.Context, out io.Writer, d deps, request joinRequest) in
 		}
 		announced = request.found.name
 	}
-	found, roundErr := d.askRound(ctx, dirs, machine)
+	var found []peerservice.Found
+	roundErr := errTailnetUnread
+	if !awaiting {
+		found, roundErr = d.askRound(ctx, dirs, machine)
+	}
 	_, trusting, err := lymrelease.Trusted(dirs.Release)
 	if err != nil {
 		return outputErr(out, "join", "read the release key this machine trusts: "+err.Error())
@@ -151,10 +149,14 @@ func runJoin(ctx context.Context, out io.Writer, d deps, request joinRequest) in
 	if login.destination != "" {
 		return runJoinOverSSH(ctx, out, d, sshJoin{
 			dirs: dirs, record: record, change: change, machine: machine, login: login, announced: announced,
-			found: found, roundErr: roundErr, trusting: trusting,
+			found: found, roundErr: roundErr, trusting: trusting, awaiting: awaiting,
 		})
 	}
 	if change.Found, err = namedFound(record, found, change); err != nil {
+		if awaiting {
+			farm := request.farmFor != nil && (request.farmFor.All || len(request.farmFor.Machines) > 0)
+			return runJoinNamingUnread(ctx, out, d, dirs, farm)
+		}
 		return outputErr(out, "join", err.Error())
 	}
 	var pin releasePin
@@ -169,6 +171,9 @@ func runJoin(ctx context.Context, out io.Writer, d deps, request joinRequest) in
 	if !trusting {
 		text += releaseKeyText(found)
 	}
+	if awaiting {
+		text += awaitingText
+	}
 	yes, err := d.confirm(text + slackText(d, after, found))
 	if err != nil {
 		return outputErr(out, "join", "read the operator's answer: "+err.Error())
@@ -176,7 +181,35 @@ func runJoin(ctx context.Context, out io.Writer, d deps, request joinRequest) in
 	if !yes {
 		return outputErr(out, "join", "the answer was not yes, so nothing changed; way forward: "+joinAgain+" to be asked again")
 	}
-	return recordJoin(ctx, out, d, dirs, change, pin)
+	return recordJoin(ctx, out, d, dirs, change, pin, awaiting)
+}
+
+// errTailnetUnread is why a machine that awaits its Windows script asks no machine of the tailnet.
+var errTailnetUnread = errors.New("this machine reads the tailnet only once its Windows script has run")
+
+// awaitingText is what the join's question says on a machine that awaits its Windows script.
+const awaitingText = "The role takes effect once the setup scripts this join names have run.\n"
+
+// awaitsWindowsScript reports whether this machine reads the tailnet only once its Windows script has run.
+// That is a WSL distribution with no tailscale of its own, outside own-user mode, that no such script feeds yet.
+// ownUser says the join sets own-user mode.
+// In a session with no distribution name, which the script needs, it returns the refusal.
+func awaitsWindowsScript(d deps, dirs peerengine.Dirs, record peerengine.Record, ownUser bool) (bool, error) {
+	distro, inWSL := d.wsl()
+	if !inWSL || d.ownTailscale() || record.Mode == peerengine.ModeOwnUser || ownUser {
+		return false, nil
+	}
+	setup, err := peerengine.ReadSetupRecords(dirs)
+	if err != nil {
+		return false, err
+	}
+	if setup.FeedsStatus() {
+		return false, nil
+	}
+	if distro == "" {
+		return false, errUnnamedDistro
+	}
+	return true, nil
 }
 
 // namedFound returns, from found, the machines the lists of change name that no linked machine of record is called.
@@ -338,14 +371,16 @@ func slackMachines() ([]string, error) {
 	return slices.Sorted(maps.Keys(peers.Machines)), nil
 }
 
-// runJoinAwaitingWindows writes the Windows script a WSL distribution needs before it can join, and starts nothing.
+// runJoinNamingUnread writes the Windows script of a machine whose join names a machine it cannot read yet.
+// It records and starts nothing, since the name binds to a key only once that machine answers.
 // farm asks for the script of a farm. It returns the exit code.
-func runJoinAwaitingWindows(ctx context.Context, out io.Writer, d deps, dirs peerengine.Dirs, farm bool) int {
+func runJoinNamingUnread(ctx context.Context, out io.Writer, d deps, dirs peerengine.Dirs, farm bool) int {
 	fields, err := readyMachine(ctx, d, dirs, readying{windowsFarm: farm, scriptsOnly: true})
 	if err != nil {
 		return outputErrWith(out, "join", err.Error(), fields)
 	}
-	fields["next"] = fmt.Sprintf("%s; this machine has no role yet: after that step, %s", fields["next"], joinAgain)
+	fields["next"] = fmt.Sprintf("%s; this join is not recorded, since it names a machine that is not linked and %v: after that step, %s",
+		fields["next"], errTailnetUnread, joinAgain)
 	return output.Ok(out, map[string]any{peerEnvelopeKey: fields})
 }
 
@@ -364,6 +399,8 @@ type sshJoin struct {
 	roundErr error
 	// trusting says this machine trusts a release key.
 	trusting bool
+	// awaiting says this machine awaits its Windows script.
+	awaiting bool
 }
 
 // sshPlan is what a join over SSH records once the operator said yes.
@@ -419,6 +456,10 @@ func planSSHJoin(d deps, join sshJoin, far peerengine.Offer) (sshPlan, string, e
 	all := append(others, peerservice.Found{Machine: far.Machine, PublicKey: far.PublicKey, ReleaseKey: far.ReleaseKey})
 	named, err := namedFound(join.record, all, join.change)
 	if err != nil {
+		if join.awaiting {
+			err = fmt.Errorf("the lists name a machine other than %s that is not linked, and %w; "+
+				"way forward: leave it out, and name it in a join once it is linked", far.Machine, errTailnetUnread)
+		}
 		return sshPlan{}, "", err
 	}
 	plan := sshPlan{base: join.change}
@@ -463,6 +504,9 @@ func planSSHJoin(d deps, join sshJoin, far peerengine.Offer) (sshPlan, string, e
 	}
 	if far.ReleaseKey == "" && (join.trusting || plan.pin.key != "") {
 		text += far.Machine + " trusts no release key, so it pins the one this machine trusts.\n"
+	}
+	if join.awaiting {
+		text += awaitingText
 	}
 	return plan, text + rekey + slackText(d, after, all), nil
 }
@@ -541,12 +585,15 @@ func recordSSHJoin(ctx context.Context, out io.Writer, d deps, join sshJoin, pla
 	if err != nil {
 		return failed(err)
 	}
-	return finishJoin(ctx, out, d, join.dirs, record, joined.Dropped)
+	return finishJoin(ctx, out, d, join.dirs, record, joined.Dropped, join.awaiting)
 }
 
 // recordJoin records the join of change and pins the key of pin.
 // It then readies the machine, restarts a running peer service and returns the exit code.
-func recordJoin(ctx context.Context, out io.Writer, d deps, dirs peerengine.Dirs, change peerengine.JoinRequest, pin releasePin) int {
+// On a machine that awaits its Windows script, as awaiting says, it starts and restarts nothing.
+func recordJoin(
+	ctx context.Context, out io.Writer, d deps, dirs peerengine.Dirs, change peerengine.JoinRequest, pin releasePin, awaiting bool,
+) int {
 	joined, err := peerengine.Join(dirs, change)
 	if err != nil {
 		return outputErr(out, "join", err.Error())
@@ -558,23 +605,40 @@ func recordJoin(ctx context.Context, out io.Writer, d deps, dirs peerengine.Dirs
 				"; way forward: fix what it names, then "+joinAgain)
 		}
 	}
-	return finishJoin(ctx, out, d, dirs, joined.Record, joined.Dropped)
+	return finishJoin(ctx, out, d, dirs, joined.Record, joined.Dropped, awaiting)
 }
 
 // finishJoin readies the machine of a recorded join, restarts a running peer service and returns the exit code.
 // record is the record the join left, and dropped the peers it removed.
-func finishJoin(ctx context.Context, out io.Writer, d deps, dirs peerengine.Dirs, record peerengine.Record, dropped []string) int {
+// On a machine that awaits its Windows script, as awaiting says, it writes the scripts and starts and restarts nothing.
+func finishJoin(
+	ctx context.Context, out io.Writer, d deps, dirs peerengine.Dirs, record peerengine.Record, dropped []string, awaiting bool,
+) int {
 	repair := "; way forward: fix what it names, then " + joinAgain
-	fields, err := readyMachine(ctx, d, dirs, readying{})
+	fields, err := readyMachine(ctx, d, dirs, readying{scriptsOnly: awaiting})
 	if err != nil {
 		return outputErrWith(out, "join", "the join is recorded, and readying this machine failed: "+err.Error()+repair, fields)
 	}
-	restarted, err := restartPeerService(ctx, d, dirs)
-	if err != nil {
-		return outputErrWith(out, "join", "the join is recorded, and the peer service did not restart: "+err.Error()+repair, fields)
-	}
-	if restarted != "" {
-		fields["restart"] = restarted
+	if awaiting {
+		fields["next"] = fmt.Sprintf("%s; the role is recorded and takes effect once that is done: "+
+			"the Windows script starts the peer service and names any step that is left", fields["next"])
+		_, trusting, err := lymrelease.Trusted(dirs.Release)
+		if err != nil {
+			return outputErrWith(out, "join",
+				"the join is recorded, and reading the release key this machine trusts failed: "+err.Error()+repair, fields)
+		}
+		if !trusting {
+			fields["next"] = fmt.Sprintf("%s; this machine trusts no release key yet, "+
+				"and `lym machine release trust <machine> <public-key>` pins one", fields["next"])
+		}
+	} else {
+		restarted, err := restartPeerService(ctx, d, dirs)
+		if err != nil {
+			return outputErrWith(out, "join", "the join is recorded, and the peer service did not restart: "+err.Error()+repair, fields)
+		}
+		if restarted != "" {
+			fields["restart"] = restarted
+		}
 	}
 	fields["role"] = roleText(record)
 	fields["slots"] = record.Slots

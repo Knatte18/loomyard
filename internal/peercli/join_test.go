@@ -566,49 +566,79 @@ func TestPeerJoin(t *testing.T) {
 				wantOwnKeys(t, "a rename to "+step.name, neve, septim)
 			}
 		}},
-		{"a WSL distribution gets the feed script and no role until a script of that revision ran", false, func(t *testing.T, neve *harness) {
-			neve.d.wsl = func() (string, bool) { return "Ubuntu-24.04", true }
-			// record writes the setup record a Windows script of revision leaves.
-			record := func(revision int) {
-				if err := os.MkdirAll(neve.dirs.SetupRecordDir, 0o755); err != nil {
-					t.Fatal(err)
+		{"one join in WSL records the role at once, and the setup scripts bring it into effect", false, func(t *testing.T, _ *harness) {
+			const distro = "Ubuntu-24.04"
+			for _, tt := range []struct {
+				args []string
+				farm bool
+				mode peerengine.Mode
+			}{
+				{[]string{"--send"}, false, ""},
+				{[]string{"--farm-for", "all"}, true, peerengine.ModeFarmUser},
+			} {
+				neve := newUnjoinedHarness(t, "neve", false)
+				neve.d.wsl = func() (string, bool) { return distro, true }
+				// ranWindows writes the setup record a Windows script of revision leaves.
+				ranWindows := func(revision int) {
+					if err := os.MkdirAll(neve.dirs.SetupRecordDir, 0o755); err != nil {
+						t.Fatal(err)
+					}
+					content := fmt.Sprintf(`{"revision":%d,"port":"2222","farm":%t}`, revision, tt.farm)
+					path := filepath.Join(neve.dirs.SetupRecordDir, netdirs.WindowsSetupRecordName)
+					if err := os.WriteFile(path, []byte(content), 0o644); err != nil {
+						t.Fatal(err)
+					}
 				}
-				content := fmt.Sprintf(`{"revision":%d,"port":"2222"}`, revision)
-				path := filepath.Join(neve.dirs.SetupRecordDir, netdirs.WindowsSetupRecordName)
-				if err := os.WriteFile(path, []byte(content), 0o644); err != nil {
-					t.Fatal(err)
+				// windowNames fails the test unless the farm window names a missing step that holds want.
+				windowNames := func(want string) {
+					t.Helper()
+					if step, err := peerengine.MissingFarmStep(neve.dirs, neve.d.farmUser(), distro); err != nil || !strings.Contains(step, want) {
+						t.Errorf("join %v: the farm window's missing step = %q, %v; want it to name %q", tt.args, step, err, want)
+					}
 				}
-			}
-			// stopped fails the test unless a join with --send writes the script and records, asks and starts nothing.
-			stopped := func(step string) {
-				code, got := neve.join(t, "--send")
-				if code != 0 || len(got.Peer.RootSteps) != 1 || !strings.HasPrefix(got.Peer.RootSteps[0], "Windows script") ||
-					!strings.Contains(got.Peer.Next, "lym peer join") {
-					t.Fatalf("%s: join = exit %d, %+v; want the Windows script and to join again", step, code, got)
-				}
-				if record := neve.record(t); record.Joined || record.Send || len(neve.asked) != 0 || len(neve.systemd.Calls) != 0 {
-					t.Errorf("%s: record = %+v, questions %q, calls %q; want no role, question or start",
-						step, record, neve.asked, neve.systemd.Calls)
-				}
-			}
+				windowNames("`lym peer join --farm-for all`")
 
-			stopped("a new machine")
-			script, err := os.ReadFile(neve.dirs.WindowsSetupScriptPath())
-			if err != nil || !strings.Contains(string(script), peerengine.TailnetFeedTask) || strings.Contains(string(script), "useradd") {
-				t.Errorf("the Windows script = %q, %v; want the feed's alone", script, err)
-			}
-			record(peerengine.WindowsSetupRevision - 1)
-			stopped("a script of an earlier revision")
+				// A name binds to the key its machine answers with, so it waits until this machine reads the tailnet.
+				code, got := neve.join(t, "--trust-orch", "septim")
+				if code != 0 || !strings.Contains(got.Peer.Next, "lym peer join") || neve.record(t).Joined || len(neve.asked) != 0 {
+					t.Errorf("join of an unread name = exit %d, %+v, questions %q; want no join and to join again", code, got, neve.asked)
+				}
 
-			record(peerengine.WindowsSetupRevision)
-			code, got := neve.join(t, "--send")
+				// The script of an earlier revision feeds no tailnet status.
+				ranWindows(peerengine.WindowsSetupRevision - 1)
+				code, got = neve.join(t, tt.args...)
 
-			joined := neve.record(t)
-			if code != 0 || !joined.Joined || !joined.Send || joined.Mode != "" {
-				t.Fatalf("join once the script ran = exit %d, error %q, record %+v; want a sender with no mode", code, got.Error, joined)
-			}
-			if starts := neve.callsHolding("--user start", netdirs.PeerServiceUnitName); len(starts) != 1 {
-				t.Errorf("peer service starts = %q; want one", starts)
+				joined := neve.record(t)
+				if code != 0 || len(neve.asked) != 1 || !joined.Joined || joined.Send == tt.farm || joined.FarmAll != tt.farm {
+					t.Fatalf("join %v = exit %d, error %q, questions %q, record %+v; want the role on one yes",
+						tt.args, code, got.Error, neve.asked, joined)
+				}
+				if len(got.Peer.RootSteps) != 1 || !strings.HasPrefix(got.Peer.RootSteps[0], "Windows script") ||
+					strings.Contains(got.Peer.Next, "lym peer join") || len(neve.systemd.Calls) != 0 {
+					t.Errorf("join %v = %+v, calls %q; want the Windows script alone, no second join and no start",
+						tt.args, got.Peer, neve.systemd.Calls)
+				}
+				script, err := os.ReadFile(neve.dirs.WindowsSetupScriptPath())
+				if err != nil || strings.Contains(string(script), "useradd") != tt.farm {
+					t.Errorf("join %v: the Windows script = %q, %v; want a farm's script = %v", tt.args, script, err, tt.farm)
+				}
+				if tt.farm {
+					windowNames("Windows script")
+				}
+
+				// The Windows script makes the farm user, and ends with the start step.
+				ranWindows(peerengine.WindowsSetupRevision)
+				neve.d.farmUser = func() bool { return tt.farm }
+				if code, got := neve.start(t); code != 0 || neve.record(t).Mode != tt.mode {
+					t.Errorf("join %v: start once the script ran = exit %d, error %q, mode %q; want 0 and mode %q",
+						tt.args, code, got.Error, neve.record(t).Mode, tt.mode)
+				}
+				if starts := neve.callsHolding("--user start", netdirs.PeerServiceUnitName); len(starts) != 1 {
+					t.Errorf("join %v: peer service starts = %q; want one", tt.args, starts)
+				}
+				if tt.farm {
+					windowNames("peer setup script")
+				}
 			}
 		}},
 	}

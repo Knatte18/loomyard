@@ -305,7 +305,7 @@ Records paths are computed on demand from geometry and do not require a registry
 github.com/Knatte18/loomyard/
 ├── cmd/lym/
 │   ├── main.go                   entrypoint: routes the <module> argument to a module
-│   └── farm.go                   hands lym's facts to the farm server's modes, which run ahead of the root, and serves `lym farm watch`, the terminal view of whether that machine's farm runs, which peers are connected and what it runs for them
+│   └── farm.go                   hands lym's facts to the farm server's modes, which run ahead of the root, and serves `lym farm watch`, the terminal view of whether that machine's farm runs, which peers are connected and what it runs for them, or the setup step it lacks while the farm does not run
 ├── lymnet/                       the network module, `lymnet`, a Go module of its own that the root module requires: what machines that work together need, with the farm as its first consumer, standing apart from the CLI's own packages
 │   ├── farmcaller/               the calling machine's half of provisioning a gate farm: its toolchains, the dependencies and lock files of a worktree, and the channel that sends a farm what a hub's runs need
 │   ├── farmlisten/               the caller's farm listener: the farm it holds for each peer, the unix socket the machine's peer service hands it farm connections on, the unix socket it relays gate calls' runs over with that socket's lease client, its state record and its lock

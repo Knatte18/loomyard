@@ -199,7 +199,7 @@ func newTrio(t *testing.T, relays bool) *trio {
 	return m
 }
 
-// start runs the three services and returns once alpha and gamma are each linked with beta.
+// start runs the three services and returns once alpha, beta and gamma each hold their links through beta's side.
 // With overSSH the machines have no tailnet, and alpha and gamma each hold a login to beta.
 func (m *trio) start(t *testing.T, overSSH bool) {
 	t.Helper()
@@ -234,10 +234,16 @@ func (m *trio) start(t *testing.T, overSSH bool) {
 	beta := service(m.beta, "beta", "127.0.0.3", betaStatus, m.betaAfter)
 	beta.Facts = m.betaFacts
 	peerservice.OnRelayedPiece(beta, m.tap.piece)
+	rounds := watchRounds(beta)
 	m.stopBeta = run(t, beta)
 	// Beta asks for its first timer once it listens, so the others start only then.
 	waiting := m.betaAfter.next(t)
 	m.betaAfter.requests <- waiting
+	// A late dial of beta's first round opens a second connection, which can replace a link at any later point.
+	// Over SSH alone beta has nothing to dial.
+	if !overSSH {
+		farmkit.OutcomeOf(t, rounds)
+	}
 
 	alpha := service(m.alpha, "alpha", "127.0.0.2", m.alphaStatus, m.alphaAfter)
 	alpha.Facts = hubsOf{{
@@ -251,6 +257,9 @@ func (m *trio) start(t *testing.T, overSSH bool) {
 	run(t, gamma)
 	awaitLinked(t, "alpha reaches beta", m.alpha, "beta", true)
 	awaitLinked(t, "gamma reaches beta", m.gamma, "beta", true)
+	// A side records a link on its own, and a timer beta gets before it holds one sends nothing over that link.
+	awaitLinked(t, "beta holds alpha's link", m.beta, "alpha", true)
+	awaitLinked(t, "beta holds gamma's link", m.beta, "gamma", true)
 }
 
 // settle has beta name one more hub to both others and returns once each recorded it.

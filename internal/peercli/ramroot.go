@@ -23,7 +23,7 @@ const (
 // A changed size adds a note naming the root steps the machine then lacks.
 // It refuses a size under the least RAM root size and one that is no whole number.
 // It also refuses one above the memory the run slots and the machine's own processes leave, though never the least size.
-// That upper bound does not hold on a WSL machine outside own-user mode, whose Windows script raises WSL's memory.
+// That upper bound does not hold on a WSL machine outside own-user mode, whose Windows script may raise WSL's memory.
 func runRAMRoot(out io.Writer, d deps, size string) int {
 	dirs, err := d.dirs()
 	if err != nil {

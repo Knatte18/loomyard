@@ -71,7 +71,7 @@ func runList(out io.Writer, d deps) int {
 	}
 	if _, inWSL := d.wsl(); inWSL && record.Joined && !d.ownTailscale() {
 		if _, err := tailnet.ReadFeed(dirs.TailnetFeedPath(), time.Now()); err != nil {
-			result["status_feed"] = err.Error() + "; " + peerservice.FeedWayForward(record.Mode == peerengine.ModeOwnUser)
+			result["status_feed"] = err.Error() + "; " + feedWayForward(dirs, record.Mode)
 		}
 	}
 	meetings, err := peerservice.ReadMeetings(dirs)
@@ -194,6 +194,17 @@ func addFarmReleases(result map[string]any, d deps, dirs peerengine.Dirs) {
 	if len(refusals) > 0 {
 		result["farm_releases_refused"] = refusals
 	}
+}
+
+// feedWayForward returns how this distribution, which serves in mode, gets its missing tailnet status.
+// While no script feeds a distribution outside own-user mode, that is the step that writes the script.
+func feedWayForward(dirs peerengine.Dirs, mode peerengine.Mode) string {
+	if mode != peerengine.ModeOwnUser {
+		if setup, err := peerengine.ReadSetupRecords(dirs); err == nil && !setup.FeedsStatus() {
+			return startWayForward
+		}
+	}
+	return peerservice.FeedWayForward(mode == peerengine.ModeOwnUser)
 }
 
 // causeText returns why no link stands with peer, with the way forward where the operator has one.

@@ -125,7 +125,7 @@ const windowsSetupScript = farmScriptIntroduction + scriptElevation + farmPrepar
 	farmHostSteps + farmRecordStep + farmScriptEnding
 
 // windowsFeedScript is the Windows batch script of a WSL distribution that is no farm.
-// It hands the distribution the host's tailnet status and points the discovery port at it, and does nothing else.
+// It hands the distribution the host's tailnet status, points the discovery port at it and runs the start step there.
 const windowsFeedScript = feedScriptIntroduction + scriptElevation + logonTaskSteps + feedTaskStep +
 	feedRecordStep + feedScriptEnding
 
@@ -157,11 +157,11 @@ set failed=
 // farmPreparationSteps sets up WSL and the farm user and removes what earlier setups left.
 const farmPreparationSteps = `
 rem Keep the WSL VM up when no console holds it, under NAT networking, with no swap and with memory for the farm.
-rem    WSL is given the host's memory less {windowsreservemb} MB for Windows, and never under the {wslgb} GB the farm needs:
+rem    The farm would like the host's memory less {windowsreservemb} MB for Windows, and never under the {wslgb} GB it needs:
 rem    a RAM root of {rootmb} MB or more beside the test processes of {slots} run slots.
-rem    A memory setting under that target is raised to it, a missing one counting as WSL's default of half the host's.
-rem    A larger setting stays, and so does one whose value cannot be read, which the script names.
-powershell -NoProfile -ExecutionPolicy Bypass -Command "$ErrorActionPreference='Stop'; $nl=[Environment]::NewLine; $f=Join-Path $env:USERPROFILE '.wslconfig'; $t=''; if (Test-Path $f) { $t=[string](Get-Content $f -Raw) }; $added=@(); $hostmb=[int64]((Get-CimInstance Win32_ComputerSystem).TotalPhysicalMemory/1MB); $gb=[Math]::Max([int64]{wslgb},[int64][Math]::Floor(($hostmb-{windowsreservemb})/1024)); $re='(?mi)^[ \t]*memory[ \t]*=[ \t]*(\d+)[ \t]*(GB|MB)[ \t]*\r?$\n?'; $m=[regex]::Match($t,$re); $line=[regex]::Match($t,'(?mi)^[ \t]*memory[ \t]*=(.*?)\r?$'); $have=[int64]($hostmb/2); if ($m.Success) { $have=[int64]$m.Groups[1].Value; if ($m.Groups[2].Value -eq 'GB') { $have*=1024 } }; $keys=@('networkingMode=nat','vmIdleTimeout=-1','swap=0'); if ($line.Success -and -not $m.Success) { Write-Host ('Left the memory setting of .wslconfig as it is, since its value ' + $line.Groups[1].Value.Trim() + ' cannot be read; the farm needs memory=' + $gb + 'GB') } elseif ($have -lt $gb*1024) { $t=$t -replace $re,''; $keys+=('memory='+$gb+'GB') }; foreach ($kv in $keys) { $k=$kv.Split('=')[0];if ($t -notmatch ('(?m)^\s*'+$k+'\s*=')) { if ($t -notmatch '\[wsl2\]') { $t=$t.TrimEnd()+$nl+'[wsl2]'+$nl }; $t=$t -replace '\[wsl2\]',('[wsl2]'+$nl+$kv); $added+=$kv } }; if ($added) { Set-Content -Path $f -Value $t; Write-Host ('Set '+($added -join ', ')+' in .wslconfig; restarting WSL'); wsl --shutdown }"
+rem    With no memory setting WSL has half the host's memory, and the script sets the target when that is less.
+rem    A memory setting that is there stays, and the script names the target beside one that is less or cannot be read.
+powershell -NoProfile -ExecutionPolicy Bypass -Command "$ErrorActionPreference='Stop'; $nl=[Environment]::NewLine; $f=Join-Path $env:USERPROFILE '.wslconfig'; $t=''; if (Test-Path $f) { $t=[string](Get-Content $f -Raw) }; $added=@(); $hostmb=[int64]((Get-CimInstance Win32_ComputerSystem).TotalPhysicalMemory/1MB); $gb=[Math]::Max([int64]{wslgb},[int64][Math]::Floor(($hostmb-{windowsreservemb})/1024)); $line=[regex]::Match($t,'(?mi)^[ \t]*memory[ \t]*=(.*?)\r?$'); $set=$line.Groups[1].Value.Trim(); $m=[regex]::Match($set,'(?i)^(\d+)[ \t]*(GB|MB)$'); $have=[int64]($hostmb/2); if ($m.Success) { $have=[int64]$m.Groups[1].Value; if ($m.Groups[2].Value -eq 'GB') { $have*=1024 } }; $keys=@('networkingMode=nat','vmIdleTimeout=-1','swap=0'); if ($line.Success) { if (-not $m.Success -or $have -lt $gb*1024) { Write-Host ('Kept memory=' + $set + ' of .wslconfig; the farm would like memory=' + $gb + 'GB') } } elseif ($have -lt $gb*1024) { $keys+=('memory='+$gb+'GB') }; foreach ($kv in $keys) { $k=$kv.Split('=')[0];if ($t -notmatch ('(?m)^\s*'+$k+'\s*=')) { if ($t -notmatch '\[wsl2\]') { $t=$t.TrimEnd()+$nl+'[wsl2]'+$nl }; $t=$t -replace '\[wsl2\]',('[wsl2]'+$nl+$kv); $added+=$kv } }; if ($added) { Set-Content -Path $f -Value $t; Write-Host ('Set '+($added -join ', ')+' in .wslconfig; restarting WSL'); wsl --shutdown }"
 if %errorlevel% neq 0 set failed=1
 
 rem Let systemd start sshd, and keep Windows drives and Windows programs out of the distribution.
@@ -242,10 +242,12 @@ rem Take up the farm user this script made, as the operator's user, and print th
 wsl.exe -d {distro} -u {user} -e "{lym}" peer start & pause
 `
 
-// feedScriptEnding says how the script of a distribution that is no farm went.
+// feedScriptEnding says how the script of a distribution that is no farm went and starts the peer service.
 const feedScriptEnding = `
-if defined failed (echo Setup failed; see the messages above.) else (echo Ready: WSL gets the tailnet status each minute. Run lym peer join in WSL again if it has not joined.)
-pause
+if defined failed (echo Setup failed; see the messages above.) else (echo Ready: WSL gets the tailnet status each minute.)
+
+rem Start the peer service of a distribution that has joined, as the operator's user.
+wsl.exe -d {distro} -u {user} -e "{lym}" peer start & pause
 `
 
 // checkWindowsSteps refuses a call whose WSL fields no Windows script line can carry.
@@ -298,7 +300,7 @@ func renderWindowsSetupScript(dirs Dirs, steps RootSteps) string {
 	earlierWindows := "-d " + steps.Distro + " -u " + steps.User + " -e " + earlierHoldCommand +
 		"|-d " + steps.Distro + " -u " + netdirs.FarmUserName + " -e " + earlierWatch
 	// The script sizes a RAM root that follows WSL's memory itself, after step 1 may have changed that memory.
-	// Step 1 gives WSL the host's memory less Windows' reserve, and never under what the least such root needs.
+	// Where no memory is set, step 1 gives WSL the host's less Windows' reserve, never under what the least such root needs.
 	override := "the memory WSL has, less what the test processes and the distribution's own processes take"
 	if steps.RAMRootMB > 0 {
 		override = strconv.FormatInt(steps.RAMRootMB, 10) + " MB, as the operator set it"

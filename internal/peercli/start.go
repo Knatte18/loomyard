@@ -31,6 +31,11 @@ const (
 	startAgainWayForward = "way forward: run `lym peer start` again from a login shell of the operator's user"
 )
 
+// errUnnamedDistro refuses a verb that writes the Windows script in a session that does not name its distribution.
+var errUnnamedDistro = errors.New("this machine runs in WSL, but this session sets no " + desktoplauncher.WSLDistroEnv +
+	", which the Windows script and its path need; way forward: run it from the distribution's own terminal " +
+	"or through `wsl.exe -d <distro>`, each of which sets it")
+
 // wslDistro reports whether this process runs in a WSL distribution, with the distribution's name.
 // The name is empty in a login that sets no WSL_DISTRO_NAME, as an sshd login does.
 // Such a login is told by the interop file, or by the kernel's release on a distribution with interop off.
@@ -68,7 +73,11 @@ func lackingRootSteps(d deps, dirs peerengine.Dirs, record peerengine.Record, fa
 	if farmUserPending && record.Mode == "" && d.farmUser() {
 		record.Mode = peerengine.ModeFarmUser
 	}
-	distro, _ := d.wsl()
+	distro, inWSL := d.wsl()
+	if inWSL && distro == "" {
+		// An sshd login sets no name, and the steps only print the script's path, so a placeholder stands for it.
+		distro = "<distro>"
+	}
 	return peerengine.LackingRootSteps(dirs, record, distro)
 }
 
@@ -137,9 +146,7 @@ func readyMachine(ctx context.Context, d deps, dirs peerengine.Dirs, ready ready
 			return nil, err
 		}
 		if record.Mode != peerengine.ModeOwnUser {
-			return nil, errors.New("this machine runs in WSL, but this session sets no " + desktoplauncher.WSLDistroEnv +
-				", which the Windows script and its path need; way forward: run it from the distribution's own terminal " +
-				"or through `wsl.exe -d <distro>`, each of which sets it")
+			return nil, errUnnamedDistro
 		}
 	}
 	operator, err := d.operator()

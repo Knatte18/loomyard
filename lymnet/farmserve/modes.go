@@ -196,6 +196,7 @@ func ModeArgs(args []string) ([]string, bool) {
 //
 // `lym farm watch` shows in a terminal whether this machine's farm server runs and which peers are connected to it.
 // It also shows what that server runs for them, one row per run.
+// While the farm does not run it also names the setup step this machine lacks.
 // It reads the server's status record, in either serving mode, and runs until SIGINT or SIGTERM, when it exits 0.
 // It redraws at most once a second, and less often while nothing runs.
 // Its `-window` flag is for the window that holds WSL up: the first line then also says that closing it stops the farm.

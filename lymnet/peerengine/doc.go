@@ -99,16 +99,19 @@
 // It registers the task TailnetFeedTask, which hands the distribution the host's tailnet status each minute.
 // The task goes through the farm mode TailnetFeedMode, into the file TailnetFeedPath names.
 // It registers the logon task too, which points the discovery port at WSL.
+// It ends by running the start step in the distribution, which starts the peer service of a machine that has joined.
 // Without RootSteps.Farm it does nothing more.
 // For a farm it also creates the farm user and its directories, and installs no package.
-// It raises WSL's memory to the Windows host's memory less a reserve for Windows.
+// Where the operator set no memory for WSL, it raises that to the Windows host's memory less a reserve for Windows.
 // That target is never under what the least RAM root, or the one the operator set, needs beside the slots.
+// A memory the operator set stays, and the script names the target beside a smaller one.
 // It sizes the RAM root from WSL's memory as it runs, writes its line in /etc/fstab and mounts it again at that size.
 // Its logon task then also opens the farm window and points the SSH port at WSL.
-// It ends by taking up the farm user.
+// Its start step then takes up the farm user.
 // The farm window runs a script of its own, which WriteRootSteps writes beside a farm's Windows script.
 // That script holds WSL up for as long as the window is open, and draws the farm's state in it with the operator's lym.
 // A failure to draw the state is tried again and never ends the hold.
+// MissingFarmStep words the step a machine whose farm does not run lacks: the join, the farm role or a root step.
 // A script's last step writes its setup record under netdirs.FarmSetupRecordDir.
 // The peer setup record holds the script's revision and the SSH port it set.
 // It also holds the release key the script wrote into the farm user's login.

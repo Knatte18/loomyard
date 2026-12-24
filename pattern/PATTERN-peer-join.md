@@ -92,12 +92,16 @@ and by `TestLearningAPeerFollowsItsProvenKey` in `lymnet/peerengine`.
 Rule: Opting a machine in: only the operator's `lym peer join` at a terminal; no strand joins, and no exchange opts a machine in or widens its role. (test)
 
 - A join takes one yes at a terminal and refuses with none.
+- That yes records the role also on a WSL machine whose setup scripts have not run; they bring it into effect with no second join.
+  A name that such a machine cannot bind to a key yet is never recorded for a later exchange to fill.
 - The verb refuses a strand.
 - A run needs `--farm-for` on the farm and `--send` on the sender.
 - A change of the pool of run slots alone goes through `lym peer slots`, which changes no key and no hub.
   It takes the yes at a terminal, or `--yes` in its place, and refuses a strand, `--yes` or not.
 - Before its question a join asks the machines of the tailnet who they are.
   The answering side records nothing but the key it made for the asker's name.
+  A join on a WSL machine that reads the tailnet only once its Windows script has run asks no one,
+  so it pins only a release key that a machine it links over SSH names.
 - A machine a join's flag names that was only asked takes an entry that is not proven,
   bound to the key and node it answered with, under the blocks and the cap of a learned one.
 

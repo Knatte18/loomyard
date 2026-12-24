@@ -404,7 +404,7 @@ func FeedWayForward(ownUser bool) string {
 			"or installs tailscale in this distribution and runs `systemctl --user restart " + netdirs.PeerServiceUnitName + "`"
 	}
 	return "way forward: on the Windows host run `schtasks /run /tn \"" + peerengine.TailnetFeedTask + "\"`, " +
-		"and when that does not help, run the Windows script once more, which `lym peer start` writes"
+		"and when that task is missing or does not help, run the Windows script, which `lym peer start` writes"
 }
 
 // bind closes the listeners on addresses that are no longer wanted and listens on each wanted address that has none.

@@ -217,9 +217,9 @@ machine that runs tier runs, the farm server; on a machine that runs none it sto
 and disables the farm server's unit. The peer service starts the farm user's
 server. A release whose farm server failed to start is tried once more. It prints
 each root step the machine still lacks with its command. A WSL distribution with neither a farm user nor a recorded
-mode records no mode and starts nothing: it prints the Windows script as the
-missing root step. Run again, it changes nothing that holds, and it never changes
-a recorded mode or role. It runs under a strand.
+mode records no mode, and names the Windows script as a missing root step while
+that script has not run. Run again, it changes nothing that holds, and it never
+changes a recorded mode or role. It runs under a strand.
 
 Example:
   lym peer start --ssh-port 2222`,
@@ -327,12 +327,15 @@ name is shown, and the same yes pins it; with two different keys it pins none.
 A machine name also links that machine, which lym peer list shows as found on
 the local network. The join shows its host key for a yes and logs in there over
 SSH as this user, or as the one named before an @. --ssh does the same for any
-destination. The same yes records both machines, and releases, mail and tier
-runs then pass both ways over sessions this machine opens.
+destination. The same yes records both machines.
 
 The join shows the role, what it grants and what it drops, and asks for one yes
 at a terminal. It then does all lym peer start does and restarts a running peer
-service. The first join forgets the peers an earlier build recorded. It refuses
+service. While a WSL distribution still waits for its Windows script, its join asks
+no machine, records the role and starts nothing until the printed scripts run.
+A join that links no machine and names an unlinked one records nothing then; run
+it again after the script.
+The first join forgets the peers an earlier build recorded. It refuses
 with no terminal and in a process whose environment names a lym strand: run it
 from a shell outside any lym session.
 

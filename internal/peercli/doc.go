@@ -25,7 +25,7 @@
 // and each root step the machine still lacks with its command, or that there is nothing else to do.
 // A WSL distribution with neither a farm user nor a recorded mode records no mode.
 // Once joined it starts its processes as any machine does.
-// A farm's Windows script ends by running `start`, which refuses there until the distribution has joined.
+// The Windows script ends by running `start`, which refuses there until the distribution has joined.
 // Run again it changes nothing that holds, and it never changes a recorded mode or role.
 // It runs under a strand.
 // It also refuses in WSL when the session sets no distribution name, except on a machine in own-user mode.
@@ -49,7 +49,7 @@
 // `ram-root <MB>` records a size of the least size or more, and `ram-root auto` drops it.
 // It refuses a size above the memory the run slots and the machine's own processes leave.
 // The least size is never refused by that bound.
-// That upper bound does not hold on a WSL machine outside own-user mode, whose Windows script raises WSL's memory.
+// That upper bound does not hold on a WSL machine outside own-user mode, whose Windows script may raise WSL's memory.
 // That script fails instead at a set size above the memory WSL then has, the least size excepted.
 // After a change its `note` names the root steps the machine lacks, such as a Windows script whose RAM root differs.
 //
@@ -102,8 +102,10 @@
 // On the yes it records the join, does all `start` does and restarts a running peer service through its unit.
 // For a service outside its unit it names `pkill -f 'lym farm peer-service'` and `start`.
 // A WSL distribution with no tailscale of its own, which the `ownTailscale` seam answers, reads its host's status.
-// Outside own-user mode, a join there records no role until a Windows script that feeds that status has run.
-// Such a join writes the script, a farm's when `--farm-for` names anyone, and starts nothing.
+// Outside own-user mode it reads none until a Windows script that feeds that status has run.
+// A join before that asks no machine, records the role on the yes, writes the script and starts nothing.
+// The script then starts the peer service, so no second join is needed.
+// Only a list that names a machine not linked yet has the join record nothing and ask for the same join after the script.
 // An own-user one gets no script, and the join names `--ssh` as its way to link.
 // `list` says there when the feed is missing or stale, and how to get it back.
 //
@@ -115,6 +117,7 @@
 // The machine behind the destination counts as found, and the list flags bind to the entry the link leaves.
 // After the one yes the join sends what this machine says of itself, the far end records it and answers,
 // and the join records the far machine with the confirmed host key.
+// Releases, mail and tier runs then pass both ways over sessions this machine opens.
 // An answer of no records nothing on either side.
 //
 // `join <machine>` and `join <user>@<machine>` do the same for a machine found on the local network.
