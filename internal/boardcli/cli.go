@@ -122,14 +122,14 @@ func Command() *cobra.Command {
 		},
 		Long: `board manages the task-tracker board for the current lym worktree.
 
-The board is one store: every entry is a task, a note or a project (its kind) and carries labels. Only
-a task can be claimed and depend on other tasks; a note is an idea or observation. A project groups
+The board is one store: every entry is a task, a note, a project or an action (its kind). Only a task can be
+claimed; a note is an idea or observation; an action runs one configured script in the prime. A project groups
 entries: a task or note joins it through its "project" field, the project lists its members' plan
 order in "order", and its "beam" flag, set only by "lym beam create", makes it
 a long-lived pair that runs its members. "get" and "list" carry an entry's "parent_beam", the slug of
 the beam above it, "root" when the prime is its parent. A task carries at least
 one type label, a note exactly one, and every label must be configured in board.yaml. Every entry
-carries a handle the board assigns, T and a number for a task, P and a number for a project, a
+carries a handle the board assigns, T and a number for a task, P and a number for a project, A and a number for an action, a
 note's type letter and a number for a note, such as T4 or B2. The README renders tasks split into dependency layers and notes grouped by
 type, each table sorted by handle. Agents read and write the
 board through "lym board", never through the JSON files under ` + fabriclayout.BoltDirName + `.
@@ -635,7 +635,7 @@ func storeVerbs(board func() *boardengine.Board, checks entrySettingsChecks, rec
 	// upsert subcommand: create or update a single task.
 	var bodyFile, recordFile string
 	upsertCmd := &cobra.Command{
-		Use:         "upsert {slug, title?, brief?, body?, depends_on?, touches?, isolated?, status?, kind?, labels?, recipe?, priority?, short_name?, issues?, created?, revised?, run_settings?, profile?, account?, owner_machine?, project?, order?, lane?, beam?, front?, on_land?, discussed?, parked?, triage_skip?, motif_reason?, recur?, origin_branch?, review_pull_request?, why?}",
+		Use:         "upsert {slug, title?, brief?, body?, depends_on?, touches?, isolated?, status?, kind?, labels?, recipe?, priority?, short_name?, issues?, created?, revised?, run_settings?, profile?, account?, owner_machine?, project?, order?, lane?, beam?, front?, on_land?, discussed?, parked?, triage_skip?, motif_reason?, recur?, script?, origin_branch?, review_pull_request?, why?}",
 		Short:       "create or update a single task",
 		Annotations: map[string]string{clihelp.AudienceAnnotation: clihelp.AudienceOperator},
 		Long: `Create or update the task its slug names.
@@ -645,14 +645,12 @@ Required field:
   "slug"       string — unique task identifier
 
 Optional fields:
-  "title"      string — display title
-  "brief"      string — one-line summary
-  "body"       string — markdown body
+  "title", "brief", "body" string — title, one-line summary, markdown body
   "depends_on" array  — slugs waited on; <hub shortname>:<slug> for a hub in lym creel hubs
   "touches"    array  — paths the change touches; [] clears
   "isolated"   bool   — no dependencies by design
-  "status"     string — lifecycle status
-  "kind"       string — "task", "note" or "project", default "note"
+  "status"     string — its status
+  "kind"      string — "task", "note", "project" or "action", default "note"
   "labels"     array  — replaces the list; a task needs a type label, a note exactly one
   "recipe"    string — "darn", "tapestry", "hardener" or "motif"; default ` + boardKeyName("default_recipe") + `
   "priority"   string — a note's "high", "normal" or "low"; "normal" clears it
@@ -666,8 +664,9 @@ Optional fields:
   "project"    string — slug of its open project; "" leaves none
   "order"      array  — a project's member slugs, in order
   "lane"       string — a project's lane, "fast" to start its tasks first; "" clears
-  "parked", "triage_skip", "motif_reason" string — park, triage-skip and motif reasons; "" clears
+  "parked", "triage_skip", "motif_reason" string — each its reason; "" clears
   "recur"      string — a note's "daily", "weekly" or "monthly"; "" clears
+  "script"     string — an action's name in action.scripts
 
 Example:
   lym board upsert '{"slug":"my-task","title":"My Task","kind":"task","labels":["enhancement"]}'` + slugLimitNote(),
@@ -807,7 +806,7 @@ Example:
 		Long: `Set the lifecycle status of a task. A new task is "draft"; null releases it, leaving it with no status, and an empty string on a task gives "draft" again.
 Null on a project with no status also releases its draft member tasks in the same write, and the notice names them.
 Null on a project with a run status or done is refused, naming the release of each draft member.
-
+Null also releases a draft or failed action, and "draft" holds back a released one; no other status write on an action passes.
 Fields:
   "slug"   string      — task slug (one of slug, id or handle)
   "id"     integer     — numeric task ID (one of slug, id or handle)
@@ -1003,7 +1002,7 @@ A task's "owner_machine" is its effective owner, its beam's or root's; only a be
 With --text, print a "prime owner: <machine>" line ("none" when none is recorded),
 then the compact one-line-per-task listing (handle, kind, priority, age, time since last revision, slug, title, labels,
 "project <slug>" for an entry under a project, the account, "after <names>" of unmet dependencies (ten:T3 is another hub's),
-"q<n>" for a released task's place in its release queue, [status]) instead of JSON; errors stay JSON.
+"q<n>" for a released task's place in its release queue, [status], "script <name>" for an action) instead of JSON; errors stay JSON.
 A released task's "queue" is its 1-based place in its parent's release queue; "lym board queue" moves it.
 An entry's "pending" lists its dependencies not yet met, a note's included, and its "project" is the slug of its project, absent when it has none.
 Its "parked" is the reason of the park it stands under, its own or its project's, and "parked_by" the entry carrying that park; a --text row ends with either.
@@ -1206,9 +1205,9 @@ Example:
 	// That separates an intentional clear from a typo that would otherwise silently wipe the list.
 	setDepsCmd := &cobra.Command{
 		Use:         "set-deps {slug|id|handle, depends_on, why?}",
-		Short:       "replace a task's or note's depends_on list",
+		Short:       "replace an entry's depends_on list",
 		Annotations: map[string]string{clihelp.AudienceAnnotation: clihelp.AudienceOperator},
-		Long: `Replace the full depends_on list for a task or a note wholesale.
+		Long: `Replace the full depends_on list of an entry wholesale; an action takes no wait on an entry inside an open beam, and no change while it runs or once it is done.
 A note's depends_on names what it waits for on the board; promote keeps it. An entry that waits on a note waits until the note becomes a task and lands, or is removed; a note of type user also meets the wait once its status is done.
 An absent "depends_on" is an error; an explicit [] clears the list.
 The "notice" names siblings sharing a new depends_on and paths, or labels where touches are missing.

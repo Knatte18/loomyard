@@ -4,8 +4,8 @@
 //
 // # Entries
 //
-// Board holds one store, board.json, and every entry in it is a task, a note or a project, named by its kind.
-// Only a task is claimable, bar a project that is a beam, and a task or a note carries depends_on.
+// Board holds one store, board.json, and every entry in it is a task, a note, a project or an action, named by its kind.
+// Only a task is claimable, bar a project that is a beam, and every kind but a project carries depends_on.
 // A note is an idea or observation that is not yet work to run; Promote turns it into a task once the operator decides.
 // A note's depends_on says what it waits for: the board shows it as a task's, and the promoted task keeps it.
 // It never makes a sibling, since a note never runs.
@@ -17,9 +17,10 @@
 // Its member tasks inherit them, and a beam project carries none.
 // A write is refused when it gives a project another of those fields, another run_settings key or another recipe.
 // The refusal names the entry and the field to drop.
-// A task or a note may depend on any other entry: a task, a note or a project.
+// A task or a note may depend on any other entry: a task, a note, a project or an action.
 // Dependencies judges a dependency met once that entry is done:
-// a task or a beam when its status is done, and a plain project when its status is done or every landing member is done.
+// a task, an action or a beam when its status is done,
+// and a plain project when its status is done or every landing member is done.
 // A dependency on a note is met only once the note is promoted and lands, or is removed or pruned, whatever its status.
 // The exception is an operator step, a note of the user type, which closing it done meets.
 // A landing member is a task or project under the project; a note never lands and holds no project open.
@@ -80,9 +81,44 @@
 // The review_pull_request field names the pull request it is the head of, when there is one.
 // Only a task of the sampler recipe carries them, or a note until its promotion.
 //
+// # Actions
+//
+// An action runs one script of the hub's action config in the prime, once the entries it waits on have landed.
+// It has no run and lands no code, and it stands outside every project.
+// It carries a slug, title, brief, body, `script`, depends_on, a park and a status.
+// A write giving it another field is refused.
+// No write changes an entry's kind to or from action, and only an action carries a script.
+// Config.ActionScripts reads the configured scripts.
+// A write that sets the script to a name they lack is refused, listing the names they hold.
+// An action whose script has left the config still takes every other write.
+// Only the operator and an orch create, change or remove an action.
+//
+// Its status is one plain word, or empty once it is released: draft, running, failed or done.
+// A write by hand releases a draft or failed action, or makes a released one a draft again;
+// running, failed and done belong to the run of the script.
+// The release of a failed action is its retry.
+// A running action takes no status, no removal, no rename and no change of its script or depends_on.
+// A done one takes no change of those two fields.
+// The board's own strip of a removed slug and its rewrite of a renamed one pass both locks.
+// On a direct write, so does the move a raddle filing makes of a wait onto the filed parts.
+//
+// A script configured with `operator_release` leaves the release of its actions to the operator.
+// Every other session's release of one is refused.
+// The operator's release stamps the script's name on the action as `operator_release`,
+// and a release by any other session clears the stamp.
+// The operator's own change of the script moves the stamp to the new name.
+// Another session's change of the script or of depends_on on a stamped action clears the stamp and makes it a draft.
+// The board's own strips and rewrites of depends_on keep the stamp.
+// A payload naming the stamp is refused as an unknown field.
+//
+// A write that adds a wait on an entry inside an open beam is refused, naming the outermost open beam to wait on instead.
+// In the cycle check, an action that is not done also waits for every front task of the prime not done or abandoned.
+// The rules on scripts, writers, releases and added waits run only on a direct write;
+// the locks of a running and a done action hold in the replay too.
+//
 // # Labels
 //
-// Each entry carries labels, validated against the types and labels maps in board.yaml.
+// Each entry but an action carries labels, validated against the types and labels maps in board.yaml.
 // A note carries exactly one type label, and a task carries one or more.
 // The sketch type label (SketchType) is built in, since lym itself writes it.
 // So is the user type label (UserType), handle letter U, of an operator step: one step only the operator can take.
@@ -94,8 +130,8 @@
 // # Handles
 //
 // Every entry carries a handle, a letter and a number such as T4, B2 or E7, stored in board.json as the handle key.
-// The letter is T for a task, P for a project, and for a note the upper-cased first letter of its type label.
-// LoadConfig refuses type labels that do not begin with a letter, whose letter is T or P, or that share a first letter.
+// The letter is T for a task, P for a project, A for an action, and for a note the upper-cased first of its type label.
+// LoadConfig refuses type labels that do not begin with a letter, whose letter is T, P or A, or that share a first one.
 // The board alone assigns handles, and an upsert payload carrying one is refused.
 // An entry keeps its stored handle while it lives, and a removed entry's number is given out again.
 // A promote or a type change moves the entry to the lowest free number of its new letter.
@@ -199,9 +235,12 @@
 // It renders with the handle `P0`, and RootProjectBrief gives it as one listing row with the slug RootSubject.
 // Every write renders README.md, one board file per project, board-data.js and board.html.
 // Every project, open or done, renders to project-<slug>.md beside it, and the root to project-root.md.
+// The open actions stand in a section of README.md of their own, Actions, and in no project's file.
+// A row names the action's script, what it waits for, what waits for it and its status.
 // Neither README.md nor a project's file lists a done entry, a done project included.
 // An open project under a done one stands under the root in README.md.
 // board-data.js and board.html keep the done entries, under a Done section, until a prune removes them.
+// A done action stays under Actions there.
 // The split is rendering only: every entry stays in the one store, and handles stay numbered across the hub.
 // A render rewrites each board file in place, so an open VS Code markdown preview shows the new content.
 // The Account column of each entry table holds the account a running task runs on, from the render's BeamModes.Accounts.
@@ -269,6 +308,7 @@
 // A dependency on a running task counts, so a task waiting on a run is not Ready.
 // A dependency on a project that is not done weighs as one on its deepest open landing member.
 // An open project is in none of the task layers; ComputeLayers puts it in its own Project layer.
+// So is an open action, in the Action layer; a dependency on it weighs as one on a task that waits as the action does.
 // RenderOrder is the order of every section, and `lym board list` and `find` follow it.
 // A pipe in a cell is escaped and a line break becomes a space, so an entry is always one row.
 //
@@ -337,10 +377,10 @@
 //
 // # Draft
 //
-// Every new task is `draft` (StatusDraft), by one rule at the write critical section:
-// after the mutation, each entry of kind task whose status is empty (IsEmptyStatus) becomes `draft`.
-// An entry that was a task before the write keeps an empty status the write left untouched.
-// A task is released by a null status, through `lym board set-status`, an upsert or a merge's `set_status`.
+// Every new task and action is `draft` (StatusDraft), by one rule at the write critical section:
+// after the mutation, each entry of either kind whose status is empty (IsEmptyStatus) becomes `draft`.
+// An entry that was a task or an action before the write keeps an empty status the write left untouched.
+// A task or an action is released by a null status, through `lym board set-status`, an upsert or a merge's `set_status`.
 // Board.SetStatusReleasingProject, which `lym board set-status` alone calls, also releases a project's family:
 // each direct draft member task, validated as its own release, and one failing refuses the whole write.
 // No other write releases a member.
@@ -353,13 +393,13 @@
 //
 // # Park
 //
-// The parked field holds the operator's reason for parking an entry, a task, a note or a project; empty means none.
+// The parked field holds the operator's reason for parking an entry of any kind; empty means none.
 // Parks answers the park an entry stands under: its own, else that of its nearest parked project.
 // The operator, who writes with no strand name, parks an entry or lifts a park.
 // An orch thread does the same on the operator's word.
 // The write critical section refuses that write from every other session, such as a run's agent or a triage strand.
 // Removing a parked entry that is not done lifts its park.
-// It refuses every write that releases a task standing under a park, the operator's and an orch's too,
+// It refuses every write that releases a task or an action standing under a park, the operator's and an orch's too,
 // so a park an orch sets holds against the orch's own later releases.
 // The refusal names the park's reason and the upsert that lifts it.
 // A raddle filing therefore files a part under a park draft,
@@ -414,6 +454,7 @@
 // The write critical section stamps a task the write releases.
 // Such a task is one the write leaves with an empty status from draft, done or no task.
 // A task back at an empty status from a run status keeps its stamp.
+// The release of an action stamps it too, and an action takes no place in the queue.
 // MoveInQueue, behind `lym board queue`, rewrites stamps to move a task within its queue.
 // The task goes before or after another of that queue, or to an end;
 // it refuses every agent session but the orch's.

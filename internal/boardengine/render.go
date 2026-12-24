@@ -292,17 +292,6 @@ func countedHeading(level int, name string, count int) string {
 	return heading(level, fmt.Sprintf("%s (%d)", name, count))
 }
 
-// kindName is the capitalised display name of an entry kind.
-func kindName(kind string) string {
-	switch kind {
-	case KindTask:
-		return "Task"
-	case KindProject:
-		return "Project"
-	}
-	return "Note"
-}
-
 // typeHeading is the section heading of a note type label.
 // It is the label's entry in `typeHeadings` when it has one.
 // Otherwise it is the label capitalised with an s appended, and an empty label gives "s".
@@ -544,11 +533,13 @@ func (b boardView) projectFacts(project Task) string {
 // renderReadme builds README.md, the overview of every project.
 // Its header names the render time and the prime owner, and the Settings section follows it when the render has modes;
 // then comes the intro.
+// The open actions follow in a section of their own.
 // Each open project directly under the root gets a section, and the root's own section comes last.
 func (b boardView) renderReadme() string {
 	lines := []string{"# " + rootTitle, "", b.renderedLine(), "Prime owner: " + primeOwnerText(b.primeOwner) + ".", ""}
 	lines = append(lines, b.settingsSection()...)
 	lines = append(lines, boardIntro...)
+	lines = append(lines, b.actionsSection()...)
 	for _, child := range b.childProjects(rootProject) {
 		lines = append(lines, b.projectSection(child.Task, readmeSectionLevel)...)
 	}
@@ -578,8 +569,8 @@ func (b boardView) projectSection(project Task, level int) []string {
 func (b boardView) openMembers(project Task) int {
 	members := 0
 	for _, twl := range b.ordered {
-		// The root's projects stand beside it, not under it, so they are not its members.
-		member := twl.Project == project.Slug && (project.Slug != "" || twl.Kind != KindProject)
+		// The root's projects and the actions stand beside it, not under it, so they are not its members.
+		member := twl.Project == project.Slug && (project.Slug != "" || (twl.Kind != KindProject && twl.Kind != KindAction))
 		if member && !isDone(twl.Task) {
 			members++
 		}

@@ -322,6 +322,7 @@ github.com/Knatte18/loomyard/
 │   ├── spawn/                    the module's process starts, logged through a function lym hands in
 │   ├── sshdest/                  the parser of an SSH destination into its user, host and port
 │   └── tailnet/                  the reader of `tailscale status --json` and the pure decisions over its status: which peers discovery dials and answers
+├── internal/actionconfig/        the hub-wide `action.yaml` config: the scripts an action on the board may run, each with its command, its timeout and whether only the operator may release an action that names it, a leaf
 ├── internal/adoptcli/            the adopt CLI command (`lym adopt`, the takeover of beam projects or root, and the runs under them, from another machine)
 ├── internal/agentconfig/         the hub-wide `agents.yaml` config: the skills each role lym starts loads, and the effort of its Claude sessions and their subagents by role and model, a leaf
 ├── internal/agentname/           the sole former, parser and validator of agent names (`<shortname>:<slug>:<role>`), a stdlib-only leaf
@@ -540,7 +541,7 @@ and output that is no terminal, such as an agent's or a script's, always gets it
 User-facing modules each get one `lym <module>` namespace:
 
 - **board** — the task-tracker board, which is also the roadmap (`internal/boardcli` + `internal/boardengine`).
-  One `board.json` store holds every entry, and each entry is a task or a note with labels; only a task runs.
+  One `board.json` store holds every entry, and each entry is a task, a note, a project or an action; only a task has a run.
   `board.types` and `board.labels` are maps from label to description;
   `lym board labels` prints both in file order.
   `board.default_recipe` names the recipe a task with no recipe field runs, `darn` in the template.
@@ -584,6 +585,14 @@ User-facing modules each get one `lym <module>` namespace:
   A parked or done note files none, a period the dobby was down for gets none, and the triage leaves a recurring note out.
   Only the operator or an orch sets `recur`, reopens a done recurring note or changes what one files.
   Any session clears `recur`.
+  An action names one script of `action.scripts` in its `script` field and waits on other entries through `depends_on`.
+  It stands outside every project, in the README's, the hub view's and the board page's Actions section.
+  Only the operator and an orch write one, and it is released as a task is.
+  A released action waits: nothing starts its script yet, and it holds what depends on it until it is done.
+  Set `operator_release: true` on every script whose tracked code agents change
+  and that is not trusted with the operator's rights, since the script runs with them.
+  Only the operator then releases an action that names it, in the hub view or in a shell outside any lym session,
+  and a later change of its script or waits by another session makes it a draft again.
   The README renders tasks in sections by Running, Ready (waiting on nothing open) and dependency layer.
   The entries of one dependency layer can run in parallel.
   It then renders one section per note type label, Operator steps and then Sketches first,
@@ -2741,11 +2750,11 @@ and each of its rules that leaves a step to the operator names the table row by 
 | --- | --- | --- | --- | --- |
 | `cancel` | give a run up with `lym batten cancel` | operator | orch, reports | text: contracts/orchrole/orch-role.md |
 | `note-to-task` | carry a triage line's notes to tasks: start the triage agent, which bundles them into darn or motif tasks and skips notes with a reason, and mail the orch what it hands on, with the instruction that gives the orch that step; the orch bundles, promotes or skips a note this row covers only on such a mail; a `feature` note is the `feature-note` row's | operator | module | code |
-| `release-draft` | release a draft task the autonomy module offers or a triage line asks to release, when its body records no operator hold and it carries no `feature` label; a triage agent that takes the line releases the tasks it makes itself | operator | orch, reports | text: contracts/specs/board-policy-operator-word-spec.md |
+| `release-draft` | release a draft task the autonomy module offers or a triage line asks to release, when its body records no operator hold and it carries no `feature` label, or a draft action whose script does not leave the release to the operator; a triage agent that takes the line releases the tasks it makes itself | operator | orch, reports | text: contracts/specs/board-policy-operator-word-spec.md |
 | `queue-move` | move a task in the start queue | orch, reports | orch, reports | text: contracts/orchrole/orch-role.md |
 | `feature-note` | make a task of a `feature` note, by triage or by hand, or release a draft task labelled `feature` | operator | operator | text: contracts/specs/board-policy-tasks-spec.md |
 | `research-note` | promote a `research` note whose `depends_on` names no open entry to a task, and release that task | operator | orch, reports | text: contracts/specs/board-policy-tasks-spec.md |
-| `note-remove-merge` | remove a note, or merge notes into one entry | operator | orch, reports | text: contracts/specs/board-policy-operator-word-spec.md |
+| `note-remove-merge` | remove a note or an action, or merge notes into one entry | operator | orch, reports | text: contracts/specs/board-policy-operator-word-spec.md |
 | `tidy-remove-note` | remove a note the board-tidy agent reports as done by a landed task's commit, with a why naming the commit | operator | module | code |
 | `project-or-wide` | make a project, or set profile `wide` | operator | orch, reports | text: contracts/orchrole/orch-role.md |
 | `profile-or-project` | give an entry, when making it or later, a profile or a project, or take it out of a project, whose block or project chain sets beam.autonomy | operator | operator | text: contracts/orchrole/orch-role.md |
@@ -2755,6 +2764,7 @@ and each of its rules that leaves a step to the operator names the table row by 
 | `set-other-key` | set any other per-worktree config key or `run_settings` key | orch | orch | text: contracts/orchrole/orch-role.md |
 | `set-capacity` | set a capacity key, such as beam.max_runs or beam.gate_host | orch, reports | orch, reports | text: contracts/orchrole/orch-role.md |
 | `set-hub-wide-key` | set any other hub-wide config key | operator | orch, reports | text: contracts/orchrole/orch-role.md |
+| `set-action-script` | set or unset action.scripts, which names the scripts an action may run, or any other key of that module | operator | operator | text: contracts/orchrole/orch-role.md |
 | `heddle-rule` | set or remove a heddle instruction entry | operator | orch, reports | text: contracts/orchrole/orch-role.md |
 | `end-review` | end a pull request's review, or land a beam | operator | operator | text: contracts/orchrole/role-beams.md |
 | `adopt` | take runs over from another machine with `lym adopt`, never `--take-hold` | operator | orch, reports | text: contracts/orchrole/orch-role.md |

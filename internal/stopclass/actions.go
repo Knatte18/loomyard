@@ -24,7 +24,7 @@ const (
 	// the agent bundles them into darn or motif tasks and skips notes with a reason,
 	// and the module mails the orch what the agent hands on, with the instruction that gives the orch that step.
 	ActionNoteToTask Action = "note-to-task"
-	// ActionReleaseDraft is releasing a draft task.
+	// ActionReleaseDraft is releasing a draft task, or a draft action whose script leaves the release to the row.
 	// Where the orch takes it, the autonomy module offers it each releasable draft task, and the orch judges the release.
 	// A triage line there also asks the orch to release each task it makes in the same step,
 	// and a triage agent that takes the line releases the tasks it makes itself.
@@ -39,7 +39,7 @@ const (
 	// ActionResearchNote is the orch promoting a note labelled `research` that waits on no open entry.
 	// It also covers releasing the task the note becomes.
 	ActionResearchNote Action = "research-note"
-	// ActionNoteRemoveMerge is removing a note, or merging notes into one entry.
+	// ActionNoteRemoveMerge is removing a note or an action, or merging notes into one entry.
 	ActionNoteRemoveMerge Action = "note-remove-merge"
 	// ActionProjectOrWide is making a project, or setting profile wide.
 	ActionProjectOrWide Action = "project-or-wide"
@@ -59,6 +59,8 @@ const (
 	ActionSetCapacity Action = "set-capacity"
 	// ActionSetHubWideKey is setting any other hub-wide config key.
 	ActionSetHubWideKey Action = "set-hub-wide-key"
+	// ActionSetActionScript is writing the hub-wide config that names the scripts an action may run.
+	ActionSetActionScript Action = "set-action-script"
 	// ActionHeddleRule is setting or removing one of the hub's heddle instruction entries.
 	ActionHeddleRule Action = "heddle-rule"
 	// ActionEndReview is ending a pull request's review, or landing a beam.
@@ -107,6 +109,8 @@ const (
 	KeyGateHost SettingKey = "gate-host"
 	// KeyIntakeTrustedLogins is the key that lists the further accounts intake trusts as the operator's own.
 	KeyIntakeTrustedLogins SettingKey = "intake-trusted-logins"
+	// KeyActionScripts is the key that names the scripts an action may run.
+	KeyActionScripts SettingKey = "action-scripts"
 )
 
 // reportsCell is how a rendered cell reads where the orch takes the action and then reports it to the operator.
@@ -161,7 +165,7 @@ var actionOrder = []Action{
 	ActionCancel, ActionNoteToTask, ActionReleaseDraft, ActionQueueMove,
 	ActionFeatureNote, ActionResearchNote, ActionNoteRemoveMerge, ActionTidyRemoveNote, ActionProjectOrWide,
 	ActionProfileOrProject,
-	ActionProfileTriageKeys, ActionSetAutonomy, ActionSetTriageKeys, ActionSetOtherKey, ActionSetCapacity, ActionSetHubWideKey, ActionHeddleRule,
+	ActionProfileTriageKeys, ActionSetAutonomy, ActionSetTriageKeys, ActionSetOtherKey, ActionSetCapacity, ActionSetHubWideKey, ActionSetActionScript, ActionHeddleRule,
 	ActionEndReview, ActionAdopt, ActionOtherHub, ActionOrchChoice, ActionIntake, ActionIntakeByOrch,
 	ActionVetIssue,
 }
@@ -183,7 +187,8 @@ var actionTable = map[Action]actionRow{
 	},
 	ActionReleaseDraft: {
 		text: "release a draft task the autonomy module offers or a triage line asks to release, " +
-			"when its body records no operator hold and it carries no `feature` label; " +
+			"when its body records no operator hold and it carries no `feature` label, " +
+			"or a draft action whose script does not leave the release to the operator; " +
 			"a triage agent that takes the line releases the tasks it makes itself",
 		halts: VerdictOperator, full: VerdictOrch, reports: true, moduleItem: true,
 		enforcedBy: enforcedByBoardOperatorWord,
@@ -204,7 +209,7 @@ var actionTable = map[Action]actionRow{
 		enforcedBy: enforcedByBoardTasks,
 	},
 	ActionNoteRemoveMerge: {
-		text:  "remove a note, or merge notes into one entry",
+		text:  "remove a note or an action, or merge notes into one entry",
 		halts: VerdictOperator, full: VerdictOrch, reports: true,
 		enforcedBy: enforcedByBoardOperatorWord,
 	},
@@ -258,6 +263,12 @@ var actionTable = map[Action]actionRow{
 	ActionSetHubWideKey: {
 		text:  "set any other hub-wide config key",
 		halts: VerdictOperator, full: VerdictOrch, reports: true,
+		enforcedBy: enforcedByOrchRole,
+	},
+	ActionSetActionScript: {
+		text:  "set or unset %s, which names the scripts an action may run, or any other key of that module",
+		keys:  []SettingKey{KeyActionScripts},
+		halts: VerdictOperator, full: VerdictOperator, noOverride: true,
 		enforcedBy: enforcedByOrchRole,
 	},
 	ActionHeddleRule: {

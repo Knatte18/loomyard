@@ -56,7 +56,7 @@ const ProjectRecipe = "pawl"
 type OwnerEntry struct {
 	// Owner is the recorded owner machine of a beam project, empty when none is recorded and for every other entry.
 	Owner string
-	// IsTask reports whether the entry is a task and not a note or a project.
+	// IsTask reports whether the entry is a task.
 	IsTask bool
 	// IsProject reports whether the entry is a project.
 	IsProject bool

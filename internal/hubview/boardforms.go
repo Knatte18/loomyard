@@ -177,6 +177,9 @@ func boardFormOf(request PanelRequest, view boardengine.BoardView) *boardForm {
 		Submit: "Save", Cancel: closeFormLink(request), CancelText: "cancel",
 	}
 	for _, field := range kind.fields {
+		if field == "parking" && entry.Kind == boardengine.KindAction {
+			continue
+		}
 		form.Fields = append(form.Fields, b.field(field, b.opening(field)))
 	}
 	b.markAnswered(form, found)
@@ -435,6 +438,9 @@ func (c boardContext) rowActions(e boardengine.ViewEntry) *boardActions {
 	if !c.writes {
 		return nil
 	}
+	if e.Kind == boardengine.KindAction {
+		return c.actionRowActions(e)
+	}
 	actions := &boardActions{Slug: e.Slug}
 	status := e.Status
 	switch {
@@ -478,6 +484,38 @@ func (c boardContext) rowActions(e boardengine.ViewEntry) *boardActions {
 		actions.Menu = append(actions.Menu, c.formLink("Queue before…", "queue", e))
 	}
 	actions.Menu = append(actions.Menu, steps...)
+	return actions
+}
+
+// actionRowActions returns the actions of the row of the action e.
+// A done action offers nothing but its slug to copy, and one whose script runs its edit alone.
+// Otherwise the row ends with its next step, the first of unpark, release and draft that fits,
+// and the menu holds the forms, the step left and the removal.
+func (c boardContext) actionRowActions(e boardengine.ViewEntry) *boardActions {
+	actions := &boardActions{Slug: e.Slug}
+	switch e.Status {
+	case boardengine.StatusDone:
+		return actions
+	case boardengine.StatusRunning:
+		actions.Menu = []boardAction{c.formLink("Edit…", "edit", e)}
+		return actions
+	}
+	var steps []boardAction
+	if e.Parked != "" {
+		steps = append(steps, c.write("Unpark", opUnpark, e))
+	}
+	if e.Status == "" {
+		steps = append(steps, c.write("Draft", opDraft, e))
+	} else {
+		steps = append(steps, c.write("Release", opRelease, e))
+	}
+	actions.Next = &steps[0]
+	actions.Menu = []boardAction{c.formLink("Edit…", "edit", e), c.formLink("After…", "after", e)}
+	if e.Parked == "" {
+		actions.Menu = append(actions.Menu, c.formLink("Park…", "park", e))
+	}
+	actions.Menu = append(actions.Menu, steps[1:]...)
+	actions.Menu = append(actions.Menu, c.write("Remove", opRemove, e))
 	return actions
 }
 

@@ -28,6 +28,9 @@ const taskHandleLetter = "T"
 // projectHandleLetter is the letter of every project's handle.
 const projectHandleLetter = "P"
 
+// actionHandleLetter is the letter of every action's handle.
+const actionHandleLetter = "A"
+
 // typeHandleLetter is the handle letter of a note carrying the type label typeLabel: the label's first letter, upper-cased.
 func typeHandleLetter(typeLabel string) string {
 	first, _ := utf8.DecodeRuneInString(typeLabel)
@@ -35,9 +38,10 @@ func typeHandleLetter(typeLabel string) string {
 }
 
 // validateTypeLetters refuses type labels that would give two kinds of entry one handle letter:
-// a label not starting with a letter, two labels sharing a first letter, or a label taking the task or project letter.
+// a label not starting with a letter, two labels sharing a first letter,
+// or a label taking the letter of tasks, projects or actions.
 func validateTypeLetters(types []Label) error {
-	owner := map[string]string{taskHandleLetter: "tasks", projectHandleLetter: "projects"}
+	owner := map[string]string{taskHandleLetter: "tasks", projectHandleLetter: "projects", actionHandleLetter: "actions"}
 	for _, typeLabel := range types {
 		first, _ := utf8.DecodeRuneInString(typeLabel.Name)
 		if !unicode.IsLetter(first) {
@@ -71,15 +75,17 @@ func ParseHandle(handle string) (string, int, bool) {
 }
 
 // handleLetter returns the handle letter t takes and whether it can be decided.
-// A task takes the task letter, and a project takes the project letter.
+// A task, a project and an action each take the letter of their kind.
 // A note takes the letter of its first type label,
 // and it is undecided without a vocabulary or when it carries no configured type label.
 func handleLetter(t Task, vocab *Vocabulary) (string, bool) {
-	if t.Kind == KindTask {
+	switch t.Kind {
+	case KindTask:
 		return taskHandleLetter, true
-	}
-	if t.Kind == KindProject {
+	case KindProject:
 		return projectHandleLetter, true
+	case KindAction:
+		return actionHandleLetter, true
 	}
 	if vocab == nil {
 		return "", false

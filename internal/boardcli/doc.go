@@ -35,6 +35,8 @@
 // `list` carries it too, and `--text` shows it.
 // Only the operator or an orch strand sets it, reopens a done such note or changes what it files.
 // Any session clears it.
+// `upsert` takes `script` on an action: the name of the configured script it runs.
+// `list` carries it too, and `--text` shows it.
 // `upsert` takes `origin_branch`, a string, and `review_pull_request`, an integer: what a sampler task reviews.
 // `lym review` files a task with them.
 // `get` and `list` carry an entry's `parent_beam`, `root` when the prime is the parent.
@@ -110,6 +112,7 @@
 // A Sketch whose body changed after its decision record was stored is still promoted,
 // and a `warning` names `lym board upsert --record-file` to bring the record up to the body before its run starts.
 // `set-status` with a null status on a draft project releases its draft member tasks in the same write.
+// A null status also releases a draft or failed action, and `draft` makes a released one a draft again.
 //
 // `get --body` writes the entry's body alone, verbatim.
 // `get --record` writes its stored decision record alone, verbatim.

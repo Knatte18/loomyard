@@ -156,6 +156,8 @@ func shapeOfType(t reflect.Type) *Shape {
 // where rest is a scalar or list path some template entry holds:
 // the pair sets that one key in the name's mapping, creating the mapping when absent.
 // The key is written under the tag a set over the template entry's leaf takes, or as a flow list.
+// A per-name map whose template holds no entry takes its entries' keys from its shape, when shapes holds one:
+// a Text field is written as a string, and any other under the tag its value's text resolves to.
 // A pair under P whose existing value at P is neither a mapping nor null is an error naming P and its shape.
 func SetValues(template, existing []byte, pairs []KV, perNameMaps []string, shapes map[string]*Shape, openMaps ...string) (SetResult, error) {
 	// Parse the template into the tree we will mutate and ultimately marshal.
@@ -173,6 +175,7 @@ func SetValues(template, existing []byte, pairs []KV, perNameMaps []string, shap
 	scalarOrListPaths := scalarOrListOpenMapPaths(&templateNode, openMaps)
 	entryKinds := perNameEntryKinds(&pristine, perNameMaps)
 	entryLeaves := perNameEntryLeaves(&pristine, perNameMaps, entryKinds)
+	addShapedEntries(perNameMaps, shapes, entryKinds, entryLeaves)
 
 	var existingNode yaml.Node
 	if len(existing) > 0 {

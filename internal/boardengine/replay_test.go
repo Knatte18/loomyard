@@ -87,6 +87,13 @@ func asDiscussed(task *Task) { task.Discussed = true }
 
 func asOutsider(task *Task) { task.OutsiderText = true }
 
+// asAction turns the entry into an action at status.
+func asAction(status string) func(*Task) {
+	return func(task *Task) {
+		task.Kind, task.Labels, task.Script, task.Status = KindAction, []string{}, "deploy", &status
+	}
+}
+
 func withRecordStamp(stamp string) func(*Task) {
 	return func(task *Task) { task.RecordBodySHA256 = stamp }
 }
@@ -664,6 +671,44 @@ func TestFabricReplay(t *testing.T) {
 			parent:      []Task{replayEntry("a"), replayEntry("b", withTitle("B"))},
 			commit:      []Task{replayEntry("a")},
 			wantEntries: map[string]string{"a": "a", "b": ""},
+		},
+		{
+			name:        "APruneThatStripsADoneActionsWaitLands",
+			base:        []Task{replayEntry("a", asAction(StatusDone), withDependsOn("t")), replayEntry("t", withStatus(StatusDone))},
+			origin:      []Task{replayEntry("a", asAction(StatusDone), withDependsOn("t")), replayEntry("t", withStatus(StatusDone))},
+			parent:      []Task{replayEntry("a", asAction(StatusDone), withDependsOn("t")), replayEntry("t", withStatus(StatusDone))},
+			commit:      []Task{replayEntry("a", asAction(StatusDone))},
+			wantEntries: map[string]string{"a": "a", "t": ""},
+		},
+		{
+			name:        "APruneWhoseRemovalIsLostKeepsADoneActionsWait",
+			base:        []Task{replayEntry("a", asAction(StatusDone), withDependsOn("t")), replayEntry("t", withStatus(StatusDone))},
+			origin:      []Task{replayEntry("a", asAction(StatusDone), withDependsOn("t")), replayEntry("t", withTitle("origin"), withStatus(StatusDone))},
+			parent:      []Task{replayEntry("a", asAction(StatusDone), withDependsOn("t")), replayEntry("t", withStatus(StatusDone))},
+			commit:      []Task{replayEntry("a", asAction(StatusDone))},
+			wantEmpty:   true,
+			wantRefused: map[string]string{"a": "is done"},
+			wantLost:    []fabriclayout.ReplayFinding{{Entry: "t", Reason: "origin changed the entry this commit removes"}},
+			wantEntries: map[string]string{"a": "a", "t": "origin"},
+		},
+		{
+			name:   "APruneOfAnEntryOriginWaitsOnAnewKeepsADoneActionsWait",
+			base:   []Task{replayEntry("a", asAction(StatusDone), withDependsOn("t")), replayEntry("t", withStatus(StatusDone))},
+			origin: []Task{replayEntry("a", asAction(StatusDone), withDependsOn("t")), replayEntry("t", withStatus(StatusDone)), replayEntry("c", withDependsOn("t"))},
+			parent: []Task{replayEntry("a", asAction(StatusDone), withDependsOn("t")), replayEntry("t", withStatus(StatusDone))},
+			commit: []Task{replayEntry("a", asAction(StatusDone))},
+			// Origin's new entry c waits on t, so the removal is refused.
+			wantEmpty:   true,
+			wantRefused: map[string]string{"a": "is done", "t": "depends on the entry"},
+			wantEntries: map[string]string{"a": "a", "t": "t", "c": "c"},
+		},
+		{
+			name:        "ARenameOfARunningActionsWaitLands",
+			base:        []Task{replayEntry("t", withStatus(StatusDone)), replayEntry("a", asAction(StatusRunning), withDependsOn("t"))},
+			origin:      []Task{replayEntry("t", withStatus(StatusDone)), replayEntry("a", asAction(StatusRunning), withDependsOn("t"))},
+			parent:      []Task{replayEntry("t", withStatus(StatusDone)), replayEntry("a", asAction(StatusRunning), withDependsOn("t"))},
+			commit:      []Task{replayEntry("u", withTitle("t"), withStatus(StatusDone)), replayEntry("a", asAction(StatusRunning), withDependsOn("u"))},
+			wantEntries: map[string]string{"a": "a", "t": "", "u": "t"},
 		},
 		{
 			name:        "RemovalOfAProjectWithAnOpenMemberIsRefused",

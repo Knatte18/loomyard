@@ -6,10 +6,11 @@ Read the full glossary, `lym heddle glossary`, before you name a term this list 
 Add a settled term it lacks to `internal/heddleengine/glossary.md` in lym's repository, and here when in everyday use.
 
 - **board**: the hub's list of entries. Never: backlog, tracker.
-- **entry**: one item on the board, a task, a note or a project. Never: card, kort, ticket, issue.
+- **entry**: one item on the board, a task, a note, a project or an action. Never: card, kort, ticket, issue.
 - **task**: an entry a run works. Never: card, job.
 - **note**: an entry that is not work yet, such as an idea, a finding or a Sketch. Never: card, draft.
 - **project**: an entry that groups tasks under one aim. Never: epic.
+- **action**: an entry that runs one script named in the hub's config, in the prime, once the entries it waits on have landed. Never: job, script entry, deploy task.
 - **run**: one recipe walked for one task in the task's worktree. Never: job, build.
 - **recipe**: the rows a run walks in order, such as tapestry, darn or sampler. Never: profile, profil, pipeline.
 - **row**: one step of a recipe. Never: stage.

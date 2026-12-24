@@ -75,8 +75,9 @@ func QueuePositions(tasks []Task) map[string]int {
 	return positions
 }
 
-// stampReleases sets now as the release stamp of each task in after that the write releases.
+// stampReleases sets now as the release stamp of each task and action in after that the write releases.
 // A write releases a task it leaves with an empty status that loaded held as a draft, as done, as no task or not at all.
+// It releases an action it clears the status of.
 // A task back at an empty status from any other status, such as a cancelled run's, keeps its stamp and so its place.
 func stampReleases(loaded, after []Task, now time.Time) {
 	now = entryTime(now)
@@ -94,8 +95,12 @@ func stampReleases(loaded, after []Task, now time.Time) {
 
 // releases reports whether a write that leaves the entry task releases it.
 // before is the entry loaded held under its slug, and existed reports whether loaded held one.
-// It releases a task it leaves queued from a draft, from done, from no task or from no entry.
+// It releases a task it leaves queued from a draft, from done, from no task or from no entry,
+// and an action whose status it clears.
 func releases(before Task, existed bool, task Task) bool {
+	if task.Kind == KindAction {
+		return existed && !IsEmptyStatus(before.Status) && task.Status == nil
+	}
 	return Queued(task) && (!existed || before.Kind != KindTask || isDraft(before) || isDone(before))
 }
 
@@ -169,6 +174,8 @@ func checkMovable(t Task) error {
 		switch {
 		case t.Kind == KindProject:
 			held, wayForward = "no task", "move one of its member tasks instead"
+		case t.Kind == KindAction:
+			held, wayForward = "no task", "leave it out of the queue, since an action waits only on its depends_on and on the open front tasks of the prime"
 		case t.Kind != KindTask:
 			held, wayForward = "no task", fmt.Sprintf("make it a task with `lym board promote '{\"slug\":\"%s\"}'`, then release it if the promote leaves it a draft", t.Slug)
 		case isDraft(t):

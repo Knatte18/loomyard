@@ -12,6 +12,7 @@ import (
 	"slices"
 	"time"
 
+	"github.com/Knatte18/loomyard/internal/actionconfig"
 	"github.com/Knatte18/loomyard/internal/fabricengine"
 	"github.com/Knatte18/loomyard/internal/fabriclayout"
 	"github.com/Knatte18/loomyard/internal/fsx"
@@ -57,6 +58,8 @@ type Board struct {
 	gateCallRefused func(words []string) bool
 	// runPaths reads the paths a started run is expected to change; nil reads none.
 	runPaths func(task Task) []string
+	// actionScripts reads the hub's scripts, which a write to an action is checked against; nil reads none.
+	actionScripts func() (actionconfig.Config, error)
 	// expected is the entry revision the write section checks, nil for a board that expects none; Expecting sets it.
 	expected *expectedRevision
 	// why is the reason the hub's event record keeps beside each write; WithWhy sets it.
@@ -94,6 +97,7 @@ func New(cfg Config) *Board {
 		foreignEntries:  cfg.ForeignEntries,
 		gateCallRefused: cfg.GateCallRefused,
 		runPaths:        cfg.RunPaths,
+		actionScripts:   cfg.ActionScripts,
 	}
 }
 
@@ -147,6 +151,7 @@ func (b *Board) boardCriticalSection(fn func(store *Store) (any, error), afterSa
 // It records what that hub's board holds of each new wait it passes.
 // It refuses a change to a park from any session but the operator's or an orch's, and the release of a task under a park.
 // It refuses the release of an arras task with no stored decision record.
+// It judges what the write does to the actions, and stamps the operator's release on them.
 // From any such session it also refuses making a note recur, reopening a done recurring note and changing what one files.
 // It refuses an intake strand's net change its listing does not allow.
 // It refuses a triage strand's net change its record does not allow.
@@ -229,8 +234,9 @@ func (b *Board) boardCriticalSectionRollingBack(fn func(store *Store) (any, erro
 		}
 		result = p.task
 	}
-	if r, ok := result.(releasedFiling); ok {
-		released = r.released
+	filing, isFiling := result.(releasedFiling)
+	if isFiling {
+		released = filing.released
 		result = nil
 	}
 	// A renamed slug is the same entry, so the loaded entries are judged under the new slug.
@@ -244,6 +250,9 @@ func (b *Board) boardCriticalSectionRollingBack(fn func(store *Store) (any, erro
 		return nil, "", err
 	}
 	released = append(released, unparked...)
+	if err := b.settleActions(loaded, store.tasks, isFiling, renamedTo); err != nil {
+		return nil, "", err
+	}
 	applyDraftRule(loaded, store.tasks, released)
 	stampReleases(loaded, store.tasks, now)
 	stampDates(loaded, store.tasks, now, promotedSlug)
@@ -275,7 +284,12 @@ func (b *Board) boardCriticalSectionRollingBack(fn func(store *Store) (any, erro
 		result = r
 	}
 
-	if err := checkRunLocks(loaded, store.Tasks(), b.vocab, isOperatorOrOrchSession(b.strandName)); err != nil {
+	// A filing moves waits onto its parts by itself, which the locks on actions pass.
+	var ownWait func(slug string) bool
+	if isFiling {
+		ownWait = func(string) bool { return true }
+	}
+	if err := checkRunLocks(loaded, store.Tasks(), b.vocab, isOperatorOrOrchSession(b.strandName), ownWait); err != nil {
 		return nil, "", err
 	}
 	if err := checkProjectRules(loaded, store.Tasks(), store.pairExists); err != nil {
@@ -429,12 +443,15 @@ func (b *Board) SetStatus(idOrSlug any, status *string) error {
 // SetStatusPushed sets or clears the status of the task slug names and pushes the change before it returns.
 // It brings the Bolt up to date with origin first, then commits the write and waits for the push, and it spawns no sync.
 // A landing's done mark takes this path, since the run acts on a status only once origin holds it.
-// An entry the board does not hold returns an error wrapping ErrTaskNotFound.
+// An entry the board does not hold returns an error wrapping ErrTaskNotFound, and an action is refused.
 // An unreachable origin returns an error wrapping ErrOwnerOriginUnreachable; a push that failed leaves the commit local.
 // BOARD_SKIP_GIT writes board.json with no pull, commit or push, and BOARD_SKIP_PUSH commits with no pull or push.
 // The pull and the push go through the network gate ctx carries, else the process's, and end with ctx.
 func (b *Board) SetStatusPushed(ctx context.Context, slug string, status *string) error {
 	return b.writePushed(ctx, "board: status of "+slug, "status", func(store *Store) (bool, error) {
+		if err := refuseActionStatusPush(store, slug); err != nil {
+			return false, err
+		}
 		return true, store.SetStatus(slug, status)
 	})
 }
@@ -721,7 +738,7 @@ func (b *Board) ListTasksBrief(labels []string) ([]BriefTask, error) {
 // ListMembersBrief returns the members of project that carry every label in labels, in README order.
 // A member is an entry whose project field names project.
 // RootSubject names the root, whose members name no project or a project the board no longer holds.
-// A done member of a removed project is such a member.
+// A done member of a removed project is such a member, and an action, which stands outside every project, is none.
 // It refuses a project that is neither RootSubject nor the slug of a project entry.
 func (b *Board) ListMembersBrief(project string, labels []string) ([]BriefTask, error) {
 	store := NewStore("")
@@ -740,7 +757,7 @@ func (b *Board) ListMembersBrief(project string, labels []string) ([]BriefTask, 
 	}
 	isMember := func(brief BriefTask) bool { return brief.Project == project }
 	if project == RootSubject {
-		isMember = func(brief BriefTask) bool { return !projectSlugs[brief.Project] }
+		isMember = func(brief BriefTask) bool { return !projectSlugs[brief.Project] && brief.Kind != KindAction }
 	} else if !projectSlugs[project] {
 		return nil, fmt.Errorf("%q names no project on the board: name a project's slug, or %s for the entries under no project; `lym board list --text` lists the projects", project, RootSubject)
 	}

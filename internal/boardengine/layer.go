@@ -11,13 +11,14 @@ import (
 	"sort"
 )
 
-// The non-letter layers: running, ready (an open task waiting on nothing open), isolated, draft, project and done.
+// The non-letter layers: running, ready (an open task waiting on nothing open), isolated, draft, project, action, done.
 const (
 	runningLayer  = "Running"
 	readyLayer    = "Ready"
 	isolatedLayer = "Z"
 	draftLayer    = "Draft"
 	projectLayer  = "Project"
+	actionLayer   = "Action"
 	doneLayer     = "__done__"
 )
 
@@ -35,6 +36,7 @@ const (
 // A dependency on a project that is not done weighs as one on its deepest open landing member.
 // A project with no open landing member weighs as one on a ready task.
 // Cycle detection follows a project to its landing members.
+// An open action is actionLayer, and a dependency on it weighs as one on a task that waits as it does.
 // foreign judges a dependency on another hub's entry, and one that is not met weighs as one on a ready task.
 func ComputeLayers(tasks []Task, foreign ForeignRecord) (map[string]string, error) {
 	dependencies := NewDependencies(tasks).WithForeign(foreign)
@@ -47,6 +49,8 @@ func ComputeLayers(tasks []Task, foreign ForeignRecord) (map[string]string, erro
 			layerMap[t.Slug] = runningLayer
 		} else if t.Kind == KindProject {
 			layerMap[t.Slug] = projectLayer
+		} else if t.Kind == KindAction {
+			layerMap[t.Slug] = actionLayer
 		} else if isDraft(t) {
 			layerMap[t.Slug] = draftLayer
 		} else if t.Isolated {
@@ -124,7 +128,9 @@ func ComputeLayers(tasks []Task, foreign ForeignRecord) (map[string]string, erro
 			return projectDepth, nil
 		}
 
-		if layerMap[slug] != "" {
+		// An action's layer hides that it waits as a task does, so only a draft or running one weighs as ready.
+		waitsAsTask := layerMap[slug] == actionLayer && !isDraft(*t) && !isRunningAction(*t)
+		if layerMap[slug] != "" && !waitsAsTask {
 			depth[slug] = 0 // Special tasks don't contribute to depth.
 			return 0, nil
 		}
@@ -184,22 +190,24 @@ type TaskWithLayer struct {
 	Layer string
 }
 
-// kindRank orders the kinds: tasks, then projects, then notes.
+// kindRank orders the kinds: tasks, then actions, then projects, then notes.
 func kindRank(kind string) int {
 	switch kind {
-	case KindProject:
+	case KindAction:
 		return 1
-	case KindNote:
+	case KindProject:
 		return 2
+	case KindNote:
+		return 3
 	}
 	return 0
 }
 
 // RenderOrder returns tasks in the board's render order.
-// Open tasks come first, then open projects, then open notes, then done entries.
+// Open tasks come first, then open actions, open projects and open notes, then done entries.
 // Open tasks order by dependency layer, then by handle;
-// open projects and open notes order by handle, so each type's notes run by number;
-// done entries put tasks before projects before notes, each by handle.
+// open actions, projects and notes order by handle, so each type's notes run by number;
+// done entries take the kinds in the same order, each by handle.
 // A handle orders by letter, then by number, and entries with equal handles by ID.
 // foreign judges the dependencies on other hubs' entries, as ComputeLayers takes it.
 func RenderOrder(tasks []Task, foreign ForeignRecord) ([]TaskWithLayer, error) {
@@ -247,4 +255,17 @@ func RenderOrder(tasks []Task, foreign ForeignRecord) ([]TaskWithLayer, error) {
 	})
 
 	return result, nil
+}
+
+// kindName is the capitalised display name of an entry kind.
+func kindName(kind string) string {
+	switch kind {
+	case KindTask:
+		return "Task"
+	case KindProject:
+		return "Project"
+	case KindAction:
+		return "Action"
+	}
+	return "Note"
 }

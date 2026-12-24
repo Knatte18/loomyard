@@ -2,11 +2,15 @@
 
 package boardengine
 
-import "slices"
+import (
+	"fmt"
+	"slices"
+	"strings"
+)
 
 // Dependencies judges depends_on dependencies over one set of board entries.
 // A dependency is met once its entry is done, and a slug the entries do not hold was pruned as done.
-// A task is done when its status is done, and so is a beam, whose landing into its parent sets that status.
+// A task or an action is done when its status is done, and so is a beam, whose landing into its parent sets that status.
 // A plain project is done when its status is done, or when it has a landing member and every landing member is done.
 // A landing member is a task or a project whose project key names the project;
 // a note never lands, so it holds no project open.
@@ -165,6 +169,40 @@ func (d Dependencies) standsForBelow(slug string, listing map[string]bool) []str
 func (d Dependencies) overlap(a, b string) bool {
 	waitedForByB := d.standsFor(b)
 	return slices.ContainsFunc(d.standsFor(a), func(slug string) bool { return slices.Contains(waitedForByB, slug) })
+}
+
+// checkCycle refuses entries in which the entry slug waits, directly or through others, on an entry that waits on itself.
+// A project waits on its landing members, so a dependency on a project that one of them leads back to is a cycle.
+// An action that is not done counts as waiting for every open front task of the prime too.
+// A cycle made of project membership alone passes, since another rule refuses it naming the project field to correct.
+func checkCycle(entries []Task, slug string) error {
+	dependencies := NewDependencies(entries)
+	fronts := frontWaits(entries)
+	adjacency := make(map[string][]string, len(entries))
+	stored := make(map[string][]string, len(entries))
+	membership := make(map[string][]string, len(entries))
+	for _, t := range entries {
+		stored[t.Slug] = dependencies.waitsOn(t)
+		adjacency[t.Slug] = stored[t.Slug]
+		if t.Kind == KindAction && !isDone(t) {
+			adjacency[t.Slug] = append(slices.Clone(stored[t.Slug]), fronts...)
+		}
+		if t.Kind == KindProject {
+			membership[t.Slug] = dependencies.members[t.Slug]
+		}
+	}
+	hit, cyclic := findCycle(adjacency, slug)
+	if !cyclic {
+		return nil
+	}
+	if _, membershipOnly := findCycle(membership, slug); membershipOnly {
+		return nil
+	}
+	if _, withoutFronts := findCycle(stored, slug); withoutFronts {
+		return fmt.Errorf("cycle detected: %q -> %q", slug, hit)
+	}
+	return fmt.Errorf("cycle detected: %q -> %q, since an action waits for every open front task of the prime (%s): way forward: take out the dependency that leads from the front task to the action",
+		slug, hit, strings.Join(fronts, ", "))
 }
 
 // findCycle walks adjacency depth-first from start and reports the first slug it meets again on its own path.

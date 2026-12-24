@@ -66,6 +66,10 @@ func (b *Board) FileFrontTask(fields map[string]any, onLand string) (Task, error
 		i, _ := store.index(slug)
 		store.tasks[i].Front = true
 		store.tasks[i].OnLand = onLand
+		// The front mark makes every open action wait for the task, which the upsert's own check could not see.
+		if err := checkCycle(store.tasks, slug); err != nil {
+			return nil, err
+		}
 		return store.tasks[i], nil
 	})
 	if err != nil {

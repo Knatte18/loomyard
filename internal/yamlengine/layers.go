@@ -188,6 +188,7 @@ func (rule unitRule) stripMapping(lower, upper *yaml.Node, path string, topLevel
 // Here rest is a scalar or list path that some template entry holds:
 // the pair writes that key into the mapping at P.<name>, creating the mapping when absent.
 // The key is written under the tag a set over the template entry's leaf takes, or as a flow list.
+// A per-name map whose template holds no entry takes its entries' keys from its shape, when shapes holds one.
 // A value at P that is neither a mapping nor null is an error naming P and its shape, and nothing is written.
 func SetSparse(template, existing []byte, pairs []KV, perNameMaps []string, shapes map[string]*Shape, openMaps ...string) (SetResult, error) {
 	var templateNode yaml.Node
@@ -197,6 +198,7 @@ func SetSparse(template, existing []byte, pairs []KV, perNameMaps []string, shap
 	scalarOrListPaths := scalarOrListOpenMapPaths(&templateNode, openMaps)
 	entryKinds := perNameEntryKinds(&templateNode, perNameMaps)
 	entryLeaves := perNameEntryLeaves(&templateNode, perNameMaps, entryKinds)
+	addShapedEntries(perNameMaps, shapes, entryKinds, entryLeaves)
 	existingDoc, existingRoot, err := parseMappingRoot(existing, "existing")
 	if err != nil {
 		return SetResult{}, err

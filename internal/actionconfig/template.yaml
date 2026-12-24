@@ -1,0 +1,7 @@
+# The scripts an action entry on the board may run, by name; an action names its script in its `script` field.
+# Only the operator writes this file, in a shell outside any lym session: every agent session is refused, the hub's orch included.
+# Add one from the prime with lym config action --set 'scripts.<name>.command=<command>', where a name holds no dot.
+# command: the shell command the script runs, in the prime; required.
+# timeout_min: the minutes the command may run, at least 1; 60 when unset.
+# operator_release: true leaves the release of each action that names the script to the operator; false when unset. Set it on every script whose tracked code agents change and that you do not trust with your own rights.
+scripts: {}

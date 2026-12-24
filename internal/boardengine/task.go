@@ -27,7 +27,7 @@ type Task struct {
 	Handle    string   `json:"handle,omitempty"`
 	Slug      string   `json:"slug"`
 	Title     string   `json:"title"`
-	Kind      string   `json:"kind"`             // KindTask, KindNote or KindProject
+	Kind      string   `json:"kind"`             // KindTask, KindNote, KindProject or KindAction
 	Labels    []string `json:"labels"`           // type and plain labels, validated against the board's Vocabulary
 	Issues    []int    `json:"issues"`           // numbers of the GitHub issues this entry records; a number is not checked against GitHub
 	Recipe    string   `json:"recipe,omitempty"` // recipe name for the task's child worktree; empty takes board.default_recipe. Resolved (and validated against the recipe vocabulary) at the seeding site, not here.
@@ -130,6 +130,11 @@ type Task struct {
 	// Only the write that adds the note stamps it, and no write changes it.
 	// A payload naming it is refused as an unknown field.
 	FiledBy string `json:"filed_by,omitempty"`
+	// Script is the name of the configured script an action runs; only an action carries it.
+	Script string `json:"script,omitempty"`
+	// OperatorRelease is the name of the script the operator released the action for, empty when no such release stands.
+	// Only the write critical section sets it, and a payload naming it is refused as an unknown field.
+	OperatorRelease string `json:"operator_release,omitempty"`
 
 	// Unknown holds the decoded entry's keys this binary does not know, each with its raw JSON value, nil when there are none.
 	// Encoding writes them back after the known fields in key order, and no step decodes a value into a Go type.
@@ -349,10 +354,12 @@ func (t Task) MarshalJSON() ([]byte, error) {
 
 const (
 	// KindTask is an entry that can run; KindNote is an idea or observation;
-	// KindProject groups entries and is a beam when its Beam flag is set.
+	// KindProject groups entries and is a beam when its Beam flag is set;
+	// KindAction runs one configured script in the prime and has no run.
 	KindTask    = "task"
 	KindNote    = "note"
 	KindProject = "project"
+	KindAction  = "action"
 )
 
 // StatusDone is the status of an entry whose work landed, or that was marked done by hand.
@@ -412,10 +419,14 @@ func CheckAccount(value string) error {
 // No entry's run_settings hold beam.task_account, which only the prime's and a beam's beam.yaml set.
 // An account takes one of its forms, and a beam project carries none.
 // The review fields fit the entry as checkReviewFields says.
+// An action names a script and carries none of the fields that belong to the other kinds, and only an action names one.
 func normalizeTask(t *Task) error {
 	clearEndedRunFacts(t)
-	if t.Kind != KindTask && t.Kind != KindNote && t.Kind != KindProject {
-		return fmt.Errorf("kind %q is not one of %s, %s, %s", t.Kind, KindTask, KindNote, KindProject)
+	if t.Kind != KindTask && t.Kind != KindNote && t.Kind != KindProject && t.Kind != KindAction {
+		return fmt.Errorf("kind %q is not one of %s, %s, %s, %s", t.Kind, KindTask, KindNote, KindProject, KindAction)
+	}
+	if err := checkActionFields(*t); err != nil {
+		return err
 	}
 	touches, err := normalizeTouches(t.Kind, t.Slug, t.Touches)
 	if err != nil {
@@ -738,6 +749,9 @@ func ApplyPatch(existing Task, fields map[string]any) (Task, error) {
 		}
 	}
 
+	if err := checkActionKind(existing.Slug, existing.Kind, result.Kind); err != nil {
+		return Task{}, err
+	}
 	if err := normalizeTask(&result); err != nil {
 		return Task{}, err
 	}

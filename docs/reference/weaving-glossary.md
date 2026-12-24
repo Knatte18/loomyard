@@ -30,7 +30,7 @@ It also gives the kind of lym thing the term would fit and whether lym already h
 - The `lym` verbs of every module.
 - The role constants in Go code and the stencil families under the Bolt stencils directory.
   Their seats are chair, advisor, writer, implementer, reviewer and fixer.
-- The board's statuses and layers (draft, running, ready, project, done) and its kinds (task, note, project).
+- The board's statuses and layers (draft, running, ready, project, action, failed, done) and its kinds (task, note, project, action).
   Its handle letters and the labels from `lym board labels` count too.
 - Names that board entries and Go comments reserve:
   - `cartoon`, kept for a later Plan block beside the `motif` recipe (the shed-sub-run-block task).

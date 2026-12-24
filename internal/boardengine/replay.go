@@ -235,6 +235,8 @@ var replayFields = entrymerge.Table[Task]{
 		{Name: MotifReasonKey, Get: func(t Task) any { return t.MotifReason }, Set: func(dst *Task, src Task) { dst.MotifReason = src.MotifReason }},
 		{Name: recurKey, Get: func(t Task) any { return t.Recur }, Set: func(dst *Task, src Task) { dst.Recur = src.Recur }},
 		{Name: recurFiledKey, Get: func(t Task) any { return t.RecurFiled }, Set: func(dst *Task, src Task) { dst.RecurFiled = src.RecurFiled }},
+		{Name: scriptKey, Get: func(t Task) any { return t.Script }, Set: func(dst *Task, src Task) { dst.Script = src.Script }},
+		{Name: operatorReleaseKey, Get: func(t Task) any { return t.OperatorRelease }, Set: func(dst *Task, src Task) { dst.OperatorRelease = src.OperatorRelease }},
 		// The outsider mark is sticky: a side that set it wins, since no write clears it.
 		{Name: outsiderTextKey, Get: func(t Task) any { return t.OutsiderText }, Set: func(dst *Task, src Task) { dst.OutsiderText = dst.OutsiderText || src.OutsiderText }},
 	},
@@ -325,6 +327,8 @@ type replayRun struct {
 	lostAdds map[string]bool
 	// removed holds the slugs of the entries the replay removed.
 	removed []string
+	// ownWait reports whether the commit's change of a wait on a slug is one the board made itself.
+	ownWait func(slug string) bool
 	result  fabriclayout.ReplayResult
 	applied bool
 	// The holds and machine registry of the merge base, the commit's parent and the commit.
@@ -567,6 +571,7 @@ func (FabricReplay) Apply(req fabriclayout.ReplayRequest) (fabriclayout.ReplayRe
 	if !run.refuseOverAnotherMachinesNewHold() {
 		inCommit := make(map[string]bool, len(commitTasks))
 		var departures []replayStep
+		run.ownWait = replayedOwnWaits(parentTasks, commitTasks, run.origin)
 		for _, commit := range commitTasks {
 			inCommit[commit.Slug] = true
 			before, existed := parent[commit.Slug]
@@ -864,7 +869,7 @@ func (r *replayRun) changeEntry(before, commit Task) (string, error) {
 			return label, err
 		}
 	}
-	if err := checkRunLocks(r.origin, after, *r.store.vocab, replayCorrectsBody); err != nil {
+	if err := checkRunLocks(r.origin, after, *r.store.vocab, replayCorrectsBody, r.ownWait); err != nil {
 		return label, err
 	}
 	// A commit names no writer.
@@ -901,7 +906,7 @@ func (r *replayRun) removeEntry(before Task) error {
 	}
 	// The run lock judges the board without the references the removal drops.
 	dropReferences(after, []string{before.Slug})
-	if err := checkRunLocks(r.origin, after, *r.store.vocab, replayCorrectsBody); err != nil {
+	if err := checkRunLocks(r.origin, after, *r.store.vocab, replayCorrectsBody, r.ownWait); err != nil {
 		return err
 	}
 	r.store.tasks = slices.Delete(r.store.tasks, index, index+1)

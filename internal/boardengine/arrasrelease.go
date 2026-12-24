@@ -23,7 +23,7 @@ func checkArrasReleases(loaded, after []Task, recipeOf func(Task) string, record
 	}
 	for _, task := range after {
 		before, existed := loadedBySlug[task.Slug]
-		if !releases(before, existed, task) || recipeOf(task) != shedrun.RecipeArras || (task.Discussed && recordStored(task.Slug)) {
+		if task.Kind != KindTask || !releases(before, existed, task) || recipeOf(task) != shedrun.RecipeArras || (task.Discussed && recordStored(task.Slug)) {
 			continue
 		}
 		route := fmt.Sprintf("make it a %s run with `lym board upsert '{\"slug\":\"%s\",\"recipe\":\"%s\"}'`",

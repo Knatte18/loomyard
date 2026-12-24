@@ -9,10 +9,11 @@ A term in everyday use also has a one-clause line in the core every orch prompt 
 
 - **account**: one Claude login on a machine, numbered `<n>`, its login in `~/.claude-account<n>`; a hub and its board name one by a letter each machine maps to a number, or `auto`. Never: profile, plan.
 - **board**: the hub's list of entries. Never: backlog, tracker.
-- **entry**: one item on the board, a task, a note or a project. Never: card, kort, ticket, issue.
+- **entry**: one item on the board, a task, a note, a project or an action. Never: card, kort, ticket, issue.
 - **task**: an entry a run works; only the operator makes or promotes one, or, under full autonomy, the triage agent the autonomy module starts, from the notes it can build on its own. Never: card, job.
 - **note**: an entry that is not work yet, such as an idea, a finding or a Sketch. Never: card, draft.
 - **project**: an entry that groups tasks under one aim. Never: epic.
+- **action**: an entry that runs one script named in the hub's config, in the prime, once the entries it waits on have landed; it has no run and lands no code. Never: job, script entry, deploy task.
 - **intake agent**: the agent that takes the hub repository's open issues onto the board as notes or folds, or closes them, started by the autonomy module's timer under full autonomy or by `lym board intake start`, which the orch runs on the operator's word or where the autonomy table gives it the start. Never: intake fork.
 - **triage agent**: the cold agent the autonomy module starts under full autonomy for a `[dobby triage]` line or a sweep line over the notes triage did not take, which bundles the notes into darn or motif tasks, releasing them where the `release-draft` row gives the release, or marks a note `triage_skip`, and hands the rest to the orch. Never: triage fork, triage bot.
 - **autonomy module**: the Go module the dobby runs at `full`, which carries the board path from note to released task, intake and board tidying through `lym` verbs and mails the orch, signed `<shortname>:AUTONOMY`. Never: autopilot, autonomy agent.

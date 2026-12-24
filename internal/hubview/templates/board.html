@@ -94,42 +94,8 @@
 {{template "toggle" .Cancel}}{{.CancelText}}</a>
 </form>
 {{- end -}}
-{{- with .Warning}}
-<p class="message">{{template "message" .}}</p>
-{{- end}}
-{{- with .Hold}}
-<p class="message">{{template "message" .}}</p>
-{{- end}}
-{{- with .Cause}}
-<p class="cause">{{.}}</p>
-{{- else}}
-{{- if not .Projects}}
-<p class="quiet">No open project to show.</p>
-{{- end}}
-{{- with .NewLink}}
-<p>{{template "toggle" .}}+ New</a></p>
-{{- end}}
-{{- end}}
-{{- with .Draft}}
-{{template "form" .}}
-{{- end}}
-{{- with .Loose}}
-{{template "form" .}}
-{{- end}}
-{{- range .Projects}}
-<section class="board-project{{if .Parked}} parked{{end}}">
-<h3>{{template "toggle" .Fold}}{{if .Folded}}▸{{else}}▾{{end}} {{.Handle}}</a> {{.Title}}
-<span class="count">{{.Open}} open</span>
-{{- if .Beam}} <span class="tag">beam</span>{{end}}
-{{- with .Lane}} <span class="tag">{{.}}</span>{{end}}
-{{- with .DesignURL}} <a href="{{.}}" target="_blank" rel="noopener">design</a>{{end}}
-{{- with .Owner}} <span class="muted">{{.}}</span>{{end}}
-{{- with .Age}} <span class="muted">{{.}}</span>{{end}}
-{{- with .Parked}} <span class="muted">parked: {{.}}</span>{{end}}</h3>
-{{- with .Brief}}
-<p class="muted">{{.}}</p>
-{{- end}}
-{{- range $section := .Sections}}
+{{- define "section" -}}
+{{- $section := . -}}
 <table class="board">
 <caption>{{.Name}}</caption>
 <tr>{{range .Heads}}<th>{{.}}</th>{{end}}</tr>
@@ -153,6 +119,49 @@
 {{- end}}
 {{- end}}
 </table>
+{{- end -}}
+{{- with .Warning}}
+<p class="message">{{template "message" .}}</p>
+{{- end}}
+{{- with .Hold}}
+<p class="message">{{template "message" .}}</p>
+{{- end}}
+{{- with .Cause}}
+<p class="cause">{{.}}</p>
+{{- else}}
+{{- if not (or .Projects .ActionTable.Rows)}}
+<p class="quiet">No open project to show.</p>
+{{- end}}
+{{- with .NewLink}}
+<p>{{template "toggle" .}}+ New</a></p>
+{{- end}}
+{{- end}}
+{{- with .Draft}}
+{{template "form" .}}
+{{- end}}
+{{- with .Loose}}
+{{template "form" .}}
+{{- end}}
+{{- if .ActionTable.Rows}}
+<section class="board-project">
+{{template "section" .ActionTable}}
+</section>
+{{- end}}
+{{- range .Projects}}
+<section class="board-project{{if .Parked}} parked{{end}}">
+<h3>{{template "toggle" .Fold}}{{if .Folded}}▸{{else}}▾{{end}} {{.Handle}}</a> {{.Title}}
+<span class="count">{{.Open}} open</span>
+{{- if .Beam}} <span class="tag">beam</span>{{end}}
+{{- with .Lane}} <span class="tag">{{.}}</span>{{end}}
+{{- with .DesignURL}} <a href="{{.}}" target="_blank" rel="noopener">design</a>{{end}}
+{{- with .Owner}} <span class="muted">{{.}}</span>{{end}}
+{{- with .Age}} <span class="muted">{{.}}</span>{{end}}
+{{- with .Parked}} <span class="muted">parked: {{.}}</span>{{end}}</h3>
+{{- with .Brief}}
+<p class="muted">{{.}}</p>
+{{- end}}
+{{- range .Sections}}
+{{template "section" .}}
 {{- end}}
 </section>
 {{- end}}

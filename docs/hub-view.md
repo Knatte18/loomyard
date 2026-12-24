@@ -183,7 +183,7 @@ A panel refreshes itself every 5 seconds, and its filter is part of the page's U
 | `run-rows` | 6×3 | the selected run's actions, its row strip, and one line per row it reached on a time axis from its start to now; the rows it has not reached. A tile smaller than 8×4 drops the time axis, folds all but the last four rows and folds the actions into a menu |
 | `run-halts` | 4×2 | the selected run's halts, newest first, with class, settler and how each ended |
 | `run-records` | 3×2 | the selected run's tracked records by kind, each opening as rendered markdown, and those a row of its recipe has yet to write, greyed with that row. A tile narrower than four columns shows one line per kind |
-| `board` | 6×4 | the page hub's open projects in README order, each under the project it stands in and the root's own entries last; a heading with the handle and title, the count of open members, the design file link, a beam mark, lane, age, owner and park, and the brief under it; one table per occupied section with that section's columns. A tile narrower than the grid or lower than six rows leaves out labels, recipe, owner, account, age and briefs; it also writes the board, see [Board writes](#board-writes) |
+| `board` | 6×4 | the page hub's actions in one table, then its open projects in README order, each under the project it stands in and the root's own entries last; a heading with the handle and title, the count of open members, the design file link, a beam mark, lane, age, owner and park, and the brief under it; one table per occupied section with that section's columns. A tile narrower than the grid or lower than six rows leaves out labels, recipe, owner, account, age and briefs; it also writes the board, see [Board writes](#board-writes) |
 | `cost-daily` | 4×2 | one stacked bar per UTC day of the window, a model to each segment, a day with no session left empty; each bar's tooltip gives the date, the total and the split, and links to the page with the day selected; today's bar is faded and outlined; chips pick the window; the subtitle gives the sum and says costs are API list prices; the legend names the models, the sessions of unknown cost and the sessions with no day. A tile narrower than eight columns or lower than three rows leaves out the totals over the bars and the legend |
 | `cost-live` | 3×2 | one line per run in flight, longest bar first, with its known cost so far and a dot while a session of the run lives; below them the window's sessions of unknown cost by engine and model, with their count and reason, each opening its sessions by run, row, role and day. A tile narrower than four columns or lower than three rows shows the count alone |
 | `cost-landed` | 5×2 | the window's landed runs, newest first: run, recipe and profile, landing time, cost, active hours, changed lines and dollars per 100 changed lines; a head sorts the table, a picker keeps one recipe, and the selected day keeps the runs landed on it, with a link that clears it; the subtitle gives the count and the sum of the known costs; a run costing more than 1.5 times the window's median per 100 lines is bold orange. A cost with a session of unknown cost shows its known sum with a `+`, and one with no known session a dash. A tile narrower than seven columns or lower than three rows leaves out recipe and lines and the picker |
@@ -299,7 +299,10 @@ Under it stands one table for each section that holds an entry, with the columns
 | Ready, Layer, Independent, Draft | handle, task, labels, slug, recipe and profile, after, queue, age and revised |
 | note sections | handle, priority, note, labels, slug, after, age and revised |
 | Done | handle, entry, slug, age and revised |
+| Actions | handle, action, slug, script, after, waited on by, status, age and revised |
 
+The Actions table stands above the projects and outside them all, and holds every action, done ones included.
+Its status is one plain word: `draft`, `released`, `running`, `failed` or `done`.
 A done project is a row of the Done section of the project it stands under.
 A title leads with `draft` or `parked` as tags, and a parked entry is greyed with its reason or the parking project under the title.
 A note's brief is a bullet under its title, and its priority the letter `H` or `L`.
@@ -329,9 +332,13 @@ A form over 1 MiB answers 422 naming the cap.
 | `park` | upsert | `reason`, which parks the entry itself, or `parking`, a parked project to stand under |
 | `unpark` | upsert | none |
 | `priority` | upsert | `priority` |
+| `remove` | remove | none |
 
 Every op but `create` carries the entry's `slug` and `revision`.
 A release of a task a run holds, a status write on a note, a draft of a task with a status and a promote of a task are refused.
+`release` and `draft` take an action too, and `remove` takes an action alone.
+A release from the panel is the operator's own, so it also releases an action whose script has `operator_release`.
+The panel creates no action and changes no action's script; `lym board upsert` does both.
 A `release` of a task with no status answers that nothing is to be released.
 An edit sends only the fields changed since the form was opened, and refuses an edit that changes none:
 beside each field the form posts `was-<field>`, a digest of the value the field opened with.
@@ -343,6 +350,8 @@ The forms open from the page's `board-form` parameter: `new`, or `<kind>:<slug>`
 A row ends with its next step, `Unpark`, `Release`, `Draft` or `Promote`, and a `⋯` menu with the other forms and steps and `Copy slug`.
 `Release` is disabled while the project the task stands under is parked.
 A task a run holds offers `Edit…`, `Labels…` and `Copy slug`, and a done entry `Copy slug` alone.
+An action offers `Unpark`, `Release` or `Draft`, `Edit…`, `After…`, `Park…` with a reason, and `Remove`;
+one whose script runs offers `Edit…` alone.
 A released task that is no front task has the buttons `first`, `up`, `down` and `last` in its queue cell, and `Queue before…`.
 A [dev-mode](#dev-mode) panel draws no write control.
 

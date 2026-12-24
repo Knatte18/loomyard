@@ -41,6 +41,11 @@ Imports only the standard library.
 
 Imports only the standard library, `configengine` and `gopkg.in/yaml.v3`.
 
+## `internal/actionconfig`
+
+Imports only the standard library, `configengine`, `yamlengine` and `gopkg.in/yaml.v3`.
+It owns `action.yaml`, whose script names the board checks, so it holds settings only and never runs a script.
+
 ## `internal/agentconfig`
 
 Imports only the standard library, `configengine` and `gopkg.in/yaml.v3`.

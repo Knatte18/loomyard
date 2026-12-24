@@ -34,6 +34,8 @@ const (
 	// runningSection and doneSection are the names of the sections whose columns differ from the rest.
 	runningSection = "Running"
 	doneSection    = "Done"
+	// actionsSection is the name of the section that holds the actions, which stand outside every project.
+	actionsSection = "Actions"
 )
 
 //go:embed templates/board.html
@@ -57,8 +59,10 @@ type boardPage struct {
 	// Loose is the open form that has no row of its own: the one that creates an entry, or one whose entry is gone.
 	Loose *boardForm
 	// Draft is the form of a write refused before the board could be read.
-	Draft    *boardForm
-	Projects []boardProject
+	Draft *boardForm
+	// ActionTable holds the hub's actions, with no row when the board holds none.
+	ActionTable boardSection
+	Projects    []boardProject
 }
 
 // boardProject is one open project's heading and its tables.
@@ -80,7 +84,7 @@ type boardProject struct {
 	Sections []boardSection
 }
 
-// boardSection is the table of one section of a project: its column heads and its rows.
+// boardSection is the table of one section: its column heads and its rows.
 type boardSection struct {
 	Name  string
 	Heads []string
@@ -179,6 +183,11 @@ var (
 		{"Labels", true, labelsCell}, {"Slug", false, slugCell}, {"After", false, afterCell},
 		{"Age", true, ageCell}, {"Revised", false, revisedCell},
 	}
+	actionColumns = []boardColumn{
+		{"Handle", false, handleCell}, {"Action", false, actionTitleCell}, {"Slug", false, slugCell}, {"Script", false, scriptCell},
+		{"After", false, afterCell}, {"Waited on by", false, waitedOnByCell}, {"Status", false, actionStatusCell},
+		{"Age", true, ageCell}, {"Revised", false, revisedCell},
+	}
 	doneColumns = []boardColumn{
 		{"Handle", false, handleCell}, {"Entry", false, titleCell}, {"Slug", false, slugCell},
 		{"Age", true, ageCell}, {"Revised", false, revisedCell},
@@ -218,14 +227,22 @@ func (boardPanel) Render(w io.Writer, request PanelRequest) error {
 		if request.dev == nil {
 			form = boardFormOf(request, view)
 		}
-		if page.Projects, err = boardProjects(request, view, compact, form); err != nil {
+		c := boardContext{
+			request: request, compact: compact, hasRuns: hasRunsLayout(request.dev, request.Hub),
+			open: splitList(request.Query.Get(boardOpenParam)),
+			view: view, writes: request.dev == nil, answer: answer, form: form,
+		}
+		if page.ActionTable, err = c.section(actionsSection, view.Entries); err != nil {
 			return err
 		}
-		if form != nil && (form.Name == newFormName || !anyRow(page.Projects, func(row boardRow) bool { return row.Form != nil })) {
+		if page.Projects, err = c.projects(); err != nil {
+			return err
+		}
+		if form != nil && (form.Name == newFormName || !page.anyRow(func(row boardRow) bool { return row.Form != nil })) {
 			page.Loose = form
 		}
 		if answer != nil && answer.formName == "" && !answer.noView && answer.refusal != "" &&
-			!anyRow(page.Projects, func(row boardRow) bool { return row.Hold != "" }) {
+			!page.anyRow(func(row boardRow) bool { return row.Hold != "" }) {
 			page.Hold = answer.refusal
 		}
 	}
@@ -236,9 +253,12 @@ func (boardPanel) Render(w io.Writer, request PanelRequest) error {
 	return markup.Execute(w, page)
 }
 
-// anyRow reports whether a row of any section of projects satisfies match.
-func anyRow(projects []boardProject, match func(boardRow) bool) bool {
-	for _, project := range projects {
+// anyRow reports whether an action's row or a row of any project's section satisfies match.
+func (p boardPage) anyRow(match func(boardRow) bool) bool {
+	if slices.ContainsFunc(p.ActionTable.Rows, match) {
+		return true
+	}
+	for _, project := range p.Projects {
 		for _, section := range project.Sections {
 			if slices.ContainsFunc(section.Rows, match) {
 				return true
@@ -248,16 +268,11 @@ func anyRow(projects []boardProject, match func(boardRow) bool) bool {
 	return false
 }
 
-// boardProjects returns the open projects of view in README order, each with the sections that hold entries.
-// The root's own entries come last.
+// projects returns the board's open projects in README order, each with the sections that hold entries.
+// The root's own entries come last, and an action stands under none.
 // An entry of a done project, and a done project itself, stands under the nearest open project above it.
-// A row of the entry form names open carries that form.
-func boardProjects(request PanelRequest, view boardengine.BoardView, compact bool, form *boardForm) ([]boardProject, error) {
-	c := boardContext{
-		request: request, compact: compact, hasRuns: hasRunsLayout(request.dev, request.Hub),
-		open: splitList(request.Query.Get(boardOpenParam)),
-		view: view, writes: request.dev == nil, answer: request.board, form: form,
-	}
+func (c boardContext) projects() ([]boardProject, error) {
+	request, view := c.request, c.view
 	folded := splitList(request.Query.Get(boardFoldParam))
 	byHandle := map[string]boardengine.ViewProject{}
 	for _, project := range view.Projects {
@@ -271,7 +286,9 @@ func boardProjects(request PanelRequest, view boardengine.BoardView, compact boo
 	}
 	members := map[string][]boardengine.ViewEntry{}
 	for _, entry := range view.Entries {
-		members[home(entry.Project)] = append(members[home(entry.Project)], entry)
+		if entry.Kind != boardengine.KindAction {
+			members[home(entry.Project)] = append(members[home(entry.Project)], entry)
+		}
 	}
 	for _, project := range view.Projects {
 		if project.Done {
@@ -303,7 +320,7 @@ func boardProjects(request PanelRequest, view boardengine.BoardView, compact boo
 		if project.DesignFile != "" {
 			heading.DesignURL = boardFileURL(request.Hub.Shortname, project.DesignFile)
 		}
-		if !compact {
+		if !c.compact {
 			heading.Age = boardengine.FormatAge(parseStamp(project.Created), request.Now)
 			heading.Owner, heading.Brief = project.Owner, project.Brief
 		}
@@ -358,6 +375,8 @@ func (c boardContext) section(name string, entries []boardengine.ViewEntry) (boa
 		columns = runningColumns
 	case name == doneSection:
 		columns = doneColumns
+	case name == actionsSection:
+		columns = actionColumns
 	case inSection[0].Kind == boardengine.KindNote:
 		columns = noteColumns
 	}
@@ -398,8 +417,12 @@ func (c boardContext) section(name string, entries []boardengine.ViewEntry) (boa
 // detail returns what an expanded entry shows: its brief, facts, file links and body.
 func (c boardContext) detail(entry boardengine.ViewEntry) (boardDetail, error) {
 	detail := boardDetail{Brief: entry.Brief}
+	status := entry.Status
+	if entry.Kind == boardengine.KindAction {
+		status = boardengine.ActionStatusText(&status)
+	}
 	for _, fact := range []struct{ key, value string }{
-		{"status", entry.Status}, {"recipe", entry.Recipe}, {"profile", entry.Profile}, {"account", entry.Account},
+		{"status", status}, {"script", entry.Script}, {"waited on by", strings.Join(entry.WaitedOnBy, ", ")}, {"recipe", entry.Recipe}, {"profile", entry.Profile}, {"account", entry.Account},
 		{"owner", entry.Owner}, {"waits on", strings.Join(entry.WaitsOn, ", ")},
 		{"depends on", strings.Join(entry.DependsOn, ", ")}, {"beam", entry.ParentBeam},
 		{"created", entry.Created}, {"revised", entry.Revised},
@@ -448,6 +471,24 @@ func titleCell(c boardContext, e boardengine.ViewEntry) boardCell {
 		cell.Brief = e.Brief
 	}
 	return cell
+}
+
+// actionTitleCell shows an action's title and park, and leaves its draft status to the status cell.
+func actionTitleCell(c boardContext, e boardengine.ViewEntry) boardCell {
+	e.Status = ""
+	return titleCell(c, e)
+}
+
+func scriptCell(_ boardContext, e boardengine.ViewEntry) boardCell {
+	return boardCell{Text: e.Script}
+}
+
+func waitedOnByCell(_ boardContext, e boardengine.ViewEntry) boardCell {
+	return boardCell{Text: strings.Join(e.WaitedOnBy, ", ")}
+}
+
+func actionStatusCell(_ boardContext, e boardengine.ViewEntry) boardCell {
+	return boardCell{Text: boardengine.ActionStatusText(&e.Status)}
 }
 
 func labelsCell(_ boardContext, e boardengine.ViewEntry) boardCell {

@@ -167,8 +167,13 @@ func (e *ProjectRecordLockedError) Is(target error) bool {
 // that refusal is skipped when correctsBody is set.
 // correctsBody is set for a writer that may correct such a body's wording: the operator or an orch.
 // A dependency on a done entry that the same write removes does not count as a change, so prune passes.
+// A running or done action takes no change of its script or its dependencies, and a running one no removal.
+// A change of its wait on a slug that ownWait accepts does not count; a nil ownWait accepts none.
 // It returns the first refusal in loaded order.
-func checkRunLocks(loaded, after []Task, vocab Vocabulary, correctsBody bool) error {
+func checkRunLocks(loaded, after []Task, vocab Vocabulary, correctsBody bool, ownWait func(slug string) bool) error {
+	if err := checkActionLocks(loaded, after, ownWait); err != nil {
+		return err
+	}
 	afterBySlug := make(map[string]Task, len(after))
 	for _, task := range after {
 		afterBySlug[task.Slug] = task
@@ -222,7 +227,7 @@ func removedDoneSlugs(loaded, after []Task) map[string]bool {
 // Front and OnLand are compared as Kind is: they never change after the filing,
 // and a run-held entry takes no change to them.
 // RunSettings, Profile, Account, Lane, OwnerMachine, Discussed and Touches are never compared.
-// Nor are RecordBodySHA256, AheadOf, Parked and MotifReason.
+// Nor are RecordBodySHA256, AheadOf, Parked, MotifReason and OperatorRelease.
 // A change to any of these fields is no scope change, so a run-held entry takes it.
 // Unknown is never compared either, since this binary cannot change a kept key.
 func scopeChanged(before, now Task, removedDone map[string]bool) bool {
@@ -246,6 +251,7 @@ func scopeChanged(before, now Task, removedDone map[string]bool) bool {
 		before.OnLand != now.OnLand ||
 		before.OriginBranch != now.OriginBranch ||
 		before.ReviewPullRequest != now.ReviewPullRequest ||
+		before.Script != now.Script ||
 		!slices.Equal(order, now.Order) ||
 		!slices.Equal(before.Labels, now.Labels) ||
 		!slices.Equal(before.Issues, now.Issues) ||

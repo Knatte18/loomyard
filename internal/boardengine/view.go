@@ -83,9 +83,10 @@ type ViewEntry struct {
 	Areas []string `json:"areas"`
 	// Status is empty for an entry with none.
 	Status string `json:"status"`
-	// Project is the handle of the entry's project, the root's for none.
+	// Project is the handle of the entry's project, the root's for none, and empty for an action, which stands under none.
 	Project string `json:"project"`
 	// Section is the section an open entry stands under in its project's board file, and Done for a done one.
+	// Every action, done or not, stands under Actions.
 	Section string `json:"section"`
 	// WaitsOn lists the handles of the entry's unmet dependencies, the slug for one the board holds no handle for.
 	WaitsOn []string `json:"waits_on"`
@@ -125,6 +126,10 @@ type ViewEntry struct {
 	ParentBeam string `json:"parent_beam"`
 	// Front is the stored front flag, since a front task takes no queue move.
 	Front bool `json:"front"`
+	// Script is the name of the script an action runs, empty for every other entry.
+	Script string `json:"script"`
+	// WaitedOnBy lists the handles of the entries not done that depend on an action, none for every other entry.
+	WaitedOnBy []string `json:"waited_on_by"`
 }
 
 // EntryRevision returns the revision of t: the lowercase hex SHA-256 of its JSON encoding.
@@ -235,7 +240,7 @@ func (b boardView) viewProjects() []ViewProject {
 	return projects
 }
 
-// viewEntry projects one task or note.
+// viewEntry projects one task, note or action.
 // storedEntry is the entry as stored, which its revision covers.
 func (b boardView) viewEntry(twl TaskWithLayer, storedEntry Task) ViewEntry {
 	entry := ViewEntry{
@@ -261,6 +266,8 @@ func (b boardView) viewEntry(twl TaskWithLayer, storedEntry Task) ViewEntry {
 		Profile:    twl.Profile,
 		DependsOn:  append([]string{}, twl.DependsOn...),
 		Front:      twl.Front,
+		Script:     twl.Script,
+		WaitedOnBy: []string{},
 	}
 	if entry.Section == runningHeading && twl.Status != nil {
 		entry.At = atText(twl.Task)
@@ -284,6 +291,13 @@ func (b boardView) viewEntry(twl TaskWithLayer, storedEntry Task) ViewEntry {
 	}
 	if twl.Kind == KindTask {
 		entry.Recipe = b.out.recipeOf(twl.Task)
+	}
+	if twl.Kind == KindAction {
+		entry.Project = ""
+		for _, waiting := range b.waitedOnBy(twl.Slug) {
+			name, _ := b.waitName(waiting)
+			entry.WaitedOnBy = append(entry.WaitedOnBy, name)
+		}
 	}
 	if twl.Discussed {
 		entry.DecisionFile = DecisionFileName(twl.Slug)
@@ -338,9 +352,12 @@ func timeText(t time.Time) string {
 	return t.UTC().Format(time.RFC3339)
 }
 
-// sectionOf is the name of the section twl stands under: Done for a done entry, else its board file section.
+// sectionOf is the name of the section twl stands under:
+// Actions for an action, Done for any other done entry, else its board file section.
 func (b boardView) sectionOf(twl TaskWithLayer) string {
 	switch {
+	case twl.Kind == KindAction:
+		return actionsHeading
 	case isDone(twl.Task):
 		return doneHeading
 	case twl.Kind == KindNote:
@@ -362,9 +379,9 @@ func noteSectionName(typeLabel string) string {
 }
 
 // sectionsOccupiedBy lists the section names entries stand under, in the README's order with Done last:
-// Running, Ready, the dependency layers, Independent, Draft, the note sections, Done.
+// Actions, Running, Ready, the dependency layers, Independent, Draft, the note sections, Done.
 func (b boardView) sectionsOccupiedBy(entries []ViewEntry) []string {
-	order := []string{runningHeading, readyHeading}
+	order := []string{actionsHeading, runningHeading, readyHeading}
 	for letter := 'A'; letter <= 'Y'; letter++ {
 		order = append(order, layerHeading(string(letter)))
 	}

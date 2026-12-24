@@ -89,7 +89,7 @@ func parkChangeRefusal(strandName, slug string) error {
 		"way forward: leave the entry's \"parked\" field as it stands, and name the change to the operator", strandName, slug)
 }
 
-// checkParkedReleases refuses a write that releases a task standing under a park, as after reads.
+// checkParkedReleases refuses a write that releases a task or an action standing under a park, as after reads.
 // A write releases a task as stampReleases judges it, so a task back at an empty status from a run is no release.
 // The refusal names the park's reason and the entry carrying it.
 // It returns the first refusal in after's order.
@@ -108,12 +108,12 @@ func checkParkedReleases(loaded, after []Task) error {
 		if parkedBy == "" {
 			continue
 		}
-		subject := fmt.Sprintf("task %q is parked", task.Slug)
+		subject := fmt.Sprintf("%s %q is parked", task.Kind, task.Slug)
 		if parkedBy != task.Slug {
 			subject = fmt.Sprintf("task %q belongs to project %q, which is parked", task.Slug, parkedBy)
 		}
 		return fmt.Errorf("%s: %s; a parked entry and every member of a parked project stay unreleased until the park is lifted; "+
-			"way forward: on the operator's word alone, lift it with %s, and release the task again after that", subject, reason, liftParkCommand(parkedBy))
+			"way forward: on the operator's word alone, lift it with %s, and release the %s again after that", subject, reason, liftParkCommand(parkedBy), task.Kind)
 	}
 	return nil
 }

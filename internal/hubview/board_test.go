@@ -22,7 +22,7 @@ import (
 // boardTestHub returns a hub over a real board in a temp hub directory.
 // The board holds an open project with a nested one, a held project and a done one.
 // It also holds a running task and a task with a design file and a decision record.
-// The rest are a draft, a parked task, a done task and a note.
+// The rest are a draft, a parked task, a done task, a note and a released action that a task waits on.
 func boardTestHub(t *testing.T) Hub {
 	t.Helper()
 	hubPath := boardkit.HubWithBoardConfig(t)
@@ -40,7 +40,8 @@ func boardTestHub(t *testing.T) Hub {
 		`{"id":9,"handle":"T5","slug":"parkedtask","title":"Parked task","kind":"task","labels":["bug"],"parked":"needs a decision"}`,
 		`{"id":10,"handle":"T6","slug":"finished","title":"Finished","kind":"task","labels":["bug"],"status":"done"}`,
 		`{"id":11,"handle":"B1","slug":"bugnote","title":"Bug note","kind":"note","labels":["bug"],"priority":"high","brief":"A bug."}`,
-		`{"id":12,"handle":"T7","slug":"betatask","title":"Beta task","kind":"task","labels":["bug"],"project":"beta"}`,
+		`{"id":12,"handle":"T7","slug":"betatask","title":"Beta task","kind":"task","labels":["bug"],"project":"beta","depends_on":["ship"]}`,
+		`{"id":13,"handle":"A1","slug":"ship","title":"Ship it","kind":"action","labels":[],"script":"deploy","depends_on":["ready1"]}`,
 	)
 	files := map[string]string{
 		"design-ready1.md":   "# Ready body\n\n<script>alert(1)</script>\n",
@@ -102,7 +103,7 @@ func TestBoardPanel(t *testing.T) {
 		t.Parallel()
 		page := render(t, hub, full, nil)
 		previous := -1
-		for _, heading := range []string{"P1</a> Alpha", "P2</a> Beta", "P4</a> Hold", "P0</a> Root: entries under no project"} {
+		for _, heading := range []string{"<caption>Actions</caption>", "<td>Ship it</td><td>ship</td><td>deploy</td><td>T2</td><td>T7</td><td>released</td>", "P1</a> Alpha", "P2</a> Beta", "P4</a> Hold", "P0</a> Root: entries under no project"} {
 			at := strings.Index(page, heading)
 			if at < 0 || at < previous {
 				t.Errorf("Render() = %s; want %q after the headings before it", page, heading)
@@ -120,6 +121,7 @@ func TestBoardPanel(t *testing.T) {
 			"<tr><th>Handle</th><th>Task</th><th>Labels</th><th>Slug</th><th>Recipe</th><th>After</th><th>Queue</th><th>Age</th><th>Revised</th></tr>",
 			"<tr><th>Handle</th><th>Priority</th><th>Note</th><th>Labels</th><th>Slug</th><th>After</th><th>Age</th><th>Revised</th></tr>",
 			"<tr><th>Handle</th><th>Entry</th><th>Slug</th><th>Age</th><th>Revised</th></tr>",
+			"<tr><th>Handle</th><th>Action</th><th>Slug</th><th>Script</th><th>After</th><th>Waited on by</th><th>Status</th><th>Age</th><th>Revised</th></tr>",
 		)
 	})
 

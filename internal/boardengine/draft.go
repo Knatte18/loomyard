@@ -4,8 +4,8 @@ package boardengine
 
 import "slices"
 
-// StatusDraft is the status of a task that is not released.
-// Every new task takes it, bar a task a write releases.
+// StatusDraft is the status of a task or an action that is not released.
+// Every new one takes it, bar a task a write releases.
 // A draft entry holds no run lock.
 const StatusDraft = "draft"
 
@@ -23,8 +23,8 @@ func isDraft(t Task) bool {
 	return t.Status != nil && *t.Status == StatusDraft
 }
 
-// applyDraftRule sets StatusDraft on each entry of kind task in after whose status is empty.
-// An entry that was a task in loaded keeps an empty status if the write leaves it unchanged.
+// applyDraftRule sets StatusDraft on each task and action in after whose status is empty.
+// An entry that was of the same kind in loaded keeps an empty status if the write leaves it unchanged.
 // So a new task, a note or project made a task, and a task the write emptied from a non-empty status all read draft.
 // A nil status is the release, which the rule never drafts.
 // released lists the slugs of the tasks the write leaves with an empty status, which the rule skips:
@@ -35,10 +35,10 @@ func applyDraftRule(loaded, after []Task, released []string) {
 		loadedBySlug[task.Slug] = task
 	}
 	for i := range after {
-		if after[i].Kind != KindTask || !IsEmptyStatus(after[i].Status) || slices.Contains(released, after[i].Slug) {
+		if (after[i].Kind != KindTask && after[i].Kind != KindAction) || !IsEmptyStatus(after[i].Status) || slices.Contains(released, after[i].Slug) {
 			continue
 		}
-		if before, wasTask := loadedBySlug[after[i].Slug]; wasTask && before.Kind == KindTask {
+		if before, existed := loadedBySlug[after[i].Slug]; existed && before.Kind == after[i].Kind {
 			untouched := (before.Status == nil && after[i].Status == nil) ||
 				(before.Status != nil && after[i].Status != nil && *before.Status == *after[i].Status)
 			if untouched || after[i].Status == nil {

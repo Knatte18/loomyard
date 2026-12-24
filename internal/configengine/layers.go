@@ -88,7 +88,8 @@ const (
 
 // Spec describes one module to the layered loaders.
 // OpenMaps are the dotted paths of the module's open maps;
-// OpenMapShapes maps an open-map path to the shape the module decodes there, so a set reaches one key inside it;
+// OpenMapShapes maps an open-map path to the shape the module decodes there, so a set reaches one key inside it,
+// and a per-name map path whose template holds no entry to the map's shape, so a set reaches one key of an entry;
 // PerNameMaps are the dotted paths of the module's per-name maps:
 // mappings of names the operator owns, such as a lens's prose or a batcher profile;
 // a layer adds to or overrides each entry by name.

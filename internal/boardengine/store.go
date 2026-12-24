@@ -367,23 +367,8 @@ func (s *Store) validateWrite(snapshot []Task, incoming Task) error {
 	} else {
 		projected = append(projected, incoming)
 	}
-	// A project waits on its landing members, so a dependency on a project that one of them leads back to is a cycle.
-	dependencies := NewDependencies(projected)
-	adjacency := make(map[string][]string, len(projected))
-	membership := make(map[string][]string, len(projected))
-	for _, t := range projected {
-		adjacency[t.Slug] = dependencies.waitsOn(t)
-		if t.Kind == KindProject {
-			membership[t.Slug] = dependencies.members[t.Slug]
-		}
-	}
-
-	// A cycle made of project membership alone is left to checkProjectRules.
-	// Its refusal names the project field to correct.
-	if hit, cyclic := findCycle(adjacency, incoming.Slug); cyclic {
-		if _, membershipOnly := findCycle(membership, incoming.Slug); !membershipOnly {
-			return fmt.Errorf("cycle detected: %q -> %q", incoming.Slug, hit)
-		}
+	if err := checkCycle(projected, incoming.Slug); err != nil {
+		return err
 	}
 
 	if incoming.Isolated {
@@ -427,8 +412,10 @@ type MergeStatusUpdate struct {
 // "triage_skip" is accepted from any session: a note's reason full autonomy's triage leaves it out, "" clearing it.
 // "recur" is accepted on a note alone: the period it files a task for, "" clearing it.
 // "recur_filed" is output only as well: the write that files a recurring note's task stamps it.
+// "script" is accepted on an action alone: the name of the script it runs.
+// "operator_release" is output only as well: the operator's release of an action stamps it.
 func UpsertPayloadKeys() (required, optional []string) {
-	return []string{"slug"}, []string{"title", "brief", "body", "depends_on", TouchesKey, "isolated", "status", "kind", "labels", "recipe", "priority", "short_name", "issues", "created", "revised", "run_settings", "profile", "account", "owner_machine", "project", "order", "lane", "beam", "front", onLandKey, "discussed", parkedKey, TriageSkipKey, MotifReasonKey, recurKey, OriginBranchKey, ReviewPullRequestKey}
+	return []string{"slug"}, []string{"title", "brief", "body", "depends_on", TouchesKey, "isolated", "status", "kind", "labels", "recipe", "priority", "short_name", "issues", "created", "revised", "run_settings", "profile", "account", "owner_machine", "project", "order", "lane", "beam", "front", onLandKey, "discussed", parkedKey, TriageSkipKey, MotifReasonKey, recurKey, OriginBranchKey, ReviewPullRequestKey, scriptKey}
 }
 
 // upsertAllowedKeys is the set of field names every upsert path accepts, enforced at the store boundary.
@@ -772,7 +759,7 @@ func (s *Store) ListTasksBrief(labels []string) []BriefTask {
 			ParentBeam:   parentBeam,
 		}
 		brief.Parked, brief.ParkedBy = parks.Of(t.Slug)
-		brief.TriageSkip, brief.Driven, brief.Recur = t.TriageSkip, DrivenText(t), t.Recur
+		brief.TriageSkip, brief.Driven, brief.Recur, brief.Script = t.TriageSkip, DrivenText(t), t.Recur, t.Script
 		result = append(result, brief)
 	}
 	return result
@@ -795,8 +782,8 @@ func (s *Store) promoteTo(idOrSlug any, recipe, account string, dependsOn []stri
 	if !ok {
 		return Task{}, false, fmt.Errorf("task not found: %v", idOrSlug)
 	}
-	if current.Kind == KindProject {
-		return Task{}, false, fmt.Errorf("entry %q is a project, and a project is never made a task: make it a beam with `lym beam create %s`", current.Slug, current.Slug)
+	if err := refusePromotion(current); err != nil {
+		return Task{}, false, err
 	}
 	if current.Kind == KindTask {
 		if dependsOn != nil && !slices.Equal(current.DependsOn, dependsOn) {
@@ -1081,7 +1068,7 @@ func (s *Store) MergeTasks(removeSlugs []string, upsert map[string]any, setStatu
 	if !incoming.Created.IsZero() {
 		upsert["created"] = incoming.Created
 	}
-	if incoming.Project == "" {
+	if incoming.Project == "" && incoming.Kind != KindAction {
 		if carried := s.firstRemovedProject(removeSlugs); carried != "" {
 			incoming.Project = carried
 			upsert["project"] = carried

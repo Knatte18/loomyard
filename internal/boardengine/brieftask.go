@@ -49,6 +49,8 @@ type BriefTask struct {
 	TriageSkip string `json:"triage_skip,omitempty"`
 	// Recur is the period a recurring note files a task for; empty for every other entry.
 	Recur string `json:"recur,omitempty"`
+	// Script is the name of the script an action runs; empty for every other entry.
+	Script string `json:"script,omitempty"`
 }
 
 // IsDone reports whether the entry is done, the state that sorts it after every open entry.

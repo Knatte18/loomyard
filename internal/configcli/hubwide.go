@@ -15,6 +15,7 @@ import (
 	"slices"
 	"strings"
 
+	"github.com/Knatte18/loomyard/internal/actionconfig"
 	"github.com/Knatte18/loomyard/internal/agentname"
 	"github.com/Knatte18/loomyard/internal/beamsetting"
 	"github.com/Knatte18/loomyard/internal/boardengine"
@@ -159,6 +160,20 @@ func refuseAgentTrustedLoginsWrite(module string, keys []string) error {
 	return fmt.Errorf("a write of %s is refused from the agent session %s, since the list says whose GitHub issues reach the board with no vetting by the operator; "+
 		"way forward: the operator runs the write from the hub's prime worktree, in a shell outside any lym session",
 		configengine.KeyName(module, boardengine.IntakeTrustedLoginsKey), strandName)
+}
+
+// refuseAgentActionWrite refuses a write of the action module, in any layer, from an agent session.
+// The module names the commands lym runs for a board entry,
+// so every agent is refused, the hub's orch and a run that may write the hub as a sandbox included.
+// The refusal guards a mistaken write, not a determined agent: it reads the marks the environment holds.
+func refuseAgentActionWrite(module string) error {
+	strandName := os.Getenv(agentname.StrandNameEnv)
+	if module != actionconfig.ModuleName || strandName == "" {
+		return nil
+	}
+	return fmt.Errorf("a write of the %s config is refused from the agent session %s, since %s names the commands lym runs for an action; "+
+		"way forward: the operator runs the write from the hub's prime worktree, in a shell outside any lym session",
+		module, strandName, configengine.KeyName(module, actionconfig.ScriptsKey))
 }
 
 // refuseHubWrite runs the hub-wide write guard on a write of module.

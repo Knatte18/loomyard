@@ -107,6 +107,8 @@
 // `OpenMapShapes` maps an open-map path to the shape the module decodes there.
 // [Set] therefore writes a key inside a shaped open map alone and refuses a path the shape does not reach.
 // A key naming an open map that holds a mapping replaces it whole from a YAML flow mapping.
+// A per-name map path whose template holds no entry may map to the map's shape too.
+// [Set] then writes one key of an entry there.
 //
 // # Template overlay
 //

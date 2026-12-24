@@ -60,6 +60,7 @@ func newBoardFixture(t *testing.T, wrap func(Hub) Hub) *boardFixture {
 		`{"id":6,"handle":"T4","slug":"waiting","title":"Waiting","kind":"task","labels":["bug"],"status":"waiting"}`,
 		`{"id":7,"handle":"T5","slug":"running","title":"Running","kind":"task","labels":["bug"],"status":"running · loom"}`,
 		`{"id":8,"handle":"B1","slug":"idea","title":"Idea","kind":"note","labels":["bug"],"brief":"An idea."}`,
+		`{"id":9,"handle":"A1","slug":"ship","title":"Ship it","kind":"action","labels":[],"script":"deploy","status":"failed"}`,
 	)
 	hub := Hub{
 		Shortname: "aa", Path: hubPath, ConfigDirs: configengine.Dirs{Board: t.TempDir()},
@@ -190,7 +191,7 @@ func TestBoardWrites(t *testing.T) {
 		}{
 			{"DraftOfATaskWithAStatus", "draft", func() url.Values {
 				return url.Values{"slug": {"waiting"}, "revision": {at("waiting")}}
-			}, http.StatusUnprocessableEntity, `draft takes a task with no status; entry "waiting" has status "waiting"`},
+			}, http.StatusUnprocessableEntity, `draft takes a task or an action with no status; entry "waiting" has status "waiting"`},
 			{"ReleaseOfAReleasedTask", "release", func() url.Values {
 				return url.Values{"slug": {"ready2"}, "revision": {at("ready2")}}
 			}, http.StatusUnprocessableEntity, `entry "ready2" has no status, so it is released already`},
@@ -230,7 +231,10 @@ func TestBoardWrites(t *testing.T) {
 			{"QueueBeforeWithNoAnchor", "queue", func() url.Values {
 				return url.Values{"slug": {"ready1"}, "revision": {at("ready1")}, "place": {"before"}}
 			}, http.StatusUnprocessableEntity, "names no anchor"},
-			{"UnknownOp", "remove", func() url.Values {
+			{"RemoveOfATask", "remove", func() url.Values {
+				return url.Values{"slug": {"ready1"}, "revision": {at("ready1")}}
+			}, http.StatusUnprocessableEntity, `entry "ready1" is a task, and the panel removes an action alone`},
+			{"UnknownOp", "drop", func() url.Values {
 				return url.Values{"slug": {"ready1"}, "revision": {"x"}}
 			}, http.StatusNotFound, "use one of create, edit, release"},
 		}
@@ -370,7 +374,7 @@ func TestBoardWrites(t *testing.T) {
 		}
 	})
 
-	t.Run("FieldsSwapTheTypeAndKeepTheRestAsStored", func(t *testing.T) {
+	t.Run("LandedWritesChangeWhatTheyAskForAndKeepTheRestAsStored", func(t *testing.T) {
 		t.Parallel()
 		fx := newBoardFixture(t, nil)
 		typed := fx.openForm(t, "type:ready1")
@@ -393,6 +397,20 @@ func TestBoardWrites(t *testing.T) {
 		}
 		if entry := fx.entry(t, "ready1"); entry.Body != readyBody || entry.Brief != "" {
 			t.Errorf("entry after the edit = %q, %q; want the body as stored and the brief cleared", entry.Body, entry.Brief)
+		}
+
+		if recorder := fx.post(fx.button(t, "release", "ship")); recorder.Code != http.StatusOK {
+			t.Fatalf("release of an action = %d, %s; want 200", recorder.Code, recorder.Body.String())
+		}
+		action, _, err := fx.board(t).GetTask("ship")
+		if err != nil || action.Status != nil || action.OperatorRelease != "deploy" {
+			t.Errorf("released action = status %v, stamp %q, %v; want no status and the stamp deploy", action.Status, action.OperatorRelease, err)
+		}
+		if recorder := fx.post(fx.button(t, "remove", "ship")); recorder.Code != http.StatusOK {
+			t.Fatalf("remove of an action = %d, %s; want 200", recorder.Code, recorder.Body.String())
+		}
+		if _, found, err := fx.board(t).GetTask("ship"); found || err != nil {
+			t.Errorf("GetTask(ship) after its removal = found %t, %v; want none", found, err)
 		}
 	})
 }

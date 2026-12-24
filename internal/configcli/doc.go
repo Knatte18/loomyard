@@ -57,6 +57,11 @@
 // The list says whose GitHub issues reach the board with no vetting, so only the operator's own shell writes it.
 // An editor save is unguarded here too, for the same reason.
 //
+// A write of the `action` module is refused from every agent session too, whatever its key and layer.
+// That holds for `--set`, `--unset`, the editor and the menu alike.
+// The module names the commands lym runs for an action on the board.
+// `lym config reconcile` still fits its file to the template, since that sets no value of the caller's choosing.
+//
 // With a module name, `lym config <module>` opens the file in the editor through `configengine.Edit`.
 // An empty or whitespace-only result aborts the edit and leaves the file unchanged.
 // With no module and neither `--print` nor `--set`, it prints its help and resolves no cwd.

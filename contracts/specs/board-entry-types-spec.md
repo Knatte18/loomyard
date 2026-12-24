@@ -22,6 +22,12 @@
 A `motif` task runs Discussion alone:
 it stores the approved decision record on its entry, lands no code and makes the entry a Sketch.
 
+An action is no task: it is for running one script the hub's action config names, such as a deploy,
+in the prime once the entries it waits on have landed.
+No type of note becomes one, and no entry changes kind to or from action.
+The operator or an orch files it as an entry of its own, with kind `action` and the script's name as `script`.
+A fix to the script itself is a task.
+
 Never set recipe `arras`: arras runs only on a part a raddle run files from a motif's stored record.
 Never set recipe `tapestry`.
 Never change raddle's choice of a part's recipe, arras or darn, on your own judgment; the operator may name darn.

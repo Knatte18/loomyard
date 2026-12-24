@@ -1,0 +1,285 @@
+// action_test.go holds the rows on actions that the upsert verb table runs:
+// which writes an action takes, from whom, the stamp of the operator's release and its place in the rendered board.
+
+package boardengine_test
+
+import (
+	"context"
+	"os"
+	"path/filepath"
+	"strconv"
+	"strings"
+	"testing"
+
+	"github.com/Knatte18/loomyard/internal/actionconfig"
+	"github.com/Knatte18/loomyard/internal/boardengine"
+)
+
+// actionRow is one write over a board whose hub configures two scripts.
+// The script deploy leaves its release to the operator, and publish does not.
+type actionRow struct {
+	name string
+	// seed holds the board.json entries the write starts from.
+	seed []string
+	// strand is the writing session, empty for the operator.
+	strand string
+	write  func(b *boardengine.Board) error
+	// refusal is text of the refusal the write must meet, empty for a write that must pass.
+	refusal string
+	// status, stamp and script are what the action a holds after a write that passes.
+	status, stamp, script string
+}
+
+// The sessions the rows write from beside the operator.
+const (
+	actionOrch     = "ly:orch"
+	actionRunAgent = "ly:some-task:weaver"
+)
+
+// actionEntry is the board.json entry of the action a at status, which `null` releases, with further members in extra.
+func actionEntry(status, extra string) string {
+	return `{"id":1,"handle":"A1","slug":"a","title":"Ship it","kind":"action","labels":[],"issues":[],"script":"deploy","status":` + status + extra + `}`
+}
+
+// entryID returns an id for the entry slug, apart from the action's and from those of the other slugs the rows use.
+func entryID(slug string) string {
+	id := 0
+	for _, letter := range slug {
+		id += int(letter)
+	}
+	return strconv.Itoa(id)
+}
+
+// taskEntry is the board.json entry of the task slug at status, with further members in extra.
+func taskEntry(slug, status, extra string) string {
+	return `{"id":` + entryID(slug) + `,"slug":"` + slug + `","title":"T","kind":"task","labels":["bug"],"issues":[],"status":` + status + extra + `}`
+}
+
+// beamEntry is the board.json entry of the open beam slug, under project when it is not empty.
+func beamEntry(slug, project string) string {
+	return `{"id":` + entryID(slug) + `,"slug":"` + slug + `","title":"B","kind":"project","labels":["bug"],"issues":[],"beam":true,"project":"` + project + `"}`
+}
+
+// actionUpsert returns the upsert of fields on the action a.
+func actionUpsert(fields map[string]any) func(b *boardengine.Board) error {
+	return func(b *boardengine.Board) error {
+		payload := map[string]any{"slug": "a"}
+		for key, value := range fields {
+			payload[key] = value
+		}
+		_, err := b.UpsertTask(payload)
+		return err
+	}
+}
+
+// setActionStatus returns the set-status write that gives the action a status.
+func setActionStatus(status *string) func(b *boardengine.Board) error {
+	return func(b *boardengine.Board) error { return b.SetStatus("a", status) }
+}
+
+// actionVerbRows returns the rows on actions.
+func actionVerbRows() []verbRow {
+	rows := append(actionPayloadRows(), actionStatusRows()...)
+	rows = append(rows, actionReleaseRows()...)
+	rows = append(rows, actionWaitRows()...)
+	verbs := make([]verbRow, 0, len(rows)+1)
+	for _, row := range rows {
+		verbs = append(verbs, verbRow{name: "action/" + row.name, facade: func(t *testing.T, _ *boardengine.Board, _ string) {
+			b, _ := newActionBoard(t, row.strand, row.seed...)
+			err := row.write(b)
+			if row.refusal != "" {
+				if err == nil || !strings.Contains(err.Error(), row.refusal) {
+					t.Errorf("write error = %v; want a refusal holding %q", err, row.refusal)
+				}
+				return
+			}
+			if err != nil {
+				t.Fatalf("write error = %v; want nil", err)
+			}
+			got := mustGetEntry(t, b, "a")
+			status := ""
+			if got.Status != nil {
+				status = *got.Status
+			}
+			if got.Handle != "A1" || status != row.status || got.OperatorRelease != row.stamp || got.Script != row.script {
+				t.Errorf("action = handle %s, status %q, stamp %q, script %q; want A1, %q, %q, %q",
+					got.Handle, status, got.OperatorRelease, got.Script, row.status, row.stamp, row.script)
+			}
+		}})
+	}
+	return append(verbs, verbRow{name: "action/shows outside every project", facade: checkActionRender})
+}
+
+// newActionBoard returns a board holding the entries seed that writes as strand.
+func newActionBoard(t *testing.T, strand string, seed ...string) (*boardengine.Board, string) {
+	t.Helper()
+	b, boardPath := newTestBoard(t, func(cfg *boardengine.Config) {
+		cfg.StrandName = strand
+		cfg.ActionScripts = func() (actionconfig.Config, error) {
+			return actionconfig.Config{Scripts: map[string]actionconfig.Script{
+				"deploy":  {Command: "./deploy.sh", TimeoutMin: 60, OperatorRelease: true},
+				"publish": {Command: "./publish.sh", TimeoutMin: 60},
+			}}, nil
+		}
+	})
+	seedBoardJSON(t, boardPath, seed...)
+	return b, boardPath
+}
+
+// actionPayloadRows are the rows on what an action carries and who writes one.
+func actionPayloadRows() []actionRow {
+	note := `{"id":1,"slug":"a","title":"N","kind":"note","labels":["bug"],"issues":[]}`
+	newAction := map[string]any{"kind": "action", "title": "Ship it", "script": "deploy"}
+	rows := []actionRow{
+		{name: "a configured script is accepted as a draft", write: actionUpsert(newAction), status: "draft", script: "deploy"},
+		{name: "an unknown script is refused naming the configured ones", write: actionUpsert(map[string]any{"kind": "action", "script": "nope"}), refusal: "deploy, publish"},
+		{name: "no script is refused", write: actionUpsert(map[string]any{"kind": "action"}), refusal: "has no script"},
+		{name: "a script on a note is refused", write: actionUpsert(map[string]any{"labels": bugLabels, "script": "deploy"}), refusal: "only an action names a script"},
+		{name: "a note never becomes an action", seed: []string{note}, write: actionUpsert(map[string]any{"kind": "action", "labels": []string{}, "script": "deploy"}), refusal: "no entry changes kind to or from action"},
+		{name: "an action never becomes a note", seed: []string{actionEntry(`"draft"`, "")}, write: actionUpsert(map[string]any{"kind": "note"}), refusal: "no entry changes kind to or from action"},
+		{name: "an action is not promoted", seed: []string{actionEntry(`"draft"`, "")}, write: func(b *boardengine.Board) error {
+			_, err := b.Promote("a")
+			return err
+		}, refusal: "no entry changes kind to or from action"},
+		{name: "a run's agent creates none", strand: actionRunAgent, write: actionUpsert(newAction), refusal: "only the operator and an orch"},
+		{name: "a run's agent changes none", seed: []string{actionEntry(`"draft"`, "")}, strand: actionRunAgent, write: actionUpsert(map[string]any{"body": "x"}), refusal: "only the operator and an orch"},
+		{name: "a run's agent removes none", seed: []string{actionEntry(`"draft"`, "")}, strand: actionRunAgent, write: func(b *boardengine.Board) error { return b.RemoveTask("a") }, refusal: "only the operator and an orch"},
+		{name: "a run's agent renames none", seed: []string{actionEntry(`"draft"`, "")}, strand: actionRunAgent, write: func(b *boardengine.Board) error {
+			_, err := b.Rename("a", "b")
+			return err
+		}, refusal: "only the operator and an orch"},
+		{name: "a run's agent withdraws no release with an empty status", seed: []string{actionEntry("null", "")}, strand: actionRunAgent, write: setActionStatus(strPtr("")), refusal: "only the operator and an orch"},
+		{name: "a script that left the config stops no other write", seed: []string{strings.Replace(actionEntry(`"draft"`, ""), `"deploy"`, `"gone"`, 1)}, strand: actionOrch, write: actionUpsert(map[string]any{"title": "New"}), status: "draft", script: "gone"},
+	}
+	foreign := map[string]any{
+		"project": "p", "labels": bugLabels, "recipe": "darn", "profile": "wide", "account": "auto",
+		"run_settings": map[string]any{"beam": map[string]any{"gate_host": "local"}}, "touches": []string{"internal"},
+		"isolated": true, "priority": "high", "lane": "fast", "order": []string{"x"}, "recur": "daily",
+		"triage_skip": "later", "motif_reason": "why", "issues": []int{1}, "origin_branch": "b",
+	}
+	for field, value := range foreign {
+		rows = append(rows, actionRow{name: "the field " + field + " is refused", write: actionUpsert(map[string]any{"kind": "action", "script": "deploy", field: value}), refusal: "has " + field})
+	}
+	return rows
+}
+
+// actionStatusRows are the rows on the status of an action and on what a running and a done one refuse.
+func actionStatusRows() []actionRow {
+	running, done := []string{actionEntry(`"running"`, "")}, []string{actionEntry(`"done"`, "")}
+	return []actionRow{
+		{name: "done by hand is refused", seed: []string{actionEntry("null", "")}, write: setActionStatus(strPtr("done")), refusal: `cannot take status "done"`},
+		{name: "running by upsert is refused", seed: []string{actionEntry(`"draft"`, "")}, write: actionUpsert(map[string]any{"status": "running"}), refusal: `cannot take status "running"`},
+		{name: "a new action done is refused", write: actionUpsert(map[string]any{"kind": "action", "script": "deploy", "status": "done"}), refusal: `cannot take status "done"`},
+		{name: "a released action becomes a draft again", seed: []string{actionEntry("null", `,"operator_release":"deploy"`)}, strand: actionOrch, write: setActionStatus(strPtr("draft")), status: "draft", stamp: "deploy", script: "deploy"},
+		{name: "running refuses a release", seed: running, write: setActionStatus(nil), refusal: "is running"},
+		{name: "running refuses a status by upsert", seed: running, write: actionUpsert(map[string]any{"status": "draft"}), refusal: "is running"},
+		{name: "running refuses a status by merge", seed: append(running, taskEntry("t", `"draft"`, "")), write: func(b *boardengine.Board) error {
+			_, _, err := b.MergeTasks(nil, map[string]any{"slug": "t"}, &boardengine.MergeStatusUpdate{Selector: "a", Status: strPtr("done")})
+			return err
+		}, refusal: "is running"},
+		{name: "a pushed status is refused", seed: running, write: func(b *boardengine.Board) error {
+			return b.SetStatusPushed(context.Background(), "a", strPtr("done"))
+		}, refusal: "only the run of its script"},
+		{name: "running refuses its removal", seed: running, write: func(b *boardengine.Board) error { return b.RemoveTask("a") }, refusal: "is running"},
+		{name: "running refuses a rename", seed: running, write: func(b *boardengine.Board) error {
+			_, err := b.Rename("a", "b")
+			return err
+		}, refusal: "is running"},
+		{name: "running refuses a script", seed: running, write: actionUpsert(map[string]any{"script": "publish"}), refusal: "is running"},
+		{name: "running refuses a wait", seed: append(running, taskEntry("t", "null", "")), write: actionUpsert(map[string]any{"depends_on": []string{"t"}}), refusal: "is running"},
+		{name: "done refuses a script", seed: done, write: actionUpsert(map[string]any{"script": "publish"}), refusal: "is done"},
+		{name: "done refuses a wait", seed: append(done, taskEntry("t", "null", "")), write: actionUpsert(map[string]any{"depends_on": []string{"t"}}), refusal: "is done"},
+		{name: "a prune strips a done wait from a running action", seed: []string{actionEntry(`"running"`, `,"depends_on":["t"]`), taskEntry("t", `"done"`, "")}, strand: actionRunAgent, write: func(b *boardengine.Board) error {
+			_, err := b.Prune(true)
+			return err
+		}, status: "running", script: "deploy"},
+	}
+}
+
+// actionReleaseRows are the rows on the release of an action and the stamp of the operator's release.
+func actionReleaseRows() []actionRow {
+	stamped := `,"operator_release":"deploy"`
+	publish := func(status, extra string) string {
+		return strings.Replace(actionEntry(status, extra), `"script":"deploy"`, `"script":"publish"`, 1)
+	}
+	return []actionRow{
+		{name: "an orch's release of an operator script is refused", seed: []string{actionEntry(`"draft"`, "")}, strand: actionOrch, write: setActionStatus(nil), refusal: "outside any lym session"},
+		{name: "the operator's release stamps the script", seed: []string{actionEntry(`"draft"`, "")}, write: setActionStatus(nil), stamp: "deploy", script: "deploy"},
+		{name: "a failed action is released again", seed: []string{actionEntry(`"failed"`, "")}, write: setActionStatus(nil), stamp: "deploy", script: "deploy"},
+		{name: "an orch's release clears the operator's stamp", seed: []string{publish(`"draft"`, stamped)}, strand: actionOrch, write: setActionStatus(nil), script: "publish"},
+		{name: "an orch's change of script voids the release", seed: []string{actionEntry("null", stamped)}, strand: actionOrch, write: actionUpsert(map[string]any{"script": "publish"}), status: "draft", script: "publish"},
+		{name: "an orch's change of the waits voids the release", seed: []string{actionEntry("null", stamped), taskEntry("t", "null", "")}, strand: actionOrch, write: actionUpsert(map[string]any{"depends_on": []string{"t"}}), status: "draft", script: "deploy"},
+		{name: "the operator's change of script moves the stamp", seed: []string{actionEntry("null", stamped)}, write: actionUpsert(map[string]any{"script": "publish"}), stamp: "publish", script: "publish"},
+		{name: "a prune keeps the release", seed: []string{actionEntry("null", stamped+`,"depends_on":["t"]`), taskEntry("t", `"done"`, "")}, strand: actionOrch, write: func(b *boardengine.Board) error {
+			_, err := b.Prune(true)
+			return err
+		}, stamp: "deploy", script: "deploy"},
+		{name: "a rename of a wait keeps the release", seed: []string{actionEntry("null", stamped+`,"depends_on":["t"]`), taskEntry("t", "null", "")}, strand: actionOrch, write: func(b *boardengine.Board) error {
+			_, err := b.Rename("t", "renamed")
+			return err
+		}, stamp: "deploy", script: "deploy"},
+		{name: "a parked action is not released", seed: []string{actionEntry(`"draft"`, `,"parked":"later"`)}, write: setActionStatus(nil), refusal: `action "a" is parked`},
+	}
+}
+
+// actionWaitRows are the rows on what an action may wait on.
+func actionWaitRows() []actionRow {
+	return []actionRow{
+		{name: "a wait inside a beam is refused naming the outermost beam", seed: []string{
+			actionEntry(`"draft"`, ""), beamEntry("outer", ""), beamEntry("inner", "outer"), taskEntry("t", "null", `,"project":"inner"`),
+		}, write: actionUpsert(map[string]any{"depends_on": []string{"t"}}), refusal: `name "outer" in depends_on`},
+		{name: "a wait on the outermost beam is accepted", seed: []string{actionEntry(`"draft"`, ""), beamEntry("outer", "")},
+			write: actionUpsert(map[string]any{"depends_on": []string{"outer"}}), status: "draft", script: "deploy"},
+		{name: "a front task that waits on an open action is refused", seed: []string{actionEntry(`"draft"`, "")}, write: func(b *boardengine.Board) error {
+			_, err := b.FileFrontTask(map[string]any{"slug": "f", "title": "F", "kind": "task", "labels": bugLabels, "depends_on": []string{"a"}}, "")
+			return err
+		}, refusal: "every open front task"},
+		{name: "an action a front task waits on is refused", seed: []string{taskEntry("t", `"draft"`, `,"front":true,"depends_on":["b"]`), taskEntry("b", "null", "")}, write: func(b *boardengine.Board) error {
+			if err := actionUpsert(map[string]any{"kind": "action", "script": "deploy"})(b); err != nil {
+				return err
+			}
+			_, err := b.SetDeps("b", []string{"a"})
+			return err
+		}, refusal: "every open front task"},
+	}
+}
+
+// checkActionRender requires a released action in the Actions section of README.md and of the page's data.
+// It also requires the layers of the action and of the task that waits on it.
+func checkActionRender(t *testing.T, _ *boardengine.Board, _ string) {
+	b, boardPath := newActionBoard(t, "",
+		actionEntry(`"draft"`, `,"depends_on":["first"]`), taskEntry("first", "null", `,"handle":"T1"`),
+		taskEntry("next", "null", `,"handle":"T2","depends_on":["a"]`))
+	if err := b.SetStatus("a", nil); err != nil {
+		t.Fatalf("SetStatus(a, nil) error = %v; want nil", err)
+	}
+	readme, err := os.ReadFile(filepath.Join(boardPath, "Home.md"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, want := range []string{"## Actions (1)", "| A1 | **Ship it** | `a` | `deploy` | T1 | T2 | released |", "entries under no project](project-root.md) (2)"} {
+		if !strings.Contains(string(readme), want) {
+			t.Errorf("Home.md lacks %q:\n%s", want, readme)
+		}
+	}
+	data, err := os.ReadFile(filepath.Join(boardPath, "board-data.js"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, want := range []string{`"section":"Actions"`, `"waited_on_by":["T2"]`, `"script":"deploy"`} {
+		if !strings.Contains(string(data), want) {
+			t.Errorf("board-data.js lacks %q", want)
+		}
+	}
+	listed, err := b.ListTasksBrief(nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	layers := map[string]string{}
+	for _, entry := range listed {
+		layers[entry.Slug] = entry.Layer
+	}
+	if layers["first"] != "Ready" || layers["a"] != "Action" || layers["next"] != "B" {
+		t.Errorf("layers = %v; want first Ready, a Action, next B", layers)
+	}
+}

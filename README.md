@@ -215,7 +215,7 @@ which GitHub's branch and tag lists do not show.
 | prime | the worktree on the project's main branch |
 | records repository | where LoomYard's files for each worktree live: a second git repository, or `refs/lym/` in the project's own |
 | worktree pair | a worktree and its sibling in the records repository |
-| board | the hub's list of tasks, notes and projects |
+| board | the hub's list of tasks, notes, projects and actions |
 | recipe | the list of steps a task's run walks |
 | run | one task's walk from its board entry to a landed commit |
 | decision record | what a task is to do: scope, decisions taken, what is left out; also called a sketch |

@@ -140,6 +140,9 @@ func editOne(dirs configDirs, out io.Writer, module string, edit configengine.Ed
 	if !ok {
 		return output.Err(out, fmt.Sprintf("unknown config module: %s (known: %v)", module, configreg.Names()))
 	}
+	if err := refuseAgentActionWrite(module); err != nil {
+		return output.Err(out, err.Error())
+	}
 	path, layer, err := dirs.layerFile(mod)
 	if err != nil {
 		return output.Err(out, err.Error())
@@ -256,6 +259,9 @@ func setModule(dirs configDirs, out io.Writer, module string, write layerWrite, 
 	mod, ok := configreg.Lookup(module)
 	if !ok {
 		return output.Err(out, fmt.Sprintf("unknown config module: %s (known: %v)", module, configreg.Names()))
+	}
+	if err := refuseAgentActionWrite(module); err != nil {
+		return output.Err(out, err.Error())
 	}
 	path, layer, err := dirs.layerFile(mod)
 	if err != nil {
@@ -642,7 +648,6 @@ func buildConfigLong() string {
 		"name it edits that module; `lym config menu` is the interactive\n" +
 		"picker. The editor is $VISUAL, then $EDITOR, then `code --wait` when code is\n" +
 		"on PATH, then notepad on Windows or nano and vi elsewhere.\n\n" +
-		"--print prints the on-disk YAML.\n\n" +
 		"--set key=value (repeatable) writes values with no editor, e.g.\n" +
 		"  lym config board --set design_prefix=foo- --set readme=Home.md\n" +
 		"key=, key=\"\" and key='' set the empty string.\n" +

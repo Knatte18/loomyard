@@ -178,6 +178,7 @@ func TestUpsertVerbs(t *testing.T) {
 			}
 		}},
 	})
+	runVerbRows(t, actionVerbRows())
 }
 
 //testtiming:keep pins that promoting a task again changes no data file and leaves board.json's mtime unchanged and that a missing entry is refused, and that a promoted entry keeps its recipe and its labels in order and that an id selects it, which no covering test asserts

@@ -86,8 +86,9 @@ type RaddleFiling struct {
 	ReleaseParts bool
 }
 
-// releasedFiling is the result of a write that files tasks and releases them in the same write;
-// released lists their slugs.
+// releasedFiling is the result of a write that files tasks and may release them in the same write;
+// released lists the slugs of those it releases.
+// Every dependency such a write moves on an entry the board held is the board's own rewrite, not its session's.
 type releasedFiling struct {
 	released []string
 }
@@ -161,7 +162,7 @@ func (b *Board) FileRaddle(f RaddleFiling) (string, error) {
 		if f.ReleaseParts {
 			return releasedFiling{released: unparkedParts(store, f.Parts)}, nil
 		}
-		return nil, nil
+		return releasedFiling{}, nil
 	}, func() error {
 		saved = true
 		return b.writeRaddleStore(f, filed)

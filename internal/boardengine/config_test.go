@@ -254,6 +254,7 @@ func TestLoadConfig_LabelsRefused(t *testing.T) {
 		{"types sharing a first letter", "types:\n  bug: x\n  Build: y\n", `"Build"`},
 		{"a type on the task letter", "types:\n  todo: x\n", `"todo"`},
 		{"a type on the project letter", "types:\n  plan: x\n", `"plan"`},
+		{"a type on the action letter", "types:\n  audit: x\n", `"audit"`},
 		{"a type not beginning with a letter", "types:\n  '1st': x\n", `"1st"`},
 		{"a type on the sketch letter", "types:\n  spike: x\n", `"spike"`},
 		{"a type on the operator step letter", "types:\n  urgent: x\n", `"user"`},

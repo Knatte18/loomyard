@@ -14,6 +14,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/Knatte18/loomyard/internal/actionconfig"
 	"github.com/Knatte18/loomyard/internal/configengine"
 	"github.com/Knatte18/loomyard/internal/fabriclayout"
 	"github.com/Knatte18/loomyard/internal/shedrun"
@@ -103,6 +104,10 @@ type Config struct {
 	// those its branch changed against its parent and those its plan's cards target.
 	// The chaining rule reads them over the task's touches; nil, or none returned, leaves the touches.
 	RunPaths func(task Task) []string `yaml:"-"`
+	// ActionScripts reads the scripts the hub's config names for actions.
+	// Only a write that gives an action a script, or releases one from a session, reads it;
+	// LoadConfig sets it, and nil reads no script.
+	ActionScripts func() (actionconfig.Config, error) `yaml:"-"`
 }
 
 // Label is one configured label with its description, which is empty when board.yaml gives none.
@@ -221,7 +226,9 @@ func ConfigSpec() configengine.Spec {
 // The refusal names the file and the `lym fabric reconcile` way forward.
 // The built-in sketch type label leads the types unless board.yaml lists it.
 // Type labels that share a handle letter with each other, with the sketch type label or with tasks are refused.
+// So is a label that shares one with projects or actions.
 // The refusal names the label to rename.
+// The loaded config reads the hub's scripts for actions from the same board dir, each time a write asks for them.
 func LoadConfig(dirs configengine.Dirs, module string) (Config, error) {
 	spec := ConfigSpec()
 	spec.Name = module
@@ -245,6 +252,9 @@ func LoadConfig(dirs configengine.Dirs, module string) (Config, error) {
 		return Config{}, fmt.Errorf("unmarshal board config: %w", err)
 	}
 	cfg.DefaultRecipe = shedrun.CurrentRecipeName(cfg.DefaultRecipe)
+	cfg.ActionScripts = func() (actionconfig.Config, error) {
+		return actionconfig.LoadConfig(configengine.Dirs{Board: dirs.Board})
+	}
 
 	var raw struct {
 		Types  yaml.Node `yaml:"types"`

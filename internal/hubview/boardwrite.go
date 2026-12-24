@@ -41,10 +41,11 @@ const (
 	opPark     = "park"
 	opUnpark   = "unpark"
 	opPriority = "priority"
+	opRemove   = "remove"
 )
 
 // boardOps lists the ops in the order refusals name them.
-var boardOps = []string{opCreate, opEdit, opRelease, opDraft, opPromote, opQueue, opPark, opUnpark, opPriority}
+var boardOps = []string{opCreate, opEdit, opRelease, opDraft, opPromote, opQueue, opPark, opUnpark, opPriority, opRemove}
 
 // boardWrite is one write the panel's form asks for, with its slug and revision read.
 type boardWrite struct {
@@ -194,7 +195,9 @@ func applyBoardWrite(board *boardengine.Board, write boardWrite) (warning string
 	case opPromote:
 		return promoteNote(board, expecting, view, write)
 	case opRelease, opDraft:
-		return setTaskStatus(expecting, view, write)
+		return setEntryStatus(expecting, view, write)
+	case opRemove:
+		return removeAction(expecting, view, write)
 	case opQueue:
 		place, err := queuePlaceOf(write.form)
 		if err != nil {
@@ -348,23 +351,46 @@ func promoteNote(board, expecting *boardengine.Board, view boardengine.BoardView
 	return joinWarnings(result.RecordWarning, result.StepsWarning, result.RenderWarning), nil
 }
 
-// setTaskStatus runs release or draft of the task write.slug.
-// Their rule reads the entry's kind and status, so it reads them from view,
-// and the write section re-checks the revision of the entry the rule judged.
-// It returns the warning of a render that failed after the save, empty when the render wrote the files.
-func setTaskStatus(expecting *boardengine.Board, view boardengine.BoardView, write boardWrite) (string, error) {
+// currentEntry returns the entry of view that write names, as the page that sent the write read it.
+// An entry removed or changed since then is a *staleView.
+func currentEntry(view boardengine.BoardView, write boardWrite) (boardengine.ViewEntry, error) {
 	entry, found := entryOf(view, write.slug)
 	if !found {
-		return "", &staleView{message: fmt.Sprintf("entry %q was removed since the page read it, so nothing was written: way forward: reload the board and act on what it holds now", write.slug)}
+		return boardengine.ViewEntry{}, &staleView{message: fmt.Sprintf("entry %q was removed since the page read it, so nothing was written: way forward: reload the board and act on what it holds now", write.slug)}
 	}
 	if entry.Revision != write.revision {
-		return "", &staleView{
+		return boardengine.ViewEntry{}, &staleView{
 			message: fmt.Sprintf("entry %q changed since the page read it, so nothing was written: way forward: compare the fresh entry and send the edit again", write.slug),
 			fresh:   &entry,
 		}
 	}
-	if entry.Kind != boardengine.KindTask {
-		return "", fmt.Errorf("entry %q is a %s, and the panel's %s takes a task: way forward: set a note's or project's status with lym board set-status", write.slug, entry.Kind, write.op)
+	return entry, nil
+}
+
+// removeAction removes the action write.slug, and refuses an entry of another kind.
+// It returns the warning of a render that failed after the save, empty when the render wrote the files.
+func removeAction(expecting *boardengine.Board, view boardengine.BoardView, write boardWrite) (string, error) {
+	entry, err := currentEntry(view, write)
+	if err != nil {
+		return "", err
+	}
+	if entry.Kind != boardengine.KindAction {
+		return "", fmt.Errorf("entry %q is a %s, and the panel removes an action alone: way forward: remove it with lym board remove", write.slug, entry.Kind)
+	}
+	return expecting.RemoveTaskReporting(write.slug)
+}
+
+// setEntryStatus runs release or draft of the task or action write.slug.
+// Their rule reads the entry's kind and status, so it reads them from view,
+// and the write section re-checks the revision of the entry the rule judged.
+// It returns the warning of a render that failed after the save, empty when the render wrote the files.
+func setEntryStatus(expecting *boardengine.Board, view boardengine.BoardView, write boardWrite) (string, error) {
+	entry, err := currentEntry(view, write)
+	if err != nil {
+		return "", err
+	}
+	if entry.Kind != boardengine.KindTask && entry.Kind != boardengine.KindAction {
+		return "", fmt.Errorf("entry %q is a %s, and the panel's %s takes a task or an action: way forward: set a note's or project's status with lym board set-status", write.slug, entry.Kind, write.op)
 	}
 	status := entry.Status
 	var target *string
@@ -378,7 +404,7 @@ func setTaskStatus(expecting *boardengine.Board, view boardengine.BoardView, wri
 		}
 	case opDraft:
 		if status != "" {
-			return "", fmt.Errorf("draft takes a task with no status; entry %q has status %q: way forward: release it first, or leave it", write.slug, status)
+			return "", fmt.Errorf("draft takes a task or an action with no status; entry %q has status %q: way forward: release it first, or leave it", write.slug, status)
 		}
 		draft := boardengine.StatusDraft
 		target = &draft

@@ -267,7 +267,7 @@ input[type="search"] {
     }
     var query = state.text.trim().toLowerCase();
     if (query !== '') {
-      var haystack = [entry.handle, entry.slug, entry.title, entry.brief, entry.body].join('\n').toLowerCase();
+      var haystack = [entry.handle, entry.slug, entry.title, entry.brief, entry.body, entry.script].join('\n').toLowerCase();
       if (haystack.indexOf(query) < 0) {
         return false;
       }
@@ -330,7 +330,7 @@ input[type="search"] {
       on: { input: function (event) { state.text = event.target.value; render(); } }
     });
     var bar = h('div', { class: 'bar' }, [
-      toggleGroup('kind', state.filters.kind, ['task', 'note']),
+      toggleGroup('kind', state.filters.kind, ['task', 'note', 'action']),
       toggleGroup('type', state.filters.type, view.types),
       toggleGroup('area', state.filters.area, view.areas),
       search
@@ -349,6 +349,9 @@ input[type="search"] {
       (nodes[project.parent] || nodes[root.handle]).children.push(nodes[project.handle]);
     });
     state.view.entries.filter(matches).forEach(function (entry) {
+      if (entry.kind === 'action') {
+        return;
+      }
       (nodes[entry.project] || nodes[root.handle]).entries.push(entry);
     });
     function count(node) {
@@ -413,14 +416,29 @@ input[type="search"] {
     return container;
   }
 
+  // Actions stand outside every project, in a block of their own above the projects.
+  function actionsView() {
+    var actions = state.view.entries.filter(matches).filter(function (entry) { return entry.kind === 'action'; });
+    if (actions.length === 0) {
+      return null;
+    }
+    var block = h('section', { class: 'project' }, [h('h2', { text: 'Actions (' + actions.length + ')' })]);
+    actions.forEach(function (entry) { block.appendChild(entryView(entry)); });
+    return block;
+  }
+
   function entryView(entry) {
     var open = Boolean(state.expanded[entry.slug]);
     var headParts = [
       h('span', { class: 'handle', text: entry.handle }),
       h('span', { class: 'title', text: entry.title })
     ];
-    if (entry.status) {
-      headParts.push(h('span', { class: 'status', text: entry.status }));
+    var status = entry.status || (entry.kind === 'action' ? 'released' : '');
+    if (status) {
+      headParts.push(h('span', { class: 'status', text: status }));
+    }
+    if (entry.script) {
+      headParts.push(h('span', { class: 'chip', title: 'script', text: 'script ' + entry.script }));
     }
     if (entry.account) {
       headParts.push(h('span', { class: 'account', title: 'account', text: 'account ' + entry.account }));
@@ -457,6 +475,9 @@ input[type="search"] {
     }
     if (entry.waits_on.length > 0) {
       parts.push('waits on ' + entry.waits_on.join(', '));
+    }
+    if (entry.waited_on_by && entry.waited_on_by.length > 0) {
+      parts.push('waited on by ' + entry.waited_on_by.join(', '));
     }
     if (entry.queue) {
       parts.push('queue place ' + entry.queue);
@@ -505,6 +526,10 @@ input[type="search"] {
       return;
     }
     app.appendChild(headerView());
+    var actions = actionsView();
+    if (actions) {
+      app.appendChild(actions);
+    }
     app.appendChild(projectsView(buildTree()));
     restoreFocus(saved);
   }

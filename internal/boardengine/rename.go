@@ -28,7 +28,8 @@ type RenameResult struct {
 // selector is a slug string, a numeric id or a Handle.
 // It replaces the old slug with to in every other entry's depends_on, ahead_of, project and order.
 // The entry keeps its id, handle, position and every other field, and no entry's dates are revised by the rename.
-// It refuses an absent entry, an entry a run holds, a front task, a beam, or an entry whose pair exists.
+// It refuses an absent entry, an entry a run holds, a running action, a front task and a beam.
+// It refuses an entry whose pair exists too.
 // It also refuses a target that is empty, longer than MaxSlugLength, or already an entry's slug.
 // So it does a target holding a path separator or "..", and one too long for the recurring note it renames.
 // Body and brief text is never rewritten; the result names the entries that still mention the old slug.
@@ -53,7 +54,8 @@ func (b *Board) Rename(selector any, to string) (RenameResult, error) {
 
 // Rename changes the slug of the entry that selector names to the slug to.
 // It rewrites every other entry's depends_on, ahead_of, project and order to match.
-// It refuses an absent entry, an entry a run holds, a front task, a beam, or an entry whose pair exists.
+// It refuses an absent entry, an entry a run holds, a running action, a front task and a beam.
+// It refuses an entry whose pair exists too.
 // It also refuses a target that is empty, longer than MaxSlugLength, or already an entry's slug.
 // So it does a target holding a path separator or "..", and one too long for the recurring note it renames.
 // The run-held refusal is a *RunLockedError.
@@ -64,6 +66,9 @@ func (s *Store) Rename(selector any, to string) (RenameResult, error) {
 	}
 	if IsRunStatus(current.Status) {
 		return RenameResult{}, &RunLockedError{Slug: current.Slug, Status: *current.Status}
+	}
+	if isRunningAction(current) {
+		return RenameResult{}, runningActionGoneRefusal(current.Slug)
 	}
 	if current.Front {
 		return RenameResult{}, frontFixedRefusal(current.Slug)

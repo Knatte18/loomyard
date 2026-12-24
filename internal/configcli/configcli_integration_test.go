@@ -175,7 +175,13 @@ func TestConfigOverRealHub(t *testing.T) {
 		wantWritten string
 		// seed is text written to the checked file before the write; the file's earlier bytes return at cleanup.
 		seed string
+		// unset is a key the row removes with --unset, in place of set.
+		unset string
 	}{
+		{name: "prime under the hub orch's name is refused setting an action's script", module: "action", layer: "default", set: "scripts.deploy.command=./deploy.sh", cwd: primeWorktreePath, strand: "ly:orch", wantCode: 1, wantErr: "outside any lym session"},
+		{name: "a run session is refused setting an action's script in its local layer", module: "action", layer: "local", set: "scripts.deploy.command=./deploy.sh", cwd: codeWorktreePath, strand: "ly:" + slug + ":weaver", wantCode: 1, wantErr: "outside any lym session"},
+		{name: "prime under no strand name is allowed setting an action's script", module: "action", layer: "default", set: "scripts.deploy.command=./deploy.sh", cwd: primeWorktreePath, wantWritten: "command: ./deploy.sh"},
+		{name: "prime under the hub orch's name is refused unsetting an action's script", module: "action", layer: "default", unset: "scripts.deploy", cwd: primeWorktreePath, strand: "ly:orch", wantCode: 1, wantErr: "outside any lym session"},
 		{name: "task pair is refused naming the prime", module: "board", set: "labels.guard=desc", cwd: codeWorktreePath, wantCode: 1, wantErr: "prime worktree"},
 		{name: "task pair is refused setting landing's deploy", module: "landing", set: "deploy=./update-plugins.sh", cwd: codeWorktreePath, wantCode: 1, wantErr: "prime worktree"},
 		{name: "prime under a slug-bearing strand name is refused", module: "board", set: "labels.guard=desc", cwd: primeWorktreePath, strand: "ly:" + slug + ":weaver", wantCode: 1, wantErr: "task session"},
@@ -217,6 +223,9 @@ func TestConfigOverRealHub(t *testing.T) {
 				}
 			}
 			args := []string{row.module, "--set", row.set}
+			if row.unset != "" {
+				args = []string{row.module, "--unset", row.unset}
+			}
 			if row.layer != "" {
 				args = append(args, "--layer", row.layer)
 			}
@@ -325,38 +334,44 @@ func TestConfigOverRealHub(t *testing.T) {
 		}
 	})
 
-	t.Run("hub-wide write guard: the menu from a task pair is refused naming the prime", func(t *testing.T) {
-		t.Setenv(agentname.StrandNameEnv, "")
-		// An editor that exits at once keeps a missing guard from opening a real one; the refusal is what the test pins.
-		t.Setenv("VISUAL", "true")
-		boardChoice := slices.IndexFunc(configreg.Modules(), func(m configreg.Module) bool { return m.Name == "board" }) + 1
-		hubFile := configengine.ConfigFile(boardDir, "board")
-		before, err := os.ReadFile(hubFile)
-		if err != nil {
-			t.Fatalf("read hub board.yaml: %v", err)
-		}
+	menuRows := []struct{ name, module, cwd, strand, wantErr string }{
+		{name: "from a task pair is refused naming the prime", module: "board", cwd: codeWorktreePath, wantErr: "prime worktree"},
+		{name: "under the hub orch's name is refused the action module", module: "action", cwd: primeWorktreePath, strand: "ly:orch", wantErr: "outside any lym session"},
+	}
+	for _, row := range menuRows {
+		t.Run("hub-wide write guard: the menu "+row.name, func(t *testing.T) {
+			t.Setenv(agentname.StrandNameEnv, row.strand)
+			// An editor that exits at once keeps a missing guard from opening a real one; the refusal is what the test pins.
+			t.Setenv("VISUAL", "true")
+			choice := slices.IndexFunc(configreg.Modules(), func(m configreg.Module) bool { return m.Name == row.module }) + 1
+			hubFile := configengine.ConfigFile(boardDir, row.module)
+			before, err := os.ReadFile(hubFile)
+			if err != nil {
+				t.Fatalf("read hub %s.yaml: %v", row.module, err)
+			}
 
-		// The real command meets the no-terminal refusal before any listing,
-		// so this drives menu with a terminal answer of true to reach its hub-write guard.
-		codeLayout, err := lymcwd.Resolve(codeWorktreePath)
-		if err != nil {
-			t.Fatalf("lymcwd.Resolve(%q): %v", codeWorktreePath, err)
-		}
-		dirs := dirsOf(codeLayout)
-		dirs.hubWriteGuard = realHubWriteGuard(codeLayout)
-		var out bytes.Buffer
-		if code := menu(dirs, strings.NewReader(strconv.Itoa(boardChoice)+"\n"), &out, makeNeverCalledEditor(t), nil, nil, true); code != 1 {
-			t.Fatalf("lym config menu = %d; want 1; output: %s", code, out.String())
-		}
-		menuListing, envelope, _ := strings.Cut(out.String(), "{")
-		if !strings.Contains(menuListing, "board") {
-			t.Errorf("menu listing = %q; want it to list board", menuListing)
-		}
-		assertJSONErrContains(t, "{"+envelope, "prime worktree")
-		if after, err := os.ReadFile(hubFile); err != nil || !bytes.Equal(before, after) {
-			t.Errorf("hub board.yaml = %q, %v after a refused menu edit; want it unchanged", after, err)
-		}
-	})
+			// The real command meets the no-terminal refusal before any listing,
+			// so this drives menu with a terminal answer of true to reach its hub-write guard.
+			layout, err := lymcwd.Resolve(row.cwd)
+			if err != nil {
+				t.Fatalf("lymcwd.Resolve(%q): %v", row.cwd, err)
+			}
+			dirs := dirsOf(layout)
+			dirs.hubWriteGuard = realHubWriteGuard(layout)
+			var out bytes.Buffer
+			if code := menu(dirs, strings.NewReader(strconv.Itoa(choice)+"\n"), &out, makeNeverCalledEditor(t), nil, nil, true); code != 1 {
+				t.Fatalf("lym config menu = %d; want 1; output: %s", code, out.String())
+			}
+			menuListing, envelope, _ := strings.Cut(out.String(), "{")
+			if !strings.Contains(menuListing, row.module) {
+				t.Errorf("menu listing = %q; want it to list %s", menuListing, row.module)
+			}
+			assertJSONErrContains(t, "{"+envelope, row.wantErr)
+			if after, err := os.ReadFile(hubFile); err != nil || !bytes.Equal(before, after) {
+				t.Errorf("hub %s.yaml = %q, %v after a refused menu edit; want it unchanged", row.module, after, err)
+			}
+		})
+	}
 
 	// The two non-terminal inputs of stdinIsTerminal are a file that is no terminal and a reader that is no file;
 	// its terminal branch needs a real terminal, which no test has.

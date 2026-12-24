@@ -33,6 +33,7 @@ const sketchesHeading = "sketches:"
 // Each column is padded to its widest value, and a line ends with "[<status>]" when the entry's status is set.
 // An entry under its own park then ends with "parked:" and the park's reason.
 // An entry under its project's park ends with "parked by" and the project's slug instead.
+// An action's line ends with "script" and the name of its script.
 // The Sketches follow every other entry, in the order given, under a sketches: line.
 // The handle column is left out when no entry has a handle.
 // The priority column holds high or low and is blank for a normal entry,
@@ -110,6 +111,9 @@ func RenderCompact(tasks []boardengine.BriefTask, accounts map[string]string, no
 		}
 		if t.Recur != "" {
 			line += columnGap + "recurs " + t.Recur
+		}
+		if t.Script != "" {
+			line += columnGap + "script " + t.Script
 		}
 		target := &sb
 		if boardengine.IsSketch(t.Kind, t.Labels) {
