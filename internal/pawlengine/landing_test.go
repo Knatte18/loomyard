@@ -1,4 +1,5 @@
-// landing_test.go covers a beam's landing record: its round trip, which records belong to which beam, and what a drop and a failed update leave on disk.
+// landing_test.go covers a beam's landing record:
+// its round trip, which records belong to which beam, and what a drop and a failed update leave on disk.
 
 package pawlengine_test
 
@@ -14,7 +15,8 @@ import (
 	"github.com/Knatte18/loomyard/internal/testkit/tiergate"
 )
 
-// landingPaths returns the record path and lock path of a fresh temp directory, laid out as a worktree's tracked record and never-tracked lock.
+// landingPaths returns the record path and lock path of a fresh temp directory,
+// laid out as a worktree's tracked record and never-tracked lock.
 func landingPaths(t *testing.T) (path, lockPath string) {
 	t.Helper()
 	dir := t.TempDir()
@@ -147,7 +149,8 @@ func TestLandingRecord(t *testing.T) {
 		t.Parallel()
 		tests := []struct {
 			name string
-			// written is the slug of the record written first; empty writes none.
+			// written is the slug of the record written first;
+			// empty writes none.
 			written     string
 			wantDropped bool
 		}{
@@ -194,7 +197,7 @@ func TestLandingRecord(t *testing.T) {
 	})
 }
 
-// readFile returns the bytes of the file at path, failing the test when it cannot be read.
+// readFile returns the bytes of the file at path.
 func readFile(t *testing.T, path string) []byte {
 	t.Helper()
 	data, err := os.ReadFile(path)

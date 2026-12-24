@@ -76,7 +76,7 @@ func (r ownerRefusal) Error() string { return r.text }
 // Is reports whether target is ErrRunOwnedElsewhere.
 func (r ownerRefusal) Is(target error) bool { return target == ErrRunOwnedElsewhere }
 
-// OwnerRefusal is the refusal of a pause of slug that machine owner owns.
+// OwnerRefusal returns the refusal of a pause of slug that machine owner owns.
 // subject is the adopt subject that takes the run over.
 func OwnerRefusal(slug, owner, subject string) error {
 	return ownerRefusal{fmt.Sprintf("pause: %s is owned by machine %s; way forward: run \"lym tender pause %s\" on %s, or \"lym adopt %s\" on this machine first",
@@ -94,7 +94,6 @@ type PauseReport struct {
 	// ResumedDuringGrace reports that the entry was resumed before the interrupts were done; no Esc went after that.
 	ResumedDuringGrace bool `json:"resumed_during_grace"`
 	// Interrupted holds the strands an Esc stopped, when a later reading showed no running turn.
-	// The readings: the state after the first key's settle, the guarded second key, the pane after the second settle.
 	// They are recorded, so resume gives each a line.
 	Interrupted []string `json:"interrupted"`
 	// NoRunningTurn holds the strands whose state read a running turn but whose guarded first key found none on the pane.
@@ -321,8 +320,6 @@ func sameEntry(a, b pauserecord.Entry) bool {
 }
 
 // claimSession records s in entry under the record lock.
-// It fails with errEntryGone when entry is no longer live.
-// It fails with errOwnedElsewhere when another live entry owns the session.
 func claimSession(deps Deps, entry pauserecord.Entry, s session) error {
 	_, err := pauserecord.Update(deps.RecordPath, deps.Now(), func(record *pauserecord.Record) error {
 		if owner, owned := record.Owner(s.GUID); owned && !sameEntry(owner, entry) {
@@ -360,10 +357,9 @@ const (
 	keyEntryGone
 )
 
-// interruptSession interrupts every session in sessions that reads a running turn, at most maxInterrupts times each.
+// interruptSession interrupts every session in sessions that reads a running turn, a limited number of times each.
 // It records each outcome in report.
-// The keys go in passes over the sessions, and each pass is followed by one settle.
-// A pause therefore waits each settle once, whatever the number of sessions.
+// The time spent waiting for the interrupts to settle does not grow with the number of sessions.
 // A session whose pane still shows a running turn after its last key's settle is StillBusy.
 // stop is true when the entry was no longer live at a check, which ends the interrupt step.
 func interruptSession(deps Deps, entry pauserecord.Entry, sessions []session, report *PauseReport) (stop bool) {
@@ -446,7 +442,6 @@ func noteNotRunning(s session, report *PauseReport) {
 
 // guardedKey records s in entry and sends it one guarded interrupt.
 // A refusal is recorded in report with its message.
-// Refusals include a pane that is not ready, an open rewind picker and a failed capture.
 func guardedKey(deps Deps, entry pauserecord.Entry, s session, report *PauseReport) keyOutcome {
 	if err := claimSession(deps, entry, s); err != nil {
 		if errors.Is(err, errEntryGone) {
@@ -469,7 +464,7 @@ func guardedKey(deps Deps, entry pauserecord.Entry, s session, report *PauseRepo
 	return keyRefused
 }
 
-// settle waits for the longest InterruptSettle among the sessions whose reading succeeds.
+// settle waits for the longest interrupt settle among the sessions whose reading succeeds.
 // A failed reading is logged at Warn and adds nothing to the wait;
 // with no readable session, settle waits not at all.
 func settle(deps Deps, sessions []session) {

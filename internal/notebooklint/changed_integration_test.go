@@ -18,13 +18,11 @@ const (
 	notebookLean        = "{\n \"cells\": [\n  {\n   \"cell_type\": \"code\",\n   \"execution_count\": null,\n   \"metadata\": {},\n   \"outputs\": [],\n   \"source\": [\n    \"print(2 + 2)\"\n   ]\n  }\n ],\n \"metadata\": {},\n \"nbformat\": 4,\n \"nbformat_minor\": 5\n}\n"
 )
 
-// TestLintCommitRange_ReadsTheNotebookThroughTheOperatorsFilter commits a stand-in blob that a smudge filter expands.
-// The filter is the operator's own, set in the command scope:
-// a filter the repository's config defines runs no program.
-// The lint judges the expanded notebook, the form a checkout gives, and not the stored stand-in.
-// It sets GIT_CONFIG_PARAMETERS, process-global state, so it runs without t.Parallel.
 func TestLintCommitRange_ReadsTheNotebookThroughTheOperatorsFilter(t *testing.T) {
 	tiergate.Require(t, 1)
+	// The filter is the operator's own, set in the command scope:
+	// a filter the repository's config defines runs no program.
+	// GIT_CONFIG_PARAMETERS is process-global state, so the test runs without t.Parallel.
 	t.Setenv("GIT_CONFIG_PARAMETERS", "'filter.expand.smudge=cat expanded.json'")
 
 	dir := t.TempDir()
@@ -50,6 +48,7 @@ func TestLintCommitRange_ReadsTheNotebookThroughTheOperatorsFilter(t *testing.T)
 	gitkit.Git(t, dir, "add", "work/stand.ipynb")
 	gitkit.Git(t, dir, "commit", "-q", "-m", "branch")
 
+	// The lint judges the expanded notebook, the form a checkout gives, and not the stored stand-in.
 	findings, err := notebooklint.LintCommitRange(dir, base)
 	if err != nil {
 		t.Fatalf("LintCommitRange() error = %v", err)
@@ -59,11 +58,9 @@ func TestLintCommitRange_ReadsTheNotebookThroughTheOperatorsFilter(t *testing.T)
 	}
 }
 
-// TestChangedNotebooks_OverARepository walks one repository from a base that holds another notebook's outputs.
-// A branch then commits a notebook with outputs, makes an uncommitted edit and strips.
-// The steps share the repository and run in order, so the test is parallel as a whole and no step is.
 func TestChangedNotebooks_OverARepository(t *testing.T) {
 	tiergate.Require(t, 1)
+	// The steps share the repository and run in order, so the test is parallel as a whole and no step is.
 	t.Parallel()
 
 	dir := t.TempDir()

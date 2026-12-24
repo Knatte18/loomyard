@@ -1,6 +1,4 @@
 // testmain_test.go runs the package's tests under testmain.Main.
-// Their temp files live in the process run directory, which goes with the process.
-
 package loomrecipe
 
 import (

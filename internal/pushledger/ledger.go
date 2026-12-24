@@ -24,7 +24,7 @@ const (
 	entrySuffix       = ".json"
 	lockSuffix        = ".lock"
 	// retiredClearFileName is a hub-wide time file that ledgers on existing machines may still hold.
-	// No code writes or reads it, and the entry reads skip it, since it is no entry.
+	// No code writes or reads it, and it is no entry.
 	retiredClearFileName = "clear.json"
 )
 
@@ -70,7 +70,7 @@ type Entry struct {
 	// LastFailure is the failure of the last push attempt or of the pusher that ended on it, empty once a push lands.
 	LastFailure string `json:"last_failure,omitempty"`
 	// Rescues are the rescue branches on origin that carry the target's tips while origin cannot take one of its branches.
-	// It holds one per repository side, and the target's pusher pushes each again on every attempt.
+	// It holds one per repository side, and each is pushed again on every attempt of the target.
 	Rescues []fabriclayout.Rescue `json:"rescues,omitempty"`
 	// Landings are the landings on the target's branch that are not yet pushed, in landing order.
 	Landings []Landing `json:"landings,omitempty"`
@@ -117,6 +117,7 @@ type timeRecord struct {
 	At time.Time `json:"at"`
 }
 
+// ledgerDir returns the directory of the hub's ledger.
 func ledgerDir(hubPath string) string {
 	return filepath.Join(fabriclayout.HubScratchDir(hubPath), lymdirs.PushLedgerDirName)
 }
@@ -214,7 +215,7 @@ func readEntries(hubPath string) (map[Key]Entry, error) {
 	return entries, nil
 }
 
-// MilestonePath returns the file holding the hub's last milestone, which a waiting pusher watches.
+// MilestonePath returns the file holding the hub's last milestone.
 func MilestonePath(hubPath string) string {
 	return filepath.Join(ledgerDir(hubPath), milestoneFileName)
 }

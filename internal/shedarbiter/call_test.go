@@ -1,3 +1,6 @@
+// call_test.go tests how the arbiter call settles a halted run's stop.
+// It also holds the scripted fakes and the fixture those tests run over.
+
 package shedarbiter
 
 import (
@@ -100,11 +103,14 @@ func (f *fakeShuttle) UsageLimitWaitWithin(_ string, _, _ time.Time) (time.Durat
 	return f.usageLimitWait, f.usageLimitWaitErr
 }
 
+// fakeRun is one agent run a fake shuttle started, with the spec it was started from.
 type fakeRun struct {
 	fake *fakeShuttle
 	spec shuttleengine.Spec
 }
 
+// Wait returns the scripted wait result and error.
+// A result scripted with no outcome comes back as done.
 func (r *fakeRun) Wait() (shuttleengine.Result, error) {
 	if r.fake.onWait != nil {
 		r.fake.onWait(r.spec)
@@ -184,6 +190,7 @@ type fakeWorktree struct {
 	ancestorArgs, logArgs [2]string
 }
 
+// seam returns a worktree seam whose every read answers what w holds at the time of that read.
 func (w *fakeWorktree) seam() *WorktreeSeam {
 	return &WorktreeSeam{
 		Snapshot: func() (sheddriver.WorktreeSnapshot, error) {
@@ -204,6 +211,8 @@ func (w *fakeWorktree) seam() *WorktreeSeam {
 
 const testRun = "operator-surface"
 
+// newCallFixture returns a fixture over a new temporary directory, for a run in state at producer.
+// Its stop envelope carries an empty kind until a test sets another.
 func newCallFixture(t *testing.T, producer string, state shedengine.State) *callFixture {
 	t.Helper()
 	root := t.TempDir()
@@ -238,12 +247,18 @@ func (f *callFixture) haltAtVerifyRow(row, reason string) {
 	}
 }
 
+// arbiterDir returns the directory that holds the fixture's attempt directories.
 func (f *callFixture) arbiterDir() string { return filepath.Join(f.root, "arbiter") }
+
+// markerPath returns the path of the fixture's in-flight marker.
 func (f *callFixture) markerPath() string { return filepath.Join(f.root, "scratch", "arbiter.json") }
+
+// attemptDir returns the directory of attempt n, where n is a single digit.
 func (f *callFixture) attemptDir(n int) string {
 	return filepath.Join(f.arbiterDir(), "attempt-"+string(rune('0'+n)))
 }
 
+// deps returns the dependencies of a call over the fixture.
 func (f *callFixture) deps() Deps {
 	producers := make([]shedengine.ProducerDef, len(f.producerRowNames))
 	for i, name := range f.producerRowNames {
@@ -329,7 +344,8 @@ func (f *callFixture) escalateOverBudget(facts shedadapters.EscalationFacts) {
 	f.escalationFacts = &facts
 }
 
-// redGateRound is deferredBlockingRound over a red live gate, which closes the accept and leaves the continue open.
+// redGateRound returns the facts of deferredBlockingRound over a red live gate,
+// which closes the accept and leaves the continue open.
 func redGateRound(decision shedadapters.CirclingDecision) shedadapters.EscalationFacts {
 	facts := deferredBlockingRound(decision)
 	facts.LiveRed = true
@@ -383,6 +399,7 @@ func (f *callFixture) priorAttempt(number int, deadlineIn time.Duration) loomeng
 	return attempt
 }
 
+// writeVerdictFile writes text as the verdict file of the attempt directory dir, creating dir when it is missing.
 func writeVerdictFile(t *testing.T, dir, text string) {
 	t.Helper()
 	if err := os.MkdirAll(dir, 0o755); err != nil {
@@ -398,10 +415,6 @@ const (
 	handOnVerdict = "verdict: hand-on\nreason: the design is wrong\nquestion: should the parent widen the task?\n"
 )
 
-// TestCall_SpawnPath covers the call for a stop no attempt has arbitrated yet, including the eligibility list.
-// An eligible stop spawns exactly one run whose spec, attempt record, prompt and marker carry the expected values;
-// the marker already holds the stop while the agent starts.
-// A refused stop spawns nothing and writes no attempt directory.
 func TestCall_SpawnPath(t *testing.T) {
 	tiergate.Require(t, 0)
 	t.Parallel()
@@ -680,8 +693,6 @@ func TestCall_SpawnPath(t *testing.T) {
 	}
 }
 
-// TestCall_StartFailureReleasesTheHold covers a call whose agent does not start:
-// it fails naming the start, and no in-flight marker is left to hold the stop until the attempt's deadline.
 func TestCall_StartFailureReleasesTheHold(t *testing.T) {
 	tiergate.Require(t, 0)
 	t.Parallel()
@@ -698,8 +709,6 @@ func TestCall_StartFailureReleasesTheHold(t *testing.T) {
 	}
 }
 
-// TestCall_RenderFailureSpendsNoSpawn covers a call whose prompt does not render:
-// it records no attempt, so the next call at the same stop spawns a fresh arbiter within a budget of one.
 func TestCall_RenderFailureSpendsNoSpawn(t *testing.T) {
 	tiergate.Require(t, 0)
 	t.Parallel()
@@ -983,9 +992,6 @@ func TestCall_Rerun(t *testing.T) {
 	}
 }
 
-// TestVerdictGate covers the gate the arbiter's started and attached runs carry:
-// it fails a verdict file that does not read, such as a verbs item whose ": " makes it a map;
-// it passes an absent file and one written in block scalars.
 func TestVerdictGate(t *testing.T) {
 	tiergate.Require(t, 0)
 	t.Parallel()
@@ -1054,10 +1060,6 @@ func TestVerdictGate(t *testing.T) {
 	}
 }
 
-// TestCall_Edits covers an arbiter that may edit.
-// The call snapshots the worktree at spawn and reads the commits the arbiter made since.
-// It hands on a resume over a worktree the run may not go on from.
-// With no worktree seam the arbiter is told it edits nothing and its attempt records no snapshot.
 func TestCall_Edits(t *testing.T) {
 	tiergate.Require(t, 0)
 	t.Parallel()
@@ -1073,11 +1075,13 @@ func TestCall_Edits(t *testing.T) {
 		noSeam bool
 		// snapshotErr is what the seam's spawn read fails with.
 		snapshotErr error
-		// spawnChanges is the uncommitted paths and their content hashes at spawn; afterChanges is those the arbiter leaves.
+		// spawnChanges is the uncommitted paths and their content hashes at spawn;
+		// afterChanges is those the arbiter leaves.
 		spawnChanges, afterChanges map[string]string
 		// spawnChangesErr is what the seam's spawn read of the uncommitted paths fails with.
 		spawnChangesErr error
-		// after is the worktree the arbiter leaves; descends and commits answer the commit reads.
+		// after is the worktree the arbiter leaves;
+		// descends and commits answer the commit reads.
 		after      sheddriver.WorktreeSnapshot
 		descends   bool
 		commits    []string
@@ -1280,10 +1284,6 @@ func TestCall_Edits(t *testing.T) {
 	}
 }
 
-// TestSeam_JudgeDeferredNote covers the board note the seam's Judge outcome carries.
-// An accepted budget round with open BLOCKING findings at a closed scope carries a note.
-// The note's slug fits the board's limit.
-// Every other settle carries no note.
 func TestSeam_JudgeDeferredNote(t *testing.T) {
 	tiergate.Require(t, 0)
 	t.Parallel()
@@ -1375,17 +1375,13 @@ func TestSeam_JudgeDeferredNote(t *testing.T) {
 	}
 }
 
-// TestSeam_JudgeRulings covers the arbiter's own rulings at a review escalation.
-// Where the scope is closed and the stop holds a finding to rule, a resume that closed the segment records each ruling.
-// It carries one note per ruling's follow-up, in the task's project with the follow-up's labels.
-// A second call records the same rulings and yields the same slug.
-// Elsewhere the call hands the same resume on and records nothing.
 func TestSeam_JudgeRulings(t *testing.T) {
 	tiergate.Require(t, 0)
 	t.Parallel()
 
 	const boardSlugLimit = 32
-	// rulingVerdict is a resume that ruled D1, with a follow-up, and D2; it closed the segment with the circling verb args.
+	// rulingVerdict is a resume that ruled D1, with a follow-up, and D2;
+	// it closed the segment with the circling verb args.
 	rulingVerdict := func(args string) string {
 		return "verdict: resume\nreason: the record leaves D1 open, and keeping the guard stays within the entry's goal\n" +
 			"verbs:\n  - lym loom circling " + args + "\n" +
@@ -1519,7 +1515,6 @@ func TestSeam_JudgeRulings(t *testing.T) {
 	}
 }
 
-// TestCall_VerdictOutcomes covers how a spawned arbiter's end becomes the settled envelope.
 func TestCall_VerdictOutcomes(t *testing.T) {
 	tiergate.Require(t, 0)
 	t.Parallel()

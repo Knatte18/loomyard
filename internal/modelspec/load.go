@@ -1,7 +1,6 @@
-// load.go implements ConfigSpec and LoadRegistry, the models.yaml loader.
-// It reads the optional registry layers via configengine.StackLayers.
-// It validates every entry against the same closed vocabularies that Parse and Resolve use.
-// It merges the stack onto the built-in fallback set by whole-entry replacement.
+// load.go holds the models.yaml loader and its layered-load spec.
+// The registry layers are optional, every entry is validated against the package's closed vocabularies,
+// and the layers merge onto the built-in fallback set by whole-entry replacement.
 
 package modelspec
 
@@ -37,9 +36,9 @@ func ConfigSpec() configengine.Spec {
 }
 
 // LoadRegistry loads the models.yaml registry through the layer stack under dirs.
-// With no layer file, it returns builtins() unchanged.
-// Each present layer is decoded with strict validation, and an error names that layer's file.
-// The stack's merged entries are laid over builtins() by whole-entry replacement, with no field-level merge.
+// With no layer file, it returns the built-in registry unchanged.
+// Each present layer is validated strictly.
+// The stack's merged entries are laid over the built-in ones by whole-entry replacement.
 func LoadRegistry(dirs configengine.Dirs) (Registry, error) {
 	stack, err := configengine.StackLayers(dirs, ConfigSpec())
 	if err != nil {
@@ -63,8 +62,7 @@ func LoadRegistry(dirs configengine.Dirs) (Registry, error) {
 	}
 	registry := builtins()
 	for alias, entry := range entries {
-		// Whole-entry replacement: the stack's entry for this alias replaces the built-in (or absent) entry outright.
-		// There is no field-level merge, so an override can never leak a stale built-in default.
+		// A field-level merge would let an override leak a stale built-in default.
 		registry[alias] = entry
 	}
 

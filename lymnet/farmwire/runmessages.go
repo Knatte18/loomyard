@@ -19,12 +19,12 @@ const (
 // so a test can tell that it runs inside a farm run's sandbox.
 const RunEnv = "LYM_FARM_RUN"
 
-// JUnitFileEnv names the variable the farm sets to the path of a run's JUnit results file,
-// and the hub renders into the command line of a run that asks for the file.
+// JUnitFileEnv names the variable that holds the path of a run's JUnit results file on the farm.
+// The command line of a run that asks for the file refers to the variable.
 const JUnitFileEnv = "LYM_JUNIT_FILE"
 
-// ResultsConfigEnv names the variable the farm sets to the path of the results config file a run's request carries,
-// and the hub renders into the command line of a run whose test runner reads the JUnit file's path from such a file.
+// ResultsConfigEnv names the variable that holds the path on the farm of the results config file a run's request carries.
+// The command line of a run whose test runner reads the JUnit file's path from such a file refers to the variable.
 const ResultsConfigEnv = "LYM_RESULTS_CONFIG_FILE"
 
 // JUnitFilePlaceholder stands, in the text of a results config file, for the path of the run's JUnit file on the farm.
@@ -54,7 +54,7 @@ type WrittenChunk struct {
 }
 
 // ResultsConfig is a config file the farm writes beside a run's JUnit file before the run's first command.
-// A test runner that takes its JUnit file's path from a config file alone, as cargo-nextest does, reads it.
+// A test runner that takes its JUnit file's path from a config file alone reads it.
 type ResultsConfig struct {
 	// Name is the file's base name.
 	Name string `json:"name"`
@@ -191,7 +191,6 @@ type RunRequest struct {
 }
 
 // AsksForJUnitFile reports whether the request names the JUnit results format.
-// The farm then names the run's JUnit file in JUnitFileEnv and sends it back.
 func (r RunRequest) AsksForJUnitFile() bool {
 	return r.ResultsFormat == ResultsJUnit
 }
@@ -297,7 +296,7 @@ type QueueReport struct {
 	// Refusal says why the server takes no new lease of this connection's peer and hub, apart from Slots and Hold.
 	// It is empty while the server takes leases.
 	Refusal string `json:"refusal,omitempty"`
-	// Pool is the farm's whole slot count, its pool of run slots, 0 from a farm of an earlier build.
+	// Pool is the farm's whole slot count, 0 from a farm of an earlier build.
 	Pool int `json:"pool,omitempty"`
 	// RAMRootMB and RAMRootFreeMB are the size and the free space in MB of the farm's RAM root, as read for this report.
 	// Both are 0 from a farm whose RAM root cannot be read, and from a farm of an earlier build.

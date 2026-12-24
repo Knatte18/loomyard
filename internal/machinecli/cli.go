@@ -45,7 +45,7 @@ const clearPinFlag = "clear"
 // The show calls only locate and hostName.
 type deps struct {
 	// locate returns the machine file's path and its writer's lock's path.
-	// It also reports whether a directory resolved, and the error of a relative variable.
+	// It also reports whether a directory resolved.
 	locate func() (file, lock string, ok bool, err error)
 	// hostName returns the hostname rule's name of this host.
 	hostName func() (string, error)
@@ -75,7 +75,7 @@ type deps struct {
 	hubStart func(hub string) (*lymcwd.Location, dobbyengine.StartDeps, error)
 	// identity returns this machine's identity, which reads a recorded machine name as this machine or another.
 	identity func() (machinename.Identity, error)
-	// lymBinary returns the path of the running lym binary, which the children, the terminals and the launchers run.
+	// lymBinary returns the path of the running lym binary.
 	lymBinary func() (string, error)
 	// beamStart runs `<lymPath> <args>` as a child in dir and returns the worktree entries its `beam start` envelope reports.
 	beamStart func(lymPath, dir string, args []string) ([]beamStartEntry, error)
@@ -172,8 +172,7 @@ func productionDeps() deps {
 }
 
 // registeredAccounts returns the accounts the machine-wide registry holds.
-// It reads them through the engine that keeps accounts.
-// With no such engine no account is registered.
+// With no engine that keeps accounts, no account is registered.
 func registeredAccounts() ([]shuttleengine.RegisteredAccount, error) {
 	keeper, ok := shuttleengines.AccountKeeper(configengine.Dirs{}, shuttleengine.Worktree{})
 	if !ok {
@@ -195,7 +194,7 @@ func registeredAccountNumbers() ([]int, error) {
 	return numbers, nil
 }
 
-// pullBoard brings the board at boardDir level with its upstream, with the skip options the owner write builds.
+// pullBoard brings the board at boardDir level with its upstream, with the skip options of the owner write.
 func pullBoard(boardDir string) (fabriclayout.BoltSkip, string, error) {
 	cfg := boardengine.ApplySkipEnv(boardengine.Config{Path: boardDir})
 	opts := fabricengine.SyncOptions{SkipGit: cfg.SkipGit, SkipPush: cfg.SkipPush}

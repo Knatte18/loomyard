@@ -12,7 +12,6 @@ import (
 	"github.com/Knatte18/loomyard/internal/testkit/tiergate"
 )
 
-// TestLandRequest asserts a request reads back what was written, keeps a key it does not declare across a rewrite, reads an absent file as none and removes cleanly.
 func TestLandRequest(t *testing.T) {
 	tiergate.Require(t, 0)
 	t.Parallel()

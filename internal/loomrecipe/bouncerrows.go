@@ -1,6 +1,6 @@
 // bouncerrows.go answers whether a row of the embedded tapestry, arras, darn or hardener recipe is a Bouncer.
 // It also answers the run directory of such a row.
-// It reads each recipe through parseEmbeddedRecipe, so the rows are the expanded ones.
+// The rows it answers for are the expanded ones.
 
 package loomrecipe
 
@@ -13,7 +13,6 @@ const bouncerEngine = "Bouncer"
 
 // BouncerRunSubdir returns the `run_subdir` of the named row of the tapestry, arras, darn or hardener recipe.
 // The bool is true only when that row's engine is Bouncer and it has a non-empty `run_subdir`.
-// A recipe parse failure is a `loomrecipe:`-prefixed error.
 func BouncerRunSubdir(row string) (string, bool, error) {
 	for _, name := range []string{shedrun.RecipeTapestry, shedrun.RecipeArras, shedrun.RecipeDarn, shedrun.RecipeHardener} {
 		recipe, err := parseEmbeddedRecipe(name)

@@ -1,4 +1,4 @@
-// bolthold_test.go drives SyncBoltHold over the fake pairs and the temp record pause_test.go declares.
+// bolthold_test.go drives SyncBoltHold over fake pairs and a temp record.
 
 package tenderengine
 

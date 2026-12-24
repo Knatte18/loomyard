@@ -29,9 +29,9 @@ import (
 	"github.com/Knatte18/loomyard/internal/testkit/tiergate"
 )
 
-// runCLI drives clihelp.ExecuteIn against cwd with args.
+// runCLI runs the stencil command against cwd with args, and returns the envelope, the exit code and the trimmed output.
 // It parses the printed envelope as JSON when the output is non-empty.
-// It fails the test outright on a malformed envelope, since every command under test always emits one.
+// It fails the test on a malformed envelope, since every command under test always emits one.
 func runCLI(t *testing.T, cwd string, args ...string) (env map[string]any, code int, raw string) {
 	t.Helper()
 
@@ -58,11 +58,9 @@ func mustGitIn(t *testing.T, dir string, args ...string) {
 	}
 }
 
-// fakeRegistry implements stencilstore.Registry over the real stencils.Registry(), with a few names overridden.
-// It exists solely to simulate "the next deploy landed a new shipped default".
-// A test calls internal/stencilstore.Reconcile directly for that.
-// The CLI is bound to the real compiled stencils.Registry(),
-// so it offers no way to inject a fake default in-process.
+// fakeRegistry implements stencilstore.Registry over the real shipped defaults, with a few names overridden.
+// It exists only to simulate "the next deploy landed a new shipped default",
+// since the CLI offers no way to inject a fake default in-process.
 type fakeRegistry struct {
 	names     []string
 	overrides map[string][]byte
@@ -70,6 +68,7 @@ type fakeRegistry struct {
 
 func (f fakeRegistry) Names() []string { return f.names }
 
+// Default returns the override for name when there is one, and the shipped default otherwise.
 func (f fakeRegistry) Default(name string) ([]byte, bool) {
 	if override, ok := f.overrides[name]; ok {
 		return override, true
@@ -98,7 +97,7 @@ func diffAllEntryDiffers(t *testing.T, env map[string]any, name string) bool {
 	return false
 }
 
-// hubStep is one serial step of TestStencilCLI_Scenario, run against the scenario's one hub and its prime worktree.
+// hubStep is one serial step of a scenario, run against the scenario's one hub and its prime worktree.
 type hubStep struct {
 	name string
 	run  func(t *testing.T, h *hubforge.Hub, worktree string)
@@ -232,8 +231,8 @@ func stepValidateReportsErrorAndWarning(t *testing.T, h *hubforge.Hub, worktree 
 	}
 	droppedMarker := markers[0]
 	droppedToken := "{{." + droppedMarker + "}}"
-	// Every occurrence has to go: TopLevelMarkers reports a deduplicated set,
-	// so a stencil that declares the same marker in two places still declares it after one occurrence is removed,
+	// Every occurrence has to go:
+	// a stencil that declares the same marker in two places still declares it after one occurrence is removed,
 	// and validate would rightly report nothing.
 	newWarnContent := strings.ReplaceAll(string(warnContent), droppedToken, "")
 	if newWarnContent == string(warnContent) {
@@ -301,7 +300,7 @@ func stepSecondSyncIsIdempotent(t *testing.T, h *hubforge.Hub, worktree string) 
 }
 
 // stepUnstampedSyncRecordsNoWriter asserts that a copy the first sync wrote carries no `build=` key.
-// The copy comes from this unstamped test binary, so the next production pre-run refreshes it.
+// The copy comes from this unstamped test binary.
 func stepUnstampedSyncRecordsNoWriter(t *testing.T, h *hubforge.Hub, worktree string) {
 	path := stencilstore.Path(fabriclayout.StencilsDir(h.Path), stencils.Registry().Names()[0])
 	synced, err := os.ReadFile(path)
@@ -313,12 +312,11 @@ func stepUnstampedSyncRecordsNoWriter(t *testing.T, h *hubforge.Hub, worktree st
 	}
 }
 
-// stepDiffOne covers both `diff <name>` outcomes.
-// The recoverable one has a base: a fabricated historical board revision, committed directly to board history.
-// It diffs that base against today's real shipped default.
-// The unrecoverable one has an on-disk stamp that matches no board history revision.
-// It asserts that case reports found:false with an explicit reason and a non-empty fallback diff.
-// The diff must not come back silently empty.
+// stepDiffOne asserts both `diff <name>` outcomes.
+// A recoverable base, here a fabricated revision committed to board history,
+// gives found:true and a non-empty diff against the real shipped default.
+// An unrecoverable one, an on-disk stamp that matches no board history revision,
+// gives found:false with an explicit reason and a non-empty fallback diff.
 func stepDiffOne(t *testing.T, h *hubforge.Hub, worktree string) {
 	boardDir := h.BoardDir()
 	stencilsDir := fabriclayout.StencilsDir(h.Path)
@@ -373,12 +371,11 @@ func stepDiffOne(t *testing.T, h *hubforge.Hub, worktree string) {
 	}
 }
 
-// stepPromoteRoundTripAndDiffAll closes the loop.
-// It edits the board copy and confirms diff --all --exit-code fails on the unported edit.
-// It runs promote, then confirms the source tree received exactly the edit with the stamp line stripped,
-// and that diff --all --exit-code now succeeds.
-// It then simulates the next deploy landing the promoted content as the new shipped default.
-// It also confirms the reconciliation row restamps the board copy back to the untouched state.
+// stepPromoteRoundTripAndDiffAll asserts the port-back round trip of a board edit.
+// diff --all --exit-code fails on the unported edit,
+// and succeeds once promote has written exactly the edit, with the stamp line stripped, into the source tree.
+// When a simulated next deploy lands the promoted content as the new shipped default,
+// the reconciliation row restamps the board copy back to the untouched state.
 func stepPromoteRoundTripAndDiffAll(t *testing.T, h *hubforge.Hub, worktree string) {
 	stencilsDir := fabriclayout.StencilsDir(h.Path)
 	sourceRoot := filepath.Join(worktree, "contracts", "stencils")
@@ -393,8 +390,7 @@ func stepPromoteRoundTripAndDiffAll(t *testing.T, h *hubforge.Hub, worktree stri
 		t.Fatalf("read %s: %v", boardPath, err)
 	}
 
-	// Seed the worktree source tree from today's freshly-seeded board copy, minus its stamp.
-	// That is the state a worktree in sync with the board should already be in.
+	// A worktree in sync with the board already holds this source file: the board copy minus its stamp.
 	sourcePath := filepath.Join(sourceRoot, filepath.FromSlash(stencilstore.RelPath(name)))
 	if err := os.MkdirAll(filepath.Dir(sourcePath), 0o755); err != nil {
 		t.Fatalf("mkdir %s: %v", filepath.Dir(sourcePath), err)
@@ -407,7 +403,6 @@ func stepPromoteRoundTripAndDiffAll(t *testing.T, h *hubforge.Hub, worktree stri
 		t.Fatalf("diff --all --exit-code before any edit = %d; want 0. output: %s", code, raw)
 	}
 
-	// The operator edits the board copy directly.
 	edited := append(append([]byte{}, seeded...), []byte("\n\nOPERATOR EDIT MARKER\n")...)
 	if err := os.WriteFile(boardPath, edited, 0o644); err != nil {
 		t.Fatalf("write %s: %v", boardPath, err)
@@ -438,9 +433,8 @@ func stepPromoteRoundTripAndDiffAll(t *testing.T, h *hubforge.Hub, worktree stri
 		t.Fatalf("diff --all --exit-code immediately after promote = %d; want 0. output: %s", code, raw)
 	}
 
-	// Simulate the next deploy landing the promoted content as the new shipped default.
-	// This drives internal/stencilstore.Reconcile directly, not through the CLI seam.
-	// The CLI is permanently bound to the real compiled stencils.Registry(),
+	// The next deploy, which lands the promoted content as the new shipped default, is simulated outside the CLI:
+	// the CLI is permanently bound to the real compiled registry,
 	// so it cannot be handed a fake "next" default in-process.
 	promoted, err := os.ReadFile(sourcePath)
 	if err != nil {
@@ -507,7 +501,7 @@ func stepPromoteRequiresMatchingSourceFile(t *testing.T, h *hubforge.Hub, worktr
 	}
 }
 
-// stepDriftWarningNeverBlocksExitCode asserts the port-back drift warning fires as a plain logger.Warn line.
+// stepDriftWarningNeverBlocksExitCode asserts the port-back drift warning is logged.
 // It never affects sync's exit code.
 func stepDriftWarningNeverBlocksExitCode(t *testing.T, h *hubforge.Hub, worktree string) {
 	sourceRoot := filepath.Join(worktree, "contracts", "stencils")

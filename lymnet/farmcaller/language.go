@@ -1,7 +1,6 @@
-// language.go holds the hub side's language seam: the code behind each toolchain kind and each dependency kind.
-// The facts of a farm language name one kind of each.
-// The toolchain kind reads this machine's toolchain and the share of it a farm gets.
-// The dependency kind reads how a worktree names its dependencies, and sends them.
+// language.go holds the hub side's language seam, the code behind the kinds a farm language's facts name, one of each:
+// a toolchain kind, which reads this machine's toolchain and the share of it a farm gets,
+// and a dependency kind, which reads how a worktree names its dependencies, and sends them.
 
 package farmcaller
 
@@ -97,8 +96,7 @@ type hubLanguage struct {
 	dependencies hubDependencies
 }
 
-// hubLanguageOf returns the farm language named name in languages,
-// and an error for a name languages holds no facts of.
+// hubLanguageOf returns the farm language named name in languages.
 func hubLanguageOf(languages farmlang.Table, name farmwire.Language) (hubLanguage, error) {
 	facts, ok := languages.Of(string(name))
 	if !ok {
@@ -301,8 +299,7 @@ func (uvPythonToolchain) callerToolchain(ctx context.Context, language farmwire.
 
 // uvInstallOf returns the uv-managed install that interpreter belongs to, below uv's Python directory installs.
 // It also returns the interpreter's resolved path.
-// Both paths are resolved through their links first, as a virtual environment's interpreter links into its install.
-// It returns an error for an interpreter outside installs.
+// Either path may go through links, as a virtual environment's interpreter links into its install.
 func uvInstallOf(installs, interpreter string) (string, string, error) {
 	resolvedInstalls, err := filepath.EvalSymlinks(installs)
 	if err != nil {

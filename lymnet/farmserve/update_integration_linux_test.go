@@ -44,11 +44,6 @@ func releaseOfScript(t *testing.T, installDir, path string, serial uint64) *inco
 	return &incomingRelease{signed: signed, manifest: manifest, tarPath: tarPath, whole: true}
 }
 
-// TestACallerWhoseUpdateTheFarmCannotPutInPlaceIsClosedWhenTheRefusalLifts runs a real probe, a script that passes it,
-// so the update reaches the renames that fail on the farm machine.
-// The received binary is held open for writing through the probe's first five starts.
-// A child forked meanwhile holds it so on a loaded machine.
-// The update survives those refusals, with waits between the starts that grow to a second.
 func TestACallerWhoseUpdateTheFarmCannotPutInPlaceIsClosedWhenTheRefusalLifts(t *testing.T) {
 	tiercheck.Require(t, 1)
 	t.Parallel()
@@ -72,6 +67,7 @@ func TestACallerWhoseUpdateTheFarmCannotPutInPlaceIsClosedWhenTheRefusalLifts(t 
 	ownID, err := lymrelease.FileSHA256(ownLym)
 	mustDo(t, err)
 	u.releases.buildID = ownID
+	// The probe is real, of a script that passes it, so the update reaches the renames that fail on the farm machine.
 	script := scriptRunner(t, "echo "+strconv.Itoa(u.opts.HandshakeVersion))
 	binary, err := os.ReadFile(script)
 	if err != nil {
@@ -100,6 +96,9 @@ func TestACallerWhoseUpdateTheFarmCannotPutInPlaceIsClosedWhenTheRefusalLifts(t 
 	if err != nil {
 		t.Fatal(err)
 	}
+	// The received binary is held open for writing through the probe's first starts,
+	// as a child forked meanwhile holds it on a loaded machine.
+	// The update must survive those refused starts.
 	writer, err := os.OpenFile(p.path, os.O_WRONLY, 0)
 	if err != nil {
 		t.Fatal(err)

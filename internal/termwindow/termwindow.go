@@ -1,8 +1,8 @@
 // Package termwindow opens a desktop terminal window that runs `lym reed attach` in a worktree,
 // so the operator can watch a run in a window of its own.
-// On native Windows, Windows Terminal (wt.exe) opens the window and runs the attach itself;
+// On native Windows, Windows Terminal (wt.exe) opens the window;
 // the Windows Terminal profile's closeOnExit setting decides whether the window closes when the attach exits.
-// On WSL, Windows Terminal (wt.exe) opens the window and runs the attach in the Linux environment through wsl.exe.
+// On WSL, Windows Terminal (wt.exe) opens the window and runs the attach in the Linux environment.
 // On other Linux with a graphical session, Konsole opens the window when its program is on PATH.
 // Elsewhere `Resolve` reports `ErrNoLauncher`.
 // The window is a detached process: once it starts, lym neither waits for it nor learns whether it stays open.
@@ -125,25 +125,25 @@ func (l Launcher) Open(dir, title, lymPath string, separate bool) (int, error) {
 	return pid, nil
 }
 
-// konsoleArguments opens a new Konsole window, never a tab, with its tab titled title.
+// konsoleArguments returns the arguments that open a new Konsole window, never a tab, with its tab titled title.
 // Its login shell runs the attach line.
 func konsoleArguments(dir, title, lymPath string) []string {
 	return []string{"--workdir", dir, "-p", "tabtitle=" + title, "-e", "bash", "-lc", attachLine(lymPath, dir)}
 }
 
-// separateKonsoleArguments opens a new titled window running the attach line in a Konsole process of its own.
+// separateKonsoleArguments returns the arguments that open a new titled window running the attach line in a Konsole process of its own.
 // The Konsole single-process setting does not change that.
 func separateKonsoleArguments(dir, title, lymPath string) []string {
 	return append([]string{"--separate"}, konsoleArguments(dir, title, lymPath)...)
 }
 
-// windowsTerminalArguments opens a new Windows Terminal window that runs wsl.exe in dir.
+// windowsTerminalArguments returns the arguments that open a new Windows Terminal window that runs wsl.exe in dir.
 // Its login shell runs the attach line.
 func windowsTerminalArguments(dir, title, lymPath string) []string {
 	return []string{"-w", "new", "--title", title, "wsl.exe", "--cd", dir, "--", "bash", "-lc", escapeWindowsTerminal(attachLine(lymPath, dir))}
 }
 
-// nativeWindowsTerminalArguments opens a new Windows Terminal window in dir that runs the attach with no shell around it.
+// nativeWindowsTerminalArguments returns the arguments that open a new Windows Terminal window in dir that runs the attach with no shell around it.
 func nativeWindowsTerminalArguments(dir, title, lymPath string) []string {
 	return []string{"-w", "new", "--title", escapeWindowsTerminal(title), "-d", escapeWindowsTerminal(dir), escapeWindowsTerminal(lymPath), "reed", "attach"}
 }
@@ -157,7 +157,7 @@ func escapeWindowsTerminal(argument string) string {
 // It returns once the launcher process has started.
 // On Linux and WSL the window closes when the attach exits 0.
 // A tmux detach-client, or a session killed while its server keeps running, also exits 0 and closes the window.
-// After any other attach exit, the window closes as soon as dir is removed within pairGoneWaitSeconds seconds;
+// After any other attach exit, the window closes as soon as dir is removed within a bounded wait;
 // otherwise it stays open as a shell.
 // On native Windows, the Windows Terminal profile decides whether the window closes when the attach exits.
 func (l Launcher) OpenAttach(dir, title, lymPath string) error {

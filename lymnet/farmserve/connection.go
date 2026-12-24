@@ -41,7 +41,8 @@ type connection struct {
 	caller string
 	// ctx ends with the connection.
 	ctx context.Context
-	// serverCtx ends with the server; an install runs under it, so a lost connection never cuts one short.
+	// serverCtx ends with the server;
+	// an install runs under it, so a lost connection never cuts one short.
 	serverCtx context.Context
 	// reported is closed once the first queue report was sent, before which no lease answer goes out.
 	// A nil channel never holds an answer back.
@@ -105,9 +106,9 @@ type callerRun struct {
 // A lease waits until the caller's Provision is met, and is refused when it failed.
 // It then cancels every run and queued request of the connection, without waiting for the runs to end.
 // It sends the queue report at once, before any lease answer.
-// It sends it again whenever the scheduler's holders or queue change.
-// It also sends it again when a recheck of the policy finds its verdict changed.
-// A connection whose Provision was refused for a kept-off row ends once a recheck finds the row no longer kept off.
+// It sends it again whenever the farm's holders or queue change.
+// It also sends it again when the policy's verdict changes.
+// A connection whose Provision was refused for a kept-off row ends once the policy no longer keeps the row off.
 // A release the farm stores meanwhile has a caller that reported what it holds judged anew.
 func (h *servedHub) serveRuns(ctx context.Context, conn *farmwire.Conn) error {
 	h.connections++
@@ -145,11 +146,9 @@ func (h *servedHub) serveRuns(ctx context.Context, conn *farmwire.Conn) error {
 }
 
 // reportQueue sends the queue report at once and again each time changed signals, until the connection ends.
-// It also rereads the policy when the policy file changes and on a timer.
-// Such a reread sends a report only when the refusal or the slots reported changed.
-// A reread that no longer finds the row kept off closes a connection whose Provision was refused for it.
-// The caller then connects again, and its Provision is judged anew.
-// The timer starts at the recheck interval and doubles while neither changes, up to maxPolicyRecheck.
+// It also sends it when the policy's refusal or the slots reported change.
+// It closes a connection whose Provision was refused for a kept-off row once the policy no longer keeps the row off,
+// so the caller connects again and its Provision is judged anew.
 func (c *connection) reportQueue(changed <-chan struct{}) {
 	recheck := max(cmp.Or(c.served.opts.PolicyRecheck, defaultPolicyRecheck), minPolicyRecheck)
 	wait := recheck
@@ -158,7 +157,8 @@ func (c *connection) reportQueue(changed <-chan struct{}) {
 
 	var watcher *watch.Watcher
 	var events <-chan watch.Event
-	// watch opens the policy file's watch once its directory exists; the timer covers the time before.
+	// watch opens the policy file's watch once its directory exists;
+	// the timer covers the time before.
 	watch := func() {
 		path := c.served.opts.PolicyFile
 		if watcher != nil || path == "" {
@@ -222,7 +222,8 @@ func (c *connection) reportQueue(changed <-chan struct{}) {
 
 // closeOnceKeptOffEnds closes the connection when its Provision was refused for a kept-off row.
 // It does so once admission, the policy's verdict as just read, no longer says so, and reports whether it closed.
-// The caller then connects again, and its Provision is judged anew, since a connection judges one Provision only.
+// The caller then connects again,
+// and its Provision is judged anew, since a connection judges one Provision only.
 func (c *connection) closeOnceKeptOffEnds(admission farmcore.Admission) bool {
 	c.mu.Lock()
 	refused := c.keptOffRefused
@@ -360,7 +361,8 @@ func (c *connection) takeReleaseHeld(body []byte) {
 	c.offerRelease(held)
 }
 
-// requestUpdate takes the caller's request to update the farm to the build its body names; a later one is ignored.
+// requestUpdate takes the caller's request to update the farm to the build its body names;
+// a later one is ignored.
 // A request of another build than the farm's is refused, since the farm changes its binary only by a pushed release.
 // Its caller is granted no run from then on, and is told why.
 func (c *connection) requestUpdate(body []byte) {
@@ -386,7 +388,7 @@ func (c *connection) requestUpdate(body []byte) {
 }
 
 // refuseRunsAside makes the farm grant no run of the caller from now on, for cause.
-// It tells the caller why on another goroutine, since a send can block on the peer.
+// It tells the caller why without waiting for the send, since a send can block on the peer.
 func (c *connection) refuseRunsAside(cause string) {
 	c.mu.Lock()
 	c.mismatch = cause
@@ -403,7 +405,8 @@ func (c *connection) refuseRuns(cause string) {
 	c.send(farmwire.FrameProvisionState, 0, farmwire.ProvisionState{Down: cause})
 }
 
-// closeAt closes the connection at until, so the caller connects again then; a connection that ended first is left alone.
+// closeAt closes the connection at until, so the caller connects again then;
+// a connection that ended first is left alone.
 func (c *connection) closeAt(until time.Time) {
 	wait := until.Sub(c.served.opts.Now())
 	c.served.running.Go(func() {
@@ -415,9 +418,10 @@ func (c *connection) closeAt(until time.Time) {
 	})
 }
 
-// beginProvision starts meeting the caller's Provision in body; a later one on the connection is ignored.
+// beginProvision starts meeting the caller's Provision in body;
+// a later one on the connection is ignored.
 // A hub whose row this machine keeps off is answered with that refusal as the down cause, with nothing provisioned.
-// The work runs aside, since this runs on the goroutine that reads every frame.
+// It does not wait for the Provision to end, since it runs on the goroutine that reads every frame.
 func (c *connection) beginProvision(body []byte) {
 	if c.provisionSeen {
 		return
@@ -559,7 +563,8 @@ func (c *connection) queueLease(request farmwire.LeaseRequest, run *callerRun) {
 	c.served.sched.request(c.caller, request, func(answer farmwire.LeaseAnswer) {
 		c.mu.Lock()
 		defer c.mu.Unlock()
-		// A cancelled request is gone from the runs, and its cancel releases what was granted.
+		// A cancelled request is gone from the runs,
+		// and its cancel releases what was granted.
 		if c.runs[request.RunID] == run {
 			c.served.running.Go(func() { c.answerLease(run, request, answer) })
 		}
@@ -572,12 +577,11 @@ func (c *connection) queueLease(request farmwire.LeaseRequest, run *callerRun) {
 	}
 }
 
-// answerLease sends the scheduler's answer to run's request.
-// A grant is admitted again first.
-// One the policy no longer admits is released and answered with the refusal.
-// This happens after a block, a forget or a dropped farm role while the request waited.
+// answerLease sends the caller the answer to run's request.
+// A grant the policy no longer admits, as after a block, a forget or a dropped farm role while the request waited,
+// is released and answered with the refusal.
 // A grant comes with a new run directory, the dependencies of the request that the peer's cache of its language lacks,
-// and the trees the hub's tree store holds.
+// and the trees the farm holds for the hub.
 func (c *connection) answerLease(run *callerRun, request farmwire.LeaseRequest, answer farmwire.LeaseAnswer) {
 	answer.Machine = c.served.opts.Machine
 	if answer.Granted {
@@ -667,7 +671,7 @@ func (c *connection) startRun(runID uint32, body []byte) {
 	ctx, cancel := context.WithCancel(c.ctx)
 	run.cancel = cancel
 	tree := newSpool(filepath.Join(run.dir.path, netdirs.FarmRunTmpName, spoolName))
-	// Registered before control returns, so the run's first data frame finds its receiver.
+	// Registered before the next frame is read, so the run's first data frame finds its receiver.
 	c.mux.Register(runID, tree.receive)
 	session := &runSession{
 		dir: run.dir,
@@ -724,8 +728,9 @@ func (c *connection) endRun(runID uint32, run *callerRun, emptied bool) {
 }
 
 // cancelRun ends the lease runID.
-// A run under way is ended, and its end releases what the lease holds;
-// otherwise the lease's directory and slots are released here.
+// A run under way is ended,
+// and its end releases what the lease holds;
+// otherwise the lease's directory and slots are released at once.
 func (c *connection) cancelRun(runID uint32) {
 	c.mu.Lock()
 	run := c.runs[runID]
@@ -783,7 +788,8 @@ func (c *connection) send(frameType farmwire.FrameType, runID uint32, message an
 	c.sendFrame(farmwire.Frame{Type: frameType, RunID: runID, Body: body})
 }
 
-// sendFrame sends frame. A failed send is only logged, since it leaves the caller nothing to be told.
+// sendFrame sends frame.
+// A failed send is only logged, since it leaves the caller nothing to be told.
 func (c *connection) sendFrame(frame farmwire.Frame) {
 	if err := c.conn.Send(frame); err != nil {
 		netlog.Debug("farmserve: a frame was not sent", "hub", c.served.hub, "type", frame.Type, "run", frame.RunID, "err", err)

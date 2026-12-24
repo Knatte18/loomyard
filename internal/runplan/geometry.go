@@ -1,4 +1,4 @@
-// geometry.go declares Geometry, the paths, Git and code index the shared batch machinery is told by its implementer.
+// geometry.go declares Geometry, the paths, Git and code index the shared batch machinery is told.
 // It also declares Git, the questions the machinery asks a worktree's repository, and Clock, the time it is told.
 
 package runplan
@@ -13,11 +13,11 @@ import (
 // errNoIndex is returned by a call that needs the code index when Geometry.Index was never wired.
 var errNoIndex = errors.New("runplan: the geometry carries no code index; the implementer's CLI layer must set Geometry.Index")
 
-// Geometry is the set of paths an implementer tells the shared batch machinery.
+// Geometry is the set of paths the shared batch machinery is told.
 // It also carries the Git and code index the machinery reads through.
 // No method validates or recomputes a field: the caller populates every path field with a usable absolute path.
 type Geometry struct {
-	// WorktreeRoot is the git worktree's root; every git call opens the repository here.
+	// WorktreeRoot is the git worktree's root.
 	WorktreeRoot string
 	// PlanDir is the plan directory the run builds.
 	PlanDir string
@@ -25,12 +25,11 @@ type Geometry struct {
 	RunDir string
 	// Git is the git surface every worktree read goes through; the caller always sets it.
 	Git Git
-	// Index is the code index the dispatch re-resolution and the post-batch checks call.
-	// A call that reaches a nil Index returns an error naming the missing wiring.
+	// Index is the code index.
 	Index planindex.Index
 }
 
-// index returns the geometry's code index, or errNoIndex when none was wired.
+// index returns the geometry's code index.
 func (g Geometry) index() (planindex.Index, error) {
 	if g.Index == nil {
 		return nil, errNoIndex
@@ -42,7 +41,6 @@ func (g Geometry) index() (planindex.Index, error) {
 // Each method takes the worktree to ask about, so one Git serves a run and its linked worktrees alike.
 type Git interface {
 	// CommitLog returns, oldest first, the non-merge commits on head's first-parent line after base, both full SHAs.
-	// A base that is not on that line, or a SHA the repository does not hold, is an error.
 	CommitLog(worktree, base, head string) ([]CommitLogEntry, error)
 }
 

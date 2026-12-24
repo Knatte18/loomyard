@@ -16,7 +16,7 @@ import (
 	"github.com/Knatte18/loomyard/internal/testkit/tiergate"
 )
 
-// fakeBinaryInfo returns a fixed binaryInfo for fetchReport tests.
+// fakeBinaryInfo returns a fixed binaryInfo.
 func fakeBinaryInfo() binaryInfo {
 	return binaryInfo{
 		Path:    "/fake/lym.exe",
@@ -49,10 +49,6 @@ func scratchIsEmpty(t *testing.T, loomyardRoot string) bool {
 	return len(entries) == 0
 }
 
-// TestFetchReport_AcceptsValidReport verifies that fetchReport creates .scratch and fetches a valid report into it.
-// Its meta is stamped from the binary's fingerprint, replacing whatever meta the report carried.
-// A present but empty items array is accepted, not rejected as malformed.
-//
 //testtiming:keep pins the stamped fingerprint and the decoded items of a fetched report, which TestRunFetch_StampsTheResolvedBinary reads only as far as the source
 func TestFetchReport_AcceptsValidReport(t *testing.T) {
 	tiergate.Require(t, 0)
@@ -134,12 +130,6 @@ func TestFetchReport_AcceptsValidReport(t *testing.T) {
 	}
 }
 
-// TestFetchReport_RejectsInvalidReport verifies that fetchReport refuses each unusable report.
-// The error must name the cause, and nothing may be written to .scratch.
-// The cases are: a missing items key; truncated JSON, whose error names the source path;
-// a missing or wrong "source" field; and an absent file.
-// An absent file must give a missing-file error, distinct from the JSON parse error,
-// so an operator can tell "the agent wrote nothing" from "the agent wrote garbage".
 func TestFetchReport_RejectsInvalidReport(t *testing.T) {
 	tiergate.Require(t, 0)
 	t.Parallel()
@@ -159,6 +149,8 @@ func TestFetchReport_RejectsInvalidReport(t *testing.T) {
 		{name: "malformed JSON", body: ptr(`{"source": "sandbox-report", "items": [`), wantPathInErr: true},
 		{name: "wrong source value", body: ptr(`{"source": "something-else", "items": []}`), wantInErr: "source"},
 		{name: "missing source field", body: ptr(`{"items": []}`), wantInErr: "source"},
+		// An absent file must give a missing-file error, distinct from the JSON parse error,
+		// so an operator can tell "the agent wrote nothing" from "the agent wrote garbage".
 		{name: "report absent", wantInErr: "not found", wantNotInErr: "parse"},
 	}
 	for _, tt := range tests {
@@ -207,8 +199,8 @@ func makeFetchHubRepo(t *testing.T) (parentDir, repoDir string) {
 	return parentDir, repoDir
 }
 
-// stubLymLookPath stubs the devBinPath and lookPath seams so that resolveLym picks fakeLym as the prod binary.
-// It returns a function that restores both seams.
+// stubLymLookPath makes fakeLym resolve as the prod lym binary.
+// It returns a function that undoes the stubbing.
 func stubLymLookPath(t *testing.T, fakeLym string) func() {
 	t.Helper()
 	oldDevBinPath := devBinPath
@@ -226,14 +218,12 @@ func stubLymLookPath(t *testing.T, fakeLym string) func() {
 	}
 }
 
-// TestRunFetch_StampsTheResolvedBinary verifies the fingerprint that runFetch stamps on a fetched report.
-// It is the binary resolveLym picks: the on-PATH binary as prod, or the dev binary as dev without consulting PATH.
 func TestRunFetch_StampsTheResolvedBinary(t *testing.T) {
 	tiergate.Require(t, 0)
 	tests := []struct {
 		name       string
 		wantSource string
-		// stubSeams installs the resolveLym seams and returns the binary runFetch must resolve.
+		// stubSeams stubs the lym resolution and returns the path of the binary that must be resolved.
 		stubSeams func(t *testing.T, parentDir string) string
 	}{
 		{
@@ -308,7 +298,6 @@ func TestRunFetch_StampsTheResolvedBinary(t *testing.T) {
 	}
 }
 
-// TestRunFetch_HubAbsent verifies runFetch returns an error when Hub is absent.
 func TestRunFetch_HubAbsent(t *testing.T) {
 	tiergate.Require(t, 0)
 	parentDir := t.TempDir()
@@ -330,7 +319,6 @@ func TestRunFetch_HubAbsent(t *testing.T) {
 	}
 }
 
-// TestRunFetch_MissingReport verifies runFetch errors when no report exists.
 func TestRunFetch_MissingReport(t *testing.T) {
 	tiergate.Require(t, 0)
 	parentDir, _ := makeFetchHubRepo(t)

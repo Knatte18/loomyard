@@ -9,5 +9,5 @@ import "net"
 // readPeer returns an empty peer.
 func readPeer(net.Conn) (socketPeer, error) { return socketPeer{}, nil }
 
-// gone answers false, since the platform cannot tell whether the peer's process has exited.
+// gone reports whether the peer's process has exited: always false, since the platform cannot tell.
 func (socketPeer) gone() (bool, error) { return false, nil }

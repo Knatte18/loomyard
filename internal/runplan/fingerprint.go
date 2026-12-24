@@ -1,8 +1,6 @@
-// fingerprint.go computes the plan-identity hash a run records at first init.
-// It also re-baselines the hash after the run's own plan rewrites.
-// Every later entry recomputes it and compares it with the plan on disk,
-// so the crash/resume guard can detect a plan that went stale across a crash/resume boundary.
-// The re-baseline also stores the content behind every recorded hash, so the plan can be restored later.
+// fingerprint.go computes the plan-identity hash a run records at first init, for the crash/resume guard on a stale plan.
+// It also re-baselines the hash after the run's own plan rewrites,
+// and stores the content behind every recorded hash, so the plan can be restored later.
 
 package runplan
 
@@ -29,7 +27,6 @@ const PlanOverviewFile = "00-overview.md"
 const PlanBaselineDirName = "plan-baseline"
 
 // Fingerprint returns the hex SHA-256 digest over the name and contents of each plan file in planDir.
-// The crash/resume guard compares this digest against the fingerprint the run recorded.
 // It does not restamp the state, so a plan rewritten after the call leaves the recorded fingerprint stale.
 func Fingerprint(planDir string) (string, error) {
 	names, err := planFileNames(planDir)
@@ -92,7 +89,7 @@ func PlanFileHashes(planDir string) (map[string]string, error) {
 }
 
 // OverviewFrameHash returns the hex SHA-256 of planDir's overview with its Card Index section cut out.
-// It is the frame that State.PlanOverviewFrameHash records.
+// It is the frame hash a run's state records.
 // A plan directory without an overview has no frame and hashes to "".
 // That value makes every overview change read as a change to the frame.
 func OverviewFrameHash(planDir string) (string, error) {
@@ -111,7 +108,6 @@ func OverviewFrameHash(planDir string) (string, error) {
 }
 
 // OverviewFrameHashOf returns the hex SHA-256 of overview, an overview file's content, with its Card Index cut out.
-// It fails when overview has no Card Index or no well-formed frontmatter.
 func OverviewFrameHashOf(overview []byte) (string, error) {
 	frame, err := planparser.OverviewWithoutCardIndex(overview)
 	if err != nil {
@@ -135,7 +131,6 @@ const (
 // no overview hash recorded, the copy absent, or a copy without a parseable Card Index.
 // For an empty frame, cause is one of the three OverviewFrameCause values, and path is the baseline copy's path.
 // Path is empty when no hash was recorded; both are empty beside a frame.
-// A read failure other than an absent copy is returned.
 // An overview edit is judged against this frame.
 func RecordedOverviewFrame(st *State, runDir string) (frame, cause, path string, err error) {
 	if st.PlanOverviewFrameHash != "" {
@@ -183,24 +178,18 @@ func ChangedPlanFiles(st *State, planDir string) ([]string, error) {
 }
 
 // RestampFingerprint re-baselines planDir's fingerprint into st.PlanFingerprint.
-// It sets st.PlanFileHashes to the per-file hashes of planDir too.
-// Callers call it after any pass that may have rewritten the plan on disk.
+// It sets st.PlanFileHashes to the per-file hashes of planDir too,
+// and st.PlanOverviewFrameHash to the overview frame hash.
+// It stores the hashed content under runDir.
 //
-// The staleness guard catches a plan edited from outside the run between two batches,
-// and it cannot tell such an edit apart from the run's own rewrites unless the run re-baselines after making them.
-// Sanctioned rewrites: handle canonicalization at dispatch; handle binding and drift repair in the post-batch checks.
-// Without the re-baseline, the run's own rewrite would read as an outside edit from then on.
-//
-// Re-baselining gives up nothing the guard provides:
-// an edit that lands between this call and the next dispatch is still caught.
-//
-// It stores the hashed content under runDir before it mutates st.
-// A store failure therefore leaves the state's hashes unchanged.
+// Call it after any pass that may have rewritten the plan on disk:
+// without the re-baseline, the run's own rewrite would read as an outside edit from then on.
+// An edit that lands between this call and the next dispatch is still caught.
 //
 // It moves each begun batch's recorded CardHashes entry along with the rewrite,
 // so a card that the run's own rewrite changed is not later refused as an operator edit.
 // The move is bounded: only a card whose recorded hash equals the pre-rewrite PlanFileHashes entry for its file moves.
-// Callers run a foreign-edit check first, so an edit already on disk is refused rather than adopted;
+// Run a foreign-edit check first, so an edit already on disk is refused rather than adopted;
 // an edit that lands between that check and this restamp is adopted with the rewrite.
 func RestampFingerprint(st *State, planDir, runDir string) error {
 	before := st.PlanFileHashes
@@ -236,8 +225,8 @@ func RestampBaseline(st *State, planDir, runDir string) error {
 }
 
 // moveBegunCardHashes moves each batch record's CardHashes entry for a card to that card's hash in after.
-// It moves only an entry equal to the card's hash in before.
-// An entry that differs keeps its hash, so a card an earlier untracked rewrite already moved stays refused.
+// It moves only an entry equal to the card's hash in before,
+// so a card an earlier untracked rewrite already moved stays refused.
 // A file absent from either map is left alone, and so is every record when before is empty.
 func moveBegunCardHashes(st *State, before, after map[string]string) {
 	if len(before) == 0 {
@@ -265,9 +254,7 @@ func PlanBaselinePath(runDir, hash string) string {
 
 // StorePlanBaseline writes each plan file's bytes to its hash's file under runDir when that file is absent.
 // The store is content-addressed, so a repeat write is a no-op.
-// A file whose bytes no longer hash to their recorded value is refused, and nothing is written for it,
-// so no stored copy is ever wrong.
-// An empty runDir is a wiring error, returned rather than resolved against the working directory.
+// No stored copy is ever wrong.
 func StorePlanBaseline(runDir, planDir string, hashes map[string]string) error {
 	if runDir == "" {
 		return errors.New("runplan: store plan baseline: empty run dir")
@@ -300,8 +287,8 @@ func StorePlanBaseline(runDir, planDir string, hashes map[string]string) error {
 	return nil
 }
 
-// WriteFileAtomic writes data to dst through a temp file in dir and a rename,
-// so a reader never observes a half-written file.
+// WriteFileAtomic writes data to dst so that a reader never observes a half-written file.
+// It uses dir for its temporary file.
 func WriteFileAtomic(dir, dst string, data []byte) error {
 	tmp, err := os.CreateTemp(dir, ".tmp-*")
 	if err != nil {

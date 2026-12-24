@@ -40,15 +40,17 @@ type Deps struct {
 	Creel Creel
 	// Sender is the relay's program name.
 	Sender string
-	// TakeOver holds the paths the autonomy module of an older build kept its relay files at; zero takes nothing over.
+	// TakeOver holds the paths the autonomy module of an older build kept its relay files at;
+	// zero takes nothing over.
 	TakeOver Paths
 	// TakenOverCreel is a creel client signed as that module's program.
 	// The relay reads that module's mailbox through it, and answers, settles and marks the originals it took over.
-	// Nil answers them through Creel, which creel refuses for an original another program holds.
+	// Nil answers them through Creel.
 	TakenOverCreel Creel
 	// TakeOverOffers hands the autonomy module the draft offers the old module's record held:
 	// the slugs it offered, and the start of each waiting offer's wait.
-	// Nil hands none, and the autonomy module then offers each standing draft once more.
+	// Nil hands none,
+	// and each standing draft is then offered once more.
 	TakeOverOffers func(offered []string, pending map[string]time.Time) error
 	// Orch resolves the dobby's orch strand and reports whether one is recorded.
 	Orch func() (strand string, recorded bool)
@@ -56,7 +58,8 @@ type Deps struct {
 	// The reading holds the level, whether it read and the cell overrides read with it.
 	Level func(slug string) stopclass.Reading
 	// Runs lists the slugs of the runs under this dobby and reports whether the listing is known.
-	// An unknown listing, such as one that has not yet succeeded, drops no entry for its run, and nil is always unknown.
+	// An unknown listing, such as one that has not yet succeeded, drops no entry for its run,
+	// and nil is always unknown.
 	Runs func() (slugs []string, known bool)
 	// StencilsDir is the directory the relay reads its stencils from.
 	StencilsDir string
@@ -70,15 +73,16 @@ type Deps struct {
 	// A hold refused because another machine owns the run returns an error wrapping ErrRunOwnedElsewhere.
 	Hold func(slug, note string) error
 	// Verb runs `lym` with args as a child under the relay's own program name.
-	// It decodes the last envelope the child prints into envelope; a refusal is an envelope too.
-	// The relay reads, files and closes the user notes of operators' steps through it, and nil files none.
+	// It decodes the last envelope the child prints into envelope;
+	// a refusal is an envelope too.
+	// The relay reads, files and closes the user notes of operators' steps through it,
+	// and nil files none.
 	Verb func(ctx context.Context, envelope any, args ...string) error
 	// RunState reads the run slug's own shed run as its status holds it now, and reports whether the status exists.
-	// The relay reads it again before it forwards a review escalation or a run-watch halt line.
-	// It also reads it to name the operator's step in a hold's note.
-	// It reads it too to close the user note of a step an agent asked for once the run has moved on.
-	// Nil reads none, so every such item goes out, a hold's note names the halt alone,
-	// and an asked step's note closes only once its run leaves the dobby.
+	// Nil reads none, so every review escalation and run-watch halt line goes out unchecked,
+	// a hold's note names the halt without the operator's step,
+	// and the user note of a step an agent asked for closes only once its run leaves the dobby,
+	// not when the run has moved on.
 	RunState func(slug string) (status RunStatus, found bool, err error)
 	// Answerer starts the answerers that take a run agent's question.
 	Answerer AnswererDeps
@@ -92,7 +96,7 @@ type RunStatus struct {
 	Halt string
 	// Error is the error the run stopped on, empty for none.
 	Error string
-	// EscalationDecided reports that the run awaits at a review row whose escalated round holds a recorded circling decision.
+	// EscalationDecided reports whether the run awaits at a review row whose escalated round holds a recorded circling decision.
 	// The decision may be settled or not.
 	EscalationDecided bool
 	// Row is the row the run stands at.
@@ -102,7 +106,7 @@ type RunStatus struct {
 }
 
 // Relay is the run relay of one dobby.
-// Hand and Tick are safe for concurrent use: each runs under one lock.
+// Hand and Tick are safe for concurrent use.
 type Relay struct {
 	deps Deps
 
@@ -152,11 +156,13 @@ func (m *Relay) Hand(ctx context.Context, item Item) error {
 }
 
 // dispatch mails orch one line naming the forward file of item and records a hub event for it.
-// The verdict of the item's kind picks the instruction; a kind that gives the orch no step gets the information one.
-// A question goes out as a question and enters the relay record; any other item carries its topic.
+// The verdict of the item's kind picks the instruction;
+// a kind that gives the orch no step gets the information one.
+// A question goes out as a question and enters the relay record;
+// any other item carries its topic.
 // A post or notice whose run the relay holds for the operator gets the information instruction.
 // A question keeps its own instruction, since its asker still waits for the answer.
-// A forward carries the item's run, or its slug when the item's tags name none, so a run's teardown can drop it;
+// A forward carries the item's run, or its slug when the item's tags name none, so it can be dropped with its run;
 // a line about no run carries neither.
 // A review escalation or run-watch halt line whose run has left that stop is dropped, and nothing is mailed.
 func (m *Relay) dispatch(ctx context.Context, item Item, orch string) error {
@@ -178,8 +184,8 @@ func (m *Relay) dispatch(ctx context.Context, item Item, orch string) error {
 
 // send writes the forward file of item under the instruction in.
 // It mails orch one line naming the file and records a hub event for it.
-// A question goes out as a question and enters the relay record; any other item carries its topic.
-// A failure of that record after the question went out wraps errSentUnrecorded.
+// A question goes out as a question and enters the relay record;
+// any other item carries its topic.
 // A forward carries the item's run, or its slug when the item's tags name none.
 func (m *Relay) send(item Item, orch string, in instruction) error {
 	path, err := writeForward(m.deps.StencilsDir, m.deps.Paths, item, in)
@@ -213,7 +219,7 @@ func (m *Relay) send(item Item, orch string, in instruction) error {
 // forwardLinePrefix opens every line the relay mails the orch.
 const forwardLinePrefix = "[relay]"
 
-// forwardLine is the one line mailed to the orch: the item's kind and slug, then the forward file's path.
+// forwardLine returns the one line mailed to the orch: the item's kind and slug, then the forward file's path.
 func forwardLine(item Item, path string) string {
 	if item.Slug == "" {
 		return fmt.Sprintf("%s %s: %s", forwardLinePrefix, item.Kind, path)
@@ -227,7 +233,8 @@ func (m *Relay) record(slug, what, why string) {
 }
 
 // recordDelivered appends a lym-settle hub event of the relay for entry slug carrying delivery.
-// An empty delivery marks an event no report lists, and without a recorder it does nothing.
+// An empty delivery marks an event no report lists,
+// and without a recorder it does nothing.
 func (m *Relay) recordDelivered(slug, what, why, delivery string) {
 	if m.deps.Record == nil {
 		return

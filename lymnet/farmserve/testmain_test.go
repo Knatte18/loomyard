@@ -13,7 +13,7 @@ import (
 	"github.com/Knatte18/lymnet/testkit/testmain"
 )
 
-// TestMain runs the tests under testmain.Main, and hands the farm the facts of the shipped languages.
+// TestMain runs the tests under the module's test main, and hands the farm the facts of the shipped languages.
 func TestMain(m *testing.M) {
 	farmstart.ServeRole(serveFarmMode)
 	farmserve.UseLanguages(netkit.ShippedFarmLanguages())

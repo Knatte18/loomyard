@@ -1,10 +1,6 @@
-// main_test.go — the wiring tests of the lym cobra root (main.go), driven without a real git repository.
-//
-// The rows cover module routing from an uninitialized repo and the root pre-run:
-// what it mints, logs and installs, and what it reads off the hidden flags and command paths.
-// They also cover the exit-code and error-envelope contract, the --json help schema and the shortcuts.
-// The tests that seed a real git repo by running `git init` live in main_integration_test.go.
-// That placement follows the Test Tier Purity Invariant.
+// main_test.go tests the wiring of the lym cobra root (main.go) without a real git repository,
+// from uninitialized-repo routing and the root pre-run to exit codes, error envelopes, --json help and shortcuts.
+// Tests that seed a real repo with `git init` belong in main_integration_test.go, per the Test Tier Purity Invariant.
 
 package main
 
@@ -38,7 +34,6 @@ import (
 	"github.com/Knatte18/loomyard/internal/testkit/tiergate"
 )
 
-// TestRootWiring covers the root's wiring over its command tree, one row per behaviour.
 // The rows set environment variables and change the working directory.
 // They also swap the global logger and rewrite the package-global flag state of newRoot.
 // Neither the test nor its rows therefore run in parallel.
@@ -141,7 +136,7 @@ func checkRootHookKeepsLevel(t *testing.T) {
 	}
 }
 
-// checkPauseSlugOverride asserts the pause slug the root hook hands the network gate:
+// checkPauseSlugOverride asserts the pause slug the root hook reads:
 // a set flag's value, empty included, and nil for an unset or undeclared flag.
 func checkPauseSlugOverride(t *testing.T) {
 	tests := []struct {
@@ -215,7 +210,7 @@ func checkDetachedChild(t *testing.T) {
 }
 
 // checkRunCommandMarks pins which commands the root marks as a run's own process, which a pause holds.
-// The operator verbs a pause must not hold read false, among them the three steps of the lym s shortcut.
+// The operator verbs a pause must not hold read false, among them the steps of the lym s shortcut.
 func checkRunCommandMarks(t *testing.T) {
 	root := newRoot()
 	tests := []struct {
@@ -367,7 +362,6 @@ func checkHandlerFailure(t *testing.T) {
 }
 
 // helpJSON is one command's --json help output, decoded.
-// It holds the command's name, short and long help, subcommands, and flags.
 type helpJSON struct {
 	Name     string         `json:"name"`
 	Short    string         `json:"short"`
@@ -376,12 +370,14 @@ type helpJSON struct {
 	Flags    []helpJSONFlag `json:"flags"`
 }
 
+// helpJSONCmd is one entry of the commands array in a command's --json help output, decoded.
 type helpJSONCmd struct {
 	Name  string `json:"name"`
 	Short string `json:"short"`
 	Usage string `json:"usage"`
 }
 
+// helpJSONFlag is one entry of the flags array in a command's --json help output, decoded.
 type helpJSONFlag struct {
 	Name      string `json:"name"`
 	Shorthand string `json:"shorthand"`
@@ -390,7 +386,7 @@ type helpJSONFlag struct {
 	Type      string `json:"type"`
 }
 
-// decodeHelpJSON decodes the --json help output in buf and fails the test when it is not valid JSON.
+// decodeHelpJSON decodes the --json help output in buf.
 func decodeHelpJSON(t *testing.T, buf *bytes.Buffer) helpJSON {
 	t.Helper()
 	var h helpJSON
@@ -400,6 +396,7 @@ func decodeHelpJSON(t *testing.T, buf *bytes.Buffer) helpJSON {
 	return h
 }
 
+// flagNames returns the set of names in flags.
 func flagNames(flags []helpJSONFlag) map[string]bool {
 	names := make(map[string]bool, len(flags))
 	for _, f := range flags {
@@ -408,6 +405,7 @@ func flagNames(flags []helpJSONFlag) map[string]bool {
 	return names
 }
 
+// commandNames returns the set of names in cmds.
 func commandNames(cmds []helpJSONCmd) map[string]bool {
 	names := make(map[string]bool, len(cmds))
 	for _, c := range cmds {
@@ -418,7 +416,6 @@ func commandNames(cmds []helpJSONCmd) map[string]bool {
 
 // checkJSONHelpSchema asserts that "--json" help exits 0 and prints valid JSON with the expected schema fields.
 // Hidden and meta flags must be absent from the flags.
-// The cases cover the root, a verb module, a module with one verb and a leaf verb, with or without --help.
 func checkJSONHelpSchema(t *testing.T) {
 	tests := []struct {
 		name string
@@ -537,8 +534,7 @@ func checkOwnJSONFlags(t *testing.T) {
 
 // shortcutProblems returns one problem per defect of shortcuts against root.
 // A name must not equal a root command outside the shortcut group, and no name may repeat.
-// An argv must be non-empty.
-// It must resolve, through root.Find, to an invocable command that is neither the root nor a shortcut.
+// An argv must be non-empty and resolve to an invocable command that is neither the root nor a shortcut.
 // An argv that resolves to `reed attach` must be the shortcut's last.
 // Attach replaces the process on Unix, so nothing may run after it.
 func shortcutProblems(root *cobra.Command, shortcuts []shortcutcli.Shortcut) []string {
@@ -669,11 +665,10 @@ func parseRootPreRun(t *testing.T) *ast.FuncLit {
 	return preRun
 }
 
-// checkNoLoggingAheadOfSeedStencils guards the statements ahead of seedStencils(cmd) in root's PersistentPreRunE.
-// It fails if one of them calls logger.Info or logger.Warn.
-// The durable trace sink arms on the first Info-or-above record in the process.
-// A module's own pre-run, which runs after root's, can redirect the sink only while it is unarmed.
-// Debug sits below the arming threshold.
+// checkNoLoggingAheadOfSeedStencils asserts root's PersistentPreRunE calls seedStencils(cmd),
+// with no logger.Info or logger.Warn call ahead of it:
+// the process's first Info-or-above record arms the durable trace sink,
+// and a module's own pre-run, which runs after root's, can redirect the sink only while it is unarmed.
 // The check reads the source because seedStencils returns under testing.Testing() before it resolves anything.
 func checkNoLoggingAheadOfSeedStencils(t *testing.T) {
 	preRun := parseRootPreRun(t)
@@ -747,7 +742,7 @@ func stmtCallsFunction(stmt ast.Stmt, name string) bool {
 
 // stmtCallsLoggerInfoOrWarn reports whether stmt contains a call to logger.Info or logger.Warn.
 // It matches a selector whose receiver is the bare identifier logger, the name main.go imports internal/logger under.
-// It returns the matched method name ("Info" or "Warn") alongside the bool for the caller's failure message.
+// It returns the matched method name ("Info" or "Warn") alongside the bool.
 func stmtCallsLoggerInfoOrWarn(stmt ast.Stmt) (string, bool) {
 	name := ""
 	found := false
@@ -777,7 +772,7 @@ func stmtCallsLoggerInfoOrWarn(stmt ast.Stmt) (string, bool) {
 	return name, found
 }
 
-// checkPreRunSeams checks what root's PersistentPreRunE wires up, and fails naming the missing call.
+// checkPreRunSeams checks what root's PersistentPreRunE wires up.
 // It wants the installs of the worktree seam, fabric's required seams and the pair folder namer.
 // It also wants those of the workspace builder and the passage reader.
 // It wants one Bolt replayer registered each from boardengine, hubevents and heddleengine.

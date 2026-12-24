@@ -9,6 +9,7 @@ import (
 	"github.com/Knatte18/loomyard/internal/testkit/tiergate"
 )
 
+// idleReading is one reading of the agents and the idle verdict it should give.
 type idleReading struct {
 	agents []AgentState
 	read   bool
@@ -62,7 +63,6 @@ func TestIdleWatchObserve(t *testing.T) {
 	}
 }
 
-// TestIdleWatch_RestoreKeepsTheWait pins that a watch saved and restored keeps its earlier sightings, and that a restore with no readings starts every wait afresh.
 func TestIdleWatch_RestoreKeepsTheWait(t *testing.T) {
 	tiergate.Require(t, 0)
 	t.Parallel()

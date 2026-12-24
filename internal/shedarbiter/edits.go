@@ -33,16 +33,13 @@ type attemptEdits struct {
 	problem string
 }
 
-// readEdits compares the worktree with the snapshot attempt recorded at spawn.
+// readEdits returns what the arbiter of attempt changed in the worktree since the snapshot attempt recorded at spawn.
 // A call with no worktree seam, or an attempt with no snapshot, reads no edits.
 // The arbiter must leave every change committed on the branch it found, on top of the HEAD it found.
 // Each of these is a problem: a switched branch, an uncommitted change,
 // and a HEAD that no longer descends from the spawn HEAD.
 // An uncommitted change is any uncommitted path, tracked or untracked.
 // It counts when it was absent at spawn or its content differs from the spawn's.
-// So is a worktree the seam cannot read.
-// When HEAD moved but its commits cannot be read, the problem names the move.
-// The parent can then inspect the range.
 func (c *Call) readEdits(attempt loomengine.ArbiterAttempt) attemptEdits {
 	seam, spawned := c.deps.Worktree, attempt.Snapshot
 	if seam == nil || spawned == nil {

@@ -1,9 +1,6 @@
-// verbs_test.go covers the four queries' answer paths against a fixture repository under t.TempDir().
-// It also covers move's file rewrites there.
+// verbs_test.go covers the four queries' answer paths and move's file rewrites in a fixture repository under t.TempDir().
 // Its golden tests check glyphs' JSON and --text output byte for byte against the facade's own rendering.
-// The queries reach quarry.TOC, Glyphs, Resolve or Expand, which read files.
-// The move verb writes only under the fixture's t.TempDir().
-// Nothing here spawns a process, so this file stays in tier 0.
+// The queries read files, move writes only under that directory and nothing here spawns a process, so it is tier 0.
 
 package quarrycli
 
@@ -22,7 +19,7 @@ import (
 )
 
 // writeFixtureRepo writes files, keyed by repository-relative path, under a fresh t.TempDir().
-// It returns that directory's absolute path, ready to hand to clihelp.ExecuteIn as cwd.
+// It returns that directory's absolute path.
 func writeFixtureRepo(t *testing.T, files map[string]string) string {
 	t.Helper()
 	root := t.TempDir()
@@ -38,9 +35,6 @@ func writeFixtureRepo(t *testing.T, files map[string]string) string {
 	return root
 }
 
-// TestCommand_EachVerb_Answers drives each of the four verbs against a fixture repository.
-// A positive answer must exit 0 with a parseable JSON payload.
-// Expand on a directory exits non-zero, because a directory is not a type and answers not_found.
 func TestCommand_EachVerb_Answers(t *testing.T) {
 	tiergate.Require(t, 0)
 	t.Parallel()
@@ -56,6 +50,7 @@ func TestCommand_EachVerb_Answers(t *testing.T) {
 		{"glyphs", []string{"glyphs", "sub"}, true},
 		{"resolve", []string{"resolve", "sub#Foo"}, true},
 		{"expand a type glyph", []string{"expand", "sub#T"}, true},
+		// A directory is not a type, so expand answers not_found for it.
 		{"expand a directory", []string{"expand", "sub"}, false},
 	}
 
@@ -99,8 +94,6 @@ func decodeDocuments(t *testing.T, out string) []map[string]any {
 	return docs
 }
 
-// TestCommand_Resolve_PerGlyphAnswers asserts resolve prints one answer per glyph in argument order.
-// It exits 1 on any negative answer and 0 when every glyph is found.
 func TestCommand_Resolve_PerGlyphAnswers(t *testing.T) {
 	tiergate.Require(t, 0)
 	root := writeFixtureRepo(t, map[string]string{"sub/a.go": "package sub\n\nfunc Foo() {}\n"})
@@ -191,14 +184,11 @@ func TestCommand_Resolve_PerGlyphAnswers(t *testing.T) {
 	})
 }
 
-// TestCommand_Glyphs_GoldenAgainstFacade asserts glyphs' emitted bytes are byte-identical to the facade's.
-// Both the JSON and the --text output are checked, against the facade's RenderGlyphsJSON and RenderGlyphsText.
-// The expected answer comes straight from quarry.Open and Glyphs.
-// That copied-verbatim guarantee is what this verb exists to provide.
 func TestCommand_Glyphs_GoldenAgainstFacade(t *testing.T) {
 	tiergate.Require(t, 0)
 	t.Parallel()
 
+	// The glyphs verb exists to guarantee that the facade's rendering is copied verbatim.
 	root := writeFixtureRepo(t, map[string]string{
 		"sub/a.go": "package sub\n\nfunc Foo() {}\n\nfunc Bar() {}\n",
 	})
@@ -246,10 +236,9 @@ func TestCommand_Glyphs_GoldenAgainstFacade(t *testing.T) {
 	}
 }
 
-// TestCommand_GlyphsText_EmptyAnswer asserts that glyphs --text writes nothing and exits 0.
-// The directory holds no symbols and no incomplete files.
 func TestCommand_GlyphsText_EmptyAnswer(t *testing.T) {
 	tiergate.Require(t, 0)
+	// The directory holds no symbols and no incomplete files.
 	root := writeFixtureRepo(t, map[string]string{"docs/notes.txt": "just prose\n"})
 
 	var out bytes.Buffer
@@ -262,8 +251,6 @@ func TestCommand_GlyphsText_EmptyAnswer(t *testing.T) {
 	}
 }
 
-// TestCommand_GlyphsText_TestFileFilter asserts a line filter on _test.go drops exactly the test-file symbol lines.
-// Each symbol is one line carrying its own file path.
 func TestCommand_GlyphsText_TestFileFilter(t *testing.T) {
 	tiergate.Require(t, 0)
 	root := writeFixtureRepo(t, map[string]string{
@@ -277,6 +264,7 @@ func TestCommand_GlyphsText_TestFileFilter(t *testing.T) {
 		t.Fatalf("ExecuteIn(glyphs --text sub) = %d; want 0; output: %s", exitCode, out.String())
 	}
 
+	// Each symbol is one line carrying its own file path.
 	// A line's id is its last field, so the lines are selected by id, never by substring.
 	lineByID := map[string][]string{}
 	var kept []string
@@ -306,8 +294,6 @@ func TestCommand_GlyphsText_TestFileFilter(t *testing.T) {
 	}
 }
 
-// TestCommand_Move_RewritesFiles asserts each file's bytes after a move by glyph or by line span.
-// It also asserts that a refused move changes no file.
 func TestCommand_Move_RewritesFiles(t *testing.T) {
 	tiergate.Require(t, 0)
 	t.Parallel()
@@ -513,9 +499,6 @@ func TestCommand_Move_RewritesFiles(t *testing.T) {
 	}
 }
 
-// TestCommand_TextFlagRefusals asserts the --text paths that fail exit non-zero.
-// A failing glyphs query under --text still emits the JSON error envelope.
-// --text is glyphs-only, so the other verbs reject it.
 func TestCommand_TextFlagRefusals(t *testing.T) {
 	tiergate.Require(t, 0)
 	t.Parallel()
@@ -527,7 +510,9 @@ func TestCommand_TextFlagRefusals(t *testing.T) {
 		args         []string
 		wantEnvelope bool
 	}{
+		// A failing glyphs query under --text still emits the JSON error envelope.
 		{"glyphs on a missing directory", []string{"glyphs", "--text", "missing"}, true},
+		// --text is glyphs-only, so the other verbs reject it.
 		{"toc rejects the flag", []string{"toc", "--text", "sub"}, false},
 	}
 

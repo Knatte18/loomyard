@@ -1,8 +1,6 @@
-// seed.go declares the seed.json contract: the Seed struct, the closed driver and recipe
-// vocabularies, and ReadSeed/WriteSeed/List, the sole parser and writer of the file anywhere in this
-// repository. seed.json is written once at run creation and never mutated mid-run, so ReadSeed reads
-// it with no lock. The driver vocabulary is closed at two values; whether a given recipe can honour
-// DriverLLM is decided at the seeding sites by that recipe's bootstrap-verb capability, not here.
+// seed.go declares the seed.json contract: the Seed struct, the closed driver and recipe vocabularies,
+// and the reading, writing and listing of seeds.
+// seed.json is written once at run creation and never mutated mid-run.
 
 package shedrun
 
@@ -19,9 +17,9 @@ import (
 	"github.com/Knatte18/loomyard/internal/lymdirs"
 )
 
-// ErrDisagreeingSeed is the sentinel WriteSeed wraps its own refusal in when an existing seed at
-// runID disagrees with the one being written -- a business judgment a caller can route to a
-// recoverable verdict, distinct from a path-resolution or write failure.
+// ErrDisagreeingSeed is the sentinel WriteSeed wraps its own refusal in
+// when an existing seed at runID disagrees with the one being written.
+// It marks a recoverable verdict, distinct from a path-resolution or write failure.
 var ErrDisagreeingSeed = errors.New("shedrun: disagreeing seed")
 
 // Seed records a run's chosen recipe, driver, and parameters at seed time: the durable, write-once
@@ -43,15 +41,13 @@ type Seed struct {
 const (
 	// DriverGo is the shipped driver: a Go-implemented producer arming the run's child directly.
 	DriverGo = "go"
-	// DriverLLM names a loom driver session inside the run's own worktree, booted by the recipe's
-	// bootstrap verb. Whether a given recipe can honour it is decided at the seeding sites by that
-	// recipe's bootstrap-verb capability, not by ValidateDriver.
+	// DriverLLM names a loom driver session inside the run's own worktree, booted by the recipe's bootstrap verb.
+	// Whether a given recipe can honour it depends on that recipe's bootstrap-verb capability,
+	// which ValidateDriver does not check.
 	DriverLLM = "llm"
 )
 
 // ValidateDriver reports whether driver is a legal Seed.Driver value.
-// It accepts DriverGo and DriverLLM, and refuses any other value as unknown by naming both legal
-// values.
 func ValidateDriver(driver string) error {
 	switch driver {
 	case DriverGo, DriverLLM:
@@ -62,9 +58,7 @@ func ValidateDriver(driver string) error {
 }
 
 // The closed recipe-name vocabulary a Seed's Recipe field may hold.
-// internal/shedrun is the sole declarer of this vocabulary, per the overview's
-// shedrun-owns-the-recipe-name-vocabulary Shared Decision; internal/shedcli's recipes map is the sole
-// name-to-arming-function table and stays in sync with this vocabulary via a meta-test there.
+// Declare recipe names here only.
 const (
 	// RecipeTapestry names the tapestry recipe, the run that discusses and plans a task before building it.
 	RecipeTapestry = "tapestry"
@@ -98,7 +92,7 @@ const formerRecipeArras = "jacquard"
 
 // CurrentRecipeName returns the recipe a stored recipe name names today:
 // RecipeArras for the arras recipe's former name, and name itself for any other.
-// A reader of a stored recipe name passes it through, so a seed or board entry written before the rename still runs.
+// Pass a stored recipe name through it, so a seed or board entry written before the rename still runs.
 func CurrentRecipeName(name string) string {
 	if name == formerRecipeArras {
 		return RecipeArras
@@ -107,14 +101,12 @@ func CurrentRecipeName(name string) string {
 }
 
 // RecipeNames returns the closed recipe-name vocabulary as a freshly allocated, sorted slice.
-// Callers must not rely on a fixed order beyond "sorted" and must not mutate the vocabulary through
-// the returned slice affecting any other caller, since each call allocates its own.
+// Changing the returned slice affects no other caller.
 func RecipeNames() []string {
 	return []string{RecipeArras, RecipeBatten, RecipeDarn, RecipeHardener, RecipeMotif, RecipePawl, RecipeRaddle, RecipeSampler, RecipeTapestry}
 }
 
 // ValidateRecipe reports whether name is a legal Seed.Recipe value.
-// On refusal, the error names every recipe.
 func ValidateRecipe(name string) error {
 	for _, candidate := range RecipeNames() {
 		if name == candidate {
@@ -125,9 +117,10 @@ func ValidateRecipe(name string) error {
 }
 
 // ReadSeed reads the seed for runID under l, returning (Seed{}, false, nil) when no seed has been written yet.
-// It validates runID first, reads SeedFile(l, runID) with no lock -- the seed is write-once and never mutated mid-run.
 // It accepts an unknown key, which WriteSeed never rewrites away.
-// It defaults an absent or empty Driver to DriverGo, and validates the decoded Driver and every Params key being non-empty.
+// It reads a recipe stored under a recipe's former name under its current name.
+// It defaults an absent or empty Driver to DriverGo.
+// A seed it finds has a legal Driver and no empty Params key.
 func ReadSeed(l *lymcwd.Location, runID string) (Seed, bool, error) {
 	if err := ValidateRunID(ResolveRunID(l, runID)); err != nil {
 		return Seed{}, false, err
@@ -148,10 +141,11 @@ func ReadSeed(l *lymcwd.Location, runID string) (Seed, bool, error) {
 	return seed, true, nil
 }
 
-// ParseSeed decodes data, the bytes of a seed.json a caller read elsewhere, such as from a git tree.
+// ParseSeed decodes data, the bytes of a seed.json read elsewhere, such as from a git tree.
 // It accepts an unknown key, which WriteSeed never rewrites away.
 // It reads a recipe stored under a recipe's former name under its current name.
-// It defaults an absent or empty Driver to DriverGo, and validates the decoded Driver and every Params key being non-empty.
+// It defaults an absent or empty Driver to DriverGo.
+// A seed it returns without an error has a legal Driver and no empty Params key.
 func ParseSeed(data []byte) (Seed, error) {
 	seed, err := decodeSeed(data)
 	if err != nil {
@@ -184,14 +178,13 @@ func decodeSeed(data []byte) (Seed, error) {
 	return seed, nil
 }
 
-// WriteSeed writes seed for runID under l.
-// It validates runID, seed.Recipe, and seed.Driver first, creates RunDir(l, runID), and is idempotent
-// against a byte-identical existing seed -- calling WriteSeed twice with the same seed is a no-op the
-// second time -- while refusing a disagreeing existing seed with an ErrDisagreeingSeed-wrapped
-// message naming both the existing and the incoming values.
+// WriteSeed writes seed for runID under l, creating the run's directory.
+// Writing the same seed twice is a no-op the second time.
+// A disagreeing existing seed is left in place, and the error wraps ErrDisagreeingSeed.
 // Agreement means recipe, driver and params only, so a re-written agreeing seed keeps its original StartedAt.
 // An agreeing seed is left byte for byte, unknown keys included.
-// A seed with no StartedAt is stamped with the current time before it is encoded; a given one is kept.
+// A seed with no StartedAt is stamped with the current time;
+// a given one is kept.
 func WriteSeed(l *lymcwd.Location, runID string, seed Seed) error {
 	if err := ValidateRunID(ResolveRunID(l, runID)); err != nil {
 		return err
@@ -257,7 +250,7 @@ func paramsEqual(a, b map[string]string) bool {
 }
 
 // List returns every run-id under l that has a readable seed.json, sorted.
-// It enumerates directories directly under filepath.Join(l.AnchorPath(), lymdirs.LymDirName, shedDirName), keeps only those holding a readable seed.json, and returns an empty slice with no error when that parent directory does not exist at all.
+// It returns an empty slice with no error when the directory holding the runs does not exist at all.
 func List(l *lymcwd.Location) ([]string, error) {
 	parent := filepath.Join(l.AnchorPath(), lymdirs.LymDirName, shedDirName)
 
@@ -284,13 +277,11 @@ func List(l *lymcwd.Location) ([]string, error) {
 	return runIDs, nil
 }
 
-// MissingSeedMessage renders the one shared "no seed at this run-id" refusal: it names the addressed
-// runID, lists existing sorted, says plainly that no run is seeded yet when existing is empty, and
-// closes with remedy.
-// Both internal/loomcli and internal/battencli call it so the two paths word the refusal identically;
-// neither may import the other.
-// The rendered text carries no "kind" field and no structure a caller could mistake for one -- the
-// step refusal-kind vocabulary is pinned closed at five values, and a missing run is not a sixth.
+// MissingSeedMessage renders the one shared "no seed at this run-id" refusal:
+// it names the addressed runID, lists existing sorted, says that no run is seeded yet when existing is empty,
+// and closes with remedy.
+// The rendered text carries no "kind" field and no structure a caller could mistake for one, and none may be added:
+// the step refusal-kind vocabulary is closed, and a missing run is not one of its values.
 func MissingSeedMessage(prefix, runID string, existing []string, remedy string) string {
 	sorted := append([]string(nil), existing...)
 	sort.Strings(sorted)

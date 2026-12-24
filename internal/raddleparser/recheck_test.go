@@ -1,4 +1,4 @@
-// recheck_test.go covers RecheckBoard: the board unchanged, an entry revised, an open entry added, a slug taken, and a weighed entry landed.
+// recheck_test.go covers RecheckBoard.
 
 package raddleparser
 

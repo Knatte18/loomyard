@@ -1,7 +1,6 @@
-// reconcile_test.go covers Read, Reconcile, and ForceRefresh against a bare t.TempDir(), with no git and no hub fixture.
-//
+// reconcile_test.go covers Read, Reconcile, ForceRefresh and WritesDue against a bare t.TempDir(),
+// with no git and no hub fixture.
 // The tests that capture the logger's output swap process-global state, so they stay serial.
-// They run before the parallel ones resume.
 
 package stencilstore
 
@@ -18,8 +17,7 @@ import (
 	"github.com/Knatte18/loomyard/internal/testkit/tiergate"
 )
 
-// fakeRegistry implements Registry over a plain map.
-// It keeps every test in this package independent of the real stencils package.
+// fakeRegistry is a Registry of shipped defaults a test chooses, independent of the real stencils.
 type fakeRegistry struct {
 	names    []string
 	defaults map[string][]byte
@@ -59,7 +57,7 @@ func readAll(t *testing.T, baseDir, name string) []byte {
 	return content
 }
 
-// seedBoard runs a production Reconcile of registry into a fresh board directory and returns it.
+// seedBoard returns a fresh board directory seeded from registry in production mode.
 func seedBoard(t *testing.T, registry *fakeRegistry) string {
 	t.Helper()
 	baseDir := t.TempDir()
@@ -81,8 +79,7 @@ func writeBoardCopy(t *testing.T, baseDir, name string, content []byte) {
 	}
 }
 
-// seedGitattributesForTest pre-creates baseDir/.gitattributes.
-// A test's own Reconcile call can then assert on written without also seeding .gitattributes for the first time.
+// seedGitattributesForTest pre-creates baseDir/.gitattributes, so that a later reconcile's written list leaves it out.
 func seedGitattributesForTest(t *testing.T, baseDir string) {
 	t.Helper()
 	if err := os.WriteFile(filepath.Join(baseDir, gitattributesName), []byte(gitattributesContent), 0o644); err != nil {
@@ -90,9 +87,6 @@ func seedGitattributesForTest(t *testing.T, baseDir string) {
 	}
 }
 
-// TestReconcile_SeedsAbsentFileAndGitattributesOnce covers the seeding run.
-// An absent board copy is written, stamped with its own hash, and reported in written.
-// .gitattributes is seeded then too, but never rewritten once it exists and never listed by the registry.
 func TestReconcile_SeedsAbsentFileAndGitattributesOnce(t *testing.T) {
 	tiergate.Require(t, 0)
 	t.Parallel()
@@ -149,9 +143,6 @@ func TestReconcile_SeedsAbsentFileAndGitattributesOnce(t *testing.T) {
 	}
 }
 
-// TestReconcile_UntouchedBoardCopy covers a board copy still matching its own stamp across a second reconcile:
-// an unchanged default leaves every file alone,
-// and a changed default refreshes it in production mode but never in dev mode.
 func TestReconcile_UntouchedBoardCopy(t *testing.T) {
 	tiergate.Require(t, 0)
 	t.Parallel()
@@ -226,9 +217,6 @@ func TestReconcile_UntouchedBoardCopy(t *testing.T) {
 	}
 }
 
-// TestReconcile_RestampsRowWhoseBodyMatchesDefault covers a board copy whose body equals the shipped default.
-// Its stamp names an older hash, left from an edit later reverted.
-// Both modes restamp it, and it classifies as untouched afterwards.
 func TestReconcile_RestampsRowWhoseBodyMatchesDefault(t *testing.T) {
 	tiergate.Require(t, 0)
 	t.Parallel()
@@ -246,6 +234,7 @@ func TestReconcile_RestampsRowWhoseBodyMatchesDefault(t *testing.T) {
 			baseDir := t.TempDir()
 			shipped := []byte("shipped body\n")
 			registry := newFakeRegistry(map[string][]byte{"family-one": shipped})
+			// The shipped body under an older hash's stamp is what an edit later reverted leaves behind.
 			staleHash := BodyHash([]byte("some other old default\n"))
 			writeBoardCopy(t, baseDir, "family-one", ApplyStamp(shipped, staleHash))
 			seedGitattributesForTest(t, baseDir)
@@ -270,8 +259,6 @@ func TestReconcile_RestampsRowWhoseBodyMatchesDefault(t *testing.T) {
 	}
 }
 
-// TestForceRefresh_PerformsRefreshRowFromDevSkippedFile covers a forced refresh of a file a dev pass skipped.
-// Under each mode, the running binary is recorded as its writer only under ModeProduction.
 func TestForceRefresh_PerformsRefreshRowFromDevSkippedFile(t *testing.T) {
 	tiergate.Require(t, 0)
 	t.Parallel()
@@ -322,12 +309,8 @@ func TestForceRefresh_PerformsRefreshRowFromDevSkippedFile(t *testing.T) {
 	}
 }
 
-// TestWritesDue covers the dry-run classification: nothing is due on a settled board.
-// A write is due for an absent file, a missing .gitattributes, or an untouched copy the mode would refresh;
-// it is not due for a copy the mode would leave, or for an edited copy.
-// The pass logs nothing, even over a copy a mode leaves behind.
-// It captures the logger's output, which is process-global state, so it stays serial.
 func TestWritesDue(t *testing.T) {
+	// Not parallel: it captures the logger's output, which is process-global state.
 	tiergate.Require(t, 0)
 	tests := []struct {
 		name  string
@@ -390,9 +373,6 @@ func TestWritesDue(t *testing.T) {
 	}
 }
 
-// TestReconcile_EditedBoardCopyIsNeverModified covers an edited board copy under a newer default:
-// a hand-edited body under its old stamp, and a body with no stamp.
-// Read returns the content as it is on disk.
 func TestReconcile_EditedBoardCopyIsNeverModified(t *testing.T) {
 	tiergate.Require(t, 0)
 	t.Parallel()
@@ -436,8 +416,6 @@ func TestReconcile_EditedBoardCopyIsNeverModified(t *testing.T) {
 	}
 }
 
-// TestReconcile_SourceDirNeverFailsReconcile covers the port-back drift comparison never failing a reconcile:
-// an empty sourceDir skips it, and a worktree source that differs from the board copy only warns.
 func TestReconcile_SourceDirNeverFailsReconcile(t *testing.T) {
 	tiergate.Require(t, 0)
 	t.Parallel()
@@ -456,6 +434,7 @@ func TestReconcile_SourceDirNeverFailsReconcile(t *testing.T) {
 			registry := newFakeRegistry(map[string][]byte{"family-one": []byte("board body\n")})
 			baseDir := seedBoard(t, registry)
 
+			// A worktree source that differs from the board copy is port-back drift, which only warns.
 			sourceDir := ""
 			if tt.driftSource {
 				sourceDir = t.TempDir()
@@ -479,12 +458,11 @@ func TestReconcile_SourceDirNeverFailsReconcile(t *testing.T) {
 	}
 }
 
-// TestReconcile_ModeDevRefusalNamesItsRemedy pins the dev-mode refusal's message, not just its behaviour.
-// The refusal is one-way: an older installed binary running in production mode does refresh,
-// so it can downgrade a board's stencils, after which a newer dev build can only warn on every invocation, forever.
-// A warning that does not name "lym stencil sync" reads as benign housekeeping;
-// it reports that every producer will run on the older on-disk prompt.
 func TestReconcile_ModeDevRefusalNamesItsRemedy(t *testing.T) {
+	// The message is pinned because the refusal is one-way: an older installed binary in production mode does refresh,
+	// so it can downgrade a board's stencils, after which a newer dev build can only warn on every invocation, forever.
+	// The warning reports that every producer will run on the older on-disk prompt,
+	// and one that does not name "lym stencil sync" reads as benign housekeeping.
 	tiergate.Require(t, 0)
 	recorded := Writer{Revision: "recorded-rev"}
 	tests := []struct {

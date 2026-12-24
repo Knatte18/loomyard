@@ -13,7 +13,7 @@ import (
 // MarkerName is the stencil marker name every opening stencil carries for the rendered directive.
 const MarkerName = "parent_directive"
 
-// The stencil names the directive reads, one constant per name so each is written exactly once.
+// The stencil names the directive reads.
 const (
 	parentStencil      = "parent-directive-parent"
 	operatorBanStencil = "parent-directive-operator-ban"
@@ -31,7 +31,6 @@ const (
 // HandBack returns the parent directive of a role whose output file is its only channel, read from stencilsDir.
 // A non-empty parentName renders the hand-back variant, which names the run's parent orch;
 // an empty one renders the no-parent variant.
-// It returns ("", err) when a stencil read or fill fails; the error names the stencil.
 func HandBack(stencilsDir, parentName string) (string, error) {
 	if parentName == "" {
 		return readStripped(stencilsDir, noneStencil)
@@ -51,7 +50,6 @@ func HandBack(stencilsDir, parentName string) (string, error) {
 // An empty parentName renders the no-parent variant.
 // A non-empty one renders the parent variant, with the operator-ban line filled in unless interactive is true.
 // That variant ends with the run-parent block, which tells a session how to keep the decision record of a run it parents.
-// It returns ("", err) when a stencil read or fill fails; the error names the stencil.
 func Directive(stencilsDir, parentName string, interactive bool) (string, error) {
 	return render(stencilsDir, parentName, interactive, true)
 }
@@ -60,7 +58,6 @@ func Directive(stencilsDir, parentName string, interactive bool) (string, error)
 // Such a role asks its parent but never parents a run.
 // An empty parentName renders the no-parent variant.
 // A non-empty one renders the parent variant with the operator-ban line and without the run-parent block.
-// It returns ("", err) when a stencil read or fill fails; the error names the stencil.
 func Ask(stencilsDir, parentName string) (string, error) {
 	return render(stencilsDir, parentName, false, false)
 }

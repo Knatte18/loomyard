@@ -1,7 +1,6 @@
-// end.go implements the one end sequence of a run's processes.
-// It holds End, EndSparing, EndRole, SuspendRole, EndRecord and EndSubject for an owner's registered processes.
-// QuitRecord asks one of them for its goroutine stacks before an end.
-// It also holds EndProcess for one unregistered pid.
+// end.go implements the one end sequence of a run's processes,
+// for the registered processes of an owner or for one unregistered pid.
+// It can also ask a registered process for its goroutine stacks before the end.
 
 package runproc
 
@@ -25,7 +24,7 @@ const (
 	endGrace = 5 * time.Second
 	// killBound is the time processes get to disappear after SIGKILL before they count as survivors.
 	killBound = 2 * time.Second
-	// endPasses is how many times End re-lists an owner, so a process registered during the end is reached.
+	// endPasses is how many times an end lists an owner's records, so a process registered during the end is reached.
 	endPasses = 3
 	// pollInterval is the pause between the readings that wait for processes to disappear.
 	pollInterval = 100 * time.Millisecond
@@ -33,7 +32,6 @@ const (
 
 // Ended is one process an end sequence signalled and found gone, or, inside a SurvivorsError, one process still alive.
 type Ended struct {
-	// PID is the process id.
 	PID int
 	// Role is the record's role, with a "descendant of " prefix for a process found below a record.
 	Role string
@@ -41,7 +39,6 @@ type Ended struct {
 
 // SurvivorsError reports processes that were still alive after SIGKILL and its bound.
 type SurvivorsError struct {
-	// Survivors lists each process still alive.
 	Survivors []Ended
 }
 
@@ -59,7 +56,7 @@ func (e *SurvivorsError) Error() string {
 // Before the first signal it writes an EndNotice naming the caller for each process it is about to signal,
 // so a process that catches the signal reads who sent it.
 // Each process is sent SIGTERM and, once the grace is spent, SIGKILL.
-// A signal reaches a pid only while its start time matches the last reading.
+// A signal reaches a pid only while its start time is unchanged.
 // A process group receives a signal only while a live process still reports it.
 // It returns each process it ended and, when some survive SIGKILL, a *SurvivorsError.
 // A record that carries InProcess is left alone with its process and the processes below it, as every end leaves it.
@@ -83,7 +80,8 @@ func EndRole(dir, owner, role string, callerPID int) ([]Ended, error) {
 	return productionEnder().end(dir, owner, callerPID, endsOnlyRole(role))
 }
 
-// SuspendRole ends like EndRole, and its end notices mark the end as one the next driver of each ended run resumes.
+// SuspendRole ends like EndRole,
+// and its end notices mark the end as one the next driver of each ended run resumes.
 // It serves the stop of a dobby whose runs are to go on under the next dobby, as after a pause.
 func SuspendRole(dir, owner, role string, callerPID int) ([]Ended, error) {
 	e := productionEnder()
@@ -104,7 +102,6 @@ func EndRecord(dir, owner string, pid, callerPID int) ([]Ended, error) {
 // A Go program prints its goroutine stacks to its standard error and exits on SIGQUIT,
 // so the quit shows where a stalled process was blocked.
 // Once the process has exited, it calls onExit and then ends the group and the processes below it as End ends them.
-// No record names them by then.
 // onExit is the caller's chance to read what the process wrote, before those ends take their time.
 // It never signals callerPID or its ancestors.
 // It returns each process that exited or was ended and, when some survive SIGKILL, a *SurvivorsError.
@@ -120,12 +117,13 @@ func QuitRecord(dir, owner string, pid, callerPID int, onExit func()) ([]Ended, 
 // It ends each run's processes first, then the subject's own processes but its dobby.
 // When endDobby is set, the dobby ends last, so no dobby pass starts a run again while the rest end.
 // A caller whose dobby hands the subject over itself leaves endDobby unset, so the hand-over runs to its end.
-// A teardown child is left alone in every pass.
+// A teardown child is always left alone.
 // Only an operator's deliberate end may stop the remote steps of a teardown.
-// The subject's pass also leaves alone the processes that serve the whole hub:
+// Among the subject's own processes, those that serve the whole hub are left alone too:
 // the board syncs, the detached pushes, the Slack relay and the farm listener and starter.
-// It leaves alone the runner of an action's script too, since a script cut off half-way leaves its work half done.
-// It goes on past a failed end and returns every process it ended, with the failures joined;
+// So is the runner of an action's script, since a script cut off half-way leaves its work half done.
+// A failed end does not stop the others.
+// It returns every process it ended, with the failures joined;
 // errors.As still finds a *SurvivorsError among them.
 func EndSubject(dir, subject string, runs []string, callerPID int, endDobby bool) ([]Ended, error) {
 	return productionEnder().endSubject(dir, subject, runs, callerPID, endDobby)
@@ -142,6 +140,8 @@ var (
 	}
 )
 
+// endSubject ends the processes of runs and then those of subject, its dobby only when endDobby is set.
+// It returns every process it ended, with the failures joined.
 func (e ender) endSubject(dir, subject string, runs []string, callerPID int, endDobby bool) ([]Ended, error) {
 	var ended []Ended
 	var failures []error
@@ -161,16 +161,20 @@ func (e ender) endSubject(dir, subject string, runs []string, callerPID int, end
 	return ended, errors.Join(failures...)
 }
 
+// endsEveryRole selects every record.
 func endsEveryRole(Record) bool { return true }
 
+// endsEveryRoleBut returns a selector of the records whose role is not in spare.
 func endsEveryRoleBut(spare []string) func(Record) bool {
 	return func(record Record) bool { return !slices.Contains(spare, record.Role) }
 }
 
+// endsOnlyRole returns a selector of the records with the given role.
 func endsOnlyRole(role string) func(Record) bool {
 	return func(record Record) bool { return record.Role == role }
 }
 
+// endsOnlyPID returns a selector of the records with the given pid.
 func endsOnlyPID(pid int) func(Record) bool {
 	return func(record Record) bool { return record.PID == pid }
 }
@@ -182,7 +186,7 @@ func EndProcess(pid int, startTime, role string) ([]Ended, error) {
 	return productionEnder().endProcess(pid, startTime, role)
 }
 
-// ender carries the seams of the end sequence, so a test drives it over a scripted process table and a fake clock.
+// ender carries the seams of the end sequence, so it can be driven over a scripted process table and a fake clock.
 type ender struct {
 	stats         func() ([]proc.StatEntry, error)
 	startTime     func(pid int) (string, bool)
@@ -200,6 +204,7 @@ type ender struct {
 	resumes bool
 }
 
+// productionEnder returns an ender that works on the machine's real processes and clock.
 func productionEnder() ender {
 	return ender{
 		callerArgv:    os.Args,
@@ -235,7 +240,6 @@ type unit struct {
 // recordLister returns the lister an end reads records through.
 // A record whose leader is a zombie stays listed:
 // members of its group may still run, and the group signal must reach them.
-// The lister's running check is therefore the alive check.
 func (e ender) recordLister() lister {
 	return lister{startTime: e.startTime, isAlive: e.isAlive, isRunning: e.isAlive}
 }
@@ -302,6 +306,9 @@ func (e ender) end(dir, owner string, callerPID int, ends func(Record) bool) ([]
 	return ended, nil
 }
 
+// quitRecord sends SIGQUIT to the live process registered under owner with the given pid.
+// Once that process has exited, it calls onExit and ends what the process left.
+// It returns each process that exited or was ended.
 func (e ender) quitRecord(dir, owner string, pid, callerPID int, onExit func()) ([]Ended, error) {
 	skip := func(candidate int) bool { return candidate == callerPID || e.isAncestor(candidate) }
 	if e.goos == "windows" || skip(pid) {
@@ -355,6 +362,7 @@ func (e ender) quitRecord(dir, owner string, pid, callerPID int, onExit func()) 
 	return ended, nil
 }
 
+// endProcess ends the process pid while its start time is startTime, and returns it under role once it is gone.
 func (e ender) endProcess(pid int, startTime, role string) ([]Ended, error) {
 	if e.goos == "windows" {
 		return nil, nil
@@ -380,9 +388,9 @@ func (e ender) endProcess(pid int, startTime, role string) ([]Ended, error) {
 	return ended, nil
 }
 
-// runUnits sends SIGTERM to every unit that still holds against first.
-// It waits endGrace for the signalled members to go.
-// It then sends SIGKILL to the units of those left, against a fresh reading, and waits killBound.
+// runUnits signals units with SIGTERM and, where a member is left after endGrace, with SIGKILL.
+// A unit gets SIGTERM only while it holds against first, and SIGKILL only while it holds against a newer reading.
+// It returns the signalled members that went as ended, and those still running killBound after SIGKILL as survivors.
 func (e ender) runUnits(units []unit, first []proc.StatEntry) (ended, survivors []Ended, err error) {
 	var signalled []watched
 	for _, u := range units {
@@ -420,7 +428,7 @@ func (e ender) runUnits(units []unit, first []proc.StatEntry) (ended, survivors 
 
 // signal sends SIGTERM, or SIGKILL when kill is set, to the unit if it still holds against stats.
 // It reports whether a signal was attempted.
-// A failed call still counts as attempted, so the unit's members are awaited and a member still running is reported.
+// A failed call still counts as attempted, so that a member it left running is reported as a survivor.
 func (e ender) signal(u unit, kill bool, stats []proc.StatEntry) bool {
 	signalName := "SIGTERM"
 	if kill {
@@ -440,7 +448,7 @@ func (e ender) signal(u unit, kill bool, stats []proc.StatEntry) bool {
 	return true
 }
 
-// await polls stats until no member is running or bound is spent.
+// await waits until no member is running or bound is spent.
 // It returns the members still running, with the last reading.
 // A member is gone when its pid is absent, a zombie, or carries another start time.
 func (e ender) await(members []watched, bound time.Duration) ([]watched, []proc.StatEntry, error) {
@@ -582,6 +590,7 @@ func groupHolds(u unit, stats []proc.StatEntry) bool {
 	return false
 }
 
+// overlaps reports whether any of members is in remaining.
 func overlaps(members, remaining []watched) bool {
 	for _, member := range members {
 		if contains(remaining, member) {
@@ -591,6 +600,7 @@ func overlaps(members, remaining []watched) bool {
 	return false
 }
 
+// contains reports whether members holds a process with member's pid and start time.
 func contains(members []watched, member watched) bool {
 	for _, candidate := range members {
 		if candidate.pid == member.pid && candidate.startTime == member.startTime {

@@ -14,7 +14,7 @@ import (
 // Expand inlines the sub-recipe of every block row of r and returns the resulting Recipe.
 // r itself is never mutated.
 // resolve maps a recipe name to its bytes.
-// Each sub-recipe is parsed through Parse and expanded in turn, so a block may hold blocks.
+// Each sub-recipe is expanded in turn, so a block may hold blocks.
 // A recipe with no block row is returned as it is, whatever resolve is.
 //
 // A block row is emitted with engine shedrecipe.EngineBlock, on_done the sub-recipe's entry and SkipTo the block's exit.
@@ -30,10 +30,6 @@ import (
 // Each inlined row's BlockPath is the names of the block rows enclosing it, outermost first, joined by "/".
 // A sub-recipe's terminals and top-level keys are not read;
 // the parent's stay the run's, so a recipe that runs alone may also be a block.
-//
-// Every refusal names the block row and a way forward.
-// It covers an unresolvable or cyclic recipe, and a name or segment clash with rows outside the block.
-// An on_done inside the block is refused too, as is a block row with an empty exit that is not last or not always gated.
 func Expand(r Recipe, resolve func(name string) ([]byte, error)) (Recipe, error) {
 	if !slices.ContainsFunc(r.Producers, func(row Row) bool { return row.Block != "" }) {
 		return r, nil
@@ -126,8 +122,8 @@ func checkRunEndingBlock(block Row, last bool) error {
 	return nil
 }
 
-// inline resolves, parses and expands the recipe that block names.
-// It returns the recipe's rows, ready to follow the block row, and its entry.
+// inline returns the expanded rows of the recipe that block names, ready to follow the block row,
+// and that recipe's entry.
 // exit is the block's exit and path the block path of the block row;
 // chain lists the recipes entered to reach it.
 func (e *expander) inline(block Row, exit, path string, chain []string) (rows []Row, entry string, err error) {

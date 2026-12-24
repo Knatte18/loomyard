@@ -1,5 +1,4 @@
 // runner_integration_linux_test.go drives an installed farm server's runner mode over run directories of its own.
-// The runner starts in the namespaces the test-only mode starts a runner in.
 
 package farmserve_test
 

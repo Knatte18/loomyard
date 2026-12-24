@@ -21,11 +21,11 @@ const forwardRetention = 7 * 24 * time.Hour
 
 // pruneFiles removes at now the forward files and answerer directories the relay record no longer needs.
 // A forward file a relay entry names stays.
-// Any other goes once its last write is forwardRetention old.
-// An answerer directory goes once no answerer entry names it, under the relay's directory and the old module's alike.
-// That also removes one left by a start that failed between creating it and recording it.
-// The old module's forwards directory is the autonomy module's now, which prunes it itself by age.
-// So the write time of a forward file a taken-over entry names is renewed to now, which keeps it there.
+// Any other goes once its last write is as old as the forward retention bound.
+// An answerer directory goes once no answerer entry names it, under the relay's directory and the old module's alike,
+// one that was never recorded included.
+// The write time of a forward file a taken-over entry names is renewed to now,
+// which keeps it in the old module's forwards directory, where files are pruned by age.
 func (m *Relay) pruneFiles(now time.Time) error {
 	record, err := m.readRecord()
 	if err != nil {
@@ -58,7 +58,7 @@ func (m *Relay) pruneFiles(now time.Time) error {
 }
 
 // pruneForwards removes each file under dir whose name live does not hold.
-// It removes such a file only once its last write is forwardRetention before now.
+// It removes such a file only once its last write is the forward retention bound before now.
 func pruneForwards(dir string, live map[string]bool, now time.Time) error {
 	entries, err := listDir(dir)
 	if err != nil {
@@ -106,7 +106,7 @@ func pruneAnswerers(dir string, live map[string]bool) error {
 }
 
 // listDir lists dir, and lists nothing where dir is absent or is no directory.
-// Such a path holds nothing to prune, and the write that needs it reports its own failure.
+// Such a path holds nothing to prune.
 func listDir(dir string) ([]fs.DirEntry, error) {
 	info, err := os.Stat(dir)
 	if errors.Is(err, fs.ErrNotExist) {
@@ -122,7 +122,7 @@ func listDir(dir string) ([]fs.DirEntry, error) {
 }
 
 // removeForwardFile removes the forward file at path, and does nothing for an empty path.
-// A file that does not go is logged, and the prune removes it once it is past forwardRetention.
+// A failure is only logged, and the file is then removed once it is past the forward retention bound.
 func removeForwardFile(path string) {
 	if path == "" {
 		return

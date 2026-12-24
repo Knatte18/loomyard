@@ -18,13 +18,13 @@ import (
 )
 
 // shedCLI holds the shedverbs.Spec that every shed verb reads at run time.
-// The pre-run fills the Spec in place once the addressed run is armed.
+// The Spec is filled in place once the addressed run is armed.
 type shedCLI struct {
 	// spec is never nil: the verbs hold this pointer from construction, before the pre-run fills it in.
 	spec *shedverbs.Spec
 }
 
-// shedVerbTexts holds the generic Use, Short and Long text of the five shedverbs verbs.
+// shedVerbTexts holds the generic Use, Short and Long text of the shedverbs verbs.
 // The text describes every recipe, so one "lym shed status --help" serves all of them.
 var shedVerbTexts = shedverbs.VerbTexts{
 	Run: shedverbs.VerbText{
@@ -157,13 +157,9 @@ Example:
 	return parent
 }
 
-// resolvePersistentPreRun arms the addressed run before a shed verb runs.
+// resolvePersistentPreRun arms the addressed run before a shed verb runs and stores the armed Spec in c.spec.
 // It returns at once for the bare "shed" group and for "seed"; neither needs a git repository or an existing seed.
-// Otherwise it resolves the working directory through lymcwd.CwdFrom;
-// it resolves the git location through lymcwd.Resolve, whose not-a-git-repository error passes through bare;
-// it reconciles the hub's config after a binary change, before any recipe's arm loads one;
-// it arms the run through armFromSeed, which reads the seed and looks up its recipe;
-// and it stores the armed Spec in c.spec.
+// Otherwise it also reconciles the hub's config after a binary change, before any recipe loads it.
 func (c *shedCLI) resolvePersistentPreRun(cmd *cobra.Command, args []string) error {
 	if cmd.Name() == "shed" || cmd.Name() == "seed" {
 		return nil
@@ -198,7 +194,7 @@ func (c *shedCLI) resolvePersistentPreRun(cmd *cobra.Command, args []string) err
 	return nil
 }
 
-// reportArmFailure prints the refusal armFromSeed returned and gives the exit code.
+// reportArmFailure prints err, the refusal from arming the run, and gives the exit code.
 // A step carrying the --until-stop flag is a loop stop, which writes the run's status file failed;
 // every other verb, and a step without the flag, reports the plain arming refusal.
 func reportArmFailure(out io.Writer, cmd *cobra.Command, location *lymcwd.Location, args []string, err error) int {
@@ -227,16 +223,11 @@ func addressedRunID(args []string) string {
 	return shedrun.SelfRunID
 }
 
-// armFromSeed arms the run that args address for verb and returns the armed Spec.
-// It reads the run's seed and looks up its recipe;
-// it refuses a verb the recipe does not support, and it calls the recipe's Arm.
-// The caller resolves location, so armFromSeed performs no git-location lookup of its own.
+// armFromSeed arms the run that args address for verb, from the run's seed, and returns the armed Spec.
+// location must be the already resolved git location.
 //
-// A missing seed and an unsupported verb are wrapped in shedverbs.KindlessRefusal;
-// shedverbs.ReportArmError prints them with no "kind" field, even on step.
-// A missing run is not a value of the closed step vocabulary, and a driver never re-seeds a run.
-// A seed naming a recipe the table does not hold is refused with the re-seed way forward.
-// Every other error reaches the driver on step as a bootstrap refusal.
+// A missing seed and an unsupported verb give a shedverbs.KindlessRefusal, reported with no "kind" field, even on step:
+// a missing run is not a value of the closed step vocabulary, and a driver never re-seeds a run.
 func armFromSeed(location *lymcwd.Location, verb string, args []string) (shedverbs.Spec, error) {
 	runID := addressedRunID(args)
 
@@ -280,8 +271,8 @@ func verbSupported(supported []string, verb string) bool {
 	return false
 }
 
-// unsupportedVerbMessage builds the refusal text for a verb/recipe pair the table's Verbs set
-// excludes, naming the verb, the recipe, and the verbs that recipe does support.
+// unsupportedVerbMessage builds the refusal text for an unsupported verb/recipe pair,
+// naming the verb, the recipe, and the verbs that recipe does support.
 func unsupportedVerbMessage(verb, recipe string, supported []string) string {
 	return "shedcli: recipe " + recipe + " does not support verb " + verb + "; supported verbs: " + strings.Join(supported, ", ")
 }

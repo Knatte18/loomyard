@@ -106,55 +106,55 @@ type Finding struct {
 }
 
 // BoardEntry is one board entry as the checks read it.
-// Kind is the entry's kind, such as task or project.
-// Open is false for a done entry.
-// Revised is the entry's `revised` stamp in RFC 3339.
-// Paths are the repository paths the entry's work changes, each a file or a package directory:
-// the files its run in flight has changed, and the packages its part lists in an approved raddle proposal.
-// DependsOn are the slugs the entry depends on.
 type BoardEntry struct {
-	Slug      string
-	Kind      string
-	Labels    []string
-	Open      bool
-	Revised   string
-	Paths     []string
+	Slug   string
+	Kind   string
+	Labels []string
+	// Open is false for a done entry.
+	Open bool
+	// Revised is the entry's `revised` stamp in RFC 3339.
+	Revised string
+	// Paths are the repository paths the entry's work changes, each a file or a package directory:
+	// the files its run in flight has changed, and the packages its part lists in an approved raddle proposal.
+	Paths []string
+	// DependsOn are the slugs the entry depends on.
 	DependsOn []string
 }
 
-// BoardContext is what the checks read of the board, built by the caller.
-// Sketch is the Sketch's slug and Entry the slug of the run's own entry.
-// ModuleLabels are the Sketch's labels that are not type labels.
-// Store holds the slugs the raddle store keeps, each as a Sketch slug or a filed slug.
-// TypeLabels are the board's type labels.
-// LabelVocabulary holds the board's module labels, the configured labels that are not type labels.
-// Profiles maps each part recipe to the profiles of `profiles.yaml` that hold a block for it.
-// SketchProfile is the profile every part takes, since the Sketch's Discussion already reviewed its design.
-// BoundaryProfile is the one an arras part takes instead when its change crosses a trust or process boundary.
-// Filing is true at Raddle-File's run, where a dependency on an entry gone from the board is dropped.
-// A filing run skips the edge checks, the cost-line sum and run count checks and the parts bound check.
-// It also skips the checks of the parts' profiles and arras reasons.
-// The approval already weighed them.
-// LivePattern reports whether the run's committed or local PATTERN overview holds the entry id.
-// ValidateSlug returns the refusal of a filed slug by the board's slug rules and the pair slug rule.
-// It returns nil for a slug they admit, and a nil ValidateSlug checks nothing.
-// ForeignDependency reports whether a depends_on value names an entry of another hub's board.
-// For such a value it returns why the value does not check, or nil when it does.
-// A nil ForeignDependency admits no such value.
+// BoardContext is what the checks read of the board.
 type BoardContext struct {
-	Sketch            string
-	Entry             string
-	ModuleLabels      []string
-	Entries           []BoardEntry
-	Store             []string
-	TypeLabels        []string
-	LabelVocabulary   []string
-	Profiles          map[string][]string
-	SketchProfile     string
-	BoundaryProfile   string
-	Filing            bool
-	LivePattern       func(id string) bool
-	ValidateSlug      func(slug string) error
+	// Sketch is the Sketch's slug.
+	Sketch string
+	// Entry is the slug of the run's own entry.
+	Entry string
+	// ModuleLabels are the Sketch's labels that are not type labels.
+	ModuleLabels []string
+	Entries      []BoardEntry
+	// Store holds the slugs the raddle store keeps, each as a Sketch slug or a filed slug.
+	Store []string
+	// TypeLabels are the board's type labels.
+	TypeLabels []string
+	// LabelVocabulary holds the board's module labels, the configured labels that are not type labels.
+	LabelVocabulary []string
+	// Profiles maps each part recipe to the profiles of `profiles.yaml` that hold a block for it.
+	Profiles map[string][]string
+	// SketchProfile is the profile every part takes, since the Sketch's Discussion already reviewed its design.
+	SketchProfile string
+	// BoundaryProfile is the one an arras part takes instead when its change crosses a trust or process boundary.
+	BoundaryProfile string
+	// Filing is true at the run that files an approved proposal.
+	// A filing run skips the edge checks, the cost-line sum and run count checks and the parts bound check.
+	// It also skips the checks of the parts' profiles and arras reasons.
+	// The approval already weighed them.
+	Filing bool
+	// LivePattern reports whether the run's committed or local PATTERN overview holds the entry id.
+	LivePattern func(id string) bool
+	// ValidateSlug returns the refusal of a filed slug by the board's slug rules and the pair slug rule.
+	// It returns nil for a slug they admit, and a nil ValidateSlug checks nothing.
+	ValidateSlug func(slug string) error
+	// ForeignDependency reports whether a depends_on value names an entry of another hub's board.
+	// For such a value it returns why the value does not check, or nil when it does.
+	// A nil ForeignDependency admits no such value.
 	ForeignDependency func(dependency string) (foreign bool, err error)
 }
 
@@ -167,7 +167,6 @@ var backtickSpanPattern = regexp.MustCompile("`([^`]+)`")
 
 // Check judges p against record, the Sketch's decision record, and board.
 // It returns one finding for each instance of a broken rule, in the order the checks run.
-// It reads the record only through internal/discussionparser.
 // A proposal that breaks no rule returns no finding.
 func Check(p Proposal, record []byte, board BoardContext) []Finding {
 	c := checker{proposal: p, record: record, board: board, recordIDs: discussionparser.DecisionIDs(record)}
@@ -618,8 +617,8 @@ func validType(label string, board BoardContext) bool {
 // It also reports a part or project whose type is not a type label of the board other than the Sketch.
 // It also reports a part that names no module label, and a part label that is no module label of the board;
 // a module label the Sketch does not carry passes, since a split can find a module the Sketch's labels missed.
-// It also reports a part label that the part's labels list more than once, once per repeated label.
-// The board refuses an entry that carries a label twice.
+// It also reports a part label that the part's labels list more than once, once per repeated label,
+// since an entry must not carry a label twice.
 func (c *checker) vocabulary() []Finding {
 	var findings []Finding
 	for _, part := range c.proposal.Parts {
@@ -656,7 +655,7 @@ func (c *checker) vocabulary() []Finding {
 // and an arras part whose cost_line gives no reason it cannot run as chained darns.
 // Every part takes the board's SketchProfile.
 // An arras part may take its BoundaryProfile instead when its cost_line names the boundary its change crosses.
-// A part whose recipe is neither arras nor darn is left to the recipe check.
+// A part whose recipe is neither arras nor darn is not reported.
 // A filing run reports nothing, since the approval already weighed the profiles and the reasons.
 func (c *checker) sketchProfiles() []Finding {
 	if c.board.Filing {
@@ -701,7 +700,6 @@ func filedSlugs(p Proposal) []string {
 
 // takenSlug reports whether slug is on the board or in the raddle store.
 // The Sketch's slug and the run's own entry are exempt.
-// A filed Sketch slug gets its own finding, not a taken one.
 func takenSlug(slug string, board BoardContext) bool {
 	if slug == board.Entry || slug == board.Sketch {
 		return false
@@ -779,7 +777,7 @@ func (c *checker) partCount() []Finding {
 // costLines reports a missing proposal cost line and a missing next-best cost line.
 // Outside a filing run it also reports a proposal cost line whose first `<N> runs` is missing or wrong.
 // The right count is the number of parts, since each part is filed as one run.
-// Only the first run figure is read, so a later one, such as a cost cell's sample count, cannot pass a wrong run count.
+// A later run figure, such as a cost cell's sample count, cannot pass a wrong run count.
 func (c *checker) costLines() []Finding {
 	var findings []Finding
 	line := strings.TrimSpace(c.proposal.Cost.Line)

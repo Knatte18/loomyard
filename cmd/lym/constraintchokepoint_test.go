@@ -1,11 +1,6 @@
-// constraintchokepoint_test.go enforces the Glyph Conversion Chokepoint Invariant in planparser's package doc:
-// loomyard performs no glyph<->path conversion of its own outside quarry's glyph package.
-// glyph.Self is the only path->glyph call.
-// Glyph.UnitPath is the only glyph->path call.
-// glyph.Parse plus Glyph.String are the only glyph grammar.
-// The check is a same-line raw-substring heuristic over production (non-test) source.
-// It catches a direct textual call site, not a value threaded through a local variable or a transitive helper,
-// so it narrows the gap without closing it.
+// constraintchokepoint_test.go enforces the Glyph Conversion Chokepoint Invariant in planparser's package doc.
+// Glyphs convert only in quarry: glyph.Self (path->glyph), Glyph.UnitPath (glyph->path), glyph.Parse and Glyph.String.
+// Only same-line text in non-test source is checked: a value passed through a variable or a transitive helper escapes.
 
 package main
 
@@ -75,9 +70,6 @@ func glyphChokepointViolation(data []byte) (line int, reason string) {
 	return 0, ""
 }
 
-// TestGlyphConversionChokepoint_NoLocalConversion walks every non-test *.go file under internal/ and cmd/.
-// It fails on each file carrying a chokepoint violation.
-//
 //lym:guard
 //lym:only darn-guards finalize
 func TestGlyphConversionChokepoint_NoLocalConversion(t *testing.T) {
@@ -85,6 +77,7 @@ func TestGlyphConversionChokepoint_NoLocalConversion(t *testing.T) {
 	t.Parallel()
 	var failures []string
 
+	// The guard covers internal/ and cmd/.
 	scanned := scankit.Walk(t, scankit.Options{Roots: scankit.SourceRoots()}, func(f *scankit.File) {
 		if line, reason := glyphChokepointViolation(f.Data); line != 0 {
 			failures = append(failures, f.Rel+": line "+strconv.Itoa(line)+": "+reason)
@@ -98,9 +91,6 @@ func TestGlyphConversionChokepoint_NoLocalConversion(t *testing.T) {
 	}
 }
 
-// TestGlyphChokepointViolation_FiresOnOffendingStaysQuietOnCompliant checks the guard itself.
-// It fires on a synthetic offending source and stays quiet on a compliant one.
-//
 //testtiming:keep proves the TestGlyphConversionChokepoint_NoLocalConversion guard fires on a synthetic offending source and stays quiet on a compliant one
 func TestGlyphChokepointViolation_FiresOnOffendingStaysQuietOnCompliant(t *testing.T) {
 	tiergate.Require(t, 0)

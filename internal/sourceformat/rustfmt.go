@@ -1,6 +1,6 @@
-// rustfmt.go implements the rustfmt formatter kind: `rustfmt` from PATH.
-// It runs the program once per file, on the file's text, with the edition the file's crate manifest names,
-// so no file but the ones given is rewritten.
+// rustfmt.go implements the rustfmt formatter kind: `rustfmt` from PATH,
+// with the edition the file's crate manifest names.
+// No file but the ones given is rewritten.
 
 package sourceformat
 
@@ -40,7 +40,6 @@ type cargoManifest struct {
 }
 
 // rustfmtRuns splits the slash paths files under root into one run per crate edition of the `rustfmt` on PATH.
-// Each run formats the text of each of its files.
 func rustfmtRuns(root string, files []string) ([]toolRun, []toolSkip) {
 	program, err := exec.LookPath(rustfmtProgram)
 	if err != nil {
@@ -54,9 +53,8 @@ func rustfmtRuns(root string, files []string) ([]toolRun, []toolSkip) {
 	return runs, nil
 }
 
-// formatThroughStdin rewrites each file of run, a slash path under root.
-// The program runs in the file's directory and reads the file's text on standard input.
-// Its standard output becomes the file's new text.
+// formatThroughStdin rewrites each file of run, a slash path under root,
+// to what run's program writes when it reads the file's text in the file's directory.
 // It returns a note per file it left as it was because the program or the write failed.
 func formatThroughStdin(ctx context.Context, root, language string, run toolRun) []string {
 	var notes []string
@@ -70,7 +68,7 @@ func formatThroughStdin(ctx context.Context, root, language string, run toolRun)
 }
 
 // formatFileThroughStdin rewrites the file at full to what run's program writes when it reads the file's text.
-// The file is left as it was unless the program exits zero within toolTimeout.
+// The file is left as it was unless the program exits zero within the time limit.
 func formatFileThroughStdin(ctx context.Context, full string, run toolRun) error {
 	info, err := os.Stat(full)
 	if err != nil {

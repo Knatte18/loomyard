@@ -20,11 +20,11 @@ import (
 // so the cap sits well above the data a Go child maps at its start, for a child within the cap to run.
 const testMemoryCap = 256 << 20
 
-// hogMaxProcs bounds the threads of a memoryHog child, whose stacks a data-segment cap counts,
+// hogMaxProcs bounds the threads of a hog child, whose stacks a data-segment cap counts,
 // so the data it maps does not grow with the host's CPU count.
 const hogMaxProcs = "GOMAXPROCS=2"
 
-// The megabytes a child keeps: within testMemoryCap, and over it.
+// The megabytes a child keeps: within the tests' cap, and over it.
 // The larger child stops there by itself, so a cap that does not hold fails its test and never the machine.
 const (
 	hogWithinCap = 16

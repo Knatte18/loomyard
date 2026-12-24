@@ -28,11 +28,10 @@ type Finding struct {
 }
 
 // Validate checks each registry stencil's on-disk marker set against its shipped default's marker set.
-// A marker on disk but not in the shipped default is SeverityError, since filling the stencil fails at that marker.
+// A marker on disk but not in the shipped default is SeverityError: a stencil holding it cannot be filled.
 // A shipped-default marker missing from the on-disk body is SeverityWarning:
 // legal customisation that silently drops that content.
 // Findings are sorted by name, then marker.
-// A stencil missing from disk is an error return, not a finding.
 func Validate(baseDir string, registry Registry) ([]Finding, error) {
 	var findings []Finding
 

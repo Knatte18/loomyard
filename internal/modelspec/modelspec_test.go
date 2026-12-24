@@ -1,6 +1,4 @@
-// modelspec_test.go pins the containment invariant between the two closed vocabularies declared in
-// modelspec.go: every bracket key spelling in bracketKeys must normalize to a canonical key that
-// knownParams also recognizes.
+// modelspec_test.go pins that every accepted bracket key spelling normalizes to a known parameter key.
 
 package modelspec
 
@@ -8,8 +6,6 @@ import "testing"
 
 import "github.com/Knatte18/loomyard/internal/testkit/tiergate"
 
-// TestBracketKeys_ContainedInKnownParams asserts the containment over the live vocabularies.
-//
 //testtiming:keep pins that every bracketKeys spelling normalizes to a knownParams key, which the template load never reaches
 func TestBracketKeys_ContainedInKnownParams(t *testing.T) {
 	tiergate.Require(t, 0)

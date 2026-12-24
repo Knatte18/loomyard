@@ -15,16 +15,6 @@ import (
 	"github.com/Knatte18/loomyard/internal/testkit/tiergate"
 )
 
-// TestDerive_StateDir pins the base each platform row of derive joins "lym" and hash8 onto.
-// It also pins which environment values derive refuses.
-// The Windows branch consults localAppData;
-// the non-Windows branch consults xdgStateHome, then home, and never consults localAppData.
-// The leaf separator comes from path/filepath, not a literal backslash.
-//
-// A relative stateDir would resolve against the process working directory, which is the operator's checkout.
-// A relative XDG_STATE_HOME is ignored, as the XDG Base Directory specification requires;
-// a relative LOCALAPPDATA or home is refused, since it has no fallback left.
-// Every surviving row asserts an absolute stateDir.
 func TestDerive_StateDir(t *testing.T) {
 	tiergate.Require(t, 0)
 	t.Parallel()
@@ -131,6 +121,7 @@ func TestDerive_StateDir(t *testing.T) {
 			if err != nil {
 				t.Fatalf("derive() error = %v; want nil", err)
 			}
+			// A relative stateDir would resolve against the process working directory, which is the operator's checkout.
 			if !filepath.IsAbs(stateDir) {
 				t.Fatalf("derive() stateDir = %q; want an absolute path", stateDir)
 			}
@@ -141,10 +132,6 @@ func TestDerive_StateDir(t *testing.T) {
 	}
 }
 
-// TestDerive_Hash8 pins the identity half of derive.
-// hash8 is eight lowercase hex digits, stable across calls and taken over exactly what Normalize returns.
-// It is case-folded under windows only.
-//
 //testtiming:keep pins hash8's shape, stability, Normalize input and per-platform case folding, which the state-directory table covering its blocks never reads
 func TestDerive_Hash8(t *testing.T) {
 	tiergate.Require(t, 0)
@@ -184,7 +171,7 @@ func TestDerive_Hash8(t *testing.T) {
 		}
 	})
 
-	// A caller that spells the target through Normalize matches the spelling derive hashes,
+	// A target spelled through Normalize matches the spelling derive hashes,
 	// so the two halves of a standalone identity cannot disagree.
 	t.Run("hash input is exactly what Normalize returns", func(t *testing.T) {
 		t.Parallel()
@@ -232,10 +219,6 @@ func TestDerive_Hash8(t *testing.T) {
 	})
 }
 
-// TestNormalize_AbsentTargetFallsBackToClean pins that Normalize cleans a target absent from disk instead of failing.
-// An unborn directory still needs a stable identity,
-// and the hermetic tests of the geometry builders rely on this branch.
-//
 //testtiming:keep pins that Normalize cleans a target absent from disk instead of failing, which the state-directory table covering its blocks never reads
 func TestNormalize_AbsentTargetFallsBackToClean(t *testing.T) {
 	tiergate.Require(t, 0)
@@ -248,14 +231,8 @@ func TestNormalize_AbsentTargetFallsBackToClean(t *testing.T) {
 	}
 }
 
-// TestRelativeInputs_NeverConsultTheWorkingDirectory pins that relative inputs never depend on the working directory.
-// The answer staying put when the working directory moves is what shows that the input is never resolved against it.
-// A relative target is rejected under both goos values; a relative environment base is ignored rather than resolved;
-// and Normalize cleans a relative target instead of resolving it.
-// That branch exists only to protect the Standalonestate Leaf Invariant:
-// filepath.EvalSymlinks resolves a relative path against the process working directory.
-// It changes the working directory with t.Chdir, which is process-global state, so neither it nor its subtests run in parallel.
 func TestRelativeInputs_NeverConsultTheWorkingDirectory(t *testing.T) {
+	// Not parallel, nor are its subtests: t.Chdir changes process-global state.
 	tiergate.Require(t, 0)
 	const relative = "relative/./target"
 
@@ -288,6 +265,8 @@ func TestRelativeInputs_NeverConsultTheWorkingDirectory(t *testing.T) {
 				return stateDir, err
 			},
 		},
+		// The branch this case covers exists only to protect the Standalonestate Leaf Invariant:
+		// filepath.EvalSymlinks resolves a relative path against the process working directory.
 		{
 			name: "relative target cleaned by Normalize, not resolved",
 			eval: func() (string, error) { return Normalize(relative), nil },
@@ -304,6 +283,7 @@ func TestRelativeInputs_NeverConsultTheWorkingDirectory(t *testing.T) {
 				t.Errorf("outcome = %q; want %q", before, c.want)
 			}
 
+			// An answer that stays put when the working directory moves shows the input is never resolved against it.
 			t.Chdir(t.TempDir())
 			after, afterErr := c.eval()
 			if (afterErr != nil) != (beforeErr != nil) || after != before {
@@ -313,10 +293,6 @@ func TestRelativeInputs_NeverConsultTheWorkingDirectory(t *testing.T) {
 	}
 }
 
-// TestDerive_SymlinkNormalization pins that derive creates nothing on disk,
-// and that a symlink and its real target produce the same hash8.
-// The symlink half is skipped when os.Symlink fails with a permission error,
-// so a Windows host without Developer Mode does not fail the suite.
 func TestDerive_SymlinkNormalization(t *testing.T) {
 	tiergate.Require(t, 0)
 	t.Parallel()
@@ -337,6 +313,7 @@ func TestDerive_SymlinkNormalization(t *testing.T) {
 
 	linkPath := filepath.Join(base, "link")
 	if err := os.Symlink(realDir, linkPath); err != nil {
+		// A Windows host without Developer Mode refuses the symlink, and must not fail the suite.
 		if os.IsPermission(err) {
 			t.Skip("os.Symlink not permitted on this host; skipping")
 		}
@@ -352,9 +329,6 @@ func TestDerive_SymlinkNormalization(t *testing.T) {
 	}
 }
 
-// TestUserConfigDir pins both config-directory rules on both platform rows.
-// The plain rule takes a relative XDG_CONFIG_HOME as given;
-// the absolute rule ignores it and refuses a relative HOME or LOCALAPPDATA with an error naming the variable.
 func TestUserConfigDir(t *testing.T) {
 	tiergate.Require(t, 0)
 	t.Parallel()
@@ -402,11 +376,8 @@ func TestUserConfigDir(t *testing.T) {
 	}
 }
 
-// TestUserStateDir pins where UserStateDir answers the `lym` directory.
-// An absolute LYM_STATE_HOME wins over XDG_STATE_HOME, and a relative one is ignored.
-// Under an absolute XDG_STATE_HOME it answers there; under a relative one, under HOME's .local/state.
-// It sets process-global environment, so it is not parallel.
 func TestUserStateDir(t *testing.T) {
+	// Not parallel: it sets process-global environment.
 	tiergate.Require(t, 0)
 
 	base := t.TempDir()

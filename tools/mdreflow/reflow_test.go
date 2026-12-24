@@ -180,8 +180,6 @@ func TestReflowText(t *testing.T) {
 	}
 }
 
-// TestReflowText_CollapsedInvariant enforces the safety invariant the repo sweep relies on:
-// reflowing must never change content, only line breaks.
 func TestReflowText_CollapsedInvariant(t *testing.T) {
 	tiergate.Require(t, 0)
 	samples := []string{

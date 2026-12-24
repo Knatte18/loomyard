@@ -56,7 +56,6 @@ func (s SetupRecords) FeedsStatus() bool {
 
 // ReadSetupRecords reads the root steps' records under dirs.SetupRecordDir.
 // A missing file reads as a nil record, and so does every record while SetupRecordDir is empty.
-// An unreadable or malformed file is an error.
 func ReadSetupRecords(dirs Dirs) (SetupRecords, error) {
 	if dirs.SetupRecordDir == "" {
 		return SetupRecords{}, nil

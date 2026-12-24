@@ -9,9 +9,6 @@ import (
 	"github.com/Knatte18/loomyard/internal/testkit/tiergate"
 )
 
-// TestMoveBegunCardHashes proves a begun card's recorded hash moves only when it equals the pre-rewrite file hash.
-// A mismatching one keeps its old hash, and a file absent from either map is left alone.
-// An empty PlanFileHashes is a no-op.
 func TestMoveBegunCardHashes(t *testing.T) {
 	tiergate.Require(t, 0)
 	t.Parallel()

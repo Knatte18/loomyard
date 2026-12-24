@@ -1,5 +1,5 @@
-// install.go installs what the report finds missing after the operator's yes at a terminal:
-// the apt route first, then each install command in table order, then the check of every item again.
+// install.go installs what the report finds missing or below lym's floor, after the operator's yes at a terminal.
+// It installs through apt and through install commands, and checks every item again.
 
 package machinesetup
 
@@ -49,7 +49,6 @@ const (
 
 // InstallProblem is an item an install left uninstalled, with why.
 type InstallProblem struct {
-	// Item names the item.
 	Item string `json:"item"`
 	// Command is the command that failed or left the item missing, empty when none ran for it.
 	Command string `json:"command,omitempty"`
@@ -77,11 +76,10 @@ type installPlan struct {
 	problems []InstallProblem
 }
 
-// Setup reports what this machine lacks, as Report does, and installs what has a route.
+// Setup reports what this machine lacks and installs what has a route.
 // It installs only while stdin and stdout are a terminal and the operator answers yes to the commands it shows.
 // Otherwise the result lists the commands an install would run and why none ran.
 // After an install it checks every item again, and the result's items are those of the second check.
-// It refuses what Report refuses.
 // When the second check fails, the result returned with the error holds the install's commands and problems and no items.
 func Setup(d Deps, req Request) (Result, error) {
 	result, err := Report(d, req)
@@ -278,7 +276,7 @@ func aptFailed(items []Item, command string, err error) []InstallProblem {
 	return problems
 }
 
-// aptCandidates asks apt-cache for the install candidate of each package and returns them by package.
+// aptCandidates returns apt's install candidate for each of packages, by package.
 // A package apt does not know is absent, and one it knows and cannot install maps to aptNoCandidate.
 func aptCandidates(d Deps, packages []string) (map[string]string, error) {
 	out, err := d.Run([]string{aptCacheLocale}, aptCacheProgram, append([]string{aptCachePolicy}, packages...)...)
@@ -310,7 +308,7 @@ func debianUpstream(version string) string {
 	return version
 }
 
-// runCommands runs each install command through bash with pipefail, with its PATH lead ahead of the inherited PATH.
+// runCommands runs each install command with its PATH lead ahead of the inherited PATH.
 // A failed command is a problem naming the command, and the next command still runs.
 // It returns the output of each command that exited 0, by item.
 func (p installPlan) runCommands(d Deps) (map[string]string, []InstallProblem) {

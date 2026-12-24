@@ -54,7 +54,7 @@ func newReleaseStore(opts Options) *releaseStore {
 	return store
 }
 
-// dirs returns the roots the release package works under for the store.
+// dirs returns the release roots of the store.
 func (s *releaseStore) dirs() lymrelease.Dirs {
 	if s.machine != nil {
 		return s.machine.Dirs
@@ -77,7 +77,7 @@ func (s *releaseStore) trusted() (ed25519.PublicKey, bool, error) {
 	return key, err == nil, err
 }
 
-// releaseDirs returns the roots the release package works under for installDir.
+// releaseDirs returns the release roots of installDir.
 func releaseDirs(installDir string) lymrelease.Dirs {
 	return lymrelease.Dirs{State: installDir}
 }
@@ -226,8 +226,8 @@ func (s *releaseStore) refusals(running uint64) []farmwire.ReleaseRefusal {
 }
 
 // keyRefusal returns why the farm grants no run to the caller whose machine holds held, empty when its key raises none.
-// The caller's release key must be the one the farm's machine trusts, and a caller that names none is not refused.
-// It returns an error when the machine's own key cannot be read.
+// The caller's release key must be the one the farm's machine trusts,
+// and a caller that names none is not refused.
 func (s *releaseStore) keyRefusal(held farmwire.ReleaseHeld) (string, error) {
 	if held.PublicKey == "" {
 		return "", nil
@@ -253,9 +253,8 @@ func (s *releaseStore) keyRefusal(held farmwire.ReleaseHeld) (string, error) {
 		"after which the refusal lifts at this caller's next connection", trusts, held.Machine, held.PublicKey), nil
 }
 
-// store makes release the stored one, once it verifies against the trusted key read under the release lock.
-// It refuses a release whose serial is below the stored one's.
-// It writes the release aside and renames it into place, so a failed store leaves the stored release as it was.
+// store makes release the stored one, once it verifies against the trusted key.
+// A failed store leaves the stored release as it was.
 // Without keepPrevious it then removes the previous binary and the earlier release's record.
 // A release it stored is signalled to every watcher.
 func (s *releaseStore) store(release *incomingRelease, keepPrevious bool) error {
@@ -481,7 +480,6 @@ func (s *releaseStore) dropPrevious() error {
 
 // RefuseStoredRelease gives up the release the install directory installDir stores, which failed for cause.
 // It records the release's build and serial as refused.
-// When that record cannot be written, it fails without giving the release up.
 // With promote and a record of an earlier release, that release becomes the stored one;
 // otherwise both records are removed.
 // With no stored release, promote makes a recorded earlier release the stored one and records nothing.
@@ -522,7 +520,8 @@ func RefuseStoredRelease(installDir, cause string, promote bool) error {
 	return promotePrevious(installDir)
 }
 
-// promotePrevious makes the recorded earlier release of installDir the stored one; the caller holds the release lock.
+// promotePrevious makes the recorded earlier release of installDir the stored one;
+// the caller holds the release lock.
 func promotePrevious(installDir string) error {
 	release := releaseDirs(installDir).ReleaseDir()
 	aside, err := tempdir.Make(installDir, netdirs.FarmUpdatePrefix+"*")

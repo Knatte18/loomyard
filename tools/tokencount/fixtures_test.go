@@ -19,7 +19,8 @@ var fakeRates = fakePricer{"model-a": 20, "model-b": 10}
 
 // fakeTranscripts is an in-memory transcript reader.
 // It keys located sessions by worktree and session reads by session Ref.
-// A locateErr fails every locate, and a readErrs entry fails the read of its Ref.
+// A locateErr fails every locate,
+// and a readErrs entry fails the read of its Ref.
 type fakeTranscripts struct {
 	located   map[string][]shuttleengine.LocatedSession
 	reads     map[string]shuttleengine.SessionRead
@@ -27,6 +28,7 @@ type fakeTranscripts struct {
 	readErrs  map[string]error
 }
 
+// newFakeTranscripts returns a fake transcript reader with no sessions.
 func newFakeTranscripts() fakeTranscripts {
 	return fakeTranscripts{
 		located:  map[string][]shuttleengine.LocatedSession{},
@@ -84,7 +86,7 @@ func fakeReadSet(fake fakeTranscripts) ReadSet {
 	return ReadSet{fakeEngine: {Transcripts: fake, Pricer: fakeRates}}
 }
 
-// oneEngine is a one-engine read set whose engine located every given session under worktree.
+// oneEngine returns a one-engine read set whose engine located every given session under worktree.
 func oneEngine(worktree string, sessions ...shuttleengine.SessionRead) ReadSet {
 	fake := newFakeTranscripts()
 	for _, session := range sessions {
@@ -102,7 +104,7 @@ func stampOf(ts string) time.Time {
 	return at
 }
 
-// readOf is a transcript read named name whose Started is its first timestamped entry.
+// readOf returns a transcript read named name whose Started is the time of its first timestamped entry.
 func readOf(id, name string, entries ...shuttleengine.TranscriptEntry) shuttleengine.TranscriptRead {
 	read := shuttleengine.TranscriptRead{ID: id, Name: name, Entries: entries}
 	for _, e := range entries {
@@ -114,12 +116,12 @@ func readOf(id, name string, entries ...shuttleengine.TranscriptEntry) shuttleen
 	return read
 }
 
-// sessionOf is a session read of a main transcript and its forks.
+// sessionOf returns a session read of a main transcript and its forks.
 func sessionOf(main shuttleengine.TranscriptRead, forks ...shuttleengine.TranscriptRead) shuttleengine.SessionRead {
 	return shuttleengine.SessionRead{Main: main, Forks: forks}
 }
 
-// assistant is an assistant entry of message id with one input token, out output tokens and read cache-read tokens.
+// assistant returns an assistant entry of message id with one input token, out output tokens and read cache-read tokens.
 func assistant(id, model string, out, read int) shuttleengine.TranscriptEntry {
 	return shuttleengine.TranscriptEntry{
 		Role: shuttleengine.EntryAssistant, MessageKey: id, Model: model,
@@ -127,7 +129,7 @@ func assistant(id, model string, out, read int) shuttleengine.TranscriptEntry {
 	}
 }
 
-// toolResult is a user entry at ts holding one tool result with the given text.
+// toolResult returns a user entry at ts holding one tool result with the given text.
 func toolResult(ts, text string) shuttleengine.TranscriptEntry {
 	return toolResultFor("t", ts, text)
 }
@@ -141,7 +143,7 @@ func toolResultFor(useID, ts, text string) shuttleengine.TranscriptEntry {
 	}
 }
 
-// stamped is an assistant entry at ts, ending its turn when endsTurn is set.
+// stamped returns an assistant entry at ts, ending its turn when endsTurn is set.
 func stamped(ts string, endsTurn bool) shuttleengine.TranscriptEntry {
 	return shuttleengine.TranscriptEntry{
 		At: stampOf(ts), Role: shuttleengine.EntryAssistant, MessageKey: ts, EndsTurn: endsTurn,
@@ -149,7 +151,7 @@ func stamped(ts string, endsTurn bool) shuttleengine.TranscriptEntry {
 	}
 }
 
-// userAt is a user entry at ts holding text, which starts a turn.
+// userAt returns a user entry at ts holding text, which starts a turn.
 func userAt(ts, text string) shuttleengine.TranscriptEntry {
 	return shuttleengine.TranscriptEntry{At: stampOf(ts), Role: shuttleengine.EntryUser, StartsTurn: true, UserTexts: []string{text}}
 }

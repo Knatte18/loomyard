@@ -2,9 +2,8 @@
 // It adds breaks at internal clause boundaries:
 // a semicolon, or a comma before a conjunction that opens a clause with its own subject.
 // It changes line breaks only and never rewords, reorders, or drops content.
-// Before writing a file, it checks the transformed text against the original.
-// Both must match once all whitespace is collapsed to single spaces.
-// A file that fails the check is left untouched and reported.
+// A file whose new text differs from the original once all whitespace is collapsed to single spaces
+// is left untouched and reported.
 //
 //	go run ./tools/mdreflow [-dry-run] <path-or-glob> [...]
 //	go run ./tools/mdreflow $(find . -name '*.md' -not -path './.git/*')
@@ -17,6 +16,7 @@ import (
 	"path/filepath"
 )
 
+// main reflows the files the command-line arguments name and prints a summary.
 func main() {
 	dryRun := flag.Bool("dry-run", false, "report what would change without writing files")
 	flag.Parse()
@@ -76,6 +76,10 @@ func main() {
 	}
 }
 
+// processFile reflows the file at path and returns "changed", "unchanged" or "mismatch".
+// "mismatch" means the new text differs from the original once all whitespace is collapsed to single spaces,
+// and the file is left as it is.
+// With dryRun set, no file is written.
 func processFile(path string, dryRun bool) (string, error) {
 	data, err := os.ReadFile(path)
 	if err != nil {

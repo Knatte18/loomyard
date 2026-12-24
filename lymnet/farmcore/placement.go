@@ -5,7 +5,7 @@ package farmcore
 // Bar names why a tier run may not go to the farm.
 type Bar int
 
-// The bars, in the order RunBar checks them.
+// The bars, in the order they are checked.
 const (
 	// BarNone lets the run go to the farm.
 	BarNone Bar = iota
@@ -46,7 +46,7 @@ const (
 	BarKeptOffFarm
 )
 
-// RunFacts are the facts about a gate call and one of its tier runs that RunBar reads.
+// RunFacts are the facts about a gate call and one of its tier runs that decide whether the run may go to the farm.
 type RunFacts struct {
 	// FarmEnabled says the hub's farm is turned on.
 	FarmEnabled bool
@@ -92,12 +92,6 @@ type RunFacts struct {
 }
 
 // RunBar returns why a tier run may not go to the farm, or BarNone when it may.
-// The farm must be turned on and the hub must have a peer to send to.
-// The farm must be paired and must run the hub's language.
-// The call must not ask for this machine or send anything only this machine holds.
-// It must take slots of its own in a hub's own worktree, with no copies.
-// The tier's results must be readable from one farm run, and the run must test something under no memory cap.
-// A tier kept off the farm goes only when the call itself asks for the farm.
 func RunBar(facts RunFacts) Bar {
 	switch {
 	case !facts.FarmEnabled:

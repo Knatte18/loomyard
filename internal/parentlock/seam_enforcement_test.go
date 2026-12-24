@@ -1,5 +1,6 @@
-// seam_enforcement_test.go enforces this package's Told-Geometry Invariant membership: production code takes every absolute path from its caller and has no direct production import of internal/lymcwd.
-// The allowlist is a membership list rather than a bare denylist, modelled on internal/loomshed's own.
+// seam_enforcement_test.go enforces this package's Told-Geometry Invariant membership:
+// production code takes every absolute path from its caller
+// and has no direct import of internal/lymcwd.
 
 package parentlock
 
@@ -19,7 +20,6 @@ var parentlockAllowedImports = []string{
 	"github.com/Knatte18/loomyard/internal/logger",
 }
 
-// TestToldGeometryInvariant_AllowlistOnly verifies that every non-test .go file imports only stdlib or an entry in parentlockAllowedImports.
 func TestToldGeometryInvariant_AllowlistOnly(t *testing.T) {
 	tiergate.Require(t, 0)
 	scankit.AssertImportAllowlistNoStale(t, "internal/parentlock", parentlockAllowedImports...)

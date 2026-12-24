@@ -36,7 +36,7 @@ const (
 	// StencilName names the stencil the retro task's body renders from.
 	StencilName = "retro-template-task"
 
-	// TaskProfile is the run profile of the retro task, the darn profile for studies, whose writer commits a report.
+	// TaskProfile is the run profile of the retro task, the darn profile for studies that end in a committed report.
 	TaskProfile = runprofile.ResearchProfile
 
 	// TaskWriter is the model-spec of the retro task's darn writer.
@@ -113,7 +113,6 @@ func LastRetro(names []string) (time.Time, bool) {
 }
 
 // Start returns the earliest landing time the window can cover, given the last retro's stamp when hasLast holds.
-// A caller reads the landings from this time on.
 func (w Window) Start(last time.Time, hasLast bool) time.Time {
 	switch {
 	case len(w.Slugs) > 0:
@@ -139,13 +138,11 @@ func (w Window) end() time.Time {
 // last is the stamp of the newest earlier retro, and hasLast reports whether one exists.
 // Named slugs are covered exactly, and the retro's stamp is the newest one's landing;
 // its window starts a second before the oldest one's landing, so every named run landed after it.
-// A name with no landing within NamedLookback is refused, and so are more names than MaxRuns.
 // Otherwise the retro covers the runs landed after the window's start and up to its end.
 // Past MaxRuns it keeps the oldest and ends its window at the last kept landing,
 // so the next retro starts with the first run left out;
 // runs landed in the same second as the first one left out are left out too, so no second is split across retros,
 // and a cap that falls inside the oldest landing's second keeps that whole second.
-// A window with no run in it is refused.
 func Select(landed []Run, last time.Time, hasLast bool, w Window) (Plan, error) {
 	newest := map[string]time.Time{}
 	for _, run := range landed {
@@ -216,7 +213,7 @@ func sortByLanding(runs []Run) {
 	})
 }
 
-// newPlan names the retro over runs by the end of its window.
+// newPlan returns the plan of a retro over runs, named by the end of its window.
 func newPlan(from, until time.Time, runs []Run) Plan {
 	return Plan{Slug: SlugPrefix + until.UTC().Format(stampLayout), From: from, Until: until, Runs: runs}
 }

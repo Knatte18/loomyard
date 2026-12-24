@@ -1,4 +1,4 @@
-// doc.go carries the command doc for sandbox: what it runs and the two rules its suites and binary resolution keep.
+// doc.go carries the command doc for sandbox: what it runs and the rules its suites and binary resolution keep.
 
 // Sandbox clones a hub and runs agent-driven suites that exercise lym's modules end to end.
 //
@@ -10,7 +10,7 @@
 //
 // # Dev and prod binaries
 //
-// Sandbox tooling resolves `lym` only through `resolveLym` in resolve.go.
+// Sandbox tooling resolves `lym` only through resolve.go.
 // It picks the .dev-bin binary when present and falls back to PATH.
-// No other file performs a bare-PATH `lym` lookup or spawn, which pathresolve_guard_test.go enforces.
+// No other file may perform a bare-PATH `lym` lookup or spawn, which pathresolve_guard_test.go enforces.
 package main

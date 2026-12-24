@@ -1,4 +1,5 @@
-// deps.go builds the tenderengine.Deps of a hub from its task pairs and its process, lock and orch readers.
+// deps.go builds the engine's Deps of a hub from its task pairs and its process, lock and orch readers.
+// It also holds the pair those Deps drive, and lym's own pause, hold and revive of one run.
 
 package tendercli
 
@@ -50,7 +51,7 @@ func HubDeps(location *lymcwd.Location, strand string) (tenderengine.Deps, []str
 		pairs []tenderengine.Pair
 		slugs []string
 		prime *lymcwd.Location
-		// pairLocations holds each task pair's location by slug, for the push a lift spawns.
+		// pairLocations holds each task pair's location by slug, for the pair's push.
 		pairLocations = map[string]*lymcwd.Location{}
 		// pairByWorktree maps each wired worktree path to its shuttle-backed Pair, the prime's included, for its orch.
 		pairByWorktree = map[string]tenderengine.Pair{}
@@ -166,9 +167,9 @@ func HubDeps(location *lymcwd.Location, strand string) (tenderengine.Deps, []str
 	return deps, slugs, nil
 }
 
-// pairOwners lists each local pair of slugs with the owner it reads as;
-// then it adds each run-held board entry owned by a machine other than here that has no local pair.
-// parentOf names the slug of a pair's parent pair, or "" for the prime; its error is returned.
+// pairOwners lists each local pair of slugs with the owner it reads as,
+// and each run-held board entry owned by a machine other than here that has no local pair.
+// parentOf names the slug of a pair's parent pair, or "" for the prime.
 func pairOwners(owners boardengine.Owners, slugs []string, here machinename.Identity, parentOf func(slug string) (string, error)) ([]tenderengine.PairOwner, error) {
 	listed := []tenderengine.PairOwner{}
 	local := make(map[string]bool, len(slugs))
@@ -200,8 +201,7 @@ func pairOwners(owners boardengine.Owners, slugs []string, here machinename.Iden
 }
 
 // syncBoardIfOwed spawns the board sync when the board is ahead of its upstream or holds uncommitted changes.
-// A sync deferred at its start leaves the board in one of those two states.
-// A probe error is returned and nothing is spawned.
+// Those two states also cover a sync deferred at its start.
 func syncBoardIfOwed(ahead, uncommitted func() (bool, error), spawn func() error) error {
 	for _, owed := range []func() (bool, error){ahead, uncommitted} {
 		isOwed, err := owed()
@@ -233,7 +233,7 @@ func PausePair(location *lymcwd.Location, slug, reason string) error {
 
 // HoldRun holds the run of slug in the hub location belongs to, with a hold entry whose reason is reason.
 // It is for lym holding a run on its own, as `lym tender pause <slug> --hold <reason>` does.
-// A run another machine owns is refused naming that machine, and a slug whose entry already stands gets the reason.
+// A slug whose entry already stands gets the reason.
 // An error means no hold entry was written: a later failure is logged and the hold stands,
 // so a caller that retries on an error never holds again a run that was resumed.
 func HoldRun(location *lymcwd.Location, slug, reason string) error {
@@ -256,9 +256,7 @@ func HoldRun(location *lymcwd.Location, slug, reason string) error {
 }
 
 // ReviveStalled gives the revive line to the sessions of the pair slug that are stalled on an API error.
-// It goes through the conditioned send.
-// It returns an error when the revive sent nothing and a session refused or did not land the line,
-// so a caller that revives once per episode can warn.
+// It returns an error when the revive sent nothing and a session refused or did not land the line.
 // The run's parent is told of each session left stopped.
 func ReviveStalled(location *lymcwd.Location, slug string) error {
 	deps, _, err := HubDeps(location, os.Getenv(agentname.StrandNameEnv))
@@ -392,7 +390,7 @@ type shuttlePair struct {
 	runner   *shuttleengine.Runner
 }
 
-// newShuttlePair builds the pair's runner from its reed and shuttle config and its reed geometry.
+// newShuttlePair returns the shuttlePair of the worktree at location.
 func newShuttlePair(location *lymcwd.Location) (shuttlePair, error) {
 	configDirs := fabricengine.ConfigDirs(location)
 	reedCfg, err := reedengine.LoadConfig(configDirs, "reed")
@@ -417,8 +415,8 @@ func newShuttlePair(location *lymcwd.Location) (shuttlePair, error) {
 		return shuttlePair{}, err
 	}
 	runner := shuttleengine.NewRunner(reed, engines, reedGeom.AnchorPath, reedGeom.WorktreeRoot, shuttleCfg)
-	// Sets the runner's pause record to the hub's, with no slug.
-	// The empty slug makes each send judge its target by the target's own strand name.
+	// The hub's pause record is given with no slug:
+	// the empty slug makes each send judge its target by the target's own strand name.
 	runner.SetPause(pauserecord.Geometry{RecordPath: pauseGeom.RecordPath})
 	return shuttlePair{
 		location: location,
@@ -498,7 +496,7 @@ func (p shuttlePair) PaneRunningTurn(guid string) (bool, error) {
 	return p.runner.PaneRunningTurn(guid)
 }
 
-// InterruptSettle is how long after an interrupt key the strand's pane needs before it is read again.
+// InterruptSettle returns how long after an interrupt key the strand's pane needs before it is read again.
 func (p shuttlePair) InterruptSettle(guid string) (time.Duration, error) {
 	return p.runner.InterruptSettle(guid)
 }
@@ -517,13 +515,13 @@ func (p shuttlePair) Live(guid string) (bool, error) {
 	return false, nil
 }
 
-// Interrupt sends the provider's interrupt key through the runner, which checks the pane first.
+// Interrupt sends the provider's interrupt key to the strand's pane, after a check of the pane.
 func (p shuttlePair) Interrupt(guid string) error { return p.runner.Interrupt(guid) }
 
-// Send types text through the runner's guarded paste-submit.
+// Send types text into the strand's pane as a guarded paste-submit.
 func (p shuttlePair) Send(guid, text string) error { return p.runner.Send(guid, text) }
 
-// SendConditioned types text through the runner's conditioned send, which refuses at once unless the session reads want.
+// SendConditioned types text into the strand's pane only if the session reads want, without waiting for it to.
 func (p shuttlePair) SendConditioned(guid, text string, want shuttleengine.SendCondition) (bool, error) {
 	return p.runner.SendConditioned(guid, text, want)
 }

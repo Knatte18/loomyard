@@ -69,7 +69,6 @@ type cargoTarget struct {
 // ReadWorkspace runs `cargo metadata --no-deps --offline` in the tier's dir under worktree and returns its workspace.
 // dir is relative to worktree.
 // ctx bounds the spawn: a cancelled ctx kills a stalled cargo.
-// A cargo that fails, output that does not parse and a member outside worktree are returned as the error.
 func ReadWorkspace(ctx context.Context, worktree, dir string) (Workspace, error) {
 	// cargo prints the paths of the directory it runs in with symbolic links resolved,
 	// so they are made relative to the resolved worktree.

@@ -48,7 +48,6 @@ func (c entryCheck) operand() string {
 // parseEntryGate parses each of row's entry_gate checks.
 // A check is `<operand>`, `<operand> == <literal>` or `<operand> != <literal>`, with a YAML scalar literal.
 // An operand is `module.key` or `budget.<Segment>`.
-// Any other text is refused naming the row, the check and the way forward.
 func parseEntryGate(row Row) ([]entryCheck, error) {
 	checks := make([]entryCheck, 0, len(row.EntryGate))
 	for _, text := range row.EntryGate {
@@ -92,7 +91,6 @@ func parseEntryCheck(text string) (entryCheck, error) {
 }
 
 // parseEntryLiteral reads the text after a comparison as one YAML scalar.
-// An unquoted literal holding whitespace is refused, so a second comparison or an `&&` cannot hide in it.
 func parseEntryLiteral(text string) (any, error) {
 	text = strings.TrimSpace(text)
 	if text == "" {
@@ -114,7 +112,6 @@ func parseEntryLiteral(text string) (any, error) {
 }
 
 // RowEntryGate parses row's entry_gate checks and builds them into the row's EntryGate, nil for a row with none.
-// It refuses a malformed check, and an operand env cannot answer, each naming the row and the way forward.
 // The returned gate reads its operands from env at each evaluation.
 func RowEntryGate(row Row, env shedrecipe.Env) (shedengine.EntryGate, error) {
 	checks, err := parseEntryGate(row)
@@ -125,12 +122,8 @@ func RowEntryGate(row Row, env shedrecipe.Env) (shedengine.EntryGate, error) {
 }
 
 // entryGateOf builds the EntryGate for row's checks, nil when there are none.
-// It refuses, naming the row and the way forward, an operand that env cannot answer:
-// a `module.key` that Env.SettingKnown rejects, a `module.key` met with a nil Env.SettingKnown or Env.Setting,
-// or a segment with no Env.Segments entry.
-// The returned gate reads every operand at each evaluation:
-// a setting through Env.Setting and a segment budget as Env.Segments[<Segment>].MaxBounces.
-// It stops at the first check that does not hold and returns that check's reason.
+// The returned gate reads every operand from env at each evaluation.
+// When it does not hold, its reason is that of the first check that does not hold.
 func entryGateOf(row Row, checks []entryCheck, env shedrecipe.Env) (shedengine.EntryGate, error) {
 	if len(checks) == 0 {
 		return nil, nil

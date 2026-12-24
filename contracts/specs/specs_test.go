@@ -11,17 +11,14 @@ import (
 	"github.com/Knatte18/loomyard/internal/testkit/tiergate"
 )
 
-// TestRegistry_NamesAndDefaults pins Registry().Names() to the exact ordered slice:
-// the order is the one `lym stencil list` prints them in,
-// and the names are what stencilstore.RelPath derives the deployed family directory from.
-// It then verifies every registered name resolves to known, non-empty default bytes,
-// and that an unregistered name resolves to nil, false.
 func TestRegistry_NamesAndDefaults(t *testing.T) {
 	tiergate.Require(t, 0)
 	t.Parallel()
 
 	reg := Registry()
 
+	// The exact order is pinned because `lym stencil list` prints the specs in it,
+	// and each name sets the spec's deployed family directory.
 	want := []string{"loom-plan-spec", "loom-plan-checks-spec", "loom-plan-csharp-spec", "loom-parts-spec", "loom-final-summary-spec", "loom-run-calls-spec", "loom-discussion-spec", "landing-fixer-report-spec", "landing-fix-review-spec", "twill-lens-report-spec", "raddle-proposal-spec", "board-entry-types-spec", "board-policy-notes-spec", "board-policy-tasks-spec", "board-policy-benches-spec", "board-policy-operator-word-spec", "board-policy-session-spec", "board-intake-spec", "beam-triage-spec", "gate-timed-host-spec", "rewrite-coordinator-spec"}
 	got := reg.Names()
 	if len(got) != len(want) {
@@ -86,11 +83,6 @@ func TestRegistry_RelPathPlacesBothUnderLoomFamily(t *testing.T) {
 	}
 }
 
-// TestRegistry_DefaultsRoundTripTheStamp verifies that stamping a registered default leaves its body hash untouched.
-// Registered defaults open with a "# Heading" rather than a leading HTML comment,
-// so ApplyStamp prepends a one-line banner.
-// The body hash must not change across that prepend,
-// so the deployed copy is never reclassified as edited on the next pass.
 func TestRegistry_DefaultsRoundTripTheStamp(t *testing.T) {
 	tiergate.Require(t, 0)
 	reg := Registry()
@@ -102,6 +94,10 @@ func TestRegistry_DefaultsRoundTripTheStamp(t *testing.T) {
 				t.Fatalf("Registry().Default(%q) = _, false; want true", name)
 			}
 
+			// Registered defaults open with a "# Heading" rather than a leading HTML comment,
+			// so stamping prepends a one-line banner.
+			// The body hash must not change across that prepend,
+			// so the deployed copy is never reclassified as edited on the next pass.
 			before := stencilstore.BodyHash(c)
 			stamped := stencilstore.ApplyStamp(c, before)
 			after := stencilstore.BodyHash(stamped)

@@ -51,7 +51,6 @@ func (t ChangedTest) Node() string {
 // So a change to a comment, a blank line or indentation alone changes no test.
 // The tests come in the order of changed, then of their definitions.
 // A function defined twice under one name counts once, with its last definition.
-// A read error is returned naming the path.
 func ChangedTests(changed []string, base, head func(rel string) ([]byte, bool, error)) ([]ChangedTest, error) {
 	var tests []ChangedTest
 	for _, rel := range changed {
@@ -113,7 +112,6 @@ type openBlock struct {
 }
 
 // testDefinitions returns the test functions of source in the order of their first definition.
-// A block ends at the first logical line that opens at its definition's column or left of it.
 func testDefinitions(source []byte) []testDefinition {
 	src := bytes.TrimPrefix(source, []byte(byteOrderMark))
 	tokens := tokenize(src)

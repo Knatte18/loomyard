@@ -24,8 +24,7 @@
 // `Resolve` removes, when it starts, every report an earlier call left in the scratch directory.
 //
 // `Resolve` never touches merge state a human left behind.
-// When a foreign merge is already in progress, `Resolve` reports stuck with that cause,
-// and neither aborts nor overrides it.
+// When a foreign merge is already in progress, `Resolve` reports stuck with that cause.
 //
 // It takes every path it operates on as an absolute argument and derives none of its own.
 //

@@ -1,4 +1,4 @@
-// replies_integration_test.go drives `lym report replies` through clihelp.ExecuteIn over a hubforge hub:
+// replies_integration_test.go drives `lym report replies` over a hub:
 // the prime-only refusal and the counts of a fake creel journal.
 
 package reportcli
@@ -18,8 +18,7 @@ import (
 )
 
 // TestRepliesVerb replaces the process-global creelLog seam, so it does not run in parallel.
-// It is a test of its own because TestReportVerbs_RefuseOutsideThePrimeThenReportTheSeededRun runs in parallel,
-// and it drives the other verbs over the same kind of hub.
+// It is a test of its own because the test that drives the other verbs over the same kind of hub runs in parallel.
 func TestRepliesVerb(t *testing.T) {
 	tiergate.Require(t, 1)
 	h := hubforge.CopyHub(t, hubforge.Shape{Anchor: ".", Pairs: []string{hubforge.TemplatePairSlug}})

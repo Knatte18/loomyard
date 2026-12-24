@@ -25,6 +25,7 @@ func processGone(pid int) bool {
 	return !ok || fields[0] == "Z"
 }
 
+// waitUntilGone returns once process pid no longer runs, and fails the test if it stays running too long.
 func waitUntilGone(t *testing.T, pid int) {
 	t.Helper()
 	deadline := time.Now().Add(5 * time.Second)

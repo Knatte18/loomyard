@@ -16,7 +16,7 @@ import (
 	"github.com/Knatte18/loomyard/internal/testkit/tiergate"
 )
 
-// timedAssistant is an assistant entry at ts whose usage is output tokens alone.
+// timedAssistant returns an assistant entry at ts whose usage is output tokens alone.
 func timedAssistant(id, model, ts string, output int) shuttleengine.TranscriptEntry {
 	return shuttleengine.TranscriptEntry{
 		At: stampOf(ts), Role: shuttleengine.EntryAssistant, MessageKey: id, Model: model,
@@ -24,7 +24,7 @@ func timedAssistant(id, model, ts string, output int) shuttleengine.TranscriptEn
 	}
 }
 
-// userPrompt is a user entry at ts holding the text prompt beside a tool result, the shape of a fork's first prompt.
+// userPrompt returns a user entry at ts holding the text prompt beside a tool result, the shape of a fork's first prompt.
 func userPrompt(ts, prompt string) shuttleengine.TranscriptEntry {
 	return shuttleengine.TranscriptEntry{
 		At: stampOf(ts), Role: shuttleengine.EntryUser, UserTexts: []string{prompt},
@@ -35,12 +35,10 @@ func userPrompt(ts, prompt string) shuttleengine.TranscriptEntry {
 func TestCountOrch(t *testing.T) {
 	tiergate.Require(t, 0)
 	t.Parallel()
-	// model-a is priced at $20 per million tokens by the fake.
 	const model = "model-a"
 	fake := newFakeTranscripts()
 
-	// run-a is active 10:00-12:00, run-b 11:00-12:00 and run-c 13:00-14:00, each with one message of 1M output tokens;
-	// each window is over the stall cap, so the run's time is all idle.
+	// Each window is over the stall cap, so the run's time is all idle.
 	windows := map[string][2]string{"run-a": {"10:00", "12:00"}, "run-b": {"11:00", "12:00"}, "run-c": {"13:00", "14:00"}}
 	for _, slug := range []string{"run-a", "run-b", "run-c"} {
 		fake.add(filepath.Join("/hub", slug), time.Time{}, sessionOf(readOf("s.jsonl", "ly:"+slug+":burler",
@@ -68,7 +66,7 @@ func TestCountOrch(t *testing.T) {
 			timedAssistant("two", model, "2026-01-02T11:30:00Z", 2_000_000),
 			// After the latest window: cut off.
 			timedAssistant("after", model, "2026-01-02T15:00:00Z", 9_000_000),
-			// A message the engine collapsed to its final record is judged at that record's time, between windows.
+			// A message collapsed to its final record is judged at that record's time, between windows.
 			timedAssistant("straddle", model, "2026-01-02T12:30:00Z", 500_000),
 		),
 		readOf("agent-ac.jsonl", "",

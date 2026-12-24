@@ -9,8 +9,6 @@ import (
 	"github.com/Knatte18/loomyard/internal/testkit/tiergate"
 )
 
-// TestNewestReplacedRecordCommit pins that the newest replace naming the record wins when it is after the snapshot.
-// A replace naming another path is no base however new it is, and a replace not after the snapshot is none.
 func TestNewestReplacedRecordCommit(t *testing.T) {
 	tiergate.Require(t, 0)
 	t.Parallel()

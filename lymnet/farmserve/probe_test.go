@@ -17,8 +17,6 @@ import (
 	"github.com/Knatte18/lymnet/testkit/tiercheck"
 )
 
-// The runner binary is unset, so the namespace probe fails in every row,
-// and each row tells its probes' part by the lines the refusal holds and lacks.
 func TestProbeMachine(t *testing.T) {
 	tiercheck.Require(t, 0)
 	t.Parallel()
@@ -107,6 +105,8 @@ func TestProbeMachine(t *testing.T) {
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			t.Parallel()
+			// The runner binary is unset, so the namespace probe fails in every row,
+			// and each row tells its probes' part by the lines the refusal holds and lacks.
 			err := farmserve.ProbeMachine(farmserve.Options{Probes: tt.probes, OwnUser: tt.ownUser, AheadOfUnit: tt.aheadOfUnit})
 			if err == nil {
 				t.Fatal("ProbeMachine() error = nil; want the namespace probe to fail")

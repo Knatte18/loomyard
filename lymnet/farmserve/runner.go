@@ -66,7 +66,7 @@ type RunnerOptions struct {
 }
 
 // processTempDir returns the temp directory tempDir names.
-// A nil tempDir is an error, so nothing falls back to the system's temp directory.
+// It never falls back to the system's temp directory.
 func processTempDir(tempDir func() (string, error)) (string, error) {
 	if tempDir == nil {
 		return "", errors.New("the options name no temp directory")
@@ -84,7 +84,6 @@ type runnerRequest struct {
 // RunRunner runs the one attempt that the request on opts.Input asks for and writes how it ended to opts.Result.
 // An attempt that cannot run, such as one whose toolchain the farm lacks, writes a result that names the refusal.
 // Input that ends once the request is read ends the commands' process tree, and no result is written then.
-// It returns an error, with no result written, for a request that does not decode or a run it cannot set up.
 // A read of opts.Input that is still blocked when it returns stays behind.
 func RunRunner(ctx context.Context, opts RunnerOptions) error {
 	var request runnerRequest
@@ -113,21 +112,22 @@ func RunRunner(ctx context.Context, opts RunnerOptions) error {
 }
 
 // runRequest runs request in the run directory of opts, holding the run's one slot.
-// Each command's environment starts from a PATH.
-// It holds the toolchain's directory, each extra toolchain's and the distribution's.
-// It starts with runShell and runLocale too, then takes the sent entries, and then the command's own.
-// The attempt's final override set then gives it these:
-// the run's settings, the settings of its language and of each extra toolchain's, the run marker and the run's slot.
-// The settings include those each language's dependency kind returns as it readies the run, before its first command.
-// It also appends those languages' flags to its GOFLAGS, so neither a sent entry nor the tier's env undoes any of these.
+// Each command's PATH holds the toolchain's directory, each extra toolchain's and the distribution's,
+// and its environment has the run's SHELL and LANG too.
+// The sent entries replace these, and the command's own entries replace both.
+// Over all of them come the run's settings, the settings of its language and of each extra toolchain's,
+// the run marker and the run's slot, and those languages' flags are appended to its GOFLAGS,
+// so neither a sent entry nor the tier's env undoes any of these.
+// Each language's dependencies are readied before the first command, and their settings are among these.
 // A prebuild, which builds lym, runs only for a language that prebuilds.
-// The run goes to opts.Jobs as one job, and the result then names the crash reports and the extra toolchains.
+// The result names the crash reports and the extra toolchains.
 // A request that names a build key copies the tree into the run directory once its first command, the build, passed.
 func runRequest(ctx context.Context, opts RunnerOptions, request runnerRequest) (farmwire.RunResult, error) {
 	lang, binary, refusal := findToolchain(opts.ToolchainParent, request.Toolchain)
 	if refusal != "" {
 		return farmwire.RunResult{Refusal: refusal}, nil
 	}
+	// extraToolchain is one extra toolchain of the request: its language and the program the run uses.
 	type extraToolchain struct {
 		lang   *language
 		binary string
@@ -277,8 +277,8 @@ const maxCrashReports = 16
 // copyCrashReportsToOutput copies into output the crash reports below temp that patterns match.
 // It returns the copied reports' names.
 // An empty pattern matches none.
-// It takes the first maxCrashReports matches, and a line in output counts those it leaves out.
-// A report's copy opens and closes with a line naming it, and one longer than maxCrashReportBytes is cut there.
+// It takes the first matches, up to a fixed number, and a line in output counts those it leaves out.
+// A report's copy opens and closes with a line naming it, and one longer than a fixed size is cut at that size.
 // A report that cannot be read, or is no regular file, is named with the reason in place of its text.
 func copyCrashReportsToOutput(output io.Writer, temp string, patterns []string) []string {
 	var paths []string

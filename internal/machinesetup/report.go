@@ -200,8 +200,6 @@ func (n programNeeds) installs() bool {
 }
 
 // Report checks every item lym and the live hubs need on this machine, plus the programs of the rows req names.
-// It refuses a row name that is no row of req.Table, naming the rows.
-// It also refuses a record of hubs or a home directory that does not read.
 // A hub whose config does not load is reported in the result, and the other hubs go on.
 func Report(d Deps, req Request) (Result, error) {
 	for _, name := range req.Languages {

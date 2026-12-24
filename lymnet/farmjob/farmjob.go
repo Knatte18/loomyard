@@ -1,12 +1,5 @@
 // Package farmjob declares the one interface through which a farm runs a tier's commands:
 // a job goes in as a tree, its commands and its toolchain, and a result comes out.
-//
-// Every field of a job is data of one of two sides.
-// The caller's request gives the tier's label, the commands' lines and directories, the guards and the timeout.
-// It also gives a prebuild's parallel, revision and modified mark.
-// The farm, from its run directory, gives the tree, the toolchain's path and the overrides.
-// It also gives a prebuild's store and environment and the hook on the first command.
-// The farm composes each command's environment from entries of both.
 package farmjob
 
 import (
@@ -40,7 +33,8 @@ type Job struct {
 	Tier string
 	// Tree is the root directory of the files the commands run on.
 	Tree string
-	// Commands run in this order, and the Env of each is its whole environment.
+	// Commands run in this order,
+	// and the Env of each is its whole environment.
 	Commands []farmwire.TierCommand
 	// Toolchain is the path of the toolchain program the run uses.
 	// Each command's PATH already opens with its directory, so an implementer needs it only to build with it.
@@ -51,9 +45,11 @@ type Job struct {
 	Guards Guards
 	// Timeout is how long the job may run.
 	Timeout time.Duration
-	// Prebuild asks for the program under test to be built before the commands; nil asks for none.
+	// Prebuild asks for the program under test to be built before the commands;
+	// nil asks for none.
 	Prebuild *Prebuild
-	// FirstPassed is called once the first command passed and before the next starts; nil asks for no call.
+	// FirstPassed is called once the first command passed and before the next starts;
+	// nil asks for no call.
 	FirstPassed func()
 }
 

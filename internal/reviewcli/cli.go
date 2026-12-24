@@ -1,5 +1,5 @@
 // Package reviewcli is the `lym review` command.
-// It files and releases the board task that reviews a branch or a pull request, through `internal/reviewtask`.
+// It files and releases the board task that reviews a branch or a pull request.
 package reviewcli
 
 import (

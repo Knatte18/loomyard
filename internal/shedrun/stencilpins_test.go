@@ -10,9 +10,6 @@ import (
 	"github.com/Knatte18/loomyard/internal/testkit/tiergate"
 )
 
-// TestStencilPins_RoundTrip asserts that a run with no record reads as not found,
-// and that a written record reads back unchanged.
-// It also asserts that the record's anchor-relative path, the one a commit takes, names the file the write made.
 func TestStencilPins_RoundTrip(t *testing.T) {
 	tiergate.Require(t, 0)
 	t.Parallel()

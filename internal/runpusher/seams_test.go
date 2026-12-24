@@ -108,8 +108,6 @@ func TestWorktreeGone_ReadsWhetherTheWorktreeStands(t *testing.T) {
 	}
 }
 
-// TestTargetOf_AWorktreeNoLongerStandingIsAPairThatStartsNoPusher covers a run whose pair no longer stands:
-// its target reads as the pair with no error, and its start and refusal reads answer false with no error.
 func TestTargetOf_AWorktreeNoLongerStandingIsAPairThatStartsNoPusher(t *testing.T) {
 	tiergate.Require(t, 0)
 	t.Parallel()
@@ -158,7 +156,6 @@ func TestHandedOver_ReadsTheMarkOfTheRun(t *testing.T) {
 	}
 }
 
-// TestReadPause_HoldsThePushOnlyOnABoltHold pins that a pause of the run or of the hub holds no push of its pair.
 func TestReadPause_HoldsThePushOnlyOnABoltHold(t *testing.T) {
 	tiergate.Require(t, 0)
 	t.Parallel()
@@ -211,8 +208,6 @@ func TestReadPause_HoldsThePushOnlyOnABoltHold(t *testing.T) {
 	}
 }
 
-// TestParentSeams_RunLandingReadsTheStatusAndTheDriverLocks covers the live read of whether a run is still landing.
-// Each row writes the status and takes a lock as a run in its pair does, under the run's own id for itself.
 func TestParentSeams_RunLandingReadsTheStatusAndTheDriverLocks(t *testing.T) {
 	tiergate.Require(t, 0)
 	t.Parallel()
@@ -237,6 +232,7 @@ func TestParentSeams_RunLandingReadsTheStatusAndTheDriverLocks(t *testing.T) {
 
 			target := pairTargetIn(t)
 			pair := target.Location
+			// A run in its pair keeps its status and locks under its own id for itself.
 			statusPath := shedrun.StatusFile(pair, shedrun.SelfRunID)
 			status := shedengine.Status{State: tt.state}
 			if err := state.WriteJSON(statusPath, shedrun.StatusLock(pair, shedrun.SelfRunID), status); err != nil {

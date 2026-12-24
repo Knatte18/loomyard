@@ -28,10 +28,6 @@ const tableScanMinFiles = 3
 // four-name contract is the simpler, equally authoritative source.
 var allGenericVerbs = []string{"run", "step", "status", "pause", "goto"}
 
-// TestRecipes_KeySet asserts recipes' key set is exactly the recipe names it lists.
-// It also asserts the set equals shedrun.RecipeNames(),
-// so the vocabulary internal/shedrun declares and the arming table internal/shedcli declares cannot drift apart.
-//
 //testtiming:keep pins the table's key set against both literal and the shedrun vocabulary, which its covering test does not
 func TestRecipes_KeySet(t *testing.T) {
 	tiergate.Require(t, 0)
@@ -111,12 +107,9 @@ func TestRecipes_Entries(t *testing.T) {
 	}
 }
 
-// TestTable_NoInitNoRegisterSeam is the table clause of the new Shed Verb-Set Invariant: an AST scan
-// over this package's production files asserting no init() function is declared and no exported
-// Register-shaped function exists, mirroring internal/shedrecipe's own registry shape and
-// internal/shedverbs' own seam test style.
 func TestTable_NoInitNoRegisterSeam(t *testing.T) {
 	tiergate.Require(t, 0)
+	// This is the table clause of the Shed Verb-Set Invariant.
 	var initFound []string
 	var registerFound []string
 

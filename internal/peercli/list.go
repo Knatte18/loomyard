@@ -241,7 +241,7 @@ func unboundNote(record peerengine.Record, peer peerengine.Peer) string {
 // A hub whose row record keeps off stays when it has no farm to send a run to,
 // and its line names the one cause that holds with its way forward.
 // A beam, or the root, of any other such hub stays when its beam.gate_host is local.
-// A hub whose beams cannot be read adds an error and leaves the other hubs listed.
+// A hub whose beams cannot be read leaves the other hubs listed.
 func (d deps) keptOffStays(record peerengine.Record, machine string) ([]string, error) {
 	hubs, err := d.liveHubs()
 	if err != nil {

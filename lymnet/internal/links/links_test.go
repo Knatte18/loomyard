@@ -1,3 +1,5 @@
+// links_test.go tests the creating and copying of symlinks.
+
 package links_test
 
 import (
@@ -49,6 +51,7 @@ func TestLinks(t *testing.T) {
 	}
 }
 
+// assertLinkText reports a test error unless link is a symlink whose text is want.
 func assertLinkText(t *testing.T, link, want string) {
 	t.Helper()
 	if got, err := os.Readlink(link); err != nil || got != want {

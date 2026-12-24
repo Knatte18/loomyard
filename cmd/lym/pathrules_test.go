@@ -1,11 +1,7 @@
-// pathrules_test.go is the machine half of two invariants over every module's exported path constructor:
+// pathrules_test.go is the machine half of two path invariants, in cmd/lym as it alone may import every owning module:
 // every never-tracked file lives under .lym, at the mirrored subpath of the _lym content it relates to;
 // and the anchoring rule puts every worktree-level path under AnchorPath() rather than WorktreePath().
-// Each row of pathRules names a constructor, a closure calling it on a *lymcwd.Location, and its class;
-// the expectations come from the class rule, never from a path literal on the row.
-// It lives in cmd/lym because this is the only package that may import every owning module at once.
-// Every path is computed by pure filepath.Join arithmetic over a locationkit.Location,
-// so no process is spawned and no fixture tree is copied, and the file stays untagged per the Test Tier Purity Invariant.
+
 package main
 
 import (
@@ -52,12 +48,11 @@ type pathRule struct {
 
 // pathRules is the union of every constructor the path guards exercise.
 //
-// The planparser rows pass l.AnchorPath() in and are checked against an anchor-derived rule.
-// They are tautological with respect to anchoring,
+// The planparser rows are tautological with respect to anchoring, as each passes the anchored root in itself,
 // so they cannot catch a production call site that passes the wrong root.
-// That proof lives in the subpath-anchored plan rows of `TestSeatTables` in internal/loomengine/plan_test.go.
+// That proof lives in the subpath-anchored plan rows of internal/loomengine/plan_test.go.
 // pattern.File has no row: the overview sits at the worktree root, not in `_lym` content.
-// The worktree-root rows of `TestSeatTables` in internal/loomengine/plan_test.go prove its call site's root.
+// The proof of its call site's root lives in the worktree-root rows of internal/loomengine/plan_test.go.
 var pathRules = []pathRule{
 	{name: "planparser.PlanDir", class: classDurable, path: func(l *lymcwd.Location) string { return planparser.PlanDir(l.AnchorPath()) }},
 	{name: "planparser.PlanOverview", class: classDurable, path: func(l *lymcwd.Location) string { return planparser.PlanOverview(l.AnchorPath()) }},
@@ -172,7 +167,6 @@ func TestPathRules(t *testing.T) {
 					}
 				}
 
-				// Mirrored subpath: rewriting the durable sibling's _lym segment to .lym must give the transient path byte-for-byte.
 				if r.mirrors != "" {
 					sibling, ok := byName[r.mirrors]
 					if !ok || sibling.class != classDurable {

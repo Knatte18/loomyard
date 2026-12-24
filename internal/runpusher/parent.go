@@ -51,8 +51,7 @@ type ParentDeps struct {
 	// RunPastFinalize reports whether the run is done in its task worktree, or its pair is gone from this machine.
 	RunPastFinalize func(run string) (bool, error)
 	// RunLanding reports whether the run is still landing: its status reads running and its driver holds its lock.
-	// A run makes its landing commit at its Finalize and records the landing before that row ends.
-	// So such a run records its landing commit itself.
+	// Such a run records its landing commit itself.
 	RunLanding func(run string) (bool, error)
 	// Carries reports whether the first commit holds the second; an empty first commit reads the parent's head.
 	Carries func(tip, commit string) (bool, error)
@@ -62,7 +61,6 @@ type ParentDeps struct {
 	// UnpushedRecords returns the run's oldest records commit origin lacks, "" when none or its pair is gone.
 	UnpushedRecords func(run string) (string, error)
 	// ResetToOrigin moves the parent branch back to origin's tip.
-	// It refuses when the parent's head is no longer head, or when the parent lock of the branch is not free.
 	ResetToOrigin func(head string) error
 	// HoldPair keeps records, a records commit of the run, held back for as long as its pair stands.
 	HoldPair func(run, records string) error
@@ -89,6 +87,7 @@ type refusal struct {
 	reasons, waysForward, awaited []string
 }
 
+// add adds the cause of reason and wayForward, unless a cause of that reason is held already.
 func (r *refusal) add(reason, wayForward string) {
 	if !slices.Contains(r.reasons, reason) {
 		r.reasons = append(r.reasons, reason)
@@ -96,6 +95,7 @@ func (r *refusal) add(reason, wayForward string) {
 	}
 }
 
+// await adds the awaited cause of reason, unless that cause is held already.
 func (r *refusal) await(reason string) {
 	if !slices.Contains(r.awaited, reason) {
 		r.awaited = append(r.awaited, reason)
@@ -121,8 +121,10 @@ func (r *refusal) merge(other refusal) {
 	}
 }
 
+// standing reports whether a cause holds the push back with a refusal to record.
 func (r *refusal) standing() bool { return len(r.reasons) > 0 }
 
+// record records the reasons and ways forward as the parent branch's held-back push.
 func (r *refusal) record(p ParentDeps) error {
 	return p.RecordRefusal(strings.Join(r.reasons, reasonSeparator), strings.Join(r.waysForward, "; and "))
 }
@@ -130,11 +132,13 @@ func (r *refusal) record(p ParentDeps) error {
 // reasonSeparator joins the reasons of one held-back record.
 const reasonSeparator = "; also "
 
-// unrecordedReasonFormat is the reason of a landing commit no landing records; unrecordedReason reads it back.
+// unrecordedReasonFormat is the reason of a landing commit no landing records;
+// a standing record's reason is read back by this wording.
 const unrecordedReasonFormat = "unrecorded landing commit %s of run %s"
 
 var unrecordedReason = regexp.MustCompile(`^unrecorded landing commit ([0-9a-f]+) of run \S+$`)
 
+// owed returns err marked as that of a parent step to retry.
 func owed(err error) error { return fmt.Errorf("%w: %w", errParentOwed, err) }
 
 // parentEntry reads the parent target's ledger entry.
@@ -167,6 +171,7 @@ func orderedLandings(deps Deps) ([]pushledger.Landing, error) {
 	return ordered, nil
 }
 
+// removeLanding removes the landing of run from the parent target's ledger entry.
 func removeLanding(t Target, deps Deps, run string) error {
 	return updateEntry(t, deps, func(entry *pushledger.Entry) {
 		entry.Landings = slices.DeleteFunc(entry.Landings, func(landing pushledger.Landing) bool { return landing.Run == run })
@@ -360,6 +365,7 @@ func dropLanding(entry *pushledger.Entry, landing pushledger.Landing, owner stri
 	}
 }
 
+// oweHandOver records in entry that the hand-over of run to owner is owed.
 func oweHandOver(entry *pushledger.Entry, run, owner string) {
 	if entry.HandOvers == nil {
 		entry.HandOvers = map[string]string{}
@@ -411,7 +417,7 @@ func dropLandedElsewhere(t Target, deps Deps) error {
 
 // payOwedSteps makes the resets and hand-overs that dropped and settled landings still owe.
 // It returns what holds the parent back.
-// It reads what is owed from the entry and the parent's head, so a step that failed is made again on every call.
+// A step that failed is made again on every call.
 func payOwedSteps(t Target, deps Deps) (held refusal, err error) {
 	p := deps.Parent
 	entry, err := parentEntry(deps)
@@ -468,6 +474,9 @@ func payOwedSteps(t Target, deps Deps) (held refusal, err error) {
 	return held, nil
 }
 
+// droppedRefusal returns the refusal of a parent push whose parent holds the dropped landing commit of run
+// among other local commits.
+// The way forward drops commit and runs pushStep.
 func droppedRefusal(pushStep, run, commit string) (reason, wayForward string) {
 	return fmt.Sprintf("dropped landing commit %s of run %s stands on the parent among other local commits, and origin holds its work already", commit, run),
 		fmt.Sprintf("rebase the parent's worktree to drop %s, then run %s", commit, pushStep)
@@ -711,7 +720,7 @@ func parentOwnedRefusal(t Target, owner, pushStep string) (reason, wayForward st
 		fmt.Sprintf("run `lym adopt %s` on this machine, then run %s", subject, pushStep)
 }
 
-// ownerBlocker is the blocker of a landing whose run another machine owns.
+// ownerBlocker returns the blocker of a landing whose run another machine owns.
 // subject is what `lym adopt` takes to move the run here.
 func ownerBlocker(landing pushledger.Landing, owner, subject, pushStep string) blocker {
 	return blocker{
@@ -722,6 +731,7 @@ func ownerBlocker(landing pushledger.Landing, owner, subject, pushStep string) b
 	}
 }
 
+// droppedRun returns the run whose dropped landing commit is commit, "" when entry holds none.
 func droppedRun(entry pushledger.Entry, commit string) string {
 	for run, dropped := range entry.Dropped {
 		if dropped == commit {
@@ -751,14 +761,13 @@ func hasParentWork(deps Deps) (bool, error) {
 	return false, nil
 }
 
-// settleParent runs one parent pass of t: it records what the ledger lost, settles and drops, pushes and settles again.
+// settleParent runs one parent pass of t: it records what the ledger lost, settles and drops landings and pushes.
 // pushed reports whether the parent branch was pushed.
-// A held-back push records its refusal and returns errParentRefused;
-// a step to retry returns an error wrapping errParentOwed, or the push's own owed failure.
-// A landing left unsettled holds back no push of the others, and its retry is returned once the pass pushed.
-// An unrecorded landing commit of a run still landing holds back every tip carrying it and records no refusal;
-// its retry is returned the same way, so the push waits for the run's record with no notice.
-// An ended ctx records no refusal and returns its error.
+// A held-back push records its refusal.
+// A landing left unsettled holds back no push of the others.
+// An unrecorded landing commit of a run still landing holds back every tip carrying it and records no refusal,
+// so the push waits for the run's record with no notice.
+// An ended ctx records no refusal.
 func settleParent(ctx context.Context, t Target, deps Deps) (pushed bool, err error) {
 	if err := ctx.Err(); err != nil {
 		return false, err
@@ -804,9 +813,8 @@ func settleParent(ctx context.Context, t Target, deps Deps) (pushed bool, err er
 // SettleRefused settles and drops the landings of a refused parent target and pushes nothing,
 // so a way forward a hand ran clears the refusal.
 // It also clears a refusal over unrecorded landing commits once each is recorded or gone.
-// A landing left unsettled returns an error wrapping errParentOwed only while the refusal stands and is recorded.
 // A target with no parent seams is left alone.
-// An ended ctx records no refusal and returns its error.
+// An ended ctx records no refusal.
 func SettleRefused(ctx context.Context, t Target, deps Deps) error {
 	if deps.Parent.Fetch == nil {
 		return nil
@@ -866,7 +874,7 @@ func clearRecordedGap(deps Deps) error {
 // A landing is settled and records nothing when origin's parent already holds its tip.
 // That applies only to a run whose board entry is done or gone.
 // A failed read of that is logged and the landing recorded.
-// A pusher that does not start is logged, since the next tick starts it.
+// A pusher that does not start is only logged, since it is started later.
 func RecordLanding(parent Target, landing pushledger.Landing) error {
 	settled, err := landingSettled(parent, landing.Run, landing.Tip)
 	if err != nil {

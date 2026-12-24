@@ -1,7 +1,6 @@
 // findings_test.go checks that the general Preflight producer surfaces every determined failure.
-// This row carries no OnStuck in any producer list that names it.
-// Nothing in a list produces the git/filesystem state it gates.
-// So its Stuck halts the whole run for a human, and the driver log is the only place that human can read why.
+// Nothing in a producer list produces the git/filesystem state it gates,
+// so its Stuck halts the whole run for a human, and the driver log is the only place that human can read why.
 
 package preflightshed
 

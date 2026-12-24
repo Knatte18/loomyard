@@ -1,4 +1,4 @@
-// lex.go reads the modules a Python source file imports, with a tokenizer of its own.
+// lex.go tokenizes Python source and reads the modules a file imports.
 
 package pythonimpact
 

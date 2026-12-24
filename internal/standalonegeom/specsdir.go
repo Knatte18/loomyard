@@ -10,10 +10,10 @@ import (
 
 // SpecsDir returns the standalone deployed-specs directory for stateDir: <stateDir>/_lym/specs.
 //
-// It is the one place every standalone-capable CLI builds that directory.
-//
-// SpecsDir takes only stateDir: it never reads the environment and never touches disk.
+// It is the one construction site for that directory in standalone mode.
 // No CLI flag overrides this directory, so this result is the only spelling standalone mode uses.
+//
+// It reads no environment and touches no disk.
 func SpecsDir(stateDir string) string {
 	return filepath.Join(stateDir, lymdirs.LymDirName, "specs")
 }

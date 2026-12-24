@@ -47,7 +47,7 @@ const testToolchainsName = "toolchains"
 // testSelfCheckMismatchFlag is the probe mode's test-only flag that makes its handshake self-check fail.
 const testSelfCheckMismatchFlag = "-test-self-check-mismatch"
 
-// testRecheckFloor is the least wait a test-only recheck flag gives a loop.
+// testRecheckFloor is the least wait a test-only recheck flag gives.
 const testRecheckFloor = time.Second
 
 // testFailStartFlag is the serve mode's test-only flag that fails the start probes of the build it names.
@@ -78,10 +78,10 @@ type Host struct {
 	Floors ToolFloors
 	// Production says the program is a production build, which the release check of own-user mode goes by.
 	Production bool
-	// HubFacts reads the hubs this machine serves, which the peer service names to its peers.
+	// HubFacts reads the hubs this machine serves, which are named to its peers.
 	// The peer service mode fails when it is nil.
 	HubFacts peerservice.HubFacts
-	// Mail is the mail between the orchs of this machine and those of its peers, which the peer service's links carry.
+	// Mail is the mail between the orchs of this machine and those of its peers.
 	// Nil carries none.
 	Mail peerservice.MachineMail
 	// Lym returns the program's path.
@@ -97,12 +97,12 @@ type Host struct {
 // ModeArgs returns the farm mode words and flags args holds, and whether args names a farm mode.
 // `lym farm <mode> ...` names one.
 // So do the bare serve and probe modes, with no `farm` ahead of them.
-// A farm server of the separate lymfarm program that lym replaced probes and restarts a lym it takes as an update so.
-// A farm server of lym restarts in the bare serve form too, so a lymfarm binary it puts back still starts.
 func ModeArgs(args []string) ([]string, bool) {
 	switch {
 	case len(args) > 0 && args[0] == farmwire.FarmCommand:
 		return args[1:], true
+	// A farm server of the separate lymfarm program probes and restarts a lym it takes as an update in the bare form.
+	// A farm server of lym restarts in the bare serve form too, so a lymfarm binary it puts back still starts.
 	case len(args) > 0 && (args[0] == serveMode || args[0] == probeMode):
 		return args, true
 	}
@@ -115,11 +115,10 @@ func ModeArgs(args []string) ([]string, bool) {
 // `lym farm serve` serves the hubs whose farm connections this machine's peer service hands it, until SIGINT or SIGTERM.
 // It takes those connections on a unix socket in its status directory, and dials nothing.
 // The directory of its own executable is its install directory.
-// It first sets its core file size to 1, soft and hard, so neither it nor any process it starts writes a core dump.
-// It may not raise a hard limit, so a hard limit below 1 ends it with that cause.
-// Only the test-only mode keeps such a limit, such as the 0 of a `ulimit -c 0` shell, as both limits instead.
-// It then takes the install directory's lock.
-// Holding it, it runs every start probe of the machine and refuses to start on one that fails, naming each cause:
+// It sets its core file size to 1, soft and hard, so neither it nor any process it starts writes a core dump.
+// Only the test-only mode keeps a hard limit below 1, such as the 0 of a `ulimit -c 0` shell, as both limits instead.
+// It holds the install directory's lock.
+// It starts only once every start probe of the machine passes, and names each cause of one that fails:
 // a server run as root fails one.
 // Once its RAM root is ready it logs to a file there, and before that to its standard error.
 // A start that finds the lock held exits 3 once the holder takes connections.
@@ -128,16 +127,15 @@ func ModeArgs(args []string) ([]string, bool) {
 // `-swapped` starts a server as the binary an update put in place.
 // When its start probes fail it puts the previous binary back and restarts as it.
 //
-// `lym farm --probe` checks the binary and the machine without starting a server.
-// It runs the handshake between a farm end and a caller end of this binary over a fixed test token.
-// It then runs every start probe of the machine.
+// `lym farm --probe` checks the binary's handshake and runs every start probe of the machine,
+// without starting a server.
 // It prints the handshake version alone on a line once both pass.
 // It exits 5 when the binary fails its self-check, and 4, naming each cause, when the machine fails a start probe.
 // It takes the serve mode's `-test-` flags, and `-test-self-check-mismatch`, which makes the self-check fail.
 //
-// Both take `-own-user`, which `lym machine start` passes: the operator's own user then serves the machine's peers.
-// The process starts another in user and mount namespaces of its own, waits for it and exits as it does.
-// That one prints a line on its standard output once it takes farm connections.
+// Both take `-own-user`, for `lym machine start`: the operator's own user then serves the machine's peers.
+// The process serves from a second one, in user and mount namespaces of its own, and exits as that one does.
+// The second one prints a line on its standard output once it takes farm connections.
 // It takes its directories from the per-user lym state directory.
 // On a machine that cannot start a runner there as a subordinate id it exits 4, naming what to check.
 // Where an own-user server runs already it exits 3.
@@ -149,12 +147,12 @@ func ModeArgs(args []string) ([]string, bool) {
 // `-test-subuid <path>` and `-test-subgid <path>` replace the files the operator's subordinate ids are read from.
 //
 // `lym farm run [flags] <run directory>` runs one attempt in that directory.
-// It runs as the init of the PID namespace the server starts it in.
-// Its flags, which the server writes, name the mount steps.
+// It runs as the init of its PID namespace.
+// Its flags name the mount steps.
 // It takes the mount steps and installs the run's seccomp filter.
 // It then starts `lym farm commands <run directory> <toolchain parent>` to run the attempt, and reaps every orphan.
 // Its `-toolchain-parent` flag names that toolchain parent, which holds each language's toolchain directory.
-// With `-probe` in place of the run directory it ends once the filter is installed: the start probes run it so.
+// With `-probe` in place of the run directory it ends once the filter is installed, for the start probes.
 // The commands process reads the request from stdin.
 // It writes the commands' output to stdout and the result as JSON to file descriptor 3.
 // Stdin that ends once the request is read ends the run, which then writes no result.
@@ -167,13 +165,13 @@ func ModeArgs(args []string) ([]string, bool) {
 // It runs no start probe, so a binary whose probe failed still runs it.
 // It exits 0 once the record is written, and 1 when it cannot write it.
 //
-// `lym farm entry` is what the farm user's login runs.
+// `lym farm entry` is for the farm user's login.
 // It serves the one command the session asked for, which it reads from SSH_ORIGINAL_COMMAND, and none else.
 // Those are `start`, which exits once a farm server serves, and `stop`, which exits once none runs.
 // It takes the serve mode's `-test-` flags, and nothing of the asked command ever becomes a flag.
 // It exits 1 with the cause on stderr when the command is refused or fails.
 //
-// `lym farm keys <user>` is what sshd runs, as the farm user, for the authorized keys of a user who logs in.
+// `lym farm keys <user>` is for sshd, as the farm user, for the authorized keys of a user who logs in.
 // For the farm user it prints the line of the machine's own login key, and for any other user nothing.
 // It takes the serve mode's `-test-` flags after the user, writes nothing and starts no process.
 // It exits 0 once it printed, a missing policy file included.
@@ -192,7 +190,8 @@ func ModeArgs(args []string) ([]string, bool) {
 //
 // `lym farm tailnet-feed` reads one `tailscale status --json` of the Windows host from stdin.
 // It keeps that status for the peer service of a WSL distribution.
-// It takes no argument. It exits 1 when it refuses what it read, which leaves the earlier status, or cannot write it.
+// It takes no argument.
+// It exits 1 when it refuses what it read, which leaves the earlier status, or cannot write it.
 //
 // `lym farm watch` shows in a terminal whether this machine's farm server runs and which peers are connected to it.
 // It also shows what that server runs for them, one row per run.
@@ -205,10 +204,10 @@ func ModeArgs(args []string) ([]string, bool) {
 // Every mode exits 2 on a command line it does not know.
 //
 // The server's pool of run slots is its policy's, resized as the policy changes.
-// The serve and probe modes take `-slots <n>` and ignore it, since a server of an earlier build passes it on a restart.
+// The serve and probe modes take `-slots <n>` and ignore it, for a restart from a server of an earlier build.
 //
 // The serve mode's `-test-` flags exist for tests alone.
-// Tests run the server inside a user and mount namespace of their own.
+// The test-only mode is for a server inside a user and mount namespace of its own.
 // `-test-root <dir>` selects that mode, puts the RAM root at `<dir>/ram` and the toolchain parent at `<dir>/toolchains`.
 // It puts the status directory at `<dir>/status` too.
 // The mode's runners bind each `-test-read-only` path onto itself, and keep a hard core file size limit below 1.
@@ -552,7 +551,7 @@ func runAttemptInRunDir(host Host, runDir, toolchains string) error {
 }
 
 // serveFromExecutable runs the serve mode of opts from the directory of this executable, which serves as its runner too.
-// It refuses to start on a machine that fails a start probe, and otherwise runs until a signal ends it.
+// It runs until a signal ends it.
 // failStart, when it names this executable's build id, fails the start probes.
 func serveFromExecutable(host Host, opts Options, failStart string) error {
 	executable, err := os.Executable()

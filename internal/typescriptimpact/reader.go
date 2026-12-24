@@ -40,7 +40,7 @@ type Reader struct {
 
 var _ importimpact.Reader[Import] = Reader{}
 
-// Imports implements importimpact.Reader: the specifiers the TypeScript source of file imports, in source order.
+// Imports returns the specifiers the TypeScript source of file imports, in source order.
 func (Reader) Imports(file string, source []byte) []Import {
 	var imports []Import
 	for _, specifier := range specifiers(source) {
@@ -49,7 +49,7 @@ func (Reader) Imports(file string, source []byte) []Import {
 	return imports
 }
 
-// Resolver implements importimpact.Reader: a specifier names the files TypeScript's bundler resolution finds for it.
+// Resolver returns a function that gives the files TypeScript's bundler resolution finds among files for a specifier.
 func (r Reader) Resolver(_ string, files []string) func(Import) []string {
 	set := make(map[string]bool, len(files))
 	for _, file := range files {
@@ -58,19 +58,19 @@ func (r Reader) Resolver(_ string, files []string) func(Import) []string {
 	return resolver{files: set, extensions: r.extensions, mapping: r.mapping}.filesOf
 }
 
-// ForcesWhole implements importimpact.Reader: a runner configuration, which decides what every test run reads.
+// ForcesWhole reports whether rel is a runner configuration, which decides what every test run reads.
 func (Reader) ForcesWhole(rel string) bool {
 	base := path.Base(rel)
 	return slices.ContainsFunc(runnerConfigNames, func(name string) bool { return strings.HasPrefix(base, name+".") })
 }
 
-// SelectsBelow implements importimpact.Reader: no TypeScript file selects every test file below it.
+// SelectsBelow reports whether a file selects every test file below it, which no TypeScript file does.
 func (Reader) SelectsBelow(string) bool {
 	return false
 }
 
-// TestSide implements importimpact.Reader.
-// rel is test-side when row names it a test file, or when it lies under a directory called test, tests or __tests__.
+// TestSide reports whether rel is test-side,
+// which it is when row names it a test file, or when it lies under a directory called test, tests or __tests__.
 func (Reader) TestSide(row langtable.Row, rel string) bool {
 	if row.IsTestFile(rel) {
 		return true
@@ -78,12 +78,12 @@ func (Reader) TestSide(row langtable.Row, rel string) bool {
 	return slices.ContainsFunc(strings.Split(path.Dir(rel), "/"), func(dir string) bool { return slices.Contains(testDirNames, dir) })
 }
 
-// DropsFile implements importimpact.Reader: TypeScript's tools write no file outside the row's tool paths.
+// DropsFile reports whether a file is one TypeScript's tools write: outside the row's tool paths they write none.
 func (Reader) DropsFile(string) bool {
 	return false
 }
 
-// DropsDir implements importimpact.Reader: TypeScript's tools write no directory outside the row's tool paths.
+// DropsDir reports whether a directory is one TypeScript's tools write: outside the row's tool paths they write none.
 func (Reader) DropsDir(string) bool {
 	return false
 }

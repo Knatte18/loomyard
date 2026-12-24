@@ -104,6 +104,7 @@ func linkProbeProgram(ctx context.Context, tempDir, sourceDir, binaryDir string)
 	return binary, nil
 }
 
+// timeRun runs binary once and returns the wall time it took.
 func timeRun(ctx context.Context, binary string) (time.Duration, error) {
 	started := time.Now()
 	if err := exec.CommandContext(ctx, binary).Run(); err != nil {

@@ -1,12 +1,6 @@
-// tierpurity_test.go enforces the Test Tier Purity Invariant.
-// A *_test.go file whose tests are `tier0` (their opening tiergate.Require names tier 0) performs no expensive spawn.
-// A test of the network module names its tier through tiercheck.Require.
-// The banned spawns include gitexec's run functions, the command builders of os/exec and execkit, and hubforge.NewHub.
-// hubforge.NewHub builds a real hub.
-// Every gitkit export is banned except the hermetic-environment helper.
-// A support file, one holding no test function, is not scanned.
-// One test binary holds every tier, so its helpers may serve any tier's tests.
-// It also flags a tier0 file that holds a long literal time.Sleep(...).
+// tierpurity_test.go enforces the Test Tier Purity Invariant: a `tier0` *_test.go file performs no expensive spawn.
+// A file is `tier0` when its tests' opening tiergate.Require, or tiercheck.Require in the network module, names tier 0.
+// A support file, holding no test function, is not scanned, as its helpers may serve any tier in the one test binary.
 
 package main
 
@@ -58,22 +52,20 @@ var allowedTmuxkitOutsideTmuxTier = []scankit.Entry{}
 // A token ending in a name matches that whole name only, never a longer name it prefixes,
 // so every spawning name is a token of its own, such as each gitexec run function and exec.CommandContext.
 // A token ending in a dot bans every name of its package.
-// The gitkit spawn is not a token here;
-// gitkitSpawnReference (cmd/lym/gitkitspawn_test.go) defines it once, for this scan and the Hermetic Env scan alike.
+// The gitkit spawn, every gitkit export except the hermetic-environment helper, is not a token here;
+// gitkitSpawnReference (cmd/lym/gitkitspawn_test.go) defines it once.
 // The tmuxkit spawn is not a token here either;
 // tmuxkitSpawnReference (cmd/lym/tmuxkitspawn_test.go) defines it once.
 // It is every tmuxkit export and testmain's KillServer.
 // Comment and string-literal mentions trip the guard too, which is accepted:
 // rename the mention or make the file's tests tier1.
-// hubforge.NewHub is banned:
-// it drives a real fabriccli.CloneAndWire clone, so a tier0 test calling it is an expensive-spawn violation.
+// hubforge.NewHub is banned, since it builds a real hub.
 // hubforge.SeedConfig and hubforge.SeedFabricConfig need no entries of their own:
 // both take a *Hub that only NewHub can produce.
 // hubforge.CopyHub and hubforge.SharedHub are banned the same way, since each builds a real hub on first use.
 // Of quarry's methods, only DeltaGit spawns a process, so the token names DeltaGit alone.
-// The token catches only a direct textual DeltaGit call.
-// A test that calls a planglyph wrapper reaching DeltaGit transitively still passes.
-// The guard narrows this gap but does not close it.
+// The token catches only a direct textual DeltaGit call,
+// so a test that calls a planglyph wrapper reaching DeltaGit transitively still passes.
 var bannedTokens = []string{
 	"gitexec.Run",
 	"gitexec.RunGit",
@@ -107,13 +99,9 @@ var bannedTokens = []string{
 	"farmstart.StartSSHD",
 }
 
-// TestTierPurity_UntaggedTestsSpawnNothing walks every `*_test.go` file under the module root.
-// It fails if a tier0 file contains a banned spawn token as a whole name.
-// A tier0 file is one whose tests `impactset.FileTier` reads as tier 0.
-// It reads the tier from their opening `tiergate.Require` call, or `tiercheck.Require` in the network module.
-// The file or its containing directory may still contain one if it is on the `allowedSpawners` allowlist.
-// It also fails if a tier1 file references a tmuxkit spawn, unless `allowedTmuxkitOutsideTmuxTier` lists it.
-// A support file holding no test function is skipped.
+// TestTierPurity_UntaggedTestsSpawnNothing enforces test tier purity on every `*_test.go` file under the module root.
+// A tier0 file fails on a banned spawn token or a long literal sleep,
+// and a tier1 file fails on a tmuxkit spawn reference, unless the matching allowlist lists it.
 // It also fails if gitexec exports a run function that has no token of its own in `bannedTokens`.
 //
 //lym:guard
@@ -148,7 +136,8 @@ func TestTierPurity_UntaggedTestsSpawnNothing(t *testing.T) {
 
 // gitexecRunFunctions returns every exported package-level gitexec function or variable name that starts with "Run".
 // Each such name starts git, so each needs a spawn token of its own under whole-name matching.
-// The scan covers the package's in-package test files too, since a test hook they export is callable as gitexec.Name.
+// That includes the names in the package's in-package test files,
+// since a test hook they export is callable as gitexec.Name.
 func gitexecRunFunctions(t *testing.T) []string {
 	t.Helper()
 	dir := filepath.Join(scankit.Root(t), "internal", "gitexec")
@@ -247,8 +236,6 @@ func tierPurityFailures(rel string, fset *token.FileSet, data []byte, file *ast.
 	return failures
 }
 
-// TestTierPurityFailures proves the per-file checks of `tierPurityFailures` on source text.
-// It checks which files are skipped, flagged and let through.
 func TestTierPurityFailures(t *testing.T) {
 	tiergate.Require(t, 0)
 	t.Parallel()
@@ -296,8 +283,6 @@ func TestTierPurityFailures(t *testing.T) {
 	}
 }
 
-// TestFirstBannedToken_MatchesWholeNames proves `firstBannedToken` finds a token only as a whole name in test source.
-//
 //testtiming:keep proves the TestTierPurity_UntaggedTestsSpawnNothing guard fires on a whole banned name and on no longer one
 func TestFirstBannedToken_MatchesWholeNames(t *testing.T) {
 	tiergate.Require(t, 0)

@@ -1,9 +1,6 @@
-// stencilseedgate_test.go pins skipStencilSeed's predicate against synthetic *cobra.Command values:
-// it checks that the reed and creel commands carry the annotation the predicate reads.
-// It does not pin the order of skipStencilSeed and stencilSeedTarget:
-// seedStencils returns under testing.Testing() before either runs.
-// Building the command tree only constructs cobra values and runs no hook:
-// nothing spawns a process, so the Test Tier Purity Invariant holds.
+// stencilseedgate_test.go pins which commands skip the stencil seed, synthetic ones and real reed and creel ones.
+// It does not pin the order of the skip and seed-target checks: seeding returns under testing.Testing() before either.
+// Building the command tree runs no hook and spawns no process, so the Test Tier Purity Invariant holds.
 
 package main
 
@@ -18,7 +15,7 @@ import (
 	"github.com/Knatte18/loomyard/internal/testkit/tiergate"
 )
 
-// reedSubcommand returns the direct subcommand named name of the reed command, and fails t when there is none.
+// reedSubcommand returns the direct subcommand named name of the reed command.
 func reedSubcommand(t *testing.T, name string) *cobra.Command {
 	t.Helper()
 	for _, sub := range reedcli.Command().Commands() {
@@ -30,9 +27,8 @@ func reedSubcommand(t *testing.T, name string) *cobra.Command {
 	return nil
 }
 
-// TestSkipStencilSeed_HonoursTheAnnotation drives skipStencilSeed against synthetic *cobra.Command values,
-// and against the real reed commands it lists and every creel command.
-// Those commands must carry the annotation, or the gate is worthless for them.
+// TestSkipStencilSeed_HonoursTheAnnotation requires the annotation on the real reed commands it lists
+// and on every creel command, or the gate is worthless for them.
 func TestSkipStencilSeed_HonoursTheAnnotation(t *testing.T) {
 	tiergate.Require(t, 0)
 	t.Parallel()

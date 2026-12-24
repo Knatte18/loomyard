@@ -1,5 +1,5 @@
-// testmain_test.go runs the package's tests under testmain.Main,
-// so their temp files live in the process run directory and go with it.
+// testmain_test.go holds the package's TestMain,
+// which keeps the tests' temp files in the process run directory, so they go with it.
 
 package parentdirective
 

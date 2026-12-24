@@ -192,4 +192,5 @@ func TestLandingMessage(t *testing.T) {
 	}
 }
 
+// ptr returns a pointer to a string holding s.
 func ptr(s string) *string { return &s }

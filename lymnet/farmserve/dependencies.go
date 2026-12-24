@@ -25,10 +25,7 @@ const stagedDependenciesName = "dependencies"
 // It copies them into the language's dependency cache at cache, each where the language places it.
 // A file the cache already holds is kept.
 // A file that marks its dependency whole to the language's tools is copied after every other file.
-// It acts through a handle on cache that cannot leave it.
-// The runs write the cache.
-// It therefore refuses a stream whose file lies below a path there that is no directory, a symlink included.
-// It refuses an entry that is no dependency file of the language, and a stream that does not end at size bytes.
+// No copy into the cache lands outside it, although the runs write the cache.
 func receiveDependencies(stream io.Reader, size int64, staging, cache string, name farmwire.Language) error {
 	lang, ok := languageOf(name)
 	if !ok {
@@ -95,7 +92,6 @@ func receiveDependencies(stream io.Reader, size int64, staging, cache string, na
 }
 
 // makeCacheDirs creates the directory dir, a slash path below root, and each of its missing parents.
-// It returns an error naming the path when a component exists and is no directory.
 func makeCacheDirs(root *os.Root, dir string) error {
 	built := ""
 	for _, component := range strings.Split(dir, "/") {
@@ -118,9 +114,8 @@ func makeCacheDirs(root *os.Root, dir string) error {
 // installFile copies the staged file at staged to name, a slash path below root.
 // Every user may read the copy.
 // Every user may also execute it when the staged file is executable by its owner.
-// The copy is made under a temporary name and renamed into place, so a run that reads name never sees a part of the file.
+// A run that reads name never sees a part of the file.
 // A file name already holds is kept.
-// A copy that fails leaves no file at name or under the temporary name.
 func installFile(root *os.Root, staged, name string) error {
 	if _, err := root.Lstat(name); err == nil {
 		return nil

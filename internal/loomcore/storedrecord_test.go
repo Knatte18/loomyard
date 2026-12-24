@@ -10,7 +10,6 @@ import (
 	"github.com/Knatte18/loomyard/internal/testkit/tiergate"
 )
 
-// TestStoredRecordStartRefusal covers every fact combination the first-start gate tells apart.
 func TestStoredRecordStartRefusal(t *testing.T) {
 	tiergate.Require(t, 0)
 	t.Parallel()

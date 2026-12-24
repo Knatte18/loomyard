@@ -73,7 +73,7 @@ const DriverProfile = "driver"
 var configTemplate string
 
 // ConfigTemplate returns the seed content of profiles.yaml.
-// It holds the starting profiles and defaults that a hub's first reconcile writes when the file is absent.
+// It holds the starting profiles and defaults written to a hub when the file is absent.
 func ConfigTemplate() string {
 	return configTemplate
 }
@@ -83,8 +83,7 @@ func ConfigTemplate() string {
 // Each profile, like the defaults entry, is one whole entry set from a JSON object.
 // A dotted key sets one value below an entry instead.
 // No entry is open to the local layer:
-// each template entry is classified cross-pair, since every pair naming it reads it,
-// and a hub-wide module refuses an unclassified one.
+// each template entry is cross-pair, since every pair naming it reads it.
 func ConfigSpec() configengine.Spec {
 	entries := templateEntries()
 	categories := make(map[string]configengine.Category, len(entries))
@@ -103,7 +102,6 @@ func ConfigSpec() configengine.Spec {
 }
 
 // templateEntries returns the embedded template's top-level entries, each profile and the defaults entry, decoded.
-// A template that does not parse is a build defect and panics.
 func templateEntries() map[string]any {
 	var entries map[string]any
 	if err := yaml.Unmarshal([]byte(ConfigTemplate()), &entries); err != nil {
@@ -129,7 +127,6 @@ func (p Profiles) Names() []string {
 }
 
 // Lookup returns the named profile.
-// An unknown name is an error naming the known profiles and the way forward.
 func (p Profiles) Lookup(name string) (Profile, error) {
 	profile, ok := p.ByName[name]
 	if !ok {
@@ -165,7 +162,6 @@ func heldFormerName[V any](entries map[string]V, recipe string) (string, bool) {
 
 // Block returns the named profile's settings for recipe, module name to keys, and whether the profile holds them.
 // An unknown name holds none.
-// A profile holding them only under the recipe's former name is an error naming the hand rename.
 func (p Profiles) Block(name, recipe string) (map[string]any, bool, error) {
 	profile := p.ByName[name]
 	if settings, held := profile[recipe]; held {
@@ -178,9 +174,6 @@ func (p Profiles) Block(name, recipe string) (map[string]any, bool, error) {
 }
 
 // Settings returns the named profile's settings for recipe, module name to keys.
-// An unknown name, or a profile holding no block for recipe, is an error naming the way forward.
-// When the profile holds the block under the recipe's former name, the way forward is the hand rename;
-// otherwise it names another profile or adds the block.
 func (p Profiles) Settings(name, recipe string) (map[string]any, error) {
 	profile, err := p.Lookup(name)
 	if err != nil {
@@ -197,8 +190,6 @@ func (p Profiles) Settings(name, recipe string) (map[string]any, error) {
 }
 
 // Default returns the profile name recipe takes when a task names none, empty when the hub names no default for it.
-// A default held only under recipe's former name is an error naming the hand rename.
-// Without the error the task would run on the hub's own config with no sign its default was missed.
 func (p Profiles) Default(recipe string) (string, error) {
 	if name, ok := p.Defaults[recipe]; ok {
 		return name, nil
@@ -212,7 +203,7 @@ func (p Profiles) Default(recipe string) (string, error) {
 // TaskProfile returns the profile name a task's run takes: named, when the task names one.
 // A discussed task that names none takes LightProfile when that profile holds a block for recipe.
 // Its Discussion already reviewed the design, so the extra review a heavier default buys is spent twice.
-// Any other task takes recipe's default, as Default returns it.
+// Any other task takes recipe's default, empty when the hub names no default for it.
 func (p Profiles) TaskProfile(named, recipe string, discussed bool) (string, error) {
 	if named != "" {
 		return named, nil
@@ -230,11 +221,11 @@ func (p Profiles) TaskProfile(named, recipe string, discussed bool) (string, err
 }
 
 // Load reads the hub's run profiles through the layer stack under dirs.
-// The merged layers are decoded as they stand, never filled from the template.
+// The merged layers are never filled from the template.
 // A profile removed from the file therefore stays removed;
 // with no layer file present the template's profiles are returned.
 // Each profile must be a mapping of recipe name to a mapping of module name to a mapping of keys,
-// and each default must name a profile holding a block for its recipe; an error names the entry and the file.
+// and each default must name a profile holding a block for its recipe.
 func Load(dirs configengine.Dirs) (Profiles, error) {
 	stack, err := configengine.StackLayers(dirs, ConfigSpec())
 	if err != nil {

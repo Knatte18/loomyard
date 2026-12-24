@@ -1,5 +1,4 @@
 // fixture_test.go holds the Python tree and expectations the derivation tests of every tier share.
-// It serves every tier's tests, since the package's one test binary holds them all.
 
 package pythonimpact
 
@@ -13,7 +12,7 @@ import (
 // treeDir is the tier directory the shared tree sits under.
 const treeDir = "app"
 
-// pyTree is a small Python project under treeDir, with a src-layout package, a flat-layout pair and a tests tree.
+// pyTree returns a small Python project under treeDir, with a src-layout package, a flat-layout pair and a tests tree.
 // It also holds tool output the derivation must ignore, and files outside the tier directory.
 func pyTree() map[string]string {
 	return map[string]string{
@@ -56,12 +55,12 @@ var conftestTests = []string{
 	"tests/test_area.py", "tests/test_circle.py", "tests/test_gone.py", "tests/test_square.py", "tests/test_strings.py", "tests/unit/plain_test.py",
 }
 
-// isMarkdown is the inert predicate of the tests: a Markdown file is inert.
+// isMarkdown reports whether rel is a Markdown file, which the tests treat as inert.
 func isMarkdown(rel string) bool {
 	return strings.HasSuffix(rel, ".md")
 }
 
-// pythonRow is the shipped python row, whose files and test-file facts the derivation reads.
+// pythonRow is the shipped python row.
 var pythonRow, _ = langtable.Shipped().Lookup("python")
 
 // deriveChanges derives the Scope of changed paths over the files of worktree, with Python's reader.

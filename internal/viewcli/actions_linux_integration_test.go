@@ -142,9 +142,6 @@ func postAction(t *testing.T, st hubview.State, target string, form url.Values) 
 	return response.StatusCode, html.UnescapeString(string(body))
 }
 
-// TestViewHalts_HeaderSwitchesAndInboxActionsAct seeds one hub with a halt the operator settles and one others do.
-// The header's switches run first, on a server of their own, and leave the hub's level and halts as they found them.
-// The inbox actions follow on a second server, and a failed header step ends the flow before them.
 func TestViewHalts_HeaderSwitchesAndInboxActionsAct(t *testing.T) {
 	tiergate.Require(t, 1)
 	t.Parallel()
@@ -156,6 +153,7 @@ func TestViewHalts_HeaderSwitchesAndInboxActionsAct(t *testing.T) {
 	mine := seedHaltedRun(t, hub, "mine", stopclass.ClassOperatorStep)
 	held := seedHaltedRun(t, hub, "held", stopclass.ClassRowDefect)
 
+	// The header's switches leave the hub's level and halts as they found them.
 	checkHeaderSwitches(t, hub)
 	if t.Failed() {
 		return
@@ -167,7 +165,7 @@ func TestViewHalts_HeaderSwitchesAndInboxActionsAct(t *testing.T) {
 // It also posts one the verb refuses and one the verb carries out.
 // hub's shortname is halts, its run of slug mine halts for the operator and its run of slug held for others.
 // mine and held are the names those runs show under.
-// It records two asks on the run of slug mine first, the second of which the last post answers.
+// It records two asks on the run of slug mine and answers the second.
 func checkInboxActions(t *testing.T, hub *hubforge.Hub, mine, held string) {
 	t.Helper()
 

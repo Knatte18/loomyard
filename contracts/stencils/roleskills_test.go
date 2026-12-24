@@ -1,7 +1,7 @@
 // roleskills_test.go pins PATTERN-stencil-ownership: no stencil asks an agent to load a skill.
-// A skill reaches a spawned session because the spawning module names it on the launch spec and lym delivers it.
+// A skill reaches a spawned session by being named on the launch spec and delivered by lym.
 // The scan reads each shipped stencil's agent-facing body, the orch role's included.
-// Naming a skill as a pointer, as the orch role does for `ly:board`, carries no load verb and is not a match.
+// Naming a skill as a pointer carries no load verb and is not a match.
 
 package stencils
 
@@ -63,9 +63,6 @@ func TestStencils_NoSkillLoadInstructions(t *testing.T) {
 	}
 }
 
-// TestSkillLoadViolations_SyntheticRows proves the scan fails on a stencil that breaks the rule.
-// It also proves the scan passes on one that does not.
-//
 //testtiming:keep proves the skill-load scan fires on a stencil that breaks the rule and stays quiet on a bare pointer, which the scan over the real stencils cannot show while those stencils comply
 func TestSkillLoadViolations_SyntheticRows(t *testing.T) {
 	tiergate.Require(t, 0)

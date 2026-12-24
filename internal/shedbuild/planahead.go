@@ -19,7 +19,7 @@ func (r Recipe) HoldsRow(name string) bool {
 // WritesDiscussion reports whether a run of the expanded recipe r writes a Discussion of its own:
 // r holds a row whose approve_seam is discussion that the run does not pass over.
 // discussed says the run's board entry is flagged discussed.
-// Such a run passes over every row inside a block gated by shedrecipe.BlockGateUndiscussed.
+// Such a run passes over every row inside a block gated undiscussed.
 func (r Recipe) WritesDiscussion(discussed bool) bool {
 	gates := map[string]string{}
 	for _, row := range r.Producers {
@@ -43,7 +43,7 @@ func (r Recipe) WritesDiscussion(discussed bool) bool {
 
 // PlannedRows returns the rows at which a run of the expanded recipe r has its approved plan behind it, in run order.
 // They are r's main line from the on_done of the row whose approve_seam is plan.
-// The walk follows on_done alone, so a review ring an on_stuck edge enters is never on it.
+// The main line follows on_done alone, so a review ring an on_stuck edge enters is never on it.
 // It returns nil when r holds no such row.
 func (r Recipe) PlannedRows() []string {
 	onDone := make(map[string]string, len(r.Producers))

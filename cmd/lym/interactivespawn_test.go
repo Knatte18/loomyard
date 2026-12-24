@@ -1,6 +1,6 @@
 // interactivespawn_test.go enforces `PATTERN-reed-panes`:
 // no production Go file spawns claude headless, with `-p` or `--print`.
-// It parses each file, so a comment naming the forbidden form never counts.
+// A comment naming the forbidden form never counts.
 
 package main
 
@@ -25,7 +25,7 @@ import (
 // and its reason names why the print flag there launches no agent.
 var allowedHeadlessSpawn = []scankit.Entry{}
 
-// claudeEngineDir is the engine directory that composes claude's pane-shell launch lines from flag fragments,
+// claudeEngineDir is the engine directory of claude's pane-shell launch lines, built from flag fragments,
 // so a print flag in any of its strings is a finding.
 const claudeEngineDir = "internal/shuttleengine/claudeengine/"
 
@@ -107,8 +107,8 @@ func headlessClaudeLine(tokens []string) bool {
 	return false
 }
 
-// headlessSpawnFailures walks the production Go files under opts.
-// It returns one failure line per headless claude spawn shape and the number of files scanned.
+// headlessSpawnFailures returns one failure line per headless claude spawn shape in the production Go files under opts,
+// and the number of files scanned.
 func headlessSpawnFailures(t *testing.T, opts scankit.Options, allow *scankit.Allowlist) (failures []string, scanned int) {
 	t.Helper()
 	scanned = scankit.Walk(t, opts, func(f *scankit.File) {
@@ -148,9 +148,6 @@ func headlessSpawnFailures(t *testing.T, opts scankit.Options, allow *scankit.Al
 	return failures, scanned
 }
 
-// TestInteractiveSpawn_NoHeadlessClaude fails on any production call or string that runs claude with `-p` or `--print`.
-// A file in allowedHeadlessSpawn is exempt.
-//
 //lym:guard
 //lym:only darn-guards finalize
 func TestInteractiveSpawn_NoHeadlessClaude(t *testing.T) {

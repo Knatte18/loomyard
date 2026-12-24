@@ -85,8 +85,8 @@ type producer struct {
 type producerBuild func(fx parityFixture, engine string) (shuttleengine.Spec, error)
 
 // producers returns one entry per function outside the seat tables that holds a launch-spec literal.
-// Each entry renders the producer's prompt through the producer's own render function on the fixture's seeded stencils.
-// It builds the spec with the literal's role, config role, skills, ForkSubagents and Requires.
+// Each entry's spec has the prompt of the producer's own render function on the fixture's seeded stencils,
+// and the literal's role, config role, skills, ForkSubagents and Requires.
 func producers(t *testing.T, fx parityFixture) []producer {
 	t.Helper()
 	builds := []struct {
@@ -151,6 +151,7 @@ func standInGateConfig() gateslot.Config {
 	}
 }
 
+// buildTackler returns the tackler's spec on engine, built from fx's stand-ins.
 func buildTackler(fx parityFixture, engine string) (shuttleengine.Spec, error) {
 	env := fx.env
 	prompt, err := sheddriver.RenderTacklerPrompt(env.StencilsDir, engine, sheddriver.TacklerPromptInput{
@@ -177,6 +178,7 @@ func buildTackler(fx parityFixture, engine string) (shuttleengine.Spec, error) {
 	}), nil
 }
 
+// buildSampler returns the sampler session's spec on engine, built from fx's stand-ins.
 func buildSampler(fx parityFixture, engine string) (shuttleengine.Spec, error) {
 	env := fx.env
 	skills, err := languageSkillsOf(env)
@@ -203,6 +205,7 @@ func buildSampler(fx parityFixture, engine string) (shuttleengine.Spec, error) {
 	}), nil
 }
 
+// buildOperatorAgent returns the operator agent session's spec on engine, built from fx's stand-ins.
 func buildOperatorAgent(fx parityFixture, engine string) (shuttleengine.Spec, error) {
 	env := fx.env
 	skills, err := languageSkillsOf(env)
@@ -221,6 +224,7 @@ func buildOperatorAgent(fx parityFixture, engine string) (shuttleengine.Spec, er
 	}, shuttleengine.ModelChoice{Engine: engine}, engine)
 }
 
+// buildPRReview returns the PR review session's spec on engine, built from fx's stand-ins.
 func buildPRReview(fx parityFixture, engine string) (shuttleengine.Spec, error) {
 	env := fx.env
 	skills, err := languageSkillsOf(env)
@@ -252,6 +256,7 @@ func buildPRReview(fx parityFixture, engine string) (shuttleengine.Spec, error) 
 	}), nil
 }
 
+// buildDriver returns the run driver's spec on engine, built from fx's stand-ins.
 func buildDriver(fx parityFixture, engine string) (shuttleengine.Spec, error) {
 	env := fx.env
 	prompt, err := loomcli.RenderDriverPrompt(env.StencilsDir, env.ParentName, "run", standInPath(env, "driver-report.md"), false, engine)
@@ -266,6 +271,7 @@ func buildDriver(fx parityFixture, engine string) (shuttleengine.Spec, error) {
 	}), nil
 }
 
+// buildBoardTidy returns the board tidy's spec on engine, built from fx's stand-ins.
 func buildBoardTidy(fx parityFixture, engine string) (shuttleengine.Spec, error) {
 	env := fx.env
 	prompt, err := dobbyengine.TidyPrompt(env.StencilsDir, engine, dobbyengine.TidyPromptInput{
@@ -282,6 +288,7 @@ func buildBoardTidy(fx parityFixture, engine string) (shuttleengine.Spec, error)
 	}), nil
 }
 
+// buildIntakeAgent returns the intake agent's spec on engine, built from fx's stand-ins.
 func buildIntakeAgent(fx parityFixture, engine string) (shuttleengine.Spec, error) {
 	env := fx.env
 	prompt, err := intakeagent.Prompt(env.StencilsDir, engine, intakeagent.PromptInput{
@@ -298,6 +305,7 @@ func buildIntakeAgent(fx parityFixture, engine string) (shuttleengine.Spec, erro
 	}), nil
 }
 
+// buildBeamDescribe returns the Beam describer's spec on engine, built from fx's stand-ins.
 func buildBeamDescribe(fx parityFixture, engine string) (shuttleengine.Spec, error) {
 	env := fx.env
 	prompt, err := dobbyengine.BeamDescribePrompt(env.StencilsDir, engine, dobbyengine.BeamDescribePromptInput{
@@ -320,6 +328,7 @@ func buildBeamDescribe(fx parityFixture, engine string) (shuttleengine.Spec, err
 	}), nil
 }
 
+// buildPiecer returns the piecer's spec on engine, built from fx's stand-ins.
 func buildPiecer(fx parityFixture, engine string) (shuttleengine.Spec, error) {
 	env := fx.env
 	prompt, err := dobbyengine.PiecerPrompt(env.StencilsDir, engine, dobbyengine.PiecerPromptInput{
@@ -341,6 +350,7 @@ func buildPiecer(fx parityFixture, engine string) (shuttleengine.Spec, error) {
 	}), nil
 }
 
+// buildAnswerer returns the answerer's spec on engine, built from fx's stand-ins.
 func buildAnswerer(fx parityFixture, engine string) (shuttleengine.Spec, error) {
 	env := fx.env
 	prompt, err := relayengine.AnswererPrompt(env.StencilsDir, engine, relayengine.AnswererPromptInput{
@@ -364,6 +374,7 @@ func buildAnswerer(fx parityFixture, engine string) (shuttleengine.Spec, error) 
 	}), nil
 }
 
+// buildTriageAgent returns the triage agent's spec on engine, built from fx's stand-ins.
 func buildTriageAgent(fx parityFixture, engine string) (shuttleengine.Spec, error) {
 	env := fx.env
 	prompt, err := triageagent.Prompt(env.StencilsDir, engine, triageagent.PromptInput{
@@ -382,6 +393,7 @@ func buildTriageAgent(fx parityFixture, engine string) (shuttleengine.Spec, erro
 	}), nil
 }
 
+// buildConflict returns the conflict resolver's spec on engine, built from fx's stand-ins.
 func buildConflict(fx parityFixture, engine string) (shuttleengine.Spec, error) {
 	env := fx.env
 	skills, err := languageSkillsOf(env)
@@ -400,6 +412,7 @@ func buildConflict(fx parityFixture, engine string) (shuttleengine.Spec, error) 
 	}), nil
 }
 
+// buildArbiter returns the arbiter's spec on engine, built from fx's stand-ins.
 func buildArbiter(fx parityFixture, engine string) (shuttleengine.Spec, error) {
 	env := fx.env
 	prompt, err := shedarbiter.Prompt(env.StencilsDir, engine, shedarbiter.PromptInput{
@@ -418,6 +431,8 @@ func buildArbiter(fx parityFixture, engine string) (shuttleengine.Spec, error) {
 	}), nil
 }
 
+// buildWeaverAttempt returns the weaver batch attempt's spec on engine, built from fx's stand-ins.
+// It creates the stand-in prompts directory.
 func buildWeaverAttempt(fx parityFixture, engine string) (shuttleengine.Spec, error) {
 	env := fx.env
 	skills, err := languageSkillsOf(env)
@@ -455,7 +470,7 @@ func buildWeaverAttempt(fx parityFixture, engine string) (shuttleengine.Spec, er
 }
 
 // standInBouncer returns a bouncer whose seed and judge prompts render from the fixture's stand-ins.
-// It runs no shuttle, so its seam is a nil runner that no render reaches.
+// Its shuttle runner is nil, so use it only to render prompts.
 func standInBouncer(env SeatEnv) (*shedadapters.Bouncer, error) {
 	runDir := standInPath(env, "bouncer-run")
 	if err := os.MkdirAll(runDir, 0o755); err != nil {
@@ -478,6 +493,8 @@ func standInBouncer(env SeatEnv) (*shedadapters.Bouncer, error) {
 	})
 }
 
+// buildBouncerSeed returns the bouncer seed's spec on engine, built from fx's stand-ins.
+// It creates the stand-in bouncer run directory.
 func buildBouncerSeed(fx parityFixture, engine string) (shuttleengine.Spec, error) {
 	env := fx.env
 	bouncer, err := standInBouncer(env)
@@ -494,6 +511,8 @@ func buildBouncerSeed(fx parityFixture, engine string) (shuttleengine.Spec, erro
 	}), nil
 }
 
+// buildBouncerJudge returns the bouncer judge's spec on engine, built from fx's stand-ins.
+// It creates the stand-in bouncer run directory.
 func buildBouncerJudge(fx parityFixture, engine string) (shuttleengine.Spec, error) {
 	bouncer, err := standInBouncer(fx.env)
 	if err != nil {
@@ -509,6 +528,8 @@ func buildBouncerJudge(fx parityFixture, engine string) (shuttleengine.Spec, err
 	}), nil
 }
 
+// buildBouncerVerify returns the bouncer verifier's spec on engine, built from fx's stand-ins.
+// It creates the stand-in bouncer run directory.
 func buildBouncerVerify(fx parityFixture, engine string) (shuttleengine.Spec, error) {
 	bouncer, err := standInBouncer(fx.env)
 	if err != nil {
@@ -525,6 +546,7 @@ func buildBouncerVerify(fx parityFixture, engine string) (shuttleengine.Spec, er
 	}), nil
 }
 
+// buildGateFixer returns the gate fixer's spec on engine, built from fx's stand-ins.
 func buildGateFixer(fx parityFixture, engine string) (shuttleengine.Spec, error) {
 	env := fx.env
 	skills, err := languageSkillsOf(env)
@@ -557,6 +579,7 @@ func buildGateFixer(fx parityFixture, engine string) (shuttleengine.Spec, error)
 	}), nil
 }
 
+// buildReflection returns the friction reflection's spec on engine, built from fx's stand-ins.
 func buildReflection(fx parityFixture, engine string) (shuttleengine.Spec, error) {
 	env := fx.env
 	prompt, err := frictionengine.ReflectionPrompt(env.StencilsDir, engine, frictionengine.PromptInput{
@@ -575,9 +598,7 @@ func buildReflection(fx parityFixture, engine string) (shuttleengine.Spec, error
 }
 
 // TestProducers_CodexManifestHoldsClaudes prepares every launch-spec producer outside the seat tables on both engines.
-// It fails for each producer that cannot render on its stand-ins.
-// It fails for each compared item of Claude's manifest that Codex's lacks.
-// It covers a producer Codex cannot start too, since Prepare refuses no requirement.
+// It covers a producer Codex cannot start too.
 // It sets CLAUDE_CONFIG_DIR and HOME and installs the process passage reader, so it does not run in parallel.
 //
 //lym:guard
@@ -636,8 +657,8 @@ func TestProducers_CodexManifestHoldsClaudes(t *testing.T) {
 // A glyph is `<dir>#<Function>`, or `<dir>#<Receiver>.<Method>` for a method.
 // A literal in a function literal takes its enclosing named function's glyph.
 // A Spec literal that sets no Prompt, an empty seatengine.Table and a seatengine.Seat that sets no Stencil are skipped.
-// So are the files of skippedPlaces.
-// The scan is syntactic: it sees a literal of the package-qualified type, not a value filled field by field.
+// So are the files of the skipped places.
+// It reports a literal of the package-qualified type, not a value filled field by field.
 func unlistedLiterals(t *testing.T, base string, listed map[string]bool) ([]string, int) {
 	t.Helper()
 	var unlisted []string
@@ -762,7 +783,6 @@ func realModuleListed(t *testing.T) map[string]bool {
 
 // TestLaunchSpecLiterals_AreListed pins that the parity tests list the function of each production literal of a kind:
 // a launch-spec that sets a prompt, a non-empty seat table, and a seat that sets a stencil.
-// Its rows run the scan over temp-dir sources, and the RealModule row runs it over the module.
 //
 //lym:guard
 func TestLaunchSpecLiterals_AreListed(t *testing.T) {

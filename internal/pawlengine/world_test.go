@@ -1,4 +1,5 @@
-// world_test.go holds the fake beam every pawlengine test drives: told seams that log their calls in order, a fixed clock and a sleep that records its waits.
+// world_test.go holds a fake beam:
+// told seams that log their calls in order, a fixed clock and a sleep that records its waits.
 
 package pawlengine_test
 
@@ -40,24 +41,28 @@ type world struct {
 
 	blockers []string
 
-	// ready is whether the ready record names the beam; readyFail returns the error the call-th read fails with, or nil.
+	// ready is whether the ready record names the beam;
+	// readyFail returns the error the call-th read fails with, or nil.
 	ready      bool
 	readyFail  func(call int) error
 	readyCalls int
-	// stamps are the times of the wakes the row stamped; stampErr fails each stamp.
+	// stamps are the times of the wakes the row stamped;
+	// stampErr fails each stamp.
 	stamps   []time.Time
 	stampErr error
 
 	recheckErr, stopErr, startErr, notifyErr error
 	markErr, pushErr, workspaceErr           error
 
-	// handOffLine and handOffFound are what the HandOff seam answers; handOffErr is the error it fails with.
+	// handOffLine and handOffFound are what the HandOff seam answers;
+	// handOffErr is the error it fails with.
 	handOffLine  string
 	handOffFound bool
 	handOffErr   error
 	// notifyUnposted makes Notify report a post that reached no orch.
 	notifyUnposted bool
-	// holdsCommits and workRemains are what the drain seams answer; the error fields fail them.
+	// holdsCommits and workRemains are what the drain seams answer;
+	// the error fields fail them.
 	holdsCommits, workRemains bool
 	holdsErr, remainsErr      error
 
@@ -92,6 +97,7 @@ func newWorld(t *testing.T) *world {
 	}
 }
 
+// record adds event to the events recorded so far.
 func (w *world) record(event string) {
 	w.mu.Lock()
 	defer w.mu.Unlock()
@@ -240,7 +246,8 @@ func watchOf(ch chan struct{}) <-chan struct{} {
 	return ch
 }
 
-// sleep records the wait, runs the scenario's hook and returns at once, bar a first sleep that blocks until its context ends.
+// sleep records the wait, runs the scenario's hook and returns at once,
+// bar a first sleep that blocks until its context ends.
 func (w *world) sleep(ctx context.Context, d time.Duration) error {
 	w.mu.Lock()
 	w.sleeps = append(w.sleeps, d)

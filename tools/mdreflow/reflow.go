@@ -4,8 +4,6 @@
 // It changes line breaks only and never rewords, reorders, or drops content.
 //
 // Fenced blocks close only on a fence of the same character and at least the same run length.
-// Go's regexp (RE2) has no lookaround or backreferences.
-// So maskCodeSpans scans backtick runs by hand instead of matching one pattern.
 package main
 
 import (
@@ -87,6 +85,7 @@ var verbAux = toSet([]string{
 
 var openMarkup = map[byte]bool{'*': true, '_': true, '`': true, '"': true, '\'': true, '[': true}
 
+// toSet returns the set of the strings in words.
 func toSet(words []string) map[string]bool {
 	m := make(map[string]bool, len(words))
 	for _, w := range words {
@@ -95,14 +94,15 @@ func toSet(words []string) map[string]bool {
 	return m
 }
 
+// isAlpha reports whether c is an ASCII letter.
 func isAlpha(c byte) bool {
 	return (c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z')
 }
 
 // maskCodeSpans replaces every CommonMark code span with a placeholder token and appends the span text to *spans.
 // A span is a backtick run, its content, and the first later backtick run of the same length.
-// Without lookaround, the opener's length is tried from the full run down to 1,
-// and a backtick that opens no span is copied through unchanged.
+// A run with no such closer may still open a span with fewer of its backticks,
+// and a backtick that opens no span stays unchanged.
 func maskCodeSpans(text string, spans *[]string) string {
 	var b strings.Builder
 	n := len(text)
@@ -152,6 +152,7 @@ func maskCodeSpans(text string, spans *[]string) string {
 	return b.String()
 }
 
+// maskRegex replaces every match of re in text with a placeholder token and appends the matched text to *spans.
 func maskRegex(text string, re *regexp.Regexp, spans *[]string) string {
 	return re.ReplaceAllStringFunc(text, func(match string) string {
 		*spans = append(*spans, match)
@@ -160,6 +161,8 @@ func maskRegex(text string, re *regexp.Regexp, spans *[]string) string {
 	})
 }
 
+// maskText replaces every code span, autolink, link and bare URL in text with a placeholder token,
+// and returns the result and the replaced texts.
 func maskText(text string) (string, []string) {
 	var spans []string
 	text = maskCodeSpans(text, &spans)
@@ -170,10 +173,8 @@ func maskText(text string) (string, []string) {
 	return text, spans
 }
 
-// unmaskText resolves placeholder tokens back to their original spans.
-// Masking is layered: code spans are masked before links and URLs.
-// A link whose text holds a code span therefore captures a span that still contains a placeholder token.
-// Each pass replaces only the placeholders in its input, so the loop repeats until none remain.
+// unmaskText returns text with its placeholder tokens replaced by their original spans,
+// including a token nested inside another span, such as that of a code span in a link's text.
 func unmaskText(text string, spans []string) string {
 	for maskRefRE.MatchString(text) {
 		text = maskRefRE.ReplaceAllStringFunc(text, func(m string) string {
@@ -185,6 +186,7 @@ func unmaskText(text string, spans []string) string {
 	return text
 }
 
+// precedingWord returns the run of ASCII letters and periods in s that ends just before byte offset pos.
 func precedingWord(s string, pos int) string {
 	j := pos
 	for j > 0 && (isAlpha(s[j-1]) || s[j-1] == '.') {
@@ -193,6 +195,8 @@ func precedingWord(s string, pos int) string {
 	return s[j:pos]
 }
 
+// nextSentenceStartOK reports whether an ASCII capital letter starts the text at byte offset pos in s,
+// after any opening markup.
 func nextSentenceStartOK(s string, pos int) bool {
 	j := pos
 	n := len(s)
@@ -207,7 +211,7 @@ func nextSentenceStartOK(s string, pos int) bool {
 }
 
 // runeWindow returns the substring of s that starts at byte offset pos and spans up to runeCount runes.
-// It never splits a multi-byte rune at the window edge; a fixed byte-length slice can cut an em dash in half.
+// It never splits a multi-byte rune, such as an em dash, at the window edge.
 func runeWindow(s string, pos int, runeCount int) string {
 	if pos >= len(s) {
 		return ""
@@ -223,6 +227,8 @@ func runeWindow(s string, pos int, runeCount int) string {
 	return tail[:end]
 }
 
+// hasVerbBeforePreposition reports whether a likely verb comes shortly after byte offset pos in s,
+// with no preposition before it.
 func hasVerbBeforePreposition(s string, pos int) bool {
 	words := wordRE.FindAllString(runeWindow(s, pos, 60), -1)
 	if len(words) > 6 {
@@ -240,6 +246,7 @@ func hasVerbBeforePreposition(s string, pos int) bool {
 	return false
 }
 
+// namedGroups returns the text of each named group of re in the submatch m, keyed by group name.
 func namedGroups(re *regexp.Regexp, m []string) map[string]string {
 	result := make(map[string]string, len(m))
 	for i, name := range re.SubexpNames() {
@@ -320,6 +327,8 @@ func findCuts(s string) [][2]int {
 	return cuts
 }
 
+// splitSemantic returns content, a paragraph joined into one line,
+// split at its sentence and clause boundaries into at least one string.
 func splitSemantic(content string) []string {
 	masked, spans := maskText(content)
 	cuts := findCuts(masked)
@@ -350,6 +359,9 @@ func splitSemantic(content string) []string {
 	return result
 }
 
+// flushParagraph appends the reflowed lines of the paragraph in *buf to *out and empties *buf.
+// The first line keeps its indentation and list marker,
+// and each following line is indented by as many spaces as that prefix is long.
 func flushParagraph(buf *[]string, out *[]string) {
 	b := *buf
 	if len(b) == 0 {
@@ -393,6 +405,8 @@ func flushParagraph(buf *[]string, out *[]string) {
 	*buf = nil
 }
 
+// classifySpecial returns the kind of a line that stays as written, such as "heading" or "table",
+// or "" for any other line.
 func classifySpecial(line string) string {
 	if strings.TrimSpace(line) == "" {
 		return "blank"
@@ -418,6 +432,7 @@ func classifySpecial(line string) string {
 	return ""
 }
 
+// isTableLine reports whether line is a table line: one that holds a `|`.
 func isTableLine(line string) bool {
 	stripped := strings.TrimSpace(line)
 	if stripped == "" {
@@ -433,6 +448,7 @@ func isTableLine(line string) bool {
 	return strings.Contains(stripped, "|")
 }
 
+// fenceOpenMatch returns the character and length of the fence that line opens, with ok reporting whether it opens one.
 func fenceOpenMatch(line string) (char byte, count int, ok bool) {
 	m := fenceOpenRE.FindStringSubmatch(line)
 	if m == nil {
@@ -442,6 +458,8 @@ func fenceOpenMatch(line string) (char byte, count int, ok bool) {
 	return run[0], len(run), true
 }
 
+// fenceCloseMatch reports whether line closes a fenced block opened by a run of count char,
+// where char is a backtick or a tilde.
 func fenceCloseMatch(line string, char byte, count int) bool {
 	var re *regexp.Regexp
 	if char == '`' {
@@ -531,8 +549,7 @@ func reflowText(text string) string {
 }
 
 // collapsed replaces every whitespace run with a single space and trims both ends.
-// The safety check compares the reflowed text with the original in this form:
-// a mismatch means the reflow changed content, not only line breaks.
+// Reflowed text that differs from its original in this form has changed content, not only line breaks.
 func collapsed(text string) string {
 	return strings.TrimSpace(whitespaceRunRE.ReplaceAllString(text, " "))
 }

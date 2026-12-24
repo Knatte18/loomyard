@@ -1,4 +1,6 @@
-// landing.go holds a beam's landing record, the tracked record of what the beam's orch has done toward landing it: when it last wrote the description and which pull request it opened.
+// landing.go holds a beam's landing record,
+// the tracked record of what the beam's orch has done toward landing it:
+// when it last wrote the description and which pull request it opened.
 
 package pawlengine
 
@@ -33,7 +35,7 @@ type LandingPullRequest struct {
 	PushedHead string `json:"pushed_head"`
 }
 
-// errNoPullRequestToDrop aborts DropLandingPullRequest's update, so a record with nothing to drop is not rewritten.
+// errNoPullRequestToDrop aborts an update that has no pull request to drop, so the record is not rewritten.
 var errNoPullRequestToDrop = errors.New("no pull request to drop")
 
 // ReadLanding reads the landing record at path under the lock at lockPath.
@@ -55,8 +57,10 @@ func ReadLanding(path, lockPath, slug string) (LandingRecord, bool, error) {
 	return record, true, nil
 }
 
-// UpdateLanding applies mutate to the landing record of the beam slug at path, under one hold of the lock at lockPath, and writes the result.
-// An absent record, and one naming another slug, start from a record naming slug alone, so a record inherited from another beam is replaced and never removed.
+// UpdateLanding applies mutate to the landing record of the beam slug at path,
+// under one hold of the lock at lockPath, and writes the result.
+// An absent record, and one naming another slug, start from a record naming slug alone,
+// so a record inherited from another beam is replaced and never removed.
 // An error from mutate is returned and nothing is written.
 func UpdateLanding(path, lockPath, slug string, mutate func(rec *LandingRecord) error) error {
 	err := state.UpdateJSON(path, lockPath, func(cur LandingRecord, found bool) (LandingRecord, error) {
@@ -74,7 +78,8 @@ func UpdateLanding(path, lockPath, slug string, mutate func(rec *LandingRecord) 
 	return nil
 }
 
-// DropLandingPullRequest clears the pull request of the landing record of the beam slug at path and reports whether it cleared one.
+// DropLandingPullRequest clears the pull request of the landing record of the beam slug at path.
+// It reports whether it cleared one.
 // An absent record, one naming another slug and one recording no pull request are left as they are.
 func DropLandingPullRequest(path, lockPath, slug string) (bool, error) {
 	if _, err := os.Stat(path); os.IsNotExist(err) {

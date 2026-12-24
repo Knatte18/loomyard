@@ -55,8 +55,6 @@ func TestStorePlanBaseline_ContentAddressed(t *testing.T) {
 	}
 }
 
-// TestStorePlanBaseline_RefusesBytesNotMatchingTheirHash proves a file edited after its hash was computed is refused.
-// Nothing is stored under that hash.
 func TestStorePlanBaseline_RefusesBytesNotMatchingTheirHash(t *testing.T) {
 	tiergate.Require(t, 0)
 	t.Parallel()

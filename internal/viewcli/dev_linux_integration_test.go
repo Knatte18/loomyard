@@ -24,8 +24,6 @@ import (
 	"github.com/Knatte18/loomyard/internal/testkit/tiergate"
 )
 
-// TestViewOpen_SwitchesBetweenDevAndPlainServers opens in dev mode and then without it.
-// It then posts to the second server from the dev server's origin, as a tab left in dev mode would.
 func TestViewOpen_SwitchesBetweenDevAndPlainServers(t *testing.T) {
 	tiergate.Require(t, 1)
 	t.Parallel()
@@ -82,6 +80,7 @@ func TestViewOpen_SwitchesBetweenDevAndPlainServers(t *testing.T) {
 		t.Errorf("state after open = %+v; want no dev directory and a port other than the dev port %d", plain, dev.DevPort)
 	}
 
+	// A tab left in dev mode would post to the second server from the dev server's origin.
 	form := url.Values{hubview.HubsPathField: {hub.Path}}.Encode()
 	request, err := http.NewRequest(http.MethodPost, hubview.Origin(plain.Port)+hubview.HubsRoute, strings.NewReader(form))
 	if err != nil {

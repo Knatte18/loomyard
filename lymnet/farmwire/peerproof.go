@@ -42,7 +42,8 @@ type PeerKey struct {
 
 // PeerProof is one side's signature over the connection.
 type PeerProof struct {
-	// PublicKey is the key the answering side signs with; the dialling side names none, having sent its own already.
+	// PublicKey is the key the answering side signs with;
+	// the dialling side names none, having sent its own already.
 	PublicKey ed25519.PublicKey `json:"public_key,omitempty"`
 	Signature []byte            `json:"signature"`
 }
@@ -73,7 +74,8 @@ type PeerHandshake struct {
 
 // DialPeer sends own as the dialling side of conn and reads the answering side's hello.
 // It draws this end's share from random and sets it in the hello it sends.
-// With own.Asking set the handshake ends here, and the result serves only to read Theirs.
+// With own.Asking set the handshake ends here,
+// and the result serves only to read Theirs.
 // On any failure it closes conn.
 // It returns ctx's error when ctx ends, and an error wrapping os.ErrDeadlineExceeded for a silent peer.
 func DialPeer(ctx context.Context, conn net.Conn, own PeerHello, random io.Reader, timing Timing) (*PeerHandshake, error) {
@@ -102,7 +104,8 @@ func DialPeer(ctx context.Context, conn net.Conn, own PeerHello, random io.Reade
 
 // AcceptPeer reads the dialling side's hello from conn and sends the hello answer returns for it.
 // It draws this end's share from random and sets it in that hello.
-// When the dialling side's hello is Asking the handshake ends here, and the result serves only to read Theirs.
+// When the dialling side's hello is Asking the handshake ends here,
+// and the result serves only to read Theirs.
 // On any failure, an error of answer included, it closes conn.
 // It returns ctx's error when ctx ends, and an error wrapping os.ErrDeadlineExceeded for a silent peer.
 func AcceptPeer(ctx context.Context, conn net.Conn, answer func(theirs PeerHello) (PeerHello, error), random io.Reader, timing Timing) (*PeerHandshake, error) {
@@ -137,7 +140,8 @@ func AcceptPeer(ctx context.Context, conn net.Conn, answer func(theirs PeerHello
 // Prove exchanges the two proofs and returns the encrypted connection and the key the other end proved.
 // It calls identify once with the public key the other end claims, for the private key this end signs with.
 // Each read and write is bounded by Timing.Silence.
-// On any failure it closes the connection, and it returns ErrProof for a proof that does not verify.
+// On any failure it closes the connection,
+// and it returns ErrProof for a proof that does not verify.
 // The returned connection sends heartbeats until it is closed.
 func (h *PeerHandshake) Prove(identify func(claimed ed25519.PublicKey) (ed25519.PrivateKey, error)) (*Conn, ed25519.PublicKey, error) {
 	prove := h.proveAnswering
@@ -225,7 +229,8 @@ func checkPeerKey(key ed25519.PublicKey) error {
 }
 
 // signedText returns the text the end on side signs: the label, side, and both ends' names, shares and keys.
-// Each part is preceded by its length, and the dialling end's value comes before the answering end's.
+// Each part is preceded by its length,
+// and the dialling end's value comes before the answering end's.
 func (h *PeerHandshake) signedText(side string, diallingKey, answeringKey ed25519.PublicKey) []byte {
 	dialling, answering := h.Theirs, h.own
 	if h.dialling {

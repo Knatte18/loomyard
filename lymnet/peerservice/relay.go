@@ -1,5 +1,6 @@
 // relay.go connects two machines through a third.
-// The one in the middle introduces them and passes their bytes on, and each end opens and answers such connections.
+// The one in the middle introduces them and passes their bytes on,
+// and each end opens and answers such connections.
 
 package peerservice
 
@@ -72,7 +73,7 @@ func (l *heldLink) keyToward(machine string) string {
 	return l.keys[machine]
 }
 
-// wakeIntroductions has the writer of every open link send the introductions and keys that changed.
+// wakeIntroductions has every open link send the introductions and keys that changed.
 func (d *Discovery) wakeIntroductions() {
 	d.linkMu.Lock()
 	defer d.linkMu.Unlock()
@@ -154,7 +155,8 @@ func (d *Discovery) keysFor(record peerengine.Record, open *heldLink) []farmwire
 }
 
 // introductionBar returns the cause for which this machine refuses the machine a relay introduced, empty for none.
-// An introduction never replaces a recorded key or name, and a block holds whichever relay introduces the machine.
+// An introduction never replaces a recorded key or name,
+// and a block holds whichever relay introduces the machine.
 func introductionBar(record peerengine.Record, machine farmwire.PeerIntroduction) string {
 	if slices.ContainsFunc(record.Blocked, func(blocked peerengine.BlockedPeer) bool {
 		return blocked.Name == machine.Machine || machine.PublicKey != "" && blocked.PublicKey == machine.PublicKey
@@ -169,7 +171,8 @@ func introductionBar(record peerengine.Record, machine farmwire.PeerIntroduction
 	return ""
 }
 
-// readIntroductions decodes body, a frame of introductions or keys on open; an error ends the link.
+// readIntroductions decodes body, a frame of introductions or keys on open;
+// an error ends the link.
 func (d *Discovery) readIntroductions(open *heldLink, body []byte) ([]farmwire.PeerIntroduction, error) {
 	if open.relay != "" {
 		return nil, errors.New("a peer reached through a relay introduces a machine")
@@ -308,7 +311,7 @@ func (d *Discovery) machinesTried() map[string]bool {
 	return machines
 }
 
-// tryRelayed tries once to link with machine through relay, paces the next try and wakes the keeper.
+// tryRelayed tries once to link with machine through relay and paces the next try.
 func (l *loop) tryRelayed(relay *heldLink, machine farmwire.PeerIntroduction, try *farmTry) {
 	d := l.discovery
 	warning := "relayed " + relay.peer + " " + machine.Machine
@@ -341,7 +344,7 @@ func (d *Discovery) dialRelay(ctx context.Context, relay *heldLink, machine stri
 }
 
 // openLeg opens the connection to the peer of open that carries what names says.
-// A side that holds no login to the peer asks it over the link to open the connection.
+// A side that holds no login to the peer gets the connection too.
 func (d *Discovery) openLeg(ctx context.Context, open *heldLink, names farmwire.PeerRelay) (*relayLeg, error) {
 	peer, err := d.peerOf(open)
 	if err != nil {
@@ -429,7 +432,6 @@ func (d *Discovery) deliverLeg(request string, leg *relayLeg) {
 }
 
 // answerRelay takes the connection link, which the proven peer opened by way as what names says.
-// It answers with a refusal, and closes link, when this machine takes no such connection.
 // ctx bounds the connection's life.
 func (d *Discovery) answerRelay(
 	ctx context.Context, link *farmwire.Conn, peer provedPeer, remote netip.Addr, names farmwire.PeerRelay, way connectionRoute,
@@ -501,7 +503,8 @@ func (d *Discovery) takeLeg(leg *relayLeg, names farmwire.PeerRelay) error {
 	return err
 }
 
-// takeRelayRequest opens to the peer of open the connection the peer asks for; an error ends the link.
+// takeRelayRequest opens to the peer of open the connection the peer asks for;
+// an error ends the link.
 func (d *Discovery) takeRelayRequest(ctx context.Context, open *heldLink, body []byte) error {
 	if open.relay != "" {
 		return errors.New("a peer reached through a relay asks for a relayed connection")
@@ -573,8 +576,8 @@ func (d *Discovery) warnRefusedRelay(from, machine string, err error) {
 	d.warnOnce(refusedRelayKey(from), "peerservice: a relayed connection does not open", fmt.Errorf("to %q: %w", machine, err))
 }
 
-// takeRelayed counts one more relayed connection of the peer called from.
-// It reports false, and counts nothing, when that peer holds the most it may.
+// takeRelayed reports whether the peer called from may hold one more relayed connection,
+// and counts it when it may.
 func (d *Discovery) takeRelayed(from string) bool {
 	d.relayMu.Lock()
 	defer d.relayMu.Unlock()
@@ -599,7 +602,6 @@ func (d *Discovery) giveRelayed(from string) {
 }
 
 // introducedBy returns what the peer called relay last said of machine.
-// An error says why this machine takes no connection of it.
 func (d *Discovery) introducedBy(record peerengine.Record, relay, machine string) (farmwire.PeerIntroduction, error) {
 	if open := d.openLink(relay); open != nil {
 		for _, introduced := range open.introductions() {
@@ -698,7 +700,8 @@ func (d *Discovery) passOn(from, to *relayLeg) error {
 }
 
 // endOf returns this machine's end of the relayed connection that leg carries.
-// Closing it ends leg, and a leg that ends closes it.
+// Closing it ends leg,
+// and a leg that ends closes it.
 func (d *Discovery) endOf(ctx context.Context, leg *relayLeg) net.Conn {
 	near, far := net.Pipe()
 	d.linkWork.Go(func() {
@@ -737,7 +740,8 @@ func (d *Discovery) endLegsNotHeld(record peerengine.Record) {
 	})
 }
 
-// endLegsWhere closes each leg that ends holds for; what the leg carries then ends by itself.
+// endLegsWhere closes each leg that ends holds for;
+// what the leg carries then ends by itself.
 func (d *Discovery) endLegsWhere(ends func(*relayLeg) bool) {
 	d.relayMu.Lock()
 	defer d.relayMu.Unlock()

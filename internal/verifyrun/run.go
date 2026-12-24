@@ -1,14 +1,12 @@
 // Package verifyrun runs one shell command in-process and reports its exit code.
 //
 // It is the one shell runner for a command lym runs from a plan or the hub's config.
-// Plan-verify, through internal/verifytree, is one of them.
 // So shell selection lives in one place.
 // The quoting of one literal argument for that shell, QuoteArg, sits beside the shell choice so the two cannot differ.
 // It cannot live in internal/shell: that package is stdlib-only under the Shell Mechanics Seam,
 // and this one logs through internal/logger.
 // RunTied runs a command like Run for a caller that records the shell's process group.
 // That caller wants the shell to die with the calling process.
-// It imports only the standard library, internal/logger and internal/proc.
 package verifyrun
 
 import (
@@ -33,17 +31,15 @@ const waitDelay = 10 * time.Second
 
 // Run runs command through the platform shell (sh -c, or cmd /C on Windows) with dir as its working directory.
 // Stdout and stderr both go to out.
-// An out equal to io.Discard is left as nil, so the child writes to the null device directly.
-// That leaves no copy pipe a lingering child could hold open.
+// With out equal to io.Discard, no lingering child can hold an output pipe open.
 //
 // A nil env runs the shell with the parent's environment; a non-nil env is the shell's whole environment.
 //
 // A zero exit returns (0, nil), and a non-zero exit returns (exitCode, nil).
 // A cancelled ctx returns (-1, err) with err wrapping ctx.Err().
-// On Unix the cancel sends SIGTERM to the shell's whole process group, then SIGKILL to it after the wait delay.
+// On Unix the cancel sends SIGTERM to the shell's whole process group, then SIGKILL to it after a delay.
 // Run returns only after the group is gone or that SIGKILL is sent.
 // Elsewhere the cancel kills the shell alone.
-// A shell that could not start returns (-1, err) naming the command.
 func Run(ctx context.Context, command, dir string, env []string, out io.Writer) (int, error) {
 	return run(ctx, command, dir, env, out, waitDelay)
 }
@@ -62,7 +58,6 @@ func RunTied(ctx context.Context, command, dir string, env []string, out io.Writ
 var ErrPercentUnderCmd = errors.New("verifyrun: cmd expands % inside quotes; a value holding % cannot be passed as one literal argument")
 
 // ShellFor returns the shell and its command flag for goos: sh -c everywhere but Windows, which gets cmd /C.
-// A caller that spawns a command itself starts the same shell this way.
 func ShellFor(goos string) (name, flag string) {
 	if goos == "windows" {
 		return "cmd", "/C"
@@ -85,18 +80,18 @@ func QuoteArg(goos, value string) (string, error) {
 	return "'" + strings.ReplaceAll(value, "'", `'\''`) + "'", nil
 }
 
-// run runs command through the platform shell with delay as the wait delay,
-// so a test can shorten the wait for a lingering pipe holder.
+// run runs command through the platform shell with delay as the wait delay.
 func run(ctx context.Context, command, dir string, env []string, out io.Writer, delay time.Duration) (int, error) {
 	return runTied(ctx, command, dir, env, out, delay, nil)
 }
 
-// startAndWaitTied starts cmd and waits for it on one goroutine locked to its OS thread.
-// The parent-death signal follows the thread that started the child.
+// startAndWaitTied starts cmd and waits for it.
 // started is called with the child's record once it runs, before the wait.
 func startAndWaitTied(cmd *exec.Cmd, started func(proc.TreeRecord)) error {
 	result := make(chan error, 1)
 	go func() {
+		// The parent-death signal follows the thread that started the child,
+		// so one goroutine locked to its OS thread both starts the child and waits for it.
 		runtime.LockOSThread()
 		defer runtime.UnlockOSThread()
 		if err := cmd.Start(); err != nil {

@@ -1,7 +1,6 @@
-// mailbox.go holds the relay's tick.
-// The tick takes over an older build's relay files once.
-// It reads the relay's creel mailbox and settles forwards creel gave up on.
-// It then marks what it holds as tended and records that the tick's mailbox read succeeded.
+// mailbox.go holds the relay's tick, which takes over an older build's relay files once,
+// reads the relay's creel mailbox, settles forwards creel gave up on, marks what it holds as tended
+// and records that the tick's mailbox read succeeded.
 
 package relayengine
 
@@ -19,9 +18,9 @@ import (
 )
 
 // Tick runs one tick of the relay at now.
-// It first takes over the relay files an older build's autonomy module left, once.
+// It takes over the relay files an older build's autonomy module left, once.
 // It reads its mailbox, and the old module's mailbox while the takeover leaves something there to read.
-// It settles the forwards creel gave up on and the answerers in flight.
+// It settles the forwards given up on and the answerers in flight.
 // It ends the agents' waits past their bound, mailing the orch each held-turn notice still batched.
 // It marks what the relay holds.
 // It sends the orch each escalated round the takeover left owed to it.
@@ -29,7 +28,7 @@ import (
 // It closes the user note of each operator step an agent asked for once the agent's run has moved on.
 // It removes the forward files and answerer directories the relay no longer needs.
 // It writes the tick record only once the read of its own mailbox succeeded.
-// Each step's failure is logged once per episode and the later steps still run.
+// A failure in one part of this work is logged once per episode and does not stop the rest.
 // Tick returns the failures joined.
 func (m *Relay) Tick(ctx context.Context, now time.Time) error {
 	m.mu.Lock()
@@ -93,9 +92,9 @@ func (m *Relay) readTakenOverMailbox(ctx context.Context, now time.Time) error {
 	return m.updateRecord(func(record *relayRecord) { record.ReadTakenOver = false })
 }
 
-// readMailbox hands the unread mail read at now to handleMessage in id order.
+// readMailbox handles the unread mail read at now in id order.
 // It reads the relay's own mailbox, or the old module's for takenOver.
-// A message whose handling fails either is dropped and the read goes on, or ends the read, as dropFailedMessage decides.
+// A message whose handling fails either is dropped and the read goes on, or ends the read.
 // An ended read stays unread for the next tick.
 // A message the record's dropped list holds, dropped by an earlier read that was not acknowledged, is skipped.
 // A read that gets past every message clears the record's count of failed reads before it is acknowledged.
@@ -156,7 +155,7 @@ func (m *Relay) clearFailedReads(failedReads int, takenOver bool) error {
 }
 
 // dropFailedMessage settles a message whose handling failed with handleErr on the attempt'th consecutive failed read.
-// Before the last read maxMessageAttempts allows, it counts the failed read in the relay record and returns handleErr,
+// Before the last allowed read, it counts the failed read in the relay record and returns handleErr,
 // so the read ends and stays unread for the next tick.
 // On the last read it drops the message and returns nil, so the read goes on past it.
 // A dropped orch reply ends the wait of the question its forward stands for.
@@ -201,8 +200,7 @@ func (m *Relay) dropFailedMessage(message creelengine.Message, attempt int, hand
 // It returns the run of the reply's forward, empty for none.
 // A reply to a forward the relay record holds settles the forward's held original unanswered and drops the entry.
 // A settle that fails is logged and the entry is still dropped, so the drop never blocks the read.
-// Creel refuses a settle only for an original no asker waits on, such as one already answered or with no fallback.
-// Once the entry is gone, creel's fallback sweep may move an original that still stands open.
+// Once the entry is gone, an original that still stands open may fall back.
 // Any other message is left alone.
 func (m *Relay) settleDroppedReply(message creelengine.Message) (string, error) {
 	if message.ReplyTo == 0 {
@@ -282,7 +280,7 @@ func (m *Relay) handleReply(ctx context.Context, now time.Time, reply creelengin
 // A post or question ends its sender's wait.
 // A held-turn notice of an agent within its wait, or whose question an answerer works on, is batched instead.
 // It records the message in the relay record's sent list once it went out or was batched.
-// A failure of that record after the message went out wraps errSentUnrecorded.
+// A failure of that record after the message went out returns an error that marks the message as sent.
 func (m *Relay) forwardPost(ctx context.Context, now time.Time, message creelengine.Message, takenOver bool) error {
 	item := Item{
 		Kind:      KindRunPost,
@@ -342,7 +340,7 @@ func (m *Relay) forwardPost(ctx context.Context, now time.Time, message creeleng
 // markHeld marks as tended every original the relay record holds, forwarded or with an answerer.
 // It marks every message in the record's sent lists too.
 // Each is marked by the program that holds it, the relay or the old module.
-// So creel's fallback sweep leaves them with the relay while it ticks.
+// So they do not fall back while the relay ticks.
 func (m *Relay) markHeld() error {
 	record, err := m.readRecord()
 	if err != nil {

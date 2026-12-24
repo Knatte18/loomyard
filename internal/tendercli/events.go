@@ -20,7 +20,7 @@ const (
 )
 
 // recordSettle records that the calling session settled the stop of the run slug in the hub of location.
-// A failed append is logged by the record and never fails the verb.
+// A failed append is only logged.
 func recordSettle(location *lymcwd.Location, slug, what, why string) {
 	boardengine.RecordEvents(fabriclayout.BoardDir(location.HubPath), hubevents.Draft{
 		Actor: hubevents.ActorFromEnv(),

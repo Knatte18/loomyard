@@ -49,7 +49,7 @@ func ParseRecordReplaced(value string) (path, sum string, ok bool) {
 	return fields[1], fields[2], true
 }
 
-// RecordHistoryFrom returns the versions of the record at rel that the dropped-entry check holds it to, newest first.
+// RecordHistoryFrom returns the versions of the record at rel that it may not drop entries of, newest first.
 // trailers are the replace trailer commits and versions the record's first-parent history, both newest first.
 // The newest trailer naming rel cuts the history.
 // The result runs from the newest version at or before the trailer commit whose bytes hash to its sha256, onward.

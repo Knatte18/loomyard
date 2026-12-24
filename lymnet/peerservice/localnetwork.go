@@ -132,7 +132,7 @@ func LoginAt(user string, address netip.AddrPort) string {
 
 // ReadHostKey asks the SSH server of machine for its host key and returns it as an authorized-keys line.
 // It logs in to nothing.
-// A key whose fingerprint is another than the announced one is an error.
+// The key it returns has the announced fingerprint.
 func ReadHostKey(ctx context.Context, machine LocalMachine) (string, error) {
 	dialer := net.Dialer{Timeout: hostKeyBound}
 	conn, err := dialer.DialContext(ctx, "tcp", machine.Address.String())
@@ -239,7 +239,7 @@ func readAnnouncement(from netip.Addr, packet []byte) (LocalMachine, bool) {
 
 // hear keeps the machine that packet from the address from announces, and links nothing.
 // It drops a new announcement of an address that already has the most one address may.
-// A new address of a peer that no direct link is open to wakes the loop, which logs in there.
+// A new address of a peer that no direct link is open to is logged in to at once.
 // One that took another's place in a full table is recorded and tried at the next read alone,
 // so a flood of announcements sets off no more work than the reads do.
 func (d *Discovery) hear(from netip.Addr, packet []byte) {

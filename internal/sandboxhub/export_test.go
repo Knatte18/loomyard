@@ -2,5 +2,5 @@
 
 package sandboxhub
 
-// ChildStatus re-exports the reading of a child's end, which Run reaches only through a lym child.
+// ChildStatus re-exports the reading of a child's end, which is otherwise reached only through a lym child.
 var ChildStatus = childStatus

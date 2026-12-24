@@ -1,3 +1,6 @@
+// records_test.go tests the rewrites of a JSON record:
+// the keys they keep, and how concurrent and aborted updates behave.
+
 package records_test
 
 import (
@@ -11,10 +14,12 @@ import (
 	"github.com/Knatte18/lymnet/testkit/tiercheck"
 )
 
+// leaf is the struct that a record nests, points to, maps to and lists.
 type leaf struct {
 	Name string `json:"name"`
 }
 
+// record is the record type under test, with a scalar, a struct, a pointer, a map and a slice field.
 type record struct {
 	Count   int             `json:"count,omitempty"`
 	Nested  leaf            `json:"nested,omitzero"`

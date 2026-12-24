@@ -10,7 +10,6 @@ import (
 	"github.com/Knatte18/loomyard/internal/testkit/tiergate"
 )
 
-// TestMemberPairNames covers which pairs work under a beam, in order and each once.
 func TestMemberPairNames(t *testing.T) {
 	tiergate.Require(t, 0)
 	t.Parallel()
@@ -39,7 +38,6 @@ func TestMemberPairNames(t *testing.T) {
 	}
 }
 
-// TestReceiverWorktrees covers a project record over a beam with no member pairs, which reaches the beam alone.
 func TestReceiverWorktrees(t *testing.T) {
 	tiergate.Require(t, 0)
 	t.Parallel()

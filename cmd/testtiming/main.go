@@ -7,14 +7,11 @@
 //	go run ./cmd/testtiming -full            # tier1 — slow (real git); runs -tags tier1
 //	go run ./cmd/testtiming -tags tier1,tier2 # any tag set; -full means -tags tier1
 //
-// A test binary holds every tier's tests and runs those of the tiers LYM_TEST_TIER selects.
-// Every mode therefore sets it from the tags: tier1 alone runs none of tier0's tests,
+// Every mode sets LYM_TEST_TIER from the tags: tier1 alone runs none of tier0's tests,
 // and a run that wants several tiers names every tag.
-// The tags must name one range of tiers, such as tier0,tier1,tier2;
-// passing both -full and -tags is refused.
+// The tags must name one range of tiers, such as tier0,tier1,tier2.
 //
-// It shells out to `go test ./... -json -count=1 -tags <tags>`, with tier0 when no tags are given.
-// It parses the JSON event stream.
+// It runs `go test ./... -json -count=1 -tags <tags>`, with tier0 when no tags are given.
 // It prints per-package times, the measured wall-clock, and the slowest top-level tests.
 // Each package row carries its top-level test count (TESTS) and its serial time (SERIAL).
 // SERIAL is the sum of those tests' elapsed seconds.
@@ -29,13 +26,11 @@
 // It runs the selected packages one at a time, each as its own `go test -json -count=1` child over one package.
 // In a hub, each child runs inside the one gate slot the run holds; elsewhere it runs under the CPU count.
 // Every mode, the timing table and -redundancy included, holds one slot for its whole run in a hub.
-// Its `lym` prebuild inherits that slot, and every mode sets its go commands' GOFLAGS through gateslot.HolderEnv.
 // It measures outside `lym gate test`, since its modes measure what a tier run hides.
 // -pkg takes comma-separated package patterns and defaults to every package;
 // -tags and -full pick the tier as in the timing mode, tier0 when neither is given.
 // The columns are PACKAGE, WALL (child start to exit), CPU, PEAK_MEM, PROCS and LEFTOVER, plus a FAIL mark.
 // CPU and PEAK_MEM come from the child's cgroup when `systemd-run --user --scope` works.
-// They are read from cpu.stat's usage_usec and memory.peak while the scope lives.
 // Otherwise they come from the child's rusage.
 // There PEAK_MEM is the largest single process's max RSS, and the row carries a rusage mark.
 // PROCS is the delta of the `processes` line of /proc/stat across the child,
@@ -44,9 +39,7 @@
 // the marker is an environment variable every descendant of the child inherits.
 // A trailing list names each as `pid argv`.
 // GIT_FIXTURE and GIT_CODE count the git processes the package ran, split on the fixture marker `LYM_FIXTURE_GIT`:
-// git that gitkit's spawn helpers or a hub build started carries it, and all other git is code under test.
-// The census reads git's trace2 event files, one per git process.
-// They sit in a trace directory the child's environment points at.
+// git that a fixture spawn or a hub build started carries it, and all other git is code under test.
 // A second table after the first lists the processes by subcommand with total, fixture and code counts.
 // The split is exact for a serial package and approximate where a hub build overlaps other tests of the same package,
 // so a before-to-after comparison reads the total.
@@ -54,40 +47,36 @@
 // so a report reads "quiet machine" as a precondition.
 // The measurements are Linux-first.
 // Elsewhere the cgroup and /proc readings are absent, and the columns that need them stay blank.
-// -resources together with -redundancy is refused.
 //
 // The -redundancy mode replaces the timing table with a coverage report:
 //
 //	go run ./cmd/testtiming -redundancy [-pkg ./internal/x,./internal/y] [-out report.md] [-tags t]
 //
-// -pkg takes comma-separated package patterns, each passed to `go` as its own argument.
+// -pkg takes comma-separated package patterns.
 // -tags defaults to tier0,tier1,tier2 in this mode, every tier but tier3.
 // A run over every package of the module, or with no report at -out yet, writes the whole report.
 // Any other run splices into the existing report.
 // The measured packages' sections change, and the header is rewritten to the current one.
 // A package with no section yet is inserted in import-path order, and a package that lists no tests loses its section.
-// Every unmeasured section stays byte-identical,
-// and a run whose tags differ from the report's header refuses and writes nothing.
+// Every unmeasured section stays byte-identical.
 // A package that fails to list or build keeps its old section,
 // and the run exits 1 after writing the others.
 // One -redundancy run at a time measures on a machine:
 // a second waits on a machine-wide file lock before it takes a gate slot.
-// The measurement runs as this program started again, under a memory cap.
+// The measurement runs under a memory cap.
 // Where the host's user manager can cap a scope, the process tree runs under one cap with no swap,
 // so a runaway is killed inside it instead of pushing the machine into swap.
 // On a Linux host that cannot, a headless farm host included, each process's data segment is limited to the cap:
 // an allocation past it fails in that process, and the tree as a whole and its swap use stay unbounded.
 // On Windows the cap is the memory limit of a job object.
-// For each package it runs every top-level test alone through internal/testcover's runner.
+// For each package it runs every top-level test alone.
 // Each such run is bounded in time and memory, and a test past either bound is listed as failed.
-// Each run keeps only the blocks it covered, so the parent's memory grows with covered blocks, not the module's blocks.
-// The one coverage binary per package is instrumented over the whole module.
 // It judges each test by the blocks of its package's own files:
 // per package it writes the tests whose covered blocks other tests of the package already cover.
 // It also writes the removable set among them, and the tests whose coverage cannot be judged.
 // Each candidate's row also says whether it is contained over every block of the module, the safer cut.
 // Coverage cannot be judged for a test that is skipped, failed or covers nothing of its package.
-// The same holds for a test that the static spawn scan of internal/testcover marks in one of two ways.
+// The same holds for a test that a static spawn scan marks in one of two ways.
 // Either it may run this module's code in another process, or it makes a call the scan cannot resolve.
 // Reading each candidate before deleting it is the backstop.
 // A test the prune keeps carries `//testtiming:keep <reason>` on the line directly above its `func Test…` line.
@@ -96,8 +85,7 @@
 // The keep may sit above `//lym:` lines but never above another keep.
 // The report lists it under "Kept" with the reason and leaves it out of the candidates table.
 // It stays in the covering pool and the removable computation.
-// A directive with an empty reason, or one not directly above a top-level test, past any `//lym:` lines, aborts the run.
-// It does so before anything is measured or written.
+// A keep directive needs a non-empty reason and stands directly above a top-level test, past any `//lym:` lines.
 // It exits 1 after writing the report if any package reported an error.
 package main
 
@@ -122,21 +110,30 @@ import (
 
 // testEvent is one line of `go test -json` output (decoded fields only).
 type testEvent struct {
-	Action  string  // "start" | "run" | "pass" | "fail" | "skip" | "output" | ...
-	Package string  // import path, e.g. "github.com/Knatte18/loomyard/internal/boardengine"
-	Test    string  // empty for package-level events; "TestX" / "TestX/sub" for tests
-	Elapsed float64 // seconds; meaningful on the terminal pass/fail/skip event
-	Output  string  // raw test output (only on Action == "output")
+	// "start" | "run" | "pass" | "fail" | "skip" | "output" | ...
+	Action string
+	// import path, e.g. "github.com/Knatte18/loomyard/internal/boardengine"
+	Package string
+	// empty for package-level events; "TestX" / "TestX/sub" for tests
+	Test string
+	// seconds; meaningful on the terminal pass/fail/skip event
+	Elapsed float64
+	// raw test output (only on Action == "output")
+	Output string
 }
 
 // pkgResult is the rolled-up outcome for one package.
 type pkgResult struct {
 	pkg     string
 	elapsed float64
-	action  string  // terminal action: "pass" | "fail" | "skip"
-	noTests bool    // package had no test files (absent from this tier)
-	tests   int     // top-level tests that reached a terminal action
-	serial  float64 // sum of those tests' elapsed seconds
+	// terminal action: "pass" | "fail" | "skip"
+	action string
+	// package had no test files (absent from this tier)
+	noTests bool
+	// top-level tests that reached a terminal action
+	tests int
+	// sum of those tests' elapsed seconds
+	serial float64
 }
 
 // testResult is one top-level test's timing (subtests are excluded).
@@ -147,6 +144,7 @@ type testResult struct {
 	action  string
 }
 
+// main runs the mode the command-line flags select: the timing table, the resource table or the coverage report.
 func main() {
 	full := flag.Bool("full", false, "run the tier1 tier (same as -tags tier1): real git, slow (~a minute)")
 	tagFlag := flag.String("tags", "", "build tags to run under, comma-separated (e.g. tier1,tier2); excludes -full")
@@ -219,13 +217,11 @@ func isOfflineRun(tags string) bool {
 	return tags == "" || tags == offlineTier
 }
 
-// tierSelectorEnv names the environment variable a test binary reads its tier selection from;
-// every go command of a run inherits it from this process.
+// tierSelectorEnv names the environment variable a test binary reads its tier selection from.
 const tierSelectorEnv = "LYM_TEST_TIER"
 
 // tierSelection returns the LYM_TEST_TIER value that selects the tiers tags name: one tier number, or `<low>-<high>` for several.
 // Tags that name no tier are ignored; when no tier is left, the selection is tier0.
-// It refuses tiers that do not form one range, such as tier0,tier2, since the selector takes one range.
 func tierSelection(tags string) (string, error) {
 	var tiers []int
 	for _, tag := range strings.Split(tags, ",") {
@@ -258,7 +254,6 @@ func goTestTags(tags string) string {
 
 // exportTierSelection sets LYM_TEST_TIER in this process to the selection that tags name,
 // so every go command the run starts inherits it.
-// It sets nothing and returns an error for tags that do not form one range.
 func exportTierSelection(tags string) error {
 	selection, err := tierSelection(goTestTags(tags))
 	if err != nil {
@@ -267,6 +262,7 @@ func exportTierSelection(tags string) error {
 	return os.Setenv(tierSelectorEnv, selection)
 }
 
+// run runs the tests under tags and prints the timing table, with up to top of the slowest top-level tests.
 func run(tags string, top int) error {
 	goTags := goTestTags(tags)
 	args := []string{"test", "-tags", goTags}
@@ -388,6 +384,8 @@ func shortPkg(pkg string) string {
 	return strings.TrimPrefix(pkg, prefix)
 }
 
+// printReport prints the package table, the wall-clock, up to top of the slowest tests and the result line.
+// It sorts tests in place.
 func printReport(tier, cmdline string, wall time.Duration, pkgs map[string]*pkgResult, tests []testResult, top int) {
 	ordered := make([]*pkgResult, 0, len(pkgs))
 	for _, p := range pkgs {

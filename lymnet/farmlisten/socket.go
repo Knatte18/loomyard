@@ -56,7 +56,6 @@ func listenSocket(path string) (net.Listener, error) {
 }
 
 // serveSocket serves every gate call listener accepts until ctx ends, and returns once they have all ended.
-// It blocks on accept with no timed wake and spawns nothing.
 func (h *hub) serveSocket(ctx context.Context, listener net.Listener) error {
 	var serving sync.WaitGroup
 	defer serving.Wait()
@@ -353,7 +352,6 @@ func exitedPeerRefusal(peer socketPeer) string {
 }
 
 // relayTree writes to tree the pieces the client sends, until the client ends its tree.
-// It fails when the client leaves, or when the listener drains before the tree has ended.
 func (h *hub) relayTree(ctx context.Context, client *socketClient, messages <-chan farmwire.SocketMessage, tree io.Writer) error {
 	cut := errors.New("farmlisten: the listener drains before the tree has ended")
 	for {

@@ -40,9 +40,6 @@ var removers = map[langtable.ImportRemoverKind]remover{
 const unusedUsingDiagnostic = "IDE0005"
 
 // dotnetStyleRemovals returns one `dotnet format style` run per project that holds some of files.
-// The run is told its project, since a directory that holds several projects or solutions names none by itself.
-// The diagnostic's severity is hidden unless the repository's editorconfig raises it,
-// and a run that asks for any higher severity then removes nothing and still exits 0.
 func dotnetStyleRemovals(root string, files []string) ([]removal, []string) {
 	program, err := exec.LookPath(sourceformat.DotnetProgram)
 	if err != nil {
@@ -68,6 +65,9 @@ func dotnetStyleRemovals(root string, files []string) ([]removal, []string) {
 	}
 	runs := make([]removal, 0, len(projects))
 	for _, project := range projects {
+		// The run is told its project, since a directory that holds several projects or solutions names none by itself.
+		// The diagnostic's severity is hidden unless the repository's editorconfig raises it,
+		// and a run that asks for any higher severity then removes nothing and still exits 0.
 		words := []string{program, "format", "style", project, "--diagnostics", unusedUsingDiagnostic, "--severity", "hidden", "--include"}
 		runs = append(runs, removal{words: append(words, filesOf[project]...), env: env, about: fmt.Sprintf("%s format style over %s", sourceformat.DotnetProgram, project)})
 	}

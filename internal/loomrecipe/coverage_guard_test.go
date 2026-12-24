@@ -1,10 +1,6 @@
-// coverage_guard_test.go checks the row-to-engine table of wantProducerTable (fixture_test.go) against New's output.
-// Every row New assembles must resolve through internal/shedrecipe's registry via that table.
-// The table is checked in both directions against New's real row list, not against a literal that could drift.
-// It builds a shedrecipe.Env/ShedPaths pair and calls this package's own New, rather than iterating the table alone.
-//
-// The closed-coverage direction over shedrecipe.Names() is checked in internal/shedrecipe/coverage_guard_test.go.
-// Only that package sees both registry consumers.
+// coverage_guard_test.go checks the row-to-engine table of wantProducerTable (fixture_test.go)
+// against New's real row list in both directions, and that each engine it names resolves in the registry.
+// The closed-coverage direction over shedrecipe.Names() is not checked here.
 
 package loomrecipe
 
@@ -17,9 +13,6 @@ import (
 	"github.com/Knatte18/loomyard/internal/testkit/tiergate"
 )
 
-// TestCoverageGuard_EveryLoomRowHasAnEngine asserts three things about the row-to-engine table of wantProducerTable:
-// every row New assembles has an entry in the table, every table key names a row New assembles,
-// and every engine name the table maps to resolves through shedrecipe.Lookup without error.
 func TestCoverageGuard_EveryLoomRowHasAnEngine(t *testing.T) {
 	tiergate.Require(t, 0)
 	env, paths := testEnv(t)
@@ -49,11 +42,8 @@ func TestCoverageGuard_EveryLoomRowHasAnEngine(t *testing.T) {
 
 // TestCoverageGuard_FinalizeRowNameMatchesItsProducerIdentity asserts the row exists.
 // The row is loomshed.NameFinalize in the recipe's built list.
-//
-// The underlying constructor discards its name argument.
-// Its identity is a package constant in internal/landingshed, `finalizeName`.
-// Its log lines and error text carry that identity.
-// A renamed row would therefore produce a producer whose logged identity disagrees with its row name.
+// Do not rename the row: its producer's log lines and error text carry a fixed identity,
+// which would then disagree with the row name.
 func TestCoverageGuard_FinalizeRowNameMatchesItsProducerIdentity(t *testing.T) {
 	tiergate.Require(t, 0)
 	env, paths := testEnv(t)

@@ -10,8 +10,6 @@ import (
 	"github.com/Knatte18/loomyard/internal/testkit/tiergate"
 )
 
-// TestGotoRows pins which goto targets set aside the drift judge's snapshot or settle a merged plan-ahead record,
-// and the refusal of each step that fails with the move already written.
 func TestGotoRows(t *testing.T) {
 	tiergate.Require(t, 0)
 	t.Parallel()

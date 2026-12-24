@@ -13,12 +13,10 @@ import (
 // ProgramName is the upper-case program name every run relay sends under.
 const ProgramName = agentname.ProgramRelay
 
-// StaleAfter is how long a relay's tick record, or a mark it leaves in creel, counts as fresh.
+// StaleAfter is how long a relay's tick record, or a mark it leaves on mail, counts as fresh.
 // A route to the relay applies only while the record or the mark is younger than it.
-// Creel's fallback sweep holds off only for as long.
-// A dobby ticks at least once per batten `notice_probe_s`, 30 seconds by default.
-// Its idle backoff stops at one minute,
-// so a live relay whose mailbox reads succeed stays fresh unless a hub sets `notice_probe_s` to StaleAfter or more.
+// Fallback holds off only for as long.
+// A live relay whose mailbox reads succeed stays fresh unless a hub sets batten `notice_probe_s` to StaleAfter or more.
 // A mailbox message that keeps failing holds back the tick record through a bounded number of failed reads.
 // While one does, the relay stays fresh only while `notice_probe_s` stays under StaleAfter divided by that bound.
 // A hub past the first threshold reads every relay as stale.
@@ -66,7 +64,7 @@ func PathsAt(anchorPath string) Paths {
 }
 
 // TakeOverPathsAt answers where the autonomy module of an older build kept its relay files in the worktree at anchorPath.
-// The relay takes the record over from there, and removes the tick record that would still route posts there.
+// The record there is to be taken over, and a tick record left there would still route posts there.
 func TakeOverPathsAt(anchorPath string) Paths {
 	return pathsIn(filepath.Join(anchorPath, lymdirs.DotLymDirName, lymdirs.AutonomyDirName))
 }

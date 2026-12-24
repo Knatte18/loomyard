@@ -2,10 +2,10 @@
 // It reports one item per need with its state, the hubs that need it and its fix.
 //
 // An item is a program or a credential.
-// lym's own programs are one named list: git and tmux, each judged against its version floor, a C compiler and gh.
+// lym's own programs are git and tmux, each judged against its version floor, a C compiler and gh.
 // curl, the downloader of the install commands, joins them while a checked program installs through a command.
 // A hub needs the programs of the machine blocks of the language rows its gate scoper and farm toolchains name.
-// A caller adds the rows of hubs not on the machine yet.
+// The rows of hubs not on the machine yet can be added.
 // A farm toolchain that is no row of the table is a warning naming the hub, and the hub's other items go on.
 // A program several hubs need is one item listing every hub.
 // A program is present when it is found on PATH or in its bin_dir under the home directory, and its probe passes.
@@ -20,14 +20,13 @@
 //
 // # Install
 //
-// Setup builds the report, then installs every item that is missing or below its floor and has a route.
+// Setup installs every item that is missing or below its floor and has a route.
 // It installs only while stdin and stdout are a terminal and the operator answers y or yes to the commands it shows.
 // No input skips the question.
 // Without a terminal, or without a yes, the result lists the commands and installs nothing.
 // It installs only what lym's own list and the shipped table name, never a command from any other input.
 //
-// The apt route runs first: `sudo apt-get update`, then apt-cache's candidate for each package.
-// Then one `sudo apt-get install` installs every package with a candidate.
+// The apt route runs first, with `sudo apt-get update` and one `sudo apt-get install` of every package with a candidate.
 // The commands shown before the question name every package, the most the install may install.
 // A package without a candidate is left out and reported.
 // So is git or tmux when apt's candidate, judged by its upstream version, is below lym's floor.
@@ -40,7 +39,7 @@
 // so a toolchain installed under the home directory serves the later commands ahead of a system copy.
 // A failed apt step reports every apt item with its command, and the command route still runs.
 // A failed command reports its program with its command and docs link, and the next command runs.
-// Then every item is checked again.
+// The states reported after an install come from a new check of every item.
 // A program still missing after its command exited 0 is reported with the command's output.
 // The report also names the variables that move an installer's directory.
 //
@@ -49,7 +48,7 @@
 // Every outside read and every install step is a seam of Deps, so a test hands in a machine of its own.
 // HostDeps fills the seams that reach this host, and the caller adds the hubs, the token and the accounts.
 // RunProbe is the one runner of the programs a check starts, and RunInstall the one runner of the install steps.
-// Each logs its spawn and end through the logger and waits.
+// Each waits for what it starts to end.
 // RunInstall reads the terminal, so sudo asks for its password there, and shows the step's output on standard error.
 // The package writes no file of its own.
 // Bound: a program with no route reads present when it is found, whatever its version or kind.

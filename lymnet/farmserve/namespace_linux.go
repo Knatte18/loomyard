@@ -42,17 +42,16 @@ var memoryFileSystems = map[string]bool{
 
 // PrepareRunNamespace takes the mount steps of a runner started in new network, PID and mount namespaces.
 // It also brings loopback up.
-// A runner does this before any command.
+// Call it before any command.
 // It mounts a fresh /proc and lays an empty tmpfs of 256 MB over each path of steps.Masks that exists.
 // A path or mount this user cannot reach is left alone, since no process of the run, which has the same user, reaches it.
 // It lays the view of steps.View over its root, with the view's directories bound writable.
 // It covers each directory of steps.OwnedCopies that exists with a tmpfs of copies of its files, owned by this user.
-// It then remounts / read-only with a bind remount, which changes that one mount, in this namespace's view alone.
+// It then remounts / read-only, which changes that one mount, in this namespace's view alone.
 // Every other mount of the namespace's mount table is remounted read-only the same way, keeping its other flags.
 // That holds for a mount of a disk's data and for one steps.ReadOnly or steps.OwnedCopies names.
 // A mount the namespace no longer reaches is left alone:
 // one at or below /proc or a masked path, and one a later mount covers at its mount point or a parent directory.
-// It returns an error naming the step that failed.
 func PrepareRunNamespace(steps MountSteps) error {
 	if err := syscall.Mount("proc", procDir, "proc", syscall.MS_NOSUID|syscall.MS_NODEV|syscall.MS_NOEXEC, ""); err != nil {
 		return fmt.Errorf("farmserve: mount a fresh %s: %w", procDir, err)
@@ -113,7 +112,7 @@ func PrepareRunNamespace(steps MountSteps) error {
 }
 
 // openBindSources opens the source of each bind of view, in their order, as a handle that names its mount and directory.
-// The caller closes them with closeBindSources.
+// The caller must close them.
 func openBindSources(view RunView) ([]int, error) {
 	var sources []int
 	for _, bind := range view.Binds {
@@ -127,7 +126,7 @@ func openBindSources(view RunView) ([]int, error) {
 	return sources, nil
 }
 
-// closeBindSources closes the handles openBindSources returned.
+// closeBindSources closes sources, the open handles of a view's bind sources.
 func closeBindSources(sources []int) {
 	for _, source := range sources {
 		_ = unix.Close(source)
@@ -166,7 +165,6 @@ type ownedFile struct {
 // coverWithOwnedCopy lays a tmpfs over dir that holds a copy of each regular file in dir, links followed.
 // The copies belong to this process's user, and each keeps its file's bytes and permission bits; the tmpfs keeps dir's.
 // An entry that is no regular file this process can read is left out, and a dir that does not exist is left alone.
-// It returns an error naming the step that failed.
 func coverWithOwnedCopy(dir string) error {
 	info, err := os.Stat(dir)
 	if errors.Is(err, fs.ErrNotExist) {
@@ -290,7 +288,7 @@ func bringLoopbackUp() error {
 	return nil
 }
 
-// RunInit is a runner's first process, the init of the PID namespace the server starts it in.
+// RunInit serves as a runner's first process, the init of the PID namespace it is started in.
 // It binds the stand-ins opts asks for and takes the namespace steps.
 // It then sets the core file size to 1 and installs the run's seccomp filter, which the run's every process inherits.
 // It clears its ambient capabilities, so the run's processes start with none and cannot undo a mount step.
@@ -299,7 +297,6 @@ func bringLoopbackUp() error {
 // Otherwise it then starts the commands' process of the run in opts.RunDir.
 // It reaps every process of the namespace that ends, and returns the commands' process's exit code once that one ends;
 // its own exit then ends every process left in the namespace.
-// It returns an error, with no command run, for a step that fails.
 func RunInit(opts InitOptions) (int, error) {
 	if opts.StandIns {
 		for _, path := range opts.Steps.ReadOnly {
@@ -342,8 +339,8 @@ func RunInit(opts InitOptions) (int, error) {
 }
 
 // reapUntil reaps every child of this process, the orphans its namespace hands it included, until the process pid ends.
-// It returns that process's exit code, and an error when a signal ended it.
-// This loop is the commands process's only wait, since a wait of its own would lose statuses to the loop.
+// It returns that process's exit code.
+// Nothing else may wait for the process pid, since that wait would lose statuses to this one.
 func reapUntil(pid int) (int, error) {
 	for {
 		var status syscall.WaitStatus

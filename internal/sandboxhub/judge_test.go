@@ -31,8 +31,6 @@ func config(module string, flags ...sandboxhub.FlagValue) sandboxhub.Request {
 	return sandboxhub.Request{Target: "lyt", Row: "config", Payload: module, Flags: flags}
 }
 
-// TestJudge drives the admission of one request per row against the host facts of the sandbox lyt.
-// An admitted request pins the child argv; a refused one pins the phrase of the rule or check that refused it.
 func TestJudge(t *testing.T) {
 	tiergate.Require(t, 0)
 	t.Parallel()

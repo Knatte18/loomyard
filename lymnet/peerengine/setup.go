@@ -43,12 +43,9 @@ const (
 )
 
 // farmBasePackages are the OS packages every farm machine needs.
-// The peer setup script installs each one dpkg lacks.
 var farmBasePackages = []string{"openssh-server", "git", "tmux"}
 
 // RootSteps states what a machine's root steps are written for.
-// The peer setup script is written for a machine with the farm user.
-// The Windows script is written for a WSL distribution.
 type RootSteps struct {
 	// Port is the SSH port sshd listens on and the Windows port proxy points at WSL, a number from 1 to 65535.
 	Port string
@@ -71,7 +68,7 @@ type RootSteps struct {
 	RAMRootMB int64
 }
 
-// RootStepScripts holds the paths WriteRootSteps wrote its scripts to.
+// RootStepScripts holds the paths of the written root-step scripts.
 type RootStepScripts struct {
 	// Peer is the peer setup script, empty when none was written.
 	Peer string
@@ -82,10 +79,9 @@ type RootStepScripts struct {
 }
 
 // WriteRootSteps writes the root-step scripts that steps names, into the peers directory beside the record.
-// With the Windows script of a farm it also writes the farm window's script, which the logon task opens.
-// Each script carries no peer and no hub, and the farm user's login key reaches sshd through the policy file alone.
-// It refuses a call without Dirs.Lym or with a port outside 1 to 65535, as a wiring fault of its caller.
-// It writes each script through a temporary file and a rename, and returns the paths of those it wrote.
+// With the Windows script of a farm it also writes the farm window's script.
+// Each script carries no peer, no hub and no login key of the farm user.
+// It writes each script atomically, and returns the paths of the root-step scripts it wrote.
 func WriteRootSteps(dirs Dirs, steps RootSteps) (RootStepScripts, error) {
 	if dirs.Lym == "" {
 		return RootStepScripts{}, errors.New("write the root steps: Dirs.Lym is empty, a wiring fault: pass the path of the operator's lym")
@@ -122,7 +118,7 @@ func WriteRootSteps(dirs Dirs, steps RootSteps) (RootStepScripts, error) {
 	return scripts, nil
 }
 
-// writeRootScript writes content to target with mode, through a temporary file and a rename.
+// writeRootScript writes content to target with mode, atomically.
 func writeRootScript(target, content string, mode os.FileMode) error {
 	if err := os.MkdirAll(filepath.Dir(target), 0o700); err != nil {
 		return fmt.Errorf("make the peers directory: %w", err)
@@ -162,7 +158,7 @@ func shellQuote(s string) string {
 	return "'" + strings.ReplaceAll(s, "'", `'\''`) + "'"
 }
 
-// authorizedKey returns the type and base64 data of publicKey, parsed and marshaled again.
+// authorizedKey returns the type and base64 data of publicKey.
 // No option, comment or second line of publicKey is in what it returns.
 func authorizedKey(publicKey string) (string, error) {
 	key, _, _, _, err := ssh.ParseAuthorizedKey([]byte(publicKey))
@@ -172,7 +168,7 @@ func authorizedKey(publicKey string) (string, error) {
 	return strings.TrimSpace(string(ssh.MarshalAuthorizedKey(key))), nil
 }
 
-// keysCommandPath returns the keys wrapper sshd runs for the farm user's authorized keys.
+// keysCommandPath returns the path of the keys wrapper sshd runs for the farm user's authorized keys.
 func keysCommandPath() string {
 	return path.Join(netdirs.FarmLoginDir, netdirs.FarmKeysName)
 }
@@ -269,7 +265,7 @@ func (b *scriptBuilder) refuseWhen(condition, message string) {
 }
 
 // writeFile appends the steps that write content to target, owned by owner with mode.
-// The steps write through a temporary file in the target's directory.
+// The steps replace target atomically.
 // owner is empty to leave the file to the user running the script.
 func (b *scriptBuilder) writeFile(target, content, mode, owner string) {
 	b.add(`file=$(mktemp ` + path.Dir(target) + `/.tmp-XXXXXX)`)
@@ -283,8 +279,7 @@ func (b *scriptBuilder) writeFile(target, content, mode, owner string) {
 
 // renderSetupScript returns the peer setup script.
 // The script sets sshd to listen on steps.Port and to ask for the farm user's keys.
-// The script holds no policy and no login key, and runs nothing the farm user can write as root:
-// each command in the install directory runs behind runuser, and the installed lym is only read as root.
+// The script holds no policy and no login key, and runs nothing the farm user can write as root.
 func renderSetupScript(dirs Dirs, steps RootSteps) (string, error) {
 	trust, linked, err := lymrelease.Trusted(dirs.Release)
 	if err != nil {

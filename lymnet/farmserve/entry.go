@@ -31,10 +31,8 @@ const (
 )
 
 // RunEntry serves the one command a login to the farm user asked for, printing to out.
-// The commands are the peerengine words.
 // `start` starts the farm server and returns once a server serves, also when one ran already.
 // `stop` ends the farm server and returns once none runs.
-// Any other command is refused.
 func RunEntry(ctx context.Context, opts Options, command string, out io.Writer) error {
 	var done string
 	var err error
@@ -56,7 +54,6 @@ func RunEntry(ctx context.Context, opts Options, command string, out io.Writer) 
 }
 
 // startEntryServer starts the farm server detached from the caller and returns once a server serves.
-// A server that ends before that is an error that carries what it wrote.
 func startEntryServer(ctx context.Context, opts Options) error {
 	logPath := filepath.Join(opts.InstallDir, netdirs.FarmStartLogName)
 	log, err := os.OpenFile(logPath, os.O_APPEND|os.O_CREATE|os.O_WRONLY, 0o600)

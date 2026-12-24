@@ -12,8 +12,6 @@ import (
 	"github.com/Knatte18/lymnet/testkit/tiercheck"
 )
 
-// TestMirrorFiles_ReplacesTargetWithExactlyTheListedFiles verifies the mirror copies the listed files with their mode.
-// It drops files outside the plugin and removes whatever the cache held before, a stale built binary included.
 func TestMirrorFiles_ReplacesTargetWithExactlyTheListedFiles(t *testing.T) {
 	tiercheck.Require(t, 0)
 	t.Parallel()

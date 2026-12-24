@@ -1,5 +1,4 @@
-// pwsh.go implements the Shell interface for PowerShell (pwsh), the pane shell tmux launches on
-// Windows.
+// pwsh.go implements the Shell interface for PowerShell (pwsh), the pane shell on Windows.
 
 package shell
 
@@ -19,27 +18,23 @@ func (p pwshShell) Invoke(bin string) string {
 }
 
 // readFile returns the pwsh `(Get-Content -Raw <quoted path>)` idiom, expanding path's contents into a single argument.
-// Source builds on it.
 func (p pwshShell) readFile(path string) string {
 	return "(Get-Content -Raw " + p.Quote(path) + ")"
 }
 
-// WithEnv prefixes cmd with `$env:key = <quoted value>; ` (session-wide, acceptable for per-run
-// panes).
+// WithEnv prefixes cmd with `$env:key = <quoted value>; ` (session-wide, acceptable for per-run panes).
 func (p pwshShell) WithEnv(key, value, cmd string) string {
 	return "$env:" + key + " = " + p.Quote(value) + "; " + cmd
 }
 
-// Touch returns the `New-Item -ItemType File -Force -Path <quoted path> | Out-Null` idiom.
-// `-Force` is what makes an existing file be truncated rather than an error, and `| Out-Null`
-// suppresses the `FileInfo` object pwsh would otherwise emit.
-// Only the POSIX dialect is executed in practice today (see reedengine's resizeHookCommand,
-// which runs through tmux's `run-shell` on GOOS-selected pane shells).
+// Touch returns the pwsh `New-Item -ItemType File -Force -Path <quoted path> | Out-Null` statement,
+// which creates or truncates path and emits no object.
 func (p pwshShell) Touch(path string) string {
 	return "New-Item -ItemType File -Force -Path " + p.Quote(path) + " | Out-Null"
 }
 
-// AppendLine returns the `Add-Content -LiteralPath <quoted path> -Value <quoted line>` statement; Add-Content ends the line and creates an absent file.
+// AppendLine returns the `Add-Content -LiteralPath <quoted path> -Value <quoted line>` statement;
+// Add-Content ends the line and creates an absent file.
 func (p pwshShell) AppendLine(path, line string) string {
 	return "Add-Content -LiteralPath " + p.Quote(path) + " -Value " + p.Quote(line)
 }
@@ -55,10 +50,8 @@ func (p pwshShell) UnsetEnv(key string) string {
 	return "Remove-Item -ErrorAction SilentlyContinue Env:" + key
 }
 
-// PrependPathEntry returns a pwsh `$env:PATH = <quoted dir> + $(if ($env:PATH) { ... })`
-// statement.
-// The `if` has no `else`, so the subexpression yields nothing when $env:PATH is empty or unset
-// and the assignment is the directory alone.
+// PrependPathEntry returns a pwsh `$env:PATH = <quoted dir> + $(if ($env:PATH) { ... })` statement.
+// When $env:PATH is empty or unset, the assignment is the directory alone.
 func (p pwshShell) PrependPathEntry(dir string) string {
 	return "$env:PATH = " + p.Quote(dir) + ` + $(if ($env:PATH) { [IO.Path]::PathSeparator + $env:PATH })`
 }
@@ -69,10 +62,10 @@ func (p pwshShell) ChangeDir(dir string) string {
 	return "Set-Location -LiteralPath " + p.Quote(dir)
 }
 
-// Source returns a pwsh dot-source of a script block built from the file's text, `. ([scriptblock]::Create((Get-Content -Raw <quoted path>)))`.
-// It is never a dot-source of the file path itself: evaluating text runs no script file,
-// so no ExecutionPolicy (Restricted, AllSigned, Windows PowerShell 5.1's client default) can refuse it,
-// and a refused launch line would fail the strand launch.
+// Source returns the pwsh `. ([scriptblock]::Create((Get-Content -Raw <quoted path>)))` statement,
+// which runs the file's statements in the current shell's own scope.
+// It must never dot-source the file path itself: evaluating text runs no script file,
+// so no ExecutionPolicy (Restricted, AllSigned, Windows PowerShell 5.1's client default) can refuse it.
 func (p pwshShell) Source(path string) string {
 	return ". ([scriptblock]::Create(" + p.readFile(path) + "))"
 }
@@ -87,17 +80,18 @@ func (pwshShell) ScriptExt() string {
 	return ".ps1"
 }
 
-// DiscardLineKey returns the empty string: PSReadLine's discard key is Escape, and an Escape right before typed text reads as an Alt chord with its first character.
+// DiscardLineKey returns the empty string: PSReadLine's discard key is Escape,
+// and an Escape right before typed text reads as an Alt chord with its first character.
 func (pwshShell) DiscardLineKey() string {
 	return ""
 }
 
-// Chain joins parts with "; ", dropping empty parts. See chainStatements.
+// Chain joins parts with "; ", dropping empty parts.
 func (p pwshShell) Chain(parts ...string) string {
 	return chainStatements(parts...)
 }
 
-// OrElse returns `first || second`, the pipeline-chain operator of PowerShell 7, which tmux launches as pwsh.
+// OrElse returns `first || second`, the pipeline-chain operator of PowerShell 7 (pwsh).
 func (pwshShell) OrElse(first, second string) string {
 	return first + " || " + second
 }
@@ -122,7 +116,8 @@ func (pwshShell) CommandFlag() string {
 	return "-Command"
 }
 
-// ChangeDirToWord returns the pwsh `Set-Location -LiteralPath <word>` statement, word being one already-quoted shell word.
+// ChangeDirToWord returns the pwsh `Set-Location -LiteralPath <word>` statement,
+// word being one already-quoted shell word.
 func (pwshShell) ChangeDirToWord(word string) string {
 	return "Set-Location -LiteralPath " + word
 }

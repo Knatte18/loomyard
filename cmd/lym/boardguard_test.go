@@ -1,9 +1,6 @@
-// boardguard_test.go enforces the board carve-out of the Fabric Git Invariant.
-// internal/boardengine's non-test production code never imports internal/gitrepo or internal/gitexec directly.
-// It also never shells out to `git` itself.
-// Board code routes its fabric-repo git operations through internal/fabricengine's commit and push entry points,
-// and this guard keeps them there.
-// Failures cite `PATTERN-fabric-boundary`.
+// boardguard_test.go enforces the board carve-out of the Fabric Git Invariant (`PATTERN-fabric-boundary`):
+// production code in internal/boardengine never directly imports internal/gitrepo or internal/gitexec, or runs `git`.
+// It routes its fabric-repo git operations through internal/fabricengine's commit and push entry points.
 
 package main
 
@@ -19,7 +16,6 @@ import (
 
 // boardGuardBannedImports are the import paths that internal/boardengine's production code may never reference directly.
 // They are the packages that own raw git access.
-// Board code reaches fabric-repo git through the commit and push entry points of internal/fabricengine instead.
 var boardGuardBannedImports = map[string]bool{
 	"github.com/Knatte18/loomyard/internal/gitrepo": true,
 	"github.com/Knatte18/loomyard/internal/gitexec": true,
@@ -34,13 +30,6 @@ var boardGuardExecSpawnTokens = []string{"exec.Command", "exec.CommandContext"}
 // Fewer scanned files than this floor means the directory resolution is misconfigured, not that the package shrank.
 const boardGuardMinScannedFiles = 5
 
-// TestBoardGuard_NoRawGitImportOrShellOut walks internal/boardengine's non-test *.go files.
-// It fails when a file imports internal/gitrepo or internal/gitexec directly;
-// it also fails when a file shells out to `git` via exec.Command or exec.CommandContext.
-// The boardtest subdirectory is skipped.
-// Its integration tests legitimately spawn git via hubforge.NewHub, so the ban does not apply to them.
-// A narrowed gate runs it only when a file under internal/boardengine or scankit changes; a whole gate always runs it.
-//
 //lym:guard
 //lym:watch internal/boardengine/*.go internal/boardengine/*/*.go internal/boardengine/*/*/*.go
 //lym:watch internal/testkit/scankit/*.go
@@ -53,6 +42,7 @@ func TestBoardGuard_NoRawGitImportOrShellOut(t *testing.T) {
 	var failures []string
 
 	scankit.Walk(t, scankit.Options{Roots: []string{dir}}, func(f *scankit.File) {
+		// The ban does not apply to boardtest: its integration tests legitimately spawn git via hubforge.NewHub.
 		if strings.HasPrefix(f.Rel, dir+"/boardtest/") {
 			return
 		}
@@ -91,7 +81,7 @@ func firstBannedBoardImport(astFile *ast.File) (string, bool) {
 	return "", false
 }
 
-// firstBannedGitSpawn reports the first banned git shell-out token found in content, using two-pass detection.
+// firstBannedGitSpawn reports the first banned git shell-out token found in content.
 func firstBannedGitSpawn(content string) (token string, bad bool) {
 	for _, line := range strings.Split(content, "\n") {
 		if spawnToken, bad := lineHasBannedGitSpawn(line); bad {
@@ -108,7 +98,7 @@ func firstBannedGitSpawn(content string) (token string, bad bool) {
 	return "", false
 }
 
-// lineHasBannedGitSpawn reports whether line contains both a spawn token and "git" on the same line.
+// lineHasBannedGitSpawn reports whether line contains both a spawn token and "git".
 func lineHasBannedGitSpawn(line string) (token string, bad bool) {
 	if !strings.Contains(line, `"git"`) {
 		return "", false
@@ -121,8 +111,6 @@ func lineHasBannedGitSpawn(line string) (token string, bad bool) {
 	return "", false
 }
 
-// TestBoardGuard_ShellOutDetection verifies firstBannedGitSpawn's detection against crafted snippets.
-//
 //testtiming:keep proves the TestBoardGuard_NoRawGitImportOrShellOut guard fires on crafted offending snippets and stays quiet on compliant ones
 func TestBoardGuard_ShellOutDetection(t *testing.T) {
 	tiergate.Require(t, 0)

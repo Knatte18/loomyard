@@ -1,7 +1,5 @@
-// posix.go implements the Shell interface for a POSIX shell (sh/bash), the pane shell tmux launches
-// on Linux.
-// It is deliberately plain (untagged) Go — not a `_linux.go` file — so it is host-testable on
-// Windows even though it is only ever *selected* at runtime on Linux (see ForGOOS in shell.go).
+// posix.go implements the Shell interface for a POSIX shell (sh/bash), the pane shell on Linux.
+// It must stay untagged, never a `_linux.go` file, so that it can be tested on a Windows host.
 
 package shell
 
@@ -10,7 +8,7 @@ import "strings"
 // posixShell implements Shell for a POSIX shell. It carries no state and is safe to share.
 type posixShell struct{}
 
-// Quote wraps s in POSIX single quotes, escaping each embedded quote by closing the quoting, adding a backslash-escaped quote and reopening it.
+// Quote wraps s in POSIX single quotes, writing each embedded single quote as `'\”`.
 func (posixShell) Quote(s string) string {
 	return "'" + strings.ReplaceAll(s, "'", `'\''`) + "'"
 }
@@ -25,13 +23,13 @@ func (p posixShell) WithEnv(key, value, cmd string) string {
 	return key + "=" + p.Quote(value) + " " + cmd
 }
 
-// Touch returns the POSIX `: > <quoted path>` idiom: the `:` no-op builtin plus an output
-// redirection, so the fragment creates or truncates path without spawning any process.
+// Touch returns the POSIX `: > <quoted path>` statement, which creates or truncates path without spawning a process.
 func (p posixShell) Touch(path string) string {
 	return ": > " + p.Quote(path)
 }
 
-// AppendLine returns the POSIX `printf '%s\n' <quoted line> >> <quoted path>` statement, which writes line verbatim, never reading it as a format.
+// AppendLine returns the POSIX `printf '%s\n' <quoted line> >> <quoted path>` statement,
+// which writes line verbatim, never reading it as a format.
 func (p posixShell) AppendLine(path, line string) string {
 	return `printf '%s\n' ` + p.Quote(line) + " >> " + p.Quote(path)
 }
@@ -47,9 +45,7 @@ func (p posixShell) UnsetEnv(key string) string {
 }
 
 // PrependPathEntry returns a POSIX `export PATH=<quoted dir>${PATH:+:$PATH}` statement.
-// The `${PATH:+…}` parameter expansion yields nothing when PATH is unset or empty, which is what
-// keeps a trailing `:` — read by POSIX shells as the current directory — from ever being
-// produced.
+// When PATH is unset or empty it leaves no trailing `:`, which POSIX shells read as the current directory.
 func (p posixShell) PrependPathEntry(dir string) string {
 	return "export PATH=" + p.Quote(dir) + `${PATH:+:$PATH}`
 }
@@ -59,7 +55,8 @@ func (p posixShell) ChangeDir(dir string) string {
 	return "cd " + p.Quote(dir)
 }
 
-// Source returns the POSIX `. <quoted path>` statement, which runs the file's statements in the current shell's own scope.
+// Source returns the POSIX `. <quoted path>` statement,
+// which runs the file's statements in the current shell's own scope.
 func (p posixShell) Source(path string) string {
 	return ". " + p.Quote(path)
 }
@@ -74,12 +71,13 @@ func (posixShell) ScriptExt() string {
 	return ".sh"
 }
 
-// DiscardLineKey returns "C-u", which erases the pending line both in the tty's canonical mode, before the shell's line editor starts, and in readline's unix-line-discard.
+// DiscardLineKey returns "C-u", which erases the pending line both in the tty's canonical mode,
+// before the shell's line editor starts, and in readline's unix-line-discard.
 func (posixShell) DiscardLineKey() string {
 	return "C-u"
 }
 
-// Chain joins parts with "; ", dropping empty parts. See chainStatements.
+// Chain joins parts with "; ", dropping empty parts.
 func (p posixShell) Chain(parts ...string) string {
 	return chainStatements(parts...)
 }

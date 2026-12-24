@@ -1,4 +1,4 @@
-// client.go holds Client, the GitHub calls on one repository's pull requests, and the API interface its callers hold.
+// client.go holds Client, the GitHub calls on one repository's pull requests, and the API interface.
 
 package pullrequest
 
@@ -113,7 +113,7 @@ func (r *MergeRefusal) Error() string {
 	return "pullrequest: github refused the merge: " + r.Message
 }
 
-// API is the set of GitHub calls a caller makes on its run's pull request, so a test fakes GitHub behind it.
+// API is the set of GitHub calls on a run's pull request, so a test fakes GitHub behind it.
 type API interface {
 	// FindOpen returns the first open pull request from head into base, and false when there is none.
 	FindOpen(ctx context.Context, head, base string) (Ref, bool, error)
@@ -152,8 +152,7 @@ type Client struct {
 
 var _ API = (*Client)(nil)
 
-// Open returns the Client of the GitHub repository originURL names, authenticated through githubclient.
-// It refuses a URL that does not name a GitHub repository, naming the URL.
+// Open returns the authenticated Client of the GitHub repository originURL names.
 func Open(originURL string) (*Client, error) {
 	owner, repo, err := githubclient.ParseOwnerRepo(originURL)
 	if err != nil {
@@ -213,7 +212,7 @@ func (c *Client) Edit(ctx context.Context, number int, title, body string) error
 }
 
 // Status reads a pull request's state, with merged winning over closed, its branches and commits, title and body.
-// It reads the standing verdict across every page of its reviews.
+// It reads the standing verdict across all its reviews.
 func (c *Client) Status(ctx context.Context, number int) (Status, error) {
 	pull, _, err := c.gh.PullRequests.Get(ctx, c.owner, c.repo, number)
 	if err != nil {
@@ -254,7 +253,7 @@ func (c *Client) Status(ctx context.Context, number int) (Status, error) {
 }
 
 // Close posts one comment on a pull request, then closes it without merging.
-// When the comment posts and the close fails, the error says so, since a rerun posts a second comment.
+// A rerun after a failed close posts a second comment.
 func (c *Client) Close(ctx context.Context, number int, comment string) error {
 	if _, _, err := c.gh.Issues.CreateComment(ctx, c.owner, c.repo, number, &github.IssueComment{Body: &comment}); err != nil {
 		return fmt.Errorf("pullrequest: comment on pull request #%d: %w", number, err)
@@ -284,8 +283,6 @@ func (c *Client) Comment(ctx context.Context, number int, body string) error {
 }
 
 // SetDraft converts a pull request to a draft when draft is true, and marks it ready for review when draft is false.
-// GitHub's REST API does not set either state.
-// SetDraft therefore reads the pull request's node id and runs the GraphQL mutation that sets it.
 func (c *Client) SetDraft(ctx context.Context, number int, draft bool) error {
 	pull, _, err := c.gh.PullRequests.Get(ctx, c.owner, c.repo, number)
 	if err != nil {
@@ -303,7 +300,6 @@ func (c *Client) SetDraft(ctx context.Context, number int, draft bool) error {
 }
 
 // graphQL runs query with variables against GitHub's GraphQL endpoint.
-// It fails on a transport or HTTP failure and on any error that GitHub lists in the response.
 func (c *Client) graphQL(ctx context.Context, query string, variables map[string]any) error {
 	req, err := c.gh.NewRequest(http.MethodPost, "graphql", map[string]any{"query": query, "variables": variables})
 	if err != nil {
@@ -328,7 +324,6 @@ func (c *Client) graphQL(ctx context.Context, query string, variables map[string
 }
 
 // RequiresPullRequest reports whether the repository rules active on branch include a pull_request rule.
-// It reads the rules one page at a time and stops at the first page with a pull_request rule.
 // A repository whose plan has no repository rules has none, so GitHub's 403 for it reads as false.
 func (c *Client) RequiresPullRequest(ctx context.Context, branch string) (bool, error) {
 	opts := &github.ListOptions{PerPage: listPageSize}
@@ -350,12 +345,11 @@ func (c *Client) RequiresPullRequest(ctx context.Context, branch string) (bool, 
 	}
 }
 
-// RequiredChecks reads every page of the rules active on base for the status-check contexts they require.
-// It then matches each context to its outcome at head.
+// RequiredChecks returns a Check for each status-check context the rules active on base require, as it stands at head.
 // A context's conclusion comes from the check run of that name, else from the commit status of that context.
 // A pending commit status reads as unfinished, with an empty conclusion.
 // A context with neither is reported as missing.
-// When base requires no status checks, it returns no checks, without reading check runs or commit statuses.
+// When base requires no status checks, it returns no checks.
 // A repository whose plan has no repository rules requires none, so GitHub's 403 for it reads as no checks.
 func (c *Client) RequiredChecks(ctx context.Context, base, head string) ([]Check, error) {
 	var contexts []string
@@ -442,7 +436,7 @@ func (c *Client) RequiredChecks(ctx context.Context, base, head string) ([]Check
 // It uses title as the commit title and message as the commit message.
 // It returns the SHA of the merge commit GitHub reports, and "" with every error.
 // Only HTTP 405 and 409 are read as a refusal.
-// Any other failure is returned wrapped, so a caller can still judge whether it is transient.
+// Any other failure is returned wrapped, so it can still be judged transient or not.
 func (c *Client) Merge(ctx context.Context, number int, expectedHead string, squash bool, title, message string) (string, error) {
 	method := "merge"
 	if squash {

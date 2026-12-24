@@ -37,6 +37,7 @@ type boardNotes struct {
 	upserts int
 }
 
+// run answers one of those commands, given as args, and decodes what it prints into envelope.
 func (b *boardNotes) run(_ context.Context, envelope any, args ...string) error {
 	b.t.Helper()
 	printed := map[string]any{"ok": true}
@@ -140,7 +141,8 @@ func TestRelay_HoldsAHaltOnlyTheOperatorSettles(t *testing.T) {
 	if err := os.WriteFile(takeOver.RelayPath, []byte(legacy), 0o644); err != nil {
 		t.Fatalf("os.WriteFile(%q) = %v; want nil", takeOver.RelayPath, err)
 	}
-	// With no orch strand recorded the takeover still runs, and the line stays owed until one is.
+	// With no orch strand recorded the takeover still runs,
+	// and the line stays owed until one is.
 	tick()
 	if len(holds) != 0 {
 		t.Fatalf("holds after an older build's escalated entry = %+v; want none", holds)
@@ -161,7 +163,8 @@ func TestRelay_HoldsAHaltOnlyTheOperatorSettles(t *testing.T) {
 		t.Fatalf("the orch's mail after the takeover = %+v; want one unrelayed line of the escalated round", legacyMail.Messages)
 	}
 
-	// A halt on an operator's step, and the same halt's second notice, hold the run once, and the hold names the step.
+	// A halt on an operator's step, and the same halt's second notice, hold the run once,
+	// and the hold names the step.
 	hand(haltLine("operator-step", "operator", "Holistic-Fix@1"))
 	hand(haltLine("operator-step", "operator", "Holistic-Fix@1"))
 	if len(holds) != 1 || holds[0].slug != runSlug ||

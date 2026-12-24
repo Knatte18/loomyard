@@ -27,7 +27,8 @@ const llmTier = 3
 
 const (
 	llmkitImportPath = "github.com/Knatte18/loomyard/internal/testkit/llmkit"
-	// llmkitDir is the kit's own directory; it is exempt from the import and LookPath rules;
+	// llmkitDir is the kit's own directory;
+	// it is exempt from the import and LookPath rules;
 	// its `os/exec` use is bound to `exec.LookPath` alone.
 	llmkitDir = "internal/testkit/llmkit"
 )
@@ -138,8 +139,7 @@ func nonLookPathExecUse(file *ast.File) string {
 	return used
 }
 
-// llmTierFailures walks the Go files under opts.
-// It returns the failure lines of the violating files and the number of files scanned.
+// llmTierFailures returns the failure lines of the violating Go files under opts, and the number of files scanned.
 func llmTierFailures(t *testing.T, opts scankit.Options, allow *scankit.Allowlist) (failures []string, scanned int) {
 	t.Helper()
 	opts.Filter = scankit.All

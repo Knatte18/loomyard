@@ -40,8 +40,6 @@ func TestResolveRunID(t *testing.T) {
 	}
 }
 
-// TestRunDirResolution pins which directory a run-id addresses.
-// It is the slug dir for self and the slug, whatever a stale self dir holds, and an unrelated id's own dir.
 func TestRunDirResolution(t *testing.T) {
 	tiergate.Require(t, 0)
 	t.Parallel()

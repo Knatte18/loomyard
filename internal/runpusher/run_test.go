@@ -68,7 +68,8 @@ type runFake struct {
 	onWait func()
 	// waitOvershoot is how far past its duration each wait ends, as a real timer's does.
 	waitOvershoot time.Duration
-	// wokenEarly ends the current wait a second in, as a wake does; a row's onWait sets it.
+	// wokenEarly ends the current wait a second in, as a wake does;
+	// a row's onWait sets it.
 	wokenEarly bool
 	// pushTakes is how long each push advances the clock.
 	pushTakes time.Duration
@@ -114,6 +115,7 @@ func (f *runFake) seed(t *testing.T, entry pushledger.Entry) {
 	}
 }
 
+// targetKey returns the ledger key of the target, the records key when the fake's key is empty.
 func (f *runFake) targetKey() pushledger.Key {
 	if f.key == "" {
 		return recordsKey
@@ -202,8 +204,6 @@ func aheadTimes(n int) []bool {
 	return queue
 }
 
-// TestRun covers the pusher's pass: its lock, its stops, its pushes, the timing of its attempts and the ledger entry.
-// Each row starts with a milestone of the hub at the fake clock's start, as a row's end marks one.
 func TestRun(t *testing.T) {
 	tiergate.Require(t, 0)
 	t.Parallel()
@@ -215,7 +215,7 @@ func TestRun(t *testing.T) {
 		}
 		return waits
 	}
-	// holdersEnded checks how many lock holders the pusher ended.
+	// holdersEnded returns a check of how many lock holders the pusher ended.
 	holdersEnded := func(want int) func(t *testing.T, f *runFake) {
 		return func(t *testing.T, f *runFake) {
 			t.Helper()
@@ -224,7 +224,7 @@ func TestRun(t *testing.T) {
 			}
 		}
 	}
-	// entryKeptWith checks the entry is kept as owed with why it is not pushed and its last failure.
+	// entryKeptWith returns a check that the entry is kept as owed with why it is not pushed and its last failure.
 	entryKeptWith := func(declined string, checkStop bool, lastFailure string) func(t *testing.T, f *runFake) {
 		return func(t *testing.T, f *runFake) {
 			t.Helper()
@@ -681,6 +681,7 @@ func TestRun(t *testing.T) {
 			ctx, cancel := context.WithCancel(context.Background())
 			defer cancel()
 			f := &runFake{hub: t.TempDir(), now: fakeStart}
+			// Each row starts with a milestone of the hub at the fake clock's start, as a row's end marks one.
 			if err := pushledger.MarkMilestone(f.hub, fakeStart); err != nil {
 				t.Fatalf("MarkMilestone() = %v; want nil", err)
 			}
@@ -711,9 +712,8 @@ func TestRun(t *testing.T) {
 	}
 }
 
-// TestRun_LogsAnOwedCauseThatRepeats covers the log line of owed attempts in a row that fail with one cause.
-// It is not parallel, since it points the process-wide logger at its own buffer.
 func TestRun_LogsAnOwedCauseThatRepeats(t *testing.T) {
+	// The test is not parallel, since it points the process-wide logger at its own buffer.
 	tiergate.Require(t, 0)
 
 	unreachable := fmt.Errorf("%w: origin unreachable", errOwed)

@@ -1,12 +1,6 @@
-// lymcwd_test.go covers Location resolution against a real git checkout.
-// It covers Resolve's record-wins + strict cwd-equals-anchor gate and the marker-absent "." fallback,
-// and the refusal of a worktree with no marker on a hub whose prime anchors at a subdirectory.
-// It covers ResolveWorktree, the gate-free counterpart for callers holding a worktree root rather than an acting cwd.
-// It covers ResolveWithin's anchor-subtree and records-sibling acceptance and the stale-marker refusal.
-// It covers ResolveInside, which accepts every directory of the checkout, over the same directories.
-// It covers ResolveWithin's fallbacks for a suffixed name with no owner beside it.
-// It covers the same fallback for a checkout with no recorded marker.
-// It covers the ErrNotAGitRepo path for directories outside a git repo.
+// lymcwd_test.go tests Location resolution against real git checkouts:
+// the recorded anchor and its cwd gates, the gate-free resolution of a worktree,
+// and the fallbacks and refusals when a marker or a git repository is missing.
 
 package lymcwd_test
 
@@ -27,7 +21,7 @@ import (
 )
 
 // writeAnchor writes the recorded .lym-anchor marker at the root of the records sibling of the worktree worktreeName.
-// hub here is the lymcwd.Location.HubPath value (the container directory), not a worktree root.
+// hub is the container directory, not a worktree root.
 func writeAnchor(t *testing.T, hub, worktreeName, anchor string) {
 	t.Helper()
 
@@ -67,13 +61,9 @@ func requireAnchorRel(t *testing.T, cwd, want string) {
 	}
 }
 
-// TestResolve_AnchorScenario copies one git checkout and runs each resolution case as a step over it, in the order below.
-// Each step starts from the anchor marker state the step before it left.
-// The steps run serially, because they share the one checkout and its recorded marker.
-// The top-level test calls t.Parallel and no step does.
-//
-// Steps: no marker recorded; a root (".") anchor; a subpath ("backend") anchor;
-// symlinked, linked, pruned and nested-repository starts; two worktrees with different own markers.
+// TestResolve_AnchorScenario's steps run serially, in the order written, and no step calls t.Parallel:
+// they share one git checkout and its recorded marker,
+// and each step starts from the anchor marker state the step before it left.
 func TestResolve_AnchorScenario(t *testing.T) {
 	tiergate.Require(t, 1)
 	t.Parallel()
@@ -96,7 +86,8 @@ func TestResolve_AnchorScenario(t *testing.T) {
 		}
 	}
 
-	// With no anchor recorded, AnchorRel falls back to "." with no error at the worktree root, never to a cwd-derived relative path, which would make the Location name a lie.
+	// With no anchor recorded, AnchorRel falls back to "." with no error at the worktree root,
+	// never to a cwd-derived relative path, which would make the Location name a lie.
 	// The strict gate applies unconditionally, so a subdirectory errors.
 	if !t.Run("no marker recorded", func(t *testing.T) {
 		layout, err := lymcwd.Resolve(root)
@@ -115,7 +106,7 @@ func TestResolve_AnchorScenario(t *testing.T) {
 		if want := filepath.Dir(root); layout.HubPath != want {
 			t.Errorf("layout.HubPath = %q; want %q", layout.HubPath, want)
 		}
-		// RepoName is derived by trimming HubSuffix off the container directory's base name; this fixture's container has no "-LYMHUB" suffix, so RepoName is simply its base name unchanged.
+		// This fixture's container has no "-LYMHUB" suffix, so RepoName is its base name unchanged.
 		if want := strings.TrimSuffix(filepath.Base(layout.HubPath), fabriclayout.HubSuffix); layout.RepoName != want {
 			t.Errorf("layout.RepoName = %q; want %q", layout.RepoName, want)
 		}
@@ -125,7 +116,8 @@ func TestResolve_AnchorScenario(t *testing.T) {
 		return
 	}
 
-	// A root anchor resolves from exactly the worktree root, and the strict gate rejects a subdirectory of it.
+	// A root anchor resolves from exactly the worktree root,
+	// and the strict gate rejects a subdirectory of it.
 	if !t.Run("root anchor", func(t *testing.T) {
 		writeAnchor(t, base.HubPath, base.WorktreeName, ".")
 
@@ -135,8 +127,10 @@ func TestResolve_AnchorScenario(t *testing.T) {
 		return
 	}
 
-	// A subpath anchor resolves from exactly the anchored directory; a descendant, a sibling and the repo root above it are hard errors wrapping ErrCwdOutsideAnchor.
-	// ResolveWorktree from a worktree root that sits ABOVE the anchor returns the recorded subpath and no ErrCwdOutsideAnchor: this gate-free behavior is what distinguishes it from Resolve, and is the exact geometry fabricengine's layout fallback hits.
+	// A subpath anchor resolves from exactly the anchored directory;
+	// a descendant, a sibling and the repo root above it are hard errors wrapping ErrCwdOutsideAnchor.
+	// ResolveWorktree from a worktree root that sits ABOVE the anchor returns the recorded subpath
+	// and no ErrCwdOutsideAnchor: this gate-free behavior is what distinguishes it from Resolve.
 	if !t.Run("subpath anchor", func(t *testing.T) {
 		writeAnchor(t, base.HubPath, base.WorktreeName, "backend")
 
@@ -162,11 +156,13 @@ func TestResolve_AnchorScenario(t *testing.T) {
 		return
 	}
 
-	// Resets the marker to the root anchor for the steps below.
+	// The steps below start from the root anchor.
 	writeAnchor(t, base.HubPath, base.WorktreeName, ".")
 
-	// A start reached through a symlink resolves to the real root's Location, as `git rev-parse --show-toplevel` resolves it, so one hub never gets two hub paths.
-	// A link to a subdirectory has no repository among its lexical parents, so only a walk from the resolved start finds the root.
+	// A start reached through a symlink resolves to the real root's Location,
+	// as `git rev-parse --show-toplevel` resolves it, so one hub never gets two hub paths.
+	// A link to a subdirectory has no repository among its lexical parents,
+	// so only a walk from the resolved start finds the root.
 	// Windows links are junctions, which filepath.EvalSymlinks leaves unresolved as a mount point.
 	if runtime.GOOS != "windows" && !t.Run("symlinked start", func(t *testing.T) {
 		linkDir := t.TempDir()
@@ -198,7 +194,8 @@ func TestResolve_AnchorScenario(t *testing.T) {
 		return
 	}
 
-	// A linked worktree added beside the checkout resolves to its own root with the same Location fields a clone would give, including after its gitfile is rewritten to a relative gitdir.
+	// A linked worktree added beside the checkout resolves to its own root with the same Location fields a clone would give,
+	// including after its gitfile is rewritten to a relative gitdir.
 	linkedDir := filepath.Join(filepath.Dir(root), "linked")
 	adminDir := filepath.Join(root, ".git", "worktrees", "linked")
 	if !t.Run("linked worktree", func(t *testing.T) {
@@ -231,7 +228,8 @@ func TestResolve_AnchorScenario(t *testing.T) {
 		return
 	}
 
-	// An empty .git directory in a subdirectory is skipped as git skips it, so the walk reaches the enclosing root, where the strict gate still rejects the subdirectory.
+	// An empty .git directory in a subdirectory is skipped as git skips it,
+	// so the walk reaches the enclosing root, where the strict gate still rejects the subdirectory.
 	if !t.Run("empty .git directory in a subdirectory", func(t *testing.T) {
 		if err := os.MkdirAll(filepath.Join(subDir, ".git"), 0o755); err != nil {
 			t.Fatalf("mkdir: %v", err)
@@ -241,7 +239,8 @@ func TestResolve_AnchorScenario(t *testing.T) {
 		return
 	}
 
-	// A gitfile naming a removed git dir, and a linked worktree whose commondir target was removed, are both refused with the bare sentinel rather than resolved to the enclosing checkout.
+	// A gitfile naming a removed git dir, and a linked worktree whose commondir target was removed,
+	// are both refused with the bare sentinel rather than resolved to the enclosing checkout.
 	if !t.Run("pruned gitfile and missing commondir", func(t *testing.T) {
 		prunedDir := filepath.Join(root, "pruned")
 		if err := os.MkdirAll(prunedDir, 0o755); err != nil {
@@ -298,9 +297,11 @@ func TestResolve_AnchorScenario(t *testing.T) {
 		requireOutsideAnchor(t, secondDir)
 	})
 
-	// The hub's prime anchors at a subdirectory, and a worktree is checked out before its marker is written.
+	// The hub's prime anchors at a subdirectory,
+	// and a worktree is checked out before its marker is written.
 	// Every resolver that takes a path in that worktree refuses it.
-	// Its root is never taken as its anchor, so no lym file lands there; once the marker is written, it resolves.
+	// Its root is never taken as its anchor, so no lym file lands there;
+	// once the marker is written, it resolves.
 	t.Run("unrecorded worktree on a subdirectory-anchored hub", func(t *testing.T) {
 		primeName := strings.TrimSuffix(filepath.Base(base.HubPath), fabriclayout.HubSuffix)
 		writeAnchor(t, base.HubPath, primeName, "backend")
@@ -338,11 +339,6 @@ func TestResolve_AnchorScenario(t *testing.T) {
 	})
 }
 
-// TestResolveWithin pins the subtree-tolerant resolver over a checkout with a records sibling recording a subpath anchor.
-// A cwd at or below the anchored directory resolves to the checkout's own Location.
-// So does a cwd anywhere in the records sibling or under the anchor's link into the records sibling.
-// A cwd elsewhere in the checkout is refused with an error naming the anchored directory.
-// ResolveInside resolves every one of these directories, the refused ones included, to the same Location.
 func TestResolveWithin(t *testing.T) {
 	tiergate.Require(t, 1)
 	t.Parallel()
@@ -419,10 +415,6 @@ func TestResolveWithin(t *testing.T) {
 	}
 }
 
-// TestResolveWithin_NoOwnerOrNoMarker pins the two fallbacks of ResolveWithin from a subdirectory.
-// A checkout whose own name ends in the records-sibling suffix resolves as itself.
-// That holds when no worktree of the trimmed name sits beside it.
-// A checkout with no recorded marker resolves with AnchorRel ".".
 func TestResolveWithin_NoOwnerOrNoMarker(t *testing.T) {
 	tiergate.Require(t, 1)
 	t.Parallel()
@@ -461,7 +453,6 @@ func TestResolveWithin_NoOwnerOrNoMarker(t *testing.T) {
 	}
 }
 
-// TestResolve_NotAGitRepo verifies that Resolve in a non-git temp directory returns ErrNotAGitRepo.
 func TestResolve_NotAGitRepo(t *testing.T) {
 	tiergate.Require(t, 1)
 	t.Parallel()
@@ -478,8 +469,8 @@ func TestResolve_NotAGitRepo(t *testing.T) {
 		t.Errorf("Resolve() error = %v; want wrapped ErrNotAGitRepo", err)
 	}
 
-	// Pin the bare-sentinel behavior: git's raw stderr must never leak into the
-	// error text, and no other content may be appended to the sentinel message.
+	// Pin the bare-sentinel behavior: git's raw stderr must never leak into the error text,
+	// and no other content may be appended to the sentinel message.
 	if strings.Contains(err.Error(), "fatal:") {
 		t.Errorf("Resolve() error = %q; must not contain raw git stderr (\"fatal:\")", err.Error())
 	}

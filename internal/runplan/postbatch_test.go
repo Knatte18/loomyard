@@ -65,6 +65,7 @@ func (i bindFakeIndex) Delta(string, string, string) (planindex.Delta, error) {
 	return recordingDelta{bound: i.bound}, nil
 }
 
+// recordingDelta records the cards binding is asked about and ends the pass there.
 type recordingDelta struct {
 	planindex.Delta
 	bound *[]planparser.Card
@@ -168,9 +169,6 @@ func TestPostBatchChecks_DroppedCreateSkipsItsDoneCheck(t *testing.T) {
 	})
 }
 
-// TestPostBatchChecks_DroppedHandleDeclarationIsNotBound proves a dropped Create declared through a plan: handle.
-// The card owns no handle for it, so binding is never asked about it.
-// Its sibling handle stays bound, so the pass never reports the unmatched handle as a bind-count mismatch.
 func TestPostBatchChecks_DroppedHandleDeclarationIsNotBound(t *testing.T) {
 	tiergate.Require(t, 0)
 	t.Parallel()
@@ -200,6 +198,7 @@ func TestPostBatchChecks_DroppedHandleDeclarationIsNotBound(t *testing.T) {
 	if len(bound) != 1 {
 		t.Fatalf("binding was asked about %d cards; want 1", len(bound))
 	}
+	// A dropped handle that binding still saw would match nothing and be reported as a bind-count mismatch.
 	if got := planparser.OwnedHandles(bound[0]); !slices.Equal(got, []string{keptHandle}) {
 		t.Errorf("handles binding was asked about = %q; want only %q", got, keptHandle)
 	}

@@ -32,6 +32,7 @@ func newScratch(t *testing.T) Paths {
 	return NewPaths(worktree, t.TempDir())
 }
 
+// mustVerify verifies command over p at the weave gate and returns the result.
 func mustVerify(t *testing.T, p Paths, command string) Result {
 	t.Helper()
 	res, err := Verify(context.Background(), p, Site{Label: "weave gate"}, command)
@@ -41,17 +42,12 @@ func mustVerify(t *testing.T, p Paths, command string) Result {
 	return res
 }
 
+// fileExists reports whether a file or directory exists at path.
 func fileExists(path string) bool {
 	_, err := os.Stat(path)
 	return err == nil
 }
 
-// TestVerify_PerCommandRecord covers the per-command record.
-// A round command's pass leaves the plan-verify entry in place and skips on a repeat.
-// A write drops another command's entry naming a different tree, keeps the base command's entry, and replaces its own.
-// LatestPass returns the pass's commit.
-// RemovePass drops one command's entry, so that command runs again on the same tree.
-// An old-format record reads as none.
 // The steps share one repo and run in order, so the test is parallel as a whole and no step is.
 func TestVerify_PerCommandRecord(t *testing.T) {
 	tiergate.Require(t, 1)
@@ -420,7 +416,7 @@ func TestVerify_Scenario(t *testing.T) {
 	})
 }
 
-// pauseEnv is one TestVerify_CommandEnvAndPauseHold row's verify directory, pause record and hold.
+// pauseEnv is one table row's verify directory, pause record and hold.
 // It also names the files the row's commands write outside the worktree.
 type pauseEnv struct {
 	t       *testing.T
@@ -434,7 +430,7 @@ type pauseEnv struct {
 }
 
 // newPauseEnv returns an env over worktree and a fresh verify directory.
-// Its hold judges slug over a fresh record, with a short Poll and a fast Sleep.
+// Its hold judges slug over a fresh record, with shortened timing.
 func newPauseEnv(t *testing.T, worktree, slug string, slugEntryExempt func() bool) *pauseEnv {
 	t.Helper()
 	files := t.TempDir()
@@ -445,7 +441,7 @@ func newPauseEnv(t *testing.T, worktree, slug string, slugEntryExempt func() boo
 	return e
 }
 
-// useHold makes hold the env's hold, shortening its timing seams and counting each PastGrace poll.
+// useHold makes hold the env's hold, shortening its timing seams and counting each check of its grace end.
 func (e *pauseEnv) useHold(hold *PauseHold) {
 	hold.Poll = 10 * time.Millisecond
 	hold.Sleep = func(ctx context.Context, d time.Duration) error {
@@ -500,7 +496,7 @@ type pauseOutcome struct {
 	err    error
 }
 
-// verifyAsync runs Verify of command under the env's hold in a goroutine and returns its outcome channel.
+// verifyAsync starts Verify of command under the env's hold and returns its outcome channel.
 func (e *pauseEnv) verifyAsync(ctx context.Context, command string) <-chan pauseOutcome {
 	out := make(chan pauseOutcome, 1)
 	go func() {
@@ -510,7 +506,7 @@ func (e *pauseEnv) verifyAsync(ctx context.Context, command string) <-chan pause
 	return out
 }
 
-// waitFor polls cond every 10 ms until it holds, failing the test after ten seconds.
+// waitFor waits until cond holds, failing the test after ten seconds.
 func (e *pauseEnv) waitFor(what string, cond func() bool) {
 	e.t.Helper()
 	deadline := time.Now().Add(10 * time.Second)
@@ -522,6 +518,7 @@ func (e *pauseEnv) waitFor(what string, cond func() bool) {
 	}
 }
 
+// markerState returns the state of the env's live marker, or "" when no marker is live.
 func (e *pauseEnv) markerState() string {
 	e.t.Helper()
 	marker, live, err := ReadMarker(e.p.Marker)
@@ -558,6 +555,7 @@ func (e *pauseEnv) dirty() {
 	e.t.Cleanup(func() { _ = os.Remove(stray) })
 }
 
+// assertNoMarker fails the test when the env has a live marker.
 func (e *pauseEnv) assertNoMarker() {
 	e.t.Helper()
 	if state := e.markerState(); state != "" {
@@ -565,22 +563,22 @@ func (e *pauseEnv) assertNoMarker() {
 	}
 }
 
-// pollsBeyond waits until the hold has polled PastGrace twice more.
+// pollsBeyond waits until the hold has checked its grace end twice more.
 func (e *pauseEnv) pollsBeyond() {
 	e.t.Helper()
 	target := e.polls.Load() + 2
 	e.waitFor("two more PastGrace polls", func() bool { return e.polls.Load() >= target })
 }
 
-// quickCommand appends a line to the env's counter file and exits.
+// quickCommand returns a command that appends a line to the env's counter file and exits.
 func (e *pauseEnv) quickCommand() string { return "echo ran >> " + e.counter }
 
-// holdOpenCommand appends a line to the counter file, then runs until the release file exists.
+// holdOpenCommand returns a command that appends a line to the counter file, then runs until the release file exists.
 func (e *pauseEnv) holdOpenCommand() string {
 	return "echo ran >> " + e.counter + "; while [ ! -f " + e.release + " ]; do sleep 0.05; done"
 }
 
-// stoppableCommand appends a line to the counter file.
+// stoppableCommand returns a command that appends a line to the counter file.
 // On its first run only, it loops until a SIGTERM makes its trap write a line to the term file and exit.
 // The loop's children are short sleeps.
 // A child forked as the group SIGTERM lands misses the signal and ends within 50 ms;
@@ -589,13 +587,10 @@ func (e *pauseEnv) stoppableCommand() string {
 	return "trap 'echo term >> " + e.term + "; exit 0' TERM; echo ran >> " + e.counter + `; [ "$(wc -l < ` + e.counter + `)" -ge 2 ] && exit 0; while :; do sleep 0.05; done`
 }
 
-// TestVerify_CommandEnvAndPauseHold table-drives Verify over one scratch repo.
-// Each row has its own verify directory and temp pause record.
-// Its first row proves a verify command never sees the strand name or an inherited prebuilt-lym path.
-// The pause rows cover the hold at entry, the stop at the grace end and the start over after each.
-// They also cover a caller's cancel, the parent-lock exemption and the readings that never stop a verify.
+// The exempt hold stands for the parent-lock exemption.
 // The rows share the worktree, so they run in order, and a failed row ends the test.
-// The test is not parallel: it sets both variables with t.Setenv, and one row captures the process-global logger.
+// The test is not parallel: it sets the strand-name and prebuilt-lym variables with t.Setenv,
+// and one row captures the process-global logger.
 func TestVerify_CommandEnvAndPauseHold(t *testing.T) {
 	tiergate.Require(t, 1)
 	t.Setenv(agentname.StrandNameEnv, "verify-test-strand")

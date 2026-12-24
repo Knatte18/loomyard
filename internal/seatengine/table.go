@@ -1,4 +1,5 @@
-// table.go declares the seat table a MultiLLM step runs (Table, Seat), the names its seats take, the reserved marker list, and the table's validation.
+// table.go declares the seat table a MultiLLM step runs (Table, Seat), the names its seats take,
+// the reserved marker list, and the table's validation.
 
 package seatengine
 
@@ -73,7 +74,7 @@ func SeatRole(prefix, seat string) string {
 }
 
 // ValidateSeatName checks the name of a seat after the lead: it must be non-empty and a valid agent-name role.
-// A role that starts with a letter never reads as reed's numbered form of the lead's role.
+// A role that starts with a letter never reads as the numbered form of the lead's role.
 func ValidateSeatName(name string) error {
 	if name == "" {
 		return fmt.Errorf("the name is empty")
@@ -82,8 +83,6 @@ func ValidateSeatName(name string) error {
 }
 
 // Seat is one agent of a step.
-// It holds the name, the stencil that opens it, the model choice, and the files it reads and writes.
-// It also holds the skills and its own marker values.
 type Seat struct {
 	// Name is empty for the lead, the table's first seat, and unique and valid under ValidateSeatName for every later seat.
 	Name string
@@ -92,19 +91,24 @@ type Seat struct {
 	// ModelChoice selects the seat's engine and model;
 	// each field is empty to defer to the engine set's default or the provider default.
 	shuttleengine.ModelChoice
-	// Inputs are the files the seat reads, and Outputs the files it writes; a seat has at least one output.
+	// Inputs are the files the seat reads, and Outputs the files it writes;
+	// a seat has at least one output.
 	Inputs  []string
 	Outputs []string
-	// ConfigRole names the agents.yaml role the seat's session runs as; its skill list loads ahead of Skills.
+	// ConfigRole names the agents.yaml role the seat's session runs as;
+	// its skill list loads ahead of Skills.
 	// Empty leaves Skills as the whole list.
 	ConfigRole agentconfig.Role
 	// Skills are the skills the seat's session is typed after ConfigRole's list.
 	Skills []string
-	// Values are the seat's own stencil marker values; a name may not be reserved and a value may not be blank.
+	// Values are the seat's own stencil marker values;
+	// a name may not be reserved and a value may not be blank.
 	Values map[string]string
-	// Gate is an advisor's own gate, empty for an ungated advisor; the lead's gate is the table's, so the lead sets none.
+	// Gate is an advisor's own gate, empty for an ungated advisor;
+	// the lead's gate is the table's, so the lead sets none.
 	Gate shuttleengine.GateSpec
-	// ForkSubagents authorizes the seat's session to spawn in-session fork subagents; the engine audits none.
+	// ForkSubagents authorizes the seat's session to spawn in-session fork subagents;
+	// the engine audits none.
 	ForkSubagents bool
 	// ForkTargetDir is the absolute root of the git worktree the seat's forks must leave unchanged.
 	// The fork audit then names what changed there; an empty value records nothing.
@@ -112,7 +116,6 @@ type Seat struct {
 	// Requires lists what the seat requires of its engine beyond forks, which ForkSubagents implies.
 	Requires []shuttleengine.Requirement
 	// ModelKey names the config key the seat's model came from.
-	// A Start refusal for an unmet requirement names the key to change.
 	// The zero value stands for a seat whose key no caller names.
 	ModelKey shuttleengine.ModelKey
 	// Required marks an advisor the step depends on: any end of its run that Accept does not accept ends the step,
@@ -125,13 +128,17 @@ type Seat struct {
 	// The lead is never a writer, and a table holds advisors only or writers only.
 	Writer bool
 	// Assistant marks an assistant: a seat that writes its outputs and nothing else.
-	// It gets no up line and no mail, and it never ends the step.
-	// The engine writes its EndMarker once its run ends, whatever the ending, or when it does not start.
-	// The lead is never an assistant, and a table holds assistants only after the lead when it holds one.
+	// It gets no up line and no mail,
+	// and it never ends the step.
+	// Its EndMarker is written once its run ends, whatever the ending, or when it does not start.
+	// The lead is never an assistant,
+	// and a table holds assistants only after the lead when it holds one.
 	Assistant bool
-	// EndMarker is an assistant's end-marker path, whose text names how its run ended; only an assistant carries one.
+	// EndMarker is an assistant's end-marker path, whose text names how its run ended;
+	// only an assistant carries one.
 	EndMarker string
-	// SubagentReports are the files an assistant saves its subagents' reports in, one per subagent; empty for an assistant that runs none.
+	// SubagentReports are the files an assistant saves its subagents' reports in, one per subagent;
+	// empty for an assistant that runs none.
 	// They are on its write surface but are no outputs,
 	// so a run that leaves one unwritten still ends done: the caller judges what a missing report means.
 	SubagentReports []string
@@ -139,10 +146,12 @@ type Seat struct {
 	SkipReason string
 	// Timeout bounds this seat's run; zero takes the table's Timeout.
 	Timeout time.Duration
-	// GateFindingsPath is where the producer keeps the findings of a writer's failed gate; the engine only carries it onto the seat's result.
+	// GateFindingsPath is where the producer keeps the findings of a writer's failed gate;
+	// the engine only carries it onto the seat's result.
 	GateFindingsPath string
 	// Accept judges the terminal result of a seat that ends the step: a Required advisor or a writer.
-	// It runs once the seat ended done with its gate passed, and an error ends the step.
+	// It runs once the seat ended done with its gate passed,
+	// and an error ends the step.
 	// Only such a seat carries one.
 	Accept func(shuttleengine.Result) error
 }
@@ -189,30 +198,38 @@ type Table struct {
 	RolePrefix string
 	// Segment is the loom segment the seats are colored by.
 	Segment segmentcolor.Segment
-	// Gate is the chair's gate; an advisor's gate is its seat's own.
+	// Gate is the chair's gate;
+	// an advisor's gate is its seat's own.
 	Gate shuttleengine.GateSpec
-	// Round names every seat's run directory; empty keeps the default naming.
+	// Round names every seat's run directory;
+	// empty keeps the default naming.
 	Round string
 	// RowName is the name of the recipe row the table runs for, which every seat's session records as its kind.
 	// It is empty for a table no row runs.
 	RowName string
-	// Timeout bounds every seat's run, except a seat that sets its own Timeout, which overrides it.
+	// Timeout bounds every seat's run, except a seat that sets its own Timeout.
 	Timeout time.Duration
-	// DeadlineNotice warns the lead's session and the run's parent before the lead's deadline; its zero value is off.
+	// DeadlineNotice warns the lead's session and the run's parent before the lead's deadline;
+	// its zero value is off.
 	// No later seat carries it.
 	DeadlineNotice shuttleengine.DeadlineNotice
-	// Interactive makes the chair's session interactive; advisors never are.
+	// Interactive makes the chair's session interactive;
+	// advisors never are.
 	Interactive bool
-	// ParentForm picks the lead's parent directive; the zero value is ParentRunParent.
+	// ParentForm picks the lead's parent directive;
+	// the zero value is ParentRunParent.
 	// ParentAsk and ParentHandBack ignore Interactive, so they serve a non-interactive lead.
 	ParentForm ParentForm
-	// Values are stencil marker values every seat shares; a name may not be reserved and a value may not be blank.
+	// Values are stencil marker values every seat shares;
+	// a name may not be reserved and a value may not be blank.
 	Values map[string]string
-	// Optional names the table values that may be empty; such a value renders as nothing wherever its marker stands.
+	// Optional names the table values that may be empty;
+	// such a value renders as nothing wherever its marker stands.
 	Optional []string
 	// Amendment is text appended verbatim to the lead's composed prompt when the table starts fresh;
 	// empty leaves the prompt unchanged.
-	// A later seat's prompt never carries it, and a resumed lead keeps the prompt it started with.
+	// A later seat's prompt never carries it,
+	// and a resumed lead keeps the prompt it started with.
 	Amendment string
 	// Seats are the table's seats in order: the lead, which carries no name, then the named advisors or the named writers.
 	Seats []Seat
@@ -278,8 +295,8 @@ func (t Table) Outputs() []string {
 // Every seat's stencil is readable from stencilsDir, as is every block it includes.
 // An engine block is read for the seat's engine, and an included block includes nothing.
 // defaultEngine is the engine a seat runs on when its model choice names none.
-// An engine block the seat's engine has no copy of is refused, naming the block, the engine and the file.
-// An assistant is the exception: the missing block keeps it from starting instead, so the step goes on without it.
+// An assistant is the exception for an engine block its engine has no copy of:
+// the missing block keeps it from starting instead, so the step goes on without it.
 // The lead's stencil of an advisor table of more than one seat includes seat-directive-chair.
 // The lead's stencil of a writer table includes seat-directive-writer-chair in its place.
 // The lead's stencil of an assistant table includes seat-directive-assistant-chair in its place.
@@ -345,7 +362,8 @@ func (t Table) seatLabel(seat Seat) string {
 }
 
 // validateSeatRoles checks the fields only some seats may carry.
-// The lead carries no gate, Required, Writer, Assistant or Accept; Accept belongs only to a seat that ends the step.
+// The lead carries no gate, Required, Writer, Assistant or Accept;
+// Accept belongs only to a seat that ends the step.
 // label is the name an error gives the seat.
 func validateSeatRoles(label string, seat Seat) error {
 	if seat.Name == leadName {

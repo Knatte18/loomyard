@@ -60,7 +60,6 @@ func cellHoldsOutputs(cell map[string]any) bool {
 }
 
 // holdsOutputs reports whether any code cell of the notebook content holds an output or an execution count.
-// It returns an error when content is not a notebook's JSON.
 func holdsOutputs(content []byte) (bool, error) {
 	notebook, err := parseNotebook(content)
 	if err != nil {
@@ -75,8 +74,8 @@ func holdsOutputs(content []byte) (bool, error) {
 }
 
 // stripOutputs returns the notebook content with every code cell's outputs emptied and its execution count null.
-// It reports whether anything was cleared; a notebook that held nothing comes back as content itself, byte for byte.
-// It returns an error when content is not a notebook's JSON.
+// It reports whether anything was cleared;
+// a notebook that held nothing comes back as content itself, byte for byte.
 func stripOutputs(content []byte) ([]byte, bool, error) {
 	notebook, err := parseNotebook(content)
 	if err != nil {

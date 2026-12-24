@@ -1,4 +1,5 @@
-// export_linux_test.go exposes capped runs with a stand-in scope starter or none to the external tests.
+// export_linux_test.go exposes the internals of the Linux memory cap to the external tests,
+// such as capped runs with a stand-in scope starter or none.
 
 package proc
 
@@ -31,7 +32,7 @@ func ParseOOMKills(journal, cgroup string) []OOMKill {
 }
 
 // OOMKillsInCgroupWithin returns the processes of cgroup the kernel journal records as OOM-killed,
-// failing once the read of the journal takes longer than timeout.
+// reading the journal for at most timeout.
 func OOMKillsInCgroupWithin(cgroup string, timeout time.Duration) ([]OOMKill, error) {
 	return oomKillsInCgroupWithin(cgroup, timeout)
 }
@@ -41,7 +42,8 @@ func OOMKillCount(events string) int {
 	return oomKillCount(events)
 }
 
-// WaitForScope waits until process pid's cgroup is the scope unit's, asking readEnded for the scope's state now and then.
+// WaitForScope waits until process pid's cgroup is the scope unit's and returns that cgroup.
+// readEnded answers the scope's state and whether the scope has ended.
 func WaitForScope(ctx context.Context, readEnded func() (state string, ended bool), pid int, unit string) (string, error) {
 	return waitForScope(ctx, readEnded, pid, unit)
 }
@@ -56,8 +58,8 @@ func UnitObjectPathLabel(unit string) string {
 	return unitObjectPathLabel(unit)
 }
 
-// ScopeStateEnded reads busctl's answer to a get-property of a unit's ActiveState.
-// It reports whether that state is failed or inactive.
+// ScopeStateEnded reports whether the state in answer,
+// busctl's answer to a get-property of a unit's ActiveState, is failed or inactive.
 func ScopeStateEnded(answer string) (state string, ended bool) {
 	return scopeStateEnded(answer)
 }

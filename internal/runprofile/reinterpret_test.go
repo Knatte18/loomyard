@@ -14,10 +14,6 @@ import (
 	"github.com/Knatte18/loomyard/internal/testkit/tiergate"
 )
 
-// TestReinterpretArrasBlocks pins the one-time carry of a hub's tapestry values into its arras blocks and default.
-// The shipped template comes back unchanged.
-// A tuned or operator-added tapestry block yields an arras block without loom.discussion or module motif,
-// and the arras default follows the tapestry one or is dropped.
 func TestReinterpretArrasBlocks(t *testing.T) {
 	tiergate.Require(t, 0)
 	t.Parallel()
@@ -289,10 +285,6 @@ func TestReinterpretFlatProfiles(t *testing.T) {
 	}
 }
 
-// TestReinterpretArrasDropped pins the drop of the retired arras recipe's blocks and default from a hub's profiles file.
-// A tuned retired block and the default naming its profile go, with comments and the other keys kept.
-// A current arras block, and a default naming a profile that holds one, stay.
-// A file with neither, or with an entry written through an alias or a merge key, comes back as it was.
 func TestReinterpretArrasDropped(t *testing.T) {
 	tiergate.Require(t, 0)
 	t.Parallel()
@@ -366,9 +358,6 @@ func TestReinterpretArrasDropped(t *testing.T) {
 	}
 }
 
-// TestReinterpretJacquardRenamed pins the one-time move of a hub's jacquard blocks and default under arras.
-// A moved block is laid over the arras block already there, so a value set under jacquard wins and the rest is kept.
-// A file with no jacquard entry comes back unchanged, and one written through an alias is flagged and left.
 func TestReinterpretJacquardRenamed(t *testing.T) {
 	tiergate.Require(t, 0)
 	t.Parallel()
@@ -467,9 +456,6 @@ func TestReinterpretJacquardRenamed(t *testing.T) {
 	}
 }
 
-// TestReinterpretArrasBlocks_ShippedTemplateUnchanged pins the shipped template as a fixed point of the rewrite.
-// Its arras blocks and default are what the rewrite derives.
-// A hub left as shipped therefore comes back byte for byte, with no line.
 func TestReinterpretArrasBlocks_ShippedTemplateUnchanged(t *testing.T) {
 	tiergate.Require(t, 0)
 	t.Parallel()

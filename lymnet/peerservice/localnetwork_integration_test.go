@@ -32,6 +32,7 @@ type localNet struct {
 	sent map[netip.Addr]int
 }
 
+// newLocalNet returns a local network on which no machine listens yet.
 func newLocalNet() *localNet {
 	return &localNet{takes: map[netip.Addr]func(netip.Addr, []byte){}, sent: map[netip.Addr]int{}}
 }
@@ -55,7 +56,7 @@ func (n *localNet) sentFrom(address string) int {
 	return n.sent[netip.MustParseAddr(address)]
 }
 
-// localSeat is the LocalNetwork of one machine on a localNet.
+// localSeat is the local network of one machine on a localNet.
 type localSeat struct {
 	net     *localNet
 	address netip.Addr

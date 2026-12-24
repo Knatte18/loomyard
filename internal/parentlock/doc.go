@@ -3,16 +3,14 @@
 // A record is valid exactly while its owner process lives.
 //
 // The package is told every directory it works on and derives none beyond Dir.
-// Dir spells the ephemeral directory name only through internal/lymdirs.
 //
-// Moving, merging into or landing on a local parent branch happens only in a run's Finalize.
+// Moving, merging into or landing on a local parent branch happens only when a run finalizes.
 // It happens under this lock for that parent (PATTERN-landing).
 //
 // # Record
 //
 // A Record is Branch, Owner and AcquiredAt, stored as JSON at `<Dir>/<hex(branch)>.json`.
-// The branch is hex-encoded into the file name.
-// A name with a slash, `..` or a case clash on Windows can therefore neither escape nor collide in the directory.
+// A branch name with a slash, `..` or a case clash on Windows can therefore neither escape nor collide in the directory.
 // An Owner names the run (slug, pair path, run id) and the process (pid, start time);
 // SameRun compares the run, SameProcess the run and the process.
 //
@@ -25,7 +23,7 @@
 //
 // # Queue
 //
-// Every read-modify-write runs under a file lock on `<Dir>/<hex(branch)>.lock`, so two acquirers never both win.
+// Two acquirers never both win, since they share a file lock on `<Dir>/<hex(branch)>.lock`.
 // TryAcquire takes a free record, a record whose owner is not alive and a record naming the acquirer's own run.
 // A free or stale record goes to the head of the queue.
 // The queue is the live tickets kept at `<Dir>/<hex(branch)>.tickets/<pid>-<start>.json`:
@@ -37,19 +35,14 @@
 //
 // # Waiting
 //
-// Acquire loops attempts until granted, with no time limit.
-// A release or any other change to the record ends the poll delay early.
-// A Waiter tells it optional seams:
-// OnWait when the wait starts and the holder changes;
-// Paused before every sleep;
-// Sleep in place of the timer;
-// Now in place of the clock.
+// Acquire waits until granted, with no time limit.
+// A Waiter carries the wait's optional hooks and options.
 // Its Front queues the caller at the front, for a run taking back a lock it freed to work outside it.
 // Runs that queued meanwhile wait behind it.
 // A pause, a cancelled context and an attempt error each return with the caller's ticket removed.
 // The wait only waits and takes; it never frees another owner's live record.
-// A caller keeps its wait on disk as a Wait record at WaitRecordPath.
-// A run whose landing is held keeps one too, which names what holds it, before it asks for the lock.
+// A wait is kept on disk as a Wait record at WaitRecordPath.
+// A held landing is kept as one too, which names what holds it, before the lock is asked for.
 // ReadWait ignores such a record once its writing process is dead.
 //
 // # Idle
@@ -63,12 +56,12 @@
 // # Release and hand-off
 //
 // Release and HandOff compare on the owner process:
-// a record owned by another process of the same run, such as batten's or a newer loop's, is left alone.
+// a record owned by another process of the same run is left alone.
 //
 // # Force releases
 //
 // ForceRelease removes one record whatever its owner and ReleaseAll removes every record.
-// Neither stops the owning run or touches tickets; the released run reacquires at its next lock-taking row.
+// Neither stops the owning run or touches tickets; the released run may take the lock again.
 //
 // An unreadable record returns an error wrapping ErrUnreadable naming the record path and changes nothing;
 // List reports it with its error text instead.

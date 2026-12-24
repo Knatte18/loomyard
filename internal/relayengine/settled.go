@@ -31,9 +31,8 @@ func (m *Relay) dropSettledStop(item Item) bool {
 // it has left that stop once the run no longer awaits or its status records a halt key other than the stamp's.
 // A status that records no halt key is judged by its state alone.
 // A run-watch line telling a halted run has left it once the run is no longer blocked, failed or awaiting.
-// So has a run-watch line whose run still awaits at an escalated round that already holds a circling decision:
-// the decision is on record, and the run's status shows the resume only once the row runs again.
-// A run post or run notice is not judged by that decision, so the hand-back of an arbiter that handed on still goes out.
+// So has a run-watch line whose run still awaits at an escalated round that already holds a circling decision.
+// A run post or run notice is not judged by that decision.
 // A run with no status has left either.
 // A question is never judged, since its asker waits for the answer,
 // and a state that does not read judges nothing, so the item still goes out.
@@ -65,6 +64,8 @@ func (m *Relay) settledStop(item Item) bool {
 	if !found || !slices.Contains(standing, status.State) {
 		return true
 	}
+	// The circling decision is on record, and the run's status shows the resume only once the row runs again.
+	// A run post or run notice skips this test, so the hand-back of an arbiter that handed on still goes out.
 	if item.Kind == KindRunWatch && status.State == shedengine.StateAwaiting && status.EscalationDecided {
 		return true
 	}

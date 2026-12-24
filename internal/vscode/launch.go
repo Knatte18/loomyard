@@ -1,4 +1,4 @@
-// launch.go builds the arguments of the "code" command that every platform's Launch runs.
+// launch.go builds the arguments of the "code" command that launches VS Code.
 
 package vscode
 

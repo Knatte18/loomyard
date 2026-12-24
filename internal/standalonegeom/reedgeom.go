@@ -16,20 +16,19 @@ import (
 // stateDir and hash8 are the state directory and identifier the caller derived from target.
 //
 // AnchorPath and PaneCwd diverge on purpose.
-// Reed's state files (reed.json, reed.lock) live under stateDir.
-// Every pane starts in target instead, the git repository an implementer builds, tests, and commits in.
+// The state files (reed.json, reed.lock) belong under AnchorPath, which is stateDir.
+// PaneCwd, where every pane starts, is target instead, the git repository an implementer builds, tests, and commits in.
 //
-// SessionName's readable half is the basename of the normalized target.
-// reedengine.SanitizeSessionName runs over it before the "-<hash8>" suffix is appended.
+// SessionName is the basename of the normalized target, sanitized as a session name, then "-<hash8>".
 // A standalone target is a plain checkout named by its operator.
 // A dot in such a name is routine, and tmux refuses a session name that carries one.
 // The hash8 suffix keeps the name unique, so sanitizing costs nothing.
 //
-// The readable half comes from the normalized spelling of target, not the told one.
+// The readable half of the name comes from the normalized spelling of target, not the told one.
 // That keeps both halves of the name pointing at the same directory.
 // hash8 is also computed from the normalized spelling.
 // A symlinked and a real spelling of one repository therefore share one socket key and one state directory.
-// Normalizing again is idempotent, so a caller that already normalized target loses nothing.
+// Normalizing is idempotent, so a caller that already normalized target loses nothing.
 //
 // PaneCwd and WorktreeRoot stay as told: both name a directory,
 // and the told spelling is the one the operator recognizes in an error.
@@ -44,8 +43,7 @@ func ReedGeometry(target, stateDir, hash8 string) reedengine.Geometry {
 		AnchorPath:   stateDir,
 		PaneCwd:      target,
 		WorktreeRoot: target,
-		// LogsDir is stateDir joined with "logs", told directly.
-		// Standalone mode has no board, so no board-shaped logs path exists to derive it from.
+		// Standalone mode has no board, so no board-shaped logs path exists to derive LogsDir from.
 		// Deriving it from a hub layout would name a directory that standalone mode never creates.
 		LogsDir:      filepath.Join(stateDir, "logs"),
 		WorktreeName: filepath.Base(target),

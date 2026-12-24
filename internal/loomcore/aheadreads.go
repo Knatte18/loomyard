@@ -1,4 +1,4 @@
-// aheadreads.go decides what the plan-ahead wiring makes of the board, status and snapshot reads it takes.
+// aheadreads.go makes the plan-ahead decisions over board, status and snapshot reads.
 
 package loomcore
 
@@ -8,7 +8,7 @@ import (
 	"strings"
 )
 
-// HistoryEntryFact is one entry of a run's status history, as the stuck count reads it.
+// HistoryEntryFact is one entry of a run's status history.
 type HistoryEntryFact struct {
 	// Producer is the row that made the entry.
 	Producer string

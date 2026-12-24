@@ -43,7 +43,7 @@ func WriteJSON[T any](path, lockPath string, v T) error {
 
 // WriteFile writes data verbatim to path atomically under the write lock at lockPath.
 // It creates the directories of path and lockPath.
-// It does no marshalling and keeps nothing of the file it replaces,
+// It keeps nothing of the file it replaces,
 // so it fits a record that is not JSON, such as a patch.
 func WriteFile(path, lockPath string, data []byte) error {
 	if err := mkdirParents(path, lockPath); err != nil {
@@ -146,8 +146,7 @@ func readJSONUnlocked[T any](path string) (T, bool, error) {
 // It holds one exclusive lock across the read, the caller-supplied mutate, and the write.
 // This keeps a concurrent writer's value from being overwritten by a payload built on a superseded base.
 // A missing file is not an error: mutate receives the zero T with found=false.
-// A decode failure on an existing file aborts before mutate runs, and no write happens.
-// The function never hands mutate a zero value in its place, since that would silently discard whatever is on disk.
+// A file that does not decode is left as it is, and mutate does not run.
 // mutate must not call any function that takes lockPath, since nesting hangs rather than fails.
 // It creates the directories of path and lockPath.
 func UpdateJSON[T any](path, lockPath string, mutate func(cur T, found bool) (T, error)) error {

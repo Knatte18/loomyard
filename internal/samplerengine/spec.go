@@ -49,8 +49,6 @@ type SessionInputs struct {
 }
 
 // SessionSpec builds the spec the sampler agent's interactive session starts under.
-// It refuses an empty StencilsDir, Slug, WorktreeRoot or DecisionRecordPath, or a nil Engines, by name.
-// It also refuses an agent model-spec that does not resolve against reg.
 // The prompt is rendered for the engine in.Engines names for the resolved model choice,
 // and the spec's PromptEngine carries that engine.
 func SessionSpec(in SessionInputs, cfg Config, reg modelspec.Registry) (shuttleengine.Spec, error) {
@@ -101,11 +99,10 @@ func SessionSpec(in SessionInputs, cfg Config, reg modelspec.Registry) (shuttlee
 }
 
 // RenderSessionPrompt renders the sampler agent's opening prompt for engine.
-// It needs only the stencils and the worktree on disk, so it runs with no shuttle or session; in.Engines is unused.
+// It needs only the stencils and the worktree on disk, so it runs with no session; in.Engines is unused.
 // The prompt carries paths only, never file content, bar the PATTERN overview.
 // The implementer directive renders that overview since the agent writes and commits code.
 // The overview is read at AnchorPath, and at WorktreeRoot when the anchor holds none.
-// It returns an error when a stencil or directive cannot be rendered.
 func RenderSessionPrompt(in SessionInputs, engine string) (string, error) {
 	template, err := stencilstore.ReadForEngine(in.StencilsDir, engine, stencilName)
 	if err != nil {

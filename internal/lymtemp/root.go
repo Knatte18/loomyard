@@ -16,13 +16,13 @@ import (
 type Root struct {
 	path string
 	now  func() time.Time
-	// remove, retryNow and sleep drive the sweep's removal and its retries; a test replaces them to retry without waiting.
+	// remove, retryNow and sleep drive the sweep's removal and its retries, replaceable to retry without waiting.
 	remove   func(string) error
 	retryNow func() time.Time
 	sleep    func(time.Duration)
 	// removeDenied removes a dead directory whose removal was denied permission; nil leaves the denial as the failure.
 	removeDenied func(string) error
-	// runName draws a candidate run directory name, replaceable so a test forces a taken one.
+	// runName draws a candidate run directory name, replaceable to force a taken one.
 	runName func() string
 }
 
@@ -38,8 +38,8 @@ func ProcessRoot() (*Root, error) {
 	return openRoot(resolveRootPath(os.TempDir(), uid), uid, time.Now)
 }
 
-// MkdirPrivate creates the directory at path with mode 0700 when absent, then checks it as a root is checked:
-// it must be a real directory of the current user, private to that user.
+// MkdirPrivate creates the directory at path with mode 0700 when absent.
+// The directory must be a real directory of the current user, private to that user.
 // Its parent must exist.
 func MkdirPrivate(path string) error {
 	if err := os.Mkdir(path, 0o700); err != nil && !errors.Is(err, fs.ErrExist) {
@@ -48,7 +48,8 @@ func MkdirPrivate(path string) error {
 	return checkRoot(path, os.Getuid())
 }
 
-// openRoot creates the root at path with mode 0700 when absent, then checks it, whatever created it.
+// openRoot returns the root at path, creating it with mode 0700 when absent.
+// The root is checked whatever created it.
 // now is the clock the root's sweep reads.
 func openRoot(path string, uid int, now func() time.Time) (*Root, error) {
 	if err := os.Mkdir(path, 0o700); err != nil && !errors.Is(err, fs.ErrExist) {
@@ -73,7 +74,8 @@ func resolveRootPath(tempDir string, uid int) string {
 	return filepath.Join(tempDir, rootName(uid))
 }
 
-// checkRealDirectory fails unless path is a directory that is neither a link nor an irregular file.
+// checkRealDirectory requires path to be a directory that is neither a link nor an irregular file,
+// and returns its file info.
 func checkRealDirectory(path string) (fs.FileInfo, error) {
 	info, err := os.Lstat(path)
 	if err != nil {

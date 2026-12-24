@@ -16,7 +16,7 @@ import (
 	"github.com/Knatte18/lymnet/farmwire"
 )
 
-// rustupLayout are the slash paths a rustup toolchain directory holds, which a rustup root must hold.
+// rustupLayout are the slash paths a rustup toolchain directory must hold.
 var rustupLayout = []string{"bin/rustc", "bin/cargo", "lib/rustlib"}
 
 // droppedRustupEntries are the slash paths of a rustup toolchain directory that no farm run reads:
@@ -67,8 +67,6 @@ func (rustupToolchain) callerToolchain(ctx context.Context, language farmwire.La
 }
 
 // rustupRoot returns the rustup toolchain directory that sysroot, rustc's sysroot, resolves to.
-// It returns an error for a root of /usr or /usr/local, where a system package installs rustc.
-// It does so too for a root not laid out as a rustup toolchain directory.
 func rustupRoot(sysroot string) (string, error) {
 	root, err := filepath.EvalSymlinks(sysroot)
 	if err != nil {
@@ -88,7 +86,8 @@ func rustupRoot(sysroot string) (string, error) {
 // rustupVersion returns the toolchain version of rustc and cargo-nextest, from what their version options printed:
 // such as `1.83.0+nextest0.9.85` from `rustc 1.83.0 (90b35a623 2024-11-26)` and `cargo-nextest 0.9.85 (...)`.
 // A pre-release such as `1.85.0-nightly` takes its commit date after it, as `1.85.0-nightly.2024-12-18`.
-// One pre-release name spans many builds, and the date tells them apart.
+// One pre-release name spans many builds,
+// and the date tells them apart.
 func rustupVersion(rustcPrinted, nextestPrinted string) (string, error) {
 	rustc := strings.Fields(rustcPrinted)
 	nextest := strings.Fields(nextestPrinted)
@@ -124,7 +123,7 @@ func (rustupToolchain) carriedFiles(programs []string) (map[string]string, error
 	return map[string]string{path.Join("bin", programs[2]): nextest}, nil
 }
 
-// writtenPrograms implements hubToolchain: a rustup toolchain travels with its own programs.
+// writtenPrograms implements hubToolchain: none, since a rustup toolchain travels with its own programs.
 func (rustupToolchain) writtenPrograms() map[string]string {
 	return nil
 }

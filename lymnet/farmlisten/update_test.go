@@ -1,6 +1,6 @@
 // update_test.go covers what the listener sends two kinds of farm.
 // One takes releases, and the other runs a build that differs from the hub's lym.
-// The farm end is in the test, and the releases are those of netkit.
+// The farm end is in the test, and the releases are test fixtures.
 
 package farmlisten_test
 
@@ -155,7 +155,7 @@ func TestAListenerReportsItsReleaseAndPushesOnlyAVerifiedNewerOne(t *testing.T) 
 			return true
 		}
 	}
-	// requireNothingPushed stops the listener, so the frames that follow its report are all there are.
+	// requireNothingPushed stops the listener and fails the test unless conn got a report of serial and no push.
 	requireNothingPushed := func(t *testing.T, conn *farmwire.Conn, stop func(), serial uint64) {
 		t.Helper()
 		stop()

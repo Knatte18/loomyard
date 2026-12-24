@@ -40,8 +40,6 @@ func TestLandedCommit(t *testing.T) {
 	}
 }
 
-// TestRecordLandedCommit pins that a landing recorded again for the same commit keeps the first record's flag.
-// A different commit takes its own flag.
 func TestRecordLandedCommit(t *testing.T) {
 	tiergate.Require(t, 0)
 	t.Parallel()

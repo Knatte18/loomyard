@@ -1,5 +1,5 @@
 // description.go validates the change-description artifact.
-// ValidateDescription turns the failures of Parse, plus a few structural checks, into Findings.
+// ValidateDescription returns the failed checks as Findings.
 // One check covers the Merge danger section, which calls whether a revert undoes the change and what breaks if wrong.
 // Another is the forbidden-term check, which refuses a line naming a term of the tooling that wrote the change.
 
@@ -18,7 +18,7 @@ import (
 // maxTitleLen is the longest permitted description title, in characters.
 const maxTitleLen = 72
 
-// Finding check names, asserted exactly by callers and tests.
+// Finding check names, matched by their exact text.
 const (
 	CheckMissing                = "missing-file"
 	CheckEmpty                  = "empty-file"
@@ -61,8 +61,7 @@ func (f Finding) Error() string {
 // It also needs a "**Blast radius:**" line of one word.
 // Each line of the file that one of forbidden matches is one finding naming the line's number and the matched text;
 // a nil or empty forbidden checks no term.
-// The file never holds the credit block or the regression check, which the landing appends after it.
-// Only a read failure other than not-exist is an error.
+// The file never holds the credit block or the regression check, which are appended after it.
 func ValidateDescription(path string, forbidden []*regexp.Regexp) ([]Finding, error) {
 	s, err := Parse(path)
 	if err != nil {

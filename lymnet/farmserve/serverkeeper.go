@@ -32,7 +32,8 @@ type serverFacts struct {
 	farms bool
 	// serving says a server serves, and settling that one holds its socket and has written no record of itself.
 	serving, settling bool
-	// runs is how many runs hold the server's slots, and updating says it takes an update.
+	// runs is how many runs hold the server's slots,
+	// and updating says it takes an update.
 	runs     int
 	updating bool
 	// running is the serial of the release the server runs, or ran last, 0 for none known.
@@ -98,17 +99,20 @@ func decideServerStep(facts serverFacts) serverStep {
 type serverKeeper struct {
 	steps ServerSteps
 	now   func() time.Time
-	// wakes holds one pending look, and fresh says that look follows a change of the peer record.
+	// wakes holds one pending look,
+	// and fresh says that look follows a change of the peer record.
 	wakes chan struct{}
 	fresh atomic.Bool
 
-	// putIn is the serial of the release last put in, and unproven says no server has served it yet.
+	// putIn is the serial of the release last put in,
+	// and unproven says no server has served it yet.
 	putIn    uint64
 	unproven bool
 	// waitsFor is the offered release an idle server has not taken since waitsSince, 0 for none.
 	waitsFor   uint64
 	waitsSince time.Time
-	// failures counts the failed steps in a row, and next is when the next one may run.
+	// failures counts the failed steps in a row,
+	// and next is when the next one may run.
 	failures int
 	next     time.Time
 }

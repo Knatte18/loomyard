@@ -1,5 +1,5 @@
 // records.go reads a sandbox task's records and logs in process for the records row:
-// it lists or prints the files under four roots at the task's anchor in its records worktree, through os.Root.
+// it lists or prints the files under the records roots at the task's anchor in its records worktree, through os.Root.
 
 package sandboxhub
 
@@ -57,8 +57,6 @@ func judgeRecordsPath(row Row, recordsPath string) error {
 
 // readRecords writes to w the files of the task slug's records in the hub at hubPath, one slash path a line.
 // With recordsPath set it writes that file's bytes instead.
-// It reads through an os.Root at the task's records worktree, refusing a root or an anchor step that is a symbolic link,
-// and a path that leaves its root.
 func readRecords(w io.Writer, hubPath, slug, recordsPath string) error {
 	location, err := lymcwd.NamedWorktree(hubPath, slug)
 	if err != nil {
@@ -86,8 +84,7 @@ func readRecords(w io.Writer, hubPath, slug, recordsPath string) error {
 }
 
 // openRecordsRoots opens under top each records root that exists at the anchor.
-// The steps it checks are those of the anchor, the anchor's _lym and .lym, and the roots under .lym.
-// It refuses one that is a symbolic link or no directory, since opening a FIFO there would wait for a writer.
+// A root is checked to be a directory before its open, since opening a FIFO there would wait for a writer.
 func openRecordsRoots(top *os.Root, anchor, slug string) (map[string]*os.Root, error) {
 	var checked []string
 	if anchor != "." && anchor != "" {

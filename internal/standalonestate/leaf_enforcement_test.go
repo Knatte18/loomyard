@@ -1,7 +1,5 @@
 // leaf_enforcement_test.go enforces the Standalonestate Leaf Invariant:
 // production code in internal/standalonestate imports only the standard library.
-// It is an allowlist: any import outside the allowed set fails the test, so a stray dependency is caught.
-
 package standalonestate
 
 import (

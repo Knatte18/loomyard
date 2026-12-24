@@ -1,7 +1,7 @@
 // refusal.go declares refuseNonPrime, the pure decision behind the prime-only rule of the report verbs:
 // they read the hub's history from the prime worktree only.
 //
-// The caller runs fabricengine.RequireDrivableWorktree first.
+// The caller must run fabricengine.RequireDrivableWorktree first.
 // The name comparison alone admits the prime's records-side sibling, whose own prime is itself.
 
 package reportcli
@@ -9,9 +9,8 @@ package reportcli
 import "fmt"
 
 // refuseNonPrime returns nil only when primeNameErr is nil and worktreeName equals primeName.
-// An unresolvable prime name is a refusal, never a pass-through: it means the hub geometry is already broken,
-// and the report must not read history from an unverified vantage point.
-// The refusal for another worktree names `lym report <verb>`.
+// The report must not read history from an unverified vantage point:
+// an unresolvable prime name means the hub geometry is already broken.
 func refuseNonPrime(verb, worktreeName, primeName string, primeNameErr error) error {
 	if primeNameErr != nil {
 		return fmt.Errorf("report: cannot verify this is the hub's prime worktree: %w", primeNameErr)

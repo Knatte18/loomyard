@@ -26,8 +26,6 @@ func writeConfigFile(t *testing.T, path, content string) {
 	}
 }
 
-// TestFirstSessionOf pins the row and model setting of a fresh run's first session, as the entry and settings route it.
-// A run reaching a session no setting names, as the hardener's review or a beam's, finds none.
 func TestFirstSessionOf(t *testing.T) {
 	tiergate.Require(t, 0)
 	t.Parallel()
@@ -47,6 +45,7 @@ func TestFirstSessionOf(t *testing.T) {
 		{"DiscussedTapestryPlansFirst", shedrun.RecipeTapestry, true, false, false, loomrecipe.FirstSession{Row: "Plan-Write", ModelKey: shuttleengine.ModelKey{Module: "arras", Key: "plan.model"}}, true},
 		{"DependentArrasMayCheckAheadFirst", shedrun.RecipeArras, true, true, false, loomrecipe.FirstSession{}, false},
 		{"RaddleWritesFirst", shedrun.RecipeRaddle, false, false, false, loomrecipe.FirstSession{Row: "Raddle-Write", ModelKey: shuttleengine.ModelKey{Module: "loom", Key: "raddle.model"}}, true},
+		// A run reaching a session no setting names, as the hardener's review or a beam's, finds none.
 		{"HardenerReviewsFirst", shedrun.RecipeHardener, false, false, false, loomrecipe.FirstSession{}, false},
 		{"BeamLaunchesNoWriter", shedrun.RecipePawl, false, false, false, loomrecipe.FirstSession{}, false},
 	}

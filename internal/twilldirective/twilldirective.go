@@ -1,5 +1,4 @@
-// twilldirective.go implements Directive, the renderer a spawning module calls.
-// Directive reads the twill directive stencil from a stencils directory and fills it with the host's values.
+// twilldirective.go renders the lens review directive from the stencils of a stencils directory and the host's values.
 
 package twilldirective
 
@@ -15,14 +14,14 @@ import (
 // MarkerName is the template marker a host carries for the rendered lens review directive.
 const MarkerName = "twill_directive"
 
-// directiveStencil names the stencil Directive reads.
+// directiveStencil names the directive stencil.
 const directiveStencil = "twill-directive"
 
-// writerForkStencil names the part stencil Directive reads when a writer fork is asked for.
+// writerForkStencil names the part stencil for a directive that asks for a writer fork.
 const writerForkStencil = "twill-writer-fork"
 
-// writerForkGatedStencil names the part stencil Directive reads when a writer fork is asked for,
-// and the host's files are checked by a gate after the turn ends.
+// writerForkGatedStencil names the part stencil for a directive that asks for a writer fork,
+// when the host's files are checked by a gate after the turn ends.
 const writerForkGatedStencil = "twill-writer-fork-gated"
 
 // gatedClosingStep is the closing step of a directive whose writer runs no self-check.
@@ -32,13 +31,13 @@ const gatedClosingStep = "6. End your turn: the reviewed files are checked once 
 // The writer-fork boilerplate carries it when the writer ran the self-check before the forks were spawned.
 const ungatedCheckedClause = " and passed the self-check"
 
-// relaunchStencil names the part stencil Directive reads when no writer fork is asked for.
+// relaunchStencil names the part stencil for a directive that asks for no writer fork.
 const relaunchStencil = "twill-relaunch"
 
-// criticalJudgeStencil names the part stencil Directive reads when the critical judge is asked for.
+// criticalJudgeStencil names the part stencil for a directive that asks for the critical judge.
 const criticalJudgeStencil = "twill-judge-critical"
 
-// plainJudgeStencil names the part stencil Directive reads when no critical judge is asked for.
+// plainJudgeStencil names the part stencil for a directive that asks for no critical judge.
 const plainJudgeStencil = "twill-judge-plain"
 
 // Lens is one review lens: its name and the prose its fork is given.
@@ -47,10 +46,10 @@ type Lens struct {
 	Text string
 }
 
-// Values are the host-specific values Directive fills into the directive stencil's markers.
+// Values are the host-specific values of one lens review directive.
 type Values struct {
 	// Engine is the engine the writer launches on; every part is worded for it.
-	// It must not be empty: a part that includes an engine block fails to read without one.
+	// It must not be empty.
 	Engine string
 	// ReviewedFiles is the phrase naming the files each fork reviews, rendered verbatim with the host's own backticks.
 	ReviewedFiles string
@@ -109,14 +108,11 @@ type WriterFork struct {
 }
 
 // Directive returns the lens review directive read from stencilsDir, filled with v, without its leading banner and trailing newlines.
-// Every marker is required: an empty value, or an empty Lenses, fails the fill with an error naming the marker.
 // With v.WriterFork set the directive carries the writer-fork part, otherwise the relaunch paragraphs.
 // With v.CriticalJudge set it carries the critical-judge part, otherwise the plain-judge part.
 // With v.Gated set the writer runs no validator.
 // The writer-fork part drops its self-check steps, the closing step ends the turn without a final self-check,
 // and the reviewed files are not said to have passed one.
-// Every part is read worded for v.Engine.
-// Every error names the stencil it comes from.
 func Directive(stencilsDir string, v Values) (string, error) {
 	closingStep := "6. Run `" + v.FinalSelfCheckCommand + "` again until it passes, then end your turn."
 	checkedClause := ungatedCheckedClause
@@ -171,8 +167,8 @@ func Directive(stencilsDir string, v Values) (string, error) {
 	return fillPart(stencilsDir, v.Engine, directiveStencil, values, []string{"writer_fork", "relaunch_rules", "checked_clause"})
 }
 
-// judgePart returns the judge part filled over values.
-// It fills the critical judge, with critical's values merged in, when critical is set, and the plain judge otherwise.
+// judgePart returns the judge part filled with values:
+// the critical judge, which also takes critical's values, when critical is set, and the plain judge otherwise.
 func judgePart(stencilsDir, engine string, values map[string]string, critical *CriticalJudge) (string, error) {
 	if critical == nil {
 		return fillPart(stencilsDir, engine, plainJudgeStencil, values, nil)
@@ -183,8 +179,7 @@ func judgePart(stencilsDir, engine string, values map[string]string, critical *C
 	}), nil)
 }
 
-// fillPart reads stencil name from stencilsDir, worded for engine.
-// It returns the stencil filled with values, without trailing newlines.
+// fillPart returns stencil name of stencilsDir, worded for engine and filled with values, without trailing newlines.
 // Markers named in optional may be left empty.
 // Every error names the stencil.
 func fillPart(stencilsDir, engine, name string, values map[string]string, optional []string) (string, error) {

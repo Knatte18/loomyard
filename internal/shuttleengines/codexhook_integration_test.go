@@ -14,10 +14,9 @@ import (
 	"github.com/Knatte18/loomyard/internal/testkit/tiergate"
 )
 
-// TestNew_CodexLaunchCarriesAPluginSessionStartContext pins the hook runner in the registry's codex entry.
-// An installed plugin's SessionStart command hook runs through `sh`, and its output rides the launch line.
-// It sets CLAUDE_CONFIG_DIR and HOME, so it does not run in parallel.
 func TestNew_CodexLaunchCarriesAPluginSessionStartContext(t *testing.T) {
+	// Not parallel: the fixture sets CLAUDE_CONFIG_DIR and HOME.
+	// The plugin's hook runs through `sh`.
 	tiergate.Require(t, 1)
 
 	engine, anchor, configDir := newCodexLaunchFixture(t)

@@ -39,7 +39,7 @@ const (
 	endedHolderReleaseWait = 5 * time.Second
 )
 
-// HolderState is what the pusher holding a target's lock records about itself, for a pusher that finds the lock held.
+// HolderState is what the pusher holding a target's lock records about itself.
 // The zero value is a holder that recorded nothing.
 type HolderState struct {
 	// Since is when the holder took the lock.
@@ -99,10 +99,9 @@ func readHolderState(t Target) (HolderState, error) {
 
 // lockAsHolder takes the pusher lock of t without waiting, and records this process as its holder once it has it.
 // In a process that hosts its pushers, the record marks the holder as in process.
-// It then empties the stderr file of t, which every spawned pusher of t appends to,
+// It then empties the stderr file of t,
 // so the file holds only what was written since this holder took the lock.
-// A holder record that cannot be written is logged and keeps the lock, since only a takeover reads it.
-// So does a stderr file that cannot be emptied.
+// A failure to record the holder or to empty that file is only logged, and keeps the lock.
 func lockAsHolder(t Target) (release func(), acquired bool, err error) {
 	release, acquired, err = tryLock(LockPath(t))
 	if err != nil || !acquired {
@@ -122,7 +121,7 @@ func lockAsHolder(t Target) (release func(), acquired bool, err error) {
 
 // recordMarkWait writes at into the holder record of t as when its holder last woke in its wait on the push-now mark.
 // A zero at records that the holder left that wait.
-// A failed write is logged, since the wait goes on either way.
+// A failed write is only logged.
 func recordMarkWait(t Target, at time.Time) {
 	path := holderPath(t)
 	err := state.UpdateJSON(path, path+pusherLockSuffix, func(record holderRecord, _ bool) (holderRecord, error) {
@@ -215,7 +214,7 @@ func endHolder(t Target, now time.Time) (ended bool, stacks string, err error) {
 // keepStalledStderr copies the stderr file of t to the stalled-stderr file of t and returns the copy's path.
 // It copies only a file that holds a SIGQUIT goroutine dump.
 // Without one, as a holder whose standard error goes elsewhere leaves the file, it returns empty.
-// A failed copy is logged and returns empty, since the takeover goes on either way.
+// A failed copy is only logged, and returns empty.
 func keepStalledStderr(t Target) string {
 	content, err := os.ReadFile(stderrPath(t))
 	if errors.Is(err, fs.ErrNotExist) || (err == nil && !bytes.Contains(content, []byte(proc.QuitDumpHeader))) {
@@ -268,9 +267,8 @@ func servesTarget(argv []string, t Target) bool {
 	return !board && !landing && worktree >= 0 && worktree+1 < len(flags) && flags[worktree+1] == t.Location.WorktreePath()
 }
 
-// lockOrTakeOver takes the pusher lock without waiting.
-// When another pusher holds it and reads as stalled, it ends that pusher through deps.EndHolder.
-// It then tries the lock once more.
+// lockOrTakeOver takes the pusher lock without waiting,
+// and takes it over from a holder that reads as stalled, ending that holder through deps.EndHolder.
 // A holder it cannot end is written into the target's owed entry.
 func lockOrTakeOver(deps Deps) (release func(), acquired bool, err error) {
 	release, acquired, err = deps.Lock()
@@ -316,7 +314,7 @@ func lockOrTakeOver(deps Deps) (release func(), acquired bool, err error) {
 
 // noteTakeoverFailed writes into the target's owed entry that its stalled lock holder could not be ended, and when.
 // A stop of the pre-push check stays as the entry's reason.
-// A failed write is logged, since the pusher is already leaving.
+// A failed write is only logged.
 func noteTakeoverFailed(deps Deps) {
 	reason := reasonHolderNotEnded
 	if deps.Holder != nil {
@@ -343,7 +341,7 @@ func noteTakeoverFailed(deps Deps) {
 }
 
 // holderStalled reports whether the pusher holding the target's lock has stopped attempting.
-// It has when it took the lock, and the target's owed attempt fell due, more than stalledHolderGrace ago.
+// It has when it took the lock, and the target's owed attempt fell due, more than the stalled-holder grace ago.
 // The ledger's times are wall-clock times, so a suspend of the machine counts toward the grace.
 func holderStalled(deps Deps) (bool, error) {
 	var holder HolderState

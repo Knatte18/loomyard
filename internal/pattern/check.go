@@ -1,5 +1,5 @@
 // check.go declares the PATTERN format's limits and the Finding a format check reports.
-// It also declares EntryRuleText with its line helpers.
+// It also declares EntryRuleText and the test for a line that continues an entry.
 
 package pattern
 

@@ -1,6 +1,4 @@
 // notice.go holds the end notice: the record of which process ended another, written before the signal.
-// A signalled process reads its own notice to name its sender.
-
 package runproc
 
 import (

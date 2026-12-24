@@ -1,4 +1,4 @@
-// runprofile_test.go table-drives Load, Lookup, Settings and Default against hub files under t.TempDir.
+// runprofile_test.go tests loading run profiles from a hub file or the template, and looking them up.
 
 package runprofile_test
 
@@ -29,9 +29,6 @@ func boardWithProfiles(t *testing.T, contents string) string {
 	return board
 }
 
-// TestTaskProfile pins the profile a task's run takes.
-// A named profile wins, a discussed task naming none takes light when light holds the recipe's block,
-// and any other task takes the recipe's default.
 func TestTaskProfile(t *testing.T) {
 	tiergate.Require(t, 0)
 	t.Parallel()
@@ -63,9 +60,6 @@ func TestTaskProfile(t *testing.T) {
 	}
 }
 
-// TestLoad pins what Load reads: the hub file as it stands, never filled from the template;
-// the template when no file is present;
-// a refusal naming the entry for a wrong shape or a default that names no fitting profile.
 func TestLoad(t *testing.T) {
 	tiergate.Require(t, 0)
 	t.Parallel()
@@ -128,15 +122,6 @@ func TestLoad(t *testing.T) {
 	}
 }
 
-// TestTemplateLadder pins the template's ladder: each profile's review rounds and hard caps per perch for loom;
-// the Code perch's for darn, every hard cap its rounds plus one and no Code perch past one round.
-// It also pins that each profile's sampler block carries its darn block's rounds;
-// sampler.code_review is on from light up, and sampler has no default profile.
-// Only the darn block sets the Code-Review reviewer, to opus[medium].
-// Each profile's motif block holds its tapestry block's Discussion perch and nothing else.
-// Each profile's arras block holds its tapestry block's Plan and Code perches and no Discussion perch.
-// No profile or default covers pawl, whose rows hold no review perch.
-//
 //testtiming:keep pins the template's per-block loom.code.reviewer_model values, which the lookup tests over a fixture file cannot see
 func TestTemplateLadder(t *testing.T) {
 	tiergate.Require(t, 0)
@@ -148,6 +133,7 @@ func TestTemplateLadder(t *testing.T) {
 	perch := func(rounds int) map[string]int {
 		return map[string]int{"max": rounds, "hard": rounds + 1}
 	}
+	// No profile or default covers pawl, whose rows hold no review perch.
 	if got, err := profiles.Default("pawl"); got != "" || err != nil {
 		t.Errorf("Default(pawl) = %q, %v; want none, so a pawl run naming no profile runs on the hub's config", got, err)
 	}
@@ -259,13 +245,6 @@ func areaRounds(settings any, area string) map[string]int {
 	return map[string]int{"max": keys["max_bounces"].(int), "hard": keys["hard_max_bounces"].(int)}
 }
 
-// TestTemplateDarnOnlyProfiles pins the template's darn-only profiles, docs, research and driver.
-// Each has one solo Code round with its hard cap, an Opus medium reviewer, and drift scope off.
-// Drift scope is off since neither a docs task, a study nor a trial changes a captured value.
-// docs has a Sonnet medium writer and asks for no report;
-// research has an Opus medium writer that commits its report under docs/research;
-// driver has a Sonnet medium writer that commits its report under docs/research.
-//
 //testtiming:keep pins the darn-only blocks' full settings maps, including loom.code.reviewer_model, which the lookup tests over a fixture file cannot see
 func TestTemplateDarnOnlyProfiles(t *testing.T) {
 	tiergate.Require(t, 0)
@@ -289,6 +268,7 @@ func TestTemplateDarnOnlyProfiles(t *testing.T) {
 			if err != nil {
 				t.Fatal(err)
 			}
+			// Drift scope is off since neither a docs task, a study nor a trial changes a captured value.
 			want := map[string]any{
 				"darn":  tt.darn,
 				"drift": map[string]any{"scope": "off"},
@@ -304,8 +284,6 @@ func TestTemplateDarnOnlyProfiles(t *testing.T) {
 	}
 }
 
-// TestFormerRecipeNameRefusal pins that Settings and Default refuse a recipe held only under its former name.
-// A profile or the defaults may hold such a recipe; the refusal names the hand rename as the way forward.
 func TestFormerRecipeNameRefusal(t *testing.T) {
 	tiergate.Require(t, 0)
 	t.Parallel()
@@ -333,8 +311,6 @@ func TestFormerRecipeNameRefusal(t *testing.T) {
 	}
 }
 
-// TestSettings pins the lookups of a loaded file: a profile's block for a recipe, and a recipe's default.
-// It also pins a refusal naming the way forward for an unknown profile or a missing recipe block.
 func TestSettings(t *testing.T) {
 	tiergate.Require(t, 0)
 	t.Parallel()

@@ -65,9 +65,10 @@ Example:
 	return cmd
 }
 
-// resetVerb runs weaverengine.Reset and prints one envelope.
-// A reset that went through is ok with the start commit, the restored plan commit and the archived names.
-// A refusal or a failure is an error envelope carrying the text, which names its way forward.
+// resetVerb resets the run and prints one envelope.
+// A reset that went through is ok with the start commit, the restored plan commit, the archived names
+// and whether it only finished an earlier reset's commit.
+// A refusal or a failure is an error envelope carrying the error text.
 func resetVerb(out io.Writer, deps weaverengine.ResetDeps, stopStrands bool) int {
 	result, err := weaverengine.Reset(deps, stopStrands)
 	if err != nil {

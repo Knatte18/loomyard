@@ -1,6 +1,5 @@
 // basebystamp_integration_test.go covers StencilBaseByStamp against a real hubforge hub.
 // The hub's board is seeded and re-seeded with a changed default.
-// Each seed goes through CommitSeededStencils, as the real seeding pass drives it.
 
 package stencilsource_test
 
@@ -19,8 +18,8 @@ import (
 	"github.com/Knatte18/loomyard/internal/testkit/tiergate"
 )
 
-// seedStencil writes content at name's path under the hub's stencils directory and commits it.
-// It goes through CommitSeededStencils, as the real per-process seeding pass does.
+// seedStencil writes content at name's path under the hub's stencils directory
+// and commits it the way the real per-process seeding pass does.
 func seedStencil(t *testing.T, hub *hubforge.Hub, name string, content []byte, message string) {
 	t.Helper()
 
@@ -39,18 +38,16 @@ func seedStencil(t *testing.T, hub *hubforge.Hub, name string, content []byte, m
 	}
 }
 
-// TestStencilBaseByStamp covers the lookup's outcomes over one hub whose stencil history grows step by step.
-// The steps run in order on the same stencil.
-// Each step seeds a body no earlier step seeded last, and looks up a stamp only its own seeding (or none) produced.
-// That keeps each expectation fixed as the history grows.
 func TestStencilBaseByStamp(t *testing.T) {
 	tiergate.Require(t, 1)
 	t.Parallel()
 
+	// The steps run in order on the same stencil.
+	// Each step seeds a body no earlier step seeded last, and looks up a stamp only its own seeding (or none) produced.
+	// That keeps each expectation fixed as the history grows.
 	hub := hubforge.CopyHub(t, hubforge.Shape{Anchor: "."})
 	const name = "loom-template-discussion"
 
-	// A file stamped from an older default is found by that stamp, returning the older default's body.
 	t.Run("FindsOlderDefaultByStamp", func(t *testing.T) {
 		older := []byte("older default body\n")
 		seedStencil(t, hub, name, older, "lym: seed stencils (v1)")
@@ -74,8 +71,7 @@ func TestStencilBaseByStamp(t *testing.T) {
 		}
 	})
 
-	// No revision's body matches the stamp, so found is false and the error is nil.
-	// The `diff` command must report that case explicitly instead of rendering an empty diff.
+	// A missing match must stay distinct from an empty diff, which would read as "no upstream changes".
 	t.Run("NoMatchReturnsFoundFalse", func(t *testing.T) {
 		seedStencil(t, hub, name, []byte("only default body\n"), "lym: seed stencils")
 
@@ -103,8 +99,8 @@ func TestStencilBaseByStamp(t *testing.T) {
 		olderLF := []byte("older default body\nsecond line\n")
 		seedStencil(t, hub, name, olderLF, "lym: seed stencils (v1)")
 
-		// The stamp a CRLF working-tree checkout would have produced: BodyHash normalises LF internally,
-		// so this equals BodyHash(olderLF) even though the raw bytes differ.
+		// The stamp a CRLF working-tree checkout would have produced:
+		// it equals BodyHash(olderLF) even though the raw bytes differ.
 		olderCRLF := []byte("older default body\r\nsecond line\r\n")
 		stampFromCRLFCopy := stencilstore.BodyHash(olderCRLF)
 
@@ -123,7 +119,7 @@ func TestStencilBaseByStamp(t *testing.T) {
 		}
 	})
 
-	// A revision that deleted the stencil holds no body, so the walk passes it and reaches the older seed.
+	// A revision that deleted the stencil holds no body, so the lookup must still reach the older seed.
 	t.Run("SkipsARevisionThatDeletedTheStencil", func(t *testing.T) {
 		boardDir := fabriclayout.BoltDir(hub.Path)
 		older := []byte("default body before the deletion\n")

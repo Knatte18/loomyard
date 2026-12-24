@@ -1,40 +1,31 @@
-// Package shedarbiter is the arbiter call every shed-driven recipe's Go driver uses.
+// Package shedarbiter is the arbiter call of a shed-driven recipe.
 // It handles a stop the driver's rule table and tackler could not settle.
-// It spawns a cold, stronger-model agent through shuttle.
-// It waits for the agent's verdict file and returns the validated verdict.
+// It has a cold, stronger-model agent judge the stop and returns the agent's validated verdict.
 //
 // It is a told-geometry package: every path, clock, shuttle and reader reaches it through Deps,
 // and it imports no cwd resolver and no CLI package.
 // The records an attempt leaves (attempt, marker, verdict, envelope) stay in loomengine.
-// The call writes and reads them there.
 //
 // # The call
 //
-// A call spawns at most Settings.MaxSpawns agents per run.
-// The count comes from the attempt records on disk, so no restart resets it.
-// A call renders the arbiter's prompt before it records the attempt,
-// so a render failure records no attempt and spends no spawn.
+// A call spawns at most Settings.MaxSpawns agents per run, and no restart resets the count.
 // A call moves no run itself.
 // The in-flight marker stands from before the agent starts until the call settles the stop,
 // so the settling verbs see the hold from the agent's first command.
-// They read it to tell the arbiter's own call from the parent's override.
-// A start that fails removes it, as does a failed record of a strand the call stopped;
-// a call that cannot stop its arbiter leaves it standing until its deadline.
+// It tells the arbiter's own call from the parent's override.
 // Every write of the marker is logged with its attempt, strand and deadline.
 // Every write and removal is logged with why it was made.
 // A call for a stop an earlier attempt already arbitrated spawns nothing:
 // it returns that attempt's verdict, or waits on the attempt's live arbiter.
 // An attempt already handed to the run's parent settles no later stop, not even one at the same stop key:
 // the call then spawns a fresh arbiter within the budget, so a hand-on's question always belongs to the stop at hand.
-// A call ends as a hand-on naming a cause in four cases:
+// A call ends as a hand-on naming a cause when:
 // a verdict file does not read; a run times out or dies;
 // a resume's precondition fails; the run's parent overrode the attempt.
 // A run that ends on an API error ends as a hand-on with cause `api-error`,
 // and the hand-on's question names the error, so the stop reaches the run's parent at once rather than at the deadline.
 // The attempt's deadline counts no time the arbiter's run waited at usage limits.
-// Before every check against it, the deadline moves out by that wait.
-// A run that timed out before it is attached again.
-// Every refusal ends with Deps.HandBackWayForward, which names the verb that shows the stop.
+// A run that timed out before that deadline is attached again.
 //
 // # An overridden attempt
 //
@@ -42,8 +33,8 @@
 // It then marks the attempt overridden and stops the arbiter's strand.
 // An overridden attempt ends as a hand-on with cause `overridden`, whatever verdict its arbiter left.
 // Its question tells the parent to resume the run on its recorded decision, and it withdraws no decision.
-// A mark that lands before the start records the arbiter's strand makes the call stop that strand once the start returns.
-// A later call for the stop that finds the strand of an overridden attempt stops it instead of waiting on it.
+// An overridden attempt's strand is stopped even when the mark lands before the start records it,
+// and a later call for the stop does not wait on it.
 //
 // # The fix
 //
@@ -59,8 +50,8 @@
 //
 // # The prompt
 //
-// Prompt fills the arbiter stencil over one stop's paths and the description of the recipe whose run it judges,
-// so the stencil itself names no recipe.
+// Prompt returns the arbiter's prompt for one stop's paths and the description of the recipe whose run it judges,
+// so the arbiter stencil itself names no recipe.
 // The arbiter's rules are the same at every autonomy level, so the prompt names none.
 // At a review escalation of cause `budget` it names the round's facts too.
 // With them it names which of accept and continue the budget rules leave open.
@@ -78,7 +69,6 @@
 // Once the task's scope is closed, the arbiter's resume may list the decision findings it ruled on its own.
 // A resume carrying rulings at an open scope, or at a stop with no decision finding to rule, is handed on.
 // Each ruling is recorded in the `## Rulings` section of the run's decision record.
-// The run's agents and reviewers read it there.
 // A ruling's follow-up is work the run does not do.
 // It leaves a board note in the task's project, titled by the work and carrying the module labels the arbiter names;
 // the driver files it before the run goes on.
@@ -93,6 +83,6 @@
 //
 // # The resume
 //
-// ConsumeAttempt applies a resume verdict when the driver re-launches the loop naming its attempt:
-// it checks the run against the attempt under the status lock, marks the attempt applied and performs the goto.
+// ConsumeAttempt applies a resume verdict on a re-launch of the loop that names its attempt:
+// it marks the attempt applied and performs the goto.
 package shedarbiter

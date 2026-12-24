@@ -21,6 +21,7 @@ const installedRecord = `{"version":2,"plugins":{"ly@loomyard":[{"version":"1.0.
 // lymBuildSHA256 is the SHA-256 of the binary contents "lym build".
 const lymBuildSHA256 = "4ba46e3c4bd68fc1c446030f93320a1be83259203b173bd64ea4b3fd785f53ce"
 
+// writeFile writes content to file with mode, making its directory first.
 func writeFile(t *testing.T, file, content string, mode os.FileMode) {
 	t.Helper()
 	if err := os.MkdirAll(filepath.Dir(file), 0o755); err != nil {
@@ -70,7 +71,7 @@ func mirrorTar(t *testing.T, archive []byte, home string) {
 }
 
 // installRelease builds a machine that holds the returned manifest.
-// Its plugin is written to a tar, unpacked and mirrored into the cache, and named in the installed-plugins record.
+// Its plugin is in the cache and named in the installed-plugins record.
 func installRelease(t *testing.T) (lymrelease.Machine, lymrelease.Manifest) {
 	t.Helper()
 	archive, hashed := pluginTar(t)

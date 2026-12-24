@@ -17,37 +17,33 @@ import (
 	"github.com/Knatte18/loomyard/internal/weftname"
 )
 
-// BoltDirName is the name of the Bolt checkout inside a hub, re-exported from lymdirs.
-// Callers take the name from here rather than declaring their own copy.
+// BoltDirName is the name of the Bolt checkout inside a hub.
+// Use this constant rather than declaring another copy of the name.
 const BoltDirName = lymdirs.BoltDirName
 
 // AnchorFileName is the filename of the recorded lym-anchor subpath marker.
+// The marker anchors the whole repo, not the fabric module.
 // A worktree's own anchor sits at the root of its records sibling.
 // The marker holds only the subpath string, such as "backend" or ".".
 // It is a structural geometry artifact recorded when the worktree is created or moved.
 // It is never a config or env override.
 // Per the Cwd Resolution Invariant, only lymcwd constructs and reads this path.
-// The pre-rename ".fabric-anchor" name has no compatibility read.
-// The marker anchors the whole repo, not the fabric module, so the old name is wrong now, not merely renamed.
 const AnchorFileName = ".lym-anchor"
 
 // StaleAnchorFileName is the pre-rename spelling of the recorded lym-anchor marker.
 // Its value is never read as an anchor.
-// It is exported so the clone-time refusal in fabricengine names the same literal.
 const StaleAnchorFileName = ".fabric-anchor"
 
 // ErrInvalidAnchor is returned for an anchor subpath that is not a relative path inside the worktree.
 var ErrInvalidAnchor = errors.New("invalid lym anchor subpath")
 
-// ValidateAnchorRel normalizes raw into the worktree-relative form that `AnchorRel` holds, and rejects anything else.
-// It is the single validator for the anchor value, on both the write side and the read side of the marker.
-// A value that could never be recorded must also never be honoured when read back.
-//
+// ValidateAnchorRel returns the anchor subpath raw in its normalized form, relative to the worktree root.
 // An empty or whitespace-only raw normalizes to ".", the repo-root anchor.
-// An absolute path and a Windows volume-rooted path are rejected.
-// So is a path whose first segment escapes the worktree, such as ".." or "../…".
-// filepath.Join silently drops a leading separator, so an absolute anchor looks like it resolves.
-// Every anchor-scoped git pathspec built on such an anchor then becomes an absolute path that git refuses,
+//
+// Validate the value both before recording it and when reading it back,
+// since a value that could never be recorded must also never be honoured:
+// filepath.Join silently drops a leading separator, so an absolute anchor looks like it resolves,
+// but every anchor-scoped git pathspec built on it becomes an absolute path that git refuses,
 // and every commit routed through the anchored subtree fails permanently.
 func ValidateAnchorRel(raw string) (string, error) {
 	trimmed := strings.TrimSpace(raw)
@@ -72,18 +68,16 @@ func ValidateAnchorRel(raw string) (string, error) {
 
 // ErrCwdOutsideAnchor is returned when cwd is not where the recorded anchor admits a lym invocation:
 // exactly the anchored directory for the strict gate, that directory or below it for the subtree check.
-// A lym invocation from elsewhere in the worktree fails here at once.
-// Without this check it would resolve the wrong anchor and fail later, downstream, with a confusing error.
 var ErrCwdOutsideAnchor = errors.New("cwd is not at the recorded fabric anchor")
 
 // samePath reports whether a and b name the same filesystem location.
-// Each side is normalized through filepath.EvalSymlinks and then filepath.Clean.
-// A side that EvalSymlinks fails on falls back to filepath.Clean alone.
-// That happens when the path does not exist yet, as during clone.
-// The worktree side comes from git rev-parse --show-toplevel and cwd from os.Getwd, and the two disagree routinely.
+// Symlinks are resolved where they can be; a path that does not exist yet, as during clone, is still compared.
+// Comparison is byte-exact on Linux and macOS, and case is ignored on Windows.
+//
+// Never compare such paths as raw strings:
+// what `git rev-parse --show-toplevel` and os.Getwd report for one directory disagrees routinely.
 // macOS's /tmp is a symlink to /private/tmp, and test fixtures live under symlinked temp dirs.
 // Windows and macOS filesystems are case-insensitive, while Go string comparison is not.
-// Comparison is byte-exact on Linux and macOS, and case-insensitive (strings.EqualFold) on Windows.
 func samePath(a, b string) bool {
 	na := normalizePath(a)
 	nb := normalizePath(b)
@@ -104,10 +98,9 @@ func normalizePath(p string) string {
 }
 
 // AnchorGateError is the refusal of a cwd that is not exactly the anchored directory.
-// Its text is Refusal followed by the likely cause and the way forward.
-// The likely cause is a cd in an earlier shell call that the shell kept.
-// An agent's shell keeps its directory between calls, so the refusal surfaces away from the cd that caused it.
-// A process whose cwd no shell chose reports Refusal alone.
+// Its text is Refusal followed by the likely cause, a cd in an earlier shell call that the shell kept,
+// and the way forward.
+// For a cwd that no shell chose, Refusal alone is the text that fits.
 type AnchorGateError struct {
 	// Refusal wraps ErrCwdOutsideAnchor and names both paths and the marker file.
 	Refusal error
@@ -154,7 +147,7 @@ func checkCwdWithinAnchor(cwd, anchorRel, worktreePath string) error {
 }
 
 // pathWithin reports whether child names parent or a location below it.
-// Both sides are normalized and compared as samePath compares them.
+// Symlinks are resolved where they can be, and case is ignored on Windows.
 func pathWithin(child, parent string) bool {
 	normalizedChild := normalizePath(child)
 	normalizedParent := normalizePath(parent)
@@ -169,17 +162,15 @@ func pathWithin(child, parent string) bool {
 	return rel != ".." && !strings.HasPrefix(rel, ".."+string(filepath.Separator))
 }
 
-// readRecordedAnchor reads the recorded lym-anchor subpath marker of the worktree named worktreeName in hub.
-// It reports whether a usable anchor was found.
-// It reads the worktree's own marker, at the root of its records sibling.
-// An own marker with an invalid anchor value is an error naming the file.
-// An own marker that exists but cannot be read is an error naming the file.
-// It returns ("", false, nil) when the marker is absent or empty after trimming.
-// An absent directory, an absent file or an empty one each mean no anchor is recorded.
+// readRecordedAnchor returns the recorded lym-anchor subpath of the worktree named worktreeName in hub,
+// read from the worktree's own marker at the root of its records sibling.
+// found reports whether a usable anchor was found.
+// It is false, with a nil error, when no anchor is recorded:
+// the directory or the marker is absent, or the marker is empty after trimming.
 // That covers a hub mid-clone, a worktree being made, a test fixture repo standing in for a hub,
 // and a git repo that is not a fabric hub.
 // An anchor must never resolve to an empty subpath.
-// This helper spawns no git.
+// It spawns no git.
 func readRecordedAnchor(hub, worktreeName string) (anchor string, found bool, err error) {
 	ownMarker := filepath.Join(weftname.SiblingPath(hub, worktreeName), AnchorFileName)
 	data, readErr := os.ReadFile(ownMarker)

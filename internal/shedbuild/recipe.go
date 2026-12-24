@@ -10,10 +10,9 @@ import (
 
 // Recipe is a decoded recipe document: the whole graph of producer rows plus its graph metadata.
 //
-// Entry and Terminals are graph metadata that building never reads.
-// They are kept as the graph's stated entry and terminals, which a structural check takes as arguments and never infers.
+// Entry and Terminals are graph metadata: the graph's stated entry and terminals, never inferred.
 // AmendmentTarget names the row a plan amendment routes to; it is empty when the recipe sets none.
-// Contract is empty or `loom`; `loom` declares the recipe a loom, and the build checks it against the loom contract.
+// Contract is empty or `loom`; `loom` declares the recipe a loom, which must satisfy the loom contract.
 // VerifySource is empty, `plan` or `tree_scope`, and a loom recipe must set it.
 type Recipe struct {
 	Version         int      `yaml:"version"`
@@ -26,14 +25,13 @@ type Recipe struct {
 }
 
 // Row is one producer entry in a Recipe.
-// It holds the row's identity, engine name, portable configuration, routing, bounce budget, and entry gate.
 //
-// Config is the decoded sub-map passed to the row's engine untouched: never normalised, lowercased, or key-walked.
-// Each registry entry owns its own key validation, so the map must reach it as written.
+// Config is the row's portable configuration, and it must reach the row's engine as written,
+// never normalised, lowercased, or key-walked, since each engine validates its own keys.
 //
 // A block row sets Block and BlockGate instead of an engine:
 // Block names the recipe it runs, and BlockGate names the check that gates it.
-// SkipTo and BlockPath sit outside the recipe format: only expansion sets them, so a file that writes either is refused.
+// SkipTo and BlockPath sit outside the recipe format: only the expansion of block rows sets them.
 // SkipTo is the row a skipped block row routes to.
 // BlockPath lists the names of the enclosing block rows, outermost first, joined by "/".
 type Row struct {
@@ -53,7 +51,7 @@ type Row struct {
 }
 
 // EntryChecks is a row's entry_gate value: one check written as a scalar, or a list of checks that must all hold.
-// Each check is raw text until the package parses it.
+// Each check is raw text.
 type EntryChecks []string
 
 // UnmarshalYAML decodes a scalar into a one-check list and a sequence into the list of its scalars.

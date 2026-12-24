@@ -105,7 +105,7 @@ func (s leasedSession) checkCleanedUp(t *testing.T) {
 	}
 }
 
-// checkHomeHoldsOnlyToolchainDirs fails the test unless the run's home holds exactly the toolchains' home directories.
+// checkHomeHoldsOnlyToolchainDirs checks that the run's home holds exactly the toolchains' home directories.
 // Each of them must hold no file.
 func (s leasedSession) checkHomeHoldsOnlyToolchainDirs(t *testing.T) {
 	t.Helper()
@@ -183,6 +183,7 @@ func ownPID(pidFile string) string {
 	return "read -r pid rest </proc/self/stat; echo $pid >>" + pidFile + "\n"
 }
 
+// exists reports whether there is an entry at path; a symlink counts, whatever it points to.
 func exists(path string) bool {
 	_, err := os.Lstat(path)
 	return err == nil
@@ -874,8 +875,8 @@ func checkHeldUnpackLetsACancelThrough(t *testing.T) {
 	}
 }
 
-// checkLostClientsRunEndsBeforeTheNextGrant closes a run's gate client socket, as a killed client does.
-// It checks that the run ends whole before the farm grants its slot again.
+// checkLostClientsRunEndsBeforeTheNextGrant checks that a run whose gate client socket closes, as a killed client's does,
+// ends whole before the farm grants its slot again.
 // The runner and a process of the run that left the runner's process group are both gone by then.
 func checkLostClientsRunEndsBeforeTheNextGrant(t *testing.T) {
 	t.Helper()
@@ -894,6 +895,7 @@ func checkLostClientsRunEndsBeforeTheNextGrant(t *testing.T) {
 	if pids := farmkit.ProcessesWhere(t, runner); len(pids) != 1 {
 		t.Fatalf("runners over %s = %v; want one", runDir, pids)
 	}
+	// granted is what one lease request returned.
 	type granted struct {
 		lease *farmlisten.FarmLease
 		err   error

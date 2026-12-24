@@ -20,7 +20,7 @@ import (
 // treeDir is the tier directory the fixture tree sits under.
 const treeDir = "web"
 
-// tsTree is a small TypeScript project under treeDir.
+// tsTree returns the files of a small TypeScript project under treeDir.
 // Its tsconfig.json, written with a comment and trailing commas, takes its aliases from the file it extends.
 // It also holds a test file under node_modules the derivation must not read.
 func tsTree() map[string]string {
@@ -53,15 +53,15 @@ func tsTree() map[string]string {
 	}
 }
 
-// typescriptRow is the shipped typescript row, whose files and test-file facts the derivation reads.
+// typescriptRow is the shipped typescript row.
 var typescriptRow, _ = langtable.Shipped().Lookup("typescript")
 
-// isMarkdown is the inert predicate of the tests: a Markdown file is inert.
+// isMarkdown reports whether rel is a Markdown file, which is what the tests treat as inert.
 func isMarkdown(rel string) bool {
 	return strings.HasSuffix(rel, ".md")
 }
 
-// deriveChanges derives the Scope of changed paths over the files of worktree, as DeriveDiff does once git lists them.
+// deriveChanges derives the Scope of changed paths over the files of worktree, without git.
 func deriveChanges(worktree, dir string, changed []string) Scope {
 	reader, fallback := newReader(worktree, dir, typescriptRow)
 	return withTreeFallback(importimpact.DeriveChanges(worktree, dir, changed, typescriptRow, reader, isMarkdown), fallback)
@@ -79,7 +79,8 @@ func TestDeriveChanges(t *testing.T) {
 		extra   map[string]string
 		changed []string
 		want    Scope
-		// fallbackOpens, when set, is how the Fallback opens; the rest is the system's own error text, which want omits.
+		// fallbackOpens, when set, is how the Fallback opens;
+		// the rest is the system's own error text, which want omits.
 		fallbackOpens string
 	}{
 		{

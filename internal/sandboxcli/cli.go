@@ -59,7 +59,8 @@ The verb prints the child's output and exits with its status.
 	}
 }
 
-// run judges request from the calling session and runs it, printing the row's output; it returns the exit status.
+// run judges request from the calling session and runs it, printing the row's output;
+// it returns the exit status.
 func run(cmd *cobra.Command, request sandboxhub.Request) int {
 	caller := os.Getenv(agentname.StrandNameEnv)
 	admission, err := sandboxhub.Admit(caller, request)
@@ -116,7 +117,7 @@ const (
 // A help word in the place of the shortname or the verb path, or no words at all, asks for help.
 func readCommandLine(words []string) (commandLine, error) {
 	for i, word := range words {
-		// Past the words that name a row, a help word is a flag of that row, which the judge refuses.
+		// Past the words that name a row, a help word is a flag of that row.
 		if word == separator || i > verbPathWords || namesRow(words, i) {
 			break
 		}
@@ -186,7 +187,7 @@ func namesRow(words []string, end int) bool {
 }
 
 // verbPath takes the row's verb path off the front of words: the longest of one or two words that names a row.
-// With no such row it takes the first word alone, which the judge then refuses.
+// With no such row it takes the first word alone.
 func verbPath(words []string) (string, []string) {
 	if len(words) >= verbPathWords {
 		if _, found := rowNamed(words[0] + " " + words[1]); found {
@@ -199,7 +200,8 @@ func verbPath(words []string) (string, []string) {
 	return "", nil
 }
 
-// rowNamed answers a row whose verb path is id; the config verb's two rows take the same positionals.
+// rowNamed answers a row whose verb path is id;
+// the config verb's rows take the same positionals.
 func rowNamed(id string) (sandboxhub.Row, bool) {
 	for _, row := range sandboxhub.Rows() {
 		if row.ID == id {
@@ -213,7 +215,7 @@ func rowNamed(id string) (sandboxhub.Row, bool) {
 var errTooManyPositionals = errors.New("sandbox: the command line holds more positionals than the row takes; way forward: see `lym sandbox --help` for the row's form")
 
 // placePositionals fills the request's slug, when its row takes one, and then its payload from positionals.
-// A row the table lacks takes none, and the judge refuses it.
+// A row the table lacks takes none.
 func placePositionals(request *sandboxhub.Request, positionals []string) error {
 	row, found := rowNamed(request.Row)
 	if !found {

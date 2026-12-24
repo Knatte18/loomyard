@@ -14,10 +14,6 @@ import (
 	"github.com/Knatte18/loomyard/internal/testkit/tiergate"
 )
 
-// TestArbiterSeam_Changes covers the arbiter seam's read of the uncommitted paths over a real checkout.
-// It lists an untracked file, a modified tracked file and a removed tracked file.
-// Each key is a slash-separated path relative to the worktree.
-// Each file is hashed from its place under the worktree, and a removed file reads as deleted.
 func TestArbiterSeam_Changes(t *testing.T) {
 	tiergate.Require(t, 1)
 	t.Parallel()

@@ -23,33 +23,31 @@
 // A row names a lym verb path, where it runs, whether it writes, the slug and payload it takes and the flags it admits.
 // A request is typed: the target's shortname, the row, the slug, the payload and the declared flags' values.
 // It never carries an argv, an environment, a directory or a key.
-// The judge admits a request only from a hub whose list names the target, never from the target itself:
+// A request is admitted only from a hub whose list names the target, never from the target itself:
 // for a run session on every row, and for an orch on a row marked as one it sends, which `drift defer` alone is.
-// It refuses an undeclared flag and a flag that names a file.
-// It admits a slug only as the plain name of a task worktree that the sandbox's fabric lists on this machine.
+// An undeclared flag and a flag that names a file are refused.
+// A slug is admitted only as the plain name of a task worktree that the sandbox's fabric lists on this machine.
 // A config row with none of its print, resolved, set and unset flags is refused, so no editor opens.
 //
 // A config write is refused for the creel and env modules and for codex.home and codex.operator_home.
 // It is refused for a value holding an environment marker.
-// It is refused for a key whose longest covering category entry is not CategoryNone.
+// It is refused for a key whose longest covering category entry is not of the none category.
 // It is refused for a key with an entry of another category under it.
 // Every refusal names its way forward.
 //
 // # The runner
 //
 // An admitted row runs as a lym child on the host, in the sandbox's prime or in the task worktree its slug names.
-// The child's argv is the row's verb path and declared flags, then `--`, then the row's positionals.
-// So no caller text parses as a flag, and a slug that only selects the worktree never enters the argv.
-// Its environment is a closed list of variables that locate the user's session and hold no secret.
+// No caller text parses as a flag of the child,
+// and a slug that only selects the worktree is never an argument of the child.
+// The child's environment is a closed list of variables that locate the user's session and hold no secret.
 // The strand name in it is the caller's, and no token of the host or variable a config marker could print reaches it.
 // It has no standard input and no terminal, and its standard output and error are each cut at [OutputCap] with a mark.
-// The runner waits for the child's end.
-// When its context ends first, the child gets SIGTERM, is killed after a grace period, and is waited on.
-// The runner then answers an error instead of the child's status.
-// For a write row it says to check with the row's read before a retry.
+// A write row whose child was stopped because the context ended may have written,
+// so check with the row's read before a retry.
 //
 // The records row reads in process, with no child.
 // It lists or prints the files of a sandbox task's records and logs.
-// They lie under four roots at the task's anchor in its records worktree, read through an [os.Root].
+// They lie under roots at the task's anchor in its records worktree, read through an [os.Root].
 // The read refuses a path leaving its root and a root reached through a symbolic link.
 package sandboxhub

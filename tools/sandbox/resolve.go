@@ -1,8 +1,5 @@
-// resolve.go implements the dev/prod lym binary resolution the sandbox launcher uses.
-// resolveLym prefers the derived .dev-bin binary when it exists on disk and otherwise falls back to a PATH lookup.
-// prependPath builds the PATH a child process sees when a dev binary is in play.
-// This is the only file in package main that performs a bare PATH lookup of "lym":
-// every other call site resolves through resolveLym, so the dev/prod distinction stays in one place.
+// resolve.go resolves which lym binary to run, dev (.dev-bin) or prod (PATH), and builds a child process's PATH.
+// Look "lym" up on PATH nowhere else in package main, so that the dev/prod distinction stays in one place.
 
 package main
 
@@ -14,8 +11,7 @@ import (
 	"github.com/Knatte18/loomyard/tools/internal/devbin"
 )
 
-// Source labels reported by resolveLym, naming which binary a caller got.
-// Callers stamp the label into fingerprints and log output.
+// Source labels naming which binary was resolved.
 const (
 	// sourceDev marks a binary resolved from the derived .dev-bin directory.
 	sourceDev = "dev"
@@ -23,11 +19,10 @@ const (
 	sourceProd = "prod"
 )
 
-// devBinPath derives the dev binary path; tests replace it to control the dev-binary lookup.
+// devBinPath is a testability seam that derives the dev binary path.
 var devBinPath = devbin.BinPath
 
 // resolveLym picks the lym binary to run: the derived .dev-bin binary if it exists, otherwise the PATH lookup of "lym".
-// An error from devBinPath means no dev binary is available; an error from the PATH lookup is fatal.
 func resolveLym() (path string, source string, err error) {
 	// devBinPath only derives a path and does not guarantee the file exists.
 	// Stat it, so a repo checked out without a dev build falls through to prod rather than a dangling path.

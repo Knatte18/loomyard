@@ -20,10 +20,8 @@ import (
 const probeOutputDelay = 10 * time.Second
 
 // RunProbe runs the probe of the lym binary at path lym and returns the commit it names.
-// The probe is killed once bound runs out.
+// The probe is killed once bound runs out, which counts against the binary.
 // An error wrapping ErrProbeInterrupted says the probe did not get to judge the binary.
-// That is when ctx ended, the binary was still open for writing, or the machine could not start the process.
-// It is also when SIGTERM or SIGKILL ended the probe within its bound.
 func RunProbe(ctx context.Context, lym string, bound time.Duration) (string, error) {
 	probeCtx, cancel := context.WithTimeout(ctx, bound)
 	defer cancel()

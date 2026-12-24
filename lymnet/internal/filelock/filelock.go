@@ -1,5 +1,5 @@
 // Package filelock holds the module's advisory file locks, exclusive and shared, that processes take to coordinate.
-// The module writes no tracked tree, so an acquire takes any path and refuses none for where it lies.
+// An acquire takes any path, wherever it lies.
 package filelock
 
 import (

@@ -1,3 +1,5 @@
+// resume_test.go tests resuming a tapestry run over an existing status file.
+
 package loomrecipe
 
 import (
@@ -12,8 +14,6 @@ import (
 )
 
 // countingProducer is a shedengine.ShedProducer fake that always reports Done and counts every call.
-// It proves the crash-recovery re-call is unconditional:
-// a producer whose output already exists must still be called again, never skipped.
 type countingProducer struct {
 	calls int
 }
@@ -25,7 +25,6 @@ func (p *countingProducer) Call(context.Context) (shedengine.Outcome, shedengine
 
 // resetCurrentProducer patches the status file at statusPath and statusLockPath.
 // It sets CurrentProducer to currentProducer and State to running.
-// It writes through state.UpdateJSON, never hand-written JSON.
 // The result simulates the on-disk snapshot a crash or a bounce leaves behind.
 func resetCurrentProducer(t *testing.T, statusPath, statusLockPath, currentProducer string) {
 	t.Helper()
@@ -39,7 +38,6 @@ func resetCurrentProducer(t *testing.T, statusPath, statusLockPath, currentProdu
 	}
 }
 
-// TestResumeFlow resumes a run over the status file an earlier one left.
 func TestResumeFlow(t *testing.T) {
 	tiergate.Require(t, 0)
 	t.Parallel()
@@ -59,8 +57,7 @@ func TestResumeFlow(t *testing.T) {
 	}
 }
 
-// resumedRunRecallsWeave drives a run to shedengine.RunBlocked at Weave.
-// The real Weaver producer fails on a malformed batcher config, so its OnStuck is empty.
+// resumedRunRecallsWeave drives a run to shedengine.RunBlocked at Weave with a malformed batcher config.
 // Once that on-disk cause is fixed, a freshly constructed Shed over the same status file re-calls Weave directly.
 // The second run blocks again at PR-Review, where the fixture's verdict is Stuck.
 func resumedRunRecallsWeave(t *testing.T) {
@@ -115,12 +112,10 @@ func resumedRunRecallsWeave(t *testing.T) {
 	}
 }
 
-// crashResumeRecallsThePlantedRow checks that the re-call is unconditional.
-// After a run reaches its terminal row, CurrentProducer is reset to Preflight,
-// which mimics Preflight's output already existing from the first pass.
-// A fresh Shed still calls Preflight again rather than skipping it.
-//
-// One counting producer spans both builds: a fresh one at the second site would leave the count at 1.
+// crashResumeRecallsThePlantedRow checks that the re-call is unconditional:
+// with CurrentProducer reset to Preflight after a run reaches its terminal row,
+// a fresh Shed calls Preflight again, though the reset mimics its output already existing from the first pass.
+// One counting producer must span both builds: a fresh one at the second site would leave the count at 1.
 func crashResumeRecallsThePlantedRow(t *testing.T) {
 	_, env, paths := buildSequenceFixture(t)
 	counting := &countingProducer{}

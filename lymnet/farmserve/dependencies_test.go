@@ -55,15 +55,18 @@ func TestReceiveDependencies(t *testing.T) {
 		executable string
 		// extraBytes is added to the stream's length to give the length the caller names.
 		extraBytes int64
-		// prepare lays out the dependency cache before the install; it may return a directory the install must leave empty.
+		// prepare lays out the dependency cache before the install;
+		// it may return a directory the install must leave empty.
 		prepare func(t *testing.T, cache string) (untouched string)
-		// wantErr is what the error holds; empty means the install succeeds.
+		// wantErr is what the error holds;
+		// empty means the install succeeds.
 		wantErr string
 		// wantFiles are the files, by slash path below the cache, with the content each holds afterwards.
 		wantFiles map[string]string
 		// wantAbsent is a slash path below the cache that the cache does not hold afterwards.
 		wantAbsent string
-		// wantMode is the mode of the file wantModeOf; zero means no check.
+		// wantMode is the mode of the file wantModeOf;
+		// zero means no check.
 		wantModeOf string
 		wantMode   os.FileMode
 	}{

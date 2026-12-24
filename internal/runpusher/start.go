@@ -22,7 +22,7 @@ import (
 	"github.com/Knatte18/loomyard/internal/selfexec"
 )
 
-// restartEpisodes keeps one failure episode per key, so a start that fails on every tick warns once.
+// restartEpisodes keeps one failure episode per key, so a start that keeps failing warns once.
 var restartEpisodes logger.EpisodeSet
 
 // spawnRequest is one detached pusher process to start.
@@ -41,7 +41,7 @@ type spawnRequest struct {
 	Stderr string
 }
 
-// starter carries the reads and the spawn a start decides over, so a test drives it with fakes.
+// starter carries the reads and the spawn a start decides over.
 type starter struct {
 	// skipped reports whether git or pushes are off for this process.
 	skipped func() bool
@@ -67,7 +67,7 @@ type starter struct {
 // The conditions are a free pusher lock and no refused push of the target's branch.
 // A lock held by a stalled pusher counts as free: the new pusher ends that holder and takes the lock over.
 // A holder is stalled once it has had the lock, and its owed attempt has been due, for over an hour.
-// The start reads that due time on the default timing, so a longer configured timing may spawn a pusher that defers.
+// That due time is on the default timing, so a longer configured timing may spawn a pusher that defers.
 // For an hour after a takeover that could not end the holder, the start counts that lock as held.
 // A pair's refusal of a branch origin moved past, rewound or no longer has holds no start.
 // The pair's pusher pushes the pair's tips to rescue branches instead.
@@ -77,11 +77,10 @@ type starter struct {
 // A refused push, a hand-over mark and a holding pause are written into an owed target's entry as why it is not pushed.
 // Each is logged when that reason changes.
 // A process with FABRIC_SKIP_GIT or FABRIC_SKIP_PUSH set starts none.
-// A pair whose worktree no longer stands starts none and reads no other condition.
+// A pair whose worktree no longer stands starts none.
 // A worktree stands while it holds its `.git` entry.
 // A review pair starts none either, and its ledger entry is dropped, since nothing of it is owed to origin.
 // Two racing starts may both spawn: the loser exits at the lock.
-// A failed read returns its error and starts none.
 // In a process that hosts its pushers, the pusher runs on a goroutine of that process instead of a process of its own.
 func Start(t Target) (bool, error) {
 	return newStarter().start(t, false)
@@ -114,7 +113,7 @@ func MarkMilestone(t Target, now time.Time) error {
 
 // StartMilestone marks a milestone for t, as MarkMilestone does, and then starts its pusher, as Start does.
 // A process with FABRIC_SKIP_GIT or FABRIC_SKIP_PUSH set marks nothing and starts none.
-// A failed mark is logged and the pusher is started all the same; a failed start's error carries the mark's error too.
+// A failed mark is logged and the pusher is started all the same.
 func StartMilestone(t Target) (bool, error) {
 	s := newStarter()
 	if s.skipped() {
@@ -131,9 +130,9 @@ func StartMilestone(t Target) (bool, error) {
 	return started, nil
 }
 
-// RestartPusher runs start once, as the dobby's tick and a resume do.
-// A failed start logs one warning per episode under key, and a later successful start logs the recovery.
-// It never fails or drops anything of its caller's.
+// RestartPusher runs start once.
+// A failed start is only logged, as one warning per episode under key,
+// and a later successful start logs the recovery.
 func RestartPusher(start func() (bool, error), key string) {
 	if _, err := start(); err != nil {
 		restartEpisodes.Fail(key, "runpusher: the pusher did not start", "worktree", key, "error", err)
@@ -310,7 +309,7 @@ func pusherRequest(t Target) spawnRequest {
 }
 
 // spawnPusher starts the detached process req describes and registers it.
-// It returns an error under go test, where the lym binary is the test binary, and starts nothing.
+// Under go test, where the lym binary is the test binary, it starts nothing.
 // A failed registration is logged and never fails the spawn, since the pusher is already running.
 // A stderr file that cannot be opened is logged too, and the process starts with its standard error discarded.
 func spawnPusher(req spawnRequest) error {
@@ -357,10 +356,9 @@ func tryLock(path string) (release func(), acquired bool, err error) {
 // pauseState is what the pause record says of the push of one pair.
 type pauseState struct {
 	// holds reports a live Bolt hold of the run, which holds every push of the pair.
-	// The hold's hand-over pushes the run's tips to origin, or the hold lifts and the pusher starts again.
 	holds bool
 	// runPaused reports a live pause of the run, its own or the hub's.
-	// It stops the run's agents and leaves its push going, so its commits still reach origin.
+	// It leaves the run's push going, so its commits still reach origin.
 	runPaused bool
 }
 

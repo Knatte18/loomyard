@@ -44,9 +44,9 @@ const journalReadTimeout = 10 * time.Second
 // oomKillCountKey is the key of the memory.events line that counts the processes the OOM killer ended in the cgroup.
 const oomKillCountKey = "oom_kill"
 
-// capProcessMemoryPlatform asks the user manager for a delegated transient scope named unit holding pid.
-// The answer comes before the scope has started, so it waits until pid's cgroup is the scope's.
-// With a limit above 0, it then checks that the scope's memory.max is limit rounded down to a whole page.
+// capProcessMemoryPlatform starts a delegated transient scope of the user manager, named unit and holding pid,
+// and returns the scope's cgroup once pid is in it.
+// With a limit above 0, the scope's memory.max is then limit rounded down to a whole page.
 func capProcessMemoryPlatform(pid int, unit string, limit int64) (string, error) {
 	cgroup, err := startScopeOverBus(pid, unit, limit)
 	if err != nil || limit <= 0 {
@@ -78,9 +78,9 @@ func busctlPath() (string, error) {
 	return starter, nil
 }
 
-// startScopeOverBus asks the user manager for a transient scope named unit holding pid, and waits until pid is in it.
+// startScopeOverBus starts a transient scope of the user manager, named unit and holding pid,
+// and returns the scope's cgroup once pid is in it.
 // A limit above 0 caps the scope's memory at limit bytes with no swap, and 0 sets no memory property.
-// It returns the scope's cgroup.
 func startScopeOverBus(pid int, unit string, limit int64) (string, error) {
 	starter, err := busctlPath()
 	if err != nil {
@@ -98,8 +98,8 @@ func startScopeOverBus(pid int, unit string, limit int64) (string, error) {
 // A limit above 0 caps the scope at limit bytes with no swap.
 // Its OOM policy is continue, so a kill at the cap never stops the scope and with it every process left in it.
 // It is collected once it empties, whatever ended it.
-// The scope is delegated: it hands its cgroup subtree to the processes in it.
-// systemd requires that before a process makes a child cgroup there.
+// The scope is delegated: it hands its cgroup subtree to the processes in it,
+// which a process there needs before it makes a child cgroup.
 func startScopeArgs(pid int, unit string, limit int64) []string {
 	properties := [][]string{
 		{"PIDs", "au", "1", strconv.Itoa(pid)},
@@ -122,11 +122,11 @@ func startScopeArgs(pid int, unit string, limit int64) []string {
 	return append(args, "0")
 }
 
-// waitForScope waits until process pid's cgroup is the scope unit's and returns that cgroup.
-// Every scopeStatePollEvery reads it calls readEnded, which answers the scope's state and whether that state is ended.
-// scopeEndedReadsToFail answers of ended in a row end the wait,
+// waitForScope returns process pid's cgroup once it is the scope unit's; ctx bounds the wait.
+// readEnded answers the scope's state and whether that state is ended,
+// and scopeEndedReadsToFail answers of ended in a row end the wait,
 // so a start job that failed after the user manager accepted it does not hold the wait to its timeout.
-// A process that ends, a scope that ended or a ctx that is done first returns an error wrapping ErrMemoryCap.
+// Its error wraps ErrMemoryCap.
 func waitForScope(ctx context.Context, readEnded func() (state string, ended bool), pid int, unit string) (string, error) {
 	cgroupFile := processCgroupFile(pid)
 	endedReads := 0
@@ -156,7 +156,7 @@ func waitForScope(ctx context.Context, readEnded func() (state string, ended boo
 
 // scopeEnded reports whether the user manager at busctlPath shows the scope unit as failed or inactive, with that state.
 // The scope's collect mode drops a failed unit at once, and the user manager reads a dropped unit as inactive.
-// A state that cannot be read reports false, so the wait goes on to its timeout.
+// A state that cannot be read reports false.
 func scopeEnded(ctx context.Context, busctlPath, unit string) (state string, ended bool) {
 	args := []string{"--user", "get-property", "org.freedesktop.systemd1", "/org/freedesktop/systemd1/unit/" + unitObjectPathLabel(unit),
 		"org.freedesktop.systemd1.Unit", "ActiveState"}
@@ -230,14 +230,13 @@ func oomKillCount(events string) int {
 	return 0
 }
 
-// oomKillsInCgroupPlatform reads the current boot's kernel messages that name cgroup as a killed task's cgroup.
+// oomKillsInCgroupPlatform returns the kills that the current boot's kernel messages record for tasks of cgroup.
 func oomKillsInCgroupPlatform(cgroup string) ([]OOMKill, error) {
 	return oomKillsInCgroupWithin(cgroup, journalReadTimeout)
 }
 
-// oomKillsInCgroupWithin reads the current boot's kernel messages that name cgroup as a killed task's cgroup,
-// ending the read as an error once timeout passes.
-// journalctl exits 1 when no message matches, which reads as no kill.
+// oomKillsInCgroupWithin returns the kills that the current boot's kernel messages record for tasks of cgroup.
+// timeout bounds the read of those messages.
 func oomKillsInCgroupWithin(cgroup string, timeout time.Duration) ([]OOMKill, error) {
 	bounded, cancel := context.WithTimeout(context.Background(), timeout)
 	defer cancel()
@@ -247,6 +246,7 @@ func oomKillsInCgroupWithin(cgroup string, timeout time.Duration) ([]OOMKill, er
 	read.Stderr = &stderr
 	out, err := read.Output()
 	var exit *exec.ExitError
+	// journalctl exits 1 when no message matches, which reads as no kill.
 	if errors.As(err, &exit) && exit.ExitCode() == 1 && len(out) == 0 {
 		return nil, nil
 	}

@@ -1,9 +1,6 @@
 // language.go holds the farm side's language seam: what the farm keeps and sets for the runs of one farm language.
 // A farm language is one whose facts the process was handed.
 // The facts hold what can be said as data, and their toolchain kind and dependency kind hold the code.
-// A toolchain kind owns its caches and the settings it derives at run time.
-// A dependency kind owns its dependency cache, its settings and preparation of a run, and the walk of its items.
-// The root these take is the directory of one peer's caches, which that peer's runs share.
 
 package farmserve
 
@@ -18,15 +15,15 @@ import (
 
 // serverToolchain is what the farm keeps and sets for one toolchain kind.
 type serverToolchain interface {
-	// cacheDirNames are the directories of a peer's caches that hold the kind's caches, which that peer's runs share.
+	// cacheDirNames returns the directories of a peer's caches that hold the kind's caches, which that peer's runs share.
 	cacheDirNames() []string
-	// homeDirs are the directories, by slash path under a run's home, that the kind's program needs before it starts.
+	// homeDirs returns the directories, by slash path under a run's home, that the kind's program needs before it starts.
 	// Every run's home holds them, whatever its language, since a run of one language may start another's program.
 	homeDirs() []string
 	// settings returns the entries the kind sets over every build and command of a run.
 	// temp is the run's temp directory, root its peer's caches and toolchain the toolchain program the run uses.
 	settings(temp, root, toolchain string) []string
-	// crashReportPattern is the glob, below a run's temp directory, of the crash reports the kind's runtime writes.
+	// crashReportPattern returns the glob, below a run's temp directory, of the crash reports the kind's runtime writes.
 	// It is empty for a kind whose runtime writes none.
 	crashReportPattern() string
 	// cacheItems returns the items of the kind's caches in the peer's caches at root, which a trim may remove.
@@ -44,7 +41,7 @@ var serverToolchains = map[farmlang.ToolchainKind]serverToolchain{
 
 // serverDependencies is what the farm keeps and sets for one dependency kind.
 type serverDependencies interface {
-	// cacheDirNames are the directories of a peer's caches that hold the kind's dependency cache.
+	// cacheDirNames returns the directories of a peer's caches that hold the kind's dependency cache.
 	cacheDirNames() []string
 	// cache returns the kind's dependency cache in the peer's caches at root.
 	cache(root string) string
@@ -88,7 +85,7 @@ func farmLanguages(table farmlang.Table) []*language {
 	return languages
 }
 
-// handedLanguages holds the languages UseLanguages handed the process; nil before it was called.
+// handedLanguages holds the languages the process was handed; nil before it was handed any.
 var handedLanguages []*language
 
 // UseLanguages hands the process the facts of the languages the farm runs.
@@ -98,8 +95,6 @@ func UseLanguages(languages farmlang.Table) {
 }
 
 // servedLanguages returns the languages the server runs.
-// A caller names a language they lack only from a newer build, and the server refuses it.
-// It panics when none were handed in.
 func servedLanguages() []*language {
 	if handedLanguages == nil {
 		panic("farmserve: no languages were handed in; way forward: call UseLanguages ahead of any farm mode")
@@ -127,12 +122,13 @@ func (l *language) binaryIn(root string) string {
 	return filepath.Join(root, filepath.FromSlash(l.farm.ProgramPath))
 }
 
-// pathProgram is the toolchain program that a run naming no version looks up on the server's PATH.
+// pathProgram returns the toolchain program that a run naming no version looks up on the server's PATH.
 func (l *language) pathProgram() string {
 	return l.farm.Programs[0]
 }
 
-// cacheDirNames are the directories of a peer's caches that hold the language's caches, which that peer's runs share.
+// cacheDirNames returns the directories of a peer's caches that hold the language's caches,
+// which that peer's runs share.
 func (l *language) cacheDirNames() []string {
 	return slices.Concat(l.toolchain.cacheDirNames(), l.dependencies.cacheDirNames())
 }
@@ -190,8 +186,8 @@ func (l *language) cacheItems(root string) ([]cacheItem, error) {
 }
 
 // systemPackages returns the OS packages of the libraries the language's toolchain loads at run time.
-// The farm machine installs them in its distribution for a hub whose farm runs the language.
-// The root step is the peer setup script that `lym peer start` writes and prints there.
+// A hub whose farm runs the language needs them in the farm machine's distribution.
+// Installing them there is a root step: the peer setup script that `lym peer start` writes and prints on that machine.
 func (l *language) systemPackages() []string {
 	return l.farm.SystemPackages
 }
@@ -202,7 +198,7 @@ type noDependencies struct{}
 // cacheDirNames implements serverDependencies: none.
 func (noDependencies) cacheDirNames() []string { return nil }
 
-// cache implements serverDependencies: none, so a stream of the kind finds no cache to fill.
+// cache implements serverDependencies: none.
 func (noDependencies) cache(string) string { return "" }
 
 // cachePath implements serverDependencies.

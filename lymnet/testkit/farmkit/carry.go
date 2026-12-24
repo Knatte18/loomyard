@@ -19,7 +19,7 @@ const carryRetry = 20 * time.Millisecond
 // FarmEnd is a local end of farm connections: a hub's farm listener, or a farm server.
 type FarmEnd = peerservice.FarmEnd
 
-// Carry keeps a farm connection of pairing open between listener and server, as two peer services do.
+// Carry keeps a farm connection of pairing open between listener and server.
 // It opens another when one ends, and waits for an end that takes none yet.
 // The returned stop ends the connection and opens no other; cleanup calls it too.
 func Carry(t testing.TB, listener, server FarmEnd, pairing farmwire.Pairing) (stop func()) {

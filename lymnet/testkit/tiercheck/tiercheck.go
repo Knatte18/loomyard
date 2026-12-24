@@ -1,5 +1,5 @@
 // Package tiercheck selects at run time which tiers' tests a test binary of this module runs.
-// The module has a check of its own because it is a module apart from lym and cannot import lym's internal packages.
+// The module has a check of its own because it is a module apart and cannot import another module's internal packages.
 //
 // The selection comes from the environment variable EnvVar names:
 // one tier number, such as `1`, or an inclusive range, such as `0-2`.
@@ -31,8 +31,7 @@ func Require(t testing.TB, tier int) {
 }
 
 // selected returns the inclusive range of tiers EnvVar names, tier0 alone when it is unset or empty.
-// A value is an error when it is neither a tier number nor a range `<low>-<high>` with low at most high.
-// The error names the variable and its value.
+// The variable holds a tier number or a range `<low>-<high>` with low at most high.
 func selected() (low, high int, err error) {
 	value := strings.TrimSpace(os.Getenv(EnvVar))
 	if value == "" {

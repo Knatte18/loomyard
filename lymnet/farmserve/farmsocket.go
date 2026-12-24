@@ -107,7 +107,7 @@ func exchangeOpening(conn net.Conn, opening any) error {
 	return nil
 }
 
-// readLine reads one line of at most farmLineBound bytes from r, without its newline.
+// readLine reads one line from r, no longer than a farm connection's opening line may be, without its newline.
 // It reads no byte past the newline, since the farm connection's own bytes follow it.
 func readLine(r io.Reader) ([]byte, error) {
 	var line []byte
@@ -170,7 +170,6 @@ func answers(ctx context.Context, statusDir string) bool {
 }
 
 // acceptFarms serves each farm connection listener accepts until the server ends.
-// It blocks on accept with no timed wake, but for a wait after a connection it could not accept.
 func (s *server) acceptFarms(listener net.Listener) {
 	stop := context.AfterFunc(s.ctx, func() { listener.Close() })
 	defer stop()
@@ -248,7 +247,7 @@ func (s *server) checkConnector(conn net.Conn) error {
 	return nil
 }
 
-// readOpening reads the line conn opens with, within farmOpeningBound.
+// readOpening reads the line conn opens with, within the time the opening of a farm connection may take.
 func readOpening(conn net.Conn) ([]byte, error) {
 	if err := conn.SetDeadline(time.Now().Add(farmOpeningBound)); err != nil {
 		return nil, err

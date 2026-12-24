@@ -41,7 +41,8 @@ func TestTheFarmUsersLoginTakesTheMachinesOwnKeyAlone(t *testing.T) {
 
 	farm := loginMachine(t)
 	farm.PolicyFile = filepath.Join(t.TempDir(), "policy.json")
-	// The peer setup script is written beside a lym to install, and the test never runs the script.
+	// The peer setup script is written beside a lym to install,
+	// and the test never runs the script.
 	farm.Lym = "/unused/lym"
 	join := peerengine.JoinRequest{FarmFor: &peerengine.FarmFor{All: true}, FarmUser: true}
 	if _, err := peerengine.Join(farm, join); err != nil {
@@ -95,7 +96,8 @@ func TestTheFarmUsersLoginTakesTheMachinesOwnKeyAlone(t *testing.T) {
 			ctx, cancel := context.WithTimeout(context.Background(), sshBound)
 			defer cancel()
 			cmd := peerengine.FarmLoginCommand(ctx, farm, "2222", tt.word)
-			// The container's loopback lies behind a proxy command, and each row may name another key or account.
+			// The container's loopback lies behind a proxy command,
+			// and each row may name another key or account.
 			cmd.Args[slices.Index(cmd.Args, "-i")+1] = tt.key
 			destination := slices.Index(cmd.Args, "--") + 1
 			cmd.Args[destination] = strings.Replace(cmd.Args[destination], netdirs.FarmUserName, tt.user, 1)

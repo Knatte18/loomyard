@@ -26,7 +26,7 @@ const systemdRunningDir = "/run/systemd/system"
 // noSessionAnswer is what `loginctl show-user` writes of a user who is neither logged in nor lingering.
 const noSessionAnswer = "is not logged in or lingering"
 
-// ErrNoUserBus says systemctl could not reach the bus of the user's systemd manager, so no unit can be used.
+// ErrNoUserBus says the bus of the user's systemd manager could not be reached, so no unit can be used.
 var ErrNoUserBus = errors.New("farmserve: the user's systemd manager is not reachable")
 
 // noSwapSetting is the unit setting that keeps the memory of a service's processes out of swap.
@@ -74,8 +74,8 @@ func UserUnitsOf(configHome string) UserUnits {
 }
 
 // runUnitProgram runs program with args to its end and returns everything it wrote.
-// A process started through `wsl.exe -u` has no XDG_RUNTIME_DIR, without which systemctl finds no user manager,
-// so it is set to the user's runtime directory when the environment has none.
+// The program gets the user's runtime directory as XDG_RUNTIME_DIR when the environment has none,
+// as in a process started through `wsl.exe -u`, since the user manager is not found without it.
 func runUnitProgram(ctx context.Context, program string, args ...string) ([]byte, error) {
 	cmd := spawn.Command(ctx, program, args...)
 	if os.Getenv("XDG_RUNTIME_DIR") == "" {
@@ -173,8 +173,8 @@ func (u UserUnits) Keep(ctx context.Context, unit Unit) (bool, error) {
 	return true, nil
 }
 
-// limitsSwap reports whether the kept file of the unit name sets noSwapSetting.
-// A unit whose file is missing or was written without the setting does not.
+// limitsSwap reports whether the kept file of the unit name has the setting that keeps a service out of swap.
+// A unit whose file is missing reads as no.
 func (u UserUnits) limitsSwap(name string) bool {
 	text, err := os.ReadFile(filepath.Join(u.Dir, name))
 	return err == nil && slices.Contains(strings.Split(string(text), "\n"), noSwapSetting)

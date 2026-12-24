@@ -1,16 +1,12 @@
 // Command wordswap performs a case-preserving whole-token substitution of one word for another.
-// It works across files of any language:
-// identifiers, comments, string literals, shell variables, and markdown prose share one mechanism.
-// Its safety invariant is reversibility over recorded spans:
-// reverting exactly the recorded substitution offsets must reproduce the input byte-for-byte,
-// and a file failing that check is left untouched and reported.
+// It works across files of any language,
+// on identifiers, comments, string literals, shell variables, and markdown prose alike.
+// A file whose substitutions cannot be reverted byte-for-byte is left untouched and reported.
 // `host` + lowercase at a token start is not guessed at:
 // it is reported as AMBIGUOUS, so the operator can hand-edit it or name it in `-skip`.
-// wordswap assumes ASCII-stable case folding:
-// it locates matches via strings.ToLower and then indexes into the original text with those offsets.
-// The offsets stay valid only for ASCII input.
-// A rune whose lowercase mapping changes UTF-8 byte length (e.g. U+0130 İ -> "i̇") desynchronizes them.
-// Run wordswap only over ASCII-only file content.
+// wordswap assumes ASCII-stable case folding.
+// Run wordswap only over ASCII-only file content:
+// a rune whose lowercase mapping changes UTF-8 byte length (e.g. U+0130 İ -> "i̇") desynchronizes the match offsets.
 //
 //	go run ./tools/wordswap -from host -to warp [-dry-run] [-skip <regexp>]... <path-or-glob> [...]
 //	go run ./tools/wordswap -from host -to warp -skip 'pane hosting an idle agent' internal/fabricengine/*.go
@@ -24,10 +20,10 @@ import (
 	"regexp"
 )
 
-// skipList accumulates repeated `-skip <regexp>` flag values into a compiled regexp slice.
+// skipList holds the compiled regexps of the repeated `-skip <regexp>` flag values.
 type skipList []*regexp.Regexp
 
-// String implements flag.Value by rendering the accumulated patterns for -help output.
+// String implements flag.Value.
 func (s *skipList) String() string {
 	if s == nil {
 		return ""
@@ -39,7 +35,7 @@ func (s *skipList) String() string {
 	return fmt.Sprint(patterns)
 }
 
-// Set implements flag.Value by compiling and appending one -skip regexp value.
+// Set implements flag.Value.
 func (s *skipList) Set(value string) error {
 	re, err := regexp.Compile(value)
 	if err != nil {
@@ -49,6 +45,9 @@ func (s *skipList) Set(value string) error {
 	return nil
 }
 
+// main replaces one word with another in the files the command line names,
+// and prints what it changed, what it left ambiguous, and what it skipped.
+// It exits with status 1 when a mismatch or an ambiguous occurrence remains.
 func main() {
 	from := flag.String("from", "", "the word to replace (required)")
 	to := flag.String("to", "", "the replacement word (required)")
@@ -126,8 +125,7 @@ func main() {
 	}
 }
 
-// pathOccurrence pairs a reported line with the path of the file it was found in,
-// so the report can print the entry as "<path>:<line>: <line text>".
+// pathOccurrence pairs a reported line with the path of the file it was found in.
 type pathOccurrence struct {
 	path       string
 	occurrence Occurrence
@@ -136,7 +134,7 @@ type pathOccurrence struct {
 // processFile substitutes the word in the file at path and writes the result back.
 // It leaves the file untouched under dryRun and when the reversibility check fails.
 // It keeps the file's existing mode.
-// It returns the status "mismatch", "changed", or "unchanged", plus the substitution's outcome for the caller's report.
+// It returns the status "mismatch", "changed", or "unchanged", plus the substitution's outcome.
 func processFile(path string, from, to string, skips []*regexp.Regexp, dryRun bool) (string, Result, error) {
 	data, err := os.ReadFile(path)
 	if err != nil {

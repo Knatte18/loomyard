@@ -19,7 +19,8 @@ func TestParseLocalEntry(t *testing.T) {
 		name string
 		text string
 		want LocalEntry
-		// wantErr is a fragment of the refusal; empty means the text parses.
+		// wantErr is a fragment of the refusal;
+		// empty means the text parses.
 		wantErr string
 	}{
 		{
@@ -78,7 +79,8 @@ func TestReadRules(t *testing.T) {
 	const marker = "<!-- rendered -->\n\n"
 	tests := []struct {
 		name string
-		// files maps a path below the worktree root to its content; the anchor is the directory sub.
+		// files maps a path below the worktree root to its content;
+		// the anchor is the directory sub.
 		files map[string]string
 		want  string
 	}{

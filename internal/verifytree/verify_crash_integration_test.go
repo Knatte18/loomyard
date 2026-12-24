@@ -1,5 +1,5 @@
 // verify_crash_integration_test.go covers how Verify reads a failed gate command's log.
-// It reads the crash, memory pressure, config refusal, prebuilt-lost, timeout and budget lines over real shell processes.
+// It reads the unjudged, timeout and budget lines over real shell processes.
 
 package verifytree
 
@@ -15,9 +15,6 @@ import (
 	"github.com/Knatte18/loomyard/internal/testkit/tiergate"
 )
 
-// TestVerify_ReadsTheRunnerCrashAndTimeoutLines runs every row's failing command over one scratch repo.
-// A failed command writes no record and leaves the tree clean, so each row starts from the same state;
-// the rows share the repo's verify directory, so they run in order, and a failed row ends the test.
 func TestVerify_ReadsTheRunnerCrashAndTimeoutLines(t *testing.T) {
 	tiergate.Require(t, 1)
 	t.Parallel()
@@ -57,6 +54,9 @@ func TestVerify_ReadsTheRunnerCrashAndTimeoutLines(t *testing.T) {
 		},
 		{name: "a budget line beside a failed test", logLines: []string{"--- FAIL: TestA (0.00s)", "budget findings: example.com/m/slow, example.com/m/slower; other failures: stand; way forward: cut the tests"}, exit: "1", wantBudget: "example.com/m/slow, example.com/m/slower", wantOthersStand: true},
 	}
+	// Every row's failing command runs over one scratch repo.
+	// A failed command writes no record and leaves the tree clean, so each row starts from the same state;
+	// the rows share the repo's verify directory, so they run in order, and a failed row ends the test.
 	for _, tt := range tests {
 		if !t.Run(tt.name, func(t *testing.T) {
 			logSource := filepath.Join(t.TempDir(), "gate.log")

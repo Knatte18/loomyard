@@ -28,8 +28,8 @@ const (
 	feedMode = 0o600
 )
 
-// WriteFeed reads one output of `tailscale status --json` from status and writes it to path through a rename.
-// It refuses more than 4 MB, and what Parse does not read; a refusal leaves the file as it was.
+// WriteFeed reads one output of `tailscale status --json` from status and writes it to path atomically.
+// A refused status leaves the file as it was.
 func WriteFeed(path string, status io.Reader) error {
 	data, err := io.ReadAll(io.LimitReader(status, feedLimit+1))
 	if err != nil {
@@ -73,8 +73,10 @@ func Installed() bool {
 	return err == nil
 }
 
-// Reader returns the read of the tailnet status.
-// With hiddenSource it reads the feed at feedPath, as ReadFeed does; otherwise it is Read.
+// Reader returns a function that reads the tailnet status.
+// With hiddenSource it reads the feed at feedPath,
+// and returns ErrStaleFeed when that file is missing or was last written more than three minutes ago;
+// otherwise it runs `tailscale status --json`, and returns ErrNoTailscale when the program is not installed.
 func Reader(feedPath string, hiddenSource bool) func(ctx context.Context) (Status, error) {
 	if !hiddenSource {
 		return Read

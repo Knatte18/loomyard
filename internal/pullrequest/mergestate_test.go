@@ -1,4 +1,4 @@
-// mergestate_test.go covers ReadMergeState against a scripted prkit.API and a fake clock.
+// mergestate_test.go covers ReadMergeState against a scripted GitHub API and a fake clock.
 // It checks which pull requests merge now and what cause each other one names.
 // It also checks how long an uncomputed mergeability is waited for.
 
@@ -22,8 +22,10 @@ type fakeClock struct {
 	slept time.Duration
 }
 
+// Now returns the clock's current time.
 func (c *fakeClock) Now() time.Time { return c.now }
 
+// Sleep advances the clock by d and counts d as slept, returning nil without waiting.
 func (c *fakeClock) Sleep(_ context.Context, d time.Duration) error {
 	c.slept += d
 	c.now = c.now.Add(d)

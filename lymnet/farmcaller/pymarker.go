@@ -35,7 +35,6 @@ func markerValues(target farmTarget) map[string]string {
 
 // evalMarker reports whether the marker holds for target.
 // A comparison of a variable target sets no value of, such as extra, holds.
-// It returns an error for a marker it cannot parse.
 func evalMarker(marker string, target farmTarget) (bool, error) {
 	tokens, err := markerTokens(marker)
 	if err != nil {
@@ -59,7 +58,8 @@ type markerToken struct {
 	quoted bool
 }
 
-// markerTokens splits marker into its tokens; `not in` is one operator token.
+// markerTokens splits marker into its tokens;
+// `not in` is one operator token.
 func markerTokens(marker string) ([]markerToken, error) {
 	var tokens []markerToken
 	for rest := strings.TrimSpace(marker); rest != ""; rest = strings.TrimSpace(rest) {
@@ -107,7 +107,7 @@ func isNameRune(r rune) bool {
 	return unicode.IsLetter(r) || unicode.IsDigit(r) || r == '_' || r == '.'
 }
 
-// markerParser reads a marker's tokens from at on, evaluating as it goes.
+// markerParser is the evaluation of one marker, whose tokens from at on are still unread.
 type markerParser struct {
 	tokens []markerToken
 	at     int
@@ -122,7 +122,7 @@ func (p *markerParser) peek() string {
 	return p.tokens[p.at].text
 }
 
-// or reads comparisons joined by `and` and `or`, `and` binding tighter.
+// or reads comparisons joined by `and` and `or`, `and` binding tighter, and reports whether they hold.
 func (p *markerParser) or() (bool, error) {
 	holds, err := p.and()
 	if err != nil {
@@ -139,7 +139,7 @@ func (p *markerParser) or() (bool, error) {
 	return holds, nil
 }
 
-// and reads comparisons joined by `and`.
+// and reads comparisons joined by `and` and reports whether they hold.
 func (p *markerParser) and() (bool, error) {
 	holds, err := p.atom()
 	if err != nil {
@@ -156,7 +156,7 @@ func (p *markerParser) and() (bool, error) {
 	return holds, nil
 }
 
-// atom reads a parenthesized expression or one comparison.
+// atom reads a parenthesized expression or one comparison and reports whether it holds.
 func (p *markerParser) atom() (bool, error) {
 	if p.peek() == "(" {
 		p.at++

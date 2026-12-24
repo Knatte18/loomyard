@@ -5,7 +5,9 @@ package farmwire
 // Provision names what the caller's runs need on the farm.
 // The caller sends it once per connection.
 type Provision struct {
-	// Toolchain is the caller's toolchain; an empty version asks for none, and runs then use the farm's own.
+	// Toolchain is the caller's toolchain;
+	// an empty version asks for none,
+	// and runs then use the farm's own.
 	Toolchain Toolchain `json:"toolchain"`
 	// SendsToolchain says the caller's toolchain distribution follows.
 	// It travels as a tar stream of FrameToolchainData frames ended by FrameToolchainEnd.

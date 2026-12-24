@@ -65,7 +65,7 @@ type Options struct {
 	// The server changes its build only by a release a caller pushes or its machine shares.
 	BuildID string
 	Machine string
-	// Threads is the machine's hardware thread count, by which a caller sizes the parallelism of its runs.
+	// Threads is the machine's hardware thread count, for sizing the parallelism of a caller's runs.
 	Threads int
 	// RunnerBinary is the farm server binary whose runner mode runs each run.
 	RunnerBinary string
@@ -86,7 +86,7 @@ type Options struct {
 	// Each of those holds the distributions callers send, one directory per version.
 	// Empty means the farm's toolchain parent.
 	ToolchainParent string
-	// SharedCaches, which tests name, holds every language's caches in place of the RAM root.
+	// SharedCaches, for tests, holds every language's caches in place of the RAM root.
 	// Each peer's directory links to each of them, so servers that name one directory share their caches.
 	// A trim follows no such link and leaves the shared caches as they are.
 	// Empty keeps the caches in the root.
@@ -96,7 +96,7 @@ type Options struct {
 	// ToolLines reads the version lines of the machine's git and tmux, empty for a tool that does not run;
 	// nil runs `git --version` and `tmux -V`.
 	ToolLines func() (git, tmux string)
-	// Floors are the oldest git and tmux a Provision admits.
+	// Floors are the oldest git and tmux a provisioning admits.
 	Floors ToolFloors
 	// Jobs removes the prebuilt binaries a trim chooses and tells their hold files.
 	Jobs farmjob.Jobs
@@ -136,31 +136,28 @@ func BuildID(path string) (string, error) {
 }
 
 // Run serves until ctx ends.
-// It takes the install directory's lock before anything else, and then runs opts.Probe.
+// It takes the install directory's lock before anything else.
 // It mounts and empties the RAM root, and removes the pairings an earlier build stored.
-// It dials nothing: it takes one farm connection per hub on its unix socket, from the machine's peer service.
+// It dials nothing: it takes one farm connection per hub on its unix socket.
 // Over each connection it runs that caller's runs, and all runs share the farm's slots.
 // Their pool is the policy's, read again at every lease and resized live.
 // It holds the toolchain parent's live lock shared while it serves.
-// When it can take that lock exclusive first, no other live server shares the parent.
-// Only then does it remove the staging directories an earlier server left in any language's toolchain directory.
+// It removes the staging directories an earlier server left in any language's toolchain directory
+// only when no other live server shares that parent.
 // A RAM root it can neither find mounted nor mount is warned about, and it serves without one.
 // A RAM root it keeps then gets the server's log lines, and its runners' standard error, in a log of its own.
-// With opts.SizeRAMRoot set, it mounts that root again at the size it returns before each weighing of a grant.
 // It keeps the status record of the runs for peers while it serves.
-// Every runner masks the install directory and the status directory.
-// It sees of the RAM root its own run and its peer's caches alone.
+// No run sees the install directory or the status directory,
+// and of the RAM root each sees its own run and its peer's caches alone.
 // The directories of each peer the policy no longer names are removed before any hub is served.
 // When another server holds the lock and takes connections, Run returns ErrRunning.
 // It waits a bounded time for a holder that takes none, which is starting or ending.
 // A caller may update the server by pushing a release the key its machine trusts signed, newer than the one it runs.
 // A farm user's server takes such a release from opts.ReleaseShare too, where its machine shares the one it holds.
 // Run then replaces the process with a swapped start of the binary the update put in place.
-// It returns only when that fails.
 // A swapped start, and one in own-user mode, returns ErrRunning at once when another server holds the lock.
-// When a swapped start's probes fail it puts the previous binary back and restarts as it.
 // A server in own-user mode returns ErrRestart once its runs drained for a release it installed.
-// Its starter then runs that release's lym.
+// The caller then runs that release.
 func Run(ctx context.Context, opts Options) error {
 	if opts.After == nil {
 		opts.After = time.After

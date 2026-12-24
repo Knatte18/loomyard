@@ -19,7 +19,7 @@ import (
 )
 
 // runFarm runs the farm mode that args names and ends the process.
-// The first element of args is the mode word, and empty args get the refusal of an unknown mode.
+// The first element of args is the mode word.
 // None of the cobra root's wiring runs for the modes.
 func runFarm(args []string) {
 	// The watch view is drawn by lym's status pane, which the farm server does not know.

@@ -1,4 +1,4 @@
-// ownrelease.go installs a pushed release on the machine of an own-user server, as any receiver of releases does.
+// ownrelease.go installs a pushed release on the machine of an own-user server.
 
 package farmserve
 
@@ -60,7 +60,7 @@ func wayPastRefusal(machine lymrelease.Machine, signed lymrelease.Signed, decisi
 	return newer, nil
 }
 
-// installOwn installs p's release through the one install of the machine, which every other receiver on it takes too.
+// installOwn installs p's release on the server's machine.
 // It returns the installed lym to restart as.
 // Otherwise it returns why the release is not installed, with the way forward;
 // retryAt is then when the caller's connection is to close for a retry, zero for none.
@@ -90,7 +90,6 @@ func (u *updater) installOwn(p *incomingUpdate) (binary, refusal string, retryAt
 }
 
 // installRelease installs release, whose lym is the file at lym, on the server's machine.
-// It returns an error when the machine then holds another lym than the release's.
 func (u *updater) installRelease(release *incomingRelease, lym string) error {
 	machine := u.opts.OwnUser.Release
 	err := lymrelease.Install(u.ctx, machine, release.signed, lymrelease.Parts{Lym: lym, Plugin: release.tarPath})
@@ -108,7 +107,6 @@ func (u *updater) installRelease(release *incomingRelease, lym string) error {
 }
 
 // recordCurrentRelease stores release as the release of machine, when machine holds it and records another or none.
-// An install writes no record on a machine that already holds the release's lym and plugin.
 func recordCurrentRelease(machine lymrelease.Machine, release *incomingRelease) error {
 	dir := machine.Dirs.ReleaseDir()
 	held, err := filelock.Acquire(filepath.Join(dir, netdirs.ReleaseInstallLockName))

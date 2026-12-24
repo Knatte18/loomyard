@@ -37,6 +37,7 @@ type farmPlayer struct {
 	finish  chan struct{}
 }
 
+// newFarmPlayer returns a farmPlayer that holds up to 16 unread connections, commands and finishes each.
 func newFarmPlayer() farmPlayer {
 	return farmPlayer{connected: make(chan struct{}, 16), started: make(chan string, 16), finish: make(chan struct{}, 16)}
 }
@@ -96,6 +97,7 @@ type relayTap struct {
 	tamper  bool
 }
 
+// piece records the relayed bytes of piece, and then changes its last byte in place while the tap tampers.
 func (r *relayTap) piece(piece []byte) {
 	r.mu.Lock()
 	defer r.mu.Unlock()
@@ -105,6 +107,7 @@ func (r *relayTap) piece(piece []byte) {
 	}
 }
 
+// startTampering has the tap change one byte of each later piece that is not empty.
 func (r *relayTap) startTampering() {
 	r.mu.Lock()
 	defer r.mu.Unlock()
@@ -140,12 +143,14 @@ type mutableStatus struct {
 	status tailnet.Status
 }
 
+// read returns the status last set, the zero Status before any, and a nil error.
 func (s *mutableStatus) read(context.Context) (tailnet.Status, error) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	return s.status, nil
 }
 
+// set makes status the answer of every later read.
 func (s *mutableStatus) set(status tailnet.Status) {
 	s.mu.Lock()
 	defer s.mu.Unlock()

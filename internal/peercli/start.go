@@ -38,7 +38,7 @@ var errUnnamedDistro = errors.New("this machine runs in WSL, but this session se
 
 // wslDistro reports whether this process runs in a WSL distribution, with the distribution's name.
 // The name is empty in a login that sets no WSL_DISTRO_NAME, as an sshd login does.
-// Such a login is told by the interop file, or by the kernel's release on a distribution with interop off.
+// Such a login is still reported as WSL, also on a distribution with interop off.
 func wslDistro() (string, bool) {
 	if name := os.Getenv(desktoplauncher.WSLDistroEnv); name != "" {
 		return name, true
@@ -75,7 +75,8 @@ func lackingRootSteps(d deps, dirs peerengine.Dirs, record peerengine.Record, fa
 	}
 	distro, inWSL := d.wsl()
 	if inWSL && distro == "" {
-		// An sshd login sets no name, and the steps only print the script's path, so a placeholder stands for it.
+		// An sshd login sets no name,
+		// and the steps only print the script's path, so a placeholder stands for it.
 		distro = "<distro>"
 	}
 	return peerengine.LackingRootSteps(dirs, record, distro)
@@ -124,7 +125,8 @@ func outputErrWith(out io.Writer, verb, message string, fields map[string]any) i
 
 // readying states how a machine is readied.
 type readying struct {
-	// sshPort is the port the operator passed; empty keeps the recorded one.
+	// sshPort is the port the operator passed;
+	// empty keeps the recorded one.
 	sshPort string
 	// windowsFarm writes the Windows script of a farm also while the record runs tier runs for no sender.
 	windowsFarm bool
@@ -133,10 +135,9 @@ type readying struct {
 }
 
 // readyMachine records the serving mode and SSH port and writes the root-step scripts.
-// It keeps the systemd user units and starts the processes.
-// It returns the fields a verb reports, the root steps the machine still lacks among them.
+// It keeps the user units and starts the processes.
+// It returns the fields to report, the root steps the machine still lacks among them.
 // A failure after the scripts were written comes with the fields.
-// In WSL it refuses a session with no distribution name, unless the machine is in own-user mode.
 // A WSL distribution that has not joined and has neither a farm user nor a recorded mode starts nothing.
 func readyMachine(ctx context.Context, d deps, dirs peerengine.Dirs, ready readying) (map[string]any, error) {
 	distro, inWSL := d.wsl()
@@ -225,7 +226,6 @@ func nonNil(lines []string) []string {
 // On any other machine it stops and disables the farm server's unit.
 // Each unit sets stateEnv, the NAME=value entries that have it read the state directory of dirs.
 // It reports whether lingering stays refused, which takes a root step.
-// A start the machine refuses is the returned error, and its units stay enabled and not started.
 func keepAndStart(
 	ctx context.Context, dirs peerengine.Dirs, units farmserve.UserUnits, stateEnv []string,
 	operator string, mode peerengine.Mode, started *startOutput,

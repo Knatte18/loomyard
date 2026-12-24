@@ -72,7 +72,7 @@ func notStartedEnding(reason string) string {
 
 // writeEnding writes ending to the end marker at path, creating its directory.
 // The write is atomic, so a reader never sees a part of the ending.
-// A failed write is logged, since the chair then waits until its own timeout or a stop, and is returned.
+// A failure is also logged.
 func writeEnding(path, ending string) error {
 	if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
 		logger.Warn("seatengine: end marker directory not created", "marker", path, "error", err)
@@ -86,8 +86,8 @@ func writeEnding(path, ending string) error {
 	return nil
 }
 
-// clearAssistantFiles removes each assistant's end marker, outputs and subagent reports a previous run left.
-// Neither the chair nor a caller of a fresh run reads a stale one.
+// clearAssistantFiles removes each assistant's end marker, outputs and subagent reports a previous run left,
+// so that no stale one is read in a fresh run.
 // A file already absent is no error.
 func (e *Engine) clearAssistantFiles(table Table) error {
 	for _, seat := range table.Seats {
@@ -105,7 +105,8 @@ func (e *Engine) clearAssistantFiles(table Table) error {
 
 // assistantList renders the chair's list of its assistants, one line per assistant.
 // Each line names the assistant's strand, its outputs and its end marker.
-// Relative paths are joined onto the worktree root of geom, and a table without assistants renders noneValue.
+// Relative paths are joined onto the worktree root of geom,
+// and a table without assistants renders the text that stands for none.
 func assistantList(geom Geometry, table Table, names map[string]string) string {
 	var lines []string
 	for _, seat := range table.Seats {

@@ -1,5 +1,5 @@
 // seats.go holds the seat catalog: every seat table builder of production code, run on stand-ins for a run's own inputs.
-// seatsOf turns the catalog into the seats the parity test and `lym shuttle manifest` prepare on each engine.
+// seatsOf turns the catalog into the seats to prepare on each engine.
 
 package shuttleparity
 
@@ -34,7 +34,7 @@ type SeatEnv struct {
 	// StencilsDir and SpecsDir are the told directories the stencils and deployed specs are read from.
 	StencilsDir string
 	SpecsDir    string
-	// Dir is a directory the caller removes, where Build writes the stand-in files a builder reads.
+	// Dir is a directory the caller removes, where the stand-in files a builder reads are written.
 	Dir string
 	// Registry is the model-spec registry the builders resolve their models against.
 	Registry modelspec.Registry
@@ -66,7 +66,7 @@ type seatTable struct {
 	// Holders are the glyphs of every function whose body holds a seatengine.Table literal,
 	// or a seatengine.Seat literal that sets Stencil, that the builder returns.
 	Holders []string
-	// Build calls the builder on env's stand-ins and returns the tables it builds.
+	// Build returns the tables the builder builds on env's stand-ins.
 	Build func(env SeatEnv) ([]seatengine.Table, error)
 }
 
@@ -163,7 +163,7 @@ func writeStandIn(path, content string) error {
 	return nil
 }
 
-// standInLocation returns a worktree under env.Dir, whose layout paths the loom builders read their input files at.
+// standInLocation returns a worktree under env.Dir, whose layout paths are where the loom input files are read.
 func standInLocation(env SeatEnv) (*lymcwd.Location, error) {
 	return lymcwd.NamedWorktree(env.Dir, "stand-in-worktree")
 }
@@ -178,7 +178,7 @@ func languageSkillsOf(env SeatEnv) ([]string, error) {
 }
 
 // loomConfigOf returns loom's configuration with the arras keys a plan-review row adds.
-// It reconciles the hub's config after a binary change before the loads.
+// It also reconciles the hub's config after a binary change.
 func loomConfigOf(env SeatEnv) (loomengine.Config, error) {
 	hubgeom.ReconcileBeforeLoad(env.Location)
 	cfg, err := loomengine.LoadConfig(env.Dirs, "loom")
@@ -195,6 +195,7 @@ func loomConfigOf(env SeatEnv) (loomengine.Config, error) {
 // gateTiersStandIn is the gate_tiers value the plan builders are given, the one a hub with no tier gives.
 const gateTiersStandIn = "none"
 
+// buildDarn builds the darn table.
 func buildDarn(env SeatEnv) ([]seatengine.Table, error) {
 	cfg, err := darnengine.LoadConfig(env.Dirs, "darn")
 	if err != nil {
@@ -225,6 +226,7 @@ func buildDarn(env SeatEnv) ([]seatengine.Table, error) {
 // It is the call a hub gives its darn-write key when that key's tiers take no targets.
 const measureCallStandIn = "lym gate test --gate darn-write -- <args>"
 
+// buildDescribe builds the landing describe table.
 func buildDescribe(env SeatEnv) ([]seatengine.Table, error) {
 	cfg, err := landingshed.LoadConfig(env.Dirs, "landing")
 	if err != nil {
@@ -243,6 +245,7 @@ func buildDescribe(env SeatEnv) ([]seatengine.Table, error) {
 	return []seatengine.Table{table}, err
 }
 
+// buildFixer builds the landing fixer table in finalize mode.
 func buildFixer(env SeatEnv) ([]seatengine.Table, error) {
 	cfg, err := landingshed.LoadConfig(env.Dirs, "landing")
 	if err != nil {
@@ -267,6 +270,7 @@ func buildFixer(env SeatEnv) ([]seatengine.Table, error) {
 	return []seatengine.Table{table}, err
 }
 
+// buildAheadAlign builds the landing ahead-align table.
 func buildAheadAlign(env SeatEnv) ([]seatengine.Table, error) {
 	cfg, err := landingshed.LoadConfig(env.Dirs, "landing")
 	if err != nil {
@@ -289,6 +293,7 @@ func buildAheadAlign(env SeatEnv) ([]seatengine.Table, error) {
 	return []seatengine.Table{table}, err
 }
 
+// buildFixReview builds the landing fix-review table.
 func buildFixReview(env SeatEnv) ([]seatengine.Table, error) {
 	cfg, err := landingshed.LoadConfig(env.Dirs, "landing")
 	if err != nil {
@@ -351,6 +356,7 @@ func buildBurler(env SeatEnv) ([]seatengine.Table, error) {
 // driftSubject is the subject the drift builders read the task from: the run's decision record.
 const driftSubject = driftengine.SubjectDecisionRecord
 
+// buildExpect builds the drift expect table.
 func buildExpect(env SeatEnv) ([]seatengine.Table, error) {
 	cfg, err := driftengine.LoadConfig(env.Dirs)
 	if err != nil {
@@ -368,6 +374,7 @@ func buildExpect(env SeatEnv) ([]seatengine.Table, error) {
 	return []seatengine.Table{table}, err
 }
 
+// buildJudge builds the drift judge table.
 func buildJudge(env SeatEnv) ([]seatengine.Table, error) {
 	cfg, err := driftengine.LoadConfig(env.Dirs)
 	if err != nil {
@@ -383,6 +390,7 @@ func buildJudge(env SeatEnv) ([]seatengine.Table, error) {
 	return []seatengine.Table{table}, err
 }
 
+// buildParts builds the loom parts table.
 func buildParts(env SeatEnv) ([]seatengine.Table, error) {
 	cfg, err := loomConfigOf(env)
 	if err != nil {
@@ -396,6 +404,7 @@ func buildParts(env SeatEnv) ([]seatengine.Table, error) {
 	return []seatengine.Table{table}, err
 }
 
+// buildPlan builds the loom plan table.
 func buildPlan(env SeatEnv) ([]seatengine.Table, error) {
 	cfg, err := loomConfigOf(env)
 	if err != nil {
@@ -425,6 +434,8 @@ The task is one part.
   - ` + "`internal/stand-in`" + `
 `
 
+// buildPartsPlan builds the loom parts-plan table.
+// It writes the stand-in parts file into the stand-in worktree.
 func buildPartsPlan(env SeatEnv) ([]seatengine.Table, error) {
 	cfg, err := loomConfigOf(env)
 	if err != nil {
@@ -445,6 +456,7 @@ func buildPartsPlan(env SeatEnv) ([]seatengine.Table, error) {
 	return []seatengine.Table{table}, err
 }
 
+// buildDiscussion builds the loom discussion table.
 func buildDiscussion(env SeatEnv) ([]seatengine.Table, error) {
 	cfg, err := loomConfigOf(env)
 	if err != nil {
@@ -465,6 +477,7 @@ func buildAheadCheck(env SeatEnv) ([]seatengine.Table, error) {
 	return []seatengine.Table{table}, nil
 }
 
+// buildRaddle builds the loom raddle table.
 func buildRaddle(env SeatEnv) ([]seatengine.Table, error) {
 	cfg, err := loomConfigOf(env)
 	if err != nil {

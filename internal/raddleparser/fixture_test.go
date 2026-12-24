@@ -1,5 +1,4 @@
 // fixture_test.go holds the valid proposal, board and decision record.
-// The package's tests start from them and break one rule at a time.
 
 package raddleparser
 
@@ -9,7 +8,7 @@ import (
 	"strings"
 )
 
-// checkRecord is the decision record the tests check against: its decisions, risks, criteria and PATTERN changes.
+// checkRecord is the fixture decision record: its decisions, risks, criteria and PATTERN changes.
 // § stands for a backtick, which a raw string cannot hold.
 var checkRecord = []byte(strings.NewReplacer("§", "`").Replace(`## Decisions
 

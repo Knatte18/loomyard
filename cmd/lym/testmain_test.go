@@ -1,7 +1,6 @@
-// testmain_test.go wires cmd/lym's test binary into the hermetic git test environment.
-// gitkit.HermeticGitEnv() runs once before any test, so the e2e tests never inherit the operator's global gitconfig.
-// It mutates this process's own environment, which launched child processes inherit by default,
-// so the no-daemon guarantee reaches through the launched binary.
+// testmain_test.go puts cmd/lym's test binary in the hermetic git test environment,
+// so the e2e tests never inherit the operator's global gitconfig.
+// Launched binaries inherit that environment by default, so the no-daemon guarantee reaches through them.
 
 package main
 
@@ -15,7 +14,7 @@ import (
 	"github.com/Knatte18/loomyard/internal/testkit/testmain"
 )
 
-// TestMain runs HermeticGitEnv() before any test spawns git, then runs the tests under testmain.Main.
+// TestMain runs the tests in the hermetic git environment, which is in place before any test spawns git.
 // A copy of the binary that a test started as a part of its sshd container serves that part instead.
 func TestMain(m *testing.M) {
 	farmstart.ServeRole(func([]string) (int, bool) { return 0, false })

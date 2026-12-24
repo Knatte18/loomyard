@@ -79,10 +79,9 @@ func WriteVerifyGateReport(path string, r VerifyGateReport) error {
 // A card touches it when its commit changes a file directly in that directory.
 // shas and labels are parallel: labels[i] is the card whose commit is shas[i].
 // changedPaths lists the repository-relative paths one commit changed.
-// A failing package maps to a worktree directory through modulePath, the module path of go.mod.
-// An opaque identity, or a package outside the module, contributes no directory, so it contributes no hint.
-// The hint claims only that a card touched a failing package;
-// whoever fixes the failure judges it with the plan in hand.
+// modulePath is the module path of the worktree's go.mod.
+// An opaque identity, or a package outside the module, adds nothing to the hint.
+// The hint claims only that a card touched a failing package.
 func CardHint(modulePath string, failures []VerifyFailure, shas, labels []string, changedPaths func(sha string) ([]string, error)) ([]string, error) {
 	dirs := map[string]bool{}
 	for _, f := range failures {
@@ -152,12 +151,11 @@ func RenderVerifyGateFindings(r VerifyGateReport, wayForward string) string {
 
 // RenderVerifyGateFailure returns what failed in r.
 // The text omits the evaluation number, the re-prompt limit and the way forward to a fixer.
-// It gives the dirty paths, the timeout sentence, a hang or the failing identities.
+// A clean-tree failure gives the dirty paths.
+// A timeout gives the timeout sentence, the log path and tail.
+// A hang gives its matched marker, identities, log path and tail.
 // A failure that named no test gives the exit code, the log path and the log tail.
-// It has no identity list and no card hint.
-// A timeout carries the log path and tail.
-// A hang carries its matched marker, identities, log path and tail.
-// Identities carry their output tail, the full log path and the hint.
+// Failing identities come with their output tail, the full log path and the card hint.
 // A timeout or hang says the step was not re-run.
 // A watchdog quit also names the window and the operator's way forward.
 func RenderVerifyGateFailure(r VerifyGateReport) string {

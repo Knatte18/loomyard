@@ -1,9 +1,6 @@
-// raddle_guard_test.go is a guard to ensure that internal/lymcwd never discovers or enumerates the
-// _raddle directory.
-// This documents that lymcwd never scans the worktree to mirror dirs — a future nested/ignored
-// _raddle can never be treated as a sibling.
-// The guard scans every non-test .go file in the package;
-// no file is exempted.
+// raddle_guard_test.go guards that internal/lymcwd never discovers or enumerates the _raddle directory,
+// checking every non-test .go file in the package, with no file exempted.
+// The package never scans the worktree to mirror dirs, so a nested or ignored _raddle is never treated as a sibling.
 
 package lymcwd
 
@@ -16,12 +13,9 @@ import (
 	"github.com/Knatte18/loomyard/internal/testkit/tiergate"
 )
 
-// TestRaddleGuard verifies that no production source file in internal/lymcwd contains the literal
-// substring _raddle.
 func TestRaddleGuard(t *testing.T) {
 	tiergate.Require(t, 0)
 	t.Run("tree-scan", func(t *testing.T) {
-		// Predicate: returns true if the bytes contain _raddle.
 		containsRaddle := func(data []byte) bool {
 			return strings.Contains(string(data), "_raddle")
 		}

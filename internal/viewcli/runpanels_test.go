@@ -1,4 +1,4 @@
-// runpanels_test.go covers the Runs layout's run panels over a hub's own run records.
+// runpanels_test.go covers the Runs layout's run panels and the cost layout's panels over a hub's own run records.
 
 package viewcli
 
@@ -42,7 +42,7 @@ func TestRunPanels_ShowARunsRowsAndRecords(t *testing.T) {
 	if err := os.WriteFile(record, []byte("# The decision\n\n<script>alert(1)</script>\n"), 0o644); err != nil {
 		t.Fatal(err)
 	}
-	// The run's usage directory holds its run record and two session records, one of them of unknown cost.
+	// The session with no CostUSD is one of unknown cost.
 	recordsWorktree := fabricengine.RecordsWorktreePath(forged.Location, "rows-run")
 	usage := filepath.Join(recordsWorktree, shedrun.UsageDirRel())
 	if err := os.MkdirAll(usage, 0o755); err != nil {

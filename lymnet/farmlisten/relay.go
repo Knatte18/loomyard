@@ -18,7 +18,7 @@ import (
 // errFarmSend marks a failure to send a run to the farm, as opposed to a failure of the tree's own source.
 var errFarmSend = errors.New("farmlisten: send to the farm")
 
-// farmSendWriter marks every error of writer, which sends to the farm, as errFarmSend.
+// farmSendWriter marks every error of writer, which sends to the farm, as a failure to send to the farm.
 type farmSendWriter struct{ writer io.Writer }
 
 // Write implements io.Writer.
@@ -48,7 +48,7 @@ type writtenChunkSender interface {
 	sendWrittenChunk(body []byte) error
 }
 
-// isChunk reports whether frameType is a results or written chunk frame, which the buffer bounds apart from output.
+// isChunk reports whether frameType is a results or written chunk frame.
 func isChunk(frameType farmwire.FrameType) bool {
 	return frameType == farmwire.FrameResultsChunk || frameType == farmwire.FrameWrittenChunk
 }
@@ -66,7 +66,8 @@ type runRelay struct {
 	answer chan farmwire.LeaseAnswer
 	// more is signalled when the buffer or the farm's end has something for the client.
 	more chan struct{}
-	// over is closed once nothing further of the current run reaches the client; rerun makes it anew.
+	// over is closed once nothing further of the current run reaches the client;
+	// rerun makes it anew.
 	over chan struct{}
 
 	// mu guards the fields below.
@@ -86,11 +87,9 @@ type runRelay struct {
 // lease asks the held farm of request's peer for the slots request names and waits for its answer.
 // The request the farm gets names no peer.
 // The run's output goes to client.
-// A granted lease returns the run's relay; an answer that grants nothing returns no relay and no error.
-// It returns an error, and sends nothing, when no farm of the peer is held.
-// It does the same when the held farm speaks another protocol version.
-// A ctx that ends cancels the request on the farm and returns ctx's error,
-// and a farm dropped while the request waits returns an error.
+// A granted lease returns the run's relay;
+// an answer that grants nothing returns no relay and no error.
+// A ctx that ends cancels the request on the farm.
 func (h *hub) lease(ctx context.Context, request farmwire.LeaseRequest, client io.Writer) (*runRelay, farmwire.LeaseAnswer, error) {
 	relay, err := h.newRelay(request.Peer, client)
 	if err != nil {
@@ -132,7 +131,8 @@ func causeRefusal(farm Farm) string {
 	return fmt.Sprintf("farmlisten: the farm on %s takes no run of this hub: %s", farm.Machine, cause)
 }
 
-// newRelay registers a relay of a new run on the held farm of peer; an empty peer is the first one.
+// newRelay registers a relay of a new run on the held farm of peer;
+// an empty peer is the first one.
 func (h *hub) newRelay(peer string, client io.Writer) (*runRelay, error) {
 	h.mu.Lock()
 	defer h.mu.Unlock()
@@ -223,7 +223,7 @@ func (r *runRelay) cancel() {
 	r.close()
 }
 
-// done is closed once the relay is over: the client has the whole output of a run the farm ended,
+// done returns a channel that closes once the relay is over: the client has the whole output of a run the farm ended,
 // or the run was cancelled or lost.
 func (r *runRelay) done() <-chan struct{} {
 	return r.over
@@ -242,7 +242,7 @@ func (r *runRelay) sendCancel() {
 	}
 }
 
-// receive takes the run's data, chunk and end frames from the connection's reader, which it never blocks.
+// receive takes the run's data, chunk and end frames, and never blocks the reading of the connection.
 func (r *runRelay) receive(frame farmwire.Frame) {
 	if frame.Type == farmwire.FrameRunEnd {
 		r.end(frame.Body)
@@ -270,7 +270,8 @@ func (r *runRelay) receive(frame farmwire.Frame) {
 	}
 	netlog.Warn("farmlisten: a run is cancelled, since its gate client does not take its output", "run", r.id)
 	if r.hub.forget(r) {
-		// A send can block on the peer, and this goroutine reads every run's frames.
+		// A send can block on the peer,
+		// and this goroutine reads every run's frames.
 		go r.sendCancel()
 	}
 	r.close()

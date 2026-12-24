@@ -1,8 +1,6 @@
-// testmain_integration_test.go wires this package's integration test binary into the hermetic git
-// test environment: gitkit.HermeticGitEnv() runs once before any test, since parity_test.go builds a
-// real hub through internal/hubforge's fabric-fixture entry point and therefore spawns git (Test
-// Tier Purity Invariant / Hermetic Git Test Environment Invariant), in the shape
-// internal/battencli's own equivalent already uses.
+// testmain_integration_test.go gives this package's integration test binary a hermetic git environment,
+// since its tests build a real hub and so spawn git
+// (Test Tier Purity Invariant, Hermetic Git Test Environment Invariant).
 
 package shedcli
 
@@ -14,7 +12,7 @@ import (
 	"github.com/Knatte18/loomyard/internal/testkit/testmain"
 )
 
-// TestMain runs HermeticGitEnv before any test spawns git, then runs the tests under testmain.Main.
+// TestMain runs the package's tests in a hermetic git environment.
 func TestMain(m *testing.M) {
 	gitkit.HermeticGitEnv()
 	os.Exit(testmain.Main(m))

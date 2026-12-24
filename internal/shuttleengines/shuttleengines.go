@@ -24,12 +24,11 @@ type LaunchSeams struct {
 	SandboxProbe func(bin, home, dir string) error
 }
 
-// constructor builds one engine from four inputs.
-// They are the shuttle config and the Dirs of the location the engine serves.
-// They also include the launch seams and the worktree the engine's launches run in.
+// constructor builds one engine from the shuttle config, the Dirs of the location the engine serves,
+// the launch seams and the worktree the engine's launches run in.
 type constructor func(cfg shuttleengine.Config, dirs configengine.Dirs, seams LaunchSeams, worktree shuttleengine.Worktree) shuttleengine.Engine
 
-// ConfigModule is one engine's config module as plain data: a config registry can list it without importing the engine.
+// ConfigModule is one engine's config module as plain data, listable without importing the engine.
 type ConfigModule struct {
 	// Name is the module identifier and its file's base name.
 	Name string
@@ -64,13 +63,13 @@ type entry struct {
 	scrub       reedengine.EnvScrub
 }
 
-// claudeScrub is the claude engine's declared scrub.
+// claudeScrub returns the claude engine's declared scrub.
 func claudeScrub() reedengine.EnvScrub {
 	names, prefixes := claudeengine.ScrubbedEnv()
 	return reedengine.EnvScrub{Names: names, Prefixes: prefixes}
 }
 
-// codexScrub is the codex engine's declared scrub.
+// codexScrub returns the codex engine's declared scrub.
 func codexScrub() reedengine.EnvScrub {
 	names, prefixes := codexengine.ScrubbedEnv()
 	return reedengine.EnvScrub{Names: names, Prefixes: prefixes}
@@ -129,28 +128,29 @@ var registry = map[string]entry{
 
 // New builds the set of every registered engine from cfg, with cfg.Engine as the default.
 // Every engine is handed dirs, the layers of the location it serves, and is told no worktree.
-// It refuses a cfg.Engine that names no registered engine.
 func New(cfg shuttleengine.Config, dirs configengine.Dirs) (shuttleengine.EngineSet, error) {
 	return build(cfg, dirs, registeredConstructors(), LaunchSeams{}, shuttleengine.Worktree{})
 }
 
-// NewForWorktree builds the set New builds, with each engine told worktree, the worktree its launches run in.
-// A caller that launches sessions uses it, so each session runs under its worktree's identity.
+// NewForWorktree builds the set of every registered engine from cfg, with cfg.Engine as the default.
+// Every engine is handed dirs, the layers of the location it serves,
+// and is told worktree, the worktree its launches run in.
+// Each session launched through the set runs under its worktree's identity.
 func NewForWorktree(cfg shuttleengine.Config, dirs configengine.Dirs, worktree shuttleengine.Worktree) (shuttleengine.EngineSet, error) {
 	return build(cfg, dirs, registeredConstructors(), LaunchSeams{}, worktree)
 }
 
-// NewWithSeams builds the set New builds, with each engine launching under the given seams.
-// It is the one entry point that gives a set a caller's plugin hook runner and sandbox probe.
-// `lym shuttle manifest` and the parity test use it to run each engine's Prepare without running a hook or Codex.
-// A real launch path never calls it.
+// NewWithSeams builds the set of every registered engine from cfg, with cfg.Engine as the default.
+// Every engine is handed dirs, is told no worktree and launches under the given seams.
+// It is the one entry point that gives a set a caller's plugin hook runner and sandbox probe,
+// so stub seams let a launch be prepared without running a hook or Codex.
+// Do not launch real sessions through such a set.
 func NewWithSeams(cfg shuttleengine.Config, dirs configengine.Dirs, seams LaunchSeams) (shuttleengine.EngineSet, error) {
 	return build(cfg, dirs, registeredConstructors(), seams, shuttleengine.Worktree{})
 }
 
 // AccountKeeper returns the account-keeping capability of the registered engines, built over dirs and told worktree.
-// Each engine is built with a zero shuttle config, in name order.
-// The first that implements the capability is returned.
+// It needs no shuttle config, and when several engines have the capability, the first in name order answers.
 // It returns false when no engine has it, and a false answer means no engine spreads its sessions over accounts.
 func AccountKeeper(dirs configengine.Dirs, worktree shuttleengine.Worktree) (shuttleengine.AccountKeeper, bool) {
 	for _, name := range Names() {
@@ -194,9 +194,8 @@ func ConfigModules() []ConfigModule {
 
 // build constructs one engine per entry of constructors from cfg, dirs, seams and worktree.
 // It returns them as a set whose default is cfg.Engine.
-// It refuses, before returning a set, a cfg.Engine that is not one of the entries.
-// It also refuses an engine that declares fork support through shuttleengine.RequirementSupporter.
-// Such an engine must also implement shuttleengine.ForkAuditor.
+// An engine that declares fork support through shuttleengine.RequirementSupporter
+// must also implement shuttleengine.ForkAuditor.
 func build(cfg shuttleengine.Config, dirs configengine.Dirs, constructors map[string]constructor, seams LaunchSeams, worktree shuttleengine.Worktree) (shuttleengine.EngineSet, error) {
 	engines := make(map[string]shuttleengine.Engine, len(constructors))
 	names := make([]string, 0, len(constructors))
@@ -233,8 +232,7 @@ func Names() []string {
 }
 
 // EnvScrub returns the environment keys every registered engine declares a spawned process must not inherit.
-// It is the one route from an engine's declaration to reed's server spawn,
-// and it is never empty while an engine is registered.
+// It is never empty while an engine is registered.
 func EnvScrub() reedengine.EnvScrub {
 	return scrubOf(registry)
 }
@@ -264,12 +262,10 @@ func sortedKeys(set map[string]bool) []string {
 	return keys
 }
 
-// SessionNamers returns the session namers that reed's watchdog repairs names through.
-// The map is keyed by the provider tag shuttle sets on a strand.
-// It is the one place a provider is chosen for reed, which stays provider-blind.
-// The empty tag maps to the claude engine's namer whatever the default engine is:
-// a strand with no tag, whether recorded before tags existed or added outside shuttle, is repaired as Claude's.
-// The engines are built over dirs, so a namer reads a session's name under every config directory dirs lists.
+// SessionNamers returns the session namers that names are repaired through, keyed by the provider tag on a strand.
+// The empty tag maps to the claude engine's namer whatever the default engine is,
+// so a strand with no tag is repaired as Claude's.
+// A namer reads a session's name under every config directory dirs lists.
 func SessionNamers(dirs configengine.Dirs) map[string]reedengine.SessionNamer {
 	engines := make(map[string]shuttleengine.Engine, len(registry))
 	for name, registered := range registry {
@@ -282,7 +278,7 @@ func SessionNamers(dirs configengine.Dirs) map[string]reedengine.SessionNamer {
 	return namers
 }
 
-// namersOf maps each engine that implements reedengine.SessionNamer to its namer, keyed by the engine's name, and skips one that does not.
+// namersOf maps each engine that implements reedengine.SessionNamer to its namer, keyed by the engine's name.
 func namersOf(engines map[string]shuttleengine.Engine) map[string]reedengine.SessionNamer {
 	namers := make(map[string]reedengine.SessionNamer, len(engines))
 	for name, engine := range engines {
@@ -294,11 +290,9 @@ func namersOf(engines map[string]shuttleengine.Engine) map[string]reedengine.Ses
 }
 
 // RecordReaders returns each registered engine's offline read capabilities, keyed by engine name.
-// It serves a reader that works from finished session records.
-// The engines are built with a zero shuttle config and over dirs.
-// Reading a record therefore needs no shuttle config file and finds sessions under every config directory dirs lists.
-// Each capability is wrapped in an adapter that exposes reading alone.
-// A reader therefore cannot start, open, send to or stop a run through it.
+// They serve reading finished session records.
+// Reading a record needs no shuttle config file and finds sessions under every config directory dirs lists.
+// Each capability exposes reading alone, so no run can be started, opened, sent to or stopped through it.
 func RecordReaders(dirs configengine.Dirs) map[string]shuttleengine.RecordReads {
 	engines := make(map[string]shuttleengine.Engine, len(registry))
 	for name, registered := range registry {
@@ -332,7 +326,6 @@ type transcriptsAdapter struct {
 	transcripts shuttleengine.TranscriptReader
 }
 
-// LocateSessions forwards to the wrapped engine.
 func (a transcriptsAdapter) LocateSessions(worktree string) ([]shuttleengine.LocatedSession, error) {
 	return a.transcripts.LocateSessions(worktree)
 }
@@ -362,7 +355,7 @@ func (a instructionsAdapter) InstructionFiles() []string {
 // ToolBoundaryRenderer returns the creel hook-delivery capability of the registered engine named name.
 // It returns false when no engine of that name is registered or the engine has none,
 // and a false answer means the engine delivers creel mail by no hook.
-// The engine is built with a zero shuttle config and no config directories, since rendering reads no config.
+// Rendering needs no config.
 func ToolBoundaryRenderer(name string) (shuttleengine.ToolBoundaryContextRenderer, bool) {
 	registered, ok := registry[name]
 	if !ok {
@@ -374,8 +367,7 @@ func ToolBoundaryRenderer(name string) (shuttleengine.ToolBoundaryContextRendere
 
 // BatchingNudger returns the batching-nudge capability of the registered engine named name.
 // It returns false when no engine of that name is registered or the engine has none.
-// The engine is built with a zero shuttle config and no config directories.
-// The nudge reads its settings from the run's state file.
+// The nudge needs no config: it reads its settings from the run's state file.
 func BatchingNudger(name string) (shuttleengine.BatchingNudger, bool) {
 	registered, ok := registry[name]
 	if !ok {
@@ -387,7 +379,7 @@ func BatchingNudger(name string) (shuttleengine.BatchingNudger, bool) {
 
 // EditRecorder returns the edit-hook capability of the registered engine named name.
 // It returns false when no engine of that name is registered or the engine has none.
-// The engine is built with a zero shuttle config and no config directories, since recording an edit reads no config.
+// Recording an edit needs no config.
 func EditRecorder(name string) (shuttleengine.EditRecorder, bool) {
 	registered, ok := registry[name]
 	if !ok {
@@ -399,7 +391,7 @@ func EditRecorder(name string) (shuttleengine.EditRecorder, bool) {
 
 // WebLookupParser returns the web-hook capability of the registered engine named name.
 // It returns false when no engine of that name is registered or the engine has none.
-// The engine is built with a zero shuttle config and no config directories, since parsing a hook input reads no config.
+// Parsing a hook input needs no config.
 func WebLookupParser(name string) (shuttleengine.WebLookupParser, bool) {
 	registered, ok := registry[name]
 	if !ok {
@@ -411,7 +403,7 @@ func WebLookupParser(name string) (shuttleengine.WebLookupParser, bool) {
 
 // ForkSpawnReader returns the fork-target-hook capability of the registered engine named name.
 // It returns false when no engine of that name is registered or the engine has none.
-// The engine is built with a zero shuttle config and no config directories, since parsing a hook input reads no config.
+// Parsing a hook input needs no config.
 func ForkSpawnReader(name string) (shuttleengine.ForkSpawnReader, bool) {
 	registered, ok := registry[name]
 	if !ok {

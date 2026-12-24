@@ -1,6 +1,6 @@
 // stencilstore.go implements LF normalisation, body hashing, and stamp parsing and writing.
-// It also holds the five-row edit-detection classification.
-// Every hash and comparison here goes through NormalizeLF and BodyHash, so line endings cannot change the result.
+// It also holds the edit-detection classification.
+// Line endings cannot change the result of a hash or comparison here.
 
 package stencilstore
 
@@ -26,7 +26,7 @@ const (
 
 // NormalizeLF replaces every CRLF and every remaining lone CR with LF.
 // A checkout with core.autocrlf=true returns an LF-seeded file as CRLF,
-// so every hash and comparison in the package normalises first to stay immune to that conversion.
+// and normalising makes a hash or comparison immune to that conversion.
 func NormalizeLF(b []byte) []byte {
 	s := strings.ReplaceAll(string(b), "\r\n", "\n")
 	s = strings.ReplaceAll(s, "\r", "\n")
@@ -35,7 +35,6 @@ func NormalizeLF(b []byte) []byte {
 
 // BodyHash returns the lowercase hex sha256 of content's body.
 // The body is content with its leading banner removed and its line endings normalised to LF.
-// It covers exactly the text the stencil parser reads.
 // It never covers the stamp that stores the hash, since a hash cannot cover itself.
 func BodyHash(content []byte) string {
 	stripped := stencil.StripLeadingComment(string(content))
@@ -141,9 +140,9 @@ const (
 	ModeProduction Mode = 2
 )
 
-// ModeFor is the single three-way mapping from a build's channel and VCS stamp to a Mode:
+// ModeFor returns the Mode for a build's channel and VCS stamp:
 // ModeProduction only when production and cleanStamp both hold, else ModeDev when dev, else ModeUnstamped.
-// Callers pass buildinfo.IsDev(), buildinfo.IsProduction() and buildvcs.Running().Clean().
+// Pass buildinfo.IsDev(), buildinfo.IsProduction() and buildvcs.Running().Clean() as dev, production and cleanStamp.
 func ModeFor(dev, production, cleanStamp bool) Mode {
 	switch {
 	case production && cleanStamp:
@@ -248,7 +247,7 @@ func ParseWriter(content []byte) Writer {
 }
 
 // Registry supplies each stencil name and its shipped default content.
-// It is passed in as an argument rather than imported, so this package never depends on its caller's registry package.
+// This package never depends on a registry package: a Registry is passed in as an argument.
 type Registry interface {
 	// Names returns the registry's stencil names in a stable order.
 	Names() []string
@@ -259,7 +258,7 @@ type Registry interface {
 // RelPath returns name's path relative to a stencils baseDir: `<family>/<name>.md`.
 // The family is the part of name before its first "-".
 // A name with no "-" has no family directory and returns as `name + ".md"`.
-// A name containing "/" is already a path and returns as `name + ".md"`, the form engine block names take.
+// A name containing "/" is already a path and returns as `name + ".md"`.
 func RelPath(name string) string {
 	if strings.Contains(name, "/") {
 		return name + ".md"
@@ -286,7 +285,7 @@ const (
 	StateEdited
 )
 
-// String implements fmt.Stringer, naming each State for logging and test failure messages.
+// String implements fmt.Stringer, naming each State.
 func (s State) String() string {
 	switch s {
 	case StateAbsent:
@@ -303,15 +302,13 @@ func (s State) String() string {
 }
 
 // Classify reports a stencil file's state from its on-disk content, existence, and shipped default.
-// It evaluates these cases in order:
-//  1. !exists -> StateAbsent.
-//  2. a stamp is present and BodyHash(onDisk) equals it -> StateUntouched.
-//  3. BodyHash(onDisk) equals BodyHash(shipped) -> StateReconciled, regardless of what the stamp says;
-//     the body has caught up with the shipped default and is treated as untouched from then on.
-//  4. a stamp is present and both comparisons above failed -> StateEdited.
-//  5. the stamp is missing or unparseable -> StateEdited.
-//
-// Every ambiguous case resolves toward StateEdited, so an operator's work is never overwritten on a guess.
+// A file that does not exist is StateAbsent.
+// A file whose stamp equals its body hash is StateUntouched.
+// Otherwise, a file whose body hash equals that of the shipped default is StateReconciled,
+// regardless of what the stamp says;
+// the body has caught up with the shipped default and is treated as untouched from then on.
+// Every other file is StateEdited, including one whose stamp is missing or unparseable,
+// so an operator's work is never overwritten on a guess.
 func Classify(onDisk []byte, exists bool, shipped []byte) State {
 	if !exists {
 		return StateAbsent

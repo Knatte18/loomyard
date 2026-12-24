@@ -24,8 +24,9 @@ type jsonMember struct {
 }
 
 // keepUnknown returns newRaw with the members of oldRaw's objects that the Go type t does not declare appended.
-// It recurses through t's struct, pointer, map, slice and array layers.
-// Both inputs are compact or indented JSON; the result is compact wherever it differs from newRaw.
+// It does so at every depth of t's struct, pointer, map, slice and array layers.
+// Both inputs are compact or indented JSON;
+// the result is compact wherever it differs from newRaw.
 // An opaque type, or a pair whose JSON shapes differ, yields newRaw whole.
 func keepUnknown(t reflect.Type, oldRaw, newRaw []byte) []byte {
 	if isOpaque(t) {
@@ -104,7 +105,8 @@ func keepUnknownInStruct(t reflect.Type, oldRaw, newRaw []byte) []byte {
 }
 
 // keepUnknownInMap merges oldRaw into newRaw for a map type.
-// Each value under a key both objects hold is merged, and no key the new map lacks is added.
+// Each value under a key both objects hold is merged,
+// and no key the new map lacks is added.
 func keepUnknownInMap(t reflect.Type, oldRaw, newRaw []byte) []byte {
 	oldMembers, oldIsObject := objectMembers(oldRaw)
 	newMembers, newIsObject := objectMembers(newRaw)
@@ -177,7 +179,8 @@ type fieldSet struct {
 }
 
 // declaredFields returns the keys t declares: JSON tag names or field names.
-// Promoted fields of embedded structs are included, and `json:"-"` fields are excluded.
+// Promoted fields of embedded structs are included,
+// and `json:"-"` fields are excluded.
 func declaredFields(t reflect.Type) fieldSet {
 	declared := fieldSet{exact: map[string]reflect.Type{}}
 	for _, field := range reflect.VisibleFields(t) {

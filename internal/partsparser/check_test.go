@@ -18,6 +18,7 @@ var validDecisionIDs = []string{"D1", "D2", "D3"}
 // existingFile is the one path TestCheck's worktree holds.
 const existingFile = "internal/x/existing.go"
 
+// checkNames returns the Check of each finding, in the order of findings.
 func checkNames(findings []Finding) []string {
 	names := make([]string, len(findings))
 	for i, finding := range findings {

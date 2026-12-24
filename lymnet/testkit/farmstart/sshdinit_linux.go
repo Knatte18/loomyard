@@ -1,4 +1,4 @@
-// sshdinit_linux.go serves the two helper roles of the sshd container: its init and the proxy that reaches it.
+// sshdinit_linux.go serves the helper roles of the sshd container: its init and the proxy that reaches it.
 
 package farmstart
 
@@ -69,13 +69,14 @@ const (
 		"KbdInteractiveAuthentication no\n"
 )
 
-// sshdContainer is what the starter writes for the container's init.
+// sshdContainer is the configuration of the container's init.
 type sshdContainer struct {
 	SSHD SSHD
 	// Root is the host directory the container's root is mounted on.
 	Root string
 }
 
+// init registers the helper roles of the sshd container.
 func init() {
 	helperRoles[sshdInitRole] = serveSSHDInit
 	helperRoles[sshdConnectRole] = serveSSHDConnect
@@ -105,7 +106,7 @@ func closeWrite(conn net.Conn) {
 }
 
 // serveSSHDInit runs the container's init over the configuration file args[0] names.
-// It returns only on a failure, since the starter's end of the held pipe ends the process.
+// It returns only on a failure, since otherwise the process ends once the starter is gone.
 func serveSSHDInit(args []string) int {
 	if err := runSSHDInit(args); err != nil {
 		fmt.Fprintln(os.Stderr, "farmstart: sshd container:", err)
@@ -113,7 +114,8 @@ func serveSSHDInit(args []string) int {
 	return 1
 }
 
-// runSSHDInit waits until the starter has mapped the namespace's ids, then builds the root and serves.
+// runSSHDInit runs the container's init over the configuration file args[0] names,
+// once the starter has mapped the namespace's ids.
 func runSSHDInit(args []string) error {
 	if len(args) == 1 {
 		if _, err := syscall.Read(holdDescriptor, make([]byte, 1)); err != nil {
@@ -218,7 +220,7 @@ func serveDials(listener net.Listener) error {
 	}
 }
 
-// buildRoot mounts the container's root on a tmpfs, fills it and makes it the process's root.
+// buildRoot builds the container's root on a tmpfs and makes it the process's root.
 func buildRoot(container sshdContainer) error {
 	root := container.Root
 	syscall.Umask(0o022)

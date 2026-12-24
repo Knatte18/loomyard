@@ -10,11 +10,10 @@ import (
 	"github.com/Knatte18/loomyard/internal/testkit/tiergate"
 )
 
-// TestSeedChoice pins that a recorded seed keeps its value and an unseeded run takes the default,
-// so `lym loom start` never writes a recipe or driver over an existing seed.
 func TestSeedChoice(t *testing.T) {
 	tiergate.Require(t, 0)
 	t.Parallel()
+	// A recorded value must win, so that `lym loom start` never writes a recipe or driver over an existing seed.
 	tests := []struct {
 		name     string
 		recorded string
@@ -37,12 +36,10 @@ func TestSeedChoice(t *testing.T) {
 	}
 }
 
-// TestBootstrapCommitPaths pins the bootstrap commit's pathspec.
-// The status file, the seed and the origin record are always committed, so a crashed bootstrap's seed self-heals.
-// The friction directory is named only with content and the stencil pins record only on disk.
 func TestBootstrapCommitPaths(t *testing.T) {
 	tiergate.Require(t, 0)
 	t.Parallel()
+	// The status file, the seed and the origin record are always committed, so a crashed bootstrap's seed self-heals.
 	base := loomcore.BootstrapPaths{Status: "status.json", Seed: "seed.json", Origin: "origin.json", Friction: "friction", StencilPins: "pins.json"}
 	tests := []struct {
 		name               string

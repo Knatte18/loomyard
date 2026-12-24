@@ -20,7 +20,7 @@ import (
 // stateMutateLockName names the exclusive lease that serializes the state file's read-modify-write sequences.
 // The lease covers one scratch directory.
 // The state file's own .lock guards only the individual read or write.
-// Without this lease, two concurrent verb invocations each load, mutate and save their own copy,
+// Without this lease, two concurrent sequences each load, mutate and save their own copy,
 // and the last save erases the other's mutation.
 // The lease lives in the never-tracked scratch directory.
 const stateMutateLockName = "mutate.lock"
@@ -29,8 +29,8 @@ const stateMutateLockName = "mutate.lock"
 // Every holder's critical section is bounded, so the wait is short and never a deadlock risk.
 // Callers hold the lease across their whole load-mutate-save sequence.
 // A caller that spawns a strand under the lease holds it through that strand's startup window.
-// Shuttle returns a *Run handle only past the provider's startup gates, which shuttle.startup_timeout_s bounds.
-// A concurrent verb blocks on the lease for that time rather than failing.
+// That window ends once the strand is past the provider's startup gates, and a startup timeout bounds it.
+// A concurrent acquire blocks on the lease for that time rather than failing.
 // An unbounded or poll-length wait never runs under the lease.
 // Release the lease as soon as the save lands.
 func AcquireStateMutation(scratchDir string) (*lock.FileLock, error) {
@@ -45,22 +45,22 @@ func AcquireStateMutation(scratchDir string) (*lock.FileLock, error) {
 }
 
 // State is the run-plan part of the durable run state.
-// The run's state type embeds it, so its keys sit beside the run's own in one JSON object.
+// Embedded in the run state, its keys sit beside the run's own in one JSON object.
 type State struct {
 	// PlanFingerprint is the plan-identity hash recorded at first init.
-	// Run entry recomputes it and compares it against this value.
-	// A mismatch means the on-disk plan went stale across a crash or resume boundary.
+	// A mismatch with the on-disk plan's hash means that plan went stale across a crash or resume boundary.
 	PlanFingerprint string `json:"planFingerprint"`
 	// PlanFileHashes is the hex SHA-256 of every plan file the fingerprint covers, keyed by file name.
 	// These hashes tell which plan files an edit touched, the overview included.
 	// A state written before this field existed leaves it empty.
 	PlanFileHashes map[string]string `json:"planFileHashes,omitempty"`
 	// PlanOverviewFrameHash is the hex SHA-256 of the overview without its Card Index section.
-	// planparser.OverviewWithoutCardIndex produces that frame, and the hash is recorded wherever PlanFileHashes is.
+	// planparser.OverviewWithoutCardIndex produces that frame,
+	// and the hash is recorded wherever PlanFileHashes is.
 	// An overview whose frame still equals this hash changed in its Card Index only.
 	PlanOverviewFrameHash string `json:"planOverviewFrameHash,omitempty"`
 	// Partition is the run's batches in execution order, recorded at first init.
-	// Every entry into the run reads it, and only a first init or a re-partition replaces it.
+	// Only a first init or a re-partition replaces it.
 	// A state written before this field existed loads with it nil.
 	Partition []PartitionBatch `json:"partition,omitempty"`
 	// Batches holds every batch's persisted record, keyed by batch number.
@@ -82,10 +82,8 @@ type PartitionBatch struct {
 type AuditWarning struct {
 	// Identity is the finding's ledger identity.
 	Identity string `json:"identity"`
-	// Class is the finding's class name.
-	Class string `json:"class"`
-	// Detail is the human-readable detail.
-	Detail string `json:"detail"`
+	Class    string `json:"class"`
+	Detail   string `json:"detail"`
 }
 
 // BatchState is one batch's own persisted run record.
@@ -94,16 +92,16 @@ type BatchState struct {
 	Slug string `json:"slug"`
 	// Cards is the batch's card set as begun: one NN-<slug> entry per card, in the batch's card order.
 	// A record written before the field existed has none.
-	// Such a record reads as the single card NN-<Slug> that the identity batcher produced.
+	// Such a record reads as the single card NN-<Slug>.
 	Cards []string `json:"cards,omitempty"`
 	// CardHashes is the hex SHA-256 of each card file's bytes at begin, keyed by the same NN-<slug> id Cards holds.
 	// A begun card whose body changed while its file name stayed is told apart by it.
-	// A record written before the field existed has none, and only its ids compare.
+	// A record written before the field existed has none,
+	// and only its ids compare.
 	CardHashes map[string]string `json:"cardHashes,omitempty"`
 	// StartSHA is the repo HEAD immediately before this batch's first attempt started.
-	// It is the durable base-commit record that a resume, an operator diagnosis and the post-batch delta read.
+	// It is the durable base-commit record.
 	// A later attempt keeps it, so the SHA always names the whole batch's base commit.
-	// It never names a point partway through the batch's own committed work.
 	StartSHA string `json:"startSha"`
 	// Kind is how this batch's attempt ran; "strand" is a cold strand of the batch's own.
 	Kind string `json:"kind"`
@@ -123,8 +121,7 @@ type BatchState struct {
 	// It is "waiting" while the batch waits on a step or an answer only the run's parent can give.
 	Status string `json:"status"`
 	// Digest is the distilled digest persisted at terminal classification.
-	// It is the carry-forward home: the next batch's prompt renders it,
-	// and a crash-resumed run rebuilds its progress context from it.
+	// It carries the batch's progress forward to the next batch's prompt and to a crash-resumed run.
 	// The report is never re-distilled against a HEAD that has since moved.
 	Digest *Digest `json:"digest,omitempty"`
 	// EarlierSignatureChanges is every signature change the batch's earlier attempts reported, one per target.
@@ -132,7 +129,6 @@ type BatchState struct {
 	// The batch's digest lists them beside its own.
 	EarlierSignatureChanges []ReportSignatureChange `json:"earlierSignatureChanges,omitempty"`
 	// CardSHAs is the ordered per-card commit SHA trail for this batch.
-	// The resume trail and the verify gate's card-hint trail both use it.
 	CardSHAs []string `json:"cardShas,omitempty"`
 	// AuditWarnings is every warning recorded against this batch, each added once per finding identity.
 	AuditWarnings []AuditWarning `json:"auditWarnings,omitempty"`
@@ -161,7 +157,6 @@ func CardID(c planparser.Card) string {
 }
 
 // BatchIdentity returns the number and slug that identify b: a batch takes both from its first card.
-// So a batch is named by its first card's number.
 func BatchIdentity(b batcher.Batch) (number int, slug string) {
 	if len(b.Cards) == 0 {
 		return 0, ""
@@ -184,7 +179,8 @@ func BatchCardHashes(b batcher.Batch, planDir string) (map[string]string, error)
 	return CardHashesFrom(b, func(name string) ([]byte, error) { return os.ReadFile(filepath.Join(planDir, name)) })
 }
 
-// CardHashesFrom hashes the card files of b, reading each through read, which returns the plan file called name.
+// CardHashesFrom returns the hex SHA-256 of each card file of b, keyed by the card's NN-<slug> id.
+// It reads each file through read, which returns the plan file called name.
 func CardHashesFrom(b batcher.Batch, read func(name string) ([]byte, error)) (map[string]string, error) {
 	hashes := make(map[string]string, len(b.Cards))
 	for _, c := range b.Cards {

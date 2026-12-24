@@ -21,8 +21,7 @@ import (
 	"github.com/Knatte18/loomyard/internal/testkit/tiergate"
 )
 
-// fakeMergeSurface implements MergeSurface, recording call order and returning caller-configured
-// results/errors.
+// fakeMergeSurface is a fake merge surface that records call order and returns the results and errors set on it.
 type fakeMergeSurface struct {
 	mergeInResult      fabriclayout.MergeResult
 	mergeInErr         error
@@ -37,7 +36,8 @@ type fakeMergeSurface struct {
 
 	calls       []string
 	stagedPaths []string
-	mergedAt    string
+	// mergedAt is the source and tip MergeInAt was given, written source@tip.
+	mergedAt string
 }
 
 func (f *fakeMergeSurface) MergeStageTracked() (fabriclayout.StageResult, error) {
@@ -82,6 +82,7 @@ func (f *fakeMergeSurface) MergeInProgress() (bool, error) {
 	return f.mergeInProgress, f.mergeInProgressErr
 }
 
+// calledAny reports whether name is in f.calls.
 func (f *fakeMergeSurface) calledAny(name string) bool {
 	for _, c := range f.calls {
 		if c == name {
@@ -102,7 +103,7 @@ func (f *fakeMergeSurface) indexOf(name string) int {
 }
 
 // conflictStencilFixture is a minimal, valid conflict stencil carrying exactly the markers
-// buildConflictSpec fills.
+// that a conflict spec fills.
 const conflictStencilFixture = "# Conflict\n\n{{.parent_directive}}\n{{.edit_directive}}\n\nPaths:\n{{.conflicted_paths}}\n\nReport: {{.report_path}}\n"
 
 // newTestDeps returns a Deps wired against fake, shuttle, and a fresh worktree/scratch/stencils
@@ -237,7 +238,6 @@ func TestResolve_ConflictThenCleanScan_StagesThenConcludes(t *testing.T) {
 		t.Error("MergeContinue was never called")
 	}
 
-	// Ordering assertion: conclude never precedes staging.
 	stageIdx := fake.indexOf("MergeStageResolved")
 	continueIdx := fake.indexOf("MergeContinue")
 	if stageIdx == -1 || continueIdx == -1 || continueIdx < stageIdx {
@@ -310,15 +310,12 @@ func TestResolve_MergeInProgressAtEntry_AbortsBeforeNewAttempt(t *testing.T) {
 	}
 }
 
-// unrecognizedMergeError is a typed error MergeIn's own disposition table does not name explicitly,
-// proving the catch-all default is escalate rather than fall through unhandled.
+// unrecognizedMergeError is a typed error that no merge-in error case names explicitly.
+// It proves the catch-all default is to escalate rather than fall through unhandled.
 type unrecognizedMergeError struct{}
 
 func (unrecognizedMergeError) Error() string { return "unrecognized merge failure" }
 
-// TestResolve_MergeInError_StuckWithReasonNoAbort asserts that an error from MergeIn ends stuck, with the error surfaced.
-// It covers a foreign merge state and an error the disposition table does not name.
-// Neither one aborts a merge the run does not own.
 func TestResolve_MergeInError_StuckWithReasonNoAbort(t *testing.T) {
 	tiergate.Require(t, 0)
 	t.Parallel()
@@ -349,6 +346,7 @@ func TestResolve_MergeInError_StuckWithReasonNoAbort(t *testing.T) {
 			if res.Reason == "" {
 				t.Error("Reason is empty; want the error surfaced")
 			}
+			// A merge the run does not own must not be aborted.
 			if fake.calledAny("MergeAbort") {
 				t.Error("MergeAbort was called; want it never reached for a MergeIn error")
 			}
@@ -404,7 +402,6 @@ func TestResolve_ShuttleOutcomes_MapToStuckNoConclude(t *testing.T) {
 	}
 }
 
-// TestResolve_ShuttleOutcomes_WarnSurvivesAbortFailure pins the placement guarantee: the Warn line lands before abortAndStuck's own MergeAbort call, so a subsequent MergeAbort failure does not erase the diagnostic.
 // Not parallel: logcapture.Capture replaces the process-global logger.
 func TestResolve_ShuttleOutcomes_WarnSurvivesAbortFailure(t *testing.T) {
 	tiergate.Require(t, 0)
@@ -684,7 +681,6 @@ func TestResolve_StaleReportFromEarlierCall_IsClearedAtEntry(t *testing.T) {
 	}
 }
 
-// TestBuildConflictSpec_SkillsAndParentDirective covers the conflict session's skill list and its parent directive, with and without a parent.
 func TestBuildConflictSpec_SkillsAndParentDirective(t *testing.T) {
 	tiergate.Require(t, 0)
 	t.Parallel()

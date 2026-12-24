@@ -1,6 +1,7 @@
-// cwdcontext_test.go exercises the context-carried cwd seam: a context seeded via WithCwd hands its
-// value back through CwdFrom, a bare context falls back to Getwd, and WithCwd panics on an empty or
-// relative dir.
+// cwdcontext_test.go exercises the context-carried cwd seam:
+// a context seeded via WithCwd hands its value back through CwdFrom,
+// a bare context falls back to Getwd,
+// and WithCwd panics on an empty or relative dir.
 
 package lymcwd
 
@@ -11,8 +12,6 @@ import (
 	"github.com/Knatte18/loomyard/internal/testkit/tiergate"
 )
 
-// TestWithCwd_RoundTrip verifies that a context seeded via WithCwd returns
-// that exact value from CwdFrom.
 func TestWithCwd_RoundTrip(t *testing.T) {
 	tiergate.Require(t, 0)
 	t.Parallel()
@@ -29,8 +28,6 @@ func TestWithCwd_RoundTrip(t *testing.T) {
 	}
 }
 
-// TestCwdFrom_FallsBackToGetwd verifies that a bare context.Background()
-// makes CwdFrom return the same answer as Getwd.
 func TestCwdFrom_FallsBackToGetwd(t *testing.T) {
 	tiergate.Require(t, 0)
 	t.Parallel()
@@ -52,7 +49,6 @@ func TestCwdFrom_FallsBackToGetwd(t *testing.T) {
 	}
 }
 
-// TestWithCwd_PanicsOnEmpty verifies that WithCwd panics when dir is empty.
 func TestWithCwd_PanicsOnEmpty(t *testing.T) {
 	tiergate.Require(t, 0)
 	t.Parallel()
@@ -65,8 +61,6 @@ func TestWithCwd_PanicsOnEmpty(t *testing.T) {
 	WithCwd(context.Background(), "")
 }
 
-// TestWithCwd_PanicsOnRelative verifies that WithCwd panics when dir is not
-// an absolute path.
 func TestWithCwd_PanicsOnRelative(t *testing.T) {
 	tiergate.Require(t, 0)
 	t.Parallel()

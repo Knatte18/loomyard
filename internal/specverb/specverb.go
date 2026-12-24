@@ -31,7 +31,7 @@ func HubOfCwd(ctx context.Context) (string, error) {
 
 // Command returns a verb named use that prints the hub's copy of the spec specName as markdown, not JSON.
 // hubPath resolves the hub whose specs directory holds the copy from the command's context.
-// Its error, a failed read and a failed write print as the JSON error envelope and exit nonzero.
+// A failure prints as the JSON error envelope and exits nonzero.
 // The verb takes no arguments and writes nothing.
 func Command(use, short, long, specName string, hubPath func(ctx context.Context) (string, error)) *cobra.Command {
 	return &cobra.Command{

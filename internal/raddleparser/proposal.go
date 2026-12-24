@@ -1,5 +1,4 @@
-// proposal.go declares the raddle proposal's types.
-// Parse decodes a proposal file and refuses an unknown key; Hash returns the approval hash.
+// proposal.go declares the raddle proposal's types, decodes a proposal file and computes its approval hash.
 
 package raddleparser
 
@@ -165,12 +164,6 @@ type CostCell struct {
 }
 
 // Parse decodes the bytes of a proposal file.
-// It refuses a file that is not one JSON object of the spec's form.
-// It also refuses a value of the wrong type and a key the spec does not pin.
-// Each refusal is an error that names the way forward.
-// It finds an unknown key by reading each object a second time as a map of raw values.
-// It compares the keys of that map with the json tags of the type that receives the object.
-// It never asks the decoder to disallow unknown fields.
 func Parse(data []byte) (Proposal, error) {
 	var raw json.RawMessage
 	if err := json.Unmarshal(data, &raw); err != nil {
@@ -186,9 +179,9 @@ func Parse(data []byte) (Proposal, error) {
 	return proposal, nil
 }
 
-// rejectUnknownKeys walks raw alongside typ.
-// It returns an error naming the first object key, in sorted order, that no json tag of the receiving struct holds.
-// A value of the wrong shape is left to the typed decode, which names it.
+// rejectUnknownKeys returns an error naming the first object key in raw, in sorted order,
+// that no json tag of the receiving struct in typ holds.
+// A value of the wrong shape is not reported.
 func rejectUnknownKeys(raw json.RawMessage, typ reflect.Type, path string) error {
 	for typ.Kind() == reflect.Pointer {
 		typ = typ.Elem()

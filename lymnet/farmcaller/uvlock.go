@@ -1,8 +1,6 @@
-// uvlock.go holds the hub's code for the uv-lock dependency kind.
-// It reads the registry packages of a worktree's uv.lock that an install on a farm reaches.
-// It also reads their wheels that fit the farm.
-// It fetches those wheels from the URLs the lock names into this machine's wheel root, from which they travel.
-// The wheel root is the uv-lock kind's directory of the fetch root.
+// uvlock.go holds the hub's uv-lock dependency kind:
+// the registry packages of a worktree's uv.lock that an install on a farm reaches, and their wheels that fit the farm,
+// fetched from the URLs the lock names and sent from this machine's wheel root, the kind's directory of the fetch root.
 
 package farmcaller
 
@@ -40,8 +38,8 @@ const sha256Prefix = "sha256:"
 // uvLockDependencies is the dependency kind of the Python packages a worktree's uv.lock names.
 type uvLockDependencies struct{}
 
-// worktreeDependencies implements hubDependencies: the uv.lock's registry packages an install on a farm reaches.
-// A toolchain with no version names none, so the language's runs beside another hub's get its toolchain alone.
+// worktreeDependencies returns the registry packages of the worktree's uv.lock that an install on a farm reaches.
+// A toolchain with no version names none.
 func (uvLockDependencies) worktreeDependencies(root string, toolchain ToolchainReader) ([]farmwire.Dependency, error) {
 	packages, err := readLockedPackages(root, toolchain)
 	if err != nil {
@@ -54,7 +52,7 @@ func (uvLockDependencies) worktreeDependencies(root string, toolchain ToolchainR
 	return dependencies, nil
 }
 
-// localCause implements hubDependencies: why the worktree's uv.lock cannot be sent, as readLockedPackages names it.
+// localCause returns why the worktree's uv.lock cannot be sent, and "" when there is no cause.
 func (uvLockDependencies) localCause(root string, toolchain ToolchainReader) string {
 	if _, err := readLockedPackages(root, toolchain); err != nil {
 		return err.Error()
@@ -62,9 +60,9 @@ func (uvLockDependencies) localCause(root string, toolchain ToolchainReader) str
 	return ""
 }
 
-// archive implements hubDependencies.
+// archive returns the archive of the missing packages.
 // Each missing package travels as its wheels that fit the farm, and then its marker.
-// This machine's wheel root holds the wheels, or fetches them.
+// The wheels come from this machine's wheel root, and a wheel the root lacks is fetched into it.
 func (uvLockDependencies) archive(ctx context.Context, source DependencySource, missing []farmwire.Dependency) (*DependencyArchive, error) {
 	if source.FetchRoot == "" || source.Toolchain == nil {
 		return nil, errors.New("farmlisten: no fetch root or toolchain on this machine is named, so no Python package can be sent")
@@ -183,9 +181,7 @@ type lockedWheel struct {
 // readLockedPackages returns the registry packages of the worktree root's uv.lock that an install on the farm reaches.
 // The farm is a Linux machine of this machine's architecture, running the CPython of the worktree's toolchain.
 // A toolchain with no version names no package.
-// It returns an error for a lock that cannot be read or is of another version than 1.
-// It also returns one for a reached package an offline install cannot take.
-// The error names why the worktree's runs stay on this machine.
+// An error names why the worktree's runs stay on this machine.
 func readLockedPackages(root string, toolchain ToolchainReader) ([]lockedPackage, error) {
 	own, err := toolchain()
 	if err != nil {
@@ -205,9 +201,7 @@ func readLockedPackages(root string, toolchain ToolchainReader) ([]lockedPackage
 	return reachedPackages(lock, target)
 }
 
-// readUVLock returns the uv.lock at the worktree root's root.
-// It returns an error, naming why the worktree's runs stay on this machine, for a lock that cannot be read or parsed,
-// or that is of another version than 1.
+// readUVLock returns the uv.lock of the worktree at root.
 func readUVLock(root string) (uvLock, error) {
 	data, err := os.ReadFile(filepath.Join(root, uvLockName))
 	if err != nil {
@@ -269,8 +263,6 @@ func hubMachine() string {
 // A lock's own project is followed through every extra and development group.
 // Any other package is followed through its own edges and those of the extras that a followed edge asks for.
 // A local package is followed and is no dependency.
-// It returns an error for a reached package from git or a URL, and for a reached one with no wheel that fits target.
-// It also returns one for a marker it cannot read and for a lock with no project.
 func reachedPackages(lock uvLock, target farmTarget) ([]lockedPackage, error) {
 	// A visit is a package's own edges, or the edges of one of its extras.
 	type visit struct {
@@ -489,7 +481,6 @@ func holdWheels(ctx context.Context, client *http.Client, cache string, pkg lock
 }
 
 // fetchWheel fetches wheel from its URL with client into the file target, which it writes whole or not at all.
-// It returns an error for a fetch that fails or a file whose SHA-256 is not the lock's.
 func fetchWheel(ctx context.Context, client *http.Client, target string, wheel lockedWheel) error {
 	digest := fileDigest{algorithm: "SHA-256", newHash: sha256.New, hex: wheel.sha256, lock: uvLockName}
 	return fetchFile(ctx, client, target, wheel.url, "the wheel "+wheel.name, digest)

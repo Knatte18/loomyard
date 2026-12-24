@@ -40,7 +40,7 @@ type SSHD struct {
 	// AuthorizedKeys is the text of the authorized keys file of the login user lymfarm, which may be empty.
 	AuthorizedKeys string
 	// KeysCommand is the text of the program the drop-in names as sshd's AuthorizedKeysCommand.
-	// StartSSHD writes it root-owned and 0755 at the keys command's path in the login directory.
+	// It is installed root-owned and 0755 at the keys command's path in the login directory.
 	// Empty installs none.
 	KeysCommand string
 	// Settings is the text of the sshd drop-in file, whose `Port` line names the port sshd listens on.
@@ -102,7 +102,7 @@ func (s *SSHServer) ProxyCommand() string {
 	return "env " + RoleEnv + "=" + sshdConnectRole + " " + shellWord(s.binary) + " " + shellWord(s.socket) + " 127.0.0.1:%p"
 }
 
-// dialThrough asks the container that listens on socket to connect to address.
+// dialThrough connects to address in the network of the container that listens on socket.
 func dialThrough(socket, address string) (net.Conn, error) {
 	conn, err := net.Dial("unix", socket)
 	if err != nil {
@@ -120,7 +120,7 @@ func dialThrough(socket, address string) (net.Conn, error) {
 	return conn, nil
 }
 
-// readLine reads one line from r a byte at a time, so nothing past the line is taken.
+// readLine reads one line from r and takes nothing past the line.
 func readLine(r io.Reader) (string, error) {
 	var line strings.Builder
 	next := make([]byte, 1)
@@ -140,7 +140,7 @@ func shellWord(s string) string {
 	return "'" + strings.ReplaceAll(s, "'", `'\''`) + "'"
 }
 
-// startContainer starts the test binary as the container's init, maps its ids and waits until its sshd answers.
+// startContainer starts the test binary as the container's init and returns once the container's sshd answers.
 // The container's log is printed when the test fails.
 func startContainer(tb testing.TB, binary, dir, socket string, config SSHD) {
 	tb.Helper()

@@ -21,10 +21,6 @@ type wantPawlRow struct {
 	onDone       string
 }
 
-// TestPawlRecipe_HoldLiftsOnlyBeforeFinalize pins boardengine.RunHolds against the recipe's rows.
-// boardengine imports no recipe package.
-// A beam project's run holds nothing of its entry at batten's claim row and at every pawl row before Finalize.
-// It holds it at Finalize and every row after it.
 func TestPawlRecipe_HoldLiftsOnlyBeforeFinalize(t *testing.T) {
 	tiergate.Require(t, 0)
 	t.Parallel()
@@ -55,12 +51,6 @@ func TestPawlRecipe_HoldLiftsOnlyBeforeFinalize(t *testing.T) {
 	}
 }
 
-// TestPawlRecipe_BodyLocksFromRecordWrite pins boardengine's body lock of a beam project against the recipe's rows.
-// boardengine imports no recipe package.
-// The project's body takes an edit at batten's claim row and at Preflight.
-// Record-Write writes the project record from the body.
-// From Record-Write on the body takes no edit from a run's session.
-// Before Finalize it takes only a wording correction from the operator or an orch.
 func TestPawlRecipe_BodyLocksFromRecordWrite(t *testing.T) {
 	tiergate.Require(t, 0)
 	t.Parallel()
@@ -69,6 +59,10 @@ func TestPawlRecipe_BodyLocksFromRecordWrite(t *testing.T) {
 		t.Fatalf("RowNames(pawl) error = %v; want nil", err)
 	}
 
+	// boardengine imports no recipe package, so this test pins its body lock of a beam project to the recipe's rows.
+	// The body takes an edit at batten's claim row and at Preflight, and Record-Write writes the project record from it.
+	// From Record-Write on the body takes no edit from a run's session.
+	// Before Finalize it takes only a wording correction from the operator or an orch.
 	locked := func(producer string) bool {
 		status := boardengine.RunStatus("running", producer)
 		return boardengine.ProjectRecordHeld(boardengine.Task{Slug: "beam", Kind: boardengine.KindProject, Beam: true, Status: &status})

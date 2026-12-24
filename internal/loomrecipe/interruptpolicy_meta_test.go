@@ -1,8 +1,6 @@
 // interruptpolicy_meta_test.go checks loomshed.InterruptPolicies against the rows New assembles.
-// It compares the table with the assembled rows, not with a standalone literal that could drift silently.
-// It lives here rather than beside the table in internal/loomshed.
-// wantProducerTable (in fixture_test.go) is the only thing that sees the engine identity behind each row.
-// A test in internal/loomshed cannot see it at all.
+// Keep it here, not beside the table in internal/loomshed:
+// a test there cannot see `wantProducerTable` in `fixture_test.go`, which alone shows the engine behind each row.
 
 package loomrecipe
 
@@ -15,14 +13,6 @@ import (
 	"github.com/Knatte18/loomyard/internal/testkit/tiergate"
 )
 
-// TestInterruptPolicies_MatchAssembledRows checks loomshed.InterruptPolicies in both directions.
-// The table must cover exactly the rows New assembles for every loom recipe:
-// tapestry, arras, darn, sampler, motif, raddle, hardener and pawl.
-// Every row that one of those recipes' current output has must carry an entry in the table.
-// That catches a row added to a recipe with no policy assigned.
-// Every key in the table must name a row one of them actually has.
-// That keeps the table from accumulating dead entries for a renamed or removed row.
-//
 //testtiming:keep pins the interrupt-policy table against the assembled rows in both directions, which TestDriftRows_EntryGate never asserts
 func TestInterruptPolicies_MatchAssembledRows(t *testing.T) {
 	tiergate.Require(t, 0)
@@ -52,16 +42,6 @@ func TestInterruptPolicies_MatchAssembledRows(t *testing.T) {
 	}
 }
 
-// TestInterruptPolicies_MatchEngineIdentity cross-checks loomshed.InterruptPolicies against the row-to-engine mapping.
-// The mapping is read off wantProducerTable:
-// every row whose engine is "Implementer" must carry shedverbs.InterruptPolicyHandback,
-// and every row whose engine is anything else must carry shedverbs.InterruptPolicyReinvoke.
-// The check keeps a row that changes adapter from silently keeping the wrong policy.
-// Deriving the implementer exception from the engine name keeps it from being hand-maintained.
-// The handback policy applies to Weaver, the only implementer the engine builds.
-// The pawl recipe's rows are absent from wantProducerTable and spawn no agent of their own,
-// and they carry the reinvoke policy as well.
-//
 //testtiming:keep pins the Weaver-handback and reinvoke-otherwise policy per row engine, which TestApproveSeam_FailsToBuild never asserts
 func TestInterruptPolicies_MatchEngineIdentity(t *testing.T) {
 	tiergate.Require(t, 0)
@@ -72,6 +52,9 @@ func TestInterruptPolicies_MatchEngineIdentity(t *testing.T) {
 			continue
 		}
 
+		// The exception is derived from the engine name, not kept by hand,
+		// so a row that changes adapter cannot silently keep the wrong policy.
+		// It applies to Weaver, the only implementer the engine builds.
 		if engineName == "Implementer" {
 			if policy != shedverbs.InterruptPolicyHandback {
 				t.Errorf("row %q (engine %q) policy = %q; want %q", rowName, engineName, policy, shedverbs.InterruptPolicyHandback)
@@ -83,6 +66,7 @@ func TestInterruptPolicies_MatchEngineIdentity(t *testing.T) {
 			t.Errorf("row %q (engine %q) policy = %q; want %q", rowName, engineName, policy, shedverbs.InterruptPolicyReinvoke)
 		}
 	}
+	// The pawl recipe's rows are absent from wantProducerTable and spawn no agent of their own.
 	for _, row := range wantPawlRows() {
 		if policy := loomshed.InterruptPolicies[row.name]; policy != shedverbs.InterruptPolicyReinvoke {
 			t.Errorf("pawl row %q policy = %q; want %q", row.name, policy, shedverbs.InterruptPolicyReinvoke)

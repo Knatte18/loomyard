@@ -4,8 +4,6 @@
 // It checks the engine build of `lym burler run --target-dir`.
 // It stays at the engine level, since a CLI-level run would spawn live Claude producers.
 // On a plain checkout with no recorded shortname it builds the reed engine.
-// It builds the engine from standalonestate.Derive and ReedGeometry, as the standalone wiring does.
-
 package standalonegeom_test
 
 import (

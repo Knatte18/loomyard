@@ -11,7 +11,7 @@ import (
 // heddlePassageReader returns the reader of a session's standing text, read through renderer.
 // The text is the passages appended to the session's system prompt and the entries in its engine's instruction file.
 // Both hold only the entries whose condition holds at the session's anchor, in heddle's render order.
-// A failed read of the passages is an error; a failed read of the file entries keeps the passages and is logged.
+// A failed read of the file entries keeps the passages and is only logged.
 func heddlePassageReader(renderer heddleengine.Renderer) shuttleengine.PassageReader {
 	return func(boltDir, anchor, engine, role string) (shuttleengine.Standing, error) {
 		passages, err := renderer.Passages(boltDir, anchor, engine, role)

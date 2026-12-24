@@ -1,4 +1,4 @@
-// glyphs.go declares the "glyphs" subcommand: the flat glyph index the planner reads its spellings out of.
+// glyphs.go declares the "glyphs" subcommand: the flat index of glyph spellings.
 
 package quarrycli
 

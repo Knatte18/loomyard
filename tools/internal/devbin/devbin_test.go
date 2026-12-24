@@ -1,6 +1,6 @@
-// devbin_test.go covers the RepoRoot/Dir/BinPath derivation helpers.
-// All tests are Go-native and Tier-1 pure.
-// They only inspect derived paths and the local filesystem layout of this checkout, with no process spawns.
+// devbin_test.go covers RepoRoot, Dir and BinPath.
+// Its tests are Tier-1 pure: they spawn no process,
+// and they only inspect derived paths and the local filesystem layout of this checkout.
 
 package devbin
 
@@ -12,8 +12,6 @@ import (
 	"github.com/Knatte18/loomyard/internal/testkit/tiergate"
 )
 
-// TestDevBinPaths_DeriveFromRepoRoot verifies that RepoRoot returns the repository root above this package's source.
-// Dir returns RepoRoot + ".dev-bin", and BinPath returns the platform's binary name inside Dir.
 func TestDevBinPaths_DeriveFromRepoRoot(t *testing.T) {
 	tiergate.Require(t, 0)
 	t.Parallel()

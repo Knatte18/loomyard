@@ -1,6 +1,6 @@
 //go:build linux
 
-// serve_linux_integration_test.go drives the built `lym view serve` and `lym view open` against a hubforge hub.
+// serve_linux_integration_test.go drives the built `lym view serve` and `lym view open` against a fixture hub.
 // A stub xdg-open records the launcher path it is handed, so no browser starts.
 
 package viewcli_test
@@ -38,8 +38,6 @@ type serveExit struct {
 	err    error
 }
 
-// TestViewServe_HoldsOneServerAndEndsIdle runs one server, has open reuse it and a second serve refused.
-// It then leaves the server unused until it exits.
 func TestViewServe_HoldsOneServerAndEndsIdle(t *testing.T) {
 	tiergate.Require(t, 1)
 	t.Parallel()

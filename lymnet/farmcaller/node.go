@@ -67,11 +67,7 @@ func (nodeDistToolchain) callerToolchain(ctx context.Context, language farmwire.
 
 // nodeDistRoot returns the root of the official Node.js distribution whose node program resolves to resolved.
 // program is node's name, and resolved the path the program on PATH resolves to through its links.
-// It returns an error for a root of /usr or /usr/local, where a system package installs node.
-// The name the program resolves to there does not matter, so a Debian system's nodejs gets this error too.
-// It does so too for a version manager's shim: a program elsewhere that resolves to another name.
-// It does so too for a root not laid out as the tarball, such as the directory of a shim script.
-// Bound: the layout does not prove node self-contained.
+// Bound: a root laid out as the official tarball does not prove node self-contained.
 // A build laid out alike whose node links libraries the farm lacks fails on the farm instead of staying local.
 func nodeDistRoot(program, resolved string) (string, error) {
 	root := filepath.Dir(filepath.Dir(resolved))
@@ -116,7 +112,7 @@ func (nodeDistToolchain) writtenPrograms() map[string]string {
 }
 
 // npmLauncherScript returns a POSIX shell script that runs cliFile of npm's package with the node beside the script.
-// It takes its own directory from $0 by parameter expansion, so it runs with no other program on PATH.
+// The script runs with no other program on PATH.
 func npmLauncherScript(cliFile string) string {
 	return "#!/bin/sh\n" +
 		`bin="${0%/*}"` + "\n" +

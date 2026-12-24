@@ -1,6 +1,5 @@
-// wiring.go builds the seams Reset is told from a hub's task worktree location:
-// the geometry, the shuttle runner and reed engine, and fabric's reset, history, read and commit calls.
-// The reset's records commit marks the run's transition, so the run's last transition names the start commit.
+// wiring.go builds the reset's seams from a hub's task worktree location:
+// the geometry, the strand runner and engine, and the reset, history, read and commit calls.
 
 package weavercli
 

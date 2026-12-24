@@ -18,8 +18,7 @@ import (
 
 const (
 	// costKeep is how long the answer of a cost read stands before the next panel refresh reads again.
-	// The report asks origin for archive tags, may fetch and walks the window's history.
-	// A panel's own 5-second refresh would otherwise run it every time.
+	// A read asks origin for archive tags, may fetch and walks the window's history, too costly for every panel refresh.
 	costKeep = 2 * time.Minute
 	// costErrorKeep is how long a failed read stands, short so that a lost network does not blank the panels past its end.
 	costErrorKeep = 15 * time.Second
@@ -45,7 +44,7 @@ type costEntry struct {
 	err   error
 }
 
-// costCache keeps the answer of each cost read for costKeep, and a failure for costErrorKeep.
+// costCache keeps the answer of each cost read for a while, and a failure for a shorter while.
 // It is safe for concurrent use.
 type costCache struct {
 	mu      sync.Mutex

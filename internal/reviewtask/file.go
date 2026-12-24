@@ -35,12 +35,12 @@ type Request struct {
 	Model string
 }
 
-// Deps are the reads and the board File goes through.
+// Deps are the reads and the board that filing a review goes through.
 type Deps struct {
 	Standing Standing
 	// HeldLocally reports whether the hub has a local branch of that name.
 	HeldLocally func(branch string) (bool, error)
-	// Profiles returns the hub's run profiles; it is called only for a request that names one.
+	// Profiles returns the hub's run profiles.
 	Profiles func() (runprofile.Profiles, error)
 	Board    *boardengine.Board
 }
@@ -57,7 +57,7 @@ func HubDeps(prime *lymcwd.Location, board *boardengine.Board) Deps {
 	}
 }
 
-// Filed is the review task File made.
+// Filed is a review task that was filed.
 type Filed struct {
 	Slug   string
 	Branch string
@@ -104,7 +104,7 @@ func File(ctx context.Context, req Request, deps Deps) (Filed, error) {
 	if _, err := deps.Board.UpsertTask(taskFields(req, filed, head)); err != nil {
 		return Filed{}, fmt.Errorf("file the review task %s: %w", filed.Slug, err)
 	}
-	// The board gives a new task the draft status, so the filing releases it with a second write.
+	// A new task has the draft status, so releasing it takes a second write.
 	if err := deps.Board.SetStatus(filed.Slug, nil); err != nil {
 		return Filed{}, fmt.Errorf("the review task %s was filed but not released and stands as a draft with no run; release it with `lym board set-status` and a null status: %w", filed.Slug, err)
 	}

@@ -44,7 +44,7 @@ func joinLines(items []string) string {
 }
 
 // seatValues returns the value map seat's stencil is filled from.
-// The map takes the table's values, then the seat's own, then every reserved marker.
+// A seat's own values override the table's, and every reserved marker overrides both.
 // names maps each seat name to its full strand name.
 // A chair's parent directive names the run's parent, in the table's ParentForm.
 // An advisor's names the chair and is never interactive.
@@ -115,8 +115,7 @@ func leadParentDirective(stencilsDir, parentName string, table Table) (string, e
 
 // Prompts returns the prompt every seat of table reads at a fresh start, keyed by seat name, and starts nothing.
 // The lead's prompt ends with the table's Amendment.
-// It validates table against geom.StencilsDir and geom.DefaultEngine,
-// so a table that would be refused at start is refused here.
+// It validates table against geom.StencilsDir and geom.DefaultEngine.
 func Prompts(geom Geometry, table Table) (map[string]string, error) {
 	if err := table.Validate(geom.StencilsDir, geom.DefaultEngine); err != nil {
 		return nil, err
@@ -143,9 +142,8 @@ func Prompts(geom Geometry, table Table) (map[string]string, error) {
 // Specs returns the shuttle spec every seat of table starts with at a fresh start, keyed by seat name.
 // It starts nothing.
 // Each spec is the one the engine starts the seat with, short of the lead's held-turn notice deferral.
-// Each is rendered for its seat's engine, and the prompts are Prompts' own.
-// It validates table against geom.StencilsDir and geom.DefaultEngine,
-// so a table that would be refused at start is refused here.
+// Each is rendered for its seat's engine.
+// It validates table against geom.StencilsDir and geom.DefaultEngine.
 func Specs(geom Geometry, table Table) (map[string]shuttleengine.Spec, error) {
 	prompts, err := Prompts(geom, table)
 	if err != nil {
@@ -163,11 +161,6 @@ func Specs(geom Geometry, table Table) (map[string]shuttleengine.Spec, error) {
 // defaultEngine is the engine a seat whose model choice names none runs on.
 // A non-blank table or seat value, a name in Optional or a marker the engine fills itself fills a marker.
 // So a table that passes composes no prompt with an unfilled marker.
-// The first seat with an unfilled marker is refused naming its strand role, its stencil and every unfilled marker.
-// Such a marker means the stencils are newer than the running binary, as after a version skew.
-// Otherwise a value is blank.
-// The refusal names both causes and a way forward for each:
-// a binary that fills the marker, or text for the blank value.
 // It applies none of the table's validation rules, and it starts nothing.
 // An assistant whose engine lacks an engine block its stencil includes is passed over.
 // The missing block keeps it from starting instead.
@@ -225,8 +218,9 @@ func amendLeadPrompt(table Table, seat Seat, prompt string) string {
 	return prompt + table.Amendment
 }
 
-// composeSeatPrompt reads seat's stencil and every block it includes from geom.StencilsDir.
-// It reads the engine block for the seat's engine, and it fills them from values.
+// composeSeatPrompt returns seat's prompt:
+// its stencil and every block it includes, read from geom.StencilsDir and filled from values.
+// The engine block is the one for the seat's engine.
 // A marker named in table's Optional renders as nothing when its value is empty, in the stencil and in every block.
 func composeSeatPrompt(geom Geometry, table Table, seat Seat, values map[string]string) (string, error) {
 	label := table.seatLabel(seat)
@@ -247,7 +241,7 @@ func composeSeatPrompt(geom Geometry, table Table, seat Seat, values map[string]
 // A seat's own Timeout, when non-zero, bounds its run in place of the table's.
 // Only the chair carries the table's DeadlineNotice.
 // Every seat of a table declares the own-window anchor with the table's window group and seat count.
-// The seat's gate rides the start call, not the spec.
+// The seat's gate is not part of the spec.
 func seatSpec(table Table, seat Seat, prompt, promptEngine string) shuttleengine.Spec {
 	isChair := seat.Name == leadName
 	timeout := table.Timeout
@@ -284,7 +278,7 @@ func seatSpec(table Table, seat Seat, prompt, promptEngine string) shuttleengine
 // tableWindow returns the window group the seats of table's instance declare.
 // It is the role prefix, with `-` and the round appended when the round is set.
 // Two rounds of one table therefore never share a group.
-// A table of one seat returns "", which gives its seat a window to itself named by its role.
+// A table of one seat returns "", for a window to itself named by its role.
 func tableWindow(table Table) string {
 	if len(table.Seats) == 1 {
 		return ""

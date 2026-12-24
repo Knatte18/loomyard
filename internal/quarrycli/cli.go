@@ -1,6 +1,5 @@
 // cli.go builds the cobra command tree for the quarry module: toc, glyphs, resolve, expand, move and probe.
-// The quarry group resolves the repository root once, in its PersistentPreRunE, through preflight.ResolveMode(cwd).
-// It skips that resolution for a bare "lym quarry" listing and for the probe, so neither needs a git repository.
+// A bare "lym quarry" listing and the probe need no git repository.
 //
 // quarrycli is a named deviation from the CLI/Cobra Invariant's package-naming rule (PATTERN-cli-cobra):
 // its kernel is internal/planglyph, not quarryengine.
@@ -66,8 +65,7 @@ Examples:
 				return nil
 			}
 
-			// ResolveMode returns a nil *lymcwd.Location in standalone mode, so loc is read only on the hub branch.
-			// The standalone branch takes the root from cwd itself.
+			// loc is nil in standalone mode, so it is read only on the hub branch.
 			if mode == preflight.ModeHub {
 				root = loc.WorktreePath()
 			} else {

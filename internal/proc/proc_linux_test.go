@@ -39,7 +39,6 @@ func TestStartTime(t *testing.T) {
 	}
 }
 
-// TestBootID pins that the boot id is readable, non-empty and the same on every read of one boot.
 func TestBootID(t *testing.T) {
 	tiergate.Require(t, 0)
 	t.Parallel()
@@ -282,7 +281,7 @@ func TestProcessTreeReads(t *testing.T) {
 	}
 }
 
-// awaitReaped polls until pid no longer answers a signal.
+// awaitReaped returns once pid no longer answers a signal.
 // An exited child answers signals only until its parent has waited on it.
 func awaitReaped(t *testing.T, pid int) {
 	t.Helper()

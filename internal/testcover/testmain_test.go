@@ -1,5 +1,5 @@
 // testmain_test.go runs the package's tests under tmux isolation.
-// It also runs a re-exec'd test binary as a stand-in `go` or a stand-in coverage binary when a runner test asks for one.
+// It also runs a re-exec'd test binary as a stand-in `go` or a stand-in coverage binary on request.
 
 package testcover_test
 
@@ -45,10 +45,10 @@ const standInHoardMegabytes = 384
 const standInChildPIDSuffix = ".child-pid"
 
 // standInChildSleep is how long the child standInHoldsPipe leaves behind holds the output pipe.
-// The test's cleanup kills the child long before.
+// The child is killed long before.
 const standInChildSleep = 5 * time.Minute
 
-// TestMain runs a stand-in when standInRecordEnv is set, and the tests under testmain.Main otherwise.
+// TestMain runs a stand-in when standInRecordEnv is set, and the package's tests otherwise.
 func TestMain(m *testing.M) {
 	if record := os.Getenv(standInRecordEnv); record != "" {
 		os.Exit(runStandIn(record, os.Args[1:]))

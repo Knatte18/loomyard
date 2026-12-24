@@ -29,16 +29,11 @@ type ReapReport struct {
 }
 
 // Reap takes one fresh reading of the processes part and ends exactly its orphans.
-// An owner whose every record reads orphan is ended as a whole.
-// An orphan record of an owner that keeps a working record in a worktree is ended by its pid and recorded start time.
-// Each unregistered orphan is ended by its pid and the start time of the same reading.
+// It returns what it ended, what survived and that reading.
 // A pid reused since is left alone.
 // It never ends a hub-owner process or a process whose pair exists.
 // It never ends a process working inside a registered worktree or one of a slug whose batten reads running.
 // None of these reads as an orphan.
-// A survivor makes it return the report and an error naming each survivor and the way forward:
-// run the verb again once it is gone;
-// any other end error is returned after the remaining orphans are tried.
 func Reap(deps Deps) (ReapReport, error) {
 	var (
 		processes    []proc.Process

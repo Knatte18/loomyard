@@ -9,7 +9,7 @@ import "strings"
 const heredocBodyLinePattern = `([^"\\]|\\[^n])*\\n`
 
 // heredocDelimiterWords are the delimiter words whose closing line is tied to the operator's word.
-// grep -E has no backreference, so each tied word is rendered as an alternative of its own.
+// grep -E has no backreference, so a word is tied only by being listed here.
 // Each word must be letters only.
 var heredocDelimiterWords = []string{"EOF", "END", "EOT", "PY"}
 
@@ -35,7 +35,7 @@ func heredocBodyLineOtherThan(word string) string {
 // closedHeredocPattern returns a grep -E pattern matching one heredoc from its operator through its closing line.
 // The match runs through the newline that ends the closing line.
 // The delimiter word may be bare, quoted or backslash-escaped.
-// For a word of heredocDelimiterWords the closing line is that word alone, after any tabs.
+// For a word of the closed set of common ones, such as EOF, the closing line is that word alone, after any tabs.
 // No earlier line closes such a body.
 // Any other word must not open with a digit or a dash.
 // For such a word any line holding a bare word alone may close the body.

@@ -1,4 +1,4 @@
-// loomcontract.go declares the loom contract check Build runs for a recipe that declares contract: loom.
+// loomcontract.go declares the loom contract check for a recipe that declares contract: loom.
 
 package shedbuild
 
@@ -21,15 +21,11 @@ const loomContract = "loom"
 // Such a recipe also needs a Finalize row followed only by terminals, and a set verify_source.
 // A recipe with neither a build row nor a Finalize row is the record-only form:
 // it writes and reviews the record and lands nothing, so the record row is its whole contract.
-// It reads row engines, edges and the recipe's keys only;
-// the engine sets it checks are declared in shedrecipe, so a new loom recipe needs no change here.
 // A build row that carries a segment sits in that segment's review ring.
 // It then needs a Bouncer row in the segment,
 // and an on_done or on_stuck walk from that Bouncer through the segment's rows to it.
 // The order clause then reads the build row's place as the Bouncer's.
 // The Bouncer is where the ring lies on the path.
-// Each refusal names the broken clause and its way forward.
-// The first broken clause in that order is the one returned.
 func checkLoomContract(r Recipe) error {
 	recordRow, err := recordSourceRow(r)
 	if err != nil {
@@ -68,8 +64,6 @@ func checkLoomContract(r Recipe) error {
 
 // recordSourceRow returns the row that names the source of r's decision record:
 // its record row when it holds one, and its seed row otherwise.
-// It refuses several record rows, several seed rows, neither,
-// and a seed row that does not follow the record row on the on_done path from the entry.
 func recordSourceRow(r Recipe) (Row, error) {
 	records := rowsOf(r, shedrecipe.LoomRecordEngines)
 	seeds := rowsOf(r, []string{shedrecipe.LoomSeedEngine})
@@ -111,7 +105,6 @@ const segmentBouncerEngine = "Bouncer"
 
 // segmentBouncerReaching returns the Bouncer row of build's segment from which an on_done or on_stuck walk reaches build.
 // The walk passes only through rows of that segment.
-// It refuses a segment with no Bouncer row, and one whose Bouncer rows reach build by no edge.
 func segmentBouncerReaching(r Recipe, build Row) (Row, error) {
 	var bouncers []Row
 	for _, row := range r.Producers {
@@ -161,7 +154,7 @@ func recordOnly(r Recipe) bool {
 }
 
 // onlyRowOf returns the one row of r whose engine is in engines.
-// It refuses zero or several such rows, and its error names role and the engine choice.
+// role and engineChoice name the wanted row and its engines in an error.
 func onlyRowOf(r Recipe, engines []string, role, engineChoice string) (Row, error) {
 	found := rowsOf(r, engines)
 	if len(found) != 1 {

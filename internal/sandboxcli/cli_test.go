@@ -1,5 +1,5 @@
 // cli_test.go covers how `lym sandbox` reads its command line into a request, and its help.
-// The reading is internal: the verb's output shows only the judge's answer, never the request it judged.
+// The reading is internal: the verb's output does not show the request it read.
 
 package sandboxcli
 
@@ -15,7 +15,6 @@ import (
 	"github.com/Knatte18/loomyard/internal/testkit/tiergate"
 )
 
-// TestReadCommandLine pins the request each command line reads into, and the lines it refuses.
 func TestReadCommandLine(t *testing.T) {
 	tiergate.Require(t, 0)
 	t.Parallel()
@@ -78,7 +77,6 @@ func TestReadCommandLine(t *testing.T) {
 	}
 }
 
-// TestHelpListsEveryRow pins that --help prints every row of the table.
 func TestHelpListsEveryRow(t *testing.T) {
 	tiergate.Require(t, 0)
 	t.Parallel()

@@ -61,7 +61,6 @@ type languageFiles struct {
 // The build runs once, and only when an import was removed.
 // A removal that does not build, or whose commit fails, is put back.
 // So is any other tracked file the import removers or the build changed.
-// An error is a git failure or the end of ctx.
 func (s Step) Run(ctx context.Context, base string) (notes []string, err error) {
 	defer func() {
 		for _, note := range notes {

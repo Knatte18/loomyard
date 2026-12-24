@@ -29,7 +29,8 @@ func TestToolchainCauseNamesWhyARunStaysLocal(t *testing.T) {
 		name     string
 		record   farmlisten.State
 		worktree farmwire.Toolchain
-		// want are what the cause names; none means the run may go to the farm.
+		// want are what the cause names;
+		// none means the run may go to the farm.
 		want []string
 	}{
 		{"TheProvisionedToolchainGoes", provisionsGo, goToolchain("go1.26.1"), nil},

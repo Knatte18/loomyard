@@ -1,4 +1,4 @@
-// layout.go declares where each dependency kind's cache keeps a dependency's files, which both ends of a run agree on.
+// layout.go declares where each dependency kind's cache keeps a dependency's files.
 
 package farmlang
 
@@ -13,7 +13,7 @@ import (
 )
 
 // The dependency file root of a dependency kind is the directory its dependency files lie below.
-// Both ends name its files by the same slash paths.
+// Its files are named by slash paths, the same on both ends of a run.
 // It is a Go module cache's download directory, a NuGet global packages folder or a Python wheel root.
 // It is an npm cache or a cargo directory source too.
 
@@ -39,7 +39,7 @@ var dependencyLayouts = map[DependencyKind]DependencyLayout{
 	DependenciesCargoLock: {heldFiles: crateHeldFiles, isFile: isCrateFile, isMarker: isCrateMarker},
 }
 
-// LayoutOf returns the layout of the dependency kind kind, which both ends of a farm run read.
+// LayoutOf returns the layout of the dependency kind kind.
 func LayoutOf(kind DependencyKind) DependencyLayout {
 	return dependencyLayouts[kind]
 }
@@ -59,7 +59,7 @@ func (l DependencyLayout) IsDependencyFile(name string) bool {
 }
 
 // IsHeldMarker reports whether the file at the slash path name tells the language's tools that its dependency is whole.
-// A cache that receives such a file writes it after every other file of the dependency,
+// A cache that receives such a file must write it after every other file of the dependency,
 // so a run that reads the cache meanwhile never takes a part of one for the whole.
 func (l DependencyLayout) IsHeldMarker(name string) bool {
 	return l.isMarker(name)
@@ -181,7 +181,7 @@ func escapeModuleText(text string) string {
 // NuGet takes a package whose directory holds it as installed.
 const NuGetMetadataName = ".nupkg.metadata"
 
-// nugetHashSuffix ends the name of the hash file that marked a package installed before NuGetMetadataName did.
+// nugetHashSuffix ends the name of the hash file that marks a package installed for older NuGet versions.
 const nugetHashSuffix = ".nupkg.sha512"
 
 // nugetIDPattern is the form of a NuGet package id.
@@ -358,9 +358,9 @@ func isNPMContentFile(name string) bool {
 	return len(parts) == 3 && len(parts[0]) == 2 && len(parts[1]) == 2 && sha512HexPattern.MatchString(strings.Join(parts, ""))
 }
 
+// CrateChecksumName in a crate's directory names the SHA-256 of the crate's archive, which cargo checks against the lock.
 // A cargo directory source keeps each crate unpacked in a directory of its own, `<name>-<version>`, beside the others.
 // cargo reads every directory there that holds a manifest, whatever its name.
-// CrateChecksumName in a crate's directory names the SHA-256 of the crate's archive, which cargo checks against the lock.
 const CrateChecksumName = ".cargo-checksum.json"
 
 // crateNamePattern is the form of a crate name as crates.io accepts one.

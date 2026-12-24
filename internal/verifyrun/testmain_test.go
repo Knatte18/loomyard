@@ -30,7 +30,8 @@ func TestMain(m *testing.M) {
 	os.Exit(testmain.Main(m))
 }
 
-// runTiedHelper is the helper role a test re-executes this binary as.
+// runTiedHelper runs a sleeping shell tied to this process and returns the process's exit code.
+// The shell's pid is written to the file that helperPidFileEnv names.
 func runTiedHelper() int {
 	pidFile := os.Getenv(helperPidFileEnv)
 	_, err := RunTied(context.Background(), "sleep 30", ".", nil, nil, func(record proc.TreeRecord) {

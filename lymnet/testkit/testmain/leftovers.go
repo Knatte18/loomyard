@@ -25,7 +25,7 @@ type leftover struct {
 
 // killLeftovers waits up to grace for every other process that refers to dir to exit.
 // It kills those still running, names each on stderr and reports whether there was one.
-// The scan reads `/proc`, so it finds none off Linux.
+// It finds none off Linux.
 func killLeftovers(stderr io.Writer, dir string, grace time.Duration) bool {
 	if runtime.GOOS != "linux" {
 		return false

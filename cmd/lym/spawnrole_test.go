@@ -59,8 +59,6 @@ func isSpawnSpecType(expr ast.Expr) bool {
 	return ok && spawnSpecTypes[pkg.Name+"."+sel.Sel.Name]
 }
 
-// TestSpawnRole_NoInlineRoleLiteral fails when a production spawn spec names its role with a string literal.
-//
 //lym:guard
 //lym:only darn-guards finalize
 func TestSpawnRole_NoInlineRoleLiteral(t *testing.T) {
@@ -74,8 +72,6 @@ func TestSpawnRole_NoInlineRoleLiteral(t *testing.T) {
 	scankit.RequireFloor(t, scanned, 100, "production Go files")
 }
 
-// TestSpawnRole_FixtureFlagsInlineLiteral proves the scan flags a literal role and passes a constant one.
-//
 //testtiming:keep proves the TestSpawnRole_NoInlineRoleLiteral scan flags a literal role and passes a constant one
 func TestSpawnRole_FixtureFlagsInlineLiteral(t *testing.T) {
 	tiergate.Require(t, 0)

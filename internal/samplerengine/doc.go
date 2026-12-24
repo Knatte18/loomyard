@@ -15,9 +15,7 @@
 // the session the row last recorded, and the done flag `lym loom sampler-done` writes.
 // The flag is a DoneStamp, the entry stamp EntryStamp counted when it was written,
 // so a flag from an earlier entry into the row is ignored.
-// EntryStamp counts how often a run's history shows it entering the row from another row;
-// a halt, a failure with no history entry and a resume leave it unchanged,
-// and every return by a goto from another row raises it.
+// EntryStamp counts how often a run's history shows it entering the row from another row.
 // ReadRecord and UpdateRecord read and write the file under its lock and keep any key they do not declare.
 //
 // SessionSpec builds the spec the sampler agent's interactive session starts under.
@@ -25,7 +23,6 @@
 // The agent reads the decision record as the task's brief and starts its first step at once.
 // It works through the brief with the operator in the task worktree.
 // The agent writes and commits code, so the spec also renders the implementer PATTERN directive.
-// The spec renders it from the PATTERN overview at the task worktree's anchor, or at its root when the anchor holds none.
 // It also carries the hub's language skills the caller passes, which the agent loads before it edits code.
 //
 // The package is told every path it reads and imports no resolver.

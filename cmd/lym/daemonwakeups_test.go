@@ -1,8 +1,6 @@
-// daemonwakeups_test.go enforces `PATTERN-daemon-wakeups`.
-// Files that hold an unbounded wait carry no sub-second duration literal and no sub-second `MS` or `Ms` constant.
-// A line may opt out with `//lym:one-shot <reason>`.
-// No production file outside unboundedWaitFiles starts a `time.NewTicker` or `time.Tick`.
-// The scan sees literal shapes only; a computed period, or a sleep loop in a file outside the list, is left to review.
+// daemonwakeups_test.go forbids unexcused sub-second duration literals and `MS`/`Ms` constants in unboundedWaitFiles,
+// and, under `PATTERN-daemon-wakeups`, `time.NewTicker` and `time.Tick` in production files outside them.
+// A computed period, or a sleep loop in a file outside the list, is left to review.
 
 package main
 
@@ -100,7 +98,7 @@ var unboundedWaitFiles = []string{
 // oneShotMarker opens the comment that lets a sub-second literal through on its own line, followed by the reason.
 const oneShotMarker = "//lym:one-shot"
 
-// subSecondWakeFindings parses data as Go and returns one message per unexcused sub-second value:
+// subSecondWakeFindings returns one message per unexcused sub-second value in the Go source data:
 // a duration literal, or a `MS` or `Ms` integer constant, on a line without a reasoned `//lym:one-shot` marker.
 func subSecondWakeFindings(filename string, data []byte) ([]string, error) {
 	fset := token.NewFileSet()
@@ -196,8 +194,6 @@ func tickerCallPositions(fset *token.FileSet, file *ast.File) []string {
 	return positions
 }
 
-// TestDaemonWakeups_UnboundedWaitsStayAboveTheFloor enforces `PATTERN-daemon-wakeups`.
-//
 //lym:guard
 //lym:only darn-guards finalize
 func TestDaemonWakeups_UnboundedWaitsStayAboveTheFloor(t *testing.T) {

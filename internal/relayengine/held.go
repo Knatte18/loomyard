@@ -60,7 +60,8 @@ func (h heldHalt) stands() bool {
 }
 
 // readHaltStamp reads the halt stamp line ends with, and reports false for a line that carries none whole.
-// A stamp carries a class, a settle verdict and a halt key; any later field, such as an autonomy stamp, is passed over.
+// A stamp carries a class, a settle verdict and a halt key;
+// any later field, such as an autonomy stamp, is passed over.
 func readHaltStamp(line string) (haltStamp, bool) {
 	cut := strings.LastIndex(line, haltStampOpening)
 	if cut < 0 {
@@ -79,7 +80,7 @@ func readHaltStamp(line string) (haltStamp, bool) {
 // holdOperatorHalt holds the run of item when its line carries a halt stamped `settle: operator`.
 // It reports whether the relay's hold of the run for that halt succeeded.
 // It acts on a run post, a question or a run notice, at every autonomy level.
-// It posts nothing, since the dobby posts the halt's knock-off.
+// It posts nothing.
 // A halt of class operator-step whose step the run's status names also files one user note, unless the hold is refused.
 // While the status does not yet read for that halt, the note stays owed.
 // A halt is taken up only once: a further notice of it holds nothing more and files no second note.

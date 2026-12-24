@@ -46,7 +46,7 @@ const (
 	LearnFull
 )
 
-// Learned is what LearnPeer made of a sighting.
+// Learned is what the record made of a sighting.
 type Learned struct {
 	Verdict LearnVerdict
 	// Name is the name of the peer's entry when Verdict is LearnAdmitted.
@@ -56,8 +56,8 @@ type Learned struct {
 }
 
 // LearnPeer takes sighting into the peer record in one update and rewrites the policy in the same step.
-// It first unmarks this machine's key that the connection proved, whatever the verdict.
-// A blocked machine is refused before anything else.
+// Whatever the verdict, it unmarks this machine's key that the connection proved.
+// A blocked machine is refused, whatever else holds.
 // A proven key an entry holds is that peer, which becomes proven, takes a missing node id and takes its new name.
 // A name an entry holds under another key is refused when that entry is proven.
 // An entry not yet proven takes the new key from the same node alone, and drops the flags of its join.
@@ -279,7 +279,7 @@ func RecordSSHDestination(dirs Dirs, name, publicKey, destination string) error 
 	})
 }
 
-// Admitting returns the record as AdmitPeer of word and link leaves it, and what AdmitPeer makes of word.
+// Admitting returns the record as admitting word with link leaves it, and what that admission makes of word.
 // It changes nothing stored.
 func (r Record) Admitting(word Offer, link SSHLink) (Record, Learned) {
 	next := r
@@ -366,8 +366,8 @@ func samePeerLearned(a, b Peer) bool {
 
 // RecordPeerWord records what the linked machine called peer says of itself, when that differs from the record.
 // It records the peer's mode, SSH destination, hubs with their packages and role halves, and clears a block it put here.
-// It refuses a package name that is no Debian package name.
-// The policy is rewritten in the same step, and PolicyNone is returned when nothing changed.
+// The policy is rewritten in the same step,
+// and PolicyNone is returned when nothing changed.
 func RecordPeerWord(dirs Dirs, peer string, word Offer, farmUser bool) (PolicyWrite, error) {
 	if err := checkPackages(word.Hubs); err != nil {
 		return PolicyNone, fmt.Errorf("what machine %s says of itself is refused: %w; "+

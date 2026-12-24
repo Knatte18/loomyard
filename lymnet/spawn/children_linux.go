@@ -19,7 +19,6 @@ func Detach(cmd *exec.Cmd) {
 
 // StartTime returns the start time of the process identified by pid, which tells it apart from a later holder of the pid.
 // It is field 22 of /proc/<pid>/stat, in clock ticks since boot.
-// It reports false when the process does not exist or its stat cannot be parsed.
 func StartTime(pid int) (string, bool) {
 	fields, ok := statFieldsAfterName(pid)
 	if !ok {

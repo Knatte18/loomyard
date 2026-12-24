@@ -1,5 +1,5 @@
-// testmain_test.go runs the package's tests under testmain.Main.
-// Their temp files then live in the process run directory and go with it.
+// testmain_test.go keeps the temp files of the package's tests in the process run directory,
+// and they go with it.
 
 package farmkit_test
 

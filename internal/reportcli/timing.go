@@ -1,6 +1,4 @@
-// timing.go is the `report timing` verb.
-// It validates the flags, resolves the prime and the hub's live pairs, and hands the inputs to the report engine.
-// It reads the machine's sleep from the systemd journal, or the hub's pauses when the journal cannot be read.
+// timing.go is the `report timing` verb and the timing report it computes.
 
 package reportcli
 
@@ -98,8 +96,7 @@ Example:
 	return cmd
 }
 
-// parseTimingOptions validates the flags before anything is read.
-// Each refusal names the flag, the value given and the form accepted.
+// parseTimingOptions validates the flags and returns the report options they give.
 // A since date after today is accepted and gives an empty report.
 func parseTimingOptions(since, by, format string, now time.Time) (reportengine.TimingOptions, error) {
 	options := reportengine.TimingOptions{By: by}
@@ -123,8 +120,8 @@ func parseTimingOptions(since, by, format string, now time.Time) (reportengine.T
 }
 
 // ComputeTiming computes the timing report of the hub whose prime is location, over the window and buckets options name.
-// It fills options' live pairs and machine sleeps itself:
-// the sleeps come from the systemd journal, or from the hub's recorded pauses when the journal cannot be read.
+// options need no live pairs or machine sleeps: any set there are replaced.
+// The report leaves out machine sleep, and the hub's recorded pauses stand in for it when the sleep cannot be read.
 func ComputeTiming(ctx context.Context, location *lymcwd.Location, options reportengine.TimingOptions) (reportengine.TimingReport, error) {
 	geometry, err := PrimeGeometry(location)
 	if err != nil {
@@ -146,7 +143,6 @@ func ComputeTiming(ctx context.Context, location *lymcwd.Location, options repor
 }
 
 // livePairs returns the slugs whose pair is live: the base names of the hub's code worktrees other than the main one.
-// The engine reads the record branch of any pair whose slug is not among them as abandoned.
 func livePairs(location *lymcwd.Location) ([]string, error) {
 	worktrees, err := fabricengine.CodeWorktrees(location.WorktreePath())
 	if err != nil {
@@ -161,9 +157,7 @@ func livePairs(location *lymcwd.Location) ([]string, error) {
 	return slugs, nil
 }
 
-// machineSleeps runs journalctl once for the machine's sleeps.
-// It returns the idle intervals and the note that says where they came from.
-// A journalctl that is not on PATH is handed on as the run error without a spawn.
+// machineSleeps returns the idle intervals for the machine's sleep and the note that says where they came from.
 func machineSleeps(ctx context.Context, pauseRecordPath string, now time.Time) ([]reportengine.Interval, string) {
 	path, err := exec.LookPath("journalctl")
 	if err != nil {
@@ -179,7 +173,7 @@ func machineSleeps(ctx context.Context, pauseRecordPath string, now time.Time) (
 }
 
 // sleepsFromJournal maps one journalctl run to the intervals the report leaves out.
-// It also returns the note that the report's sleep_note carries.
+// It also returns the report's sleep note.
 // A journal that was read gives its sleeps, and without them the note says why no machine sleep is subtracted.
 // A journal that could not be read gives the hub-wide pauses of the pause record at pauseRecordPath instead.
 // A live pause runs to now, since a hub pause holds every run.

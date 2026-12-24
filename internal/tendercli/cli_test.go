@@ -1,13 +1,6 @@
-// cli_test.go drives `lym tender pause`, `status`, `resume` and `revive` through the cobra commands.
+// cli_test.go drives the cobra commands `lym tender pause`, `status`, `resume` and `revive`, and the network gate.
 // It also covers the catch-up's pause entries from run intents and the pair runner's pause geometry.
-// Each test is an ordered flow over one hubforge hub with one pair and no agents running;
-// a step either sets the live entries it reads or builds on the pause record the steps before it left.
-// The caller-rules flow adds a beam and a member forked from it, a prime dobby's record of its piecers,
-// and a hub that owns the test hub as a sandbox in the machine record of hubs.
-// The network gate flow adds one hub anchored below its root.
-// The notice of a session a revive leaves stopped reaches an orch through creel's daemon, run in process.
-// The daemon delivers over the hub's own delivery, whose reed reads a recorded tmux.
-// No test calls t.Parallel: each sets the strand-name variable or reads the process-wide network gate.
+// Tests are ordered flows, and none calls t.Parallel: each sets the strand-name variable or reads the process-wide gate.
 
 package tendercli
 
@@ -60,7 +53,7 @@ import (
 
 const pairSlug = hubforge.TemplatePairSlug
 
-// verb runs a pause-module command in cwd and decodes its envelope.
+// verb runs a pause-module command in cwd and returns its decoded envelope and exit code.
 func verb(t *testing.T, command *cobra.Command, cwd string, args ...string) (envelope.Envelope, int) {
 	t.Helper()
 	var out bytes.Buffer
@@ -68,6 +61,7 @@ func verb(t *testing.T, command *cobra.Command, cwd string, args ...string) (env
 	return envelope.Decode(t, out.String()), code
 }
 
+// newHub returns a copy of a hub anchored at its root, with the one pair pairSlug.
 func newHub(t *testing.T) *hubforge.Hub {
 	t.Helper()
 	return hubforge.CopyHub(t, hubforge.Shape{Anchor: ".", Pairs: []string{pairSlug}})
@@ -119,6 +113,7 @@ const (
 	pausedNoIntent   = `{"state":"paused","current_producer":"Run-Shed"}`
 )
 
+// report returns the object env holds under key.
 func report(t *testing.T, env envelope.Envelope, key string) map[string]any {
 	t.Helper()
 	body, ok := env.Raw[key].(map[string]any)
@@ -129,8 +124,8 @@ func report(t *testing.T, env envelope.Envelope, key string) map[string]any {
 }
 
 // startParentOrch records a prime orch strand for the hub and returns the strand's name.
-// It also runs creel's daemon in process.
-// The recorded tmux runs no session, so the strand reads not live and a posted mail waits in the log the test reads.
+// It also runs a mail daemon in process.
+// No session runs for the strand, so it reads not live and a posted mail waits in the mail log.
 func startParentOrch(t *testing.T, h *hubforge.Hub) string {
 	t.Helper()
 	root, err := lymtemp.ProcessRoot()
@@ -224,7 +219,8 @@ func TestPauseResumeAndRevive_WriteLiftRefuseAndTellOverTheHub(t *testing.T) {
 		t.Errorf("runner PauseGeometry() = %+v; want %+v, the hub's record path with no slug", got, want)
 	}
 
-	// A pause of a slug whose entry stands answers already_paused and keeps the entry, and --hold gives it the reason.
+	// A pause of a slug whose entry stands answers already_paused and keeps the entry,
+	// and --hold gives it the reason.
 	seeded := pauserecord.Entry{Scope: pairSlug, Caller: agentname.External, PausedAt: time.Unix(1000, 0)}
 	setLiveEntries(t, h, seeded)
 	alreadyPaused, code := verb(t, Command(), prime, "pause", pairSlug)
@@ -399,7 +395,8 @@ func TestPauseResumeAndRevive_WriteLiftRefuseAndTellOverTheHub(t *testing.T) {
 		t.Errorf("resume of a run another machine owns: ok=%v error=%q; want a refusal naming the machine and the adopt", awayResume.OK, awayResume.Error)
 	}
 
-	// A batten-paused run: the pause commits the intent on the prime's records side, and the resume commits it cleared.
+	// A batten-paused run: the pause commits the intent on the prime's records side,
+	// and the resume commits it cleared.
 	writeBattenRecord(t, h, pairSlug, pausedNoIntent)
 	committedIntent := func() *shedengine.PauseIntent {
 		data, found, err := fabricengine.CommittedAnchoredFile(h.Location, shedrun.StatusRel(h.Location, pairSlug))
@@ -853,7 +850,8 @@ func TestInstallNetworkGate_TellsThePairsSlugAndInstallsNothingOutsideAHub(t *te
 	}
 
 	// The process's kind decides what the installed gate reads as covering it:
-	// a run's own process is held, and an operator's verb passes every live entry.
+	// a run's own process is held,
+	// and an operator's verb passes every live entry.
 	// Each row sets the hub's live entries it reads.
 	hubEntry := pauserecord.Entry{Scope: pauserecord.ScopeHub, Caller: "EXTERNAL", PausedAt: time.Now()}
 	pairEntry := pauserecord.Entry{Scope: pairSlug, Caller: "EXTERNAL", PausedAt: time.Now()}

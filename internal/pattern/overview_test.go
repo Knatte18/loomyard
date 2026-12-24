@@ -10,8 +10,6 @@ import (
 	"github.com/Knatte18/loomyard/internal/testkit/tiergate"
 )
 
-// TestOverview_RealFilePassesCheck runs the format checker over the repository's own PATTERN.md.
-//
 //lym:only card batch weave darn-write code-burler-fix harden-burler-fix harden-live pr-review adopt darn-guards finalize
 func TestOverview_RealFilePassesCheck(t *testing.T) {
 	tiergate.Require(t, 0)

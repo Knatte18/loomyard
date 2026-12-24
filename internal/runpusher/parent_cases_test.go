@@ -1,6 +1,4 @@
 // parent_cases_test.go drives one parent pass over fake parent seams and a real push ledger, one row per landing case.
-// Two cases are a landing origin holds and a landing whose work origin holds under another commit.
-// Two more are a run another machine owns and a landing commit no landing records.
 // It also pins when a parent target holds work and when a recorded gap clears its refusal.
 
 package runpusher

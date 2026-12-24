@@ -12,7 +12,8 @@ import (
 type updateBeginFacts struct {
 	// recordRefusal is why the update record refuses the build for good, empty when it does not.
 	recordRefusal string
-	// pending says another update is being taken; installed, shared and pendingBuild describe it.
+	// pending says another update is being taken;
+	// installed, shared and pendingBuild describe it.
 	pending      bool
 	installed    bool
 	shared       bool

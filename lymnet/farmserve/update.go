@@ -40,7 +40,7 @@ const updateProbeBound = farmwire.UpdateProbeBound
 const updateProbeOutputDelay = 10 * time.Second
 
 // probeBusyFirstDelay is the wait before the first new start of a probe refused because its binary is open for writing.
-// Each later wait doubles it, up to probeBusyDelayCeiling.
+// Each later wait doubles it, up to a ceiling.
 const probeBusyFirstDelay = 100 * time.Millisecond
 
 // probeBusyDelayCeiling is the longest wait between two starts of such a probe.
@@ -50,7 +50,6 @@ const probeBusyDelayCeiling = time.Second
 const shortBuildDigits = 12
 
 // refusedWayForward is the way forward of a refused build.
-// The farm takes that build again only once the caller's build changes.
 const refusedWayForward = "the farm takes this build again only once the caller's build changes: " +
 	"fix each cause it names, then deploy a new lym"
 
@@ -64,7 +63,7 @@ const updateRetryAfter = 5 * time.Minute
 
 // updateRecord is what the install directory keeps of the farm's updates across restarts.
 type updateRecord struct {
-	// Refused are the builds the farm refused for good, oldest first, at most maxRefusedBuilds of them.
+	// Refused are the builds the farm refused for good, oldest first, at most a fixed number of them.
 	Refused []refusedBuild `json:"refused_builds,omitempty"`
 }
 
@@ -89,14 +88,15 @@ func (r updateRecord) refusal(build string) string {
 }
 
 // refuse records build as refused for good, for cause.
-// A build refused before takes the new cause and becomes the newest; past maxRefusedBuilds the oldest are dropped.
+// A build refused before takes the new cause and becomes the newest;
+// past the bound on refused builds the oldest are dropped.
 func (r *updateRecord) refuse(build, cause string) {
 	r.refuseRelease(build, 0, cause)
 }
 
 // refuseRelease records build, the lym of the release with serial, as refused for good, for cause.
 // A build refused before takes the new cause and serial and becomes the newest;
-// past maxRefusedBuilds the oldest are dropped.
+// past the bound on refused builds the oldest are dropped.
 func (r *updateRecord) refuseRelease(build string, serial uint64, cause string) {
 	r.Refused = slices.DeleteFunc(r.Refused, func(refused refusedBuild) bool { return refused.Build == build })
 	r.Refused = append(r.Refused, refusedBuild{Build: build, Cause: cause, Serial: serial})
@@ -155,7 +155,7 @@ func removeUpdateLeftovers(installDir string) {
 }
 
 // retryClause returns the way forward of a refusal whose cause lies on the farm machine, and the time the refusal lifts.
-// The farm closes the caller's connection at that time, so the caller's next connection sends the update again.
+// The caller's connection is to close at that time, for a retry.
 func (u *updater) retryClause() (string, time.Time) {
 	at := u.opts.Now().Add(updateRetryAfter)
 	return fmt.Sprintf("the farm closes this caller's connection at %s, and its next connection sends the update again",
@@ -281,9 +281,7 @@ func (u *updater) blockBehindPending(c *connection, serial uint64, build string)
 
 // receive appends the chunk body carries to p's binary.
 // After the last chunk it closes whole once the binary matches p's build.
-// A chunk out of order, past maxUpdateBytes or ending a binary that does not match gives the update up.
-// It then closes the caller's connection, so its next one sends the binary again.
-// It runs on the goroutine that reads the caller's frames.
+// When it gives the update up, it closes the caller's connection, so its next one sends the binary again.
 func (u *updater) receive(p *incomingUpdate, body []byte) {
 	var chunk farmwire.UpdateChunk
 	decodeErr := json.Unmarshal(body, &chunk)
@@ -341,7 +339,6 @@ func (p *incomingUpdate) add(chunk farmwire.UpdateChunk) string {
 }
 
 // await puts p in place once it arrived whole, no run holds slots and no provision runs, and restarts the server as it.
-// It gives p up when the server ends first or the probe of p's binary fails.
 func (u *updater) await(p *incomingUpdate, idle <-chan struct{}) {
 	for _, ready := range []<-chan struct{}{p.whole, idle} {
 		select {
@@ -463,13 +460,11 @@ func (u *updater) connected() {
 	})
 }
 
-// swap probes p's binary.
-// Once the probe passes, it puts p's at the installed server's path and makes p's release the stored one.
+// swap puts p's binary at the installed server's path and makes p's release the stored one, once the probe passes.
 // It keeps the server's own binary as the previous one, with the record of the release the farm ran.
 // It does not rename a server that runs as the previous binary already.
 // A farm that ran no release keeps neither, except a previous binary the server runs as.
-// It returns the binary to restart as.
-// Otherwise it returns why the farm refused the update, with the way forward.
+// It returns the binary to restart as, or else why the farm refused the update, with the way forward.
 // A failed probe's refusal is recorded for good.
 // A release below the stored one's serial is refused too, and not recorded.
 // A failed rename or store is not recorded either, and leaves the binaries and both releases' records as they were.
@@ -587,9 +582,8 @@ func (u *updater) probe(path string) string {
 }
 
 // runProbeUntilStarted runs the probe mode of the binary at path, and returns what it printed on stdout and stderr.
-// A start refused because the binary is open for writing is tried again until the binary starts or ctx ends.
-// Such a refusal comes before the binary runs and says nothing about the binary.
-// It passes once every writer lets go.
+// A start refused because the binary is open for writing says nothing about the binary, which has not run;
+// the function waits until every writer lets go and the binary starts, or until ctx ends.
 // A child forked while the binary was written lets go only when it execs, which a loaded machine can delay for seconds.
 // The error is that of the last start, also when ctx ends a wait between two.
 func (u *updater) runProbeUntilStarted(ctx context.Context, path string) (printed, output string, err error) {

@@ -16,17 +16,20 @@ const (
 	sourceHostname = "hostname"
 )
 
-// current is what readCurrent reads: the machine file's state and the name it yields.
+// current is what is read of this machine's name: the machine file's state and the name it yields.
 type current struct {
-	// file and lock are the machine file's and its lock's paths; hasDirectory is false when no directory resolved.
+	// file and lock are the machine file's and its lock's paths;
+	// hasDirectory is false when no directory resolved.
 	file, lock   string
 	hasDirectory bool
 	// locateErr is the error of a relative variable, which names the variable.
 	locateErr error
-	// exists reports whether the machine file exists; decoded is its content when it decodes.
+	// exists reports whether the machine file exists;
+	// decoded is its content when it decodes.
 	exists  bool
 	decoded machinename.File
-	// readErr is a file that does not read; decodeErr is a file that exists and does not decode.
+	// readErr is a file that does not read;
+	// decodeErr is a file that exists and does not decode.
 	readErr, decodeErr error
 	// nameErr is why a decoded file's name is invalid, nil when it is valid.
 	nameErr error
@@ -37,12 +40,13 @@ type current struct {
 	source string
 	// former holds the decoded file's non-empty names other than the current name; empty for a hostname name.
 	former []string
-	// hostname is the hostname rule's name of this host, "" when hostName errors, which hostErr carries.
+	// hostname is the hostname rule's name of this host, "" when hostErr carries an error.
 	hostname string
 	hostErr  error
 }
 
-// readCurrent reads the machine file through machinename.ReadFile, never machinename.Name, so a bad file stays readable.
+// readCurrent returns this machine's current name state.
+// Never read the machine file here through machinename.Name: a bad file must stay readable.
 func readCurrent(d deps) current {
 	cur := current{former: []string{}}
 	cur.file, cur.lock, cur.hasDirectory, cur.locateErr = d.locate()
@@ -74,7 +78,7 @@ func readCurrent(d deps) current {
 			}
 		}
 	case cur.hasDirectory && (cur.exists || cur.readErr != nil):
-		// A file that exists but yields no name never falls back to the hostname, as machinename.Name never does.
+		// A file that exists but yields no name never falls back to the hostname.
 	case cur.hostErr == nil:
 		cur.name, cur.source = cur.hostname, sourceHostname
 	}

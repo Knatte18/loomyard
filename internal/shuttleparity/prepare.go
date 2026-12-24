@@ -31,21 +31,17 @@ const editDirectiveKey = "edit-directive"
 
 // UnrunHooks is a plugin hook runner that runs nothing.
 // It returns shuttleengine.ErrHookUnrun itself.
-// Each plugin session-start context is then listed by plugin and hook as omitted with that reason,
-// and no engine logs a hook to fix.
 func UnrunHooks(run shuttleengine.HookRun) ([]byte, error) {
 	return nil, shuttleengine.ErrHookUnrun
 }
 
 // ConfiguredSandbox is a sandbox probe that runs nothing and reports a sandbox that starts.
-// A launch then lists the sandbox mode codex.yaml configures: auto and workspace-write settle to workspace-write.
 func ConfiguredSandbox(bin, home, dir string) error {
 	return nil
 }
 
-// PromptItems returns the manifest items an engine cannot see of its own launch, since it is told no stencils directory.
+// PromptItems returns the manifest items an engine cannot see of its own launch.
 // It holds the edit-directive item when prompt carries engine's copy of the directive read from stencilsDir.
-// It holds none otherwise.
 func PromptItems(stencilsDir, engine, prompt string) []shuttleengine.ManifestItem {
 	directive, err := editdirective.Directive(stencilsDir, engine)
 	if err != nil || directive == "" || !strings.Contains(prompt, directive) {
@@ -77,10 +73,9 @@ func Unmet(engine shuttleengine.Engine, spec shuttleengine.Spec) []shuttleengine
 
 // PrepareEach runs each engine of engines' Prepare with its own spec from specs, keyed by engine name.
 // Each engine prepares into <dir>/<engine>.
-// It first expands each spec's skills with cfg.Agents when the spec names a role, as a launch does.
-// It reads each record back and adds the prompt-side items of stencilsDir, and returns the manifests by engine name.
-// A Prepare error, an expansion error and an engine that writes no manifest are errors naming the engine.
-// Prepare refuses no requirement, so a spec an engine cannot start is prepared like any other.
+// A spec that names a role has its skills expanded with cfg.Agents, as a launch does.
+// It returns the manifests by engine name, each with the prompt-side items of stencilsDir added.
+// A spec an engine cannot start is prepared like any other.
 func PrepareEach(engines shuttleengine.EngineSet, specs map[string]shuttleengine.Spec, stencilsDir, dir string, cfg shuttleengine.Config) (map[string]shuttleengine.Manifest, error) {
 	manifests := make(map[string]shuttleengine.Manifest, len(specs))
 	for _, name := range engines.Names() {

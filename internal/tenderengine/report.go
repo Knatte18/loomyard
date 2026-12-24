@@ -1,5 +1,5 @@
 // report.go declares the seams the pause, resume, revive and status sequences read and write through.
-// The file also declares the reports they return, including the holds report that pause and status share.
+// The file also declares the reports they return, including the holds report.
 
 package tenderengine
 
@@ -26,12 +26,12 @@ type SessionInfo struct {
 
 // Pair is one hub pair as the sequences see it.
 type Pair interface {
-	// Slug is the pair's slug.
+	// Slug returns the pair's slug.
 	Slug() string
 	// Sessions lists the pair's live shuttle-run strands, the loom driver included.
-	// It fails with an error wrapping reedengine.ErrNoSession when the pair has no reed session.
+	// An error wrapping reedengine.ErrNoSession means the pair has no reed session.
 	Sessions() ([]SessionInfo, error)
-	// State reads the session's state from its run's files, the zero state when the strand has none.
+	// State returns the session's state, the zero state when the strand has none.
 	State(guid string) (shuttleengine.SessionState, error)
 	// Busy reports whether the session is in a running turn: busy with any cause but background work.
 	Busy(guid string) (bool, error)
@@ -40,27 +40,26 @@ type Pair interface {
 	Background(guid string) (labels []string, background bool, err error)
 	// PaneRunningTurn reports whether the session's pane shows a running turn, from one fresh capture.
 	PaneRunningTurn(guid string) (bool, error)
-	// InterruptSettle is how long after an interrupt key the strand's pane needs before it is read again.
-	// It fails when guid resolves to no run or to an engine the set does not hold.
+	// InterruptSettle returns how long after an interrupt key the strand's pane needs before it is read again.
 	InterruptSettle(guid string) (time.Duration, error)
 	// Live reports whether the strand exists with a live pane.
 	Live(guid string) (bool, error)
-	// Interrupt sends the provider's interrupt key through shuttle's guarded interrupt.
-	// It fails with shuttleengine.ErrNoRunningTurn when the pane shows no running turn.
-	// It fails with shuttleengine.ErrRewindPickerOpen when it closed an open rewind picker.
+	// Interrupt sends the provider's interrupt key.
+	// shuttleengine.ErrNoRunningTurn means the pane shows no running turn.
+	// shuttleengine.ErrRewindPickerOpen means it closed an open rewind picker.
 	Interrupt(guid string) error
-	// Send types text into the session through the guarded paste-submit.
+	// Send types text into the session and submits it.
 	Send(guid, text string) error
 	// SendConditioned types text into the session only while one ready reading shows it in the state want names.
 	// It reports whether a turn start followed.
-	// It fails with shuttleengine.ErrSendConditionUnmet when the session reads another state.
-	// It fails with shuttleengine.ErrSubmissionNotLanded when the text did not land.
+	// shuttleengine.ErrSendConditionUnmet means the session reads another state.
+	// shuttleengine.ErrSubmissionNotLanded means the text did not land.
 	SendConditioned(guid, text string, want shuttleengine.SendCondition) (turnStarted bool, err error)
 	// Running reports the pair's current producer and whether its run reads running.
 	Running() (producer string, running bool, err error)
 }
 
-// Orch is one orch of the hub, the prime's or a beam's, with the seams tender reads and revives it through.
+// Orch is one orch of the hub, the prime's or a beam's, with the seams that read and revive it.
 type Orch struct {
 	// Strand is the guid of the orch strand recorded in the worktree's orch state.
 	Strand string
@@ -106,15 +105,15 @@ type Deps struct {
 	Orchs func() ([]Orch, error)
 	// Owners lists each local pair with its effective owner and each run-held entry owned elsewhere; nil reports none.
 	Owners func() ([]PairOwner, error)
-	// PullBolt brings the local Bolt up to date before a resume reads its adopt hold; nil pulls nothing.
+	// PullBolt brings the local Bolt up to date before its adopt hold is read; nil pulls nothing.
 	PullBolt func() error
-	// BoltHold reads the adopt hold the local Bolt records, which a resume judges; nil reads no hold.
-	// A resume calls it while it holds the pause record's lock, so it pulls nothing.
+	// BoltHold reads the adopt hold the local Bolt records; nil reads no hold.
+	// It must not pull, since it runs while the pause record's lock is held.
 	BoltHold func() (BoltHoldState, error)
 	// PushPair spawns the detached push of the pair slug names; nil spawns none.
 	// It returns ErrSpawnSkipped when it starts none on purpose.
 	PushPair func(slug string) error
-	// PushOwed reports whether the pair slug names holds commits origin lacks, which a lift then has pushed.
+	// PushOwed reports whether the pair slug names holds commits origin lacks.
 	// A nil PushOwed reads every pair as owed.
 	PushOwed func(slug string) (bool, error)
 	// PushPrimeRecords spawns the detached push of the prime's records; nil spawns none.
@@ -140,7 +139,7 @@ type SessionNote struct {
 }
 
 // noReedSessionNote returns the note of the pair slug whose reed session is gone, with reed's refusal err as the cause.
-// Such a pair has no running turn, so pause and status pass it over instead of failing.
+// Such a pair has no running turn, so it is no failure.
 func noReedSessionNote(slug string, err error) SessionNote {
 	return SessionNote{Slug: slug, Reason: "no reed session, so no running turn: " + err.Error()}
 }

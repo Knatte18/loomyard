@@ -11,9 +11,6 @@ import (
 	"github.com/Knatte18/loomyard/internal/testkit/tiergate"
 )
 
-// TestChangedPins pins the stencils installed when the pins are taken, then changes the board copies.
-// It asserts which pinned stencils ChangedPins reports, in name order,
-// and that a board copy that cannot be read is an error naming the stencil.
 func TestChangedPins(t *testing.T) {
 	tiergate.Require(t, 0)
 	t.Parallel()

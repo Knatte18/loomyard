@@ -1,5 +1,4 @@
-// cli.go builds the cobra command tree for the report module.
-// The convergence verb validates its flags, resolves the prime's geometry once, and hands it to the report engine.
+// cli.go builds the cobra command tree for the report module and holds the convergence verb.
 // The prime resolution every verb shares lives here too.
 
 package reportcli
@@ -33,8 +32,7 @@ const (
 	defaultFreshDays = 3
 )
 
-// Command returns the cobra command for the report module.
-// The bare `report` group holds the verbs convergence, timing, cost, raddle, replies, landed, fixers and digest.
+// Command returns the cobra command for the report module: the bare `report` group that holds its verbs.
 func Command() *cobra.Command {
 	report := &cobra.Command{
 		Use:   "report",
@@ -64,8 +62,6 @@ records repository or its origin holds, fetching the commits only origin holds.`
 }
 
 // resolvePrime resolves the cwd the context carries to the hub's prime worktree for the verb named verb.
-// The refusals for a worktree that is not drivable and for a worktree that is not the prime name `lym report <verb>`.
-// A cwd that is no worktree is refused by lymcwd.Resolve.
 func resolvePrime(ctx context.Context, verb string) (*lymcwd.Location, error) {
 	cwd, err := lymcwd.CwdFrom(ctx)
 	if err != nil {
@@ -180,7 +176,6 @@ Example:
 }
 
 // parseOptions validates the flags before anything is read.
-// Each refusal names the flag, the value given and the form accepted.
 func parseOptions(since string, freshDays int, format string, now time.Time) (reportengine.Options, error) {
 	options := reportengine.Options{FreshDays: freshDays}
 	if since == "" {

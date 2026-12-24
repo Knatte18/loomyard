@@ -3,7 +3,8 @@
 // Package tailnet reads the machine's tailnet from the `tailscale` program and decides which peers discovery may use.
 // It is the one package that reaches `tailscale`.
 //
-// Read runs `tailscale status --json` and Parse turns its output into a Status of this machine and its peers.
+// Read returns a Status of this machine and its peers from `tailscale status --json`,
+// and Parse returns one from the output of that command.
 // Installed reports whether the program is there to run.
 //
 // A machine that cannot run it can be handed the status of its host instead.

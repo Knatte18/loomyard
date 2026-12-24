@@ -1,8 +1,6 @@
-// build_engines_test.go holds one test that asserts every name shedrecipe.Names() returns:
-// it is buildable from a recipe given a sufficiently filled environment.
-// The test is not filesystem-free: the bouncer and burler-round engines create the run directory they resolve,
-// and the bouncer engine eagerly reads its configured stencil.
-// It covers every engine, including those with the most complex config shapes.
+// build_engines_test.go tests that every registered engine, those with the most complex config shapes included,
+// is buildable from a recipe given a sufficiently filled environment.
+// The test is not filesystem-free.
 
 package shedbuild
 
@@ -18,9 +16,7 @@ import (
 // engineMinimalConfig maps each engine name to the minimal Config its row needs to build.
 // An engine it omits needs no Config value, so none is given;
 // a non-empty block on an engine with no keys is an error from its constructor.
-// DiscussionWrite and PlanWrite take their Spec or table as an injected Env closure rather than recipe Config,
-// so they have no keys of their own.
-// The MultiLLM seats take the "opus" model alias, which envkit.FullEnv's Models carries.
+// The MultiLLM seats take the "opus" model alias, one of the test environment's models.
 // advisorStencilName and leadStencilName name the MultiLLM advisor's and lead's stencils;
 // the lead's includes seat-directive-chair.
 func engineMinimalConfig(advisorStencilName, leadStencilName, rubricStencilName string) map[string]map[string]any {
@@ -88,9 +84,6 @@ func engineMinimalConfig(advisorStencilName, leadStencilName, rubricStencilName 
 	}
 }
 
-// TestBuild_EveryRegisteredEngineBuilds asserts every name shedrecipe.Names() returns builds from a one-row Recipe.
-// It drives the assertion off shedrecipe.Names() rather than a local list,
-// so a newly registered engine fails this test until the fixture covers it.
 func TestBuild_EveryRegisteredEngineBuilds(t *testing.T) {
 	tiergate.Require(t, 0)
 	env := envkit.FullEnv(t)
@@ -105,9 +98,11 @@ func TestBuild_EveryRegisteredEngineBuilds(t *testing.T) {
 
 	configByEngine := engineMinimalConfig(advisorStencil, multiLLMLeadStencil, bouncerRubricStencil)
 
-	// The review engines read their segment's settings, which FullEnv wires for Plan-Review and Harden-Review.
+	// A review engine's row needs a segment with settings, and the environment holds them for Plan-Review and Harden-Review.
 	reviewSegments := map[string]string{"Bouncer": "Plan-Review", "BurlerReview": "Plan-Review", "BurlerFix": "Plan-Review", "HardenFix": "Harden-Review"}
 
+	// The names come from the registry, not a local list,
+	// so that a newly registered engine fails this test until the fixture covers it.
 	for _, name := range shedrecipe.Names() {
 		name := name
 		t.Run(name, func(t *testing.T) {

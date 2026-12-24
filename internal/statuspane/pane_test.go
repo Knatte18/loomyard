@@ -1,4 +1,5 @@
-// pane_test.go pins the pane loop's redraw, uncut drawing, binary check, back-off and resize behavior against fake size and wait seams.
+// pane_test.go pins the pane loop's redraw, uncut drawing, binary check, back-off and resize behavior
+// against fake size and wait seams.
 
 package statuspane
 
@@ -24,11 +25,12 @@ type paneStep struct {
 	resize bool
 }
 
-// rendered is the bytes one redraw of lines writes: cursor home, erase screen, erase history, then the lines.
+// rendered returns the bytes one redraw of lines writes: cursor home, erase screen, erase history, then the lines.
 func rendered(lines ...string) string {
 	return "\x1b[H\x1b[2J\x1b[3J" + strings.Join(lines, "\n")
 }
 
+// frameOf returns a Frame holding lines.
 func frameOf(lines ...string) Frame { return Frame{Lines: lines} }
 
 func TestPane_Run(t *testing.T) {

@@ -73,7 +73,7 @@ func strayLymDirsRow(stray StrayLymDirs) Row {
 // Reads that name such a path where a write target stands are falsely denied:
 // truncate with it as the value of -r or --reference, ln -s or rsync with it as the only path,
 // and a copy out of it whose destination is the value of -t.
-// A matching spelling after a separator inside a quote commandPositionPattern misreads is falsely denied.
+// A matching spelling after a separator inside a quote that the command-position match misreads is falsely denied.
 func strayLymDirsPattern(dirs []string) string {
 	var spellings []string
 	for _, dir := range dirs {

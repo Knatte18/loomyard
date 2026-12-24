@@ -10,8 +10,6 @@ import (
 	"github.com/Knatte18/loomyard/internal/testkit/tiergate"
 )
 
-// TestLastReviewRow verifies the last review row is the last row of the last segment holding a Bouncer row.
-// It reads the expanded recipe, so a tapestry run finds the one inside its Arras block.
 func TestLastReviewRow(t *testing.T) {
 	tiergate.Require(t, 0)
 	t.Parallel()

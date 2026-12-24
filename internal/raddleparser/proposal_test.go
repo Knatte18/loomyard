@@ -11,7 +11,6 @@ import (
 	"github.com/Knatte18/loomyard/internal/testkit/tiergate"
 )
 
-// TestParse covers a valid proposal and each refusal, which must name the offending key or form and a way forward.
 func TestParse(t *testing.T) {
 	tiergate.Require(t, 0)
 	t.Parallel()
@@ -58,11 +57,11 @@ func TestParse(t *testing.T) {
 	}
 }
 
-// TestParse_OptionalKeys pins the JSON form of the optional keys, which the Go-literal fixtures leave unset.
 func TestParse_OptionalKeys(t *testing.T) {
 	tiergate.Require(t, 0)
 	t.Parallel()
 
+	// The Go-literal fixtures leave the optional keys unset, so these rows pin their JSON form.
 	tests := []struct {
 		name string
 		data string
@@ -98,7 +97,6 @@ func TestParse_OptionalKeys(t *testing.T) {
 	}
 }
 
-// TestHash pins the approval hash to the hex SHA-256 of the bytes.
 func TestHash(t *testing.T) {
 	tiergate.Require(t, 0)
 	t.Parallel()

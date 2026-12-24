@@ -1,11 +1,5 @@
-// approveseam_test.go pins that the approval seam is wired as shipped, and that a mis-wiring is
-// rejected rather than silently accepted.
-// The sequence fixture cannot drive the removal of approve_seam from the shipped Plan-Bouncer row:
-// the recipe is parsed from the embedded document,
-// and a nil Env.ApprovePlan fails at requireSeam before the run starts.
-// The negative case is therefore expressed statically, by parsing hand-authored recipe YAML through shedbuild.Parse.
-// A seam wired nil fails loudly at requireSeam, which the tests below cover.
-// sequence_test.go's trailing planparser.ParsePlan assertion guards that the seam ran on a clean pass.
+// approveseam_test.go pins that the approval seam is wired as shipped, and that a mis-wiring is rejected.
+// The negative cases use hand-authored recipes, since the sequence fixture runs only the embedded one.
 // No row re-checks the approval flag after Plan-Bouncer's settle writes it.
 
 package loomrecipe
@@ -21,12 +15,6 @@ import (
 	"github.com/Knatte18/loomyard/internal/testkit/tiergate"
 )
 
-// TestShippedRecipe_SeamsWiredOnPlanBouncerOnly asserts each seam key's shipped shape in the embedded tapestry recipe:
-// approve_seam: plan and skip_seam: rework-exempt sit on the Plan-Bouncer row;
-// approve_seam: discussion sits on the Discussion-Bouncer row, and no other row carries either key.
-// require_approved is recognized by no registry entry;
-// a row carrying it fails construction rather than silently doing nothing.
-//
 //testtiming:keep pins which shipped rows carry approve_seam and skip_seam, which TestApproveSeam_FailsToBuild never reads off the shipped recipe
 func TestShippedRecipe_SeamsWiredOnPlanBouncerOnly(t *testing.T) {
 	tiergate.Require(t, 0)
@@ -69,8 +57,8 @@ func TestShippedRecipe_SeamsWiredOnPlanBouncerOnly(t *testing.T) {
 	}
 }
 
-// approveSeamFixture returns a one-row recipe YAML document: a lone Bouncer row carrying
-// approveSeam as its approve_seam config value (omitted entirely when approveSeam is empty).
+// approveSeamFixture returns a one-row recipe YAML document:
+// a lone Bouncer row carrying approveSeam as its approve_seam config value (omitted when approveSeam is empty).
 func approveSeamFixture(approveSeam string) string {
 	approveSeamLine := ""
 	if approveSeam != "" {
@@ -91,10 +79,6 @@ func approveSeamFixture(approveSeam string) string {
 		approveSeamLine
 }
 
-// TestApproveSeam_FailsToBuild asserts Build fails for a one-row recipe that names approve_seam in two cases:
-// a nil Env.ApprovePlan under approve_seam: plan: requireSeam guards that key as commit_seam guards its seams;
-// so such a document never builds a Bouncer whose Approve closure is nil;
-// or a value bouncerEntry does not recognize, since approve_seam accepts only "plan" and "discussion".
 func TestApproveSeam_FailsToBuild(t *testing.T) {
 	tiergate.Require(t, 0)
 	t.Parallel()
@@ -103,7 +87,9 @@ func TestApproveSeam_FailsToBuild(t *testing.T) {
 		approveSeam string
 		nilClosure  bool
 	}{
+		// A document like this must never build a Bouncer whose Approve closure is nil.
 		{"nil Env.ApprovePlan", "plan", true},
+		// approve_seam accepts only "plan" and "discussion".
 		{"unrecognized value", "weaver", false},
 	}
 	for _, tt := range tests {
@@ -146,8 +132,6 @@ func discussionApproveSeamFault(parsed shedbuild.Recipe) string {
 	return ""
 }
 
-// TestDiscussionApprovalRowsCarryApproveSeam checks the rule with discussionApproveSeamFault.
-// It runs the check on every embedded loom recipe and on two fixtures that break the rule.
 func TestDiscussionApprovalRowsCarryApproveSeam(t *testing.T) {
 	tiergate.Require(t, 0)
 	t.Parallel()

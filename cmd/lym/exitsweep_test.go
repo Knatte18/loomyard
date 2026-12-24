@@ -49,6 +49,7 @@ func seedAgedDeadTrace(t *testing.T, dir string) string {
 	return path
 }
 
+// writeLoggerYAML writes content as the logger config file under anchor.
 func writeLoggerYAML(t *testing.T, anchor, content string) {
 	t.Helper()
 	path := loggerconfig.ConfigPath(anchor)
@@ -60,6 +61,7 @@ func writeLoggerYAML(t *testing.T, anchor, content string) {
 	}
 }
 
+// dirEntryCount returns the number of entries in dir.
 func dirEntryCount(t *testing.T, dir string) int {
 	t.Helper()
 	entries, err := os.ReadDir(dir)
@@ -71,9 +73,6 @@ func dirEntryCount(t *testing.T, dir string) int {
 
 const invalidLoggerYAML = "trace_retention_count: 0\ntrace_retention_days: 14\n"
 
-// TestNotifyExitAndSweep asserts the sweep runs only for a process whose sink armed:
-// a non-zero exit arms it; a zero exit arms it only after an Info record;
-// a quiet zero exit leaves aged traces alone.
 func TestNotifyExitAndSweep(t *testing.T) {
 	tiergate.Require(t, 0)
 	tests := []struct {
@@ -119,9 +118,6 @@ func TestNotifyExitAndSweep(t *testing.T) {
 	}
 }
 
-// TestExitSweepBounds asserts the retention bounds the sweep uses and the Warn count an unusable logger.yaml gives.
-// A redirected sink ignores the config, a valid config wins, and an invalid one warns once and defaults.
-// An anchor without _lym defaults silently.
 func TestExitSweepBounds(t *testing.T) {
 	tiergate.Require(t, 0)
 	defaults := logger.DefaultRetentionBounds()

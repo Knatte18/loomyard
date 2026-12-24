@@ -1,5 +1,6 @@
 // release_test.go covers what the listener records of a farm's releases and the offers that never reach a probe.
-// The farm end is in the test, and the release records are lymrelease's own, in temporary directories.
+// The farm end is in the test,
+// and the release records are real ones, in temporary directories.
 
 package farmlisten_test
 
@@ -29,6 +30,7 @@ type receiver struct {
 	signer  ed25519.PrivateKey
 }
 
+// newReceiver returns a receiver of a production build, with its files in temporary directories.
 func newReceiver(t *testing.T) receiver {
 	t.Helper()
 	state, bin, temp := t.TempDir(), t.TempDir(), t.TempDir()
@@ -52,6 +54,7 @@ func newReceiver(t *testing.T) receiver {
 	return r
 }
 
+// send sends frame over conn.
 func send(t *testing.T, conn *farmwire.Conn, frame farmwire.Frame) {
 	t.Helper()
 	if err := conn.Send(frame); err != nil {
@@ -60,7 +63,7 @@ func send(t *testing.T, conn *farmwire.Conn, frame farmwire.Frame) {
 }
 
 // offerUntilFetched sends offer over conn until the listener asks for a release, and returns that release's serial.
-// An offer whose fetch is abandoned is not taken again, so one send may draw no fetch.
+// One send may draw no fetch.
 func offerUntilFetched(t *testing.T, conn *farmwire.Conn, offer farmwire.Frame, fetches <-chan uint64) uint64 {
 	t.Helper()
 	deadline := time.After(time.Minute)
@@ -76,7 +79,7 @@ func offerUntilFetched(t *testing.T, conn *farmwire.Conn, offer farmwire.Frame, 
 	}
 }
 
-// releaseDownNaming reports whether the held farm's release down cause names cause.
+// releaseDownNaming returns a condition that holds when a state has one farm, whose release down cause names cause.
 func releaseDownNaming(cause string) func(farmlisten.State) bool {
 	return func(s farmlisten.State) bool {
 		return len(s.Farms) == 1 && strings.Contains(s.Farms[0].ReleaseDown, cause)
@@ -194,7 +197,8 @@ func TestAReleaseOfferShortOfTheProbeInstallsNothing(t *testing.T) {
 		outcomeOf(t, fetches)
 		send(t, conn, frameOf(farmwire.FrameReleaseChunk, 0, farmwire.ReleaseChunk{Part: farmwire.ReleasePartLym, Data: []byte("new ")}))
 
-		// The connection stays open, so only the bound ends the stalled fetch, and no offer is taken before that.
+		// The connection stays open, so only the bound ends the stalled fetch,
+		// and no offer is taken before that.
 		offerUntilFetched(t, conn, offer, fetches)
 		listener.Disconnect(t, conn)
 		conn, fetches = listener.Connect(t, farmwire.Hello{})

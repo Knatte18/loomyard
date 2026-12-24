@@ -15,7 +15,7 @@ import (
 	"github.com/Knatte18/loomyard/internal/hubevents"
 )
 
-// decisionBy is the label the decision verb records an answerer's decision under, which it takes from the relay alone.
+// decisionBy is the label an answerer's decision is recorded under.
 const decisionBy = agentname.RoleAnswerer
 
 // decisionWhy is the why of the hub event that lists a recorded decision in the orch's batched report.
@@ -23,11 +23,10 @@ const decisionWhy = "the run's records settle the call, so lym recorded it and t
 
 // recordDecision has lym record the decision verdict settles on entry's run, then answers the asker with it at now.
 // The relay records it with `lym loom decision add --by answerer` under its own name, so the answerer only reads.
-// The entry keeps that the decision is recorded before the answer goes out,
-// so a settle retried after a failed reply records it no second time.
+// An entry whose decision is recorded records it no second time, as on a retry after a failed reply.
 // The decision is listed in the orch's batched report and wakes no orch.
-// A call that fails or is refused hands the question on to the orch with the decision and the cause.
-// A call that ended without an answer may have recorded the decision, and the orch is told to expect that.
+// A decision lym does not record sends the question on to the orch with the decision and the cause.
+// After a call that ended without an answer, the orch is told that the record may already hold the decision.
 func (m *Relay) recordDecision(ctx context.Context, now time.Time, entry answererEntry, verdict answererVerdict) error {
 	if !entry.Recorded {
 		if unanswered, err := m.addDecision(ctx, entry.Run, verdict); err != nil {
@@ -69,7 +68,7 @@ func (m *Relay) addDecision(ctx context.Context, run string, verdict answererVer
 	return false, nil
 }
 
-// decisionAnswer is the answer the asker gets once lym recorded verdict's decision.
+// decisionAnswer returns the answer the asker gets once lym recorded verdict's decision.
 func decisionAnswer(verdict answererVerdict) string {
 	return fmt.Sprintf("lym recorded this decision in your run's decision record, as the entry by %s titled %q: %s\nIt rests on: %s",
 		decisionBy, strings.TrimSpace(verdict.Title), strings.TrimSpace(verdict.Decision), strings.TrimSpace(verdict.RestsOn))

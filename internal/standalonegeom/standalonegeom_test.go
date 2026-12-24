@@ -1,11 +1,6 @@
-// standalonegeom_test.go pins every field of both told-mode geometry builders.
-// They take a fixed target directory and literal stateDir and hash8 values.
-// Nothing here calls standalonestate.Derive or reads an environment variable;
-// the tests therefore need no t.Setenv and run t.Parallel().
-// Every target below is a fictional absolute path that does not exist,
-// so the one filesystem read in ReedGeometry (standalonestate.Normalize) resolves each of them to itself.
-// The cases stay deterministic with no fixture.
-// The symlink behaviour is pinned in reedgeom_symlink_test.go, which needs a real filesystem.
+// standalonegeom_test.go pins every field of the told-mode geometry builders.
+// Every target is a fictional absolute path that does not exist, so it resolves to itself and needs no fixture;
+// the symlink behaviour is pinned in reedgeom_symlink_test.go, which needs a real filesystem.
 
 package standalonegeom
 
@@ -47,15 +42,11 @@ func TestBurlerGeometry(t *testing.T) {
 	if want := SpecsDir(stateDir); got.SpecsDir != want {
 		t.Errorf("BurlerGeometry().SpecsDir = %q; want %q", got.SpecsDir, want)
 	}
-	// WorktreeRoot and AnchorPath are asserted to differ in the same case, since the fixture target is not under stateDir.
 	if got.WorktreeRoot == got.AnchorPath {
 		t.Errorf("BurlerGeometry().WorktreeRoot = %q; want != AnchorPath %q", got.WorktreeRoot, got.AnchorPath)
 	}
 }
 
-// TestStandaloneDirs pins each told-stateDir directory builder to its own subdirectory of stateDir.
-// No two of them converge: StencilsDir and SpecsDir are separate directories under the durable lym directory.
-// LogsDir is a third one, under the ephemeral directory.
 func TestStandaloneDirs(t *testing.T) {
 	tiergate.Require(t, 0)
 	t.Parallel()
@@ -130,7 +121,6 @@ func TestReedGeometry(t *testing.T) {
 	if got.PaneCwd != target {
 		t.Errorf("ReedGeometry().PaneCwd = %q; want %q (target)", got.PaneCwd, target)
 	}
-	// PaneCwd and AnchorPath are asserted to differ in the same case, since the fixture target is not under stateDir.
 	if got.PaneCwd == got.AnchorPath {
 		t.Errorf("ReedGeometry().PaneCwd = %q; want != AnchorPath %q", got.PaneCwd, got.AnchorPath)
 	}
@@ -150,15 +140,12 @@ func TestReedGeometry(t *testing.T) {
 	}
 }
 
-// TestReedGeometry_SessionNameSanitizesTheReadableHalf pins that the readable half of SessionName is tmux-safe.
-// reedengine's validateToldTmuxIdentity refuses '.', ':', '\', control characters and invalid UTF-8,
-// so a repository named "my.repo" needs its readable half sanitized.
-// The hash8 suffix is never sanitized, since it carries the identity.
 func TestReedGeometry_SessionNameSanitizesTheReadableHalf(t *testing.T) {
 	tiergate.Require(t, 0)
 	t.Parallel()
 
 	stateDir := filepath.Join(string(filepath.Separator), "var", "lib", "lym-state", "abcd1234")
+	// The hash8 suffix is never sanitized, since it carries the identity.
 	hash8 := "abcd1234"
 
 	cases := []struct {

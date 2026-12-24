@@ -45,9 +45,8 @@ type stepCost struct {
 }
 
 // measureGitWorkload runs rounds rounds of the workload in tempDir.
-// It adds each step's median wall, user and system time under git/<step>/.
-// A further round under git's event trace counts the git processes each step starts;
-// it is kept out of the timed rounds, since the trace writes a file from every process.
+// It adds each step's median wall, user and system time, and the git processes it starts, under git/<step>/.
+// The processes are counted outside the timed rounds, since git's event trace writes a file from every process.
 func measureGitWorkload(ctx context.Context, tempDir string, rounds int, measurements *collector) error {
 	configPath := filepath.Join(tempDir, "gitconfig")
 	if err := os.WriteFile(configPath, []byte(probeGitConfig), 0o644); err != nil {
@@ -147,6 +146,7 @@ func environWithoutGitVariables() []string {
 	return slices.DeleteFunc(os.Environ(), func(entry string) bool { return strings.HasPrefix(entry, "GIT_") })
 }
 
+// runGit runs git with args in dir, with env as its environment, and returns the run's cost.
 func runGit(ctx context.Context, dir string, env, args []string) (stepCost, error) {
 	cmd := exec.CommandContext(ctx, gitBinary, args...)
 	cmd.Dir = dir

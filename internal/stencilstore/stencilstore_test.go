@@ -1,5 +1,4 @@
 // stencilstore_test.go covers BodyHash (and so NormalizeLF), ParseStamp, ApplyStamp, and Classify, all in memory.
-// It needs no t.TempDir(), since none of these touch disk.
 
 package stencilstore
 
@@ -212,8 +211,6 @@ func TestRelPath(t *testing.T) {
 	}
 }
 
-// TestApplyWriter_RoundTripsThroughParseWriter covers setting, rewriting and removing the writer keys in a stamp line.
-// It runs on a one-line and a multi-line banner, and the body never changes.
 func TestApplyWriter_RoundTripsThroughParseWriter(t *testing.T) {
 	tiergate.Require(t, 0)
 	t.Parallel()
@@ -266,7 +263,8 @@ func TestApplyWriter_RoundTripsThroughParseWriter(t *testing.T) {
 }
 
 // fakeHash returns a syntactically valid stamp value: 64 lowercase hex characters built from one repeated byte.
-// Tests need not compute a real sha256 sum to exercise ApplyStamp and ParseStamp.
+// b must be a lowercase hex digit.
+// The value is not a real sha256 sum.
 func fakeHash(b byte) string {
 	hash := make([]byte, 64)
 	for i := range hash {

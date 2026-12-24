@@ -1,11 +1,6 @@
-// main.go implements the sandbox tool entry point, flag parsing, and subcommand dispatch.
-// The build subcommand is the default: it clones the Hub, and with -reset it removes an existing Hub first.
-// Each suite subcommand runs one embedded agent suite against the shared Hub.
-// Every suite uses the same Hub, and none has a hub or clone step of its own.
-// The fetch subcommand collects the agent-written report into .scratch.
-// Only -parent and -loomyard are top-level flags, parsed before the subcommand.
-// -reset is a build flag, and each suite subcommand parses its own -claude and -prompt flags.
-// Those flags follow the subcommand token.
+// main.go implements the sandbox tool's subcommands: build (the default), one per agent suite, and fetch into .scratch.
+// Every suite runs against the one Hub that build clones, with no hub or clone step of its own.
+// Only the -parent and -loomyard flags go before the subcommand token, and every other flag after it.
 
 package main
 
@@ -38,7 +33,6 @@ var cloneRun = func(parentDir, lymPath string) error {
 			return err
 		}
 		// Startup error (resolved binary vanished, permission denied, etc.).
-		// Add context that points at deploy-dev as an alternative to the resolved path.
 		return fmt.Errorf("failed to start resolved lym binary %s (deploy it, or run deploy-dev): %w", lymPath, err)
 	}
 	return nil
@@ -48,7 +42,6 @@ var cloneRun = func(parentDir, lymPath string) error {
 var removeAll = os.RemoveAll
 
 // decideClone clones the Hub at hubPath when none exists or reset is set; with reset, it removes the existing Hub first.
-// It returns an error if the removal or the clone fails.
 func decideClone(hubPath string, reset bool) error {
 	_, err := os.Stat(hubPath)
 	if err == nil {
@@ -61,7 +54,6 @@ func decideClone(hubPath string, reset bool) error {
 			return fmt.Errorf("remove hub: %w", err)
 		}
 	} else if !os.IsNotExist(err) {
-		// Some other error (permission denied, etc.)
 		return fmt.Errorf("stat hub path: %w", err)
 	}
 
@@ -74,7 +66,7 @@ func decideClone(hubPath string, reset bool) error {
 	return cloneRun(parentDir, lymPath)
 }
 
-// run is the testable entry point: it parses argv, resolves -parent, and dispatches to the subcommand.
+// run is the testable entry point: it runs the subcommand argv selects.
 // It returns 0 on success and 1 on error.
 func run(argv []string) int {
 	fs := flag.NewFlagSet("sandbox", flag.ContinueOnError)
@@ -259,7 +251,7 @@ func run(argv []string) int {
 	return 0
 }
 
-// main delegates to run so the dispatch logic can be tested.
+// main runs the sandbox tool on the command-line arguments and exits with its exit code.
 func main() {
 	os.Exit(run(os.Args[1:]))
 }

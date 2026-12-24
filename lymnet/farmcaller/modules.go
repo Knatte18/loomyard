@@ -18,7 +18,7 @@ const goModName = "go.mod"
 
 // nestedModules returns the directories inside moduleDir that its go.mod replaces a module with and that hold a go.mod.
 // They are sorted slash paths relative to moduleDir.
-// A moduleDir with no go.mod has none; a go.mod that cannot be read or parsed is an error.
+// A moduleDir with no go.mod has none.
 func nestedModules(moduleDir string) ([]string, error) {
 	goModPath := filepath.Join(moduleDir, goModName)
 	data, err := os.ReadFile(goModPath)

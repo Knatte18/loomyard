@@ -32,7 +32,6 @@ type Receiver struct {
 // That is the orch the agents of location reach as their parent,
 // or the run relay of the run's dobby while the relay tends the run's posts.
 // The run is the task slug of strand, and the worktree's name when strand is empty.
-// A worktree whose orch state records no strand is refused with the way forward.
 func ParentOf(location *lymcwd.Location, strand string, live func(worktree *lymcwd.Location) (bool, error), now time.Time) (Receiver, error) {
 	name, recorded, err := Asker(location, live)
 	if err != nil {
@@ -57,7 +56,7 @@ func ParentOf(location *lymcwd.Location, strand string, live func(worktree *lymc
 // the parent worktree's dobby is live;
 // and the relay's tick record is fresh at now.
 // Otherwise it answers orch unchanged.
-// A failed read of a precondition answers orch, logged at Debug, so a broken relay never blocks a post.
+// A failed read of a precondition answers orch and is only logged, so a broken relay never blocks a post.
 // It changes the receiver only, never the sender or any check of the caller.
 func RunPostReceiver(location *lymcwd.Location, run string, orch Receiver, now time.Time) Receiver {
 	if !orch.Recorded || run == "" {

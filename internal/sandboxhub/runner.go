@@ -26,7 +26,7 @@ import (
 // OutputCap is the most bytes of standard output, and of standard error, an answer carries before its cut mark.
 const OutputCap = 8 << 20
 
-// childStopGrace is how long a child asked to end, by the end of Run's context, has before it is killed.
+// childStopGrace is how long a child asked to end, by the end of its context, has before it is killed.
 // A board or config write it is in the middle of then finishes under its own lock.
 const childStopGrace = 10 * time.Second
 
@@ -80,11 +80,10 @@ func keepsEnvName(kept, name string) bool {
 }
 
 // Run answers admission for caller, the placed strand name.
-// It reads the records row in process, and runs any other row as a lym child, waiting for its end.
+// Every row but the records row runs as a lym child.
 // When ctx ends first, the child is sent SIGTERM, killed after a grace period, and waited on,
 // and the answer is an error that names that end, whatever status the child left.
-// Otherwise a child's non-zero exit is its answer's status, not an error,
-// and an error is a refusal of the records row or a child that could not start.
+// Otherwise a child's non-zero exit is its answer's status, not an error.
 func Run(ctx context.Context, caller string, admission Admission) (Result, error) {
 	stdout, stderr := &cappedBuffer{}, &cappedBuffer{}
 	if admission.Row.Place == PlaceInProcess {
@@ -122,8 +121,6 @@ func Run(ctx context.Context, caller string, admission Admission) (Result, error
 
 // childStatus reads the exit status of the admitted row's child from how its run ended.
 // started says whether the child's process ran, ctxErr is the error of its context and runErr is what the run returned.
-// A child that ran while its context ended gives an error whatever it left,
-// and a write row's error says to read before a retry, since the write may have landed.
 func childStatus(admission Admission, started bool, ctxErr, runErr error) (int, error) {
 	// A run answers the context's error for a child that exited 0 after it was signalled,
 	// so the context is read before runErr.

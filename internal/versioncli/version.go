@@ -1,8 +1,6 @@
 // Package versioncli builds `lym version`.
 // The verb prints the running lym's build and the release serial this machine holds.
-// A check of two paired machines reads it to tell which lym each one runs.
-// The serial is the one the manifest in the machine's release directory names.
-// A machine that holds no release says so in a note, and a manifest that does not read is named beside the build.
+// A machine that holds no release says so in a note.
 package versioncli
 
 import (
@@ -21,11 +19,11 @@ import (
 // versionEnvelopeKey is the envelope key the verb carries its result under.
 const versionEnvelopeKey = "version"
 
-// deps holds the seams the verb reads through, so a test hands in a build and a release directory of its own.
+// deps holds the seams the verb reads through.
 type deps struct {
 	// build returns the running binary's VCS identity.
 	build func() buildvcs.Identity
-	// channel returns the build channel the deploy tool stamped, empty for an unstamped build.
+	// channel returns the build channel stamped at deploy, empty for an unstamped build.
 	channel func() string
 	// releaseDir returns the directory that holds this machine's release.
 	releaseDir func() (string, error)
@@ -72,8 +70,7 @@ Example:
 }
 
 // runVersion prints the build and the release serial this machine holds, and returns the exit code.
-// A release directory that does not resolve, or a manifest that does not read, is named in release_error.
-// Neither fails the verb.
+// A failure to get the release serial is named in release_error and does not fail the verb.
 func runVersion(out io.Writer, d deps) int {
 	id := d.build()
 	result := map[string]any{"build": id.Label(), "vcs_revision": id.Revision, "vcs_modified": id.Modified}

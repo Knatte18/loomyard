@@ -19,7 +19,8 @@ func TestRemoveReady(t *testing.T) {
 
 	tests := []struct {
 		name string
-		// written is the slug of the record written first; empty writes none.
+		// written is the slug of the record written first;
+		// empty writes none.
 		written      string
 		want         bool
 		wantStanding bool
@@ -66,7 +67,8 @@ func TestReadyFor(t *testing.T) {
 
 	tests := []struct {
 		name string
-		// written is the slug of the record written first; empty writes none.
+		// written is the slug of the record written first;
+		// empty writes none.
 		written string
 		want    bool
 	}{

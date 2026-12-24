@@ -20,11 +20,11 @@ var languageNeutralExtensions = []string{"md", "ya?ml", "toml", "sh", "ps1"}
 var sourceFilePattern = sourceFilePatternOf(langtable.Shipped())
 
 // sourceFilePatternOf returns the source file pattern over the shell guard extensions of every row of languages.
-// The table admits only extensions of lowercase letters and digits, so each joins the pattern as it is written.
 func sourceFilePatternOf(languages langtable.Table) string {
 	var alternatives []string
 	for _, row := range languages.Rows() {
 		for _, extension := range row.Files.ShellGuardExtensions {
+			// An extension holds only lowercase letters and digits after its dot, so it needs no escaping.
 			alternatives = append(alternatives, strings.TrimPrefix(extension, "."))
 		}
 	}

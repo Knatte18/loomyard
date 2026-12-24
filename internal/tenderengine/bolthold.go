@@ -183,7 +183,7 @@ func readBoltHold(deps Deps) (BoltHoldState, error) {
 	return deps.BoltHold()
 }
 
-// boltHoldRefusal is the refusal of a resume of slug while the hold stands.
+// boltHoldRefusal returns the refusal of a resume of slug while the hold stands.
 // The slug's only covering entry is a bolt-hold entry.
 func boltHoldRefusal(slug, machine string) error {
 	if machine == "" {

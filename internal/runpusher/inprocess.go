@@ -130,7 +130,8 @@ func endHostedHolder(t Target, since time.Time) (ended bool, stacks string, err 
 }
 
 // keepProcessStacks writes the stacks of every goroutine of this process to the stalled-stderr file of t.
-// It returns that file's path, and empty after a failed write, which it logs, since the takeover goes on either way.
+// It returns that file's path.
+// A failed write is only logged, and returns empty.
 func keepProcessStacks(t Target) string {
 	stacks := make([]byte, 1<<20)
 	written := runtime.Stack(stacks, true)

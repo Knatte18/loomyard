@@ -1,5 +1,5 @@
 // provision.go brings the farm to what a caller's runs need: the caller's toolchain.
-// It checks the OS packages the caller and its language need, which the farm machine's setup installs.
+// It checks the OS packages the caller and its language need, which the server does not install.
 // It holds the provisioning rule, the toolchain directories and the dpkg status reader.
 
 package farmserve
@@ -59,8 +59,7 @@ func provisionPackages(request farmwire.Provision) []string {
 // toolchainStream is the stream of one toolchain distribution the caller sends, and where it is spooled.
 type toolchainStream struct {
 	toolchain farmwire.Toolchain
-	// spool is the stream's spool.
-	spool *spool
+	spool     *spool
 	// staging is the directory the stream is spooled and unpacked in.
 	staging string
 }
@@ -107,7 +106,8 @@ func readInstalledPackages(path string) (map[string]bool, error) {
 	}
 	installed := map[string]bool{}
 	name, status := "", ""
-	// A stanza ends at a blank line; its Status field's last word is the package's state.
+	// A stanza ends at a blank line;
+	// its Status field's last word is the package's state.
 	flush := func() {
 		if fields := strings.Fields(status); name != "" && len(fields) == 3 && fields[2] == "installed" {
 			installed[name] = true
@@ -144,7 +144,7 @@ type machine struct {
 	// floors are the oldest git and tmux the farm takes runs on.
 	floors ToolFloors
 
-	// mu guards the tool lines, which are read once and again whenever a provision finds a package lacking.
+	// mu guards the tool lines.
 	mu        sync.Mutex
 	toolsRead bool
 	git, tmux string
@@ -180,7 +180,7 @@ func (m *machine) enterProvision(ctx context.Context) bool {
 	}
 }
 
-// leaveProvision ends the count of a provision that enterProvision counted.
+// leaveProvision ends the count of a provision that was counted as in progress.
 func (m *machine) leaveProvision() {
 	m.provisionsMu.Lock()
 	defer m.provisionsMu.Unlock()
@@ -259,7 +259,7 @@ func readToolLines() (git, tmux string) {
 	return readGitLine(), readTmuxLine()
 }
 
-// forgetToolLines makes the next state read the tool lines again, as after an upgrade on the farm machine.
+// forgetToolLines makes the tool lines be read again when next needed, as after an upgrade on the farm machine.
 func (m *machine) forgetToolLines() {
 	m.mu.Lock()
 	defer m.mu.Unlock()
@@ -292,9 +292,9 @@ func readTmuxLine() string {
 // Each stream's staging directory is removed before it returns.
 // It returns why the farm takes no run of the caller, with the way forward, when a step fails, and "" otherwise.
 // It starts nothing while an update is put in place, and that update waits for it to end.
-// A provision that arrives during an update waits for it, and fails once ctx ends first.
-// The server installs no package, since that needs root: the farm machine's peer setup script installs them.
-// It serves without the packages the machine lacks, but a git or tmux below lym's floor fails there.
+// A provision that arrives during an update waits for it until ctx ends.
+// The server installs no package, since that needs root.
+// The farm takes runs on a machine that lacks packages, but not on one whose git or tmux is below lym's floor.
 func (m *machine) provision(ctx context.Context, request farmwire.Provision, streams []toolchainStream) string {
 	if !m.enterProvision(ctx) {
 		discardToolchainStreams(streams)
@@ -351,11 +351,9 @@ func (m *machine) toolBelowFloor() string {
 
 // holdToolchainParent creates the toolchain parent and marks this server live on it.
 // It returns the release of the mark.
-// Every live server holds the parent's live lock shared.
-// A start that first takes that lock exclusive knows no other live server shares the parent.
-// Only such a start removes the staging directories an earlier server left.
+// Only a start with no other live server on the parent removes the staging directories an earlier server left.
 // A start beside a live server leaves them, since one may hold a distribution that server is still unpacking.
-// A step that fails is warned about, and the start goes on without the removal or the mark.
+// A failure is only logged.
 func holdToolchainParent(parent string) func() {
 	if err := os.MkdirAll(parent, 0o755); err != nil {
 		netlog.Warn("farmserve: the toolchain parent is not ready", "dir", parent, "err", err)
@@ -405,7 +403,6 @@ func removeToolchainStaging(parent string) {
 
 // openToolchainStream makes a staging directory in the toolchain directory of toolchain's language,
 // and the spool there that the distribution's stream fills.
-// It refuses a language the farm does not run and a version that is no release of it.
 func (m *machine) openToolchainStream(toolchain farmwire.Toolchain) (string, *spool, error) {
 	lang, ok := languageOf(toolchain.Language)
 	if !ok {
@@ -427,7 +424,6 @@ func (m *machine) openToolchainStream(toolchain farmwire.Toolchain) (string, *sp
 
 // storeToolchain unpacks stream, which is the tar stream of a toolchain distribution.
 // It keeps the distribution as its version's directory in its language's toolchain directory.
-// It refuses a distribution that holds no toolchain program where its language has it.
 // Every user may read the kept distribution and run its programs, whatever the server's umask.
 // A version the directory already holds with its program keeps the distribution it holds, opened the same way;
 // a kept copy that cannot be opened is replaced by the sent one, as is a version directory without a program.
@@ -483,8 +479,7 @@ func (m *machine) storeToolchain(toolchain farmwire.Toolchain, stream io.ReadClo
 
 // openToEveryUser gives every directory at or below dir mode 0755.
 // A file there gets mode 0755 when its owner may execute it, and mode 0644 otherwise.
-// The modes an unpack creates lose what the server's umask masks,
-// so a kept distribution gets the same modes whatever umask the server started under.
+// These modes are the same whatever the process's umask.
 // A symlink is left alone, so no file outside dir changes.
 func openToEveryUser(dir string) error {
 	return filepath.WalkDir(dir, func(path string, entry fs.DirEntry, err error) error {

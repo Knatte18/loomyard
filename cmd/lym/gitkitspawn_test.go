@@ -1,10 +1,10 @@
 // gitkitspawn_test.go holds the one definition of a gitkit spawn.
-// The Test Tier Purity and Hermetic Git Test Environment scans share it.
 // Every exported gitkit identifier except the hermetic-environment helper spawns git,
 // so a reference to one marks a file as spawning.
 // A file-name mention such as gitkit.go does not.
-// This file names no export besides the helper's own, so it never trips either scan,
-// and it carries no build tag, so every tier's guards compile it.
+// Name no export here besides the helper's own,
+// so that this file never trips the Test Tier Purity or Hermetic Git Test Environment scan.
+// Add no build tag: every tier's guards must compile this file.
 
 package main
 

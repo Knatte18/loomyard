@@ -20,6 +20,7 @@ import (
 	"github.com/Knatte18/lymnet/lymrelease"
 )
 
+// main deploys to production, or with -dev builds the working tree's lym into the derived .dev-bin directory.
 func main() {
 	dev := flag.Bool("dev", false, "build the working tree as-is into the derived .dev-bin directory instead of deploying to production")
 	flag.Parse()
@@ -30,6 +31,7 @@ func main() {
 	}
 }
 
+// run deploys the repository's checkout to production, or with dev set builds it as-is into the .dev-bin directory.
 func run(dev bool) error {
 	root, err := devbin.RepoRoot()
 	if err != nil {
@@ -172,7 +174,7 @@ const (
 )
 
 // lymProgram returns the lym build a deploy installs, the same for a production and a dev deploy.
-// Either build also serves as the gate farm's server, which runs it on a machine whose C library may differ.
+// Either build is also for a gate farm's server, on a machine whose C library may differ.
 func lymProgram() buildProgram {
 	// lym links quarry's tree-sitter grammars through cgo, so cgo is pinned on:
 	// an environment that has disabled it must fail at the compiler, not produce a binary silently missing that linkage.
@@ -199,12 +201,13 @@ func buildCommand(root, out, ldflags string, program buildProgram) *exec.Cmd {
 	return build
 }
 
-// installBinary has build write the binary to a temporary file beside dest and renames it over dest,
-// so a process starting or running the old binary never finds dest open for writing, which exec refuses with ETXTBSY.
-// The rename stays on dest's filesystem, where it replaces the directory entry at once,
-// and a running process keeps the old file.
-// A failed build or rename removes the temporary file and leaves dest as it was.
+// installBinary has build write a binary to the path out and installs that binary as dest.
+// A process running the old binary keeps the old file.
+// A failure leaves dest as it was.
 func installBinary(dest string, build func(out string) error) error {
+	// A process starting or running the old binary must never find dest open for writing,
+	// which exec refuses with ETXTBSY.
+	// The rename stays on dest's filesystem, where it replaces the directory entry at once.
 	tmp := filepath.Join(filepath.Dir(dest), "."+filepath.Base(dest)+".deploy-"+strconv.Itoa(os.Getpid()))
 	if err := build(tmp); err != nil {
 		_ = os.Remove(tmp)
@@ -217,6 +220,7 @@ func installBinary(dest string, build func(out string) error) error {
 	return nil
 }
 
+// binaryName returns lym's file name on this operating system.
 func binaryName() string {
 	if runtime.GOOS == "windows" {
 		return "lym.exe"
@@ -240,7 +244,7 @@ const workBranch = "main"
 // it tells a copy of lym on PATH from a foreign program of the same name.
 const lymMainPackage = "github.com/Knatte18/loomyard/cmd/lym"
 
-// pushedGate fetches origin, refuses a HEAD that is not on origin's workBranch, and returns the HEAD it checked;
+// pushedGate fetches origin, refuses a HEAD that is not on origin's work branch, and returns the HEAD it checked;
 // production only ever runs pushed work.
 func pushedGate(root string) (string, error) {
 	if _, err := gitOut(root, "fetch", "--quiet", "origin"); err != nil {
@@ -278,12 +282,13 @@ func goBinDir() (string, error) {
 	return filepath.Join(filepath.SplitList(gp)[0], "bin"), nil
 }
 
+// goEnv returns the Go toolchain's setting called name, or an empty string when there is none.
 func goEnv(name string) string {
 	out, _ := exec.Command("go", "env", name).Output()
 	return strings.TrimSpace(string(out))
 }
 
-// marketplace is the subset of .claude-plugin/marketplace.json the plugin sync reads.
+// marketplace is a subset of .claude-plugin/marketplace.json: its name and its plugins.
 type marketplace struct {
 	Name    string              `json:"name"`
 	Plugins []marketplacePlugin `json:"plugins"`
@@ -305,6 +310,7 @@ func readMarketplace(root string) (marketplace, error) {
 	return parseMarketplace(data)
 }
 
+// parseMarketplace returns the marketplace in data, the content of a marketplace.json that has a name.
 func parseMarketplace(data []byte) (marketplace, error) {
 	var m marketplace
 	if err := json.Unmarshal(data, &m); err != nil {
@@ -318,8 +324,7 @@ func parseMarketplace(data []byte) (marketplace, error) {
 
 // syncPlugins mirrors each installed plugin's git-tracked files at root into its Claude Code cache directory:
 // <home>/.claude/plugins/cache/<marketplace>/<plugin>/<version>.
-// `/plugin update` is version-gated and skips an unchanged version,
-// so this mirrors regardless of version.
+// It mirrors regardless of version.
 // A plugin not yet installed is skipped with the install command to run.
 func syncPlugins(root, home string) error {
 	m, err := readMarketplace(root)
@@ -327,6 +332,7 @@ func syncPlugins(root, home string) error {
 		return err
 	}
 
+	// `/plugin update` is version-gated and skips an unchanged version, so no version is skipped here.
 	for _, p := range m.Plugins {
 		target := lymrelease.PluginCacheDir(home, lymrelease.PluginRef{Marketplace: m.Name, Name: p.Name, Version: p.Version})
 		if !dirExists(target) {
@@ -348,9 +354,8 @@ func syncPlugins(root, home string) error {
 }
 
 // otherLymBinaries returns the files called name on PATH whose Go build info names mainPackage, in PATH order.
-// It leaves out destDir and the production binary itself.
+// It leaves out destDir.
 // A copy that shadows or is shadowed by the production binary is a stale install waiting to be run by mistake.
-// A foreign program of the same name is skipped.
 // A file reached through a linked directory is reported once, under the first PATH entry that reaches it.
 // The production binary is never reported, even when a linked directory reaches it.
 func otherLymBinaries(pathDirs []string, destDir, name, mainPackage string) []string {
@@ -383,6 +388,7 @@ func otherLymBinaries(pathDirs []string, destDir, name, mainPackage string) []st
 	return found
 }
 
+// dirExists reports whether p is a directory.
 func dirExists(p string) bool {
 	info, err := os.Stat(p)
 	return err == nil && info.IsDir()
@@ -400,6 +406,7 @@ func gitTag(root string) string {
 	return sha
 }
 
+// gitOut runs git with args in root and returns its standard output with surrounding white space trimmed.
 func gitOut(root string, args ...string) (string, error) {
 	cmd := exec.Command("git", args...)
 	cmd.Dir = root

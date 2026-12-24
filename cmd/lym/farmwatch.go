@@ -1,6 +1,5 @@
 // farmwatch.go runs `lym farm watch`, the terminal view of this machine's farm:
 // whether it runs, which peers are connected and what it runs for them.
-// While the farm does not run the view also names the setup step this machine lacks.
 
 package main
 
@@ -20,7 +19,7 @@ import (
 	"github.com/Knatte18/lymnet/peerservice"
 )
 
-// showCursor brings back the cursor the pane hides.
+// showCursor brings back a hidden cursor.
 const showCursor = "\x1b[?25h"
 
 // farmWatchCommand draws the farm server's status record until a signal ends it, and returns the exit code.

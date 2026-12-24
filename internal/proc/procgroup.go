@@ -19,7 +19,7 @@ var ErrNoProcessGroup = errors.New("proc: no process group on this platform")
 // where the platform has no process group it always kills the command alone and reports ErrNoProcessGroup.
 // It calls report with the command's pid after each kill:
 // a nil groupErr when the group was killed, otherwise the group kill's error.
-// proc cannot log, so the caller's report callback is where a kill is logged.
+// Nothing else logs a kill, so report is the place to log it.
 func ConfigureGroupKill(cmd *exec.Cmd, report func(pid int, groupErr error)) {
 	configurePlatformGroupKill(cmd, report)
 }
@@ -30,13 +30,13 @@ func ConfigureGroupKill(cmd *exec.Cmd, report func(pid int, groupErr error)) {
 // It calls report with the command's pid, the signal sent and the signal's error after each send.
 // A SIGTERM that fails because the group is gone is returned from the cancel.
 // Any other failed SIGTERM kills the command alone.
-// Neither case starts a SIGKILL timer.
-// proc cannot log, so the caller's report callback is where a signal is logged.
+// Neither case sends a SIGKILL.
+// Nothing else logs a signal, so report is the place to log it.
 //
 // The returned awaitGone is called once cmd.Wait or cmd.Run has returned.
 // It returns at once when the cancel never sent a signal;
-// otherwise it returns once the group is empty, or once the SIGKILL has been sent;
-// when the group is empty, it also stops the SIGKILL timer.
+// otherwise it returns once the group is empty, or once the SIGKILL has been sent.
+// When it returns because the group is empty, no SIGKILL follows.
 func ConfigureGroupTerminate(cmd *exec.Cmd, killAfter time.Duration, report func(pid int, sig os.Signal, groupErr error)) (awaitGone func()) {
 	return configurePlatformGroupTerminate(cmd, killAfter, report)
 }

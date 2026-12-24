@@ -1,8 +1,6 @@
-// suite.go implements the sandbox suite subcommands, which run one embedded suite scheme against the Hub warp repo.
-// A run writes the scheme file there and stamps a lym binary fingerprint into it.
-// It also registers the file as a git exclude entry, then launches an interactive claude session to execute it.
-// Every suite shares these mechanics through the suiteSpec parameterization of runSuite.
-// A spec varies only its file name, embedded doc body, default instruction, and whether reed teardown runs.
+// suite.go implements the sandbox suite subcommands,
+// which run one embedded suite scheme against the Hub warp repo in an interactive claude session.
+// Suites share every mechanic outside their spec.
 
 package main
 
@@ -22,7 +20,7 @@ import (
 // Suite-specific constants.
 const (
 	// repoDirName is the subdirectory under the Hub (lym-test-LYMHUB) that holds the repo clone.
-	// The Hub layout is <parent>/<hubName>/<repoDirName>.
+	// The Hub layout is <parent>/<hub>/<repoDirName>.
 	repoDirName = "lym-test"
 )
 
@@ -47,14 +45,11 @@ var burlerSandboxSuiteMD string
 //go:embed SANDBOX-FABRIC-SUITE.md
 var fabricSandboxSuiteMD string
 
-// suiteSpec describes one suite run: its scheme file, its embedded doc body, and its default prompt.
-// The default prompt applies when the operator supplies no -prompt override.
-// reedTeardown says whether the suite boots a live reed substrate that runSuite must tear down afterwards.
-// Every other mechanic (fingerprinting, git-exclude, stale-report cleanup, agent launch) is shared by all specs.
+// suiteSpec describes one suite run: its scheme file, its embedded doc body, its default prompt,
+// and whether it boots a live reed substrate that must be torn down afterwards.
 type suiteSpec struct {
 	// fileName is the name of the suite scheme file written into the Hub warp repo at each suite run.
-	// It is kept out of git through a .git/info/exclude entry;
-	// so git never tracks it.
+	// A .git/info/exclude entry keeps it out of git.
 	fileName string
 	// doc is the embedded suite body rendered into fileName, following the
 	// binary fingerprint header.
@@ -63,7 +58,7 @@ type suiteSpec struct {
 	// its sole argument when no -prompt override is supplied.
 	instruction string
 	// reedTeardown marks suites whose scenarios boot a live tmux substrate (lym reed up).
-	// runSuite then runs lym reed down after the session, since an orphaned tmux server blocks the next build -reset.
+	// Such a suite gets lym reed down after the session, since an orphaned tmux server blocks the next build -reset.
 	reedTeardown bool
 }
 
@@ -149,14 +144,15 @@ var interactiveStdio = func() bool {
 	return isCharDevice(os.Stdin) && isCharDevice(os.Stdout)
 }
 
-// nonInteractiveWarning is printed before launching the agent when stdin or stdout is not an attached console.
+// nonInteractiveWarning is the warning for an agent launch whose stdin or stdout is not an attached console.
 // Without a TTY, an interactive claude session cannot idle between turns: it ends as soon as the model ends a turn.
 // A backgrounded command's completion notice never arrives, and the agent may abandon the remaining scenarios.
 const nonInteractiveWarning = "sandbox: warning: stdin/stdout is not an attached console; " +
 	"the agent session cannot idle for notifications and may end early, abandoning scenarios. " +
 	"Run the suite launcher in a real interactive terminal (do not redirect or background it).\n"
 
-// launchAgent runs an interactive claude session inside warpRepoDir.
+// launchAgent is a testability seam that runs an interactive claude session inside warpRepoDir
+// and returns its exit code.
 // It passes instruction as the sole positional argument.
 // It also passes --dangerously-skip-permissions to skip per-action confirmation.
 // binDir, when non-empty, is prepended to PATH.
@@ -171,8 +167,6 @@ var launchAgent = func(warpRepoDir, claudePath, instruction, binDir string) int 
 	cmd.Stdin = os.Stdin
 	cmd.Stdout = os.Stdout
 	cmd.Stderr = os.Stderr
-	// Override the inherited environment only when a dev binary is in play;
-	// otherwise the child sees the operator's environment unchanged.
 	if binDir != "" {
 		cmd.Env = prependPath(binDir, os.Environ())
 	}
@@ -181,7 +175,6 @@ var launchAgent = func(warpRepoDir, claudePath, instruction, binDir string) int 
 		if exitErr, ok := err.(*exec.ExitError); ok {
 			return exitErr.ExitCode()
 		}
-		// Startup failure (binary not found at runtime, permission error, etc.)
 		fmt.Fprintf(os.Stderr, "sandbox: launch agent: %v\n", err)
 		return 1
 	}
@@ -208,11 +201,11 @@ type binaryInfo struct {
 	ModTime time.Time
 	// SHA256 is the first 12 hex characters of the binary's SHA-256 digest.
 	SHA256 string
-	// Source records which binary resolveLym picked (sourceDev or sourceProd).
+	// Source is "dev" or "prod", naming which binary was resolved.
 	Source string
 }
 
-// binaryFingerprint stats and hashes the file at path to produce a binaryInfo snapshot.
+// binaryFingerprint returns a binaryInfo snapshot of the file at path, labelled with source.
 func binaryFingerprint(path, source string) (binaryInfo, error) {
 	// Stat first to capture size and modtime before opening the file.
 	// The two calls then reflect a consistent view of the inode.
@@ -258,7 +251,7 @@ func (b binaryInfo) header() string {
 	)
 }
 
-// renderScheme combines the binary fingerprint header with doc to produce the full suite file content.
+// renderScheme returns the full suite file content: info's fingerprint header followed by doc.
 func renderScheme(info binaryInfo, doc string) string {
 	return info.header() + "\n" + doc
 }
@@ -300,9 +293,9 @@ func ensureGitExclude(repoDir, entry string) error {
 	return nil
 }
 
-// runSuite executes a sandbox suite.
-// It fingerprints the deployed lym binary, writes a fresh suite file, and registers it in .git/info/exclude.
-// It then starts an interactive Claude session.
+// runSuite runs spec's suite in an interactive Claude session against the Hub warp repo under parentDir.
+// It leaves a fresh suite file there, stamped with the lym binary's fingerprint and listed in .git/info/exclude,
+// and removes any earlier sandbox report.
 // For specs flagged reedTeardown, it runs `lym reed down` after the session ends.
 func runSuite(parentDir, claudeOverride, promptOverride string, spec suiteSpec) error {
 	warpRepoDir := filepath.Join(parentDir, hubName, repoDirName)

@@ -1,7 +1,6 @@
 // engineblock.go resolves a stencil's includes: its fragments, which are other stencils, and its engine blocks.
 // An engine block's text differs by the engine a stencil is rendered for.
-// It implements ReadSet, which reads a stencil with every block it includes.
-// It also implements ReadForEngine, which reads a stencil with its engine blocks and fragments written in place.
+// It reads a stencil with every block it includes, either beside the stencil or written in place.
 
 package stencilstore
 
@@ -56,9 +55,7 @@ func (e *MissingEngineBlockError) Error() string {
 // any other include is read as the fragment of its name.
 // That fragment's engine blocks and its own fragments are written in place, the fragments' engine blocks too.
 // An engine block engine has no copy of is a *MissingEngineBlockError.
-// An engine block with an empty engine is refused, since no engine names the copy to read.
 // A stencil that includes no engine block reads the same whatever engine is given.
-// Its other errors are ReadForEngine's.
 func ReadSet(baseDir, engine, name string) ([]byte, map[string][]byte, error) {
 	body, err := Read(baseDir, name)
 	if err != nil {
@@ -84,11 +81,8 @@ func ReadSet(baseDir, engine, name string) ([]byte, map[string][]byte, error) {
 // Each bare fragment it includes is written in place too, as the stencil of that name with its leading comment dropped.
 // The fragment's own engine blocks and fragments are written in place the same way,
 // but a fragment of a fragment includes no further fragment.
-// A producer that fills a stencil with no include map calls it, so the text it fills is already worded for engine.
+// The returned text is worded for engine and needs no include map to fill.
 // A stencil that includes no engine block reads the same whatever engine is given, an empty one included.
-// Refused, each naming the stencils and the way forward:
-// a fragment that does not exist, a fragment past the nesting depth,
-// and an engine block written in a form other than the bare action or carried by another engine block.
 func ReadForEngine(baseDir, engine, name string) ([]byte, error) {
 	body, err := Read(baseDir, name)
 	if err != nil {
@@ -100,11 +94,9 @@ func ReadForEngine(baseDir, engine, name string) ([]byte, error) {
 // writeIncludesInPlace returns body with each bare include action replaced by the text it names.
 // That text's leading comment is dropped.
 // An engine block is replaced by engine's copy of it.
-// A fragment is replaced by the stencil of its name, read through readInclude with levels-1 further levels of fragments.
-// A fragment found with levels at 0 is refused as past the nesting depth, naming stencilName and the fragment.
+// A fragment is replaced by the stencil of its name.
+// levels is the number of levels of fragments body may nest; 0 allows none.
 // A leading comment of body itself is kept as it stands, so a header that spells an include action is not read.
-// An engine-block include left unresolved is refused:
-// one written in a form other than the bare action, or one an engine block itself carries.
 func writeIncludesInPlace(baseDir, engine, stencilName string, body []byte, levels int) ([]byte, error) {
 	text := string(body)
 	rest := stencil.StripLeadingComment(text)
@@ -147,7 +139,6 @@ func writeIncludesInPlace(baseDir, engine, stencilName string, body []byte, leve
 // An engine block is read from engine's copy, without its file's final newline,
 // so a block can stand inside a line as well as on lines of its own.
 // Any other include is read as the fragment of its name, with its engine blocks and levels levels of fragments in place.
-// A fragment that does not exist is an error naming stencilName, the fragment and the way forward.
 func readInclude(baseDir, engine, stencilName, include string, levels int) ([]byte, error) {
 	block, isEngineBlock := strings.CutPrefix(include, EngineBlockPrefix)
 	if !isEngineBlock {

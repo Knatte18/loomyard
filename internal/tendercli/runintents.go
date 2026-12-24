@@ -96,8 +96,8 @@ func hubPrime(location *lymcwd.Location) (*lymcwd.Location, error) {
 	return prime, nil
 }
 
-// recordPauseIntent records a pause intent on the batten record of slug on the prime.
-// It pushes the record, by the calling strand.
+// recordPauseIntent records a pause intent by the calling strand on the batten record of slug on the prime,
+// and pushes the record.
 func recordPauseIntent(prime *lymcwd.Location, slug string) error {
 	by := os.Getenv(agentname.StrandNameEnv)
 	if by == "" {
@@ -111,10 +111,9 @@ func recordPauseIntent(prime *lymcwd.Location, slug string) error {
 
 // PauseIntentEntries writes this machine's pause entries from the pause intents of the runs of slugs.
 // It reads them in the hub location belongs to.
-// A slug whose batten record on the prime holds a pause intent and whose scope has no live entry is paused.
-// It is paused under the default caller and the pause grace, so its local processes hold as the intent's run does.
-// A slug with no intent, and a slug whose scope already has a live entry, writes nothing.
-// A failed read or pause of one slug is joined into the returned error and the other slugs go on.
+// A slug whose batten record on the prime holds a pause intent and whose scope has no live entry is paused,
+// so its local processes hold as the intent's run does.
+// The returned error joins the failures, and one slug's failure does not stop the others.
 func PauseIntentEntries(location *lymcwd.Location, slugs []string) error {
 	if len(slugs) == 0 {
 		return nil
@@ -163,7 +162,6 @@ func pauseFromIntent(prime *lymcwd.Location, deps tenderengine.Deps, recordPath,
 
 // ownerElsewhere returns the owner and the adopt subject of slug when another machine owns it.
 // It pulls the Bolt first and reads the local Bolt when origin is unreachable.
-// Any other failed pull is returned with the way forward of bringing the board level.
 // A hub with no Bolt checkout has no owners.
 func ownerElsewhere(prime *lymcwd.Location, slug string) (owner, subject string, err error) {
 	boltDir := fabriclayout.BoltDir(prime.HubPath)
@@ -196,9 +194,8 @@ func ownerElsewhere(prime *lymcwd.Location, slug string) (owner, subject string,
 	return effective, subject, nil
 }
 
-// pullBolt brings the hub's Bolt up to date before its adopt hold is read.
+// pullBolt brings the hub's Bolt up to date.
 // An unreachable origin leaves the local Bolt as it is, and a hub with no Bolt checkout pulls nothing.
-// Any other failed pull is returned naming its detail.
 func pullBolt(hubPath string) error {
 	boltDir := fabriclayout.BoltDir(hubPath)
 	if _, err := os.Stat(boltDir); errors.Is(err, os.ErrNotExist) {
@@ -267,7 +264,7 @@ func commitRunIntent(prime *lymcwd.Location, slug, message string, stderr io.Wri
 // No error answers nil.
 // A push that is owed writes one line to stderr naming slug, the push's error and how the intent lands, and answers nil:
 // the verb has acted here already, and it owes its push.
-// Any other push error is returned, so the verb fails naming it.
+// Any other push error is returned.
 func owedIntentPush(slug string, err error, stderr io.Writer) error {
 	if err == nil {
 		return nil

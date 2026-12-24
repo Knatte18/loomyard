@@ -1,4 +1,4 @@
-// install.go checks a fetched release's parts against its manifest and installs them under a machine-wide lock.
+// install.go checks a fetched release's parts against its manifest and installs them.
 
 package lymrelease
 
@@ -39,10 +39,9 @@ func (e *ProbeError) Error() string {
 // The reason says nothing about the probed binary.
 var ErrProbeInterrupted = errors.New("lymrelease: the probe was interrupted")
 
-// Install installs the offered release signed on machine from parts, when Decide says to.
-// One install runs at a time on a machine, and the decision is taken once the lock is held.
+// Install installs the offered release signed on machine from parts, when the decision on it is to install.
+// One install runs at a time on a machine, and each decides on what the ones before it left.
 // A refused release returns a *ProbeError, and every other decision but installing returns nil with no file touched.
-// A part that differs from the manifest is an error that leaves every installed file as it was.
 // A failed probe leaves the installed lym in place, records the release as refused and returns a *ProbeError.
 // An install that dies part way is completed by the next one.
 func Install(ctx context.Context, machine Machine, signed Signed, parts Parts) error {
@@ -118,7 +117,7 @@ func installParts(ctx context.Context, machine Machine, manifest Manifest, signe
 }
 
 // stageBinary copies the file at part to an executable temporary file beside dest and returns its path.
-// It returns an error, leaving no file, when the copy does not hash to want.
+// The returned copy hashes to want.
 func stageBinary(part, dest, want string) (string, error) {
 	source, err := os.Open(part)
 	if err != nil {
@@ -142,6 +141,7 @@ func stageBinary(part, dest, want string) (string, error) {
 	return staged.Name(), nil
 }
 
+// checkPart checks that file hashes to want.
 func checkPart(file, want string) error {
 	sum, err := FileSHA256(file)
 	if err != nil {
@@ -154,7 +154,7 @@ func checkPart(file, want string) error {
 }
 
 // extractCheckedPlugin unpacks the plugin tar into dir and returns the files it created.
-// It returns an error when the unpacked tree does not hash to treeHash.
+// The unpacked tree hashes to treeHash.
 func extractCheckedPlugin(tarPath, dir, treeHash string) ([]string, error) {
 	archive, err := os.Open(tarPath)
 	if err != nil {

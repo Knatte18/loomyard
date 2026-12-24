@@ -1,5 +1,6 @@
 // beamawait.go implements BeamAwait, the producer of the pawl recipe's Beam-Await row.
-// It holds a run until a land request it accepts passes the landing re-check, and it sets the wait between wakes.
+// It holds a run until a land request it accepts passes the landing re-check,
+// and it sets the wait between wakes.
 
 package pawlengine
 
@@ -36,7 +37,7 @@ type BeamAwait struct {
 var _ shedengine.ShedProducer = (*BeamAwait)(nil)
 
 // NewBeamAwait returns the Beam-Await producer for the row called name.
-// It refuses a Deps with an unset seam it uses; only Watch may be nil.
+// Of the seams it uses in deps, only Watch may be nil.
 func NewBeamAwait(name string, deps Deps) (*BeamAwait, error) {
 	seams := append(deps.pathsSeams(),
 		seam{"Slug", deps.Slug != ""},
@@ -65,7 +66,8 @@ func NewBeamAwait(name string, deps Deps) (*BeamAwait, error) {
 }
 
 // nextAwaitWait returns the wait after current.
-// After an event it is a second; otherwise it doubles current, capped at a minute and never under a second.
+// After an event it is a second;
+// otherwise it doubles current, capped at a minute and never under a second.
 func nextAwaitWait(current time.Duration, event bool) time.Duration {
 	if event {
 		return awaitFloor
@@ -81,7 +83,6 @@ func nextAwaitWait(current time.Duration, event bool) time.Duration {
 // A failing re-check lifts the landing hold and restarts the dobby the landing stopped;
 // it then removes the request, posts the blockers, and keeps waiting.
 // Each wake that completes without ending the row is stamped; a failed stamp is logged only.
-// A cancelled context is an error.
 func (p *BeamAwait) Call(ctx context.Context) (shedengine.Outcome, shedengine.OutputPointer, error) {
 	if err := entryErr(ctx, p.name); err != nil {
 		return "", shedengine.OutputPointer{}, err
@@ -152,8 +153,8 @@ type awaitWake struct {
 	acted bool
 }
 
-// wake runs one wake: it reads the beam's owner and settles an accepted landing the entry finds.
-// It retries the entry's writes while they are pending, and then it handles the land request.
+// wake returns what one wake of the row decided.
+// It settles an accepted landing the entry finds, retries the entry's pending writes and handles the land request.
 // A wake that finds no land request goes on to the drain notice.
 func (r *awaitRun) wake(ctx context.Context) (awaitWake, error) {
 	r.lastWake = r.deps.Now()
@@ -204,7 +205,8 @@ func (r *awaitRun) wake(ctx context.Context) (awaitWake, error) {
 // enter writes the status naming this row and, once it is written, the entry's markers and notices.
 // An entry that lifts an interrupted landing removes the dobby-stop marker and restarts the dobby.
 // It does so whether or not the marker stands.
-// It reports whether the entry completed; a failed status write is retried at the next wake.
+// It reports whether the entry completed;
+// a failed status write is retried at the next wake.
 func (r *awaitRun) enter() bool {
 	if err := r.deps.SetStatus(NameBeamAwait); err != nil {
 		logger.Warn("pawlengine: the entry's status could not be written, so it is retried at the next wake", "producer", r.name, "error", err)
@@ -241,8 +243,7 @@ func (r *awaitRun) enter() bool {
 // noticeDownDobby posts one notice per episode when a re-entry with no land request standing finds the beam's dobby down.
 // The await marker records the sent notice.
 // Later re-entries skip the notice until a re-entry sees the dobby live or a refusal restarts it.
-// It reads the dobby only on a re-entry.
-// On the first entry, the dobby the Beam-Up steps spawned may not hold its lock yet, so it is not read there.
+// It does not read the dobby on the first entry, where a newly spawned one may not hold its lock yet.
 func (r *awaitRun) noticeDownDobby() {
 	if _, found, err := ReadLandRequest(r.deps.Paths); err != nil || found {
 		return
@@ -276,7 +277,7 @@ func (r *awaitRun) noticeDownDobby() {
 // A standing ready record also keeps the work from counting as done.
 // Remaining work removes the drain marker, so a member that opens again lets the next drain post again.
 // The marker is written once the post reached an orch, and a standing marker posts nothing.
-// A seam that fails is logged and decides nothing on that wake.
+// A failure is logged and decides nothing on that wake.
 func (r *awaitRun) noticeDrain() {
 	remains, err := r.deps.WorkRemains()
 	if err != nil {
@@ -337,16 +338,21 @@ func (r *awaitRun) clearDownNotice(recorded bool) {
 	}
 }
 
-// accept answers a request naming this run.
-// It writes the status naming Finalize, so the landing hold stands, then stops the dobby and re-checks the beam, and ends the row when the re-check passes.
+// accept answers a request naming this run, and ends the row when the re-check of the beam passes.
+// The re-check runs with the status naming Finalize, so the landing hold stands, and with the dobby stopped.
 // A failed Finalize write keeps the request for the next wake.
-// The await marker goes first and the land request last, so a crash between the removals leaves either the request, which the next wake accepts, or the ready record standing with no await marker, which the entry settles.
+// The await marker goes first and the land request last,
+// so a crash between the removals leaves either the request, which the next wake accepts,
+// or the ready record standing with no await marker, which the entry settles.
 func (r *awaitRun) accept(ctx context.Context) (awaitWake, error) {
 	return r.landOrRefuse(ctx, r.deps.Paths.AwaitMarker, r.deps.Paths.DobbyStopMarker, r.deps.Paths.LandRequest)
 }
 
-// recheckStanding runs the accept's re-check for a landing the entry found with no land request, so the beam lands with no request and the dobby is never asked to write one again.
-// A passing re-check removes the await marker and then the dobby-stop marker and ends the row; a failing one is refused as the accept refuses it, and the entry then completes with the await marker written.
+// recheckStanding runs the landing re-check for a landing the entry found with no land request,
+// so the beam lands with no request and the dobby is never asked to write one again.
+// A passing re-check removes the await marker and then the dobby-stop marker and ends the row;
+// a failing one is refused as a requested landing is,
+// and the entry then completes with the await marker written.
 func (r *awaitRun) recheckStanding(ctx context.Context) (awaitWake, error) {
 	wake, err := r.landOrRefuse(ctx, r.deps.Paths.AwaitMarker, r.deps.Paths.DobbyStopMarker)
 	if err != nil || wake.finished || !r.entered {
@@ -366,8 +372,10 @@ func (r *awaitRun) recheckStanding(ctx context.Context) (awaitWake, error) {
 	return wake, nil
 }
 
-// landOrRefuse writes the status naming Finalize, so the landing hold stands, then stops the dobby and re-checks the beam.
-// A passing re-check removes the files of remove in order and ends the row; a failing one is refused.
+// landOrRefuse writes the status naming Finalize, so the landing hold stands,
+// then stops the dobby and re-checks the beam.
+// A passing re-check removes the files of remove in order and ends the row;
+// a failing one is refused.
 // A failed Finalize write decides nothing, so the landing is retried at the next wake.
 func (r *awaitRun) landOrRefuse(ctx context.Context, remove ...string) (awaitWake, error) {
 	if err := r.deps.SetStatus(finalizeName); err != nil {
@@ -430,7 +438,8 @@ func (r *awaitRun) settleEntry(ctx context.Context) (bool, awaitWake, error) {
 }
 
 // landChecks writes the dobby-stop marker, stops the dobby and runs the re-check.
-// It returns the blockers, empty when the beam may land; a failed step is one blocker naming its error.
+// It returns the blockers, empty when the beam may land;
+// a failed step is one blocker naming its error.
 func (r *awaitRun) landChecks() []string {
 	if err := writeMarker(r.deps.Paths.DobbyStopMarker, r.deps.Now()); err != nil {
 		return []string{err.Error()}
@@ -448,8 +457,12 @@ func (r *awaitRun) landChecks() []string {
 	return nil
 }
 
-// refuse answers a failed re-check: it lifts the landing hold by writing the status naming this row, restarts the dobby while the dobby-stop marker stands, removes the request and posts the blockers.
-// A failed status write keeps the request and the marker, restarts nothing and posts nothing, so the hold is never left standing behind a dropped request, and the wait returns to the floor so the retry is soon.
+// refuse answers a failed re-check:
+// it lifts the landing hold by writing the status naming this row,
+// restarts the dobby while the dobby-stop marker stands, removes the request and posts the blockers.
+// A failed status write keeps the request and the marker, restarts nothing and posts nothing,
+// so the hold is never left standing behind a dropped request,
+// and the wait returns to the floor so the retry is soon.
 // A failed restart leaves the marker standing.
 // The posted notice then names the start command of the dobby that lands the beam.
 func (r *awaitRun) refuse(blockers []string) awaitWake {

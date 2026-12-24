@@ -185,7 +185,6 @@ func landedLines(runs []reportengine.LandedRun, withRow bool) []landedLine {
 }
 
 // runsOfSlug returns the runs of slug in listing order, or only the run of tag when tag is not empty.
-// It refuses a slug with no archive tag and a tag that is not one of the slug's archive tags.
 func runsOfSlug(runs []reportengine.LandedRun, slug, tag string) ([]reportengine.LandedRun, error) {
 	var ofSlug []reportengine.LandedRun
 	for _, run := range runs {

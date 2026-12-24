@@ -1,6 +1,6 @@
 // darnrecipe.go holds the verify-budget helpers of the darn recipe: the budget's rows, check and stamp.
 // The budget is not declared in the recipe:
-// New stamps the verify budget `darn.yaml` supplies onto those rows at every build.
+// `darn.yaml` supplies the verify budget, and every build stamps it onto those rows.
 
 package loomrecipe
 
@@ -77,7 +77,6 @@ func checkVerifyAttempts(attempts int) error {
 }
 
 // applyVerifyAttempts sets the attempts of the verify gate entry of the recipe row named row.
-// A missing row, a row with no gates and a row with no verify entry are each an error.
 func applyVerifyAttempts(recipe *shedbuild.Recipe, row string, attempts int) error {
 	for i := range recipe.Producers {
 		if recipe.Producers[i].Name != row {

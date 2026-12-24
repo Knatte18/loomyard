@@ -30,7 +30,7 @@ const (
 	fannedAssistantBody       = "Assistant {{.seat_name}}.\n{{.parent_directive}}\n{{.edit_directive}}\n{{template \"seat-directive-assistant-fanned\"}}\n"
 )
 
-// writeStencil writes body as the stencil name under dir, in the family folder stencilstore reads it from.
+// writeStencil writes body as the stencil name under dir, in the stencil's family folder.
 func writeStencil(t *testing.T, dir, name, body string) {
 	t.Helper()
 	path := stencilstore.Path(dir, name)
@@ -42,7 +42,8 @@ func writeStencil(t *testing.T, dir, name, body string) {
 	}
 }
 
-// seatedStencils returns a stencils directory holding the shipped seat blocks plus a chair and an advisor stencil.
+// seatedStencils returns a stencils directory holding the shipped seat blocks,
+// plus the test seat stencils and engine blocks.
 func seatedStencils(t *testing.T) string {
 	t.Helper()
 	dir := stencilkit.Seed(t)

@@ -72,14 +72,14 @@ type Policy struct {
 }
 
 // ReadPolicy reads the policy at path.
-// A missing file reads as the zero Policy, as does an unreadable or malformed one, which also returns the error.
+// A missing file reads as the zero Policy, which is also what comes with an error.
 func ReadPolicy(path string) (Policy, error) {
 	policy, _, err := readDocument[Policy](path, "policy")
 	return policy, err
 }
 
 // ReadRecordPolicy returns the policy that the peer record at path states.
-// A missing file reads as the zero Policy, as does an unreadable or malformed one, which also returns the error.
+// A missing file reads as the zero Policy, which is also what comes with an error.
 func ReadRecordPolicy(path string) (Policy, error) {
 	record, found, err := readDocument[Record](path, "peer record")
 	if !found {
@@ -89,7 +89,7 @@ func ReadRecordPolicy(path string) (Policy, error) {
 }
 
 // readDocument reads the JSON file at path, which an error calls what, and reports whether it was read.
-// A missing file is no error, and neither it nor a failed read yields more than the zero value.
+// A missing file is no error and yields the zero value, which is also what comes with an error.
 func readDocument[T any](path, what string) (T, bool, error) {
 	var zero T
 	data, err := os.ReadFile(path)
@@ -202,8 +202,8 @@ func SyncPolicy(dirs Dirs, farmUser bool) (PolicyWrite, error) {
 }
 
 // writePolicy brings the policy in step with record and reports how.
-// A farm-user machine with a policy directory has its file written whatever the record's mode.
-// Its farm user's server reads that file.
+// A farm-user machine with a policy directory has its file written whatever the record's mode,
+// since the farm user serves under that file.
 // A machine that serves under its own user and has no such directory needs no file, since the record is its policy.
 func writePolicy(dirs Dirs, record Record, farmUser bool) (PolicyWrite, error) {
 	if !farmUser {

@@ -1,18 +1,17 @@
-// Package preflight holds the tier-1 and tier-2 preconditions a composing orchestrator validates before it runs:
+// Package preflight checks the tier-1 and tier-2 preconditions of an orchestrated run:
 // worktree geometry, worktree pair cleanliness, and fabric readiness and sync.
-// It also holds the two cheap predicates and the mode resolver that a standalone-capable CLI's pre-run consults.
+// It also offers cheap predicates and a mode resolver for a standalone-capable CLI.
 // It is read-only: it acquires no lock, writes nothing, and records no mutation.
-// That is why it sits outside internal/fabricengine rather than becoming a composite verb on it.
 //
 // # The report-not-error contract
 //
-// Every check in this package keeps the same split between a determined verdict and an infrastructure failure:
+// Every check in this package keeps the same split between a determined verdict and an infrastructure failure.
+// A clean pass is (Report{OK:true}, nil).
+// A determined negative verdict is (Report{OK:false, Failures}, nil), a normal outcome and not an error.
+// An error comes with an empty Report and means only "could not determine";
+// the caller must escalate it and never treat it as "not ready".
 //
-//   - (Report{OK:true}, nil) for a clean pass.
-//   - (Report{OK:false, Failures}, nil) for a determined negative verdict, a normal outcome and not an error.
-//   - (Report{}, err) only for "could not determine"; the caller must escalate and never treat it as "not ready".
-//
-// A fabricengine.PrimeName failure is reported as a CheckGeometry failure rather than escalated:
+// A worktree for which no main worktree resolves is a CheckGeometry failure, not an error:
 // there is no coherent worktree to check, and that is a determined verdict.
 //
 // The worktree-clean check skips lym's own state under `_lym` on the state side:
@@ -23,34 +22,29 @@
 // On the code side it skips the anchor's `.lym`, which git never tracks, even when no exclude line hides it.
 // lym's other links that no exclude line hides still fail the check, with a reason naming the lines to add.
 //
-// A composing orchestrator reads this doc instead of repeating the contract in its own package doc.
-//
 // Told-geometry tier: preflight is the tier-2 layer, and it resolves geometry rather than being told it.
-// It imports internal/lymcwd in production and calls lymcwd.Resolve through ResolveMode.
 // See PATTERN-cwd-resolution.
 //
 // # Why the predicates are separate
 //
-// HubPresent asks whether the hub-level directory a write targets exists, and it is the stencil seed gate for cmd/lym.
-// cmd/lym's never-block-a-command contract differs from a CLI choosing how to wire itself,
-// so the seed gate keeps its own predicate rather than sharing ResolveMode's.
-// fabricengine.Ready asks the narrower question whether fabric is wired for this worktree;
-// it is the per-worktree fabric-readiness question, and not the mode trigger.
-// ResolveMode is the mode-selection trigger every standalone-capable CLI consumes:
+// HubPresent is the stencil seed gate: it asks whether the hub-level directory a write targets exists,
+// and it counts an error as no hub, so it never blocks a command.
+// fabricengine.Ready asks the narrower, per-worktree question whether fabric is wired, and it is not the mode trigger.
+// ResolveMode is the mode-selection trigger for a standalone-capable CLI:
 // it selects hub mode when a hub exists for this location and standalone mode when one does not.
-// It refuses when Resolve could not answer at all.
+// Its error means refuse, never standalone mode.
 //
-// ResolveMode exists because HubPresent alone collapses two different negatives into the same false return:
-// "there is no hub here" and "Resolve could not answer".
-// lymcwd.Resolve returns ErrCwdOutsideAnchor from any ordinary subdirectory of a healthy wired worktree,
+// HubPresent alone is no mode trigger, because its false return collapses two different negatives:
+// "there is no hub here" and "the location could not be resolved".
+// An ordinary subdirectory of a healthy wired worktree is the second,
 // so a HubPresent-only trigger would start a standalone session there.
 // It would also relocate a live hub's state into the per-OS state directory.
 //
 // Neither mode selection nor the stencil seed gate can key on fabricengine.Ready.
-// It probes the paired sibling of the current worktree rather than the hub,
+// It answers for the paired sibling of the current worktree rather than the hub,
 // so it is false at the Bolt checkout, in an unpaired sibling, and in a worktree whose pair was removed.
-// These are three healthy hub situations that run producer verbs.
-// Keying on HubPresent's board-level stat instead gives a damaged hub hub mode.
+// These are healthy hub situations that run producer verbs.
+// Keying on the board-level lym directory instead, as HubPresent does, gives a damaged hub hub mode.
 // That mode then fails loudly at the point of use.
 // A plain downloaded git repository lands in standalone, because it has no board-level lym directory beside it.
 package preflight

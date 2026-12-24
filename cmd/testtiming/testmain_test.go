@@ -1,5 +1,5 @@
-// testmain_test.go runs the package's tests under tmux isolation, as the tier1-tagged prebuild test requires.
-// It also runs a re-exec'd test binary as a stand-in `go` when that test asks for one.
+// testmain_test.go runs the package's tests under tmux isolation,
+// and runs a re-exec'd test binary as a stand-in `go` when the environment asks for one.
 // It carries no build tag, so it compiles into every tag set.
 
 package main
@@ -17,7 +17,7 @@ import (
 // standInGoRecordEnv names the file a re-exec'd test binary, acting as a stand-in `go`, records its arguments into.
 const standInGoRecordEnv = "TESTTIMING_STAND_IN_GO_RECORD"
 
-// TestMain runs a stand-in `go` when standInGoRecordEnv is set, and the tests under testmain.Main otherwise.
+// TestMain runs a stand-in `go` when standInGoRecordEnv is set, and the tests under tmux isolation otherwise.
 func TestMain(m *testing.M) {
 	if record := os.Getenv(standInGoRecordEnv); record != "" {
 		os.Exit(runStandInGo(record, os.Args[1:]))

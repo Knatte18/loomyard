@@ -1,5 +1,4 @@
 // landed.go finds the commit a finished run landed on the code repository.
-// It matches the commit by the title of the change description archived at the run's tag.
 // It counts the lines that commit changed.
 
 package main
@@ -46,7 +45,7 @@ type codeRepo struct {
 	dir string
 }
 
-// ChangedLines is the lines added plus the lines deleted between sha's first parent and sha, binary files left out.
+// ChangedLines returns the lines added plus the lines deleted between sha's first parent and sha, binary files left out.
 // A commit with no parent changes every line it holds.
 func (c codeRepo) ChangedLines(sha string) (int, error) {
 	out, err := gitexec.Run([]string{"show", "--numstat", "--format=", "-m", "--first-parent", sha}, c.dir)
@@ -56,7 +55,8 @@ func (c codeRepo) ChangedLines(sha string) (int, error) {
 	return numstatLines(out), nil
 }
 
-// numstatLines sums the added and deleted counts of git's --numstat output; a binary file's "-" counts add nothing.
+// numstatLines sums the added and deleted counts of git's --numstat output;
+// a binary file's "-" counts add nothing.
 func numstatLines(out string) int {
 	total := 0
 	for _, line := range strings.Split(out, "\n") {
@@ -83,11 +83,10 @@ type Landing struct {
 }
 
 // findLanding finds the commit the run whose shed record is rec landed on code.
-// It is found by the title of the change description archived at the record's tag:
-// the first commit `code.CommitsWithSubject` returns for that title.
-// The commit's time must fall within span widened by landingSlack each way.
+// The commit has the title of the change description archived at the record's tag,
+// and its time must fall within span widened by a slack each way.
+// Of several such commits, it is the first one code lists.
 // A run with no description at its tag, a description that does not parse, or no such commit, gets a Landing naming why.
-// A read that fails is an error naming the slug.
 func findLanding(trees ArchiveTrees, code landingRepo, slug string, rec ShedRecord, span Interval) (Landing, error) {
 	data, err := trees.FileAtRevision(rec.Tag.Commit, summaryRel)
 	if errors.Is(err, gitrepo.ErrPathNotAtRevision) {

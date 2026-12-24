@@ -1,4 +1,5 @@
-// deps.go declares Deps, the seams every pawl producer is told, the fail-loud check that each one a producer uses is set, and the context checks the producers share.
+// deps.go declares Deps, the seams every pawl producer is told,
+// the fail-loud check that each one a producer uses is set, and the context checks the producers share.
 
 package pawlengine
 
@@ -17,7 +18,7 @@ type Step struct {
 }
 
 // Deps carries every told value and seam of the pawl producers.
-// A producer refuses a nil seam it uses when it is built, naming the field; Watch alone may be nil.
+// Watch alone may be nil.
 type Deps struct {
 	// Slug is the beam's slug, which names its landing and start in a notice.
 	Slug string
@@ -31,7 +32,8 @@ type Deps struct {
 	EntryProducer func() (string, error)
 	// OwnedElsewhere reports whether another machine owns the beam.
 	OwnedElsewhere func() (bool, error)
-	// MarkBeam marks the pair a beam; it is a no-op on a marked pair.
+	// MarkBeam marks the pair a beam;
+	// it is a no-op on a marked pair.
 	// Before the first mark it drops the account keys the pair's beam.yaml forked with from its parent's.
 	// It also sets beam.pull_request to off there.
 	MarkBeam func() error
@@ -52,7 +54,8 @@ type Deps struct {
 	StartCommand func() string
 	// Recheck returns the blockers the landing re-check finds, empty when it passes.
 	Recheck func() ([]string, error)
-	// HandOff returns the line that hands the beam's Sketch and proposal to its orch, with found false when the beam has none.
+	// HandOff returns the line that hands the beam's Sketch and proposal to its orch,
+	// with found false when the beam has none.
 	HandOff func() (line string, found bool, err error)
 	// ReadyStands reports whether the tracked ready record names this beam.
 	ReadyStands func() (bool, error)
@@ -66,7 +69,8 @@ type Deps struct {
 	HoldsCommits func() (bool, error)
 	// WorkRemains reports whether any member task of the beam is open, drafts included, or any child pair of the beam exists.
 	WorkRemains func() (bool, error)
-	// Watch delivers a value whenever the land request's directory changes; nil leaves the timer alone.
+	// Watch delivers a value whenever the land request's directory changes;
+	// nil leaves the timer alone.
 	Watch <-chan struct{}
 	// Now reads the clock.
 	Now func() time.Time
@@ -90,7 +94,7 @@ func requireSeams(producer string, seams ...seam) error {
 	return nil
 }
 
-// pathsSeams are the Paths fields every producer that reads or writes the run's files needs.
+// pathsSeams returns the seams for the Paths fields every producer that reads or writes the run's files needs.
 func (d Deps) pathsSeams() []seam {
 	return []seam{
 		{"Paths.LandRequest", d.Paths.LandRequest != ""},
@@ -109,7 +113,7 @@ func entryErr(ctx context.Context, name string) error {
 }
 
 // cancelErr returns nil when ctx is not cancelled, and otherwise an error naming the producer a cancellation ended.
-// Every non-Done exit consults it first, so a cancellation is never read as a verdict.
+// Check it before any non-Done exit, so a cancellation is never read as a verdict.
 func cancelErr(ctx context.Context, name string) error {
 	if ctx.Err() == nil {
 		return nil

@@ -113,10 +113,12 @@ type Store struct {
 	Covered func(slug string) bool
 }
 
+// covered reports whether a pause covers the run of slug.
 func (s *Store) covered(slug string) bool {
 	return s.Covered != nil && s.Covered(slug)
 }
 
+// alive reports whether owner's process lives.
 func (s *Store) alive(owner Owner) bool {
 	if s.Alive != nil {
 		return s.Alive(owner.PID, owner.StartTime)
@@ -124,6 +126,7 @@ func (s *Store) alive(owner Owner) bool {
 	return ProcessAlive(owner.PID, owner.StartTime)
 }
 
+// now returns the current time by the store's clock.
 func (s *Store) now() time.Time {
 	if s.Now != nil {
 		return s.Now()
@@ -136,18 +139,22 @@ func (s *Store) recordName(branch string) string {
 	return hex.EncodeToString([]byte(branch)) + recordSuffix
 }
 
+// recordPath returns the path of branch's record file.
 func (s *Store) recordPath(branch string) string {
 	return filepath.Join(s.Dir, s.recordName(branch))
 }
 
+// lockPath returns the path of branch's lock file.
 func (s *Store) lockPath(branch string) string {
 	return filepath.Join(s.Dir, hex.EncodeToString([]byte(branch))+lockSuffix)
 }
 
+// ticketsDir returns the path of branch's ticket directory.
 func (s *Store) ticketsDir(branch string) string {
 	return filepath.Join(s.Dir, hex.EncodeToString([]byte(branch))+ticketsDirSuffix)
 }
 
+// ticketPath returns the path of owner's ticket file for branch.
 func (s *Store) ticketPath(branch string, owner Owner) string {
 	return filepath.Join(s.ticketsDir(branch), strconv.Itoa(owner.PID)+"-"+owner.StartTime+recordSuffix)
 }
@@ -169,6 +176,8 @@ func (s *Store) withLock(branch string, fn func() error) error {
 	return fn()
 }
 
+// writeJSONAtomic replaces the file at path with value as indented JSON, so a reader never sees a partial file.
+// The directory of path must exist.
 func writeJSONAtomic(path string, value any) error {
 	data, err := json.MarshalIndent(value, "", "  ")
 	if err != nil {
@@ -327,8 +336,8 @@ func (s *Store) keepTicket(branch string, owner Owner, front bool) error {
 	return nil
 }
 
-// Release removes branch's record when its owner is the same process as owner, and reports whether it did.
-// A record owned by another process is left alone, whether or not it belongs to the same run.
+// Release removes branch's record when its owner is the same process as owner, not merely the same run,
+// and reports whether it did.
 func (s *Store) Release(branch string, owner Owner) (bool, error) {
 	released := false
 	err := s.withLock(branch, func() error {
@@ -365,7 +374,7 @@ func (s *Store) HandOff(branch string, from, to Owner) (bool, error) {
 }
 
 // List returns one Entry per record in Dir, in branch-name order of the files.
-// A record that cannot be read lists with its error text rather than failing the list.
+// A record that cannot be read is listed with its error text.
 func (s *Store) List() ([]Entry, error) {
 	files, err := os.ReadDir(s.Dir)
 	if errors.Is(err, fs.ErrNotExist) {
@@ -399,7 +408,6 @@ func (s *Store) List() ([]Entry, error) {
 }
 
 // HeldBy reports whether a live lock record that reads without error is owned by slug.
-// It returns the error from listing the records.
 func (s *Store) HeldBy(slug string) (bool, error) {
 	entries, err := s.List()
 	if err != nil {
@@ -413,6 +421,7 @@ func (s *Store) HeldBy(slug string) (bool, error) {
 	return false, nil
 }
 
+// branchFromFileName returns the branch that a record file's base name encodes.
 func branchFromFileName(name string) (string, error) {
 	decoded, err := hex.DecodeString(strings.TrimSuffix(name, recordSuffix))
 	if err != nil {
@@ -422,7 +431,7 @@ func branchFromFileName(name string) (string, error) {
 }
 
 // ForceRelease removes branch's record whatever its owner and reports whether there was one.
-// It never stops the owning run or touches tickets: the released run reacquires at its next lock-taking row.
+// It never stops the owning run, which may take the lock again, and never touches tickets.
 func (s *Store) ForceRelease(branch string) (bool, error) {
 	released := false
 	err := s.withLock(branch, func() error {

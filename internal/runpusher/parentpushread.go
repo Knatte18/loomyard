@@ -26,7 +26,7 @@ func DecideParentPushRead(parent Target, owedTips []string) ParentPushRead {
 // StandingFailedPush returns the record among records that stands for a parent target, and whether one does.
 // A record stands when it names the parent's code branch in the code repository, codeBranch,
 // or its records branch in the records repository, recordsBranch.
-// The prime's landing target reads its code branch's record alone, so its caller passes no records branch.
+// The prime's landing target reads its code branch's record alone, so recordsBranch is empty for it.
 // With owed set it takes a record of a push still owed, and otherwise one of a refused push.
 // Of several, the first in records stands.
 func StandingFailedPush(records []fabriclayout.FailedPush, codeBranch, recordsBranch string, owed bool) (fabriclayout.FailedPush, bool) {

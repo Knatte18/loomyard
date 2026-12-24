@@ -53,7 +53,7 @@ type Facts struct {
 	TaskWorktreesErr error
 }
 
-// Admission is a request the judge admitted, with what the runner needs to answer it.
+// Admission is a request the judge admitted, with what answering it needs.
 type Admission struct {
 	// Target is the sandbox's shortname, and HubPath the path this machine records it at.
 	Target  string
@@ -68,7 +68,8 @@ type Admission struct {
 	RecordsPath string
 }
 
-// Admit reads the host facts for req on this machine and judges req from caller, a strand name, on them.
+// Admit admits req from caller, a strand name, on the host facts read on this machine,
+// or refuses it naming the way forward.
 func Admit(caller string, req Request) (Admission, error) {
 	return Judge(caller, req, ReadFacts(caller, req))
 }
@@ -269,11 +270,11 @@ func childArgs(row Row, req Request) []string {
 	return args
 }
 
-// ReadFacts reads on this machine what Judge needs for req from caller, a strand name.
-// It reads the caller's sandbox list only for a run session, or for an orch on a row an orch sends.
-// It reads the target's worktrees only once that list permits the target.
-// It checks that the Bolt record of the hub the machine records under the target reads that shortname.
-// A read that fails is kept as its fact's error, for Judge to refuse with.
+// ReadFacts returns what this machine holds for judging req from caller, a strand name.
+// The caller's sandbox list is read only for a run session, or for an orch on a row an orch sends.
+// The target's worktrees are read only once that list permits the target.
+// HubPathErr is set when the Bolt record of the hub the machine records under the target reads another shortname.
+// A read that fails is kept as its fact's error.
 func ReadFacts(caller string, req Request) Facts {
 	var facts Facts
 	orchAdmitted := OrchMaySend(req.Row)

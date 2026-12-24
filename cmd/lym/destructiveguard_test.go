@@ -62,7 +62,7 @@ import (
 )
 
 // destructiveGuardScanPackages lists the module-relative package subtrees this guard walks.
-// The destructive primitives live in internal/fabricengine, the subtree it scans.
+// The destructive primitives live in internal/fabricengine.
 var destructiveGuardScanPackages = []string{
 	"internal/fabricengine",
 }

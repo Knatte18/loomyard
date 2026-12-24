@@ -1,7 +1,7 @@
 // Package farmkit starts a farm listener in the test's process and connects a farm server to it.
 // The listener is the real one.
 // The server is the built binary the test hands it, started by the function the test hands it.
-// Carry stands in for the two peer services between them, with no link and no encryption.
+// The kit stands in for the two peer services between them, with no link and no encryption.
 // The kit also hands tests the recordings of the files the server's start probes read.
 // A test that plays one end of a connection reads its frames through Receive, which bounds each read.
 package farmkit
@@ -30,7 +30,7 @@ import (
 // Token is the farm token of every listener ListenerOptions describes.
 var Token = bytes.Repeat([]byte{1}, 32)
 
-// SkipInsideFarmRun skips t when it runs inside a farm run, which sets farmwire.RunEnv.
+// SkipInsideFarmRun skips t when it runs inside a farm run.
 // why says what of the farm run's sandbox keeps the test from judging its code there.
 func SkipInsideFarmRun(t testing.TB, why string) {
 	t.Helper()
@@ -58,7 +58,7 @@ func ShortPaths(t testing.TB, below ...string) farmlisten.Paths {
 }
 
 // ListenerOptions returns the options of a listener of the files at paths.
-// Its farms run Go, the go on the farm server's PATH, since a relayed run takes the toolchain the listener provisions.
+// Its farms run Go, the go on the farm server's PATH.
 func ListenerOptions(paths farmlisten.Paths) farmlisten.Options {
 	toolchain := farmwire.Toolchain{Language: farmwire.LanguageGo}
 	return farmlisten.Options{
@@ -162,17 +162,16 @@ func (w *stateWatch) events() <-chan watch.Event {
 	return w.watcher.Events()
 }
 
+// close closes the watch held, if any.
 func (w *stateWatch) close() {
 	if w.watcher != nil {
 		w.watcher.Close()
 	}
 }
 
-// awaitState reads the state record at paths each time it is replaced, until holds reports true of a record found.
-// It returns that record and true, or the last read and false once ended closes or stateWaitBound passes first.
+// awaitState waits until holds reports true of a state record found at paths.
+// It returns that record and true, or the last read and false once ended closes or the wait's bound passes first.
 // A nil ended never closes.
-// While the record's directory is missing, it wakes as that directory appears in its parent.
-// Where neither directory can be watched, it reads the record every five milliseconds instead.
 func awaitState(
 	t testing.TB, paths farmlisten.Paths, ended <-chan struct{}, holds func(farmlisten.State) bool,
 ) (record farmlisten.State, found, held bool) {
@@ -212,7 +211,7 @@ func awaitState(
 	}
 }
 
-// WaitState reads the state record each time the listener replaces it, until it satisfies holds, and returns it.
+// WaitState waits until the state record at paths satisfies holds, and returns that record.
 // A wait past a minute fails the test.
 func WaitState(t testing.TB, paths farmlisten.Paths, holds func(farmlisten.State) bool) farmlisten.State {
 	t.Helper()
@@ -288,11 +287,11 @@ func ProcessesWhere(t testing.TB, holds func(argv []string) bool) []int {
 }
 
 // ConnectFarm starts a listener and a farm server of slots run slots, and returns once the listener holds the server.
-// The pool is slots because the policy file, which Farm names, states a pool of slots.
+// The server's policy file, at the returned PolicyFile, states a pool of slots.
 // serve starts the built server binary.
 // server returns the end that reaches the farm server whose socket lies in the status directory it is given.
 // binary is installed in a directory of its own, which becomes the server's install directory.
-// The server runs in the test mode, with the start probes ProbeFlagsWithPolicy names.
+// The server runs in the test mode, with its start probes pointed at a machine set up as a farm wants.
 // Each of configure changes the listener's options before it starts.
 // The server's stderr is logged when the test fails.
 func ConnectFarm[P any](

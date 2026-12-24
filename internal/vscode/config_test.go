@@ -36,10 +36,6 @@ func assertLook(t *testing.T, settings map[string]any) {
 	}
 }
 
-// TestWriteVSCodeConfigCreatesFilesWhenAbsent pins the full generated config:
-// the settings.json keys, and the one on-demand reed attach task with its command, args and presentation.
-// The config has no folder-open trigger, and its settings hold no workspace trust key.
-//
 //testtiming:keep pins the whole settings.json and the attach task's shape, which no covering test asserts
 func TestWriteVSCodeConfigCreatesFilesWhenAbsent(t *testing.T) {
 	tiergate.Require(t, 0)
@@ -147,7 +143,7 @@ type tasksFile struct {
 	Tasks   []map[string]any `json:"tasks"`
 }
 
-// readTasksFile reads and decodes the tasks.json that WriteConfig wrote under dir.
+// readTasksFile returns the decoded .vscode/tasks.json under dir.
 func readTasksFile(t *testing.T, dir string) tasksFile {
 	t.Helper()
 	data, err := os.ReadFile(filepath.Join(dir, ".vscode", "tasks.json"))
@@ -161,7 +157,6 @@ func readTasksFile(t *testing.T, dir string) tasksFile {
 	return tasks
 }
 
-// TestWriteConfigFallsBackToBareName pins that an empty lym path degrades to the bare binary name in the generated task.
 func TestWriteConfigFallsBackToBareName(t *testing.T) {
 	tiergate.Require(t, 0)
 	t.Parallel()
@@ -182,10 +177,6 @@ func TestWriteConfigFallsBackToBareName(t *testing.T) {
 	}
 }
 
-// TestWriteConfigRewritesOwnSettingsKeysAndOverwritesTasks pins a rerun over existing files.
-// It sets lym's title and colour keys in settings.json, keeping its other keys and colour customizations;
-// it replaces tasks.json.
-//
 //testtiming:keep pins the kept settings keys and the overwritten tasks.json, which the gitignore test does not assert
 func TestWriteConfigRewritesOwnSettingsKeysAndOverwritesTasks(t *testing.T) {
 	tiergate.Require(t, 0)
@@ -238,10 +229,6 @@ func TestWriteConfigRewritesOwnSettingsKeysAndOverwritesTasks(t *testing.T) {
 	assertBoardOpenTask(t, tasks.Tasks[1], "/opt/lym/bin/lym")
 }
 
-// TestWriteConfigOwnsMarkdownPreviewEntry pins the "*.md" editor association.
-// It sets the association to the markdown preview when asked to render;
-// when not, it removes the association only while it names the preview.
-// Every other association is kept.
 func TestWriteConfigOwnsMarkdownPreviewEntry(t *testing.T) {
 	tiergate.Require(t, 0)
 	t.Parallel()
@@ -324,8 +311,6 @@ func TestWriteConfigOwnsMarkdownPreviewEntry(t *testing.T) {
 	}
 }
 
-// TestWriteConfigLeavesUndecodableSettingsAlone pins that a settings.json that is not a JSON object keeps its bytes;
-// tasks.json is still written.
 func TestWriteConfigLeavesUndecodableSettingsAlone(t *testing.T) {
 	tiergate.Require(t, 0)
 	t.Parallel()
@@ -352,8 +337,6 @@ func TestWriteConfigLeavesUndecodableSettingsAlone(t *testing.T) {
 	}
 }
 
-// TestWriteConfigLeavesGitignoreAlone pins that WriteConfig neither creates a .gitignore nor modifies an existing one.
-//
 //testtiming:keep pins that no .gitignore is created or modified, which its covering tests do not assert
 func TestWriteConfigLeavesGitignoreAlone(t *testing.T) {
 	tiergate.Require(t, 0)

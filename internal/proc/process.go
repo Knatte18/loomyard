@@ -1,5 +1,4 @@
 // process.go declares the process-listing types and the SIGQUIT dump header every platform shares.
-// ListProcesses itself is per-platform.
 
 package proc
 

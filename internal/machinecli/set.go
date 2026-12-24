@@ -81,12 +81,13 @@ type setResult struct {
 	Recoveries []string     `json:"recoveries"`
 }
 
-// rerun returns the way forward of a hub whose sweep did not finish.
+// rerun returns the way forward that re-runs the set of name.
 func rerun(name string) string {
 	return fmt.Sprintf("re-run `lym machine name %s`", name)
 }
 
-// noDirectoryRefusal names the variables the machine file's directory resolves from on this platform.
+// noDirectoryRefusal returns the refusal of an environment that resolves no directory for the machine file.
+// It names the variables the directory resolves from on this platform.
 func noDirectoryRefusal() string {
 	variables := "XDG_CONFIG_HOME or HOME"
 	if runtime.GOOS == "windows" {
@@ -156,16 +157,15 @@ func identityOf(file machinename.File) machinename.Identity {
 	return machinename.Identity{ID: file.ID, Name: file.Name, Former: former, Forgotten: file.Forgotten}
 }
 
-// hubCheck is what checkHub reads of one hub: its outcome so far, whether its board is ahead of origin and its registry.
+// hubCheck is what is read of one hub: its outcome so far, whether its board is ahead of origin and its registry.
 type hubCheck struct {
 	outcome  hubOutcome
 	ahead    bool
 	registry boardengine.Registry
 }
 
-// checkHub reads the state of the hub's board that the sweep judges, and writes nothing.
+// checkHub reads the state of the hub's board, and writes nothing.
 // It returns the hub's outcome so far, whether its board is ahead of origin and the board's machine registry.
-// It also returns a refusal when the board does not read or records the new name under another machine.
 func checkHub(d deps, hub, name string, own []string, file string) (hubCheck, error) {
 	boardDir := fabriclayout.BoardDir(hub)
 	check := hubCheck{outcome: hubOutcome{Hub: hub}}
@@ -212,10 +212,10 @@ func collision(hub, subject, name, file string) error {
 }
 
 // machineID returns the id the machine file is written with.
-// The file's id stands, unless a hub's registry holds it under a current name that is not one of the file's names.
+// The file's id stands, unless a hub's registry holds it under a current name that is not one of the file's names,
+// which marks the file a copy.
 // The file's names are its current name, its names and its forgotten names.
-// A registry name outside them marks the file a copy, and it draws a fresh id.
-// A file with no id draws one too.
+// A copy draws a fresh id, and so does a file with no id.
 func machineID(cur current, checks []hubCheck, newID func() (string, error)) (string, error) {
 	var id string
 	if cur.exists && cur.decodeErr == nil {
@@ -233,8 +233,8 @@ func machineID(cur current, checks []hubCheck, newID func() (string, error)) (st
 	return id, nil
 }
 
-// refusedNames returns the machine's current name and hostname rule's name.
-// It keeps those that a hub's registry reads as another machine's.
+// refusedNames returns those of the machine's current name and hostname rule's name
+// that a hub's registry reads as another machine's.
 // That machine holds the name as its current or a former name, so the name is not this machine's with id.
 func refusedNames(cur current, checks []hubCheck, id string) []string {
 	var refused []string
@@ -249,8 +249,7 @@ func refusedNames(cur current, checks []hubCheck, id string) []string {
 }
 
 // sweepHub takes over, on the hub's board, the owners recorded under replace for name.
-// It reports `nothing to sweep` when nothing was recorded and nothing was kept by another owner;
-// the caller refines that to `pushed`.
+// It reports `nothing to sweep` when nothing was recorded and nothing was kept by another owner.
 func sweepHub(d deps, hub, name string, replace []string) hubOutcome {
 	outcome := hubOutcome{Hub: hub, Outcome: outcomeNothing}
 	written, err := d.setOwners(fabriclayout.BoardDir(hub), boardengine.OwnerRequest{Machine: name, Replace: replace})
@@ -274,7 +273,7 @@ func sweepHub(d deps, hub, name string, replace []string) hubOutcome {
 }
 
 // registerAndSweep registers identity on the hub, then sweeps the owners recorded under replace for its name.
-// The sweep's request carries the identity, so it writes the machine's current name.
+// The sweep writes the machine's current name.
 // A failed registration is the hub's failure with the re-run as its way forward, and the hub is not swept.
 func registerAndSweep(d deps, hub string, identity machinename.Identity, replace []string) hubOutcome {
 	registered, err := d.register(fabriclayout.BoardDir(hub), boardengine.Registration{Identity: identity})
@@ -293,9 +292,6 @@ func registerAndSweep(d deps, hub string, identity machinename.Identity, replace
 
 // setName writes name as this machine's name and registers the machine on each hub.
 // It then sweeps the owners recorded under its former names.
-// It refuses, writing nothing, on an invalid name or an unresolvable or unreadable machine file.
-// It also refuses on an unreadable registry or board.
-// It refuses too on a name another machine owns, and on a registration the registry refuses.
 // The file keeps its machine id.
 // A file whose id a hub's registry holds under another machine's name gets a fresh one.
 // A name a hub's registry reads as another machine's is kept out of the written names.

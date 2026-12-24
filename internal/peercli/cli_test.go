@@ -46,7 +46,8 @@ type harness struct {
 	d    deps
 	// asked holds the text of each yes-or-no question a verb put to the operator.
 	asked []string
-	// answer is what the operator answers that question; newHarness sets yes.
+	// answer is what the operator answers that question;
+	// it starts as yes.
 	answer bool
 	// systemd answers the machine's systemctl and loginctl calls from recordings.
 	systemd *farmkit.Systemd
@@ -54,7 +55,9 @@ type harness struct {
 	unitDir string
 }
 
-// newHarness returns the machine of newUnjoinedHarness, joined to send and to run tier runs for every linked sender.
+// newHarness returns the machine called name that trusts the test release key
+// and has joined to send and to run tier runs for every linked sender.
+// Its policy directory exists, so a farm-user machine writes its policy file.
 func newHarness(t *testing.T, name string, farmUser bool) *harness {
 	t.Helper()
 	h := newUnjoinedHarness(t, name, farmUser)
@@ -72,7 +75,7 @@ func (h *harness) joinAs(t *testing.T, request peerengine.JoinRequest) {
 	}
 }
 
-// newUnjoinedHarness returns the machine called name that trusts the release key of releaseSeed and has not joined.
+// newUnjoinedHarness returns the machine called name that trusts the test release key and has not joined.
 // Its policy directory exists, so a farm-user machine writes its policy file.
 func newUnjoinedHarness(t *testing.T, name string, farmUser bool) *harness {
 	t.Helper()
@@ -139,7 +142,7 @@ func newUnjoinedHarness(t *testing.T, name string, farmUser bool) *harness {
 	return h
 }
 
-// link links the harness's machine with sender's, which serves in mode, takes logins at ssh and names hubs.
+// link links the machine with sender's,which serves in mode, takes logins at ssh and names hubs.
 // Each side sends and farms for the other.
 func (h *harness) link(t *testing.T, sender *harness, mode peerengine.Mode, ssh string, hubs ...peerengine.OfferHub) {
 	t.Helper()

@@ -9,8 +9,6 @@ import (
 	"github.com/Knatte18/loomyard/internal/testkit/tiergate"
 )
 
-// TestOldestHeldRecords pins that an earlier records commit stays held while origin lacks it.
-// The current records commit must also descend from it.
 func TestOldestHeldRecords(t *testing.T) {
 	tiergate.Require(t, 0)
 	t.Parallel()

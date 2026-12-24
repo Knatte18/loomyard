@@ -207,7 +207,7 @@ func TestSweep(t *testing.T) {
 		}
 	})
 
-	// newRetryRoot returns a root whose retry clock is a retryClock, so no row sleeps, with a dead run directory per name.
+	// newRetryRoot returns a root on a fake retry clock, so no row sleeps, with a dead run directory per name.
 	newRetryRoot := func(t *testing.T, names ...string) (*Root, []string) {
 		t.Helper()
 		root := newTestRoot(t)
@@ -329,6 +329,8 @@ type retryClock struct {
 	current time.Time
 }
 
+// now returns the clock's current time.
 func (c *retryClock) now() time.Time { return c.current }
 
+// sleep advances the clock by d without waiting.
 func (c *retryClock) sleep(d time.Duration) { c.current = c.current.Add(d) }

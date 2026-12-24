@@ -1,5 +1,5 @@
 // sandbox_linux.go holds the core dump limit a run's processes inherit from their runner,
-// and the clearing of the runner's ambient capabilities before it starts them.
+// and what the runner drops before it starts them: its ambient capabilities and its starter's session keyring.
 
 package farmserve
 
@@ -26,7 +26,7 @@ func clearAmbientCapabilities() error {
 
 // leaveSessionKeyring gives the calling goroutine's thread a new, empty session keyring.
 // A process this goroutine starts afterwards inherits it in place of the one the server's starter held.
-// It is called after clearAmbientCapabilities, which keeps the goroutine on its thread.
+// The goroutine must already be locked to its thread.
 // A kernel or a sandbox that offers no keyrings leaves none to read.
 func leaveSessionKeyring() error {
 	_, _, errno := unix.Syscall(unix.SYS_KEYCTL, unix.KEYCTL_JOIN_SESSION_KEYRING, 0, 0)
@@ -42,9 +42,8 @@ const coreDumpLimit = 1
 
 // LimitCoreDumps sets the core file size of this process to coreDumpLimit, soft and hard.
 // Neither it nor any process it starts then writes a core dump.
-// A process that may not raise its hard limit fails with that error.
-// A caller that may keep a lower limit, as the test-only mode's server and runners do, sets keepLowerHardLimit.
-// Then a hard limit below coreDumpLimit is kept as both limits instead.
+// A caller that may keep a lower limit sets keepLowerHardLimit.
+// Then a process that may not raise its hard limit keeps one below coreDumpLimit as both limits instead.
 func LimitCoreDumps(keepLowerHardLimit bool) error {
 	limit := unix.Rlimit{Cur: coreDumpLimit, Max: coreDumpLimit}
 	err := unix.Setrlimit(unix.RLIMIT_CORE, &limit)

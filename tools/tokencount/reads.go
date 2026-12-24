@@ -32,9 +32,8 @@ type locatedSession struct {
 	session shuttleengine.LocatedSession
 }
 
-// locateSessions asks every readable engine, in name order, for the sessions it recorded under worktree.
-// Within an engine they are sorted by session ID.
-// An engine that fails to locate fails the call, naming the engine and the worktree.
+// locateSessions returns the sessions every readable engine recorded under worktree,
+// ordered by engine name and then by session ID.
 func locateSessions(reads ReadSet, worktree string) ([]locatedSession, error) {
 	readable, _ := reads.engines()
 	var located []locatedSession
@@ -52,7 +51,6 @@ func locateSessions(reads ReadSet, worktree string) ([]locatedSession, error) {
 }
 
 // readLocated reads a located session through the engine that located it.
-// A failure names the session and the engine, and keeps the engine's error in its chain.
 func readLocated(reads ReadSet, s locatedSession) (shuttleengine.SessionRead, error) {
 	read, err := reads[s.engine].Transcripts.ReadSession(s.session)
 	if err != nil {

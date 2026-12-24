@@ -35,7 +35,7 @@ type Found struct {
 	Node string
 }
 
-// AskRound reads the tailnet status once and asks every peer the status dials for its name and keys, all at once.
+// AskRound asks every peer the tailnet status dials for its name and keys.
 // It returns, in address order, those that answered within ten seconds.
 // No link opens and neither side records a peer.
 // It reads the Dirs, Machine, Status, Dial and Port of discovery, and needs Status.
@@ -78,7 +78,7 @@ func AskRound(ctx context.Context, discovery *Discovery) ([]Found, error) {
 	return found, nil
 }
 
-// ask asks the machine at address who it is, and closes the connection after its answer.
+// ask asks the machine at address who it is.
 // The answer holds no node.
 func (d *Discovery) ask(ctx context.Context, address netip.Addr) (Found, error) {
 	conn, err := d.dialFunc()(ctx, net.JoinHostPort(address.String(), strconv.Itoa(d.portNumber())))

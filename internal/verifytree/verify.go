@@ -59,7 +59,7 @@ const (
 
 // Site names the call site and its attempt for the running marker.
 type Site struct {
-	// Label names the call site, such as `weave gate`, `Code-Burler-Fix gate`, `Publish`, `Finalize` or `weaver verify`.
+	// Label names the call site, such as `weave gate`.
 	Label string
 	// Attempt is 0 where no attempt counter applies.
 	Attempt int
@@ -141,7 +141,7 @@ type Result struct {
 	Log string
 }
 
-// Unjudged reports whether the failed command judged no code, so no change to the code mends it and no fixer gets it.
+// Unjudged reports whether the failed command judged no code, so no change to the code mends it.
 func (r Result) Unjudged() bool {
 	return r.RunnerCrash || r.MemoryPressure || r.ConfigRefused || r.PrebuiltLost || r.FarmFault
 }
@@ -161,7 +161,7 @@ func (r Result) UnjudgedStop() string {
 	return "test runner crashed in its run and its one rerun"
 }
 
-// UnjudgedAdvice is the clause that closes the way forward of running an unjudged result's command again.
+// UnjudgedAdvice returns the clause that closes the way forward of running an unjudged result's command again.
 func (r Result) UnjudgedAdvice() string {
 	switch {
 	case r.MemoryPressure:
@@ -178,8 +178,8 @@ func (r Result) UnjudgedAdvice() string {
 
 // BudgetOnly reports whether the failed command's only failures are test packages over a budget:
 // their time budget, cost baseline or test count.
-// No rerun mends such a result and no fixer gets it:
-// cutting a package's tests, or raising its cost or test count, is a design call for the writer, never a cold fix.
+// No rerun mends such a result,
+// and cutting a package's tests, or raising its cost or test count, is a design call for the writer, never a cold fix.
 func (r Result) BudgetOnly() bool { return r.BudgetFindings != "" && !r.OtherFailuresStand }
 
 // BudgetStopLead opens the words BudgetStop says, ahead of the packages it names.
@@ -204,12 +204,12 @@ func (r Result) BudgetStop() string {
 	return stop
 }
 
-// BudgetAdvice is the way forward of a budget-only result, which goes back to its writer.
+// BudgetAdvice returns the way forward of a budget-only result, which goes back to its writer.
 func (r Result) BudgetAdvice() string {
 	return r.BudgetAdviceReturning("resume it")
 }
 
-// BudgetAdviceReturning is the way forward of a budget-only result, closed by returnStep.
+// BudgetAdviceReturning returns the way forward of a budget-only result, closed by returnStep.
 // returnStep, such as "resume it", returns the run to the stopped row once the tests are cut or the rise is stated.
 // When the branch lacks the landing that set a named package's cost baseline, the way forward is a merge of the parent:
 // the branch may still run the costlier tests that landing replaced.
@@ -221,14 +221,14 @@ func (r Result) BudgetAdviceReturning(returnStep string) string {
 	return "send the run back to cut each named package's tests to a few broad ones under PATTERN-test-speed, to make a new test a row or an assertion of an existing table-driven test or flow, or, for a cost or a test count the change must raise, to state it with \"lym gate baseline raise <package> --reason <why>\", then " + returnStep + "; each package's budget finding line in the output names what rose"
 }
 
-// CarriedBudget returns the budget-only result a site judges in place of a rerun's pass.
+// CarriedBudget returns the budget-only result to judge in place of a rerun's pass.
 // The rerun passed every other failure of r, so r's budget findings stand alone on r's log.
 func (r Result) CarriedBudget() Result {
 	r.OtherFailuresStand = false
 	return r
 }
 
-// record is the verified-tree record Verify writes after a pass: one entry per command.
+// record is the verified-tree record, written after a pass: one entry per command.
 type record struct {
 	Entries []entry `yaml:"entries"`
 }
@@ -278,8 +278,8 @@ func LatestPass(p Paths, command string) (Pass, bool) {
 }
 
 // RemovePass drops command's entry from the verified-tree record, so the next Verify of command on the same tree runs.
-// A site that halts on budget findings carried by a passing rerun of the whole command calls it.
-// That pass recorded the tree as verified.
+// It is for a halt on budget findings carried by a passing rerun of the whole command:
+// that pass recorded the tree as verified.
 // A record with no entry of command is left as it is.
 func RemovePass(p Paths, command string) error {
 	rec := readRecord(p.Record)
@@ -291,7 +291,7 @@ func RemovePass(p Paths, command string) error {
 }
 
 // Dir returns the verify directory under anchorRoot.
-// Every teller calls it rather than joining its own, so the Lymdirs Single-Declarer Invariant holds.
+// Use it rather than joining the path yourself, so that the Lymdirs Single-Declarer Invariant holds.
 func Dir(anchorRoot string) string {
 	return filepath.Join(anchorRoot, lymdirs.DotLymDirName, dirName)
 }
@@ -394,7 +394,7 @@ func pruneLogs(p Paths) error {
 	return nil
 }
 
-// UncommittedFindings is the gate finding for a producing session whose turn ended with uncommitted or untracked paths.
+// UncommittedFindings returns the gate finding for a producing session whose turn ended with uncommitted or untracked paths.
 // It names every path and asks the session to commit each one that belongs to its change, and to delete the rest.
 func UncommittedFindings(paths []string) string {
 	return fmt.Sprintf("Your turn ended with uncommitted or untracked paths in the worktree: %s.\nCommit each one that belongs to the change, delete the rest, such as a scratch file or a shell redirect's output, and end your turn again.", strings.Join(paths, ", "))
@@ -428,39 +428,32 @@ func parsePorcelainZ(out string) []string {
 	return paths
 }
 
-// Verify runs command in p.Worktree unless the tree is dirty or already verified.
-// A dirty tree returns StatusDirty and runs nothing.
-// A record entry of the same command naming HEAD's tree returns StatusSkipped.
-// Otherwise the marker is written, and the command runs with its output in a fresh `verify-<n>.log` in p.Dir.
-// The result names that log.
-// The marker is removed whatever happened, and an exit 0 returns StatusPassed.
-// Once the log is written, whatever the exit, every log beyond the newest verifyLogKeep is pruned.
-// The log the landing failure record names is kept.
-// A prune failure is logged and leaves the result unchanged.
-// The command is one `lym gate test --wait` call, or such calls joined by `&&`, or one `lym gate red-first` call.
+// Verify runs command in p.Worktree unless the tree is dirty, which returns StatusDirty,
+// or a record entry of the same command names HEAD's tree, which returns StatusSkipped.
+// command is one `lym gate test --wait` call, or such calls joined by `&&`, or one `lym gate red-first` call.
 // Those calls take their own slots and bound themselves, so Verify takes no slot and applies no timeout.
-// The pass writes the record only when HEAD still names the tree and commit the run started on,
-// so a commit that lands mid-run costs the next call a re-run rather than recording a tree the command did not run on.
-// The write replaces command's entry and drops every other entry naming a different tree, except site.BaseCommand's.
-// A non-zero exit is StatusFailed with the exit code,
-// and a shell that could not start is StatusFailed with exit code -1 and the cause in Detail.
-// A failed command whose log holds a tier timeout line is also marked TimedOut.
-// Detail names the tier and its timeout, and ExitCode stays the command's own exit code.
-// One whose log holds no timeout line but the gate's runner crash line is marked RunnerCrash instead.
-// Detail names the crashed runs.
-// One with neither line but the gate's memory pressure line is marked MemoryPressure, and Detail names the stopped runs.
-// One with none of those lines but the gate's config refusal line is marked ConfigRefused, and Detail names the cause.
-// One with none of those lines but the gate's prebuilt-lost line is marked PrebuiltLost, and Detail names the run.
-// One with none of those lines but the gate's farm fault line is marked FarmFault, and Detail names the runs.
-// A failed command whose log holds the gate's budget line carries its packages in BudgetFindings.
-// That holds whatever else marks it.
-// OtherFailuresStand says whether the line states another failure beside them.
-// BudgetTestsChanged names those of them whose test or fixture files the change under test edits, as the line states.
-// A cancelled ctx is a returned error and writes no record.
+//
+// A run writes its output to a fresh `verify-<n>.log` in p.Dir, which the result names,
+// and p.Marker holds the running marker until the run ends.
+// Whatever the exit, older logs in p.Dir are then pruned:
+// the newest ones are kept, and so is the one the landing failure record names.
+// A prune failure is only logged.
+//
+// An exit 0 returns StatusPassed.
+// The pass is recorded only when HEAD still names the tree and commit the run started on,
+// so a commit that lands mid-run costs the next call a re-run.
+// Recording it replaces command's entry and drops every other entry naming a different tree, except site.BaseCommand's.
+//
+// A non-zero exit, or a shell that could not start, returns StatusFailed.
+// After a non-zero exit, at most one of TimedOut, RunnerCrash, MemoryPressure, ConfigRefused, PrebuiltLost
+// and FarmFault is set: the first in that order whose line the log holds.
+// Detail then names the tier and its timeout, the cause of a ConfigRefused result, or the run or runs behind any other mark.
+// The budget fields carry what the log's budget line states, whatever else marks the result.
+//
 // With a site.Hold, a covering pause holds Verify before its command,
 // and it stops a running command at the pause's grace end.
-// Verify then starts over from the dirty check after the resume.
-// A held Verify removes its marker on every return, its dirty and skipped returns included.
+// After the resume, the dirty and already-verified checks apply anew.
+// No return then leaves the marker behind, the dirty and skipped returns included.
 func Verify(ctx context.Context, p Paths, site Site, command string) (Result, error) {
 	if site.Hold != nil {
 		if err := os.MkdirAll(filepath.Dir(p.Marker), 0o755); err != nil {
@@ -617,9 +610,8 @@ func runAndRecord(ctx context.Context, p Paths, site Site, command, tree, commit
 	return Result{Status: StatusPassed, Tree: tree, Log: logPath}, false, nil
 }
 
-// runUnderHold runs command through verifyrun.Run.
-// With a non-nil hold, it cancels the run once hold.PastGrace reports true.
-// It polls every hold.Poll, only while the command runs.
+// runUnderHold runs command.
+// With a non-nil hold, it cancels the running command within hold.Poll of hold.PastGrace turning true.
 // pauseStopped reports that the hold cancelled the run.
 func runUnderHold(ctx context.Context, hold *PauseHold, command, dir string, env []string, out io.Writer) (code int, pauseStopped bool, runErr error) {
 	if hold == nil {
@@ -792,6 +784,7 @@ func headCommit(worktree string) (string, error) {
 	return strings.TrimSpace(out), nil
 }
 
+// writeRecord writes rec as YAML to the file at path, replacing what the file held.
 func writeRecord(path string, rec record) error {
 	data, err := yaml.Marshal(rec)
 	if err != nil {

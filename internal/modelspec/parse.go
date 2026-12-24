@@ -1,7 +1,4 @@
-// parse.go implements Parse, the strict grammar checker for model-spec strings.
-// It accepts exactly four shapes: alias, alias[bracket], engine:model, and engine:model[bracket].
-// Anything else is rejected with a loud error that names the offending token or character.
-// The grammar is pinned in contracts/specs/llm-model-spec.md.
+// parse.go parses model-spec strings against the strict grammar pinned in contracts/specs/llm-model-spec.md.
 
 package modelspec
 
@@ -12,7 +9,7 @@ import (
 )
 
 // isIdentChar reports whether r is valid in an alias, param key, or engine name:
-// lowercase letters, digits, and dash only (case-sensitive by design).
+// lowercase letters, digits, and dash only.
 func isIdentChar(r rune) bool {
 	return (r >= 'a' && r <= 'z') || (r >= '0' && r <= '9') || r == '-'
 }
@@ -23,7 +20,8 @@ func isModelIDChar(r rune) bool {
 	return isIdentChar(r) || r == '.' || r == '_'
 }
 
-// validateCharset walks s and returns an error naming the first invalid rune, or nil.
+// validateCharset returns nil when allowed accepts every rune of s,
+// and otherwise an error naming the first rune it rejects.
 func validateCharset(s, kind string, allowed func(rune) bool) error {
 	for i, r := range s {
 		if !allowed(r) {
@@ -42,7 +40,6 @@ func Parse(s string) (Spec, error) {
 		return Spec{}, fmt.Errorf("modelspec: empty spec string")
 	}
 
-	// Whitespace is rejected anywhere in the string, before any structural parsing.
 	// A stray space almost always means the operator meant two tokens.
 	// Silently trimming it would hide that mistake.
 	for i, r := range s {
@@ -51,9 +48,7 @@ func Parse(s string) (Spec, error) {
 		}
 	}
 
-	// Split off the optional bracket part first.
-	// Finding '[' by its first occurrence and then requiring the remainder to end in ']' is one check.
-	// It rejects both trailing text after the bracket and an unterminated bracket.
+	// The one suffix check rejects both trailing text after the bracket and an unterminated bracket.
 	body := s
 	var bracketInner string
 	hasBracket := false
@@ -121,7 +116,6 @@ func Parse(s string) (Spec, error) {
 
 // parseBracket parses the comma-separated item list inside a spec's bracket.
 // Each item is either key=value or a bare token meaning effort=<token>.
-// Every rejection is its own named error per the fail-loud grammar contract.
 func parseBracket(inner, fullSpec string) (map[string]string, error) {
 	params := make(map[string]string)
 	// firstSegment tracks, per canonical key, the as-written segment that first set it.
@@ -136,8 +130,8 @@ func parseBracket(inner, fullSpec string) (map[string]string, error) {
 		var canonicalKey, value string
 		eq := strings.IndexByte(segment, '=')
 		if eq == -1 {
-			// Bare token: the whole segment is the value and the canonical key is always "effort".
-			// No effort-value vocabulary gates it; only the model-id charset applies, as for any other param value.
+			// No effort-value vocabulary gates a bare token;
+			// only the model-id charset applies, as for any other param value.
 			if err := validateCharset(segment, "param value", isModelIDChar); err != nil {
 				return nil, err
 			}

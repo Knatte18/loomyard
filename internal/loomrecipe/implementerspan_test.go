@@ -9,7 +9,6 @@ import (
 	"github.com/Knatte18/loomyard/internal/testkit/tiergate"
 )
 
-// TestInImplementerSpan pins which rows of each recipe stand past the plan's approval and not past the last Weave row.
 func TestInImplementerSpan(t *testing.T) {
 	tiergate.Require(t, 0)
 	t.Parallel()

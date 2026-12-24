@@ -35,7 +35,8 @@ func Load() ([]Shortcut, error) {
 }
 
 // parse decodes data into shortcuts sorted by name.
-// A value that is a sequence of scalars is one argv and a sequence of sequences of scalars is a list of argvs; any other shape is an error naming the shortcut.
+// A value that is a sequence of scalars is one argv,
+// and a sequence of sequences of scalars is a list of argvs.
 // A name declared twice yields two shortcuts, so a caller can refuse the duplicate.
 func parse(data []byte) ([]Shortcut, error) {
 	var document yaml.Node
@@ -99,8 +100,8 @@ func Mount(root *cobra.Command, newRoot func() *cobra.Command) {
 	mount(root, newRoot, shortcutFile)
 }
 
-// mount is Mount over the file bytes data.
-// A file that does not parse logs one Warn and mounts nothing.
+// mount adds the shortcuts of the file bytes data to root, each running its argvs on a fresh root from newRoot.
+// A parse failure is only logged.
 func mount(root *cobra.Command, newRoot func() *cobra.Command, data []byte) {
 	shortcuts, err := parse(data)
 	if err != nil {
@@ -113,7 +114,7 @@ func mount(root *cobra.Command, newRoot func() *cobra.Command, data []byte) {
 	}
 }
 
-// newShortcutCmd builds the root command of s: it takes every word unparsed, routes them and runs s's argvs in order.
+// newShortcutCmd builds the root command of s, which takes every word unparsed and runs s's argvs in order.
 func newShortcutCmd(s Shortcut, newRoot func() *cobra.Command) *cobra.Command {
 	expansions := make([]string, len(s.Argvs))
 	for i, argv := range s.Argvs {
@@ -165,8 +166,9 @@ type routedWords struct {
 	Trailing []string
 }
 
-// routeWords sorts words by walking them up to the first `--`.
-// A word starting with `-` is parsed alone against a mirror of the root's global flags; one that parses with no positional left is global, and every other word is trailing.
+// routeWords sorts words by where they go.
+// A word before the first `--` is global when it starts with `-` and parses, on its own, as global flags of the root;
+// every other word is trailing.
 func routeWords(words []string) routedWords {
 	var routed routedWords
 	for i, word := range words {

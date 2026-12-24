@@ -16,7 +16,7 @@ import (
 	"github.com/Knatte18/loomyard/internal/testkit/tiergate"
 )
 
-// beamUpDeps returns the world's deps with two beam steps that log their calls.
+// beamUpDeps returns the world's deps with beam steps that log their calls; the dobby step returns stepErr.
 func beamUpDeps(w *world, stepErr error) pawlengine.Deps {
 	deps := w.deps()
 	deps.Steps = []pawlengine.Step{
@@ -26,7 +26,6 @@ func beamUpDeps(w *world, stepErr error) pawlengine.Deps {
 	return deps
 }
 
-// TestBeamUp asserts a fresh pair runs every step in order and clears what an earlier run left, that a stored proposal is mailed to the orch after the orch step before the hand-off marker is written, and that a failing step or hand-off halts the row naming its cause and `lym loom resume` with no marker written.
 func TestBeamUp(t *testing.T) {
 	tiergate.Require(t, 0)
 	t.Parallel()
@@ -161,7 +160,6 @@ func TestBeamUp(t *testing.T) {
 	}
 }
 
-// TestBeamUp_RerunIsIdempotent asserts a second call over the same beam, as a resume makes, runs every step again and is Done, and that the hand-off is mailed again only when the marker is gone.
 func TestBeamUp_RerunIsIdempotent(t *testing.T) {
 	tiergate.Require(t, 0)
 	t.Parallel()
@@ -200,7 +198,6 @@ func TestBeamUp_RerunIsIdempotent(t *testing.T) {
 	}
 }
 
-// TestBeamDown asserts a stop is called once and the row is Done, also when the stop fails.
 func TestBeamDown(t *testing.T) {
 	tiergate.Require(t, 0)
 	t.Parallel()
@@ -233,7 +230,6 @@ func TestBeamDown(t *testing.T) {
 	}
 }
 
-// TestNewProducers_RefuseAnUnsetSeam asserts each constructor refuses a Deps with a nil seam it uses, naming the field.
 func TestNewProducers_RefuseAnUnsetSeam(t *testing.T) {
 	tiergate.Require(t, 0)
 	t.Parallel()

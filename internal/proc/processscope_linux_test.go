@@ -31,7 +31,9 @@ func TestCapProcessMemory_KillsARunawayChildInTheScopeAndTheProcessLivesOn(t *te
 		t.Skip("this host has no systemd user manager that caps a scope's memory")
 	}
 
-	// The shell waits for a line, runs the hog as a plain child, says it lives on, and waits for its stdin to close.
+	// The shell holds the hog back until a line arrives, so the hog starts inside the scope,
+	// and runs it as a plain child, so the shell can outlive it.
+	// The shell then stays until its stdin closes, so its cgroup can still be read.
 	hog := memoryHog(t, hogOverCap)
 	cmd := execkit.Command("sh", "-c", `read -r line; "$0"; echo survived; read -r line`, hog.Path)
 	cmd.Env = hog.Env

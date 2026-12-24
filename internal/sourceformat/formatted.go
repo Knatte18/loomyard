@@ -32,7 +32,7 @@ type formattedRecord struct {
 
 // RecordFormatted adds to the record in gateDir that a behaviour-keeping rewrite alone turned the tree from into to.
 // Formatting is one such rewrite, and a removal of unused imports whose result still builds is another.
-// The record keeps the formattedPairsKept pairs written last.
+// The record keeps only a bounded number of pairs: those written last.
 func RecordFormatted(gateDir, from, to string, now time.Time) error {
 	if err := os.MkdirAll(gateDir, 0o755); err != nil {
 		return err

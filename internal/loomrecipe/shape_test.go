@@ -1,5 +1,5 @@
 // shape_test.go holds the told-field threading test of the list New builds,
-// and the producer types the expected row tables read.
+// and the producer types for the expected row tables.
 
 package loomrecipe
 
@@ -18,7 +18,6 @@ var (
 )
 
 // blockProducerType returns the concrete type of the Block engine's producer for the Motif and Arras rows.
-// shedrecipe does not export that type, so the test builds the producer and reads its type.
 func blockProducerType() reflect.Type {
 	construct, err := shedrecipe.Lookup(shedrecipe.EngineBlock)
 	if err != nil {

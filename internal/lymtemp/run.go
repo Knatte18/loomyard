@@ -25,7 +25,7 @@ const (
 	// Four keeps a tmux socket path under `/dev/shm` with a ten-digit uid at the 107-byte sun_path limit.
 	runNameLength = 4
 
-	// runNameAttempts bounds how many names newRun draws before it gives up on a root full of taken ones.
+	// runNameAttempts bounds how many names are drawn before giving up on a root full of taken ones.
 	runNameAttempts = 16
 
 	// lockFileName is the file in a run directory whose lock its owner holds.
@@ -38,11 +38,10 @@ type run struct {
 	lock *oslock.Lock
 }
 
-// newRun sweeps the root, then creates a run directory and locks it.
+// newRun sweeps the root and returns a new, locked run directory.
 // The sweep takes dead owners' run directories and the session directories whose owner is gone.
 // The sweep's failures are dropped, since the next start retries them.
-// A taken name is retried with a fresh draw up to runNameAttempts times; any other creation error returns at once.
-// The lock is a blocking one, so a sweeper's momentary hold delays the owner rather than failing it.
+// A sweeper's momentary hold on the lock delays the owner rather than failing it.
 func (r *Root) newRun() (*run, error) {
 	r.Sweep(true)
 	var dir string

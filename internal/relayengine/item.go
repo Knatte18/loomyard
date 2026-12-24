@@ -56,7 +56,7 @@ type Item struct {
 	Tags creelengine.PostTags
 	// Orch resolves the orch strand the item goes to and reports whether one is recorded.
 	// Nil means the relay's own orch resolution.
-	// A seam whose line goes to one orch alone sets it, so the relay sends the item where the seam sends it.
+	// It is set for a line that goes to one orch alone, so the relay sends the item where that line goes.
 	Orch func() (strand string, recorded bool)
 	// HandOn is the reason the relay's answerer handed the question on, quoted under it in the forward file.
 	// It is empty for an item no answerer took.
@@ -135,7 +135,7 @@ type instruction struct {
 // asksStep is false for an item that gives the orch no step, which picks the information frame.
 // So does any verdict that names neither the orch, the operator nor the module.
 // An item whose row answers module picks the orch frame.
-// Such an item reaches the orch only as what the autonomy module's own taker handed on, such as a triage agent's line.
+// Such an item reaches the orch only when it was handed on, such as a triage agent's line.
 func instructionOf(kind Kind, verdict stopclass.Verdict, asksStep bool) instruction {
 	label := infoLabel
 	if asksStep {

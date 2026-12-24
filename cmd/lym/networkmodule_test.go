@@ -137,9 +137,6 @@ func staleLayerFailures(holdsGo map[string]bool) []string {
 	return failures
 }
 
-// TestNetworkModule_ImportsKeepTheModuleAndItsLayersApart holds the module's imports to its bounds and layering.
-// It also proves from literals which breaks are found.
-//
 //lym:guard
 func TestNetworkModule_ImportsKeepTheModuleAndItsLayersApart(t *testing.T) {
 	tiergate.Require(t, 0)
@@ -219,8 +216,6 @@ func TestNetworkModule_ImportsKeepTheModuleAndItsLayersApart(t *testing.T) {
 	})
 }
 
-// TestNetworkModule_GoModKeepsItsBounds holds the two go.mod files to the network module's bounds.
-//
 //lym:guard
 //lym:watch go.mod lymnet/go.mod
 func TestNetworkModule_GoModKeepsItsBounds(t *testing.T) {

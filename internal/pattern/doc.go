@@ -17,8 +17,6 @@
 // An absent file, a directory in its place and a whitespace-only file are all inactive.
 // Any other content, however malformed, is active and inlined verbatim:
 // format violations are the format checker's job, not this package's.
-// Any other stat or read error is an error rather than an inactive PATTERN,
-// since silently disabling the constraints is worse than a visible failure.
 //
 // # The local form
 //
@@ -34,9 +32,9 @@
 // # Why the roles differ
 //
 // Directive's Role parameter selects the directive-text variant worded for what that agent shape does.
-// The fix half of the burler review receives no PATTERN directive.
+// No role is for the fix half of the burler review.
 // RoleJudge is worded for weighing findings the review already made,
-// because the Bouncer judge never opens the artifacts and must not downgrade a finding that cites an entry.
+// because the judge never opens the artifacts and must not downgrade a finding that cites an entry.
 // RoleFixer is worded for a cold gate fixer, which fixes the failures a gate reports.
 //
 // # Why the overview is inlined and the background files are not

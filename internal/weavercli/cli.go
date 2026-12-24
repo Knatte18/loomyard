@@ -18,11 +18,11 @@ import (
 const outsideHubRefusal = "weaver: lym weaver reset runs only in a hub's task worktree, where Weaver runs as a loom row; way forward: run it from the task worktree of the run to reset"
 
 // weaverCLI is the receiver of every weaver verb.
-// Its fields are the seams the verbs run through, which tests replace.
+// Its fields are the replaceable seams the verbs run through.
 type weaverCLI struct {
 	// resolve reports the location and mode of cwd.
 	resolve func(cwd string) (*lymcwd.Location, preflight.Mode, error)
-	// resetDepsFor builds the seams Reset is told from the hub location the pre-run resolved.
+	// resetDepsFor builds the reset's seams from the hub location the pre-run resolved.
 	resetDepsFor func(loc *lymcwd.Location) (weaverengine.ResetDeps, error)
 	// runReset runs the reset and prints its envelope.
 	runReset func(out io.Writer, deps weaverengine.ResetDeps, stopStrands bool) int

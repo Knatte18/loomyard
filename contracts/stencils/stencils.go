@@ -1,5 +1,4 @@
-// stencils.go declares every stencil's shipped-default byte var.
-// It also holds the name-to-default registry that internal/stencilstore.Registry consumes.
+// stencils.go declares every stencil's shipped-default byte var and the name-to-default registry of them.
 // It is the one place a new stencil is registered, naming both its on-disk path and its Go identifier.
 // Its //go:embed directives live at this package root, which sits above every family subfolder they reach.
 
@@ -65,7 +64,8 @@ var DarnFragmentMakeChange []byte
 
 // DarnFragmentMakeChangeGated is the darn writer prompt's Step 4 list when the verify gate has a cold fixer.
 // The writer and its subagents run no gate in it, bar two single runs of the writer's own.
-// One is of the test a task's reported failure names, before the writer diagnoses it; the other measures one test class.
+// One is of the test a task's reported failure names, before the writer diagnoses it;
+// the other measures one test class.
 // No `tier3` test is the writer's to run unasked: it asks its parent for the operator's leave first.
 // The measuring run's call fills its measure_call marker, rendered from the hub's gate config.
 // The writer asks its parent before the measurement calls of an entry whose deliverable is gate measurements.
@@ -150,7 +150,7 @@ var LoomTemplateDiscussionChair []byte
 //go:embed loom/loom-template-discussion-advisor.md
 var LoomTemplateDiscussionAdvisor []byte
 
-// LoomDirectiveProjectRecord is the shipped-default project record directive a member run's Discussion-Write lead and darn writer render.
+// LoomDirectiveProjectRecord is the shipped-default project record directive for a member run's Discussion-Write lead and darn writer.
 //
 //go:embed loom/loom-directive-project-record.md
 var LoomDirectiveProjectRecord []byte
@@ -160,26 +160,24 @@ var LoomDirectiveProjectRecord []byte
 //go:embed loom/loom-template-plan.md
 var LoomTemplatePlan []byte
 
-// LoomBlockPlanGlyphs is the plan-format block holding the glyph lookup rule.
-// Every plan writer's stencil includes it.
+// LoomBlockPlanGlyphs is the plan-format block holding the glyph lookup rule, for every plan writer.
 //
 //go:embed loom/loom-block-plan-glyphs.md
 var LoomBlockPlanGlyphs []byte
 
-// LoomBlockPlanFormat is the plan-format block holding what a card is and the on-disk layout.
-// Every plan writer's stencil includes it.
+// LoomBlockPlanFormat is the plan-format block holding what a card is and the on-disk layout, for every plan writer.
 //
 //go:embed loom/loom-block-plan-format.md
 var LoomBlockPlanFormat []byte
 
-// LoomBlockPlanOverview is the plan-format block holding the overview file format.
-// It also holds the glyph and handle target rules, and every plan writer's stencil includes it.
+// LoomBlockPlanOverview is the plan-format block holding the overview file format, for every plan writer.
+// It also holds the glyph and handle target rules.
 //
 //go:embed loom/loom-block-plan-overview.md
 var LoomBlockPlanOverview []byte
 
-// LoomBlockPlanCards is the plan-format block holding the card file format, the rename mechanic and the skeleton.
-// Every plan writer's stencil includes it.
+// LoomBlockPlanCards is the plan-format block holding the card file format, the rename mechanic and the skeleton,
+// for every plan writer.
 //
 //go:embed loom/loom-block-plan-cards.md
 var LoomBlockPlanCards []byte
@@ -260,20 +258,19 @@ var LoomFragmentArbiterFix []byte
 //go:embed loom/loom-fragment-arbiter-no-fix.md
 var LoomFragmentArbiterNoFix []byte
 
-// LoomFragmentLoosenedCheck is the Loosened-Check commit trailer rule.
-// Every brief of a session that commits code includes it.
+// LoomFragmentLoosenedCheck is the Loosened-Check commit trailer rule,
+// for every brief of a session that commits code.
 //
 //go:embed loom/loom-fragment-loosened-check.md
 var LoomFragmentLoosenedCheck []byte
 
-// LoomFragmentToolingNames is the rule that a repository file names nothing of the tooling which wrote it.
-// Every brief of a session that commits code includes it.
+// LoomFragmentToolingNames is the rule that a repository file names nothing of the tooling which wrote it,
+// for every brief of a session that commits code.
 //
 //go:embed loom/loom-fragment-tooling-names.md
 var LoomFragmentToolingNames []byte
 
 // LoomFragmentNoRecordLater is the rule that no note or issue asks to record a case from a live session later.
-// A brief that carries the rule includes it by name.
 //
 //go:embed loom/loom-fragment-no-record-later.md
 var LoomFragmentNoRecordLater []byte
@@ -285,65 +282,61 @@ var LoomFragmentNoRecordLater []byte
 var LoomFragmentTestEconomy []byte
 
 // LoomFragmentRunLimits is the rule set of what a run's session is refused, and who acts in the run's place.
-// Texts that write, review or judge a design, a plan or code include it by name.
+// It is for texts that write, review or judge a design, a plan or code.
 //
 //go:embed loom/loom-fragment-run-limits.md
 var LoomFragmentRunLimits []byte
 
 // LoomFragmentExternalTools is the rule for learning how an external tool behaves: from one test run through the gate.
-// Every text that edits code and does not run the gate under rules of its own includes it by name.
+// It is for every text that edits code and does not run the gate under rules of its own.
 //
 //go:embed loom/loom-fragment-external-tools.md
 var LoomFragmentExternalTools []byte
 
 // LoomFragmentWorktreeRoot is where a session that changes code in a task's worktree runs its shell commands.
-// The gate fixers' fix rules and the Weaver batch template include it.
 //
 //go:embed loom/loom-fragment-worktree-root.md
 var LoomFragmentWorktreeRoot []byte
 
 // LoomFragmentCardClaims is the rule set every plan card keeps.
 // The plan writer follows it and the plan reviewer checks it.
-// The block that states the card format and the rubric that reviews plan cards include it by name.
 //
 //go:embed loom/loom-fragment-card-claims.md
 var LoomFragmentCardClaims []byte
 
 // LoomFragmentRenameMechanic is the `## Rename mechanic` section a plan with a `Rename` card carries verbatim.
-// The block that states the card format includes it by name.
 //
 //go:embed loom/loom-fragment-rename-mechanic.md
 var LoomFragmentRenameMechanic []byte
 
 // LoomFragmentDesignWriteLimits is what a design agent may write: its own output files, and nothing else in the worktree.
-// A design agent's prompt includes it by name to bound what that agent writes.
 //
 //go:embed loom/loom-fragment-design-write-limits.md
 var LoomFragmentDesignWriteLimits []byte
 
-// LoomRubricDiscussionReview is the Discussion-Review rubric, read by every row of the Discussion-Review perch.
+// LoomRubricDiscussionReview is the Discussion-Review rubric, for every row of the Discussion-Review perch.
 //
 //go:embed loom/loom-rubric-discussion-review.md
 var LoomRubricDiscussionReview []byte
 
-// LoomRubricPlanReview is the Plan-Review rubric, read by every row of the Plan-Review perch.
+// LoomRubricPlanReview is the Plan-Review rubric, for every row of the Plan-Review perch.
 //
 //go:embed loom/loom-rubric-plan-review.md
 var LoomRubricPlanReview []byte
 
-// LoomRubricCodeReview is the Code-Review rubric.
-// The review row of the Code-Review perch reads it, in whichever recipes hold one.
+// LoomRubricCodeReview is the Code-Review rubric,
+// for the review row of the Code-Review perch, in whichever recipes hold one.
 //
 //go:embed loom/loom-rubric-code-review.md
 var LoomRubricCodeReview []byte
 
-// LoomRubricCodeReviewBrief is the Code-Review rubric's brief form, read by the Code-Bouncer row's seed and judge:
+// LoomRubricCodeReviewBrief is the Code-Review rubric's brief form, for the Code-Bouncer row's seed and judge:
 // its dimension names, the heads of its Do not flag list and its finding classes.
 //
 //go:embed loom/loom-rubric-code-review-brief.md
 var LoomRubricCodeReviewBrief []byte
 
-// HardenRubricReview is the Hardener rubric, read by the Harden-Bouncer judge and the Harden-Burler-Review row alike.
+// HardenRubricReview is the Hardener rubric, for the Harden-Bouncer judge and the Harden-Burler-Review row alike.
 //
 //go:embed harden/harden-rubric-review.md
 var HardenRubricReview []byte
@@ -386,7 +379,7 @@ var BurlerTemplateFixer []byte
 //go:embed burler/burler-step-review.md
 var BurlerStepReview []byte
 
-// BurlerReviewFormat is burler's shipped-default review-file format, the one format both halves point at.
+// BurlerReviewFormat is burler's shipped-default review-file format, the one format of both halves.
 //
 //go:embed burler/burler-review-format.md
 var BurlerReviewFormat []byte
@@ -457,8 +450,8 @@ var BouncerTemplateJudge []byte
 //go:embed bouncer/bouncer-template-verify.md
 var BouncerTemplateVerify []byte
 
-// BouncerTemplateEscalation is the Bouncer's shipped-default escalation brief.
-// A one-shot fork of the run's parent session reads it.
+// BouncerTemplateEscalation is the Bouncer's shipped-default escalation brief,
+// for a one-shot fork of the run's parent session.
 //
 //go:embed bouncer/bouncer-template-escalation.md
 var BouncerTemplateEscalation []byte
@@ -500,7 +493,7 @@ var BouncerTemplateParentNotice []byte
 var WeaverTemplateBatch []byte
 
 // WeaverBodyVerifyFix is weaver's shipped-default plan-level verify fixer body.
-// The shared gate-fixer cold frame is joined ahead of it to compose the fixer prompt.
+// The shared gate-fixer cold frame stands ahead of it in the fixer prompt.
 //
 //go:embed weaver/weaver-body-verify-fix.md
 var WeaverBodyVerifyFix []byte
@@ -557,7 +550,7 @@ var OrchTemplateRestart []byte
 var OrchTemplateUsageLimitWake []byte
 
 // OrchTemplateExitRelaunch is orch's shipped-default one-line note:
-// it joins the launch prompt of an orch relaunched after its session was ended from its pane.
+// it is part of the launch prompt of an orch relaunched after its session was ended from its pane.
 //
 //go:embed orch/orch-template-exit-relaunch.md
 var OrchTemplateExitRelaunch []byte
@@ -587,7 +580,7 @@ var PatternDirectiveJudge []byte
 //go:embed pattern/pattern-directive-fixer.md
 var PatternDirectiveFixer []byte
 
-// PatternFragmentChanges is the shipped-default fragment a PATTERN directive appends:
+// PatternFragmentChanges is the shipped-default closing fragment of a PATTERN directive:
 // it lists the task's declared PATTERN changes.
 //
 //go:embed pattern/pattern-fragment-changes.md
@@ -620,7 +613,7 @@ var FrictionTemplateReflection []byte
 var ShedTemplateDriver []byte
 
 // ShedTemplateDriverGuide is the driver's shipped-default repair guide:
-// the reference the one-shot fork a driver spawns at an error or interrupted stop reads.
+// the reference for the one-shot fork a driver spawns at an error or interrupted stop.
 //
 //go:embed shed/shed-template-driver-guide.md
 var ShedTemplateDriverGuide []byte
@@ -648,13 +641,13 @@ var ShedTemplateTackler []byte
 var ParentDirectiveParent []byte
 
 // ParentDirectiveOperatorBan is the shipped-default operator-ban line:
-// the parent variant carries it for a non-interactive role.
+// part of the parent variant for a non-interactive role.
 //
 //go:embed parent/parent-directive-operator-ban.md
 var ParentDirectiveOperatorBan []byte
 
 // ParentDirectiveRunParent is the shipped-default run-parent block:
-// the parent variant carries it for a role that may parent a run of its own.
+// part of the parent variant for a role that may parent a run of its own.
 //
 //go:embed parent/parent-directive-run-parent.md
 var ParentDirectiveRunParent []byte
@@ -708,7 +701,7 @@ var TwillJudgeCritical []byte
 var TwillJudgePlain []byte
 
 // BeamTemplateBoardTidy is the board-tidy agent's shipped-default opening prompt:
-// the cold session dobby spawns every few landings to bring the board's notes in line with what the landings built.
+// the cold session that every few landings brings the board's notes in line with what the landings built.
 //
 //go:embed beam/beam-template-board-tidy.md
 var BeamTemplateBoardTidy []byte
@@ -731,14 +724,14 @@ var BeamFragmentBoardTidyUpkeep []byte
 var BeamFragmentBoardTidyNoUpkeep []byte
 
 // BeamTemplateDescribe is the beam describer agent's shipped-default opening prompt.
-// It opens the cold session a beam's dobby spawns after a member landing under a recorded pull request.
+// It opens the cold session that follows a member landing under a recorded pull request.
 // The session rewrites the beam's change description as it now stands.
 //
 //go:embed beam/beam-template-describe.md
 var BeamTemplateDescribe []byte
 
 // BeamTemplatePiecer is the piecer's shipped-default opening prompt.
-// It opens the cold session a worktree's dobby starts for one stop of a run it drives.
+// It opens the cold session for one stop of a run a worktree's dobby drives.
 // The stop is a run notice, or the chase of a stall.
 // The session settles the operational stop with the verbs its prompt names, or hands it to the orch.
 //
@@ -747,7 +740,6 @@ var BeamTemplatePiecer []byte
 
 // BeamTemplateTriageAgent is the triage agent's shipped-default opening prompt.
 // It opens the cold session `lym board triage start` starts for one `[dobby triage]` line or sweep line.
-// The autonomy module runs the verb where the settlement table's note-to-task row gives it the line's notes.
 // The session bundles the line's notes into darn or motif tasks, or skips a note, and hands the rest to the orch.
 // It releases the tasks it makes where its prompt opens the release write.
 //
@@ -781,46 +773,43 @@ var RewriteTemplateReviewer []byte
 var RewriteFragmentBounds []byte
 
 // SeatDirectiveChair is the chair seat block's shipped default:
-// the channel rules a multi-seat step's chair works under, pulled into a seat stencil as an include.
+// the channel rules a multi-seat step's chair works under.
 //
 //go:embed seat/seat-directive-chair.md
 var SeatDirectiveChair []byte
 
 // SeatDirectiveAdvisor is the advisor seat block's shipped default:
-// the channel rules an advisor works under, pulled into a seat stencil as an include.
+// the channel rules an advisor works under.
 //
 //go:embed seat/seat-directive-advisor.md
 var SeatDirectiveAdvisor []byte
 
 // SeatDirectiveWriter is the writer seat block's shipped default:
-// the channel rules a writer works under, pulled into a writer seat's stencil as an include.
+// the channel rules a writer works under.
 //
 //go:embed seat/seat-directive-writer.md
 var SeatDirectiveWriter []byte
 
 // SeatDirectiveWriterChair is the writer chair seat block's shipped default:
-// the channel rules the lead of a table of writer seats works under, pulled into the lead's stencil as an include.
+// the channel rules the lead of a table of writer seats works under.
 //
 //go:embed seat/seat-directive-writer-chair.md
 var SeatDirectiveWriterChair []byte
 
 // SeatDirectiveAssistant is the assistant seat block's shipped default:
 // the rules an assistant works under, writing its outputs and nothing else.
-// It is pulled into an assistant seat's stencil as an include.
 //
 //go:embed seat/seat-directive-assistant.md
 var SeatDirectiveAssistant []byte
 
 // SeatDirectiveAssistantFanned is the fanned assistant seat block's shipped default:
 // the rules an assistant that runs subagents works under, writing its outputs and their reports and nothing else.
-// It is pulled into that assistant's stencil as an include.
 //
 //go:embed seat/seat-directive-assistant-fanned.md
 var SeatDirectiveAssistantFanned []byte
 
 // SeatDirectiveAssistantChair is the assistant chair seat block's shipped default:
 // how the lead of a table of assistant seats waits for each assistant's end marker.
-// It is pulled into the lead's stencil as an include.
 //
 //go:embed seat/seat-directive-assistant-chair.md
 var SeatDirectiveAssistantChair []byte
@@ -886,13 +875,13 @@ var EngineClaudeAssistReading []byte
 var EngineCodexAssistReading []byte
 
 // EngineClaudeEditDirective is the Claude engine's copy of the edit directive:
-// the edit rule every spawned role's opening stencil carries when its prompt launches on Claude.
+// the edit rule of every spawned role's opening stencil when its prompt launches on Claude.
 //
 //go:embed engine/claude/edit-directive.md
 var EngineClaudeEditDirective []byte
 
 // EngineCodexEditDirective is the Codex engine's copy of the edit directive:
-// the same rule in Codex's tool wording, carried when a prompt launches on Codex.
+// the same rule in Codex's tool wording, for a prompt that launches on Codex.
 //
 //go:embed engine/codex/edit-directive.md
 var EngineCodexEditDirective []byte
@@ -1030,79 +1019,72 @@ var EngineClaudeQuestionTool []byte
 var EngineCodexQuestionTool []byte
 
 // GatefixFrameCold is the shared cold frame every gate fixer's prompt opens with:
-// it is joined ahead of one caller body stencil.
+// it stands ahead of one caller body stencil.
 //
 //go:embed gatefix/gatefix-frame-cold.md
 var GatefixFrameCold []byte
 
-// GatefixBodyDarn is the job body of the cold fixer for the Darn-Write row's gate, joined behind the shared cold frame.
+// GatefixBodyDarn is the job body of the cold fixer for the Darn-Write row's gate, behind the shared cold frame.
 //
 //go:embed gatefix/gatefix-body-darn.md
 var GatefixBodyDarn []byte
 
-// GatefixBodyGuards is the job body of the cold fixer for the Weave row's guard pass.
-// It is joined behind the shared cold frame.
+// GatefixBodyGuards is the job body of the cold fixer for the Weave row's guard pass, behind the shared cold frame.
 //
 //go:embed gatefix/gatefix-body-guards.md
 var GatefixBodyGuards []byte
 
-// GatefixBodyPlan is the job body of the cold fixer for the Plan-Write row's gate, joined behind the shared cold frame.
+// GatefixBodyPlan is the job body of the cold fixer for the Plan-Write row's gate, behind the shared cold frame.
 //
 //go:embed gatefix/gatefix-body-plan.md
 var GatefixBodyPlan []byte
 
-// GatefixBodyDiscussion is the job body of the cold fixer for the Discussion-Write row's gate:
-// it is joined behind the shared cold frame.
+// GatefixBodyDiscussion is the job body of the cold fixer for the Discussion-Write row's gate,
+// behind the shared cold frame.
 //
 //go:embed gatefix/gatefix-body-discussion.md
 var GatefixBodyDiscussion []byte
 
-// GatefixBodyCard is the job body of the cold fixer for a card gate's red agent call:
-// it is joined behind the shared cold frame.
+// GatefixBodyCard is the job body of the cold fixer for a card gate's red agent call,
+// behind the shared cold frame.
 //
 //go:embed gatefix/gatefix-body-card.md
 var GatefixBodyCard []byte
 
-// GatefixFragmentStaleAllowlist is the rule for a guard's stale allowlist entry.
+// GatefixFragmentStaleAllowlist is the rule for a guard's stale allowlist entry,
+// for every cold fixer that changes code.
 // A cold fixer updates the entry or names the choice, and never changes product behaviour to satisfy the guard.
-// Every job body of a cold fixer that changes code includes it.
 //
 //go:embed gatefix/gatefix-fragment-stale-allowlist.md
 var GatefixFragmentStaleAllowlist []byte
 
 // GatefixFragmentFixRules is what every fixer that changes code to clear a failed gate does.
-// The job body of each such fixer includes it.
 //
 //go:embed gatefix/gatefix-fragment-fix-rules.md
 var GatefixFragmentFixRules []byte
 
 // GatefixFragmentWhatToLeave is the rule every gate fixer follows on the failures it leaves:
 // those whose fix would change a decision.
-// The code fixers' rule set includes it, and so do the Discussion and plan fixers' job bodies.
 //
 //go:embed gatefix/gatefix-fragment-what-to-leave.md
 var GatefixFragmentWhatToLeave []byte
 
 // GatefixFragmentCommitRules is what every gate fixer that commits its fixes does with its commits and its worktree.
-// The job body of each such fixer includes it.
 //
 //go:embed gatefix/gatefix-fragment-commit-rules.md
 var GatefixFragmentCommitRules []byte
 
 // GatefixFragmentCommitSubject is the subject, the path limit and the departure trailer of a gate fixer's commits.
-// The commit-rules fragment includes it, and so does the job body of a fixer that commits only some of its edits.
 //
 //go:embed gatefix/gatefix-fragment-commit-subject.md
 var GatefixFragmentCommitSubject []byte
 
 // ImplementerFragmentCard is the rules every implementer follows for each card it builds, from its reads to its commit.
-// The Weaver batch prompt includes it.
 //
 //go:embed implementer/implementer-fragment-card.md
 var ImplementerFragmentCard []byte
 
 // ImplementerFragmentReportFields is the batch report fields every implementer writes, and what each means.
-// The Weaver batch prompt includes it ahead of its own fields.
 //
 //go:embed implementer/implementer-fragment-report-fields.md
 var ImplementerFragmentReportFields []byte
@@ -1114,14 +1096,12 @@ var ImplementerFragmentReportFields []byte
 var TwillFragmentWriterForkResume []byte
 
 // FanFragmentRun is how a session that ran one reviewer per lens saves their reports before it judges.
-// The twill directive and burler's fix self-check and fanned cluster rules include it.
 //
 //go:embed fan/fan-fragment-run.md
 var FanFragmentRun []byte
 
 // FanFragmentDispositions is the judgment on each review finding:
 // three dispositions, their order, and the grounds for a dispute.
-// Burler's fix step and the twill critical judge include it.
 //
 //go:embed fan/fan-fragment-dispositions.md
 var FanFragmentDispositions []byte
@@ -1253,7 +1233,7 @@ var AutonomyReplyAnswerer []byte
 var AutonomyHandOn []byte
 
 // AutonomyAnswerer is the answerer's shipped-default opening prompt.
-// It opens the cold session a dobby's run relay starts for one question a run's agent asked.
+// It opens the cold session for one question a run's agent asked.
 // The session answers the question within the run's records, or hands it on to the orch.
 //
 //go:embed autonomy/autonomy-answerer.md
@@ -1489,7 +1469,6 @@ var entries = []registryEntry{
 // roleOpeningStencils maps each spawned role other than the orch to the stencils that open its session.
 // A key names a role with any segment prefix left off: a review segment's session carries `<prefix>-<key>`.
 // Each stencil carries both the parent directive marker and the edit directive marker.
-// `parentdirective_test.go` enforces that.
 var roleOpeningStencils = map[string][]string{
 	"driver":               {"shed-template-driver"},
 	"arbiter":              {"loom-template-arbiter"},
@@ -1578,10 +1557,7 @@ func (registry) Default(name string) ([]byte, bool) {
 }
 
 // Registry returns the stencilstore.Registry backed by this package's embedded defaults.
-// No engine imports this package outside its tests.
 // An engine reads a stencil at call time via stencilstore.Read.
-// This package registers the registry with stencilstore at init.
-// A read can then detect a board copy that a newer binary wrote.
 func Registry() stencilstore.Registry {
 	return registry{}
 }

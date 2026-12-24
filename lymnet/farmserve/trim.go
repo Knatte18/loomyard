@@ -35,7 +35,7 @@ const (
 	// itemFile is a file, removed whole.
 	itemFile = iota
 	// itemModuleDir is a dependency a cache holds extracted, such as a Go module, a NuGet package version or a Rust crate.
-	// It is removed whole once its read-only directories are opened.
+	// It is removed whole, its read-only directories included.
 	itemModuleDir
 	// itemLog is the server's log, which stays open and is emptied in place.
 	itemLog
@@ -43,8 +43,8 @@ const (
 	itemTreeStore
 	// itemKeptBuild is a hub's kept build of one key, removed whole.
 	itemKeptBuild
-	// itemHeldParts is a dependency a cache marks as held: its marker, removed first, and then the parts it lists.
-	// A dependency kind that keeps such a marker fills it, as uv-lock does for a Python package version.
+	// itemHeldParts is a dependency a cache marks as held, such as a Python package version:
+	// its marker, removed first, and then the parts it lists.
 	itemHeldParts
 	// itemPrebuilt is a prebuilt binary, which stays while a run holds it.
 	itemPrebuilt
@@ -113,7 +113,6 @@ func liveTrimmable(item cacheItem, unusedSince time.Time) bool {
 // It holds the grant for the root's free space under its floor, or for the caches over their bound.
 // It marks a live trim due for either, and for caches past their low mark.
 // It first mounts the root again at the size it is to have.
-// It returns an error when the root's free space or size cannot be read.
 func (r *ramRoot) pressure(active int) (rootPressure, error) {
 	r.fitSize()
 	free, err := r.freeMB()
@@ -157,9 +156,11 @@ func (r *ramRoot) trimLive(since time.Time, shortMB int64) {
 	r.removeLeastRecentlyUsed(since.Add(-buildCacheMarkInterval), shortMB)
 }
 
-// removeLeastRecentlyUsed removes the items chooseTrim chooses for shortMB under unusedSince, and logs what it freed.
-// A live trim checks each chosen build cache file again just ahead of its removal.
-// The file stays when it was used since unusedSince, or when it cannot be stat'ed.
+// removeLeastRecentlyUsed removes the caches' least recently used items, never one in use, and logs what it freed.
+// It goes on until shortMB of them are gone and they hold three quarters of their bound or less,
+// or no item it may remove is left.
+// A zero unusedSince lets it remove any other item; otherwise it removes only what a live trim may remove.
+// A live trim keeps a build cache file used since unusedSince, up to the moment of its removal, and one it cannot stat.
 func (r *ramRoot) removeLeastRecentlyUsed(unusedSince time.Time, shortMB int64) {
 	items, err := r.cacheItems(runningBinaries())
 	if err != nil {
@@ -280,7 +281,7 @@ func (p *peerRoot) storeItems() ([]cacheItem, error) {
 }
 
 // fileItems returns an item of each regular file below dir, none for a dir that does not exist.
-// A file removed while the walk runs is left out.
+// A file removed during the call is left out.
 func fileItems(dir string) ([]cacheItem, error) {
 	var items []cacheItem
 	err := filepath.WalkDir(dir, func(path string, entry fs.DirEntry, err error) error {
@@ -299,8 +300,8 @@ func fileItems(dir string) ([]cacheItem, error) {
 	return items, err
 }
 
-// regularFileItem returns the item of the walked entry at path when it is a regular file.
-// It reports false for any other entry, and for a file removed while the walk runs.
+// regularFileItem returns the item of the directory entry at path when it is a regular file.
+// It reports false for any other entry, and for a file removed since its entry was read.
 func regularFileItem(path string, entry fs.DirEntry) (cacheItem, bool, error) {
 	if !entry.Type().IsRegular() {
 		return cacheItem{}, false, nil
@@ -315,8 +316,8 @@ func regularFileItem(path string, entry fs.DirEntry) (cacheItem, bool, error) {
 	return cacheItem{path: path, kind: itemFile, bytes: info.Size(), lastUse: info.ModTime(), file: fileIDOf(info)}, true, nil
 }
 
-// dirItem returns the walked directory at path as one item of an extracted dependency, removed whole.
-// Each file below it is read together with it, since one missing file would break the dependency.
+// dirItem returns the directory at path as one item of an extracted dependency, removed whole.
+// Every file below it belongs to the item, since one missing file would break the dependency.
 func dirItem(path string, entry fs.DirEntry) (cacheItem, error) {
 	info, err := entry.Info()
 	if err != nil {

@@ -136,9 +136,6 @@ func isStringLiteral(expr ast.Expr, value string) bool {
 	return err == nil && unquoted == value
 }
 
-// TestNetworkModule_EachConcernHasItsOwner fails each production file of the module that does an owner's work itself.
-// It also proves on source text which breaks are found and that each owner passes.
-//
 //lym:guard
 //lym:only darn-guards finalize
 func TestNetworkModule_EachConcernHasItsOwner(t *testing.T) {

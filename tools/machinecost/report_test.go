@@ -201,6 +201,7 @@ func TestCompareMeasurements(t *testing.T) {
 	}
 }
 
+// ptr returns a pointer to a copy of value.
 func ptr(value float64) *float64 {
 	return &value
 }

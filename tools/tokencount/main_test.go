@@ -1,7 +1,6 @@
-// main_test.go checks tokencount's flag set.
-// It refuses the retired history and projects flags; a foreign hub without a records repository;
-// a non-date -since, and a -last below 1 without -since.
-// A -since date parses to the start of its local day, and the hub flag resolves against the current directory.
+// main_test.go checks tokencount's flag set, which refuses the retired history and projects flags,
+// a foreign hub without a records repository, a non-date -since, and a -last below 1 without -since.
+// It also checks -since parsing to the start of the local day and the hub flag's resolving against the current directory.
 
 package main
 

@@ -23,8 +23,7 @@
 // -dir takes name=path, with a name that holds no /.
 // The name keys that folder's measurements, so two machines compare when their folders share names.
 // -lym defaults to the lym on PATH; with neither, the lym starts are skipped and the report says so.
-// The git workload runs under a config file of the probe's own.
-// It ignores the machine's global and system git config, so each machine runs the same git commands.
+// The git workload ignores the machine's global and system git config, so each machine runs the same git commands.
 //
 // probe writes the JSON report to -out and prints the same figures as text.
 // The default report file is machinecost-<host>-<UTC time>.json in the current directory.
@@ -81,6 +80,7 @@ const usageText = `usage:
   machinecost compare <base.json> <other.json>
 `
 
+// main runs the subcommand the command-line arguments name and exits with its exit code.
 func main() {
 	code := run(os.Args[1:], os.Stdout, os.Stderr)
 	if err := lymtemp.Remove(); err != nil {
@@ -107,7 +107,8 @@ func run(args []string, stdout, stderr io.Writer) int {
 	}
 }
 
-// runProbeCommand parses probe's flags, runs the probe, writes the JSON report and prints it as text.
+// runProbeCommand runs the probe with the flags in args, writes the JSON report, prints it as text
+// and returns the process exit code.
 func runProbeCommand(args []string, stdout, stderr io.Writer) int {
 	flags := flag.NewFlagSet("probe", flag.ContinueOnError)
 	flags.SetOutput(stderr)
@@ -174,7 +175,7 @@ func runProbeCommand(args []string, stdout, stderr io.Writer) int {
 	return exitOK
 }
 
-// runCompareCommand reads two reports and prints their comparison.
+// runCompareCommand prints the comparison of the two reports args name and returns the process exit code.
 func runCompareCommand(args []string, stdout, stderr io.Writer) int {
 	if len(args) != 2 {
 		fmt.Fprint(stderr, usageText)
@@ -195,9 +196,10 @@ func runCompareCommand(args []string, stdout, stderr io.Writer) int {
 }
 
 // dirList collects the repeatable -dir flag.
-// A folder's name keys its measurements, so a name given twice is refused.
+// A folder's name keys its measurements, so no two of its folders share a name.
 type dirList []NamedDir
 
+// String implements flag.Value.
 func (d *dirList) String() string {
 	names := make([]string, 0, len(*d))
 	for _, dir := range *d {
@@ -206,6 +208,7 @@ func (d *dirList) String() string {
 	return strings.Join(names, ",")
 }
 
+// Set implements flag.Value and appends the folder value names as name=path, with its path made absolute.
 func (d *dirList) Set(value string) error {
 	name, path, named := strings.Cut(value, "=")
 	// A / in the name is a bare path holding =, and would also split the measurement keys.

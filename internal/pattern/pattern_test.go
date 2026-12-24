@@ -27,28 +27,18 @@ func writePatternFile(t *testing.T, root, content string) {
 	}
 }
 
-// newTestStencilsDir returns a seeded stencils directory.
-// Seeding runs `stencilstore.Reconcile`, so the files carry the real leading banner, a raw fixture would make the banner-strip check in TestDirective_PerRole vacuous and let a missing strip pass green.
+// newTestStencilsDir returns a seeded stencils directory, whose files carry the real leading banner.
+// Do not replace it with a raw fixture:
+// that would make the per-role banner-strip check vacuous and let a missing strip pass green.
 func newTestStencilsDir(t *testing.T) string {
 	t.Helper()
 	return stencilkit.Seed(t)
 }
 
-// TestDirective_PerRole covers every role against an active PATTERN.md whose overview is deliberately malformed.
-// Format violations are the checker's job, not Directive's.
-// Each role's directive is non-empty and carries the overview verbatim;
-// the judge's and the fixer's point at PATTERN.md instead.
-// It begins with its own "##" heading, so an inactive render leaves no orphan heading behind.
-// It holds no leftover banner:
-// stencilstore.Read does not strip a leading banner and the value never passes through stencil.Fill's banner strip, so Directive itself must strip it, and the seeded fixture's real banner makes that check bite.
-// The directive points at the literal relative background directory and equals the embedded default with its banner stripped and its overview marker filled.
-// That last check is a cheap tripwire against a stencil file drifting from the embedded default, not proof a relocation was faithful.
-// The directives are pairwise distinct.
-// Against a stencils directory that carries none of the pattern stencils, each role fails loud with a non-nil error naming its missing stencil.
-// The role subtests run serially so the parent can compare their texts.
 func TestDirective_PerRole(t *testing.T) {
 	tiergate.Require(t, 0)
 	t.Parallel()
+	// The overview is deliberately malformed: Directive does not check its format.
 	overview := "# PATTERN\n\n- PATTERN-one: a rule\nnot a bullet {{.x}} <!-- stray -->\n"
 	root := t.TempDir()
 	writePatternFile(t, root, overview)
@@ -71,6 +61,7 @@ func TestDirective_PerRole(t *testing.T) {
 	}
 	texts := make(map[string]string, len(tests))
 	for _, tt := range tests {
+		// The role subtests run serially so the parent can compare their texts.
 		t.Run(tt.name, func(t *testing.T) {
 			got, err := Directive(root, root, stencilsDir, tt.role, nil)
 			if err != nil {
@@ -83,6 +74,7 @@ func TestDirective_PerRole(t *testing.T) {
 			if !tt.inlines && !strings.Contains(got, patternFileName) {
 				t.Errorf("Directive(%v) = %q; want it to point at %s in place of the overview", tt.role, got, patternFileName)
 			}
+			// The directive brings its own heading, so an inactive render leaves no orphan heading behind.
 			if !strings.HasPrefix(got, "## ") {
 				t.Errorf("Directive(%v) = %q; want it to begin with its own \"##\" heading, not a leading banner", tt.role, got)
 			}
@@ -92,6 +84,7 @@ func TestDirective_PerRole(t *testing.T) {
 			if !strings.Contains(got, patternDirName+"/") {
 				t.Errorf("Directive(%v) = %q; want the literal background pointer %q", tt.role, got, patternDirName+"/")
 			}
+			// A cheap tripwire against a stencil file drifting from the embedded default.
 			filled, err := stencil.FillOptional([]byte(stencil.StripLeadingComment(string(tt.embeddedDefault))), map[string]string{"pattern_overview": overview}, []string{"pattern_changes"})
 			if err != nil {
 				t.Fatalf("Fill(embedded default, %v) = _, %v; want nil error", tt.role, err)
@@ -150,20 +143,13 @@ func TestDirective_PerRole(t *testing.T) {
 	}
 }
 
-// declaredBullet is a declared-change bullet line the tests pass to Directive.
+// declaredBullet is a declared-change bullet line.
 const declaredBullet = "- `PATTERN-cwd-resolution` — changes: resolve the cwd in `internal/lymcwd` only."
 
-// TestDirective_RendersNothing pins every case that renders no directive and reads no stencil, asserted by pointing stencilsDir at a path that does not exist:
-// a stray directory without PATTERN.md, nothing at all, and an empty or whitespace-only file.
-// Neither of those files carries an overview to inline.
-// It also pins PATTERN.md as a directory, which is not a readable index.
-// It pins a subdirectory of a directory that holds the overview: Directive reads nothing above the paths it is told.
-// Last come an empty root, and an unknown or zero Role even when PATTERN is active.
-// Each case passes the one directory its setup returns as both the anchor and the worktree root.
-// An eager-read refactor that would break the engines' inactive-PATTERN fixtures fails here first, locally.
 func TestDirective_RendersNothing(t *testing.T) {
 	tiergate.Require(t, 0)
 	t.Parallel()
+	// No case may read a stencil, so the stencils directory does not exist.
 	missingStencilsDir := filepath.Join(t.TempDir(), "does-not-exist")
 
 	tests := []struct {
@@ -205,6 +191,7 @@ func TestDirective_RendersNothing(t *testing.T) {
 			},
 			role: RoleImplementer,
 		},
+		// A directory named PATTERN.md is not a readable index.
 		{
 			name: "PatternFileAsDirectory",
 			setup: func(t *testing.T, root string) string {
@@ -215,6 +202,7 @@ func TestDirective_RendersNothing(t *testing.T) {
 			},
 			role: RoleImplementer,
 		},
+		// Directive reads nothing above the paths it is told.
 		{
 			name: "SubdirectoryOfRoot",
 			setup: func(t *testing.T, root string) string {
@@ -283,9 +271,10 @@ func TestDirective_RendersNothing(t *testing.T) {
 	}
 }
 
-// TestDirective_FilesystemFailuresAreErrors pins that a stat error that is not os.IsNotExist, and a read failure on an existing file, are errors, not an inactive PATTERN.
-// Both are simulated through the package-level statFile and readFile seams, because a real permission failure is not portable:
-// it depends on the OS and on whether the test process runs elevated (as root in a container POSIX permission bits are not enforced), and Windows has no equivalent lever at all.
+// The failures are simulated through the package-level statFile and readFile seams,
+// because a real permission failure is not portable:
+// it depends on the OS and on whether the test process runs elevated
+// (as root in a container POSIX permission bits are not enforced), and Windows has no equivalent lever.
 // The seams are process-global, so this test stays serial.
 func TestDirective_FilesystemFailuresAreErrors(t *testing.T) {
 	tiergate.Require(t, 0)
@@ -327,7 +316,6 @@ func TestDirective_FilesystemFailuresAreErrors(t *testing.T) {
 	}
 }
 
-// TestReadOverview pins where the overview is read: at the anchor first, then at the worktree root.
 func TestReadOverview(t *testing.T) {
 	tiergate.Require(t, 0)
 	t.Parallel()
@@ -370,8 +358,10 @@ func TestReadOverview(t *testing.T) {
 	}
 }
 
-// TestDirective_EmptyRoot pins the empty-root guard: several Deps structs are assembled field-by-field by CLI callers that could leave the root unset, and an unguarded resolution here would take down all five agent paths for a slip unrelated to PATTERN.
-// The return-value assertion alone would be insufficient: an inactive PATTERN returns the same ("", nil) pair, so only the absence of the stat distinguishes the guard from a cwd-dependent lookalike.
+// A caller can leave the root unset, and an unguarded resolution would fail it for a slip unrelated to PATTERN.
+// The return-value assertion alone would be insufficient:
+// an inactive PATTERN returns the same ("", nil) pair,
+// so only the absence of the stat distinguishes the guard from a cwd-dependent lookalike.
 // The stat seam is process-global, so this test stays serial.
 func TestDirective_EmptyRoot(t *testing.T) {
 	tiergate.Require(t, 0)

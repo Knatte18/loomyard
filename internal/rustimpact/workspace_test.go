@@ -11,11 +11,10 @@ import (
 	"github.com/Knatte18/loomyard/internal/testkit/tiergate"
 )
 
-// TestParseMetadata pins each member's version, claims and dependencies as read from cargo's output.
-// Its member app keeps a target under shapes' directory, and depends on shapes by name alone and on tools by path.
 func TestParseMetadata(t *testing.T) {
 	tiergate.Require(t, 0)
 	t.Parallel()
+	// The member app keeps a target under shapes' directory, and depends on shapes by name alone and on tools by path.
 	const output = `{"workspace_root": "/repo", "packages": [
 		{"name": "app", "version": "0.1.0", "manifest_path": "/repo/app/Cargo.toml",
 		 "dependencies": [{"name": "shapes"}, {"name": "tools", "path": "/repo/tools"}, {"name": "serde"}],

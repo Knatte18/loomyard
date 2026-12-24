@@ -35,8 +35,8 @@ type wantSequenceEntry struct {
 }
 
 // wantSequenceOrder is the name and outcome sequence of the rows from 1 through PR-Review.
-// A clean Run over buildSequenceFixture that calls haltAtPRReview must produce exactly this sequence.
-// It follows the row order of wantProducerTable, which TestRecipeVariants pins against New;
+// A clean Run over the sequence fixture that halts at PR-Review must produce exactly this sequence.
+// It follows the row order of the expected producer table, which is pinned against the built recipe;
 // a reordering of the rows of the recipes tapestry composes therefore fails the test.
 //
 // Every entry but the three review segments and the trailing PR-Review carries a Done outcome by rule.
@@ -50,27 +50,23 @@ type wantSequenceEntry struct {
 // Stuck entries mid-run are therefore each segment doing its job, not a failure signal.
 //
 // The sequence stops at PR-Review because its OnStuck is "" (escalate), so a Stuck verdict blocks the run.
-// haltAtPRReview makes that verdict, and makes Describe report Done.
+// The halt fakes that verdict, and makes Describe report Done.
 // Driving the landing producers' real merge logic through a Shed run needs a genuine two-worktree pair;
 // that requires git, which stays out of this package's untagged tier.
 //
-// Discussion-Write passes because the fake seat runner writes both discussion output files and reports Done.
-// Discussion-Write's gate runs inside that fake's gated method, so it accepts the pair the fake just wrote;
-// the decorator's injected commit closure then fires on the gate-passed Done.
-//
+// Discussion-Write passes because the fake seat runner writes both discussion output files,
+// which its gate accepts, and reports Done.
 // Plan-Write passes for the same reason.
-// The fixture's fake shuttle rewrites the whole plan directory on its "plan"-role branch.
-// Plan-Write's gate, run inside that same gated method, still finds a complete, zero-findings plan.
-// The decorator's rotation had already archived the seeded plan away.
+// The fixture's fake shuttle rewrites the whole plan directory on its "plan"-role branch,
+// so Plan-Write's gate still finds a complete, zero-findings plan after the seeded plan is archived away.
 //
-// It is derived from wantProducerTable's order and types.
-// A Bouncer row expands to its four entries, and its review and fix rows follow it in the table.
-// A review or fix row contributes only through its Bouncer.
 // A Drift row is skipped since the kit's template answers drift.enabled false.
 // A parts row is skipped since it answers arras.plan.split false.
 // PR-Review is Stuck and ends the sequence, and every other row is Done.
 var wantSequenceOrder = deriveSequenceOrder()
 
+// deriveSequenceOrder returns the expected name and outcome of each history row from row 1 through PR-Review.
+// The expected producer table must list each Bouncer row's review and fix rows right after it.
 func deriveSequenceOrder() []wantSequenceEntry {
 	var order []wantSequenceEntry
 	for i, row := range wantProducerTable {
@@ -96,7 +92,6 @@ func deriveSequenceOrder() []wantSequenceEntry {
 	return order
 }
 
-// TestSequenceFlow drives the built tapestry rows from the first row to the halt at PR-Review.
 func TestSequenceFlow(t *testing.T) {
 	tiergate.Require(t, 0)
 	t.Parallel()
@@ -153,11 +148,7 @@ func assertHistory(t *testing.T, history []shedengine.HistoryEntry, want []wantS
 	}
 }
 
-// undiscussedEntryBlocksAtPRReview checks that the run walks wantSequenceOrder and leaves the plan approved.
-// Record-Seed writes nothing, Ahead-Check finds no dependency, and Ahead-Await finds no plan-ahead record.
-// The fake writer seeds and rewrites the plan unapproved.
-// A nil Env.ApprovePlan, a no-op closure, or a self-approving writer would let the history pass wrongly;
-// the trailing planparser.ParsePlan check is what shows Plan-Bouncer's approve seam ran.
+// undiscussedEntryBlocksAtPRReview checks that the run walks the expected sequence and leaves the plan approved.
 func undiscussedEntryBlocksAtPRReview(t *testing.T) {
 	anchorPath, env, paths := buildSequenceFixture(t)
 
@@ -261,7 +252,6 @@ func undiscussedEntryBlocksAtPRReview(t *testing.T) {
 		t.Errorf("bouncer-judge spawns = %d; want exactly 3 after a clean run", judgeCalls)
 	}
 
-	// The parsed plan must be Approved.
 	// The fake writer seeds and rewrites the plan unapproved on every "plan"-role Run,
 	// so this passes only if Plan-Bouncer's approve_seam wrote the flag through env.ApprovePlan.
 	// This assertion is the only check that proves the seam fired.
@@ -274,9 +264,9 @@ func undiscussedEntryBlocksAtPRReview(t *testing.T) {
 	}
 }
 
-// discussedEntryPassesOverMotif checks an entry flagged discussed.
-// The Motif gate seeds the stored record and passes over the block, so no Discussion row runs.
-// Record-Seed then finds the seeded record and writes nothing, and the run goes on as an undiscussed one does.
+// discussedEntryPassesOverMotif checks that a run from an entry flagged discussed passes over Motif,
+// runs no Discussion row,
+// and otherwise goes as an undiscussed one does.
 func discussedEntryPassesOverMotif(t *testing.T) {
 	_, env, paths := buildSequenceFixture(t)
 
@@ -308,7 +298,8 @@ func discussedEntryPassesOverMotif(t *testing.T) {
 	assertHistory(t, result.History, want)
 }
 
-// planSplitSetting answers arras.plan.split as planSplit and every other setting from the templates.
+// planSplitSetting returns a setting lookup that answers arras.plan.split as planSplit
+// and every other setting from the templates.
 func planSplitSetting(planSplit bool) func(module, key string) (any, error) {
 	return func(module, key string) (any, error) {
 		if module == "arras" && key == "plan.split" {
@@ -318,8 +309,8 @@ func planSplitSetting(planSplit bool) func(module, key string) (any, error) {
 	}
 }
 
-// planSplitRunsThePartsRows checks a run with arras.plan.split on.
-// The history runs Parts-Write Done, Parts-Plan-Write Done and Plan-Write Skipped, then enters Plan-Bouncer.
+// planSplitRunsThePartsRows checks that a run with arras.plan.split on
+// runs Parts-Write Done, Parts-Plan-Write Done and Plan-Write Skipped, then enters Plan-Bouncer.
 func planSplitRunsThePartsRows(t *testing.T) {
 	anchorPath, env, paths := buildSequenceFixture(t)
 	env.Setting = planSplitSetting(true)

@@ -22,7 +22,7 @@ type SleepWatch struct {
 // From the second reading on, the wall delta less the awake delta is a sleep when it exceeds SleepTolerance,
 // and the sleep is recorded as the interval ending at wall.
 // Sleeps ending more than Retention before wall are dropped.
-// The wall delta is taken from UnixNano values so no monotonic part of wall hides a sleep.
+// A monotonic clock reading in wall does not hide a sleep.
 func (s *SleepWatch) Observe(wall time.Time, awake time.Duration) {
 	wallNanos := wall.UnixNano()
 	if s.seen {
@@ -49,7 +49,6 @@ func (s *SleepWatch) Sleeps() []Interval {
 }
 
 // AwakeSince returns the time from at to now less the union of every excluded list within [at, now], never below zero.
-// A sleep is an interval, so each sleep counts only for the part that falls within [at, now].
 func AwakeSince(at, now time.Time, excluded ...[]Interval) time.Duration {
 	var all []Interval
 	for _, intervals := range excluded {

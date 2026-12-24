@@ -41,7 +41,7 @@ func (h Hub) pairing(peer string) farmwire.Pairing {
 }
 
 // HubFacts reads this machine's hubs for the peer service.
-// The host implements it, and the peer service asks again at each offer exchange since the facts change while it runs.
+// The host implements it, and the facts change while the peer service runs.
 type HubFacts interface {
 	// Hubs returns this machine's live hubs whose farm is on, in origin order.
 	// A hub whose facts do not read is left out, and an error means no hub could be read.

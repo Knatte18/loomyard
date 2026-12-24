@@ -1,4 +1,4 @@
-// peers.go writes the peer records and policy files of tests through the peer link's own writers.
+// peers.go writes the peer records and policy files of tests.
 
 package farmkit
 

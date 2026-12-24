@@ -1,14 +1,6 @@
-// clusterexcludes_test.go checks each Bouncer row's cluster_excludes against its partner BurlerReview row's cluster fan.
-//
-// The rule: a Bouncer whose on_stuck names a BurlerReview row sets cluster_excludes: true exactly
-// when that row's profile.cluster-fan is non-empty.
-// The Bouncer's judge is asked for exclude_lenses only when the partner round has a fan to trim.
-// bouncerEntry in internal/shedrecipe reads cluster_excludes.
-// Otherwise BurlerReviewProducer drops the excludes with a WARN.
-// shedbuild.Build runs no cross-row analysis, so this rule is the only authoring-time guard.
-//
-// The fix for a failing author: set cluster_excludes: true on the Bouncer row when adding
-// profile.cluster-fan to its BurlerReview partner (and remove it again when removing the fan).
+// clusterexcludes_test.go checks that a Bouncer row whose on_stuck names a BurlerReview row
+// sets cluster_excludes: true exactly when that row's profile.cluster-fan is non-empty.
+// Excluded lenses only trim a fan, and this check is the only authoring-time guard of the rule.
 
 package loomrecipe
 
@@ -75,7 +67,6 @@ func clusterExcludesMismatches(r shedbuild.Recipe) []string {
 	return msgs
 }
 
-// TestClusterExcludesMismatches_Cases pins the rule function against hand-authored two-row recipes.
 func TestClusterExcludesMismatches_Cases(t *testing.T) {
 	tiergate.Require(t, 0)
 	recipe := func(bouncerOnStuck, bouncerConfig, burlerConfig string) string {

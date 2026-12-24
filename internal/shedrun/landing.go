@@ -49,14 +49,14 @@ type IndexRow struct {
 	KeptRecords    []string `json:"kept_records"`
 }
 
-// LandingRecordRel returns the slash-separated, worktree-anchor-relative path of the landing record.
-// This is the form a git tree read takes.
+// LandingRecordRel returns the slash-separated, worktree-anchor-relative path of the landing record,
+// for a git tree read.
 func LandingRecordRel() string {
 	return path.Join(filepath.ToSlash(KeptDirRel()), landingRecordFileName)
 }
 
-// IndexRowRel returns the slash-separated, worktree-anchor-relative path of the index row.
-// This is the form a git tree read takes.
+// IndexRowRel returns the slash-separated, worktree-anchor-relative path of the index row,
+// for a git tree read.
 func IndexRowRel() string {
 	return path.Join(filepath.ToSlash(KeptDirRel()), indexRowFileName)
 }
@@ -74,7 +74,6 @@ func WriteIndexRow(keptDir string, row IndexRow) error {
 }
 
 // ReadLandingRecord reads landing.json in keptDir and reports whether it was found.
-// A record that does not decode is an error.
 func ReadLandingRecord(keptDir string) (LandingRecord, bool, error) {
 	file := filepath.Join(keptDir, landingRecordFileName)
 	rec, found, err := state.ReadJSON[LandingRecord](file, lock.TrackedFileLockPath(file, usageLockSuffix))
@@ -84,7 +83,7 @@ func ReadLandingRecord(keptDir string) (LandingRecord, bool, error) {
 	return rec, found, nil
 }
 
-// ParseIndexRow decodes an index row from its bytes, the form a git tree read hands over.
+// ParseIndexRow decodes an index row from its bytes.
 // A key the row does not declare is accepted.
 func ParseIndexRow(data []byte) (IndexRow, error) {
 	var row IndexRow
@@ -94,7 +93,7 @@ func ParseIndexRow(data []byte) (IndexRow, error) {
 	return row, nil
 }
 
-// writeKeptRecord writes rec to file atomically through internal/state under the lock of a tracked file.
+// writeKeptRecord writes rec to file atomically, under the lock of a tracked file.
 func writeKeptRecord[T any](file string, rec T) error {
 	if err := state.WriteJSON(file, lock.TrackedFileLockPath(file, usageLockSuffix), rec); err != nil {
 		return fmt.Errorf("shedrun: write kept record %s: %w", file, err)

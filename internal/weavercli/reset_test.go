@@ -20,7 +20,8 @@ import (
 	"github.com/Knatte18/loomyard/internal/weaverengine"
 )
 
-// stubGit answers the one git question Reset asks; every other method of the embedded interface is nil.
+// stubGit answers that no merge is in progress;
+// every other method of the embedded interface is nil.
 type stubGit struct{ weaverengine.Git }
 
 func (stubGit) MergeInProgress(string) (bool, error) { return false, nil }

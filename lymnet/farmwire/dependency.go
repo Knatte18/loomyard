@@ -6,14 +6,15 @@ package farmwire
 // It decides the toolchain a farm provisions, the dependency cache it keeps and the environment its runs get.
 type Language string
 
-// LanguageGo is Go's farm language, the one language the Hello's list of Go versions alone is of.
+// LanguageGo is Go's farm language, the only language with a version list of its own in a farm's first message.
 const LanguageGo Language = "go"
 
 // Toolchain is one version of a language's toolchain.
 type Toolchain struct {
 	Language Language `json:"language"`
 	// Version is the version the toolchain's own command prints: `go env GOVERSION` or `dotnet --version`.
-	// Empty names no version, and a run then uses the toolchain on the farm server's PATH.
+	// Empty names no version,
+	// and a run then uses the toolchain on the farm server's PATH.
 	Version string `json:"version"`
 }
 

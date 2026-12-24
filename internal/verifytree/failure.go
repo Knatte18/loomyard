@@ -1,4 +1,5 @@
-// failure.go declares the landing failure record: the never-tracked file a landing row leaves when its gate fails and a later passing gate removes.
+// failure.go declares the landing failure record: the never-tracked file a landing row leaves when its gate fails
+// and a later passing gate removes.
 
 package verifytree
 
@@ -44,7 +45,7 @@ type TracedCard struct {
 	Range CommitRange `yaml:"range,omitempty"`
 }
 
-// FailureTrace is what tracing a failed verify log to the plan returns and the landing failure record stores.
+// FailureTrace is the trace of a failed verify log to the plan, as the landing failure record stores it.
 type FailureTrace struct {
 	// Cards are the plan cards the failing locations were traced to.
 	Cards []TracedCard
@@ -94,7 +95,7 @@ func WriteLandingFailure(p Paths, f LandingFailure) error {
 }
 
 // ReadLandingFailure reads the record at p.LandingFailure.
-// It reports false for an absent record and an error for a malformed one.
+// It reports false for an absent record.
 func ReadLandingFailure(p Paths) (LandingFailure, bool, error) {
 	data, err := os.ReadFile(p.LandingFailure)
 	if errors.Is(err, os.ErrNotExist) {

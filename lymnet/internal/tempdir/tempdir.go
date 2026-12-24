@@ -17,7 +17,8 @@ import (
 )
 
 const (
-	// rootPrefix starts the root's name under the system temp directory; the user's id follows it.
+	// rootPrefix starts the root's name under the system temp directory;
+	// the user's id follows it.
 	rootPrefix = "lymnet-"
 
 	// runPrefix starts every run directory's name, kept to one letter so that socket paths under it stay short.
@@ -32,7 +33,6 @@ const (
 )
 
 // Make creates a directory under base, named from pattern as os.MkdirTemp names it.
-// An empty base is refused, since it would put the directory in the bare system temp directory.
 func Make(base, pattern string) (string, error) {
 	if base == "" {
 		return "", fmt.Errorf("create temp directory %q: no base directory handed in", pattern)
@@ -71,7 +71,6 @@ func NewRun() (dir string, remove func() error, err error) {
 // openRoot returns the user's root for systemTemp, creating it with mode 0700 when absent.
 // A systemTemp that is itself a run directory under such a root yields that root,
 // so a child that inherited it works beside its parent and its paths do not grow.
-// The root is refused unless it is a real directory, and off Windows unless its mode is exactly 0700.
 func openRoot(systemTemp string) (string, error) {
 	name := rootPrefix + strconv.Itoa(os.Getuid())
 	systemTemp = filepath.Clean(systemTemp)
@@ -125,8 +124,7 @@ func sweep(root string, now time.Time) {
 	}
 }
 
-// removeTree deletes dir with everything in it, after giving every directory in it owner write permission,
-// so that a read-only or unreadable directory does not bar the removal of its entries.
+// removeTree deletes dir with everything in it, read-only and unreadable directories included.
 // A link is never followed.
 func removeTree(dir string) error {
 	// The permission pass is best-effort: the removal reports what still bars it.

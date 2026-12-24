@@ -62,7 +62,7 @@ type Meeting struct {
 }
 
 // MailMachines returns the machines of meetings that an open link carries letters to, between the orchs of both machines.
-// It is the one rule by which a reader of the record tells those machines.
+// It is the one rule that tells those machines.
 func MailMachines(meetings []Meeting) map[string]bool {
 	machines := map[string]bool{}
 	for _, meeting := range meetings {
@@ -122,7 +122,8 @@ func ReadMeetings(dirs peerengine.Dirs) ([]Meeting, error) {
 }
 
 // RecordMeeting records meeting on dirs, in place of the earlier one of the same machine.
-// Of the meetings with a cause whose machine the peer record holds no entry for, the 64 newest are kept.
+// Of the meetings with a cause whose machine the peer record holds no entry for,
+// only the newest are kept, up to a fixed cap.
 func RecordMeeting(dirs peerengine.Dirs, meeting Meeting) error {
 	record, err := peerengine.ReadRecord(dirs)
 	if err != nil {

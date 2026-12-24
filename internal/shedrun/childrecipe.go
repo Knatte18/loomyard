@@ -14,15 +14,16 @@ import (
 	"github.com/Knatte18/loomyard/internal/lymdirs"
 )
 
-// childRecipeFileName is the filename of the child-recipe record, whose path ChildRecipeFile returns.
+// childRecipeFileName is the filename of the child-recipe record.
 const childRecipeFileName = "child-recipe"
 
-// ChildRecipeFile returns the path of the durable child-recipe record of runID, under RunDir(l, runID).
+// ChildRecipeFile returns the path of the child-recipe record of runID, in the run's durable directory.
 func ChildRecipeFile(l *lymcwd.Location, runID string) string {
 	return filepath.Join(RunDir(l, runID), childRecipeFileName)
 }
 
-// ChildRecipeRel returns the worktree-anchor-relative form of ChildRecipeFile's path, for a records commit's pathspec.
+// ChildRecipeRel returns the worktree-anchor-relative path of the child-recipe record of runID,
+// for a records commit's pathspec.
 func ChildRecipeRel(l *lymcwd.Location, runID string) string {
 	return filepath.Join(lymdirs.LymDirName, shedDirName, runSegment(l, runID), childRecipeFileName)
 }

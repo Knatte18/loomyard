@@ -1,6 +1,5 @@
-// seed_integration_test.go proves the batten entry's seed-location rule against a real hub: the
-// prime-name comparison behind battencli.RefuseUnlessPrime reaches a git worktree listing, which the
-// Test Tier Purity Invariant bars from untagged files.
+// seed_integration_test.go proves the batten entry's seed-location rule against a real hub.
+// The rule needs a git worktree listing, which the Test Tier Purity Invariant bars from untagged files.
 
 package shedcli
 
@@ -11,7 +10,8 @@ import (
 	"github.com/Knatte18/loomyard/internal/shedrun"
 )
 
-// seedBattenRefusedOutsidePrime asserts a batten seed is written in the hub's prime worktree and refused in a task worktree, where every batten verb refuses too, leaving no run directory behind there.
+// seedBattenRefusedOutsidePrime asserts a batten seed is written in the hub's prime worktree.
+// In a task worktree, where every batten verb refuses too, it is refused and leaves no run directory behind.
 func seedBattenRefusedOutsidePrime(t *testing.T, f *parityFixture) {
 	if _, err := writeSeed(f.hub.Location, "some-run", shedrun.RecipeBatten, "", nil); err != nil {
 		t.Fatalf("writeSeed(prime, batten) = %v; want nil", err)

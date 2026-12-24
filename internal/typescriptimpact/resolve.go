@@ -60,8 +60,8 @@ func isRelative(specifier string) bool {
 }
 
 // candidates returns every file of the tree that target, a slash path from the tree's root, names.
-// It tries the path as written, its extension substitutions, the path with each source extension and its index file.
-// The last three are also tried as declaration files.
+// Those are the path as written, its extension substitutions, the path with each source extension and its index file.
+// The last three also cover their declaration files.
 // A target outside the tree names no file.
 func (r resolver) candidates(target string) []string {
 	target = path.Clean(target)

@@ -130,7 +130,8 @@ func TestResultsFileChunks(t *testing.T) {
 		// link has the named path be a symlink to the file.
 		link  bool
 		limit int64
-		// wantSizes are the chunks' data lengths; none means an error.
+		// wantSizes are the chunks' data lengths;
+		// none means an error.
 		wantSizes []int
 	}{
 		{name: "AWrittenFileSplitsIntoChunksNamingItsPathAndMode", limit: farmwire.MaxWrittenBytes, wantSizes: []int{32 << 10, 1 << 10}},

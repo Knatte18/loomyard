@@ -53,7 +53,6 @@ func Sign(manifest Manifest, key ed25519.PrivateKey) (Signed, error) {
 }
 
 // Verify returns the manifest of signed when trusted signed it and it is built for platform.
-// It refuses a signature that does not verify, a manifest that does not decode and another platform.
 func Verify(signed Signed, trusted ed25519.PublicKey, platform string) (Manifest, error) {
 	if !ed25519.Verify(trusted, signed.Manifest, signed.Signature) {
 		return Manifest{}, errors.New("release signature does not verify against the trusted key")

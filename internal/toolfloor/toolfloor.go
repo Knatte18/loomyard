@@ -41,7 +41,7 @@ func (e *FloorError) Error() string {
 
 // CheckGit checks the output of `git --version` against GitFloor.
 // A parsed version at or above the floor returns (true, nil) and one below it (true, *FloorError);
-// a line that does not parse returns (false, nil), so the caller admits it and warns.
+// a line that does not parse returns (false, nil), and is to be admitted with a warning.
 func CheckGit(versionLine string) (parsed bool, err error) {
 	return check("git", gitVersionLine, GitFloor, versionLine)
 }
@@ -65,6 +65,9 @@ func TmuxHasAllowSetTitle(versionLine string) (parsed, has bool) {
 	return true, compareVersions(match[1], TmuxAllowSetTitle) >= 0
 }
 
+// check reports whether pattern reads a version from versionLine, trimmed of surrounding space,
+// and returns a *FloorError naming tool when that version is below floor.
+// The first group of pattern must capture digits and dots only.
 func check(tool string, pattern *regexp.Regexp, floor, versionLine string) (bool, error) {
 	match := pattern.FindStringSubmatch(strings.TrimSpace(versionLine))
 	if match == nil {
@@ -77,8 +80,10 @@ func check(tool string, pattern *regexp.Regexp, floor, versionLine string) (bool
 	return true, nil
 }
 
-// compareVersions compares two dotted numeric versions component by component, a missing component counting as 0.
-// Both arguments hold digits and dots only, so every component parses.
+// compareVersions returns a negative number, zero or a positive number
+// as version a is older than, equal to or newer than version b.
+// A missing component counts as 0.
+// Both arguments must hold digits and dots only.
 func compareVersions(a, b string) int {
 	as, bs := strings.Split(a, "."), strings.Split(b, ".")
 	for i := 0; i < max(len(as), len(bs)); i++ {
@@ -89,6 +94,7 @@ func compareVersions(a, b string) int {
 	return 0
 }
 
+// componentAt returns the number at index i of parts, or 0 when parts is not that long.
 func componentAt(parts []string, i int) int {
 	if i >= len(parts) {
 		return 0

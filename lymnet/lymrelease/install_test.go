@@ -38,6 +38,7 @@ type offer struct {
 	probeErr    error
 }
 
+// newOffer returns an offer of a release that its machine is to install.
 func newOffer(t *testing.T) *offer {
 	t.Helper()
 	archive, hashed := pluginTar(t)
@@ -77,6 +78,7 @@ func newOffer(t *testing.T) *offer {
 	return o
 }
 
+// sign returns manifest signed with the signer's key.
 func (o *offer) sign(t *testing.T, manifest lymrelease.Manifest) lymrelease.Signed {
 	t.Helper()
 	signed, err := lymrelease.Sign(manifest, o.signer)
@@ -86,6 +88,7 @@ func (o *offer) sign(t *testing.T, manifest lymrelease.Manifest) lymrelease.Sign
 	return signed
 }
 
+// pin makes key the one the receiving machine pins.
 func (o *offer) pin(t *testing.T, key ed25519.PublicKey) {
 	t.Helper()
 	if err := lymrelease.WritePin(o.machine.Dirs, lymrelease.Pin{Machine: "signer", PublicKey: key}); err != nil {
@@ -106,6 +109,7 @@ func (o *offer) storeSerial(t *testing.T, serial uint64) {
 	}
 }
 
+// refuse records the offered serial on the machine as refused for cause.
 func (o *offer) refuse(t *testing.T, cause string) {
 	t.Helper()
 	if err := lymrelease.RecordRefused(o.machine.Dirs, lymrelease.Refusal{Serial: offeredSerial, Cause: cause}); err != nil {
@@ -113,6 +117,7 @@ func (o *offer) refuse(t *testing.T, cause string) {
 	}
 }
 
+// install installs the offered release on the machine and returns the error of doing so.
 func (o *offer) install() error {
 	return lymrelease.Install(context.Background(), o.machine, o.signed, o.parts)
 }
@@ -131,6 +136,7 @@ func (o *offer) installedFiles(t *testing.T, more ...string) map[string]fs.FileI
 	return files
 }
 
+// assertKept fails when a file of before was replaced or removed.
 func assertKept(t *testing.T, before map[string]fs.FileInfo) {
 	t.Helper()
 	for file, info := range before {
@@ -141,6 +147,7 @@ func assertKept(t *testing.T, before map[string]fs.FileInfo) {
 	}
 }
 
+// assertContent fails when file does not hold want.
 func assertContent(t *testing.T, file, want string) {
 	t.Helper()
 	got, err := os.ReadFile(file)
@@ -149,6 +156,7 @@ func assertContent(t *testing.T, file, want string) {
 	}
 }
 
+// assertHolds fails when the machine does not hold the offered release.
 func assertHolds(t *testing.T, o *offer) {
 	t.Helper()
 	held, err := lymrelease.Holds(o.machine, o.manifest)
@@ -157,6 +165,7 @@ func assertHolds(t *testing.T, o *offer) {
 	}
 }
 
+// assertNoRefusal fails when the machine records a refused release.
 func assertNoRefusal(t *testing.T, o *offer) {
 	t.Helper()
 	if refusal, found, err := lymrelease.ReadRefused(o.machine.Dirs); found || err != nil {

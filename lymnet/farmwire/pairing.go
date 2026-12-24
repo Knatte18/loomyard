@@ -38,7 +38,8 @@ const SwappedFlag = "-swapped"
 
 // SlotsFlag is the serve and probe modes' flag that named the run slots an earlier build's farm server offered.
 // A server of one build passes it to a server of another on its restart after an update,
-// so it never changes in a later build, and a later server takes it and ignores its count.
+// so it never changes in a later build,
+// and a later server takes it and ignores its count.
 // The policy sizes that server's pool.
 const SlotsFlag = "-slots"
 
@@ -63,7 +64,7 @@ type Pairing struct {
 	HandshakeVersion int    `json:"handshake_version"`
 	// Peer is the sender machine's name as the farm's machine knows it, which that machine sets itself.
 	Peer string `json:"peer,omitempty"`
-	// Farm is the sender's name for the machine it sends the pairing to, which the server names back in its Hello.
+	// Farm is the sender's name for the machine it sends the pairing to, which the server names back in its hello.
 	// The server's own machine name may differ from it, since each user of a machine may set one.
 	Farm string `json:"farm,omitempty"`
 	// Origin is the hub's origin repository.
@@ -75,7 +76,7 @@ type Pairing struct {
 // hexDigits is the length in hex digits of a token and of a SHA-256.
 const hexDigits = 64
 
-// DecodePairing reads one Pairing from r and refuses one that is incomplete, naming the field.
+// DecodePairing reads one Pairing from r.
 // A handshake version above HandshakeVersion decodes as it is, for the caller to act on.
 func DecodePairing(r io.Reader) (Pairing, error) {
 	var pairing Pairing

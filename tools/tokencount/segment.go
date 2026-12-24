@@ -35,8 +35,7 @@ var segmentDefs = []segmentDef{
 	{Name: "Code-Review", Key: "code", Writer: "writer", WriterForks: "writer forks"},
 }
 
-// landingRoles lists the roles whose sessions the Landing segment holds:
-// `describe`, `pr-reviewer`, `fixer` and `fix-reviewer`.
+// landingRoles lists the roles whose sessions the Landing segment holds.
 var landingRoles = []string{"describe", "pr-reviewer", "fixer", "fix-reviewer"}
 
 const (
@@ -126,7 +125,7 @@ type Segment struct {
 	Time  time.Duration
 }
 
-// Cost is the sum of the segment's parts' costs.
+// Cost returns the sum of the segment's parts' costs.
 func (s Segment) Cost() Cost {
 	var total Cost
 	for _, p := range s.Parts {
@@ -242,7 +241,7 @@ func sortSegments(segments []Segment) {
 	})
 }
 
-// totalCost is the sum of every segment's cost.
+// totalCost returns the sum of every segment's cost.
 func totalCost(segments []Segment) Cost {
 	var total Cost
 	for _, s := range segments {
@@ -292,7 +291,7 @@ func writeMostExpensiveParts(w io.Writer, segments []Segment, runs int) {
 }
 
 // writeCostPerRun writes one row per run with its segments' costs and its total, then their average.
-// perRun holds each run's segments; the segment columns are the segments some run holds, in segmentNames order.
+// perRun holds each run's segments; the segment columns are the segments some run holds, in a fixed order.
 func writeCostPerRun(w io.Writer, runs []RunTally, perRun [][]Segment) {
 	var names []string
 	for _, name := range segmentNames() {
@@ -325,6 +324,7 @@ func writeCostPerRun(w io.Writer, runs []RunTally, perRun [][]Segment) {
 	fmt.Fprintln(w)
 }
 
+// writeCostRow writes one row of the cost per run table: the name, the recipe and then each cell's cost.
 func writeCostRow(w io.Writer, name, recipe string, cells []Cost) {
 	rendered := make([]string, len(cells))
 	for i, c := range cells {
@@ -337,7 +337,7 @@ func writeCostRow(w io.Writer, name, recipe string, cells []Cost) {
 type segmentTable struct {
 	// Idle is the table's idle duration, and Span is the duration its time shares divide by.
 	Idle, Span time.Duration
-	// Runs is the number of runs the table sums, and 0 omits the per-run average the `orchSegment` row shows.
+	// Runs is the number of runs the table sums, and 0 omits the per-run average the Orch row shows.
 	Runs int
 	// Detail adds the token columns.
 	Detail bool

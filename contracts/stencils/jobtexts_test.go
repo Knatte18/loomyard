@@ -1,8 +1,5 @@
-// jobtexts_test.go pins PATTERN-one-job-text over every text lym ships to agents:
-// the registered stencils, the orch role and its files, the deployed specs, the board policy and the shipped skills.
-// One scan fails on a line that stands word for word in two texts, past the count repeatedLineList records for them.
-// The list may only shrink.
-// The other scan fails on a job's telling phrase in a text other than the one that owns the job.
+// jobtexts_test.go pins PATTERN-one-job-text over all agent texts: stencils, orch role, specs, board policy and skills.
+// It fails on lines texts share word for word past a list that may only shrink, and on a job's phrase outside its owner.
 // A rule retold in new words passes both scans; review holds that.
 
 package stencils
@@ -378,10 +375,6 @@ func jobPhraseSentences(body string, phrases []string) []string {
 	return found
 }
 
-// TestJobTexts_NoNewRepeatedLine fails when a set of shipped texts shares more lines than repeatedLineList records.
-// It also fails when a set shares fewer, or none, so the list only shrinks.
-// A narrowed gate runs it only when a shipped text or a package it reads changes; a whole gate always runs it.
-//
 //testtiming:keep pins PATTERN-one-job-text's repeated-line list over every shipped text, a guard that fires which no other test asserts
 //lym:guard
 //lym:watch contracts/stencils/*.go contracts/stencils/*.md contracts/stencils/*/*.md contracts/stencils/*/*/*.md
@@ -404,9 +397,6 @@ func TestJobTexts_NoNewRepeatedLine(t *testing.T) {
 	}
 }
 
-// TestJobTexts_JobPhraseOnlyInItsOwner fails when a shipped text holds a phrase of jobPhraseRows outside the row's owner.
-// A narrowed gate runs it only when a shipped text or a package it reads changes; a whole gate always runs it.
-//
 //testtiming:keep pins PATTERN-one-job-text's phrase table, the edit rule among its rows, a guard that fires which no other test asserts
 //lym:guard
 //lym:watch contracts/stencils/*.go contracts/stencils/*.md contracts/stencils/*/*.md contracts/stencils/*/*/*.md
@@ -430,9 +420,6 @@ func TestJobTexts_JobPhraseOnlyInItsOwner(t *testing.T) {
 	}
 }
 
-// TestJobTextScans_SyntheticRows proves each scan fires on texts that break its rule and passes texts that keep it.
-// The scans over the shipped texts cannot show that while those texts comply.
-//
 //testtiming:keep proves each job-text scan fires on a text that breaks its rule, which the scans over the shipped texts cannot show while they comply
 func TestJobTextScans_SyntheticRows(t *testing.T) {
 	tiergate.Require(t, 0)

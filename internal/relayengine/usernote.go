@@ -26,9 +26,9 @@ type verbEnvelope struct {
 }
 
 // payNote files the user note halt still owes under key, and returns halt with what stays owed.
-// A halt with no step yet reads it first.
+// The returned halt also holds the step, where it had none and the run's status names one.
 // The note stays owed while the run's status does not give the step, and is owed no more once the status names none.
-// A failure is logged and recorded once per episode, and Tick retries it.
+// A failure is logged and recorded once per episode, and a later tick retries it.
 func (m *Relay) payNote(ctx context.Context, key string, halt heldHalt) heldHalt {
 	if halt.Step == "" {
 		named, read := m.operatorStep(halt.Slug, halt.Halt)
@@ -121,7 +121,7 @@ func (m *Relay) upsertUserNote(ctx context.Context, note, title, body, why strin
 	return nil
 }
 
-// closeUserNote closes the user note note done with `lym board set-status`, once `lym board get` read that it stands.
+// closeUserNote closes the user note note done with `lym board set-status`.
 // A note no longer on the board needs no close, and closed is false for it.
 func (m *Relay) closeUserNote(ctx context.Context, note string) (closed bool, err error) {
 	standing, err := m.userNoteStands(ctx, note)

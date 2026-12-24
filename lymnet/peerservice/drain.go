@@ -11,10 +11,10 @@ import (
 	"github.com/Knatte18/lymnet/netlog"
 )
 
-// ErrInstalled reports that discovery ended since another lym is installed, so its program restarts as that lym.
+// ErrInstalled reports that discovery ended since another lym is installed, for a restart as that lym.
 var ErrInstalled = errors.New("peerservice: another lym is installed")
 
-// installedChannel returns the channel that takes a signal once another lym is installed, made at first use.
+// installedChannel returns the channel that takes a signal once another lym is installed.
 func (d *Discovery) installedChannel() chan struct{} {
 	d.mu.Lock()
 	defer d.mu.Unlock()
@@ -33,7 +33,6 @@ func (d *Discovery) signalInstalled() {
 }
 
 // checkBuild says that another lym is installed when the installed one is of another build than the program that runs.
-// It hashes the file only when it changed since the last check.
 func (l *loop) checkBuild() {
 	d := l.discovery
 	if d.Build == "" || d.Release.Lym == "" {
@@ -58,8 +57,10 @@ func (l *loop) checkBuild() {
 	}
 }
 
-// drain opens no more farm connections, and returns once no run that one of them carries is active, or the loop ended.
-// This machine's farm server grants no run, and its hubs' listeners start none, until resume is called.
+// drain opens no more farm connections, and returns once no run that one of them carries is active,
+// or the loop ended.
+// This machine's farm server grants no run,
+// and its hubs' listeners start none, until resume is called.
 func (l *loop) drain() (resume func()) {
 	d := l.discovery
 	netlog.Info("peerservice: another lym is installed; waiting for the active runs before the restart")
@@ -97,7 +98,8 @@ func (l *loop) drain() (resume func()) {
 }
 
 // holdSentRuns holds hub's runs, hands the hold's resume to keep and then ends the hub's farm connections.
-// It returns once the hub has no run on a peer, or the loop ended.
+// It returns once the hub has no run on a peer,
+// or the loop ended.
 func (l *loop) holdSentRuns(hub Hub, keep func(resume func())) {
 	d := l.discovery
 	resume, err := hub.HoldRuns(l.ctx)

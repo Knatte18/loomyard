@@ -1,6 +1,6 @@
 // parse.go implements Parse, the byte-slice recipe decoder.
-// It performs every shape check a Recipe must pass before Build may consume it.
-// It does not validate routing, which shedengine already owns.
+// It performs every shape check a Recipe must pass before it may be built.
+// It does not validate routing.
 
 package shedbuild
 
@@ -16,24 +16,17 @@ import (
 	"gopkg.in/yaml.v3"
 )
 
-// supportedVersion is the only Recipe.Version value Parse accepts.
+// supportedVersion is the only recipe version accepted.
 const supportedVersion = 1
 
-// legalVerifySources are the values Parse accepts for a recipe's verify_source.
+// legalVerifySources are the values accepted for a recipe's verify_source.
 var legalVerifySources = []string{"plan", "tree_scope"}
 
-// Parse decodes data into a Recipe, then runs every shape check it must pass before Build may consume it.
-//
-// A document that is empty, whitespace-only or comments-only yields a Decode error wrapping io.EOF.
-// Parse reports that case as "shedbuild: recipe is empty";
-// every other Decode error is wrapped as "shedbuild: %w";
-// yaml's own text and line-number position pass through verbatim.
-//
-// A recipe file is exactly one YAML document;
-// a second one is refused, never a silent truncation of the producer graph.
+// Parse decodes data into a Recipe that has passed every shape check required before it may be built.
+// A recipe file is exactly one YAML document.
 //
 // Parse validates nothing about routing: it never checks edges, segments, acyclicity or reachability.
-// Those checks are owned by shedengine's own validation, because a second copy is what drifts.
+// Do not add those checks here, because a second copy of them drifts.
 func Parse(data []byte) (Recipe, error) {
 	dec := yaml.NewDecoder(bytes.NewReader(data))
 	dec.KnownFields(true)
@@ -48,7 +41,7 @@ func Parse(data []byte) (Recipe, error) {
 
 	// A recipe file holds exactly one YAML document.
 	// KnownFields offers no protection past the first document, and decoding stops there,
-	// so the check below refuses any later one rather than dropping it silently.
+	// so a later one would be dropped silently.
 	var trailing yaml.Node
 	if err := dec.Decode(&trailing); !errors.Is(err, io.EOF) {
 		if err != nil {
@@ -64,7 +57,7 @@ func Parse(data []byte) (Recipe, error) {
 	return recipe, nil
 }
 
-// checkRecipeShape runs the recipe's shape checks in a fixed order and returns the first failure.
+// checkRecipeShape checks the recipe's shape and returns the first failure.
 func checkRecipeShape(recipe Recipe) error {
 	if recipe.Version != supportedVersion {
 		return fmt.Errorf("shedbuild: unsupported recipe version %d (supported: %d)", recipe.Version, supportedVersion)
@@ -96,7 +89,8 @@ func checkRecipeShape(recipe Recipe) error {
 	return nil
 }
 
-// checkRowShape runs the shape checks of the row at index i, consulting seen for the duplicate-name check.
+// checkRowShape checks the shape of the row at index i.
+// seen maps the name of each earlier row to its index.
 func checkRowShape(i int, row Row, seen map[string]int) error {
 	if row.Name == "" {
 		return fmt.Errorf("shedbuild: producer %d: name must not be empty", i)
@@ -125,9 +119,9 @@ func checkRowShape(i int, row Row, seen map[string]int) error {
 	return nil
 }
 
-// checkBlockRowShape runs the shape checks of a block row at index i:
+// checkBlockRowShape checks the shape of a block row at index i:
 // it carries only name, block, block_gate and on_done, and needs both block and block_gate.
-// Whether its on_done is set, and whether the recipe its block names exists, is judged by Expand.
+// It does not check whether its on_done is set, or whether the recipe its block names exists.
 func checkBlockRowShape(i int, row Row) error {
 	var set []string
 	for _, key := range []struct {

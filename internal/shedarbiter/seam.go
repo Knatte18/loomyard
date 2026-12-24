@@ -1,4 +1,4 @@
-// seam.go builds the sheddriver.ArbiterSeam a recipe's Go driver takes, over the arbiter call.
+// seam.go offers the arbiter call as an arbiter seam.
 
 package shedarbiter
 
@@ -9,10 +9,10 @@ import (
 	"github.com/Knatte18/loomyard/internal/sheddriver"
 )
 
-// Seam builds the arbiter seam a recipe's driver takes, over deps, for the run runID.
+// Seam returns the arbiter seam over deps, for the run runID.
 // EscalationPending reports whether escalationEligible, the recipe's own reading, admits an awaiting stop at a producer.
-// Judge runs the arbiter call on the stop the driver's request names, with its case brief or tackler's hand-back;
-// it maps the settled envelope onto the outcome the driver reads, with role loomengine.ArbiterRole.
+// Judge runs the arbiter call on the stop its request names, with its case brief or tackler's hand-back,
+// and returns the call's outcome, with role loomengine.ArbiterRole.
 // A resume records each of its rulings in the run's decision record.
 // It carries the call's deferred-findings note, when the call leaves one, then the note of each ruling's follow-up work.
 // AttemptEnvelope reads the stop envelope path and the spawn time an attempt directory recorded.

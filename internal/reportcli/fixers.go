@@ -1,5 +1,4 @@
 // fixers.go is the `report fixers` verb.
-// It validates its flags, resolves the prime and hands the options to the report engine.
 
 package reportcli
 

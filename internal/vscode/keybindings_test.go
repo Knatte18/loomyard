@@ -13,9 +13,6 @@ import (
 	"github.com/Knatte18/loomyard/internal/testkit/tiergate"
 )
 
-// TestKeybindingsBlock pins the block's entries:
-// the Alt-arrow sendSequence keys in the terminal, and the keys running the reed attach, beam start and board open tasks.
-//
 //testtiming:keep pins the block's literal entries, which the merge test builds from the block itself
 func TestKeybindingsBlock(t *testing.T) {
 	tiergate.Require(t, 0)

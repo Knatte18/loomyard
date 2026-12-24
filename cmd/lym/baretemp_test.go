@@ -1,9 +1,6 @@
-// baretemp_test.go enforces the Lym Temp Root Invariant:
-// no Go file outside the temp owners creates a temp file or directory directly in the bare system temp directory.
-// A creation goes through lymtemp.MkdirTemp or lymtemp.CreateTemp, or tempdir.Make in the network module,
-// so it lands in the process run directory and is removed with it.
-// The allowlist admits each exception with its reason.
-// Failures cite `PATTERN-lym-files`.
+// baretemp_test.go enforces the Lym Temp Root Invariant (`PATTERN-lym-files`):
+// outside the temp owners, no Go file creates a temp file or directory directly in the bare system temp directory.
+// Use lymtemp.MkdirTemp, lymtemp.CreateTemp or, in the network module, tempdir.Make, so the run directory removes it.
 
 package main
 
@@ -65,7 +62,7 @@ func isBareTempDirArg(expr ast.Expr, osName string) bool {
 	return false
 }
 
-// bareTempFailures walks the Go files under opts and returns the failure lines and the number of files scanned.
+// bareTempFailures returns the failure lines for the Go files under opts and the number of files scanned.
 // A failure is an osName.MkdirTemp or osName.CreateTemp call that the allowlist does not admit:
 // its directory argument is the bare system temp directory.
 func bareTempFailures(t *testing.T, opts scankit.Options, allow *scankit.Allowlist) (failures []string, scanned int) {
@@ -109,9 +106,6 @@ func bareTempFailures(t *testing.T, opts scankit.Options, allow *scankit.Allowli
 	return failures, scanned
 }
 
-// TestBareTemp_NoCreationInTheBareSystemTempDirectory fails on every bare temp creation outside the temp owners.
-// A creation is bare when its directory is "" or os.TempDir(); the allowlist admits the exceptions.
-//
 //lym:guard
 //lym:only darn-guards finalize
 func TestBareTemp_NoCreationInTheBareSystemTempDirectory(t *testing.T) {

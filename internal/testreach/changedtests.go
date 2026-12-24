@@ -40,7 +40,6 @@ type ChangedTest struct {
 	Package string
 	// File is the base name of the test's file.
 	File string
-	// Name is the test function's name.
 	Name string
 	// New is set when the base side holds no test the test matches.
 	New bool
@@ -61,8 +60,7 @@ type declaredTest struct {
 // A test moved verbatim to another file is therefore unchanged.
 // A name that either side declares in more than one file of its package is matched by package, file and name instead.
 // A test only base holds is no changed test.
-// A file outside the module, or under testdata or a directory opening with "." or "_", is passed over;
-// a file that does not parse is an error naming it.
+// A file outside the module, or under testdata or a directory opening with "." or "_", is passed over.
 func ChangedTests(module Module, base, head FileSet) ([]ChangedTest, error) {
 	baseTests, err := declaredTests(module, base)
 	if err != nil {
@@ -177,7 +175,7 @@ func testFileImportPath(module Module, name string) (string, bool) {
 }
 
 // isTestFunc reports whether fn is a function `go test` runs as a test: no receiver,
-// and a name of testFuncPrefix and a suffix that opens with no lower-case letter, bar testMainName.
+// and a name of `Test` and a suffix that opens with no lower-case letter, bar TestMain.
 func isTestFunc(fn *ast.FuncDecl) bool {
 	if fn.Recv != nil || fn.Name.Name == testMainName {
 		return false

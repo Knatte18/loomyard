@@ -1,9 +1,6 @@
-// verifiedtree_test.go enforces `PATTERN-gate-slot`:
-// every plan-verify site goes through verifytree.Verify.
-// That keeps any site from verifying a dirty tree or skipping without the record.
-// It is a tripwire over production source: it scans each line for a substring and skips comment-only lines.
-// It catches a site that bypasses verifytree.Verify or brings back the retired verify-pending marker.
-// It does not catch every way a verify could be spelled.
+// verifiedtree_test.go enforces `PATTERN-gate-slot`: every plan-verify site goes through verifytree.Verify,
+// so that no site verifies a dirty tree or skips without the record.
+// It is a tripwire for a bypass or the retired verify-pending marker, not for every way a verify could be spelled.
 
 package main
 
@@ -56,11 +53,6 @@ func callsAny(data []byte, token string) bool {
 	return false
 }
 
-// TestVerifiedTree_PlanVerifySitesCallVerify fails when a plan-verify site does not call or hold verifytree.Verify.
-// It also fails a site whose code lines contain neither `Hold:` nor `.Hold =`,
-// so a site that drops its pause hold trips it.
-// A narrowed gate runs it only when a plan-verify site or scankit changes; a whole gate always runs it.
-//
 //lym:guard
 //lym:watch internal/weaverengine/strand.go internal/weaverengine/verify.go internal/loomshed/verifygate.go
 //lym:watch internal/landingshed/verifygate.go internal/loomshed/redfirstgate.go internal/testkit/scankit/*.go
@@ -89,8 +81,6 @@ func TestVerifiedTree_PlanVerifySitesCallVerify(t *testing.T) {
 	}
 }
 
-// TestVerifiedTree_NoOtherVerifyRunCaller fails when a production file outside internal/verifytree calls verifyrun.Run.
-//
 //lym:guard
 //lym:only darn-guards finalize
 func TestVerifiedTree_NoOtherVerifyRunCaller(t *testing.T) {
@@ -115,8 +105,6 @@ func TestVerifiedTree_NoOtherVerifyRunCaller(t *testing.T) {
 	}
 }
 
-// TestVerifiedTree_NoRetiredMarker fails when a production file names the retired verify-pending marker.
-//
 //lym:guard
 //lym:only darn-guards finalize
 func TestVerifiedTree_NoRetiredMarker(t *testing.T) {
@@ -130,9 +118,6 @@ func TestVerifiedTree_NoRetiredMarker(t *testing.T) {
 	scankit.RequireFloor(t, scanned, 20, "verified-tree retired-marker scan")
 }
 
-// TestVerifiedTree_ScanHelpersFireOnOffendingStayQuietOnCompliant proves the scan helpers fire on offending source.
-// It also proves they stay quiet on compliant or commented source.
-//
 //testtiming:keep proves the scan helpers of the TestVerifiedTree_* guards fire on an offending source and stay quiet on a compliant or commented one
 func TestVerifiedTree_ScanHelpersFireOnOffendingStayQuietOnCompliant(t *testing.T) {
 	tiergate.Require(t, 0)

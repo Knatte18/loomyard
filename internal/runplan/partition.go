@@ -18,9 +18,8 @@ var ErrPartitionMismatch = errors.New("runplan: recorded partition does not matc
 
 // MapPartition maps the recorded batches onto the plan's cards by id.
 // Each batch keeps its recorded profile and estimate.
-// It refuses with ErrPartitionMismatch when a recorded id is not a card of the plan.
-// It refuses the same way when a plan card is in no recorded batch.
-// The refusal ends in wayForward, the caller's way forward from a plan that no longer matches its partition.
+// A plan that no longer matches its partition gives an ErrPartitionMismatch,
+// whose text ends in wayForward, the caller's way forward from that.
 func MapPartition(plan *planparser.Plan, partition []PartitionBatch, wayForward string) ([]batcher.Batch, error) {
 	cardsByID := make(map[string]planparser.Card, len(plan.Cards))
 	for _, c := range plan.Cards {
@@ -121,7 +120,7 @@ func KeepBegunBatches(plan *planparser.Plan, st *State) (kept []batcher.Batch, r
 }
 
 // FindBatch returns the batch in batches whose number matches number.
-// When none matches, it returns an error ending in wayForward, the caller's way to list the run's batches.
+// wayForward is the caller's way to list the run's batches, for the error's text.
 func FindBatch(batches []batcher.Batch, number int, wayForward string) (batcher.Batch, error) {
 	for _, b := range batches {
 		if n, _ := BatchIdentity(b); n == number {
@@ -133,11 +132,10 @@ func FindBatch(batches []batcher.Batch, number int, wayForward string) (batcher.
 
 // CompletedCards returns the cards of every batch that has reached a terminal classification, in batches' own order.
 //
-// It scopes the dispatch-boundary re-resolution and the post-batch drift detection to work that has not landed yet.
-// A plan describes intended change, so a card already built contradicts the tree it is re-resolved against:
+// A plan describes intended change, so a card already built contradicts the tree:
 // its Create target exists, its Delete target is gone, and its Rename's old side no longer resolves.
-// A non-zero exclude also counts that batch as completed:
-// the post-batch checks run while the batch they record is still non-terminal, and that batch's work has just landed.
+// A non-zero exclude also counts that batch as completed,
+// for a batch whose work has landed while it is still non-terminal.
 func CompletedCards(batches []batcher.Batch, st *State, exclude int) []planparser.Card {
 	if st == nil {
 		return nil
@@ -157,17 +155,16 @@ func CompletedCards(batches []batcher.Batch, st *State, exclude int) []planparse
 	return done
 }
 
-// DispatchScope computes what the dispatch validation is scoped by.
+// DispatchScope returns the cards of the begun batches, as begun and forthcoming.
 // begun is every card of a batch that has a record, terminal or not, in batches' own order.
 // forthcoming is the cards of every begun batch whose record is not terminal.
 // A terminal batch's cards are never forthcoming: its done-checks proved its targets present.
 // A nil state returns two nil slices.
 //
 // A batch begun but never recorded may already have landed its work, so its Create targets can exist.
-// Validating it as unstarted would refuse the very resume that records it.
-// Its targets may equally not have landed yet, which is why forthcoming exists:
-// the dispatch validation excludes a forthcoming card's Create and Rename New targets from its status check,
-// so a later card that Uses them is not refused.
+// Do not validate it as unstarted: that would refuse the very resume that records it.
+// Its targets may equally not have landed yet,
+// so do not require a forthcoming card's Create and Rename New targets to exist for a later card that Uses them.
 func DispatchScope(batches []batcher.Batch, st *State) (begun, forthcoming []planparser.Card) {
 	if st == nil {
 		return nil, nil

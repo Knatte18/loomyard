@@ -10,7 +10,7 @@ import (
 	"github.com/Knatte18/loomyard/internal/testkit/tiergate"
 )
 
-// validParts is a parts file of two parts and two shared spots that Parse reads and Check passes for the decisions D1 to D3.
+// validParts is a valid parts file for the decisions D1 to D3.
 const validParts = `# Parts: Add widget
 
 ## Split note
@@ -55,6 +55,7 @@ The task splits in two.
 - Needs: the wire
 `
 
+// mustParse returns the parsed form of text, which must be a valid parts file.
 func mustParse(t *testing.T, text string) *Parts {
 	t.Helper()
 	parts, err := Parse([]byte(text))

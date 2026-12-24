@@ -22,9 +22,9 @@ type PushSkipReads struct {
 }
 
 // PushCheckSkips reports whether a run's commit or push needs no pre-push check.
-// It needs none when pushes or git are off, the pair is the prime, or a pause the check yields to covers the run.
+// It needs none when pushes or git are off, the pair is the prime,
+// or a pause the check yields to covers the run.
 // It also needs none while the run stands at FinalizeRow and is not done.
-// A failed read is returned with false.
 func PushCheckSkips(r PushSkipReads) (bool, error) {
 	if r.PushesOff {
 		return true, nil
@@ -43,7 +43,8 @@ func PushCheckSkips(r PushSkipReads) (bool, error) {
 	return row == r.FinalizeRow && !done, nil
 }
 
-// PushStop is why the pre-push check stops a run's push; its zero value stops nothing.
+// PushStop is why the pre-push check stops a run's push;
+// its zero value stops nothing.
 type PushStop struct {
 	// Reason says why, with the way forward.
 	Reason string
@@ -83,7 +84,7 @@ const (
 )
 
 // PushStopActionOf returns how the check settles stop; pusher marks the check of the run's own pusher.
-// Another machine's ownership halts every push and pauses nothing, since the dobby's catch-up hands the run over.
+// Another machine's ownership halts every push and pauses nothing, since a handover of the run is what settles it.
 // The pusher's check settles every other stop while its push goes on.
 // Any other check halts a stop that names sides to rescue and pauses nothing:
 // a pause would stop the run for what origin did to its branches, while its pusher keeps its tips on origin.
@@ -100,8 +101,10 @@ func PushStopActionOf(stop PushStop, pusher bool) PushStopAction {
 	return PushStopPauses
 }
 
-// PrePushPauseNotice returns the notice of a stop that pauses the run slug before its push; reason says why.
-// paused is false when a pause already covered the run, and pauseErr is the pause's failure.
+// PrePushPauseNotice returns the notice of a stop that pauses the run slug before its push;
+// reason says why.
+// paused is false when a pause already covered the run,
+// and pauseErr is the pause's failure.
 func PrePushPauseNotice(slug, reason string, paused bool, pauseErr error) string {
 	switch {
 	case pauseErr != nil:
@@ -112,8 +115,10 @@ func PrePushPauseNotice(slug, reason string, paused bool, pauseErr error) string
 	return fmt.Sprintf("%s: paused before its push: %s", slug, reason)
 }
 
-// PusherPauseNotice returns the notice of a pusher's stop that pauses the run slug and lets its push go; reason says why.
-// paused is false when a pause already covered the run, and pauseErr is the pause's failure.
+// PusherPauseNotice returns the notice of a pusher's stop that pauses the run slug and lets its push go;
+// reason says why.
+// paused is false when a pause already covered the run,
+// and pauseErr is the pause's failure.
 // It is empty for a run a pause already covered, which the pause's own notice already told.
 func PusherPauseNotice(slug, reason string, paused bool, pauseErr error) string {
 	switch {

@@ -27,7 +27,7 @@ import (
 	"github.com/Knatte18/loomyard/internal/testkit/pollkit"
 )
 
-// pollUntil calls done every 50ms until it answers true, and fails the test after a minute.
+// pollUntil waits for done to answer true, and fails the test after a minute.
 func pollUntil(t *testing.T, what string, done func() bool) {
 	t.Helper()
 	if !pollkit.Until(time.Minute, 50*time.Millisecond, done) {

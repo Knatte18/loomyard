@@ -163,7 +163,7 @@ func linkedCrate(t *testing.T, linkType byte) []byte {
 	return packed.Bytes()
 }
 
-// serdeCrate is a well-formed archive of serde 1.0.0, with a stray checksum file of its own at its top.
+// serdeCrate returns a well-formed archive of serde 1.0.0, with a stray checksum file of its own at its top.
 // It holds src/lib.rs twice, the first copy the longer one.
 func serdeCrate(t *testing.T) []byte {
 	t.Helper()
@@ -209,7 +209,7 @@ func serveCrate(t *testing.T, archive []byte) (*httptest.Server, *http.Client) {
 	return server, &http.Client{Transport: redirectTransport{target}}
 }
 
-// streamFiles returns the files of the tar stream written by archive, in order.
+// streamFiles returns the files of the tar stream written by archive, in order, and the stream's length in bytes.
 func streamFiles(t *testing.T, archive *farmcaller.DependencyArchive) ([]crateFile, int) {
 	t.Helper()
 	var stream bytes.Buffer

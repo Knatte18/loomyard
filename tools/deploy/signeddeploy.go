@@ -28,7 +28,7 @@ type signedDeploy struct {
 	home string
 	// dirs are the directories the release is signed from and written to.
 	dirs lymrelease.Dirs
-	// deployLock is the lock file that tells farm calls a release is on its way.
+	// deployLock is the lock file that marks a release as on its way.
 	deployLock string
 	// buildDir is an existing directory outside destDir, which the caller removes.
 	buildDir string
@@ -94,7 +94,7 @@ func (d signedDeploy) run() error {
 }
 
 // installAndSign installs the plugins and the binary built, signs the release of source and starts the farm listeners.
-// It holds the deploy lock throughout, so a farm call that lacks only this release waits for it.
+// It holds the deploy lock throughout.
 func (d signedDeploy) installAndSign(source releaseSource, built, tag string) error {
 	const (
 		nothingInstalled = "nothing was installed and no release is written"
@@ -172,7 +172,6 @@ func runReleaseGate(root, lym string, hostLocal bool) error {
 var errCheckoutMoved = errors.New("the checkout's HEAD moved")
 
 // checkUnmoved refuses a checkout at root that no longer is exactly commit.
-// A HEAD that names another commit is refused with errCheckoutMoved.
 func checkUnmoved(root, commit string) error {
 	head, err := gitOut(root, "rev-parse", "HEAD")
 	if err != nil {

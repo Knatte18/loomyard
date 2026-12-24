@@ -25,7 +25,7 @@ import (
 	"github.com/Knatte18/loomyard/internal/testkit/tiergate"
 )
 
-// loomyardModulePath is the module path the guard strips to name a package by its directory.
+// loomyardModulePath is the root module's path, which a package's import path carries before its directory.
 const loomyardModulePath = "github.com/Knatte18/loomyard"
 
 // repositoryDirectory returns the directory in the repository of the package at importPath.
@@ -107,7 +107,7 @@ func TestTestOnlyCode_EveryProductionFunctionIsReachableFromAMain(t *testing.T) 
 	tiergate.Require(t, 1)
 	t.Parallel()
 
-	// The whole-module load holds over a gigabyte live, and the default GC target lets the heap grow to twice that.
+	// The whole-module load holds a large heap live, and the default GC target lets the heap grow to twice that.
 	// A lower target keeps the peak near the live size;
 	// it changes only how often the collector runs, so the test stays parallel.
 	// The runtime keeps a freed heap from the system, so the test hands it back before the next heavy test takes the turn.
@@ -132,10 +132,10 @@ func TestTestOnlyCode_EveryProductionFunctionIsReachableFromAMain(t *testing.T) 
 	allowed.RequireNoStale(t)
 }
 
-// unreachableProductionFunctions loads the root module's main and test-support packages and all of lymnet from root.
-// It returns the functions of both modules' production files that neither a main nor a test-support package reaches.
+// unreachableProductionFunctions returns the production functions that neither a main nor a test-support package reaches.
+// It examines the root module at root, as far as its main and test-support packages import it, and all of lymnet.
 // The test-support packages' own functions are left out.
-// It also returns how many such functions it examined.
+// It also returns how many functions it examined.
 func unreachableProductionFunctions(t *testing.T, root string) ([]unreachableFunction, int) {
 	t.Helper()
 	config := &packages.Config{

@@ -26,7 +26,6 @@ func recordDir() (string, error) {
 }
 
 // liveHubEntries returns the hubs the records of hubs under the state directory dir list as live, with their shortnames.
-// An unreadable record is an error naming the hub directory.
 func liveHubEntries(dir string) ([]hubregistry.Entry, error) {
 	records, err := hubregistry.Open(dir)
 	if err != nil {
@@ -53,7 +52,6 @@ func liveHubs(dir string) ([]string, error) {
 }
 
 // lookupHub returns the path of the one hub the records of hubs hold under shortname.
-// A shortname that names no hub, or several, is refused with its way forward.
 func lookupHub(shortname string) (string, error) {
 	dir, err := recordDir()
 	if err != nil {
@@ -67,7 +65,8 @@ func lookupHub(shortname string) (string, error) {
 }
 
 // hubOfDir returns the hub dir lies in.
-// A hub worktree and its subdirectories count, and so does the hub's container directory.
+// A hub worktree and its subdirectories count,
+// and so does the hub's container directory.
 // A directory outside any hub has none.
 func hubOfDir(dir string) (string, bool) {
 	if location, err := lymcwd.ResolveWorktree(dir); err == nil && preflight.BoardLymPresent(location) {
@@ -81,7 +80,6 @@ func hubOfDir(dir string) (string, bool) {
 
 // hubsToSweep returns the live hubs of the records of hubs plus the hub of cwd, each once.
 // The record's order stands, with the hub of cwd last when the record lacks it.
-// A record that does not read refuses before any write.
 func hubsToSweep(d deps, cwd string) ([]string, error) {
 	candidates, err := d.hubs()
 	if err != nil {

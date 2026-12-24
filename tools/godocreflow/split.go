@@ -60,16 +60,20 @@ func inParenSpan(text string, pos int) bool {
 	return depth > 0
 }
 
+// precedingWord returns the run of ASCII letters in text that ends at pos, or "" when no such letter stands before pos.
 func precedingWord(text string, pos int) string {
 	return precedingWordRE.FindString(text[:pos])
 }
 
+// looksLikeURL reports whether the word of text that ends at pos looks like a URL.
 func looksLikeURL(text string, pos int) bool {
 	start := lastIndexAny(text[:pos], " \n") + 1
 	token := text[start:pos]
 	return strings.Contains(token, "://") || strings.HasPrefix(token, "www.")
 }
 
+// lastIndexAny returns the index of the last byte of s that is in cutset, or -1 when there is none.
+// cutset holds ASCII characters only.
 func lastIndexAny(s string, cutset string) int {
 	best := -1
 	for _, c := range cutset {
@@ -164,8 +168,7 @@ func semicolonSplit(text string) []string {
 	return parts
 }
 
-// hasSubjectAndVerb is a cheap proxy for "has its own subject and verb".
-// An independent clause needs at least two real words.
+// hasSubjectAndVerb reports whether clauseTail has at least two words, a proxy for "has its own subject and verb".
 // A bare one-word tail such as "or None." is a compound object or alternative, not a new clause.
 func hasSubjectAndVerb(clauseTail string) bool {
 	return len(wordRE.FindAllString(clauseTail, -1)) >= 2
@@ -174,8 +177,8 @@ func hasSubjectAndVerb(clauseTail string) bool {
 // conjunctionSplit splits at ", and/but/or/nor " when the text after it looks like an independent clause.
 // A list item or a compound predicate is not split.
 //
-// Heuristic: only a comma with no earlier comma before it in the piece being split is eligible.
-// A later comma belongs to an enumerated list (an Oxford comma), not a two-clause join.
+// Only a comma with no earlier comma in the piece being split is eligible:
+// a later comma belongs to an enumerated list (an Oxford comma), not a two-clause join.
 // The clause after the conjunction must contain at least two words, a proxy for "has its own subject and verb".
 func conjunctionSplit(text string) []string {
 	var parts []string
@@ -186,7 +189,6 @@ func conjunctionSplit(text string) []string {
 		if rel == nil {
 			break
 		}
-		// offset every index by searchFrom to get absolute positions.
 		m := make([]int, len(rel))
 		for i, v := range rel {
 			if v < 0 {
@@ -213,14 +215,15 @@ func conjunctionSplit(text string) []string {
 			continue
 		}
 		parts = append(parts, text[last:commaPos+1])
-		last = conjStart // keep "and"/"but"/"or"/"nor" with the new clause
+		// "and", "but", "or" and "nor" stay with the new clause.
+		last = conjStart
 		searchFrom = conjEnd
 	}
 	parts = append(parts, text[last:])
 	return parts
 }
 
-// reflowText collapses existing hard-wraps in text and re-splits it into semantic lines.
+// reflowText returns text as semantic lines, whatever its existing hard-wraps.
 // Each returned line has no indentation and no trailing whitespace.
 func reflowText(text string) []string {
 	joined := strings.Join(strings.Fields(text), " ")
@@ -232,11 +235,11 @@ func reflowText(text string) []string {
 }
 
 // layoutParagraph lays the text of one prose paragraph out as semantic lines, given the paragraph's lines as written.
-// It starts from the sentence and clause splits and the written breaks the comment line rules accept.
-// It keeps a break only where those rules accept it or the paragraph as written already breaks there.
+// It keeps a break only where the comment line rules accept it or the paragraph as written already breaks there.
+// A written break those rules accept is kept.
 // A line whose text reaches limit is split at such a break, as late as keeps each piece under limit.
 // It returns nil when the layout holds a line that reaches limit and that the paragraph does not hold as written:
-// such a line is new to the lint, so the paragraph is better left as written.
+// the paragraph is then better left as written.
 func layoutParagraph(written []string, limit int) []string {
 	writtenBreaks := map[int]bool{}
 	acceptedWrittenBreaks := map[int]bool{}

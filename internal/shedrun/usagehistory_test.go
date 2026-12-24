@@ -12,9 +12,6 @@ import (
 	"github.com/Knatte18/loomyard/internal/testkit/tiergate"
 )
 
-// TestExpectedSessionTime pins the expected session time read from spans added to the history.
-// It is the median of the key's spans, given only from usageHistoryMinimum spans on.
-// Spans of another recipe, profile, row or role never count, and only the newest spans of a key are kept.
 func TestExpectedSessionTime(t *testing.T) {
 	tiergate.Require(t, 0)
 	t.Parallel()

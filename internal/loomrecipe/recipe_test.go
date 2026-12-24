@@ -1,6 +1,6 @@
 // recipe_test.go holds the tests whose subject is the recipe itself rather than New's built list.
 // They cover the table over the recipe variants and the consistency rules of the shipped recipes.
-// They also cover New's two split-argument coherence failures and its construction failures on a bad Env field.
+// They also cover New's split-argument coherence failures and its construction failures on a bad Env field.
 
 package loomrecipe
 
@@ -29,11 +29,10 @@ import (
 	"github.com/Knatte18/loomyard/internal/testkit/tiergate"
 )
 
-// TestNew_StatusPathCoherence protects the split: ShedPaths holds duplicates of Env.StatusPath and Env.StatusLockPath.
-// A divergent fill between the Env copy and the ShedPaths copy (read by Shed) is silent:
-// Shed persists to one file while a row reads another, so New checks the pair itself, ahead of shedbuild.Build.
 func TestNew_StatusPathCoherence(t *testing.T) {
 	tiergate.Require(t, 0)
+	// ShedPaths holds duplicates of Env.StatusPath and Env.StatusLockPath, and a divergent pair is silent:
+	// Shed persists to one file while a row reads another.
 	t.Run("StatusPath", func(t *testing.T) {
 		env, paths := testEnv(t)
 		paths.StatusPath = paths.StatusPath + ".other"
@@ -67,9 +66,6 @@ func TestNew_StatusPathCoherence(t *testing.T) {
 	})
 }
 
-// TestNew_ConstructionFailureNamesOffendingRow covers a construction failure that names the offending row.
-// A bad Env field makes New return a non-nil error and a nil *shedengine.Shed.
-// Without that check on a missing landing closure, New would return a list that panics at call time.
 func TestNew_ConstructionFailureNamesOffendingRow(t *testing.T) {
 	tiergate.Require(t, 0)
 	for _, tt := range []struct {
@@ -78,6 +74,7 @@ func TestNew_ConstructionFailureNamesOffendingRow(t *testing.T) {
 		wantRow string
 	}{
 		{"an empty Cwd", func(env *shedrecipe.Env) { env.Cwd = "" }, loomshed.NamePreflight},
+		// Without a construction failure here, New would return a list that panics at call time.
 		{"a missing landing closure", func(env *shedrecipe.Env) { env.Landing.Lock.Store = nil }, loomshed.NameFinalize},
 	} {
 		t.Run(tt.name, func(t *testing.T) {
@@ -98,9 +95,6 @@ func TestNew_ConstructionFailureNamesOffendingRow(t *testing.T) {
 	}
 }
 
-// TestRecipeEngines_ReportsExactlyLoomsOwnEngineSet asserts RecipeEngines() returns exactly the engines loom reaches.
-// The expected set is the literal below plus wantProducerTable's engine column, sorted and de-duplicated.
-// A silently empty return would disable the cross-consumer coverage guard rather than fail it.
 func TestRecipeEngines_ReportsExactlyLoomsOwnEngineSet(t *testing.T) {
 	tiergate.Require(t, 0)
 	// The literal lists the engines a loom row can reach from other recipes:
@@ -122,6 +116,7 @@ func TestRecipeEngines_ReportsExactlyLoomsOwnEngineSet(t *testing.T) {
 	}
 	sort.Strings(want)
 
+	// A silently empty return would disable the cross-consumer coverage guard rather than fail it.
 	got := RecipeEngines()
 
 	if len(got) != len(want) {
@@ -152,9 +147,6 @@ type recipeVariant struct {
 	check      func(t *testing.T, env shedrecipe.Env, shed *shedengine.Shed)
 }
 
-// TestRecipeVariants builds each recipe variant through New and asserts its row order, rings and profile settings.
-// An unknown recipe name is refused.
-//
 //testtiming:keep pins each recipe's on_done path, ring edges and review profile, which TestShippedRecipeRules never asserts
 func TestRecipeVariants(t *testing.T) {
 	tiergate.Require(t, 0)
@@ -338,7 +330,7 @@ func TestRecipeVariants(t *testing.T) {
 	})
 }
 
-// samplerVariant is the sampler recipe under one set of its perch and landing options.
+// samplerVariant returns the sampler recipe under one set of its perch and landing options.
 // perch and land are whether the Code-Review rows and the landing rows pass their entry gates.
 func samplerVariant(name string, codePerch map[string]string, options map[string]bool, perch, land bool) recipeVariant {
 	return recipeVariant{
@@ -574,8 +566,8 @@ func assertRaddleSegmentBudgetAndGate(t *testing.T, _ shedrecipe.Env, shed *shed
 const tapestryBeforeMotifFile = "tapestry-rows-before-motif.yaml"
 
 // withCurrentSettingNames returns row with every setting reference of its config and entry gate renamed.
-// Each takes the name of the module that owns it now.
-// The pre-block fixture names tapestry.* and loom.discussion.*, which arras and motif replaced.
+// Each takes the name of the module that owns it.
+// The pre-block fixture names tapestry.* and loom.discussion.*, which are arras.* and motif.discussion.* here.
 func withCurrentSettingNames(row shedbuild.Row) shedbuild.Row {
 	row.Config = renameSettingRefs(row.Config).(map[string]any)
 	if len(row.EntryGate) > 0 {
@@ -733,12 +725,13 @@ func assertTapestryBlocksMatchPreBlockRows(t *testing.T) {
 	}
 }
 
-// TestPastPlanApproval pins which rows of the shipped recipes follow the plan's approval.
-// Those are the rows after the plan's Bouncer, the code review ring included, never the plan rows or their review ring.
-// A recipe with no plan has none, and an unknown recipe name is refused.
 func TestPastPlanApproval(t *testing.T) {
 	tiergate.Require(t, 0)
 	t.Parallel()
+
+	// The rows that follow the plan's approval are those after the plan's Bouncer, the code review ring included,
+	// never the plan rows or their review ring.
+	// A recipe with no plan has none.
 
 	for _, tt := range []struct {
 		recipe string
@@ -773,8 +766,6 @@ func TestPastPlanApproval(t *testing.T) {
 	}
 }
 
-// TestAmendmentTarget pins that loom's recipe names Plan-Burler-Review and that darn's and batten's name none;
-// an unknown recipe name is refused.
 func TestAmendmentTarget(t *testing.T) {
 	tiergate.Require(t, 0)
 	t.Parallel()
@@ -804,7 +795,6 @@ func TestAmendmentTarget(t *testing.T) {
 	}
 }
 
-// TestEntryNumbers pins the entry numbering on the shipped recipes and on a constructed one.
 func TestEntryNumbers(t *testing.T) {
 	tiergate.Require(t, 0)
 	numbersOf := func(t *testing.T, recipe string) map[string]int {
@@ -876,8 +866,6 @@ type shippedRule struct {
 	breaking func(t *testing.T, recipe string, parsed shedbuild.Recipe) []string
 }
 
-// TestShippedRecipeRules asserts that no embedded recipe has a row that breaks a consistency rule.
-//
 //testtiming:keep pins what the recipe files set, such as no forking gated row and the Weave round's one drift gate
 func TestShippedRecipeRules(t *testing.T) {
 	tiergate.Require(t, 0)
@@ -960,7 +948,7 @@ func rolePrefixBreaks(_ *testing.T, recipe string, parsed shedbuild.Recipe) []st
 	return broken
 }
 
-// structuralFindings builds the recipe against testEnv and returns the structural check's findings.
+// structuralFindings returns the structural check's findings on the built recipe.
 func structuralFindings(t *testing.T, recipe string, parsed shedbuild.Recipe) []string {
 	t.Helper()
 	env, _ := testEnv(t)
@@ -1171,7 +1159,7 @@ func gatedForkBreaks(_ *testing.T, recipe string, parsed shedbuild.Recipe) []str
 }
 
 // weaveGateBreaks returns the Implementer rows whose gates are other than the drift entry.
-// The guards element is left out: the row takes it out before it builds Weaver, so it never runs at a turn end.
+// The guards element is left out: it never runs at a turn end.
 func weaveGateBreaks(_ *testing.T, recipe string, parsed shedbuild.Recipe) []string {
 	var broken []string
 	implementers := 0

@@ -1,7 +1,6 @@
 // isalive_test.go covers IsAlive, which has the same name and signature on both platforms.
 // The file therefore carries no platform constraint.
-// The "exited child" row spawns a short-lived child to obtain a confirmed-dead PID fixture.
-// The package's Test Tier Purity allowlist admits that, since process control is the package's subject.
+// The package's Test Tier Purity allowlist admits its spawned child, since process control is the package's subject.
 
 package proc
 
@@ -14,7 +13,7 @@ import (
 	"github.com/Knatte18/loomyard/internal/testkit/tiergate"
 )
 
-// exitedChildPID spawns a short-lived child, waits for it to exit and returns its now-dead PID.
+// exitedChildPID returns the PID of a child process that has exited.
 func exitedChildPID(t *testing.T) int {
 	t.Helper()
 
@@ -34,8 +33,6 @@ func exitedChildPID(t *testing.T) int {
 	return pid
 }
 
-// TestIsAlive asserts IsAlive reports true for the test process's own PID, which lives for the whole test.
-// It also asserts false for the PID of a child that has exited.
 func TestIsAlive(t *testing.T) {
 	tiergate.Require(t, 0)
 	t.Parallel()

@@ -9,7 +9,6 @@ import (
 	"github.com/Knatte18/loomyard/internal/testkit/tiergate"
 )
 
-// TestPeerRecipe covers every source a peer's recipe comes from and the order they win in.
 func TestPeerRecipe(t *testing.T) {
 	tiergate.Require(t, 0)
 	t.Parallel()
@@ -39,8 +38,6 @@ func TestPeerRecipe(t *testing.T) {
 	}
 }
 
-// TestProducerRow covers the two readings of 0 that no peers verb over a board reaches:
-// a status that is no run status, and a recipe with no rows.
 func TestProducerRow(t *testing.T) {
 	tiergate.Require(t, 0)
 	t.Parallel()

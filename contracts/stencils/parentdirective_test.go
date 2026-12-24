@@ -1,10 +1,6 @@
-// parentdirective_test.go pins PATTERN-stencil-ownership:
-// every spawned role's opening stencil renders the parent directive,
+// parentdirective_test.go pins PATTERN-stencil-ownership: opening stencils render the parent and edit directives,
 // and no stencil outside the orch family tells an agent to ask the operator in its pane.
-// It also pins the entry's edit-directive clause: every opening stencil renders the edit directive.
-// The scans read stencil text only.
-// An interactive role's questions come from the `{{.mode_rules}}` marker, whose text is Go, never from a stencil.
-// Those are the Discussion chair's and the judge seat's questions under judge_interactive.
+// The scans miss the `{{.mode_rules}}` text, which holds the Discussion chair's and judge seat's judge_interactive questions.
 
 package stencils
 
@@ -97,10 +93,6 @@ func registeredBodies(t *testing.T) map[string]string {
 	return bodies
 }
 
-// TestStencils_OpeningStencilsRenderParentDirective fails when a role's opening stencil is unregistered;
-// it also fails when that stencil lacks the parent directive marker.
-// A narrowed gate runs it only when a stencil, the orch role or a package it reads changes; a whole gate always runs it.
-//
 //testtiming:keep pins PATTERN-stencil-ownership's parent-directive marker on every role's opening stencil, a guard that fires which no other test asserts
 //lym:guard
 //lym:watch contracts/stencils/*.go contracts/stencils/*.md contracts/stencils/*/*.md contracts/stencils/*/*/*.md
@@ -115,10 +107,6 @@ func TestStencils_OpeningStencilsRenderParentDirective(t *testing.T) {
 	}
 }
 
-// TestStencils_OpeningStencilsRenderEditDirective fails when a role's opening stencil is unregistered;
-// it also fails when that stencil lacks the edit directive marker.
-// A narrowed gate runs it only when a stencil, the orch role or a package it reads changes; a whole gate always runs it.
-//
 //testtiming:keep pins PATTERN-stencil-ownership's parent-directive marker on every role's opening stencil, a guard that fires which no other test asserts
 //lym:guard
 //lym:watch contracts/stencils/*.go contracts/stencils/*.md contracts/stencils/*/*.md contracts/stencils/*/*/*.md
@@ -133,10 +121,6 @@ func TestStencils_OpeningStencilsRenderEditDirective(t *testing.T) {
 	}
 }
 
-// TestStencils_NoUnboundedAskOperator fails for any registered stencil outside the orch family.
-// Such a stencil fails when one of its sentences tells the agent to ask the operator and carries no prohibition word.
-// A narrowed gate runs it only when a stencil, the orch role or a package it reads changes; a whole gate always runs it.
-//
 //testtiming:keep pins PATTERN-stencil-ownership's parent-directive ban on an unbounded ask-the-operator sentence in a spawned role's stencil, a guard that fires which no other test asserts
 //lym:guard
 //lym:watch contracts/stencils/*.go contracts/stencils/*.md contracts/stencils/*/*.md contracts/stencils/*/*/*.md
@@ -155,9 +139,6 @@ func TestStencils_NoUnboundedAskOperator(t *testing.T) {
 	}
 }
 
-// TestParentDirectiveScans_SyntheticRows proves each scan fails on a stencil that breaks its rule.
-// It also proves each scan passes on a stencil that does not break its rule.
-//
 //testtiming:keep proves each parent-directive scan fires on a stencil that breaks its rule, which the scans over the real stencils cannot show while those stencils comply
 func TestParentDirectiveScans_SyntheticRows(t *testing.T) {
 	tiergate.Require(t, 0)

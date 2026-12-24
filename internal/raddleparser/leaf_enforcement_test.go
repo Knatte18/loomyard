@@ -1,4 +1,5 @@
-// leaf_enforcement_test.go enforces the Raddleparser Sole-Parser Invariant's import half: production code in internal/raddleparser imports the standard library and internal/discussionparser only.
+// leaf_enforcement_test.go enforces the Raddleparser Sole-Parser Invariant's import half:
+// production code in internal/raddleparser imports the standard library and internal/discussionparser only.
 
 package raddleparser
 

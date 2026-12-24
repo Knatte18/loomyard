@@ -90,9 +90,10 @@ type cardGraph struct {
 }
 
 // buildCardGraph derives the matrix and dependency graph of plan.
-// Each cell is the planparser.CardRefKind of the card's ref:
-// a change under a type label, an Extends under that label alone, or a use under Uses alone.
-// A later card depends on an earlier one when planparser.DependencyEdge holds for an overlapping pair of their refs.
+// Each cell marks what the card does with a ref:
+// a change under a type label other than Extends, an Extends under that label alone, or a use under Uses alone.
+// A later card depends on an earlier one when an overlapping pair of their refs conflicts
+// under the plan's dependency rule.
 // With additiveGuess set, a pair with no use on either side makes no edge when either column is guessed additive;
 // a column some card labels Extends is never guessed.
 func buildCardGraph(plan *planparser.Plan, additiveGuess bool) cardGraph {
@@ -135,7 +136,8 @@ func buildCardGraph(plan *planparser.Plan, additiveGuess bool) cardGraph {
 
 // columnKey returns the matrix column a card ref falls in.
 // A ref naming a member, a glyph or a `plan:` handle, is keyed by its canonical glyph string,
-// so a handle and the glyph it becomes share a column; any other ref is its own key.
+// so a handle and the glyph it becomes share a column;
+// any other ref is its own key.
 func columnKey(plan *planparser.Plan, ref string) string {
 	if member, ok := planparser.RefMember(plan, ref); ok {
 		return member
@@ -144,7 +146,7 @@ func columnKey(plan *planparser.Plan, ref string) string {
 }
 
 // dependencyKind returns the strongest dependency between two cards' cells.
-// Each overlapping pair of columns makes an edge when planparser.DependencyEdge holds for its marks:
+// Each overlapping pair of columns makes an edge when the two cards' marks on it conflict:
 // edgeChange when neither side is a use, edgeUse otherwise, and the pairs that make none leave edgeNone.
 // With guessAdditive set, a pair with no use on either side is skipped when either column is guessed additive;
 // a column some card labels Extends is never guessed, so a labelled ref keeps its label.
@@ -176,9 +178,10 @@ func dependencyKind(earlier, later planparser.Card, earlierCells, laterCells map
 
 // additiveGuess reports whether a matrix column is one that cards usually only add to:
 // two cards changing it need no order.
-// a path or self glyph whose file is a doc.go, anything under docs/, PATTERN.md or anything under contracts/specs/,
+// The guess covers a path or self glyph whose file is a doc.go,
+// anything under docs/, PATTERN.md or anything under contracts/specs/,
 // and a member glyph whose last dotted name segment starts with wire or is addWeftVerbs.
-// It is a heuristic for the report's measurement and never a statement that the change is safe to reorder.
+// It is a heuristic for a measurement and never a statement that the change is safe to reorder.
 func additiveGuess(column string) bool {
 	path, isPath := planparser.PathEntryPath(column)
 	if !isPath {

@@ -60,7 +60,8 @@ func TestDecodePairing(t *testing.T) {
 	tests := []struct {
 		name   string
 		change func(*farmwire.Pairing)
-		// wantField is the field the refusal names; empty means the pairing decodes.
+		// wantField is the field the refusal names;
+		// empty means the pairing decodes.
 		wantField string
 	}{
 		{name: "Valid", change: func(*farmwire.Pairing) {}},

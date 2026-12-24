@@ -21,15 +21,15 @@ const (
 // Digest is the batch-outcome snapshot the run records in its state file and the resume trail.
 type Digest struct {
 	Batch string `json:"batch"`
-	// Status is DigestStatusDone, Stuck, or Waiting.
+	// Status is DigestStatusDone, DigestStatusStuck or DigestStatusWaiting.
 	Status  string `json:"status"`
 	HeadSHA string `json:"head_sha,omitempty"`
-	// Deviations are the scope guard's files changed outside the batch's targets; informational only, never affects Status.
+	// Deviations are the files changed outside the batch's targets; informational only, never affects Status.
 	Deviations []string `json:"deviations,omitempty"`
 	// Departures are the Pattern-Departure trailers of the batch's commits as "<subject>: <value>";
 	// informational only, never affects Status.
 	Departures []string `json:"departures,omitempty"`
-	// Renames are the glyph renames the batch's report lists; the post-batch pass applies them to the cards not yet begun.
+	// Renames are the glyph renames the batch's report lists, for the cards not yet begun.
 	Renames []ReportRename `json:"renames,omitempty"`
 	// SignatureChanges are the targets the batch's report says it built with another signature than its card declared.
 	// The digest also lists those of the batch's earlier attempts.
@@ -43,9 +43,8 @@ type Digest struct {
 }
 
 // BatchDepartures returns the departure lines of every non-merge commit a batch made, from startSHA to headSHA.
-// An empty startSHA, from a record written before the field existed, yields none.
+// An empty startSHA, as in an older record, yields none.
 // A commit before startSHA, or one a parent merge-in brought in, is never attributed to the batch.
-// A failed read is returned as an error with a transient way forward, before any batch is marked terminal.
 func BatchDepartures(geom Geometry, startSHA, headSHA string) ([]string, error) {
 	if startSHA == "" {
 		return nil, nil
@@ -77,7 +76,7 @@ func MergeSignatureChanges(earlier, later []ReportSignatureChange) []ReportSigna
 // Distill computes the digest for a batch report.
 // An OK report maps to Done, a FAILED report to Stuck, and a NEEDS_PARENT report to Waiting with its Need.
 // HeadSHA, Renames, SignatureChanges and BatchGate carry through.
-// The caller sets Batch, and the scope guard fills Deviations afterwards.
+// The caller sets Batch, and Deviations is filled afterwards.
 func Distill(r *Report) Digest {
 	d := Digest{HeadSHA: r.HeadSHA, Renames: r.Renames, SignatureChanges: r.SignatureChanges, BatchGate: r.BatchGate}
 	switch r.Status {

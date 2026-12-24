@@ -1,4 +1,4 @@
-// check_test.go holds Check, the pure PATTERN format checker only tests run, and covers it:
+// check_test.go holds Check, the pure PATTERN format checker, and covers it:
 // one case per finding kind plus the clean overviews.
 
 package pattern
@@ -127,6 +127,7 @@ func orphans(root fs.FS, named map[string]bool) []Finding {
 	return out
 }
 
+// entryLine returns an entry line for name, with a background link to link unless link is empty.
 func entryLine(name, link string) string {
 	line := fmt.Sprintf("- `%s` — Doing a thing: the rule.", name)
 	if link != "" {
@@ -135,6 +136,7 @@ func entryLine(name, link string) string {
 	return line
 }
 
+// overview returns an overview file with lines under one topic heading.
 func overview(lines ...string) *fstest.MapFile {
 	return &fstest.MapFile{Data: []byte("# PATTERN\n\n## Topic\n\n" + strings.Join(lines, "\n") + "\n")}
 }
@@ -143,7 +145,7 @@ func TestCheck(t *testing.T) {
 	tiergate.Require(t, 0)
 	t.Parallel()
 	bg := &fstest.MapFile{Data: []byte("background\n")}
-	// A long name, "(test)" and a link put this line past the old 360-character whole-line cap while its rule text sits at the cap.
+	// A long name, "(test)" and a link lengthen this line, while its rule text sits at the cap.
 	longName := "PATTERN-" + strings.Repeat("n", 60)
 	textAtCap := "- `" + longName + "` — " + strings.Repeat("x", MaxEntryTextChars) + " (test) — [background](pattern/" + longName + ".md)"
 	textOverCap := "- `PATTERN-long` — " + strings.Repeat("x", MaxEntryTextChars+1)
@@ -151,7 +153,8 @@ func TestCheck(t *testing.T) {
 	tests := []struct {
 		name string
 		fsys fstest.MapFS
-		want []string // "kind:subject"
+		// want holds each expected finding as "kind:subject".
+		want []string
 		// wantLine is the line of the one expected finding; zero leaves it unasserted.
 		wantLine int
 		// wantMessage is the message of the one expected finding; empty leaves it unasserted.

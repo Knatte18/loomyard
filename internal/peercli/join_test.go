@@ -37,7 +37,7 @@ func releaseKey(seed byte) string {
 	return lymrelease.EncodeKey(netkit.Signer(seed).Public().(ed25519.PublicKey))
 }
 
-// finds has the harness's join find the machines of found.
+// finds has h's join find the machines of found.
 func (h *harness) finds(found ...peerservice.Found) {
 	h.d.askRound = func(context.Context, peerengine.Dirs, string) ([]peerservice.Found, error) { return found, nil }
 }
@@ -49,7 +49,7 @@ func foundAt(name, address string, key byte) peerservice.LocalMachine {
 	}
 }
 
-// hears has the harness's machine hear machines on the local network, where it cannot announce itself.
+// hears has h's machine hear machines on the local network, where it cannot announce itself.
 // Each of them shows the host key it announces.
 func (h *harness) hears(machines ...peerservice.LocalMachine) {
 	h.d.localFinding = func(peerengine.Dirs) (peerservice.LocalFinding, error) {
@@ -58,7 +58,7 @@ func (h *harness) hears(machines ...peerservice.LocalMachine) {
 	h.d.hostKeyOf = func(context.Context, peerservice.LocalMachine) (string, error) { return "ssh-ed25519 AAAAhost", nil }
 }
 
-// trustNoRelease removes the harness's release key, so that its machine trusts none.
+// trustNoRelease removes h's release key, so that its machine trusts none.
 func (h *harness) trustNoRelease(t *testing.T) {
 	t.Helper()
 	if err := os.Remove(filepath.Join(h.dirs.Release.Credential, netdirs.ReleaseKeyFileName)); err != nil {
@@ -66,7 +66,7 @@ func (h *harness) trustNoRelease(t *testing.T) {
 	}
 }
 
-// pinned returns the machine and the key the harness's machine has pinned, both empty with no pin.
+// pinned returns the machine and the key h's machine has pinned, both empty with no pin.
 func (h *harness) pinned(t *testing.T) (string, string) {
 	t.Helper()
 	pin, found, err := lymrelease.ReadPin(h.dirs.Release)
@@ -110,17 +110,19 @@ type pipeAdmission struct {
 	done    <-chan struct{}
 }
 
+// KeepHostKey writes a fixed host key line to path.
 func (a *pipeAdmission) KeepHostKey(path string) error {
 	return os.WriteFile(path, []byte("host ssh-ed25519 AAAAhost\n"), 0o600)
 }
 
+// Close closes the session's pipes and returns once the far `admit` has ended.
 func (a *pipeAdmission) Close() error {
 	err := errors.Join(a.toFar.Close(), a.fromFar.Close())
 	<-a.done
 	return err
 }
 
-// logsInTo has the harness's join over SSH reach far, in place of any destination.
+// logsInTo has h's join over SSH reach far, in place of any destination.
 func (h *harness) logsInTo(far *harness) {
 	far.d.sshSession = func() (string, string) { return "", "192.0.2.1 50000 192.0.2.2 22" }
 	h.d.openAdmission = func(ctx context.Context, _ peerengine.Dirs, _ sshLogin, machine string) (sshAdmission, error) {
@@ -138,7 +140,7 @@ func (h *harness) logsInTo(far *harness) {
 	}
 }
 
-// rename gives the harness's machine the name name.
+// rename gives h's machine the name name.
 func (h *harness) rename(name string) {
 	h.name = name
 	h.d.machine = func() (string, error) { return name, nil }
@@ -455,6 +457,7 @@ func TestPeerJoin(t *testing.T) {
 			}
 			one, two := foundAt("septim", "192.168.1.6:22", 's'), foundAt("septim", "192.168.1.7:22", 't')
 			neve.hears(one)
+			// refused fails the test unless a join with args is refused with an error that holds want.
 			refused := func(step, want string, args ...string) {
 				t.Helper()
 				if code, got := neve.join(t, args...); code == 0 || !strings.Contains(got.Error, want) {

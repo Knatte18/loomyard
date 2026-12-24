@@ -21,7 +21,7 @@ import (
 // MaxFrameBytes caps the body of a frame.
 const MaxFrameBytes = 64 << 10
 
-// MaxPackBytes bounds the pack one run may send ahead of its files, which the farm reads whole into memory.
+// MaxPackBytes bounds the pack one run may send ahead of its files, as the pack is read whole into memory.
 const MaxPackBytes = 1 << 30
 
 // headerBytes is the length of a frame header: type, run id, sequence number and body length.
@@ -42,12 +42,14 @@ var ErrProof = errors.New("farmwire: the peer's proof does not verify")
 var ErrBadMAC = errors.New("farmwire: a frame's MAC or sequence number does not verify")
 
 // Conn is an authenticated connection that carries frames.
-// Send and Close are safe for concurrent use; Receive is for one goroutine at a time.
+// Send and Close are safe for concurrent use;
+// Receive is for one goroutine at a time.
 type Conn struct {
 	conn   net.Conn
 	timing Timing
 
-	// sealer and opener encrypt the frames each way; both are nil on a connection whose frames carry a MAC instead.
+	// sealer and opener encrypt the frames each way;
+	// both are nil on a connection whose frames carry a MAC instead.
 	sealer, opener          cipher.AEAD
 	sendKey, receiveKey     []byte
 	sendLabel, receiveLabel string
@@ -64,11 +66,10 @@ type Conn struct {
 }
 
 // Handshake proves to the peer on conn that this end, playing role, holds token, and checks the peer's proof of it.
-// It draws this end's challenge from random.
-// On any failure it closes conn.
-// It returns ErrProof for a proof that does not verify and ctx's error when ctx ends.
-// For a peer that stays silent it returns an error wrapping os.ErrDeadlineExceeded.
+// random is the source of this end's challenge.
 // The returned connection sends heartbeats until it is closed.
+// Any failure closes conn, and the error is ErrProof for a proof that does not verify,
+// ctx's error when ctx ends, or one wrapping os.ErrDeadlineExceeded for a silent peer.
 func Handshake(ctx context.Context, conn net.Conn, role Role, token []byte, random io.Reader, timing Timing) (*Conn, error) {
 	own, err := NewChallenge(random)
 	if err != nil {
@@ -104,7 +105,7 @@ func Handshake(ctx context.Context, conn net.Conn, role Role, token []byte, rand
 }
 
 // exchange writes send to conn while it reads len(receive) bytes into receive, and closes conn on any failure.
-// The two run side by side, so two ends that both write first never block each other.
+// Two ends that both write first never block each other.
 func exchange(ctx context.Context, conn net.Conn, timing Timing, send, receive []byte) error {
 	results := make(chan error, 2)
 	go func() {
@@ -146,7 +147,7 @@ func exchange(ctx context.Context, conn net.Conn, timing Timing, send, receive [
 }
 
 // Send writes frame to the peer.
-// It refuses a body over MaxFrameBytes and closes the connection when the write fails.
+// A failed write closes the connection.
 func (c *Conn) Send(frame Frame) error {
 	if len(frame.Body) > MaxFrameBytes {
 		return fmt.Errorf("farmwire: a frame body of %d bytes passes the cap of %d bytes", len(frame.Body), MaxFrameBytes)
@@ -180,9 +181,9 @@ func (c *Conn) write(frame Frame) error {
 }
 
 // Receive returns the peer's next frame that is no heartbeat.
-// Every failure closes the connection:
-// ErrBadMAC for a frame that does not verify, an error wrapping os.ErrDeadlineExceeded for a silent peer,
-// and an error for a body announced over MaxFrameBytes or a broken connection.
+// Every failure closes the connection.
+// It returns ErrBadMAC for a frame that does not verify,
+// and an error wrapping os.ErrDeadlineExceeded for a silent peer.
 func (c *Conn) Receive() (Frame, error) {
 	for {
 		var frame Frame
@@ -240,7 +241,8 @@ func (c *Conn) read() (Frame, error) {
 	return frame, nil
 }
 
-// frameNonce returns the nonce of the sealed frame numbered sequence; each direction has a key of its own.
+// frameNonce returns the nonce of the sealed frame numbered sequence;
+// each direction has a key of its own.
 func frameNonce(sequence uint64) []byte {
 	nonce := make([]byte, 12)
 	binary.BigEndian.PutUint64(nonce[4:], sequence)
@@ -248,7 +250,8 @@ func frameNonce(sequence uint64) []byte {
 }
 
 // SetSilence sets how long a read may go without a whole frame before the connection ends.
-// It takes effect from the next Receive, and the goroutine that calls Receive must be the one that calls it.
+// It takes effect from the next Receive,
+// and the goroutine that calls Receive must be the one that calls it.
 func (c *Conn) SetSilence(silence time.Duration) {
 	c.timing.Silence = silence
 }

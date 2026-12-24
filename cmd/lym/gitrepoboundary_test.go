@@ -1,9 +1,6 @@
-// gitrepoboundary_test.go enforces the gitrepo Client Boundary Invariant of `PATTERN-gitrepo-client-boundary`.
-// Only the pinned methods of internal/gitrepo's Repo type may call one of its runners, r.run, r.runChecked and their kin.
-// The runners are the package's CLI choke points.
-// The package's non-test source holds exactly one gitexec call per runner, each inside that runner's body.
+// gitrepoboundary_test.go enforces the gitrepo Client Boundary Invariant of `PATTERN-gitrepo-client-boundary`:
+// only the pinned methods of internal/gitrepo's Repo type may call one of its runners, the package's CLI choke points.
 // The go-git and CLI backends are both plain method bodies, so the boundary is otherwise invisible.
-// Without this guard, a CLI call could seep back into a method one bugfix at a time.
 
 package main
 
@@ -146,7 +143,7 @@ var gitrepoPinnedRunBoundMethods = []string{
 // A walk that finds fewer files than this means the directory resolution is misconfigured, not that the package shrank.
 const gitrepoBoundaryMinScannedFiles = 5
 
-// TestGitrepoBoundary_PinnedRunCallSites walks internal/gitrepo's non-test .go files and asserts two things.
+// TestGitrepoBoundary_PinnedRunCallSites asserts two things about internal/gitrepo's non-test .go files.
 // First, the methods whose body calls one of gitrepoRunners equal gitrepoPinnedRunBoundMethods exactly.
 // Second, the package's non-test source holds exactly one gitexec call expression per runner,
 // and each sits inside that runner's own body.
@@ -154,7 +151,6 @@ const gitrepoBoundaryMinScannedFiles = 5
 // Such methods, for example `StageAndCommit` and `CommitEmpty`, need their diffs reviewed by hand.
 // The second assertion catches a bare gitexec call written directly in a method.
 // Such a call would satisfy the first assertion while still violating the CLI/go-git boundary.
-// A narrowed gate runs it only when a file of internal/gitrepo or scankit changes; a whole gate always runs it.
 //
 //lym:guard
 //lym:watch internal/gitrepo/*.go internal/testkit/scankit/*.go
@@ -224,8 +220,6 @@ var gitrepoRunners = []string{"run", "runChecked", "runCheckedStdin", "runChecke
 var gitexecEntryPoints = []string{"Run", "RunContext", "RunGit", "RunGitContext", "RunStdin", "RunWithEnv", "RunWithin", "RunWithinContext"}
 
 // countGitexecCalls counts the *ast.CallExpr nodes under n whose callee is one of gitexecEntryPoints.
-// It counts call nodes rather than text.
-// A substring count would also match `var gitErr *gitexec.GitError` declarations.
 func countGitexecCalls(n ast.Node) int {
 	count := 0
 	ast.Inspect(n, func(node ast.Node) bool {

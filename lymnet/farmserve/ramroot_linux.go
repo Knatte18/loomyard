@@ -1,4 +1,4 @@
-// ramroot_linux.go mounts and measures the tmpfs of the RAM root.
+// ramroot_linux.go mounts, measures and resizes the tmpfs of the RAM root.
 
 package farmserve
 
@@ -31,13 +31,13 @@ func mountTmpfs(dir, size string) error {
 }
 
 // tmpfsMountedAt reports whether a tmpfs is mounted at dir itself.
-// It reads the mount table, since a statfs of dir answers for whatever file system holds it.
 func tmpfsMountedAt(dir string) (bool, error) {
 	// The mount table names mount points with their symlinks resolved.
 	resolved, err := filepath.EvalSymlinks(dir)
 	if err != nil {
 		return false, err
 	}
+	// A statfs of dir answers for whatever file system holds it, so the mount table is read instead.
 	table, err := os.ReadFile("/proc/self/mountinfo")
 	if err != nil {
 		return false, fmt.Errorf("read the mount table: %w", err)
@@ -72,7 +72,7 @@ func (r *ramRoot) sizeMB() (int64, error) {
 }
 
 // resizeTmpfs mounts the tmpfs at dir again at sizeMB MB, nosuid and nodev, with its other options kept.
-// It needs the capability to mount over that tmpfs, which an own-user server holds over the one it mounted.
+// It needs the capability to mount over that tmpfs.
 func resizeTmpfs(dir string, sizeMB int64) error {
 	return syscall.Mount("", dir, "", syscall.MS_REMOUNT|syscall.MS_NOSUID|syscall.MS_NODEV, fmt.Sprintf("size=%dm", sizeMB))
 }

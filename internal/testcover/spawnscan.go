@@ -33,6 +33,7 @@ type SpawnVerdict struct {
 	Unresolved bool
 }
 
+// merge sets in v each field that is set in o.
 func (v *SpawnVerdict) merge(o SpawnVerdict) {
 	v.OutOfProcess = v.OutOfProcess || o.OutOfProcess
 	v.Unresolved = v.Unresolved || o.Unresolved
@@ -45,7 +46,7 @@ type funcInfo struct {
 	imports map[string]string
 	// isTest is set for a function declared in a _test.go file.
 	isTest bool
-	// tmuxTier is set when the file's tier, as impactset.FileTier reads it, is the tmux tier.
+	// tmuxTier is set when the file's tier is the tmux tier.
 	tmuxTier bool
 	// tagged is set when the file's tier is above tier0.
 	tagged bool
@@ -128,6 +129,7 @@ func loadPkgSource(dir string, withTests bool) (*pkgSource, error) {
 	return src, nil
 }
 
+// indexGenDecl adds to src the variable, type, interface method and function-typed struct field names d declares.
 func (src *pkgSource) indexGenDecl(d *ast.GenDecl) {
 	for _, spec := range d.Specs {
 		switch s := spec.(type) {
@@ -165,7 +167,8 @@ type spawnScanner struct {
 	module string
 	// kitRoot is the directory holding the testkits.
 	kitRoot string
-	kits    map[string]map[string]bool
+	// kits caches, by testkit import path, the names of the kit's marked functions.
+	kits map[string]map[string]bool
 }
 
 // ScanSpawns returns the verdict of every Test, Example and Fuzz function declared in pkgDir's _test.go files.
@@ -203,12 +206,13 @@ func ScanSpawns(module, kitRoot, pkgDir string) (map[string]SpawnVerdict, error)
 	return out, nil
 }
 
+// isTestEntry reports whether name opens with Test, Example or Fuzz.
 func isTestEntry(name string) bool {
 	return strings.HasPrefix(name, "Test") || strings.HasPrefix(name, "Example") || strings.HasPrefix(name, "Fuzz")
 }
 
-// analyze follows fn's body, merging the verdicts of the same-package functions it calls.
-// A call cycle contributes its partial verdict once, then stops.
+// analyze returns the verdict of fn's body, which takes in the verdicts of the same-package functions it calls.
+// A function in a call cycle counts with its partial verdict.
 func (s *spawnScanner) analyze(src *pkgSource, fn *funcInfo, memo map[*funcInfo]*SpawnVerdict) SpawnVerdict {
 	if v, ok := memo[fn]; ok {
 		return *v
@@ -242,6 +246,9 @@ func (s *spawnScanner) analyze(src *pkgSource, fn *funcInfo, memo map[*funcInfo]
 	return *v
 }
 
+// analyzeCall returns the verdict that the callee of call, a call in fn's body, gives by itself.
+// locals and localTypes hold the names and the types fn declares for itself.
+// A call through an import name gets an empty verdict.
 func (s *spawnScanner) analyzeCall(src *pkgSource, fn *funcInfo, call *ast.CallExpr, locals, localTypes map[string]bool, memo map[*funcInfo]*SpawnVerdict) SpawnVerdict {
 	var out SpawnVerdict
 	switch f := unwrapCallee(call.Fun).(type) {
@@ -366,7 +373,6 @@ func (s *spawnScanner) spawnRef(importPath, name string) bool {
 }
 
 // readsOSArgsProgram reports whether x is os.Args[0], the running binary's own path.
-// A read of any other index or a slice of os.Args does not count.
 func readsOSArgsProgram(fn *funcInfo, x *ast.IndexExpr, locals map[string]bool) bool {
 	sel, ok := x.X.(*ast.SelectorExpr)
 	if !ok || sel.Sel.Name != "Args" {

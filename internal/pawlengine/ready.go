@@ -21,7 +21,8 @@ type ReadyRecord struct {
 	SetAt time.Time `json:"set_at"`
 }
 
-// WriteReady writes record to the ready record at path under the lock at lockPath, creating both directories and replacing a record already there.
+// WriteReady writes record to the ready record at path under the lock at lockPath,
+// creating both directories and replacing a record already there.
 func WriteReady(path, lockPath string, record ReadyRecord) error {
 	if err := os.MkdirAll(filepath.Dir(lockPath), 0o755); err != nil {
 		return fmt.Errorf("pawlengine: create the ready record's lock directory: %w", err)

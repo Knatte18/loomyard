@@ -78,10 +78,9 @@ type PromptInput struct {
 	Parent string
 }
 
-// Prompt composes a triage agent's launch prompt for the engine named engine.
-// It reads the triage agent stencil from stencilsDir at call time and fills its markers from in.
+// Prompt composes a triage agent's launch prompt for the engine named engine,
+// from the triage agent stencil in stencilsDir as it stands at call time, with its markers filled from in.
 // The hand-back parent directive names in.Parent, since the report file is the agent's channel to the orch.
-// A stencil read or fill error is returned wrapped with the stencil's name.
 func Prompt(stencilsDir, engine string, in PromptInput) (string, error) {
 	directive, err := parentdirective.HandBack(stencilsDir, in.Parent)
 	if err != nil {
@@ -109,10 +108,10 @@ func Prompt(stencilsDir, engine string, in PromptInput) (string, error) {
 	return string(filled), nil
 }
 
-// Spec composes the shuttle spec a triage agent launches from.
-// PromptEngine is engine, the engine the prompt was rendered for, which must be the one model resolves to.
-// OutputFiles holds reportPath alone, and ConfigRole is the triage role, whose skills come from agents.yaml.
-// Segment is the coordinator, since the agent acts for the orch; the session is autonomous and its context is not capped.
+// Spec composes the shuttle spec a triage agent launches from, with reportPath as its only output file.
+// engine is the engine the prompt was rendered for, and must be the one model resolves to.
+// The spec takes the triage config role, and the coordinator segment since the agent acts for the orch;
+// the session is autonomous and its context is not capped.
 func Spec(prompt, reportPath, engine string, model shuttleengine.ModelChoice, timeout time.Duration) shuttleengine.Spec {
 	return shuttleengine.Spec{
 		Prompt:       prompt,
@@ -179,9 +178,9 @@ func (e *StandsError) Error() string {
 }
 
 // Start launches the triage agent over req.Notes and writes its record.
-// It holds the record's lock from its read to its write, so a board write of the strand waits until the record stands,
+// A board write of the strand waits until the record stands,
 // and a second start waits and then finds the first agent.
-// It refuses with a *StandsError while any record stands, and refuses an empty listing.
+// It refuses with a *StandsError while any record stands.
 // A record that does not decode refuses with an error wrapping state.ErrDecode.
 // The prompt opens the release write, and words each note's waits, where req.Releases is set.
 // A record that cannot be written ends the agent again, so no agent works the board unrecorded.

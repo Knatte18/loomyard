@@ -26,8 +26,7 @@ import (
 
 // writableDiskDir returns a directory this process may write that lies on a disk's file system.
 // The runner's view makes such a directory read-only.
-// The package's directory comes first; a test run on a farm has it in the RAM root, so /var/tmp follows.
-// It returns "" where this process may write no disk at all, as inside a farm run, whose own view is read-only.
+// It returns "" where this process may write no disk, as inside a farm run, whose own view is read-only.
 func writableDiskDir(t *testing.T) string {
 	t.Helper()
 	wd, err := os.Getwd()

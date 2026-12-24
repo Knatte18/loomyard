@@ -37,7 +37,6 @@ func (w *advisorWork) bindSender(sender *noticeSender) {
 // A writer, which gets no up line, counts while its session reads mid-turn, including after its run has ended done,
 // so a chair waiting on a fix asked of that writer is deferred.
 // Any other ended run never counts, a timed-out one included.
-// A seat's session state is read before its up line.
 // A reading of asking, idle-stalled, idle-done or dead means the seat is held or gone,
 // so it never counts, whether or not its up line has landed.
 // A session-state reading that errors counts as neither held nor mid-turn.

@@ -1,5 +1,4 @@
-// landed_integration_test.go drives `lym report landed` through clihelp.ExecuteIn.
-// The hub is a hubforge hub holding two real archive tags.
+// landed_integration_test.go drives `lym report landed` over a hub holding two real archive tags.
 
 package reportcli
 

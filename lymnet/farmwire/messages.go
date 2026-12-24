@@ -13,25 +13,25 @@ const ProtocolVersion = 18
 // HandshakeVersion is the version of the frozen part: the handshake and the messages of a fixed shape.
 const HandshakeVersion = 1
 
-// MaxChunkBytes caps the piece of a binary one UpdateChunk carries.
-// It also caps the piece of a results file one ResultsChunk carries.
+// MaxChunkBytes caps the piece of a binary or of a results file that one chunk carries.
 const MaxChunkBytes = 32 << 10
 
 // MaxReleasePartBytes is the largest part of a release a caller takes.
 const MaxReleasePartBytes = 512 << 20
 
 // MaxResultsFileBytes is the largest results file a farm sends back.
-// A frame body is capped at MaxFrameBytes, so the file travels in ResultsChunk frames, not in a RunResult.
+// The file can pass the cap on a frame body,
+// so it travels in chunks, not in the run's result.
 const MaxResultsFileBytes = 32 << 20
 
 // MaxWrittenBytes is the most bytes of the files a run's commands wrote in its tree that a farm sends back.
-// The files travel in WrittenChunk frames, not in a RunResult.
+// The files travel in chunks, not in the run's result.
 const MaxWrittenBytes = 32 << 20
 
 // UpdateProbeBound bounds a probe of a new binary before it replaces an installed one.
 const UpdateProbeBound = 2 * time.Minute
 
-// The parts of a release, as a ReleaseChunk names them.
+// The names of the parts of a release.
 const (
 	ReleasePartLym    = "lym"
 	ReleasePartPlugin = "plugin"
@@ -41,7 +41,8 @@ const (
 // The types from 64 up are left to the consumers of a link, which the protocol never numbers itself.
 type FrameType byte
 
-// The frame types. Their values travel on the wire and never change.
+// The frame types.
+// Their values travel on the wire and never change.
 // The numbers 2 and 24 stay taken by frames that no build sends any more.
 const (
 	FrameHello         FrameType = 1
@@ -94,10 +95,12 @@ const (
 	// It goes only to a side whose PeerLink says it farms, and carries no run id.
 	FramePeerFarmRequest FrameType = 32
 	// FramePeerFarmData carries a piece of a farm connection's bytes between two peer services, in both directions.
-	// Its body is the bytes as they are, and it carries no run id.
+	// Its body is the bytes as they are,
+	// and it carries no run id.
 	FramePeerFarmData FrameType = 33
 	// FrameRunHold is a SocketMessage kind alone, which crosses no farm connection.
-	// It asks a listener to start no new run, and the listener's answers carry it too.
+	// It asks a listener to start no new run,
+	// and the listener's answers carry it too.
 	FrameRunHold FrameType = 34
 	// FramePeerIntroductions carries PeerIntroductions over a link, from a relay to a machine it is linked with.
 	// FramePeerIntroductionKeys carries that machine's own keys back in the same form.
@@ -108,12 +111,14 @@ const (
 	// It goes only to a side whose PeerLink says it takes relayed connections, and carries no run id.
 	FramePeerRelayRequest FrameType = 37
 	// FramePeerRelayData carries a piece of a relayed connection's bytes between a relay and one end, in both directions.
-	// Its body is the bytes as they are, and it carries no run id.
+	// Its body is the bytes as they are,
+	// and it carries no run id.
 	FramePeerRelayData FrameType = 38
 )
 
 // Hello is the farm's first message after the proofs: what it runs and what it offers.
-// A later build may append fields, which an earlier end ignores; it never renames or drops one.
+// A later build may append fields, which an earlier end ignores;
+// it never renames or drops one.
 type Hello struct {
 	// BuildID is the SHA-256 of the farm server's own binary, in hex.
 	BuildID  string `json:"build_id"`
@@ -286,7 +291,8 @@ type PeerIntroduction struct {
 type PeerRelay struct {
 	// Machine is the end at the far side of the relay.
 	Machine string `json:"machine"`
-	// FromRelay says the relay brings a connection of Machine, and otherwise an end asks the relay to carry one to it.
+	// FromRelay says the relay brings a connection of Machine,
+	// and otherwise an end asks the relay to carry one to it.
 	FromRelay bool `json:"from_relay,omitempty"`
 	// Request is what the FramePeerRelayRequest named that this connection answers, empty on one that answers none.
 	Request string `json:"request,omitempty"`
@@ -298,7 +304,8 @@ type PeerFarm struct {
 	Origin string `json:"origin"`
 	// Hub is the hub's short name, which tells apart two hubs of one origin.
 	Hub string `json:"hub"`
-	// FromFarm says the dialling side holds the farm server, and otherwise it holds the hub's listener.
+	// FromFarm says the dialling side holds the farm server,
+	// and otherwise it holds the hub's listener.
 	FromFarm bool `json:"from_farm,omitempty"`
 }
 

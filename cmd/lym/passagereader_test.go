@@ -14,9 +14,6 @@ import (
 	"github.com/Knatte18/loomyard/internal/testkit/tiergate"
 )
 
-// TestReadHeddleStanding checks that a prompt entry comes back as a passage.
-// It also checks that a file entry comes back as a file entry.
-// Each carries its slug, text and engine key, the key being empty for an entry that reaches every engine.
 func TestReadHeddleStanding(t *testing.T) {
 	tiergate.Require(t, 0)
 	t.Parallel()
@@ -54,8 +51,6 @@ func TestReadHeddleStanding(t *testing.T) {
 	}
 }
 
-// TestStandingFromHeddle_AFailedFileEntryReadKeepsThePassages pins what a failed read of the file entries keeps.
-// The standing holds the passages and no file entries.
 func TestStandingFromHeddle_AFailedFileEntryReadKeepsThePassages(t *testing.T) {
 	tiergate.Require(t, 0)
 	t.Parallel()

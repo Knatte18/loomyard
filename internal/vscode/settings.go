@@ -1,4 +1,4 @@
-// settings.go reads the prime's .vscode/settings.json for splicing into a workspace file.
+// settings.go reads a folder's .vscode/settings.json.
 
 package vscode
 
@@ -11,8 +11,7 @@ import (
 )
 
 // ReadSettings returns the bytes of <dir>/.vscode/settings.json.
-// A missing file returns nil, nil; nil settings hold no value and are spliced as {}.
-// Any other read error is returned wrapped with the path.
+// A missing file returns nil, nil.
 func ReadSettings(dir string) ([]byte, error) {
 	path := filepath.Join(dir, ".vscode", "settings.json")
 	data, err := os.ReadFile(path)

@@ -39,7 +39,7 @@ const (
 	yesFlag = "yes"
 )
 
-// deps holds the seams the verbs run through, so a test hands in directories, a name and a hub of its own.
+// deps holds the seams the verbs run through.
 // A hand-built deps sets every field the path under test calls.
 type deps struct {
 	// dirs returns the places of the peer record, the keys and the policy file.
@@ -79,7 +79,6 @@ type deps struct {
 	// localFinding returns what this machine hears on its local networks.
 	localFinding func(dirs peerengine.Dirs) (peerservice.LocalFinding, error)
 	// hostKeyOf returns the host key a machine found on the local network shows, as an authorized-keys line.
-	// A key other than the announced one is an error.
 	hostKeyOf func(ctx context.Context, found peerservice.LocalMachine) (string, error)
 	// openAdmission logs in over SSH by login and opens the far end of a join for the machine called machine.
 	openAdmission func(ctx context.Context, dirs peerengine.Dirs, login sshLogin, machine string) (sshAdmission, error)
@@ -89,7 +88,7 @@ type deps struct {
 	farmStatus func(stateDir string) (farmserve.PeerStatus, error)
 }
 
-// productionDirs returns the current user's places, with the running lym as the one the peer setup script installs.
+// productionDirs returns the current user's places, with the running lym as the lym to install.
 // It names the operator's own authorized keys file, which follows HOME, and the PATH of this process.
 func productionDirs() (peerengine.Dirs, error) {
 	dirs, err := netstate.PeerDirs()

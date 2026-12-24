@@ -1,6 +1,6 @@
 // Package watch is the module's owner of file watches.
 // It delivers the changes to the entries of one directory as they happen.
-// An error the platform reports while watching is dropped, so a caller also polls to cover a lost event.
+// An error the platform reports while watching is dropped, so polling is needed as well to cover a lost event.
 package watch
 
 import (
@@ -32,7 +32,6 @@ type Watcher struct {
 // Watch watches the directory dir.
 // Its Events channel delivers one Event per create, write, rename or remove of an entry whose base name is in names.
 // When names is empty, it delivers the event of any entry.
-// A failure to open the watch is returned, so the caller can fall back to polling.
 func Watch(dir string, names ...string) (*Watcher, error) {
 	inner, err := fsnotify.NewWatcher()
 	if err != nil {
@@ -72,6 +71,9 @@ func (w *Watcher) Close() error {
 	return w.closeErr
 }
 
+// forward delivers on the Events channel each event of an entry whose base name is in wanted,
+// or of any entry when wanted is empty.
+// It returns when the watcher closes, and then closes the Events channel and finished.
 func (w *Watcher) forward(wanted map[string]struct{}) {
 	defer close(w.finished)
 	defer close(w.events)

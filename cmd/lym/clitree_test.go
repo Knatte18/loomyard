@@ -1,5 +1,5 @@
-// clitree_test.go derives the CLI / Cobra Invariant's per-command obligations from one walk of newRoot(),
-// so no hand-kept list of modules or verbs exists to drift.
+// clitree_test.go checks the CLI / Cobra Invariant's per-command obligations on every command of the lym command tree.
+// Keep no hand-kept list of modules or verbs for these checks, since it would drift.
 
 package main
 
@@ -99,10 +99,10 @@ func checkInvocation(t *testing.T, args []string, problems []string, out string)
 	}
 }
 
-// TestCLITree_EveryCommand walks newRoot() from a cwd that is not a git repository.
-// It chdirs, which is process-global state, so neither it nor its subtests run in parallel.
 func TestCLITree_EveryCommand(t *testing.T) {
 	tiergate.Require(t, 0)
+	// The commands run from a directory that is not a git repository.
+	// The working directory is process-global state, so neither this test nor its subtests run in parallel.
 	t.Chdir(t.TempDir())
 
 	root := newRoot()
@@ -155,7 +155,8 @@ func TestCLITree_EveryCommand(t *testing.T) {
 		}
 	})
 
-	// Loom's bootstrap verb lives only under loom; a bare "run" or "start" child on the root would be a stray alias of it.
+	// Loom's bootstrap verb lives only under loom;
+	// a bare "run" or "start" child on the root would be a stray alias of it.
 	t.Run("root carries no bare alias of loom's bootstrap verb", func(t *testing.T) {
 		for _, child := range root.Commands() {
 			if child.Name() == "run" || child.Name() == "start" {
@@ -278,7 +279,7 @@ func shortProblems(cmd *cobra.Command) []string {
 	return problems
 }
 
-// longProblems returns how cmd's Long breaks the form: it stays within maxLongBytes.
+// longProblems returns how cmd's Long breaks the form: it stays within the byte cap.
 func longProblems(cmd *cobra.Command) []string {
 	if len(cmd.Long) > maxLongBytes {
 		return []string{fmt.Sprintf("Long is %d bytes; the cap is %d, so move the long page into the package doc", len(cmd.Long), maxLongBytes)}
@@ -302,7 +303,7 @@ func indexNoteProblems(cmd *cobra.Command) []string {
 	return nil
 }
 
-// formProblems runs the form checks over cmd.
+// formProblems returns how cmd breaks the audience, Use, Short, Long or index note form.
 func formProblems(cmd *cobra.Command) []string {
 	var problems []string
 	for _, check := range []func(*cobra.Command) []string{audienceProblems, useProblems, shortProblems, longProblems, indexNoteProblems} {
@@ -411,7 +412,7 @@ func TestCLIForm_EveryCommand(t *testing.T) {
 		})
 	}
 
-	// The help text lint finds the cap by its marker, so a marker that moves off the constant would turn the lint off.
+	// Keep the help-cap marker on maxLongBytes: a marker that moves off the constant turns the help text lint off.
 	if report, err := helplint.Lint(".", []string{".go"}); err != nil || report.Cap != maxLongBytes {
 		t.Errorf("the help text lint reads the cap %d, error %v; want %d", report.Cap, err, maxLongBytes)
 	}

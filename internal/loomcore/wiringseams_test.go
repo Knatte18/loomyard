@@ -1,4 +1,5 @@
-// wiringseams_test.go covers what the run wiring makes of a status read and of a recipe's rows.
+// wiringseams_test.go covers how a status read is classified,
+// and which recipe rows make a finished run's board entry a Sketch.
 
 package loomcore_test
 

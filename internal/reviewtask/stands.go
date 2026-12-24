@@ -16,7 +16,7 @@ import (
 type Standing struct {
 	// OnOrigin reports whether origin holds the code branch.
 	OnOrigin func(branch string) (bool, error)
-	// Heads opens the reader of pull requests; it is called only for a branch origin no longer holds.
+	// Heads opens the reader of pull requests, needed only for a branch origin no longer holds.
 	Heads func() (HeadReader, error)
 }
 
@@ -29,7 +29,6 @@ func HubStanding(l *lymcwd.Location) Standing {
 }
 
 // Stands reports whether origin holds branch or the pull request number is open; number zero names no pull request.
-// A failed read is returned, so a caller keeps the review's pair on it.
 func (s Standing) Stands(ctx context.Context, branch string, number int) (bool, error) {
 	held, err := s.OnOrigin(branch)
 	if err != nil {

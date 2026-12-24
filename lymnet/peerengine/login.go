@@ -38,14 +38,14 @@ const (
 const maxPayloadBytes = 1 << 30
 
 // stagePrefix opens the name of the directory a release payload is unpacked into, in the install directory.
-// It is the farm's update prefix, so a farm server's start removes a directory a killed login left.
+// It is the farm's update prefix, which marks a directory a killed login left for removal at the farm server's start.
 const stagePrefix = netdirs.FarmUpdatePrefix + "release."
 
 // ed25519KeyDERPrefix opens the DER encoding of an ed25519 public key, as a PEM public key holds it.
 // The key's bytes follow it.
 var ed25519KeyDERPrefix = []byte{0x30, 0x2a, 0x30, 0x05, 0x06, 0x03, 0x2b, 0x65, 0x70, 0x03, 0x21, 0x00}
 
-// loginPath returns the farm user's login on a farm-user machine.
+// loginPath returns the path of the farm user's login on a farm-user machine.
 func loginPath() string {
 	return path.Join(netdirs.FarmLoginDir, netdirs.FarmLoginName)
 }
@@ -54,8 +54,7 @@ func loginPath() string {
 // It takes no argument.
 // A login that asks for ReleaseInstallWord installs the release payload on its stdin and runs no lym.
 // The release must be signed by trusted and built for platform, and its lym must hash to the value its manifest names.
-// The login leaves the plugin tar unchecked, since its tree hash is out of reach of a shell.
-// The farm server checks it at its start, and reports no running release for one that differs from the manifest.
+// The login leaves the plugin tar unchecked.
 // The install stops the running farm server and keeps the installed lym and release as the previous ones.
 // It then puts the new ones in place, the lym last.
 // It compares no serial, so whether the release is newer is for the caller to know.
@@ -105,7 +104,8 @@ func LoginScript(installDir string, trusted ed25519.PublicKey, platform string) 
 		shellQuote("the release is not signed by the release key this farm machine trusts, "+encoded+
 			"; way forward: deploy a release that key signs"))
 	b.add(`manifest=$(cat "$stage/` + payloadManifest + `")`)
-	// The manifest's JSON has no spaces, and each key the login reads is unique in it.
+	// The manifest's JSON has no spaces,
+	// and each key the login reads is unique in it.
 	b.add(`field() { printf '%s' "$manifest" | sed -n "s|.*\"$1\":\"\\{0,1\\}\\([0-9a-z/]*\\).*|\\1|p"; }`)
 	b.add(`if [ "$(field platform)" != ` + shellQuote(platform) + " ]; then")
 	b.add(`  refuse "the release is built for platform $(field platform), not ` + platform + `; way forward: deploy a release built for ` + platform + `"`)

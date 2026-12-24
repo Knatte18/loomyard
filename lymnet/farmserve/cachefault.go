@@ -13,7 +13,7 @@ import (
 	"github.com/Knatte18/lymnet/netlog"
 )
 
-// maxFaultLineBytes bounds the output line a cacheFaultWatcher reads; it skips a longer one.
+// maxFaultLineBytes bounds the output line that is read for a fault; a longer one is skipped.
 const maxFaultLineBytes = 64 << 10
 
 // cacheFault is one build step's report of a damaged file that a toolchain's cache holds.

@@ -13,42 +13,42 @@ import (
 	"github.com/Knatte18/loomyard/internal/shuttleengine"
 )
 
-// defaultNoticeRetry is how long the notice sender waits before retrying a line the chair's session could not take.
+// defaultNoticeRetry is the wait before retrying a notice line the chair's session could not take.
 const defaultNoticeRetry = 5 * time.Second
 
 // ErrSeatNotStopped marks a seat whose strand could not be stopped, which leaves the seat live.
 var ErrSeatNotStopped = errors.New("seatengine: a seat could not be stopped")
 
 // SeatResult is what one seat's run came to, a seat after the lead.
-// Name is the seat's name in the table.
-// StrandGUID and RunDir are empty for a seat that never started, and StartError then holds why.
-// SetupScreen is true for a seat whose start failed because its provider showed its first-run setup or login screen.
-// Outcome is the seat's own terminal outcome, empty while it has none.
-// Result is its terminal shuttle result, zero while it has none, and WaitErr is its wait's error.
-// AcceptErr is the error its Accept hook returned.
-// EndedStep is true for a required advisor or a writer whose end ended the step before the chair's.
-// Notified reports whether the chair was told, from Go, that the seat ended or never started.
-// Writer reports whether the seat is a writer.
-// Outputs are the seat's absolute output paths.
-// GateFindingsPath is the seat's own path, where the producer keeps its failed gate findings.
-// Assistant reports whether the seat is an assistant, and EndMarker is an assistant's absolute end-marker path.
 type SeatResult struct {
-	Name             string
-	StrandGUID       string
-	RunDir           string
-	StartError       string
-	SetupScreen      bool
-	Outcome          shuttleengine.Outcome
-	Result           shuttleengine.Result
-	WaitErr          error
-	AcceptErr        error
-	EndedStep        bool
-	Notified         bool
-	Writer           bool
-	Outputs          []string
+	// Name is the seat's name in the table.
+	Name string
+	// StrandGUID and RunDir are empty for a seat that never started, and StartError then holds why.
+	StrandGUID string
+	RunDir     string
+	StartError string
+	// SetupScreen is true for a seat whose start failed because its provider showed its first-run setup or login screen.
+	SetupScreen bool
+	// Outcome is the seat's own terminal outcome, empty while it has none.
+	Outcome shuttleengine.Outcome
+	// Result is the seat's terminal result, zero while it has none.
+	Result shuttleengine.Result
+	// WaitErr is the error of the wait on the seat's run.
+	WaitErr error
+	// AcceptErr is the error the seat's Accept hook returned.
+	AcceptErr error
+	// EndedStep is true for a required advisor or a writer whose end ended the step before the chair's.
+	EndedStep bool
+	// Notified reports whether the chair was told, by the engine, that the seat ended or never started.
+	Notified bool
+	Writer   bool
+	// Outputs are the seat's absolute output paths.
+	Outputs []string
+	// GateFindingsPath is the seat's own path, where its failed gate findings are kept.
 	GateFindingsPath string
 	Assistant        bool
-	EndMarker        string
+	// EndMarker is an assistant's absolute end-marker path.
+	EndMarker string
 }
 
 // Result is what one run of a table came to.
@@ -75,7 +75,7 @@ func New(shuttle Shuttle, geom Geometry) *Engine {
 
 // seatRun is one seat after the lead.
 // It holds the seat's handle and absolute outputs, an assistant's absolute end marker,
-// and the outcome its goroutine recorded when the wait ended, or the reason the seat never started.
+// and the outcome recorded when the wait ended, or the reason the seat never started.
 type seatRun struct {
 	seat      Seat
 	name      string
@@ -99,13 +99,14 @@ type seatRun struct {
 }
 
 // stepEnder records the first seat that ends the step, a required advisor or a writer.
-// It wakes the join that waits on the chair.
+// It wakes the wait on the chair.
 type stepEnder struct {
 	once    sync.Once
 	signal  chan struct{}
 	advisor *seatRun
 }
 
+// newStepEnder returns a stepEnder whose step no seat has ended.
 func newStepEnder() *stepEnder {
 	return &stepEnder{signal: make(chan struct{})}
 }
@@ -207,7 +208,7 @@ func (r *seatRun) finishedDone() bool {
 	return r.waitErr == nil && r.outcome == shuttleengine.OutcomeDone
 }
 
-// ended reports whether the advisor's watch goroutine has returned.
+// ended reports whether the advisor's run has ended and its end has been handled.
 func (r *seatRun) ended() bool {
 	select {
 	case <-r.done:
@@ -243,7 +244,6 @@ func (r *seatRun) result(sender *noticeSender) SeatResult {
 }
 
 // absolute returns paths with each relative one joined onto the worktree root.
-// Shuttle resolves a spec's outputs the same way.
 func (e *Engine) absolute(paths []string) []string {
 	return absoluteUnder(e.geom.WorktreeRoot, paths)
 }
@@ -272,7 +272,7 @@ func (e *Engine) endMarkerOf(seat Seat) string {
 // It returns with that seat's EndedStep set and no line queued to the chair.
 // An advisor whose misnamed strand could not be stopped is still live.
 // Run then stops the chair and every started advisor and returns the error.
-// The result carries the chair's outcome, gate and NotStarted as shuttle reported them;
+// The result carries the chair's outcome, gate and NotStarted as the chair's run reported them;
 // the engine judges nothing about finishing itself.
 // A seat that cannot be stopped is an error wrapping ErrSeatNotStopped.
 func (e *Engine) Run(table Table) (Result, error) {
@@ -343,7 +343,7 @@ func (e *Engine) Run(table Table) (Result, error) {
 }
 
 // notStarted records an assistant that did not start for reason.
-// Its end marker reads not started with the reason, a Warn names it, and no line reaches the chair.
+// Its end marker reads not started with the reason, a logged warning names it, and no line reaches the chair.
 func (e *Engine) notStarted(seat Seat, name, reason string) *seatRun {
 	logger.Warn("seatengine: assistant did not start", "seat", seat.Name, "reason", reason)
 	run := &seatRun{seat: seat, name: name, outputs: e.absolute(seat.Outputs), endMarker: e.endMarkerOf(seat), startError: reason}
@@ -351,7 +351,7 @@ func (e *Engine) notStarted(seat Seat, name, reason string) *seatRun {
 	return run
 }
 
-// startSeat composes seat's prompt and spec, starts it, and checks it took the strand name its peers address it by.
+// startSeat starts seat under the strand name its peers address it by, and returns its handle.
 // The chair starts with the table's gate and an advisor with its seat's own.
 // The chair's spec defers its held-turn notice while work reports advisor work outstanding;
 // an advisor's spec defers nothing.
@@ -382,7 +382,7 @@ func (e *Engine) startSeat(table Table, seat Seat, names map[string]string, work
 }
 
 // checkName refuses a started seat whose strand is not called want.
-// Reed numbers a name it already holds, so a different name means a strand of an earlier step still holds want.
+// A different name means a strand of an earlier step still holds want.
 func checkName(handle Handle, want string) error {
 	got := handle.StrandName()
 	if got == want {
@@ -391,7 +391,7 @@ func checkName(handle Handle, want string) error {
 	return fmt.Errorf("seatengine: strand %q started as %q, because another strand holds that name; way forward: run \"lym reed remove --name %s\", then re-step the row", want, got, want)
 }
 
-// stopSeat stops handle through its Stop, which records the stop before it removes the strand.
+// stopSeat stops handle.
 // A failed stop returns an error wrapping ErrSeatNotStopped whose message ends with the way forward, and is never retried.
 func stopSeat(handle Handle) error {
 	guid := handle.StrandGUID()
@@ -401,8 +401,8 @@ func stopSeat(handle Handle) error {
 	return nil
 }
 
-// stopAdvisors stops every started advisor, writer and assistant, and waits for each stopped one's goroutine to end.
-// Waiting for the goroutine is what makes a stopped assistant's end marker read stopped.
+// stopAdvisors stops every started advisor, writer and assistant, and waits until each stopped one's end is handled.
+// That wait is what makes a stopped assistant's end marker read stopped.
 // An advisor whose stop failed is still live, so it is not waited for.
 func stopAdvisors(advisors []*seatRun) error {
 	var stopErr error
@@ -429,17 +429,18 @@ func snapshot(advisors []*seatRun, sender *noticeSender) []SeatResult {
 	return results
 }
 
-// join waits on the chair, stops the notice sender, then stops every started advisor, a kept done one included.
+// join waits for the chair's end and returns the step's result.
+// By then no more notices are typed to the chair and every started advisor is stopped, a kept done one included.
 // A chair whose wait errored carries no terminal outcome and may still be running,
 // and a chair that timed out keeps its strand live, so each is stopped too.
-// When a required advisor's end ends the step before the chair's, join stops the sender and the chair.
-// It waits for the chair's result and marks that advisor EndedStep;
+// A required advisor or a writer that ends the step before the chair ends has the chair stopped and is marked EndedStep;
 // a chair that also ended by then decides the step as usual.
 // In a table that has writers, a writer whose end ended the step is marked EndedStep.
-// This holds even when the chair's end arrives first or together with it.
-// Once the chair's end is received and before any seat is stopped, a fired step ender marks its writer.
-// join returns the chair's result, the wait error and any stop error; a stop that failed is not waited for.
+// This holds even when the chair's end arrives first or together with it,
+// but not for a writer that ends only after join starts stopping seats.
+// The error holds the chair's wait error and any stop error; a seat whose stop failed is not waited for.
 func (e *Engine) join(table Table, chair Handle, advisors []*seatRun, sender *noticeSender, ender *stepEnder) (Result, error) {
+	// chairEnd is what the wait on the chair returned.
 	type chairEnd struct {
 		result shuttleengine.Result
 		err    error

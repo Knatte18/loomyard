@@ -111,7 +111,7 @@ const Peer = "peer"
 // Origin is the hub origin the kit's pairing names.
 const Origin = "https://example.invalid/hub.git"
 
-// kitPoolSlots is the pool of the policy ProbeFlags names, high enough to bound no test.
+// kitPoolSlots is the pool of the kit's own policy, high enough to bound no test.
 const kitPoolSlots = 64
 
 // PolicyFile writes policy to a file of the test's own and returns its path.
@@ -142,13 +142,14 @@ func PeerPolicy(slots int) peerengine.Policy {
 // the recordings NoSwaps, SeptimMounts, SeptimWSLConf and SeptimKernelRelease, and no WSLInterop file.
 // It also names a policy that covers Peer for Origin, so a server started with the kit's pairing admits it.
 // The policy's pool is high enough to bound no test.
-// The policy flag takes effect beside the test root flag, which every caller of the kit passes.
+// The policy flag takes effect beside the test root flag.
 func ProbeFlags(t testing.TB) []string {
 	t.Helper()
 	return ProbeFlagsWithPolicy(t, PolicyFile(t, PeerPolicy(kitPoolSlots)))
 }
 
-// ProbeFlagsWithPolicy returns ProbeFlags' flags with the policy file at policyFile in place of its own policy.
+// ProbeFlagsWithPolicy returns the serve mode's flags that point its start probes at a machine set up as a farm wants,
+// with the policy file at policyFile.
 func ProbeFlagsWithPolicy(t testing.TB, policyFile string) []string {
 	t.Helper()
 	recordings := Probes(t)

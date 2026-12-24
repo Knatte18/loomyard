@@ -21,9 +21,8 @@ import (
 // A target whose ledger entry holds a landing is ahead whatever its branch reads.
 // So is a target that owes a hand-over.
 // So is one whose branch still carries a dropped commit past origin.
-// Only a parent pass makes the steps those two owe.
 // The landing target is also ahead while the prime's branch carries a landing commit past origin.
-// Only a commit of a run neither done nor dropped counts, so a lost ledger still starts its pusher.
+// Only a commit of a run neither done nor dropped counts, and it counts even when the ledger is lost.
 func targetAhead(t Target) (bool, error) {
 	entry, _, err := pushledger.Read(t.Location.HubPath, ledgerKey(t))
 	if err != nil || len(entry.Landings) > 0 {
@@ -63,7 +62,7 @@ func targetAhead(t Target) (bool, error) {
 }
 
 // boardAhead reports whether the board holds an uncommitted change or a commit origin lacks.
-// A board write saves its files and leaves the commit to the push, so both count.
+// An uncommitted change counts too, since the push is what commits it.
 // With pushes off only the uncommitted change counts, and with git off nothing does.
 func boardAhead(hubPath string) (bool, error) {
 	cfg := boardengine.ApplySkipEnv(boardengine.Config{})
@@ -99,7 +98,7 @@ func worktreeGone(path string) (bool, error) {
 // The landing target reads the refusals of the prime's code branch, which count against no other target.
 // A pair whose worktree no longer stands reads as not refused, since nothing pushes it again.
 // Every pair, beam pairs included, reads no refusal of a branch origin moved past, rewound or no longer has:
-// its pusher's pre-push check pushes the pair's tips to rescue branches instead.
+// the pair's tips go to rescue branches instead.
 func TargetRefused(t Target) (bool, error) {
 	if t.Pair {
 		gone, err := worktreeGone(t.Location.WorktreePath())
@@ -142,8 +141,8 @@ func boardRefused(hubPath string) (bool, error) {
 // PruneLedger removes each ledger entry whose worktree no longer stands, holding no `.git` entry.
 // An entry that still owes work is kept, since a push or a parent pass still has to make it.
 // The board and landing entries name no worktree of their own and are kept.
-// The worktree is read again under the ledger lock, so the entry of a worktree made again at the same path is kept.
-// A failed worktree read keeps its entry and is returned with every other failure.
+// The entry of a worktree made again at the same path during the pruning is kept.
+// An entry whose worktree cannot be read is kept.
 func PruneLedger(hubPath string) error {
 	entries, err := pushledger.List(hubPath)
 	if err != nil {

@@ -2,7 +2,7 @@
 
 package loomcore
 
-// ReplaceCommit is a records commit carrying a replace trailer, as the choice of the replaced record reads it.
+// ReplaceCommit is a records commit carrying a replace trailer.
 type ReplaceCommit struct {
 	// SHA is the commit's object name.
 	SHA string

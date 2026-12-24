@@ -1,6 +1,6 @@
 // recipekeys.go holds the accessors that answer questions about a recipe, selected by name.
 // They cover its contract, engines, record engine, stored-record need and verify source.
-// Consumers read a recipe's rows and keys through them instead of comparing the recipe name.
+// Read a recipe's rows and keys through them instead of comparing the recipe name.
 
 package loomrecipe
 
@@ -16,7 +16,7 @@ import (
 const loomContract = "loom"
 
 // IsLoom reports whether the named recipe declares `contract: loom`.
-// An empty name reads as the tapestry recipe, and a name that selects no embedded recipe is refused.
+// An empty recipe name reads as the tapestry recipe.
 func IsLoom(recipe string) (bool, error) {
 	parsed, err := parseEmbeddedRecipe(recipe)
 	if err != nil {
@@ -27,7 +27,7 @@ func IsLoom(recipe string) (bool, error) {
 }
 
 // HasEngine reports whether some row of the named recipe runs the given engine.
-// An empty recipe name reads as the tapestry recipe, and a name that selects no embedded recipe is refused.
+// An empty recipe name reads as the tapestry recipe.
 func HasEngine(recipe, engine string) (bool, error) {
 	parsed, err := parseEmbeddedRecipe(recipe)
 	if err != nil {
@@ -44,7 +44,7 @@ func HasEngine(recipe, engine string) (bool, error) {
 
 // EngineRow returns the name of the first row of the named recipe that runs the given engine.
 // It returns false when no row does.
-// An empty recipe name reads as the tapestry recipe, and a name that selects no embedded recipe is refused.
+// An empty recipe name reads as the tapestry recipe.
 func EngineRow(recipe, engine string) (string, bool, error) {
 	parsed, err := parseEmbeddedRecipe(recipe)
 	if err != nil {
@@ -63,7 +63,6 @@ func EngineRow(recipe, engine string) (string, bool, error) {
 // That value is the `<module>.<key>` setting that holds the row's cold fixer model-spec.
 // It is empty when the row has no such element or the element carries no `fixer`.
 // An empty recipe name reads as the tapestry recipe.
-// A name that selects no embedded recipe, a recipe with no row running engine, and a non-string `fixer` are refused.
 func GateFixerSetting(recipe, engine, gate string) (string, error) {
 	parsed, err := parseEmbeddedRecipe(recipe)
 	if err != nil {
@@ -98,7 +97,7 @@ func GateFixerSetting(recipe, engine, gate string) (string, error) {
 // RecordEngine returns the engine of the named recipe's row that writes the decision record.
 // It is the seed row's engine, shedrecipe.LoomSeedEngine, for a recipe whose only record source is a seed row.
 // It is empty when the recipe has neither.
-// An empty recipe name reads as the tapestry recipe, and a name that selects no embedded recipe is refused.
+// An empty recipe name reads as the tapestry recipe.
 func RecordEngine(recipe string) (string, error) {
 	parsed, err := parseEmbeddedRecipe(recipe)
 	if err != nil {
@@ -120,7 +119,7 @@ func RecordEngine(recipe string) (string, error) {
 // NeedsStoredRecord reports whether the named recipe builds only from a stored decision record:
 // its expanded rows hold a seed row and no record row, so no row of the run writes a record of its own.
 // A start of such a recipe on an entry that holds no stored record has nothing to build from.
-// An empty recipe name reads as the tapestry recipe, and a name that selects no embedded recipe is refused.
+// An empty recipe name reads as the tapestry recipe.
 func NeedsStoredRecord(recipe string) (bool, error) {
 	parsed, err := parseEmbeddedRecipe(recipe)
 	if err != nil {
@@ -141,13 +140,13 @@ func NeedsStoredRecord(recipe string) (bool, error) {
 
 // NoStoredRecordRefusal words the opening of the refusal of a start that lacks a stored decision record.
 // The recipe needs that record and the entry slug holds none.
-// Each start site appends its own way forward.
+// The caller appends its own way forward.
 func NoStoredRecordRefusal(slug string) string {
 	return fmt.Sprintf("%s runs the %s recipe, which builds from a stored decision record, and it holds none", slug, shedrun.RecipeArras)
 }
 
 // VerifySource returns the named recipe's top-level verify_source, empty when it sets none.
-// An empty recipe name reads as the tapestry recipe, and a name that selects no embedded recipe is refused.
+// An empty recipe name reads as the tapestry recipe.
 func VerifySource(recipe string) (string, error) {
 	parsed, err := parseEmbeddedRecipe(recipe)
 	if err != nil {

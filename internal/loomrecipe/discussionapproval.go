@@ -1,6 +1,4 @@
 // discussionapproval.go — a recipe's discussion approval row and the test of whether a run stands past it.
-//
-// Both answers are read from the recipe's own rows, never from its name.
 
 package loomrecipe
 
@@ -30,7 +28,7 @@ func discussionApprovalRow(parsed shedbuild.Recipe) (string, bool) {
 
 // DiscussionApprovalRow returns the name of the row that approves the named recipe's discussion.
 // The bool reports whether the recipe has such a row.
-// An empty recipe name reads as the tapestry recipe, and a name that selects no embedded recipe is refused.
+// An empty recipe name reads as the tapestry recipe.
 func DiscussionApprovalRow(recipe string) (string, bool, error) {
 	parsed, err := parseEmbeddedRecipe(recipe)
 	if err != nil {
@@ -44,8 +42,8 @@ func DiscussionApprovalRow(recipe string) (string, bool, error) {
 // hasRow reports whether the recipe has an approval row at all, and past is false when it has none.
 // Otherwise a run is past when currentRow is a row after the approval row's segment.
 // An empty currentRow, a row before or inside that segment, and a row the recipe does not hold are not past.
-// The recipe's rows are read expanded, so an approval row inside a block is found where the run meets it.
-// An empty recipe name reads as the tapestry recipe, and a name that selects no embedded recipe is refused.
+// An approval row inside a block counts where the run meets it.
+// An empty recipe name reads as the tapestry recipe.
 func PastDiscussionApproval(recipe, currentRow string) (past, hasRow bool, err error) {
 	parsed, err := parseEmbeddedRecipe(recipe)
 	if err != nil {

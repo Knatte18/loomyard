@@ -1,6 +1,6 @@
-// main_integration_test.go holds the module-dispatcher tests.
-// They seed a real git repo with gitkit.Git(t, cwd, "init") so lymcwd.Resolve succeeds;
-// its tests run at tier1 per the Test Tier Purity Invariant.
+// main_integration_test.go tests the lym root against real git repos:
+// module dispatch, trace files, the exit sweep, fabric's seams and the pause gate.
+// Its tests run at tier1 per the Test Tier Purity Invariant.
 
 package main
 
@@ -34,15 +34,13 @@ import (
 	"github.com/Knatte18/loomyard/internal/testkit/tiergate"
 )
 
-// TestRunDispatchesToBoard dispatches a succeeding and a failing board command against one seeded repo.
-// It checks the exit code and envelope each command propagates.
-// It chdirs, which is process-global state, so neither it nor its steps run in parallel.
 func TestRunDispatchesToBoard(t *testing.T) {
+	// Not parallel, nor are its steps: it chdirs, which is process-global state.
 	tiergate.Require(t, 1)
 	t.Setenv("BOARD_SKIP_GIT", "1")
 	cwd := t.TempDir()
 
-	// Initialize a git repo so lymcwd.Resolve succeeds.
+	// The run resolves its working directory only inside a git repo.
 	gitkit.Git(t, cwd, "init")
 
 	// The board config is the hub's: the hub is cwd's parent.
@@ -52,7 +50,7 @@ func TestRunDispatchesToBoard(t *testing.T) {
 		t.Fatalf("failed to create hub board config dir: %v", err)
 	}
 	configPath := configengine.ConfigFile(boardDir, "board")
-	// Write a template-complete board config.
+	// The board config must be template-complete.
 	// The board data dir is paths-owned, so the template keys are board.readme and board.design_prefix.
 	boardConfig := "readme: Home.md\ndesign_prefix: proposal-\n"
 	if err := os.WriteFile(configPath, []byte(boardConfig), 0o644); err != nil {
@@ -86,18 +84,15 @@ func TestRunDispatchesToBoard(t *testing.T) {
 // traceFilenamePattern matches the durable sink's trace-file naming: "trace-<UTC timestamp>-<TraceID>-<PID>.log".
 var traceFilenamePattern = regexp.MustCompile(`^trace-\d{8}T\d{6}Z-[0-9a-f]{16}-\d+\.log$`)
 
-// TestRootHookWritesTraceFileOnNonZeroExit verifies the root hook writes trace files on failure.
 func TestRootHookWritesTraceFileOnNonZeroExit(t *testing.T) {
 	tiergate.Require(t, 1)
 	lymExe := lymbin.Build(t)
 
-	// Initialize a git repo so the spawned process's lymcwd.Resolve succeeds.
+	// The spawned process resolves its working directory only inside a git repo.
 	cwd := t.TempDir()
 	gitkit.Git(t, cwd, "init")
 
-	// Mark cwd as a worktree lym owns by creating the _lym tree.
-	// The durable sink's cwd-anchored fallback may arm for it, per isLymWorktree (internal/logger/sink.go),
-	// but the fallback refuses a plain git checkout without _lym.
+	// The durable sink's cwd-anchored fallback may arm only in a worktree lym owns, which the _lym tree marks.
 	lymDir := filepath.Join(cwd, lymdirs.LymDirName)
 	if err := os.MkdirAll(lymDir, 0o755); err != nil {
 		t.Fatalf("failed to create _lym: %v", err)
@@ -154,11 +149,9 @@ func TestRootHookWritesTraceFileOnNonZeroExit(t *testing.T) {
 
 func TestRunDispatchesToConfigReconcile(t *testing.T) {
 	tiergate.Require(t, 1)
-	// Create a temp cwd with a git repo and a _lym/config, so config reconcile can run.
-	// The config module recognizes the subcommand and produces JSON output.
+	// config reconcile needs a git repo with a _lym/config.
 	cwd := t.TempDir()
 
-	// Initialize git repo so lymcwd.Resolve succeeds.
 	gitkit.Git(t, cwd, "init")
 
 	lymDir := filepath.Join(cwd, lymdirs.LymDirName)
@@ -188,8 +181,8 @@ type exitSweepFixture struct {
 	seeded []string // file names, newest mtime first
 }
 
-// newExitSweepFixture seeds dead-pid traces with mtimes staggered by whole days.
-// It also writes logger.yaml when loggerYAML is non-empty.
+// newExitSweepFixture returns a fixture with dead-pid traces whose mtimes are staggered by whole days.
+// It has a logger.yaml holding loggerYAML only when loggerYAML is non-empty.
 func newExitSweepFixture(t *testing.T, loggerYAML string) exitSweepFixture {
 	t.Helper()
 	cwd := t.TempDir()
@@ -331,17 +324,14 @@ func TestExitSweep_QuietZeroExitNeitherArmsNorSweeps(t *testing.T) {
 	}
 }
 
-// TestBinary_RunsFabricVerbsWithTheSeamsInstalled runs fabric verbs through the built binary on a real hub.
-// Only the binary installs the seams, since the root skips the installs in a test process.
-// A pull refuses a process with no run-records paths,
-// and a reconcile writes the workspace file only through an installed builder, which alone adds its tasks.
-// A verb's stencil seed pass can commit to the board and start its detached pusher, so the test kills any it leaves.
 func TestBinary_RunsFabricVerbsWithTheSeamsInstalled(t *testing.T) {
 	tiergate.Require(t, 1)
 	t.Parallel()
 
+	// Only the binary installs the seams, since the root skips the installs in a test process.
 	lymExe := lymbin.Build(t)
 	hub := hubforge.CopyHub(t, hubforge.Shape{Anchor: "."})
+	// A verb's stencil seed pass can commit to the board and start its detached pusher.
 	testmain.KillPushersOnCleanup(t, hub.Path)
 	runFabric := func(verb string) string {
 		t.Helper()
@@ -353,6 +343,7 @@ func TestBinary_RunsFabricVerbsWithTheSeamsInstalled(t *testing.T) {
 		return out
 	}
 
+	// A pull refuses a process with no run-records paths.
 	if out := runFabric("pull"); strings.Contains(out, "run_record_paths") {
 		t.Errorf("lym fabric pull printed a run_record_paths refusal; output: %s", out)
 	}
@@ -361,6 +352,7 @@ func TestBinary_RunsFabricVerbsWithTheSeamsInstalled(t *testing.T) {
 	if err := os.Remove(workspace); err != nil && !errors.Is(err, os.ErrNotExist) {
 		t.Fatal(err)
 	}
+	// A reconcile writes the workspace file only through an installed builder, which alone adds its tasks.
 	out := runFabric("reconcile")
 	content, err := os.ReadFile(workspace)
 	if err != nil {
@@ -375,11 +367,8 @@ func TestBinary_RunsFabricVerbsWithTheSeamsInstalled(t *testing.T) {
 	}
 }
 
-// TestInstallPauseGate_HoldsOnlyARunsOwnVerbs drives the gate the root hook installs.
-// Each command is found in the real command tree.
-// Under a live hub pause, an operator verb's gate lets the entry pass and a run command's gate is held by it.
-// It installs a process-global gate and sets the environment, so neither it nor its rows run in parallel.
 func TestInstallPauseGate_HoldsOnlyARunsOwnVerbs(t *testing.T) {
+	// Not parallel, nor are its rows: it installs a process-global gate and sets the environment.
 	tiergate.Require(t, 1)
 	t.Setenv(agentname.StrandNameEnv, "")
 	t.Setenv(pauserecord.RunProcessEnv, "")

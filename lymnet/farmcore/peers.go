@@ -23,7 +23,7 @@ type PeerEntry struct {
 	BlockedBy bool
 }
 
-// PeerFacts are the facts ChoosePeer reads.
+// PeerFacts are the facts that decide which linked peer a hub's farm paths go to.
 type PeerFacts struct {
 	// Joined says the operator opted this machine in.
 	Joined bool
@@ -55,7 +55,7 @@ const (
 	PeerBlocksUs
 )
 
-// PeerChoice is the outcome of ChoosePeer.
+// PeerChoice is the outcome of choosing a hub's peer.
 type PeerChoice struct {
 	// Name is the chosen peer's machine name, empty unless Bar is PeerChosen.
 	Name string
@@ -82,9 +82,8 @@ type PeerChoice struct {
 
 // ChoosePeer picks the linked peer a hub's farm paths go to, and lists every live peer.
 // A machine that has not joined, or that may not send, has no peer, whatever its entries say.
-// Every linked peer but this machine itself is a candidate, in the order of their names.
-// One that blocks this machine or that runs no tier run for it is never live, and any other is.
-// The first live peer is chosen.
+// A linked peer is live unless it is this machine itself, blocks this machine or runs no tier run for it.
+// The first live peer in the order of their names is chosen.
 // A live peer that serves as its own user, or takes no login as the farm user, has an empty destination.
 func ChoosePeer(facts PeerFacts) PeerChoice {
 	var choice PeerChoice
@@ -131,7 +130,7 @@ func ChoosePeer(facts PeerFacts) PeerChoice {
 	return choice
 }
 
-// AdmitFacts are the facts Admit reads about one lease.
+// AdmitFacts are the facts about one lease that decide whether the server takes it.
 type AdmitFacts struct {
 	// PeerBlocked says this machine keeps the pairing's peer out.
 	PeerBlocked bool

@@ -1,5 +1,4 @@
-// launch_linux.go launches VS Code on Linux by invoking the "code" binary directly from PATH;
-// it has no cmd.exe PATH-resolution shim or console window to hide, so it is a thin wrapper around exec.Command.
+// launch_linux.go launches VS Code on Linux through the "code" command on PATH.
 
 package vscode
 
@@ -14,8 +13,7 @@ import (
 // Launch opens target, a folder or a workspace file, in VS Code on Linux.
 // Every file in files opens in an editor of that window.
 //
-// It starts the "code" command detached (cmd.Start(), not Run()) so the caller does not block on the editor process.
-// It wraps start failures with context.
+// It does not wait for the editor to exit.
 func Launch(target string, files ...string) error {
 	cmd := exec.Command("code", launchArguments(target, files)...)
 

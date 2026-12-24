@@ -1,20 +1,17 @@
 // Package shedbuild owns the recipe file format.
 // It decodes a recipe document into a Recipe.
-// It assembles a Recipe and a shedrecipe.Env into the []shedengine.ProducerDef that shedengine.Shed consumes.
+// It assembles a Recipe and a shedrecipe.Env into a []shedengine.ProducerDef.
 //
 // A recipe may set a top-level amendment_target, which Parse decodes without checking that it names a row.
-// Routing belongs to shedengine.
 // A top-level contract is empty or `loom`, and a top-level verify_source is empty, `plan` or `tree_scope`.
-// Parse refuses any other value of either.
-// Build checks a recipe declaring `contract: loom` against the loom contract before any registry lookup.
-// The engine sets come from shedrecipe, so a new loom recipe needs no change to the check.
+// Build checks a recipe declaring `contract: loom` against the loom contract.
+// A new loom recipe needs no change to that check.
 //
 // # Block rows
 //
 // A block row (block or block_gate set) names a recipe to run inline and the check that gates it.
-// It carries only name, block, block_gate and on_done, and no engine; Parse refuses anything else.
-// Row.SkipTo and Row.BlockPath sit outside the format and are set only by expansion,
-// so a file that writes either is refused as an unknown key.
+// It carries only name, block, block_gate and on_done, and no engine.
+// Row.SkipTo and Row.BlockPath sit outside the format and are set only by expansion.
 // Expand inlines each block row's sub-recipe at build time, and Build and RoutingFrom take the expanded recipe.
 // A block row's entry gate is the check its block_gate names, never an entry_gate.
 //
@@ -47,7 +44,6 @@
 // It defines no on-disk location for recipe files.
 //
 // Parse is filesystem-free, but Build is not: some registry constructors reach disk at construction time.
-// The bouncer constructor creates its resolved run directory and eagerly probes its rubric stencil.
-// The burler-round constructor only creates its run directory.
-// This package neither suppresses nor wraps those effects.
+// Building a bouncer row creates its resolved run directory and probes its rubric stencil at once.
+// Building a burler-round row only creates its run directory.
 package shedbuild

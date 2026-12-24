@@ -1,4 +1,5 @@
-// pending_test.go covers what a sighting does to the record and to the keys discovery marked.
+// pending_test.go covers what a sighting does to the record and to the keys discovery marked,
+// what blocking or forgetting a relay drops, and how hubs in offers and in a peer's word are checked.
 
 package peerengine_test
 

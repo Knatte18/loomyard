@@ -1,3 +1,6 @@
+// state_test.go tests WriteJSON's round trip and file layout, the handling of a corrupt file
+// and the unknown keys a write keeps.
+
 package state_test
 
 import (
@@ -99,13 +102,10 @@ func TestCorruptFile(t *testing.T) {
 	if err == nil {
 		t.Fatal("ReadJSON() on corrupt file error = nil; want non-nil")
 	}
-	// A present file that cannot be decoded yields ErrDecode.
 	if !errors.Is(err, state.ErrDecode) {
 		t.Errorf("ReadJSON() on corrupt file error = %v; want errors.Is(err, ErrDecode)", err)
 	}
 
-	// UpdateJSON on the same file returns the same wrapped ErrDecode error before calling mutate.
-	// It never overwrites the corrupt file.
 	mutateCalled := false
 	uerr := state.UpdateJSON(path, lockPath, func(cur sample, found bool) (sample, error) {
 		mutateCalled = true

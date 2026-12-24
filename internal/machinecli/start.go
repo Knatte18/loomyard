@@ -59,7 +59,8 @@ type beamStartEntry struct {
 type startWorktree struct {
 	// Name is the hub's shortname and the worktree, which label the worktree in the readable summary.
 	Name string `json:"name"`
-	// Shortname is the shortname of the hub the worktree lies in; startHub keys the same value as name.
+	// Shortname is the shortname of the hub the worktree lies in;
+	// a hub's own entry keys that value as name.
 	Shortname string `json:"shortname"`
 	// Worktree is dobbyengine.PrimeLabel for the prime, else the beam's slug.
 	Worktree string `json:"worktree"`
@@ -85,7 +86,7 @@ type startHold struct {
 type startHub struct {
 	Shortname string `json:"name"`
 	Hub       string `json:"hub"`
-	// Worktrees are the hub's worktrees, which the envelope lists in startResult.Worktrees.
+	// Worktrees are the hub's worktrees, which the envelope lists in its top-level worktrees.
 	Worktrees []startWorktree `json:"-"`
 	Hold      *startHold      `json:"hold,omitempty"`
 	// Line is the hold on one line, which the readable summary prints; empty when no hold stands.
@@ -238,10 +239,9 @@ func runStart(out io.Writer, d deps, shortname string) int {
 	return output.Ok(out, fields)
 }
 
-// startHub brings back the hub of entry.
-// It pulls the board and reads the owners and the hold.
-// It then starts the worktrees this machine owns, opens their windows and keeps the hub's launcher.
-// A pull that fails or skips is a warning, and the local board's owners are read.
+// startHub brings back the hub of entry and returns its outcome:
+// it starts the worktrees this machine owns, opens their windows and keeps the hub's launcher.
+// A board pull that fails or skips is a warning, and the local board's owners are read.
 func (s startSession) startHub(entry hubregistry.Entry) startHub {
 	hub := startHub{Shortname: entry.Shortname, Hub: entry.HubPath, Worktrees: []startWorktree{}}
 	boardDir := fabriclayout.BoardDir(entry.HubPath)
@@ -278,7 +278,7 @@ func (s startSession) startHub(entry hubregistry.Entry) startHub {
 	return hub
 }
 
-// planStart sorts the worktrees dobbyengine.OwnedWorktrees lists into those to start and those to skip.
+// planStart returns the worktrees of start's hub that this machine starts and those it skips.
 // The prime and each beam another machine owns are skipped, naming that machine and the adopt that takes it here.
 // A prime or beam with no recorded owner is skipped too, since starting it would claim it.
 func planStart(start dobbyengine.StartDeps) (startPlan, error) {
@@ -319,11 +319,9 @@ func planStart(start dobbyengine.StartDeps) (startPlan, error) {
 	return plan, nil
 }
 
-// runBeamStarts starts the plan's worktrees through `lym beam start` children in the hub's prime.
-// It records each worktree's outcome on hub.
-// An owned prime is started with `--all`, which brings up every owned beam with it.
-// Otherwise each owned beam is started by its slug, with the flag that keeps the child from claiming the prime.
-// A child that does not report fails the worktrees it was started for.
+// runBeamStarts starts the plan's worktrees with `lym beam start` in the hub's prime and records each outcome on hub.
+// An owned prime brings up every owned beam with it.
+// Starting the beams of a prime that is not owned here does not claim the prime.
 // A worktree whose dobby was refused or failed is failed, since the dobby that takes its runs up is down.
 func (s startSession) runBeamStarts(hub *startHub, prime *lymcwd.Location, plan startPlan) {
 	var runs []startRun
@@ -362,7 +360,7 @@ func (s startSession) runBeamStarts(hub *startHub, prime *lymcwd.Location, plan 
 // A hub that started nothing opens nothing.
 // A worktree whose window does not open carries its attach command instead.
 // So does every one when no terminal launcher resolves.
-// A window that is to be placed is handed to the placement child; a failed hand-off is a warning.
+// A failed hand-off of a window to be placed is a warning.
 func (s startSession) openWindows(hub *startHub, prime *lymcwd.Location) {
 	if !slices.ContainsFunc(hub.Worktrees, func(w startWorktree) bool { return w.Outcome == startStarted }) {
 		return
@@ -500,10 +498,7 @@ func (s startSession) keepAccountLaunchers(result *startResult) error {
 	return nil
 }
 
-// runBeamStart runs `<lymPath> <args>` in dir as a child and waits for it.
-// It returns the worktree entries of the envelope the child prints.
-// A child that does not run, or whose envelope carries no result, is an error.
-// The error carries the envelope's error or the child's error output.
+// runBeamStart runs `<lymPath> <args>` in dir and returns the worktree entries of the envelope it prints.
 func runBeamStart(lymPath, dir string, args []string) ([]beamStartEntry, error) {
 	var stdout, stderr bytes.Buffer
 	cmd := exec.Command(lymPath, args...)
@@ -522,8 +517,6 @@ func runBeamStart(lymPath, dir string, args []string) ([]beamStartEntry, error) 
 
 // parseBeamStartOutput reads the worktree entries from the output of a `lym beam start` child that ended with runErr.
 // An envelope that carries a result gives its entries, whether or not the child failed with it.
-// Any other output is an error.
-// Its reason is the envelope's error, else the child's error output, else runErr, else that the child printed no result.
 func parseBeamStartOutput(stdout, stderr []byte, runErr error) ([]beamStartEntry, error) {
 	var envelope struct {
 		Error  string `json:"error"`

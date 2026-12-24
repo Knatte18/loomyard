@@ -1,4 +1,4 @@
-// testmain_test.go runs the package's tests under the hermetic git environment and testmain.Main,
+// testmain_test.go runs the package's tests under the hermetic git environment,
 // so no test reaches the operator's gitconfig, and every temp file lives in the process run directory.
 
 package versioncli

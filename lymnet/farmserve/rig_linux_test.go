@@ -1,5 +1,5 @@
 // rig_linux_test.go holds the helpers that drive an installed farm server.
-// They start it, lease from it, start its runs and poll what the runs leave behind.
+// They start it, lease from it, start its runs and wait for what the runs leave behind.
 
 package farmserve
 
@@ -29,7 +29,7 @@ const sessionDeadline = time.Minute
 // plentiful reads a free space no bound is near.
 func plentiful() (int64, error) { return 1 << 20, nil }
 
-// atOnce is an After whose waits are over at once.
+// atOnce returns a wait that is over at once, for use as an After.
 func atOnce(time.Duration) <-chan time.Time {
 	fired := make(chan time.Time, 1)
 	fired <- time.Time{}
@@ -78,7 +78,7 @@ func readMarker(t *testing.T, path string) string {
 	return strings.TrimSpace(string(data))
 }
 
-// waitUntil polls done until it holds, failing the test past the session deadline.
+// waitUntil waits until done holds, failing the test past the session deadline.
 func waitUntil(t testing.TB, what string, done func() bool) {
 	t.Helper()
 	deadline := time.After(sessionDeadline)
@@ -208,7 +208,9 @@ func (o *resultsOutput) ReceiveResults(chunk farmwire.ResultsChunk) error {
 	return nil
 }
 
-// runResultsLease runs a command that writes written to the JUnit results file, asking for the file when asks is set.
+// runResultsLease runs under lease a command that writes written bytes to the JUnit results file,
+// and returns the outcome to come.
+// It asks for the file when asks is set.
 func runResultsLease(lease *farmlisten.FarmLease, asks bool, written int, output io.Writer) <-chan ranLease {
 	line := "head -c " + strconv.Itoa(written) + ` /dev/zero | tr '\0' x > "$` + farmwire.JUnitFileEnv + `"`
 	request := farmwire.RunRequest{
@@ -245,14 +247,15 @@ func awaitFile(t *testing.T, path string) string {
 	return strings.TrimSpace(string(data))
 }
 
-// holds reports whether the farm's last report names held runs that hold slots and queued ones that wait.
+// holds returns a match of the states whose last queue report names held runs that hold slots
+// and queued ones that wait.
 func holds(held, queued int) func(farmlisten.State) bool {
 	return func(s farmlisten.State) bool {
 		return s.Queue != nil && len(s.Queue.Holders) == held && len(s.Queue.Queued) == queued
 	}
 }
 
-// waitForRelease is a shell piece that writes to started and then waits for a file at release.
+// waitForRelease returns a shell piece that writes to started and then waits for a file at release.
 func waitForRelease(started, release string) string {
 	return "echo up > '" + started + "'; while [ ! -e '" + release + "' ]; do sleep 0.05; done"
 }
@@ -285,12 +288,13 @@ func outcomeOf[T any](t *testing.T, returned <-chan T) T {
 	return got
 }
 
+// noTree writes no tree, for a run that needs none.
 func noTree(io.Writer) error { return nil }
 
 // heldSleep returns a command piece that runs a shell sleeping in the background, under a path in the run named name.
 // The shell, not the sleep, is copied: a multicall sleep refuses to run under another name.
 // The piece writes that path to marker by a rename once the copy is made.
-// The runner's /proc is its own, so the path, not a pid, is how the test finds the sleep in its process table.
+// The runner's /proc is its own, so the path, not a pid, identifies the sleep in its process table.
 func heldSleep(name, marker string) string {
 	return `cp "$(command -v sh)" "$TMPDIR/` + name + `" && echo "$TMPDIR/` + name + `" >'` + marker + `.part' && ` +
 		`mv '` + marker + `.part' '` + marker + `' && setsid "$TMPDIR/` + name + `" -c 'sleep 600; true' &`

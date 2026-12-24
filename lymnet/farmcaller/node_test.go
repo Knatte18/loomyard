@@ -1,5 +1,5 @@
 // node_test.go covers which node program's distribution a farm can be sent under the node-dist toolchain kind.
-// It also holds the node-dist fixtures the stream tests share.
+// It also holds the shared node-dist fixtures.
 
 package farmcaller_test
 

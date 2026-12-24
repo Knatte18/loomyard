@@ -1,4 +1,5 @@
-// wake.go holds a run's wake record: the stamp a row writes after each completed wake, which the Go driver reads to tell a loop that lived through a wake from one that kept dying.
+// wake.go holds a run's wake record: the stamp a row writes after each completed wake,
+// which tells a loop that lived through a wake from one that kept dying.
 
 package shedrun
 
@@ -17,12 +18,14 @@ type wakeStamp struct {
 	At  time.Time `json:"at"`
 }
 
-// WakeRecord returns the path to the ephemeral, never-tracked wake record of the run, wake.json under ScratchDir(l, runID).
+// WakeRecord returns the path to the ephemeral, never-tracked wake record of the run,
+// wake.json in the run's scratch directory.
 func WakeRecord(l *lymcwd.Location, runID string) string {
 	return filepath.Join(ScratchDir(l, runID), "wake.json")
 }
 
-// WriteWakeStamp writes the stamp of a wake the row completed at at to the wake record at path, atomically, creating its directory and replacing the stamp already there.
+// WriteWakeStamp writes the stamp of a wake the row completed at at to the wake record at path, atomically,
+// creating its directory and replacing the stamp already there.
 func WriteWakeStamp(path, row string, at time.Time) error {
 	if err := state.WriteJSON(path, path+".lock", wakeStamp{Row: row, At: at}); err != nil {
 		return fmt.Errorf("shedrun: write the wake record: %w", err)

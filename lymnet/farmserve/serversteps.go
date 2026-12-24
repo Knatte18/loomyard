@@ -1,5 +1,4 @@
 // serversteps.go starts and stops this machine's farm server and puts a release in for it, in either serving mode.
-// A farm user's server is reached through the login to that user, and an own-user server through its unit.
 
 package farmserve
 
@@ -38,9 +37,11 @@ type ServerSteps struct {
 	Dirs peerengine.Dirs
 	// Units starts and stops the own-user server.
 	Units UnitStarts
-	// Login returns the command that logs in to the farm user and asks for word; nil logs in over the loopback sshd.
+	// Login returns the command that logs in to the farm user and asks for word;
+	// nil logs in over the loopback sshd.
 	Login func(ctx context.Context, word string) *exec.Cmd
-	// FarmUserStatusDir is the status directory of the farm user's server; empty means the machine's own.
+	// FarmUserStatusDir is the status directory of the farm user's server;
+	// empty means the machine's own.
 	FarmUserStatusDir string
 }
 

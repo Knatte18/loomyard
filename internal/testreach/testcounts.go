@@ -15,13 +15,12 @@ import (
 const subtestCallName = "Run"
 
 // TestCounts returns, per import path, how many tests the test files of files declare.
-// A package's count is its top-level test functions, as ChangedTests names them, and its subtest calls.
+// A package's count is its top-level test functions and its subtest calls.
 // A subtest call is a `Run` method call with two arguments that reads as one:
 // its second is a function literal over `*testing.T` or `*testing.B`, or its receiver is a parameter of such a type.
 // A table-driven test's loop therefore counts once however many rows its table holds.
 // Every package with a test file in files has a count, 0 when it declares none.
-// A file outside the module, or under testdata or a directory opening with "." or "_", is passed over;
-// a file that does not parse is an error naming it.
+// A file outside the module, or under testdata or a directory opening with "." or "_", is passed over.
 func TestCounts(module Module, files FileSet) (map[string]int, error) {
 	counts := map[string]int{}
 	for _, name := range slices.Sorted(maps.Keys(files)) {

@@ -1,9 +1,9 @@
 // Package typescriptimpact derives the vitest test files that a `lym gate test` run over a TypeScript tier must cover.
 // It serves the `typescript-test-files` scope kind, is told absolute paths and resolves no cwd.
-// Reader is TypeScript's import reader, through which `importimpact` derives a diff's or a plan's test files.
+// Reader is TypeScript's import reader for deriving a diff's or a plan's test files.
 //
-// It reads TypeScript source itself, with no compiler.
-// Its lexer drops comments, and no import is read from the text of a string, template or regular expression literal.
+// It needs no TypeScript compiler.
+// No import is read from a comment, or from the text of a string, template or regular expression literal.
 // A file imports the string specifiers of `import ... from`, `export ... from` and a side-effect `import '...'`.
 // It also imports those of `import(...)` and `require(...)` whose one argument is a literal:
 // a string, or a template with no substitution.
@@ -24,7 +24,7 @@
 //
 // A test file is one whose base name ends in one of the row's test-file suffixes.
 // No file selects every test file below it, and the reader drops no path beside the row's tool paths.
-// The test side of a diff, whose working-tree text red-first keeps, is every test file of the row.
+// The test side of a diff is every test file of the row.
 // Every file under a directory called `test`, `tests` or `__tests__` is on it too.
 //
 // Beside the shared cases, a derivation runs whole, with the reason, when:
@@ -42,5 +42,4 @@
 // It also misses an alias declared only in Vite's `resolve.alias`, which reads as a package,
 // and an import Vite resolves to a file TypeScript's resolution does not reach.
 // A stray backtick or `/*` that pairs with a later one still hides the imports between them.
-// The whole gates catch those.
 package typescriptimpact

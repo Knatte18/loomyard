@@ -60,9 +60,11 @@ func TestWorktreeDependencies(t *testing.T) {
 		language farmwire.Language
 		files    map[string]string
 		want     []farmwire.Dependency
-		// wantErr is what the error holds; empty means the read succeeds.
+		// wantErr is what the error holds;
+		// empty means the read succeeds.
 		wantErr string
-		// toolchainVersion is the version of the worktree's toolchain this machine reads; empty names no version.
+		// toolchainVersion is the version of the worktree's toolchain this machine reads;
+		// empty names no version.
 		toolchainVersion string
 	}{
 		{"GoNamesEachModuleVersionOnceInTheFilesOrder", farmwire.LanguageGo, map[string]string{"go.sum": goSum}, []farmwire.Dependency{

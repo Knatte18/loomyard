@@ -1,6 +1,6 @@
-// testmain_test.go runs the package's tests under the hermetic git environment and testmain.Main,
+// testmain_test.go gives the package's tests a hermetic git environment and a process run directory,
 // so a hub-backed test never reaches the operator's gitconfig,
-// and every temp file lives in the process run directory.
+// and every temp file lives in that directory.
 
 package machinecli
 

@@ -27,13 +27,13 @@ type TaskLimit struct {
 	Cgroup string
 }
 
-// Headroom is the tasks the cgroup can still start before its limit refuses a fork.
+// Headroom returns the tasks the cgroup can still start before its limit refuses a fork.
 func (l TaskLimit) Headroom() int {
 	return l.Max - l.Current
 }
 
-// ReadTaskLimit reads the task limit closest to being reached over the calling process's cgroup and its ancestors.
-// Reading every level sees a fork-refusing limit wherever it is set, such as a systemd user slice.
+// ReadTaskLimit reads the task limit closest to being reached over the calling process's cgroup and its ancestors,
+// such as a systemd user slice.
 // found is false when the process's cgroup v2 path is unreadable, as on Windows or a cgroup v1 host.
 // It is also false when no level sets a numeric limit.
 func ReadTaskLimit() (limit TaskLimit, found bool) {

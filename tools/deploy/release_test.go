@@ -1,5 +1,4 @@
 // release_test.go covers the serial and refusal of a signed release and the starting of the hubs' farm listeners.
-// The tests take every fact and the start as values, and spawn nothing.
 
 package main
 
@@ -16,7 +15,6 @@ import (
 	"github.com/Knatte18/lymnet/lymrelease"
 )
 
-// TestSignRelease holds that a release is signed above every known serial, and refused when none can be known.
 func TestSignRelease(t *testing.T) {
 	tiergate.Require(t, 0)
 	t.Parallel()
@@ -100,7 +98,6 @@ func TestCheckStamp_RefusesALymNotStampedWithTheCommit(t *testing.T) {
 	}
 }
 
-// TestStartListeners holds that every hub is started in its prime and reported, past a refused start.
 func TestStartListeners(t *testing.T) {
 	tiergate.Require(t, 0)
 	t.Parallel()

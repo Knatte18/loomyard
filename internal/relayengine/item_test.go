@@ -13,10 +13,6 @@ import (
 	"github.com/Knatte18/loomyard/internal/testkit/tiergate"
 )
 
-// TestDisposition_ByKindAndLevel pins what becomes of each item at halts, full and an unread level.
-// A mailed item's disposition is the verdict its forward file names.
-// An item the autonomy module takes itself is named by its row's verdict.
-// Under module that module acts, and under the other cells the item reaches the orch or nobody.
 func TestDisposition_ByKindAndLevel(t *testing.T) {
 	tiergate.Require(t, 0)
 	t.Parallel()
@@ -28,7 +24,9 @@ func TestDisposition_ByKindAndLevel(t *testing.T) {
 		name string
 		// item is the mailed item, nil for one the module takes itself.
 		item *relayengine.Item
-		// action is the row of an item the module takes itself.
+		// action is the row of an item the autonomy module takes itself, and each of its cells is the row's verdict.
+		// Under `module` that module acts,
+		// and under the other cells the item reaches the orch or nobody.
 		action              stopclass.Action
 		halts, full, unread string
 	}{
@@ -86,7 +84,8 @@ func TestDisposition_ByKindAndLevel(t *testing.T) {
 }
 
 // disposition answers what becomes of item, or of the row action when item is nil, at level.
-// A mailed item answers the verdict its forward file's first line names; a hand-on's file also quotes its reason.
+// A mailed item answers the verdict its forward file's first line names;
+// a hand-on's file also quotes its reason.
 func disposition(t *testing.T, stencilsDir string, item *relayengine.Item, action stopclass.Action, level stopclass.Level, read bool) string {
 	t.Helper()
 	if item == nil {

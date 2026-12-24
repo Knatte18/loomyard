@@ -115,7 +115,6 @@ func checkStamp(revision, commit string) error {
 // signRelease signs the manifest of in, with a serial above every release this machine knows of.
 // The serial is above the release directory's.
 // When the directory holds no release, it is above every serial a connected farm names.
-// It refuses when the directory holds no release and no farm is connected, since no serial floor is then known.
 func signRelease(in releaseInput) (lymrelease.Signed, error) {
 	floor := in.releaseSerial
 	if floor == 0 {
@@ -146,7 +145,7 @@ func signRelease(in releaseInput) (lymrelease.Signed, error) {
 }
 
 // releaseSource is the part of a release read from the checkout: the commit and the plugin it carries.
-// The deploy reads it before it builds lym, so a commit that lands on the checkout afterwards changes none of it.
+// It is read before lym is built, so a commit that lands on the checkout afterwards changes none of it.
 type releaseSource struct {
 	commit         string
 	plugin         lymrelease.PluginRef
@@ -155,7 +154,7 @@ type releaseSource struct {
 }
 
 // readReleaseSource reads the release of commit from the checkout at root, whose HEAD is commit.
-// It tars the tracked files of the marketplace's release plugin as the working tree holds them.
+// Its plugin tar holds the tracked files of the marketplace's release plugin as the working tree holds them.
 func readReleaseSource(root, commit string) (releaseSource, error) {
 	source := releaseSource{commit: commit}
 	m, err := readMarketplace(root)

@@ -1,5 +1,5 @@
-// build.go identifies the running lym build and records which status strand a bootstrap launched from it.
-// A bootstrap uses that record to keep a live strand of the current build and replace one of an older build.
+// build.go identifies the running lym build and records which status strand a bootstrap launched from it,
+// so that a live strand of the current build can be kept and one of an older build replaced.
 
 package statuspane
 
@@ -11,14 +11,15 @@ import (
 )
 
 // BuildIdentity names one lym build by the symlink-resolved path, size and modification time of its executable.
-// A rebuilt binary at the same path changes size or mtime, which is the signal a live status strand launched from the older build needs to be replaced.
+// A rebuilt binary at the same path changes size or mtime, so it is a different build.
 type BuildIdentity struct {
 	Path    string `json:"path"`
 	Size    int64  `json:"size"`
 	ModTime int64  `json:"mod_time_unix_nano"`
 }
 
-// Sidecar records which strand a bootstrap last added or replaced as a status strand and the build identity of the lym that launched it.
+// Sidecar records which strand a bootstrap last added or replaced as a status strand
+// and the build identity of the lym that launched it.
 type Sidecar struct {
 	GUID  string        `json:"guid"`
 	Build BuildIdentity `json:"build"`
@@ -37,7 +38,7 @@ func IdentityOf(path string) (BuildIdentity, error) {
 	return BuildIdentity{Path: resolved, Size: info.Size(), ModTime: info.ModTime().UnixNano()}, nil
 }
 
-// CurrentBuild is the build identity of the running executable.
+// CurrentBuild returns the build identity of the running executable.
 func CurrentBuild() (BuildIdentity, error) {
 	exe, err := os.Executable()
 	if err != nil {
@@ -61,7 +62,6 @@ func ReadSidecar(path string) *Sidecar {
 }
 
 // WriteSidecar records guid beside build at path, creating the parent directory if needed.
-// It refuses an empty guid.
 func WriteSidecar(path, guid string, build BuildIdentity) error {
 	if guid == "" {
 		return errors.New("statuspane: a sidecar needs a strand guid")

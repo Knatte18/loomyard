@@ -1,5 +1,4 @@
-// spec.go implements buildConflictSpec, which builds the spec for one conflict-resolution attempt.
-// It turns that attempt's told values into a shuttleengine.Spec for the Shuttle seam.
+// spec.go builds the spec and the prompt for one conflict-resolution attempt from that attempt's told values.
 
 package mergeresolve
 
@@ -26,7 +25,7 @@ const conflictStencilName = "landing-template-conflict"
 const ConflictRole = "conflict"
 
 // reportNamePrefix is the filename prefix of every attempt's resolution report.
-// The attempt number and ".md" follow it, and code that builds or matches a report path uses it.
+// The attempt number and ".md" follow it.
 const reportNamePrefix = "conflict-resolution-r"
 
 // buildConflictSpec builds the shuttleengine.Spec for one conflict-resolution attempt.
@@ -38,18 +37,15 @@ const reportNamePrefix = "conflict-resolution-r"
 //
 // OutputFiles names exactly one fresh, absolute path: the resolution report at
 // <ScratchDir>/<reportNamePrefix><attempt>.md.
-// Three properties of that choice are load-bearing:
+// The entry must be absolute, because a relative one resolves against a worktree root,
+// and on an anchored layout that root is not this scratch directory's parent,
+// so the report would land in the wrong directory.
+// It must differ per attempt (r1, r2), because the spec validator rejects an entry that already exists on disk,
+// so a retry that reused the first attempt's path would fail before the session started.
+// It must never be a conflicted path: those exist on disk, so the validator would reject them,
+// and the pre-run archive step would archive the files that need resolving.
 //
-//  1. Absolute rather than relative, because a relative entry resolves against a worktree root.
-//     On an anchored layout that root is not this scratch directory's parent,
-//     so the report would land in the wrong directory.
-//  2. Per-attempt (r1, r2), because the spec validator rejects an entry that already exists on disk.
-//     A retry that reused the first attempt's path would fail before the session started.
-//  3. Never the conflicted paths themselves: they exist on disk, so the validator would reject them,
-//     and the pre-run archive step would archive the files that need resolving.
-//
-// buildConflictSpec also creates ScratchDir with os.MkdirAll before returning.
-// It does so on this write path, because a told directory may not exist yet.
+// buildConflictSpec also creates ScratchDir with os.MkdirAll, because a told directory may not exist yet.
 // Creating a told directory is legal under the Told-Geometry Invariant; deriving one is not.
 //
 // The spec runs in the landing segment, because the session resolves a merge while the run lands.

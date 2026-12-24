@@ -311,7 +311,8 @@ func TestRootStepScriptsCarryNoPeerDataAndRunNoFarmUserFileAsRoot(t *testing.T) 
 			// A RAM root of the least 16384 MB beside 4 slots of 2048 MB and 4096 MB for the distribution: 28 GB.
 			// Windows keeps 8192 MB of the host's memory.
 			"$gb=[Math]::Max([int64]28,[int64][Math]::Floor(($hostmb-8192)/1024))", "'vmIdleTimeout=-1','swap=0'",
-			// A memory line the operator wrote stays, and only its absence sets one.
+			// A memory line the operator wrote stays,
+			// and only its absence sets one.
 			"if ($line.Success) { if (-not $m.Success -or $have -lt $gb*1024) { Write-Host ('Kept memory=' + $set + ' of .wslconfig; " +
 				"the farm would like memory=' + $gb + 'GB') } } elseif ($have -lt $gb*1024) { $keys+=('memory='+$gb+'GB') };",
 			"case $r in ''|*[!0-9]*) echo cannot read the size of /srv/lf >&2; exit 1;; esac;",
@@ -343,7 +344,8 @@ func TestRootStepScriptsCarryNoPeerDataAndRunNoFarmUserFileAsRoot(t *testing.T) 
 				t.Errorf("the logon command lacks %q", want)
 			}
 		}
-		// The windows an earlier script opened are closed, and the one window that replaces them is not.
+		// The windows an earlier script opened are closed,
+		// and the one window that replaces them is not.
 		earlier := "-d " + distro + " -u " + operator + " -e sleep infinity|-d " + distro + " -u lymfarm -e /var/lib/lymfarm/lym farm watch"
 		if !strings.Contains(windows, "$_.CommandLine -match '"+earlier+"'") {
 			t.Errorf("the Windows script closes no window by %q", earlier)
@@ -437,7 +439,7 @@ func TestPolicyFileFollowsEveryChange(t *testing.T) {
 		t.Parallel()
 		dirs := machineDirs(t, trustedSeed, true)
 		joinFarm(t, dirs)
-		// A lym is in place, which once made every verb write a setup script.
+		// No verb may write a setup script, even with a lym in place.
 		dirs.Lym = "/unused/lym"
 
 		link(t, dirs, "alpha", true, hubOne, hubTwo)

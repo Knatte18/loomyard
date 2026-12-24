@@ -6,7 +6,7 @@ package statuspane
 
 import "context"
 
-// NotifyResize returns nil on Windows, which signals no resize, so the pane loop keeps its poll.
+// NotifyResize returns nil on Windows, which signals no resize.
 func NotifyResize(ctx context.Context) <-chan struct{} {
 	return nil
 }

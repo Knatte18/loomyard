@@ -69,12 +69,14 @@ func (h *fakeHandle) release(result shuttleengine.Result, err error) {
 	})
 }
 
+// Wait blocks until the handle is released, and answers the released result and error.
 func (h *fakeHandle) Wait() (shuttleengine.Result, error) {
 	<-h.ended
 	return h.result, h.err
 }
 
-// Send answers the scripted errors in order, then lands every line; alwaysBusy answers a busy session forever.
+// Send answers the scripted errors in order, then lands every line;
+// a handle scripted as always busy answers a busy session forever.
 func (h *fakeHandle) Send(text string) error {
 	h.mu.Lock()
 	defer h.mu.Unlock()
@@ -107,12 +109,14 @@ func (h *fakeHandle) Stop() error {
 	return nil
 }
 
+// stopCount returns the number of Stop calls so far.
 func (h *fakeHandle) stopCount() int {
 	h.mu.Lock()
 	defer h.mu.Unlock()
 	return h.stops
 }
 
+// attemptCount returns the number of Send calls so far.
 func (h *fakeHandle) attemptCount() int {
 	h.mu.Lock()
 	defer h.mu.Unlock()
@@ -152,6 +156,7 @@ type fakeShuttle struct {
 	probeSpecs map[string]shuttleengine.Spec
 }
 
+// newFakeShuttle returns a fakeShuttle for t with no seat scripted.
 func newFakeShuttle(t *testing.T) *fakeShuttle {
 	t.Helper()
 	return &fakeShuttle{
@@ -197,6 +202,7 @@ func (f *fakeShuttle) newHandle(role string) *fakeHandle {
 	return handle
 }
 
+// StartGated records spec and gate, and answers a new fakeHandle unless startErrs or startedBy scripts the spec's role.
 func (f *fakeShuttle) StartGated(spec shuttleengine.Spec, gate shuttleengine.GateSpec) (Handle, error) {
 	f.mu.Lock()
 	f.specs[spec.Role] = spec
@@ -219,6 +225,7 @@ func (f *fakeShuttle) StartGated(spec shuttleengine.Spec, gate shuttleengine.Gat
 	return handle, nil
 }
 
+// ProbeGated records spec and gate, and answers as probeErr, removedOnProbe and live script it.
 func (f *fakeShuttle) ProbeGated(spec shuttleengine.Spec, gate shuttleengine.GateSpec) (Handle, bool, error) {
 	f.mu.Lock()
 	f.probed = append(f.probed, spec.Role)
@@ -372,5 +379,5 @@ func engineTable(dir string, advisors int) Table {
 	return table
 }
 
-// role returns the strand role the seat called seat takes in engineTable's tables.
+// role returns the strand role the seat called seat takes in the test tables.
 func role(seat string) string { return SeatRole(promptTable().RolePrefix, seat) }

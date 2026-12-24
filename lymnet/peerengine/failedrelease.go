@@ -15,9 +15,8 @@ import (
 
 // FailedRelease is a release that was put in for the farm user and whose farm server failed to start.
 type FailedRelease struct {
-	// Serial is the release's serial.
 	Serial uint64 `json:"serial"`
-	// Cause says why the server failed to start.
+
 	Cause string `json:"cause"`
 }
 

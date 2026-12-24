@@ -70,7 +70,6 @@ func TestParse(t *testing.T) {
 		})
 	}
 
-	// Read gives the sleeps with an empty clause, or no sleeps and the clause saying why, and whether the journal was read.
 	reads := []struct {
 		name       string
 		out        []byte

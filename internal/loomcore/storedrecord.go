@@ -35,10 +35,10 @@ func (f StoredRecordFacts) ReadsBoard() bool {
 }
 
 // StoredRecordStartRefusal returns the refusal of the first start of a run, or nil when the start may go on.
-// A run with a status file passes, since its Record-Seed row guards an entry that lost its record later.
+// A run with a status file passes, since an entry that loses its record later is guarded further into the run.
 // A recipe that writes a record of its own passes too.
-// Otherwise the entry must hold a stored record: a board that cannot be read refuses with the cause and a way forward,
-// and an entry with no record refuses with f.NoRecordRefusal.
+// Otherwise the entry must hold a stored record:
+// an entry with no record refuses with f.NoRecordRefusal.
 func StoredRecordStartRefusal(f StoredRecordFacts) error {
 	switch {
 	case f.StatusProbeErr != nil:

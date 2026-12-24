@@ -1,3 +1,5 @@
+// spawnscan_test.go tests the spawn scan's verdicts on fixture packages and testkits.
+
 package testcover_test
 
 import (
@@ -115,7 +117,7 @@ func TestPlain(t *testing.T) { t.Helper() }
 
 	fixtureTier2Tests = "//go:build tier2\n\npackage p\n\nimport \"testing\"\n\nfunc TestTier2Tier(t *testing.T) { t.Helper() }\n"
 
-	// A file whose test opens with a tier2 Require, the form every real test file uses.
+	// A file whose test opens with a tier2 Require.
 	fixtureRequireTier2Tests = "package p\n\nimport (\n\t\"testing\"\n\n\t\"github.com/Knatte18/loomyard/internal/testkit/tiergate\"\n)\n\nfunc TestRequireTier2(t *testing.T) {\n\ttiergate.Require(t, 2)\n}\n"
 
 	// A tier0 file counts as untagged: its tests are judged whatever they reference.
@@ -126,6 +128,7 @@ func TestPlain(t *testing.T) { t.Helper() }
 	fixtureQuietKit   = "package quietkit\n\nfunc Do() {}\n"
 )
 
+// writeFixture writes body to the file name in dir, creating dir when it is missing.
 func writeFixture(t *testing.T, dir, name, body string) {
 	t.Helper()
 	if err := os.MkdirAll(dir, 0o755); err != nil {

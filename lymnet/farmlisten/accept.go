@@ -24,7 +24,8 @@ type hub struct {
 
 	// mu guards record, what each link holds, the runs of the held farms and clients.
 	mu sync.Mutex
-	// record holds the listener's own fields of the state record; each link holds its peer's.
+	// record holds the listener's own fields of the state record;
+	// each link holds its peer's.
 	record State
 	// links are the listener's peers in the order of Options.Peers, or one with no name when that is empty.
 	// The slice never changes.
@@ -32,22 +33,28 @@ type hub struct {
 
 	// clients are the gate calls that lease or run.
 	clients map[*socketClient]clientPhase
-	// holds counts the open holds, while which no lease is admitted and no run starts; mu guards it.
+	// holds counts the open holds, while which no lease is admitted and no run starts;
+	// mu guards it.
 	holds int
-	// holdWaits are closed, one per hold that waits, once no run is active; mu guards it.
+	// holdWaits are closed, one per hold that waits, once no run is active;
+	// mu guards it.
 	holdWaits []chan struct{}
 	// draining ends once the listener drains, with the refusal of a lease as its cause.
 	draining      context.Context
 	beginDraining context.CancelCauseFunc
 	// idle is closed once a draining listener has no gate call left to wait for.
 	idle chan struct{}
-	// offering is set while an offered release is decided on, fetched or installed; mu guards it.
+	// offering is set while an offered release is decided on, fetched or installed;
+	// mu guards it.
 	offering bool
-	// waitingOffers are the offers made meanwhile, at most one per farm, in arrival order; mu guards it.
+	// waitingOffers are the offers made meanwhile, at most one per farm, in arrival order;
+	// mu guards it.
 	waitingOffers []releaseOffer
-	// fetch is the release fetch under way, nil while none is; mu guards it.
+	// fetch is the release fetch under way, nil while none is;
+	// mu guards it.
 	fetch *releaseFetch
-	// installing is closed once the release install under way ends, and is nil while none is; mu guards it.
+	// installing is closed once the release install under way ends, and is nil while none is;
+	// mu guards it.
 	installing chan struct{}
 	// offers are the release offers being taken.
 	offers sync.WaitGroup
@@ -99,22 +106,26 @@ func (h *hub) linkOf(peer string) *peerLink {
 // heldFarm is one farm, the connection held to it and the runs on it.
 type heldFarm struct {
 	farm Farm
-	// link is the link that holds the farm; a farm with none records nothing.
+	// link is the link that holds the farm;
+	// a farm with none records nothing.
 	link *peerLink
 	conn *farmwire.Conn
 	mux  *farmwire.Mux
 	// handle is what the listener's channels hold of this farm's link.
 	handle *HeldLink
-	// relays are the runs on the farm by run id; the hub's mu guards it and lastRunID.
+	// relays are the runs on the farm by run id;
+	// the hub's mu guards it and lastRunID.
 	relays    map[uint32]*runRelay
 	lastRunID uint32
-	// refused holds the machines of the farms refused while this one is held; the hub's mu guards it.
+	// refused holds the machines of the farms refused while this one is held;
+	// the hub's mu guards it.
 	refused map[string]bool
 	// lost is closed once the farm is dropped.
 	lost chan struct{}
 	// releaseRunning is the serial of the release the farm's Hello names as running, 0 for none.
 	releaseRunning uint64
-	// pinDown says why a farm that pins another key takes no run, empty for any other; the hub's mu guards it.
+	// pinDown says why a farm that pins another key takes no run, empty for any other;
+	// the hub's mu guards it.
 	pinDown string
 }
 
@@ -285,7 +296,8 @@ func (h *hub) greet(conn *farmwire.Conn) (Farm, farmwire.Hello, error) {
 
 // hold makes farm on conn the held farm of its peer, whose link admits it.
 // toolchains, which the farm's Hello reports holding, become that peer's held toolchains in the record.
-// While the peer's farm is held it records farm as refused and reports false, and the caller closes conn.
+// While the peer's farm is held it records farm as refused and reports false,
+// and the caller closes conn.
 func (h *hub) hold(farm Farm, toolchains []farmwire.Toolchain, conn *farmwire.Conn) (*heldFarm, bool) {
 	h.mu.Lock()
 	defer h.mu.Unlock()
@@ -349,7 +361,8 @@ func (h *hub) drop(held *heldFarm) {
 	}
 }
 
-// writeRecord writes the state record; the caller holds mu.
+// writeRecord writes the state record;
+// the caller holds mu.
 func (h *hub) writeRecord() {
 	if err := writeState(h.opts.Paths, h.stateRecord()); err != nil {
 		netlog.Warn("farmlisten: the state record is not updated", "path", h.opts.Paths.State, "err", err)
@@ -358,7 +371,8 @@ func (h *hub) writeRecord() {
 
 // stateRecord returns the record as it is written.
 // It holds the listener's own fields, the first peer's link and each further peer's link.
-// The caller holds mu, or no other goroutine uses h yet.
+// The caller holds mu,
+// or no other goroutine uses h yet.
 func (h *hub) stateRecord() State {
 	record := h.record
 	first := h.links[0].record

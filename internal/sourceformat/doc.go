@@ -7,15 +7,15 @@
 // Each kind is a formatter alone, never a linter or a lint fix:
 // a formatter keeps the code's behaviour, while a lint fix such as import sorting can change it.
 //
-//   - `go-format` rewrites a Go file in-process to its go/format form, with no `gofmt` binary.
-//   - `ruff-format` runs `ruff format` once per virtual environment:
+//   - `go-format` rewrites a Go file to its go/format form and needs no `gofmt` binary.
+//   - `ruff-format` runs `ruff format`:
 //     each file takes the ruff in the `.venv` beside the nearest `pyproject.toml` above it that has one,
 //     else the one in the worktree root's `.venv`.
 //     A project takes the ruff on PATH when no `pyproject.toml` above the file has a `.venv` beside it.
 //   - `node-package` runs the formatter the worktree's package manifest declares:
 //     prettier, else Biome's formatter, from the worktree's `node_modules`; a manifest that declares neither formats nothing.
 //   - `dotnet-whitespace` runs `dotnet format whitespace` in folder mode, which changes only whitespace.
-//   - `rustfmt` runs `rustfmt` once per file, on the file's text, from the file's directory:
+//   - `rustfmt` runs `rustfmt`:
 //     each file takes the edition its nearest `Cargo.toml` names, when it names one.
 //     The modules a file declares are left alone.
 //
@@ -25,22 +25,22 @@
 // A file of any language under a `testdata` directory is a fixture a test reads, so it is never rewritten.
 // A missing program skips the files it would format, and the outcome names the skip.
 // A program that fails leaves its files as it left them and adds a note; formatting never fails its caller.
-// Each program but `rustfmt` runs from the worktree root, and every run is bounded by a timeout.
+// Every program run has a timeout.
 //
 // # The format step
 //
-// Step formats the files a branch changed since a base, as a step of its own where a row ends.
+// Step formats the files a branch changed since a base.
 // It runs only on a clean worktree and commits every rewritten file in one commit.
 // A rewrite it cannot commit is put back.
 // So is a tracked source file a program rewrote without being asked.
 // It records the tree before that commit and the tree after it in the formatted-trees record.
-// A gate reads the record to carry a pass of the earlier tree to the later one.
-// The two differ by formatting alone, and a formatter keeps behaviour.
+// With the record, a pass of the earlier tree carries to the later one:
+// the two differ by formatting alone, and a formatter keeps behaviour.
 // The record keeps the pairs written last and never refuses a key it does not know.
 //
 // # Other rewrites
 //
 // A step that rewrites source files by other means than a formatter is no part of this package.
-// Tool and CommitRewrite serve such a step: the run of its program, and the commit that carries a gate's pass over.
+// Tool and CommitRewrite serve such a step: the run of its program, and the commit that carries a pass over.
 // A caller of CommitRewrite has checked that its rewrite keeps behaviour.
 package sourceformat

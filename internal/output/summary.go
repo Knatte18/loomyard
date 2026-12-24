@@ -41,14 +41,14 @@ var lineKeys = []string{"line", "message", "title", "state", "status", "outcome"
 const summaryFooter = "full envelope: rerun with --" + EnvelopeFlag
 
 // Summary renders line as the readable summary when it holds one JSON envelope: an object with a boolean ok key.
-// It reports false for any other line, which the caller then prints as it stands.
+// It reports false for any other line.
 //
 // The summary opens with `ok`, or `failed: ` and the error.
 // Every other field follows in key order, an empty or false one left out:
 // a plain value on one line;
-// a list of plain values joined on one line, or its count when it is longer than the list limit;
+// a list of plain values joined on one line, or its count when it is long;
 // a list of plain values under an error, warning or way-forward key one line per value;
-// an object as its fields, indented, or its field count when it lies deeper than the depth limit;
+// an object as its fields, indented, or its field count when it is nested deep;
 // and a list of objects one line per item, naming the item's label and its line field.
 // Errors, warnings and ways forward that a count or a one-line item hides still show, one line each, by their path.
 // A summary that hid anything ends naming the flag that prints the full envelope.
@@ -304,7 +304,8 @@ func holdsObject(items []any) bool {
 	return false
 }
 
-// plain formats a plain JSON value as text; a nested value it cannot show on one line reads as its kind and size.
+// plain formats a plain JSON value as text;
+// a nested value it cannot show on one line reads as its kind and size.
 func plain(value any) string {
 	switch typed := value.(type) {
 	case string:

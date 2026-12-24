@@ -1,4 +1,4 @@
-// keynames.go renders the full name of the report.yaml key the package's help cites.
+// keynames.go renders the full name of a report.yaml key.
 
 package reportcli
 

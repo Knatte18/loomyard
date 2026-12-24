@@ -6,15 +6,8 @@ import "github.com/Knatte18/loomyard/internal/shedengine"
 
 // RoutingOf parses recipe and projects its graph into a shedengine.Routing.
 //
-// RoutingOf parses recipe with Parse and calls no registry entry,
-// so it needs no shedrecipe.Env and constructs no engine.
-// That lets a status verb compute recipe progress without building a Shed.
-//
-// A recipe holding a block row is refused: expand it with Expand, then project the result with RoutingFrom.
-//
-// The returned Routing.MaxBounces is 0: the shed-level default travels in ShedPaths, and the arming module fills it.
-//
-// RoutingOf returns Parse's error unwrapped; its callers add their own package prefix.
+// RoutingOf constructs no engine.
+// The returned Routing.MaxBounces is 0; the shed-level default is not filled in.
 func RoutingOf(recipe []byte) (shedengine.Routing, error) {
 	parsed, err := Parse(recipe)
 	if err != nil {
@@ -30,8 +23,8 @@ func RoutingOf(recipe []byte) (shedengine.Routing, error) {
 // RoutingFrom projects the graph of an already-expanded recipe into a shedengine.Routing with the same Entry.
 // Each row becomes a shedengine.ProducerDef with a nil Producer, and its Block is the row's BlockPath.
 //
-// RoutingFrom calls no registry entry and parses nothing, so it needs no shedrecipe.Env and constructs no engine.
-// The returned Routing.MaxBounces is 0: the shed-level default travels in ShedPaths, and the arming module fills it.
+// RoutingFrom constructs no engine.
+// The returned Routing.MaxBounces is 0; the shed-level default is not filled in.
 func RoutingFrom(r Recipe) shedengine.Routing {
 	producers := make([]shedengine.ProducerDef, len(r.Producers))
 	for i, row := range r.Producers {

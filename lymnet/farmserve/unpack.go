@@ -27,7 +27,7 @@ func unpackTar(stream io.Reader, dir string) error {
 	return unpackStream(stream, dir, true, false)
 }
 
-// unpackFiles is unpackTar for a stream of regular files and directories alone: it refuses a symlink too.
+// unpackFiles is unpackTar for a stream of regular files and directories alone.
 func unpackFiles(stream io.Reader, dir string) error {
 	return unpackStream(stream, dir, false, false)
 }
@@ -86,7 +86,7 @@ func writeEntry(dir string, header *tar.Header, content io.Reader, replace bool)
 		}
 	}
 	if header.Typeflag == tar.TypeSymlink {
-		// It keeps the target verbatim, whatever that names, and refuses an existing path.
+		// The link's target stays verbatim, whatever it names.
 		return links.Create(path, header.Linkname)
 	}
 	if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
@@ -101,7 +101,6 @@ func writeEntry(dir string, header *tar.Header, content io.Reader, replace bool)
 }
 
 // treePath returns the path below dir of the slash path name.
-// It returns an error for a name that leaves dir, has a `.git` component or runs through a symlink below dir.
 func treePath(dir, name string) (string, error) {
 	local := filepath.FromSlash(name)
 	if !filepath.IsLocal(local) {
@@ -132,8 +131,6 @@ func treePath(dir, name string) (string, error) {
 // removeTreePaths removes the file or symlink at each slash path of names below dir.
 // It then removes each directory below dir that this left empty, so a symlink may take a removed directory's name.
 // A path dir does not hold is passed over.
-// It returns an error at the first name that leaves dir, has a `.git` component or runs through a symlink.
-// Nothing of that name is removed.
 func removeTreePaths(dir string, names []string) error {
 	// Clean, so the walk up from a removed path stops at dir itself.
 	dir = filepath.Clean(dir)

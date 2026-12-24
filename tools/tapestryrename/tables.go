@@ -108,7 +108,7 @@ var pathSubstitutions = map[string]map[string]string{
 	},
 }
 
-// excludedPaths lists the slash-separated path prefixes substitute never reads.
+// excludedPaths lists the slash-separated path prefixes the rename never reads.
 // They cover version control and run records;
 // the measurement reports, which record past runs;
 // this program and the earlier rename program, whose texts describe their own runs;
@@ -130,7 +130,7 @@ var excludedPaths = []string{
 // A token ends at the end of the text, before a non-alphanumeric byte, or before an upper-case letter.
 // A key ending with a non-alphanumeric byte ends a token anywhere.
 // No key starts right after `lym `, so a verb such as `lym loom run` keeps its name.
-// The output is never re-scanned, so a replacement is never matched again.
+// A replacement is never matched again.
 func substitute(text string, keys map[string]string) string {
 	var out strings.Builder
 	for i := 0; i < len(text); {
@@ -195,14 +195,17 @@ func capitalise(s string) string {
 	return strings.ToUpper(s[:1]) + s[1:]
 }
 
+// isAlphanumeric reports whether b is an ASCII letter or digit.
 func isAlphanumeric(b byte) bool {
 	return isUpper(b) || isLower(b) || (b >= '0' && b <= '9')
 }
 
+// isUpper reports whether b is an ASCII upper-case letter.
 func isUpper(b byte) bool {
 	return b >= 'A' && b <= 'Z'
 }
 
+// isLower reports whether b is an ASCII lower-case letter.
 func isLower(b byte) bool {
 	return b >= 'a' && b <= 'z'
 }

@@ -43,7 +43,7 @@ type rootPressure struct {
 	shortMB int64
 }
 
-// rootGauge is the RAM root as the scheduler weighs it before a grant.
+// rootGauge is the RAM root as weighed before a grant.
 type rootGauge interface {
 	// pressure returns how the root weighs on a grant beside active runs that hold slots.
 	// An error says the farm has no usable RAM root.
@@ -60,10 +60,10 @@ type rootGauge interface {
 }
 
 // scheduler hands out the farm's slots to the runs of every caller, a higher priority first and then by arrival.
-// Before a grant it weighs the RAM root.
-// Caches past their low mark start a live trim beside the runs, at most one per change of the runs that hold slots.
-// Caches over their bound, or free space under its floor, hold every new grant.
-// The floor is higher for each run that holds slots, so each grant is weighed by a reading taken after the last.
+// The RAM root's caches past their low mark start a live trim beside the runs,
+// at most one per change of the runs that hold slots.
+// Caches over their bound, or the root's free space under its floor, hold every new grant.
+// The floor is higher for each run that holds slots, so no two grants are weighed by the same reading of the root.
 // A live trim, or a run that ends, lifts the hold when it brings the root back within its limits.
 // Otherwise the hold lasts until no run holds slots;
 // a trim then runs, and only free space still under its floor refuses the request, as busy.
@@ -118,7 +118,7 @@ func newScheduler(slots int, root rootGauge, now func() time.Time) *scheduler {
 }
 
 // request queues caller's request and grants it once it is first in the queue and enough slots are free.
-// Its slot count is clipped to the pool, as leaseSlots words it.
+// A slot count of 0, or above the pool, asks for the whole pool, and every request asks for at least one slot.
 // answer is called once, with the grant or the refusal, unless the request is cancelled while it waits.
 // It is called outside the scheduler's lock, on the goroutine whose call decided it, so it must not block.
 // A trim the request waits for may run on the calling goroutine.
@@ -228,7 +228,7 @@ func (s *scheduler) runLiveTrim(since time.Time, shortMB int64) {
 	s.grant()
 }
 
-// grantPass is what one pass of grantHeads leaves its caller to do.
+// grantPass is what one granting pass leaves its caller to do.
 type grantPass struct {
 	// trim says the caller is to run a trim, which the pass has marked as running.
 	trim bool
@@ -241,7 +241,7 @@ type grantPass struct {
 	again bool
 }
 
-// measurement is the RAM root's pressure as measure read it.
+// measurement is one reading of the RAM root's pressure.
 type measurement struct {
 	pressure rootPressure
 	err      error
@@ -290,7 +290,7 @@ func (s *scheduler) nextLocked() int {
 	return 0
 }
 
-// grantHeads answers the requests that grant answers in one pass, and signals the watchers.
+// grantHeads answers the requests at the head of the queue whose slots are free, and signals the watchers.
 // A request whose slots are not free holds back every request behind it.
 // measured is the root's pressure, read before the pass.
 // It answers no request once the runs that hold slots are no longer those the reading was taken beside.

@@ -2,10 +2,8 @@
 // It puts each sentence on its own line, and it breaks again at an internal independent-clause boundary.
 // It reflows file-level header comments, package doc comments, and comments before an exported declaration.
 //
-// It is a pure mechanical transform.
 // It only re-breaks existing comment text onto different lines; it never adds, drops, or reorders a word.
-// It finds comments with go/parser and go/ast, not with a regex over raw text;
-// so a "//" inside a string literal is never taken for a comment.
+// A "//" inside a string literal is never taken for a comment.
 //
 // It lays lines out by the rules `lym loom lint-comments` checks, so it adds no wrapped-break finding there.
 // Each break it makes is one those rules accept, or one the comment already had between the same two words.
@@ -34,6 +32,7 @@ import (
 	"github.com/Knatte18/loomyard/internal/commentlint"
 )
 
+// main reflows the Go files the command line names, or with -check prints what would change.
 func main() {
 	check := flag.Bool("check", false, "print before/after blocks instead of writing files (dry run)")
 	flag.Parse()
@@ -92,6 +91,8 @@ func main() {
 	}
 }
 
+// collectGoFiles returns the files in args and the .go files under the directories in args, sorted.
+// It leaves out .git directories.
 func collectGoFiles(args []string) ([]string, error) {
 	var files []string
 	for _, arg := range args {

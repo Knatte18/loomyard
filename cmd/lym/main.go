@@ -1,9 +1,8 @@
 // main.go holds the lym process entry point and its dispatch of the farm server's modes.
-// It also holds the run function the entry point and the tests share, and the cobra root builder.
+// It also holds the run function and the cobra root builder.
 
-// Package main is the cobra root for the lym CLI.
-// It assembles each module's Command() into a single root and mounts the shortcuts of internal/shortcutcli on it.
-// It installs --json help and delegates execution to cobra via clihelp.RunRoot.
+// Package main is the root command of the lym CLI.
+// It offers every module's commands and the CLI's shortcuts under that single root, with --json help.
 // A first argument `farm` runs the gate farm server's modes in place of that root, so none of the root's wiring runs.
 // So does a bare first argument `serve` or `--probe`.
 // A farm server of the separate lymfarm program runs an update in those forms.
@@ -80,11 +79,12 @@ import (
 	"github.com/Knatte18/lymnet/farmserve"
 )
 
+// main runs the farm server mode or the lym command that the process arguments name, and exits with its exit code.
 func main() {
-	// The network module's process starts, those of the farm modes included, are logged in lym's trace.
+	// Set ahead of the farm modes, so that lym's trace holds their process starts too.
 	spawn.SetLog(logger.Info)
 	spawn.SetQuietLog(logger.Debug)
-	// The module's other log lines go to lym's logger, handed in ahead of the farm modes so that no farm line is lost.
+	// Set ahead of the farm modes, so that no farm line is lost from lym's logger.
 	netlog.Set(netlog.Sink{Debug: logger.Debug, Info: logger.Info, Warn: logger.Warn, SetOutput: logger.SetOutput})
 	// The farm modes run on a farm machine with no hub, and the run mode runs as the init of a PID namespace.
 	// So none of the root's hooks, flags, log setup or exit steps run for them.
@@ -92,7 +92,7 @@ func main() {
 		runFarm(args)
 	}
 	gitexec.SetKillReporter(logGitKill)
-	// Callers of the production binary expect stdout and stderr split.
+	// The production binary's contract is stdout and stderr split.
 	code := run(os.Args[1:], os.Stdout, os.Stderr)
 	// The process run directory exists only if this process created one;
 	// a removal error is left to the next start's sweep.
@@ -102,7 +102,7 @@ func main() {
 
 // logGitKill logs the outcome of killing a remote git command that timed out or whose call was cancelled.
 // A non-nil groupErr means git was killed alone,
-// so a descendant such as git-remote-https may outlive it.
+// so a descendant of git, such as its remote helper, may outlive it.
 func logGitKill(args []string, pid int, groupErr error) {
 	if groupErr != nil {
 		logger.Warn("gitexec: killed only git at its deadline or its call's cancel; a descendant may outlive it", "args", args, "pid", pid, "cause", groupErr)
@@ -113,7 +113,7 @@ func logGitKill(args []string, pid int, groupErr error) {
 
 // run executes args against a fresh root, writing to stdout and stderr, and returns the exit code.
 // A JSON error envelope goes to stdout.
-// A test passes one buffer as both writers to capture all output.
+// One writer may serve as both stdout and stderr, and then holds all output.
 func run(args []string, stdout, stderr io.Writer) int {
 	root := newRoot()
 	root.SetOut(stdout)
@@ -125,8 +125,8 @@ func run(args []string, stdout, stderr io.Writer) int {
 }
 
 // pauseSlugOverride returns a pointer to the pause slug the executing command was told by its hidden flag, empty included.
-// It returns nil when the command has no such flag or the flag was not set,
-// so the gate takes its slug from the working directory.
+// It returns nil, which stands for the working directory's slug,
+// when the command has no such flag or the flag was not set.
 func pauseSlugOverride(cmd *cobra.Command) *string {
 	flag := cmd.Flags().Lookup(fabriclayout.PauseSlugFlag)
 	if flag == nil || !flag.Changed {
@@ -136,9 +136,9 @@ func pauseSlugOverride(cmd *cobra.Command) *string {
 	return &slug
 }
 
-// detachedChild reads the flags a detached push, board-sync or board-pusher child was spawned with.
+// detachedChild returns what the spawn flags of a detached push, board-sync or board-pusher child say about it.
 // An undeclared or unset flag reads false.
-// The board pusher defers under a pause and is held under the hub scope, as a deferrable board sync is.
+// The board pusher counts as deferrable and of hub scope, as a deferrable board sync does.
 func detachedChild(cmd *cobra.Command) tendercli.DetachedChild {
 	changed := func(name string) bool {
 		flag := cmd.Flags().Lookup(name)
@@ -163,8 +163,6 @@ func installPauseGate(cmd *cobra.Command) {
 // The calling agent blocks on the verb, so a wait past the cap is refused and the work stays owed.
 // A process with no strand installs none, and neither does an internal command or a detached child.
 // A daemon and a detached pusher are such commands, and they wait at most the longest host wait in all.
-// The cap is resolved once, and only when a wait stands.
-// A worktree that does not resolve leaves the config layers out, so the cap is the resolver's fallback.
 func installHostWaitLimit(cmd *cobra.Command) {
 	strand := os.Getenv(agentname.StrandNameEnv)
 	if strand == "" || cmd.Annotations[clihelp.AudienceAnnotation] == clihelp.AudienceInternal || detachedChild(cmd) != (tendercli.DetachedChild{}) {
@@ -259,14 +257,13 @@ Shortcuts, declared in internal/shortcutcli's embedded file, are listed under th
 				orchcli.InstallRunMailDropper()
 				// The dobby runs its pushers inside its own process, through loom's host, which beam's command does not import.
 				beamcli.InstallPusherHost(loomcli.HostPushersInProcess)
-				// A records replay merges the board by entry through boardengine's Bolt replayer, in the detached push child and in a pull-first Bolt write.
+				// A records replay merges the board by entry through boardengine's Bolt replayer.
 				fabricengine.RegisterBoltReplayer(boardengine.FabricReplay{})
 				// Every event append commits the hub's event record,
 				// so its replayer is registered wherever the board's is, before any line is written.
 				fabricengine.RegisterBoltReplayer(hubevents.Replayer{})
 				// Every board render shows each beam's and the root's autonomy and pull-request setting as the runs read them.
 				boardengine.InstallBeamModeReader(hubgeom.BeamModes)
-				// Heddle's renders and session passages share one renderer.
 				heddleRenderer := heddleengine.Renderer{}
 				// A worktree that fabric makes or moves reaches heddle through the worktree seam, to render its files.
 				fabricengine.InstallWorktreeSeam(heddleengine.Seam{Renderer: heddleRenderer})
@@ -282,7 +279,7 @@ Shortcuts, declared in internal/shortcutcli's embedded file, are listed under th
 				// Every Claude session launched in a hub appends the passages heddle stores for its engine and role, an orch session's orch-prompt ones included.
 				shuttleengine.InstallPassageReader(heddlePassageReader(heddleRenderer))
 			}
-			// Seeding must never block a command from running, regardless of its outcome.
+			// Seeding must never block a command from running.
 			seedStencils(cmd)
 			clihelp.UseReadableOutput(cmd, clihelp.WriterIsTerminal)
 			if !testing.Testing() {

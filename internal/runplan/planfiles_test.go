@@ -132,8 +132,8 @@ func TestFingerprint(t *testing.T) {
 			},
 		},
 		{
-			// DetectDrift's exact-tier repair creates planparser.AmendmentsFileName inside the plan directory.
-			// Counting it would make the run's own repair invalidate the plan it had just repaired.
+			// The run's own exact-tier repair creates planparser.AmendmentsFileName inside the plan directory.
+			// Counting it would make that repair invalidate the plan it had just repaired.
 			name: "ignores the amendment log",
 			mutate: func(t *testing.T, dir string) {
 				fingerprintWriteFiles(t, dir, map[string]string{
@@ -142,7 +142,7 @@ func TestFingerprint(t *testing.T) {
 			},
 		},
 		{
-			// The twill writer records its lens review beside the plan, a record about the plan rather than plan content.
+			// The lens review is written beside the plan, a record about the plan rather than plan content.
 			name: "ignores the lens review",
 			mutate: func(t *testing.T, dir string) {
 				fingerprintWriteFiles(t, dir, map[string]string{planparser.LensReviewFileName: "# Lens review\n"})
@@ -205,10 +205,6 @@ func TestFingerprint(t *testing.T) {
 	}
 }
 
-// TestRestamp proves both re-baselines record the plan directory's current fingerprint.
-// Each stores one baseline copy per recorded hash, so a sanctioned plan rewrite never trips the staleness guard.
-// RestampFingerprint also adopts a rewrite of a begun card into its recorded hash, and RestampBaseline never does.
-//
 //testtiming:keep pins both re-baselines' fingerprint and stored copies and that only RestampFingerprint moves a begun card's hash; the covering regression test observes one begin
 func TestRestamp(t *testing.T) {
 	tiergate.Require(t, 0)
@@ -238,7 +234,7 @@ func TestRestamp(t *testing.T) {
 			}
 			st.Batches = map[int]*BatchState{1: {CardHashes: hashes}}
 
-			// Stand in for BindHandles' own RewriteRefs pass.
+			// Stand in for a sanctioned plan rewrite.
 			fingerprintWriteFiles(t, planDir, map[string]string{"01-a.md": "card a, rewritten\n"})
 			runDir := t.TempDir()
 			if err := tc.restamp(st, planDir, runDir); err != nil {

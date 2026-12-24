@@ -82,9 +82,6 @@ func FarmForCommand(covered []string, machine string) string {
 // It changes nothing stored.
 // A record that has not joined loses every peer.
 // A found machine takes an unproven entry, unless an entry holds its key, which then stands for it.
-// A found machine that a block holds, whose name an entry holds under another key,
-// or that would be the 65th peer is refused.
-// A name in request that then stands for no peer is refused.
 func (r Record) Joining(request JoinRequest) (Record, []string, error) {
 	next := r
 	next.Peers = slices.Clone(r.Peers)

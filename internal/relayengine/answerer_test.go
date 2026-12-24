@@ -29,7 +29,7 @@ const (
 	raddleStrand = "ly:p:raddle"
 )
 
-// shuttleFake implements dobbyengine.AgentShuttle: it records each spec it starts and each strand it stops.
+// shuttleFake is a fake agent shuttle: it records each spec it starts and each strand it stops.
 type shuttleFake struct {
 	started []shuttleengine.Spec
 	stopped []string
@@ -37,11 +37,13 @@ type shuttleFake struct {
 
 func (s *shuttleFake) EngineName(shuttleengine.ModelChoice) (string, error) { return "claude", nil }
 
+// Start records spec and returns a GUID numbered by the specs recorded so far.
 func (s *shuttleFake) Start(spec shuttleengine.Spec) (string, error) {
 	s.started = append(s.started, spec)
 	return fmt.Sprintf("guid-%d", len(s.started)), nil
 }
 
+// StopStrand records guid as stopped.
 func (s *shuttleFake) StopStrand(guid string) error {
 	s.stopped = append(s.stopped, guid)
 	return nil
@@ -76,7 +78,7 @@ func writeVerdict(t *testing.T, shuttle *shuttleFake, document string) {
 	}
 }
 
-// forwardFileOf reads the forward file the line forward names.
+// forwardFileOf reads the forward file the line forward names after prefix, and returns its content.
 func forwardFileOf(t *testing.T, forward creelengine.Message, prefix string) string {
 	t.Helper()
 	path := strings.TrimPrefix(forward.Body, prefix)

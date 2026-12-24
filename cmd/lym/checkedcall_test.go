@@ -1,5 +1,5 @@
 // checkedcall_test.go enforces the gitexec Checked-Call Invariant for non-test source under internal/ and cmd/.
-// A raw gitexec.RunGit or r.run( call there must carry an adjacent //gitexec:raw marker; test files are exempt.
+// A raw gitexec.RunGit or r.run( call there must carry an adjacent //gitexec:raw marker.
 // See `PATTERN-gitrepo-client-boundary`.
 
 package main
@@ -45,8 +45,7 @@ var checkedCallPinnedRawSites = map[string]int{
 
 // checkedCallScanRoots are the module-relative directories this guard walks.
 // cmd/ is walked too, though it is meant to carry no pinned raw sites.
-// A command package that calls gitexec.RunGit or a bespoke r.run( helper bypasses the checked entry point,
-// and this guard catches that only in a directory it visits.
+// A command package that calls gitexec.RunGit or a bespoke r.run( helper bypasses the checked entry point.
 var checkedCallScanRoots = scankit.SourceRoots()
 
 // checkedCallMinScannedFiles is the minimum file count this guard's walk of the scan roots must reach.
@@ -54,13 +53,6 @@ var checkedCallScanRoots = scankit.SourceRoots()
 // so a misconfigured walk fails loudly rather than passing on a near-empty scan.
 const checkedCallMinScannedFiles = 200
 
-// TestCheckedCallInvariant_RawSitesMarkedAndPinned walks every non-test .go file under the scan roots.
-// It asserts two things.
-// Every line containing a checkedCallRawTokens substring carries an adjacent //gitexec:raw marker:
-// on the same line or the line immediately above.
-// The per-package raw-site count matches checkedCallPinnedRawSites exactly,
-// and a package not listed there counts as pinned zero.
-//
 //lym:guard
 //lym:only darn-guards finalize
 func TestCheckedCallInvariant_RawSitesMarkedAndPinned(t *testing.T) {
@@ -75,7 +67,6 @@ func TestCheckedCallInvariant_RawSitesMarkedAndPinned(t *testing.T) {
 
 		for i, line := range lines {
 			// A comment-only line that names a token in prose is not a call site and needs no marker.
-			// Only a line containing source code is a raw site.
 			if strings.HasPrefix(strings.TrimSpace(line), "//") {
 				continue
 			}
@@ -139,7 +130,7 @@ func checkedCallCountDiff(want, got map[string]int) string {
 
 	var lines []string
 	for _, pkg := range names {
-		expected := want[pkg] // zero value when pkg has no map entry: an unlisted package is pinned zero.
+		expected := want[pkg]
 		actual := got[pkg]
 		if expected == actual {
 			continue
@@ -155,10 +146,6 @@ func checkedCallCountDiff(want, got map[string]int) string {
 	return strings.Join(lines, "\n")
 }
 
-// TestCheckedCallInvariant_TokenSpellingsDoNotCollide pins that "r.run(" does not match a runChecked( call,
-// and that "gitexec.RunGit" does not match a gitexec.Run( call.
-// A match in either case would make the raw-site guard demand a //gitexec:raw marker at every migrated call site.
-//
 //testtiming:keep proves the TestCheckedCallInvariant_RawSitesMarkedAndPinned guard's token spellings stay distinct from the three token guards it is contrasted with
 func TestCheckedCallInvariant_TokenSpellingsDoNotCollide(t *testing.T) {
 	tiergate.Require(t, 0)

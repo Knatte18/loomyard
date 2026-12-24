@@ -1,4 +1,4 @@
-// processes.go reads the processes registered to runs and the lym processes no record owns, for the status report.
+// processes.go reads the processes registered to runs and the lym processes no record owns.
 
 package tenderengine
 
@@ -31,7 +31,8 @@ type OwnedProcess struct {
 	// Role is what the process does for its owner.
 	Role string `json:"role"`
 	PID  int    `json:"pid"`
-	// StartTime is the process's start time as the record holds it, which a reap matches before it signals the pid.
+	// StartTime is the process's start time as the record holds it,
+	// which tells the process apart from a later one that reuses its pid.
 	StartTime string `json:"start_time"`
 	// AgeSeconds is the time from the record's registration to the reading.
 	AgeSeconds int64 `json:"age_seconds"`

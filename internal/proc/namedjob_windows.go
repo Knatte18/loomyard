@@ -1,5 +1,5 @@
 // namedjob_windows.go holds the Windows job objects:
-// the unnamed per-child job and the named job a loop holds so a later process can end its tree.
+// the unnamed per-child job, and the named job a process holds so a later process can end its tree.
 
 package proc
 

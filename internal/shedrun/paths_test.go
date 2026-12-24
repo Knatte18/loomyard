@@ -16,9 +16,8 @@ import (
 // worktreeName is the worktree name of every syntheticLocation, the run-id "self" resolves to.
 const worktreeName = "worktree"
 
-// syntheticLocation returns a *lymcwd.Location anchored at a t.TempDir()-rooted worktree, with no
-// git or filesystem I/O of its own -- every constructor under test is a plain filepath.Join, so this
-// only needs to carry an AnchorPath() that resolves predictably.
+// syntheticLocation returns a *lymcwd.Location anchored at a t.TempDir()-rooted worktree,
+// with no git or filesystem I/O of its own.
 func syntheticLocation(t *testing.T) *lymcwd.Location {
 	t.Helper()
 	hub := t.TempDir()
@@ -30,7 +29,6 @@ func syntheticLocation(t *testing.T) *lymcwd.Location {
 	}
 }
 
-// TestPathConstructors pins every path constructor's layout under the anchor: durable files under _lym/shed/<run>, ephemeral ones under .lym/shed/<run>.
 func TestPathConstructors(t *testing.T) {
 	tiergate.Require(t, 0)
 	t.Parallel()
@@ -166,7 +164,6 @@ func TestPathConstructors(t *testing.T) {
 	}
 }
 
-// TestBattenWatchedContent pins the batten-watched marker's format: a pid alone is one line, a pid with a scratch directory and a row round-trips, and a first line that is no positive pid fails to parse.
 func TestBattenWatchedContent(t *testing.T) {
 	tiergate.Require(t, 0)
 	t.Parallel()
@@ -307,7 +304,6 @@ func TestDriveReportsRel(t *testing.T) {
 	}
 }
 
-// TestHoldsFile pins that only a directory with a file beneath it holds one: an absent path, a plain file, an empty directory and a directory of empty directories hold none.
 func TestHoldsFile(t *testing.T) {
 	tiergate.Require(t, 0)
 	t.Parallel()
@@ -354,8 +350,6 @@ func TestHoldsFile(t *testing.T) {
 	}
 }
 
-// TestRunIDs pins that RunIDs lists the run directories under the anchor in name order, skipping plain files.
-// It also pins that RunIDs lists none when the shed directory is absent.
 func TestRunIDs(t *testing.T) {
 	tiergate.Require(t, 0)
 	t.Parallel()
@@ -394,7 +388,8 @@ func TestRunIDs(t *testing.T) {
 	}
 }
 
-// TestLocksAreDistinct pins that a run's RunLock and StatusLock never share a file, which shedengine.Shed's own validation rejects outright (a shared file would hang on the first persist rather than fail), and that PrimeRunLock and LandLock are distinct hub-scoped locks from each other and from any single run-id's locks.
+// A run's RunLock and StatusLock must never share a file:
+// a shared file would hang on the first persist rather than fail.
 //
 //testtiming:keep pins that RunLock, StatusLock, PrimeRunLock and LandLock never share a file, which its covering tests do not
 func TestLocksAreDistinct(t *testing.T) {

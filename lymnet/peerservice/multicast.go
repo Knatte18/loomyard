@@ -22,7 +22,8 @@ var errNoLocalNetwork = errors.New("no interface of this machine that is up and 
 
 // Multicast is the LocalNetwork of the interfaces of this machine that have a private IPv4 address.
 // The tailnet's interface has none.
-// The zero Multicast is ready for use, and it must not be copied.
+// The zero Multicast is ready for use,
+// and it must not be copied.
 type Multicast struct {
 	mu        sync.Mutex
 	listeners map[localInterface]*net.UDPConn
@@ -73,7 +74,6 @@ func multicastGroup() *net.UDPAddr {
 }
 
 // Listen implements LocalNetwork.
-// It fails when it can listen on no interface.
 func (m *Multicast) Listen(take func(from netip.Addr, packet []byte)) error {
 	wanted, wantedErr := localInterfaces()
 	m.mu.Lock()
@@ -106,7 +106,8 @@ func (m *Multicast) Listen(take func(from netip.Addr, packet []byte)) error {
 	return nil
 }
 
-// listenOn listens for announcements on held; the caller holds mu.
+// listenOn listens for announcements on held;
+// the caller holds mu.
 func (m *Multicast) listenOn(held localInterface, take func(from netip.Addr, packet []byte)) error {
 	on, err := net.InterfaceByName(held.name)
 	if err != nil {
@@ -145,7 +146,6 @@ func (m *Multicast) read(held localInterface, conn *net.UDPConn, take func(from 
 }
 
 // Announce implements LocalNetwork.
-// It fails when it can send on no interface.
 func (m *Multicast) Announce(packet []byte) error {
 	local, err := localInterfaces()
 	if err != nil {

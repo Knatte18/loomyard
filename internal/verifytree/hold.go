@@ -1,4 +1,4 @@
-// hold.go declares PauseHold, the hold a verify site passes to Verify, and NewPauseHold, its builder.
+// hold.go declares PauseHold, the pause hold of a verify, and NewPauseHold, its builder.
 
 package verifytree
 
@@ -11,16 +11,17 @@ import (
 	"github.com/Knatte18/loomyard/internal/pauserecord"
 )
 
-// holdPollInterval is how often a built hold polls the record while a command runs, and the delay between the record reads of its wait.
+// holdPollInterval is how often a built hold polls the record while a command runs,
+// and the delay between the record reads of its wait.
 const holdPollInterval = time.Second
 
-// PauseHold is the pause hold a verify site tells Verify: when a covering pause stops the command and when the pause has lifted.
+// PauseHold is the pause hold of a verify: when a covering pause stops the command and when the pause has lifted.
 type PauseHold struct {
 	// PastGrace reports whether a live entry covering the scope has passed its grace end.
 	PastGrace func() bool
 	// Wait blocks until no live entry covers the scope, calls held when it first waits, and returns ctx's error if ctx ends.
 	Wait func(ctx context.Context, held func()) error
-	// Poll is the interval Verify polls PastGrace at while its command runs.
+	// Poll is the interval to poll PastGrace at while the command runs.
 	Poll time.Duration
 	// Sleep waits d or until ctx ends, between the record reads of Wait.
 	Sleep func(ctx context.Context, d time.Duration) error
@@ -30,7 +31,6 @@ type PauseHold struct {
 // While slugEntryExempt reports true only a hub entry counts, which serves a run holding its parent lock.
 // A nil slugEntryExempt never exempts.
 // A geometry with no record reads uncovered, and an unreadable record never stops a verify.
-// A test shortens the returned hold's Poll and Sleep.
 func NewPauseHold(geom pauserecord.Geometry, slugEntryExempt func() bool) *PauseHold {
 	hold := &PauseHold{Poll: holdPollInterval, Sleep: sleepOnTimer}
 	var (
@@ -75,7 +75,7 @@ func NewPauseHold(geom pauserecord.Geometry, slugEntryExempt func() bool) *Pause
 	return hold
 }
 
-// sleepOnTimer waits d on a timer, or until ctx ends.
+// sleepOnTimer waits d or until ctx ends.
 func sleepOnTimer(ctx context.Context, d time.Duration) error {
 	timer := time.NewTimer(d)
 	defer timer.Stop()

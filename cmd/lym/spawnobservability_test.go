@@ -34,17 +34,15 @@ const spawnObservabilityLoggerImportPath = "github.com/Knatte18/loomyard/interna
 var spawnObservabilityScanRoots = scankit.SourceRoots()
 
 // spawnObservabilityAllowedSpawners is the Live-Substrate Spawn Observability allowlist.
-// It holds the module-relative, slash-separated paths of files allowed to make a real, unlogged spawn:
-// exec.Command or exec.CommandContext calls. Each entry carries a written reason.
+// It holds the module-relative, slash-separated paths of files allowed to make a real, unlogged spawn,
+// each with a written reason.
 //
-// Structurally barred entries are exemptions inside the rule.
-// Each is a real spawn site that the invariant would otherwise require to be logged,
-// but it is structurally barred from logging.
-// Not-governed entries are outside the rule.
-// The walk reaches them because they live under a scan root, but this invariant never governed them.
-// Each is test tooling, not a code path reachable from a lym command,
-// or a builder that returns an unstarted command whose callers start it and log the spawn.
-// tools/ sites need no entry at all: the walk never visits tools/.
+// A structurally barred entry is an exemption inside the rule:
+// a real spawn site the invariant would otherwise require to be logged, in a file that cannot log.
+// A not-governed entry is outside the rule, though it lives under a scan root:
+// test tooling, not a code path reachable from a lym command,
+// or a builder that returns an unstarted command for its caller to start and log.
+// A file under tools/ needs no entry.
 var spawnObservabilityAllowedSpawners = []scankit.Entry{
 	{
 		Key: "internal/gitkit/gitkit.go",
@@ -110,13 +108,9 @@ var spawnObservabilityAllowedSpawners = []scankit.Entry{
 }
 
 // spawnObservabilityMinScannedFiles is the minimum number of files the walk over the scan roots must scan.
-// A misconfigured walk fails loudly rather than silently passing on a near-empty scan.
+// It makes a misconfigured walk with a near-empty scan fail.
 const spawnObservabilityMinScannedFiles = 200
 
-// TestSpawnObservability_ProductionSpawnsAreLogged walks every non-test .go file under the scan roots.
-// It fails on each file with a real exec.Command or exec.CommandContext call that does not import internal/logger.
-// A file listed in spawnObservabilityAllowedSpawners is exempt.
-//
 //lym:guard
 //lym:only darn-guards finalize
 func TestSpawnObservability_ProductionSpawnsAreLogged(t *testing.T) {
@@ -167,12 +161,9 @@ func fileImportsLogger(file *ast.File) bool {
 	return false
 }
 
-// fileHasSpawnCall reports whether file contains a real *ast.CallExpr to exec.Command or exec.CommandContext.
-// The exec package is matched under the file's own import name, so an import alias is respected.
-// It also counts a call to `(*quarry.Repo).DeltaGit`.
-// That method spawns git through internal/gitsrc, so a call to it is a real spawn.
-// The DeltaGit match uses the selector's method name alone, so a doc-comment mention is not a call.
-// It does not check the receiver's static type.
+// fileHasSpawnCall reports whether file calls exec.Command or exec.CommandContext,
+// under the name file imports os/exec by.
+// Any call of the form x.DeltaGit counts too, whatever the type of x, since `(*quarry.Repo).DeltaGit` spawns git.
 func fileHasSpawnCall(file *ast.File) bool {
 	execName, hasExec := execImportName(file)
 
@@ -228,11 +219,6 @@ func execImportName(file *ast.File) (name string, ok bool) {
 	return "", false
 }
 
-// TestSpawnObservability_DetectionHelper exercises fileHasUnloggedSpawn directly against small in-memory Go sources.
-// It runs independently of the live tree.
-// It pins the exact matching behaviour.
-// Most importantly, it pins the doc-comment case, which a substring match would flag as a spawn.
-//
 //testtiming:keep proves the TestSpawnObservability_ProductionSpawnsAreLogged guard's AST matching fires on unlogged spawns and ignores doc-comment mentions
 func TestSpawnObservability_DetectionHelper(t *testing.T) {
 	tiergate.Require(t, 0)

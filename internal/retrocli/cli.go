@@ -1,13 +1,10 @@
 // cli.go builds `lym retro`, which files and releases the darn task that audits landed runs.
 
 // Package retrocli provides `lym retro`.
-// The verb finds the last retro and picks the landed runs the new one covers through `retroengine`.
-// It renders the task body from the retro stencil and files the task on the board.
+// The verb files a task on the board that audits the runs landed since the last retro, or the runs named.
 // It then releases the task, so the hub's dobby starts it as a darn run.
 // It runs from the hub's prime worktree only, in a repository that holds the retro's scripts.
-// The board write carries the caller's strand name, so a run's agent is refused a new task as on `lym board`.
-// The intake agent's strand is bounded to its listing, so it files no task through the verb.
-// The triage agent's strand is bounded to the writes its record opens, so it files none either.
+// As on `lym board`, a run's agent, the intake agent and the triage agent can file no new task through it.
 package retrocli
 
 import (
@@ -88,8 +85,7 @@ Example:
 	return cmd
 }
 
-// parseWindow validates the arguments and flags before anything is read.
-// Each refusal names the flag, the value given and the form accepted.
+// parseWindow validates the arguments and flags and returns the retro window they give.
 func parseWindow(slugs []string, since, until string, maxRuns int, now time.Time) (retroengine.Window, error) {
 	window := retroengine.Window{Slugs: slugs, Now: now, MaxRuns: maxRuns}
 	if len(slugs) > 0 && (since != "" || until != "") {
@@ -119,7 +115,8 @@ func parseWindow(slugs []string, since, until string, maxRuns int, now time.Time
 	return window, nil
 }
 
-// fileRetro plans the retro over window from the prime the context's cwd resolves to, then files and releases its task.
+// fileRetro files and releases the task of the retro over window, from the prime the context's cwd resolves to.
+// It writes the outcome to out and returns the exit code.
 func fileRetro(ctx context.Context, out io.Writer, window retroengine.Window) int {
 	location, err := resolvePrime(ctx)
 	if err != nil {
@@ -168,7 +165,7 @@ func fileRetro(ctx context.Context, out io.Writer, window retroengine.Window) in
 	if _, err := board.UpsertTask(plan.TaskFields(body)); err != nil {
 		return output.Err(out, fmt.Sprintf("retro: file the task %s: %v", plan.Slug, err))
 	}
-	// The board gives a new task the draft status, so the filing releases it with a second write.
+	// A new task starts with the draft status, so releasing it takes a second write.
 	if err := board.SetStatus(plan.Slug, nil); err != nil {
 		return output.Err(out, fmt.Sprintf("retro: the task %s was filed but not released and stands as a draft with no run: release it with `lym board set-status` and a null status: %v", plan.Slug, err))
 	}
@@ -181,7 +178,7 @@ func fileRetro(ctx context.Context, out io.Writer, window retroengine.Window) in
 	})
 }
 
-// resolvePrime resolves the context's cwd to the hub's prime worktree, refusing any other worktree.
+// resolvePrime returns the location of the hub's prime worktree that the context's cwd resolves to.
 func resolvePrime(ctx context.Context) (*lymcwd.Location, error) {
 	cwd, err := lymcwd.CwdFrom(ctx)
 	if err != nil {
@@ -245,10 +242,10 @@ func landedRuns(location *lymcwd.Location, since time.Time) ([]retroengine.Run, 
 	return runs, nil
 }
 
-// openBoard opens the hub's board with the caller's strand name,
-// so the board's guard judges a new task as it does on `lym board`.
-// An intake agent's strand also carries its listing, so the board bounds its writes as it does on `lym board`.
-// A triage agent's strand carries its record too, so the board bounds its writes the same way.
+// openBoard returns the hub's board under the caller's strand name,
+// so a new task is judged as it is on `lym board`.
+// For an intake or a triage agent's strand the board also carries that agent's listing,
+// so its writes are bounded as they are on `lym board`.
 func openBoard(location *lymcwd.Location) (*boardengine.Board, error) {
 	cfg, err := boardengine.LoadConfig(fabricengine.ConfigDirs(location), "board")
 	if err != nil {

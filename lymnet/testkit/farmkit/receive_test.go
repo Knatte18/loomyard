@@ -24,8 +24,10 @@ type recordingTB struct {
 	failure string
 }
 
+// Helper implements testing.TB.
 func (r *recordingTB) Helper() {}
 
+// Fatalf records the message in place of failing the test.
 func (r *recordingTB) Fatalf(format string, args ...any) {
 	r.failure = fmt.Sprintf(format, args...)
 	runtime.Goexit()

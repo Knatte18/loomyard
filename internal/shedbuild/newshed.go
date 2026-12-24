@@ -21,7 +21,7 @@ type ShedPaths struct {
 	// LockPath is the run lock.
 	// It is held non-blocking for the whole of one Run.
 	LockPath string
-	// StatusLockPath is the lock internal/state itself takes;
+	// StatusLockPath is the status file's lock;
 	// it must name a file other than the run lock.
 	StatusLockPath string
 	// MaxBounces is the default a producer inherits when its own MaxBounces is 0.
@@ -29,7 +29,6 @@ type ShedPaths struct {
 	// the budget it seeds is per-producer and episode-scoped, not run-wide.
 	MaxBounces int
 	// CommitStatus is copied verbatim onto the built shed.
-	// It is not wrapped here.
 	CommitStatus func(producer, state string) error
 	// RunID is copied onto the built shed.
 	// It is not checked here.

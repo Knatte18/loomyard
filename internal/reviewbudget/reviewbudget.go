@@ -75,7 +75,6 @@ func Resolve(perch string, runSoft, runHard int, ownSoft *int, ownHard int) Caps
 // RunAmend is the amendment allowance, 0 meaning no review round for an amendment.
 // RunWideSpec is the spec of the module that holds RunSoftKey, RunHardKey and RunAmendKey;
 // its zero value means the spec the check runs against holds them.
-// A refusal names the module that owns the key it reports and routes the way forward through that module.
 type Values struct {
 	RunSoft     int
 	RunHard     int
@@ -213,6 +212,7 @@ func CheckResolved(dirs configengine.Dirs, spec configengine.Spec, values Values
 // A nil value passes only for a perch's own soft key, where null takes the run-wide budget.
 // Every refusal names the key in full as one of module, and is marked configengine.ErrInvalid.
 func CheckLocal(module string, set map[string]any, perches []string) error {
+	// bound is one budget key, the least value it takes and whether it may be null.
 	type bound struct {
 		key     string
 		min     int

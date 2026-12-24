@@ -1,5 +1,5 @@
 // entry_integration_linux_test.go runs an installed farm server as the forced command of the farm user's login.
-// It checks the words the entry serves.
+// It checks the words the entry serves, and the login key's line that the keys mode prints.
 
 package farmserve
 
@@ -47,9 +47,9 @@ func flagValue(t *testing.T, flags []string, name string) string {
 
 // runEntryInNamespaces runs binary as the entry for command, in namespaces a farm server it starts can mount in.
 // It returns what the entry printed and its exit code.
-// The entry's stdout goes to a file, since the helper that gives it namespaces drops it.
 func runEntryInNamespaces(t *testing.T, binary, command string, flags []string) (stdout, stderr string, code int) {
 	t.Helper()
+	// The entry's stdout goes to a file, since starting it in namespaces drops its stdout.
 	out := filepath.Join(t.TempDir(), "stdout")
 	var errors bytes.Buffer
 	argv := append([]string{

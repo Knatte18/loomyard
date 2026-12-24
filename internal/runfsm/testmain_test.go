@@ -1,4 +1,4 @@
-// testmain_test.go runs the package's tests under testmain.Main, so their temp files live in the process run directory.
+// testmain_test.go sets up the package's test run, so its tests' temp files live in the process run directory.
 
 package runfsm_test
 

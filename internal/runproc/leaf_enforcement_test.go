@@ -1,6 +1,5 @@
 // leaf_enforcement_test.go enforces the Runproc Leaf Invariant.
-// Production code in internal/runproc imports only the standard library and these internal packages:
-// internal/proc, internal/state, internal/logger and internal/lymcwd.
+// Production code in internal/runproc imports only the standard library and an allowlist of internal packages.
 
 package runproc
 

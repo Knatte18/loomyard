@@ -1,13 +1,6 @@
 // stencilseed_integration_test.go pins the root pre-run's stencil-seed path against real hubs.
-// stencilSeedTarget's hub-presence gate is pinned against two regressions:
-// a plain repository with no hub-level sibling must not be a seed target,
-// and the gate must not narrow to whether fabric is wired for the worktree;
-// that would stop seeding real-hub cases that must seed.
-// seedStencilsAt is driven directly, since seedStencils is a no-op under testing.Testing().
-// Its first call seeds and commits both subtrees and starts the board's pusher.
-// A second call writes nothing and starts none.
-// A command driven through the root leaves the hub unseeded under go test.
-// Its envelope never gains a mutations or partial key.
+// The seed-target gate must not narrow to whether fabric is wired for the worktree, or real hubs that must seed would not.
+// The seeding scenario bypasses the pre-run's entry point, which is a no-op under testing.Testing().
 
 package main
 
@@ -34,8 +27,8 @@ import (
 	"github.com/Knatte18/loomyard/internal/testkit/tiergate"
 )
 
-// TestStencilSeedTarget_PlainRepoHasNoHub covers a plain git repository with no hub-level sibling beside it.
-// stencilSeedTarget must not treat that repository as a seed target or create a hub-level Bolt checkout beside it.
+// TestStencilSeedTarget_PlainRepoHasNoHub requires that a plain git repository with no hub-level sibling beside it
+// is no seed target, and that no hub-level Bolt checkout is created beside it.
 func TestStencilSeedTarget_PlainRepoHasNoHub(t *testing.T) {
 	tiergate.Require(t, 1)
 	t.Parallel()
@@ -49,16 +42,15 @@ func TestStencilSeedTarget_PlainRepoHasNoHub(t *testing.T) {
 		t.Errorf("stencilSeedTarget(plain repo) ok = true, hub = %q, worktree = %q; want ok = false", hub, worktree)
 	}
 
-	// The absent path is pinned via fabriclayout.BoardDir applied to the repository's parent directory.
-	// It is not a joined Bolt directory literal, per the geometry-literal enforcement walk.
+	// Build the absent path with fabriclayout.BoardDir, never as a joined Bolt directory literal,
+	// per the geometry-literal enforcement walk.
 	wantAbsent := fabriclayout.BoardDir(filepath.Dir(repoDir))
 	if _, err := os.Stat(wantAbsent); !os.IsNotExist(err) {
 		t.Errorf("stat %s after stencilSeedTarget(plain repo) = %v; want it still absent -- a plain repo with no hub-level sibling must never cause a hub-level Bolt checkout to be created", wantAbsent, err)
 	}
 }
 
-// TestStencilSeeding_HubScenario drives seedStencilsAt and stencilSeedTarget against one hubforge hub.
-// The test calls t.Parallel, but its steps run serially, in this order.
+// TestStencilSeeding_HubScenario calls t.Parallel, but its steps run serially, in this order.
 // They share the hub fixture and its mutations.
 // Later steps rely on the seed the first step performs.
 // The last step removes a worktree, so it stays last.
@@ -89,7 +81,7 @@ func TestStencilSeeding_HubScenario(t *testing.T) {
 	seedSubject := func(subtree string) string {
 		return fabriclayout.SeedCommitMessage(subtree, fabricengine.BinaryLabel())
 	}
-	// moveUpstream commits a file on the records bare from a second clone.
+	// moveUpstream commits the file rel on the records bare and returns the commit's SHA.
 	moveUpstream := func(t *testing.T, rel string) string {
 		t.Helper()
 		other := filepath.Join(t.TempDir(), "other")
@@ -188,8 +180,7 @@ func TestStencilSeeding_HubScenario(t *testing.T) {
 			before[path] = content
 		}
 
-		// The seed commits are pushed, then the origin is made unreachable:
-		// a pass with nothing due must succeed without ever fetching.
+		// A pass with nothing due must succeed without fetching, so the origin is made unreachable.
 		gitkit.Git(t, board, "push", "origin", branch)
 		gitkit.Git(t, board, "remote", "set-url", "origin", unreachableOrigin)
 		tip := gitkit.RevParse(t, board, "HEAD")
@@ -385,11 +376,9 @@ func TestStencilSeeding_HubScenario(t *testing.T) {
 	}
 }
 
-// TestSeedStencils_NoOpAndEnvelopeUnderRoot drives one read-only command through the root against a real hub.
-// It asserts that seedStencils stays a no-op under testing.Testing().
-// Without that guard, every untagged cmd/lym test driving a Runnable command would spawn git.
-// It also asserts that the emitted JSON object carries neither a "mutations" nor a "partial" key.
-// That keeps a pre-run seed from widening a command's envelope.
+// TestSeedStencils_NoOpAndEnvelopeUnderRoot requires that seeding stays a no-op under testing.Testing(),
+// or every untagged cmd/lym test driving a Runnable command would spawn git.
+// A pre-run seed must also never widen a command's envelope with a "mutations" or "partial" key.
 // It chdirs, which is process-global state, so it does not run in parallel.
 func TestSeedStencils_NoOpAndEnvelopeUnderRoot(t *testing.T) {
 	tiergate.Require(t, 1)

@@ -1,3 +1,5 @@
+// statuscommit_test.go pins the status commit closure's commit, push and skip behavior, and Message's format.
+
 package statuscommit
 
 import (
@@ -9,9 +11,6 @@ import (
 	"github.com/Knatte18/loomyard/internal/testkit/tiergate"
 )
 
-// TestNew_OrdinaryPath covers the path with no merge in progress.
-// The seam commits with the message its prefix names, then runs afterCommit.
-// It starts the pusher once when the commit landed something and never when it did not.
 func TestNew_OrdinaryPath(t *testing.T) {
 	tiergate.Require(t, 0)
 	t.Parallel()
@@ -123,15 +122,15 @@ func TestNew_CommitErrorPropagates(t *testing.T) {
 	}
 }
 
-// TestNew_CommitFailureExplainedByTheReProbeTakesTheSkip covers a commit failure that the second probe explains.
-// The probe is unlocked, so a merge can go live between the first probe and the commit.
-// Without the re-probe, a MERGE_HEAD landing in that window fails the path-scoped commit.
-// Git refuses it with "cannot do a partial commit during a merge", and the run is killed.
-// A re-probe that reports the merge live takes the skip disposition, and so does one that cannot read the state.
-// Neither takes the halt: an unreadable re-probe is the same untrustworthy-git-state case the skip exists for.
 func TestNew_CommitFailureExplainedByTheReProbeTakesTheSkip(t *testing.T) {
 	tiergate.Require(t, 0)
 	t.Parallel()
+
+	// The probe is unlocked, so a merge can go live between the first probe and the commit.
+	// Without the re-probe, a MERGE_HEAD landing in that window fails the path-scoped commit.
+	// Git refuses it with "cannot do a partial commit during a merge", and the run is killed.
+	// A re-probe that cannot read the state takes the skip like one that reports the merge live:
+	// it is the same untrustworthy-git-state case the skip exists for.
 
 	tests := []struct {
 		name      string
@@ -182,11 +181,11 @@ func TestNew_CommitFailureExplainedByTheReProbeTakesTheSkip(t *testing.T) {
 	}
 }
 
-// TestNew_NilPushPanics pins the wiring guard: a seam with no pusher start would leave every transition unpublished.
 func TestNew_NilPushPanics(t *testing.T) {
 	tiergate.Require(t, 0)
 	t.Parallel()
 
+	// A seam with no pusher start would leave every transition unpublished.
 	defer func() {
 		if recover() == nil {
 			t.Error("New(Deps{}, ...) returned; want a panic for a nil StartPush")

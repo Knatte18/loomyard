@@ -1,8 +1,6 @@
-// summary.go implements the read contract of the producer-agnostic final-summary artifact.
-// FileName and Path name the artifact.
-// Parse reads it from a file and ParseData reads it from content read elsewhere.
-// Both check for non-empty content and a first non-blank line that is a "# <title>" heading with a non-empty title.
-// CommitMessage composes the parsed Summary into a git-conventional subject/body commit message.
+// summary.go implements the read contract of the producer-agnostic final-summary artifact:
+// its filename and path, parsing it from a file or from content read elsewhere,
+// and composing commit messages from it.
 
 package summaryparser
 
@@ -22,7 +20,7 @@ func Path(dir string) string {
 	return filepath.Join(dir, FileName)
 }
 
-// Sentinels for Parse's three validation failures, wrapped with %w so callers classify structurally.
+// Sentinels for the validation failures of summary content, to be matched with errors.Is.
 var (
 	errEmptyFile  = errors.New("summary file is empty")
 	errNoHeading  = errors.New("first non-blank line is not a heading")
@@ -37,7 +35,6 @@ type Summary struct {
 }
 
 // Parse reads the final-summary artifact at path and validates its content.
-// A file that cannot be read is an error too.
 func Parse(path string) (*Summary, error) {
 	data, err := os.ReadFile(path)
 	if err != nil {
@@ -46,10 +43,9 @@ func Parse(path string) (*Summary, error) {
 	return ParseData(data, path)
 }
 
-// ParseData validates final-summary content with minimal fail-loud validation:
+// ParseData validates final-summary content minimally:
 // it must have at least one non-blank line, and that first line must be a "# <title>" heading with a non-empty title.
 // source names the content in an error, such as the file or the archived revision it was read from.
-// Every violation is its own distinct wrapped error.
 func ParseData(data []byte, source string) (*Summary, error) {
 	if strings.TrimSpace(string(data)) == "" {
 		return nil, fmt.Errorf("summaryparser: summary file %s is empty: %w", source, errEmptyFile)
@@ -79,9 +75,7 @@ func ParseData(data []byte, source string) (*Summary, error) {
 // CommitMessage composes s into a git-conventional commit message.
 // It is the bare Title when Body is empty or whitespace-only.
 // Otherwise it is Title, a blank line, and Body with its leading whitespace trimmed.
-// Trimming is needed because a conventionally formatted Body starts with the newline after its heading.
-// Joining it untrimmed would emit two blank lines between subject and body.
-// Trailing whitespace is left untouched; git normalizes that itself.
+// Trailing whitespace is left untouched.
 func (s *Summary) CommitMessage() string {
 	if strings.TrimSpace(s.Body) == "" {
 		return s.Title
@@ -91,8 +85,7 @@ func (s *Summary) CommitMessage() string {
 
 // LandingMessage composes the landing commit message.
 // It is the subject and body, followed by a blank line and credit verbatim when credit is non-empty.
-// An empty credit leaves out the credit block.
-// It never inspects the body for an existing trailer; the description gate guarantees there is none.
+// It never inspects the body for an existing trailer and assumes there is none.
 func (s *Summary) LandingMessage(credit string) string {
 	if credit == "" {
 		return s.CommitMessage()

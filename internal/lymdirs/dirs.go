@@ -1,9 +1,6 @@
-// dirs.go declares the names of lym's directories.
-// They are the two worktree-level directories and the Bolt checkout.
-// The subdirectories of a worktree's `.lym`, a hub's `.lym` and the per-user lym state directory are declared here too.
-// The gate farm's directories and files on the calling machine and on the farm machine are declared here as well.
-// internal/lymdirs is the sole declarer of the worktree-level and Bolt literals;
-// TestEnforcement_GeometryLiterals in internal/lymcwd/enforcement_test.go enforces it.
+// dirs.go declares the names of lym's directories and files in a worktree, a hub and the per-user lym state directory,
+// and of the gate farm's directories and files on the calling machine and on the farm machine.
+// The worktree-level and Bolt literals are declared in internal/lymdirs alone.
 
 package lymdirs
 
@@ -14,7 +11,8 @@ const LymDirName = "_lym"
 
 // DotLymDirName is the ephemeral, machine-bound directory in a worktree that git never tracks.
 // Every never-tracked file lives under it, at the subpath that mirrors the `_lym` content it relates to.
-// What lives under it is a cache a fresh machine rebuilds or starts without; an absent cache reads as empty.
+// What lives under it is a cache a fresh machine rebuilds or starts without;
+// an absent cache reads as empty.
 const DotLymDirName = ".lym"
 
 // LogsDirName is the directory under a worktree's `.lym` that holds the trace logs, one file per process.
@@ -42,22 +40,25 @@ const SlackTokenFileName = "slack.json"
 
 // ReleaseDirName is the release directory under the per-user lym state directory.
 // It holds one release, its manifest, signature and plugin tar, and the install lock beside them.
-// A signed production deploy writes it on the signing machine, and a listener's install writes it on a receiving machine.
+// It is written on the signing machine for a signed production deploy,
+// and on a receiving machine for a listener's install.
 // The farm keeps its stored release under this name in its install directory.
 const ReleaseDirName = netdirs.ReleaseDirName
 
 // ReleasePluginTarFileName is the file in the release directory that holds a tar of the plugin's tracked files.
-// A signed production deploy writes it on the signing machine, and a listener's install writes it on a receiving machine.
+// It is written on the signing machine for a signed production deploy,
+// and on a receiving machine for a listener's install.
 const ReleasePluginTarFileName = netdirs.ReleasePluginTarFileName
 
 // ReleaseInstallLockName is the machine-wide lock file in the release directory that an install holds.
 // It makes two hubs' listeners on one machine install once.
-// The farm server takes a lock of this name around every change of its release records.
-// That lock lies in its install directory, beside the release directory.
+// A lock of this name also guards every change of the farm server's release records.
+// That lock lies in the farm server's install directory, beside the release directory.
 const ReleaseInstallLockName = netdirs.ReleaseInstallLockName
 
 // OldLayoutBoardDirName is the board directory a hub of an earlier layout holds beside its pairs, with no Bolt checkout.
-// No lym reads such a hub; the name serves to tell one apart and name its way forward.
+// No lym reads such a hub;
+// the name serves to tell one apart and name its way forward.
 const OldLayoutBoardDirName = "_board"
 
 // PauseDirName is the directory under the hub's board-level `.lym` that holds the pause record and its lock.
@@ -174,7 +175,8 @@ const HubFrictionRetryName = "retry.json"
 const FrictionReflectDirName = "friction-reflect"
 
 // DetachMarkerName is the file under a worktree's `.lym` that names the task branch the worktree is detached from.
-// It is a never-tracked cache, and an absent one reads as none.
+// It is a never-tracked cache,
+// and an absent one reads as none.
 const DetachMarkerName = "detach-marker"
 
 // BeamDirName is the directory under a worktree's `.lym` that holds dobby's lock, state record and markers.
@@ -182,7 +184,7 @@ const BeamDirName = "beam"
 
 // AutonomyDirName is the directory under a worktree's `.lym` that holds the autonomy module's files:
 // its cache of the offers it made and its forward files.
-// An older build kept the run relay's files there, which the relay takes over.
+// It may also hold the run relay's files from an older build.
 // It holds caches a fresh machine starts without.
 const AutonomyDirName = "autonomy"
 
@@ -193,7 +195,8 @@ const RelayDirName = "relay"
 
 // ReportMarkName is the batched report's mark in a worktree's `.lym/beam/` directory.
 // It holds the ids of the events the dobby's report mails listed.
-// It is a never-tracked cache, and a fresh machine without it lists the events stamped from the dobby's start.
+// It is a never-tracked cache,
+// and a fresh machine without it lists the events stamped from the dobby's start.
 const ReportMarkName = "report-mark.json"
 
 // IntakeRecordName is the intake agent's record in the prime's `.lym/beam/` directory.
@@ -240,7 +243,8 @@ const HubsDirName = "hubs"
 const GitHooksDirName = "git-hooks"
 
 // ReedLaunchDirName is the directory under the per-user lym state directory that holds reed's launch scripts.
-// It holds one directory per anchor, named by the anchor's hash, and each holds one script per strand.
+// It holds one directory per anchor, named by the anchor's hash,
+// and each holds one script per strand.
 // A pane shell sources a script outside any confinement.
 // A confined session can write its own worktree, so the scripts sit outside every worktree.
 const ReedLaunchDirName = "reed-launch"
@@ -253,7 +257,8 @@ const ReedLaunchDirName = "reed-launch"
 const ReedIdentityDirName = "reed-identity"
 
 // AutorunApprovalDirName is the directory under the per-user lym state directory that holds the autorun approvals.
-// It holds one directory per anchor, named by the anchor's hash, and each holds the task's approval record and its lock.
+// It holds one directory per anchor, named by the anchor's hash,
+// and each holds the task's approval record and its lock.
 // A record names the task head whose editor and direnv autorun files the operator approved for landing.
 // A confined session must not forge an approval, so the records sit outside every worktree.
 const AutorunApprovalDirName = "autorun-approval"
@@ -315,8 +320,7 @@ const DeployLockName = "running.lock"
 // The peer setup script makes it, owned by the operator's user and readable by the farm user, which writes nothing there.
 const FarmPolicyDir = netdirs.FarmPolicyDir
 
-// FarmPolicyFileName is the policy file in the policy directory.
-// The farm user's server reads it.
+// FarmPolicyFileName is the policy file in the policy directory, for the farm user's server.
 // It names each linked peer with the hubs it may send work for, and it names the pool of run slots.
 const FarmPolicyFileName = netdirs.FarmPolicyFileName
 
@@ -338,7 +342,8 @@ const HeddleDirName = "heddle"
 
 // ReviewSnapshotDirName is the directory under a worktree's `.lym` that holds the review target snapshots.
 // It holds one copy of the overlay target files per snapshot id.
-// It is a never-tracked cache, and an absent one reads as empty.
+// It is a never-tracked cache,
+// and an absent one reads as empty.
 const ReviewSnapshotDirName = "review-snapshot"
 
 // UsageDirName is the directory under a worktree's `_lym` that holds a run's usage records.
@@ -372,14 +377,16 @@ const WeaverDirName = "weaver"
 
 // WindowPlacesDirName is the directory under the hub's board-level `.lym` for the remembered window places.
 // It holds the places and their lock.
-// It is a never-tracked cache, and an absent one reads as empty.
+// It is a never-tracked cache,
+// and an absent one reads as empty.
 const WindowPlacesDirName = "window-places"
 
 // LocksDirName is the directory under a checkout's `.lym` that holds the lock files for the checkout's tracked files.
 const LocksDirName = "locks"
 
 // HardenSandboxDirName is the directory under a worktree's `.lym` that holds a run's throwaway sandbox hubs.
-// It is a never-tracked cache that goes with the worktree, and an absent one reads as empty.
+// It is a never-tracked cache that goes with the worktree,
+// and an absent one reads as empty.
 const HardenSandboxDirName = "harden-sandbox"
 
 // HardenDirName is the directory under a worktree's `_lym` that holds a Hardener campaign's archived rounds.
@@ -426,7 +433,8 @@ const FarmMachinesDirName = "farm-machines"
 const FarmMachineRecordName = "machine.json"
 
 // FarmThrottleRecordName is the file in a farm machine's directory that records when that farm machine's throttle ends.
-// Its lock sits beside it, and a farm machine with no record is not throttled.
+// Its lock sits beside it,
+// and a farm machine with no record is not throttled.
 const FarmThrottleRecordName = "throttle.json"
 
 // FarmThrottleSlotLockName is the file in a farm machine's directory that this machine's farm run there holds locked.
@@ -440,11 +448,13 @@ const FarmThrottleSlotLockName = "throttle-slot.lock"
 const FarmInstallDir = netdirs.FarmInstallDir
 
 // FarmToolchainParent is the absolute directory that holds the farm's toolchain directory of each language.
-// It lies on the farm machine, inside its Linux file system, and the farm machine's setup creates it for the farm user.
+// It lies on the farm machine, inside its Linux file system,
+// and the farm machine's setup creates it for the farm user.
 const FarmToolchainParent = netdirs.FarmToolchainParent
 
 // FarmStatusDir is the absolute directory on a farm-user machine that holds the status record of the runs for peers.
-// The peer setup script makes it, owned by the farm user and readable by every user, and each run's runner masks it.
+// The peer setup script makes it, owned by the farm user and readable by every user,
+// and each run's runner masks it.
 const FarmStatusDir = netdirs.FarmStatusDir
 
 // OwnFarmStatusDirName is the directory of that record in own-user mode, under the per-user lym state directory.
@@ -452,7 +462,7 @@ const FarmStatusDir = netdirs.FarmStatusDir
 const OwnFarmStatusDirName = netdirs.OwnFarmStatusDirName
 
 // FarmStatusRecordName is the status record in either directory.
-// It names each connected peer and each run the farm server runs for a peer, and the server rewrites it at every change.
+// It names each connected peer and each run the farm server runs for a peer, and is current at every change.
 const FarmStatusRecordName = netdirs.FarmStatusRecordName
 
 // OwnFarmInstallDirName is the directory under the per-user lym state directory of a farm server in own-user mode.
@@ -488,7 +498,8 @@ const FarmDpkgStatusFile = netdirs.FarmDpkgStatusFile
 
 // FarmUserName is the farm machine's farm user: the unprivileged account the farm server runs as.
 // Every run's commands run as it too.
-// The farm machine's setup creates it, and its SSH key is never authorized for root.
+// The farm machine's setup creates it,
+// and its SSH key is never authorized for root.
 const FarmUserName = netdirs.FarmUserName
 
 // FarmToolchainIncomingPattern is the os.MkdirTemp pattern of a staging directory under a farm's toolchain directory.
@@ -527,7 +538,8 @@ const FarmPreviousServerName = netdirs.FarmPreviousServerName
 const FarmPreviousReleaseDirName = netdirs.FarmPreviousReleaseDirName
 
 // FarmFetchPrefix opens the temporary name of a fetched farm server in the farm's install directory.
-// A start script of an earlier build fetched to such a name, and the prefix names what it left there.
+// A start script of an earlier build fetched to such a name,
+// and the prefix names what it left there.
 const FarmFetchPrefix = ".fetch-"
 
 // FarmUpdatePrefix opens the temporary name of what the farm server receives or stages in its install directory.
@@ -562,7 +574,8 @@ const FarmRunHomeName = netdirs.FarmRunHomeName
 const FarmRunTmpName = netdirs.FarmRunTmpName
 
 // FarmRunBuildName is the directory under a farm run's directory that holds a copy of the run's built tree.
-// The copy is whole, as the run's build left the tree, and the farm server keeps it once the run ends.
+// The copy is whole, as the run's build left the tree,
+// and the farm server keeps it once the run ends.
 const FarmRunBuildName = netdirs.FarmRunBuildName
 
 // FarmRunBuildIncomingName is the directory under a farm run's directory that a built tree is copied to first.
@@ -592,17 +605,15 @@ const FarmNuGetPackagesDirName = netdirs.FarmNuGetPackagesDirName
 
 // FarmDependencyRootName is the directory of a peer's caches that keeps the dependencies the peer's runs share.
 // A dependency kind that keeps its files there keeps them in a directory of its own, named after the kind.
-// The kind's settings, or its preparation of each run, point a run at that directory.
 const FarmDependencyRootName = netdirs.FarmDependencyRootName
 
 // FarmFetchRootName is the directory under the farm directory that keeps the dependencies fetched for the farm.
 // A dependency kind keeps its fetched files in a directory of its own there, named after the kind.
-// A gate call fetches a dependency there and sends it to a farm that lacks it.
 const FarmFetchRootName = "fetched"
 
 // FarmRetiredFetchRootName is the directory under the farm directory that kept the farm's fetched Python wheels.
 // FarmFetchRootName keeps them now.
-// A gate call removes it before it fetches, so its wheels are fetched again once.
+// A gate call removes it.
 const FarmRetiredFetchRootName = "wheels"
 
 // FarmLogName is the file under the farm's RAM root that holds the log of the farm server and its runners.

@@ -31,6 +31,7 @@ type fillCase struct {
 	errLacks    string
 }
 
+// render returns the filled output of the row's template, or the error from filling it.
 func render(tt fillCase) ([]byte, error) {
 	if tt.includes != nil {
 		includes := make(map[string][]byte, len(tt.includes))
@@ -45,6 +46,7 @@ func render(tt fillCase) ([]byte, error) {
 	return stencil.Fill([]byte(tt.template), tt.values)
 }
 
+// errText returns err's message, or the empty string when err is nil.
 func errText(err error) string {
 	if err == nil {
 		return ""
@@ -52,11 +54,6 @@ func errText(err error) string {
 	return err.Error()
 }
 
-// TestFill renders every row and asserts the exact output or the error shape.
-// Every row must leave the caller's values map untouched.
-// Rendering a row a second time must give byte-identical output and error text.
-// A row without optional names is also rendered through FillOptional(template, values, nil).
-// That output must match Fill byte for byte.
 func TestFill(t *testing.T) {
 	tiergate.Require(t, 0)
 	t.Parallel()
@@ -251,7 +248,7 @@ func TestFill(t *testing.T) {
 			wantOutput: "Extra: ",
 		},
 		{
-			// The same TrimSpace definition of empty that governs the top-level guard governs the optional seeding.
+			// The same TrimSpace definition of empty governs the top-level guard and an optional marker.
 			name:       "optional_whitespace_only_normalises_to_empty",
 			template:   "Extra: [{{.Extra}}]",
 			values:     map[string]string{"Extra": "   "},
@@ -288,7 +285,7 @@ func TestFill(t *testing.T) {
 			errContains: "Fasit",
 		},
 		{
-			// The exemption removes a name from the offenders list rather than suppressing the whole error.
+			// The exemption covers only the optional name, so the required one is still reported.
 			name:     "mix_of_optional_and_required_empty_reports_only_required",
 			template: "Fasit: {{.Fasit}}\nExtra: {{.Extra}}",
 			values:   map[string]string{"Fasit": "", "Extra": ""},

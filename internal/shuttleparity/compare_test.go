@@ -64,7 +64,6 @@ func item(channel shuttleengine.ManifestChannel, key, engine string) shuttleengi
 	return shuttleengine.ManifestItem{Channel: channel, Key: key, Engine: engine, Delivery: shuttleengine.DeliveryDelivered}
 }
 
-// TestCompare covers Compare, PromptItems, Unmet, UnrunHooks, PrepareEach and seatsOf.
 func TestCompare(t *testing.T) {
 	tiergate.Require(t, 0)
 	t.Parallel()

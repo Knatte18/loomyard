@@ -27,15 +27,6 @@ func seededStencils(t *testing.T) string {
 	return dir
 }
 
-// TestPrompt asserts the shipped stencil renders every marker value and the edit directive.
-// It renders the hand-back directive naming the run's parent, or the no-parent one without a parent.
-// The recipe description renders too, and absent inputs and budget facts render as the literal none.
-// The prompt sends the arbiter to `lym loom call-rules` for its rule at each cause,
-// and the run-calls spec that verb prints holds the budget rules in their order, the continue last.
-// The code leaves the continue open where a rule before it hands on, so the order is what hands the round on.
-// A round held past the hard cap's extra round goes to the run's parent.
-// No marker stays unfilled, and the verdict example is one the verdict reader accepts.
-//
 //testtiming:keep pins every marker value, absent inputs reading none, the parent and edit directives, and the worktree and Arbiter-Attempt trailer filled into the fix fragment, which TestCall_Edits does not assert
 func TestPrompt(t *testing.T) {
 	tiergate.Require(t, 0)
@@ -65,6 +56,9 @@ func TestPrompt(t *testing.T) {
 	batten.Recipe = battenRecipe
 	batten.MayEdit = false
 	absent := PromptInput{RunID: in.RunID, Slug: in.Slug, Worktree: in.Worktree, EnvelopePath: in.EnvelopePath, VerdictPath: in.VerdictPath}
+	// The prompt sends the arbiter to `lym loom call-rules` for its rule at each cause,
+	// and the run-calls spec that verb prints holds the budget rules in their order, the continue last.
+	// The code leaves the continue open where a rule before it hands on, so the order is what hands the round on.
 	rest := string(specs.LoomRunCallsSpec)
 	for _, rule := range []string{
 		"When the facts name an input that could not be read",
@@ -179,8 +173,6 @@ func TestPrompt(t *testing.T) {
 	}
 }
 
-// TestSpec pins Spec's output shape, each field as its own named assertion.
-//
 //testtiming:keep pins every field of the arbiter launch spec: the verdict as its single output file, the resolved model, effort, version and timeout, the role, the empty name override and skill list and the zero-valued fields
 func TestSpec(t *testing.T) {
 	tiergate.Require(t, 0)

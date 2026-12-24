@@ -1,5 +1,5 @@
 // strict_test.go tests ReadJSON's tolerance of unknown fields, its error sentinels
-// and that a read creates no directory, using only temp files.
+// and that a read creates no directory.
 
 package state
 
@@ -12,6 +12,7 @@ import (
 	"github.com/Knatte18/loomyard/internal/testkit/tiergate"
 )
 
+// strictTestValue holds a name.
 type strictTestValue struct {
 	Name string `json:"name"`
 }

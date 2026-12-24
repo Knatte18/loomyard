@@ -1,5 +1,4 @@
-// parse_test.go covers Parse's shape checks and decode errors, table-driven over inline YAML byte-slice literals.
-// The file has no filesystem access anywhere.
+// parse_test.go covers Parse's shape checks and decode errors.
 
 package shedbuild
 
@@ -607,8 +606,8 @@ producers:
 			wantLineNum: true,
 		},
 		{
-			// Parse refuses a stray "---" mid-recipe.
-			// Decoding only the first document would run a self-consistent prefix as a truncated pipeline.
+			// With a stray "---" mid-recipe,
+			// decoding only the first document would run a self-consistent prefix as a truncated pipeline.
 			name: "second YAML document is refused, not dropped",
 			yaml: `version: 1
 entry: row1
@@ -730,7 +729,6 @@ func rowEqual(a, b Row) bool {
 }
 
 // configEqual reports whether two decoded config maps are deep-equal.
-// Their values may nest further maps and slices, so the comparison recurses.
 func configEqual(a, b map[string]any) bool {
 	if len(a) != len(b) {
 		return false
@@ -744,7 +742,7 @@ func configEqual(a, b map[string]any) bool {
 	return true
 }
 
-// anyEqual recursively compares two decoded YAML values of unknown concrete type.
+// anyEqual reports whether two decoded YAML values of unknown concrete type are deep-equal.
 func anyEqual(a, b any) bool {
 	switch av := a.(type) {
 	case map[string]any:
@@ -766,6 +764,7 @@ func anyEqual(a, b any) bool {
 	}
 }
 
+// stringSlicesEqual reports whether two string slices hold the same elements in the same order.
 func stringSlicesEqual(a, b []string) bool {
 	if len(a) != len(b) {
 		return false

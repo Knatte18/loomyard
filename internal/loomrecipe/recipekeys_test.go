@@ -11,8 +11,6 @@ import (
 	"github.com/Knatte18/loomyard/internal/testkit/tiergate"
 )
 
-// TestGateFixerSetting covers the setting each writer row's gate element names for its cold fixer.
-// It also covers a gate element that names none, and the refusals of a recipe or engine that does not exist.
 func TestGateFixerSetting(t *testing.T) {
 	tiergate.Require(t, 0)
 	t.Parallel()
@@ -176,8 +174,6 @@ func TestRecipeKeys(t *testing.T) {
 	}
 }
 
-// TestNeedsStoredRecord covers the predicate a start refuses by:
-// a recipe whose rows hold a seed row and no record row needs a stored decision record.
 func TestNeedsStoredRecord(t *testing.T) {
 	tiergate.Require(t, 0)
 	t.Parallel()

@@ -15,7 +15,7 @@ import (
 	"github.com/Knatte18/loomyard/internal/testkit/tiergate"
 )
 
-// stubResolveLymProd makes resolveLym resolve to the sourceProd branch.
+// stubResolveLymProd makes lym resolve to fakeLymPath, as the prod binary.
 // It returns a function that restores the stubbed seams.
 func stubResolveLymProd(t *testing.T, fakeLymPath string) func() {
 	t.Helper()
@@ -34,11 +34,6 @@ func stubResolveLymProd(t *testing.T, fakeLymPath string) func() {
 	}
 }
 
-// TestDecideClone verifies decideClone's four outcomes:
-// an absent Hub is cloned with the parent directory and the resolved prod lym;
-// an existing Hub is left alone without reset;
-// an existing Hub is removed and then cloned with reset;
-// and a cloneRun error is propagated unwrapped.
 func TestDecideClone(t *testing.T) {
 	tiergate.Require(t, 0)
 	const fakeLymPath = "/fake/prod/lym"
@@ -124,9 +119,6 @@ func TestDecideClone(t *testing.T) {
 	}
 }
 
-// TestRun_BuildRouting verifies that a bare run and an explicit "build" token both route to the clone path;
-// that -reset passed after the build token removes an existing Hub before the clone;
-// and that a bare build over an existing Hub removes nothing and clones nothing, so reset must be explicit.
 func TestRun_BuildRouting(t *testing.T) {
 	tiergate.Require(t, 0)
 	tests := []struct {
@@ -150,7 +142,7 @@ func TestRun_BuildRouting(t *testing.T) {
 				}
 			}
 
-			// The no-op path must never resolve lym at all, so no resolve stub is installed for it.
+			// The no-op path must never resolve lym, so no resolve stub is installed for it.
 			if tt.wantClone {
 				defer stubResolveLymProd(t, "/fake/prod/lym")()
 			}
@@ -311,14 +303,12 @@ func TestRun_SuiteSubcommands(t *testing.T) {
 	}
 }
 
-// TestRun_FetchReportRoutesToFetch verifies that the "fetch" positional routes to runFetch:
-// with a built Hub, an on-PATH lym, and a report, the dispatch reaches fetchReport and run returns 0.
 func TestRun_FetchReportRoutesToFetch(t *testing.T) {
 	tiergate.Require(t, 0)
 	tmpDir := t.TempDir()
 	loomyardRoot := t.TempDir()
 
-	// Create the Hub repo directory that runFetch requires, and drop a valid report there for the fetch to pick up.
+	// The fetch requires the Hub repo directory and picks up a valid report from it.
 	repoDir := filepath.Join(tmpDir, hubName, repoDirName)
 	if err := os.MkdirAll(repoDir, 0o755); err != nil {
 		t.Fatalf("create repo dir: %v", err)
@@ -353,8 +343,6 @@ func TestRun_FetchReportRoutesToFetch(t *testing.T) {
 	}
 }
 
-// TestRun_RejectsBadInvocation verifies that run returns a non-zero code for three bad invocations:
-// a missing -parent, a fetch subcommand without its required -loomyard flag, and an unrecognised positional argument.
 func TestRun_RejectsBadInvocation(t *testing.T) {
 	tiergate.Require(t, 0)
 	tests := []struct {

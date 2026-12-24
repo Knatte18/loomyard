@@ -24,7 +24,8 @@ func Receive(t testing.TB, conn *farmwire.Conn) (farmwire.Frame, error) {
 	return receiveWithin(t, conn, receiveDeadline)
 }
 
-// receiveWithin is Receive with bound as the deadline.
+// receiveWithin returns what conn.Receive returns, and fails the test when no frame arrives within bound.
+// It ends the test on a timeout, so only the test's own goroutine may call it.
 func receiveWithin(t testing.TB, conn *farmwire.Conn, bound time.Duration) (farmwire.Frame, error) {
 	t.Helper()
 	expiry := time.AfterFunc(bound, func() { conn.Close() })

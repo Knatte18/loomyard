@@ -1,8 +1,5 @@
-// cargolock.go holds the hub's code for the cargo-lock dependency kind.
-// It reads the crates.io crates of a worktree's Cargo.lock.
-// It fetches each crate's archive from crates.io into the kind's directory of the fetch root.
-// It checks the archive against the lock's checksum and unpacks it there, as a cargo directory source keeps a crate.
-// The unpacked crates travel from there.
+// cargolock.go holds the hub's cargo-lock dependency kind: the crates.io crates a worktree's Cargo.lock names,
+// sent to a farm unpacked, as a cargo directory source keeps a crate.
 
 package farmcaller
 
@@ -62,7 +59,7 @@ func (cargoLockDependencies) worktreeDependencies(root string, _ ToolchainReader
 	return dependencies, nil
 }
 
-// localCause implements hubDependencies: why the worktree's lock cannot be sent, as readLockedCrates names it.
+// localCause implements hubDependencies: why the worktree's lock cannot be sent.
 func (cargoLockDependencies) localCause(root string, _ ToolchainReader) string {
 	if _, err := readLockedCrates(root); err != nil {
 		return err.Error()
@@ -72,7 +69,7 @@ func (cargoLockDependencies) localCause(root string, _ ToolchainReader) string {
 
 // archive implements hubDependencies.
 // Each missing crate travels unpacked, every file of its directory, at the path a cargo directory source keeps it under.
-// The kind's directory of the fetch root holds the unpacked crates, or fetches and unpacks them.
+// A crate not yet unpacked in the kind's directory of the fetch root is fetched and unpacked there.
 // The checksum files that mark the crates whole travel last.
 func (cargoLockDependencies) archive(ctx context.Context, source DependencySource, missing []farmwire.Dependency) (*DependencyArchive, error) {
 	if source.FetchRoot == "" {
@@ -149,10 +146,6 @@ func (c lockedCrate) url() string {
 
 // readLockedCrates returns the crates.io crates of root's Cargo.lock, ordered by name and version, each once.
 // A package with no source, a workspace member or a path dependency, names none.
-// It returns an error for a lock that cannot be read or parsed.
-// It also returns one for a package from any other source than crates.io, such as git or another registry.
-// So it does for a crates.io package with no SHA-256 checksum, or with a name or version a directory source cannot hold.
-// The error names why the worktree's runs stay on this machine.
 func readLockedCrates(root string) ([]lockedCrate, error) {
 	data, err := os.ReadFile(filepath.Join(root, cargoLockName))
 	if err != nil {
@@ -192,10 +185,11 @@ func readLockedCrates(root string) ([]lockedCrate, error) {
 	return crates, nil
 }
 
-// fetchCrate fetches crate's archive with client into dir, the cargo-lock kind's directory of the fetch root.
-// It checks the archive against the lock's checksum and unpacks it into the unpacked crates' directory there.
+// fetchCrate fetches crate's archive with client and leaves the crate unpacked from it,
+// if the archive has the lock's checksum, in the unpacked crates' directory under dir,
+// the cargo-lock kind's directory of the fetch root.
 // The unpacked crate takes its place whole, its checksum file in it, or not at all.
-// A crate another gate call unpacked meanwhile stays as that call left it.
+// A crate another call unpacked meanwhile stays as that call left it.
 func fetchCrate(ctx context.Context, client *http.Client, dir string, crate lockedCrate) error {
 	crateDir, _ := farmlang.CrateDir(crate.dependency())
 	unpacked := filepath.Join(dir, unpackedCratesDirName)
@@ -234,7 +228,6 @@ func fetchCrate(ctx context.Context, client *http.Client, dir string, crate lock
 // Every entry must lie below top, the crate's directory, which the unpack creates.
 // Its directories and regular files are unpacked, and a file executable by its owner stays so.
 // A repeated file takes its last copy.
-// Any other entry, such as a link, is an error, since the unpacked crate would lack it.
 // A checksum file of the crate's own at its top is left out.
 func unpackCrate(archivePath, staging, top string) error {
 	file, err := os.Open(archivePath)
@@ -302,7 +295,7 @@ func writeCrateFile(reader io.Reader, target string, mode fs.FileMode) error {
 }
 
 // crateFiles returns the slash paths, below unpacked, of the regular files of the crate directory crateDir there.
-// The crate's checksum file is left out, since it travels after every crate's other files.
+// The crate's checksum file is left out.
 func crateFiles(unpacked, crateDir string) ([]string, error) {
 	var files []string
 	marker := crateDir + "/" + farmlang.CrateChecksumName

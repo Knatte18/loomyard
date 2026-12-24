@@ -1,5 +1,4 @@
 // provision_frames_test.go covers which toolchain distributions follow a held farm's provision.
-// It reads them off an in-memory connection.
 
 package farmcaller
 
@@ -27,7 +26,8 @@ func TestProvisionSendsEachToolchainDistributionTheFarmLacks(t *testing.T) {
 	tests := []struct {
 		name string
 		held []farmwire.Toolchain
-		// wantSends and wantSendsExtra are the Provision's fields; wantEnds is how many distributions follow it.
+		// wantSends and wantSendsExtra are the Provision's fields;
+		// wantEnds is how many distributions follow it.
 		wantSends      bool
 		wantSendsExtra []farmwire.Toolchain
 		wantEnds       int

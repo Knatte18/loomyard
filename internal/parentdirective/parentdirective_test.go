@@ -16,7 +16,6 @@ import (
 // banLine is a phrase unique to the operator-ban stencil.
 const banLine = "never the way forward"
 
-// TestDirective_ParentNameRendersParentAndBan covers the non-interactive parent variant: the parent name and the operator-ban line are both present.
 func TestDirective_ParentNameRendersParentAndBan(t *testing.T) {
 	tiergate.Require(t, 0)
 	t.Parallel()
@@ -37,7 +36,6 @@ func TestDirective_ParentNameRendersParentAndBan(t *testing.T) {
 	}
 }
 
-// TestDirective_InteractiveOmitsOnlyBan covers the interactive variant: the text equals the non-interactive one minus the ban line.
 func TestDirective_InteractiveOmitsOnlyBan(t *testing.T) {
 	tiergate.Require(t, 0)
 	t.Parallel()
@@ -62,9 +60,6 @@ func TestDirective_InteractiveOmitsOnlyBan(t *testing.T) {
 	}
 }
 
-// TestAsk_LeavesOutOnlyTheRunParentBlock covers Ask's parent variant.
-// It names the parent and the operator ban and leaves out Directive's run-parent block.
-// It also covers Ask's no-parent variant for an empty name.
 func TestAsk_LeavesOutOnlyTheRunParentBlock(t *testing.T) {
 	tiergate.Require(t, 0)
 	t.Parallel()
@@ -94,7 +89,6 @@ func TestAsk_LeavesOutOnlyTheRunParentBlock(t *testing.T) {
 	}
 }
 
-// TestDirective_EmptyNameRendersNoParentVariant covers the no-parent variant: no parent sentence, and the same text whether or not the role is interactive.
 func TestDirective_EmptyNameRendersNoParentVariant(t *testing.T) {
 	tiergate.Require(t, 0)
 	t.Parallel()
@@ -113,7 +107,6 @@ func TestDirective_EmptyNameRendersNoParentVariant(t *testing.T) {
 	}
 }
 
-// TestHandBack covers the hand-back variant naming the parent and the no-parent variant for an empty name.
 func TestHandBack(t *testing.T) {
 	tiergate.Require(t, 0)
 	t.Parallel()
@@ -135,7 +128,6 @@ func TestHandBack(t *testing.T) {
 	}
 }
 
-// TestDirective_MissingStencilNamesIt covers a missing stencil: each variant's error names the stencil it could not read.
 func TestDirective_MissingStencilNamesIt(t *testing.T) {
 	tiergate.Require(t, 0)
 	t.Parallel()

@@ -108,7 +108,6 @@ func stopPeerUnits(ctx context.Context, d deps, dirs peerengine.Dirs) ([]string,
 }
 
 // runBlock drops peer and keeps it out, or with remove lifts that block, and returns the exit code.
-// The removal lets a machine in again, so it refuses under a strand.
 func runBlock(ctx context.Context, out io.Writer, d deps, peer string, remove bool) int {
 	if remove {
 		if refusal := refuseGrant(d); refusal != "" {
@@ -137,7 +136,6 @@ func runBlock(ctx context.Context, out io.Writer, d deps, peer string, remove bo
 }
 
 // runForget drops peer with no block and returns the exit code.
-// It lets a machine in again, so it refuses under a strand.
 // For a machine with no entry it removes the relay key line that a failed removal left.
 func runForget(ctx context.Context, out io.Writer, d deps, peer string) int {
 	if refusal := refuseGrant(d); refusal != "" {

@@ -156,8 +156,6 @@ func lineError(line int, problem, wayForward string) error {
 }
 
 // Parse reads a parts file's markdown into a Parts, checking it against the parts format.
-// A file that breaks the format fails with an error that names the line, the fault and the way forward.
-// The fault may be a missing H1 or split note, an unknown label, or a required field left empty.
 func Parse(data []byte) (*Parts, error) {
 	lines := strings.Split(strings.ReplaceAll(string(data), "\r\n", "\n"), "\n")
 
@@ -219,7 +217,6 @@ func firstSectionLine(sections []section, fileLines int) int {
 }
 
 // splitSections cuts the lines from index start into H2 sections.
-// A heading line outside a fenced block that opens with `#` but is not an H2 is refused, as is text before the first H2.
 func splitSections(lines []string, start int) ([]section, error) {
 	var sections []section
 	fenced := false
@@ -264,7 +261,7 @@ func joinText(body []rawLine) string {
 }
 
 // parseFields reads a section's body as fields under the given rules;
-// it checks the required ones are present and non-empty.
+// every required field it returns is present and non-empty.
 func parseFields(sec section, rules []fieldRule) (map[string]*rawField, error) {
 	labels := make([]string, len(rules))
 	for i, rule := range rules {
@@ -351,7 +348,7 @@ func (f *rawField) isEmpty() bool {
 	return f.value == ""
 }
 
-// list splits a comma-list field's value into its entries; an absent field gives none.
+// list returns a comma-list field's entries; an absent field gives none.
 func (f *rawField) list() []string {
 	if f == nil {
 		return nil

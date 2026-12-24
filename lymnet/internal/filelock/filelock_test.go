@@ -1,3 +1,5 @@
+// filelock_test.go tests how exclusive and shared file locks exclude each other.
+
 package filelock_test
 
 import (
@@ -79,6 +81,7 @@ func TestLocksExcludeEachOther(t *testing.T) {
 	}
 }
 
+// release releases lock, and ends the test on an error.
 func release(t *testing.T, lock *filelock.Lock) {
 	t.Helper()
 	if err := lock.Release(); err != nil {

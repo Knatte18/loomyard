@@ -20,7 +20,8 @@ type StoppedSession struct {
 	Reason string `json:"reason"`
 	// WayOut is the step that gets the session going again.
 	WayOut string `json:"way_out"`
-	// ParentTold reports whether the run's parent was told of the stop; the sequence itself tells no one.
+	// ParentTold reports whether the run's parent was told of the stop;
+	// the sequence itself tells no one.
 	ParentTold bool `json:"parent_told"`
 	// NotTold says why the parent was not told, empty when it was.
 	NotTold string `json:"not_told,omitempty"`

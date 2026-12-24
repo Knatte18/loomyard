@@ -9,7 +9,6 @@ import (
 	"github.com/Knatte18/loomyard/internal/testkit/tiergate"
 )
 
-// TestInClosedScope pins which rows of each recipe close a task's scope, with and without a Code-Review segment that ran.
 func TestInClosedScope(t *testing.T) {
 	tiergate.Require(t, 0)
 	t.Parallel()

@@ -1,4 +1,4 @@
-// landingreads_test.go covers what the landing wiring makes of its git, status and lock reads.
+// landingreads_test.go covers what the git, status and lock reads of a landing mean.
 
 package loomcore_test
 
@@ -122,7 +122,6 @@ func TestTrackingTipRead(t *testing.T) {
 	}
 }
 
-// TestRowEntryIndex pins the history index just after the last entry another producer made.
 func TestRowEntryIndex(t *testing.T) {
 	tiergate.Require(t, 0)
 	t.Parallel()

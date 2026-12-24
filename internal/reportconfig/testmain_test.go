@@ -1,5 +1,5 @@
-// testmain_test.go runs the package's tests under testmain.Main.
-// Their temp files live in the process run directory and go with it.
+// testmain_test.go holds the package's `TestMain`.
+// The temp files of the package's tests live in the process run directory and go with it.
 
 package reportconfig_test
 

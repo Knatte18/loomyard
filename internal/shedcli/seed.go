@@ -1,6 +1,5 @@
 // seed.go implements "lym shed seed", which writes a run's first seed.json and belongs to no recipe's Verbs set.
-// It holds the testable workers behind the command's RunE:
-// writeSeed, which validates and writes the seed, and parseSeedParams, which parses the --param flags.
+// It also validates the seed and parses the --param flags.
 
 package shedcli
 
@@ -30,9 +29,7 @@ func resolveSeedDriver(flagVal string, hasBootstrapVerb bool) string {
 }
 
 // parseSeedParams parses raw into a map, each entry a "key=value" pair.
-// It refuses an entry with no "=" or with an empty key.
 // A nil raw yields a nil map, never an empty one.
-// A seed written with no --param flags omits its params key, as the json:",omitempty" tag on shedrun.Seed intends.
 func parseSeedParams(raw []string) (map[string]string, error) {
 	if len(raw) == 0 {
 		return nil, nil
@@ -52,13 +49,11 @@ func parseSeedParams(raw []string) (map[string]string, error) {
 	return params, nil
 }
 
-// seedHereWayForward is the trailing clause on both "refuses to write here" wraps.
+// seedHereWayForward is the trailing way-forward clause of a "refuses to write here" error.
 const seedHereWayForward = "way forward: run \"lym shed seed\" from the worktree the recipe drives, which the cause names"
 
-// writeSeed validates runID and the driver, looks recipeName up in this package's table, and writes the seed.
-// The lookup means a seed names only a recipe that can be armed.
-// It returns the driver the seed records.
-// The caller resolves location, so writeSeed performs no location lookup of its own.
+// writeSeed writes runID's seed at location, naming recipeName, and returns the driver the seed records.
+// A seed names only a recipe that can be armed.
 func writeSeed(location *lymcwd.Location, runID, recipeName, driverFlag string, params map[string]string) (string, error) {
 	// This check runs first: a seed written into fabric's own checkouts lands in a repository no run is driven from.
 	// The checkouts are the Board and a pair's other side.
@@ -100,8 +95,8 @@ func writeSeed(location *lymcwd.Location, runID, recipeName, driverFlag string, 
 }
 
 // newSeedCommand builds "lym shed seed <run-id> --recipe <name> [--driver <name>] [--param k=v]".
-// The command belongs to no recipe's Verbs set, so the verb gate would refuse it for every recipe.
-// The seed-read pre-run skips it: that pre-run needs an existing seed, and seed writes the first one.
+// The command belongs to no recipe's Verbs set, so no verb gate applies to it.
+// It needs no existing seed, since it writes the first one.
 func newSeedCommand() *cobra.Command {
 	var recipeFlag string
 	var driverFlag string
@@ -182,8 +177,7 @@ Example:
 	}
 
 	cmd.Flags().StringVar(&recipeFlag, "recipe", "", "the recipe this run's seed names (required)")
-	// A MarkFlagRequired error becomes a JSON envelope through RunRootCtx's cobra-error wrapping;
-	// every other cobra-level validation failure on this tree takes the same path.
+	// A missing --recipe is reported as a JSON envelope, like every other cobra-level validation failure on this tree.
 	_ = cmd.MarkFlagRequired("recipe")
 	// Empty by default, since the default depends on the recipe:
 	// resolveSeedDriver picks it once --recipe is known.

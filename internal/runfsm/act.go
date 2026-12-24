@@ -15,7 +15,7 @@ const CodeTipGrace = 30 * time.Minute
 
 // Inputs are the machine-local facts and the derived state the act rule decides over.
 type Inputs struct {
-	// State is the run's derived state; Judge fills it from Derive.
+	// State is the run's derived state; Judge fills it.
 	State State
 	// OwnedElsewhere is true when another machine owns the run.
 	OwnedElsewhere bool
@@ -111,7 +111,8 @@ type Verdict struct {
 // Another machine's run is handed over.
 // A missing code tip waits.
 // A landing run past its parent-side merge acts unless a pause covers it.
-// Then a hold, a covering pause, and the paused, parked, cancelling and terminal states wait, and everything else acts.
+// Then a hold, a covering pause, and the paused, parked, cancelling and terminal states wait,
+// and everything else acts.
 func Act(in Inputs) Verdict {
 	verdict := Verdict{
 		Answer: AnswerWait, State: in.State, Owner: in.Owner, AdoptSubject: in.AdoptSubject,
@@ -204,8 +205,6 @@ func (v Verdict) Refusal(slug, retry string) error {
 }
 
 // ParkedWayForward words the way forward of a parked run of slug.
-// The owner machine's dobby resumes the run once its dependencies land;
-// a goto moves it at once and clears its park mark, and a cancel ends it.
 func ParkedWayForward(slug string) string {
 	return fmt.Sprintf("wait for the owner machine's dobby to resume it once its dependencies land, "+
 		"or run `lym loom goto --to <row>` in the task worktree to move it, then `lym loom resume`, "+
@@ -272,7 +271,7 @@ type Aside struct {
 }
 
 // Judge derives the run's state from r and decides over it, with what aside names cleared first.
-// It returns Derive's reading and Act's verdict.
+// It returns the derived reading and the act rule's verdict.
 // The verdict carries the cancel intent and the pause intent for the refusals.
 func Judge(r Records, in Inputs, aside Aside) (Reading, Verdict) {
 	if aside.Cancel || (aside.UnfinishedCancel && r.Batten.Cancel != nil && r.Batten.Cancel.Finish == nil) {

@@ -16,11 +16,11 @@
 // A host may ask for a writer-fork part through Values.WriterFork.
 // One fork, fork0, then writes the reviewed files while the writer explores before it and reviews what it wrote after.
 // The part replaces the relaunch paragraphs, which a host without a writer fork keeps;
-// exactly one of the two is rendered, each from its own stencil.
+// exactly one of the two is rendered.
 // A host whose files a gate checks once the writer's turn ends sets Values.Gated.
 // The writer-fork part is then the one without its self-check steps,
 // and the directive's closing step ends the turn without a final self-check.
-// Exactly one judge part is rendered, each from its own stencil.
+// Exactly one judge part is rendered.
 // A host that asks for it through Values.CriticalJudge gets the critical fixer,
 // where the writer disputes a finding on a cited ground, fixes it with its own change, or fixes it as proposed.
 // Any other host gets the judge that fixes or rejects each finding by the host's rejection rule.
@@ -28,19 +28,14 @@
 // Each goes in a lens report of its own, and an audit then reads every report from the run records.
 // The block is host-neutral: every host-specific value arrives through Values.
 //
-// # Who renders it
+// # The marker
 //
-// Each spawning module calls Directive once per prompt.
-// It passes the text as the value of the optional MarkerName marker its template carries,
+// The rendered text is the value of the optional MarkerName marker of a prompt template,
 // so a prompt that renders no twill block keeps its bytes.
-// The module builds Values from its own names and converts its lenses to this package's Lens.
-// The package imports no feature package.
 //
 // # Imports
 //
 // The package imports only the standard library, `stencil` and `stencilstore`.
 // It derives no path.
-// Each stencil is read at call time from the told stencils directory through `stencilstore.ReadForEngine`.
-// No stencil is read from embedded bytes.
-// An empty Values.Engine is an error when a part includes an engine block.
+// Each stencil is read at call time from the told stencils directory.
 package twilldirective

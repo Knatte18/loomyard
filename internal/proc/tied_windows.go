@@ -1,5 +1,4 @@
-// tied_windows.go ties a child to its parent with a per-child kill-on-close job object.
-// The operating system closes that job when the holder dies.
+// tied_windows.go ties a child to its parent's life and kills its process tree on Windows.
 
 package proc
 
@@ -10,7 +9,7 @@ import (
 	"golang.org/x/sys/windows"
 )
 
-// startPlatform creates the child's unnamed kill-on-close job, starts the child and assigns it to that job.
+// startPlatform starts the child in its own kill-on-close job object.
 func (t *Tied) startPlatform() error {
 	job, err := createKillOnCloseJob(nil, 0)
 	if err != nil {
@@ -54,8 +53,8 @@ func (t *Tied) killPlatform() error {
 	return nil
 }
 
-// killTreePlatform kills nothing: the child's job sits inside the named job its loop holds,
-// and that job closes when the loop dies.
+// killTreePlatform kills nothing: the child's job sits inside the named job its parent holds,
+// and that job closes when the parent dies.
 func killTreePlatform(rec TreeRecord) (bool, error) {
 	return false, nil
 }

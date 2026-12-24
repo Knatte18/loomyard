@@ -1,6 +1,6 @@
 // check.go holds the Finding type and the parts check.
 // Check judges a parsed parts file against the record's decision ids;
-// Validate runs Parse and Check over the files on disk.
+// Validate checks the files on disk.
 
 package partsparser
 
@@ -216,13 +216,11 @@ func checkExports(owner, label string, exports []string, language string, exists
 	return findings
 }
 
-// Validate is the one parts check that the parts gate and `lym loom validate-parts` run.
-// It parses the parts file under anchorPath and checks it against the decision record at recordPath.
-// It checks the parts against the record's decision ids, the most parts max allows, and the files under worktreeRoot.
+// Validate checks the parts file under anchorPath against the decision ids of the record at recordPath,
+// the most parts max allows, and the files under worktreeRoot.
 // It judges each `plan:` handle export under language, the plan language the parts' plans name.
-// An absent parts file is a parts-missing finding and a file Parse refuses is a parts-malformed finding.
-// Any read error, an absent record included, is returned:
-// the record is Discussion-Write's committed output, which the Parts-Write agent cannot write.
+// It returns one Finding per violation.
+// An absent parts file is a parts-missing finding, and a malformed one is a parts-malformed finding.
 func Validate(anchorPath, worktreeRoot, recordPath string, max int, language string) ([]Finding, error) {
 	record, err := os.ReadFile(recordPath)
 	if err != nil {

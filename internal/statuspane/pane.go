@@ -1,5 +1,4 @@
-// pane.go is the redraw-in-place pane loop the status panes share.
-// It takes its output, terminal size, per-poll check, wait and resize signal as seams.
+// pane.go is the redraw-in-place pane loop for status panes.
 
 package statuspane
 
@@ -36,13 +35,14 @@ type Frame struct {
 	Lines []string
 }
 
-// Pane is a status pane's output and the seams it reads, so a test drives it without a terminal or a clock.
+// Pane is a status pane's output and the seams it reads.
 type Pane struct {
 	// Out receives the redraws.
 	Out io.Writer
 	// Size reads the terminal's columns and rows.
 	Size func() (cols, rows int, err error)
-	// Check runs once per poll, before the frame is read; nil means a selfexec.Watcher built when Run starts.
+	// Check runs once per poll, before the frame is read;
+	// nil means Run's own check for a replaced binary, measured from when Run starts.
 	Check func()
 	// After returns a channel that fires once the wait between polls has passed; nil waits with time.After.
 	After func(time.Duration) <-chan time.Time
@@ -51,12 +51,13 @@ type Pane struct {
 }
 
 // Run polls until ctx ends and redraws the pane in place whenever its text or size changes.
-// Every line of the frame is drawn uncut: a frame taller than the terminal scrolls its first lines into the history, and a line wider than the terminal wraps.
+// Every line of the frame is drawn uncut:
+// a frame taller than the terminal scrolls its first lines into the history, and a line wider than the terminal wraps.
 // A size change alone redraws, so a wrapped frame is redrawn for the new width.
 // Each poll calls Check before reading the frame, on the poll's own wait and adding no wake of its own.
-// The wait between polls starts at initialWait and doubles while a poll changes nothing, up to maxWait.
-// It returns to initialWait on a redraw.
-// A value on Resized ends the wait at once, so the next poll redraws for the new size without waiting out the back-off.
+// The wait between polls starts at one second and doubles while a poll changes nothing, up to eight seconds.
+// It returns to one second on a redraw.
+// A value on Resized ends the wait at once, so the next poll redraws for the new size.
 // It reads and writes nothing but its seams.
 func (p Pane) Run(ctx context.Context, poll func() Frame) {
 	after := p.After
@@ -102,7 +103,8 @@ func (p Pane) Run(ctx context.Context, poll func() Frame) {
 	}
 }
 
-// redraw writes lines over the pane from its home position after erasing the screen and the scrollback, so no line of an earlier, longer or wider frame survives on screen or in the history.
+// redraw writes lines over the pane from its home position after erasing the screen and the scrollback,
+// so no line of an earlier, longer or wider frame survives on screen or in the history.
 // A newline separates lines but does not follow the last.
 func (p Pane) redraw(lines []string) {
 	fmt.Fprint(p.Out, cursorHome+eraseScreen+eraseHistory+strings.Join(lines, "\n"))

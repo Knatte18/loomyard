@@ -1,6 +1,5 @@
-// load_test.go table-drives LoadRegistry against t.TempDir fixtures, using configengine.ConfigFile
-// to build every models.yaml path per the Cwd Resolution Invariant (which applies to test code
-// too).
+// load_test.go tests LoadRegistry against models.yaml fixtures in temporary directories.
+// The Cwd Resolution Invariant applies to test code too, so every models.yaml path comes from configengine.
 
 package modelspec
 
@@ -26,12 +25,12 @@ func writeModelsYAML(t *testing.T, baseDir, contents string) {
 	}
 }
 
-// builtinWant is one built-in alias as LoadRegistry yields it with no models.yaml entry over it.
+// builtinWant is the expected engine, model and effort default of one built-in alias with no models.yaml entry over it.
 type builtinWant struct {
 	engine, model, effort string
 }
 
-// wantBuiltins are the built-in aliases: the Claude ones with their own name as model and no defaults, the Codex ones with their model slug and effort medium.
+// wantBuiltins holds the expected values of every built-in alias, keyed by alias.
 var wantBuiltins = map[string]builtinWant{
 	"sonnet": {"claude", "sonnet", ""},
 	"opus":   {"claude", "opus", ""},
@@ -42,13 +41,13 @@ var wantBuiltins = map[string]builtinWant{
 	"luna":   {"codex", "gpt-6-luna", "medium"},
 }
 
-// TestLoadRegistry_YieldsBuiltins asserts a missing models.yaml and a comments-only one both yield exactly the built-in aliases.
 func TestLoadRegistry_YieldsBuiltins(t *testing.T) {
 	tiergate.Require(t, 0)
 	t.Parallel()
 	tests := []struct {
-		name     string
-		contents string // empty means no models.yaml at all
+		name string
+		// Empty means no models.yaml at all.
+		contents string
 	}{
 		{"absent file", ""},
 		{"comments only", "# comments only, no entries\n"},
@@ -104,7 +103,6 @@ zephyr:
 		t.Fatalf("LoadRegistry(extends) returned unexpected error: %v", err)
 	}
 
-	// The built-ins are still present alongside the new alias.
 	for alias := range wantBuiltins {
 		if _, ok := got[alias]; !ok {
 			t.Errorf("LoadRegistry(extends) missing built-in alias %q", alias)
@@ -144,7 +142,6 @@ sonnet:
 		t.Errorf("LoadRegistry(override)[\"sonnet\"].Defaults = %v; want none (whole-entry replacement, no leaked defaults)", sonnet.Defaults)
 	}
 
-	// The layered rows: an upper layer's alias replaces the lower layer's outright.
 	const repoDefault = `
 opus:
   engine: claude

@@ -47,7 +47,6 @@ func recordsOf(prime *lymcwd.Location) func(slug string) ([]hubview.RunRecord, e
 // readRecords reads the tracked records of the run of slug from its task worktree, in the order the view lists them:
 // the decision record, the plan, the review findings, the friction notes and the change description.
 // A record a row of the run's recipe writes and that is not written yet is listed with that row and no path.
-// It refuses a run whose task worktree does not stand on this machine.
 func readRecords(prime *lymcwd.Location, slug string) ([]hubview.RunRecord, error) {
 	pair := pairOf(prime, slug)
 	if pair == nil {

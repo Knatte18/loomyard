@@ -1,14 +1,14 @@
 // Package machinecli builds the `lym machine` group with its verbs:
 // `lym machine name`, `start`, `setup` and `release`.
 // With no argument `name` shows this machine's name, where it comes from and the former names the machine file records.
-// The package writes the machine file's names, and boardengine.EnsureIdentity writes its id; both keep the other's keys.
+// The machine file's names and its id have separate writers, and each keeps the other's keys;
+// this package writes the names.
 //
 // The module is not standalone-capable.
-// It resolves no `--target-dir`, repository root or mode-derived state, so internal/cliwire does not serve it.
+// It resolves no `--target-dir`, repository root or mode-derived state.
 // Every verb carries the operator audience.
 // The envelope carries the result of `name` under `machine`.
 // That of `start` goes under `start`, that of `setup` under `setup`, and those of the release verbs under `release`.
-// A refusal goes through output.ErrFields with a message that names its way forward.
 //
 // # Seams
 //
@@ -19,9 +19,9 @@
 //
 // `lym machine start [<shortname>]` brings back what this machine owns, from any directory.
 // It reaches every hub the records of hubs list as live, or the one hub they resolve for shortname.
-// Per hub it pulls the board, then reads the owners and the hold from the local board.
+// It pulls each hub's board.
 // A prime or beam another machine owns is skipped, naming that machine and `lym adopt`.
-// One with no recorded owner is skipped too, since dobbyengine.EnsureLive would claim a prime with none.
+// One with no recorded owner is skipped too, since starting a prime with none would claim it.
 // The hub's owned beams still start.
 // The rest start through `lym beam start` in the hub's prime.
 // The prime starts with `--all` when this machine owns it, which brings up every owned beam with it.
@@ -29,21 +29,21 @@
 // so no child claims a prime that has no recorded owner.
 // A worktree whose dobby `lym beam start` reports refused or failed counts as failed.
 // The verb never runs `lym s` or `lym adopt`, whose takeover would claim a hub another machine owns.
-// It resumes no run; the orchs and dobbies take the runs up.
-// In a hub where a worktree came up it opens the hub's workspace file through vscode.Launch.
-// It also opens one terminal window per started worktree running `lym reed attach`, through termwindow.
+// It resumes no run.
+// In a hub where a worktree came up it opens the hub's workspace file.
+// It also opens one terminal window per started worktree running `lym reed attach`.
 // A started worktree whose window does not open carries its attach command in the result.
 // So does every started worktree when no launcher resolves.
-// Under window placement it hands each window it opens to the placement child through internal/kwinplace.
-// That child runs desktop.window_command for a window it did not move.
+// Under window placement each window it opens is handed to the placement child,
+// and `desktop.window_command` runs for a handed-off window that is not moved.
 // A failed hand-off is a warning, and the worktree stays started.
 // A window that is not to be placed, or is not handed off, runs no window command.
 // The windows open after every beam start of the hub has returned,
-// so a run's window may open before its orch's, which the placement child's wait for its parent covers.
+// so a run's window may open before its orch's, which placement allows for.
 // A standing Bolt hold is printed with its machine and subjects.
 // For this machine's own hold it also prints the `lym adopt <subjects>` re-run.
-// It keeps the desktop launchers internal/desktoplauncher writes.
-// A hub's launcher is added while dobbyengine.OwnsAnything reads that this machine owns anything in the hub.
+// It keeps the desktop launchers.
+// A hub's launcher is added while this machine owns anything in the hub.
 // It is removed once this machine owns nothing there.
 // It shows the hub's repository name without the owner, or its directory name without the hub suffix when it has none.
 // The shortname follows the name when another live hub has the same one.
@@ -51,7 +51,6 @@
 // The all-hubs launcher goes with the last hub's.
 // The removal of gone hubs' launchers matches only hub launchers.
 // It keeps one `lym-account-<n>` launcher per Claude account the machine-wide registry holds.
-// The registry is read through shuttleengines.AccountKeeper.
 // A missing launcher is added, and one whose number the registry lacks is removed.
 // The account launchers never depend on which hubs the machine owns.
 // A pull that fails, a window, a workspace or a launcher that does not open or write is a warning.
@@ -61,40 +60,33 @@
 // It also starts the farm server in own-user mode, when the peer record has that mode and a farm role.
 // A machine that only uses another machine's farm so starts no farm server and runs none of its probes.
 // The peer service is `lym farm peer-service` and the server `lym farm serve -own-user`.
-// Each starts through its systemd user unit once the unit is loaded, and as a detached process otherwise;
-// farmserve.UnitStarts makes that choice.
+// Each starts through its systemd user unit once the unit is loaded, and as a detached process otherwise.
 // One that serves already is left alone.
 // One that runs outside its unit is reported running.
 // Its unit takes over at the next boot, and the farm server's as soon as that process ended.
-// A process that does not start is reported with its refusal and fails nothing, since the hubs do not need it.
+// A process that does not start is only reported, with its refusal, since the hubs do not need it.
 //
 // # Setup
 //
 // `lym machine setup [--language <row>]...` reports what this machine lacks for lym and its live hubs.
 // It installs what has a route.
 // It runs from any directory.
-// internal/machinesetup builds the report and runs the install over the shipped language table;
-// this package hands it the seams.
+// A `<row>` is a row of the shipped language table.
 // The install runs only while stdin and stdout are a terminal and the operator answers yes to the commands shown.
-// No flag skips the question, so a call without a terminal, such as an agent's, lists the commands and installs nothing.
+// No flag skips the question, so a call without a terminal lists the commands and installs nothing.
 // The hubs are those the records of hubs list as live.
 // Each hub's needs come from the gate config of its prime, loaded from the prime's own config dirs.
-// The token check runs through githubclient.CheckToken.
-// It may run `gh auth token` and write githubclient's token cache.
-// The accounts are read through shuttleengines.AccountKeeper.
-// Its first read seeds the machine-wide account registry on a machine that has none.
-// Those and the installs are the verb's only writes.
+// The token check may run `gh auth token` and write the GitHub token cache.
+// The first read of the accounts seeds the machine-wide account registry on a machine that has none.
+// The token cache, that seed and the installs are the verb's only writes.
 // The verb exits non-zero while an item is missing, below its floor or refused, or a live hub's config does not load.
 // After an install those states are read from the check that follows it.
-// A --language name that is no row is refused, naming the rows.
 //
 // # Release
 //
 // `lym machine release key` creates this machine's release key when it has none and prints its public key.
-// It refuses, creating no key, on a machine whose pin names a key that is not its own.
 // `lym machine release trust <machine> <public-key>` pins that key, replacing an earlier pin,
 // and `trust --clear` removes the pin; both forget the refused release.
-// lymnet/lymrelease keeps the key and the pin.
 //
 // # Show
 //
@@ -104,13 +96,10 @@
 //
 // # Set
 //
-// `lym machine name <name>` checks the name, reads every hub's board, and only then writes.
+// `lym machine name <name>` checks the name and reads every hub's board before it writes anything.
 // The hubs are the live hubs of the machine record and the hub of the working directory, each once.
-// A board that does not read, and a name a board records as another machine's owner, refuse the verb before any write.
-// A name this machine already holds, as its current name, a former name or its hostname rule's name, passes that check.
-// A registration the board's registry refuses also stops the verb before any write.
-// That is a name another registered machine holds as its current or former name.
-// The refusal names that machine and the way forward.
+// A name this machine already holds, as its current name, a former name or its hostname rule's name,
+// passes the check against the owners the boards record.
 // The machine file is rewritten only when it differs from what the verb would write.
 // The file keeps its machine id and its forgotten names.
 // It also keeps the former names, the old name and the hostname rule's name, and drops empty entries.
@@ -118,14 +107,12 @@
 // A file with no id gets a fresh one.
 // A file whose id a hub's registry holds under a name that is not one of the file's names is a copy.
 // A name counts as the file's when it is the current name, one of its names or one of its forgotten names.
-// A copy of another machine's file gets a fresh id, and the verb is not refused for the copy.
+// A copy of another machine's file gets a fresh id.
 // A current name or hostname rule's name that a hub's registry reads as another machine's is not this machine's:
 // it is kept out of the written names, and a forgotten name is never added back.
 // A file that did not decode loses its names, and the result says so.
 // Each hub then registers the new identity, with the old name among the machine's former names in the registry.
-// It then takes one owner write whose replace set is the former names.
-// The owner write carries the identity, so it writes the current name.
-// It takes over the prime and every open beam project recorded under one of them, after the write's own pull.
+// The prime and every open beam project recorded under a former name are then taken over under the current name.
 // A hub whose registration or write fails or keeps an owner is reported, and the other hubs go on.
 // The verb then exits non-zero.
 // A hub whose registration fails is not swept.
@@ -137,9 +124,8 @@
 // It drops a name the machine file holds as a former name.
 // The name leaves the file's names and joins its forgotten names.
 // The file keeps its id; a file with none gets one.
-// A name the file holds in neither list is refused, naming the file's former names.
 // A name the file already forgot passes, so the re-run of a registration that failed finishes it.
-// Each swept hub then takes a registration whose forget set holds the name, so it leaves this machine's registry entry.
+// The name then leaves this machine's registry entry on each swept hub.
 // A hub whose registration fails is reported with the re-run, the other hubs go on, and the verb exits non-zero.
 // Before it returns, the verb lists every record it can see that still names the dropped name.
 // They are the owners on each hub's local board, the prime as `root` and a beam by slug,
@@ -149,7 +135,6 @@
 // # Bounds
 //
 // The forget changes only this machine's file and its own registry entry.
-// It writes no other machine's entry and no owner.
 // A record under the dropped name reads as the other machine on every machine from that machine's registration on,
 // and the listed references are the operator's to take back.
 //

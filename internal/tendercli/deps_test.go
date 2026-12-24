@@ -1,5 +1,5 @@
-// deps_test.go pins the readings shuttlePair derives from a run's session state:
-// running turn, background work left by an ended turn, and the pending reading of tender's orch revive injects.
+// deps_test.go pins the running turn and the background work left by an ended turn, read from a run's session state,
+// the pending reading of tender's orch revive injects, the pair owners, the owed board sync and the revive error.
 // It spawns nothing and touches neither reed nor the runner, so it stays out of the integration-tagged cli_test.go.
 
 package tendercli

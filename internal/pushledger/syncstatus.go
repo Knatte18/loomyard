@@ -13,7 +13,6 @@ import (
 // so the field drops as soon as the push of that work lands, even while other work stays owed.
 // The seconds are the longest push interval in force across the owed entries, or base while none is owed.
 // An entry that is held and not owed counts towards neither.
-// An unreadable ledger is returned as its error.
 func SyncStatus(hubPath string, now time.Time, base time.Duration) (string, error) {
 	entries, err := List(hubPath)
 	if err != nil {

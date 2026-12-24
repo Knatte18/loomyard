@@ -1,5 +1,4 @@
 // sharedrelease.go has a farm user's server follow the release its machine's operator shares with it.
-// The server judges that release as one a caller pushes: verified, newer, not refused, then probed.
 
 package farmserve
 
@@ -18,21 +17,20 @@ import (
 )
 
 // followShared takes each release the share directory holds that the farm is to take, until the server ends.
-// It reads the share at a change of the directory and on a timer.
 func (u *updater) followShared() {
 	u.followRelease(u.opts.ReleaseShare, func() bool {
 		u.takeShared()
-		// A release the farm refuses leaves the server serving, and it follows the share on for a newer one.
+		// A release the farm refuses leaves the server serving,
+		// and it follows the share on for a newer one.
 		return false
 	})
 }
 
 // takeShared takes the release in the share directory when the farm is to take it, and reports whether it took one.
-// A release whose lym the server runs already is stored, as a caller's push of it is.
+// A release whose lym the server runs already is stored.
 // Any other release's lym is taken as an update, which waits for the farm's runs to end.
-// The update is then probed and put in place as a pushed release's lym is.
-// The plugin tar, and the lym of an update, are copied into the install directory and checked against the manifest first.
-// A release whose parts fail that check is not staged again until the share is written anew.
+// A release whose plugin tar, or whose lym for an update, fails its check against the manifest
+// is not tried again until the share is written anew.
 // One the farm machine failed to copy or unpack is tried again at the next read.
 func (u *updater) takeShared() bool {
 	if u.busy() {
@@ -108,7 +106,7 @@ func (u *updater) takeShared() bool {
 	return true
 }
 
-// busy reports whether the farm takes an update, so it takes no other.
+// busy reports whether the farm takes an update.
 func (u *updater) busy() bool {
 	u.mu.Lock()
 	defer u.mu.Unlock()
@@ -116,9 +114,11 @@ func (u *updater) busy() bool {
 }
 
 // sharedOffer returns the release in the share directory when the farm is to take it.
-// The release must verify against the trusted key for this platform, and its serial must be above the stored one's.
+// The release must verify against the trusted key for this platform,
+// and its serial must be above the stored one's.
 // It must also pass the checks of a caller's push.
-// Its serial is then above the running and pending ones, and neither its build nor its serial is refused.
+// Its serial is then above the running and pending ones,
+// and neither its build nor its serial is refused.
 func (u *updater) sharedOffer() (lymrelease.Signed, lymrelease.Manifest, bool) {
 	share := u.opts.ReleaseShare
 	none := func(err error) (lymrelease.Signed, lymrelease.Manifest, bool) {
@@ -165,8 +165,8 @@ func (u *updater) stageSharedPlugin(signed lymrelease.Signed, manifest lymreleas
 	return release, nil
 }
 
-// stageSharedLym copies the shared release's lym into the install directory and returns the copy's path.
-// It returns an error, and leaves no copy, when the copy does not hash to the manifest's lym.
+// stageSharedLym copies the shared release's lym into the install directory, checks it against manifest
+// and returns the copy's path.
 func (u *updater) stageSharedLym(manifest lymrelease.Manifest) (string, error) {
 	binary, err := u.copyFromShare(netdirs.ReleaseShareLymName)
 	if err != nil {
@@ -185,7 +185,6 @@ func (u *updater) stageSharedLym(manifest lymrelease.Manifest) (string, error) {
 
 // copyFromShare copies the file name of the share directory into a new file of the install directory.
 // It returns the new file's path.
-// A file past maxUpdateBytes is refused, as a caller's push past that bound is.
 func (u *updater) copyFromShare(name string) (string, error) {
 	source, err := os.Open(filepath.Join(u.opts.ReleaseShare, name))
 	if err != nil {

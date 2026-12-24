@@ -61,6 +61,7 @@ func steppingClock(step time.Duration) func() time.Time {
 	return func() time.Time { return start.Add(time.Duration(calls.Add(1)) * step) }
 }
 
+// recordedArgs returns the arguments recorded in the file record.
 func recordedArgs(t *testing.T, record string) []string {
 	t.Helper()
 	recorded, err := os.ReadFile(record)
@@ -108,15 +109,18 @@ func TestRunAlone(t *testing.T) {
 	tests := []struct {
 		name string
 		test string
-		// timeout is the run's TestTimeout; zero leaves it unbounded.
+		// timeout is the run's TestTimeout;
+		// zero leaves it unbounded.
 		timeout time.Duration
 		// within, when above zero, is the longest the run may take.
 		within time.Duration
-		// memory is the run's MemoryLimit; zero leaves it uncapped.
+		// memory is the run's MemoryLimit;
+		// zero leaves it uncapped.
 		memory int64
 		// noProfile runs the test with no profile flag, as a binary built without coverage.
 		noProfile bool
-		// now is the run's Now; nil sets none.
+		// now is the run's Now;
+		// nil sets none.
 		now     func() time.Time
 		want    testcover.RunResult
 		wantErr string
@@ -174,7 +178,8 @@ func TestRunAlone(t *testing.T) {
 			want: testcover.RunResult{Name: standInOutOfMemory, Action: testcover.ActionFail, MemoryCapped: true},
 		},
 		{
-			// The test passes and exits, but a child it left holds the output pipe past the grace.
+			// The test passes and exits,
+			// but a child it left holds the output pipe past the grace.
 			// The child outlasts the minute the row allows, so a run that waits on it fails however loaded the machine.
 			name: "ReturnsWithinTheGraceWhileADescendantHoldsTheOutput", test: standInHoldsPipe, timeout: time.Minute, within: time.Minute,
 			want: testcover.RunResult{Name: standInHoldsPipe, Elapsed: 0.25, Action: testcover.ActionPass, Coverage: standInCoverage},

@@ -49,20 +49,19 @@ type takenOverOffer struct {
 }
 
 // takeOver takes over the relay files the autonomy module of an older build left under Deps.TakeOver.
-// It removes the old tick record first, since an older binary's route reads it as a live relay.
-// Then it moves the old relay record's entries into the relay's own record.
+// It removes the old tick record and the old relay record, whose entries move into the relay's own record.
 // Each forward and answerer is marked as held under the old module's name.
-// It hands the record's draft offers to the autonomy module through Deps.TakeOverOffers.
+// It hands the record's draft offers to the autonomy module.
 // A held halt over an escalated round that still owes its hold or line is left owing the orch one line.
 // The relay then reads the old module's mailbox at its next read, whether or not the module left a relay record.
 // It goes on reading it while a taken-over entry stands.
-// It removes the old relay record last, so a takeover that fails part way is taken up again by the next tick.
 // An entry already in the relay's record is kept as it stands.
 func (m *Relay) takeOver() error {
 	old := m.deps.TakeOver
 	if old.Dir == "" {
 		return nil
 	}
+	// The old tick record goes first, since an older binary's route reads it as a live relay.
 	if err := os.Remove(old.TickPath); err != nil && !errors.Is(err, fs.ErrNotExist) {
 		return fmt.Errorf("remove the old module's tick record: %w", err)
 	}
@@ -121,6 +120,7 @@ func (m *Relay) takeOver() error {
 	if err != nil {
 		return err
 	}
+	// The old relay record goes last, so a takeover that fails part way is taken up again by the next tick.
 	if err := os.Remove(old.RelayPath); err != nil && !errors.Is(err, fs.ErrNotExist) {
 		return fmt.Errorf("remove the old module's relay record: %w", err)
 	}
@@ -144,7 +144,7 @@ func (m *Relay) markTakenOver() error {
 	})
 }
 
-// takeOverOffers hands the draft offers of record to the autonomy module, which offers none of them again.
+// takeOverOffers hands the draft offers of record to the autonomy module, so that none of them is offered again.
 // A relay with no seam for it, or a record holding no offer, hands nothing.
 func (m *Relay) takeOverOffers(record takenOverRecord) error {
 	if m.deps.TakeOverOffers == nil || (len(record.Offered) == 0 && len(record.Pending) == 0) {

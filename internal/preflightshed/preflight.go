@@ -1,6 +1,4 @@
-// preflight.go holds the general Preflight producer.
-// It is a content-free shedengine.ShedProducer that wraps internal/preflight.Check.
-// NewPreflightWithChecks constructs it from a told name and cwd, with optional checks.
+// preflight.go holds the general Preflight producer: content-free, built from a told name and cwd, with optional checks.
 
 package preflightshed
 
@@ -66,7 +64,7 @@ func wayForward(report preflight.Report) string {
 	return "; way forward: " + strings.Join(steps, "; ") + "; a session lym refuses the verb from reports status: FAILED and the orch runs it"
 }
 
-// Checks holds the optional checks the Preflight row runs after the hub reconcile and before preflight.Check.
+// Checks holds the Preflight row's optional checks.
 // They run in field order, and a nil field runs no check.
 type Checks struct {
 	// Batcher loads batcher.yaml and resolves Weaver's batch profile in it.
@@ -88,7 +86,6 @@ type Checks struct {
 }
 
 // preflightProducer is the general Preflight producer.
-// It wraps preflight.Check and maps its determined Report onto shedengine's contract.
 type preflightProducer struct {
 	name   string
 	cwd    string
@@ -107,8 +104,6 @@ var batchifierWayForward = "; way forward: fix batcher.yaml, or the implementer 
 	batcher.ChoiceKeyName() + ") whose profile the error names, then re-step"
 
 // retiredKeyWayForward completes the way forward that a retired-key error already ends with.
-// The error's own text names the reconcile that removes the key from a worktree or local file,
-// or the one that does so for the repo default.
 const retiredKeyWayForward = ", then re-step"
 
 // stencilsReasonPrefix leads the stuck reason of a failed stencils check;
@@ -127,14 +122,9 @@ const gateReasonPrefix = "gate config check failed: "
 // the error text, which carries its own way forward, follows.
 const hardenReasonPrefix = "hardener campaign check failed: "
 
-// NewPreflightWithChecks returns a shedengine.ShedProducer that validates cwd via preflight.Check.
-// It also runs the optional checks.
-// The checks run after the hub reconcile and before preflight.Check,
-// so a failure stops the run before any agent spends tokens.
-// They catch a broken batcher.yaml and a stencil the running binary cannot fill.
-// They also catch a drift command that a Drift row would refuse, and a gate config no agent's test call can run.
-//
-// name is told rather than hardcoded, because other products name this row independently.
+// NewPreflightWithChecks returns a shedengine.ShedProducer that validates cwd.
+// It also reconciles a stale hub's config and runs the optional checks.
+// A failing check stops the run before any agent spends tokens.
 // The name is used only as a log field and in error text, never compared, parsed, or used for control flow.
 func NewPreflightWithChecks(name, cwd string, checks Checks) shedengine.ShedProducer {
 	return &preflightProducer{name: name, cwd: cwd, checks: checks}
@@ -213,7 +203,7 @@ func (p *preflightProducer) prefixedFailure(ctx context.Context, check func() er
 
 // reconcileHub reconciles the hub's config when the build stamp is stale.
 // It does nothing for a repository outside a hub.
-// A failed reconcile is warned about and the row goes on.
+// A failed reconcile is only logged as a warning.
 func (p *preflightProducer) reconcileHub() {
 	location, inHub := preflight.HubPresent(p.cwd)
 	if !inHub {
@@ -267,11 +257,8 @@ func (p *preflightProducer) Call(ctx context.Context) (shedengine.Outcome, shede
 		if cerr := cancelErr(ctx, p.name); cerr != nil {
 			return "", shedengine.OutputPointer{}, cerr
 		}
-		// The determined failures are surfaced rather than discarded.
 		// This row carries no OnStuck by design:
 		// nothing in the producer list produces what it gates, so its Stuck halts the whole run for a human.
-		// The failures are returned as the row's reason, which reaches the persisted error and activity.wait,
-		// and they are also logged.
 		// The pointer's Path stays empty: this is a gate signal, not an artifact.
 		failures := formatFailures(report)
 		logger.Warn("preflightshed: preconditions not met", "producer", p.name, "cwd", p.cwd, "failures", failures)

@@ -1,6 +1,5 @@
 // swap.go implements the matching, case classification, and substitution core of tools/wordswap.
-// main.go drives it one file at a time.
-// It holds token-boundary detection, case-form recognition, and the single left-to-right scan that produces a Result.
+// It holds token-boundary detection, case-form recognition, and the substitution that produces a Result.
 
 package main
 
@@ -13,7 +12,6 @@ import (
 // Occurrence records one place in a file where a candidate match for `from` was found but not substituted.
 // It was either classified AMBIGUOUS or claimed by a -skip regexp.
 // Text is the full text of the line the occurrence sits on.
-// main.go prints it in the "<path>:<line>: <line text>" report format for each bucket.
 type Occurrence struct {
 	Line int
 	Text string
@@ -55,8 +53,7 @@ func titleCase(from string) string {
 	return strings.ToUpper(lower[:1]) + lower[1:]
 }
 
-// applyCase renders to in the given case form ("lower", "title", or "upper"), matching the case
-// form the matched occurrence of from took.
+// applyCase renders to in the given case form ("lower", "title", or "upper").
 func applyCase(form, to string) string {
 	switch form {
 	case "title":
@@ -102,17 +99,13 @@ func boundaryAfter(s string, i, n int) bool {
 	return true
 }
 
-// swapText scans in once, left to right, for case-insensitive occurrences of from.
+// swapText substitutes to for the case-insensitive occurrences of from in in.
 // It returns the substitution outcome as a Result.
-// Each occurrence is classified in turn.
 // A mixed case form, or an invalid boundary-before, rejects the occurrence entirely: no match, no report.
 // A line matching a skip regexp leaves the occurrence unchanged and records it in Result.Skipped.
 // An invalid boundary-after leaves it unchanged and records it in Result.Ambiguous.
 // Any other occurrence is substituted with the matched case form applied to to.
-// Its span is recorded for the reversibility check.
-// Substitution is single-pass over the input;
-// the output is never re-scanned, so a to produced by this run can never be re-matched.
-// swapText returns an error only for a malformed argument, an empty from or to.
+// A to produced by this run can never be re-matched.
 // A failed reversibility check is reported through Result.Mismatch, not as an error.
 func swapText(in, from, to string, skips []*regexp.Regexp) (Result, error) {
 	if from == "" || to == "" {
@@ -181,19 +174,17 @@ func swapText(in, from, to string, skips []*regexp.Regexp) (Result, error) {
 	return result, nil
 }
 
-// span records one substitution: the output offsets of its replacement, and the original text it displaced.
-// The reversibility check uses it to undo the substitution.
+// span records one substitution so that it can be undone:
+// the output offsets of its replacement, and the original text it displaced.
 type span struct {
 	start, end int
 	orig       string
 }
 
 // revertSpansImpl rebuilds the input from out by replacing each recorded output span with its orig text.
-// It walks spans in ascending start order.
-// The reversibility check depends on this.
-// Reverting exactly the recorded offsets must reproduce the input byte-for-byte.
-// The check still holds when to already occurs in the input.
-// It compares the rebuilt bytes, not a count of occurrences.
+// spans must be in ascending start order.
+// Only the recorded spans are reverted,
+// so the input is reproduced byte-for-byte even when to already occurs in it.
 func revertSpansImpl(out string, spans []span) string {
 	var b strings.Builder
 	pos := 0
@@ -206,8 +197,8 @@ func revertSpansImpl(out string, spans []span) string {
 	return b.String()
 }
 
-// revertSpans is a package-level indirection over revertSpansImpl, so tests can replace it with a broken transform.
-// That exercises the Result.Mismatch path.
+// revertSpans rebuilds the input from out and spans.
+// It is a variable so that a test can replace it with a broken transform and reach Result.Mismatch.
 var revertSpans = revertSpansImpl
 
 // lineNumber returns the 1-based line number containing byte offset i in s, counted by "\n".
@@ -215,8 +206,8 @@ func lineNumber(s string, i int) int {
 	return 1 + strings.Count(s[:i], "\n")
 }
 
-// lineText returns the full text of the line containing byte offset i in s, excluding the
-// terminating newline.
+// lineText returns the full text of the line containing byte offset i in s,
+// excluding the terminating newline.
 func lineText(s string, i int) string {
 	start := strings.LastIndexByte(s[:i], '\n') + 1
 	end := strings.IndexByte(s[i:], '\n')
@@ -227,8 +218,6 @@ func lineText(s string, i int) string {
 }
 
 // matchesAnySkip reports whether line matches any regexp in skips.
-// A skip claims the occurrence whether it would otherwise be swapped or classified AMBIGUOUS.
-// That is what makes a deliberate keep expressible.
 func matchesAnySkip(line string, skips []*regexp.Regexp) bool {
 	for _, re := range skips {
 		if re.MatchString(line) {

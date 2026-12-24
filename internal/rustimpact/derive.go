@@ -29,7 +29,7 @@ type Scope struct {
 // packageOption is cargo's option that selects one package by its spec, written joined to the spec.
 const packageOption = "--package="
 
-// Targets returns the words that select the Scope's packages on a cargo or cargo-nextest command line, one per package.
+// Targets returns the words that select the packages on a cargo or cargo-nextest command line, one per package.
 func (s Scope) Targets() []string {
 	targets := make([]string, len(s.Packages))
 	for i, spec := range s.Packages {
@@ -41,7 +41,7 @@ func (s Scope) Targets() []string {
 // DeriveDiff derives the Scope of the diff between base and the working tree in worktree, untracked files included.
 // dir is the tier's directory, relative to worktree, and row the hub's language row.
 // inert reports whether a worktree-relative path is inert.
-// A fallback is the Whole Scope with its reason and is no error; the one error is a cancelled context.
+// A fallback is the Whole Scope with its reason and is no error.
 func DeriveDiff(ctx context.Context, worktree, dir, base string, row langtable.Row, inert func(rel string) bool) (Scope, error) {
 	if base == "" {
 		return wholeScope("no base commit to diff from"), nil
@@ -63,9 +63,11 @@ func DeriveDiff(ctx context.Context, worktree, dir, base string, row langtable.R
 	return deriveFromWorkspace(ctx, worktree, dir, changed, row, inert)
 }
 
-// DeriveCards derives the Scope of a plan's seeds, each a file a card names, as DeriveDiff does a diff's files.
-// It reads no git, and a seed that names no file runs whole.
-// The one error is a cancelled context.
+// DeriveCards derives the Scope of a plan's seeds, each a file a card names, taken as a diff's changed files.
+// dir is the tier's directory, relative to worktree, and row the hub's language row.
+// inert reports whether a worktree-relative path is inert.
+// A seed that names no file runs whole.
+// A fallback is the Whole Scope with its reason and is no error.
 func DeriveCards(ctx context.Context, worktree, dir string, seeds []planparser.Seed, row langtable.Row, inert func(rel string) bool) (Scope, error) {
 	if err := ctx.Err(); err != nil {
 		return Scope{}, err
@@ -81,7 +83,7 @@ func DeriveCards(ctx context.Context, worktree, dir string, seeds []planparser.S
 }
 
 // deriveFromWorkspace derives the Scope of the changed worktree-relative paths over the workspace cargo reads in dir.
-// A change left empty by the drops is the empty scope, and cargo does not run.
+// A change of only inert paths and tool paths is the empty scope, and needs no cargo.
 func deriveFromWorkspace(ctx context.Context, worktree, dir string, changed []string, row langtable.Row, inert func(rel string) bool) (Scope, error) {
 	// The workspace root is unread until cargo runs, so the tier's dir stands for it here.
 	if len(keptPaths(changed, dir, row, inert)) == 0 {

@@ -27,7 +27,6 @@ import (
 )
 
 // hangingAddress returns a loopback address whose connects hang.
-// Its listener's accept queue holds one connection, which a connect made here fills, so the kernel drops every later SYN.
 func hangingAddress(t *testing.T) string {
 	t.Helper()
 	fd, err := unix.Socket(unix.AF_INET, unix.SOCK_STREAM|unix.SOCK_CLOEXEC, 0)
@@ -38,7 +37,8 @@ func hangingAddress(t *testing.T) string {
 	if err := unix.Bind(fd, &unix.SockaddrInet4{Addr: [4]byte{127, 0, 0, 1}}); err != nil {
 		t.Fatal(err)
 	}
-	// A backlog of 0 leaves room for one connection in the accept queue.
+	// A backlog of 0 leaves room for one connection in the accept queue,
+	// which the dial below fills, so the kernel drops every later SYN.
 	if err := unix.Listen(fd, 0); err != nil {
 		t.Fatal(err)
 	}
@@ -73,8 +73,6 @@ func farmExit(t *testing.T, cmd *exec.Cmd) int {
 	}
 }
 
-// A server over the passing machine starts and connects in every test that connects one through farmkit,
-// so the passing row runs the probe mode alone.
 func TestStartProbes(t *testing.T) {
 	tiercheck.Require(t, 1)
 	t.Parallel()
@@ -88,6 +86,8 @@ func TestStartProbes(t *testing.T) {
 		// unprivileged runs the probe as the test's own user with no capability, as a farm machine runs it.
 		unprivileged bool
 	}{
+		// A server over the passing machine starts and connects in every test that connects one through farmkit,
+		// so this row runs the probe mode alone.
 		{name: "SeptimsSetupPassesForAServerWithNoCapability", flags: farmkit.ProbeFlags(t), unprivileged: true},
 		{
 			"AClosedPortConnectThatHangsRefuses",
@@ -136,12 +136,12 @@ func TestStartProbes(t *testing.T) {
 	}
 }
 
-// A binary whose handshake self-check fails exits 5 and names the self-check, before any start probe runs.
 func TestProbeSelfCheckThatFailsExitsFive(t *testing.T) {
 	tiercheck.Require(t, 1)
 	t.Parallel()
 	binary := farmstart.Install(t)
 	var probeOutput bytes.Buffer
+	// The self-check runs before any start probe.
 	probe := farmstart.StartFarm(t,
 		append([]string{
 			"bash", "-c", `exec "$@" >&2`, "bash", binary, farmwire.FarmCommand, farmwire.ProbeMode,
@@ -179,13 +179,12 @@ func recordedLines(t *testing.T, path string) []string {
 	return strings.Split(strings.TrimSuffix(string(data), "\n"), "\n")
 }
 
-// The readers find the fields where the recordings have them.
-// Those are a swap entry's file name, a mount's source, mount point and type, and the kernel release's one line.
-// A host need not hold the recordings' swaps, mounts or release; one with no swap checks the header line alone.
 func TestProbeReadersMatchThisHostsTables(t *testing.T) {
 	tiercheck.Require(t, 1)
 	t.Parallel()
 	recordings := farmkit.Probes(t)
+	// The readers find the fields where the recordings have them.
+	// A host need not hold the recordings' swaps, mounts or release; one with no swap checks the header line alone.
 	unescape := strings.NewReplacer(`\040`, " ", `\011`, "\t", `\012`, "\n", `\134`, `\`).Replace
 
 	t.Run("Swaps", func(t *testing.T) {

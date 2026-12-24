@@ -28,14 +28,14 @@ import (
 // RunnerMode is the farm mode word that starts the runner binary on one run directory, as its PID namespace's init.
 const RunnerMode = "run"
 
-// CommandsMode is the farm mode word with which a runner's init starts the process that runs the run's commands.
+// CommandsMode is the farm mode word that starts the process that runs a run's commands.
 const CommandsMode = "commands"
 
 // junitFileName is the name of a run's JUnit results file in the run's temporary directory.
 const junitFileName = "junit.xml"
 
 // junitFilePath returns the path of the JUnit results file a run in runDir writes.
-// It lies in the run's temporary directory, outside its tree, so the stray-file check never sees it.
+// It lies in the run's temporary directory, outside its tree, so it is no stray file of the tree.
 func junitFilePath(runDir string) string {
 	return filepath.Join(runDir, netdirs.FarmRunTmpName, junitFileName)
 }
@@ -58,7 +58,6 @@ func writeResultsConfig(runDir string, config farmwire.ResultsConfig) (string, s
 // readRegularFile reads the file at name below root, of at most limit bytes, and returns it with its permission bits.
 // It opens a regular file alone, below root:
 // the run's commands own the directories there, and opening a FIFO there blocks until a writer comes.
-// It returns an error for a file that is missing, is a link or another kind than a regular file, or is over limit bytes.
 func readRegularFile(root, name string, limit int64) ([]byte, fs.FileMode, error) {
 	dir, err := os.OpenRoot(root)
 	if err != nil {
@@ -106,10 +105,9 @@ func chunkPieces(data []byte) [][]byte {
 	return pieces
 }
 
-// resultsFileChunks reads the JUnit results file of the run in runDir.
-// It splits the file into chunks of at most farmwire.MaxChunkBytes, the last one marked;
+// resultsFileChunks returns the JUnit results file of the run in runDir, of at most limit bytes,
+// as chunks of at most farmwire.MaxChunkBytes, the last one marked;
 // an empty file gives one chunk with no data.
-// It returns an error for a file that readRegularFile refuses.
 func resultsFileChunks(runDir string, limit int64) ([]farmwire.ResultsChunk, error) {
 	data, _, err := readRegularFile(runDir, filepath.Join(netdirs.FarmRunTmpName, junitFileName), limit)
 	if err != nil {
@@ -123,11 +121,10 @@ func resultsFileChunks(runDir string, limit int64) ([]farmwire.ResultsChunk, err
 	return chunks, nil
 }
 
-// writtenFileChunks reads the file at the slash path below tree that a run's commands wrote, of at most limit bytes.
-// It splits the file into chunks of at most farmwire.MaxChunkBytes, the last one marked;
+// writtenFileChunks returns the file at the slash path below tree that a run's commands wrote, of at most limit bytes,
+// as chunks of at most farmwire.MaxChunkBytes, the last one marked;
 // an empty file gives one chunk with no data.
 // Each chunk names path and the file's permission bits.
-// It returns an error for a path that leaves tree and for a file that readRegularFile refuses.
 func writtenFileChunks(tree, path string, limit int64) ([]farmwire.WrittenChunk, error) {
 	data, mode, err := readRegularFile(tree, filepath.FromSlash(path), limit)
 	if err != nil {
@@ -234,7 +231,7 @@ func (s *runSession) run(ctx context.Context, request farmwire.RunRequest, tree 
 }
 
 // sendWrittenFiles sends the caller the files of written, slash paths below the run's tree, through sendWritten.
-// It reads them as the run's identity, one after another, until they would pass farmwire.MaxWrittenBytes together.
+// It reads them in order, as the run's identity, and sends at most farmwire.MaxWrittenBytes of them together.
 // A file that is missing, linked, of another kind or past that bound sends nothing and is logged.
 func (s *runSession) sendWrittenFiles(written []string) {
 	tree := filepath.Join(s.dir.path, netdirs.FarmRunTreeName)
@@ -272,15 +269,15 @@ func (s *runSession) keepBuild(key string) {
 	s.builds.keep(key, built)
 }
 
-// layOutTree first handles the dependency streams that open tree, when the request names any.
-// It keeps the dependencies of each in the dependency cache of the stream's language:
-// the run's own language first, then each of the request's extra dependency streams in order.
-// It then lays the tree out of the rest of tree.
-// A request whose build key the hub's store keeps is laid out from that kept build, and layOutTree reports true.
-// The rest of tree is then read to its end and dropped.
-// A request that names a base tree is laid out from the hub's tree store, and any other as a whole tree.
-// It makes the laid-out directory a repository with the request's exclude patterns.
-// It then hands the run directory over to the run's identity.
+// layOutTree lays the request's tree out in the run directory from tree,
+// and reports whether it laid it out from a build the hub's store keeps under the request's build key.
+// tree opens with the dependency streams the request names, if any:
+// that of the run's own language first, then each of the request's extra dependency streams in order.
+// The dependencies of each are kept in the dependency cache of the stream's language, and the rest of tree holds the tree.
+// With a kept build, the rest of tree is read to its end and dropped.
+// Without one, a request that names a base tree is laid out from the hub's tree store, and any other as a whole tree.
+// The laid-out directory becomes a repository with the request's exclude patterns,
+// and the run directory is handed over to the run's identity.
 func (s *runSession) layOutTree(ctx context.Context, request farmwire.RunRequest, tree io.Reader) (bool, error) {
 	if closer, ok := tree.(io.Closer); ok {
 		stop := context.AfterFunc(ctx, func() { _ = closer.Close() })
@@ -341,8 +338,9 @@ func (s *runSession) layOutTree(ctx context.Context, request farmwire.RunRequest
 	return reused, s.dir.handOver()
 }
 
-// layOutFromStore checks the request's base tree out of the hub's tree store into dir, with the pack that opens tree.
-// It then removes the paths the request names and unpacks the rest of tree, the files that differ, over what is there.
+// layOutFromStore lays the request's base tree out of the hub's tree store into dir, with the pack that opens tree.
+// The result lacks the base tree's paths the request names,
+// and holds the files that differ, which are the rest of tree, over what remains.
 func (s *runSession) layOutFromStore(request farmwire.RunRequest, tree io.Reader, dir string) error {
 	index := filepath.Join(s.dir.path, netdirs.FarmRunTmpName, checkoutIndexName)
 	if err := s.trees.checkOut(tree, request.PackBytes, request.BaseTree, dir, index); err != nil {
@@ -357,8 +355,8 @@ func (s *runSession) layOutFromStore(request farmwire.RunRequest, tree io.Reader
 	return nil
 }
 
-// runCommands starts the runner, waits for it and ends every process of the run.
-// It then drops what the run left or found damaged in its peer's caches, and the result names the damaged file it found.
+// runCommands runs request in a runner and returns the runner's result, with every process of the run ended.
+// What the run left or found damaged in its peer's caches is dropped, and the result names the damaged file it found.
 // It reports false when ctx ended or the runner gave no result.
 func (s *runSession) runCommands(ctx context.Context, request farmwire.RunRequest) (farmwire.RunResult, bool) {
 	resultReader, resultWriter, err := os.Pipe()

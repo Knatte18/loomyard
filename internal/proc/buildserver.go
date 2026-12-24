@@ -10,7 +10,7 @@ type EnvVar struct {
 
 // BuildServerOffEnv is the environment that stops a .NET build leaving MSBuild reuse nodes and its server running.
 // Lingering nodes of the builds parallel agents run hold enough threads to exhaust a user's task limit,
-// so every process lym starts for an agent or a gate run gets these values.
+// so every process started for an agent or a gate run needs these values.
 var BuildServerOffEnv = []EnvVar{
 	{Name: "MSBUILDDISABLENODEREUSE", Value: "1"},
 	{Name: "DOTNET_CLI_USE_MSBUILD_SERVER", Value: "0"},

@@ -46,9 +46,7 @@ const csharpFixtureProject = `<Project Sdk="Microsoft.NET.Sdk">
 `
 
 // TestCSharpFixtures_CompileWithDotnet builds each `testdata/` directory of `.cs` files as one C# project.
-// It fails on a compiler error.
-// It skips when `dotnet` is not on PATH, so a machine without .NET stays green, and fails when `dotnet` runs and errors.
-// Only the upkeep gate key runs it.
+// It skips when `dotnet` is not on PATH, so a machine without .NET stays green.
 //
 //lym:watch *.cs
 //lym:guard
@@ -118,7 +116,6 @@ func csharpFixtureDirs(t *testing.T, root string) map[string][]string {
 
 // dotnetTargetFramework returns the target framework moniker for the major version of the installed .NET SDK.
 // For SDK major version 10 it returns `net10.0`.
-// It fails the test when `dotnet --version` fails: a skip covers only a missing program, which the caller checks for.
 func dotnetTargetFramework(t *testing.T, dotnet string) string {
 	t.Helper()
 	output, err := runDotnet(dotnet, t.TempDir(), "--version")
@@ -133,15 +130,16 @@ func dotnetTargetFramework(t *testing.T, dotnet string) string {
 	return "net" + major + ".0"
 }
 
-// runDotnet runs dotnet with args in dir, with telemetry, the banner and the first-run setup off.
-// It turns off the background workload update check too, whose switch the SDK ignores unless it is `true`.
-// The SDK's csc runtimeconfig asks for the server garbage collector.
-// The memory of every process the test starts counts toward the test binary's limit.
-// DOTNET_gcServer=0 therefore runs each .NET one under the leaner workstation collector.
+// runDotnet runs dotnet with args in dir, with telemetry, the banner, the first-run setup
+// and the background workload update check off, under the leaner workstation garbage collector.
 // It returns the combined output.
 func runDotnet(dotnet, dir string, args ...string) ([]byte, error) {
 	cmd := execkit.Command(dotnet, args...)
 	cmd.Dir = dir
+	// The SDK ignores the workload update check's switch unless it is `true`.
+	// The SDK's csc runtimeconfig asks for the server garbage collector,
+	// and the memory of every process the test starts counts toward the test binary's limit,
+	// so DOTNET_gcServer=0 runs each .NET one under the workstation collector.
 	cmd.Env = append(os.Environ(),
 		"DOTNET_CLI_TELEMETRY_OPTOUT=1",
 		"DOTNET_NOLOGO=1",

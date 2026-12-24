@@ -43,16 +43,16 @@ type StartRequest struct {
 	Farm bool
 }
 
-// StartResult reports what Start recorded and wrote.
+// StartResult reports what a start step recorded and wrote.
 type StartResult struct {
 	// Mode is the serving mode the record holds, empty in the exception.
 	Mode Mode
 	// Port is the SSH port the record holds.
 	Port string
 	// Exception reports a WSL distribution that has not joined and has neither a farm user nor a recorded mode.
-	// Its start writes the Windows script alone, and the caller starts nothing.
+	// Its start writes the Windows script alone, and nothing is to be started.
 	Exception bool
-	// Scripts are the paths of the root-step scripts Start wrote.
+	// Scripts are the paths of the root-step scripts the start wrote.
 	Scripts RootStepScripts
 	// Policy reports how the policy stands after the start.
 	Policy PolicyWrite
@@ -76,11 +76,10 @@ type RootStep struct {
 // While it has not joined either, that is the exception.
 // It never changes a recorded mode or role.
 // The port is the request's, else the record's.
-// Failing both it is the port of the destination an earlier build stored.
+// Failing both it is the port of the record's stored SSH destination.
 // Failing that it is 2222 in a WSL distribution with a farm user or with no mode, else 22.
-// It writes the peer setup script on a machine with the farm user, then syncs the policy.
+// It writes the peer setup script on a machine with the farm user, and syncs the policy.
 // The script installs the packages of the hubs of every covered peer.
-// A recorded name that is no Debian package name is refused, and no script is written.
 // It writes the Windows script in WSL unless the recorded mode is own-user, which needs no farm user.
 // The script is that of a farm when the request asks for it or the record runs tier runs for a sender.
 // That form sizes the RAM root by the record's slots and set size.
@@ -159,7 +158,7 @@ func Start(dirs Dirs, request StartRequest) (StartResult, error) {
 
 // LackingRootSteps returns the root steps the machine still has to run, the Windows script first.
 // distro is the name of the WSL distribution, empty on a machine outside WSL, which has no Windows script.
-// The Windows script is lacking when its record is missing, below WindowsSetupRevision or names another port.
+// The Windows script is lacking when its record is missing, below the script's revision or names another port.
 // It is also lacking when the record runs tier runs for a sender and the script set up no farm.
 // It is lacking too when the RAM root a farm's script mounted differs in size from the one the machine calls for now:
 // the machine's memory, the slots or the size the operator set changed since it ran.

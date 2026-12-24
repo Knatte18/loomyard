@@ -1,4 +1,4 @@
-// build_test.go pins the build identity and the sidecar the bootstrap keeps or replaces a status strand by.
+// build_test.go pins the build identity and the sidecar that a status strand is kept or replaced by.
 
 package statuspane
 

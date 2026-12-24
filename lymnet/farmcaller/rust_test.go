@@ -22,7 +22,8 @@ func TestRustupVersion(t *testing.T) {
 		rustc   string
 		nextest string
 		want    string
-		// wantErr is what the error holds; empty means the version is returned.
+		// wantErr is what the error holds;
+		// empty means the version is returned.
 		wantErr string
 	}{
 		{"AStableRelease", "rustc 1.83.0 (90b35a623 2024-11-26)", nextest, "1.83.0+nextest0.9.85", ""},
@@ -76,7 +77,8 @@ func TestRustupRoot(t *testing.T) {
 	tests := []struct {
 		name    string
 		sysroot string
-		// wantRoot is the root returned; empty wants a refusal.
+		// wantRoot is the root returned;
+		// empty wants a refusal.
 		wantRoot string
 		// wantErr is a text the refusal holds.
 		wantErr string

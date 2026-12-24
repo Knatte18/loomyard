@@ -13,9 +13,6 @@ import (
 	"github.com/Knatte18/loomyard/internal/testkit/tiergate"
 )
 
-// TestKeepWarm pins the resolver's answers for the template's caps and break-even.
-// It also pins a role entry for a numbered or prime strand and the fallback for every unresolvable input.
-// A zero cap from an engine that keeps nothing warm is pinned as well.
 func TestKeepWarm(t *testing.T) {
 	tiergate.Require(t, 0)
 	t.Parallel()

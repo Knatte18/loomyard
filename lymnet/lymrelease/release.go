@@ -71,7 +71,7 @@ func WriteRelease(dir string, signed Signed, pluginTar io.Reader) error {
 	return nil
 }
 
-// writePluginTar streams pluginTar into a temporary file and renames it into place.
+// writePluginTar atomically replaces the plugin tar in the release directory dir with the content of pluginTar.
 func writePluginTar(dir string, pluginTar io.Reader) error {
 	temp, err := os.CreateTemp(dir, ".tmp-")
 	if err != nil {
@@ -86,6 +86,8 @@ func writePluginTar(dir string, pluginTar io.Reader) error {
 	return os.Rename(temp.Name(), filepath.Join(dir, netdirs.ReleasePluginTarFileName))
 }
 
+// readReleaseFile reads the file called name in the release directory dir.
+// It reports false with no error when the file is missing.
 func readReleaseFile(dir, name string) ([]byte, bool, error) {
 	content, err := os.ReadFile(filepath.Join(dir, name))
 	if errors.Is(err, fs.ErrNotExist) {

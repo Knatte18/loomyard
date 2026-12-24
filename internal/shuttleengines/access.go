@@ -12,7 +12,7 @@ import (
 type AccessSpec struct {
 	// ReedConfig is the reed config the reed engine runs over.
 	ReedConfig reedengine.Config
-	// ReedGeometry is the worktree's reed geometry; its anchor and worktree root go to the runner.
+	// ReedGeometry is the worktree's reed geometry.
 	ReedGeometry reedengine.Geometry
 	// ShuttleConfig is the shuttle config the runner and the engine set are built over.
 	ShuttleConfig shuttleengine.Config

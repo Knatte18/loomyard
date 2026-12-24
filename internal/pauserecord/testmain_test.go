@@ -1,5 +1,5 @@
-// testmain_test.go runs the package's test binary under testmain.Main.
-// It is an external test package so tmuxkit may itself import pauserecord without a cycle.
+// testmain_test.go holds the TestMain of the package's test binary.
+// It is in an external test package, so that the packages it imports may import pauserecord without a cycle.
 
 package pauserecord_test
 

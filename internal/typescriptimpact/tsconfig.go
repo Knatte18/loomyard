@@ -127,7 +127,7 @@ type configReader struct {
 	extending map[string]bool
 }
 
-// rel returns the absolute file as a slash path from the worktree, for a fallback's reason.
+// rel returns the absolute file as a slash path from the worktree.
 func (c *configReader) rel(file string) string {
 	rel, err := filepath.Rel(c.worktree, file)
 	if err != nil {

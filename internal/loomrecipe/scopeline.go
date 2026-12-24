@@ -1,6 +1,4 @@
 // scopeline.go — where a recipe closes a task's scope: the span from its first Code-Review row to its Finalize row.
-//
-// The answer is read from the recipe's own rows, never from its name.
 
 package loomrecipe
 
@@ -15,7 +13,7 @@ import "github.com/Knatte18/loomyard/internal/shedrecipe"
 // a run sent back before the segment afterwards is then still inside the closed span.
 // It answers false for a recipe with no Code-Review segment.
 // Unless reviewRan is set, it also answers false for an empty currentRow or one the recipe does not hold.
-// An empty recipe name reads as the tapestry recipe, and a name that selects no embedded recipe is refused.
+// An empty recipe name reads as the tapestry recipe.
 func InClosedScope(recipe, currentRow string, reviewRan bool) (bool, error) {
 	parsed, err := parseEmbeddedRecipe(recipe)
 	if err != nil {
@@ -44,7 +42,7 @@ func InClosedScope(recipe, currentRow string, reviewRan bool) (bool, error) {
 
 // CodeReviewRunSubdir returns the `run_subdir` of the named recipe's Code-Review Bouncer row.
 // The bool is false for a recipe with no such row or one whose row names no run_subdir.
-// An empty recipe name reads as the tapestry recipe, and a name that selects no embedded recipe is refused.
+// An empty recipe name reads as the tapestry recipe.
 func CodeReviewRunSubdir(recipe string) (string, bool, error) {
 	parsed, err := parseEmbeddedRecipe(recipe)
 	if err != nil {

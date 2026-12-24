@@ -62,7 +62,7 @@ func (m *Relay) startWait(asker, run string, now time.Time) {
 }
 
 // endWait drops the wait of sender, if it has one, and every held-turn notice of sender the relay batched.
-// It is called where newer mail carries the agent's state, so a batched notice is not mailed.
+// It is for a sender whose newer mail carries its state, so a batched notice is not mailed.
 func (m *Relay) endWait(sender string) error {
 	record, err := m.readRecord()
 	if err != nil {
@@ -86,12 +86,11 @@ func (m *Relay) endWait(sender string) error {
 	})
 }
 
-// batchHeldNotice batches the run post item, which names orch as its fallback, in place of mailing it.
-// It does so when item is a held-turn notice of an agent that waits on purpose.
+// batchHeldNotice batches the run post item, which names orch as its fallback, in place of mailing it,
+// when item is a held-turn notice of an agent that waits on purpose, and reports whether it did.
 // The notice is batched on the answerer working on the agent's question, where one is.
-// Otherwise it is batched on the agent's wait, where that began less than heldWaitBound before now.
+// Otherwise it is batched on the agent's wait, where that began less than the held-wait bound before now.
 // A held-turn notice it does not batch supersedes every notice of the agent batched before, which it drops.
-// It reports whether it batched the notice, so the caller mails nothing.
 // Only a notice a program signed counts, since a run agent's own post ends its wait.
 // The batch is recorded as a hub event delivered to the batched report.
 func (m *Relay) batchHeldNotice(item Item, orch string, now time.Time) (bool, error) {
@@ -109,7 +108,7 @@ func (m *Relay) batchHeldNotice(item Item, orch string, now time.Time) (bool, er
 	questionID, answering := answeredQuestionOf(record, agent)
 	wait, waiting := record.Waits[agent]
 	if !answering && !(waiting && now.Sub(wait.AnsweredAt) < heldWaitBound) {
-		// The caller mails this newer notice, so an older one must not follow it.
+		// This newer notice is left to go out as mail, so an older one must not follow it.
 		return false, m.endWait(agent)
 	}
 	notice := &batchedNotice{ID: item.ID, Sender: item.Sender, Line: item.Line, Topic: item.Tags.Topic, Orch: orch}

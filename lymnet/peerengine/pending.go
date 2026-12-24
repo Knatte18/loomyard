@@ -27,7 +27,6 @@ type MarkedKey struct {
 
 // Pending is the store of marked keys, in the order they were marked.
 type Pending struct {
-	// Marked are the marked keys.
 	Marked []MarkedKey `json:"marked,omitempty"`
 }
 
@@ -91,7 +90,8 @@ func dropMarkedPastCap(dirs Dirs, pending Pending) (Pending, error) {
 }
 
 // copyPeerKey gives this machine's key for from the name to as well, and with it the confirmed host key of from.
-// The key replaces any key held for to, and the mark on that name is dropped.
+// The key replaces any key held for to,
+// and the mark on that name is dropped.
 // The files of from stay.
 func copyPeerKey(dirs Dirs, from, to string) error {
 	source, target := dirs.KeyPath(from), dirs.KeyPath(to)

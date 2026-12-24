@@ -11,12 +11,10 @@ import (
 	"github.com/Knatte18/loomyard/internal/stencilstore"
 )
 
-// StencilBaseByStamp returns the shipped default that the stencil named name was forked from.
-// It walks the board repo's history for the stencil, newest revision first.
-// It returns the contents of the first revision whose body hash equals stampHash.
+// StencilBaseByStamp returns the shipped default that the stencil named name was forked from:
+// its newest revision in the board repo's history whose body hash equals stampHash.
 // The body hash ignores the leading banner and normalises line endings to LF.
 // found is false with a nil error when no revision matches.
-// That happens when history was pruned, the stamp was written by hand, or the file predates its history.
 // The caller must report that case explicitly, since an empty diff would read as "no upstream changes".
 // rev is the matching revision's SHA, valid only when found is true.
 // It mutates nothing.

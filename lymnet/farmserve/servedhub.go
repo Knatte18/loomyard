@@ -30,7 +30,8 @@ type servedHub struct {
 	updates *updater
 	// links is told of each connection served, which every hub shares.
 	links *peerLinks
-	// root holds the run directories; nil when the server has none, and then sched grants nothing.
+	// root holds the run directories; nil when the server has none,
+	// and then sched grants nothing.
 	root *ramRoot
 	// trees is the hub's store of tree objects in root; nil when root is.
 	trees *treeStore
@@ -124,7 +125,7 @@ func (h *servedHub) take(ctx context.Context, raw net.Conn, pairing farmwire.Pai
 	}
 	token, err := hex.DecodeString(pairing.Token)
 	if err != nil {
-		// The pairing's parser admits a token in hex alone.
+		// A parsed pairing's token is in hex alone.
 		panic(err)
 	}
 	conn, err := farmwire.Handshake(ctx, raw, farmwire.RoleFarm, token, rand.Reader, h.opts.Timing)

@@ -3,12 +3,11 @@
 // Reading with ReadJSON, mutating in the caller's own frame and writing with WriteJSON releases the lock in between,
 // so a concurrent writer can land its own value in that gap and have it silently clobbered.
 // UpdateJSON closes that window:
-// it acquires lockPath exactly once and holds it across the read, the caller's mutate and the write.
+// it holds one lock at lockPath across the read, the caller's mutate and the write.
 //
-// UpdateJSON cannot be composed from ReadJSON followed by WriteJSON.
-// Both acquire lockPath internally, so nesting one inside a lock the caller already holds on the same path hangs.
+// ReadJSON and WriteJSON both acquire lockPath,
+// so nesting one inside a lock the caller already holds on the same path hangs.
 //
-// Not every locked-JSON read-modify-write goes through UpdateJSON, and no PATTERN entry asserts that one must.
 // UpdateJSON's guarantee runs in one direction only.
 // It serialises its caller against every other write to the file.
 // It cannot serialise a different writer that computes its own payload outside any lock and then writes under one;
@@ -35,6 +34,5 @@
 // # Reads create nothing
 //
 // Only writes create directories.
-// WriteJSON, WriteFile and UpdateJSON make the record's directory before they lock, and ReadJSON makes none.
-// A reader polling a tree another process is still building never leaves a directory that process then refuses.
+// WriteJSON, WriteFile and UpdateJSON make the record's directory, and ReadJSON makes none.
 package state

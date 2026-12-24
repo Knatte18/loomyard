@@ -61,7 +61,6 @@ func TestNamedSubjectsAndNoticePrefix(t *testing.T) {
 	}
 }
 
-// TestSketchRefusedNotice pins that the notice names the refusal and gives a way forward with the slug in each command.
 func TestSketchRefusedNotice(t *testing.T) {
 	tiergate.Require(t, 0)
 	t.Parallel()

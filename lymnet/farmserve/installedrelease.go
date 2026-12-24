@@ -22,7 +22,6 @@ const (
 )
 
 // followInstalled takes the release the server's machine installed once it is another than the server runs.
-// It reads the machine's release at a change of the release directory and on a timer.
 // It returns once it took one or the server ends.
 func (u *updater) followInstalled() {
 	u.followRelease(u.releases.dirs().ReleaseDir(), func() bool {
@@ -106,7 +105,7 @@ func (u *updater) installedBuild() (string, bool) {
 }
 
 // takeInstalled restarts the server as the machine's installed lym, of build, once its runs have ended.
-// New grants wait meanwhile, as for a release a caller pushes.
+// New grants wait meanwhile.
 // It reports false, and takes nothing, while another update is taken.
 func (u *updater) takeInstalled(build string) bool {
 	u.mu.Lock()
@@ -124,7 +123,7 @@ func (u *updater) takeInstalled(build string) bool {
 	return true
 }
 
-// useInstalled is the step that puts an update in place for a lym the machine installed already.
+// useInstalled returns the binary that puts an update in place for a lym the machine installed already.
 func (u *updater) useInstalled(*incomingUpdate) (binary, refusal string, retryAt time.Time) {
 	return u.opts.OwnUser.Release.Lym, "", time.Time{}
 }

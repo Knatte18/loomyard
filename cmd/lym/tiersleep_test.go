@@ -25,7 +25,6 @@ var allowedLongSleepers = []scankit.Entry{
 func findLongLiteralSleep(fset *token.FileSet, file *ast.File) (evidence string, found bool) {
 	ast.Inspect(file, func(n ast.Node) bool {
 		if found {
-			// Once a match is found, return false to skip the subtree.
 			// ast.Inspect has no early abort, so the walk still unwinds.
 			return false
 		}
@@ -66,7 +65,6 @@ func findLongLiteralSleep(fset *token.FileSet, file *ast.File) (evidence string,
 func sleepDurationAtLeastOneSecond(file *ast.File, arg ast.Expr) (isLong bool, unresolvable bool) {
 	switch e := arg.(type) {
 	case *ast.SelectorExpr:
-		// A bare time.<Scale> selector, e.g. time.Sleep(time.Hour).
 		pkgIdent, ok := e.X.(*ast.Ident)
 		if !ok || pkgIdent.Name != "time" {
 			return false, true
@@ -74,7 +72,6 @@ func sleepDurationAtLeastOneSecond(file *ast.File, arg ast.Expr) (isLong bool, u
 		return timeScaleAtLeastOneSecond(e.Sel.Name)
 
 	case *ast.BinaryExpr:
-		// A numeric literal times a time.<Scale> selector, e.g. 2 * time.Second.
 		if e.Op != token.MUL {
 			return false, true
 		}
@@ -96,7 +93,6 @@ func sleepDurationAtLeastOneSecond(file *ast.File, arg ast.Expr) (isLong bool, u
 		return litValue*scaleNanos >= 1e9, false
 
 	case *ast.Ident:
-		// A bare identifier, resolved to a same-file top-level const or var declaration.
 		valueExpr, ok := findTopLevelDeclValue(file, e.Name)
 		if !ok {
 			return false, true
@@ -108,7 +104,7 @@ func sleepDurationAtLeastOneSecond(file *ast.File, arg ast.Expr) (isLong bool, u
 	}
 }
 
-// timeScaleAtLeastOneSecond reports whether a time.<name> scale is at least one second.
+// timeScaleAtLeastOneSecond reports whether a time.<name> scale is at least one second, and whether it is unresolvable.
 func timeScaleAtLeastOneSecond(name string) (isLong bool, unresolvable bool) {
 	switch name {
 	case "Second", "Minute", "Hour":
@@ -121,7 +117,7 @@ func timeScaleAtLeastOneSecond(name string) (isLong bool, unresolvable bool) {
 }
 
 // scaleInNanoseconds returns the nanosecond value of a recognized time.<name> scale selector.
-// Callers must pass only a name already checked as a recognized scale; an unrecognized name returns 0.
+// Callers must pass only a name already checked as a recognized scale.
 func scaleInNanoseconds(name string) float64 {
 	switch name {
 	case "Nanosecond":
@@ -153,7 +149,8 @@ func splitLiteralAndScale(x, y ast.Expr) (lit *ast.BasicLit, scale ast.Expr, ok 
 	return nil, nil, false
 }
 
-// findTopLevelDeclValue searches file for a const/var with the given name and returns its value.
+// findTopLevelDeclValue returns the value of the top-level const or var called name in file,
+// and reports whether it has one.
 func findTopLevelDeclValue(file *ast.File, name string) (ast.Expr, bool) {
 	for _, decl := range file.Decls {
 		genDecl, ok := decl.(*ast.GenDecl)

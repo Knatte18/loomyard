@@ -11,8 +11,8 @@ import (
 // lowFreeMB is the free space in MB under which a run's result is not to be trusted.
 const lowFreeMB = 256
 
-// watchFreeSpace reads freeMB at once and then once a second, and reports whether it fell under lowFreeMB.
-// It returns at the first such reading, or once stop is closed.
+// watchFreeSpace watches the free space in MB that freeMB gives, and reports whether it fell under lowFreeMB.
+// It returns once the free space is under lowFreeMB, or once stop is closed.
 func watchFreeSpace(stop <-chan struct{}, freeMB func() (int64, error), after func(time.Duration) <-chan time.Time) bool {
 	for {
 		free, err := freeMB()

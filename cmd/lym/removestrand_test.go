@@ -1,6 +1,6 @@
 // removestrand_test.go enforces `PATTERN-shuttle-provider-seam`:
 // a strand is removed from Go only inside the packages that own the removal.
-// The scan matches the selector, so a method value handed to a wrapper is caught as well as a call.
+// A method value handed to a wrapper counts as a removal, as a call does, whoever's strand it removes.
 
 package main
 
@@ -47,9 +47,6 @@ func removeStrandSelectors(t *testing.T, base string, allow *scankit.Allowlist) 
 	return found
 }
 
-// TestShuttleStop_RemoveStrandOnlyInAllowedPackages fails when a package outside removeStrandAllowlist selects RemoveStrand.
-// The scan sees the selector, not whose strand it removes.
-//
 //lym:guard
 //lym:only darn-guards finalize
 func TestShuttleStop_RemoveStrandOnlyInAllowedPackages(t *testing.T) {

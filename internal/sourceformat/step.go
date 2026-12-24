@@ -49,7 +49,6 @@ type Report struct {
 // A tracked source file a program rewrote without being asked is written back to its content at HEAD;
 // one that cannot be written back gets a note.
 // A rewrite that is not committed is put back, so the step leaves the worktree as it found it.
-// An error is a git read or commit failure.
 func (s Step) Run(ctx context.Context, base string) (Report, error) {
 	dirty, err := verifytree.DirtyPaths(s.Root)
 	if err != nil {
@@ -90,7 +89,7 @@ func (s Step) Run(ctx context.Context, base string) (Report, error) {
 
 // CommitRewrite commits files, rewritten in repo's worktree since HEAD by a step that keeps behaviour, under message.
 // It adds the tree before the commit and the tree it made to the formatted-trees record in gateDir,
-// so a gate carries a pass of the earlier tree to the later one.
+// so a pass of the earlier tree carries to the later one.
 // A failed record write is logged and costs only a re-run of a carried pass.
 // unlanded reports that HEAD holds none of the rewrite, so the caller puts the files back.
 // It is true with a nil error when git saw no change to commit.

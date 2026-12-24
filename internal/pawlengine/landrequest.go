@@ -1,4 +1,6 @@
-// landrequest.go holds the pawl run's file records: the names of the files under the beam's `.lym/beam/` directory, Paths, and the land request with its write, read and remove.
+// landrequest.go holds the pawl run's file records:
+// the names of the files under the beam's `.lym/beam/` directory, Paths,
+// and the land request with its write, read and remove.
 
 package pawlengine
 
@@ -18,7 +20,8 @@ const (
 	LandRequestFileName = "land-request.json"
 	// DobbyStopMarkerName is the file name of the marker that says the landing stopped the beam's dobby.
 	DobbyStopMarkerName = "dobby-stop"
-	// AwaitMarkerName is the file name of the marker that says Beam-Await was entered before and whether its dobby-down notice was posted.
+	// AwaitMarkerName is the file name of the marker that says Beam-Await was entered before
+	// and whether its dobby-down notice was posted.
 	AwaitMarkerName = "await-entered"
 	// HandOffMarkerName is the file name of the marker that says Beam-Up settled the beam's hand-off, which it never removes.
 	HandOffMarkerName = "handoff-sent"
@@ -27,15 +30,17 @@ const (
 	DrainMarkerName = "drain-posted"
 )
 
-// Paths holds the absolute paths of the pawl run's files, which the hub wiring composes and tells.
+// Paths holds the absolute paths of the pawl run's files.
 type Paths struct {
 	// LandRequest is the land request file.
 	LandRequest string
 	// DobbyStopMarker is the marker file the landing writes before it stops the dobby.
 	DobbyStopMarker string
-	// AwaitMarker is the marker file Beam-Await writes on its first entry; it also carries the line recording a posted dobby-down notice.
+	// AwaitMarker is the marker file Beam-Await writes on its first entry;
+	// it also carries the line recording a posted dobby-down notice.
 	AwaitMarker string
-	// HandOffMarker is the marker file Beam-Up writes once the beam's hand-off is settled, beside the land request; Beam-Up never removes it.
+	// HandOffMarker is the marker file Beam-Up writes once the beam's hand-off is settled, beside the land request;
+	// Beam-Up never removes it.
 	HandOffMarker string
 	// DrainMarker is the marker file only Beam-Await writes and removes, on the drain notice it posts.
 	DrainMarker string
@@ -68,12 +73,13 @@ func ReadLandRequest(paths Paths) (LandRequest, bool, error) {
 	return req, found, nil
 }
 
-// RemoveLandRequest removes the land request file; removing an absent one succeeds.
+// RemoveLandRequest removes the land request file;
+// removing an absent one succeeds.
 func RemoveLandRequest(paths Paths) error {
 	return removeFile(paths.LandRequest)
 }
 
-// lockPath is the lock file that guards the record at path.
+// lockPath returns the path of the lock file that guards the record at path.
 func lockPath(path string) string { return path + ".lock" }
 
 // removeFile removes the file at path and treats an absent one as removed.

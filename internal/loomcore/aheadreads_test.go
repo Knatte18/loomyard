@@ -1,4 +1,4 @@
-// aheadreads_test.go covers what the plan-ahead wiring makes of its board, status and snapshot reads.
+// aheadreads_test.go covers the plan-ahead decisions over board, status and snapshot reads.
 
 package loomcore_test
 
@@ -10,7 +10,6 @@ import (
 	"github.com/Knatte18/loomyard/internal/testkit/tiergate"
 )
 
-// TestStuckCount pins the count over a status history: a row's own stucks, each folded repeat, and no other entry.
 func TestStuckCount(t *testing.T) {
 	tiergate.Require(t, 0)
 	t.Parallel()

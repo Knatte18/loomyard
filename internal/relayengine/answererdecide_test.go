@@ -38,6 +38,7 @@ type lymChild struct {
 	calls   [][]string
 }
 
+// run records args, runs the built binary with them, and decodes the envelope it prints into envelope.
 func (c *lymChild) run(_ context.Context, envelope any, args ...string) error {
 	c.calls = append(c.calls, args)
 	env := []string{agentname.StrandNameEnv + "=" + c.caller, "FABRIC_SKIP_PUSH=1", "BOARD_SKIP_PUSH=1"}

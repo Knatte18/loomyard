@@ -1,3 +1,5 @@
+// shedtransient_test.go tests the transient class and mark an error gets, and the spawn-refusal window.
+
 package shedtransient
 
 import (
@@ -18,12 +20,13 @@ import (
 	"github.com/google/go-github/v75/github"
 )
 
+// ghError returns a GitHub API error response with the HTTP status code status.
 func ghError(status int) error {
 	return &github.ErrorResponse{Response: &http.Response{StatusCode: status}}
 }
 
-// TestClassAndMark pins the class of each failure shape and that Mark adds exactly that class.
-// Its last row notes a spawn refusal in proc's process-wide record, so the test and its rows run in order and never in parallel.
+// TestClassAndMark's last row notes a spawn refusal in proc's process-wide record,
+// so the test and its rows run in order and never in parallel.
 // The died row before it therefore sees no refusal noted.
 func TestClassAndMark(t *testing.T) {
 	tiergate.Require(t, 0)
@@ -93,8 +96,8 @@ func TestClassAndMark(t *testing.T) {
 	}
 }
 
-// TestSpawnRefusedRecently pins the bound of the refusal window: a refusal noted at the edge of it counts, one beyond it does not.
-// It notes a spawn refusal in proc's process-wide record, so it runs in order after TestClassAndMark and never in parallel.
+// TestSpawnRefusedRecently notes a spawn refusal in proc's process-wide record,
+// so it runs in order after TestClassAndMark and never in parallel.
 func TestSpawnRefusedRecently(t *testing.T) {
 	tiergate.Require(t, 0)
 	proc.NoteSpawnAgain(syscall.EAGAIN)

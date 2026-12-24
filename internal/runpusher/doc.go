@@ -1,5 +1,5 @@
 // Package runpusher is the background pusher that brings one worktree's run commits to origin in order.
-// A transition commits its records locally and starts the pusher for its records worktree, never waiting for a push.
+// Starting the pusher of a records worktree never waits for a push of the records committed there.
 //
 // # One pusher per target
 //
@@ -11,19 +11,17 @@
 // A process that holds it is the target's pusher, and a second one exits at once.
 // The holder records its pid, its start time and when it took the lock beside the lock.
 // A holder can stop attempting while it keeps the lock.
-// So a second pusher reads that record and the target's ledger entry first.
 // The holder reads as stalled when two things are over an hour past: its taking of the lock, and its due time.
 // Its due time is the latest time a live holder starts the owed attempt.
 // A holder waiting on the push-now mark records each wake of that wait, and its due time is the next wake.
-// The second pusher then ends the stalled holder, a process of its own through runproc, and takes the lock.
+// A second pusher then ends a stalled holder that is a process of its own, and takes the lock.
 // A spawned pusher appends its standard error to a stderr file per target beside the lock,
 // and a holder empties that file once it takes the lock.
-// Before the end, the second pusher sends the holder SIGQUIT, on which a Go process prints its goroutine stacks there.
-// A file that then holds the dump is copied to the target's stalled-stderr file.
-// Its takeover's log line names that file, so the wait the holder blocked in shows.
+// A takeover keeps the goroutine stacks it captures from a stalled holder in the target's stalled-stderr file.
+// Its log line names that file, so the wait the holder blocked in shows.
 // A record can be missing, or name a process that no longer runs.
 // The second pusher then ends the target's pushers registered over an hour ago.
-// Runproc ends only a process registered under the hub's owner.
+// Only a process registered under the hub's owner is ended.
 // A holder record marks a pusher run inside a process that hosts its pushers.
 // A takeover inside that same process ends such a holder by cancelling its context, which leaves the host running.
 // Before the cancel it writes the goroutine stacks of the host to the target's stalled-stderr file.
@@ -61,11 +59,10 @@
 // It is registered under the hub's owner with the push role, so a run's teardown, cancel or hand-over never ends it.
 // HostInProcess makes a long-lived process the host of the pushers it starts:
 // each then runs on a goroutine of that process through the pusher body the host was given, and nothing is registered.
-// The dobby hosts its pushers, so its ticks and the passes it runs spawn no pusher process.
-// RestartPusher is the one start a dobby tick and a resume share: a failed start is logged and never fails its caller.
+// RestartPusher is a start whose failure is logged and never fails its caller.
 // StartMilestone marks a milestone of the hub for its target and asks that target to push at once.
 // It then starts the target's pusher as Start does.
-// A transition's commit calls it, so a row's end, a run's stop and a takeover are milestones.
+// A row's end, a run's stop and a takeover are milestones.
 //
 // # Running
 //
@@ -80,22 +77,21 @@
 // Every owed pusher of the hub so wakes at the same milestone.
 // Each push joins its repository's push round, which sends the branches queued for one remote in one git push.
 // Past a capped count of refs they go out in several.
-// A detached pusher's start passes the verb's round-window flag,
-// and the verb then sets RoundWindow as the time a round waits for the other pushes to queue.
-// Each attempt reads the pause first, then runs the guard, reads the pause again and pushes.
+// In a detached pusher, a round waits RoundWindow for the other pushes to queue.
+// Each attempt runs the guard before it pushes.
 // A pair's pusher yields to a Bolt hold of its run alone, whose hand-over pushes the run's tips to origin.
 // It never yields to a pause of the hub or of its run.
 // A guard error wrapping ErrRescueOwed is an owed attempt.
 // The guard pushed the pair's tips to rescue branches.
 // The next attempt runs the guard again, so the rescue branches stay current until origin takes the branches.
 // A parent target's landings are settled on such an attempt too, with no push of its branch.
-// The board's pause read is the pause gate's, so its pusher yields to a pause that covers the hub.
+// The board's pusher yields to a pause that covers the hub.
 // An owed push doubles the interval up to the ceiling, and a push that lands returns it to the base.
-// A network failure keeps the base: the machine's wait on the host, which gitexec keeps, paces the retry.
+// A network failure keeps the base: the machine's wait on the host paces the retry.
 // No owed push posts a notice.
 // Owed attempts that fail in a row with one cause are logged at Warn with it once they repeat, so a stuck retry shows.
 // A refused push, a hand-over, a holding pause and a guard stop end the pusher.
-// So does a lym binary that two reads in a row find replaced on disk, read at each pass and at the end of each wait.
+// So does a lym binary that two reads in a row find replaced on disk.
 // That end writes no reason, and a deploy's next start runs the new build.
 // The next commit, tick or resume starts it again.
 // Run returns why it left a push unpushed and logs it.
@@ -133,6 +129,6 @@
 // The push is then owed and retried with no notice; otherwise the push is refused.
 // Nothing moves while another machine owns the parent or a carried run: the push is refused and recorded.
 // A parent target TargetRefused reads as refused starts no pusher; SettleRefused settles it once its way forward ran.
-// DecideParentPushRead and StandingFailedPush decide how a landing reads its parent's push from facts already read:
+// DecideParentPushRead and StandingFailedPush decide how a parent's push reads from facts already read:
 // whether a landing tip is still owed, which refusal read answers, and which failed-push record stands for the parent.
 package runpusher

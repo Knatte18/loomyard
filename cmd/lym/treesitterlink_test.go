@@ -1,12 +1,5 @@
 // treesitterlink_test.go declares the pure logic of the tree-sitter link guard.
-// It parses `go list` output and finds the shortest import chain from a test binary to tree-sitter.
-// It compares the packages that link tree-sitter against the allowed list.
-//
-// Linking tree-sitter costs every test binary that does so a slower link.
-// So only the packages that call the code index for real may do it.
-// A package outside the list fails with its chain.
-// An entry whose binary no longer links tree-sitter fails as stale,
-// so the list tracks the tree in both directions.
+// Linking tree-sitter slows a test binary's link, so only the packages that call the code index for real may do it.
 // It carries no build tag, so the tier guards and tier tests that read it compile it.
 
 package main
@@ -26,11 +19,12 @@ const (
 	treeSitterModulePrefix = "github.com/Knatte18/loomyard/"
 )
 
-// goListImportsFormat is the `go list -f` template parseGoListImports reads.
+// goListImportsFormat is the `go list -f` template that prints a package's import path, a tab and its imports.
 // Imports are joined by a semicolon because a variant's import path, `pkg [pkg.test]`, contains a space.
 const goListImportsFormat = `{{.ImportPath}}{{"\t"}}{{join .Imports ";"}}`
 
-// parseGoListImports reads `go list -f goListImportsFormat` output into a map from a package's import path to its imports.
+// parseGoListImports reads `go list -f goListImportsFormat` output
+// into a map from a package's import path to its imports.
 // Import paths keep their `[pkg.test]` variant suffix, since that is how the imports of one variant name another.
 func parseGoListImports(output string) map[string][]string {
 	deps := map[string][]string{}
@@ -74,7 +68,8 @@ func importChainToTreeSitter(deps map[string][]string, from string) []string {
 	return nil
 }
 
-// treeSitterLinkedTestPackages maps the module-relative path of every package whose test binary links tree-sitter to that binary's import chain.
+// treeSitterLinkedTestPackages maps the module-relative path of every package whose test binary links tree-sitter
+// to that binary's import chain.
 // A test binary is the `<pkg>.test` node, which imports the package's variants under test and its external test package.
 func treeSitterLinkedTestPackages(deps map[string][]string) map[string][]string {
 	linked := map[string][]string{}

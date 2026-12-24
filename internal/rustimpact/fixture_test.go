@@ -11,7 +11,7 @@ import (
 // rustRow is the shipped rust row, whose tool paths and build configuration names the derivation reads.
 var rustRow, _ = langtable.Shipped().Lookup("rust")
 
-// isMarkdown is the inert predicate of the tests: a Markdown file is inert.
+// isMarkdown reports whether rel is a Markdown file, the inert predicate of the tests.
 func isMarkdown(rel string) bool {
 	return strings.HasSuffix(rel, ".md")
 }

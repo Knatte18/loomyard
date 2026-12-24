@@ -55,6 +55,7 @@ func newMutableFacts(t *testing.T) *mutableFacts {
 	return &mutableFacts{hubs: hubs}
 }
 
+// Hubs returns a copy of the current hubs, which a later change leaves as it is.
 func (f *mutableFacts) Hubs() ([]peerservice.Hub, error) {
 	f.mu.Lock()
 	defer f.mu.Unlock()
@@ -82,10 +83,12 @@ type pipeConnection struct {
 	far     net.Conn
 }
 
+// newPipeFarmEnd returns a pipeFarmEnd that has taken no connection.
 func newPipeFarmEnd() pipeFarmEnd {
 	return pipeFarmEnd{connected: make(chan pipeConnection, 16)}
 }
 
+// ConnectFarm returns one end of a new pipe, and keeps the other end and pairing for next.
 func (e pipeFarmEnd) ConnectFarm(_ context.Context, pairing farmwire.Pairing) (net.Conn, error) {
 	near, far := net.Pipe()
 	e.connected <- pipeConnection{pairing: pairing, far: far}
@@ -93,7 +96,7 @@ func (e pipeFarmEnd) ConnectFarm(_ context.Context, pairing farmwire.Pairing) (n
 }
 
 // next returns the next connection the end took.
-// A read or write of its far end fails after waitBound.
+// A read or write of its far end fails after the tests' wait bound.
 func (e pipeFarmEnd) next(t *testing.T) pipeConnection {
 	t.Helper()
 	select {
@@ -124,6 +127,7 @@ type signalConn struct {
 	closed chan struct{}
 }
 
+// Close closes the connection, and the first call also closes the closed channel.
 func (c *signalConn) Close() error {
 	err := c.Conn.Close()
 	c.once.Do(func() { close(c.closed) })
@@ -444,7 +448,8 @@ func hasLink(t *testing.T, dirs peerengine.Dirs, machine string, linked bool) bo
 	return met && state.linked == linked
 }
 
-// waitFor polls done until it holds, since a link records nothing a test can wait on.
+// waitFor waits until done holds.
+// A link records nothing a test can wait on.
 func waitFor(t *testing.T, step string, done func() bool) {
 	t.Helper()
 	deadline := time.Now().Add(waitBound)
@@ -459,6 +464,7 @@ func waitFor(t *testing.T, step string, done func() bool) {
 // proxiedListener hands out each connection as from the one address of a port proxy.
 type proxiedListener struct{ net.Listener }
 
+// Accept returns the next connection, with its source hidden behind the port proxy's address.
 func (l proxiedListener) Accept() (net.Conn, error) {
 	conn, err := l.Listener.Accept()
 	if err != nil {
@@ -470,6 +476,7 @@ func (l proxiedListener) Accept() (net.Conn, error) {
 // proxiedConn is a connection whose source a port proxy hides.
 type proxiedConn struct{ net.Conn }
 
+// RemoteAddr returns the port proxy's address in place of the source's.
 func (proxiedConn) RemoteAddr() net.Addr {
 	return &net.TCPAddr{IP: net.ParseIP("127.0.0.9")}
 }
@@ -621,12 +628,14 @@ func (r *relay) record(writer io.Writer, data []byte) error {
 	return err
 }
 
+// currentMode returns the mode the relay is in.
 func (r *relay) currentMode() relayMode {
 	r.mu.Lock()
 	defer r.mu.Unlock()
 	return r.mode
 }
 
+// setMode changes the relay's mode, also for connections already open.
 func (r *relay) setMode(mode relayMode) {
 	r.mu.Lock()
 	defer r.mu.Unlock()

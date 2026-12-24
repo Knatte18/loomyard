@@ -1,4 +1,4 @@
-// orchrolereader.go adapts the orch module's hub-wide role render to the reader heddle's orch prompt file takes.
+// orchrolereader.go adapts the orch module's hub-wide role to heddle's orch role reader.
 
 package main
 

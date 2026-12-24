@@ -1,5 +1,5 @@
 // reflow.go finds the doc-comment groups that reflow may change and splices their reflowed text into the source.
-// It edits by byte offset and never goes through go/printer, so nothing outside the touched comment lines changes.
+// Nothing outside the touched comment lines changes.
 
 package main
 
@@ -19,7 +19,7 @@ type edit struct {
 	start, end int
 	// line is the 1-based source line of the comment group.
 	line int
-	// old is the text being replaced, for -check display.
+	// old is the text being replaced.
 	old  string
 	text string
 }
@@ -41,7 +41,7 @@ type groupLongLines struct {
 // and the line numbers, in the reflowed file, of the prose lines that still reach the length limit.
 // Those lines are in comment groups the tool may reflow, whether or not the group needs an edit.
 // limit is the comment line-length limit, in characters of the text after "//".
-// err is non-nil only on a parse failure; a generated file yields no edits and no error.
+// A generated file yields no edits and no error.
 func collectEdits(fset *token.FileSet, filename, src string, limit int) ([]edit, []int, error) {
 	if commentlint.IsGenerated(src) {
 		return nil, nil, nil
@@ -140,6 +140,7 @@ func collectGroups(file *ast.File) []*ast.CommentGroup {
 	return groups
 }
 
+// specExported reports whether spec declares an exported type, variable or constant.
 func specExported(spec ast.Spec) bool {
 	switch s := spec.(type) {
 	case *ast.TypeSpec:
@@ -161,7 +162,6 @@ func specExported(spec ast.Spec) bool {
 // The second result names the prose lines of the group's final text that reach limit;
 // it is empty for a group the tool does not consider.
 func planEdit(fset *token.FileSet, src string, cg *ast.CommentGroup, limit int) (*edit, groupLongLines) {
-	// Reuse the indentation bytes that precede the comment, which may be tabs.
 	// Spaces rebuilt from the column number would misindent every continuation line of a tab-indented block.
 	firstPos := fset.Position(cg.List[0].Pos())
 	lineStartOffset := fset.Position(fset.File(cg.List[0].Pos()).LineStart(firstPos.Line)).Offset
@@ -259,7 +259,8 @@ func joinCommentLines(raws []string, indent string) string {
 	return b.String()
 }
 
-// applyEdits splices non-overlapping edits into src, applied last-to-first so earlier offsets stay valid.
+// applyEdits splices non-overlapping edits into src and returns the result.
+// It reorders edits in place.
 func applyEdits(src string, edits []edit) string {
 	sort.Slice(edits, func(i, j int) bool { return edits[i].start > edits[j].start })
 	for _, e := range edits {

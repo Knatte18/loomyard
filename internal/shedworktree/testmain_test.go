@@ -1,6 +1,5 @@
-// testmain_test.go wires the package's test binary into the hermetic git test environment:
-// gitkit.HermeticGitEnv() runs once before any test, so the hub fixtures never inherit the operator's global gitconfig.
-// The binary also runs under tmux isolation through testmain.Main.
+// testmain_test.go runs the package's tests with a hermetic git environment and tmux isolation,
+// so the hub fixtures never inherit the operator's global gitconfig.
 
 package shedworktree_test
 
@@ -12,8 +11,7 @@ import (
 	"github.com/Knatte18/loomyard/internal/testkit/testmain"
 )
 
-// TestMain runs gitkit.HermeticGitEnv() before any test in this package spawns git.
-// It then runs the tests under testmain.Main.
+// TestMain runs the package's tests in a hermetic git environment and under tmux isolation.
 func TestMain(m *testing.M) {
 	gitkit.HermeticGitEnv()
 	os.Exit(testmain.Main(m))

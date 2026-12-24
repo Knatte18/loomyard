@@ -1,4 +1,4 @@
-// items.go words the notes of a triage line, as the triage agent's prompt and the lines to the orch list them.
+// items.go words the notes of a triage line as list items, and what each note's task waits on before its release.
 
 package triageagent
 
@@ -34,7 +34,7 @@ type Note struct {
 // A note is marked new when fresh holds it and due when due does.
 // With waits set, each item ends with what the note's task waits on before its release.
 // That is each task of its ModuleWaits, and the task made from each older note of listed that overlaps it.
-// Two notes overlap by boardengine.ExpectedOverlap.
+// Two notes overlap on their touches, or on their module labels where either records no touches.
 func Items(listed []Note, fresh, due []string, now time.Time, waits bool) []string {
 	listed = oldestFirst(listed)
 	items := make([]string, len(listed))
@@ -55,8 +55,9 @@ func Items(listed []Note, fresh, due []string, now time.Time, waits bool) []stri
 	return items
 }
 
-// NoteWaits maps the slug of each note of listed to what its task waits on before its release, as Items words it.
-// A note whose task waits on nothing has no entry.
+// NoteWaits returns, by the slug of each note of listed, what its task waits on before its release:
+// each task of its ModuleWaits, and the task made from each older note of listed that overlaps it.
+// The words start with ", waits on ", and a note whose task waits on nothing has no entry.
 func NoteWaits(listed []Note) map[string]string {
 	listed = oldestFirst(listed)
 	waits := map[string]string{}

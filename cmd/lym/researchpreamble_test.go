@@ -34,7 +34,8 @@ const (
 // researchStatuses lists every status a report's preamble may hold.
 var researchStatuses = []string{researchStatusOpen, researchStatusActedOn, researchStatusDeclined, researchStatusSuperseded}
 
-// researchStatusWords are the statuses an index entry's outcome opens with; an acted-on study's outcome opens with none.
+// researchStatusWords are the statuses an index entry's outcome opens with;
+// an acted-on study's outcome opens with none.
 var researchStatusWords = []string{researchStatusOpen, researchStatusDeclined, researchStatusSuperseded}
 
 // researchUnknown is what a preamble field holds when the sources do not give it.
@@ -252,12 +253,6 @@ func researchPreambleFailures(fsys fs.FS, indexPath string) ([]string, int, erro
 	return failures, len(entries), nil
 }
 
-// TestResearchPreamble_ListedReportsOpenWithThePreamble holds every report the research index lists to its preamble.
-// It fails for a report with no preamble right under its title.
-// It fails for a missing or malformed field, an unknown outcome, and a status outside the four.
-// It fails for a declined study that does not say why, and for a superseded one that links no successor.
-// It also fails for a misshapen index entry, and for one whose outcome disagrees with its report's status.
-//
 //lym:guard
 //lym:watch docs/research/*.md docs/research/*/*.md docs/research/*/*/*.md docs/research/*/*/*/*.md docs/research/*/*/*/*/*.md
 //lym:watch internal/retroengine/*.go internal/testkit/scankit/*.go
@@ -354,7 +349,8 @@ func TestResearchPreamble_FailuresNameTheBreak(t *testing.T) {
 			if err != nil || listed != 1 {
 				t.Fatalf("researchPreambleFailures() listed %d, error %v; want 1 and none", listed, err)
 			}
-			// The yaml decoder's own error text follows this separator, and it is no behaviour of the check.
+			// The yaml decoder's own error text follows this separator,
+			// and it is no behaviour of the check.
 			trimmed := make([]string, len(got))
 			for i, failure := range got {
 				trimmed[i], _, _ = strings.Cut(failure, ": yaml: ")

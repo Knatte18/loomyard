@@ -118,16 +118,11 @@ type StaleProcess struct {
 }
 
 // Resume lifts live entries and gives each session they interrupted one line.
-// A slug with no entry of its own that a live hub entry covers is refused, naming `lym tender resume`;
-// resuming nothing succeeds.
-// A request's Verdict and Clear run before the lift, as ResumeRequest describes.
+// Resuming nothing succeeds.
 // A resume with no slug leaves every entry that carries a hold reason standing; only a resume naming its slug lifts it.
 // While the board's adopt hold stands, a resume leaves every bolt-hold slug entry standing.
-// It refuses a slug whose own entry is a bolt-hold one, with nothing lifted.
-// Such a refusal clears nothing either, unless the hold or that entry appeared after the resume first read them.
 // It replaces each other slug entry it lifts with a bolt-hold entry, bar the hold's fix task.
-// The lift reads the hold under the pause record's lock,
-// so a hold an adopt writes while the resume runs is judged together with the bolt-hold entries it adds.
+// A hold an adopt writes while the resume runs counts too, together with the bolt-hold entries it adds.
 func Resume(deps Deps, req ResumeRequest) (ResumeReport, error) {
 	retry := fmt.Sprintf("%q", "lym tender resume "+req.Slug)
 	if req.Verdict != nil {
@@ -192,8 +187,6 @@ func Resume(deps Deps, req ResumeRequest) (ResumeReport, error) {
 }
 
 // readResumeHold reads the adopt hold that a resume of slug judges against record.
-// It refuses slug when the hold stands and the own entry of slug in record is a bolt-hold one.
-// The empty slug is never refused.
 func readResumeHold(deps Deps, record pauserecord.Record, slug, retry string) (BoltHoldState, error) {
 	hold, err := readBoltHold(deps)
 	if err != nil {
@@ -295,7 +288,7 @@ func liftEntries(deps Deps, pick func(record *pauserecord.Record) ([]pauserecord
 // It is pushed only when no other machine owns it, it holds commits origin lacks, and the hub still holds it;
 // a pair that is gone had its owed push go with it.
 // An owners reading that fails spawns no pair push, since an owner it cannot read may be another machine.
-// A seam error is recorded under SpawnFailed and never fails the lift, bar ErrSpawnSkipped, which records nothing.
+// A failed spawn is recorded in report and never fails the lift; a spawn skipped on purpose records nothing.
 func spawnOwed(deps Deps, record pauserecord.Record, lifted []pauserecord.Entry, report *ResumeReport) {
 	var slugs []string
 	if deps.PushPair != nil {
@@ -384,14 +377,12 @@ func moveToCoveringEntry(record *pauserecord.Record, held pauserecord.Session) b
 }
 
 // sendResumeLine gives held the resume line and returns why it did not, empty when it did.
-// A send the guard holds is reported by the guard's own reason, and any other failure by its message.
-// A prime session, which has the empty slug, is given its line through deps.Prime.
+// A prime session has the empty slug.
 //
-// A send refused by a live pause entry added after the lift's lock was released claims the session into that entry;
-// claimed is then true.
+// claimed is true, and reason empty, when a live pause entry added after the entries were lifted refuses the send
+// and takes the session into that entry.
 // The later resume of that entry then gives the session its line.
-// A claim that finds the slug uncovered means the entry was lifted since the send, so the line is sent once more.
-// A second refusal is claimed once more, and a third send is never made, so no send loops.
+// A send refused by a pause that has since ended is made once more, and never a third time.
 func sendResumeLine(deps Deps, held pauserecord.Session) (reason string, claimed bool) {
 	pair := resumePair(deps, held.Slug)
 	if pair == nil {
@@ -461,7 +452,7 @@ func sendFailureReason(err error) string {
 	}
 }
 
-// ReviveLine is the line Revive sends into a session stalled on an API error.
+// ReviveLine is the line sent into a session stalled on an API error.
 const ReviveLine = "[lym] Your last turn stopped on an API error. Carry on where you stopped: rerun the tool call that failed. If nothing was cut, end your turn."
 
 // Orch results a revive reports.
@@ -513,7 +504,7 @@ type OrchRevive struct {
 }
 
 // Revive gives ReviveLine to each live session stalled on an API error, across the whole hub or one pair.
-// The whole-hub scope also injects the line into each orch through creel when that orch is stalled the same way;
+// The whole-hub scope also injects the line into each orch when that orch is stalled the same way;
 // it does so only when no hub entry is live and no earlier revive inject of tender's to it still waits for its outcome.
 // A session a live entry covers is left to resume, and no send is retried.
 func Revive(deps Deps, req ReviveRequest) (ReviveReport, error) {
@@ -544,9 +535,8 @@ func Revive(deps Deps, req ReviveRequest) (ReviveReport, error) {
 
 // reviveSession gives s the revive line when it reads idle-stalled with cause api-error and no live entry covers it.
 // It records the outcome in report.
-// The coverage read and the conditioned send run under the record's write lock,
-// so a pause added meanwhile waits for the send and then finds the session's state as the send left it.
-// The returned error is a record failure only; every refusal of the session is a note in report.
+// A pause added during the send waits for it and then finds the session's state as the send left it.
+// Every refusal of the session is a note in report.
 func reviveSession(deps Deps, s session, report *ReviveReport) error {
 	state, err := s.pair.State(s.GUID)
 	if err != nil {
@@ -599,13 +589,10 @@ func reviveSession(deps Deps, s session, report *ReviveReport) error {
 	return nil
 }
 
-// reviveOrch injects the carry-on line through creel into each orch that reads stalled on an API error;
+// reviveOrch injects the carry-on line into each orch that reads stalled on an API error;
 // it does so only when no hub entry is live and no revive inject of tender's to the orch still waits for its outcome.
-// Each orch's pending check and inject run inside one `pauserecord.Update` that changes no entry;
-// the lock serialises tender's revive sends, so two concurrent revives inject at most once per orch.
+// Two concurrent revives inject at most once per orch.
 // It returns nothing for a hub with no orch recording a strand, and reads no other prime session.
-// An orch whose result is an error stops the walk,
-// and the results of the orchs before it are returned with that error.
 func reviveOrch(deps Deps) ([]OrchRevive, error) {
 	if deps.Orchs == nil {
 		return nil, nil
@@ -629,7 +616,6 @@ func reviveOrch(deps Deps) ([]OrchRevive, error) {
 }
 
 // reviveOneOrch reports what became of one orch's carry-on line.
-// It returns the error that kept a result from being reached.
 func reviveOneOrch(deps Deps, orch Orch) (OrchRevive, error) {
 	state, err := orch.Pair.State(orch.Strand)
 	if err != nil {
@@ -670,7 +656,7 @@ func reviveOneOrch(deps Deps, orch Orch) (OrchRevive, error) {
 	return revive, reviveErr
 }
 
-// stalledOnAPIError reports whether state is idle-stalled with cause api-error, the one state revive acts on.
+// stalledOnAPIError reports whether state is idle-stalled with cause api-error.
 func stalledOnAPIError(state shuttleengine.SessionState) bool {
 	return state.Name == shuttleengine.SessionIdleStalled && state.Cause == shuttleengine.SessionCauseAPIError
 }
@@ -685,7 +671,6 @@ func describeState(state shuttleengine.SessionState) string {
 // It reports the processes running a replaced binary and the processes registered to runs, with the orphans among them.
 // It reports the owners of the pairs.
 // A failed state, process or owners reading is reported inside its own part and leaves the rest of the report intact.
-// A pair with no reed session is reported under Skipped, and the other pairs' sessions are still read.
 func Status(deps Deps) (StatusReport, error) {
 	record, err := pauserecord.Read(deps.RecordPath)
 	if err != nil {
@@ -730,6 +715,7 @@ func Status(deps Deps) (StatusReport, error) {
 // A session whose state reading fails is listed with the state "unknown" and the error as its cause.
 // A pair with no reed session lists no session; it is returned in skipped instead.
 func sessionStatuses(deps Deps, record pauserecord.Record) (statuses []SessionStatus, skipped []SessionNote, err error) {
+	// scope is one pair whose sessions are listed; prime is true for the prime.
 	type scope struct {
 		pair  Pair
 		prime bool

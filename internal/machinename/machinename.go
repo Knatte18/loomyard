@@ -39,9 +39,9 @@ type File struct {
 	Name string `json:"name"`
 	// Names lists every name recorded for this machine, oldest first, the current one last.
 	Names []string `json:"names"`
-	// ID is the random machine id lym writes at the machine's first registration; empty before then.
+	// ID is the random machine id written at the machine's first registration; empty before then.
 	ID string `json:"id,omitempty"`
-	// Forgotten lists the former names a forget dropped; only the copied-file check reads it.
+	// Forgotten lists the former names a forget dropped.
 	Forgotten []string `json:"forgotten,omitempty"`
 }
 
@@ -62,13 +62,11 @@ type Identity struct {
 // ReadIdentity returns this machine's identity: its current and former names,
 // and its id and forgotten names.
 // With no machine file, or no directory to hold one, the id and forgotten names are empty.
-// A file that does not read or yields no valid name is an error, as for Name.
 func ReadIdentity() (Identity, error) {
 	return resolveIdentity(machineFile, os.Hostname)
 }
 
 // NewID returns a new random machine id: 32 lower-case hexadecimal characters from 16 random bytes.
-// Its error is the random source's, which fails only on a broken system; a retry is the way forward.
 func NewID() (string, error) {
 	var raw [idBytes]byte
 	if _, err := rand.Read(raw[:]); err != nil {
@@ -79,7 +77,6 @@ func NewID() (string, error) {
 
 // FilePath returns the machine file's path and its writer's lock's path in the per-user lym config directory.
 // It returns ok false when no variable the directory resolves from is set.
-// A relative variable is an error naming it, with its way forward.
 func FilePath() (file, lock string, ok bool, err error) {
 	dir, ok, err := standalonestate.AbsoluteUserConfigDir()
 	if err != nil {
@@ -109,15 +106,16 @@ func ReadFile(path string) (File, bool, error) {
 }
 
 // Name returns this machine's name: the machine file's name when the file exists, else the hostname rule's.
-// A file that does not read, does not decode or holds an invalid name is an error naming its path.
-// It never falls back to the hostname, since a wrong name changes which entries read as owned here.
+// It never falls back to the hostname when the file exists,
+// since a wrong name changes which entries read as owned here.
 // The file is read on every call.
 func Name() (string, error) {
 	name, _, err := resolveNames(machineFile, os.Hostname)
 	return name, err
 }
 
-// Names returns this machine's current name, resolved as Name resolves it, and its former names.
+// Names returns this machine's current name and its former names.
+// The current name is the machine file's name when the file exists, else the hostname rule's.
 // A former name is a non-empty entry of the machine file's names other than the current one.
 // It is kept even when it fails the name rule, since only this machine could have written an owner under it.
 // The hostname rule has no former names.
@@ -143,7 +141,6 @@ func CheckName(name string) error {
 
 // FromHostname reduces host to its short name: the part before the first dot, lowercased and trimmed of space.
 // For example, Laptop.local reads laptop.
-// It returns an error when nothing is left, since no owner can be written or compared without a name.
 func FromHostname(host string) (string, error) {
 	short, _, _ := strings.Cut(host, ".")
 	name := strings.ToLower(strings.TrimSpace(short))
@@ -153,9 +150,7 @@ func FromHostname(host string) (string, error) {
 	return name, nil
 }
 
-// FromThisHost returns the hostname rule's name of this host and never reads the machine file;
-// it is for the command that shows and sets the machine file, which needs that name beside the file's names.
-// Its error names its way forward.
+// FromThisHost returns the hostname rule's name of this host and never reads the machine file.
 func FromThisHost() (string, error) {
 	return nameFromHostname(os.Hostname)
 }
@@ -166,7 +161,7 @@ func Hostname() (string, error) {
 	return os.Hostname()
 }
 
-// fileLocator returns the machine file's path, whether one resolves, and the error of a relative variable.
+// fileLocator returns the machine file's path and whether one resolves.
 type fileLocator func() (path string, ok bool, err error)
 
 // machineFile locates the machine file in the per-user lym config directory.
@@ -176,7 +171,6 @@ func machineFile() (string, bool, error) {
 }
 
 // resolveNames resolves the current and former names from the file locate names, falling back to hostname's rule.
-// Tests hand in the file's path and the hostname through locate and hostname.
 func resolveNames(locate fileLocator, hostname func() (string, error)) (string, []string, error) {
 	path, ok, err := locate()
 	if err != nil {
@@ -206,8 +200,8 @@ func resolveNames(locate fileLocator, hostname func() (string, error)) (string, 
 	return file.Name, former, nil
 }
 
-// resolveIdentity resolves the identity from the file locate names, resolving the names as resolveNames does.
-// The id and forgotten names come from the decoded file; with no file or no directory they are empty.
+// resolveIdentity resolves the identity from the file locate names, falling back to hostname's rule.
+// With no file or no directory the id and forgotten names are empty.
 func resolveIdentity(locate fileLocator, hostname func() (string, error)) (Identity, error) {
 	name, former, err := resolveNames(locate, hostname)
 	if err != nil {

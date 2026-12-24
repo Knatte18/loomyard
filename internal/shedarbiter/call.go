@@ -1,6 +1,5 @@
 // call.go implements the arbiter call for a stop the run's driver cannot settle.
-// It spawns a cold arbiter agent through shuttle, waits for its verdict file and returns the validated verdict.
-// The call works over injected seams, so every branch is testable with a fake shuttle and clock.
+// It returns the validated verdict of a cold arbiter agent on the stop.
 
 package shedarbiter
 
@@ -79,7 +78,8 @@ type Deps struct {
 	// Prompt holds the prompt inputs that do not vary per attempt; StencilsDir is where the arbiter stencil is read from.
 	Prompt      PromptInput
 	StencilsDir string
-	// AmendmentTarget is the row a plan amendment routes to, or "none"; read per spawn, as the plan is approved mid-drive.
+	// AmendmentTarget is the row a plan amendment routes to, or "none";
+	// it can differ from one spawn to the next, as the plan is approved mid-drive.
 	AmendmentTarget func() string
 	// Worktree reads the task's code worktree the arbiter may edit and commit in;
 	// nil keeps the arbiter to a verdict, with no edit of its own.
@@ -91,7 +91,7 @@ type Deps struct {
 	// RelaunchRunID is the run id the re-launch line names.
 	RelaunchRunID string
 	// HandBackWayForward is the clause every refusal of the call ends with, naming how the run's parent finds the stop.
-	// Empty takes arbiterstop.HandBackWayForward.
+	// Empty takes the default hand-back clause.
 	HandBackWayForward string
 }
 
@@ -123,7 +123,7 @@ func refusal(deps Deps, format string, args ...any) error {
 	return fmt.Errorf("arbiter: "+format+"; %s", append(args, wayForward(deps))...)
 }
 
-// NewCall reads the status and the stop envelope, refusing when either is missing or unreadable.
+// NewCall returns a call for the stop, holding the run's status and the stop envelope as they are now.
 func NewCall(deps Deps, in Input) (*Call, error) {
 	status, found, err := deps.ReadStatus()
 	if err != nil {
@@ -145,10 +145,9 @@ func NewCall(deps Deps, in Input) (*Call, error) {
 
 // Settle returns the validated verdict for the call's stop:
 // an earlier attempt's when one arbitrated this stop and was not yet handed to the run's parent, else a fresh attempt's.
-// It spawns at most Settings.MaxSpawns agents per run, counted from the attempt records on disk,
-// so no restart resets the count, and it moves no run itself.
-// A call for the stop such an attempt already arbitrated spawns nothing:
-// it returns that attempt's verdict, or waits on its live arbiter.
+// For such an earlier attempt it spawns nothing, and it waits on that attempt's arbiter when it is live.
+// It spawns at most the run's arbiter spawn budget of agents, a count no restart resets,
+// and it moves no run itself.
 func (c *Call) Settle() (loomengine.ArbiterEnvelope, error) {
 	attempts, err := loomengine.ListArbiterAttempts(c.deps.ArbiterDir)
 	if err != nil {
@@ -247,7 +246,7 @@ func (c *Call) attach(attempt loomengine.ArbiterAttempt, remaining time.Duration
 
 // extendDeadline moves attempt's deadline out by the time the run of strand guid waited at usage limits since the spawn.
 // The arbiter's working time, not the wall time, then bounds its run.
-// A wait that cannot be read counts as none, after a Warn; an empty guid has no wait to read.
+// A wait that cannot be read is only logged and counts as none; an empty guid has no wait to read.
 // It reports false and changes nothing when the extended deadline is not later than the current deadline or than now.
 // Otherwise it rewrites the attempt record with the new deadline, and with writeMarker the in-flight marker too.
 func (c *Call) extendDeadline(attempt *loomengine.ArbiterAttempt, guid string, writeMarker bool) (bool, error) {
@@ -279,7 +278,7 @@ func (c *Call) extendDeadline(attempt *loomengine.ArbiterAttempt, guid string, w
 }
 
 // writeMarker writes marker as the in-flight marker and logs the write with why,
-// so the run's log shows when the hold the settling verbs read stood, and with which strand and deadline.
+// so the run's log shows when the hold on the settling verbs stood, and with which strand and deadline.
 func (c *Call) writeMarker(marker loomengine.ArbiterMarker, why string) error {
 	if err := loomengine.WriteArbiterMarker(c.deps.MarkerPath, marker); err != nil {
 		return err
@@ -297,9 +296,7 @@ func (c *Call) removeMarker(why string) error {
 	return nil
 }
 
-// settleFresh spawns a new arbiter for the stop, after the eligibility and budget checks.
-// It renders the prompt before it records the attempt,
-// so a render failure leaves no attempt for a later call to attach to and spends none of the spawn budget.
+// settleFresh spawns a new arbiter for an eligible stop within the spawn budget, and settles the stop from it.
 func (c *Call) settleFresh(attempts []loomengine.ArbiterAttempt) (loomengine.ArbiterEnvelope, error) {
 	stop, briefPath, err := arbiterstop.CheckStop(c.status, c.stop.Kind, c.stop.Transient, c.deps.Stop)
 	if err != nil {
@@ -376,8 +373,8 @@ func (c *Call) settleFresh(attempts []loomengine.ArbiterAttempt) (loomengine.Arb
 		return loomengine.ArbiterEnvelope{}, fmt.Errorf("arbiter: write the attempt's prompt: %w", err)
 	}
 
-	// The marker is the hold the settling verbs read, so it stands before the agent can run its first command.
-	// Start returns only once the session reads as started, which can be as late as the session's end.
+	// The marker is the hold on the settling verbs, so it stands before the agent can run its first command:
+	// the start can return as late as the session's end.
 	if err := c.writeMarker(loomengine.ArbiterMarker{Attempt: number, Deadline: attempt.Deadline}, "before the start"); err != nil {
 		return loomengine.ArbiterEnvelope{}, err
 	}
@@ -417,7 +414,7 @@ func (c *Call) recordStartedArbiter(dir string, attempt loomengine.ArbiterAttemp
 // concludeWait concludes attempt after a wait ended with result and waitErr.
 // A verdict on disk wins whatever the wait reported.
 // A timeout extends the deadline by the time the run waited at usage limits;
-// when that moves it past now, the call attaches again for the remainder.
+// when that moves it past now, the arbiter gets the remainder.
 // Otherwise a run that did not finish is stopped through stop and reads as a hand-on.
 func (c *Call) concludeWait(attempt loomengine.ArbiterAttempt, result shuttleengine.Result, waitErr error, stop func() error, guid string) (loomengine.ArbiterEnvelope, error) {
 	for {
@@ -454,7 +451,7 @@ func (c *Call) concludeWait(attempt loomengine.ArbiterAttempt, result shuttleeng
 	}
 }
 
-// stopAndHandOn stops strand guid through the shuttle, logs it and reads the attempt as a hand-on with cause.
+// stopAndHandOn stops strand guid, logs it and reads the attempt as a hand-on with cause.
 func (c *Call) stopAndHandOn(attempt loomengine.ArbiterAttempt, guid, cause, detail string) (loomengine.ArbiterEnvelope, error) {
 	return c.stopRunAndHandOn(attempt, func() error { return c.deps.Shuttle.StopStrand(guid) }, guid, cause, detail)
 }

@@ -24,14 +24,14 @@ type MemoryLimit struct {
 	Cgroup string
 }
 
-// Headroom is the bytes the cgroup can still take before its limit throttles or kills.
+// Headroom returns the bytes the cgroup can still take before its limit throttles or kills.
 func (l MemoryLimit) Headroom() int64 {
 	return l.Max - l.Used
 }
 
 // ReadMemoryLimit reads the memory limit closest to being reached over the calling process's cgroup and its ancestors.
 // A level's limit is the lower of its `memory.high`, where the kernel throttles the level, and its `memory.max`.
-// Reading every level sees a limit wherever it is set, such as a systemd user slice.
+// A limit set on an ancestor, such as a systemd user slice, counts too.
 // found is false when the process's cgroup v2 path is unreadable, as on Windows or a cgroup v1 host.
 // It is also false when no level sets a numeric limit.
 func ReadMemoryLimit() (limit MemoryLimit, found bool) {

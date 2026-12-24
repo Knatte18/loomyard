@@ -22,8 +22,6 @@ import (
 	"github.com/Knatte18/loomyard/internal/testkit/tiergate"
 )
 
-// TestViewBoard_AppliesEachWriteKind posts each kind of write the Board panel offers, as the panel's own forms draw it.
-// After each it reads the entry back from the hub's board, and last it posts an edit that the writes left stale.
 func TestViewBoard_AppliesEachWriteKind(t *testing.T) {
 	tiergate.Require(t, 1)
 	t.Parallel()

@@ -23,8 +23,10 @@ const (
 )
 
 // TestWaitEnv names the environment value that replaces each wait for a listener's drain with one duration.
-// The value is a Go duration such as 2s, and a positive one below a second counts as a second.
-// Tests set it, so a listener they start, and a wait for its drain, keep one short period instead of backing off.
+// The value is a Go duration such as 2s,
+// and a positive one below a second counts as a second.
+// It is meant for tests:
+// a listener started with it, and a wait for its drain, keep one short period instead of backing off.
 const TestWaitEnv = "LYM_FARM_TEST_WAIT"
 
 // TestWait returns the positive duration TestWaitEnv holds, and 0 when it holds none.
@@ -179,7 +181,8 @@ func (h *hub) drainRefusal() string {
 	return context.Cause(h.draining).Error()
 }
 
-// closedRefusal returns why the listener starts nothing new, and "" while it may; the caller holds mu.
+// closedRefusal returns why the listener starts nothing new, and "" while it may;
+// the caller holds mu.
 func (h *hub) closedRefusal() string {
 	switch {
 	case h.draining.Err() != nil:
@@ -205,7 +208,8 @@ func (h *hub) admit(client *socketClient, peer string) string {
 	return ""
 }
 
-// uncount stops counting client, which is counted; the caller holds mu and writes the record.
+// uncount stops counting client, which is counted;
+// the caller holds mu and writes the record.
 func (h *hub) uncount(client *socketClient) {
 	delete(h.clients, client)
 	if client.link != nil {
@@ -252,7 +256,8 @@ func (h *hub) runEnded(client *socketClient) {
 	h.answerHolds()
 }
 
-// leave stops counting client; later calls do nothing.
+// leave stops counting client;
+// later calls do nothing.
 func (h *hub) leave(client *socketClient) {
 	h.mu.Lock()
 	defer h.mu.Unlock()
@@ -268,7 +273,8 @@ func (h *hub) leave(client *socketClient) {
 	}
 }
 
-// activeRuns returns how many counted calls have sent their run request; the caller holds mu.
+// activeRuns returns how many counted calls have sent their run request;
+// the caller holds mu.
 func (h *hub) activeRuns() int {
 	active := 0
 	for _, phase := range h.clients {

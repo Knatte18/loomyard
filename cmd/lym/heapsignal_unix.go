@@ -36,7 +36,7 @@ func installHeapReportSignal(cmd *cobra.Command) {
 }
 
 // writeHeapReportBesideTrace writes the process's heap report beside its trace file.
-// A process with no trace file, or one whose report cannot be written, logs a warning and writes nothing.
+// A failure, such as a process with no trace file, is only logged.
 func writeHeapReportBesideTrace(command string) {
 	trace := logger.TraceFile()
 	if trace == "" {

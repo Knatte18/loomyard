@@ -11,7 +11,7 @@ import (
 	"github.com/Knatte18/loomyard/internal/testkit/testmain"
 )
 
-// TestMain arms the hermetic git test environment before any test runs, then runs the tests under testmain.Main.
+// TestMain runs the package's tests in a hermetic git test environment.
 func TestMain(m *testing.M) {
 	gitkit.HermeticGitEnv()
 	os.Exit(testmain.Main(m))

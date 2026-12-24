@@ -13,7 +13,6 @@ import (
 
 // Pins returns the BodyHash of each registry stencil's board copy under baseDir, keyed by stencil name.
 // A stencil with no board copy is left out, since nothing can render it.
-// A board copy that exists but cannot be read is an error naming the stencil.
 func Pins(baseDir string, registry Registry) (map[string]string, error) {
 	pins := make(map[string]string)
 	for _, name := range registry.Names() {
@@ -32,7 +31,6 @@ func Pins(baseDir string, registry Registry) (map[string]string, error) {
 // A stencil changed when its board copy under baseDir no longer has its pinned BodyHash.
 // A pinned stencil whose board copy is gone counts as changed.
 // A stencil installed after the pins were taken is not in pins, so it is never reported.
-// A board copy that exists but cannot be read is an error naming the stencil.
 func ChangedPins(baseDir string, pins map[string]string) ([]string, error) {
 	names := make([]string, 0, len(pins))
 	for name := range pins {

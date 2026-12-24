@@ -12,7 +12,7 @@ import (
 )
 
 // MirrorFiles replaces target with exactly files, each a repo-relative slash path under sourceRel.
-// Clearing target first also removes anything built inside the cache, such as a plugin's build-on-first-run binary.
+// Anything built inside target is removed too, such as a plugin's build-on-first-run binary.
 // That forces a rebuild from the new source instead of running old code.
 func MirrorFiles(root, sourceRel string, files []string, target string) error {
 	if err := os.RemoveAll(target); err != nil {
@@ -34,6 +34,7 @@ func MirrorFiles(root, sourceRel string, files []string, target string) error {
 	return nil
 }
 
+// copyEntry copies the file or symlink at src to dst, creating the directories above dst.
 func copyEntry(src, dst string) error {
 	info, err := os.Lstat(src)
 	if err != nil {

@@ -23,8 +23,8 @@ import (
 var buildKeyPattern = regexp.MustCompile(`^[0-9A-Za-z][0-9A-Za-z._-]{0,127}$`)
 
 // buildStore is one hub's kept builds in the RAM root, a directory per build key that holds the tree its build left.
-// A kept build never changes: a run copies it out, and a second keep of its key leaves it as it is.
-// It is safe for concurrent use, since a build enters the store whole, by one rename.
+// A kept build never changes, and a second keep of its key leaves it as it is.
+// It is safe for concurrent use, and a build enters the store whole.
 type buildStore struct {
 	dir string
 }
@@ -38,7 +38,6 @@ func newBuildStore(peerDir, hub string) *buildStore {
 // layOut copies the build kept under key into dir, an empty directory, and marks the build used.
 // It reports false, with dir left empty, when the store keeps no build of key.
 // It does the same, and logs the cause, when the kept build cannot be read or copied.
-// It returns an error only when a failed copy leaves files in dir that it cannot remove.
 func (s *buildStore) layOut(key, dir string) (bool, error) {
 	kept := filepath.Join(s.dir, key)
 	if _, err := os.Stat(kept); errors.Is(err, fs.ErrNotExist) {
@@ -60,7 +59,7 @@ func (s *buildStore) layOut(key, dir string) (bool, error) {
 
 // keep moves built, a whole copy of a run's tree as its build left it, into the store under key.
 // A key the store keeps already keeps its first build, and built stays where it is.
-// A move that fails is logged, since a later run of key then builds again.
+// A failure is only logged, and a later run of key then builds again.
 func (s *buildStore) keep(key, built string) {
 	if err := os.MkdirAll(s.dir, 0o700); err != nil {
 		netlog.Warn("farmserve: a build was not kept, since the build store could not be made", "dir", s.dir, "err", err)
@@ -84,7 +83,7 @@ func (s *buildStore) keep(key, built string) {
 	}
 }
 
-// markUsed sets the modification time of the kept build at dir to now, which a trim orders its items by.
+// markUsed sets the modification time of the kept build at dir to now, which counts as its last use.
 func markUsed(dir string) {
 	now := time.Now()
 	if err := os.Chtimes(dir, now, now); err != nil {
@@ -92,9 +91,9 @@ func markUsed(dir string) {
 	}
 }
 
-// keepBuiltTree copies tree, as the run's build left it, into the run directory runDir for the server to keep.
+// keepBuiltTree copies tree, as the run's build left it, into the run directory runDir, to be kept.
 // The copy takes its kept name only once it is whole.
-// A copy that fails is removed and logged, so the server keeps nothing and a later run builds again.
+// A copy that fails is removed and logged, so nothing is kept and a later run builds again.
 func keepBuiltTree(tree, runDir string) {
 	incoming := filepath.Join(runDir, netdirs.FarmRunBuildIncomingName)
 	err := copyTree(tree, incoming)
@@ -114,10 +113,9 @@ func keepBuiltTree(tree, runDir string) {
 // It copies directories, regular files with their modes and modification times, and symlinks as they read.
 // Each directory it makes is writable by its owner, so the copy can be filled and removed,
 // and it leaves out every other kind of file, such as a socket a command left.
-// It leaves out the `.git` entry at the top of src, so no copy holds a repository that a later git would follow.
-// A run may change src while it is copied, so every read stays below src:
-// a symlink put in place of a file or directory never leads the copy outside it.
-// It returns an error for a src that is no directory itself, a symlink to one included.
+// It leaves out the `.git` entry at the top of src, so no copy holds a repository that a later command would follow.
+// A run may change src while it is copied,
+// and a symlink put in place of a file or directory never leads the copy outside src.
 func copyTree(src, dst string) error {
 	info, err := os.Lstat(src)
 	if err != nil {
@@ -221,7 +219,7 @@ func emptyDir(dir string) error {
 }
 
 // buildStoreItems returns an item of each kept build of each hub, at `<hub>/<build>` below dir.
-// A trim removes an item whole; there are none when dir does not exist.
+// An item is removed whole; there are none when dir does not exist.
 // A build's last use is its directory's modification time, which keeping it and laying it out set.
 func buildStoreItems(dir string) ([]cacheItem, error) {
 	hubs, err := dirNames(dir)

@@ -1,5 +1,5 @@
 // agent_test.go pins the triage agent's start: its spec, its prompt, its record and the stop of an unrecorded strand.
-// It also pins the record writes the agent's concluder makes.
+// It also pins the updates and removal of the record, and the board's reading of it.
 
 package triageagent_test
 

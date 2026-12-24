@@ -1,5 +1,5 @@
-// report_test.go covers the batch report's optional journal and reads: absent, carried through a round-trip,
-// and a reads entry that lacks a field dropped.
+// report_test.go covers the batch report's optional journal and reads, absent or carried through a round-trip,
+// the drop of a reads entry that lacks a field, and plain free-text values holding `: `.
 // Tier 0: no git, only t.TempDir().
 
 package runplan_test
@@ -58,9 +58,6 @@ func TestReport_JournalAndReadsAreOptional(t *testing.T) {
 	}
 }
 
-// TestParseReport_ReadsAPlainFreeTextValueHoldingAColon proves a prose field an attempt left unquoted still parses.
-// A value holding `: ` reads as a nested mapping in YAML, and the report is read as the text the attempt meant.
-// A report broken otherwise is still refused.
 func TestParseReport_ReadsAPlainFreeTextValueHoldingAColon(t *testing.T) {
 	tiergate.Require(t, 0)
 	t.Parallel()

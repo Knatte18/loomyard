@@ -5,12 +5,12 @@
 
 package selfexec
 
-// statIdentity always fails on Windows, so every Check reads as unchanged.
+// statIdentity returns no file identity on Windows.
 func statIdentity(string) (identity, error) {
 	return identity{}, errNoFileIdentity
 }
 
-// execSelf is never reached on Windows, where statIdentity gives the Watcher no start identity.
+// execSelf execs nothing on Windows.
 func execSelf(string, []string, []string) error {
 	return errNoFileIdentity
 }

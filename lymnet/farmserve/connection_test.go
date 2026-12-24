@@ -150,7 +150,8 @@ func TestBeginProvisionRefusesWhatItCannotMeet(t *testing.T) {
 	tests := []struct {
 		name string
 		body string
-		// keptOff and row make the pairing's row one the machine keeps off; a nil keptOff leaves the policy unread.
+		// keptOff and row make the pairing's row one the machine keeps off;
+		// a nil keptOff leaves the policy unread.
 		keptOff  []string
 		row      string
 		wantDown string

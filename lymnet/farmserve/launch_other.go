@@ -6,4 +6,5 @@ package farmserve
 
 import "syscall"
 
+// runnerAttributes returns nil, the attributes that start a runner in no namespace.
 func runnerAttributes(bool, runIdentity) *syscall.SysProcAttr { return nil }

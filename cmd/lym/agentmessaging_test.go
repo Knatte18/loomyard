@@ -63,8 +63,7 @@ func goLiteralHits(fset *token.FileSet, file *ast.File) []string {
 }
 
 // testdataPromptRoots lists, relative to root and slash-separated, every testdata directory under root's internal directory.
-// scankit skips a testdata directory below a walk root,
-// so each one is handed to a walk as a root of its own.
+// A walk from a higher directory skips them, so a scan of them needs each one as a root of its own.
 func testdataPromptRoots(t *testing.T, root string) []string {
 	t.Helper()
 	var roots []string

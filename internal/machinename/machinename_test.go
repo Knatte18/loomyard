@@ -62,9 +62,6 @@ func TestFromThisHost(t *testing.T) {
 	}
 }
 
-// TestResolveNames pins how the name resolves from the machine file at the path the locator hands in.
-// No file, or no directory, falls back to the hostname rule;
-// a file that yields no valid name, and a relative variable, are errors and never the hostname's name.
 func TestResolveNames(t *testing.T) {
 	tiergate.Require(t, 0)
 	t.Parallel()
@@ -138,13 +135,11 @@ func TestResolveNames(t *testing.T) {
 	}
 }
 
-// TestResolveNames_UnreadableFileIsAnError pins the error of a machine file that exists but does not read.
-// The error names the file's path.
-// A directory at the file's path stands in for an unreadable file on every platform.
 func TestResolveNames_UnreadableFileIsAnError(t *testing.T) {
 	tiergate.Require(t, 0)
 	t.Parallel()
 	path := filepath.Join(t.TempDir(), "machine.json")
+	// A directory at the file's path stands in for an unreadable file on every platform.
 	if err := os.Mkdir(path, 0o700); err != nil {
 		t.Fatalf("make a directory at the machine file's path: %v", err)
 	}
@@ -156,8 +151,6 @@ func TestResolveNames_UnreadableFileIsAnError(t *testing.T) {
 	}
 }
 
-// TestResolveIdentity pins the id and forgotten names read beside the names.
-// No file, no directory and a file without an id all read as unregistered.
 func TestResolveIdentity(t *testing.T) {
 	tiergate.Require(t, 0)
 	t.Parallel()
@@ -262,13 +255,9 @@ func TestCheckName(t *testing.T) {
 	}
 }
 
-// TestFilePath pins the machine file's and its lock's names in the per-user config directory.
-// It also pins that no variable set resolves nothing without an error,
-// and that a relative variable is an error naming it and its way forward.
-// Each row sets both platforms' variables, so the answer is the same on every platform.
-// It sets process-global environment, so neither it nor its subtests are parallel.
 func TestFilePath(t *testing.T) {
 	tiergate.Require(t, 0)
+	// The test sets process-global environment, so neither it nor its subtests are parallel.
 	base := t.TempDir()
 	relativeVariable := "HOME"
 	if runtime.GOOS == "windows" {
@@ -289,6 +278,7 @@ func TestFilePath(t *testing.T) {
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
+			// Each row sets both platforms' variables, so the answer is the same on every platform.
 			t.Setenv("LOCALAPPDATA", tt.localAppData)
 			t.Setenv("XDG_CONFIG_HOME", tt.xdgConfigHome)
 			t.Setenv("HOME", tt.home)

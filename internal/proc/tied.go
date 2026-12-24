@@ -32,9 +32,8 @@ type Tied struct {
 }
 
 // StartTied starts cmd tied to the calling process's life, in its own process group whose id is the child's pid.
-// On Linux the kernel kills the child when the calling process dies; on Windows a kill-on-close job object does.
-// When cmd still holds the default Cancel of exec.CommandContext, StartTied replaces it with one that calls Kill.
-// The default kills the child alone, so the replacement makes cancel kill the child's whole tree.
+// When cmd still holds the default Cancel of exec.CommandContext, StartTied replaces it,
+// so that canceling the context kills the child's whole tree.
 // A Cancel the caller set is kept, and a plain exec.Command has none.
 func StartTied(cmd *exec.Cmd) (*Tied, error) {
 	t := &Tied{cmd: cmd, done: make(chan error, 1)}
@@ -48,11 +47,12 @@ func StartTied(cmd *exec.Cmd) (*Tied, error) {
 }
 
 // hasDefaultCancel reports whether cmd's Cancel is the one exec.CommandContext installs.
-// All closures made by that one function literal share a code pointer, so a throwaway command's Cancel identifies it.
 func hasDefaultCancel(cmd *exec.Cmd) bool {
 	if cmd.Cancel == nil {
 		return false
 	}
+	// All closures made by one function literal share a code pointer,
+	// so a throwaway command's Cancel identifies the default one.
 	reference := exec.CommandContext(context.Background(), "").Cancel
 	return reflect.ValueOf(cmd.Cancel).Pointer() == reflect.ValueOf(reference).Pointer()
 }
@@ -89,12 +89,12 @@ func (t *Tied) Kill() error {
 // A live process whose pid is the group id must have the recorded start time exactly,
 // so a later process that reused the id for a group of its own is left alone.
 // On Windows it kills nothing and reports false;
-// the tree dies through TerminateNamedJob on the named job its loop holds.
+// there TerminateNamedJob kills the tree, through the named job that the tree's root process holds.
 func KillTree(rec TreeRecord) (bool, error) {
 	return killTreePlatform(rec)
 }
 
-// SelfRecord returns the calling process's own pid and start time, the shape a pid file records.
+// SelfRecord returns the calling process's own pid and start time.
 func SelfRecord() TreeRecord {
 	pid := os.Getpid()
 	start, _ := StartTime(pid)

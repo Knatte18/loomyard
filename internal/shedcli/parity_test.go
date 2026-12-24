@@ -60,13 +60,14 @@ type parityFixture struct {
 	location *lymcwd.Location
 }
 
-// lymcwdResolveWorktreeForTest resolves cwd -- a pair's code worktree root -- into a *lymcwd.Location via lymcwd.ResolveWorktree, which applies no cwd gate: the caller here holds a worktree root, not an acting cwd, exactly as internal/battencli's own taskWorktreeLocation does.
+// lymcwdResolveWorktreeForTest resolves cwd, a pair's code worktree root, into a *lymcwd.Location.
+// It applies no cwd gate, since cwd is a worktree root and not an acting cwd.
 func lymcwdResolveWorktreeForTest(t *testing.T, cwd string) (*lymcwd.Location, error) {
 	t.Helper()
 	return lymcwd.ResolveWorktree(cwd)
 }
 
-// seedRunForTest writes runID's seed under the pair rooted at cwd, naming recipe, t.Fatal-ing on failure.
+// seedRunForTest writes runID's seed under the pair rooted at cwd, naming recipe.
 func seedRunForTest(t *testing.T, cwd, runID, recipe string) {
 	t.Helper()
 	location, err := lymcwdResolveWorktreeForTest(t, cwd)
@@ -103,10 +104,9 @@ func holdRunLock(t *testing.T, lockPath string) {
 	t.Cleanup(func() { _ = held.Release() })
 }
 
-// runBoth invokes moduleFn and shedFn, and asserts their captured stdout is byte-identical and their exit codes agree.
-// Each is a thin wrapper around a clihelp.ExecuteIn call, one on <module>cli.Command() and one on shedcli.Command().
-// Both calls use the identical cwd and equivalent arguments.
-// A mismatch reports both sides in full, so a diverging byte is never left for the reader to spot by eye.
+// runBoth asserts that moduleFn and shedFn return byte-identical stdout and equal exit codes.
+// moduleFn runs a verb through its module's own command and shedFn the same verb through "lym shed",
+// both with the identical cwd and equivalent arguments.
 func runBoth(t *testing.T, label string, moduleFn, shedFn func() (exitCode int, out string)) {
 	t.Helper()
 
@@ -122,7 +122,7 @@ func runBoth(t *testing.T, label string, moduleFn, shedFn func() (exitCode int, 
 }
 
 // parityLoomRunNoStatusFile drives "lym loom run" and "lym shed run" over the pair with no loom status file.
-// That refuses at the very first statement in loomPreRun, well above reed.Up() and fabricengine.Open.
+// That refuses in loom's pre-run, before the substrate.
 func parityLoomRunNoStatusFile(t *testing.T, f *parityFixture) {
 	runBoth(t, "tapestry run (no status file)",
 		func() (int, string) {
@@ -138,8 +138,7 @@ func parityLoomRunNoStatusFile(t *testing.T, f *parityFixture) {
 	)
 }
 
-// readRecordedEnvelope decodes the full step envelope at the printed short envelope's envelope_path,
-// reporting a test failure when the path is empty or unreadable.
+// readRecordedEnvelope decodes the full step envelope at the printed short envelope's envelope_path.
 func readRecordedEnvelope(t *testing.T, label string, printed map[string]any) map[string]any {
 	t.Helper()
 	path, _ := printed["envelope_path"].(string)
@@ -154,7 +153,7 @@ func readRecordedEnvelope(t *testing.T, label string, printed map[string]any) ma
 }
 
 // parityLoomStepRunLockBusy drives "lym loom step" and "lym shed step" over the pair while its run lock is held.
-// That refuses at the early run-lock probe with kind: busy, above seedAndCommitBootstrap and above reed Up.
+// That refuses with kind: busy, before any bootstrap seed or commit and before the substrate.
 func parityLoomStepRunLockBusy(t *testing.T, f *parityFixture) {
 	holdRunLock(t, shedrun.RunLock(f.location, shedrun.SelfRunID))
 
@@ -217,7 +216,7 @@ func parityLoomStepRunLockBusy(t *testing.T, f *parityFixture) {
 
 // staleStampReconcilesBeforeALoomRecipeArms asserts "lym shed step" rewrites a moved key before loom arms.
 // The moved key sits in the hub base loom.yaml.
-// The held run lock refuses the step after loom's strict config load and before reed starts, so no tmux server runs.
+// The held run lock refuses the step after loom's strict config load and before the substrate.
 func staleStampReconcilesBeforeALoomRecipeArms(t *testing.T, f *parityFixture) {
 	gitkit.CommitFile(t, f.hub.BoardDir(), configengine.ConfigFileRel("loom"), "code_max_bounces: 2\n", "fixture: old loom key")
 	holdRunLock(t, shedrun.RunLock(f.location, shedrun.SelfRunID))
@@ -236,7 +235,9 @@ func staleStampReconcilesBeforeALoomRecipeArms(t *testing.T, f *parityFixture) {
 	}
 }
 
-// parityBattenStepRunLockBusy drives "lym batten step <slug>" and "lym shed step <slug>" over a batten-seeded slug whose run lock is already held, which refuses with kind: busy, and asserts the envelope names the slug's scratch_dir and no friction_dir.
+// parityBattenStepRunLockBusy drives "lym batten step <slug>" and "lym shed step <slug>" over a batten-seeded slug.
+// The slug's run lock is held, which refuses with kind: busy.
+// It asserts the envelope names the slug's scratch_dir and no friction_dir.
 func parityBattenStepRunLockBusy(t *testing.T, f *parityFixture) {
 	h := f.hub
 	cwd := h.PrimeWorktree()
@@ -277,7 +278,7 @@ func parityBattenStepRunLockBusy(t *testing.T, f *parityFixture) {
 
 // parityLoomStatusSeeded drives "lym loom status" and "lym shed status" over the pair with a seeded status file.
 // It exercises the success envelope.
-// Status is read-only and lightweight-wired, and never reaches the substrate on any path.
+// Status is read-only and never reaches the substrate on any path.
 func parityLoomStatusSeeded(t *testing.T, f *parityFixture) {
 	seedLoomStatus(t, f.location, shedengine.Status{
 		CurrentProducer: "Discussion-Write",
@@ -301,8 +302,6 @@ func parityLoomStatusSeeded(t *testing.T, f *parityFixture) {
 
 // parityLoomPauseSeeded drives "lym loom pause --after" and "lym shed pause --after" over the pair.
 // A freshly seeded status file lets both exercise the success envelope.
-// The envelope carries status_file and the recorded conditions;
-// the shed call clears the loom call's condition first, so neither answers a replaced one.
 func parityLoomPauseSeeded(t *testing.T, f *parityFixture) {
 	seedLoomStatus(t, f.location, shedengine.Status{
 		CurrentProducer: "Discussion-Write",
@@ -317,7 +316,8 @@ func parityLoomPauseSeeded(t *testing.T, f *parityFixture) {
 			return code, out.String()
 		},
 		func() (int, string) {
-			// The loom call recorded the condition; clearing it first keeps this call from answering replaced_after.
+			// The loom call recorded the condition;
+			// clearing it first keeps this call from answering replaced_after.
 			var cleared bytes.Buffer
 			if code := clihelp.ExecuteIn(Command(), f.cwd, &cleared, []string{"pause", "--clear"}); code != 0 {
 				t.Fatalf("shed pause --clear exit code = %d; output: %s", code, cleared.String())
@@ -329,16 +329,16 @@ func parityLoomPauseSeeded(t *testing.T, f *parityFixture) {
 	)
 }
 
-// parityBattenRunStateDone drives "lym batten run <slug>" and "lym shed run <slug>" over a slug seeded for batten whose persisted status is StateDone, which refuses inside batten's own PreRun before BuildShed is ever called.
+// parityBattenRunStateDone drives "lym batten run <slug>" and "lym shed run <slug>" over a batten-seeded slug.
+// The slug's persisted status is StateDone, which refuses in batten's pre-run, before the substrate.
 func parityBattenRunStateDone(t *testing.T, f *parityFixture) {
 	h := f.hub
 	cwd := h.PrimeWorktree()
 	const slug = "parity-batten-done"
 	seedRunForTest(t, cwd, slug, shedrun.RecipeBatten)
 
-	// battencli.StatusLock lives under the ephemeral .lym tree, a different parent directory than
-	// the durable _lym one seedRunForTest's own shedrun.WriteSeed just created; state.WriteJSON
-	// only MkdirAlls its own status-file parent, never the lock's.
+	// The status lock's parent directory is under the ephemeral .lym tree, not the durable _lym one the seed is in,
+	// and neither the seed write nor the status write creates it.
 	statusLockPath := battencli.StatusLock(h.Location, slug)
 	if err := os.MkdirAll(filepath.Dir(statusLockPath), 0o755); err != nil {
 		t.Fatalf("MkdirAll(%s): %v", filepath.Dir(statusLockPath), err)
@@ -366,9 +366,9 @@ func parityBattenRunStateDone(t *testing.T, f *parityFixture) {
 
 // parityLightweightWiringStatusSucceedsWhenRunRefuses proves "lym shed status" reaches loom's lightweight wiring.
 // The pair holds a seeded status file and a loom module config broken so that "lym shed run" refuses.
-// "lym shed status" must still succeed there, which the full wire() would not.
-// A verb-blind arming would silently reintroduce the exact hazard wireLightweight exists to avoid, on this path only.
-// The broken config stays in the pair, so the scenario runs this step last.
+// "lym shed status" must still succeed there, which the full wiring would not.
+// A verb-blind arming would reintroduce, on this path only, the hazard the lightweight wiring exists to avoid.
+// The broken config stays in the pair, so this step must run last.
 func parityLightweightWiringStatusSucceedsWhenRunRefuses(t *testing.T, f *parityFixture) {
 	seedLoomStatus(t, f.location, shedengine.Status{
 		CurrentProducer: "Discussion-Write",
@@ -401,16 +401,6 @@ func parityLightweightWiringStatusSucceedsWhenRunRefuses(t *testing.T, f *parity
 	}
 }
 
-// TestParity_Scenario drives every case that needs a real hub over one hub and one task pair, built once.
-// Each step puts in place the state it asserts on, such as a status file or a held run lock,
-// and a held lock ends with its step.
-// The order matters where a step leaves state a later step would see:
-// The stale-stamp step runs first: the first verb over the hub stamps it with the running build.
-// A stamped hub skips the reconcile.
-// The run step needs the pair before any status file exists.
-// The lightweight-wiring step breaks the pair's loom config, so it runs last.
-// A failing step stops the run.
-// The scenario calls t.Parallel as a whole: its steps share the hub fixture and the process-global durable sink dir the busy step sets, so no step does.
 func TestParity_Scenario(t *testing.T) {
 	tiergate.Require(t, 1)
 	t.Parallel()
@@ -426,6 +416,13 @@ func TestParity_Scenario(t *testing.T) {
 	}
 	f := &parityFixture{hub: h, cwd: cwd, location: location}
 
+	// No step runs in parallel: the steps share the hub fixture and the process-global durable sink dir the busy step sets.
+	// Each step puts in place the state it asserts on, such as a status file or a held run lock.
+	// The order matters where a step leaves state a later step would see:
+	// the stale-stamp step runs first, since the first verb over the hub stamps it with the running build,
+	// and a stamped hub skips the reconcile;
+	// the run step needs the pair before any status file exists;
+	// the lightweight-wiring step breaks the pair's loom config, so it runs last.
 	steps := []struct {
 		name string
 		run  func(t *testing.T, f *parityFixture)

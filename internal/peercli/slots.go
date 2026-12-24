@@ -14,8 +14,6 @@ import (
 // runSlots sets the pool of run slots this machine offers its peers to count and returns the exit code.
 // It shows the old and the new pool and this machine's hardware threads.
 // It asks for the operator's yes at a terminal, and yes answers that question in its place.
-// It refuses under a strand whether or not yes is given.
-// It also refuses with neither a terminal nor yes, and a count that is no whole number of 1 or more.
 func runSlots(out io.Writer, d deps, count string, yes bool) int {
 	if refusal := refuseGrant(d); refusal != "" {
 		return outputErr(out, "slots", refusal)

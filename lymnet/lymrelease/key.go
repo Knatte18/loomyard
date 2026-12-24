@@ -22,7 +22,6 @@ func EncodeKey(key ed25519.PublicKey) string {
 }
 
 // ParseKey returns the public key that text holds in standard base64.
-// It refuses text that is not base64 or does not hold exactly one public key's bytes.
 func ParseKey(text string) (ed25519.PublicKey, error) {
 	decoded, err := base64.StdEncoding.DecodeString(text)
 	if err != nil {
@@ -99,6 +98,7 @@ func PrivateKey(dirs Dirs) (ed25519.PrivateKey, bool, error) {
 	return ed25519.NewKeyFromSeed(seed), true, nil
 }
 
+// keyPath returns the path of the release private key.
 func keyPath(dirs Dirs) string {
 	return filepath.Join(dirs.Credential, netdirs.ReleaseKeyFileName)
 }

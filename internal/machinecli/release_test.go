@@ -30,6 +30,7 @@ func releaseRun(t *testing.T, root string, args ...string) (int, string) {
 	return code, out.String()
 }
 
+// releaseDirsUnder returns the release directories under root.
 func releaseDirsUnder(root string) lymrelease.Dirs {
 	return lymrelease.Dirs{State: root, Credential: filepath.Join(root, "credential")}
 }

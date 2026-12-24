@@ -40,7 +40,7 @@ func MissingFarmStep(dirs Dirs, farmUser bool, distro string) (string, error) {
 // farmWindowScript is the shell script of the farm window.
 // It shows the farm's state and never ends by itself, whatever becomes of the program that draws the state.
 // Ctrl-C draws the window anew.
-// {opening} and {lym} stand for shell words the renderer fills in.
+// {opening} and {lym} stand for shell words to fill in.
 const farmWindowScript = `# Farm window script written by ` + "`lym peer start`" + `; the logon task opens the window that runs it.
 # This shell is what holds WSL up, so it never ends by itself.
 trap : INT QUIT

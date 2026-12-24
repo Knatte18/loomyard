@@ -20,7 +20,7 @@ import (
 
 // Permits reports whether strandName is a run session of a hub whose sandbox list names target.
 // target is the shortname of the hub written.
-// sandboxesOf answers the sandbox list of the hub of a shortname, and its error is returned.
+// sandboxesOf answers the sandbox list of the hub of a shortname.
 // It reports false and reads no list for a name that does not parse or carries no task slug.
 // It does the same for an empty target and for a target that is the session's own hub.
 func Permits(strandName, target string, sandboxesOf func(owner string) ([]string, error)) (bool, error) {
@@ -30,7 +30,7 @@ func Permits(strandName, target string, sandboxesOf func(owner string) ([]string
 // permits reports whether strandName may write target as a sandbox.
 // The session's hub must list target in its sandbox list and must not be target itself.
 // It admits a session with a task slug, and with orchAdmitted also an orch, numbered or not.
-// sandboxesOf answers the sandbox list of the hub of a shortname, and its error is returned.
+// sandboxesOf answers the sandbox list of the hub of a shortname.
 func permits(strandName, target string, orchAdmitted bool, sandboxesOf func(owner string) ([]string, error)) (bool, error) {
 	name, err := agentname.Parse(strandName)
 	if err != nil || !sessionAdmitted(name, orchAdmitted) || target == "" || name.Shortname == target {
@@ -50,12 +50,10 @@ func sessionAdmitted(name agentname.Name, orchAdmitted bool) bool {
 
 // RunMayWrite reports whether strandName may write the hub at hubPath as a sandbox.
 // It admits a session with a task slug whose own hub lists that hub's shortname, never a session of that hub itself.
-// It reads that hub's shortname from its Bolt record; a hub with none is no sandbox.
-// It reads the sandbox list from the creel.yaml of the session's hub.
-// The machine record of hubs under the per-user state directory locates that hub by shortname.
-// A listed shortname permits the write only when that record holds it at hubPath.
-// A state directory, record or config that does not read is an error naming its cause.
-// A listed shortname the record does not hold at hubPath, as its one hub, is an error too.
+// A hub whose Bolt record holds no shortname is no sandbox.
+// The sandbox list is the one in the creel.yaml of the session's hub.
+// A listed shortname permits the write only when the machine record of hubs,
+// under the per-user state directory, holds it at hubPath.
 func RunMayWrite(strandName, hubPath string) (bool, error) {
 	return mayWrite(strandName, hubPath, Permits)
 }
@@ -63,15 +61,14 @@ func RunMayWrite(strandName, hubPath string) (bool, error) {
 // MayDefer reports whether strandName may defer the drift baseline of a run of the hub at hubPath.
 // It admits a run session or an orch, numbered or not, of a hub whose sandbox list names that hub's shortname.
 // It never admits a session of that hub itself.
-// The list, the shortname and the machine record of hubs are read as for any other sandbox write,
-// and a read that fails is an error naming its cause.
+// A listed shortname permits the deferral only when the machine record of hubs holds it at hubPath.
 func MayDefer(strandName, hubPath string) (bool, error) {
 	return mayWrite(strandName, hubPath, permitsWithOrch)
 }
 
 // permitsWithOrch reports whether strandName may write target as a sandbox, admitting an orch beside a task session.
 // The session's hub must list target in its sandbox list and must not be target itself.
-// sandboxesOf answers the sandbox list of the hub of a shortname, and its error is returned.
+// sandboxesOf answers the sandbox list of the hub of a shortname.
 func permitsWithOrch(strandName, target string, sandboxesOf func(owner string) ([]string, error)) (bool, error) {
 	return permits(strandName, target, true, sandboxesOf)
 }

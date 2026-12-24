@@ -16,15 +16,12 @@ const ReleaseKeyFileName = "release-key"
 const ReleaseDirName = "lym-release"
 
 // ReleaseManifestFileName is the file in the release directory that holds the release's manifest.
-// A signed production deploy writes it on the signing machine, and a listener's install writes it on a receiving machine.
 const ReleaseManifestFileName = "manifest.json"
 
 // ReleaseSignatureFileName is the file in the release directory that holds the signature over the manifest.
-// A signed production deploy writes it on the signing machine, and a listener's install writes it on a receiving machine.
 const ReleaseSignatureFileName = "manifest.sig"
 
 // ReleasePluginTarFileName is the file in the release directory that holds a tar of the plugin's tracked files.
-// A signed production deploy writes it on the signing machine, and a listener's install writes it on a receiving machine.
 const ReleasePluginTarFileName = "plugin.tar"
 
 // ReleaseInstallLockName is the machine-wide lock file in the release directory that an install holds.
@@ -66,7 +63,7 @@ const FarmFailedReleaseName = "farm-release-failed.json"
 const FarmLoginKeyName = "farm-login"
 
 // PeerServiceLockName is the lock file in the peers directory that the running peer service holds.
-// A second service finds it held and ends.
+// The lock keeps a second service from running beside it.
 const PeerServiceLockName = "peer-service.lock"
 
 // PeerServiceStateName is the record in the peers directory of the peers the running peer service has met.

@@ -1,7 +1,6 @@
-// rulings.go holds the arbiter call's side of the calls an arbiter takes on its own at a review escalation.
-// That is what its prompt says of the segment's extra round past the hard cap,
-// and the check that a verdict's rulings are the arbiter's to make at the stop.
-// It writes the record each ruling leaves on the run, and the board note of each ruling's follow-up work.
+// rulings.go holds the arbiter call's side of the calls an arbiter takes on its own at a review escalation:
+// its prompt's words on the segment's extra round past the hard cap, the check that a verdict's rulings are its to make,
+// and the record each ruling leaves on the run, with the board note of its follow-up work.
 
 package shedarbiter
 
@@ -83,12 +82,11 @@ func (c *Call) rulingPrecondition(rulings []loomengine.ArbiterRuling) string {
 	return ""
 }
 
-// SettleRulings records each of rulings in the run's decision record through Deps.RecordRulings, naming the arbiter.
+// SettleRulings records each of rulings in the run's decision record, naming the arbiter.
 // It returns the board note of each ruling's follow-up work, filed in the task's project with the ruling's module labels.
-// A ruling's ID and its note's slug are made from the task's slug, the row, the escalated round and the finding's id,
+// A ruling's ID and its note's slug are fixed by the task's slug, the row, the escalated round and the finding's id,
 // so a relaunched arbiter rewrites the same ruling and note, and a later round's finding gets its own.
 // No rulings record nothing and leave no note.
-// An error is a facts read or a record write that failed.
 func (c *Call) SettleRulings(rulings []loomengine.ArbiterRuling) ([]sheddriver.ArbiterNote, error) {
 	if len(rulings) == 0 {
 		return nil, nil

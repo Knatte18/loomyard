@@ -115,7 +115,7 @@ type terminalCall struct {
 
 // startCalls records what a start did outside the envelope.
 type startCalls struct {
-	// systemd answers the machine's systemctl calls from recordings and keeps them.
+	// systemd answers the machine's systemctl calls and keeps them.
 	systemd *farmkit.Systemd
 	// beamStarts holds `<hub dir name>: <args>` per `lym beam start` child.
 	beamStarts []string
@@ -124,7 +124,7 @@ type startCalls struct {
 }
 
 // newStartDeps returns deps over fixtures under root, with a terminal launcher, and a freedesktop desktop in root.
-// Its terminal places no window, so it sets no hand-off to the placement child, and no Claude account is registered.
+// Its terminal places no window, and no Claude account is registered.
 func newStartDeps(t *testing.T, root string, fixtures ...hubFixture) (deps, *startCalls, desktoplauncher.Desktop) {
 	t.Helper()
 	desktop := desktoplauncher.Desktop{Dir: filepath.Join(root, "desktop"), Form: desktoplauncher.FormFreedesktop}
@@ -735,7 +735,7 @@ func TestStart_StartsTheFarmServerOnlyWhileItServesAPeerAsThisUser(t *testing.T)
 
 	tests := []struct {
 		name string
-		// setup changes the machine's record through the peer record's own verbs, and its units and state directory.
+		// setup changes the machine's record, and its units and state directory.
 		setup func(t *testing.T, dirs peerengine.Dirs, systemd *farmkit.Systemd)
 		// noUnits makes the machine's units fail to resolve.
 		noUnits bool

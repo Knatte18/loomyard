@@ -1,7 +1,5 @@
-// reservedhubname_test.go pins that two names the hub once reserved are no longer reserved.
-// BoardDir, HubPath and IsReservedHubName live in internal/fabriclayout.
-// Their full coverage is in fabriclayout/hubpaths_test.go;
-// this file keeps only the inverse-of-the-old-truth rows.
+// reservedhubname_test.go pins that the names "_pattern" and "_raddle" are not reserved.
+// The full coverage of IsReservedHubName is in fabriclayout/hubpaths_test.go.
 
 package lymcwd_test
 
@@ -12,8 +10,6 @@ import (
 	"github.com/Knatte18/loomyard/internal/testkit/tiergate"
 )
 
-// TestIsReservedHubName_RetiredNamesAreNotReserved pins the inverse of the old truth: _pattern has collapsed into _lym, and raddle has converged on an anchor-level `_lym/raddle/` design with no hub-level presence, so a worktree slug named "_pattern" or "_raddle" is no longer refused on reserved-name grounds.
-// nil is passed for junctionNames rather than a fixture naming the slug: with pathspec empty the production call site supplies no junction names at all, and injecting the slug through junctionNames would make the assertion trivially reserved again and prove nothing.
 func TestIsReservedHubName_RetiredNamesAreNotReserved(t *testing.T) {
 	tiergate.Require(t, 0)
 	t.Parallel()
@@ -22,6 +18,9 @@ func TestIsReservedHubName_RetiredNamesAreNotReserved(t *testing.T) {
 		t.Run(name, func(t *testing.T) {
 			t.Parallel()
 
+			// _pattern is part of _lym, and raddle has no hub-level presence: its design is the anchor-level `_lym/raddle/`.
+			// nil is passed for junctionNames rather than a fixture naming the slug:
+			// a slug injected through junctionNames is reserved, so the assertion would prove nothing.
 			if got := fabriclayout.IsReservedHubName(name, nil); got {
 				t.Errorf("IsReservedHubName(%q, nil) = %v; want false", name, got)
 			}

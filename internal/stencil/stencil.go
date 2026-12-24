@@ -1,8 +1,5 @@
-// stencil.go implements Fill, the leaf that substitutes marker fields in a markdown template with
-// caller-supplied values.
-// It refuses to render a template that would leave a required top-level marker unfilled, turning a
-// silently-blank prompt field into a loud, early error instead.
-
+// Package stencil substitutes caller-supplied values into the marker fields of markdown templates,
+// and lists the markers and includes a template names.
 package stencil
 
 import (
@@ -15,8 +12,7 @@ import (
 )
 
 // Fill renders a markdown template by substituting {{.X}} markers from values.
-// Every top-level marker absent from values or blank is collected and reported in one error;
-// the template is never executed with unfilled top-level markers.
+// It guarantees that a rendered result fills every top-level marker with a non-blank value.
 func Fill(template []byte, values map[string]string) ([]byte, error) {
 	return FillOptional(template, values, nil)
 }
@@ -29,9 +25,7 @@ func FillOptional(template []byte, values map[string]string, optional []string) 
 
 // FillWith renders a template with the named included templates that its bare {{template "name"}} actions pull in.
 // Each include renders from the same values as the main template, even inside a {{with}} or {{range}} body.
-// An include action carrying a pipeline of its own is refused, as is an action naming a block absent from includes.
-// An included block that itself declares an include is refused too, since includes resolve one level deep.
-// Each error names the block.
+// Includes resolve one level deep.
 // The unfilled-marker guarantee covers the top-level markers of the main template and of every included block.
 func FillWith(template []byte, includes map[string][]byte, values map[string]string, optional []string) ([]byte, error) {
 	stripped := stripLeadingComment(string(template))
@@ -84,7 +78,7 @@ func FillWith(template []byte, includes map[string][]byte, values map[string]str
 }
 
 // attachIncludes parses each include that t's include actions name into t's template set under that name.
-// It points each bare include action at the root variable $, so the block renders from the values Execute is given.
+// Each bare include action in t then renders its block from the values Execute is given.
 // It returns the attached include templates, in name order.
 func attachIncludes(t *tmpl.Template, includes map[string][]byte) ([]*tmpl.Template, error) {
 	if t.Tree == nil {
@@ -134,8 +128,8 @@ func rootVariablePipe() (*parse.PipeNode, error) {
 	return t.Tree.Root.Nodes[0].(*parse.ActionNode).Pipe, nil
 }
 
-// includeActions returns every {{template "name"}} action under root.
-// It walks {{if}}, {{with}} and {{range}} bodies and their else branches.
+// includeActions returns every {{template "name"}} action under root,
+// including those in {{if}}, {{with}} and {{range}} bodies and their else branches.
 func includeActions(root *parse.ListNode) []*parse.TemplateNode {
 	if root == nil {
 		return nil
@@ -176,8 +170,8 @@ func includeNames(root *parse.ListNode) []string {
 }
 
 // IncludeNames parses template and returns the sorted, deduplicated names of its {{template "name"}} actions.
-// A caller reads those blocks before rendering, so it knows which ones to supply.
-// A leading comment is stripped first, so a header spelling an include action reports none.
+// They name the blocks to supply when rendering template.
+// An include action spelled in a leading comment is not reported.
 func IncludeNames(template []byte) ([]string, error) {
 	stripped := stripLeadingComment(string(template))
 
@@ -192,8 +186,7 @@ func IncludeNames(template []byte) ([]string, error) {
 }
 
 // dedupSorted returns names sorted, with each name kept once.
-// A marker can be reported by more than one check, for example as a top-level marker and again inside a branch,
-// so a combined report lists it once.
+// It reorders and overwrites names.
 func dedupSorted(names []string) []string {
 	sort.Strings(names)
 	deduped := names[:0]
@@ -209,7 +202,7 @@ func dedupSorted(names []string) []string {
 }
 
 // stripLeadingComment drops a leading `<!-- ... -->` block from text.
-// Returns text unchanged if no leading block is found.
+// It returns text unchanged when there is none.
 func stripLeadingComment(text string) string {
 	trimmed := strings.TrimLeft(text, " \t\r\n")
 	if !strings.HasPrefix(trimmed, "<!--") {
@@ -223,16 +216,14 @@ func stripLeadingComment(text string) string {
 	return strings.TrimLeft(rest, "\r\n")
 }
 
-// StripLeadingComment drops a leading `<!-- ... -->` block from text and returns text unchanged
-// when there is none.
+// StripLeadingComment drops a leading `<!-- ... -->` block from text.
+// It returns text unchanged when there is none.
 func StripLeadingComment(text string) string {
 	return stripLeadingComment(text)
 }
 
-// TopLevelMarkers parses template and returns the deduplicated, sorted names of every top-level
-// {{.X}} marker it declares.
-// It reports the marker set, not a validity check:
-// a marker is listed regardless of whether any value would fill it.
+// TopLevelMarkers parses template and returns the sorted, deduplicated names of its top-level {{.X}} markers.
+// A marker is listed regardless of whether any value would fill it.
 func TopLevelMarkers(template []byte) ([]string, error) {
 	stripped := stripLeadingComment(string(template))
 
@@ -334,8 +325,7 @@ func presentButEmptyBranchMarkers(root *parse.ListNode, values map[string]string
 				if confidentlyTrue(n.Pipe, values) {
 					walk(n.List.Nodes)
 				}
-				// A false or unresolvable condition is left to the missingkey=error failure at execution time;
-				// only a branch known to run is walked here.
+				// A false or unresolvable condition is left to the missingkey=error failure at execution time.
 			}
 		}
 	}
@@ -343,10 +333,8 @@ func presentButEmptyBranchMarkers(root *parse.ListNode, values map[string]string
 	return offenders
 }
 
-// confidentlyTrue reports whether a simple {{if .X}} or {{if eq .X "literal"}} condition evaluates
-// true given values.
+// confidentlyTrue reports whether a simple {{if .X}} or {{if eq .X "literal"}} condition evaluates true given values.
 // An absent condition key, or any condition shape other than these two, is never reported true.
-// Such a branch is not walked, so its markers fall to the execution-time missingkey=error failure.
 func confidentlyTrue(pipe *parse.PipeNode, values map[string]string) bool {
 	if pipe == nil || len(pipe.Cmds) != 1 {
 		return false

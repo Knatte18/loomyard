@@ -11,8 +11,6 @@ import (
 	"github.com/Knatte18/loomyard/internal/testkit/tiergate"
 )
 
-// TestStampOutput pins which writes the output collector stamps.
-// A line counts once it is complete, whatever the chunking.
 func TestStampOutput(t *testing.T) {
 	tiergate.Require(t, 0)
 	t.Parallel()

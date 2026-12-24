@@ -1,10 +1,6 @@
-// smoke_seats_test.go is seatengine's opt-in live smoke test.
-// One chair and one advisor run against a real claude in real tmux panes.
-// The chair asks the advisor one question in creel mail and writes the answer into its output.
-// The test wires the real substrate (reedengine, claudeengine and shuttleengine.Runner) in an external package.
-// The reason is that seatengine itself never imports claudeengine (PATTERN-shuttle-provider-seam).
-// It proves the seat machinery and the file contract, never answer quality.
-// It is run by hand: every gate compiles it, and none runs it.
+// smoke_seats_test.go is seatengine's opt-in live smoke test: one chair and one advisor on real claude in real tmux panes.
+// It proves the seat machinery and the file contract, never answer quality; every gate compiles it, and none runs it.
+// It stays in an external package, since seatengine never imports a provider engine (PATTERN-shuttle-provider-seam).
 
 package seatengine_test
 

@@ -1,7 +1,6 @@
 // ghguard_test.go enforces the GitHub Auth Invariant's shell-out half:
 // no production (non-test) package outside internal/githubclient may shell out to the `gh` CLI.
-// internal/githubclient owns the one bounded, timeout-guarded `gh auth token` shell-out (token.go);
-// every other package must go through it rather than growing its own credential path.
+// Every other package must go through internal/githubclient rather than growing its own credential path.
 // See `PATTERN-github-auth`.
 
 package main
@@ -22,17 +21,16 @@ var ghGuardAllowlist = []scankit.Entry{
 }
 
 // ghExecSpawnTokens are the substrings that identify an exec.Command or exec.CommandContext call.
-// Each token is matched only on the same line as the quoted "gh" argument, never as a whole-file substring.
+// Each token is matched only on the same line as the quoted "gh" argument.
 // exec.CommandContext takes its context.Context argument first,
 // so the literal `exec.CommandContext("gh"` never appears in compilable Go, and a whole-file scan for it can never match.
 var ghExecSpawnTokens = []string{"exec.Command", "exec.CommandContext"}
 
-// ghLookPathLiteral is the banned token matched as a whole-line substring.
-// A direct bare LookPath("gh") call has no argument-order ambiguity, so the plain substring is enough.
+// ghLookPathLiteral is the banned token for a direct LookPath("gh") call.
 const ghLookPathLiteral = `LookPath("gh")`
 
-// TestGHGuard_NoShellOutOutsideGithubclient walks every non-test *.go file under the module root.
-// It fails if any file outside the ghGuardAllowlist directory contains a banned `gh` shell-out token.
+// TestGHGuard_NoShellOutOutsideGithubclient fails if any non-test *.go file under the module root,
+// outside the ghGuardAllowlist directory, contains a banned `gh` shell-out token.
 // A bare "gh" substring cannot be a banned token: it matches words such as "through", "right" and "highlight".
 // Both banned forms therefore carry the quoted binary name, so no English word can match.
 //
@@ -77,7 +75,7 @@ func firstBannedGHToken(content string) (token string, bad bool) {
 	return "", false
 }
 
-// lineHasBannedGHSpawn reports whether line contains both a spawn token and "gh" on the same line.
+// lineHasBannedGHSpawn reports whether line contains both a spawn token and "gh".
 func lineHasBannedGHSpawn(line string) (token string, bad bool) {
 	if !strings.Contains(line, `"gh"`) {
 		return "", false
@@ -121,8 +119,8 @@ var pullRequestImportAllowlist = []scankit.Entry{
 // pullRequestImportLine is the import line of internal/pullrequest.
 const pullRequestImportLine = `"github.com/Knatte18/loomyard/internal/pullrequest"`
 
-// TestPullRequestGuard_OnlyLandingAndTeardown enforces the pull request clause of `PATTERN-github-auth`.
-// It walks every non-test *.go file under the module root.
+// TestPullRequestGuard_OnlyLandingAndTeardown enforces the pull request clause of `PATTERN-github-auth`
+// on every non-test *.go file under the module root.
 // Only internal/pullrequest calls go-github's mutating pull request calls.
 // Only it and internal/hubissues call the issue edit.
 // Only the allowlisted directories import internal/pullrequest.

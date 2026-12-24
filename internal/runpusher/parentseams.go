@@ -88,7 +88,8 @@ func pairOf(hubPath, run string) (pair *lymcwd.Location, standing bool, err erro
 	return pair, err == nil && !gone, err
 }
 
-// lockHeld reports whether a process holds the lock at path; a lock whose directory is absent reads as free.
+// lockHeld reports whether a process holds the lock at path;
+// a lock whose directory is absent reads as free.
 func lockHeld(path string) (bool, error) {
 	if _, err := os.Stat(filepath.Dir(path)); errors.Is(err, fs.ErrNotExist) {
 		return false, nil
@@ -100,9 +101,9 @@ func lockHeld(path string) (bool, error) {
 	return false, probe.Release()
 }
 
-// resetUnderParentLock resets branch, checked out at parent, to its tracking ref while holding that branch's parent lock,
-// so no landing moves the branch between the check that its head is still head and the reset.
-// It waits for no one: a lock it is not granted at the first attempt is an error, and the caller tries again later.
+// resetUnderParentLock resets branch, checked out at parent, to its tracking ref, provided its head is still head.
+// It holds that branch's parent lock, so no landing moves the branch between the check of head and the reset.
+// It does not wait for the lock.
 func resetUnderParentLock(parent *lymcwd.Location, branch, head string) error {
 	locks := &parentlock.Store{Dir: parentlock.Dir(fabriclayout.BoltDir(parent.HubPath))}
 	process := proc.SelfRecord()
@@ -117,7 +118,7 @@ func resetUnderParentLock(parent *lymcwd.Location, branch, head string) error {
 	var holder string
 	once := parentlock.Waiter{
 		OnWait: func(record parentlock.Record) { holder = record.Owner.Slug },
-		// A pause read before the first sleep ends the wait there and removes the ticket.
+		// Reporting a pause at once keeps the reset from waiting for the lock and leaves no ticket behind.
 		Paused: func() bool { return true },
 	}
 	_, err := locks.Acquire(context.Background(), branch, owner, once)
@@ -136,8 +137,10 @@ func resetUnderParentLock(parent *lymcwd.Location, branch, head string) error {
 }
 
 // BoardDoneWrite returns the done write of the board of the hub at hubPath:
-// it marks a run's board entry done and pushes the board, and an entry the board no longer holds counts as done.
-// backoffSleep sleeps one delay of the backoff between the retries of the board's push; nil sleeps for real.
+// it marks a run's board entry done and pushes the board,
+// and an entry the board no longer holds counts as done.
+// backoffSleep sleeps one delay of the backoff between the retries of the board's push;
+// nil sleeps for real.
 // Its network calls go through the gate network carries, ahead of the process's installed gate, and end with network.
 func BoardDoneWrite(network context.Context, hubPath string, backoffSleep func(time.Duration)) func(run string) error {
 	return func(run string) error {
@@ -156,7 +159,8 @@ func BoardDoneWrite(network context.Context, hubPath string, backoffSleep func(t
 }
 
 // parentSeams fills every parent seam of t but PushTip and HandOver, which the caller adds.
-// A beam parent also leaves Refresh to the caller. Every read happens at call time.
+// A beam parent also leaves Refresh to the caller.
+// Every read happens at call time.
 // The network calls go through the gate network carries, ahead of the process's installed gate, and end with network.
 func parentSeams(network context.Context, t Target) ParentDeps {
 	hubPath := t.Location.HubPath

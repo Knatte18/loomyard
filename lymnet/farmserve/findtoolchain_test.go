@@ -25,11 +25,13 @@ func TestFindToolchain(t *testing.T) {
 	tests := []struct {
 		name      string
 		toolchain farmwire.Toolchain
-		// kept is the slash path, below the toolchain parent, of the program the test makes; empty makes none.
+		// kept is the slash path, below the toolchain parent, of the program the test makes;
+		// empty makes none.
 		kept string
 		// wantLanguage is the language returned for a kept program.
 		wantLanguage *language
-		// wantRefusal are the texts the refusal holds; none means the kept program is returned.
+		// wantRefusal are the texts the refusal holds;
+		// none means the kept program is returned.
 		wantRefusal []string
 	}{
 		{"AGoVersionTheFarmLacks", goToolchain("go1.99.0"), "", nil, []string{"the farm holds no go go1.99.0", "way forward"}},

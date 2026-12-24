@@ -33,6 +33,10 @@ type fakeRoot struct {
 	onTrim func()
 }
 
+// pressure returns freeErr when it is set.
+// Otherwise it returns a hold when the free space is under its floor beside active runs,
+// or when the caches are over their bound, which also marks them past their low mark.
+// With no hold, it returns whether the caches are past their low mark.
 func (f *fakeRoot) pressure(active int) (rootPressure, error) {
 	switch {
 	case f.freeErr != nil:
@@ -45,6 +49,7 @@ func (f *fakeRoot) pressure(active int) (rootPressure, error) {
 	return rootPressure{pastMark: f.pastMark}, nil
 }
 
+// trim counts a trim, takes the caches under their bound and their low mark, and then calls onTrim when it is set.
 func (f *fakeRoot) trim(int64) {
 	f.trims++
 	f.over, f.pastMark = false, false
@@ -53,6 +58,8 @@ func (f *fakeRoot) trim(int64) {
 	}
 }
 
+// trimLive records since and takes the caches under their low mark,
+// and under their bound too when liveTrimUnderBound is set.
 func (f *fakeRoot) trimLive(since time.Time, _ int64) {
 	f.liveTrims = append(f.liveTrims, since)
 	f.pastMark = false
@@ -68,8 +75,10 @@ func inlineLiveTrims(s *scheduler) *scheduler {
 	return s
 }
 
+// freeMB returns free and freeErr.
 func (f *fakeRoot) freeMB() (int64, error) { return f.free, f.freeErr }
 
+// sizeMB returns size and freeErr.
 func (f *fakeRoot) sizeMB() (int64, error) { return f.size, f.freeErr }
 
 // answerLog records the answers of a scheduler in the order they came.

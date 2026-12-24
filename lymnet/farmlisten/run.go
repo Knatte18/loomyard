@@ -39,21 +39,25 @@ type Options struct {
 	ExtraToolchains []farmwire.Toolchain
 	// Channels are the consumers of the links to the farms.
 	Channels []Channel
-	// Machine is this machine's name, as a farm is told it with a release; empty names none.
+	// Machine is this machine's name, as a farm is told it with a release;
+	// empty names none.
 	Machine string
 	// FarmBinary is this hub's own lym binary, whose build the listener compares with the farm's.
 	// A farm of another build that takes no releases is sent the lym of the release this machine holds.
 	// Empty compares and sends nothing.
 	FarmBinary string
-	// Register records the running listener process; it is called once the lock is held.
+	// Register records the running listener process;
+	// it is called once the lock is held.
 	Register func() error
 	// Timing is the timing of every connection.
 	Timing farmwire.Timing
-	// Draining reports whether the listener must drain, and why; nil never drains.
+	// Draining reports whether the listener must drain, and why;
+	// nil never drains.
 	Draining func() (bool, string)
 	// DrainFiles are the files whose change makes the listener read Draining sooner.
 	DrainFiles []string
-	// DrainAfter is how the drain's own wait waits, as time.After does; nil means time.After.
+	// DrainAfter is how the drain's own wait waits, as time.After does;
+	// nil means time.After.
 	DrainAfter func(time.Duration) <-chan time.Time
 	// DrainWait, when positive, replaces the drain wait's one-second first period and its eight-second ceiling.
 	// One below a second counts as a second.
@@ -63,7 +67,8 @@ type Options struct {
 	// Release holds this machine's facts about releases, the one it holds and those a farm offers.
 	// Nil ignores every offer and reads as a machine that holds none.
 	Release *lymrelease.Machine
-	// RecordEvent records what happened to an offered release; nil records none.
+	// RecordEvent records what happened to an offered release;
+	// nil records none.
 	RecordEvent func(what string)
 	// ReleaseFetchBound is the longest a release fetch may take from its request to its last chunk.
 	// Zero means the ReleaseFetchBound constant.
@@ -72,9 +77,7 @@ type Options struct {
 
 // Run serves farms and gate calls until ctx ends, or until a drain has no active run left.
 // It returns ErrRunning when the hub already has a listener.
-// It returns an error for two channels of one name, and for a frame type claimed twice or read by the listener itself.
 // It takes farms on the farm socket of opts.Paths and gate calls on the gate call socket, and opens no TCP port.
-// A farm socket that cannot be listened on is written to the state record and returned, with the way forward.
 // A gate call socket that cannot be listened on is written to the state record, and farms are served without it.
 // It returns only once no release install is under way.
 func Run(ctx context.Context, opts Options) error {

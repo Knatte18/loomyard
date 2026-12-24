@@ -89,7 +89,6 @@ func (s *treeStore) readHeld() []string {
 // It then writes the files of tree into dir, an empty directory.
 // indexFile is where the checkout keeps its index until it ends.
 // tree is listed as held once its files are written, since that proves the store holds every object of it.
-// It returns an error before it reads the stream for a tree that is no object name, or a pack over farmwire.MaxPackBytes.
 // A pack the store cannot keep, or a tree it cannot check out, leaves the store discarded or its list emptied,
 // so a broken store never fails the runs after it.
 func (s *treeStore) checkOut(stream io.Reader, packBytes int64, tree, dir, indexFile string) error {
@@ -166,7 +165,7 @@ func (s *treeStore) ensureRepository() error {
 	return nil
 }
 
-// markHeld lists tree first among the held trees and keeps at most maxHeldTrees of them.
+// markHeld lists tree first among the held trees and keeps the list within its fixed bound.
 // Writing the list marks the store's last use.
 // The list is replaced whole, so a crash or a full RAM root never leaves it torn.
 // A list that cannot be written is logged, and the store then names fewer trees than it holds.

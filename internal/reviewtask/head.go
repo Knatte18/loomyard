@@ -62,7 +62,6 @@ type githubHeads struct {
 }
 
 // OriginHeads returns the reader of the pull requests of the GitHub repository behind location's origin.
-// It refuses an origin that is not on GitHub and a missing GitHub token.
 func OriginHeads(location *lymcwd.Location) (HeadReader, error) {
 	url, err := gitrepo.New(location.WorktreePath()).RemoteURL(originRemote)
 	if err != nil {
@@ -79,7 +78,7 @@ func OriginHeads(location *lymcwd.Location) (HeadReader, error) {
 	return githubHeads{gh: gh, owner: owner, repo: repo}, nil
 }
 
-// Head reads the pull request number in one request.
+// Head returns where the pull request number stands.
 func (g githubHeads) Head(ctx context.Context, number int) (Head, error) {
 	ctx, cancel := context.WithTimeout(ctx, headReadTimeout)
 	defer cancel()

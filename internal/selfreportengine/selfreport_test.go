@@ -1,7 +1,5 @@
-// selfreport_test.go holds selfreportengine's tests for CreateIssue, driving it through the NewGitHubClient seam.
-// Each case injects a real go-github client, or a factory closure that itself fails.
-// The clients point at an httptest server, or at a dead address for the network-failure case.
-// So no test reaches real token resolution, a real git spawn, a real process, or a fixture tree.
+// selfreport_test.go tests DefaultLabels, and CreateIssue through the NewGitHubClient seam.
+// No test reaches real token resolution, a real git spawn, a real process, or a fixture tree.
 // The CreateIssue tests do not run in parallel: each swaps the package-level NewGitHubClient seam.
 
 package selfreportengine
@@ -23,8 +21,8 @@ import (
 	"github.com/Knatte18/loomyard/internal/testkit/tiergate"
 )
 
-// requestCapture records one HTTP request sent by CreateIssue: its method, its path, and its decoded JSON body.
-// Tests assert on the title, body and label encoding through it.
+// requestCapture describes one HTTP request received by a test's issue server:
+// its method, path and decoded JSON body.
 type requestCapture struct {
 	method string
 	path   string
@@ -51,8 +49,8 @@ func newIssueServer(t *testing.T, status int, respBody string, captured *[]reque
 
 // installGitHubClient replaces the package-level NewGitHubClient seam with a closure.
 // The closure returns a go-github client pointed at baseURL.
-// It sets a fixed placeholder token directly on the client, not through githubclient's resolution chain.
-// That keeps the suite off real token resolution, the `gh auth token` shell-out, and the operator's credential cache.
+// The client carries a fixed placeholder token,
+// which keeps the suite off real token resolution, the `gh auth token` shell-out, and the operator's credential cache.
 func installGitHubClient(t *testing.T, baseURL string) {
 	t.Helper()
 	client := github.NewClient(nil).WithAuthToken("test-token")
@@ -72,17 +70,15 @@ func installGitHubClient(t *testing.T, baseURL string) {
 // That failure is distinct from an API rejection and from a token-resolution failure.
 func installGitHubClientPointedAtDeadAddress(t *testing.T) {
 	t.Helper()
-	// Start and immediately close a server: its address is guaranteed to have
-	// nothing listening on it afterward.
+	// A closed server's address has nothing listening on it.
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {}))
 	deadURL := server.URL
 	server.Close()
 	installGitHubClient(t, deadURL)
 }
 
-// installFailingGitHubClientFactory replaces NewGitHubClient with a closure that returns err and no client.
-// It exercises the token-not-resolvable path.
-// CreateIssue must surface a typed error there, not dereference a nil client.
+// installFailingGitHubClientFactory replaces NewGitHubClient with a closure that returns err and no client,
+// simulating a token that cannot be resolved.
 func installFailingGitHubClientFactory(t *testing.T, err error) {
 	t.Helper()
 	orig := NewGitHubClient
@@ -90,10 +86,6 @@ func installFailingGitHubClientFactory(t *testing.T, err error) {
 	t.Cleanup(func() { NewGitHubClient = orig })
 }
 
-// TestDefaultLabels checks that DefaultLabels returns exactly the single-element "bug" default.
-// The automatic and manual filing paths share that default.
-// It also checks that each call returns its own slice.
-// Mutating one result must not corrupt the default that the next caller sees.
 func TestDefaultLabels(t *testing.T) {
 	tiergate.Require(t, 0)
 	t.Parallel()
@@ -112,10 +104,6 @@ func TestDefaultLabels(t *testing.T) {
 	}
 }
 
-// TestCreateIssue_Success covers the successful path with and without a body.
-// It checks that the returned url and number match the server's typed response.
-// It also checks that the request carries the expected method, path, title, and labels in order.
-// It checks the "body" field only when a body was given.
 func TestCreateIssue_Success(t *testing.T) {
 	tiergate.Require(t, 0)
 	const issueURL = "https://github.com/Knatte18/loomyard/issues/42"
@@ -172,8 +160,6 @@ func TestCreateIssue_Success(t *testing.T) {
 	}
 }
 
-// TestCreateIssue_TokenNotResolvable covers the path where the NewGitHubClient factory itself fails.
-// CreateIssue must surface a typed error there rather than proceed with a nil client.
 func TestCreateIssue_TokenNotResolvable(t *testing.T) {
 	tiergate.Require(t, 0)
 	installFailingGitHubClientFactory(t, githubclient.ErrTokenUnresolvable)
@@ -200,9 +186,6 @@ func TestCreateIssue_TokenNotResolvable(t *testing.T) {
 	}
 }
 
-// TestCreateIssue_NetworkFailure covers a transport failure, where the server address refuses the connection.
-// It asserts the error is neither a token-resolution failure nor an API rejection;
-// a network problem calls for different operator action than either.
 func TestCreateIssue_NetworkFailure(t *testing.T) {
 	tiergate.Require(t, 0)
 	installGitHubClientPointedAtDeadAddress(t)
@@ -212,6 +195,7 @@ func TestCreateIssue_NetworkFailure(t *testing.T) {
 	if err == nil {
 		t.Fatal("CreateIssue() error = nil; want a network-failure error")
 	}
+	// A network problem calls for different operator action than a token-resolution failure or an API rejection.
 	if errors.Is(err, githubclient.ErrTokenUnresolvable) {
 		t.Errorf("CreateIssue() error = %v; want it distinct from ErrTokenUnresolvable", err)
 	}
@@ -224,8 +208,6 @@ func TestCreateIssue_NetworkFailure(t *testing.T) {
 	}
 }
 
-// TestCreateIssue_NonSuccessResponse covers a non-2xx GitHub response.
-// It asserts the error surfaces the response's message and is distinct from both other error cases.
 func TestCreateIssue_NonSuccessResponse(t *testing.T) {
 	tiergate.Require(t, 0)
 	const errMessage = "Validation Failed"

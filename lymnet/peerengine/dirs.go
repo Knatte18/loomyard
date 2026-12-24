@@ -24,7 +24,6 @@ type Dirs struct {
 	ReleaseShare string
 	// Lym is the path of the operator's lym.
 	// The peer setup script installs it as the farm server, and the Windows script runs it in the distribution.
-	// WriteRootSteps refuses it empty.
 	Lym string
 	// AuthorizedKeys is the path of the operator's own authorized keys file, which holds an admitted peer's relay key line.
 	// Empty writes no such line.
@@ -96,6 +95,7 @@ func (d Dirs) HostKeyPath(peer string) string {
 	return filepath.Join(d.State, netdirs.PeersDirName, netdirs.PeerHostKeyPrefix+peer)
 }
 
+// recordLockPath returns the path of the lock that guards the peer record.
 func (d Dirs) recordLockPath() string {
 	return d.RecordPath() + recordLockSuffix
 }

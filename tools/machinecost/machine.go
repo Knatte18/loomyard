@@ -131,6 +131,7 @@ func readOptionalFile(path string) string {
 	return strings.TrimSpace(string(data))
 }
 
+// commandOutput runs cmd and returns its standard output without leading and trailing white space.
 func commandOutput(cmd *exec.Cmd) (string, error) {
 	out, err := cmd.Output()
 	if err != nil {
@@ -227,6 +228,7 @@ func sumThrottleCounts(texts []string) *float64 {
 	return &total
 }
 
+// parseOptionalFloat returns the number text holds, or nil when it holds none.
 func parseOptionalFloat(text string) *float64 {
 	value, err := strconv.ParseFloat(text, 64)
 	if err != nil {

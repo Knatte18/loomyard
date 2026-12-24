@@ -1,17 +1,8 @@
-// uncontainedwrite_test.go machine-checks internal/fabricengine's production source.
-// It bans raw filesystem-WRITE primitives outside an explicit per-file allowlist.
-// The banned primitives are os.MkdirAll, os.Mkdir, os.WriteFile, os.Create, os.OpenFile, os.Symlink and os.Link.
-// Each allowlist entry names why that site is safe to write raw.
-//
-// Without this guard, a new uncontained write could slip into the package unremarked.
-//
-// The tokens are the os.-qualified spellings, not bare names such as `WriteFile(`.
-// A bare name would also match the rooted calls, such as `root.WriteFile(`.
-// Those rooted calls are the contained write path and must pass.
-// The os.-qualified forms target a raw write to a caller-derived path that follows a planted symlink.
-//
-// The allowlist is per file, so a raw write added to an allowlisted file is not caught.
-// Each entry covers one audited class of call, not a blanket exemption for future writes in that file.
+// uncontainedwrite_test.go bans raw filesystem-write calls in internal/fabricengine's production source,
+// outside a per-file allowlist.
+// Keep the banned tokens os.-qualified: a bare `WriteFile(` would also match the contained `root.WriteFile(`.
+// A raw write added to an allowlisted file is not caught,
+// and an entry covers one audited class of call, not a blanket exemption for future writes in that file.
 
 package main
 
@@ -29,10 +20,9 @@ var uncontainedWriteScanPackages = []string{
 	"internal/fabricengine",
 }
 
-// uncontainedWriteBannedTokens are the raw substrings a scanned non-test .go file may not contain.
+// uncontainedWriteBannedTokens are the raw substrings a scanned non-test .go file may contain only if allowlisted.
 // Each names a raw filesystem-write call.
 // Such a call resolves a caller-derived path itself and follows a symlink planted on it.
-// A file may hold one only if it is allowlisted.
 var uncontainedWriteBannedTokens = []string{
 	"os.MkdirAll(",
 	"os.Mkdir(",
@@ -45,10 +35,9 @@ var uncontainedWriteBannedTokens = []string{
 
 // uncontainedWriteAllowlist maps each allowlisted file to the reason its raw writes are safe.
 // Keys are module-relative, slash-separated paths.
-// Most reasons rest on a git-owned path, never derived from an operator slug, or on a directory fabric created.
-// Such a directory comes from a contained minter, `createExclusiveDir` or `containedWorktreeAdd`.
-// A write into it is race-only: a same-UID race after creation could redirect it, never a static pre-plant.
-// Writers that route through an os.Root carry no banned token and need no entry.
+// Most reasons rest on a git-owned path, never derived from an operator slug,
+// or on a directory fabric created from a contained minter.
+// A write into such a directory is race-only: a same-UID race after creation could redirect it, never a static pre-plant.
 var uncontainedWriteAllowlist = []scankit.Entry{
 	{Key: "internal/fabricengine/hook.go", Why: "InstallPostCheckoutHook creates lym's own git hooks directory under the per-user " +
 		"lym state directory, a path never derived from an operator slug or a hub, and replaces the hook there through a " +
@@ -89,12 +78,6 @@ var uncontainedWriteAllowlist = []scankit.Entry{
 // It catches a misconfigured walk without tracking file-count churn.
 const uncontainedWriteMinScannedFiles = 30
 
-// TestNoUncontainedWrite_FabricengineProductionSource scans internal/fabricengine's non-test .go files.
-// It fails when a file outside the allowlist holds a banned token.
-// A raw write must route through an os.Root rooted at the hub, the write-side containment chokepoint.
-// Otherwise its file needs a reasoned allowlist entry.
-// A narrowed gate runs it only when a file under internal/fabricengine or scankit changes; a whole gate always runs it.
-//
 //lym:guard
 //lym:watch internal/fabricengine/*.go internal/fabricengine/*/*.go internal/testkit/scankit/*.go
 func TestNoUncontainedWrite_FabricengineProductionSource(t *testing.T) {

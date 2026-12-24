@@ -65,7 +65,6 @@ func TmuxColor(c Color) (string, bool) {
 }
 
 // ParseColor returns the palette color spelled exactly as raw.
-// The error names the value and lists the palette.
 func ParseColor(raw string) (Color, error) {
 	for _, c := range Palette() {
 		if string(c) == raw {

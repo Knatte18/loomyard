@@ -29,13 +29,13 @@ type SubordinateIDs struct {
 	UIDs, GIDs []IDRange
 }
 
-// IDFiles are the files the subordinate id ranges are read from; an empty path means the system's own.
+// IDFiles are the files the subordinate id ranges are read from;
+// an empty path means the system's own.
 type IDFiles struct {
 	UIDs, GIDs string
 }
 
 // Read returns the ranges the files give the user named name, whose user id is uid.
-// It returns an error naming the file that gives the user none.
 func (f IDFiles) Read(name string, uid int) (SubordinateIDs, error) {
 	uids, uidErr := readIDRanges(f.UIDs, subordinateUIDFile, name, uid)
 	gids, gidErr := readIDRanges(f.GIDs, subordinateGIDFile, name, uid)

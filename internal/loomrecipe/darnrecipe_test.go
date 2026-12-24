@@ -1,7 +1,6 @@
-// darnrecipe_test.go covers New and Routing over the darn recipe.
-// It pins the PR-Review and Code-Review routing through Describe.
-// It pins the perch shared with loom's recipe bar its answer key, and the verify budget on both verify-gated rows.
-// It pins the review budget on the perch, and the refusal of a budget out of range.
+// darnrecipe_test.go covers New and Routing over the darn recipe: the PR-Review and Code-Review routing through Describe,
+// the perch shared with loom's recipe bar its answer key, the verify budget on both verify-gated rows,
+// and the review budget on the perch, with the refusal of a budget out of range.
 
 package loomrecipe
 
@@ -19,10 +18,6 @@ import (
 	"github.com/Knatte18/loomyard/internal/testkit/tiergate"
 )
 
-// TestDarnPerch_SharesLoomsPerchBarTheAnswerKey pins the darn recipe's Code-Review rows against loom's perch.
-// They carry loom's segment, run directory, role prefix, rubric and loom.yaml setting keys.
-// Only their answer key differs:
-// the decision record alone, whose fasit instructions read it as the task's scope with its added entries as amendments.
 func TestDarnPerch_SharesLoomsPerchBarTheAnswerKey(t *testing.T) {
 	tiergate.Require(t, 0)
 	rowsOf := func(name string) map[string]shedbuild.Row {
@@ -69,6 +64,7 @@ func TestDarnPerch_SharesLoomsPerchBarTheAnswerKey(t *testing.T) {
 	if got := fasit["paths"]; !reflect.DeepEqual(got, answerKey) {
 		t.Errorf("darn Code-Burler-Review fasit paths = %v; want %v", got, answerKey)
 	}
+	// The instructions read the decision record as the task's scope, with its added entries as amendments.
 	instructions, _ := fasit["instructions"].(string)
 	for _, want := range []string{"Added after Discussion", "## Goal"} {
 		if !strings.Contains(instructions, want) {
@@ -77,11 +73,6 @@ func TestDarnPerch_SharesLoomsPerchBarTheAnswerKey(t *testing.T) {
 	}
 }
 
-// TestNewDarn_Routing pins the darn tail.
-// The Code-Review perch comes first, then Describe, PR-Review and Finalize after Darn-Write.
-// The review budget applies to all three perch rows.
-// Finalize has no reroute edge.
-// A review budget of 0 keeps every edge and gates Describe off.
 func TestNewDarn_Routing(t *testing.T) {
 	tiergate.Require(t, 0)
 	build := func(t *testing.T, reviewBudget int) map[string]shedengine.ProducerDef {
@@ -365,8 +356,6 @@ func TestDarnVerifyBudget(t *testing.T) {
 	})
 }
 
-// TestDarnRouting pins the projection's rows and the review budget as New applies it.
-// It also pins the kept edges under a budget of 0, and the refusal of a budget below 0.
 func TestDarnRouting(t *testing.T) {
 	tiergate.Require(t, 0)
 	t.Run("rows and the review budget on the perch", func(t *testing.T) {

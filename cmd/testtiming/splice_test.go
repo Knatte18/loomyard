@@ -1,3 +1,6 @@
+// splice_test.go tests splicing into an existing redundancy report, splitting the -pkg flag value,
+// and deciding whether a run's targets cover the module.
+
 package main
 
 import (
@@ -8,14 +11,17 @@ import (
 	"github.com/Knatte18/loomyard/internal/testkit/tiergate"
 )
 
+// spliceFixtureSection returns the report of a measured package pkg with the given number of tests.
 func spliceFixtureSection(pkg string, tests int) pkgReport {
 	return pkgReport{pkg: pkg, tests: tests, wall: 1, serial: 1}
 }
 
+// spliceFixtureError returns the report of a package pkg whose coverage binary failed to build.
 func spliceFixtureError(pkg string) pkgReport {
 	return pkgReport{pkg: pkg, err: "coverage binary: build failed"}
 }
 
+// spliceMeasured returns the measured package for r, with its rendered section.
 func spliceMeasured(r pkgReport) measuredPackage {
 	return measuredPackage{pkg: r.pkg, section: renderPackage(r), failed: r.err != ""}
 }

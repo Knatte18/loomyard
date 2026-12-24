@@ -3,8 +3,7 @@
 // and every engine block has a copy for every registered engine.
 // The scan reads the stencils, the specs and the production Go string literals.
 // It skips the orch's places, since the orch runs on Claude alone.
-// It admits a Go literal on the allowlist, whose reason says why it never reaches a Codex session.
-// The scan holds the reason's claim to no check; review does.
+// No check holds an allowlist reason's claim that its literal never reaches a Codex session; review does.
 
 package stencils
 
@@ -172,7 +171,8 @@ func specTermViolations(t *testing.T, base string) ([]string, int) {
 }
 
 // goLiteralTermViolations returns one line per closed-list term a production Go string literal under base names.
-// A literal under skippedGoPrefixes is skipped, and one allow admits by its file, declaration and term is not reported.
+// A literal in the Claude engine's package, an orch package or a test-support kit is skipped,
+// and one allow admits by its file, declaration and term is not reported.
 // It also returns the count of files scanned.
 func goLiteralTermViolations(t *testing.T, base string, allow *scankit.Allowlist) ([]string, int) {
 	t.Helper()
@@ -309,8 +309,6 @@ func TestClaudeTermsOnlyInClaudePlaces_SpecsAndGoLiterals(t *testing.T) {
 	allow.RequireNoStale(t)
 }
 
-// TestClaudeTermScans_SyntheticRows proves each scan fails on text that breaks the rule and passes text that keeps it.
-//
 //testtiming:keep proves each Claude-term scan fires on a break, which the scans over the shipped text cannot show while it complies
 func TestClaudeTermScans_SyntheticRows(t *testing.T) {
 	tiergate.Require(t, 0)

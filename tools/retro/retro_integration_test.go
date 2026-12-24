@@ -54,7 +54,7 @@ func writeFile(t *testing.T, path, content string) {
 	}
 }
 
-// readLines returns the lines of path, failing the test when it cannot be read.
+// readLines returns the lines of path.
 func readLines(t *testing.T, path string) []string {
 	t.Helper()
 	content, err := os.ReadFile(path)

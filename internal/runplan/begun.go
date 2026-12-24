@@ -1,5 +1,4 @@
 // begun.go reads which cards of a plan a run's batch records hold as begun or done.
-// Loom's plan gate and renumber verbs read them through the run's state.
 
 package runplan
 
@@ -14,13 +13,11 @@ import (
 )
 
 // DoneCards returns the cards of plan, in plan order, that belong to a batch st records terminal with status done.
-// It reads the batch records alone: a record's own card ids name its cards,
-// and a record written before those ids existed names the single card NN-<Slug>.
+// A batch record's card ids name its cards, and a record with no card ids names the single card NN-<Slug>.
 // A recorded id the plan lacks is skipped, so a card renamed since its batch ran counts as not done.
 // A nil state returns nil.
 //
-// The loom plan gate uses it to scope its tree-dependent checks:
-// a done card's work is already in the tree, so it is history, not a target.
+// A done card's work is already in the tree, so it is history, not a target.
 func DoneCards(plan *planparser.Plan, st *State) []planparser.Card {
 	done := doneCardIDs(st)
 	var cards []planparser.Card
@@ -74,7 +71,7 @@ func doneCardIDs(st *State) map[string]bool {
 // It returns 0 when there is none, including for a nil state.
 // A record's cards are its own card ids.
 // A record written before those ids existed names the single card numbered by its key.
-// It bounds the begun set, whose cards are frozen, so it reads the records alone.
+// It bounds the begun set, whose cards are frozen.
 func LastBegunCard(st *State) int {
 	if st == nil {
 		return 0
@@ -98,14 +95,9 @@ func LastBegunCard(st *State) int {
 
 // EditedDoneCards returns, sorted, the NN-slug ids of edited cards whose batch is terminal and done.
 // A card is edited when its file no longer hashes to the CardHashes entry recorded at begin.
-// The plan's own source reads each card file, so an overlaid plan is judged by its proposed bytes.
-// It hashes the files the way the recorded CardHashes were computed,
-// and it reads only the record and those bytes, never parsing the plan.
+// An overlaid plan is judged by its proposed bytes.
 // A nil state contributes nothing.
 // So does a record without CardHashes, a batch not terminal done, or a recorded id the plan lacks.
-// An unreadable card file is returned as an error.
-//
-// The plan gate uses it to refuse an edit to a card whose work has landed.
 func EditedDoneCards(plan *planparser.Plan, st *State) ([]string, error) {
 	if st == nil {
 		return nil, nil

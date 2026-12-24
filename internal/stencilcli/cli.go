@@ -1,8 +1,6 @@
 // cli.go exposes the cobra command tree for the stencil module: list, validate, diff, sync, and promote.
-// Geometry is resolved once in the parent's PersistentPreRunE;
-// so a bare "lym stencil" listing never requires a git repo.
-// list, validate, and sync are declared here; diff.go and promote.go each add their own subcommand
-// through a closure-returning accessor over the same resolved *lymcwd.Location.
+// A bare "lym stencil" listing never requires a git repo.
+// list, validate, and sync are declared here; diff.go and promote.go each add their own subcommand.
 
 package stencilcli
 
@@ -125,9 +123,9 @@ Examples:
 
 			code := output.Ok(out, map[string]any{"findings": findingMaps})
 			if hasError {
-				// A marker present on disk but absent from the shipped default breaks stencil.Fill at the point of use.
+				// A marker present on disk but absent from the shipped default breaks filling the stencil at the point of use.
 				// The response stays the ok envelope carrying the findings,
-				// but the exit code must fail the invocation, because output.Ok's return value is hardcoded to 0.
+				// but the exit code must fail the invocation.
 				code = 1
 			}
 			clihelp.SetExit(cmd.Context(), code)
@@ -148,11 +146,12 @@ Examples:
 			stencilsDir := fabriclayout.StencilsDir(l.HubPath)
 			sourceDir := resolveSourceDir(l)
 
-			// The written slice from ForceRefresh is a plain list of stencil names, not a fabriclayout.Mutations record.
-			// No record exists yet at this point, and stencilstore is not a fabricengine verb,
-			// so there is no Kind to classify these writes under.
-			// The failure is a pre-flight failure: it returns a bare output.Err, not errWithRecord's mutations and partial pair.
-			// The next sync re-detects and completes any partially written state through Classify,
+			// A force-refresh failure is a pre-flight failure:
+			// it returns a bare output.Err, without the mutations and partial pair.
+			// The written stencil names are a plain list, not a mutation record.
+			// No record exists yet at this point,
+			// and these writes are not a fabric verb's, so there is no Kind to classify them under.
+			// The next sync re-detects and completes any partially written state,
 			// so this is a reporting gap, not a correctness bug.
 			running := buildvcs.Running()
 			binaryLabel := fabricengine.BinaryLabel()
@@ -208,22 +207,20 @@ Examples:
 	return cmd
 }
 
-// Kind labels distinguish list's two row classes.
-// kindStencil marks a row read from fabriclayout.StencilsDir and stencils.Registry.
-// kindSpec marks a row read from fabriclayout.SpecsDir and specs.Registry.
+// Kind labels distinguish list's two row classes:
+// kindStencil marks a stencil's row, and kindSpec marks a deployed spec's row.
 //
 // validate, diff, and promote do not run a specs pass.
-// validate compares top-level marker sets through stencil.TopLevelMarkers; a spec is not a template,
+// validate compares top-level marker sets; a spec is not a template,
 // so both sides are empty and the pass would be a guaranteed no-op that falsely implies a check ran.
-// diff and promote both need a worktree sourceDir, which specs do not have;
-// see resolveSourceDir and the specs-reconcile-passes-no-source-dir Shared Decision.
+// diff and promote both need a worktree sourceDir, which specs do not have.
 const (
 	kindStencil = "stencil"
 	kindSpec    = "spec"
 )
 
-// stencilInfo is one list row: a registered name's board-copy path and edit state, tagged with which
-// registry class (kindStencil or kindSpec) it came from.
+// stencilInfo is one list row: a registered name's board-copy path and edit state,
+// tagged with which registry class it came from, stencil or spec.
 type stencilInfo struct {
 	Name  string `json:"name"`
 	Path  string `json:"path"`
@@ -233,7 +230,6 @@ type stencilInfo struct {
 
 // listRegistryEntries returns one stencilInfo per known name in registry, tagged with kind.
 // Each row's board copy is read from baseDir.
-// The stencils and specs passes of list share this loop.
 func listRegistryEntries(baseDir string, registry stencilstore.Registry, kind string) []stencilInfo {
 	var list []stencilInfo
 	for _, name := range registry.Names() {
@@ -256,11 +252,10 @@ func listRegistryEntries(baseDir string, registry stencilstore.Registry, kind st
 	return list
 }
 
-// classifyLabel maps a stencilstore.State to the three-value vocabulary that lym stencil list reports.
+// classifyLabel maps a stencilstore.State to a three-value vocabulary: "absent", "edited" or "untouched".
 // StateReconciled folds into "untouched" with StateUntouched:
 // both describe a board copy that already matches what a refresh would write.
 // StateReconciled differs only in carrying a stamp for a superseded default.
-// The next seed or refresh corrects that stamp invisibly.
 func classifyLabel(state stencilstore.State) string {
 	switch state {
 	case stencilstore.StateAbsent:
@@ -272,9 +267,8 @@ func classifyLabel(state stencilstore.State) string {
 	}
 }
 
-// resolveSourceDir returns the worktree's contracts/stencils tree, or the empty string when that tree is absent.
-// The empty string keeps the port-back drift warning silent in a consumer repo.
-// A consumer's worktree has no such tree, so the warning would otherwise fire on every run.
+// resolveSourceDir returns the worktree's contracts/stencils tree,
+// or the empty string when that tree is absent, as in a consumer repo.
 func resolveSourceDir(l *lymcwd.Location) string {
 	sourceDir := filepath.Join(l.WorktreePath(), "contracts", "stencils")
 	if _, err := os.Stat(sourceDir); err != nil {
@@ -283,8 +277,9 @@ func resolveSourceDir(l *lymcwd.Location) string {
 	return sourceDir
 }
 
-// okWithRecord and errWithRecord write the mutations and partial keys of the envelope.
-// The Mutation Record Invariant requires that every mutating verb outcome carry them.
+// okWithRecord reports success with fields and the record's mutations, and sets partial to false.
+// It adds the mutations and partial keys to fields.
+// The Mutation Record Invariant requires that every mutating verb outcome carry both keys.
 func okWithRecord(w io.Writer, rec fabriclayout.Mutations, fields map[string]any) int {
 	fields["mutations"] = rec.Entries()
 	fields["partial"] = false

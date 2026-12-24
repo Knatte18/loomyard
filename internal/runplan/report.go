@@ -1,12 +1,5 @@
 // report.go defines the batch report contract: the minimal YAML a batch's attempt writes as its final action.
 // It also holds the strict parser that reads a report back.
-// A report holds the attempt's status, its head SHA and its glyph renames.
-// It also holds each signature the attempt built otherwise than declared.
-// It holds any step it needs its parent to take, and the result of its batch gate.
-// It may hold a journal of what the batch did and a list of the files and spans its cards needed.
-// ParseReport fails only on shape violations of Status, HeadSHA, Need, Renames, SignatureChanges and BatchGate,
-// and it drops an incomplete Reads entry.
-// A free-text field or signature an attempt wrote as a plain scalar holding `: ` is read as the text it meant.
 
 package runplan
 
@@ -32,7 +25,8 @@ var blockScalarOpener = regexp.MustCompile(`^(\s*(?:- +)?)[^\s:#][^:]*: +[|>][0-
 
 // quotePlainFreeText returns data with each plain free-text value that holds `: ` rewritten as a double-quoted scalar.
 // It reports whether it rewrote any line.
-// An attempt writes those fields as prose, where a colon and a space are likely, and YAML reads them as a nested mapping.
+// An attempt writes those fields as prose, where a colon and a space are likely,
+// and YAML reads them as a nested mapping.
 // The lines of a block scalar are text already, so they are left as written.
 func quotePlainFreeText(data []byte) ([]byte, bool) {
 	lines := strings.Split(string(data), "\n")
@@ -60,7 +54,7 @@ func quotePlainFreeText(data []byte) ([]byte, bool) {
 	return []byte(strings.Join(lines, "\n")), changed
 }
 
-// decodeReport strictly decodes data as a report, refusing an unknown field.
+// decodeReport strictly decodes data as a report.
 func decodeReport(data []byte) (Report, error) {
 	var r Report
 	dec := yaml.NewDecoder(bytes.NewReader(data))
@@ -91,7 +85,8 @@ type Report struct {
 	Status string `yaml:"status"`
 	// HeadSHA is the commit SHA the attempt left the worktree at.
 	HeadSHA string `yaml:"head_sha"`
-	// Need names the one step only the parent can take; it is required with ReportStatusNeedsParent and refused otherwise.
+	// Need names the one step only the parent can take;
+	// it is required with ReportStatusNeedsParent and refused otherwise.
 	Need string `yaml:"need,omitempty"`
 	// Renames lists every glyph the batch renamed, so a later card still naming the old glyph is rewritten to the new one.
 	Renames []ReportRename `yaml:"renames,omitempty"`
@@ -113,7 +108,8 @@ type Report struct {
 type ReportRead struct {
 	// Path is the file, worktree-relative.
 	Path string `yaml:"path" json:"path"`
-	// Lines is the span, such as `120-180`; empty means the whole file.
+	// Lines is the span, such as `120-180`;
+	// empty means the whole file.
 	Lines string `yaml:"lines,omitempty" json:"lines,omitempty"`
 	// Holds is one line on what the span holds.
 	Holds string `yaml:"holds" json:"holds"`
@@ -121,7 +117,8 @@ type ReportRead struct {
 
 // ReportBatchGate is the result of a batch's own gate run.
 // A batch may report OK over a failed gate when it judged that its cards caused none of the failures,
-// so the failures it judged so are named here, and the run's records keep that batch apart from one whose gate passed.
+// so the failures it judged so are named here,
+// and the run's records keep that batch apart from one whose gate passed.
 type ReportBatchGate struct {
 	// Result is BatchGateResultPassed or BatchGateResultFailed.
 	Result string `yaml:"result" json:"result"`
@@ -162,12 +159,10 @@ func ReportFileName(number int, slug string) string {
 // Each signature_changes entry must name its target and the signature built.
 // A batch_gate's result must be passed or failed, and each of its unrelated entries non-empty.
 // Only a failed gate lists unrelated failures, and an OK report with a failed gate must list at least one.
-// Each violation is returned as its own distinct wrapped error.
 // A reads entry without a non-empty path and holds is dropped from the result.
 // The list is only advice, so such an entry does not fail the report.
-// A file that does not decode is decoded again with each plain free-text value holding `: ` quoted:
+// In a file that does not decode as written, each plain free-text value holding `: ` is read as the text it meant:
 // need, journal, a rename's or signature change's reason, a signature change's declared and built, and a read's holds.
-// That second decode is taken when it succeeds; otherwise the first decode's error is returned.
 func ParseReport(path string) (*Report, error) {
 	data, err := os.ReadFile(path)
 	if err != nil {

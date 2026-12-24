@@ -21,7 +21,8 @@ type ownProgram struct {
 	// versionLine returns the line the program at path prints for its version.
 	// It is nil for a program judged by presence alone.
 	versionLine func(d Deps, path string) (string, error)
-	// checkFloor judges the version line against lym's floor, as toolfloor's checks do.
+	// checkFloor judges the version line against lym's floor.
+	// parsed reports whether the line parses, and err is set when its version is below the floor.
 	checkFloor func(versionLine string) (parsed bool, err error)
 	// versionLineOf returns the version line the program prints at version, so checkFloor can judge an apt candidate.
 	versionLineOf func(version string) string
@@ -105,7 +106,7 @@ func (c checker) ownItems(withInstall bool) []Item {
 	return items
 }
 
-// judgeVersion runs a found program for its version line and judges the line against lym's floor.
+// judgeVersion judges a found program's version line against lym's floor.
 // A line that does not parse is present and says so, since the floor check admits it.
 func (c checker) judgeVersion(program ownProgram, path string) (state, detail string) {
 	line, err := program.versionLine(c.d, path)

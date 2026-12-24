@@ -12,10 +12,6 @@ import (
 	"github.com/Knatte18/loomyard/internal/testkit/tiergate"
 )
 
-// TestLandingRecords pins the kept landing records.
-// A landing record reads back as written, and an absent one reads as not found.
-// The index row parses back to the row written, and a second identical write leaves the same bytes.
-// A row with an unknown key parses.
 func TestLandingRecords(t *testing.T) {
 	tiergate.Require(t, 0)
 	t.Parallel()

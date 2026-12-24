@@ -1,5 +1,5 @@
 // peerruns.go holds the status record of a server: its connected peers and the runs it runs for them.
-// The server writes the record at every change, and a reader on the same machine renders it as text lines.
+// The record is read on the same machine and rendered as text lines.
 
 package farmserve
 
@@ -87,7 +87,7 @@ type PeerStatus struct {
 
 // WritePeerRuns writes record as the status record of this process in dir, which must exist.
 // It sets the fields that name the process.
-// It replaces the record through a rename, so a reader never sees a part of one.
+// It replaces the record whole, so a reader never sees a part of one.
 func WritePeerRuns(dir string, record PeerRuns) error {
 	record.PID = os.Getpid()
 	record.ProcessStart, _ = spawn.StartTime(record.PID)
@@ -384,7 +384,8 @@ func (s *scheduler) peerRuns() []PeerRun {
 	return runs
 }
 
-// freeNumbersLocked returns the count lowest slot numbers no granted run holds; the caller holds mu.
+// freeNumbersLocked returns the count lowest slot numbers no granted run holds;
+// the caller holds mu.
 func (s *scheduler) freeNumbersLocked(count int) []int {
 	var free []int
 	for number := 1; number <= s.slots && len(free) < count; number++ {

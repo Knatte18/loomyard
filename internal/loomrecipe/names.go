@@ -1,8 +1,6 @@
-// names.go derives facts from the embedded recipes.
-// It gives the engine set, and the row names and rows in file order.
-// It also gives the amendment target, the entry number of each row and whether a row follows the plan's approval.
-// It names a recipe's last review row too.
-// Expanded gives a recipe's expanded rows whole, for a reader that judges them itself.
+// names.go derives facts from the embedded recipes: the engine set, the rows and row names in expanded order,
+// the expanded recipe whole, the amendment target, the last review row,
+// the entry number of each row and whether a row follows the plan's approval.
 
 package loomrecipe
 
@@ -47,7 +45,7 @@ func RecipeEngines() []string {
 	return engines
 }
 
-// RecipeRow is one recipe row as a status reader needs it.
+// RecipeRow is one row of an expanded recipe.
 // OnDone is the row its Done outcome routes to, empty for a row that ends the run.
 // Bouncer reports whether the row's engine is the Bouncer.
 // IsBlock reports whether the row is a block row.
@@ -132,11 +130,11 @@ func Rows(recipe string) ([]RecipeRow, error) {
 const planApproveSeam = shedrecipe.ApproveSeamPlan
 
 // PastPlanApproval reports whether row follows the plan's approval in the named recipe.
-// It does when a walk from the on_done of the row whose approve_seam is plan reaches row,
+// It does when on_done and on_stuck routes lead to row from the on_done of the row whose approve_seam is plan,
 // so a run standing at row has an approved plan behind it.
-// The walk follows on_done and on_stuck but never on_reroute, so the plan's own review ring is never on it.
-// A recipe with no such row, and a row the walk does not reach, report false.
-// The recipe names are the shedrun.Recipe* constants; any other name is refused with an error naming it.
+// An on_reroute route does not count, so the plan's own review ring never follows the approval.
+// A recipe with no row whose approve_seam is plan reports false.
+// The recipe names are the shedrun.Recipe* constants.
 func PastPlanApproval(recipe, row string) (bool, error) {
 	parsed, err := parseEmbeddedRecipe(recipe)
 	if err != nil {
@@ -190,9 +188,8 @@ var embeddedRecipes = map[string][]byte{
 	shedrun.RecipeHardener: recipes.HardenerRecipe,
 }
 
-// embeddedRecipeSource returns the source of the embedded recipe the name selects, refusing a name that selects none.
+// embeddedRecipeSource returns the source of the embedded recipe the name selects.
 // An empty name reads as the tapestry recipe, as an unseeded run does.
-// It is the resolver handed to every expansion of an embedded recipe.
 func embeddedRecipeSource(recipe string) ([]byte, error) {
 	if recipe == "" {
 		recipe = shedrun.RecipeTapestry
@@ -205,7 +202,6 @@ func embeddedRecipeSource(recipe string) ([]byte, error) {
 }
 
 // parseEmbeddedRecipe parses the embedded recipe the name selects and expands its blocks.
-// It refuses a name that selects none.
 // An empty name reads as the tapestry recipe, as an unseeded run does.
 // A recipe holding no block row comes back as parsed.
 func parseEmbeddedRecipe(recipe string) (shedbuild.Recipe, error) {
@@ -226,12 +222,11 @@ func parseEmbeddedRecipe(recipe string) (shedbuild.Recipe, error) {
 
 // Expanded returns the named recipe parsed, each block row followed by the rows of the recipe it runs.
 // The recipe names are the shedrun.Recipe* constants, and an empty name reads as the tapestry recipe.
-// Any other name is refused with an error naming it.
 func Expanded(recipe string) (shedbuild.Recipe, error) {
 	return parseEmbeddedRecipe(recipe)
 }
 
-// EntryNumbers numbers a recipe's entries 1, 2, … in row order, the numbers every status pane draws.
+// EntryNumbers maps each row's name to its entry number; entries are numbered 1, 2, … in row order.
 // A review segment, a non-empty segment holding a Bouncer row, is one entry:
 // it takes one number, at the place of its first row,
 // and every row of the segment maps to that number.

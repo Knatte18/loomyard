@@ -33,7 +33,7 @@ type OrchPart struct {
 // Tokens and Weight are fractional because a message in several runs' windows is split equally among them.
 type OrchShare struct {
 	Tokens float64
-	// Weight is the charged messages' Usage.Weight, the unit of the segment tables' weight column.
+	// Weight is the charged messages' usage weight, in the unit of the segment tables' weight column.
 	Weight float64
 	Cost   Cost
 }
@@ -44,7 +44,7 @@ type OrchCharge struct {
 	Session, Forks OrchShare
 }
 
-// Total is the whole charge, session and forks together.
+// Total returns the whole charge, session and forks together.
 func (c OrchCharge) Total() OrchShare {
 	var total OrchShare
 	total.add(c.Session)
@@ -60,6 +60,7 @@ func (c *OrchCharge) side(fork bool) *OrchShare {
 	return &c.Session
 }
 
+// add adds o to the share.
 func (s *OrchShare) add(o OrchShare) {
 	s.Tokens += o.Tokens
 	s.Weight += o.Weight
@@ -69,7 +70,9 @@ func (s *OrchShare) add(o OrchShare) {
 // OrchTally is the hub orchestrator's usage over the counted runs' active windows.
 // It spans the earliest start to the latest end of those windows, and its messages are charged to those runs.
 type OrchTally struct {
-	// From and To bound the counted orch messages; both are zero when no counted run has a window, and then nothing is counted.
+	// From and To bound the counted orch messages;
+	// both are zero when no counted run has a window,
+	// and then nothing is counted.
 	From, To time.Time
 	// Main is the orch sessions' own usage and Sub their sub-agents'.
 	Main, Sub OrchPart
@@ -90,7 +93,6 @@ type orchMessage struct {
 // Each counted message is charged to runs.
 // Usage is counted once per engine and message key;
 // only messages timestamped within the span of the runs' active windows count.
-// It fails when an engine fails to locate or read a session.
 func CountOrch(reads ReadSet, prime string, runs []RunTally) (OrchTally, error) {
 	tally := OrchTally{Charges: map[string]*OrchCharge{}}
 	slugPatterns := map[string]*regexp.Regexp{}
@@ -155,7 +157,7 @@ func CountOrch(reads ReadSet, prime string, runs []RunTally) (OrchTally, error) 
 // readTranscript returns the text of the transcript's first user entry that holds text, and the messages that count.
 // A message counts when its key is not yet in seen and its timestamp lies within the tally's span;
 // every message with usage is recorded in seen as it is read.
-// Each message is priced through the pricer of the engine that read it.
+// Each message is priced by pricer, which must belong to the engine that read the transcript.
 func (tally *OrchTally) readTranscript(engine string, pricer shuttleengine.MessagePricer, read shuttleengine.TranscriptRead, seen map[string]bool) (string, []orchMessage) {
 	prompt := ""
 	var messages []orchMessage
@@ -199,6 +201,7 @@ func (tally *OrchTally) chargeByTime(m orchMessage, runs []RunTally, fork bool) 
 	}
 }
 
+// add adds one transcript's counted messages to the part.
 func (p *OrchPart) add(messages []orchMessage) {
 	if len(messages) > 0 {
 		p.Sessions++

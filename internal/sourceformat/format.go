@@ -23,12 +23,14 @@ import (
 // toolTimeout bounds one formatting program's run, so a hung formatter cannot hold a row.
 const toolTimeout = 5 * time.Minute
 
-// formatter is the code behind one formatter kind; a kind that ships no formatter sets neither field.
+// formatter is the code behind one formatter kind;
+// a kind that ships no formatter sets neither field.
 type formatter struct {
 	// source formats one file's bytes in-process.
 	source func(source []byte) ([]byte, error)
 	// runs splits files, slash paths under root, into the program runs that rewrite them in place.
-	// Each skip names why some of the files are in no run; with neither a run nor a skip, nothing is formatted or noted.
+	// Each skip names why some of the files are in no run;
+	// with neither a run nor a skip, nothing is formatted or noted.
 	runs func(root string, files []string) (runs []toolRun, skips []toolSkip)
 }
 
@@ -115,7 +117,7 @@ type languageFiles struct {
 // A file an in-process formatter cannot parse is left alone with a note.
 // Files whose program is missing get one note per reason, and a program run that fails gets one;
 // a failed program's rewrites so far stand.
-// Format returns no error: formatting never fails its caller.
+// Formatting never fails its caller.
 func Format(ctx context.Context, request Request) Outcome {
 	before := map[string][]byte{}
 	var groups []*languageFiles
@@ -161,7 +163,8 @@ func Format(ctx context.Context, request Request) Outcome {
 	return outcome
 }
 
-// readRegular returns the bytes of the regular file at path; ok is false for any other path or a failed read.
+// readRegular returns the bytes of the regular file at path;
+// ok is false for any other path or a failed read.
 func readRegular(path string) (source []byte, ok bool) {
 	info, err := os.Lstat(path)
 	if err != nil || !info.Mode().IsRegular() {
@@ -172,7 +175,8 @@ func readRegular(path string) (source []byte, ok bool) {
 }
 
 // formatInProcess rewrites each of files under root with formatSource and returns a note per file it left alone.
-// before holds each file's bytes; a file already in its formatted form is not written.
+// before holds each file's bytes;
+// a file already in its formatted form is not written.
 func formatInProcess(root string, files []string, before map[string][]byte, formatSource func([]byte) ([]byte, error)) []string {
 	var notes []string
 	for _, file := range files {

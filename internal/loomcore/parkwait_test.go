@@ -10,8 +10,6 @@ import (
 	"github.com/Knatte18/loomyard/internal/testkit/tiergate"
 )
 
-// TestParkPause pins that each pause doubles up to the ceiling and is cut to what is left of the cap.
-// With a one-second first pause, an eight-second ceiling and a ten-second cap the pauses run 1s, 2s, 4s and 3s.
 func TestParkPause(t *testing.T) {
 	tiergate.Require(t, 0)
 	t.Parallel()

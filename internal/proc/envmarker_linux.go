@@ -11,9 +11,8 @@ import (
 
 // PIDsWithEnv returns every process whose environment holds entry, a whole `NAME=value` string.
 // A process keeps the environment it started with, so a marker set for a run follows each of its processes.
-// That includes one that left the run's process tree, such as a tmux server's panes.
-// A process whose environment the caller may not read, or that ends during the scan, is skipped;
-// an unreadable /proc is an error.
+// That includes one that left the run's process tree.
+// A process whose environment the caller may not read, or that ends during the scan, is skipped.
 func PIDsWithEnv(entry string) ([]int, error) {
 	entries, err := os.ReadDir("/proc")
 	if err != nil {

@@ -14,8 +14,7 @@ import (
 const sleepLeftOutPrefix = "No machine sleep is left out of the time figures: "
 
 // journalSleeps returns the machine's sleeps from the systemd journal and a report line saying where they came from.
-// It returns no sleeps when journalctl is absent or fails, or when the user may not read the journal.
-// A journal with no sleep in it gives no sleeps too, and the report line says why nothing is left out.
+// A journal with no sleep in it gives no sleeps, and the report line says why nothing is left out.
 func journalSleeps() ([]Interval, string) {
 	var stderr bytes.Buffer
 	cmd := exec.Command("journalctl", sleepjournal.Args()...)

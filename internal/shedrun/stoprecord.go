@@ -6,9 +6,8 @@ package shedrun
 import "github.com/Knatte18/loomyard/internal/shedengine"
 
 // StopRecord is the Go driver's record of a run's newest stop.
-// The driver opens a stop when a step ends in it and closes it before it steps the run again.
-// A restarted driver that finds the stop open at the run's stop key takes its identity over,
-// so a stop keeps one identity across a driver restart.
+// A stop is open from when a step ends in it until the run is stepped again.
+// A stop still open at the run's stop key keeps its identity across a driver restart.
 type StopRecord struct {
 	// Stop is the newest stop the driver opened, the zero value before the first.
 	Stop RecordedStop `json:"stop"`
@@ -35,7 +34,7 @@ type RecordedStop struct {
 
 // HaltKey returns the key of the halt at the stop key with identity id: the row's producer and the identity, joined.
 // The identity makes every stop's key distinct, so a halt that folds into the same history entry gets a key of its own.
-// Readers treat the key as an opaque string.
+// Treat the key as an opaque string.
 func HaltKey(key StopKey, id string) string {
 	return key.CurrentProducer + "/" + id
 }

@@ -1,4 +1,4 @@
-// tied_linux.go ties a child to its parent with a parent-death signal and kills its tree through the process group.
+// tied_linux.go ties a child to its parent's life and kills its process tree on Linux.
 
 package proc
 
@@ -10,8 +10,6 @@ import (
 )
 
 // startPlatform starts the child in its own process group with a parent-death SIGKILL.
-// The parent-death signal follows the thread that started the child,
-// so the start and the wait run on one goroutine locked to its OS thread.
 func (t *Tied) startPlatform() error {
 	if t.cmd.SysProcAttr == nil {
 		t.cmd.SysProcAttr = &syscall.SysProcAttr{}
@@ -20,6 +18,8 @@ func (t *Tied) startPlatform() error {
 	t.cmd.SysProcAttr.Pdeathsig = syscall.SIGKILL
 
 	started := make(chan error, 1)
+	// The parent-death signal follows the thread that started the child,
+	// so the start and the wait run on one goroutine locked to its OS thread.
 	go func() {
 		runtime.LockOSThread()
 		defer runtime.UnlockOSThread()
@@ -53,10 +53,10 @@ func (t *Tied) killPlatform() error {
 	return nil
 }
 
-// killTreePlatform kills rec's process group when some live process reports that group id.
+// killTreePlatform kills rec's process group when some live process reports that group id,
+// and reports whether it killed anything.
 // That process must have started at or after the recorded start time.
-// Linux keeps a group id unassigned while any member lives, so a match is the recorded tree,
-// and the check holds after the group leader is dead.
+// It need not be the group leader, so a group whose leader is dead is still killed.
 // A live process whose pid is the group id but whose start time is not the recorded one reused the id.
 // It may lead a group of its own, so nothing is killed then.
 func killTreePlatform(rec TreeRecord) (bool, error) {
@@ -73,6 +73,8 @@ func killTreePlatform(rec TreeRecord) (bool, error) {
 			return false, nil
 		}
 	}
+	// Linux keeps a group id unassigned while any member lives, so a matching member belongs to the recorded tree,
+	// even after the group leader is dead.
 	entries, err := os.ReadDir("/proc")
 	if err != nil {
 		return false, err
@@ -106,7 +108,8 @@ func killTreePlatform(rec TreeRecord) (bool, error) {
 	return false, nil
 }
 
-// isBreakawayRefusedPlatform is always false: only Windows has a job that forbids breakaway.
+// isBreakawayRefusedPlatform reports whether err is a refused breakaway start, which is always false on Linux:
+// only Windows has a job that forbids breakaway.
 func isBreakawayRefusedPlatform(err error) bool {
 	return false
 }

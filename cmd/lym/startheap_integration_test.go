@@ -1,5 +1,5 @@
 // startheap_integration_test.go heap-profiles the start of every waiting command of the built lym binary.
-// Each such command, found by its annotation in one walk of newRoot(), writes its start heap report and exits.
+// Each such command writes its start heap report and exits.
 // Its tests run at tier1 per the Test Tier Purity Invariant.
 
 package main
@@ -25,7 +25,6 @@ import (
 )
 
 // startHeapInuseBudget is the most heap a waiting command may hold in use at the start of its verb.
-// Every waiting command held under 5 MiB when the budget was set.
 const startHeapInuseBudget = 8 << 20
 
 // startHeapRunTimeout bounds one waiting command's run to its report.
@@ -37,11 +36,6 @@ const startHeapTopPackages = 15
 // lymModulePrefix opens the function name of every function of this repository's modules.
 const lymModulePrefix = "github.com/Knatte18/"
 
-// TestWaitingProcesses_StartHeapStaysWithinBudget runs every waiting command of the built binary to its heap report.
-// It logs each command's figures.
-// It fails a command that writes no report or holds more heap in use than startHeapInuseBudget.
-// Every waiting command loads the same packages at start, so one of them runs again under a profile rate of one byte.
-// That run logs the packages its live heap was allocated in.
 func TestWaitingProcesses_StartHeapStaysWithinBudget(t *testing.T) {
 	tiergate.Require(t, 1)
 	t.Parallel()
@@ -62,6 +56,7 @@ func TestWaitingProcesses_StartHeapStaysWithinBudget(t *testing.T) {
 			report.Command, report.AnonymousKiB, report.HeapInuseBytes>>10, report.HeapAllocBytes>>10, report.SysBytes>>10))
 	}
 	t.Logf("start heap of each waiting command:\n%s", strings.Join(lines, "\n"))
+	// Every waiting command loads the same packages at start, so one of them runs again under a profile rate of one byte.
 	profiled, err := runStartHeapReport(bin, dir, "profiled", commands[0], "GODEBUG=memprofilerate=1")
 	if err != nil {
 		t.Fatal(err)

@@ -33,14 +33,16 @@ type ramRoot struct {
 	own *ownStores
 	// log is the server's log, which its runners write to as well; nil until openLog opens it.
 	log *os.File
-	// wantMB returns the size in MB the root is to have; nil keeps the size it has.
+	// wantMB returns the size in MB the root is to have;
+	// nil keeps the size it has.
 	wantMB func() (int64, error)
 
 	// mu guards ready, unfitWarned and unfitMB.
 	mu sync.Mutex
 	// ready holds each peer whose directories this server has made, by name.
 	ready map[string]*peerRoot
-	// unfitWarned says a size the root could not take was logged, and unfitMB is that size.
+	// unfitWarned says a size the root could not take was logged,
+	// and unfitMB is that size.
 	unfitWarned bool
 	unfitMB     int64
 }
@@ -68,8 +70,6 @@ func (r *ramRoot) logPath() string {
 
 // openLog opens the server's log, readable by its owner alone, and sends the server's own log lines there.
 // Lines logged before it is called go to the server's standard error.
-// The logger's durable trace sink is untouched.
-// It writes only inside a lym worktree, which a farm server started from its install directory never runs in.
 func (r *ramRoot) openLog() error {
 	file, err := os.OpenFile(r.logPath(), os.O_WRONLY|os.O_CREATE|os.O_APPEND, 0o600)
 	if err != nil {
@@ -107,7 +107,8 @@ func openRAMRoot(dir, size string, boundMB int64) (*ramRoot, error) {
 }
 
 // fitSize mounts the root again at the size wantMB returns, when that differs from the size the root has.
-// A size it cannot read or take is logged, once per size, and the root keeps the size it has:
+// A size it cannot read or take is logged, once per size,
+// and the root keeps the size it has:
 // a tmpfs takes no size below what its files hold.
 func (r *ramRoot) fitSize() {
 	if r.wantMB == nil {
@@ -153,14 +154,19 @@ type noRoot struct {
 	dir string
 }
 
+// pressure returns an error, since there is no RAM root.
 func (n noRoot) pressure(int) (rootPressure, error) { return rootPressure{}, n.err() }
 
+// trim does nothing, since there is no RAM root.
 func (n noRoot) trim(int64) {}
 
+// trimLive does nothing, since there is no RAM root.
 func (n noRoot) trimLive(time.Time, int64) {}
 
+// freeMB returns an error, since there is no RAM root.
 func (n noRoot) freeMB() (int64, error) { return 0, n.err() }
 
+// sizeMB returns an error, since there is no RAM root.
 func (n noRoot) sizeMB() (int64, error) { return 0, n.err() }
 
 // err says the server has no RAM root.
@@ -311,8 +317,7 @@ func dirNames(dir string) ([]string, error) {
 
 // sweep removes what an earlier server's runs left in the root.
 // Of each peer the caches, the hubs' tree stores and the kept builds stay.
-// Whatever else lies in the root goes, such as the caches an earlier build shared between peers.
-// A directory no language names any more, such as a dependency cache's old place, goes with the rest.
+// Whatever else lies in the root goes, such as a directory no language names any more.
 func (r *ramRoot) sweep() error {
 	failures := []error{removeAllBut(r.dir, netdirs.FarmPeersDirName)}
 	peers, err := r.peers()
@@ -340,7 +345,8 @@ func removeAllBut(dir string, kept ...string) error {
 }
 
 // removeTree removes path and everything below it, its read-only directories included.
-// Go extracts a module read-only, and a directory must be writable for its entries to be removed.
+// Go extracts a module read-only,
+// and a directory must be writable for its entries to be removed.
 // It follows no symlink.
 func removeTree(path string) error {
 	_ = filepath.WalkDir(path, func(path string, entry fs.DirEntry, err error) error {

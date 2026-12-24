@@ -1,4 +1,4 @@
-// summarywriter.go implements SummaryWriter, a stream filter that prints a verb's JSON envelope as a readable summary.
+// summarywriter.go implements a stream filter that prints a verb's JSON envelope as a readable summary.
 // It passes every other byte through as written.
 
 package output
@@ -25,7 +25,7 @@ func NewSummaryWriter(out io.Writer) *SummaryWriter {
 	return &SummaryWriter{out: out, atLineStart: true}
 }
 
-// Write implements io.Writer, holding a line that opens with '{' and passing any other text through.
+// Write implements io.Writer.
 func (s *SummaryWriter) Write(p []byte) (int, error) {
 	total := len(p)
 	for len(p) > 0 {

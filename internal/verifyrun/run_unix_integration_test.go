@@ -26,14 +26,17 @@ type expiringContext struct {
 	once sync.Once
 }
 
+// newExpiringContext returns a context that has not expired.
 func newExpiringContext() *expiringContext {
 	return &expiringContext{Context: context.Background(), done: make(chan struct{})}
 }
 
+// Done implements context.Context; the channel closes when expire is called.
 func (c *expiringContext) Done() <-chan struct{} {
 	return c.done
 }
 
+// Err implements context.Context; it returns context.DeadlineExceeded after expire is called, and nil before.
 func (c *expiringContext) Err() error {
 	select {
 	case <-c.done:
@@ -43,14 +46,11 @@ func (c *expiringContext) Err() error {
 	}
 }
 
+// expire passes the context's deadline; calls after the first change nothing.
 func (c *expiringContext) expire() {
 	c.once.Do(func() { close(c.done) })
 }
 
-// TestRun_ExpiryKillsBackgroundedDescendant pins that an expired context ends a descendant that holds the output pipe.
-// A descendant that exits on SIGTERM is gone when run returns, having run its trap.
-// One that ignores SIGTERM is killed once the wait delay has passed.
-// The context expires once the descendant has written its pid, so the expiry is an event and not a fixed pause.
 func TestRun_ExpiryKillsBackgroundedDescendant(t *testing.T) {
 	tiergate.Require(t, 1)
 	t.Parallel()
@@ -71,6 +71,7 @@ func TestRun_ExpiryKillsBackgroundedDescendant(t *testing.T) {
 			dir := t.TempDir()
 			pidFile := filepath.Join(dir, "descendant.pid")
 			marker := filepath.Join(dir, "term.marker")
+			// The backgrounded descendant holds the output pipe.
 			command := "sh -c '" + tt.trap + "; echo $$ > " + pidFile + "; sleep 60 & wait' & wait"
 			ctx := newExpiringContext()
 			defer ctx.expire()

@@ -36,8 +36,7 @@ func forkableSeatTable(seatName string, forks bool) seatTable {
 	}}
 }
 
-// TestReport_RemovesTheTemporaryDirectoryOnARefusal checks that a refused report leaves no report directory behind.
-// It lists the process's temporary root, which a parallel test would add to, so it does not run in parallel.
+// Not parallel: it lists the process's temporary root, which a parallel test would add to.
 func TestReport_RemovesTheTemporaryDirectoryOnARefusal(t *testing.T) {
 	tiergate.Require(t, 0)
 
@@ -83,9 +82,6 @@ func TestReport_RemovesTheTemporaryDirectoryOnARefusal(t *testing.T) {
 	}
 }
 
-// TestReport covers report.
-// It checks the manifests read back, what Codex lacks and the requirements an engine does not meet.
-// It also checks the refusal of an unknown seat, a builder that failed, and that the temporary directory is left empty.
 func TestReport(t *testing.T) {
 	tiergate.Require(t, 0)
 	t.Parallel()

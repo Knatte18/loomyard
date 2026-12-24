@@ -1,5 +1,5 @@
-// fixture_test.go holds writeStencilFile, the one helper shedbuild's tests keep to themselves.
-// Tests that need the full Env take it from envkit.FullEnv.
+// fixture_test.go holds writeStencilFile, a helper shedbuild's tests keep to themselves.
+// Take the full Env from envkit.FullEnv.
 
 package shedbuild
 
@@ -11,9 +11,7 @@ import (
 	"github.com/Knatte18/loomyard/internal/stencilstore"
 )
 
-// writeStencilFile writes content to the on-disk location stencilstore.Path(dir, name) resolves name to.
-// It creates the parent directory first:
-// stencilstore.RelPath puts a stencil name's family, the text before its first hyphen, in a subdirectory.
+// writeStencilFile writes content to the file at stencilstore.Path(dir, name) and creates its parent directory.
 func writeStencilFile(t *testing.T, dir, name, content string) {
 	t.Helper()
 	path := stencilstore.Path(dir, name)

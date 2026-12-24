@@ -26,8 +26,6 @@ func kindNames[K any](kinds []K) []string {
 	return names
 }
 
-// TestFarmLanguageFacts_MatchTheShippedTable is the contract of the named fact sets the network module's tests take.
-//
 //lym:guard
 func TestFarmLanguageFacts_MatchTheShippedTable(t *testing.T) {
 	tiergate.Require(t, 0)

@@ -1,14 +1,9 @@
-// preflight_integration_test.go drives the package's checks and predicates end-to-end against real git fixtures.
-// The fixtures are a paired code+fabric worktree with a wired _lym junction.
-// One ordered flow builds a hub once and checks the tier-1/tier-2 pass/fail scenarios of a root-anchored hub on it.
-// It undoes each corruption before the next step.
-// A second hub covers a subpath anchor.
+// preflight_integration_test.go tests the package's checks and predicates end-to-end against real git fixtures:
+// paired code+fabric worktrees with a wired _lym junction.
 // It is integration-tagged because it spawns git via hubforge fixtures (Test Tier Purity Invariant).
-//
-// It is a package preflight_test file, not an in-package test.
-// An in-package fixture test importing internal/hubforge would close a compile cycle:
-// internal/hubforge imports internal/fabriccli, and internal/preflight sits inside that dependency set.
-// Check, CheckResolved and HubPresent are exported, and export_test.go exposes Wired.
+// It must stay in package preflight_test: the package of those fixtures depends on this one,
+// so an in-package test importing it would close an import cycle.
+// export_test.go exposes Wired to it.
 
 package preflight_test
 
@@ -34,8 +29,8 @@ import (
 	"github.com/Knatte18/loomyard/internal/testkit/tiergate"
 )
 
-// setupAnchoredFixture builds a fully-configured real hub anchored at anchor.
-// It returns the hub and the slug for WireJunctionsWith.
+// setupAnchoredFixture builds a configured real hub anchored at anchor.
+// It returns the hub and the slug of its worktree.
 func setupAnchoredFixture(t *testing.T, anchor string) (*hubforge.Hub, string) {
 	t.Helper()
 
@@ -48,22 +43,22 @@ func setupAnchoredFixture(t *testing.T, anchor string) (*hubforge.Hub, string) {
 		t.Fatalf("WireJunctionsWith: %v", err)
 	}
 
-	// The wired junctions materialize into the paired-sibling worktree's own git repo, where they start out untracked.
-	// Commit them so a fresh fixture is clean on both sides.
-	// CheckResolved's worktree-clean check covers the paired sibling too.
-	// The commit is --allow-empty: the records prime arrives clean.
+	// The wired junctions materialize into the paired-sibling worktree's own git repo, where they start out untracked,
+	// and the worktree-clean check covers that sibling too.
+	// The commit is --allow-empty: the records prime arrives clean,
 	// .lym is excluded through the records repo's .git/info/exclude,
 	// and the _extra junction target is an empty directory that git does not track.
 	// Keep the commit even though it is empty.
-	// Removing it would silently drop the guarantee if a future fixture change reintroduces untracked records content.
+	// Removing it would silently drop the guarantee of a fresh fixture that is clean on both sides,
+	// if a future fixture change reintroduces untracked records content.
 	gitkit.MustRun(t, h.PrimeRecords(), "git", "add", "-A")
 	gitkit.MustRun(t, h.PrimeRecords(), "git", "commit", "--allow-empty", "-m", "seed junctions")
 
 	return h, slug
 }
 
-// assertCheckSet asserts that got's Failures carry exactly the given CheckID set
-// (order-independent). An empty want asserts Report.OK.
+// assertCheckSet asserts that got's Failures carry exactly the given CheckID set (order-independent).
+// An empty want asserts Report.OK.
 func assertCheckSet(t *testing.T, got preflight.Report, want ...preflight.CheckID) {
 	t.Helper()
 
@@ -215,15 +210,12 @@ type failureRow struct {
 
 // failureRows returns CheckResolved's failure rows.
 //
-// A fabricengine.PrimeName failure short-circuits to a geometry failure alone.
-// The three dirty-repo shapes classify as worktree-clean on both sides of the pair:
-// an untracked file, a tracked file modified, and a staged file.
-// A removed paired-sibling worktree reports fabric-ready, and a branch mismatch classifies as fabric-sync, not junction.
-// Healthy's junction-drift shapes classify as junction through its typed Cause, not a substring match:
-// missing, not-a-link and points-elsewhere, each checked on both junctions, _lym and a second, non-_lym one.
-// A repo-wide fabric.yaml that fails to load classifies as junction as well, not as a distinct CheckID of its own.
-// Independently tripped checks, a dirty code side and a branch-diverged pair, are both collected into one Report.
-// The first tripped check does not short-circuit the rest.
+// A failure to name the prime worktree is reported as geometry alone.
+// An untracked, modified or staged file on either side of the pair is worktree-clean.
+// A removed paired-sibling worktree is fabric-ready, and a branch mismatch is fabric-sync, not junction.
+// A junction that is missing, is not a link or points elsewhere is junction, on _lym and on a non-_lym one alike.
+// A repo-wide fabric.yaml that fails to load is junction too, not a distinct CheckID of its own.
+// Independently tripped checks are all collected into one Report: the first does not short-circuit the rest.
 func failureRows() []failureRow {
 	rows := []failureRow{
 		{
@@ -386,14 +378,12 @@ func failureRows() []failureRow {
 	return rows
 }
 
-// assertLymOwnStateIsExempt leaves lym's own state under `_lym` uncommitted.
-// It asserts that the worktree-clean check passes over that state.
-// The state is the files that lym's stop and settle paths write into a run's directory.
-// It also holds a new friction note.
-// It holds a committed halt note that a reflection moved into an archive.
-// It holds an agent session's usage record and a kept landing report.
-// Fabric's own unscoped Clean must see the changes first, so the pass is never a gitignore's doing.
-// A file under `_lym` outside the exempt state then still refuses.
+// assertLymOwnStateIsExempt leaves lym's own state under `_lym` uncommitted
+// and asserts that the worktree-clean check passes over it, but still refuses a file under `_lym` outside that state.
+// The state is the files that stopping and settling write into a run's directory, a new friction note,
+// a committed halt note that a reflection moved into an archive,
+// an agent session's usage record and a kept landing report.
+// It asserts first that an unscoped clean check sees the changes, so the pass is never a gitignore's doing.
 // The state stays in place afterwards.
 func assertLymOwnStateIsExempt(t *testing.T, h *hubforge.Hub) {
 	t.Helper()
@@ -447,7 +437,7 @@ func assertLymOwnStateIsExempt(t *testing.T, h *hubforge.Hub) {
 }
 
 // assertCodeSideLymEntriesAreJudged removes the code side's exclude lines of lym's own entries at the anchor.
-// Git then lists each of them as untracked.
+// Each of them then shows as untracked.
 // It asserts that the worktree-clean check refuses the links with the lines to add, and never names `.lym`.
 // It restores the exclude file when the test ends, whether or not the assertions hold.
 func assertCodeSideLymEntriesAreJudged(t *testing.T, h *hubforge.Hub) {
@@ -510,20 +500,13 @@ func writeFile(t *testing.T, path string) {
 	}
 }
 
-// TestHub runs one paired code+fabric worktree, anchored at the repository root, through named steps in one fixed order.
-// The healthy steps check that CheckResolved reports the pair OK.
-// Both predicates hold at the worktree and only HubPresent at the board.
-// ResolveMode selects hub mode at the anchor.
-// Each failure row then corrupts the hub, asserts its CheckID set and undoes the corruption,
-// so the next step starts from a healthy hub again.
-// The later steps leave state behind, so they run after every row that needs a clean pair.
-// The steps share one fixture hub, so the test is parallel as a whole and no step is,
-// and a failed step ends the flow.
-// The last step must run last: it writes the anchor marker, so every step after it would see a subpath-anchored hub.
 func TestHub(t *testing.T) {
 	tiergate.Require(t, 1)
 	t.Parallel()
 
+	// The steps share one fixture hub, so the test is parallel as a whole and no step is,
+	// and a failed step ends the flow.
+	// The later steps leave state behind, so they run after every row that needs a clean pair.
 	h, slug := setupAnchoredFixture(t, ".")
 
 	steps := []step{
@@ -532,7 +515,7 @@ func TestHub(t *testing.T) {
 			run:  func(t *testing.T) { assertCheckResolved(t, h.Location) },
 		},
 		{
-			// Wired's true branch would otherwise be reached only through fabricengine.Ready inside CheckResolved.
+			// Checks Wired's true result directly, not only through CheckResolved.
 			name: "both predicates hold at the worktree",
 			run: func(t *testing.T) {
 				cwd := h.PrimeWorktree()
@@ -551,8 +534,8 @@ func TestHub(t *testing.T) {
 		{
 			// Pins why both predicates ship.
 			// At the hub's Bolt checkout, HubPresent reports true: the hub-level lym directory exists there.
-			// Wired reports false: fabricengine.Ready probes the paired sibling of the current worktree, not the hub.
-			// The Bolt checkout has no paired sibling.
+			// Wired reports false: it needs the paired sibling of the current worktree, not of the hub,
+			// and the Bolt checkout has no paired sibling.
 			name: "only HubPresent holds at the board",
 			run: func(t *testing.T) {
 				board := h.BoardDir()
@@ -640,9 +623,8 @@ func TestHub(t *testing.T) {
 			},
 		},
 		{
-			// A wired hub worktree's subdirectory arrives as lymcwd.ErrCwdOutsideAnchor, as a plain repo's subdirectory does.
-			// ResolveMode therefore re-probes for hub geometry via lymcwd.ResolveWorktree.
-			// The error class alone cannot decide the mode.
+			// A wired hub worktree's subdirectory arrives as lymcwd.ErrCwdOutsideAnchor, as a plain repo's subdirectory does,
+			// so the error class alone cannot decide the mode.
 			name: "ResolveMode refuses a wired worktree's subdirectory",
 			run: func(t *testing.T) {
 				sub := filepath.Join(h.PrimeWorktree(), "mode-probe")
@@ -703,6 +685,8 @@ func TestHub(t *testing.T) {
 		},
 		{
 			// A subpath-anchored hub is validated on its merits rather than short-circuited.
+			// This step must run last: it writes the anchor marker,
+			// so every step after it would see a subpath-anchored hub.
 			name: "a subpath-anchored hub is not rejected",
 			run: func(t *testing.T) {
 				sub := filepath.Join(h.PrimeWorktree(), "sub")
@@ -736,7 +720,6 @@ func TestHub(t *testing.T) {
 	}
 }
 
-// TestCheckResolved_LymOwnStateIsExemptBelowASubpathAnchor checks lym's own state on a hub anchored at a subdirectory.
 // A subpath anchor moves `_lym` below the worktree's root, so the exempt pathspecs must follow it there.
 func TestCheckResolved_LymOwnStateIsExemptBelowASubpathAnchor(t *testing.T) {
 	tiergate.Require(t, 1)
@@ -747,11 +730,8 @@ func TestCheckResolved_LymOwnStateIsExemptBelowASubpathAnchor(t *testing.T) {
 	assertCodeSideLymEntriesAreJudged(t, h)
 }
 
-// TestOutsideAHub pins Check and ResolveMode where no hub geometry is reachable.
-// Check outside any git repository reports one geometry failure and returns no error.
-// ResolveMode selects standalone mode outside any repository and in a plain repo, at its root or in a subdirectory.
-// A plain repo's subdirectory arrives as lymcwd.ErrCwdOutsideAnchor from lymcwd.Resolve;
-// ResolveMode tells it from a wired hub worktree's subdirectory by re-probing hub geometry.
+// A plain repo's subdirectory arrives as lymcwd.ErrCwdOutsideAnchor, as a wired hub worktree's subdirectory does,
+// yet it selects standalone mode.
 func TestOutsideAHub(t *testing.T) {
 	tiergate.Require(t, 1)
 	t.Parallel()

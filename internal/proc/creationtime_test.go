@@ -12,9 +12,6 @@ import (
 	"github.com/Knatte18/loomyard/internal/testkit/tiergate"
 )
 
-// TestCreationTime pins CreationTime's per-platform answer.
-// On Windows the calling process's creation time is found, and a pid no process holds reads false.
-// Elsewhere nothing is found.
 func TestCreationTime(t *testing.T) {
 	tiergate.Require(t, 0)
 	t.Parallel()

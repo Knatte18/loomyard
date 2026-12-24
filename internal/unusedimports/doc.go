@@ -5,13 +5,13 @@
 // So the step checks itself with one build of the worktree and no test run:
 //
 //   - A build that passes keeps the removal, which the step commits.
-//     The commit joins `internal/sourceformat`'s formatted-trees record, so a gate carries its pass of the earlier tree over.
+//     The commit joins the formatted-trees record, so a gate pass of the earlier tree carries over.
 //   - A build that fails, or that cannot run, puts every file back and leaves a note.
 //
 // Step runs only on a clean worktree.
 // It puts back every tracked file it or the build changed, bar the removal it commits.
 // Bound: it leaves an untracked path that git does not ignore, such as a build output.
-// Such a path dirties the tree for the formatting and the next gate.
+// Such a path leaves the tree dirty.
 // Bound: a process killed between the removal and the commit leaves the removal uncommitted.
 //
 // # Files left alone
@@ -24,9 +24,9 @@
 //
 // # Import removers
 //
-// A file's extension picks its language row, and the row's import remover kind picks the code in this package.
+// A file's extension picks its language row, and the row's import remover kind picks its import remover.
 //
 //   - `dotnet-style` runs `dotnet format style` for the diagnostic IDE0005 alone, once per project.
 //     Each file's project is the `.csproj` in the nearest directory above it.
-//     The run loads and restores the project, so it is slower than the whitespace formatter, which loads none.
+//     The run loads and restores the project, so it is slow.
 package unusedimports

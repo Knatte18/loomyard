@@ -1,5 +1,5 @@
-// testmain_test.go runs the package's tests under testmain.Main.
-// testmain.Main keeps the tests' temp files in the process run directory, so they go with it.
+// testmain_test.go runs the package's tests with their temp files in the process run directory,
+// so the files go with it.
 
 package selfreportcli
 

@@ -1,4 +1,5 @@
-// store_test.go covers the record store, its ticket queue and the compare rules at the package surface, with a fake liveness check and clock.
+// store_test.go covers the record store, its ticket queue and the compare rules at the package surface,
+// with a fake liveness check and clock.
 
 package parentlock
 
@@ -17,8 +18,8 @@ import (
 	"github.com/Knatte18/loomyard/internal/testkit/tiergate"
 )
 
-// TestMain runs the package's tests under testmain.Main,
-// so their temp files live in the process run directory and go with it.
+// TestMain runs the package's tests with their temp files in the process run directory,
+// so the files go with it.
 func TestMain(m *testing.M) {
 	os.Exit(testmain.Main(m))
 }
@@ -29,21 +30,25 @@ type fakeProcesses struct {
 	alive map[string]bool
 }
 
+// processKey returns the liveness-table key for pid and startTime.
 func processKey(pid int, startTime string) string { return fmt.Sprintf("%d/%s", pid, startTime) }
 
+// isAlive reports whether the process with pid and startTime is marked alive.
 func (f *fakeProcesses) isAlive(pid int, startTime string) bool {
 	f.mu.Lock()
 	defer f.mu.Unlock()
 	return f.alive[processKey(pid, startTime)]
 }
 
+// set marks owner's process as alive or dead.
 func (f *fakeProcesses) set(owner Owner, alive bool) {
 	f.mu.Lock()
 	defer f.mu.Unlock()
 	f.alive[processKey(owner.PID, owner.StartTime)] = alive
 }
 
-// newTestStore returns a store whose clock advances one second per reading and whose processes are alive only once registered through the returned table.
+// newTestStore returns a store whose clock advances one second per reading
+// and whose processes are alive only once registered through the returned table.
 func newTestStore(t *testing.T) (*Store, *fakeProcesses) {
 	t.Helper()
 	processes := &fakeProcesses{alive: map[string]bool{}}
@@ -57,12 +62,14 @@ func newTestStore(t *testing.T) (*Store, *fakeProcesses) {
 	return store, processes
 }
 
+// liveOwner returns an owner for slug with process id pid, and marks its process alive in processes.
 func liveOwner(processes *fakeProcesses, slug string, pid int) Owner {
 	owner := Owner{Slug: slug, Pair: "/pairs/" + slug, RunID: "run-" + slug, PID: pid, StartTime: "t1"}
 	processes.set(owner, true)
 	return owner
 }
 
+// mustTryAcquire returns the attempt of owner to acquire branch in store, and fails the test on an error.
 func mustTryAcquire(t *testing.T, store *Store, branch string, owner Owner) Attempt {
 	t.Helper()
 	attempt, err := store.TryAcquire(branch, owner)

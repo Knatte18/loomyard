@@ -61,10 +61,10 @@ func HostDeps() Deps {
 // RunInstall runs program with args as one install step, waits for it and returns the tail of its output.
 // The program runs in the root directory.
 // It inherits this process's environment with the NAME=value entries of env added.
-// It reads this process's stdin, so sudo can ask for its password.
-// Its standard output and standard error show on this process's standard error as it runs.
-// That keeps standard output for the verb's result.
-// It logs the spawn and the end through the logger.
+// It reads this process's stdin, so it can ask for a password.
+// Its standard output and standard error show on this process's standard error as it runs,
+// which keeps standard output free for a result.
+// It logs the spawn and the end.
 // The step has no time bound, since a build from source can run for many minutes.
 func RunInstall(env []string, program string, args ...string) (string, error) {
 	logger.Info("machinesetup: install spawn", "program", program, "args", args)
@@ -114,8 +114,8 @@ func confirmAtTerminal(commands []string) (string, error) {
 // RunProbe runs program with args, waits for it and returns its trimmed standard output.
 // The program runs in the root directory.
 // It inherits this process's environment with the NAME=value entries of env added.
-// It logs the spawn and the end through the logger.
-// The program reads no input, and one still running at the probe's bound is killed and fails.
+// It logs the spawn and the end.
+// The program reads no input, and one still running at the probe's bound is killed.
 func RunProbe(env []string, program string, args ...string) (string, error) {
 	ctx, cancel := context.WithTimeout(context.Background(), probeTimeout)
 	defer cancel()

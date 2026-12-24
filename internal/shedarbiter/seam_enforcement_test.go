@@ -41,8 +41,6 @@ func shedarbiterDeniedImport(importPath string) bool {
 	return strings.HasPrefix(importPath, "github.com/Knatte18/loomyard/internal/") && strings.HasSuffix(path.Base(importPath), "cli")
 }
 
-// TestToldGeometryInvariant_AllowlistOnly verifies the import allowlist;
-// it also names any production import of a denied package.
 func TestToldGeometryInvariant_AllowlistOnly(t *testing.T) {
 	tiergate.Require(t, 0)
 	scankit.AssertImportAllowlistNoStale(t, "internal/shedarbiter", shedarbiterAllowedImports...)

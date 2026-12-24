@@ -32,7 +32,6 @@ func InitEmpty(ctx context.Context, dir string, excludes []string) error {
 }
 
 // TakePack adds the objects of pack to the store at dir.
-// It returns an error when pack is not a sound pack.
 func TakePack(ctx context.Context, dir string, pack []byte) error {
 	_, err := Run(ctx, dir, bytes.NewReader(pack), "index-pack", "--stdin")
 	return err

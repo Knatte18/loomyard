@@ -63,7 +63,7 @@ $open=Get-CimInstance Win32_Process -Filter "Name='cmd.exe'"|?{$_.CommandLine -m
 if(-not $open){Start-Process cmd.exe -ArgumentList '/c title {window} & wsl.exe -d {distro} -u {user} -e sh "{windowscript}"'}}
 `
 
-// readAddressStep reads WSL's address, which the steps that point a port use.
+// readAddressStep reads WSL's address.
 const readAddressStep = `Invoke-Step 'read the WSL address' {
 $global:ip=([string](wsl.exe -d {distro} -u {user} -e hostname -I)).Trim().Split(' ')[0]
 if(-not $global:ip){throw 'WSL has no address'}}
@@ -119,7 +119,6 @@ Write-Host 'Registered the task {feedtask}, which hands WSL the tailnet status e
 // It asks for administrator rights, and it holds no hub, peer or package data.
 // Run from a network path, such as the distribution's file share, it first copies itself to %TEMP% and runs the copy:
 // it shuts WSL down while it runs, and cmd reads a batch file anew at each line.
-// A step that fails leaves the later steps running, and the script then writes no setup record and says the setup failed.
 // The words in braces stand for the values the script fills in.
 const windowsSetupScript = farmScriptIntroduction + scriptElevation + farmPreparationSteps + logonTaskSteps + feedTaskStep +
 	farmHostSteps + farmRecordStep + farmScriptEnding
@@ -198,7 +197,7 @@ powershell -NoProfile -ExecutionPolicy Bypass -EncodedCommand {logon}
 if %errorlevel% neq 0 set failed=1
 `
 
-// feedTaskStep registers the status feed task, which starts it once.
+// feedTaskStep registers the status feed task and starts it once.
 const feedTaskStep = `
 rem Register the task "{feedtask}" and start it once: it hands WSL this machine's tailnet status each minute.
 powershell -NoProfile -ExecutionPolicy Bypass -EncodedCommand {feedregister}

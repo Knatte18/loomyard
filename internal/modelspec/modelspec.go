@@ -13,33 +13,27 @@
 //
 //	<engine>:<model-id>[item,item,...]        where item is the same shape as above
 //
-// A Spec takes one of two shapes.
-// In alias form, Alias is non-empty and Engine and Model are empty.
-// In escape form, Engine and Model are both non-empty and Alias is empty.
-// Exactly one of the two shapes holds for any parsed Spec: never both, never neither.
-//
 // Parse(s) checks grammar only and returns a Spec, so callers can lint a spec string with no registry in hand.
 // Grammar errors are reported apart from unknown-alias errors.
 // Registry.Resolve(spec) performs the alias lookup for alias form, or passes the escape-form pair through unchanged.
 // It also applies bracket-over-default precedence and yields a Resolved.
 //
-// LoadRegistry(dirs) reads the models.yaml layers through configengine.StackLayers.
+// LoadRegistry(dirs) reads the models.yaml layers.
 // A missing layer file is not an error: LoadRegistry returns the built-in fallback registry unchanged,
-// so every consumer works with zero config present.
+// so it works with zero config present.
 // A present layer's entries are validated.
-// The stack's merged entries are laid over the built-ins by whole-entry replacement per alias.
+// The layers' merged entries replace built-in entries whole, per alias.
 // A file entry for "sonnet" replaces the built-in "sonnet" entirely; it does not merge field by field.
 //
 // Leaf import discipline: this package's production code imports a closed set of packages.
 // That set is the standard library (including embed), internal/configengine, and gopkg.in/yaml.v3.
 // It never imports configreg, envsource, yamlengine, lymcwd, or any feature package.
-// This lets every future consumer import modelspec without an import cycle;
+// This lets any package import modelspec without an import cycle;
 // configreg importing modelspec (for ConfigTemplate) is the one allowed direction.
 // leaf_enforcement_test.go (TestLeafInvariant_AllowlistOnly) enforces this.
 // The rule is recorded as PATTERN-leaf-packages.
 //
-// Consumers map Resolved onto shuttleengine.Spec themselves.
-// This package does not import shuttleengine, so it cannot return one directly:
+// A caller that needs a shuttleengine.Spec maps Resolved onto it itself:
 //
 //	spec.Model = resolved.Model
 //	spec.Effort = resolved.Params["effort"]
@@ -55,7 +49,6 @@ import "sort"
 //   - Escape form: Engine and Model are both non-empty; Alias is empty.
 //     Resolving it needs no registry; the engine and model are stated outright.
 //
-// Params holds the bracket's key=value pairs, or nil when the spec string had no bracket.
 // A Spec is produced only by Parse, which enforces that exactly one of the two shapes holds.
 type Spec struct {
 	// Alias is the registry key to resolve, set only in alias form.
@@ -71,14 +64,13 @@ type Spec struct {
 
 // Entry is one registry record: the engine and model that an alias resolves to.
 // Its Defaults supply parameter values that a spec's bracket omits.
-// The yaml tags name the keys of a models.yaml alias block, which is decoded strictly.
+// A models.yaml alias block holds only the keys the yaml tags name.
 type Entry struct {
 	// Engine names the provider engine the alias requires (e.g. "claude").
 	Engine string `yaml:"engine"`
 	// Model is the provider-side model string passed to that engine.
 	// It is a free-form string; modelspec never validates it against any model list.
 	// That lets a brand-new model be adopted through a models.yaml entry, with no recompile.
-	// A new model under a known engine needs no code change.
 	Model string `yaml:"model"`
 	// Defaults holds parameter defaults (e.g. {"effort": "medium"}) for the keys a bracket omits.
 	// Nil means no defaults.
@@ -86,14 +78,12 @@ type Entry struct {
 }
 
 // Registry maps a registry alias to the Entry it resolves to.
-// The zero Registry (a nil map) is valid to Resolve against.
-// Escape-form specs resolve normally, since they never consult the registry.
-// Alias-form specs fail on it with an unknown-alias error.
+// The zero Registry (a nil map) holds no alias and is valid to Resolve against.
+// Escape-form specs resolve on it normally.
 type Registry map[string]Entry
 
 // Resolved is the outcome of resolving one Spec against a Registry, or of the Spec alone in escape form.
-// It holds the provider engine, the provider-side model string, and the final parameter map.
-// Params is never nil: an empty map means no parameters, so callers can range over it unconditionally.
+// Params is never nil: an empty map means no parameters.
 type Resolved struct {
 	// Engine is the provider engine name to dispatch to.
 	Engine string
@@ -101,13 +91,13 @@ type Resolved struct {
 	Model string
 	// Params holds the final parameter map.
 	// For alias form it is the entry's Defaults overlaid by the bracket params, the bracket winning per key;
-	// for escape form it is the bracket params verbatim, and it is never nil.
+	// for escape form it is the bracket params verbatim.
 	Params map[string]string
 }
 
 // knownParams is the closed set of canonical parameter keys an Entry's Defaults map may use.
 // Every bracket param normalizes into this key space.
-// It gates param keys only, never model names or aliases.
+// It gates param keys only.
 // A brand-new model is therefore adopted through a models.yaml entry or the escape form, with no change here.
 var knownParams = map[string]bool{
 	"effort":  true,
@@ -115,8 +105,7 @@ var knownParams = map[string]bool{
 }
 
 // bracketKeys maps each accepted bracket key spelling to the canonical Params key it normalizes to.
-// A spelling may differ from its canonical key, as "v" maps to "version".
-// Every value is one of the closed canonical parameter keys, so a bracket never yields any other Params key.
+// Every value is one of the closed canonical parameter keys.
 var bracketKeys = map[string]string{
 	"effort": "effort",
 	"v":      "version",
@@ -124,7 +113,7 @@ var bracketKeys = map[string]string{
 
 // knownEngines is the closed set of provider engine names.
 // An Entry's Engine field and an escape-form prefix may name only these.
-// It gates engine names only, never model names or aliases.
+// It gates engine names only.
 // A new model under a known engine, such as a new Claude model, needs no change here.
 var knownEngines = map[string]bool{
 	"claude": true,

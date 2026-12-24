@@ -47,7 +47,8 @@ type fakeHubs struct {
 	writeErr    map[string]error
 	write       map[string]boardengine.OwnerWrite
 	requests    map[string][]boardengine.OwnerRequest
-	// registerErr fails a hub's registration, and registered is whether a hub's registration writes.
+	// registerErr fails a hub's registration,
+	// and registered is whether a hub's registration writes.
 	registerErr   map[string]error
 	registered    map[string]bool
 	registrations map[string][]boardengine.Registration
@@ -155,7 +156,8 @@ func (f *fakeHubs) attach(d deps) deps {
 
 // seams is the machine file and hostname side of a deps a test builds.
 type seams struct {
-	// path is the machine file's path; the locate seam resolves no directory when noDirectory is set.
+	// path is the machine file's path;
+	// the locate seam resolves no directory when noDirectory is set.
 	path        string
 	noDirectory bool
 	locateErr   error
@@ -186,7 +188,8 @@ func (s seams) deps(f *fakeHubs) deps {
 }
 
 // machineFileAt writes content to a new machine file under a temporary directory and returns its path.
-// Empty content writes no file, and dirAtPath makes the path a directory.
+// Empty content writes no file,
+// and dirAtPath makes the path a directory.
 func machineFileAt(t *testing.T, content string, dirAtPath bool) string {
 	t.Helper()
 	path := filepath.Join(t.TempDir(), "machine.json")
@@ -260,7 +263,7 @@ func requireRecoveries(t *testing.T, envelope map[string]any) {
 	}
 }
 
-// wantNoDirectoryVariable is the variable the refusal of a missing directory names on this platform.
+// wantNoDirectoryVariable returns the variable the refusal of a missing directory names on this platform.
 func wantNoDirectoryVariable() string {
 	if runtime.GOOS == "windows" {
 		return "LOCALAPPDATA"
@@ -284,7 +287,8 @@ func TestName_Set(t *testing.T) {
 		hostErr     bool
 		arg         string
 		setup       func(f *fakeHubs)
-		// wantRefusal lists substrings of the refusal's message; empty means the set succeeds.
+		// wantRefusal lists substrings of the refusal's message;
+		// empty means the set succeeds.
 		wantRefusal []string
 		wantNames   []string
 		wantWritten bool
@@ -292,7 +296,8 @@ func TestName_Set(t *testing.T) {
 		wantDropped        int
 		wantInvalidDropped bool
 		wantNamesLost      bool
-		// wantID is the id the written file holds; empty asserts none.
+		// wantID is the id the written file holds;
+		// empty asserts none.
 		wantID string
 		// wantForgotten is the forgotten names the written file holds.
 		wantForgotten []string

@@ -18,7 +18,7 @@ import (
 	"github.com/Knatte18/loomyard/internal/testkit/tiergate"
 )
 
-// cgoImportFailures walks the Go files under opts and returns one failure line per file that imports "C".
+// cgoImportFailures returns one failure line per Go file under opts that imports "C".
 // It also returns the number of files scanned.
 func cgoImportFailures(t *testing.T, opts scankit.Options) (failures []string, scanned int) {
 	t.Helper()
@@ -37,8 +37,6 @@ func cgoImportFailures(t *testing.T, opts scankit.Options) (failures []string, s
 	return failures, scanned
 }
 
-// TestNoCgo_NoFileOfTheModuleImportsC fails for every Go file of the module that imports "C".
-//
 //lym:guard
 //lym:only darn-guards finalize
 func TestNoCgo_NoFileOfTheModuleImportsC(t *testing.T) {

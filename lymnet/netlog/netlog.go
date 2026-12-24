@@ -1,7 +1,7 @@
 // Package netlog is the one way the network module writes log lines.
 // It writes nothing itself: a program hands in a Sink, and until it does the lines go nowhere.
 //
-// Lines about a process start and end are not carried here; they go to the functions handed to package spawn.
+// Lines about a process start and end are not carried here.
 package netlog
 
 import (

@@ -1,4 +1,4 @@
-// fileretro_integration_test.go drives `lym retro` through clihelp.ExecuteIn over a hubforge hub.
+// fileretro_integration_test.go tests `lym retro` on a hub.
 // It covers the prime-only and missing-scripts refusals, the parsed window, and the filing and release of the task.
 // It also covers the duplicate-slug refusal, and the last retro read from both the board and the report directories.
 
@@ -37,6 +37,7 @@ import (
 	"github.com/Knatte18/loomyard/internal/testkit/tiergate"
 )
 
+// writeFile writes content to the file at path, creating its missing parent directories.
 func writeFile(t *testing.T, path, content string) {
 	t.Helper()
 	if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
@@ -47,6 +48,7 @@ func writeFile(t *testing.T, path, content string) {
 	}
 }
 
+// marshalStatus returns status as JSON.
 func marshalStatus(t *testing.T, status shedengine.Status) string {
 	t.Helper()
 	data, err := json.Marshal(status)
@@ -225,8 +227,6 @@ func TestRetro_FilesAndReleasesTheTaskOfALandedRun(t *testing.T) {
 	requireRefused(prime, []string{"no run landed after 2999-01-01T00:00:00Z"})
 }
 
-// TestRetro_FilesNothingFromTheIntakeAgentsStrand pins that the intake agent's strand files no task through retro.
-// No intake record stands in the hub, so the board refuses the strand's write.
 func TestRetro_FilesNothingFromTheIntakeAgentsStrand(t *testing.T) {
 	tiergate.Require(t, 1)
 	// t.Setenv names the strand for the whole process, so this test is not parallel.
@@ -252,6 +252,7 @@ func TestRetro_FilesNothingFromTheIntakeAgentsStrand(t *testing.T) {
 	if code != 1 {
 		t.Errorf("retro from the intake strand: exit %d, output %s; want a refusal with exit 1", code, out.String())
 	}
+	// No intake record stands in the hub, so the board refuses the strand's write.
 	envelope.RequireErr(t, out.String(), "no longer names the intake strand")
 	tasks, err := boardengine.ReadTasks(h.BoardDir())
 	if err != nil {

@@ -22,12 +22,12 @@ type LiveTable struct {
 }
 
 // Probe reports which of table's seats have a live run, without waiting on any.
-// The chair is probed with the table's gate and each advisor with its seat's gate.
+// The chair's handle runs under the table's gate and each advisor's under its seat's gate.
 // An advisor whose record is terminal while its strand is still up is removed by the probe and answers not found.
 // Such an advisor is a done one kept by its pane, or a timed-out one.
 // When the chair is live Probe returns its handle with every advisor it found.
 // When it is not, Probe stops every live advisor and returns an empty LiveTable,
-// so a caller archives and starts fresh only once no seat is live;
+// which leaves no seat live before the table is archived and started fresh;
 // a stop that fails is an error wrapping ErrSeatNotStopped.
 // Probe archives nothing and starts nothing.
 func (e *Engine) Probe(table Table) (LiveTable, error) {
@@ -66,9 +66,9 @@ func (e *Engine) Probe(table Table) (LiveTable, error) {
 	return LiveTable{}, stopErr
 }
 
-// probeSeat probes the shuttle for a live run of seat, under the gate the seat starts with.
+// probeSeat returns the live run of seat, probed under the gate the seat starts with, and reports whether there is one.
 // holdDeferral is the chair's held-turn deferral, which an attached chair needs in its spec as a fresh one has it;
-// an advisor is probed with none.
+// it is nil for an advisor.
 func (e *Engine) probeSeat(table Table, seat Seat, holdDeferral func() bool) (Handle, bool, error) {
 	spec := seatSpec(table, seat, "", seat.stencilEngine(e.geom.DefaultEngine))
 	spec.HoldDeferral = holdDeferral
@@ -94,15 +94,12 @@ func (e *Engine) probeSeat(table Table, seat Seat, holdDeferral func() bool) (Ha
 // and the chair is told once that it was stopped, that any fix asked of it is lost and that it does not answer;
 // a writer whose outputs are not all there, or whose Accept hook fails, ends the step at once,
 // and its Accept error is kept on its result.
-// The chair's hold deferral reads the work the probe wired into it.
-// Resume binds that work to its sender and adds every found advisor to it,
-// so an attached chair defers as a fresh one does;
-// a LiveTable the probe did not build carries no work, and the attached chair then has nothing new to read.
+// With a LiveTable from Probe, an attached chair defers its held turn as a fresh one does;
+// with any other LiveTable, the attached chair has nothing new to read.
 // A found required advisor is watched with the same Accept rule as in a fresh run,
 // and a required advisor the probe did not find ends the step at once:
-// the chair is stopped, no line is queued, and the advisor's result carries EndedStep with no terminal result.
+// the chair is stopped and told nothing of it, and the advisor's result carries EndedStep with no terminal result.
 // A notice sent before the interruption may land again, which costs the chair nothing.
-// A LiveTable without a live chair is an error, and nothing is stopped or started.
 func (e *Engine) Resume(table Table, live LiveTable) (Result, error) {
 	if live.Chair == nil {
 		return Result{}, fmt.Errorf("seatengine: resume needs a live chair; way forward: run the row again so it starts the table fresh")

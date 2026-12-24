@@ -1,6 +1,6 @@
 // discovery_test.go covers the addresses discovery listens on and the peers it answers, over seams and loopback sockets.
 // It covers the end of discovery for a restart once another lym is installed, too.
-// It also holds the helpers the meeting test shares.
+// It also holds shared test helpers.
 
 package peerservice_test
 
@@ -110,6 +110,7 @@ type fakeAfter struct {
 	requests chan wait
 }
 
+// newFakeAfter returns a fakeAfter with no request recorded.
 func newFakeAfter() *fakeAfter {
 	return &fakeAfter{requests: make(chan wait, 16)}
 }
@@ -150,6 +151,7 @@ type statusScript struct {
 	results []statusResult
 }
 
+// read returns the status and error of the next scripted result.
 func (s *statusScript) read(context.Context) (tailnet.Status, error) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
@@ -166,6 +168,7 @@ type listenLog struct {
 	hosts []string
 }
 
+// listen records the host of address and returns a TCP listener on address.
 func (l *listenLog) listen(ctx context.Context, address string) (net.Listener, error) {
 	host, _, err := net.SplitHostPort(address)
 	if err != nil {
@@ -202,7 +205,7 @@ func run(t *testing.T, d *peerservice.Discovery) (stop func()) {
 	return stop
 }
 
-// connect dials remote from the local address, as the peer service's dialling side does.
+// connect dials remote from the local address.
 func connect(t *testing.T, local, remote string) net.Conn {
 	t.Helper()
 	dialer := net.Dialer{LocalAddr: &net.TCPAddr{IP: net.ParseIP(local)}, Timeout: waitBound}

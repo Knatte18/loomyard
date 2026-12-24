@@ -185,7 +185,6 @@ func TestShell_ChangeDir(t *testing.T) {
 	}
 }
 
-// TestShell_ExportEnv pins that each dialect's export stands alone: a bare assignment with no trailing command fragment.
 func TestShell_ExportEnv(t *testing.T) {
 	tiergate.Require(t, 0)
 	t.Parallel()
@@ -212,7 +211,6 @@ func TestShell_ExportEnv(t *testing.T) {
 	}
 }
 
-// TestShell_UnsetEnv pins each dialect's unset statement and that it stays ahead of a command it is chained with.
 func TestShell_UnsetEnv(t *testing.T) {
 	tiergate.Require(t, 0)
 	t.Parallel()
@@ -238,7 +236,6 @@ func TestShell_UnsetEnv(t *testing.T) {
 	}
 }
 
-// TestShell_PrependPathEntry pins that each dialect references the live PATH and carries the unset-PATH guard.
 func TestShell_PrependPathEntry(t *testing.T) {
 	tiergate.Require(t, 0)
 	t.Parallel()
@@ -265,7 +262,6 @@ func TestShell_PrependPathEntry(t *testing.T) {
 	}
 }
 
-// TestShell_Chain pins that both dialects join the non-empty parts with "; " on one line, so they agree on every input.
 func TestShell_Chain(t *testing.T) {
 	tiergate.Require(t, 0)
 	t.Parallel()
@@ -342,7 +338,6 @@ func TestShell_EnvRef(t *testing.T) {
 	}
 }
 
-// TestShell_ScriptExtAndDiscardLineKey pins each dialect's sourced-script extension and its discard-line key, which pwsh leaves empty.
 func TestShell_ScriptExtAndDiscardLineKey(t *testing.T) {
 	tiergate.Require(t, 0)
 	t.Parallel()
@@ -371,9 +366,8 @@ func TestShell_ScriptExtAndDiscardLineKey(t *testing.T) {
 func TestForGOOS(t *testing.T) {
 	tiergate.Require(t, 0)
 	t.Parallel()
-	// ForGOOS must always return a usable Shell — assert it behaves like one of the
-	// two known impls rather than asserting a specific runtime.GOOS branch, since this
-	// test runs on whatever host CI happens to be.
+	// This test runs on whatever host CI happens to be,
+	// so it accepts either known implementation rather than asserting a specific runtime.GOOS branch.
 	sh := ForGOOS()
 	got := sh.Quote("it's")
 	if got != Pwsh().Quote("it's") && got != Posix().Quote("it's") {
@@ -381,7 +375,6 @@ func TestForGOOS(t *testing.T) {
 	}
 }
 
-// TestShell_OrElse pins that both dialects join with "||" and that the result chains as one statement.
 func TestShell_OrElse(t *testing.T) {
 	tiergate.Require(t, 0)
 	t.Parallel()
@@ -398,7 +391,6 @@ func TestShell_OrElse(t *testing.T) {
 	}
 }
 
-// TestShell_Exit pins that both dialects end the shell with `exit`.
 func TestShell_Exit(t *testing.T) {
 	tiergate.Require(t, 0)
 	t.Parallel()
@@ -415,7 +407,6 @@ func TestShell_Exit(t *testing.T) {
 	}
 }
 
-// TestShell_DiscardOutputAndCommandFlag pins each dialect's output discard and command-line flag.
 func TestShell_DiscardOutputAndCommandFlag(t *testing.T) {
 	tiergate.Require(t, 0)
 	t.Parallel()

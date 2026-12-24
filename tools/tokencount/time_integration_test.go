@@ -1,9 +1,6 @@
-// time_integration_test.go checks that run reads each finished run's archived shed status from git archive tags.
-// It checks that with no slugs named it counts only finished runs and says in the header which it counted and skipped.
-// It checks that the Recipes section counts the lines of a landed commit, root commits included, in a git repository.
-// It checks that -since counts every finished run active since a date.
-// It also checks that -no-cutoff counts every located session and keeps the span from the seed's start,
-// and that the header names an engine that has no transcript reader.
+// time_integration_test.go checks run's shed status read from git archive tags, its finished-only default and -since,
+// -no-cutoff counting every located session over a span from the seed's start, the header's counted and skipped runs,
+// its engine with no transcript reader, and Recipes' landed-commit lines in a git repository, root commits included.
 
 package main
 
@@ -256,7 +253,6 @@ func TestRunReadsArchivedShedStatus(t *testing.T) {
 	if !strings.Contains(defaulted.String(), wantHeader) {
 		t.Errorf("default report header lacks %q:\n%s", wantHeader, defaulted.String())
 	}
-	// The full run landed one commit of three changed lines.
 	if !tapestryRow.MatchString(defaulted.String()) {
 		t.Errorf("default report's Recipes section lacks the full run's landed commit of 3 lines:\n%s", defaulted.String())
 	}

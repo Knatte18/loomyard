@@ -30,8 +30,8 @@ type Tool struct {
 	Timeout time.Duration
 }
 
-// Run runs the program to its end and returns its exit code.
-// The error is non-nil when the program did not run to an end.
+// Run runs the program and returns its exit code.
+// A non-zero exit code alone leaves the error nil.
 // The output of a program that exits non-zero goes to the log alone, since it can carry a file's text.
 func (t Tool) Run(ctx context.Context) (int, error) {
 	quoted := make([]string, 0, len(t.Words))

@@ -25,21 +25,18 @@ const maxConflictAttempts = 2
 // Resolve merges source into the current pair.
 // If the merge produces conflicts, it drives at most two conflict-resolution sessions to clear them.
 // A resolver that refuses conflicts aborts the merge instead.
-// A non-empty tip is the commit merged in place of source's own tip; an empty tip merges source by name.
+// A non-empty tip is the commit merged in place of source's own tip;
+// an empty tip merges source by name.
 //
-// The mechanical marker re-scan (markers.go), not the session's own verdict, decides that a conflict is resolved.
-// The conclude step is irreversible at the Fabric layer.
-// The abort call is the only checkpoint covering the attempt window: once MergeContinue lands, there is no undo.
-// Resolve therefore never trusts a session's claim of success;
-// it re-verifies by content before staging and concluding.
+// A conflict counts as resolved only when no line of a conflicted file starts with a conflict marker,
+// whatever the session reports, since a concluded merge cannot be undone.
 func (r *Resolver) Resolve(ctx context.Context, source, tip string) (Result, error) {
 	if err := entryErr(ctx); err != nil {
 		return Result{}, err
 	}
 
-	// Crash recovery: a half-resolved worktree left by a killed session is not a state to resume into.
-	// The caller re-invokes Resolve verbatim after a crash.
-	// Any in-progress merge is therefore aborted unconditionally before a clean attempt starts.
+	// Crash recovery: the same Resolve call is made again verbatim after a crash,
+	// and a half-resolved worktree left by a killed session is not a state to resume into.
 	inProgress, err := r.deps.Fabric.MergeInProgress()
 	if err != nil {
 		return Result{}, fmt.Errorf("mergeresolve: check merge in progress: %w", err)
@@ -51,7 +48,7 @@ func (r *Resolver) Resolve(ctx context.Context, source, tip string) (Result, err
 	}
 
 	// A report is one call's ephemeral diagnostics.
-	// A report an earlier call left would trip the spec validator's existing-output refusal on this call's first attempt.
+	// One left by an earlier call would get this call's first attempt refused, since its output file would already exist.
 	if err := r.clearStaleReports(); err != nil {
 		return Result{}, err
 	}
@@ -80,9 +77,9 @@ func (r *Resolver) Resolve(ctx context.Context, source, tip string) (Result, err
 	return r.resolveConflicts(ctx, mergeRes.Conflicts)
 }
 
-// mergeInErrorResult classifies a MergeIn error into a stuck verdict with its own reason text.
-// It never calls MergeAbort: a foreign merge state is real state a human left behind and is never touched.
-// The guard errors behind every other case refuse before mutating anything, so there is nothing to unwind.
+// mergeInErrorResult returns a stuck verdict for a merge-in error, with its own reason text for a foreign merge state.
+// The merge must not be aborted here: a foreign merge state is real state a human left behind and is never touched,
+// and every other case is a refusal made before anything was mutated, so there is nothing to unwind.
 func (r *Resolver) mergeInErrorResult(ctx context.Context, mergeErr error) (Result, error) {
 	var foreign *fabricengine.ErrForeignMergeState
 	switch {
@@ -93,8 +90,9 @@ func (r *Resolver) mergeInErrorResult(ctx context.Context, mergeErr error) (Resu
 	}
 }
 
-// resolveConflicts runs at most maxConflictAttempts conflict-resolution sessions over conflicts.
-// Each session is verified by a mechanical marker re-scan, not trusted at its own word.
+// resolveConflicts runs at most a fixed number of conflict-resolution sessions over conflicts
+// and returns the merge's verdict.
+// A session's own claim of success is not trusted: the content of the conflicted files is verified.
 func (r *Resolver) resolveConflicts(ctx context.Context, conflicts []string) (Result, error) {
 	for attempt := 1; attempt <= maxConflictAttempts; attempt++ {
 		spec, err := buildConflictSpec(r.deps, conflicts, attempt)
@@ -111,9 +109,8 @@ func (r *Resolver) resolveConflicts(ctx context.Context, conflicts []string) (Re
 		}
 
 		if runResult.Outcome != shuttleengine.OutcomeDone {
-			// Any outcome other than done ends the attempt: died, timeout, or one this package does not recognize.
-			// The merge is aborted and reported stuck; the conclude call is never reached.
-			// The warning below is logged first, so the diagnostic survives even when MergeAbort itself fails.
+			// An outcome this package does not recognize is treated like died or timeout: none may conclude the merge.
+			// The warning is logged before the abort, so the diagnostic survives even when MergeAbort itself fails.
 			logger.Warn("mergeresolve: non-done conflict session outcome", "outcome", runResult.Outcome, "attempt", attempt, "sessionID", runResult.SessionID, "runDir", runResult.RunDir)
 			return r.abortAndStuck(ctx, fmt.Sprintf("conflict session outcome %q (attempt %d)", runResult.Outcome, attempt))
 		}
@@ -134,8 +131,7 @@ func (r *Resolver) resolveConflicts(ctx context.Context, conflicts []string) (Re
 				return r.abortAndStuck(ctx, fmt.Sprintf("conflict session left untracked file(s) (attempt %d): %s", attempt, strings.Join(untracked, ", ")))
 			}
 
-			// Clean scan: stage the conflicted paths, then every other tracked edit, then conclude, in that order.
-			// The order is the reason the staging verbs are separate.
+			// The order of the calls below matters: it is the reason the staging verbs are separate.
 			if _, err := r.deps.Fabric.MergeStageResolved(conflicts); err != nil {
 				return Result{}, fmt.Errorf("mergeresolve: stage resolved conflict paths (attempt %d): %w", attempt, err)
 			}
@@ -151,8 +147,8 @@ func (r *Resolver) resolveConflicts(ctx context.Context, conflicts []string) (Re
 		if attempt == maxConflictAttempts {
 			return r.abortAndStuck(ctx, fmt.Sprintf("conflict markers still present after %d attempt(s) in: %s", attempt, strings.Join(unresolved, ", ")))
 		}
-		// Attempts remain, so the retry takes a fresh attempt number and its report path differs from this attempt's.
-		// The spec validator's already-exists rejection therefore cannot fire on the retry.
+		// The retry takes a fresh attempt number, so its report path differs from this attempt's
+		// and the retry is not refused for an output file that already exists.
 	}
 
 	// Unreachable: the final attempt always returns from inside the loop.
@@ -182,8 +178,8 @@ func (r *Resolver) clearStaleReports() error {
 }
 
 // stuck returns the context-cancellation error if ctx was cancelled, and otherwise a stuck Result carrying reason.
-// A stuck verdict returned under a cancelled context would look like a genuine verdict to the caller,
-// so every stuck exit goes through here.
+// A stuck verdict returned under a cancelled context would look like a genuine verdict,
+// so no stuck verdict may be returned without this check.
 func (r *Resolver) stuck(ctx context.Context, reason string) (Result, error) {
 	if err := cancelErr(ctx); err != nil {
 		return Result{}, err

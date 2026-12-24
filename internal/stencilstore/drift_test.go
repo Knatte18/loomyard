@@ -16,7 +16,6 @@ func stampedBody(body string) []byte {
 	return ApplyStamp([]byte(body), BodyHash([]byte(body)))
 }
 
-// TestClassifyPortBackDrift pins each class's message and remedy.
 func TestClassifyPortBackDrift(t *testing.T) {
 	tiergate.Require(t, 0)
 	t.Parallel()
@@ -136,13 +135,9 @@ func TestClassifyPortBackDrift(t *testing.T) {
 	}
 }
 
-// TestWarnPortBackDrift_EmitsOneLineListingTheDriftedStencils drives the warning end to end:
-// the differing stencils are listed with their classes on one line, with their remedies once,
-// and an equal one is not listed.
-// The line is a Warn unless every differing stencil is in the behind class, when it is an Info.
-// It captures the logger's output, which is process-global state, so it stays serial.
 func TestWarnPortBackDrift_EmitsOneLineListingTheDriftedStencils(t *testing.T) {
 	tiergate.Require(t, 0)
+	// Not parallel: the test captures the logger's output, which is process-global state.
 	baseDir := t.TempDir()
 	sourceDir := t.TempDir()
 	registry := newFakeRegistry(map[string][]byte{

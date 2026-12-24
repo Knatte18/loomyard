@@ -1,19 +1,7 @@
 // Package farmlang holds what a gate farm knows of a language, as plain data:
 // the facts of one farm language and the names of the kinds of code those facts select.
-// The caller of the farm hands the facts in, so the package reads no file.
-//
-// # Dependency file roots
-//
-// A run's data carries the files of the dependencies the farm lacks.
-// Their paths lie below their language's dependency file root.
-// The DependencyLayout of the language's dependency kind, which both ends read, holds that root's layout.
-// For Go the root is a module cache's download directory, where ModuleCacheFile names a module version's file.
-// For .NET it is a NuGet global packages folder, where NuGetPackageDir names a package's directory.
-// For Python it is a wheel root, where WheelFile names a wheel in its flat wheel directory.
-// There WheelHeldFile names the marker that lists the wheels of a package version that fit one CPython.
-// A Python dependency's Version is the package's version and that CPython's tag, as WheelVersion forms it.
-// For npm it is an npm cache, where NPMContentFile names a tarball's file in the content directory by its SHA-512.
-// An npm dependency's Version is the package's version and that digest, as NPMTarballVersion forms it.
+// It also declares where each dependency kind's cache keeps a dependency's files.
+// The facts are handed in, so the package reads no file.
 package farmlang
 
 import (
@@ -58,12 +46,12 @@ const (
 	DependenciesCargoLock DependencyKind = "cargo-lock"
 )
 
-// ToolchainKinds returns every toolchain kind: the kinds a registry of toolchain code must cover.
+// ToolchainKinds returns every toolchain kind.
 func ToolchainKinds() []ToolchainKind {
 	return []ToolchainKind{ToolchainGoEnv, ToolchainDotnetSDK, ToolchainUVPython, ToolchainNodeDist, ToolchainRustup}
 }
 
-// DependencyKinds returns every dependency kind: the kinds a registry of dependency code must cover.
+// DependencyKinds returns every dependency kind.
 func DependencyKinds() []DependencyKind {
 	return []DependencyKind{
 		DependenciesNone, DependenciesGoSum, DependenciesNuGetLock,
@@ -77,7 +65,8 @@ type Facts struct {
 	Name string
 	// Toolchain is the code that reads the caller's toolchain and sets it up for a farm run.
 	Toolchain ToolchainKind
-	// Programs are the toolchain's programs a run finds on PATH; the first is the one that reports its version.
+	// Programs are the toolchain's programs a run finds on PATH;
+	// the first is the one that reports its version.
 	Programs []string
 	// VersionPattern is the form of a toolchain version a farm keeps a distribution of.
 	VersionPattern *regexp.Regexp
@@ -105,7 +94,8 @@ const (
 )
 
 // Settings returns the run settings for one run, with their placeholders filled in.
-// home and temp are the run's own directories, and root is the farm's RAM root.
+// home and temp are the run's own directories,
+// and root is the farm's RAM root.
 // toolchain is the toolchain program the run uses.
 func (f Facts) Settings(home, temp, root, toolchain string) []string {
 	filler := strings.NewReplacer(homePlaceholder, home, tempPlaceholder, temp, rootPlaceholder, root, toolchainPlaceholder, toolchain)

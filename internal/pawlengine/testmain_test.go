@@ -1,4 +1,4 @@
-// testmain_test.go runs the package's tests under testmain.Main,
+// testmain_test.go runs the package's tests,
 // so their temp files live in the process run directory and go with it.
 
 package pawlengine_test
@@ -10,7 +10,7 @@ import (
 	"github.com/Knatte18/loomyard/internal/testkit/testmain"
 )
 
-// TestMain runs the tests under testmain.Main.
+// TestMain runs the package's tests with their temp files in the process run directory.
 func TestMain(m *testing.M) {
 	os.Exit(testmain.Main(m))
 }

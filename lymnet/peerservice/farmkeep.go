@@ -14,7 +14,7 @@ import (
 )
 
 // farmWaitFirst is the wait after a farm connection that lasted, and after a first failed try to open one.
-// It doubles to farmwire.RedialBackoffCeiling while no connection lasts.
+// It doubles to the redial ceiling while no connection lasts.
 const farmWaitFirst = time.Second
 
 // farmSettled is how long a farm connection lasts before its end counts as a loss and not as a failed try.
@@ -60,7 +60,7 @@ func (d *Discovery) wakeFarms() {
 	}
 }
 
-// farmWakes returns the channel wakeFarms sends on, made at first use.
+// farmWakes returns the channel on which the keeper is woken.
 func (d *Discovery) farmWakes() chan struct{} {
 	d.farmMu.Lock()
 	defer d.farmMu.Unlock()
@@ -92,7 +92,7 @@ func (d *Discovery) settleFarm(key farmKey, lasted time.Duration) {
 }
 
 // keepFarms opens the farm connections this machine's hubs lack and the links relays offer it, until the loop ends.
-// It looks at each wake and once the wait of a failed try has passed.
+// A failed try is made again once its wait has passed.
 func (l *loop) keepFarms() {
 	defer l.work.Done()
 	wakes := l.discovery.farmWakes()
@@ -199,7 +199,6 @@ func (l *loop) tryFarm(open *heldLink, peer peerengine.Peer, hub Hub, key farmKe
 
 // openFarm opens the farm connection of hub to peer, which the link open reaches.
 // It reports true when it asked the peer to open it instead, since the peer alone holds a login between the two.
-// A hub whose listener does not run gets none.
 func (d *Discovery) openFarm(ctx context.Context, open *heldLink, peer peerengine.Peer, hub Hub, key farmKey) (asked bool, err error) {
 	bounded, cancel := context.WithTimeout(ctx, exchangeBound)
 	defer cancel()
@@ -240,7 +239,7 @@ func (d *Discovery) farmingLinks() []*heldLink {
 	return links
 }
 
-// farmHubs returns this machine's hubs as last read, and reads them when a recheck or a kick came since.
+// farmHubs returns this machine's hubs as last read, reading them first when none are read yet or a reread is asked for.
 func (d *Discovery) farmHubs() []Hub {
 	d.farmMu.Lock()
 	held, read := d.hubsHeld, d.farmHubsRead

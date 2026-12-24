@@ -1,7 +1,6 @@
 // prompt.go implements the arbiter session's launch prompt, shuttle spec and verdict gate.
-// The prompt and spec are composers.
-// The arbiter stencil is filled over one stop's paths and the recipe's description,
-// and the spec is what the arbiter launches from.
+// The prompt carries one stop's paths and the recipe's description,
+// and the arbiter launches from the spec.
 
 package shedarbiter
 
@@ -71,15 +70,14 @@ type PromptInput struct {
 }
 
 // Prompt composes the arbiter session's launch prompt for the engine named engine.
-// It reads the arbiter stencil in stencilsDir for engine, with its fragments and engine blocks in place.
-// It fills that stencil with in.
-// It renders the hand-back parent directive naming in.ParentName, since the verdict file is the arbiter's only channel.
-// It also renders the edit directive of engine.
+// The prompt is the arbiter stencil in stencilsDir for engine,
+// with its fragments and engine blocks in place, filled with in.
+// It carries the hand-back parent directive naming in.ParentName, since the verdict file is the arbiter's only channel.
+// It also carries the edit directive of engine.
 // Its edit rules are the one-shot fix fragment when in.MayEdit is set, and the no-fix fragment otherwise.
 // Some inputs are filled as the literal "none" when empty.
 // They are the recipe description, report, brief, case brief and tackler's hand-back.
 // They are also the decision record, support log, amendment target, budget facts and extra round.
-// It returns the read or fill error wrapped with the stencil's name.
 func Prompt(stencilsDir, engine string, in PromptInput) (string, error) {
 	directive, err := parentdirective.HandBack(stencilsDir, in.ParentName)
 	if err != nil {
@@ -123,11 +121,9 @@ func Prompt(stencilsDir, engine string, in PromptInput) (string, error) {
 	return string(filled), nil
 }
 
-// editScope returns the arbiter's edit rules.
+// editScope returns the arbiter's edit rules for engine.
 // When in.MayEdit is set, they are the fix fragment filled with in's worktree and run.
 // Otherwise they are the no-fix fragment.
-// Either is read for engine.
-// It returns the read or fill error wrapped with the fragment's name.
 func editScope(stencilsDir, engine string, in PromptInput) (string, error) {
 	name := noFixStencilName
 	if in.MayEdit {
@@ -153,23 +149,16 @@ func pathOrNone(path string) string {
 }
 
 // Spec composes the shuttleengine.Spec the arbiter session launches from.
-// It takes a composed prompt, the verdict path, the engine the prompt was rendered for and the resolved arbiter settings.
-//
-// Prompt is the argument verbatim, so the prompt is the arbiter's whole procedure.
-// PromptEngine is engine, which must be the engine settings' model choice resolves to.
-// ConfigRole is the arbiter role, whose skills come from agents.yaml (role `arbiter`).
-// OutputFiles holds verdictPath alone, so the completion check reads the verdict file,
-// and a resumed run drops a finished strand.
-// ModelChoice is the settings' choice whole, carrying the resolved engine, provider model id, effort and version.
-// Timeout is the settings' timeout, which bounds the arbiter's run.
-// Role is loomengine.ArbiterRole, which reed forms into `<shortname>:<slug>:arbiter`;
-// NameOverride is left empty, so a second attempt numbers its role.
-// Segment is the coordinator, the driver's, because the arbiter acts for the driver.
-// Interactive is false, the autonomous posture, which adds the operator-prompt deny an unattended session needs.
-// ForkSubagents is false and Parent is empty: the arbiter spawns nothing and has no session to message.
-// Display is left at its zero value.
-// APIErrorRetries is sheddriver.SettlerAPIErrorRetries, so a turn the provider's API ended is re-sent;
-// past the re-sends, the run ends and the stop is handed on.
+// prompt is the arbiter's whole procedure.
+// engine is the one prompt was rendered for, and must be the engine the model choice in settings resolves to.
+// The session takes that model choice, and the timeout in settings bounds the arbiter's run.
+// Its skills are those agents.yaml gives the role `arbiter`.
+// Its one output file is the verdict file at verdictPath.
+// Its role has no name override, so a second attempt numbers its role.
+// It stands in the coordinator segment, the driver's, because the arbiter acts for the driver.
+// It is autonomous, with operator prompts denied, as an unattended session needs.
+// The arbiter spawns nothing and has no session to message.
+// A turn the provider's API ended is re-sent; past the re-sends, the run ends and the stop is handed on.
 func Spec(prompt, verdictPath, engine string, settings sheddriver.ArbiterSettings) shuttleengine.Spec {
 	return shuttleengine.Spec{
 		Prompt:          prompt,
@@ -188,11 +177,11 @@ func Spec(prompt, verdictPath, engine string, settings sheddriver.ArbiterSetting
 }
 
 // VerdictGate returns the gate the arbiter's run carries.
-// It re-prompts the arbiter while the verdict file at verdictPath does not read as a valid verdict.
+// It re-prompts the arbiter while the verdict file at verdictPath does not read as a valid verdict,
+// naming what is wrong and the path to rewrite.
 // An absent file passes, so a run that ends without a verdict still reads as missing.
-// A file that fails the reader is a failed result whose findings carry the reader's error and the path to rewrite.
-// The entry lets the run through once its budget is spent;
-// the call's own read after the run still hands on with cause unparseable.
+// Once the re-prompts are spent, it lets the run through;
+// a verdict that still does not read is handed on with cause unparseable.
 func VerdictGate(verdictPath string) shuttleengine.GateSpec {
 	gate := func() (shuttleengine.GateResult, error) {
 		if _, _, err := loomengine.ReadArbiterVerdict(verdictPath); err != nil {

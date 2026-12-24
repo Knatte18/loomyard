@@ -13,7 +13,7 @@ import (
 	"github.com/Knatte18/loomyard/internal/testkit/tiergate"
 )
 
-// writeSummaryFile writes raw content to path, creating its parent directory first and failing the test on any error.
+// writeSummaryFile writes raw content to path, creating its parent directory.
 func writeSummaryFile(t *testing.T, path, content string) {
 	t.Helper()
 	if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
@@ -24,9 +24,6 @@ func writeSummaryFile(t *testing.T, path, content string) {
 	}
 }
 
-// TestParse asserts a well-formed summary.md, read from its file or given as bytes, parses into its Title and Body.
-// The heading line is excluded from Body, and Body's leading newline is preserved.
-// Every malformed or missing file is rejected loud, wrapping its own sentinel where the failure has one.
 func TestParse(t *testing.T) {
 	tiergate.Require(t, 0)
 	t.Parallel()
@@ -107,7 +104,6 @@ func TestParse(t *testing.T) {
 	}
 }
 
-// TestPath asserts Path joins the told directory with FileName.
 func TestPath(t *testing.T) {
 	tiergate.Require(t, 0)
 	t.Parallel()
@@ -118,8 +114,6 @@ func TestPath(t *testing.T) {
 	}
 }
 
-// TestCommitMessage covers the cases of the commit message body trim.
-//
 //testtiming:keep pins the CommitMessage trim cases that LandingMessage's test does not
 func TestCommitMessage(t *testing.T) {
 	tiergate.Require(t, 0)

@@ -1,8 +1,6 @@
 // Package seatengine runs one step as a table of seats: a chair and its advisors, each a shuttle run in its own strand.
 // The chair's turn end, outputs and gate decide the step as a single agent's would;
 // the advisors' outputs are the chair's inputs, and the advisors talk to the chair through creel mail.
-// The seat-running logic lives here, below internal/shedadapters.
-// Its MultiLLM producer maps the chair's result onto the Shed contract.
 //
 // # The seat model
 //
@@ -10,9 +8,8 @@
 // Every later seat carries a name valid under ValidateSeatName, and its strand role is SeatRole(prefix, name),
 // so a spec never spells a role as a literal.
 // A table's later seats are all advisors, all writers or all assistants.
-// Table.Validate refuses a violated table rule as an error naming the seat;
-// Table.CheckMarkers refuses a stencil marker no value fills.
-// Validate leaves that out because a resumed seat keeps the prompt it started with.
+// Table.Validate checks the table rules, and Table.CheckMarkers checks that a value fills every stencil marker.
+// Validate leaves the markers out because a resumed seat keeps the prompt it started with.
 // ForkSubagents authorizes a seat's session to spawn fork subagents; the engine audits no fork, so the caller owns it.
 // A Required advisor has an Accept hook that judges its terminal result, and a step depends on that result.
 // A table's ParentForm picks the lead's parent directive:
@@ -20,14 +17,12 @@
 //
 // # Told geometry
 //
-// The package is told the absolute paths it works on through Geometry and derives none of its own,
-// so it imports neither internal/lymcwd nor a geometry constructor.
+// The package is told the absolute paths it works on through Geometry and derives none of its own.
 // It runs in a directory that is not a git repository (PATTERN-cwd-resolution).
 //
 // # The shuttle seam
 //
 // Shuttle is the seam the engine starts and probes its seats through.
-// It is handle-shaped because the engine holds several live runs at once and sends into the chair's while it waits.
 //
 // # Running a table fresh
 //
@@ -37,7 +32,6 @@
 // A table's Amendment is appended verbatim to the lead's prompt on this fresh path only.
 // The chair's held-turn notice to the parent is deferred while advisor work is outstanding,
 // so its planned wait on its advisors does not reach the parent as a stall notice.
-// The settle interval and the maximum deferral are shuttle's.
 // A chair that fails to start starts no advisor and returns the error.
 // An advisor that fails to start is recorded on its SeatResult and the step goes on without it.
 // A required advisor that fails to start ends the step.
@@ -46,11 +40,11 @@
 // A table's DeadlineNotice warns the chair's session and the run's parent before the chair's deadline;
 // no advisor gets one.
 //
-// # The notice sender
+// # Notices to the chair
 //
-// The sender queues one line for the chair when an advisor dies, times out or whose wait errors.
-// An advisor that reaches done queues nothing, since it stays reachable and the chair reads its file.
-// A required advisor queues no ending, since its end stops the chair.
+// The chair gets one line when an advisor dies, times out or its wait errors.
+// It gets none for an advisor that reaches done, since that advisor stays reachable and the chair reads its file.
+// It gets none for a required advisor's ending, since that end stops the chair.
 // A line that never lands is logged rather than failing the step.
 //
 // # The stop rule
@@ -60,7 +54,7 @@
 // Only a required advisor or a writer can end the step before the chair, through its own end or its own Accept.
 // The engine then sets EndedStep on its SeatResult.
 // Accept is called once, with the terminal result, for a run that ended done with its gate passed.
-// The result carries the chair's outcome, gate and NotStarted as shuttle reported them:
+// The result carries the chair's outcome, gate and NotStarted as the chair's run reported them:
 // the engine judges nothing about finishing itself (PATTERN-shuttle-provider-seam).
 //
 // # Writers

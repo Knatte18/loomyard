@@ -13,7 +13,7 @@ import (
 	"github.com/Knatte18/loomyard/internal/testkit/tiergate"
 )
 
-// readUsageDir returns the files of dir as the name-to-bytes map ParseRunUsage takes.
+// readUsageDir returns the files of dir as a map from file name to bytes.
 func readUsageDir(t *testing.T, dir string) map[string][]byte {
 	t.Helper()
 	entries, err := os.ReadDir(dir)
@@ -31,7 +31,6 @@ func readUsageDir(t *testing.T, dir string) map[string][]byte {
 	return files
 }
 
-// TestUsageRecords pins the usage directory: every record round-trips through its writer and ParseRunUsage, a later write of a session id replaces the file and keeps an unknown key, a session id that is no single path segment is refused, and a file that does not decode is named.
 func TestUsageRecords(t *testing.T) {
 	tiergate.Require(t, 0)
 	t.Parallel()

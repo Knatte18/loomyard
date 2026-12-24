@@ -85,7 +85,6 @@ func TestStatusWithKeptPathspec(t *testing.T) {
 	}
 }
 
-// TestStagesImplementerDirectory pins that a directory with no file still stages while git tracks a path under it.
 func TestStagesImplementerDirectory(t *testing.T) {
 	tiergate.Require(t, 0)
 	t.Parallel()
@@ -121,7 +120,6 @@ func TestStagesImplementerDirectory(t *testing.T) {
 	}
 }
 
-// TestStagesAmendmentRecord pins that an absent record stages only while git tracks it, as a deletion.
 func TestStagesAmendmentRecord(t *testing.T) {
 	tiergate.Require(t, 0)
 	t.Parallel()

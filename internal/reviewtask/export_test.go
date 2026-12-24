@@ -4,7 +4,7 @@ package reviewtask
 
 import "github.com/google/go-github/v75/github"
 
-// HeadOf exposes headOf.
+// HeadOf returns where a pull request of owner/repo stands, with merged winning over closed.
 var HeadOf = headOf
 
 // GitHubHeads returns the reader of the pull requests of owner/repo through gh.

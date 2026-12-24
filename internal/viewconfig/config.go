@@ -1,4 +1,4 @@
-// config.go defines view.yaml: the Config, Layout and Tile types, the template and spec accessors, and LoadConfig.
+// config.go defines the view.yaml configuration: its types, default template, layered-load spec and loader.
 
 package viewconfig
 
@@ -74,7 +74,7 @@ func ConfigSpec() configengine.Spec {
 	}
 }
 
-// LoadConfig loads and unmarshals the view module's configuration through the hub-wide layer stack under dirs.
+// LoadConfig loads the view module's hub-wide configuration under dirs.
 // A hub whose base file is absent resolves the template, so the view has layouts before the hub is reconciled.
 // The layouts are parsed, not validated against any panel.
 func LoadConfig(dirs configengine.Dirs) (Config, error) {

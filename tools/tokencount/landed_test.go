@@ -121,7 +121,8 @@ func TestWriteRecipes(t *testing.T) {
 	var buf bytes.Buffer
 	writeRecipes(&buf, runs, perRun)
 	report := buf.String()
-	// Recipes run by name; the cost per changed line takes only the runs that landed a commit.
+	// Recipes run by name;
+	// the cost per changed line takes only the runs that landed a commit.
 	wantRows := "| recipe | runs | cost per run | span per run | landed runs | changed lines per run | cost per changed line |\n|---|---|---|---|---|---|---|\n" +
 		"| bare | 1 | $8.00 | 10m0s | 1 | 0 | n/a |\n" +
 		"| darn | 2 | $12.00 | 30m0s | 2 | 25 | $0.480 |\n" +

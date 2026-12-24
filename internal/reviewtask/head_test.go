@@ -1,5 +1,5 @@
-// head_test.go covers the mapping of a pull request GitHub returns, the default slug of a branch,
-// and the scripted reader of pull requests the other tests use.
+// head_test.go covers the mapping of a pull request GitHub returns and the default slug of a branch,
+// and declares the package tests' shared scripted reader of pull requests.
 
 package reviewtask_test
 
@@ -17,7 +17,6 @@ import (
 	"github.com/Knatte18/loomyard/internal/testkit/tiergate"
 )
 
-// TestHeadOf maps each recorded answer of GitHub under testdata, read as a pull request of owner/repo.
 func TestHeadOf(t *testing.T) {
 	tiergate.Require(t, 0)
 	t.Parallel()
@@ -86,7 +85,7 @@ func TestDefaultSlug(t *testing.T) {
 	}
 }
 
-// scriptedHeads answers each pull request's read with the head it holds for that number, and fails for one it lacks.
+// scriptedHeads answers each pull request's read with the head it holds for that number.
 type scriptedHeads map[int]reviewtask.Head
 
 func (s scriptedHeads) Head(_ context.Context, number int) (reviewtask.Head, error) {

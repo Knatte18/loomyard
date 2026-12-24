@@ -49,7 +49,6 @@ func tellParents(location *lymcwd.Location, stopped []tenderengine.StoppedSessio
 }
 
 // tellParent mails stop to the orch the agents of its pair reach as their parent, and reports whether it was posted.
-// The walk up the beam chain starts at the pair's recorded parent, and at the worktree itself for a beam.
 // The mail carries the reason's first line only, since what follows it can be text of the session's pane.
 func tellParent(location *lymcwd.Location, stop tenderengine.StoppedSession) (bool, error) {
 	pair, err := lymcwd.ResolveWorktree(fabricengine.WorktreePath(location, stop.Slug))

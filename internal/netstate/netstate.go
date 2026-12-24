@@ -18,7 +18,6 @@ import (
 )
 
 // ReleaseDirs returns the current user's directories a release is kept, pinned and signed from.
-// It returns an error when the environment names no state directory.
 func ReleaseDirs() (lymrelease.Dirs, error) {
 	state, err := standalonestate.UserStateDir()
 	if err != nil {
@@ -28,7 +27,6 @@ func ReleaseDirs() (lymrelease.Dirs, error) {
 }
 
 // PeerDirs returns the current user's places of the peer record, the keys and the policy file.
-// It returns an error when the environment names no state directory.
 func PeerDirs() (peerengine.Dirs, error) {
 	state, err := standalonestate.UserStateDir()
 	if err != nil {
@@ -38,7 +36,6 @@ func PeerDirs() (peerengine.Dirs, error) {
 }
 
 // DeployLockPath returns the current user's lock that a signing production deploy holds while it installs and signs.
-// It returns an error when the environment names no state directory.
 func DeployLockPath() (string, error) {
 	state, err := standalonestate.UserStateDir()
 	if err != nil {

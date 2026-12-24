@@ -11,7 +11,7 @@ import (
 var (
 	// processMu guards processRun.
 	processMu sync.Mutex
-	// processRun is the process's run directory, nil until Dir first creates it.
+	// processRun is the process's run directory, nil while there is none.
 	processRun *run
 )
 

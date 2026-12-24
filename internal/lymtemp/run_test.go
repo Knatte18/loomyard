@@ -63,7 +63,7 @@ func TestNewRun_RetriesATakenNameUpToTheBound(t *testing.T) {
 		name string
 		// script yields the drawn names in order; the last repeats when the draws outrun it.
 		script []string
-		// breakRoot removes the root directory after openRoot, so creation fails with fs.ErrNotExist.
+		// breakRoot removes the opened root directory, so creation fails with fs.ErrNotExist.
 		breakRoot bool
 		wantDraws int
 		wantErr   func(t *testing.T, err error, rootPath string)
@@ -199,10 +199,10 @@ func TestNewRun_InheritedRunDirectoryLandsBesideTheParents(t *testing.T) {
 	}
 }
 
-// TestProcessDirectory_StaysOneDirectoryUnderTheRoot leaves the run directory in place: the test binary's own run directory is removed by its TestMain.
 func TestProcessDirectory_StaysOneDirectoryUnderTheRoot(t *testing.T) {
 	tiergate.Require(t, 0)
 	t.Parallel()
+	// The run directory stays in place: the test binary's TestMain removes its own run directory.
 	dir, err := Dir()
 	if err != nil {
 		t.Fatalf("Dir: %v", err)

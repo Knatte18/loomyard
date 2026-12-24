@@ -1,9 +1,6 @@
-// promote.go declares the promote subcommand.
-// It copies a live board-copy edit back into the current worktree's contracts/stencils/<family>/ source tree.
-// It strips the stamp line on the way in, because the source tree is the seed and carries no stamp of its own.
-// It writes only into the worktree source tree.
-// It never writes to the board copy, never commits, and never pushes.
-// Porting an edit back and landing it are separate acts.
+// promote.go declares the promote subcommand: it copies a live board-copy edit back into contracts/stencils/<family>/.
+// It strips the stamp line, because that source tree is the seed and carries no stamp of its own.
+// It writes only into the worktree's source tree, never commits or pushes: porting an edit and landing it are separate.
 
 package stencilcli
 
@@ -24,7 +21,7 @@ import (
 )
 
 // newPromoteCmd builds the promote subcommand.
-// loc returns the *lymcwd.Location that the parent command's PersistentPreRunE stores.
+// loc returns the *lymcwd.Location the subcommand runs in.
 func newPromoteCmd(loc func() *lymcwd.Location) *cobra.Command {
 	return &cobra.Command{
 		Use:         "promote <name>",
@@ -88,13 +85,11 @@ func newPromoteCmd(loc func() *lymcwd.Location) *cobra.Command {
 	}
 }
 
-// stripStampLine removes only the "lym-stencil: sha256=..." line from content's leading `<!-- ... -->` banner.
-// It leaves every other line of that banner and the entire body byte-identical.
-// Stripping the whole banner would discard human-facing documentation that the source file is meant to keep,
-// so this strips the stamp and nothing else.
+// stripStampLine returns content without the "lym-stencil: sha256=..." line of its leading `<!-- ... -->` banner.
+// Every other line of that banner and the entire body stay byte-identical,
+// because the banner holds human-facing documentation that the source file is meant to keep.
 // content with no leading banner, or a banner carrying no stamp line, is returned unchanged.
 // When the stamp was the banner's only content, the whole banner is dropped along with the blank line after it.
-// It is not left as an empty `<!--  -->` husk.
 func stripStampLine(content []byte) []byte {
 	s := string(content)
 	trimmed := strings.TrimLeft(s, " \t\r\n")

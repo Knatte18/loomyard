@@ -20,7 +20,7 @@ const RecordFileName = "record.json"
 const ScopeHub = "hub"
 
 // BoltHoldCaller is the Caller of the slug entry a machine writes for one of its runs while a Bolt hold stands.
-// It holds the run's processes and network calls on that machine, and the machine's dobby lifts it once the hold clears.
+// It holds the run's processes and network calls on that machine, and that machine lifts it once the hold clears.
 // An entry carrying a hold reason becomes a hold instead, which only a resume naming its slug lifts.
 const BoltHoldCaller = "bolt-hold"
 
@@ -47,7 +47,7 @@ type Session struct {
 	// Slug is empty for the orch.
 	Slug string `json:"slug"`
 	Orch bool   `json:"orch"`
-	// ResumeNoticed is set once the orch watcher has queued the orch's resume line.
+	// ResumeNoticed is set once the orch's resume line has been queued.
 	ResumeNoticed bool `json:"resume_noticed"`
 }
 
@@ -69,8 +69,8 @@ type Entry struct {
 	// A run whose pause was a hold is never resumed when the pause lifts.
 	HoldReason string `json:"hold_reason,omitempty"`
 	// LymReason is set on a slug entry lym wrote on its own judgment, which no one chose, and says why lym paused the run.
-	// A stall watch reads a run such an entry alone covers as stalled once the pause stands;
-	// a chosen pause keeps it quiet.
+	// A run such an entry alone covers counts as stalled once the pause stands;
+	// a chosen pause keeps it from counting as stalled.
 	LymReason string `json:"lym_reason,omitempty"`
 }
 
@@ -110,7 +110,6 @@ type Coverage struct {
 }
 
 // Read returns the record at path, or the empty record when the file does not exist.
-// A file that cannot be read or decoded returns an error naming the path.
 func Read(path string) (Record, error) {
 	data, err := os.ReadFile(path)
 	if errors.Is(err, os.ErrNotExist) {
@@ -129,7 +128,6 @@ func Read(path string) (Record, error) {
 // Update applies mutate to the record at path under the write lock beside it.
 // It drops resumed entries older than Retention before now,
 // and it replaces the file atomically, keeping every key of the replaced file that the record types do not declare.
-// A mutate error or an undecodable file writes nothing and is returned.
 func Update(path string, now time.Time, mutate func(*Record) error) (Record, error) {
 	var updated Record
 	err := state.UpdateJSON(path, path+".lock", func(current Record, _ bool) (Record, error) {
@@ -158,7 +156,8 @@ func withoutExpired(entries []Entry, now time.Time) []Entry {
 	return kept
 }
 
-// covers reports whether an entry of this scope covers slug; an empty slug is covered by a hub entry only.
+// covers reports whether an entry of this scope covers slug;
+// an empty slug is covered by a hub entry only.
 func (e Entry) covers(slug string) bool {
 	return e.Scope == ScopeHub || (slug != "" && e.Scope == slug)
 }
@@ -210,7 +209,6 @@ func (r Record) Owner(guid string) (Entry, bool) {
 // An uncovered slug records nothing and returns the zero entry and false.
 // A covered slug returns true and the entry that owns the session after the call;
 // a session a live entry already owns is recorded nowhere again, and that owning entry is returned.
-// An undecodable record returns an error and records nothing.
 func ClaimSession(path, slug string, session Session, now time.Time) (Entry, bool, error) {
 	var owner Entry
 	var covered bool
@@ -241,11 +239,6 @@ func ClaimSession(path, slug string, session Session, now time.Time) (Entry, boo
 
 // CoverageOf returns the covering live entry for slug and the interval of every entry covering it.
 // A live entry's interval runs from its pause to now, a resumed one's to its resume.
-// Held is set when a live entry of slug's own scope carries BoltHoldCaller.
-// HoldMachine then names that entry's machine.
-// HoldReason is set when a live entry covering slug carries a hold reason.
-// HoldLiftedAt is set when a resumed entry covering slug carried one.
-// LymReason is set when every live entry covering slug is one lym set on its own.
 func (r Record) CoverageOf(slug string, now time.Time) Coverage {
 	var coverage Coverage
 	coverage.Entry, coverage.Covered = r.Covering(slug)
@@ -328,7 +321,7 @@ func holdMachineName(e Entry) string {
 	return e.Machine
 }
 
-// CoveredError renders the refusal an entry point returns when entry covers its run.
+// CoveredError renders the refusal for a run that an entry covers.
 // The refusal names the resume that lifts the hold and the retry to make after it.
 // An entry carrying BoltHoldCaller reads as an adopt's hold on its machine instead, even when it carries a hold reason:
 // the refusal names no resume to run while the adopt's hold stands, since that resume is refused.

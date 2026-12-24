@@ -12,8 +12,7 @@
 // A second farm of a peer whose farm is held is closed, as is a farm of a peer that Options.Peers lacks.
 // A farm that names no peer counts as the first peer's.
 // A farm that lost its connection is dropped once the connection fails, after which its next connection is held.
-// A connection fails when the peer sends no frame within the silence bound of farmwire.DefaultTiming.
-// That bound spans tens of seconds, so a farm that load stalls stays held.
+// A connection fails when the peer sends no frame for tens of seconds, so a farm that load stalls stays held.
 // A farm lost less than RedialGrace ago is expected to connect again, and State.Redialing reports so.
 // A listener that started less than FirstDialGrace ago and has held no farm since expects its first farm.
 // State.AwaitsFirstDial reports so.
@@ -34,19 +33,18 @@
 // A farm that failed to provision is held but given no lease, and its failure is the record's down reason.
 // Each run the listener relays asks for that toolchain, and for those extra toolchains.
 // A run whose request names another version of it is refused, unless the farm's Hello reports holding that version.
-// Its call then runs the tier on its own machine.
 //
 // # Update
 //
-// At each connection the listener reads the SHA-256 of this hub's own lym binary.
-// It compares that hash with the Hello's build id.
+// A farm is of this build when its Hello's build id is the SHA-256 of this hub's own lym binary,
+// as that binary is at each connection.
 // It never sends a farm that binary for being another build.
 // A farm that takes no releases, of another build, is sent the lym of the verified release this machine holds.
 // That lym is sent in place of a Provision, and only when the farm does not already run it.
 // Such a farm takes the binary once its active runs end, restarts as it and connects again.
 // A farm that refuses the update says why, and that cause is the record's down reason.
 // With no such release, or from a dev build, the farm is sent nothing, and its build down cause names both builds.
-// A farm of another build that is sent nothing takes no lease, so the gate call runs on its own machine.
+// A farm of another build that is sent nothing takes no lease.
 // A binary that cannot be read keeps the farm down with the cause, and the farm is sent nothing.
 // The down reason of a farm that is down names its cause even when the farm speaks another protocol version.
 //
@@ -54,7 +52,7 @@
 //
 // A farm that takes releases is told the key this machine trusts and the serial of the verified release it holds.
 // A held release is one signed by the trusted key, whose lym and plugin this machine has installed.
-// HeldRelease reads it and SendRelease pushes it, so another sender of releases shares the listener's.
+// HeldRelease reads it and SendRelease pushes it.
 // The listener pushes it, the plugin tar and then lym, when every check here passes.
 // The lym is production-stamped.
 // The release's serial is above those the farm runs and holds pending.
@@ -69,13 +67,9 @@
 // The state record keeps the SHA-256 of the lym binary the listener runs, from Options.BinarySHA256.
 // The connected farm's record holds the release serials its Hello names as running, pending and refused.
 // A listener with Options.Release set takes the releases a farm offers, and one without it ignores them.
-// lymrelease.Decide says what an offered release is to this machine.
-// For one to install, the listener asks for its parts and spools their chunks into temporary files, one per part.
-// The connection keeps being read meanwhile.
-// A chunk that does not fit or a lost connection abandons the fetch and removes the spool.
-// So does a last chunk that has not arrived within the fetch bound.
-// The farm's offer at its next connection fetches again.
-// lymrelease.Install then installs the parts, under a context that the listener's end does not cancel.
+// A release to install is fetched from the farm while its connection carries on, and then installed.
+// A chunk that does not fit, a lost connection or a last chunk that has not arrived within the fetch bound
+// abandons the fetch, and the farm's offer at its next connection fetches again.
 // An offer made while another is being taken waits for it, so a peer that stalls never costs another peer's offer.
 // One farm has at most its latest offer waiting, and a farm that is lost has none.
 //
@@ -83,7 +77,7 @@
 // A dev build that trusts another machine's releases sets it.
 // A release this machine refused sets it too, and a failed probe of a release's lym refuses that release.
 // A refusal is recorded as a hub event through Options.RecordEvent.
-// The cause is made anew for each connection from the machine's release records, and each offer's verdict renews it.
+// The cause follows the machine's release records at each connection, and each offer's verdict renews it.
 //
 // The listener does not end while an install is under way, whether it drains or its context ends.
 // A fetch never holds it up.
@@ -108,13 +102,13 @@
 //
 // Gate calls reach the farm only through a unix socket of their own, in the farm directory.
 // RequestFarmLease is the socket's client.
-// The socket carries farmwire.SocketMessage values as JSON, one lease per connection and its runs one after another.
+// The socket carries JSON messages, one lease per connection and its runs one after another.
 // A lease request names the peer whose farm it asks for, and the request the farm gets names none.
 // A call whose protocol version differs is refused, as is one with no farm that can take it.
 // A connection whose first message is neither a lease request nor a hold is closed with no answer.
 // So is one whose message after its grant is no run request.
-// The listener holds the connecting process by its SO_PEERPIDFD.
-// Where the kernel hands out that pidfd, a lease request of a process that has exited is refused.
+// Where the kernel hands out an SO_PEERPIDFD for the connecting process,
+// a lease request of a process that has exited is refused.
 // So is one of a caller that cannot be read.
 // A call's worktree goes unchecked, since a process of the user can already do what a lease does.
 // The listener relays a run's commands as the call sent them, checking only the toolchain they name.
@@ -126,11 +120,10 @@
 // # Drain
 //
 // A listener told to drain refuses new leases and ends once no run is active and no release install is under way.
-// It reads whether to drain from one second, doubling to eight, and sooner once a drain file changes.
-// `Options.DrainWait` replaces the first period and the ceiling alike.
+// It notices that it is to drain within eight seconds, and sooner once a drain file changes.
+// `Options.DrainWait` replaces those eight seconds.
 // `TestWait` reads a replacement from the environment value `TestWaitEnv` names.
-// A positive replacement below one second counts as one second,
-// and a changed drain file never brings a read within a second of the previous one.
+// A positive replacement below one second counts as one second.
 // A lease not yet granted, a grant with no run under way and a run whose tree has not ended are refused at once.
 // So is a follow-up run asked for once the drain began.
 // None of them loses a started run, since the farm starts nothing before the tree ends.
@@ -138,7 +131,7 @@
 //
 // # Hold
 //
-// HoldRuns holds the listener's runs over a connection of its gate call socket, as this machine's peer service does.
+// HoldRuns holds the listener's runs over a connection of its gate call socket.
 // While a hold is open the listener refuses a new lease and a further run under a held lease, naming the restart.
 // A run already asked for goes on, and the hold answers once none is active.
 // The hold ends with its connection.

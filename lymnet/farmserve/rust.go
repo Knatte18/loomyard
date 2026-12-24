@@ -36,8 +36,7 @@ func (rustupToolchain) homeDirs() []string {
 	return nil
 }
 
-// settings implements serverToolchain: none.
-// The rust row's run settings and the cargo-lock dependency kind state each of cargo's settings.
+// settings implements serverToolchain: none, since each of cargo's settings is stated outside the toolchain.
 func (rustupToolchain) settings(string, string, string) []string {
 	return nil
 }
@@ -55,9 +54,8 @@ func (rustupToolchain) cacheItems(string) ([]cacheItem, error) {
 // cargoLockDependencies is the dependency kind of the crates.io crates a Cargo.lock names.
 // Its directory under the farm's dependency root holds each crate unpacked, as a cargo directory source lays it out.
 // A crate's checksum file marks it whole, and the crate's directory's modification time is its last use.
-// Each run gets its own directory source of links to the crates it names that are held whole.
-// It also gets a cargo home whose config replaces crates.io with that source.
-// A crate the farm is still receiving so never reaches a run's cargo.
+// Each run gets, in place of crates.io, its own directory source of the crates it names that are held whole,
+// so a crate the farm is still receiving never reaches a run's cargo.
 type cargoLockDependencies struct{}
 
 // cargoLockDirName is the shared crates' path below a peer's caches.
@@ -95,8 +93,8 @@ func (cargoLockDependencies) cachePath(name string) string {
 	return name
 }
 
-// settings implements serverDependencies: none.
-// cargo's home is the run's own, which prepareRun makes and names, since the settings get no run's temp directory.
+// settings implements serverDependencies: none, since cargo's home is the run's own
+// and the settings get no run's temp directory.
 func (cargoLockDependencies) settings(string) []string {
 	return nil
 }
@@ -137,8 +135,8 @@ func (d cargoLockDependencies) cacheItems(root string) ([]cacheItem, error) {
 }
 
 // markUsed implements usageMarker: it sets the modification time of the directory of each crate among files to now.
-// A grant calls it while its run holds slots, so no trim runs meanwhile.
-// A directory that cannot be touched keeps its time, and the crate is then evicted as if used no later.
+// The run that uses the crates holds slots, so no trim runs meanwhile.
+// A failure to record a use is only logged.
 func (cargoLockDependencies) markUsed(cache string, files []string) {
 	now := time.Now()
 	for _, file := range files {
@@ -186,7 +184,6 @@ func (cargoLockDependencies) prepareRun(temp, cache string, dependencies []farmw
 }
 
 // cargoSourceConfig returns the cargo config that replaces crates.io with the directory source at crates.
-// The path goes into a TOML literal string, so one holding a quote or a control character is an error.
 func cargoSourceConfig(crates string) (string, error) {
 	if strings.ContainsFunc(crates, func(r rune) bool { return r == '\'' || unicode.IsControl(r) }) {
 		return "", fmt.Errorf("the run's directory source %q is no path a TOML literal string can hold", crates)

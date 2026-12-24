@@ -1,5 +1,4 @@
 // npmlock_integration_test.go pins the recorded package-lock.json to what a real npm writes.
-// It runs npm over a copy of the project the recording locks.
 
 package farmcaller_test
 
@@ -27,11 +26,6 @@ const (
 	npmLockSourcesFile = "testdata/npmlock/sources.txt"
 )
 
-// TestNPMLockContract runs a real npm over the project of the recorded lock.
-// It compares the packages a farm takes from npm's lock with those it takes from the recording.
-// Versions are left out, since npm resolves a dependency's range to whatever its cache holds.
-// With -record-npm-lock it rewrites the recording and sources.txt instead.
-// It skips when Node's tools are missing or npm's local cache cannot resolve the project.
 func TestNPMLockContract(t *testing.T) {
 	tiercheck.Require(t, 1)
 	t.Parallel()
@@ -79,6 +73,7 @@ func TestNPMLockContract(t *testing.T) {
 			if err != nil {
 				t.Fatalf("NPMLockTarballs(%s, %s) = %v; want the lock read", root, arch, err)
 			}
+			// Versions are left out, since npm resolves a dependency's range to whatever its cache holds.
 			for i, tarball := range tarballs {
 				tarballs[i] = tarball[:strings.LastIndex(tarball, "@")]
 			}

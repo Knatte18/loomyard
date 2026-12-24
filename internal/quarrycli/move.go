@@ -1,5 +1,5 @@
-// move.go declares the "move" subcommand, which moves a declaration or a span of lines byte for byte.
-// It lets an agent move a block to another file, or within one, without retyping it.
+// move.go declares the "move" subcommand, which moves a declaration or a span of lines byte for byte,
+// to another file or within one, without retyping it.
 
 package quarrycli
 
@@ -79,7 +79,6 @@ Examples:
 }
 
 // moveLines moves the lines source names to destination under the repository at repoRoot and returns the answer's fields.
-// A path outside repoRoot is refused, since every read and write goes through an os.Root opened on it.
 func moveLines(repoRoot, source, destination string) (map[string]any, error) {
 	sourceFile, span, symbol, err := moveSourceOf(repoRoot, source)
 	if err != nil {
@@ -154,7 +153,8 @@ func moveLines(repoRoot, source, destination string) (map[string]any, error) {
 	return moveAnswer(sourceFile, span, destinationFile, at), nil
 }
 
-// moveAnswer returns the answer fields naming the moved lines and where they went; at is left out for an append.
+// moveAnswer returns the answer fields naming the moved lines and where they went;
+// at is left out for an append.
 func moveAnswer(sourceFile string, span linemove.Span, destinationFile string, at int) map[string]any {
 	fields := map[string]any{
 		"from":  sourceFile,
@@ -189,8 +189,8 @@ func sameFile(repo *os.Root, source, destination string) (bool, error) {
 }
 
 // replaceFile gives the file name of repo the content, so that a failed write leaves the old content whole.
-// An existing file keeps its permissions, and a symbolic link stays a link to the rewritten file.
-// A write-protected file is refused, and so is a link to a missing file.
+// An existing file keeps its permissions,
+// and a symbolic link stays a link to the rewritten file.
 func replaceFile(repo *os.Root, name string, content []byte) error {
 	// A rename onto a link would replace the link itself, so the file it names is the target.
 	if resolved, err := filepath.EvalSymlinks(filepath.Join(repo.Name(), name)); err == nil {
@@ -240,8 +240,8 @@ func replaceFile(repo *os.Root, name string, content []byte) error {
 }
 
 // moveSourceOf returns the file and line span source names.
-// A source of the form path:start-end names those lines; any other source is a glyph quarry resolves,
-// and it must name exactly one declaration, which is returned too.
+// A source of the form path:start-end names those lines;
+// any other source is a glyph, and it must name exactly one declaration, which is returned too.
 func moveSourceOf(repoRoot, source string) (string, linemove.Span, *quarry.Symbol, error) {
 	if file, span, ok := parseFileSpan(source); ok {
 		return file, span, nil, nil
@@ -267,7 +267,8 @@ func moveSourceOf(repoRoot, source string) (string, linemove.Span, *quarry.Symbo
 }
 
 // checkStandalone returns an error unless symbol's lines, in its file's content, are one whole declaration and no other.
-// A grouped member lacks its group's keyword, and lines shared with another declaration would take that one along.
+// A grouped member lacks its group's keyword,
+// and lines shared with another declaration would take that one along.
 func checkStandalone(repoRoot, source string, symbol quarry.Symbol, content []byte) error {
 	refusal := fmt.Errorf("%s does not stand alone: it is part of a grouped or multi-name declaration, or shares a line with another; move it by path:start-end", source)
 
@@ -334,7 +335,6 @@ func parseFileSpan(source string) (string, linemove.Span, bool) {
 
 // moveDestinationOf splits destination into its file and the line the block goes before.
 // The line is linemove.Append when destination names none.
-// It returns an error when what follows the separator is no line number.
 func moveDestinationOf(destination string) (string, int, error) {
 	file, line, found := cutLast(destination, moveLineSeparator)
 	if !found {

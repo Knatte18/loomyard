@@ -25,7 +25,7 @@ type jsonMember struct {
 }
 
 // keepUnknown returns newRaw with the members of oldRaw's objects that the Go type t does not declare appended.
-// It recurses through t's struct, pointer, map, slice and array layers.
+// It does so at every depth of t's struct, pointer, map, slice and array layers.
 // Both inputs are compact or indented JSON; the result is compact wherever it differs from newRaw.
 // An opaque type yields newRaw whole: a json.Marshaler, json.Unmarshaler, json.RawMessage, interface or scalar kind.
 // Any pair whose JSON shapes differ also yields newRaw whole.

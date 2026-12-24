@@ -1,8 +1,5 @@
-// parse_test.go table-drives Parse against the strict grammar: one table of specs that must be
-// accepted (with the exact Spec they must produce),
-// and one table of specs that must be rejected (with an exact substring every error must contain,
-// naming the offending token or character, plus an optional second substring for cases that also
-// pin an appended detail such as a migration hint).
+// parse_test.go tests Parse against the strict grammar: the specs it must accept, with the exact Spec each produces,
+// and the specs it must reject, with the text each error must contain.
 
 package modelspec
 
@@ -119,9 +116,8 @@ func TestParse_Rejects(t *testing.T) {
 		name       string
 		in         string
 		wantSubstr string
-		// alsoSubstr, when non-empty, is a second substring the error must
-		// also contain — used for cases pinning both the base rejection and
-		// an appended migration hint or detail.
+		// alsoSubstr, when non-empty, is a second substring the error must also contain,
+		// used for cases pinning both the base rejection and an appended migration hint or detail.
 		alsoSubstr string
 	}{
 		{

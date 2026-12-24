@@ -1,4 +1,5 @@
-// ramroot_integration_linux_test.go restarts an installed farm server over one RAM root in a namespace of its own.
+// ramroot_integration_linux_test.go covers the RAM root of an installed farm server:
+// a restart over it in a namespace of its own, the log in it, the status record, and the trim of its caches.
 
 package farmserve
 

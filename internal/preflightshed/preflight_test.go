@@ -25,9 +25,6 @@ func newPreflightWith(name, cwd string, opts hubreconcile.Options) shedengine.Sh
 	return &preflightProducer{name: name, cwd: cwd, opts: opts}
 }
 
-// TestNewPreflightWithChecks_CarriesToldName asserts NewPreflightWithChecks hardcodes nothing.
-// The returned producer is a *preflightProducer whose name and cwd fields hold the arguments verbatim.
-//
 //testtiming:keep pins the told name and cwd landing on the producer's fields by NewPreflightWithChecks, which the cancelled-call test covering its blocks never reads
 func TestNewPreflightWithChecks_CarriesToldName(t *testing.T) {
 	tiergate.Require(t, 0)
@@ -48,9 +45,8 @@ func TestNewPreflightWithChecks_CarriesToldName(t *testing.T) {
 	}
 }
 
-// TestCall_CancelledAtEntryReturnsErrorNotStuck calls Call on an already-cancelled context.
-// It asserts a non-nil error and an outcome that is neither Done nor Stuck.
-// The case is legal at Tier 1 because entryErr returns before preflight.Check runs, so nothing spawns.
+// TestCall_CancelledAtEntryReturnsErrorNotStuck is legal at Tier 1:
+// entryErr returns before preflight.Check runs, so nothing spawns.
 // The working directory is t.TempDir(), so the test would not resolve a real repository even if that early return broke.
 func TestCall_CancelledAtEntryReturnsErrorNotStuck(t *testing.T) {
 	tiergate.Require(t, 0)
@@ -70,11 +66,6 @@ func TestCall_CancelledAtEntryReturnsErrorNotStuck(t *testing.T) {
 
 // TestPreflight_BatcherCheck covers the optional batcher check of NewPreflightWithChecks.
 // It runs over a temporary cwd that is not a repository.
-// A failing check is Stuck with the batchifier reason and its way forward.
-// The failure is logged with the row's name and the error.
-// A retired-key error closes with the reconcile hand-off instead.
-// A check that cancels the context before failing yields the cancellation error and no verdict.
-// A nil or passing check never yields the batchifier reason.
 // It does not call t.Parallel, because logcapture.Capture redirects the process-global logger output.
 func TestPreflight_BatcherCheck(t *testing.T) {
 	tiergate.Require(t, 0)
@@ -163,10 +154,7 @@ func TestPreflight_BatcherCheck(t *testing.T) {
 	}
 }
 
-// TestPreflight_HardenCheck covers the optional hardener check of NewPreflightWithChecks.
-// A failing check is Stuck with its reason followed by the error's own text.
-// A nil or passing check yields no such reason.
-// The test does not call t.Parallel: logcapture.Capture redirects the process-global logger output.
+// TestPreflight_HardenCheck does not call t.Parallel: logcapture.Capture redirects the process-global logger output.
 func TestPreflight_HardenCheck(t *testing.T) {
 	tiergate.Require(t, 0)
 	hardenErr := errors.New("hardener campaign: the hub's gate.yaml sets no gates.harden-live key")
@@ -208,13 +196,7 @@ func TestPreflight_HardenCheck(t *testing.T) {
 
 // TestPreflight_StencilsCheck covers the optional stencils, drift and gate checks of NewPreflightWithChecks.
 // It runs over a temporary cwd that is not a repository.
-// A failing check is Stuck with its reason followed by the error's own text.
-// It is logged with the row's name and the error.
-// A failing batcher check runs first and wins over a failing stencils check, which wins over a failing drift check.
-// A failing drift check wins over a failing gate check.
-// A check that cancels the context before failing yields the cancellation error and no verdict.
-// A passing check never yields the stencils reason.
-// The test does not call t.Parallel: logcapture.Capture redirects the process-global logger output.
+// It does not call t.Parallel, because logcapture.Capture redirects the process-global logger output.
 func TestPreflight_StencilsCheck(t *testing.T) {
 	tiergate.Require(t, 0)
 	stencilsErr := errors.New("stencil darn-template-write has marker(s) subagent_model that no value fills")

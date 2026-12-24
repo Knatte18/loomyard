@@ -23,7 +23,7 @@ type Timing struct {
 	After func(time.Duration) <-chan time.Time
 }
 
-// DefaultTiming returns the timing every connection uses outside tests.
+// DefaultTiming returns the timing of a connection outside tests.
 // Its silence bound spans many heartbeats,
 // so a live peer that memory pressure stalls for tens of seconds keeps its connection.
 func DefaultTiming() Timing {
@@ -31,7 +31,7 @@ func DefaultTiming() Timing {
 }
 
 // heartbeats sends a heartbeat after every heartbeat period in which no other frame was sent.
-// It wakes once per period while the connection lives, spawns nothing and returns when the connection closes.
+// It returns when the connection closes.
 func (c *Conn) heartbeats() {
 	for {
 		select {

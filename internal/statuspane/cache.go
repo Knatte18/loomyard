@@ -1,4 +1,4 @@
-// cache.go reads a shed run's status file for a status pane without the run's status lock, decoding it only when its modification time changed.
+// cache.go reads a shed run's status file for a status pane without the run's status lock.
 
 package statuspane
 
@@ -18,17 +18,19 @@ type StatusPoll struct {
 	Status shedengine.Status
 	// Found reports that Status holds a status; false for an absent file and for an unreadable one.
 	Found bool
-	// Unreadable reports that the file has failed to read or decode at two polls in a row, or at a later poll of the same failed modification time.
+	// Unreadable reports that the file has failed to read or decode at two polls in a row,
+	// or at a later poll of the same failed modification time.
 	Unreadable bool
 }
 
-// StatusCache polls one status file, keeping the last good decode so an unchanged file costs a stat.
+// StatusCache polls one status file and holds its last good decode, so polling an unchanged file is cheap.
 // It is not safe for concurrent use.
 type StatusCache struct {
 	modTime    time.Time
 	status     shedengine.Status
 	haveStatus bool
-	// failures counts the failed polls in a row; failedModTime is the modification time of the last failed read, when it got that far.
+	// failures counts the failed polls in a row;
+	// failedModTime is the modification time of the last failed read, when it got that far.
 	failures       int
 	failedModTime  time.Time
 	failedModKnown bool
@@ -39,9 +41,9 @@ func NewStatusCache() *StatusCache {
 	return &StatusCache{}
 }
 
-// Poll reads the status at path without the run's status lock.
-// That is safe because internal/state writes the file atomically, so the read never blocks or slows a run.
-// It stats the file and decodes it only when its modification time differs from the last good decode's.
+// Poll reads the status at path without the run's status lock, so the read never blocks or slows a run.
+// That is safe only for a file that is written atomically.
+// It decodes the file only when its modification time differs from the last good decode's.
 // An absent file is Found false and no failure.
 // A failed stat, read or decode counts as a failure.
 // The first failure in a row returns the last good status, with Found false when there was none.

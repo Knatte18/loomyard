@@ -16,7 +16,7 @@ func approvalRowYAML(name, seam string, keys ...string) string {
 	return stubRowYAML(name, append([]string{"config: {approve_seam: " + seam + "}"}, keys...)...)
 }
 
-// expandedFixture parses the recipe document source and expands it over the block recipes of sources.
+// expandedFixture returns the recipe document source, parsed and expanded over the block recipes of sources.
 func expandedFixture(t *testing.T, source string, sources map[string]string) Recipe {
 	t.Helper()
 	parsed, err := Parse([]byte(source))

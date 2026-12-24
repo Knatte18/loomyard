@@ -3,10 +3,9 @@
 // It then starts the worktree's pusher, which brings the commit to origin in the background.
 // No transition waits for a push, a fetch or the network.
 //
-// A caller wraps the closure with the steps that are its own.
-// It passes its commit-message prefix and log prefix, so the texts stay its own.
+// It offers the status commit as a closure, with a commit-message prefix and a log prefix that the caller chooses.
 //
-// The package imports the standard library and `internal/logger` only and derives no path.
+// The package derives no path.
 package statuscommit
 
 import (
@@ -16,44 +15,34 @@ import (
 )
 
 // Deps carries the calls the seam drives.
-// They are plain function values, so a test drives the seam's branching from stub closures alone.
 type Deps struct {
 	// MergeActive reports whether the fabric sibling worktree that carries the status file is mid-merge at the git level.
 	MergeActive func() (bool, error)
 	// Commit commits the module's own status file with msg and reports whether it made a commit.
 	Commit func(msg string) (committed bool, err error)
 	// StartPush starts the pusher of the worktree the commit was made in and reports whether a pusher started.
-	// It logs its own failure, and a failed start reads false: the next commit, tick or resume starts one.
-	// It is required: New panics on a nil StartPush.
+	// It logs its own failure.
+	// It is required.
 	StartPush func() bool
 }
 
 // Message renders the commit message for a per-transition status commit as "<prefix>: <producer> -> <state>".
-// It names the transition, since the seam fires once per transition.
-// Identical messages would make the log unreadable to an operator resuming a run.
+// It names the transition: identical messages would make the log unreadable to an operator resuming a run.
 func Message(prefix, producer, state string) string {
 	return fmt.Sprintf("%s: %s -> %s", prefix, producer, state)
 }
 
 // New builds the status commit closure from deps.
-// commitPrefix heads every commit message (see Message) and logPrefix heads every log line.
+// commitPrefix heads every commit message and logPrefix heads every log line.
 // afterCommit, when non-nil, runs after a successful commit call and before the pusher starts.
-// It panics when deps.StartPush is nil.
 //
-// The closure applies three dispositions, in order: skip first, then commit, then start the pusher:
-//
-//  1. skip-while-mid-merge: MergeActive reporting true skips both Commit and StartPush, logged at warn.
-//     A non-nil error from MergeActive counts as true:
-//     an unreadable probe is the same "git state cannot be trusted right now" case the skip exists for,
-//     and probe I/O failures cluster while foreign merge machinery is touching the repo.
-//     The probe is not locked against a merge that starts after it,
-//     so a Commit failure is probed again before it counts as a hard error.
-//  2. commit-hard-errors: a Commit failure returns an error from the seam, which halts the run.
-//     A git fault on the run's own bookkeeping is infrastructure breakage.
-//     The exception is a failure the re-probe explains as a merge that started after the first probe;
-//     it takes the skip disposition instead.
-//  3. start-push: StartPush runs only after a Commit that made a commit, and its result is not waited on.
-//     The seam takes no network-gate admission, pushes nothing and fetches nothing.
+// The closure skips both Commit and StartPush, with a warn log, while MergeActive reports true.
+// A non-nil error from MergeActive counts as true, because git state cannot then be trusted.
+// A Commit failure returns an error, which halts the run:
+// a git fault on the run's own bookkeeping is infrastructure breakage.
+// A failure explained by a merge that started after MergeActive answered false is skipped the same way.
+// StartPush runs only after a Commit that made a commit, and its result is not waited on.
+// The closure takes no network-gate admission, pushes nothing and fetches nothing.
 func New(deps Deps, commitPrefix, logPrefix string, afterCommit func(producer, state string)) func(producer, state string) error {
 	if deps.StartPush == nil {
 		panic("statuscommit: New needs a StartPush")
@@ -86,29 +75,20 @@ func New(deps Deps, commitPrefix, logPrefix string, afterCommit func(producer, s
 	}
 }
 
-// failureDisposition decides what a failed status Commit means.
-// The mid-merge probe is not locked.
-// Nothing fabric can hold serialises against an operator running plain git in the fabric sibling worktree.
-// The Fabric Git Invariant's carve-out permits that.
-// So a merge can start between MergeActive answering false and the commit running.
-// The commit then fails with git's "cannot do a partial commit during a merge".
-// A path-scoped commit is a partial commit by definition.
+// failureDisposition returns nil when a live merge explains commitErr, a failed status Commit,
+// and returns commitErr otherwise.
+// A merge-state check that errors counts as a live merge, because git state cannot then be trusted:
+// such I/O failures cluster while foreign merge machinery is touching the repo.
 //
-// Without the re-probe, that lost race would take the hard-error disposition and kill the whole run.
-// That is the situation the mid-merge skip exists to absorb.
-// With the re-probe, a live merge explains the failure:
-// the run continues, and the next transition retries once the operator is done.
-// A probe that errors on the re-read counts as active, for the same reason the first probe does:
-// An unreadable probe is the same untrustworthy-git-state category.
-// Probe I/O failures cluster while foreign merge machinery is touching the repo.
+// A merge can start between MergeActive answering false and the commit running:
+// nothing fabric can hold serialises against an operator running plain git in the fabric sibling worktree,
+// which the Fabric Git Invariant's carve-out permits.
+// The commit then fails with git's "cannot do a partial commit during a merge",
+// since a path-scoped commit is a partial commit by definition.
+// The run continues, and the next transition retries once the operator is done.
 //
-// Every other commit failure takes the hard-error disposition:
-// a git fault on the run's own bookkeeping with no merge to explain it is infrastructure breakage.
-//
-// One residual remains: gitrepo.StageAndCommit runs `git add` before `git commit`,
-// so a commit that loses this race has already staged the status file into the foreign merge's index,
+// A commit that loses this race has already staged the status file into the foreign merge's index,
 // and the operator's own conclude carries it.
-// Closing it would take a lock the operator does not take, so the residual is stated, not defended against.
 func failureDisposition(deps Deps, logPrefix, producer, state string, commitErr error) error {
 	active, probeErr := deps.MergeActive()
 	if probeErr != nil {

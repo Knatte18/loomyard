@@ -111,8 +111,6 @@ func TestEngine_Run_ChairEndStopsEverySeat(t *testing.T) {
 	}
 }
 
-// TestSpecs_MatchTheStartedSpecs pins that Specs returns, for each seat, the spec the engine starts the seat with.
-// The lead's held-turn deferral is the one field Specs leaves unset.
 func TestSpecs_MatchTheStartedSpecs(t *testing.T) {
 	tiergate.Require(t, 0)
 	t.Parallel()
@@ -137,6 +135,7 @@ func TestSpecs_MatchTheStartedSpecs(t *testing.T) {
 		if seat.Name == leadName && started.HoldDeferral == nil {
 			t.Error("the started lead's HoldDeferral = nil; want the deferral the engine sets")
 		}
+		// The lead's held-turn deferral is the one field Specs leaves unset.
 		started.HoldDeferral = nil
 		got := specs[seat.Name]
 		got.HoldDeferral = nil
@@ -418,7 +417,7 @@ func TestEngine_Run_AdvisorDeathSendsOneNoticeOnceTheChairTakesIt(t *testing.T) 
 	}
 }
 
-// assistantTable returns engineTable's table with every seat after the lead an assistant:
+// assistantTable returns a table with the given number of assistants as every seat after the lead:
 // each such assistant's end marker sits beside its output under dir.
 func assistantTable(dir string, assistants int) Table {
 	table := engineTable(dir, assistants)
@@ -436,7 +435,8 @@ func TestEngine_Run_AssistantEndMarkerNamesTheEnding(t *testing.T) {
 	tests := []struct {
 		name   string
 		mutate func(*Table, *fakeShuttle)
-		// release ends the assistant's run with this result before the chair ends; nil leaves it running.
+		// release ends the assistant's run with this result before the chair ends;
+		// nil leaves it running.
 		release *shuttleengine.Result
 		// releaseErr is the error the wait ends with when release ends it.
 		releaseErr error
@@ -866,8 +866,9 @@ func TestEngine_Run_WriterEndDecidesTheJoin(t *testing.T) {
 	ender := newStepEnder()
 	run := newSeatRun(table.Seats[1], "ly:task:"+role(advisorName(1)), writer, engine.absolute(table.Seats[1].Outputs), "", sender, ender)
 
-	// The writer's end fires the step ender, then the chair ends, and only then does join run:
-	// both ends are ready whichever case its select takes.
+	// The writer's end fires the step ender, then the chair ends,
+	// and only then does join run:
+	// both ends are ready, whichever of them join takes first.
 	writer.release(shuttleengine.Result{Outcome: shuttleengine.OutcomeDone, Gate: &shuttleengine.GateOutcome{Passed: false}}, nil)
 	select {
 	case <-ender.signal:
@@ -1036,8 +1037,6 @@ func TestEngine_Run_ChairHoldDeferral(t *testing.T) {
 	})
 }
 
-// Run, Probe and Resume resolve a seat's engine blocks from the geometry's DefaultEngine when a seat names no engine,
-// and Run starts the seat with that engine's block text; with no default engine at all, each refuses.
 func TestEngine_EntryPoints_ReadEngineBlocksForTheGeometrysDefaultEngine(t *testing.T) {
 	tiergate.Require(t, 0)
 	t.Parallel()
@@ -1111,14 +1110,14 @@ func TestEngine_EntryPoints_ReadEngineBlocksForTheGeometrysDefaultEngine(t *test
 	}
 }
 
-// heldAdvisor scripts an advisor's session to read as name.
+// heldAdvisor returns an act that scripts an advisor's session to read as name.
 func heldAdvisor(name shuttleengine.SessionStateName) func(*fakeHandle) {
 	return func(a *fakeHandle) {
 		a.setSession(shuttleengine.RunSessionState{State: shuttleengine.SessionState{Name: name}}, nil)
 	}
 }
 
-// awaitCondition polls cond until it holds, failing the test when it does not within fakeWait.
+// awaitCondition returns once cond holds, and fails the test if it does not hold within the fakes' wait limit.
 func awaitCondition(t *testing.T, what string, cond func() bool) {
 	t.Helper()
 	deadline := time.Now().Add(fakeWait)

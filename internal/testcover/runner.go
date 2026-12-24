@@ -1,5 +1,5 @@
 // runner.go builds a package's coverage test binary and lists its top-level tests.
-// It runs each test alone with its own profile, each test under its own bound when the toolchain sets one.
+// It runs each test alone with its own profile, under its own bound when the toolchain sets one.
 
 package testcover
 
@@ -20,7 +20,7 @@ import (
 	"github.com/Knatte18/loomyard/internal/proc"
 )
 
-// Outcomes a test run reads from the coverage binary's verbose output.
+// Outcomes of a test run.
 const (
 	ActionPass = "pass"
 	ActionFail = "fail"
@@ -33,13 +33,17 @@ type Toolchain struct {
 	Go string
 	// Env is the whole environment every command runs under.
 	Env []string
-	// TestTimeout bounds each test run alone; zero leaves it unbounded.
+	// TestTimeout bounds each test run alone;
+	// zero leaves it unbounded.
 	TestTimeout time.Duration
-	// MemoryLimit caps the bytes each test binary's run may hold, with every process it starts; zero leaves it uncapped.
+	// MemoryLimit caps the bytes each test binary's run may hold, with every process it starts;
+	// zero leaves it uncapped.
 	MemoryLimit int64
-	// Grace bounds the wait for a bounded command's exit and output once it ended or was killed; zero waits for both.
+	// Grace bounds the wait for a bounded command's exit and output once it ended or was killed;
+	// zero waits for both.
 	Grace time.Duration
-	// Now stamps the arrival of a test run's `=== RUN` line and result line; nil uses time.Now.
+	// Now stamps the arrival of a test run's `=== RUN` line and result line;
+	// nil uses time.Now.
 	Now func() time.Time
 }
 
@@ -52,11 +56,14 @@ type RunResult struct {
 	Elapsed float64
 	// Action is ActionPass, ActionFail or ActionSkip.
 	Action string
-	// Coverage holds the blocks the run covered; it is empty for a failed run.
+	// Coverage holds the blocks the run covered;
+	// it is empty for a failed run.
 	Coverage Coverage
-	// TimedOut marks a run killed at TestTimeout; its Action is ActionFail.
+	// TimedOut marks a run killed at TestTimeout;
+	// its Action is ActionFail.
 	TimedOut bool
-	// MemoryCapped marks a run ended for passing MemoryLimit; its Action is ActionFail.
+	// MemoryCapped marks a run ended for passing MemoryLimit;
+	// its Action is ActionFail.
 	MemoryCapped bool
 }
 
@@ -95,14 +102,13 @@ var testResultLine = regexp.MustCompile(`(?m)^--- (PASS|FAIL|SKIP): (\S+) \(([0-
 var outOfMemoryLine = regexp.MustCompile(`(?m)^fatal error: .*(out of memory|cannot allocate memory)`)
 
 // RunAlone runs the top-level test name alone under the test binary bin in dir, writing its profile to profile.
-// It reads the test's outcome and elapsed time from the binary's verbose output,
+// The result holds the test's outcome and elapsed time,
 // and the profile's covered blocks for a test that passed, or skipped after writing one.
 // importPath names the measured package, whose own covered blocks the coverage sets apart.
 // A profile of "" runs the test with no coverage profile, as a binary built without coverage needs, and reads none.
 // A failing test is returned as such, never as an error, and so is a test killed at TestTimeout, marked TimedOut.
 // So is a test ended for passing MemoryLimit, marked MemoryCapped:
 // the kernel killed it, or the run failed with the Go runtime's out-of-memory error in its output.
-// The error reports a binary that did not start, or a passing test whose profile is missing or malformed.
 func (tc Toolchain) RunAlone(bin, dir, profile, importPath, name string) (RunResult, error) {
 	if profile != "" {
 		if err := os.Remove(profile); err != nil && !errors.Is(err, os.ErrNotExist) {
@@ -167,8 +173,8 @@ func (tc Toolchain) RunAlone(bin, dir, profile, importPath, name string) (RunRes
 const runLinePrefix = "=== RUN   "
 
 // testOutput collects the output of a test binary running one top-level test.
-// It stamps the arrival of the test's `=== RUN` line and of the result line that follows it.
-// The binary's own figure is rounded to the hundredth and records most tests as taking no time.
+// It stamps the arrival of the test's `=== RUN` line and of the result line that follows it,
+// since the binary's own figure for the test's time is rounded to the hundredth.
 // A binary's stdout and stderr share one testOutput, which exec then writes from a single goroutine.
 type testOutput struct {
 	name string
@@ -224,7 +230,7 @@ func runAloneArgs(name, profile string) []string {
 
 // runTestBinary runs cmd, the command of a test binary, as cmd.Run does, under MemoryLimit when the toolchain sets one.
 // killed reports a run the kernel killed for passing the limit.
-// The go commands never run through it, since a build's memory is not a test's.
+// Only a test binary's command may run under it, since a build's memory is not a test's.
 func (tc Toolchain) runTestBinary(cmd *exec.Cmd) (killed bool, err error) {
 	if tc.MemoryLimit <= 0 {
 		return false, cmd.Run()

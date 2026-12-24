@@ -7,7 +7,6 @@ import (
 	"github.com/Knatte18/loomyard/internal/testkit/tiergate"
 )
 
-// TestSummary pins how an envelope line reads as its summary, and that any other line is no envelope.
 func TestSummary(t *testing.T) {
 	tiergate.Require(t, 0)
 	t.Parallel()

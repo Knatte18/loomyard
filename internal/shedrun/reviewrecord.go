@@ -14,15 +14,15 @@ import (
 	"github.com/Knatte18/loomyard/internal/lymdirs"
 )
 
-// reviewRecordFileName is the filename of the review record, whose path ReviewRecordFile returns.
+// reviewRecordFileName is the filename of the review record.
 const reviewRecordFileName = "review-branch"
 
-// ReviewRecordFile returns the path of the durable review record of runID, under RunDir(l, runID).
+// ReviewRecordFile returns the path of the durable review record of runID, in the run's directory.
 func ReviewRecordFile(l *lymcwd.Location, runID string) string {
 	return filepath.Join(RunDir(l, runID), reviewRecordFileName)
 }
 
-// ReviewRecordRel returns the worktree-anchor-relative form of ReviewRecordFile's path, for a records commit's pathspec.
+// ReviewRecordRel returns the path of the durable review record of runID, relative to the worktree anchor.
 func ReviewRecordRel(l *lymcwd.Location, runID string) string {
 	return filepath.Join(lymdirs.LymDirName, shedDirName, runSegment(l, runID), reviewRecordFileName)
 }

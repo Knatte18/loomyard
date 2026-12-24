@@ -43,7 +43,8 @@ func (opts Options) policy() (peerengine.Policy, error) {
 	return peerengine.ReadPolicy(opts.PolicyFile)
 }
 
-// readPolicy reads the policy of opts; a policy that is missing or unreadable covers no peer.
+// readPolicy reads the policy of opts;
+// a policy that is missing or unreadable covers no peer.
 func readPolicy(opts Options) peerengine.Policy {
 	policy, err := opts.policy()
 	if err != nil {
@@ -59,9 +60,11 @@ func noFarmRoleRefusal(machine, peer string) string {
 		machine, peerengine.FarmForCommand(nil, peer), machine)
 }
 
-// uncoveredRefusal returns the refusal of peer by machine, whose farm role covers the peers of policy alone.
+// uncoveredRefusal returns the refusal of peer by machine, whose farm role covers the peers of policy alone,
+// with its way forward.
 func uncoveredRefusal(policy peerengine.Policy, machine, peer string) string {
-	// A role that covers every linked sender leaves out only a machine with no link, and a list would narrow it.
+	// A role that covers every linked sender leaves out only a machine with no link,
+	// and a list would narrow it.
 	if policy.FarmAll {
 		return fmt.Sprintf("%s runs no tier run for %s, which it holds no link with; way forward: two joined machines "+
 			"of one tailnet link by themselves, so see that `lym peer list` on %s lists %s; "+
@@ -102,7 +105,7 @@ func unnamedHubWayForward(machine, peer string) string {
 		"since %s names its hubs over that link; then run the same command again", peer, machine, peer)
 }
 
-// admit reads the policy and decides whether this connection's pairing may take a lease now.
+// admit decides whether this connection's pairing may take a lease now, under the current policy.
 // It returns the verdict, and a refusal naming the cause and its way forward, empty when the pairing is admitted.
 // A caller can tell a refusal for a kept-off row from any other by the verdict.
 // It resizes the farm's pool to the policy's, so a change of the pool takes effect live.
@@ -163,7 +166,8 @@ func (c *connection) admit() (farmcore.Admission, string) {
 // queueReport returns the scheduler's report reduced to this connection's peer, with the peer's refusal.
 // Its slot count is what the peer can take: the farm's slots less those other peers hold.
 // Its pool is the farm's whole slot count.
-// Its refusal is empty while the pairing is admitted, and a refused peer can take no slot.
+// Its refusal is empty while the pairing is admitted,
+// and a refused peer can take no slot.
 // It also returns the verdict that report rests on.
 func (c *connection) queueReport() (farmwire.QueueReport, farmcore.Admission) {
 	pairing := c.served.current()

@@ -123,7 +123,8 @@ func kindMark(kind edgeKind) string {
 
 // renderDOT returns g's transitively reduced graph as Graphviz DOT.
 // Each card is a node labelled with its ID and tooltipped with its summary.
-// An edge where both cards change an overlapping ref is solid, and one where a card only uses the ref is dashed.
+// An edge where both cards change an overlapping ref is solid,
+// and one where a card only uses the ref is dashed.
 func renderDOT(g cardGraph) string {
 	var b strings.Builder
 	b.WriteString("digraph plan {\n")

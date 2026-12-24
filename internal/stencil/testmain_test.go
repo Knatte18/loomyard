@@ -1,5 +1,4 @@
-// testmain_test.go runs the package's tests under testmain.Main, so their temp files live in the process run directory.
-// The files are removed with that directory.
+// testmain_test.go runs the package's tests under testmain.Main.
 
 package stencil
 

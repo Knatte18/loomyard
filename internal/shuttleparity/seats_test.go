@@ -1,5 +1,4 @@
 // seats_test.go pins, for every seat of the production seat tables, that the Codex manifest holds what Claude's does.
-// The tables are built over seeded stencils and a fixture machine, and each seat is prepared on both real engines.
 
 package shuttleparity
 
@@ -42,7 +41,8 @@ const fixtureMarketplace = "market"
 // fixtureRefuseRaw is the command prefix the fixture hub's gate.refuse_raw lists, so both engines install the refuse row.
 const fixtureRefuseRaw = "go test"
 
-// comparedChannels are the manifest channels the comparison checks; the fixture makes Claude's manifests hold each.
+// comparedChannels are the manifest channels the comparison checks;
+// the fixture makes Claude's manifests hold each.
 var comparedChannels = []shuttleengine.ManifestChannel{
 	shuttleengine.ChannelPromptEngine,
 	shuttleengine.ChannelEditDirective,
@@ -83,9 +83,9 @@ type parityFixture struct {
 	plugins map[string]string
 }
 
-// newParityFixture seeds the stencils and writes the fake machine.
+// newParityFixture returns a fake machine with its stencils seeded.
 // The worktree holds a CLAUDE.md, a marked CLAUDE.local.md and a marked AGENTS.override.md with the file entry's text.
-// The Claude config directory holds a global CLAUDE.md and a plugin with a session-start hook.
+// The Claude config directory holds a global CLAUDE.md and has a plugin with a session-start hook installed.
 // The hub's language.yaml lists one language skill, and its gate.yaml lists one gate.refuse_raw prefix.
 // The codex.yaml layer sets codex.sandbox_mode auto and the skill root.
 // It sets CLAUDE_CONFIG_DIR and HOME and installs the process passage reader,
@@ -237,17 +237,9 @@ func (fx parityFixture) addSkills(t *testing.T, names []string) {
 	}
 }
 
-// TestSeats_CodexManifestHoldsClaudes prepares every seat of the production seat tables on both engines.
-// It fails for each builder that cannot run on its stand-ins.
-// It fails for each compared item of Claude's manifest that Codex's lacks.
-// It covers a seat Codex cannot start too, since Prepare refuses no requirement.
-// It fails when the burler builder stops building a profile's assistant seat or a fanned seat that forks.
-// It fails when no Claude manifest holds a compared channel or the refuse row.
-// Without one the comparison would pass unseen.
-// It sets CLAUDE_CONFIG_DIR and HOME and installs the process passage reader, so it does not run in parallel.
-//
 //lym:guard
 func TestSeats_CodexManifestHoldsClaudes(t *testing.T) {
+	// Not parallel: the fixture sets CLAUDE_CONFIG_DIR and HOME and installs the process passage reader.
 	tiergate.Require(t, 0)
 
 	fx := newParityFixture(t)
@@ -315,6 +307,7 @@ func TestSeats_CodexManifestHoldsClaudes(t *testing.T) {
 	// The subtests do not run in parallel, so they fill these without a lock.
 	referenceChannels := map[shuttleengine.ManifestChannel]bool{}
 	referenceGuards := map[string]bool{}
+	// A seat Codex cannot start is compared too.
 	for i, seat := range seats {
 		t.Run(seat.Name, func(t *testing.T) {
 			manifests, err := PrepareEach(set, specsOf[i], fx.stencilsDir, t.TempDir(), fx.cfg)
@@ -337,6 +330,7 @@ func TestSeats_CodexManifestHoldsClaudes(t *testing.T) {
 			}
 		})
 	}
+	// Without a compared channel or the refuse row in some Claude manifest, the comparison would pass unseen.
 	for _, channel := range comparedChannels {
 		if !referenceChannels[channel] {
 			t.Errorf("no seat's %s manifest holds a %s item; want the fixture to make each compared channel reach the comparison", ReferenceEngine, channel)

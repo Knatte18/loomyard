@@ -73,8 +73,7 @@ func forgetRerun(name string) string {
 // forgetFormer drops name from the machine file's names into its forgotten names, keeping the id.
 // It then registers this machine on each swept hub with name forgotten, so the name leaves its registry entry.
 // It lists every reference to name it can see on those hubs.
-// It refuses a name the file does not hold as a former name, naming the file's former names;
-// a name the file already forgot passes, so the re-run of a registration that failed finishes it.
+// A name the file already forgot is accepted, so the re-run of a registration that failed finishes it.
 // A hub whose registration fails is reported with the re-run and the others go on.
 func forgetFormer(d deps, cwd, name string) (forgetResult, error) {
 	cur := readCurrent(d)

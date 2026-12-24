@@ -10,7 +10,6 @@ import (
 	"github.com/Knatte18/loomyard/internal/testkit/tiergate"
 )
 
-// TestPastDiscussionApproval pins the approval row each recipe answers and which rows of a run count as past it.
 func TestPastDiscussionApproval(t *testing.T) {
 	tiergate.Require(t, 0)
 	t.Parallel()

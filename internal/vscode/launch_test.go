@@ -1,4 +1,4 @@
-// launch_test.go pins the arguments of the "code" command that Launch runs.
+// launch_test.go pins the arguments of the "code" command that launches VS Code.
 
 package vscode
 
@@ -9,8 +9,6 @@ import (
 	"github.com/Knatte18/loomyard/internal/testkit/tiergate"
 )
 
-// TestLaunchArgumentsCarryNoFlag pins that a launch passes the target and its files alone,
-// so no flag such as --disable-workspace-trust lifts VS Code's restricted mode on an untrusted folder.
 func TestLaunchArgumentsCarryNoFlag(t *testing.T) {
 	tiergate.Require(t, 0)
 	t.Parallel()

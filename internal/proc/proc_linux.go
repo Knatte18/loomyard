@@ -34,15 +34,13 @@ func IsRunning(pid int) bool {
 }
 
 // IsZombie reports whether the process identified by pid has exited and awaits its parent's wait.
-// It reports false when the process does not exist or its stat cannot be parsed.
 func IsZombie(pid int) bool {
 	fields, ok := statFieldsAfterName(pid)
 	return ok && fields[0] == "Z"
 }
 
 // StartTime returns the start time of the process identified by pid, in the form Claude's session registry uses.
-// It is field 22 of /proc/<pid>/stat, in clock ticks since boot, stored as procStart.
-// It reports false when the process does not exist or its stat cannot be parsed.
+// It is in clock ticks since boot, stored as procStart.
 func StartTime(pid int) (string, bool) {
 	fields, ok := statFieldsAfterName(pid)
 	if !ok {
@@ -57,7 +55,6 @@ const bootIDPath = "/proc/sys/kernel/random/boot_id"
 
 // BootID returns the id the kernel drew when the machine last booted, which changes at a boot and at no other time.
 // A clock step does not move it.
-// It reports false when the file cannot be read or is empty.
 func BootID() (string, bool) {
 	data, err := os.ReadFile(bootIDPath)
 	if err != nil {
@@ -72,7 +69,6 @@ const pidNamespacePath = "/proc/self/ns/pid"
 
 // PIDNamespace returns the name of the calling process's PID namespace, in the form `pid:[<inode>]`.
 // A pid recorded under another name cannot be looked up as it stands.
-// It reports false when the link cannot be read.
 func PIDNamespace() (string, bool) {
 	name, err := os.Readlink(pidNamespacePath)
 	return name, err == nil
@@ -82,9 +78,6 @@ func PIDNamespace() (string, bool) {
 // The name has the form `pid:[<inode>]`.
 // It reports false when the caller sees no such process:
 // the process is gone, its namespace is not below the caller's, or the caller may not read its namespace link.
-// A process whose namespace link cannot be read is skipped without an error, since other users' links always refuse it.
-// It returns an error when /proc cannot be listed.
-// It also returns one when it finds no match and could not read the status of a process in namespace that is not gone.
 func PIDInNamespace(namespace string, pid int) (int, bool, error) {
 	entries, err := os.ReadDir("/proc")
 	if err != nil {
@@ -113,9 +106,7 @@ func PIDInNamespace(namespace string, pid int) (int, bool, error) {
 }
 
 // innermostPID returns the pid that the process identified by pid has in its own PID namespace.
-// It is the last value of the NSpid line of /proc/<pid>/status.
-// It reports false when the process does not exist or its status holds no such line.
-// A status that cannot be read for any other reason is an error.
+// It reports false, without an error, for a process that does not exist.
 func innermostPID(pid int) (int, bool, error) {
 	status, err := os.ReadFile("/proc/" + strconv.Itoa(pid) + "/status")
 	if errors.Is(err, os.ErrNotExist) || errors.Is(err, syscall.ESRCH) {
@@ -139,8 +130,7 @@ func innermostPID(pid int) (int, bool, error) {
 	return 0, false, nil
 }
 
-// ParentPID returns the parent process id of the process identified by pid, field 4 of /proc/<pid>/stat.
-// It reports false for a pid of 0 or below, a process that does not exist and a stat that cannot be parsed.
+// ParentPID returns the parent process id of the process identified by pid.
 func ParentPID(pid int) (int, bool) {
 	if pid <= 0 {
 		return 0, false
@@ -158,7 +148,6 @@ func ParentPID(pid int) (int, bool) {
 }
 
 // statFieldsAfterName returns the fields of /proc/<pid>/stat that follow the command name, starting at field 3.
-// It reports false when the process does not exist or its stat cannot be parsed.
 func statFieldsAfterName(pid int) ([]string, bool) {
 	data, err := os.ReadFile("/proc/" + strconv.Itoa(pid) + "/stat")
 	if err != nil {
@@ -183,7 +172,7 @@ const userHZ = 100
 // TreeSample returns root and every descendant of it.
 // Each entry carries the parent and the executable path.
 // It also carries the user plus system CPU time the process has used and the memory it holds resident.
-// A process that ends between the /proc listing and its reads is skipped; an unreadable /proc is an error.
+// A process that ends before it can be read is skipped.
 func TreeSample(root int) ([]ProcessSample, error) {
 	entries, err := os.ReadDir("/proc")
 	if err != nil {
@@ -238,9 +227,7 @@ func TreeSample(root int) ([]ProcessSample, error) {
 
 // ResidentInCgroup returns every process whose cgroup v2 path is cgroup or lies below it.
 // Each entry carries the parent, the executable path and the memory the process holds resident, but no CPU time.
-// A caller under a nearly spent memory limit reads it to name what holds the limit's memory.
-// A process that ends between the /proc listing and its reads, or whose cgroup the caller may not read, is skipped;
-// an unreadable /proc is an error.
+// A process that ends before it can be read, or whose cgroup the caller may not read, is skipped.
 func ResidentInCgroup(cgroup string) ([]ProcessSample, error) {
 	entries, err := os.ReadDir("/proc")
 	if err != nil {
@@ -278,8 +265,8 @@ func withinCgroup(member, cgroup string) bool {
 	return cgroup == "/" || member == cgroup || strings.HasPrefix(member, cgroup+"/")
 }
 
-// executablePath returns the executable of pid from its /proc exe link.
-// When that link cannot be read, it falls back to the first field of the command line.
+// executablePath returns the executable path of pid.
+// When that path cannot be read, it returns the first field of the command line instead.
 // The 15-character command name in stat is never used, so a long test-binary name keeps its suffix.
 func executablePath(pid int) string {
 	base := "/proc/" + strconv.Itoa(pid)
@@ -295,8 +282,7 @@ func executablePath(pid int) string {
 }
 
 // ListProcesses returns every process in /proc with its start time, exe link, cwd link and command line.
-// A process that ends between the /proc listing and its reads, or whose links the caller may not read, is skipped;
-// an unreadable /proc is an error.
+// A process that ends before it can be read, or whose links the caller may not read, is skipped.
 func ListProcesses() ([]Process, error) {
 	entries, err := os.ReadDir("/proc")
 	if err != nil {
@@ -338,7 +324,7 @@ func ReadProcess(pid int) (Process, bool) {
 }
 
 // ListStats returns every process in /proc with its parent, group, start time and zombie state, read from its stat alone.
-// A process that ends between the /proc listing and its read is skipped; an unreadable /proc is an error.
+// A process that ends before it can be read is skipped.
 func ListStats() ([]StatEntry, error) {
 	entries, err := os.ReadDir("/proc")
 	if err != nil {

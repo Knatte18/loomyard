@@ -1,7 +1,6 @@
 // npmlock.go holds the hub's code for the npm-lock dependency kind.
-// It reads the registry tarballs of a worktree's package-lock.json that an install on a farm takes.
-// It fetches those tarballs from the URLs the lock names into the kind's directory of the fetch root.
-// They travel from there.
+// It reads the registry tarballs of a worktree's package-lock.json that an install on a farm takes,
+// and fetches them from the URLs the lock names into the kind's directory of the fetch root, from which they travel.
 
 package farmcaller
 
@@ -43,7 +42,7 @@ const sha512IntegrityPrefix = "sha512-"
 // tarballScheme is the one URL scheme of a registry tarball an offline install on a farm can be sent.
 const tarballScheme = "https"
 
-// The platform of a farm machine as npm names it: Linux with glibc, and an architecture as hubNodeArch names it.
+// The platform of a farm machine as npm names it: Linux with glibc, and this machine's architecture.
 const (
 	farmNodeOS   = "linux"
 	farmNodeLibc = "glibc"
@@ -52,7 +51,7 @@ const (
 // npmLockDependencies is the dependency kind of the npm package tarballs a worktree's package-lock.json names.
 type npmLockDependencies struct{}
 
-// worktreeDependencies implements hubDependencies: the lock's registry tarballs an install on a farm takes.
+// worktreeDependencies returns the lock's registry tarballs an install on a farm takes.
 func (npmLockDependencies) worktreeDependencies(root string, _ ToolchainReader) ([]farmwire.Dependency, error) {
 	tarballs, err := readLockedTarballs(root, hubNodeArch())
 	if err != nil {
@@ -65,7 +64,7 @@ func (npmLockDependencies) worktreeDependencies(root string, _ ToolchainReader) 
 	return dependencies, nil
 }
 
-// localCause implements hubDependencies: why the worktree's lock cannot be sent, as readLockedTarballs names it.
+// localCause returns why the worktree's lock cannot be sent, or "" when it can.
 func (npmLockDependencies) localCause(root string, _ ToolchainReader) string {
 	if _, err := readLockedTarballs(root, hubNodeArch()); err != nil {
 		return err.Error()
@@ -73,9 +72,9 @@ func (npmLockDependencies) localCause(root string, _ ToolchainReader) string {
 	return ""
 }
 
-// archive implements hubDependencies.
-// Each missing package travels as its tarball, at the path an npm cache's content directory keeps it under.
-// The npm-lock kind's directory of the fetch root holds the tarballs, or fetches them.
+// archive returns an archive of the missing packages' tarballs,
+// each at the path an npm cache's content directory keeps it under.
+// It first fetches into the npm-lock kind's directory of the fetch root each tarball that directory lacks.
 func (npmLockDependencies) archive(ctx context.Context, source DependencySource, missing []farmwire.Dependency) (*DependencyArchive, error) {
 	if source.FetchRoot == "" {
 		return nil, errors.New("farmlisten: no fetch root on this machine is named, so no npm package can be sent")
@@ -195,9 +194,7 @@ func (t lockedTarball) dependency() farmwire.Dependency {
 // readLockedTarballs returns the registry tarballs of root's package-lock.json that an install on the farm takes.
 // The farm is a Linux machine with glibc and the architecture arch, as npm names it.
 // They are ordered by name and version, each tarball once.
-// It returns an error for a lock that cannot be read or parsed or is of another lockfileVersion than 2 or 3.
-// It also returns one for an installed entry with no https source or no SHA-512 integrity.
-// The error names why the worktree's runs stay on this machine.
+// Its error names why the worktree's runs stay on this machine.
 func readLockedTarballs(root, arch string) ([]lockedTarball, error) {
 	data, err := os.ReadFile(filepath.Join(root, npmLockName))
 	if err != nil {
@@ -297,9 +294,8 @@ func hubNodeArch() string {
 	return runtime.GOARCH
 }
 
-// fetchTarball fetches tarball from its URL with client into the file target, which it writes whole or not at all.
-// It returns an error for a fetch that fails or a file whose SHA-512 is not the lock's.
-// A registry that refuses the fetch as unauthorized or forbidden gets an error naming the entry and the registry's host.
+// fetchTarball fetches tarball from its URL with client into the file target,
+// which it writes whole, with the lock's SHA-512, or not at all.
 func fetchTarball(ctx context.Context, client *http.Client, target string, tarball lockedTarball) error {
 	digest := fileDigest{algorithm: "SHA-512", newHash: sha512.New, hex: tarball.sha512, lock: npmLockName}
 	err := fetchFile(ctx, client, target, tarball.url, "the tarball of "+tarball.key, digest)

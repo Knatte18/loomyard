@@ -17,10 +17,6 @@ import (
 	"github.com/Knatte18/loomyard/internal/testkit/tiergate"
 )
 
-// TestSessionSpec covers the spec a task worktree's agent and the prime's agent start under.
-// It also covers the hub, worktree, place and parent each prompt names.
-// A worktree with a PATTERN overview gets the PATTERN directive.
-// It also covers the required inputs a call refuses by name.
 func TestSessionSpec(t *testing.T) {
 	tiergate.Require(t, 0)
 	t.Parallel()

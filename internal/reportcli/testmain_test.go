@@ -1,5 +1,5 @@
-// testmain_test.go runs the package's tests under the hermetic git environment and testmain.Main,
-// so the hub-backed integration test never reaches the operator's gitconfig,
+// testmain_test.go runs the package's tests under the hermetic git environment,
+// so the hub-backed integration tests never reach the operator's gitconfig,
 // and every temp file lives in the process run directory.
 
 package reportcli

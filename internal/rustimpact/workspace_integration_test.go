@@ -15,7 +15,7 @@ import (
 	"github.com/Knatte18/loomyard/internal/testkit/tiergate"
 )
 
-// cargoWorkspace is a workspace whose root package app depends on the member shapes.
+// cargoWorkspace returns the files of a workspace whose root package app depends on the member shapes.
 // Its member tools depends on shapes for its tests alone.
 func cargoWorkspace() map[string]string {
 	return map[string]string{
@@ -33,8 +33,6 @@ func cargoWorkspace() map[string]string {
 	}
 }
 
-// TestDeriveDiff_ReadsTheWorkspaceFromCargo pins the members, claims and dependencies read from cargo's own output.
-// It skips when cargo is missing.
 func TestDeriveDiff_ReadsTheWorkspaceFromCargo(t *testing.T) {
 	tiergate.Require(t, 1)
 	t.Parallel()

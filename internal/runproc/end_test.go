@@ -31,10 +31,12 @@ type world struct {
 	statsErr      error
 }
 
+// entry returns a process table entry with the given pid, parent pid, process group and start time.
 func entry(pid, ppid, pgid int, startTime string) proc.StatEntry {
 	return proc.StatEntry{PID: pid, PPID: ppid, PGID: pgid, StartTime: startTime}
 }
 
+// pidSet returns the set of the given pids.
 func pidSet(pids []int) map[int]bool {
 	set := map[int]bool{}
 	for _, pid := range pids {
@@ -43,6 +45,7 @@ func pidSet(pids []int) map[int]bool {
 	return set
 }
 
+// react changes the table as the process pid answers SIGKILL when kill is set, and SIGTERM otherwise.
 func (w *world) react(pid int, kill bool) {
 	current, found := w.table[pid]
 	if !found || w.immortal[pid] || (!kill && w.ignoreTerm[pid]) {
@@ -56,6 +59,9 @@ func (w *world) react(pid int, kill bool) {
 	delete(w.table, pid)
 }
 
+// record adds to signals a SIGKILL when kill is set, and a SIGTERM otherwise, sent to id,
+// where kind is "pid" or "group".
+// When it is the first entry of signals, record then runs onFirstSignal, if set.
 func (w *world) record(kind string, kill bool, id int) {
 	signalName := "term"
 	if kill {
@@ -67,6 +73,9 @@ func (w *world) record(kind string, kill bool, id int) {
 	w.signals = append(w.signals, fmt.Sprintf("%s %s %d", signalName, kind, id))
 }
 
+// ender returns an ender for the operating system goos that lists, signals and waits on the world,
+// with the pids in ancestors as the caller's ancestors.
+// Its waits advance the fake clock, and the first one after a signal runs afterTerm, if set.
 func (w *world) ender(goos string, ancestors []int) ender {
 	return ender{
 		stats: func() ([]proc.StatEntry, error) {
@@ -182,11 +191,14 @@ func TestEnd(t *testing.T) {
 		// otherRecords are registered under a second owner.
 		otherRecords []Record
 		// wantNotices lists the pids of the table that hold an end notice naming the caller under the ended owner.
-		// It is read at the first signal, or after the end when none is sent; nil leaves the notices unchecked.
+		// It is read at the first signal, or after the end when none is sent;
+		// nil leaves the notices unchecked.
 		wantNotices []int
-		// wantOtherNotices lists the pids of otherRecords that hold one under the second owner; nil leaves them unchecked.
+		// wantOtherNotices lists the pids of otherRecords that hold one under the second owner;
+		// nil leaves them unchecked.
 		wantOtherNotices []int
-		// resumes runs the end as SuspendRole does, and every notice read must carry Resumes then and only then.
+		// resumes runs the end as a suspend does,
+		// and every notice read must carry Resumes then and only then.
 		resumes bool
 	}{
 		{

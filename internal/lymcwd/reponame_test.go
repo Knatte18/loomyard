@@ -1,6 +1,6 @@
-// reponame_test.go covers hubSuffix trimming in buildLocation, pinning the clean-break behaviour:
-// the current -LYMHUB suffix is trimmed from Location.RepoName, the retired -HUB suffix is not, and
-// a hub basename with no suffix at all is left untouched.
+// reponame_test.go covers hubSuffix trimming in buildLocation:
+// the current -LYMHUB suffix is trimmed from Location.RepoName, the retired -HUB suffix is not,
+// and a hub basename with no suffix is left untouched.
 
 package lymcwd
 
@@ -11,9 +11,6 @@ import (
 	"github.com/Knatte18/loomyard/internal/testkit/tiergate"
 )
 
-// TestBuildLocation_RepoNameSuffixTrimming covers hubSuffix trimming in buildLocation across three hub container basenames: the current suffix, the retired suffix, and no suffix at all.
-// It calls buildLocation directly with applyGate set to false, so it spawns no git and touches no disk.
-//
 //testtiming:keep pins that only the current hub suffix is trimmed from RepoName and the retired one is not, which the resolution scenario covering its blocks never reads
 func TestBuildLocation_RepoNameSuffixTrimming(t *testing.T) {
 	tiergate.Require(t, 0)
@@ -30,8 +27,8 @@ func TestBuildLocation_RepoNameSuffixTrimming(t *testing.T) {
 			wantRepoName: "loomyard",
 		},
 		{
-			// This is the documented, accepted degradation of the clean break, not a bug:
-			// nothing parses the retired suffix any more, and RepoName is display-only.
+			// This is an accepted degradation, not a bug:
+			// the retired suffix is not parsed, and RepoName is display-only.
 			name:         "retired suffix is not trimmed",
 			hubBasename:  "loomyard-HUB",
 			wantRepoName: "loomyard-HUB",

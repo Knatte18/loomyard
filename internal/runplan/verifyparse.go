@@ -51,7 +51,6 @@ const (
 const subtestIndent = 4
 
 // ParseVerifyFailures returns the failure identities of a failed verify run's output, as the verify gate names them.
-// Callers that report a failed run use it so they name the same identities the gate does.
 func ParseVerifyFailures(output string) []VerifyFailure {
 	return ParseVerifyRun(output, false)
 }
@@ -62,17 +61,15 @@ func ParseVerifyFailures(output string) []VerifyFailure {
 // The report stays correct when concurrent test binaries interleave their output.
 // Output with no report is read as go test prints it, one package after another.
 // Output whose report may leave a failure out is read that way too.
-// Beside a report, that read adds no test above a reported subtest and no package identity for a reported package.
+// Beside a report, go test's lines add no test above a reported subtest and no package identity for a reported package.
 // A test identity is "<package>.<test path>", naming the deepest failing test or subtest as go test prints it.
 // So a failing TestX/a and a failing TestX/b are distinct identities.
 // A package identity is "<package>" and marks a failure no named test explains.
 // That covers a build or setup failure and a failing package with no failing test.
 // It also covers a test binary that crashed (a panic, a fatal error, a timeout) or exited before reporting its result.
 // Such a binary hides every test it never ran.
-// A report names no package beside its failed tests, so a crash there can leave the test identities alone.
-// Each test and package identity carries its import path in Package.
-// The opaque identity has none.
-// When neither is found, one opaque identity (OpaqueFailureID) carries the output tail.
+// Under a report that names failed tests, a crashed binary can leave those test identities alone.
+// When no test or package identity is found, one opaque identity (OpaqueFailureID) carries the output tail.
 func ParseVerifyRun(output string, passed bool) []VerifyFailure {
 	if passed {
 		return nil

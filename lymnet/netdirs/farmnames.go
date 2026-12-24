@@ -140,7 +140,6 @@ const FarmNuGetPackagesDirName = "nugetpackages"
 
 // FarmDependencyRootName is the directory of a peer's caches that keeps the dependencies the peer's runs share.
 // A dependency kind that keeps its files there keeps them in a directory of its own, named after the kind.
-// The kind's settings, or its preparation of each run, point a run at that directory.
 const FarmDependencyRootName = "deps"
 
 // FarmLogName is the file under the farm's RAM root that holds the log of the farm server and its runners.

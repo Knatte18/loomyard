@@ -1,8 +1,6 @@
-// leaf_enforcement_test.go enforces the Modelspec Leaf Invariant: production code in
-// internal/modelspec imports ONLY the standard library, internal/configengine, and gopkg.in/yaml.v3
-// — never configreg, envsource, yamlengine, lymcwd, or any feature package.
-// This check is an ALLOWLIST: any import outside the allowed set fails the test, so a future stray
-// dependency is caught with no list maintenance required.
+// leaf_enforcement_test.go enforces the Modelspec Leaf Invariant:
+// production code in internal/modelspec imports only the standard library, internal/configengine, and gopkg.in/yaml.v3.
+// The check is an allowlist, so a stray dependency is caught with no list maintenance.
 
 package modelspec
 

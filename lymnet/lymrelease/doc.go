@@ -34,15 +34,12 @@
 // A dev build or a later hand deploy changes the installed lym, so the machine then holds none.
 //
 // An install probes a new lym before it replaces the installed one, by running `lym quarry probe`.
-// The probe parses a source file the binary carries and exits non-zero unless the parse is right.
-// On a pass it answers with a JSON envelope whose commit key holds the build's commit.
+// On a pass the probe answers with a JSON envelope whose commit key holds the build's commit.
 //
 // An install replaces these: lym, the plugin's cache version directory and the release directory.
 // It keeps user and hub config, stencils, heddle layers and the credential directory.
 // It also keeps all state outside the plugin's cache version directory, as a hand deploy does.
-// It renames lym last, so an install that dies part way leaves a machine that holds no release and installs again.
+// An install that dies part way leaves a machine that holds no release and installs again.
 //
 // Share copies the release a machine holds, with its lym, into a directory every user of the machine reads.
-// A server that runs as another user on the machine follows the release there.
-// It checks that release against its own trusted key, as it checks any release it receives.
 package lymrelease

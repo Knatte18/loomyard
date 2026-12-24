@@ -1,6 +1,4 @@
 // implementerspan.go — whether a run stands between its plan's approval and its recipe's last implementer row.
-//
-// The answer is read from the recipe's own rows, never from its name.
 
 package loomrecipe
 
@@ -33,11 +31,11 @@ func planApprovalRow(parsed shedbuild.Recipe) (string, bool) {
 
 // InImplementerSpan reports whether a run of the named recipe at currentRow stands past its plan's approval.
 // It answers false for a row past the recipe's last Implementer row.
-// A run there has an approved plan its Weaver strands build from, and each fresh Weaver prompt is rendered from it.
+// A run that stands there is still building from its approved plan.
 // The approval counts as passed after the last row of the approval row's segment.
 // It answers false for a recipe with no plan approval row or no Implementer row.
 // It also answers false for an empty currentRow or one the recipe does not hold.
-// An empty recipe name reads as the tapestry recipe, and a name that selects no embedded recipe is refused.
+// An empty recipe name reads as the tapestry recipe.
 func InImplementerSpan(recipe, currentRow string) (bool, error) {
 	parsed, err := parseEmbeddedRecipe(recipe)
 	if err != nil {

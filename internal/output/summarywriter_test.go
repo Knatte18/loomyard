@@ -8,7 +8,6 @@ import (
 	"github.com/Knatte18/loomyard/internal/testkit/tiergate"
 )
 
-// TestSummaryWriter pins that an envelope line reaches the writer as its summary, however the writes split it, and that every other byte passes through as written.
 func TestSummaryWriter(t *testing.T) {
 	tiergate.Require(t, 0)
 	t.Parallel()

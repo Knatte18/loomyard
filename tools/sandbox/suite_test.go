@@ -1,9 +1,7 @@
 // suite_test.go tests the suite launcher functions.
-// It covers binary fingerprinting, scheme rendering, git-exclude management, and the runSuite orchestration.
-// All tests use seam stubs and temp directories, so no real lym, claude, or network call is made.
-// Tests that rewrite a package-level seam or os.Stderr do not call t.Parallel.
-// The seams are devBinPath, lookPath, launchAgent, reedDown, and interactiveStdio.
-// Go runs the parallel tests only after every serial test has restored its seams.
+// No real lym, claude, or network call is made.
+// Tests that rewrite a package-level seam or os.Stderr do not call t.Parallel,
+// since Go runs the parallel tests only after every serial test has restored its seams.
 
 package main
 
@@ -21,8 +19,6 @@ import (
 	"github.com/Knatte18/loomyard/internal/testkit/tiergate"
 )
 
-// TestBinaryFingerprint verifies that binaryFingerprint returns the size, SHA256 prefix, and path of a real temp file.
-// It returns an error when the target file does not exist.
 func TestBinaryFingerprint(t *testing.T) {
 	tiergate.Require(t, 0)
 	t.Parallel()
@@ -52,7 +48,6 @@ func TestBinaryFingerprint(t *testing.T) {
 		t.Errorf("SHA256 length = %d; want 12", len(info.SHA256))
 	}
 
-	// Compute the expected digest independently to confirm correctness.
 	h := sha256.New()
 	h.Write(content)
 	wantDigest := hex.EncodeToString(h.Sum(nil))[:12]
@@ -66,9 +61,6 @@ func TestBinaryFingerprint(t *testing.T) {
 	}
 }
 
-// TestRenderScheme_ContainsHeaderAndBody verifies that renderScheme embeds the fingerprint header and suite body.
-// It also checks that header() renders a "- Source: %s" line for both sourceDev and sourceProd.
-//
 //testtiming:keep pins the exact fingerprint fields and suite body renderScheme writes, which the runSuite tests only reach through a fixed header marker
 func TestRenderScheme_ContainsHeaderAndBody(t *testing.T) {
 	tiergate.Require(t, 0)
@@ -111,9 +103,6 @@ func TestRenderScheme_ContainsHeaderAndBody(t *testing.T) {
 	}
 }
 
-// TestEnsureGitExclude covers idempotent exclude-file management.
-// It creates a missing exclude file and its info directory.
-// It keeps existing content and adds no duplicate entry on a second call.
 func TestEnsureGitExclude(t *testing.T) {
 	tiergate.Require(t, 0)
 	const entry = "SANDBOX-CORE-SUITE.md"
@@ -199,7 +188,8 @@ func TestEnsureGitExclude(t *testing.T) {
 	})
 }
 
-// stubSuiteSeams replaces devBinPath, lookPath, launchAgent, and reedDown with test stubs.
+// stubSuiteSeams replaces the seams for the dev binary path, the PATH lookup, the agent launch and the reed teardown
+// with test stubs.
 // It returns a restore function.
 func stubSuiteSeams(t *testing.T, fakeLym, fakeClaude string, launchFn func(dir, claude, instruction, binDir string) int) func() {
 	t.Helper()
@@ -230,7 +220,7 @@ func stubSuiteSeams(t *testing.T, fakeLym, fakeClaude string, launchFn func(dir,
 	}
 }
 
-// stubReedDownNoop replaces the reedDown seam with a no-op.
+// stubReedDownNoop replaces the reed teardown seam with a no-op.
 func stubReedDownNoop(t *testing.T) {
 	t.Helper()
 	old := reedDown
@@ -281,7 +271,6 @@ func makeFakeLym(t *testing.T, tmpDir string) string {
 	return fakeLym
 }
 
-// TestRunSuite_HubAbsent verifies that runSuite returns an error when the Hub repo subdirectory does not exist.
 func TestRunSuite_HubAbsent(t *testing.T) {
 	tiergate.Require(t, 0)
 	parentDir := t.TempDir()
@@ -301,13 +290,6 @@ func TestRunSuite_HubAbsent(t *testing.T) {
 	}
 }
 
-// TestRunSuite_PerSuiteSpec verifies, for each suite in its table, the default run and the prompt override.
-// A default run removes a stale report before the agent launches.
-// It calls launchAgent with the repo directory, the resolved claude, and the suite's default instruction.
-// The binDir argument is empty, which marks a prod resolution.
-// It writes only its own scheme file, with the fingerprint header and the embedded doc body.
-// It registers that file and the report in .git/info/exclude.
-// A -prompt override reaches launchAgent verbatim.
 func TestRunSuite_PerSuiteSpec(t *testing.T) {
 	tiergate.Require(t, 0)
 	suites := []suiteSpec{mainSuite, reedSuite, shuttleSuite, creelSuite}
@@ -327,7 +309,6 @@ func TestRunSuite_PerSuiteSpec(t *testing.T) {
 				fakeLym := makeFakeLym(t, parentDir)
 				fakeClaude := filepath.Join(parentDir, "claude.exe")
 
-				// Pre-create a stale report from a prior run.
 				stalePath := filepath.Join(repoDir, reportFileName)
 				if err := os.WriteFile(stalePath, []byte(`{"source": "sandbox-report", "items": [{"ref": "S0", "title": "stale", "body": "stale"}]}`), 0o644); err != nil {
 					t.Fatalf("write stale report: %v", err)
@@ -426,8 +407,6 @@ func TestRunSuite_PerSuiteSpec(t *testing.T) {
 	}
 }
 
-// TestRunSuite_DevBinaryPrependsBinDir verifies that runSuite passes a dev binary's directory as binDir.
-// This applies when a dev binary exists.
 func TestRunSuite_DevBinaryPrependsBinDir(t *testing.T) {
 	tiergate.Require(t, 0)
 	parentDir, _ := makeHubRepo(t)
@@ -473,7 +452,6 @@ func TestRunSuite_DevBinaryPrependsBinDir(t *testing.T) {
 	}
 }
 
-// TestRunSuite_Overrides verifies that runSuite honours -claude and -prompt override arguments.
 func TestRunSuite_Overrides(t *testing.T) {
 	tiergate.Require(t, 0)
 	parentDir, _ := makeHubRepo(t)
@@ -516,8 +494,6 @@ func TestRunSuite_Overrides(t *testing.T) {
 	}
 }
 
-// TestRunSuite_NonZeroLaunchTolerated verifies that a non-zero exit code from launchAgent is tolerated.
-// Interactive sessions are expected to exit manually.
 func TestRunSuite_NonZeroLaunchTolerated(t *testing.T) {
 	tiergate.Require(t, 0)
 	parentDir, _ := makeHubRepo(t)
@@ -525,6 +501,7 @@ func TestRunSuite_NonZeroLaunchTolerated(t *testing.T) {
 	fakeClaude := filepath.Join(parentDir, "claude.exe")
 
 	restore := stubSuiteSeams(t, fakeLym, fakeClaude, func(dir, claude, instruction, binDir string) int {
+		// Interactive sessions are expected to exit manually.
 		return 2
 	})
 	defer restore()
@@ -537,7 +514,6 @@ func TestRunSuite_NonZeroLaunchTolerated(t *testing.T) {
 	}
 }
 
-// TestRunSuite_ClaudeNotFound verifies that runSuite returns an error when claude cannot be resolved from PATH.
 func TestRunSuite_ClaudeNotFound(t *testing.T) {
 	tiergate.Require(t, 0)
 	parentDir, _ := makeHubRepo(t)
@@ -572,7 +548,6 @@ func TestRunSuite_ClaudeNotFound(t *testing.T) {
 	}
 }
 
-// TestSuiteSpecs_ReedTeardownFlag verifies which suites have the reedTeardown flag.
 func TestSuiteSpecs_ReedTeardownFlag(t *testing.T) {
 	tiergate.Require(t, 0)
 	if mainSuite.reedTeardown {
@@ -585,11 +560,6 @@ func TestSuiteSpecs_ReedTeardownFlag(t *testing.T) {
 	}
 }
 
-// TestRunSuite_ReedTeardown verifies the reedDown calls made by runSuite.
-// A live-reed suite calls it exactly once, after the agent session ends, whatever the agent's exit code.
-// It receives the repo directory and the resolved lym.
-// The core suite never calls it.
-// A reedDown error does not turn a completed session into a launcher failure.
 func TestRunSuite_ReedTeardown(t *testing.T) {
 	tiergate.Require(t, 0)
 	tests := []struct {
@@ -648,7 +618,6 @@ func TestRunSuite_ReedTeardown(t *testing.T) {
 	}
 }
 
-// TestIsCharDevice_RegularFile verifies that isCharDevice reports false for a regular file.
 func TestIsCharDevice_RegularFile(t *testing.T) {
 	tiergate.Require(t, 0)
 	f, err := os.Open(makeFakeLym(t, t.TempDir()))
@@ -661,8 +630,6 @@ func TestIsCharDevice_RegularFile(t *testing.T) {
 	}
 }
 
-// TestLaunchAgent_NonInteractiveWarning verifies that launchAgent prints nonInteractiveWarning.
-// It does so when stdio is not attached to a console.
 func TestLaunchAgent_NonInteractiveWarning(t *testing.T) {
 	tiergate.Require(t, 0)
 	missingClaude := filepath.Join(t.TempDir(), "claude.exe")

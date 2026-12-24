@@ -12,7 +12,6 @@ import (
 	"github.com/Knatte18/loomyard/internal/testkit/tiergate"
 )
 
-// TestProbe asserts that the probe passes from a directory outside any repository and answers with the commit.
 func TestProbe(t *testing.T) {
 	tiergate.Require(t, 0)
 	t.Parallel()
@@ -30,7 +29,6 @@ func TestProbe(t *testing.T) {
 	}
 }
 
-// TestCommand_ExactChildSet asserts Command()'s child set is exactly toc, glyphs, resolve, expand, move and probe.
 func TestCommand_ExactChildSet(t *testing.T) {
 	tiergate.Require(t, 0)
 	cmd := Command()

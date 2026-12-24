@@ -30,7 +30,8 @@ import (
 )
 
 // startServer runs a server over opts and returns once it takes farm connections.
-// The returned stop ends it, waits for it and fails the test when it ended with an error; cleanup calls it too.
+// The returned stop ends it, waits for it and fails the test when it ended with an error;
+// cleanup calls it too.
 func startServer(t *testing.T, opts Options) (stop func()) {
 	t.Helper()
 	ctx, cancel := context.WithCancel(context.Background())
@@ -369,7 +370,8 @@ func TestRun(t *testing.T) {
 		hub     string
 		token   []byte
 		version int
-		// peer is the pairing's peer; empty means the kit's.
+		// peer is the pairing's peer;
+		// empty means the kit's.
 		peer    string
 		wantErr string
 	}{

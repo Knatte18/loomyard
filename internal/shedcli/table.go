@@ -15,25 +15,20 @@ import (
 )
 
 // entry is one recipe's arming contract.
-// It holds the Location-taking function that resolves and wires the recipe's whole engine stack,
-// and the set of generic shedverbs verbs the recipe supports.
 type entry struct {
-	// Arm is the recipe's exported Location-taking resolution entry point, loomcli.ArmAt or battencli.ArmAt.
-	// It takes the already-resolved *lymcwd.Location, the invoked verb name and the run-id,
-	// and it performs no lymcwd.Resolve of its own.
-	// resolvePersistentPreRun resolves cwd once, ahead of the seed read that picks the recipe.
-	// That same Location is passed on to Arm.
+	// Arm returns the recipe's spec for the invoked verb and run-id.
+	// It takes an already-resolved location, the same one the seed naming the recipe was read from,
+	// so it must not call lymcwd.Resolve itself.
 	Arm func(location *lymcwd.Location, verb string, runID string) (shedverbs.Spec, error)
-	// Verbs names the shedverbs verbs this recipe supports.
+	// Verbs names the generic verbs this recipe supports, which need not be all of them.
 	// This table is the sole authority on which verb and recipe pairs exist.
-	// The generic verbs are registered once for every recipe, but a recipe need not support every one of them.
 	Verbs []string
 	// BootstrapVerb is non-empty when a run seeded for this recipe may be driven by an LLM.
 	// It is taken from the owning module's exported constant, never a literal, so it cannot drift from that module.
-	// The "lym shed seed --driver llm" validator tests it for emptiness, never the recipe name.
+	// Whether "lym shed seed --driver llm" is allowed depends on this being non-empty, never on the recipe name.
 	BootstrapVerb string
 	// RefuseSeedAt is the recipe's own answer to "may a seed for me be written in this worktree".
-	// "lym shed seed" consults it after fabric's drivable-worktree check; nil allows any drivable worktree.
+	// It narrows the drivable worktrees, and nil allows any of them.
 	// It is taken from the owning module's exported guard, never re-derived here,
 	// so a seed is written only where that recipe's verbs would drive it.
 	RefuseSeedAt func(location *lymcwd.Location) error
@@ -42,9 +37,8 @@ type entry struct {
 // recipes declares every named recipe, mapping each recipe name to the entry that arms it.
 //
 // The Verbs field gates dispatch: a recipe that excludes a verb must not reach the generic verb body.
-// Without the gate, the body would run with StepBusyKind unset and PreStep nil, and emit kind: "".
-// That is a value outside the six the Shed Verb-Set Invariant and the driver stencil pin closed.
-// It would also skip the recipe's own PreRun pre-flight.
+// Without the gate, the body would emit kind: "", a value outside the closed set of kinds,
+// and would skip the recipe's own pre-flight.
 var recipes = map[string]entry{
 	"tapestry": {
 		Arm:           loomcli.ArmAt,
@@ -94,7 +88,7 @@ var recipes = map[string]entry{
 	},
 }
 
-// lookup returns the entry for the recipe name, or an error for an unknown name that lists every recipe name.
+// lookup returns the entry for the recipe name.
 func lookup(name string) (entry, error) {
 	e, ok := recipes[name]
 	if !ok {

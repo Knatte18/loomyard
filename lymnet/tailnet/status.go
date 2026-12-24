@@ -16,7 +16,7 @@ import (
 	"github.com/Knatte18/lymnet/spawn"
 )
 
-// ErrNoTailscale reports that the `tailscale` program is not installed, so the caller runs no discovery.
+// ErrNoTailscale reports that the `tailscale` program is not installed.
 var ErrNoTailscale = errors.New("tailnet: the tailscale program is not installed")
 
 // readBound is the longest one run of `tailscale status --json` may take.
@@ -42,13 +42,13 @@ type Status struct {
 	Peers []Node
 }
 
-// statusJSON holds the fields of `tailscale status --json` that Parse reads; every other field is ignored.
+// statusJSON holds the fields read from the output of `tailscale status --json`.
 type statusJSON struct {
 	Self nodeJSON            `json:"Self"`
 	Peer map[string]nodeJSON `json:"Peer"`
 }
 
-// nodeJSON holds the fields of one node of `tailscale status --json` that Parse reads.
+// nodeJSON holds the fields read from one node in the output of `tailscale status --json`.
 type nodeJSON struct {
 	ID           string   `json:"ID"`
 	TailscaleIPs []string `json:"TailscaleIPs"`
@@ -58,13 +58,12 @@ type nodeJSON struct {
 }
 
 // Read runs `tailscale status --json` and parses its output.
-// It returns ErrNoTailscale when the program is not installed;
-// any other failure of the run or the parse is returned for the caller to read again.
+// It returns ErrNoTailscale when the program is not installed.
 func Read(ctx context.Context) (Status, error) {
 	ctx, cancel := context.WithTimeout(ctx, readBound)
 	defer cancel()
 	cmd := spawn.Command(ctx, "tailscale", "status", "--json")
-	// The peer service polls this each minute, so the start and end go to the quiet log.
+	// The read is repeated over and over, so its start and end go to the quiet log.
 	out, err := spawn.OutputQuiet(cmd, "tailscale status")
 	if err != nil {
 		if errors.Is(err, exec.ErrNotFound) || errors.Is(err, fs.ErrNotExist) {
@@ -76,8 +75,7 @@ func Read(ctx context.Context) (Status, error) {
 }
 
 // Parse decodes the output of `tailscale status --json` into a Status, peers ordered by address.
-// It reads only the fields Node holds, so a field a later tailscale adds is ignored.
-// Data that is no JSON object, or that holds an address that does not parse, is an error naming the program's output.
+// A field a later tailscale adds is ignored.
 func Parse(data []byte) (Status, error) {
 	var raw statusJSON
 	if err := json.Unmarshal(data, &raw); err != nil {
@@ -115,8 +113,7 @@ func (n nodeJSON) node() (Node, error) {
 }
 
 // Discovers reports whether this machine runs discovery: it holds a tailnet address and carries no tag.
-// A tagged machine runs none.
-// Neither does one whose status names no user, since no peer can then be told apart as its own.
+// A machine whose status names no user runs none either, since no peer can then be told apart as its own.
 func (s Status) Discovers() bool {
 	return len(s.Self.Addresses) > 0 && len(s.Self.Tags) == 0 && s.Self.UserID != 0
 }

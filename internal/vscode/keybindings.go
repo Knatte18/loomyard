@@ -1,8 +1,6 @@
 // keybindings.go seeds the lym block of key bindings into the user's VS Code keybindings.json.
-// The block makes the integrated terminal forward the Alt keys that reed's tmux bindings listen for.
-// It also adds the keys that run the reed attach, beam start and board open tasks.
-// The file holds only VS Code format knowledge:
-// the user-file path per platform, a comment-aware JSONC merge of the block, and an atomic write.
+// The block makes the integrated terminal forward the Alt-arrow keys, for reed's tmux bindings,
+// and adds the keys that run the reed attach, beam start and board open tasks.
 
 package vscode
 
@@ -108,7 +106,7 @@ func keybindingsBlock(lineEnding string) string {
 	return strings.Join(lines, lineEnding)
 }
 
-// keybindingsMarker is one marker line comment found by the scan.
+// keybindingsMarker is one marker line comment in a keybindings file.
 type keybindingsMarker struct {
 	begin bool
 	// start is the offset of the comment's leading slashes, end the offset just past its text.
@@ -117,8 +115,9 @@ type keybindingsMarker struct {
 	directlyInArray bool
 }
 
-// scanKeybindings walks the JSONC in content, skipping string contents and comments,
-// and returns the top-level array's opening bracket offset (-1 when there is none) and every marker line comment.
+// scanKeybindings returns the top-level array's opening bracket offset in the JSONC in content (-1 when there is none)
+// and every marker line comment.
+// Brackets inside strings and comments, and markers inside strings and block comments, do not count.
 func scanKeybindings(content []byte) (arrayOpen int, markers []keybindingsMarker) {
 	arrayOpen = -1
 	depth := 0
@@ -172,8 +171,7 @@ func scanKeybindings(content []byte) (arrayOpen int, markers []keybindingsMarker
 }
 
 // mergeKeybindings returns existing with the lym block replaced in place when the block is present.
-// Otherwise it inserts the block after the top-level array's opening bracket.
-// A file whose markers or array do not have exactly the expected shape is an error naming the shape.
+// Otherwise it inserts the block on its own lines after the top-level array's opening bracket.
 func mergeKeybindings(existing []byte) ([]byte, error) {
 	arrayOpen, markers := scanKeybindings(existing)
 	if arrayOpen < 0 {
@@ -212,7 +210,6 @@ func mergeKeybindings(existing []byte) ([]byte, error) {
 		return merged.Bytes(), nil
 	}
 
-	// Inserted on its own lines: right after a line break that already follows the bracket, or on a fresh line otherwise.
 	insertAt, prefix := arrayOpen+1, lineEnding
 	if bytes.HasPrefix(existing[insertAt:], []byte(lineEnding)) {
 		insertAt, prefix = insertAt+len(lineEnding), ""

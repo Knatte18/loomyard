@@ -1,3 +1,6 @@
+// count.go tallies the token usage, cost and working time of task runs from their session transcripts.
+// It also picks the recent finished runs from their archive tags and writes the report as markdown.
+
 package main
 
 import (
@@ -31,6 +34,7 @@ type CacheCreation struct {
 	OneHour int
 }
 
+// add adds o's token counts to u.
 func (u *Usage) add(o Usage) {
 	u.Input += o.Input
 	u.Output += o.Output
@@ -39,12 +43,12 @@ func (u *Usage) add(o Usage) {
 	u.CacheCreation.OneHour += o.CacheCreation.OneHour
 }
 
-// Total is every token of the tally: input, cache write, cache read and output.
+// Total returns the count of every token of the tally: input, cache write, cache read and output.
 func (u Usage) Total() int {
 	return u.Input + u.CacheCreate + u.CacheRead + u.Output
 }
 
-// Weight ranks a tally by rough relative cost, pricing each token kind at a multiple of an input token.
+// Weight returns a rough relative cost that ranks the tally, with each token kind priced at a multiple of an input token.
 func (u Usage) Weight() float64 {
 	return float64(u.Input) + 1.25*float64(u.CacheCreate) + 0.1*float64(u.CacheRead) + 5*float64(u.Output)
 }
@@ -55,8 +59,9 @@ type RoleTally struct {
 	Sessions int
 	Usage    Usage
 	// Cost is the usage priced per message at the message's model.
-	Cost   Cost
-	Models map[string]int // assistant messages per model
+	Cost Cost
+	// assistant messages per model
+	Models map[string]int
 	// Working is the union of the role's sessions' working intervals.
 	Working []Interval
 }
@@ -66,7 +71,7 @@ type Interval struct {
 	From, To time.Time
 }
 
-// Duration is To - From, 0 when To is not after From.
+// Duration returns To - From, or 0 when To is not after From.
 func (i Interval) Duration() time.Duration {
 	if !i.To.After(i.From) {
 		return 0
@@ -130,6 +135,7 @@ func covered(set []Interval, window Interval) time.Duration {
 	return total
 }
 
+// max2 returns the later of a and b.
 func max2(a, b time.Time) time.Time {
 	if b.After(a) {
 		return b
@@ -137,6 +143,7 @@ func max2(a, b time.Time) time.Time {
 	return a
 }
 
+// min2 returns the earlier of a and b.
 func min2(a, b time.Time) time.Time {
 	if b.Before(a) {
 		return b
@@ -145,7 +152,7 @@ func min2(a, b time.Time) time.Time {
 }
 
 // stallCap is the longest interval counted as working time.
-// It is three times the harness's ten-minute cap on a foreground Bash call;
+// It is three times the ten-minute cap on a foreground shell command;
 // a longer interval is a stall, such as a suspended host, and counts as idle whole.
 const stallCap = 30 * time.Minute
 
@@ -158,7 +165,7 @@ type turnPoint struct {
 
 // workingIntervals returns the interval from each point to the next, in timestamp order.
 // It leaves out an interval that begins at a point ending a turn, or ends at a point starting one.
-// It also leaves out any interval longer than stallCap.
+// It also leaves out any interval longer than the stall cap.
 func workingIntervals(points []turnPoint) []Interval {
 	ordered := slices.Clone(points)
 	sort.SliceStable(ordered, func(a, b int) bool { return ordered[a].At.Before(ordered[b].At) })
@@ -174,9 +181,10 @@ func workingIntervals(points []turnPoint) []Interval {
 
 // RunTally is one task run's usage, split by role.
 type RunTally struct {
-	Slug       string
-	Roles      map[string]*RoleTally
-	Duplicates int // transcript lines skipped as a repeat of a message already counted
+	Slug  string
+	Roles map[string]*RoleTally
+	// transcript lines skipped as a repeat of a message already counted
+	Duplicates int
 	// First and Last bound the run's active window: earliest and latest user or assistant line timestamp in its transcripts;
 	// both are zero when no such line carries one.
 	First, Last time.Time
@@ -196,17 +204,17 @@ type RunTally struct {
 	LeftOut int
 }
 
-// Idle is the run's awake span minus the time any session of the run was in a turn.
+// Idle returns the run's awake span minus the time any session of the run was in a turn.
 func (run RunTally) Idle() time.Duration {
 	return run.AwakeSpan() - covered(run.Working, run.Span)
 }
 
-// AwakeSpan is the run's span less the machine's sleeps in it.
+// AwakeSpan returns the run's span less the machine's sleeps in it.
 func (run RunTally) AwakeSpan() time.Duration {
 	return run.awake(run.Span)
 }
 
-// Slept is how much of the run's span the machine slept.
+// Slept returns how much of the run's span the machine slept.
 func (run RunTally) Slept() time.Duration {
 	return covered(run.Sleeps, run.Span)
 }
@@ -226,7 +234,7 @@ func (run *RunTally) subtractSleeps(sleeps []Interval) {
 	}
 }
 
-// Cost is the run's estimated cost, summed over its roles.
+// Cost returns the run's estimated cost, summed over its roles.
 func (run RunTally) Cost() Cost {
 	var total Cost
 	for _, t := range run.Roles {
@@ -235,7 +243,8 @@ func (run RunTally) Cost() Cost {
 	return total
 }
 
-// Recipe is the recipe the run's archived seed names, noRecipe when no shed record or no recipe was read.
+// Recipe returns the recipe the run's archived seed names,
+// or the no-recipe placeholder when no shed record or no recipe was read.
 func (run RunTally) Recipe() string {
 	if run.Shed == nil || run.Shed.Recipe == "" {
 		return noRecipe
@@ -280,8 +289,8 @@ type ArchiveTag struct {
 
 // finishedRuns reads the archive tags of the finished runs from the weft repository at weft.
 // They are keyed by slug, each slug's tags newest first.
-// Archive tags are lightweight, so the object name each names is the commit.
 func finishedRuns(weft string) (map[string][]ArchiveTag, error) {
+	// Archive tags are lightweight, so the object name each names is the commit.
 	out, err := gitexec.Run([]string{"for-each-ref", "--format=%(refname)%09%(objectname)%09%(committerdate:iso-strict)", "refs/tags/archive/"}, weft)
 	if err != nil {
 		return nil, fmt.Errorf("reading the archive tags in %s: %w", weft, err)
@@ -329,7 +338,7 @@ func archivedSlugs(refs string) map[string][]ArchiveTag {
 // At most last counted runs are named when last is positive;
 // when since is not zero, only runs whose sessions changed at or after it are considered.
 // A candidate is a slug other than prime with archive tags in finished.
-// It has a session located at hub/slug through some engine.
+// It has a session of some engine at hub/slug.
 // Its recency is the newest modification time among those sessions.
 // Whether a candidate is finished is decided from its archive tags, read through trees.
 func recentRuns(reads ReadSet, hub, prime string, finished map[string][]ArchiveTag, trees ArchiveTrees, last int, since time.Time) (counted, skipped []string, err error) {
@@ -406,7 +415,6 @@ func transcriptStart(read shuttleengine.TranscriptRead) (time.Time, bool) {
 // CountRun tallies every session the engines in reads recorded under the worktree.
 // A non-zero bound leaves out every main-session transcript that starts before it or has no timestamped entry.
 // The transcripts left out, with their forks, are counted in LeftOut.
-// It fails when no engine located a session, and when an engine fails to locate or read one.
 func CountRun(reads ReadSet, worktree, slug string, bound time.Time) (RunTally, error) {
 	located, err := locateSessions(reads, worktree)
 	if err != nil {
@@ -477,7 +485,6 @@ func (run *RunTally) countFile(engine string, pricer shuttleengine.MessagePricer
 }
 
 // messageKey identifies a message across the transcripts of a run.
-// It joins the engine that read the message with the engine's own key for it.
 func messageKey(engine string, e shuttleengine.TranscriptEntry) string {
 	return engine + "/" + e.MessageKey
 }
@@ -578,6 +585,7 @@ func (r Report) WriteMarkdown(w io.Writer) error {
 	return nil
 }
 
+// models renders counts as comma-separated "name: count" pairs, the highest count first and ties ordered by name.
 func models(counts map[string]int) string {
 	names := make([]string, 0, len(counts))
 	for name := range counts {

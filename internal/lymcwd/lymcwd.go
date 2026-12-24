@@ -1,18 +1,16 @@
 // Package lymcwd is the entry gate for lym commands.
 // It resolves a working directory to the coordinates of a legal lym worktree, or reports why the directory is not one.
-// It exposes typed accessors for the paths every caller derives from that Location,
-// so no other package recomputes geometry from raw os.Getwd or git --show-toplevel calls.
+// It exposes typed accessors for the paths derived from that Location;
+// never recompute that geometry from raw os.Getwd or git --show-toplevel calls.
 // WithCwd and CwdFrom carry a working directory through a context.Context instead of the process cwd.
 // The value they carry is always absolute.
 //
 // # The hub suffix
 //
-// `-LYMHUB` is the only hub container suffix; no code parses, trims or recognises the older `-HUB`.
-// The suffix is declared twice on purpose:
-// this package's private hubSuffix derives RepoName, and internal/fabriclayout's exported HubSuffix backs HubPath.
-// Both change together, with the geometryTokenOwners row of TestEnforcement_GeometryLiterals as the third site.
-// Hub discovery ignores the name:
-// the hub is the worktree root's parent, and looksLikeHub checks its structure.
+// `-LYMHUB` is the only hub container suffix; the older `-HUB` is not recognised.
+// The suffix is declared twice on purpose, here and outside this package,
+// and the geometry-literal enforcement test is a third site; change all three together.
+// Hub discovery ignores the name: the hub is the worktree root's parent.
 // A hub that still carries the older suffix therefore resolves, but its display-only RepoName degrades.
 // The refusal of a worktree with no recorded anchor is off there too, since the prime's name is derived from the suffix.
 // Such a hub is never renamed in place.
@@ -38,7 +36,7 @@ const (
 	// hubSuffix is the suffix appended to a repo name to form the hub container directory
 	// (e.g. "loomyard" → "loomyard-LYMHUB").
 	// RepoName derives from it.
-	// HubPath is exported from internal/fabricengine, which declares its own copy of this literal.
+	// A copy of this literal is declared outside this package; change both together.
 	hubSuffix = "-LYMHUB"
 )
 
@@ -55,8 +53,7 @@ var ErrAnchorNotRecorded = errors.New("worktree records no lym anchor")
 var ErrRecordsSiblingMissing = errors.New("the worktree's records sibling is missing")
 
 // Location represents the resolved coordinates of a legal lym worktree.
-// It records the repo name, the hub path, the worktree name within that hub, and the anchor subpath in AnchorRel.
-// It stores neither the cwd nor the worktree path, since both derive from the other fields.
+// AnchorRel is the anchor subpath within the worktree.
 // Under the strict cwd gate, the cwd equals AnchorPath() after a successful resolve.
 // The worktree path is always a direct child of HubPath.
 type Location struct {
@@ -77,32 +74,22 @@ func (l *Location) AnchorPath() string {
 }
 
 // Getwd returns the current working directory.
-//
-// It wraps os.Getwd. Code outside cmd/lym/main.go calls this instead of os.Getwd.
-// It returns an error if the current directory cannot be determined.
+// Outside cmd/lym/main.go, use it instead of os.Getwd.
 func Getwd() (string, error) {
 	return os.Getwd()
 }
 
-// Resolve builds a Location from cwd.
-// It finds the worktree root in-process and reads the recorded .lym-anchor marker for AnchorRel.
-// It then requires cwd to equal the anchored directory exactly.
-//
+// Resolve builds a Location from a cwd that is exactly the anchored directory,
+// with AnchorRel taken from the recorded .lym-anchor marker.
 // AnchorRel defaults to "." when no anchor is recorded and the hub's prime records none below its root.
-// Resolve does not check for _lym/; internal/configengine checks it.
-//
-// It returns the Location on success.
-// It returns ErrNotAGitRepo when cwd is outside a git repo.
-// It returns ErrAnchorNotRecorded when the worktree records no anchor and the hub's prime records a subdirectory one.
-// It returns an *AnchorGateError, which wraps ErrCwdOutsideAnchor, when cwd is not exactly the anchored directory.
+// Resolve does not check for _lym/.
 func Resolve(cwd string) (*Location, error) {
 	return resolveCore(cwd, true)
 }
 
 // ResolveWorktree builds a Location like Resolve, without the cwd gate.
-//
-// It serves callers that hold a worktree root rather than an acting cwd, for whom the gate would fire wrongly.
-// Only Resolve applies the gate; layout construction above a subpath anchor does not need it.
+// worktreeRoot is a worktree root rather than an acting cwd,
+// so the gate would wrongly refuse it where it sits above a subpath anchor.
 func ResolveWorktree(worktreeRoot string) (*Location, error) {
 	return resolveCore(worktreeRoot, false)
 }
@@ -110,7 +97,7 @@ func ResolveWorktree(worktreeRoot string) (*Location, error) {
 // NamedWorktree builds the Location of the worktree called name in the hub at hubPath.
 // AnchorRel is that worktree's own recorded anchor, with the hub-wide fallback and then "." when none is recorded.
 // It applies no cwd gate, spawns no git, and needs neither the worktree nor its records sibling to exist.
-// It is how code outside this package gets the Location of a worktree other than the acting one.
+// The worktree may be one other than the acting one.
 func NamedWorktree(hubPath, name string) (*Location, error) {
 	anchorRel, err := anchorRelOrRoot(hubPath, name)
 	if err != nil {
@@ -124,9 +111,8 @@ func NamedWorktree(hubPath, name string) (*Location, error) {
 	}, nil
 }
 
-// ResolveForCleanup builds a Location like ResolveWorktree, for a caller that reports or removes a pair.
+// ResolveForCleanup builds a Location like ResolveWorktree, for reporting or removing a pair.
 // A worktree with no records sibling resolves too, anchored at its root, so that such a pair can be listed and removed.
-// A removal writes under that root, so one without force may refuse the worktree as dirty.
 func ResolveForCleanup(worktreeRoot string) (*Location, error) {
 	location, err := ResolveWorktree(worktreeRoot)
 	if !errors.Is(err, ErrRecordsSiblingMissing) {
@@ -135,7 +121,7 @@ func ResolveForCleanup(worktreeRoot string) (*Location, error) {
 	return NamedWorktree(filepath.Dir(worktreeRoot), filepath.Base(worktreeRoot))
 }
 
-// NamedWorktreeForWrite builds a worktree's Location for a caller that writes under its anchor.
+// NamedWorktreeForWrite builds a worktree's Location for writing under its anchor.
 // The hub is at hubPath, and name is the worktree's name in it.
 // It refuses a worktree on disk with no anchor, with ErrAnchorNotRecorded, on a subdirectory-anchored hub.
 // A worktree with no directory gets its recorded anchor, or "." when none is recorded.
@@ -163,12 +149,9 @@ func NamedWorktreeForWrite(hubPath, name string) (*Location, error) {
 	}, nil
 }
 
-// resolveCore is the shared body behind Resolve and ResolveWorktree.
-// It finds the worktree root and reads the worktree's recorded anchor for AnchorRel.
-// It applies the strict cwd gate when applyGate is set.
-// applyGate is true only for Resolve, whose input is the acting cwd.
-// ResolveWorktree passes false, because its input is a worktree root rather than an acting cwd,
-// and it must never be gated against itself.
+// resolveCore builds the Location of the worktree that holds cwd, with that worktree's recorded anchor for AnchorRel.
+// applyGate applies the strict cwd gate; set it only when cwd is the acting cwd,
+// because a worktree root must never be gated against itself.
 func resolveCore(cwd string, applyGate bool) (*Location, error) {
 	workTreeRoot, err := gitWorktreeRoot(cwd)
 	if err != nil {
@@ -187,13 +170,8 @@ func resolveCore(cwd string, applyGate bool) (*Location, error) {
 // ResolveWithin builds the Location of the worktree whose anchored directory or records sibling holds cwd.
 // It serves a verb that a session runs from wherever its harness has moved the working directory.
 // Such a verb only reads, or rewrites only files its caller names.
-// An example is a directory in the records sibling, where the strict cwd gate of Resolve refuses.
+// An example is a directory in the records sibling, where the strict cwd gate refuses.
 // A cwd anywhere in a records sibling resolves to the Location of the worktree that sibling belongs to.
-//
-// It returns ErrNotAGitRepo when cwd is outside a git repo.
-// It returns ErrCwdOutsideAnchor when cwd lies in a worktree but outside its anchored directory.
-// That error names the anchored directory.
-// It returns ErrAnchorNotRecorded when the worktree records no anchor and the hub's prime records a subdirectory one.
 func ResolveWithin(cwd string) (*Location, error) {
 	return resolveTolerant(cwd, true)
 }
@@ -202,9 +180,6 @@ func ResolveWithin(cwd string) (*Location, error) {
 // It accepts every directory of the worktree, one above or beside a subdirectory anchor included.
 // It serves a verb that only reads lym's records and takes no path from its caller,
 // so its answer is the same wherever in the worktree the caller stands.
-//
-// It returns ErrNotAGitRepo when cwd is outside a git repo.
-// It returns ErrAnchorNotRecorded when the worktree records no anchor and the hub's prime records a subdirectory one.
 func ResolveInside(cwd string) (*Location, error) {
 	return resolveTolerant(cwd, false)
 }
@@ -264,14 +239,10 @@ func anchorRelOrRoot(hubPath, name string) (string, error) {
 	return anchor, nil
 }
 
-// madeWorktreeAnchorRel returns the recorded anchor of the worktree called name in hubPath, which exists on disk.
-// With none recorded it returns ".", unless the hub's prime is another worktree and records an anchor below its root:
-// then it returns ErrAnchorNotRecorded, naming the missing marker and the prime's anchor.
-// A worktree in the moment between its checkout and its marker's write is such a case.
-// A "." there would place every lym file at the root of a worktree whose anchor is a subdirectory.
+// madeWorktreeAnchorRel returns the anchor of the worktree called name in hubPath, which exists on disk.
+// That is its recorded anchor, or "." when none is recorded and the hub's prime records none below its root.
 // A hub mid-clone, whose prime records nothing yet, and a repository that is no hub still fall back to ".".
 // The hub's Bolt checkout and a records sibling have no marker of their own, so both get "." too.
-// With no records sibling directory the error also wraps ErrRecordsSiblingMissing.
 func madeWorktreeAnchorRel(hubPath, name string) (string, error) {
 	anchor, found, err := readRecordedAnchor(hubPath, name)
 	if err != nil {
@@ -291,6 +262,8 @@ func madeWorktreeAnchorRel(hubPath, name string) (string, error) {
 	if !primeFound || primeAnchor == "." {
 		return ".", nil
 	}
+	// A worktree in the moment between its checkout and its marker's write gets here.
+	// A "." would place every lym file at the root of a worktree whose anchor is a subdirectory.
 	sibling := weftname.SiblingPath(hubPath, name)
 	root := filepath.Join(hubPath, name)
 	if _, err := os.Stat(sibling); errors.Is(err, fs.ErrNotExist) {
@@ -314,7 +287,7 @@ func madeWorktreeAnchorRel(hubPath, name string) (string, error) {
 // MainWorktreeRoot returns the root of the main worktree of the git repository that holds dir.
 // For a linked worktree it is the worktree whose `.git` directory holds the repository's objects and refs;
 // for a main worktree it is that worktree's own root.
-// It serves a caller in a linked worktree made outside every hub, which finds the hub of its repository this way.
+// Through it, a linked worktree made outside every hub finds the hub of its repository.
 // It returns ErrNotAGitRepo when dir is in no git repository, or the repository has no main worktree, as a bare one.
 func MainWorktreeRoot(dir string) (string, error) {
 	resolved, err := filepath.EvalSymlinks(dir)
@@ -328,15 +301,13 @@ func MainWorktreeRoot(dir string) (string, error) {
 	return filepath.Dir(geometry.CommonDir), nil
 }
 
-// gitWorktreeRoot finds the worktree root at or above cwd in-process, as `git rev-parse --show-toplevel` does.
-// It resolves the symlinks in cwd first, so the walk climbs the real parent directories.
-// A cwd reached through a symlinked path then gets the same hub path and reed socket key as through its real path.
-// Any failure returns the bare ErrNotAGitRepo sentinel.
-// That covers a missing cwd, a pruned worktree, and a gitfile naming a missing git dir.
-// It is returned unwrapped, so callers that pin the exact error text still see ErrNotAGitRepo.
+// gitWorktreeRoot returns the worktree root at or above cwd, as `git rev-parse --show-toplevel` does,
+// without spawning git.
+// A cwd reached through a symlinked path gets the same hub path and reed socket key as through its real path.
 func gitWorktreeRoot(cwd string) (string, error) {
 	resolved, err := filepath.EvalSymlinks(cwd)
 	if err != nil {
+		// Never wrap this sentinel here or below: the exact error text is pinned.
 		return "", ErrNotAGitRepo
 	}
 	workTreeRoot, _, err := dotgit.FindRoot(resolved)

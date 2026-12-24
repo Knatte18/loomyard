@@ -19,7 +19,8 @@ func MissingPackages(dpkgStatus string, named []string) ([]string, error) {
 	}
 	held := map[string]bool{}
 	name, status, provides := "", "", ""
-	// A stanza ends at a blank line; its Status field's last word is the package's state.
+	// A stanza ends at a blank line;
+	// its Status field's last word is the package's state.
 	flush := func() {
 		if fields := strings.Fields(status); name != "" && len(fields) == 3 && fields[2] == "installed" {
 			held[name] = true

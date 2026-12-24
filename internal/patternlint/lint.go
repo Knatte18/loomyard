@@ -1,4 +1,4 @@
-// lint.go reads the PATTERN overview at a base and in the working tree and hands both to the headroom check.
+// lint.go reports growth of the PATTERN overview, from a base to the working tree, past the headroom line.
 // It also reads the size merges of the parent left the overview at.
 
 package patternlint
@@ -17,7 +17,7 @@ import (
 // overviewPath is the overview's file name in the directory that holds it.
 const overviewPath = "PATTERN.md"
 
-// WayForward is the remedy a headroom finding carries, telling the author how to bring the overview back under the line.
+// WayForward is the remedy for a headroom finding, telling the author how to bring the overview back under the line.
 const WayForward = "cut the named bytes from PATTERN.md, moving detail into the entries' background files"
 
 // Base is what a branch's growth of the overview is measured from.
@@ -33,7 +33,7 @@ type Base struct {
 // Lint reports growth of the overview past the headroom line in worktree's working tree.
 // anchorPath is the worktree's anchor, where the overview is read first; the worktree root is read when it holds none.
 // It measures from the commit base, or from HEAD when base is empty.
-// The bool result is false when there is no finding; a git or read error is returned as an error, never as a finding.
+// The bool result is false when there is no finding.
 func Lint(worktree, anchorPath, base string) (pattern.Finding, bool, error) {
 	if base == "" {
 		base = "HEAD"
@@ -52,7 +52,6 @@ func Lint(worktree, anchorPath, base string) (pattern.Finding, bool, error) {
 
 // BaseAt returns what the growth of worktree's branch since revision is measured from.
 // anchorPath is the worktree's anchor, where the overview is read first; the worktree root is read when it holds none.
-// An empty revision is an error, since the working tree is no base to read.
 func BaseAt(worktree, anchorPath, revision string) (Base, error) {
 	if revision == "" {
 		return Base{}, fmt.Errorf("patternlint: no revision to read %s at; the working tree is not a base", overviewPath)

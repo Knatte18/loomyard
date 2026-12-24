@@ -4,7 +4,7 @@ package loomcore
 
 import "fmt"
 
-// DisagreeingSeed is an existing seed that disagrees with what the bootstrap writes for the recorded parent branch.
+// DisagreeingSeed is an existing seed that disagrees with the seed the recorded parent branch calls for.
 type DisagreeingSeed struct {
 	// SeedPath is the seed file on disk.
 	SeedPath string

@@ -1,7 +1,6 @@
 // workspace.go builds the content of a VS Code .code-workspace file.
 // It sets the workspace look in the settings it splices.
-// It owns VS Code format knowledge only: folder names and paths arrive as values,
-// and no hub geometry is known here.
+// It owns VS Code format knowledge only, and knows no hub geometry.
 
 package vscode
 
@@ -29,9 +28,7 @@ var utf8BOM = []byte{0xEF, 0xBB, 0xBF}
 // settings holding no JSON value (empty, whitespace, or only comments) become {}.
 // Each member is spliced verbatim after "settings" as a top-level key, in name order.
 // Trailing whitespace is trimmed from a member's value.
-// A member named "folders" or "settings" is refused, since the builder writes those keys itself.
 // Nil members add nothing.
-// The other error is the folder encoding's.
 func BuildWorkspace(folders []WorkspaceFolder, settings []byte, members map[string]json.RawMessage) ([]byte, error) {
 	names := make([]string, 0, len(members))
 	for name := range members {
@@ -76,12 +73,12 @@ func BuildWorkspace(folders []WorkspaceFolder, settings []byte, members map[stri
 }
 
 // WorkspaceSettings returns settings with the keys lym owns set to the look of a workspace window titled title,
-// so a workspace window is told apart from the worktree windows whose settings it splices.
+// so a workspace window is told apart from the worktree windows.
 // The title bar keeps the project colour that settings hold, or the prime's green when they hold none.
 // The activity bar takes the workspace colour.
 // Every other key is kept, though comments are not.
 // Settings holding no JSON value yield the look's keys alone;
-// settings that do not decode as a JSONC object are returned unchanged with a warning, so the workspace file still splices them.
+// settings that do not decode as a JSONC object are returned unchanged with a warning.
 func WorkspaceSettings(settings []byte, title string) ([]byte, error) {
 	value := bytes.TrimPrefix(settings, utf8BOM)
 	decoded := map[string]any{}
@@ -105,7 +102,7 @@ func WorkspaceSettings(settings []byte, title string) ([]byte, error) {
 // once spliced into a workspace file, it resolves against that file's directory.
 // Values of other types and keys nested inside an object are not examined.
 // Settings holding no value yield nil.
-// Settings that do not decode as a JSON object once comments and trailing commas are stripped yield nil too.
+// Settings that do not decode as a JSONC object yield nil too.
 func RelativeSettingKeys(settings []byte) []string {
 	value := bytes.TrimPrefix(settings, utf8BOM)
 	if !holdsValue(value) {

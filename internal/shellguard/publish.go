@@ -13,14 +13,14 @@ import (
 // A nil entry lets every subcommand through.
 // They read GitHub, comment on a pull request or edit its title and body.
 // Every other gh command and subcommand is refused.
-// Each word is lowercase letters only, which notWordPattern relies on.
+// Each word is lowercase letters only, which the row's pattern relies on.
 var githubAllowed = map[string][]string{
 	"api": nil,
 	"pr":  {"checks", "comment", "diff", "edit", "list", "review", "view"},
 	"run": {"view"},
 }
 
-// steerPublishDeny returns the publish row's steer, naming the gh calls githubAllowed lets through.
+// steerPublishDeny returns the publish row's steer, naming the gh calls the row lets through.
 // It must contain no single/double quote or backslash (checked at init).
 func steerPublishDeny() string {
 	commands := slices.Sorted(maps.Keys(githubAllowed))
@@ -93,9 +93,10 @@ func notWordPattern(scope shellScope, words []string) string {
 	return optionalQuotePattern + notWordFrom(scope.ghWordChars(), words, "-") + wordEndPattern
 }
 
-// publishCommandPattern returns the grep -E pattern the publish deny matches against the raw PreToolUse payload JSON.
+// publishCommandPattern returns a grep -E pattern matching, in the raw PreToolUse payload JSON,
+// the gh calls the publish row refuses.
 // Each command it matches stands in command position, optionally path-prefixed.
-// It matches a gh command, or a subcommand of a command githubAllowed limits, that githubAllowed does not list.
+// It matches a gh command the row does not let through, and such a subcommand of a command the row limits.
 // It matches gh pr review with an approve or request-changes flag, alone or in a cluster of short flags.
 // It matches gh pr edit with a base flag, any value attached to the short one included.
 // It matches gh api with a writing -X or --method, with --input, or with mutation anywhere in the rest of its command.

@@ -1,5 +1,6 @@
 // npmlock_integration_test.go drives real npm over tarballs the npm-lock kind lays out:
-// an offline install from a run's own npm cache, linked to a read-only shared content directory.
+// an offline `npm ci` that needs no registry metadata, from a run's own npm cache,
+// linked to a read-only shared content directory that holds the tarballs under their digests alone.
 
 package farmserve
 
@@ -128,8 +129,6 @@ func makeReadOnly(t *testing.T, dir string) {
 	}))
 }
 
-// TestNPMLockInstallsOfflineFromTheRunsOwnCache pins that an offline `npm ci` needs no registry metadata.
-// It installs from tarballs that the npm-lock kind's cache holds under their digests alone.
 func TestNPMLockInstallsOfflineFromTheRunsOwnCache(t *testing.T) {
 	tiercheck.Require(t, 1)
 	t.Parallel()

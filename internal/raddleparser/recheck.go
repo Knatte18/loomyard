@@ -11,8 +11,8 @@ import (
 // Recheck is the outcome of checking a proposal against the board as it stands now.
 // Failures lists the rules the board now breaks.
 // Landed lists the board_checked slugs that are now done or gone from the board; they fail nothing.
-// Dropped lists, only for a check made for filing, the board_checked slugs gone from the board that a part depends on.
-// Raddle-File drops them.
+// Dropped lists, only for a check made for filing, the board_checked slugs to drop:
+// those gone from the board that a part depends on.
 type Recheck struct {
 	Failures []Finding
 	Landed   []string

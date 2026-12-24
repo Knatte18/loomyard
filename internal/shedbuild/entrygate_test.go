@@ -22,7 +22,8 @@ func TestBuild_EntryGate(t *testing.T) {
 	const setting = "arras.plan.auto_accept"
 	tests := []struct {
 		name string
-		// gate is the YAML value of the row's entry_gate key; empty leaves the key out.
+		// gate is the YAML value of the row's entry_gate key;
+		// empty leaves the key out.
 		gate string
 		// value is what the fake lookup answers for setting, an error value failing the read.
 		value any
@@ -34,7 +35,8 @@ func TestBuild_EntryGate(t *testing.T) {
 		wantReason string
 		// wantErrSubs are substrings of the evaluation error, which makes the gate undecided.
 		wantErrSubs []string
-		// rereadAs, when non-nil, replaces the setting before the second evaluation; wantHoldsAfter is its answer.
+		// rereadAs, when non-nil, replaces the setting before the second evaluation;
+		// wantHoldsAfter is its answer.
 		rereadAs       any
 		wantHoldsAfter bool
 	}{

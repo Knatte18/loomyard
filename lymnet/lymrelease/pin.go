@@ -34,7 +34,6 @@ type Refusal struct {
 
 // ReadPin reads the pin.
 // It reports false with no error when the machine has none.
-// It returns an error when the pinned key is not a public key's length.
 func ReadPin(dirs Dirs) (Pin, bool, error) {
 	path := pinPath(dirs)
 	pin, found, err := records.ReadJSON[Pin](path, path+lockSuffix)
@@ -92,7 +91,7 @@ func RecordRefused(dirs Dirs, refusal Refusal) error {
 	return nil
 }
 
-// removeRecord removes the record at path under its write lock.
+// removeRecord removes the record at path.
 // An absent record, or an absent directory, is no error.
 func removeRecord(path string) error {
 	held, err := filelock.Acquire(path + lockSuffix)
@@ -110,10 +109,12 @@ func removeRecord(path string) error {
 	return nil
 }
 
+// pinPath returns the path of the pin.
 func pinPath(dirs Dirs) string {
 	return filepath.Join(dirs.PinDir(), netdirs.ReleasePinFileName)
 }
 
+// refusedPath returns the path of the refused release.
 func refusedPath(dirs Dirs) string {
 	return filepath.Join(dirs.PinDir(), netdirs.ReleaseRefusedFileName)
 }

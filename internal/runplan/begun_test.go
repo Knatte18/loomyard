@@ -1,4 +1,4 @@
-// begun_test.go pins LastBegunCard and FrozenPlanFiles, which the card verbs read from a run's batch records.
+// begun_test.go pins LastBegunCard and FrozenPlanFiles over a run's batch records.
 // Tier 0: states built in memory.
 
 package runplan

@@ -13,7 +13,7 @@ import (
 
 // Record is the state a run keeps about its pull request, one JSON file tracked with the run's records.
 // It reaches another machine with the pair's push.
-// Its session ids hold only on the machine that wrote them, and a session whose transcript is absent starts fresh.
+// Its session ids hold only on the machine that wrote them.
 // A key an older build wrote and Record no longer declares survives every rewrite and is never read.
 type Record struct {
 	// Number is the pull request's number and the one field always written.
@@ -24,10 +24,10 @@ type Record struct {
 	Base string `json:"base,omitempty"`
 	// Head is the task branch the pull request merges from.
 	Head string `json:"head,omitempty"`
-	// GatedHead is the head the PR-Review row last gated and pushed.
+	// GatedHead is the head last gated and pushed.
 	GatedHead string `json:"gated_head,omitempty"`
 	// MailedHead is the head whose gate failure was mailed, so one failure is mailed once and the head is not gated again.
-	// `lym loom pr-continue` clears it, so the PR-Review row gates that head again.
+	// `lym loom pr-continue` clears it, so that head is gated again.
 	MailedHead string `json:"mailed_head,omitempty"`
 	// StrandGUID, StrandName, SessionID and Engine name the PR-Review session, so a later pass resumes it.
 	StrandGUID string `json:"strand_guid,omitempty"`
@@ -39,9 +39,9 @@ type Record struct {
 	// Continue is the ending of the review on the operator's word, set by `lym loom pr-continue`.
 	Continue bool `json:"continue,omitempty"`
 	// ReviewEnded records that the review ended.
-	// The PR-Review row sets it when it closes the pull request on the continue flag.
-	// Finalize sets it on the record it opens for a parent that takes its pull request with no review.
-	// In that case the pull request is left for Finalize to merge.
+	// It is set when the pull request is closed on the continue flag,
+	// and on the record opened for a parent that takes its pull request with no review.
+	// In the latter case the pull request is left for Finalize to merge.
 	// The JSON key stays `closed_for_continue`, so a record written by an older build reads the same.
 	ReviewEnded bool `json:"closed_for_continue,omitempty"`
 }
@@ -76,7 +76,8 @@ func UpdateRecord(path, lockPath string, mutate func(rec *Record) error) error {
 	})
 }
 
-// RemoveRecord deletes the record's file under the lock at lockPath; a file already absent is no error.
+// RemoveRecord deletes the record's file under the lock at lockPath;
+// a file already absent is no error.
 func RemoveRecord(path, lockPath string) error {
 	if _, err := os.Stat(path); os.IsNotExist(err) {
 		return nil

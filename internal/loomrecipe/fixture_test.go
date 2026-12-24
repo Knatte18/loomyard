@@ -1,11 +1,5 @@
-// fixture_test.go implements buildSequenceFixture, the shared Tier-1 builder of this package's tests.
-// The sequence, resume and escalation flows reuse it rather than building their own fixture.
-// It builds a whole temp anchor that a real New-built producer list can run against offline.
-// The shedrecipe.Env/shedbuild.ShedPaths pair points at that anchor.
-// The seam structs come from envkit.FullEnv and the shuttle and burler fakes from shedfake.
-// This file holds what serves this package alone: the discussion and plan fixtures and the batcher config writer.
-// It also holds the role-dispatching shuttle and burler scripts, and the weaver run fake.
-// It holds the shape helpers the shipped-recipe tests share: testEnv, the expected row tables and the budget setters.
+// fixture_test.go holds this package's shared Tier-1 fixtures: the offline temp anchor, testEnv and their fakes.
+// It also holds the discussion, plan and batcher config writers, the expected row tables and the budget setters.
 
 package loomrecipe
 
@@ -46,7 +40,6 @@ import (
 )
 
 // setRowProducer replaces the producer of shed's row named name with producer.
-// It fails the test when no row has that name.
 func setRowProducer(t *testing.T, shed *shedengine.Shed, name string, producer shedengine.ShedProducer) {
 	t.Helper()
 	for i := range shed.Producers {
@@ -59,7 +52,6 @@ func setRowProducer(t *testing.T, shed *shedengine.Shed, name string, producer s
 }
 
 // fakeAlwaysDoneProducer is a minimal shedengine.ShedProducer fake that always reports Done.
-// It substitutes the built row 1 (Preflight) without spawning git.
 type fakeAlwaysDoneProducer struct{}
 
 func (fakeAlwaysDoneProducer) Call(context.Context) (shedengine.Outcome, shedengine.OutputPointer, error) {
@@ -68,19 +60,17 @@ func (fakeAlwaysDoneProducer) Call(context.Context) (shedengine.Outcome, shedeng
 
 // haltAtPRReview replaces Describe with a producer that reports Done and PR-Review with one that halts the run.
 // A run over the sequence fixture then ends blocked at PR-Review, after the Code-Review perch and before Finalize.
-// Describe's clean gate reads git status in the fixture root, which holds the run's own untracked files.
+// Describe is replaced because the fixture root, with the run's own untracked files, is not a clean git tree.
 func haltAtPRReview(t *testing.T, shed *shedengine.Shed) {
 	t.Helper()
 	setRowProducer(t, shed, loomshed.NameDescribe, fakeAlwaysDoneProducer{})
 	setRowProducer(t, shed, loomshed.NamePRReview, &haltingProducer{})
 }
 
-// newLoomBurler returns the shedfake.BurlerHalfRunner every review segment's Burler rows run through.
+// newLoomBurler returns the shedfake.BurlerHalfRunner for every review segment's Burler rows.
 // Each review writes the ReviewPath of its profile,
 // and each fix writes its FixerReportPath with short non-empty placeholder content;
 // the scripted results report shuttleengine.OutcomeDone.
-// The file on disk and OutcomeDone together let a review hand on to its fix,
-// and the completed round is what the Bouncer's next call judges.
 // The runner's ReviewCalls and FixCalls fields count the rounds.
 func newLoomBurler(t *testing.T) *shedfake.BurlerHalfRunner {
 	t.Helper()
@@ -103,7 +93,7 @@ func newLoomBurler(t *testing.T) *shedfake.BurlerHalfRunner {
 	return burler
 }
 
-// parentReviewRoundRel is the anchor-relative path of the open parent-review request that the sequence fixtures lay out.
+// parentReviewRoundRel is the anchor-relative path of the fixture's open parent-review request.
 const parentReviewRoundRel = "_lym/reviews/parent-review/round-1/request.json"
 
 // openParentReviewRequest is the request an older binary left for an open round: state open and no verdict beside it.
@@ -147,8 +137,9 @@ Risks text.
 Notes text.
 `
 
-// writeDiscussionFixture writes decisionRecord and supportLog under dir, skipping either write when
-// its content is empty, and returns both paths regardless.
+// writeDiscussionFixture writes decisionRecord and supportLog under dir,
+// skipping either write when its content is empty,
+// and returns both paths regardless.
 func writeDiscussionFixture(t *testing.T, dir, decisionRecord, supportLog string) (decisionRecordPath, supportLogPath string) {
 	t.Helper()
 	decisionRecordPath = filepath.Join(dir, "decision-record.md")
@@ -167,9 +158,7 @@ func writeDiscussionFixture(t *testing.T, dir, decisionRecord, supportLog string
 }
 
 // writePlanFixture writes a syntactically complete, one-card plan.
-// Both the seeded plan and the shuttle's "plan"-role output come from it, so the two writers never drift apart.
-// The sole card carries a Create group, whose targets are exempt from on-disk existence checks,
-// so the path-missing check never fires whatever the worktree holds.
+// The sole card carries a Create group, so the plan passes the on-disk path checks whatever the worktree holds.
 func writePlanFixture(planDir string, approved bool) error {
 	if err := os.MkdirAll(planDir, 0o755); err != nil {
 		return err
@@ -208,29 +197,24 @@ func fakeWeaverRun(weaverengine.RunDeps) (weaverengine.RunResult, error) {
 }
 
 // newLoomShuttle returns the shedfake.Shuttle serving the spawn roles of every Bouncer row.
-// shedrecipe.Env carries one Shuttle field, not one per row,
-// so this single fake serves them all, and its RunFn branches on the Spec's Role.
-// The Plan-Write and Describe rows run on the seat engine, whose fake newLoomSeats shares writeLoomOutputs with it.
-// For the "plan" role it writes the whole plan-directory fixture, writePlanFixture(planDir, false).
-// The plan-write rotation archives every top-level .md file in the plan directory before the shuttle runs,
-// so writing only spec.OutputFiles would leave the Card Index naming a card file that no longer exists,
-// and the plan-write gate would fail.
-// The overview is unapproved, as the plan stencil requires: the production Plan-Write never emits an approved plan.
-// Plan-Bouncer's approve_seam is what flips the flag,
-// so a fake that approved the overview would hand the review gate a plan the production writer cannot produce.
+// This single fake serves them all, and what it writes depends on the Spec's Role.
+// The Plan-Write and Describe rows run on the seat engine, not on this shuttle.
+// For the "plan" role it writes the whole plan-directory fixture under planDir, with an unapproved overview.
+// Do not write only spec.OutputFiles there:
+// the plan-write rotation archives every top-level .md file in the plan directory before the shuttle runs,
+// so the Card Index would name a card file that no longer exists, and the plan-write gate would fail.
+// Do not approve the overview:
+// the production Plan-Write never emits an approved plan, so the review gate would get a plan it cannot produce.
 // For the "describe" role it writes a valid change description.
 // For a role ending in "bouncer-judge", whatever segment prefix leads it, it writes three files:
-// the verdict, the ledger, and the focus, in that order, all named by spec.OutputFiles;
-// writeBouncerJudge gives each one's shape.
-// There is no "bouncer-seed" branch: shedadapters.seedCall calls ensureFocus(1) whatever the spawn reported.
-// ensureFocus synthesizes an empty focus file that parses when none is on disk;
-// the default branch below therefore already serves the seed pass.
+// a CONVERGED verdict, the ledger, and the focus, in that order, all named by spec.OutputFiles.
+// A "bouncer-seed" spawn has no case of its own.
 // Otherwise the discussion behaviour applies:
 // when writeOutputs is true, it writes both discussion output files from spec.OutputFiles.
 // It creates any missing parent directory.
 // Every branch reports shuttleengine.OutcomeDone.
 //
-// The shuttle's Specs field holds every Spec in order, so a test counts the spawns of one role with countRole.
+// The shuttle's Specs field holds every Spec in order.
 // A test reaches the shuttle by type-asserting env.Shuttle to *shedfake.Shuttle;
 // buildSequenceFixture is the only code that fills that field, so the assertion is total.
 // Its Attach reports not-found, a regression guard:
@@ -243,9 +227,9 @@ func newLoomShuttle(planDir string, writeOutputs bool) *shedfake.Shuttle {
 	}
 }
 
-// newLoomSeats returns a fake seat runner that serves the Discussion-Write row, which runs on the seat engine.
-// Its RunFn writes the lead's outputs as writeLoomOutputs does for the table's role prefix.
-// It reports a done lead with no GateOutcome, so the fake evaluates the table's own gate once.
+// newLoomSeats returns a fake seat runner that serves the rows that run a seat table.
+// Each run writes the lead's outputs for the table's role prefix.
+// It reports a done lead with no GateOutcome, so the table's own gate is evaluated once.
 func newLoomSeats(planDir string, writeOutputs bool) *shedfake.SeatRunner {
 	return &shedfake.SeatRunner{
 		RunFn: func(table seatengine.Table) (seatengine.Result, error) {
@@ -285,7 +269,6 @@ func runLoomShuttle(planDir string, writeOutputs bool, spec shuttleengine.Spec) 
 }
 
 // writeLoomOutputs writes the files a fake writer of the given role leaves behind.
-// The fake shuttle and the fake seat runner both use it, so they serve one set of row fixtures.
 // Role "plan" writes the whole plan directory under planDir.
 // Role "parts" writes a parts file of one part.
 // Role "parts-plan" writes that part's plan, the plan directory and the join record.
@@ -300,7 +283,6 @@ func writeLoomOutputs(planDir string, writeOutputs bool, role string, outputs []
 		return nil
 
 	case "parts":
-		// One part, "whole", carrying every decision id of the fixture's record.
 		ids := discussionparser.DecisionIDs([]byte(validDecisionRecord))
 		parts := "# Parts: Fixture\n\n## Split note\n\nThe fixture task does not split.\n\n## Part: whole\n\n" +
 			"- Decisions: " + strings.Join(ids, ", ") + "\n- Takes in: the decision record.\n- Delivers: the fixture change.\n- Area:\n  - `internal/firstcard`\n"
@@ -331,7 +313,6 @@ func writeLoomOutputs(planDir string, writeOutputs bool, role string, outputs []
 
 	case "describe":
 		// A valid change description has a "# title" heading, a body with a Merge danger section, and no trailer line.
-		// The description gate accepts it.
 		for _, path := range outputs {
 			if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
 				return fmt.Errorf("mkdir %s: %w", filepath.Dir(path), err)
@@ -386,9 +367,8 @@ func writeBouncerJudge(spec shuttleengine.Spec, verdict string) (shuttleengine.R
 		return shuttleengine.Result{}, fmt.Errorf("loom shuttle: write bouncer ledger %s: %w", spec.OutputFiles[1], err)
 	}
 
-	// The focus file targets round+1, the path shedadapters.FocusPath(runDir, round+1) names.
-	// Bouncer.settle never reads it on a CONVERGED verdict,
-	// so this write matters only when the verdict scripts a CONTINUE round.
+	// The focus file targets the next round, round+1.
+	// It matters only when the verdict scripts a CONTINUE round.
 	focusContent := fmt.Sprintf("---\nround: %d\nexclude_lenses: []\nfocus: []\n---\n", round+1)
 	if err := os.WriteFile(spec.OutputFiles[2], []byte(focusContent), 0o644); err != nil {
 		return shuttleengine.Result{}, fmt.Errorf("loom shuttle: write bouncer focus %s: %w", spec.OutputFiles[2], err)
@@ -462,64 +442,25 @@ func writeBatcherConfig(t *testing.T, anchorPath, content string) {
 // buildSequenceFixture builds a temp anchor whose on-disk state makes three real, non-injectable checks pass.
 // The checks are Discussion-Write's gate, Plan-Write's gate, and the implementer's batcher load, all on the main line.
 // It returns the anchor path with the shedrecipe.Env and shedbuild.ShedPaths pair that points at it.
-// The Env starts from envkit.FullEnv.
-// It overrides the anchor, the paths, the loom shuttle, the burler, and the specs the sequence tests script.
-// The anchor also holds an open parent-review round at parentReviewRoundRel.
+// The anchor holds both discussion files, a one-card plan with zero findings, seeded unapproved,
+// and an open parent-review round under _lym/reviews/parent-review/.
+// No batcher.yaml is written, so the batcher profile comes from the embedded template.
+// The status file comes from the production seeding, never from hand-written JSON,
+// so a regression in seeding shows up here.
 //
-// Discussion-Write's gate needs both discussion files written.
-// The decision record carries every required H2 section.
-// writeDiscussionFixture writes both files.
+// The Env's seat runner, shuttle, burler and WeaverRun are fakes; WeaverRun reports Weaver's own done outcome.
+// Its WeaverDeps holds placeholder seams.
+// Its CommitDiscussion is a no-op, and a test that counts commits wraps it.
+// The seat runner rewrites the outputs on every run, so the gates still pass after a row archives the seeded files;
+// for the plan it rewrites the whole plan directory, unapproved.
+// ApprovePlan sets the real approval flag on that plan.
+// Record-Seed finds the discussion record and writes nothing.
+// LockPath and StatusLockPath get two distinct paths, because a pair that names one file is rejected.
 //
-// Plan-Write's gate needs a syntactically complete plan directory that passes every planparser.ValidateFormat check.
-// That includes the checks that stat paths against the worktree root.
-// seedPlanFixture writes such a plan: one self-authored card with zero findings.
-// Its shape matches the files under internal/planparser/testdata/goodplan.
-// It is seeded unapproved, because both gate sites run planglyph.ValidateFormat, which never demands the approval flag.
-// An approved seed would show a state the real Plan-Write producer never writes.
-// No batcher.yaml is written, so batcher.Named resolves its profile from the embedded template.
-//
-// The status file is seeded through the production loomshed.Seed, never by hand-writing JSON.
-// A regression in Seed therefore shows up here.
-// Preflight is not injected here: New builds it from env.Cwd via preflightEntry.
-// A caller that drives Run replaces its producer after New through setRowProducer.
-// Record-Seed reads the fixture's discussion pair, so it finds the record and writes nothing.
-// WeaverRun is a fake run that reports Weaver's own done outcome.
-// WeaverDeps keeps the placeholder seams of envkit.FullEnv.
-// LockPath and StatusLockPath get two distinct paths, because shedengine rejects a pair that names one file.
-//
-// Finalize is a real producer, and this fixture never drives it to a genuine merge.
-// A run that calls haltAtPRReview ends at PR-Review, so Finalize's Call is never reached.
-// Driving its merge logic for real needs a genuine two-worktree pair.
-// The untagged tier of this package does not build one.
-// The integration tier covers the real merge.
-//
-// The Discussion-Write, Plan-Write and Describe rows run a real shedadapters.MultiLLMProducer over env.Seats.
-// Each row sits behind its own decorator.
-// env.Seats is a fake seat runner.
-// Each row's table closure returns a one-lead table; its role prefix picks the files the fake seat runner writes.
-//
-// Row 3 (Discussion-Write) sits behind loomshed's commit decorator.
-// env.DiscussionTable returns a table whose outputs are the [decisionRecordPath, supportLogPath] pair.
-// This fixture computes that pair.
-// env.CommitDiscussion keeps the no-op of envkit.FullEnv, and a test that counts commits wraps it.
-// The fake seat runner writes both output files on every Run, which keeps Discussion-Write's gate passing.
-// The stale-output archive renames the fixture's pre-written files away on every Call.
-// Without the fake rewriting them, a clean sequence run would find both files absent.
-//
-// Row 6 (Plan-Write) sits behind loomshed's rotate-and-commit decorator.
-// Its planDir is the _lym/plan path that seedPlanFixture builds.
-// env.PlanTable returns a table with role prefix "plan" and the single overview path as its output.
-// The seat runner's "plan" branch rewrites the whole plan directory, not only the overview.
-// So Plan-Write's gate still finds a complete, unapproved, zero-findings plan.
-// The decorator's rotation archives the seeded one first.
-// The real Plan-Write producer never writes a plan approved, and neither does this fake.
-//
-// The Describe row sits behind the Discussion-Write commit decorator.
-// env.DescribeTable returns a table with role prefix "describe" and the description path as its output.
-// The fake seat runner fills that path with a valid change description.
-// env.ApprovePlan is a closure that runs the real planparser.SetApproved over the same plan directory.
-// It is wired to Plan-Bouncer's approve_seam key.
-// The approval flag is set only once the review segment's approved settle fires.
+// Preflight is not faked here: a caller that runs the shed replaces that row's producer after building it.
+// Finalize is a real producer too, and it halts before it merges anything.
+// Driving its merge logic for real needs a genuine two-worktree pair, which the untagged tier of this package
+// does not build; the integration tier covers the real merge.
 func buildSequenceFixture(t *testing.T) (anchorPath string, env shedrecipe.Env, paths shedbuild.ShedPaths) {
 	t.Helper()
 
@@ -531,8 +472,8 @@ func buildSequenceFixture(t *testing.T) (anchorPath string, env shedrecipe.Env, 
 	}
 	decisionRecordPath, supportLogPath := writeDiscussionFixture(t, discussionDir, validDecisionRecord, "support log")
 
-	// An open parent-review round, as an older binary leaves it: a request with no verdict.
-	// No gate reads it, so a run waiting in it passes Discussion-Write on its next gate evaluation.
+	// An older binary's open parent-review round must not block:
+	// a run waiting in it passes Discussion-Write on its next gate evaluation.
 	parentReviewRound := filepath.Join(dir, parentReviewRoundRel)
 	if err := os.MkdirAll(filepath.Dir(parentReviewRound), 0o755); err != nil {
 		t.Fatalf("mkdir parent-review round dir: %v", err)
@@ -556,7 +497,7 @@ func buildSequenceFixture(t *testing.T) (anchorPath string, env shedrecipe.Env, 
 
 	landing := envkit.LandingDeps(t, dir)
 	landing.Config.DeployBranches = []string{landing.ParentBranch}
-	// The origin reconcile reports the run's entry stopped, so Finalize halts before it merges anything.
+	// Finalize must halt before it merges anything.
 	landing.Reconcile = func() (fabriclayout.OriginReport, error) {
 		return fabriclayout.OriginReport{
 			Entries: []fabriclayout.EntryOutcome{{State: fabriclayout.EntryStopped, WayForward: "resolve the fixture's stop"}},
@@ -635,9 +576,8 @@ func buildSequenceFixture(t *testing.T) (anchorPath string, env shedrecipe.Env, 
 			}},
 		}, nil
 	}
-	// ApprovePlan calls the real planparser.SetApproved over this fixture's own plan directory.
-	// It is not a fake that only records the call.
-	// The seam under test is the write itself, and a fake that only recorded invocation would let a broken writer pass.
+	// Do not replace this with a fake that only records the call:
+	// the seam under test is the write itself, and such a fake would let a broken writer pass.
 	env.ApprovePlan = func() error {
 		return planparser.SetApproved(planDir)
 	}
@@ -652,11 +592,11 @@ func buildSequenceFixture(t *testing.T) (anchorPath string, env shedrecipe.Env, 
 	return dir, env, paths
 }
 
-// testEnv builds the shedrecipe.Env and shedbuild.ShedPaths pair from envkit.FullEnv.
+// testEnv builds the shedrecipe.Env and shedbuild.ShedPaths pair.
 // Its path fields are absolute paths under one t.TempDir().
-// It seeds the bouncer stencils and replaces the weaver run, the shuttle, the seats and the burler with fakes,
+// The bouncer stencils are seeded, and the weaver run, the shuttle, the seats and the burler are fakes,
 // so the discussion and plan paths it points at stay absent on disk.
-// ApprovePlan keeps FullEnv's non-nil no-op, so the pair serves no assertion on the plan's approval flag.
+// ApprovePlan is a non-nil no-op, so the pair serves no assertion on the plan's approval flag.
 func testEnv(t *testing.T) (shedrecipe.Env, shedbuild.ShedPaths) {
 	t.Helper()
 
@@ -679,7 +619,7 @@ func testEnv(t *testing.T) (shedrecipe.Env, shedbuild.ShedPaths) {
 	return env, paths
 }
 
-// producerDef returns the row of shed named name, failing the test when there is none.
+// producerDef returns the row of shed named name.
 func producerDef(t *testing.T, shed *shedengine.Shed, name string) shedengine.ProducerDef {
 	t.Helper()
 	for _, def := range shed.Producers {
@@ -693,7 +633,6 @@ func producerDef(t *testing.T, shed *shedengine.Shed, name string) shedengine.Pr
 
 // wantProducerRow is one expected row of the producer table: its name, engine and concrete producer type.
 // The engine is recorded here because a producer definition cannot derive it.
-// producerType is the expected concrete Producer type, read via reflect.TypeOf.
 type wantProducerRow struct {
 	name         string
 	engine       string
@@ -770,6 +709,7 @@ var wantDarnProducerTable = []wantProducerRow{
 	{loomshed.NameFinalize, "Finalize", reflect.TypeOf(&landingshed.Finalize{})},
 }
 
+// wantPawlRows returns the pawl recipe's rows in order.
 func wantPawlRows() []wantPawlRow {
 	return []wantPawlRow{
 		{loomshed.NamePreflight, reflect.TypeOf(preflightshed.NewPreflightWithChecks("", "", preflightshed.Checks{})), loomshed.NameRecordWrite},

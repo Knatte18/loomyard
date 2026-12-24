@@ -241,8 +241,8 @@ func (c *sshConn) Read(p []byte) (int, error) { return c.out.Read(p) }
 // Write implements net.Conn.
 func (c *sshConn) Write(p []byte) (int, error) { return c.in.Write(p) }
 
-// Close closes the session's input, waits for the session to end and ends one that does not.
-// It returns once the session has ended.
+// Close implements net.Conn.
+// It returns once the session has ended, and ends a session that does not end by itself.
 func (c *sshConn) Close() error {
 	c.closing.Do(func() {
 		_ = c.in.Close()

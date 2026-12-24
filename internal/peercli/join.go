@@ -50,7 +50,8 @@ type joinRequest struct {
 	relay     *bool
 	farmFor   *peerengine.FarmFor
 	trustOrch *[]string
-	// slots is the --slots pool, and slotsGiven reports that the flag is given.
+	// slots is the --slots pool,
+	// and slotsGiven reports that the flag is given.
 	slots      int
 	slotsGiven bool
 	ownUser    bool
@@ -76,19 +77,17 @@ func listedMachines(values []string) []string {
 	return values
 }
 
-// releasePin is the release key a join pins and a machine that named it; the zero releasePin pins none.
+// releasePin is the release key a join pins and a machine that named it;
+// the zero releasePin pins none.
 type releasePin struct {
 	machine string
 	key     string
 }
 
 // runJoin opts this machine in and records its role after the operator's yes at a terminal, and returns the exit code.
-// It asks the machines of the tailnet who they are before its question.
-// On a machine that trusts no release key, it pins the one key they name.
-// It refuses under a strand, with no terminal and for a slot count below 1.
-// It also refuses a name that is neither linked nor among the machines that answered.
+// On a machine that trusts no release key, it pins the one key that the machines of the tailnet name.
 // On a machine that awaits its Windows script the join records the role and names the script, and starts nothing.
-// It asks no machine there, so a list that names a machine not linked yet records nothing until the script has run.
+// There, a list that names a machine not linked yet records nothing until the script has run.
 // With an SSH destination it also links the machine behind it, which counts as found.
 // So it does with a machine found on the local network, whose host key the operator confirms first.
 func runJoin(ctx context.Context, out io.Writer, d deps, request joinRequest) int {
@@ -193,7 +192,6 @@ const awaitingText = "The role takes effect once the setup scripts this join nam
 // awaitsWindowsScript reports whether this machine reads the tailnet only once its Windows script has run.
 // That is a WSL distribution with no tailscale of its own, outside own-user mode, that no such script feeds yet.
 // ownUser says the join sets own-user mode.
-// In a session with no distribution name, which the script needs, it returns the refusal.
 func awaitsWindowsScript(d deps, dirs peerengine.Dirs, record peerengine.Record, ownUser bool) (bool, error) {
 	distro, inWSL := d.wsl()
 	if !inWSL || d.ownTailscale() || record.Mode == peerengine.ModeOwnUser || ownUser {
@@ -213,7 +211,6 @@ func awaitsWindowsScript(d deps, dirs peerengine.Dirs, record peerengine.Record,
 }
 
 // namedFound returns, from found, the machines the lists of change name that no linked machine of record is called.
-// It refuses a name that is neither, and one that two machines answered with.
 func namedFound(record peerengine.Record, found []peerservice.Found, change peerengine.JoinRequest) ([]peerengine.Sighting, error) {
 	var linked []string
 	if record.Joined {
@@ -373,7 +370,8 @@ func slackMachines() ([]string, error) {
 
 // runJoinNamingUnread writes the Windows script of a machine whose join names a machine it cannot read yet.
 // It records and starts nothing, since the name binds to a key only once that machine answers.
-// farm asks for the script of a farm. It returns the exit code.
+// farm asks for the script of a farm.
+// It returns the exit code.
 func runJoinNamingUnread(ctx context.Context, out io.Writer, d deps, dirs peerengine.Dirs, farm bool) int {
 	fields, err := readyMachine(ctx, d, dirs, readying{windowsFarm: farm, scriptsOnly: true})
 	if err != nil {
@@ -416,7 +414,8 @@ type sshPlan struct {
 
 // runJoinOverSSH joins this machine and links the machine behind join.login after one yes.
 // It returns the exit code.
-// The other machine records nothing before the yes, and nothing changes on either side without it.
+// The other machine records nothing before the yes,
+// and nothing changes on either side without it.
 func runJoinOverSSH(ctx context.Context, out io.Writer, d deps, join sshJoin) int {
 	session, err := d.openAdmission(ctx, join.dirs, join.login, join.machine)
 	if err != nil {

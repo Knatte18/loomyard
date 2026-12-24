@@ -75,7 +75,7 @@ func newFarmRequestRate(now time.Time) frameRate {
 	return frameRate{tokens: farmRequestBurst, burst: farmRequestBurst, perSecond: farmRequestsPerSecond, last: now}
 }
 
-// sendThroughWriter hands request to the link's writer as a frame of kind, and returns once it is on the link.
+// sendThroughWriter sends request as a frame of kind, and returns once it is on the link.
 func (l *heldLink) sendThroughWriter(ctx context.Context, kind farmwire.FrameType, request any) error {
 	waiting := waitingRequest{kind: kind, request: request, sent: make(chan struct{})}
 	l.requestMu.Lock()
@@ -272,7 +272,7 @@ func (d *Discovery) dialPeer(ctx, opening context.Context, open *heldLink, peer 
 	return conn, remote, nil
 }
 
-// peerOf returns the record's entry of the peer of open, and an error when the record no longer holds it under its key.
+// peerOf returns the entry the record holds of the peer of open under its key.
 func (d *Discovery) peerOf(open *heldLink) (peerengine.Peer, error) {
 	record, err := peerengine.ReadRecord(d.Dirs)
 	if err != nil {

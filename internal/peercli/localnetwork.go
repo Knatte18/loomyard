@@ -34,7 +34,6 @@ func foundMachineOf(argument string) foundMachine {
 // loginTo returns how a join logs in to the machine of the local network that named names.
 // It asks the operator to confirm the machine's host key first.
 // record is this machine's peer record before the join.
-// It refuses a name no machine or more than one claims, and a machine whose host key is not the one it announces.
 func loginTo(ctx context.Context, d deps, dirs peerengine.Dirs, record peerengine.Record, named foundMachine) (sshLogin, error) {
 	if !record.Joined {
 		return sshLogin{}, errors.New("this machine has not joined, so it hears no machine on the local network; " +

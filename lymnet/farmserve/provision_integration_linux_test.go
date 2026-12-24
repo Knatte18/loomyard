@@ -78,8 +78,6 @@ func TestProvisionSendsTheCallersGoAndTheNextRunUsesIt(t *testing.T) {
 	}
 }
 
-// TestReadInstalledPackagesContract runs the dpkg status reader over this host's status file.
-// It finds git, which the recording holds as installed, and dpkg, which every host with a dpkg status holds.
 func TestReadInstalledPackagesContract(t *testing.T) {
 	tiercheck.Require(t, 1)
 	t.Parallel()
@@ -90,6 +88,7 @@ func TestReadInstalledPackagesContract(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
+	// The recording holds git as installed, and every host with a dpkg status holds dpkg.
 	for _, name := range []string{"dpkg", "git"} {
 		if !installed[name] {
 			t.Errorf("readInstalledPackages(%s)[%q] = false; want the installed package found", netdirs.FarmDpkgStatusFile, name)

@@ -16,10 +16,6 @@ import (
 	"github.com/Knatte18/loomyard/internal/testkit/tiergate"
 )
 
-// TestEditedDoneCards pins what the plan gate's rows do not reach:
-// a done batch's recorded id that the plan lacks reports nothing,
-// and a card file is judged through the plan's own source,
-// so an overlaid card counts as edited exactly as the same edit on disk would.
 func TestEditedDoneCards(t *testing.T) {
 	tiergate.Require(t, 0)
 	t.Parallel()

@@ -9,7 +9,6 @@ import (
 	"github.com/Knatte18/loomyard/internal/testkit/tiergate"
 )
 
-// TestResumeStepOf pins what resume does for a run by its state, its driver strand and its locks.
 func TestResumeStepOf(t *testing.T) {
 	tiergate.Require(t, 0)
 	t.Parallel()
@@ -38,7 +37,6 @@ func TestResumeStepOf(t *testing.T) {
 	}
 }
 
-// TestNoLiveDriverRefusal pins the way forward of a resume with no driver to wake, by what reed holds for the strand.
 func TestNoLiveDriverRefusal(t *testing.T) {
 	tiergate.Require(t, 0)
 	t.Parallel()
@@ -62,7 +60,6 @@ func TestNoLiveDriverRefusal(t *testing.T) {
 	}
 }
 
-// TestStartStrandFacts pins what start does with a run's driver by its locks, its strand and its park marker.
 func TestStartStrandFacts(t *testing.T) {
 	tiergate.Require(t, 0)
 	t.Parallel()

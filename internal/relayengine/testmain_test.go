@@ -1,6 +1,6 @@
-// testmain_test.go runs the package's tests under the hermetic git environment and testmain.Main.
-// The hermetic environment keeps the hub-backed test away from the operator's gitconfig,
-// and every temp file lives in the process run directory.
+// testmain_test.go runs the package's tests under the hermetic git environment,
+// with every temp file in the process run directory.
+// The hermetic environment keeps the hub-backed test away from the operator's gitconfig.
 
 package relayengine_test
 

@@ -19,8 +19,8 @@ const commandStringRestPattern = `([^"\\]|\\.)*`
 
 // fileWriteCallPattern matches a call that writes a file in a Python, Perl, Ruby, Node or PHP script as JSON encodes it.
 // It is a write method such as .write(, write_text or writeFileSync, an append or write stream, or an in-place fileinput.
-// It is also an open whose arguments hold a > or a quoted write mode, read up to the closing parenthesis or a semicolon.
-// The scan crosses one level of nested parentheses, so a mode behind a deeper nesting passes.
+// It is also an open whose arguments hold, before the closing parenthesis or a semicolon, a > or a quoted write mode.
+// A mode after nested parentheses one level deep is matched, and one behind a deeper nesting passes.
 // A write mode is w, a or x, with any b, t or +, or r with a + and any b or t.
 // Its quote may be single, double or a shell-escaped double quote.
 const fileWriteCallPattern = `(\.write(lines)?[[:space:]]*\(|write_(text|bytes)|write(Text)?File|appendFile|createWriteStream|fwrite|file_put_contents|inplace[[:space:]]*=` +

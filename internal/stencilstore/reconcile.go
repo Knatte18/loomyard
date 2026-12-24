@@ -1,6 +1,6 @@
 // reconcile.go implements the runtime read path (Read) and the once-per-process seed and refresh pass
 // (Reconcile, ForceRefresh), with the drift warnings that accompany it.
-// Drift notices are log lines only; they never fail a pass.
+// Drift notices are log lines only and never fail a pass.
 
 package stencilstore
 
@@ -15,19 +15,19 @@ import (
 	"github.com/Knatte18/loomyard/internal/stencil"
 )
 
-// gitattributesName is the file under baseDir that keeps a checked-out stencil from arriving CRLF-converted.
-// It keeps the stencil's line endings as shipped, whatever the operator's core.autocrlf setting.
+// gitattributesName is the file under baseDir that keeps a checked-out stencil from arriving CRLF-converted,
+// whatever the operator's core.autocrlf setting.
 const gitattributesName = ".gitattributes"
 
 // gitattributesContent is the single line written into a fresh .gitattributes.
 const gitattributesContent = "*.md text eol=lf\n"
 
-// Read reads name's current content from baseDir with a plain os.ReadFile on every call.
-// It does no caching, so an on-disk edit takes effect on the next Read.
+// Read reads name's current content from baseDir.
+// An on-disk edit takes effect on the next Read.
 // It never writes.
-// It refuses a board copy that a newer binary wrote, with a *NewerBoardCopyError.
-// That applies once the embedding package has registered its defaults through RegisterShipped.
-// A missing file is reported as an error, not silently substituted.
+// A board copy that a newer binary wrote is a *NewerBoardCopyError,
+// once the embedding package has registered its defaults through RegisterShipped.
+// Nothing stands in for a missing file.
 func Read(baseDir, name string) ([]byte, error) {
 	content, err := os.ReadFile(Path(baseDir, name))
 	if err != nil {
@@ -77,11 +77,9 @@ type Source struct {
 }
 
 // Reconcile is the once-per-process seed and refresh pass.
-// For every registry name it reads the on-disk file and classifies it against the shipped default.
-// It writes or restamps the file as the mode and the recorded writer allow.
+// It writes or restamps the file of each registry name as the mode and the recorded writer allow.
 // It also seeds baseDir/.gitattributes when absent.
 // When source.Dir is non-empty, it warns on each board copy that drifts from the worktree source.
-// It consults source.Build only for a stencil the source is ahead on.
 // It returns the baseDir-relative, slash-separated paths it wrote, in registry.Names() order.
 // When every file is already correct, it writes nothing.
 func Reconcile(baseDir string, registry Registry, mode Mode, source Source) ([]string, error) {
@@ -95,7 +93,7 @@ func WritesDue(baseDir string, registry Registry, mode Mode, source Source) (boo
 	return len(due) > 0, err
 }
 
-// reconcileAll walks the registry, writes each stencil that is due, and seeds .gitattributes.
+// reconcileAll writes each registry stencil that is due, and seeds .gitattributes.
 // When force is set, an untouched stencil is refreshed whatever the mode or the recorded writer's ordering.
 func reconcileAll(baseDir string, registry Registry, mode Mode, source Source, force bool) ([]string, error) {
 	var written []string
@@ -186,7 +184,8 @@ const (
 	actionRestamp
 )
 
-// noticeCase is why a stencil was left untouched; each refresh notice carries one.
+// noticeCase is why a stencil was left untouched;
+// each refresh notice carries one.
 type noticeCase int
 
 const (
@@ -281,7 +280,7 @@ func decide(name string, state State, onDisk, shipped []byte, mode Mode, source 
 
 // reconcileOne applies one classified registry name's state to disk.
 // It reports whether it wrote the file, and the notice the decision owes.
-// The caller logs the notice, so a pass reports each case once.
+// It leaves the notice unlogged, so that a pass can report each case once.
 func reconcileOne(path, name string, state State, onDisk, shipped []byte, mode Mode, source Source, force bool) (bool, refreshNotice, error) {
 	if state < StateAbsent || state > StateEdited {
 		return false, refreshNotice{}, fmt.Errorf("stencilstore: stencil %q classified as unknown state %v", name, state)
@@ -352,7 +351,6 @@ func writeStamped(path string, shipped []byte, hash string, writer Writer) error
 
 // seedGitattributes writes baseDir/.gitattributes with gitattributesContent when the file is absent.
 // It reports whether it wrote the file.
-// It never rewrites an existing .gitattributes.
 func seedGitattributes(baseDir string) (bool, error) {
 	path := filepath.Join(baseDir, gitattributesName)
 	if _, err := os.Stat(path); err == nil {
@@ -371,7 +369,7 @@ func seedGitattributes(baseDir string) (bool, error) {
 }
 
 // driftClass names which of the board copy, the source, and the embedded bytes changed.
-// The port-back drift warning recommends only the remedy that class allows.
+// Each class allows only its own remedy.
 type driftClass int
 
 // String names the class for the warning's structured "class" attribute.
@@ -406,7 +404,8 @@ const (
 	driftBehind driftClass = 4
 )
 
-// driftMessagePrefix opens every drift warning message; the rest of the message is the remedy.
+// driftMessagePrefix opens every drift warning message;
+// the rest of the message is the remedy.
 const driftMessagePrefix = "stencilstore: board copy has drifted from worktree source; "
 
 // classifyPortBackDrift classifies a differing board copy on two signals:
@@ -437,7 +436,7 @@ func classifyPortBackDrift(boardContent, sourceContent, embedded []byte, build f
 // The line also states each remedy those classes allow, once.
 // It logs at Info when every drifted stencil is behind, since a sync clears that; otherwise it logs at Warn.
 // A missing source file is skipped silently.
-// The comparison never returns an error and never affects an exit code.
+// Drift never affects an exit code.
 func warnPortBackDrift(baseDir string, registry Registry, source Source) {
 	var drifted []string
 	var remedies []string
@@ -483,9 +482,10 @@ func warnPortBackDrift(baseDir string, registry Registry, source Source) {
 }
 
 // ForceRefresh refreshes an untouched stencil in every mode, whatever the recorded writer's ordering.
-// It is the entry point `lym stencil sync` calls, so an explicit sync refreshes even from a -dev-stamped binary.
+// It is the entry point for an explicit `lym stencil sync`, which refreshes even from a -dev-stamped binary.
 // mode only decides whether the running binary is recorded as the writer.
-// ModeProduction records it; any other mode leaves no recorded revision.
+// ModeProduction records it;
+// any other mode leaves no recorded revision.
 func ForceRefresh(baseDir string, registry Registry, mode Mode, source Source) ([]string, error) {
 	return reconcileAll(baseDir, registry, mode, source, true)
 }

@@ -36,7 +36,7 @@ func Detach(cmd *exec.Cmd) {
 }
 
 // DetachBreakaway configures the command to run detached in a new process group and without a console window.
-// It also sets CREATE_BREAKAWAY_FROM_JOB, which lets the process leave the job object of its parent.
+// It also lets the process leave the job object of its parent.
 func DetachBreakaway(cmd *exec.Cmd) {
 	cmd.SysProcAttr = &syscall.SysProcAttr{
 		HideWindow:    true,
@@ -61,14 +61,13 @@ func IsZombie(pid int) bool {
 	return false
 }
 
-// StartTime reports false on Windows, where no start time is readable, so a caller that needs one fails closed.
+// StartTime reports false on Windows, where no start time is readable.
 func StartTime(pid int) (string, bool) {
 	return "", false
 }
 
 // CreationTime reads the creation time of the process identified by pid.
-// It reports false when the process cannot be opened or its times cannot be read.
-// It lets a caller tell a live process from a reused pid, since Windows gives no readable start time.
+// The creation time tells a live process from a reused pid, since Windows gives no readable start time.
 func CreationTime(pid int) (time.Time, bool) {
 	handle, err := windows.OpenProcess(windows.PROCESS_QUERY_LIMITED_INFORMATION, false, uint32(pid))
 	if err != nil {
@@ -97,12 +96,12 @@ func PIDInNamespace(namespace string, pid int) (int, bool, error) {
 	return 0, false, nil
 }
 
-// ParentPID reports no parent on Windows, where identity is resolved from process ancestry on Linux only.
+// ParentPID reports false on Windows.
 func ParentPID(pid int) (int, bool) {
 	return 0, false
 }
 
-// TreeSample reports errors.ErrUnsupported on Windows, which callers read as no CPU watchdog or memory guard applying.
+// TreeSample reports errors.ErrUnsupported on Windows.
 func TreeSample(root int) ([]ProcessSample, error) {
 	return nil, errors.ErrUnsupported
 }
@@ -112,17 +111,17 @@ func ResidentInCgroup(cgroup string) ([]ProcessSample, error) {
 	return nil, errors.ErrUnsupported
 }
 
-// ReadProcess reports false on Windows, where the process links it reads do not exist.
+// ReadProcess reports false on Windows, where process links do not exist.
 func ReadProcess(pid int) (Process, bool) {
 	return Process{}, false
 }
 
-// ListProcesses reports errors.ErrUnsupported on Windows, where the process links it reads do not exist.
+// ListProcesses reports errors.ErrUnsupported on Windows, where process links do not exist.
 func ListProcesses() ([]Process, error) {
 	return nil, errors.ErrUnsupported
 }
 
-// ListStats reports errors.ErrUnsupported on Windows, where the stat files it reads do not exist.
+// ListStats reports errors.ErrUnsupported on Windows, where stat files do not exist.
 func ListStats() ([]StatEntry, error) {
 	return nil, errors.ErrUnsupported
 }
@@ -147,7 +146,6 @@ func SignalGroup(pgid int, kill bool) error {
 }
 
 // IsAncestor reports whether pid is a parent, grandparent or further ancestor of the calling process.
-// It walks the parent pids of a process snapshot, and stops at pid 0, at a pid the snapshot lacks and at a repeat.
 // The process itself, pid 0 and a pid that is not alive are never ancestors.
 func IsAncestor(pid int) bool {
 	if pid <= 0 {

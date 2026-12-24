@@ -1,4 +1,4 @@
-// entrylabels.go decides what a run's board entry labels let a decision through, read afresh at each call.
+// entrylabels.go decides what a run's board entry labels let a decision through.
 
 package loomcore
 

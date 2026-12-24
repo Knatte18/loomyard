@@ -1,4 +1,4 @@
-// resume_test.go drives the resume sequence, the revive sequence and the status read over the fakes pause_test.go declares.
+// resume_test.go drives the resume sequence, the revive sequence and the status read over fakes.
 
 package tenderengine
 
@@ -582,7 +582,7 @@ func TestResume(t *testing.T) {
 			e.boltHold = &BoltHoldState{}
 			now := e.clock.Now()
 			e.seedLive(hubEntry(now))
-			// adoptLands is the adopt landing before the lift: its hold stands and the dobby writes the bolt-hold entry of p2.
+			// adoptLands makes an adopt land before the lift: its hold stands and the bolt-hold entry of p2 is written.
 			adoptLands := func() error {
 				*e.boltHold = BoltHoldState{Standing: true, Machine: "oslo"}
 				e.seedLive(hubEntry(now), pauserecord.Entry{Scope: "p2", PausedAt: now, GraceEnd: now, Caller: pauserecord.BoltHoldCaller, Machine: "oslo"})

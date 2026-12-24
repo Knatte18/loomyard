@@ -1,5 +1,5 @@
-// finalizerow.go answers whether a row of the embedded tapestry, arras, darn and hardener recipes is the Finalize row.
-// It reads each recipe through parseEmbeddedRecipe, so the rows are the expanded ones.
+// finalizerow.go answers whether a row of the embedded tapestry, arras, darn and hardener recipes,
+// as expanded, is the Finalize row.
 
 package loomrecipe
 
@@ -11,8 +11,7 @@ import (
 const finalizeEngine = "Finalize"
 
 // IsFinalizeRow reports whether the named row of the tapestry, arras, darn or hardener recipe has engine Finalize.
-// The row is identified by its engine, never its name; an unknown name is false.
-// A recipe parse failure is a `loomrecipe:`-prefixed error.
+// It reports false for an unknown name.
 func IsFinalizeRow(row string) (bool, error) {
 	for _, name := range []string{shedrun.RecipeTapestry, shedrun.RecipeArras, shedrun.RecipeDarn, shedrun.RecipeHardener} {
 		recipe, err := parseEmbeddedRecipe(name)

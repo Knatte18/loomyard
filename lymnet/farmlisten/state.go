@@ -196,7 +196,7 @@ func (s State) HubDownReason(live bool) string {
 }
 
 // RedialGrace is how long after its connection was lost a farm is expected to be connected to the listener again.
-// A farm that load stalled comes back once it runs, so a gate call waits that long for it before it runs elsewhere.
+// A farm that load stalled comes back once it runs, so it is worth waiting that long for it before a run goes elsewhere.
 const RedialGrace = 30 * time.Second
 
 // Redialing reports whether no farm is connected and the last one was lost less than RedialGrace before now.
@@ -205,9 +205,9 @@ func (s State) Redialing(now time.Time) bool {
 }
 
 // FirstDialGrace is how long after it started a listener that has held no farm yet expects one to connect.
-// A farm connection whose listener did not run is tried again within farmwire.RedialBackoffCeiling,
-// and the grace adds the time one takes to open.
-// After the grace the call runs here.
+// It covers the longest wait before a farm connection whose listener did not run is tried again,
+// and the time one takes to open.
+// After the grace a run is no longer worth holding for a farm, and goes ahead here.
 const FirstDialGrace = farmwire.RedialBackoffCeiling + 15*time.Second
 
 // AwaitsFirstDial reports whether the listener has held no farm since it started, less than FirstDialGrace before now.

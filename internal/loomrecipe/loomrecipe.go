@@ -1,5 +1,5 @@
-// loomrecipe.go holds New and Routing, the recipe-keyed builder and routing projection of the embedded loom recipes.
-// New builds the recipe a name selects against a caller-supplied shedrecipe.Env, and Routing projects its routing.
+// loomrecipe.go holds New, which builds the embedded loom recipe a name selects against a caller-supplied shedrecipe.Env,
+// and Routing, which projects such a recipe's routing.
 
 package loomrecipe
 
@@ -12,47 +12,23 @@ import (
 	"github.com/Knatte18/loomyard/internal/shedrecipe"
 )
 
-// New parses the embedded recipe the name selects, expands its blocks, and builds it against env.
-// It returns a *shedengine.Shed carrying the built []shedengine.ProducerDef and the path fields of paths.
-// An empty name reads as the tapestry recipe, and a name that selects no embedded recipe is refused.
-//
-// New delegates its build work to shedbuild.NewShedFrom and wraps a non-nil error from it with a "loomrecipe: " prefix.
-// Errors NewShedFrom raises after decode name the offending row by index and name,
-// and the decoder keeps YAML line numbers, so New adds no position detail.
-//
-// New runs no reachability check, which is authoring-time only:
-// a resumed run legitimately starts mid-graph, so reachability from the entry is the wrong question at run time.
-//
-// New performs no nil or absolute-path check of its own on any Env field:
-// each registry entry validates exactly the fields it reads;
-// the preflight entry requires absolute roots for Preflight and Cwd.
+// New returns the Shed of the embedded loom recipe the name selects, its blocks expanded,
+// built against env and carrying the path fields of paths.
+// An empty name reads as the tapestry recipe.
+// The env.Preflight and env.Cwd roots must be absolute for a preflight row.
 //
 // A review segment is a segment holding a Bouncer row.
-// New sets MaxBounces on every row of a review segment after the build, to its env.Segments[segment].MaxBounces.
-// A segment whose budget is 0 has zero_rounds stamped on its Bouncer row before the build,
-// so the Bouncer settles approved at once.
-// It refuses a review segment with no env.Segments entry.
-// The error names the segment and the loom wiring's segment-to-perch table.
-// It also refuses a negative budget, naming the segment, its MaxBouncesKey and ConfigFile.
+// Every row of a review segment has env.Segments[segment].MaxBounces as its MaxBounces.
 // The recipe declares no max_bounces on those rows; the budget comes from loom.yaml.
+// In a segment whose budget is 0, the Bouncer settles approved at once.
 //
-// New refuses a recipe that does not declare `contract: loom`, naming `lym shed` as the way forward.
-//
-// A recipe whose verify_source is tree_scope also takes env.DarnVerifyAttempts, the `darn.verify_attempts`:
-// New refuses a value below 1.
-// It stamps the value onto the verify gate of its build row and of the Code-Review segment's BurlerFix row.
-//
-// New checks that env and paths agree on the status paths before anything else.
-// It returns an error when env.StatusPath != paths.StatusPath.
-// It returns another when env.StatusLockPath != paths.StatusLockPath.
-// Each error names both sides' values so the divergence is readable without a debugger.
-//
-// StatusPath and StatusLockPath each appear twice, once in env and once in paths, which Shed reads.
-// The check keeps env's copy equal to paths' copy:
-// a divergent fill would let Shed persist its status to one file while a row reads another;
-// the mismatch surfaces as a broken resume rather than as any error.
-// New is the only place where both copies are visible at once, so only New can make this check.
+// In a recipe whose verify_source is tree_scope, env.DarnVerifyAttempts, the `darn.verify_attempts`,
+// applies to the verify gate of the build row and of the Code-Review segment's BurlerFix row.
 func New(recipe string, env shedrecipe.Env, paths shedbuild.ShedPaths) (*shedengine.Shed, error) {
+	// env and paths each hold the status paths, and Shed reads those of paths.
+	// A divergent fill would let Shed persist its status to one file while a row reads another,
+	// which surfaces as a broken resume rather than as any error.
+	// Only here are both copies visible at once.
 	if err := checkStatusPaths(env, paths); err != nil {
 		return nil, err
 	}
@@ -83,6 +59,8 @@ func New(recipe string, env shedrecipe.Env, paths shedbuild.ShedPaths) (*shedeng
 	}
 	stampZeroRounds(&parsed, segments, budgets)
 
+	// Reachability is checked at authoring time only:
+	// a resumed run legitimately starts mid-graph, so reachability from the entry is the wrong question at run time.
 	shed, err := shedbuild.NewShedFrom(parsed, env, paths)
 	if err != nil {
 		return nil, fmt.Errorf("loomrecipe: %w", err)
@@ -108,18 +86,15 @@ func checkStatusPaths(env shedrecipe.Env, paths shedbuild.ShedPaths) error {
 	return nil
 }
 
-// Routing projects the routing of the embedded recipe the name selects, with its blocks expanded.
-// It builds no engine, so a caller that never builds a Shed can still compute progress.
-// A parse or expansion error is returned prefixed with "loomrecipe: ".
+// Routing returns the routing of the embedded recipe the name selects, with its blocks expanded.
+// It builds no engine, so progress can be computed without building a Shed.
 // Routing.MaxBounces is left 0.
-// An empty name reads as the tapestry recipe, and a name that selects no embedded recipe is refused.
+// An empty name reads as the tapestry recipe.
 //
 // Every row of a review segment carries the budget for its segment as its MaxBounces,
-// so the projection never reports the engine default for a review row.
-// The exception is a zero-round segment, whose rows carry MaxBounces 0.
-// The progress projection reads that 0 as shedengine's inherited budget.
-// A review segment that budgets lacks is refused, naming the segment and the loom wiring's segment-to-perch table.
-// A negative entry is refused, naming the segment.
+// so the routing never reports the engine default for a review row.
+// The exception is a zero-round segment, whose rows carry MaxBounces 0,
+// which progress reporting reads as shedengine's inherited budget.
 func Routing(recipe string, budgets map[string]int) (shedengine.Routing, error) {
 	parsed, err := parseEmbeddedRecipe(recipe)
 	if err != nil {
@@ -137,8 +112,7 @@ func Routing(recipe string, budgets map[string]int) (shedengine.Routing, error) 
 }
 
 // segmentBudgets maps each review segment of segments to its MaxBounces in env.Segments.
-// A segment with no env.Segments entry is refused, naming the segment and wayForward.
-// A negative budget is refused, naming the segment, its MaxBouncesKey and ConfigFile.
+// wayForward tells how to add a segment that env.Segments lacks.
 func segmentBudgets(segments map[string]string, env shedrecipe.Env, wayForward string) (map[string]int, error) {
 	budgets := make(map[string]int, len(segments))
 	for segment := range segments {
@@ -178,7 +152,8 @@ func checkSegmentBudgets(segments map[string]string, budgets map[string]int, way
 	return nil
 }
 
-// negativeBudgetError refuses a negative budget of segment, naming the config key and file it resolved from.
+// negativeBudgetError returns the error that refuses a negative budget of segment,
+// naming the config key and file it resolved from.
 func negativeBudgetError(segment string, budget int, key, file string) error {
 	return fmt.Errorf("loomrecipe: bounce budget of review segment %q = %d from %s in %s; want 0 or more; way forward: set %s in %s", segment, budget, key, file, key, file)
 }
@@ -196,7 +171,7 @@ func reviewSegments(recipe shedbuild.Recipe) map[string]string {
 }
 
 // applyReviewBudget sets MaxBounces on every producer of a review segment, to that segment's budget.
-// It reads the map alone: every key of segments has already been checked.
+// budgets must already be checked to hold every key of segments.
 func applyReviewBudget(producers []shedengine.ProducerDef, segments map[string]string, budgets map[string]int) {
 	for i := range producers {
 		if _, ok := segments[producers[i].Segment]; !ok {
@@ -207,7 +182,7 @@ func applyReviewBudget(producers []shedengine.ProducerDef, segments map[string]s
 }
 
 // stampZeroRounds sets zero_rounds on the Bouncer row of every review segment whose budget is 0.
-// A stamped Bouncer settles approved at once, the same budget of 0 that applyReviewBudget sets on its rows.
+// A stamped Bouncer settles approved at once.
 func stampZeroRounds(recipe *shedbuild.Recipe, segments map[string]string, budgets map[string]int) {
 	for segment, bouncer := range segments {
 		if budgets[segment] != 0 {

@@ -1,5 +1,5 @@
 // configrules.go judges a config write row's request on a sandbox before its child runs:
-// the modules and keys it refuses, read from each module's spec.
+// the modules and keys it refuses.
 
 package sandboxhub
 
@@ -21,7 +21,7 @@ import (
 // envMarkerOpening opens a marker that a config load expands from the environment, such as `${env:NAME}`.
 const envMarkerOpening = "${env:"
 
-// envModule is the name of the module whose variables lym exports to every process it starts.
+// envModule returns the name of the module whose variables lym exports to every process it starts.
 func envModule() string {
 	return envconfig.ConfigSpec().Name
 }
@@ -51,39 +51,39 @@ func launchPreparedNames() []string {
 	return names
 }
 
-// ruleCreel is the rule refusing every write of the creel module, whose lists would let a run reach its own hub.
+// ruleCreel returns the rule refusing every write of the creel module, whose lists would let a run reach its own hub.
 func ruleCreel() string {
 	return "no write of the " + creelconfig.Module + " module"
 }
 
-// ruleEnv is the rule refusing every write of the env module.
+// ruleEnv returns the rule refusing every write of the env module.
 func ruleEnv() string {
 	return "no write of the " + envModule() + " module, whose variables lym exports to every process it starts for the sandbox"
 }
 
-// ruleLaunchPrepared is the rule refusing a write of a key naming where an engine's launch preparation writes.
+// ruleLaunchPrepared returns the rule refusing a write of a key naming where an engine's launch preparation writes.
 func ruleLaunchPrepared() string {
 	return "no write of " + strings.Join(launchPreparedNames(), " or ") +
 		", where lym's launch preparation writes files and makes links"
 }
 
-// ruleEnvMarker is the rule refusing a set value that a config load would expand from the environment.
+// ruleEnvMarker returns the rule refusing a set value that a config load would expand from the environment.
 func ruleEnvMarker() string {
 	return "no --" + flagSet + " value holding an " + envMarkerOpening + " marker, in its raw text or in any scalar it decodes to as YAML"
 }
 
-// ruleCategory is the rule refusing a write of a key whose category is not none, or that has such a key under it.
+// ruleCategory returns the rule refusing a write of a key whose category is not none, or that has such a key under it.
 func ruleCategory() string {
 	return "a --" + flagSet + " or --" + flagUnset + " only of a key whose longest covering category entry in its module's spec is none, " +
 		"with no entry of another category under it"
 }
 
-// configRules lists the rules of the refused config writes, for the help text.
+// configRules lists the rules of the refused config writes.
 func configRules() []string {
 	return []string{ruleCreel(), ruleEnv(), ruleCategory(), ruleLaunchPrepared(), ruleEnvMarker()}
 }
 
-// configWayForward is the way forward of a refused config write on the sandbox target.
+// configWayForward returns the way forward of a refused config write on the sandbox target.
 func configWayForward(target string) string {
 	return fmt.Sprintf("way forward: ask the operator or the orch of the sandbox %s to make the write from its prime", target)
 }
@@ -152,7 +152,7 @@ func judgeKey(target string, spec configengine.Spec, key, value string, set bool
 	return nil
 }
 
-// uncoveredKeyRefusal refuses a key no Categories entry of spec covers, which a config write refuses every caller too.
+// uncoveredKeyRefusal refuses a key no Categories entry of spec covers, which no caller can write.
 // Its way forward is the key's new name when the module moved it, else a read of the module's resolved config.
 func uncoveredKeyRefusal(target string, spec configengine.Spec, key string) error {
 	wayForward := fmt.Sprintf("way forward: check the name with `lym sandbox %s config %s --%s`", target, spec.Name, flagResolved)

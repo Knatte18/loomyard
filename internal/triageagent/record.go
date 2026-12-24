@@ -1,5 +1,5 @@
-// record.go holds the triage record, which names the triage agent's strand and the line it works,
-// and the writes its concluder makes to it.
+// record.go holds the triage record, which names the triage agent's strand and the line it works.
+// It reads, writes, updates and removes the record, and gives the board's reading of it.
 
 package triageagent
 
@@ -20,11 +20,11 @@ import (
 // lockSuffix is appended to the triage record's path to name the lock that guards it.
 const lockSuffix = ".lock"
 
-// Record is the triage agent's record, standing from the agent's start until its concluder removes it.
+// Record is the triage agent's record, standing from the agent's start until the agent's conclusion removes it.
 type Record struct {
 	// StrandGUID is the shuttle strand the agent runs in.
 	StrandGUID string `json:"strand_guid"`
-	// Strand is the strand's full agent name, which the board compares with a writing session's name.
+	// Strand is the strand's full agent name, by which a writing session is recognised as the agent's.
 	Strand string `json:"strand"`
 	// Starter is who started the agent: the agent name of the start's caller, or the operator.
 	Starter string `json:"starter,omitempty"`
@@ -51,7 +51,7 @@ type Record struct {
 	HandOn string `json:"hand_on,omitempty"`
 	// Mailed reports that the hand-on reached the orch, so no retry or restart mails it twice.
 	Mailed bool `json:"mailed,omitempty"`
-	// Ended reports that the concluder ended the agent, so the board refuses its strand's writes.
+	// Ended reports that the agent has been ended, so its strand's writes are refused.
 	Ended bool `json:"ended,omitempty"`
 }
 
@@ -81,7 +81,6 @@ func ReadRecord(path string) (Record, bool, error) {
 }
 
 // Write writes record at path under its lock, in place of whatever stands there.
-// It carries an agent an older build's dobby kept in its own state record onto the record that build left beside it.
 func Write(path string, record Record) error {
 	return state.WriteJSON(path, lockPath(path), record)
 }
@@ -118,7 +117,8 @@ func Remove(path string) error {
 	return nil
 }
 
-// BoardListing returns the reader a board judges a triage strand's writes by.
+// BoardListing returns a reader of the strand, listing, release and ended state of the record at path,
+// by which a triage strand's writes are judged.
 // Each call reads the record at path, reporting false when none stands.
 func BoardListing(path string) func() (boardengine.TriageRecord, bool, error) {
 	return func() (boardengine.TriageRecord, bool, error) {

@@ -1,10 +1,6 @@
-// main_test.go covers the deploy's helpers: the dirty-tree refusal and the marketplace parse.
-// It also covers the binary install and its program order.
-// It covers the build flags of each program, the stray-binary report and the -dev destination.
-// The drift guards pin the -X path, lymMainPackage and go.mod.
-// The tests spawn no git, go build or go env.
-// The stray-binary tests work in t.TempDir.
-// goBinDir(), the pushed-to-main gate and the git-driven listing in syncPlugins are not covered here.
+// main_test.go covers the deploy's helpers and guards the -X path and lymMainPackage against drift.
+// The tests spawn no git, go build or go env,
+// and do not cover goBinDir(), the pushed-to-main gate or the git-driven listing in syncPlugins.
 
 package main
 
@@ -27,7 +23,6 @@ import (
 	"github.com/Knatte18/loomyard/tools/internal/devbin"
 )
 
-// TestResolveDest_DevUsesDerivedDevBinDir verifies -dev resolves to devbin.Dir().
 func TestResolveDest_DevUsesDerivedDevBinDir(t *testing.T) {
 	tiergate.Require(t, 0)
 	want, err := devbin.Dir()
@@ -44,8 +39,6 @@ func TestResolveDest_DevUsesDerivedDevBinDir(t *testing.T) {
 	}
 }
 
-// TestDirtyError_RefusesAnyChange verifies production refuses any tree git reports as changed.
-// It accepts a clean one.
 func TestDirtyError_RefusesAnyChange(t *testing.T) {
 	tiergate.Require(t, 0)
 	if err := dirtyError(""); err != nil {
@@ -58,7 +51,6 @@ func TestDirtyError_RefusesAnyChange(t *testing.T) {
 	}
 }
 
-// TestParseMarketplace_ReadsPluginEntries verifies the fields the plugin sync depends on.
 func TestParseMarketplace_ReadsPluginEntries(t *testing.T) {
 	tiergate.Require(t, 0)
 	m, err := parseMarketplace([]byte(`{"name":"loomyard","plugins":[{"name":"ly","version":"1.0.0","source":"./plugins/ly"}]}`))
@@ -73,14 +65,10 @@ func TestParseMarketplace_ReadsPluginEntries(t *testing.T) {
 	}
 }
 
-// TestOtherLymBinaries_ReportsEachLymCopyOutsideTheDestDirOnce verifies a second lym on PATH is reported once.
-// It reports a copy whether it sits before or after the production dir.
-// It never reports the production binary or a foreign program of the same name.
-// It also never reports a second PATH entry that reaches an already seen file through a directory link.
-// The test binary stands in for lym, recognised by its own main package path.
 func TestOtherLymBinaries_ReportsEachLymCopyOutsideTheDestDirOnce(t *testing.T) {
 	tiergate.Require(t, 0)
 	t.Parallel()
+	// The test binary stands in for lym, recognised by its own main package path.
 	self, err := os.Executable()
 	if err != nil {
 		t.Fatalf("os.Executable() error: %v", err)
@@ -137,7 +125,7 @@ func TestOtherLymBinaries_ReportsEachLymCopyOutsideTheDestDirOnce(t *testing.T) 
 	}
 }
 
-// repoRoot returns the module root that devbin.RepoRoot locates, and fails the test if it cannot.
+// repoRoot returns the module root.
 func repoRoot(t *testing.T) string {
 	t.Helper()
 	root, err := devbin.RepoRoot()
@@ -147,11 +135,6 @@ func repoRoot(t *testing.T) string {
 	return root
 }
 
-// TestLdflagsPath_MatchesBuildinfoChannel guards the -X stamp that tools/deploy/main.go passes to the linker.
-// The linker does not error on an unmatched -X.
-// A rename of either the variable or its package therefore leaves a -dev build behaving as production.
-// The failure is silent: there is no build error and no test failure.
-// Its one visible symptom is stencils refreshing when they should not.
 func TestLdflagsPath_MatchesBuildinfoChannel(t *testing.T) {
 	tiergate.Require(t, 0)
 	root := repoRoot(t)
@@ -191,11 +174,11 @@ func TestLdflagsPath_MatchesBuildinfoChannel(t *testing.T) {
 	}
 }
 
-// TestLymMainPackage_MatchesModulePath guards lymMainPackage against drift from go.mod's module path:
-// a stale constant matches no installed lym, so the foreign-lym warning would never fire with every other test green.
 func TestLymMainPackage_MatchesModulePath(t *testing.T) {
 	tiergate.Require(t, 0)
 	t.Parallel()
+	// A stale lymMainPackage matches no installed lym,
+	// so the foreign-lym warning would never fire with every other test green.
 	goMod, err := os.ReadFile(filepath.Join(repoRoot(t), "go.mod"))
 	if err != nil {
 		t.Fatalf("read go.mod: %v", err)
@@ -242,7 +225,7 @@ func declaresExportedVar(file *ast.File, name string) bool {
 // so a dev lym serving the gate farm needs no C library on the farm machine.
 // It checks the flags only: that the static lym parses source on an older userland is checked by hand.
 // That check runs on a machine with a container tool, in the image buildpack-deps:bullseye-scm.
-// The image is an older userland that holds the git the query needs.
+// The image holds the git the query needs.
 // In the command, <checkout> is a plain clone of the repository and <lym> is the deployed lym:
 //
 //	docker run --rm -v <checkout>:/src -v <lym>:/usr/local/bin/lym:ro -w /src \
@@ -271,8 +254,6 @@ func TestBuildCommand_LymLinksStatically(t *testing.T) {
 	}
 }
 
-// TestInstallBinary_RenameFailureRemovesTheBuild verifies a failed rename leaves the target as it was.
-// It also leaves no temporary file behind.
 func TestInstallBinary_RenameFailureRemovesTheBuild(t *testing.T) {
 	tiergate.Require(t, 0)
 	t.Parallel()
@@ -302,8 +283,6 @@ func TestInstallBinary_RenameFailureRemovesTheBuild(t *testing.T) {
 	}
 }
 
-// TestInstallBinary_RenamesTheBuildOverTheTarget verifies a deploy never rewrites the installed binary in place:
-// a reader holding the old file keeps its content, and the install directory ends with the target alone.
 func TestInstallBinary_RenamesTheBuildOverTheTarget(t *testing.T) {
 	tiergate.Require(t, 0)
 	t.Parallel()

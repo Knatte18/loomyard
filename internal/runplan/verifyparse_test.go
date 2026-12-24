@@ -1,4 +1,4 @@
-// verifyparse_test.go covers the failure identities ParseVerifyRun reads from a verify command's output.
+// verifyparse_test.go covers the failure identities read from a verify command's output.
 
 package runplan
 
@@ -242,8 +242,7 @@ func TestParseVerifyFailures(t *testing.T) {
 	for _, tc := range tests {
 		t.Run(tc.name, func(t *testing.T) {
 			got := ParseVerifyRun(tc.output, tc.passed)
-			// The "package attribution" subtest below pins Package, so this loop clears it first.
-			// The table pins the rest.
+			// The "package attribution" subtest below pins Package, and the table pins the rest.
 			for i := range got {
 				got[i].Package = ""
 			}

@@ -17,7 +17,7 @@ func pushRow() Row {
 		// A guardrail, not a barrier.
 		// A script file, a git alias, eval, a variable-spelled word and git send-pack pass.
 		// So does a push behind an environment assignment or a wrapper the command-position prefix does not list.
-		// A matching spelling after a separator inside a quote commandPositionPattern misreads is falsely denied.
+		// A matching spelling after a separator inside a misread quote is falsely denied.
 		Name:     "push",
 		Patterns: []string{pushCommandPattern},
 		Steer:    steerPushDeny,

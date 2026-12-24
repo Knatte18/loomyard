@@ -1,4 +1,5 @@
-// driverstencil_test.go pins the shed driver stencil's recipe-blindness.
+// driverstencil_test.go pins the recipe-blindness of the shed driver stencil
+// and the parent-notification stencils filled into it.
 // The design holds that which recipe runs is a property of the seed alone,
 // so the stencil must name no shipped recipe, no `.lym/` path and no recipe-owned command.
 
@@ -15,9 +16,6 @@ import (
 	"github.com/Knatte18/loomyard/internal/testkit/tiergate"
 )
 
-// TestDriverStencil_IsRecipeBlind scans the driver stencil and the parent-notification stencils filled into it.
-// It fails for every shipped recipe name appearing as a whole word, ignoring case.
-// It also fails for every forbidden literal, naming the offending token and its line number.
 func TestDriverStencil_IsRecipeBlind(t *testing.T) {
 	tiergate.Require(t, 0)
 	t.Parallel()

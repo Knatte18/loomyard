@@ -23,7 +23,8 @@ func TestRelay_MailsTheOrchNothingForAnAgentWaitingOnItsAnswer(t *testing.T) {
 	// A first tick reads the relay's mailbox, which makes its program a receiver creel knows.
 	w.tick(module)
 
-	// The orch answers the agent's question by telling it to wait, and the agent then ends its turns held.
+	// The orch answers the agent's question by telling it to wait,
+	// and the agent then ends its turns held.
 	question := w.post("where are the farm results?", true)
 	w.tick(module)
 	forward := w.forwardOf("[relay] question p: ")

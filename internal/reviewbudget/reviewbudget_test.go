@@ -1,3 +1,5 @@
+// reviewbudget_test.go tests the resolved-cap check with its routes, and the local-layer check.
+
 package reviewbudget
 
 import (
@@ -11,8 +13,10 @@ import (
 	"github.com/Knatte18/loomyard/internal/testkit/tiergate"
 )
 
+// intPtr returns a pointer to a copy of v.
 func intPtr(v int) *int { return &v }
 
+// writeLayer writes content as the file of spec's layer under dirs, creating its parent directories.
 func writeLayer(t *testing.T, dirs configengine.Dirs, spec configengine.Spec, layer configengine.Layer, content string) {
 	t.Helper()
 	path, ok := configengine.LayerFile(dirs, spec, layer)

@@ -35,8 +35,7 @@ var helperRoles = map[string]func(args []string) int{}
 // ServeRole serves the helper role the process was started in and ends the process with the role's exit code.
 // A process started in no role returns, so a TestMain calls it first and then runs its tests.
 // farm runs the farm mode the binary's arguments name, and reports whether they named one.
-// Arguments whose first word is a farm mode select the farm role on their own.
-// A farm server starts its runners with an environment of `PATH` alone.
+// Arguments whose first word is a farm mode select the farm role on their own, also in an environment of `PATH` alone.
 // RoleEnv selects a role by name: "farm", or on Linux "sshd-init" or "sshd-connect" of the sshd container.
 // A farm role no mode served and an unknown name end the process with exit 2, so neither runs the tests.
 // A role's log lines go to standard error, at the level `LYM_LOG_LEVEL` names and warnings and up without one.

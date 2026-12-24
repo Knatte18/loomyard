@@ -41,11 +41,6 @@ func recordCodeRefusal(class fabriclayout.PushFailureClass, beam bool) func(*tes
 	}
 }
 
-// TestNewDeps_ConditionsStopOnAHandOverMarkOrARefusedPush runs its steps in order over one hub and its pair task1.
-// Each step after its check clears the code branch's failed-push record, the hand-over mark and the beam,
-// so the next step starts from a pair nothing stops.
-// The records-branch refusal runs last, since its refusing hook and record stay.
-// A failed step ends the flow.
 func TestNewDeps_ConditionsStopOnAHandOverMarkOrARefusedPush(t *testing.T) {
 	tiergate.Require(t, 1)
 	t.Parallel()
@@ -84,6 +79,7 @@ func TestNewDeps_ConditionsStopOnAHandOverMarkOrARefusedPush(t *testing.T) {
 		{"ARewoundRefusalHoldsNoPair", recordCodeRefusal(fabriclayout.PushFailureRewound, false), ""},
 		{"AGoneRefusalHoldsNoPair", recordCodeRefusal(fabriclayout.PushFailureGone, false), ""},
 		{"ANotFastForwardRefusalHoldsNoBeamPair", recordCodeRefusal(fabriclayout.PushFailureNotFastForward, true), ""},
+		// This step must stay last, since its refusing hook and record stay.
 		{"RefusedPushOfTheRecordsBranchStops", func(t *testing.T, h *hubforge.Hub, pair *lymcwd.Location) {
 			hook := filepath.Join(h.RecordsBare, "hooks", "pre-receive")
 			if err := os.MkdirAll(filepath.Dir(hook), 0o755); err != nil {
@@ -108,6 +104,7 @@ func TestNewDeps_ConditionsStopOnAHandOverMarkOrARefusedPush(t *testing.T) {
 			if err != nil || got != step.want {
 				t.Errorf("Conditions() = %q, %v; want %q, nil", got, err, step.want)
 			}
+			// The next step must start from a pair nothing stops.
 			if err := fabricengine.ClearPushFailure(h.Path, fabriclayout.RepoCode, codeBranch); err != nil {
 				t.Fatalf("ClearPushFailure() = %v; want nil", err)
 			}

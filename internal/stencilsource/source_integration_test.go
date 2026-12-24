@@ -16,9 +16,6 @@ import (
 	"github.com/Knatte18/loomyard/internal/testkit/tiergate"
 )
 
-// TestStencilSource_BuildAncestryFollowsTheRevision pins the source shapes of StencilSource.
-// It checks the ancestry its Build reports and the ordering its Older reports.
-// The ancestry is memoized, so a second call returns the first answer.
 func TestStencilSource_BuildAncestryFollowsTheRevision(t *testing.T) {
 	tiergate.Require(t, 1)
 	t.Parallel()

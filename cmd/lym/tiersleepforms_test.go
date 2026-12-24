@@ -12,8 +12,6 @@ import (
 	"github.com/Knatte18/loomyard/internal/testkit/tiergate"
 )
 
-// TestFindLongLiteralSleep_DetectsAllArgumentForms verifies detection against crafted code snippets.
-//
 //testtiming:keep proves the sleep check of TestTierPurity_UntaggedTestsSpawnNothing fires on every argument form of a long literal sleep
 func TestFindLongLiteralSleep_DetectsAllArgumentForms(t *testing.T) {
 	tiergate.Require(t, 0)

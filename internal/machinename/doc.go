@@ -3,10 +3,5 @@
 // with no such file, or no directory to hold one, it is the hostname cut at its first dot and lowercased.
 // The file also holds the machine's random id under `id`, which an empty value reads as unregistered.
 // This package writes no file.
-// A file that does not read, does not decode or holds a refused name is an error naming its path and way forward.
-// It never falls back to the hostname, so an owner is never judged under a wrong name.
-//
-// It is the only production reader of the hostname and of the machine file,
-// and it imports the standard library and internal/standalonestate only.
-// Every caller takes the name through a seam, so a test can hand in two names for two clones.
+// A machine file that cannot be used never falls back to the hostname, so an owner is never judged under a wrong name.
 package machinename

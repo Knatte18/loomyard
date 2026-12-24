@@ -1,6 +1,4 @@
 // Package shellguard is the one neutral table of every guard lym installs against shell commands an agent runs.
-// An engine renders each row of Rows in its own tool-guard mechanism,
-// and the no-denied-recovery scan reads the rows' Forms.
 // A row carries what the guard matches and the deny reason shown to the agent.
 // It also carries the sentence announcing it in the session's system prompt and the config switch it hangs on.
 //
@@ -28,7 +26,7 @@
 // Nor does it read after a delimiter word that opens with a digit or a dash.
 // The same holds for a quoted delimiter word with a space in it.
 // So it does for a closing word holding anything but letters, digits, _, . and -.
-// It ties the closing line to the operator's word for a closed set of common words, heredocDelimiterWords.
+// It ties the closing line to the operator's word for a closed set of common words, such as EOF.
 // For another word a line holding a bare word alone closes the body,
 // so a later body line that opens with an in-place edit spelling is falsely denied.
 // The commit match reads past closed heredocs under the same limits, but not into the script of a shell -c there.
@@ -52,11 +50,8 @@
 // One such exception refuses a command unless it carries a flag.
 // A separate pattern that must not match would be matched anywhere in the payload,
 // so a second command carrying the flag would let a refused first command through.
-// The pattern instead scans the command's words with unquotedWordOtherThan, as the session bus row's dbus-send form does.
-// The scan crosses unquoted words other than the flag and is ended by unquotedWordRunEnd.
-// That end matches the payload's end and every character, whitespace aside, that a word cannot hold.
-// Only the flag, reached through unquoted words of the same command, stops the match,
-// so a command the scan cannot read is refused.
+// Under that exception, only the flag, reached through unquoted words of the same command, stops the match,
+// so a command the pattern cannot read is refused.
 //
 // Every steer, plain and per engine, opens with one shared clause:
 // nothing in the command ran, since a deny refuses the whole command for one part,
@@ -90,25 +85,24 @@
 //
 // A row hangs on a Switch.
 // A SwitchNone row is installed for every run, and so is a SwitchDenyPython row.
-// Its hook asks the hub's current shuttle config on each matching call, and its notice follows the config at launch.
+// The hub's current shuttle config applies to it on each matching call, and its notice follows the config at launch.
 // SwitchDenyPublish, which the publish row hangs on, is turned on only by a launch spec.
 // Only the session that sets it cannot run a gh call outside what the row's table lets through:
 // reads, comments, and title and body edits.
-// A generated pattern matches any word but the listed ones, so a new gh subcommand is refused until listed.
+// A new gh subcommand is refused until listed.
 // SwitchDenyPush, which the push row hangs on, is on for every run whose launch spec does not set `AllowPush`.
 // The row refuses git push whatever the destination, since a raw push passes no check for secret files.
 // Its way forward is a plain commit:
 // lym pushes the commits of a run after that check, and one made outside a run may stay unpushed.
-// SwitchReadOnly, which the three read-only rows hang on, is turned on only by a launch spec.
+// SwitchReadOnly, which the read-only rows hang on, is turned on only by a launch spec.
 // The session that sets it may only read and write its one output file.
 // The read-only lym row refuses every lym verb but the listed reads, and lym config unless it carries --resolved.
 // The read-only git row refuses every git subcommand but the listed reads.
 // It also refuses a git branch that creates, moves, copies or deletes.
 // The read-only write row refuses an output redirect to anything but /dev/null or a fd duplication.
 // It also refuses in-place sed, perl and ruby, and the commands that change files.
-// The first two generate their patterns as the publish row does.
-// A new lym verb or git subcommand is therefore refused until listed.
-// An engine whose edit tools can refuse a path installs a deny of every path but the run's output files beside them.
+// A new lym verb or git subcommand is refused until listed.
+// These rows do not cover an engine's edit tools.
 // A SwitchDenyRawTmux row is installed and announced for every run whose launch spec does not set `AllowRawTmux`.
 // The tmux and script row hangs on it, so an interactive session carries it too.
 // A tmux server or a script an agent starts outlives the command and every memory cap,
@@ -130,14 +124,14 @@
 //
 // The LLM credit row, a SwitchNone row, refuses a git commit whose command text holds an LLM credit line.
 // Such a line is a Co-Authored-By line naming Claude, Anthropic, Codex or OpenAI, or a Claude-Session line.
-// One pattern matches the commit and the other the line, anywhere in the same command string.
+// The line may stand anywhere in the commit's command string.
 // A Co-Authored-By line naming a person passes, and so does a message file the command only names.
 // Its notice tells the agent never to add such a line.
 //
-// Two SwitchNone rows close the routes out of lym's process tree that a session's own tmux servers leave open.
+// SwitchNone rows close the routes out of lym's process tree that a session's own tmux servers leave open.
 // The session bus row refuses systemd-run, busctl --user, gdbus and a dbus-send without --system.
 // The user session bus they reach starts processes outside every memory cap.
-// lym's own use of the bus runs from Go and never meets a row.
+// lym's own use of the bus never meets a row.
 // The hub tmux server row refuses a tmux -L or -S aimed at a server named as lym names every hub's,
 // so a session that may start tmux servers of its own still reaches no hub's agents.
 //
@@ -146,6 +140,4 @@
 // so the row refuses a shell write, create or move into either directory at that root.
 // Its way forward names the same path under the anchor.
 // A remove, and a move out of such a directory, pass, since either clears the misplaced path.
-//
-// It imports the standard library and the packages that own the environment variables the raw go row's pattern names.
 package shellguard

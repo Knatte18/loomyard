@@ -20,7 +20,8 @@ import (
 )
 
 // sweepFixture is two hubs and the deps that reach them.
-// Hub a is in the machine record; hub b only holds the working directory.
+// Hub a is in the machine record;
+// hub b only holds the working directory.
 type sweepFixture struct {
 	a, b *hubforge.Hub
 	// second is a second clone of hub a, which pushes beams that only origin then holds.
@@ -106,14 +107,12 @@ func newSweepFixture(t *testing.T) sweepFixture {
 	return sweepFixture{a: a, b: b, second: second, d: d, file: file, cwd: cwd}
 }
 
-// TestName_SweepsHubs runs one ordered flow over one fixture:
-// a refused collision, a rename, then a forget of the former name.
-// Each step starts from what the step before left, so a failed step ends the flow.
 func TestName_SweepsHubs(t *testing.T) {
 	tiergate.Require(t, 1)
 	t.Parallel()
 	f := newSweepFixture(t)
 
+	// Each step starts from what the step before left, so a failed step ends the flow.
 	if !t.Run("CollisionWithAnOriginOnlyOwnerIsRefused", func(t *testing.T) {
 		code, envelope := runName(t, f.d, f.cwd, "neve")
 

@@ -40,7 +40,8 @@ type linkedPeer struct {
 	relay string
 }
 
-// rank orders the ways of a link, of which the higher replaces the lower: a relay, SSH and the tailnet.
+// rank returns the rank of the link's way, of which the higher replaces the lower; from the lowest:
+// a relay, SSH and the tailnet.
 func (p linkedPeer) rank() int {
 	switch {
 	case p.relay != "":
@@ -122,7 +123,7 @@ type frameRate struct {
 	last                     time.Time
 }
 
-// newFrameRate returns the rate of a frame the peer sent once already: one a second after a burst of frameBurst.
+// newFrameRate returns the rate of a frame the peer sent once already: one a second after a first burst.
 func newFrameRate(now time.Time) frameRate {
 	return frameRate{tokens: frameBurst - 1, burst: frameBurst, perSecond: 1, last: now}
 }
@@ -159,12 +160,14 @@ func (l *heldLink) creditBlocked(blocked time.Duration) {
 	l.relayFrames.credit(blocked)
 }
 
+// latest returns the last link frame the peer sent.
 func (l *heldLink) latest() farmwire.PeerLink {
 	l.mu.Lock()
 	defer l.mu.Unlock()
 	return l.theirs
 }
 
+// setLatest records theirs as the last link frame the peer sent.
 func (l *heldLink) setLatest(theirs farmwire.PeerLink) {
 	l.mu.Lock()
 	defer l.mu.Unlock()
@@ -391,11 +394,11 @@ func (d *Discovery) takeFrame(ctx context.Context, open *heldLink, frame farmwir
 	return fmt.Errorf("the peer sent a frame of type %d on a link", frame.Type)
 }
 
-// writeLink sends this side's part of an open link.
-// At its start it sends the release the peer is to take.
-// At each wake it checks the peer is still linked.
-// It then sends what this machine says of itself, a fresh link frame and any release.
-// Two such rounds are at least sendFloor apart, so wakes within that time count as one.
+// writeLink sends this side's part of an open link until the link ends.
+// At its start that is the release the peer is to take.
+// After a wake it is what this machine says of itself, a fresh link frame and any release,
+// and it ends the link instead when the peer is no longer linked.
+// Two such rounds are at least a second apart, so wakes within that time count as one.
 // Between them it carries mail: the answers to the peer's letters, and the letters the host holds for the peer.
 // It also sends the waiting requests and the introductions that changed then.
 // Every frame of a side goes through its writer, so no letter falls between the parts of a release.
@@ -569,7 +572,7 @@ func (d *Discovery) ownLinkFrame() (farmwire.PeerLink, error) {
 
 // wakeLinks signals the writer of every open link.
 // It ends the farm connections and relayed connections the record no longer holds.
-// It has the keeper look for lacking ones, and each writer send the introductions that changed.
+// It has lacking ones looked for, and each writer send the introductions that changed.
 func (d *Discovery) wakeLinks() {
 	d.endConnectionsNotHeld()
 	d.rereadFarmHubs()
@@ -583,8 +586,8 @@ func (d *Discovery) wakeLinks() {
 
 // closeLinksNotAdmitted closes every open link over the tailnet whose remote address admits does not hold.
 // Behind a port proxy it spares the links this side accepted, whose remote address is the proxy's.
-// Each closed link ends its own loops and records its meeting as closed.
-// The farm connections and the legs of relayed connections to such addresses end the same way.
+// Each closed link records its meeting as closed.
+// It also ends the farm connections and the legs of relayed connections to such addresses.
 func (d *Discovery) closeLinksNotAdmitted(admits func(netip.Addr) bool) {
 	d.endFarmsNotAdmitted(admits)
 	d.endLegsWhere(func(leg *relayLeg) bool { return leg.remote.IsValid() && !leg.sourceHidden && !admits(leg.remote) })

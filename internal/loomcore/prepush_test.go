@@ -10,8 +10,6 @@ import (
 	"github.com/Knatte18/loomyard/internal/testkit/tiergate"
 )
 
-// TestPushCheckSkips pins which runs keep the pre-push check off, and that each read waits on the ones before it:
-// pushes or git off, the prime, a run a pause covers, and a run at Finalize that is not done.
 func TestPushCheckSkips(t *testing.T) {
 	tiergate.Require(t, 0)
 	t.Parallel()
@@ -62,7 +60,6 @@ func TestPushCheckSkips(t *testing.T) {
 	}
 }
 
-// TestPushStopActionOf pins how each stop is settled by the pusher's check and by every other check.
 func TestPushStopActionOf(t *testing.T) {
 	tiergate.Require(t, 0)
 	t.Parallel()
@@ -92,8 +89,6 @@ func TestPushStopActionOf(t *testing.T) {
 	}
 }
 
-// TestPushPauseNotices pins the notice of a stop that pauses the run, before a check's push and beside the pusher's.
-// A pause that fails is named, and the pusher posts nothing over a run a pause already covered.
 func TestPushPauseNotices(t *testing.T) {
 	tiergate.Require(t, 0)
 	t.Parallel()

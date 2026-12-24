@@ -33,7 +33,8 @@ const provisionChannelName = "farm-provision"
 
 // Provision is what this hub's runs need on a farm.
 type Provision struct {
-	// Toolchain is this machine's toolchain of the hub's language; an empty version leaves the farm's runs the farm's own.
+	// Toolchain is this machine's toolchain of the hub's language;
+	// an empty version leaves the farm's runs the farm's own.
 	Toolchain farmwire.Toolchain
 	// Root is the distribution of Toolchain on this machine, which a farm that lacks it is sent.
 	Root string
@@ -70,13 +71,10 @@ func (p Provision) ExtraToolchains() []farmwire.Toolchain {
 // The uv-python toolchain is a uv-managed CPython install below the directory `uv python dir` prints.
 // It is the install the interpreter `uv python find` prints in dir resolves into.
 // Its version is the interpreter's, `+uv` and uv's, such as 3.12.7+uv0.13.9.
-// An interpreter outside that directory, such as a system Python, fails the read.
 // The node-dist toolchain is the official Node.js distribution two levels above the node program on PATH.
 // Its version is what `node --version` prints.
-// A system node, a version manager's shim or a root not laid out as the official tarball fails the read.
 // The rustup toolchain is the sysroot `rustc --print sysroot` prints in dir, resolved through its links.
 // Its version is rustc's release, a pre-release's commit date after it, `+nextest` and cargo-nextest's version.
-// A sysroot of /usr or /usr/local, or one not laid out as rustup's, fails the read.
 func CallerToolchain(ctx context.Context, languages farmlang.Table, language farmwire.Language, dir string) (farmwire.Toolchain, string, error) {
 	row, err := hubLanguageOf(languages, language)
 	if err != nil {
@@ -86,7 +84,8 @@ func CallerToolchain(ctx context.Context, languages farmlang.Table, language far
 }
 
 // dotnetRoot returns the root of the .NET distribution that the `dotnet --list-sdks` output listed lists version in.
-// A line of it reads `<version> [<sdk directory>]`, and the root holds that sdk directory.
+// A line of it reads `<version> [<sdk directory>]`,
+// and the root holds that sdk directory.
 func dotnetRoot(listed, version string) (string, bool) {
 	for line := range strings.Lines(listed) {
 		named, dir, ok := strings.Cut(strings.TrimSpace(line), " ")
@@ -104,7 +103,7 @@ func dotnetRoot(listed, version string) (string, bool) {
 	return "", false
 }
 
-// probeContextKey keys the mark ProbeContext sets on a context.
+// probeContextKey keys the mark of a polling probe on a context.
 type probeContextKey struct{}
 
 // ProbeContext returns ctx marked as one of a polling probe.
@@ -115,7 +114,8 @@ func ProbeContext(ctx context.Context) context.Context {
 
 // runToolchain runs the toolchain program with args in the directory dir and returns its standard output.
 // An empty dir is the directory of this process.
-// env is the program's environment; nil means this process's.
+// env is the program's environment;
+// nil means this process's.
 // Once ctx ends, it returns within a few seconds of the program's kill, even while a child of the program lives on.
 func runToolchain(ctx context.Context, dir string, env []string, program string, args ...string) (string, error) {
 	cmd := spawn.Command(ctx, program, args...)
@@ -126,7 +126,8 @@ func runToolchain(ctx context.Context, dir string, env []string, program string,
 	}
 	out, err := output(cmd, "toolchain program "+program+" "+strings.Join(args, " "))
 	if errors.Is(err, exec.ErrWaitDelay) {
-		// The program itself succeeded and its output is whole; only a child of it still held the pipes.
+		// The program itself succeeded and its output is whole;
+		// only a child of it still held the pipes.
 		err = nil
 	}
 	if err != nil {
@@ -204,8 +205,6 @@ func sendProvision(link *farmlisten.HeldLink, hello farmwire.Hello, want Provisi
 // A rustup toolchain travels without share and lib/rustlib/src.
 // The cargo-nextest on this machine's PATH travels in its bin directory.
 // Every symbolic link is resolved: its target's content travels under the link's own name.
-// It refuses a link that leads back to a directory it is within, whose stream would never end.
-// It refuses a toolchain of a language that languages holds no facts of.
 func writeToolchainRoot(w io.Writer, languages farmlang.Table, toolchain farmwire.Toolchain, root string) error {
 	row, err := hubLanguageOf(languages, toolchain.Language)
 	if err != nil {
@@ -226,7 +225,8 @@ func writeToolchainRoot(w io.Writer, languages farmlang.Table, toolchain farmwir
 		return err
 	}
 	for _, name := range slices.Sorted(maps.Keys(carried)) {
-		// An install that holds the file already sends its own, and a stream names each entry once.
+		// An install that holds the file already sends its own,
+		// and a stream names each entry once.
 		if _, err := os.Lstat(filepath.Join(root, filepath.FromSlash(name))); err == nil {
 			continue
 		}

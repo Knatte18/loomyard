@@ -62,7 +62,6 @@ func TestChoosePeer(t *testing.T) {
 			Entries: []farmcore.PeerEntry{ownOsl46Offering},
 		}, farmcore.PeerChoice{Name: "osl46", OwnUser: true, Live: []farmcore.PeerEntry{ownOsl46}}},
 	}
-	// Each row runs as a joined machine that sends.
 	for i := range tests {
 		tests[i].facts.Joined, tests[i].facts.Send = true, true
 	}

@@ -18,29 +18,28 @@ func KeptOff(entries []string, row string) bool {
 	return slices.Contains(entries, KeepOffAll) || slices.Contains(entries, row)
 }
 
-// PeerStanding is one live peer of the hub as the listener last recorded it.
-// At most one of Up, Expected and Refused is set; a peer with none set is down.
+// PeerStanding is one live peer of the hub as last recorded.
+// At most one of Up, Expected and Refused is set;
+// a peer with none set is down.
 type PeerStanding struct {
 	// Name is the peer's machine name.
 	Name string
 	// Up says the peer's farm is connected and takes runs now.
 	Up bool
-	// Expected says no farm of the peer is connected, and the listener expects one to connect.
-	// It expects one within its first-dial or redial grace.
-	// A run with no local candidate waits for it, and a farm-first run for up to FarmFirstWait.
+	// Expected says no farm of the peer is connected,
+	// and one is expected to connect within the first-dial or redial grace.
 	Expected bool
 	// Refused says the peer's farm is connected and reports a refusal cause.
 	Refused bool
 	// RefusedPastGrace says that refusal has stood longer than a run waits out a cause of its kind.
 	RefusedPastGrace bool
 	// AwaitsRelease says that refusal's one cause is the farm's lack of a release of this machine's own lym.
-	// This machine signs that release only once its release gate passes.
 	AwaitsRelease bool
-	// Failed says a lease request of the run on the peer already failed, so the run tries another candidate.
+	// Failed says a lease request of the run on the peer already failed.
 	Failed bool
 }
 
-// RouteFacts are the facts DecideRoute reads about one tier run that RunBar lets go to the farm.
+// RouteFacts are the facts that decide the route of one tier run allowed to go to the farm.
 type RouteFacts struct {
 	// KeptOff says this machine keeps the hub's language row off itself.
 	KeptOff bool
@@ -59,11 +58,11 @@ type RouteFacts struct {
 
 // FarmFirstWait bounds a farm-first run's whole wait for peers while this machine is a candidate.
 // It spans a listener's drain and restart with its farm's redial, and a farm's update to a deployed build.
-// Past it the run runs here, naming each peer's cause.
+// Past it the run runs here.
 const FarmFirstWait = 2 * time.Minute
 
 // ReleaseWait bounds each of the two waits a run has for a release of this machine's own lym to reach a peer.
-// One is the peer's lack of it while a deploy here runs, which signs it once its release gate passes.
+// One is the peer's lack of it while a deploy here runs.
 // The other is the peer's update to it, for a run with no local candidate.
 // Past it the peer counts as unable to take the run.
 const ReleaseWait = 30 * time.Minute
@@ -83,7 +82,7 @@ const (
 	RouteFail
 )
 
-// RouteDecision is the outcome of DecideRoute.
+// RouteDecision is the route decided for a tier run.
 type RouteDecision struct {
 	// Route is the way the run goes.
 	Route Route
@@ -91,7 +90,7 @@ type RouteDecision struct {
 	Candidates []string
 	// LocalCandidate says this machine is weighed beside the candidate peers.
 	LocalCandidate bool
-	// Unable are the live peers that cannot take the run, in order, which a failure names.
+	// Unable are the live peers that cannot take a failed run, in order.
 	Unable []string
 }
 
@@ -104,9 +103,8 @@ type RouteDecision struct {
 // A run with no local candidate and no peer to weigh waits while a peer is expected to connect.
 // It also waits while a peer's refusal is not past its grace,
 // so a short stop of serving holds runs and fails none.
-// A farm-first run with this machine as a candidate waits the same way until it has waited FarmFirstWait,
-// so a listener's restart or a farm's update sends no run here.
-// Any other run with this machine as a candidate waits for no peer, so a peer that is down costs it no wait.
+// A farm-first run with this machine as a candidate waits the same way until it has waited FarmFirstWait.
+// Any other run with this machine as a candidate waits for no peer.
 // With no peer to wait for, a run with this machine as a candidate runs here, and one with none fails.
 func DecideRoute(facts RouteFacts) RouteDecision {
 	var decision RouteDecision
@@ -168,9 +166,10 @@ type Finish struct {
 	FreeSlots bool
 }
 
-// PickFacts are the facts PickMachine reads.
+// PickFacts are the facts that decide where a tier run waits.
 type PickFacts struct {
-	// Local says this machine is a candidate, and LocalFinish is the run's expected finish here.
+	// Local says this machine is a candidate,
+	// and LocalFinish is the run's expected finish here.
 	Local       bool
 	LocalFinish time.Duration
 	// Peers are the candidate peers in the order of their names.
@@ -184,7 +183,7 @@ type PickFacts struct {
 	FarmFirst bool
 }
 
-// Pick is the outcome of PickMachine.
+// Pick is the choice of where a tier run waits.
 type Pick struct {
 	// Here says the run waits on this machine.
 	Here bool
@@ -200,8 +199,7 @@ type Pick struct {
 // A farm-first run takes the first peer in order with free slots for it.
 // Among the peers, the one the run waits on, or else the first in order, holds the run.
 // A later peer takes it only by a finish earlier by at least MoveMargin, so a tie inside the margin goes by order.
-// That peer and this machine then compare as two machines do.
-// A run that waits on one moves only to a finish earlier by MoveMargin.
+// Between that peer and this machine, a run that waits on one moves only to a finish earlier by MoveMargin.
 // A run that waits nowhere takes the earlier finish, the peer on a tie.
 func PickMachine(facts PickFacts) Pick {
 	if facts.FarmFirst {

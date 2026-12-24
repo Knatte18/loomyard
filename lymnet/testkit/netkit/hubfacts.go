@@ -38,7 +38,7 @@ type StandInHubFacts struct {
 	Set string
 }
 
-// Hubs returns the hubs of the set named by Set, and an error when no set has that name.
+// Hubs returns the hubs of the set named by Set.
 func (s StandInHubFacts) Hubs() ([]peerservice.Hub, error) {
 	hubs, ok := HubFactSets()[s.Set]
 	if !ok {

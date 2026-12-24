@@ -37,16 +37,10 @@ type DetachedChild struct {
 // An agent of a strand other than an orch is one too.
 // A run command marks the process environment, so every lym process it starts is held too.
 // The hub is the one the context's working directory resolves to; outside a hub nothing is installed.
-// A git worktree nested in a repository without a board-level _lym is outside a hub,
-// so no in-flight marker is written under a path guessed from its parent.
-// The gate is told the process's strand name, pid and start time.
-// Its in-flight markers tell a live process from a dead one,
-// and the gate reads whether a live parent lock record names the slug it is asked about.
+// A git worktree nested in a repository without a board-level _lym is outside a hub.
 // A nil pauseSlug takes the slug from the working directory's worktree.
 // A non-nil pauseSlug is the slug the process is held under, empty for the prime's,
 // and the working directory is resolved as a worktree root.
-// A detached push child starts in the hub's board worktree, which says nothing of the pair it serves.
-// The gated resolution refuses that worktree on a hub with a subpath anchor.
 // With child.HubScope set and a nil pauseSlug, the process is held under the empty slug and resolved the same way.
 // Only a hub entry holds such a process.
 // A child that is Deferrable and not ParentLocked defers under a pause instead of waiting.
@@ -89,7 +83,7 @@ func InstallNetworkGate(ctx context.Context, pauseSlug *string, child DetachedCh
 }
 
 // PassGate returns the network gate of a pass of slug's run that a host runs inside its own process.
-// The gate is built over the prime location, and the pass carries it on its context.
+// prime is the prime's location, and the pass carries the gate on its context.
 // A pause then holds the network calls made under that context under slug's pause entry, as for a run's own process.
 // The host's own calls stay as they are, whatever gate the host installed.
 // It reports false outside a hub with a board-level _lym, where nothing is held.

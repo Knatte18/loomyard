@@ -17,6 +17,7 @@ import (
 // deadPID is above the kernel's pid_max (at most 2^22), so no process carries it.
 const deadPID = 1 << 30
 
+// listPIDs returns the pid of each record, in the records' order.
 func listPIDs(t *testing.T, records []Record) []int {
 	t.Helper()
 	var pids []int
@@ -26,6 +27,7 @@ func listPIDs(t *testing.T, records []Record) []int {
 	return pids
 }
 
+// dirEntries returns the paths of the entries in dir.
 func dirEntries(t *testing.T, dir string) []string {
 	t.Helper()
 	matches, err := filepath.Glob(filepath.Join(dir, "*"))

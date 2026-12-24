@@ -13,8 +13,6 @@ import (
 	"github.com/Knatte18/loomyard/internal/testkit/tiergate"
 )
 
-// TestBuild_RowsCarryRoutingInRecipeOrder asserts Build returns one definition per row, in recipe order.
-// Each definition carries its row's routing fields and a producer.
 func TestBuild_RowsCarryRoutingInRecipeOrder(t *testing.T) {
 	tiergate.Require(t, 0)
 	t.Parallel()
@@ -48,8 +46,6 @@ func TestBuild_RowsCarryRoutingInRecipeOrder(t *testing.T) {
 	}
 }
 
-// TestBuild_Errors asserts each Build failure wraps the shedbuild prefix.
-// The error names the offending row's index and name, an unknown engine, or the rejected config key.
 func TestBuild_Errors(t *testing.T) {
 	tiergate.Require(t, 0)
 	t.Parallel()
@@ -119,8 +115,7 @@ func TestBuild_Errors(t *testing.T) {
 			wantSubs: []string{"Gated", "Env.SettingKnown is nil", "fill Env.SettingKnown in the caller"},
 		},
 		{
-			// Proves cfg reaches the constructor rather than being dropped:
-			// an engine that accepts no config keys rejects a non-empty block through its own unknown-key check.
+			// Proves the row's config reaches the constructor rather than being dropped.
 			name:     "non-empty config on an engine that accepts none",
 			rows:     []Row{{Name: "Stub-Row", Engine: "Stub", Config: map[string]any{"bogus": "value"}}},
 			fullEnv:  true,
@@ -148,9 +143,6 @@ func TestBuild_Errors(t *testing.T) {
 	}
 }
 
-// TestBuild_LoomContract asserts Build refuses a recipe that declares the loom contract and breaks one of its clauses.
-// The refusal names the clause and its way forward.
-// A recipe without the contract is never checked.
 func TestBuild_LoomContract(t *testing.T) {
 	tiergate.Require(t, 0)
 	t.Parallel()

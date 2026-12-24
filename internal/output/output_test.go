@@ -1,3 +1,5 @@
+// output_test.go tests the JSON envelope writers and the finding of an error envelope inside text.
+
 package output_test
 
 import (
@@ -9,6 +11,7 @@ import (
 	"github.com/Knatte18/loomyard/internal/testkit/tiergate"
 )
 
+// decodeEnvelope returns the JSON object buf holds.
 func decodeEnvelope(t *testing.T, buf *bytes.Buffer) map[string]any {
 	t.Helper()
 	var result map[string]any
@@ -18,7 +21,6 @@ func decodeEnvelope(t *testing.T, buf *bytes.Buffer) map[string]any {
 	return result
 }
 
-// TestOk_EmitsValidJSON asserts that Ok returns exit code 0, emits a JSON line with ok=true and the supplied fields, and adds ok to the caller's map.
 func TestOk_EmitsValidJSON(t *testing.T) {
 	tiergate.Require(t, 0)
 	t.Parallel()
@@ -46,9 +48,6 @@ func TestOk_EmitsValidJSON(t *testing.T) {
 	}
 }
 
-// TestErr_EmitsErrorEnvelope asserts that Err returns exit code 1 and emits ok=false with the message in the error field.
-// The message is stripped of surrounding whitespace, so embedded tool output such as "fatal: not a git repository\n" does not leak newline characters into the JSON value.
-//
 //testtiming:keep pins ok=false, exit code 1 and the trimmed error field, which TestErrFields_NilFieldsMatchesErr only compares byte-for-byte
 func TestErr_EmitsErrorEnvelope(t *testing.T) {
 	tiergate.Require(t, 0)
@@ -82,8 +81,6 @@ func TestErr_EmitsErrorEnvelope(t *testing.T) {
 	}
 }
 
-// TestErrFields_EmitsEnvelopeWithFields asserts that ErrFields returns exit code 1, emits ok=false and the trimmed message, keeps the supplied fields, and lets the injected "ok" and "error" override a caller-supplied pair.
-//
 //testtiming:keep pins the supplied fields kept and the reserved keys overridden, which TestErr_EmitsErrorEnvelope does not assert
 func TestErrFields_EmitsEnvelopeWithFields(t *testing.T) {
 	tiergate.Require(t, 0)
@@ -142,8 +139,6 @@ func TestErrFields_EmitsEnvelopeWithFields(t *testing.T) {
 	}
 }
 
-// TestErrFields_NilFieldsMatchesErr asserts that ErrFields with a nil map emits byte-identical output to Err for the same message.
-//
 //testtiming:keep pins byte-identical output of ErrFields(nil) and Err, which TestErr_EmitsErrorEnvelope and TestErrFields_EmitsEnvelopeWithFields do not compare
 func TestErrFields_NilFieldsMatchesErr(t *testing.T) {
 	tiergate.Require(t, 0)
@@ -161,8 +156,6 @@ func TestErrFields_NilFieldsMatchesErr(t *testing.T) {
 	}
 }
 
-// TestErrorEnvelopeLine asserts that ErrorEnvelopeLine finds a line holding a whole error envelope.
-// It also asserts that text with none passes.
 func TestErrorEnvelopeLine(t *testing.T) {
 	tiergate.Require(t, 0)
 	t.Parallel()

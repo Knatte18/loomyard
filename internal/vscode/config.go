@@ -1,10 +1,6 @@
-// config.go writes a worktree's VS Code configuration under .vscode.
-// settings.json sets the window's title and colours, and the markdown editor association when asked;
-// tasks.json holds the reed attach and board open tasks.
-// Every other settings key is the operator's and is kept.
+// config.go writes a worktree's VS Code configuration under .vscode and keeps the operator's own settings keys.
 // Limitation: the hub workspace file at <hub>/<RepoName>.code-workspace carries the prime's settings,
-// so a relative path value (starting with ./ or ../) resolves against the hub directory, not the prime's own folder.
-// RelativeSettingKeys names such keys so the caller can warn; no relative path value is rewritten.
+// so a relative path value (./ or ../) resolves against the hub directory, not the prime's folder; none is rewritten.
 
 package vscode
 
@@ -70,11 +66,10 @@ type Look struct {
 // tasks.json is always written, overwriting any existing file.
 // It holds a "reed attach" task and a "board open" task, each run on demand or by its seeded key binding;
 // no task runs on folder open, so opening the folder starts no session and no agent.
-// Neither file touches .gitignore; the caller keeps .vscode/ out of git through info/exclude.
+// Neither file touches .gitignore; keeping .vscode/ out of git is left to info/exclude.
 // lymPath is the resolved absolute lym path stamped into the task.
 // An empty lymPath becomes "lym",
-// so a resolution failure upstream still produces a runnable, PATH-dependent task file rather than a broken one.
-// Returns an error if I/O fails.
+// so the task file is still runnable, though PATH-dependent.
 func WriteConfig(worktreeDir, relpath string, look Look, renderMarkdown bool, lymPath string) error {
 	if lymPath == "" {
 		lymPath = "lym"

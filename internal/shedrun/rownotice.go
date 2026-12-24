@@ -22,7 +22,7 @@ type RowNotice struct {
 }
 
 // RowNoticeRecord returns the path to the ephemeral, never-tracked row-notice record of the run.
-// The record is row-notice.json under ScratchDir(l, runID).
+// The record is row-notice.json in the run's scratch directory.
 func RowNoticeRecord(l *lymcwd.Location, runID string) string {
 	return filepath.Join(ScratchDir(l, runID), "row-notice.json")
 }

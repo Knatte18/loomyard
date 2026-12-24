@@ -1,4 +1,4 @@
-// intents.go writes the cancel and pause intents of a run's batten record, the tracked status file under StatusFile.
+// intents.go writes the cancel and pause intents of a run's batten record, its tracked status file.
 
 package shedrun
 
@@ -49,7 +49,6 @@ func WriteCancelIntent(l *lymcwd.Location, runID string, intent shedengine.Cance
 
 // FinishCancel records finish on the run's cancel intent and sets the run's state to cancelled.
 // It reports found false and writes nothing when the run has no status file.
-// It returns an error when the run records no cancel intent, since a cancel writes its intent before it ends anything.
 // The caller commits the record.
 func FinishCancel(l *lymcwd.Location, runID string, finish shedengine.CancelFinish) (found bool, err error) {
 	return updateStatusIfPresent(l, runID, func(st *shedengine.Status) error {

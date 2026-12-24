@@ -9,7 +9,7 @@ import (
 	"github.com/Knatte18/loomyard/internal/lock"
 )
 
-// NextAwaitWait exposes nextAwaitWait.
+// NextAwaitWait returns the Beam-Await wait that follows current, given whether an event happened.
 var NextAwaitWait = nextAwaitWait
 
 // RemoveReady removes the ready record at path under the lock at lockPath when it flags the beam slug.

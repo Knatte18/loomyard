@@ -1,5 +1,5 @@
 // pause_test.go drives the pause sequence over fake pairs, a fake clock whose Sleep advances it, and a temp record.
-// It also holds the fakes resume_test.go shares.
+// It also holds shared fakes.
 
 package tenderengine
 
@@ -32,31 +32,38 @@ type fakePair struct {
 	sessions []SessionInfo
 	// sessionsErr fails Sessions while set.
 	sessionsErr error
-	// busy holds each session's scripted busy answers, consumed in order with the last repeating; a session with none reads idle.
+	// busy holds each session's scripted busy answers, consumed in order with the last repeating;
+	// a session with none reads idle.
 	busy map[string][]bool
 	dead map[string]bool
-	// interruptErrs holds each session's scripted interrupt errors, consumed in order with the last repeating; an empty list answers nil.
+	// interruptErrs holds each session's scripted interrupt errors, consumed in order with the last repeating;
+	// an empty list answers nil.
 	interruptErrs map[string][]error
 	sendErr       map[string]error
-	// onSend runs first in Send, outside the lock; a non-nil error it returns is the send's answer.
+	// onSend runs first in Send, outside the lock;
+	// a non-nil error it returns is the send's answer.
 	onSend func(guid string) error
-	// background holds the labels of each session whose turn ended with background work; a key present reads as background.
+	// background holds the labels of each session whose turn ended with background work;
+	// a key present reads as background.
 	background map[string][]string
 	// backgroundErr and paneErr fail Background and PaneRunningTurn for a key present.
 	backgroundErr map[string]error
 	paneErr       map[string]error
 	// paneRunning is what PaneRunningTurn answers per session.
 	paneRunning map[string]bool
-	// states holds each session's scripted state; a session with none reads idle-done.
+	// states holds each session's scripted state;
+	// a session with none reads idle-done.
 	states map[string]shuttleengine.SessionState
 	// stateErr fails State for a key present.
 	stateErr map[string]error
-	// conditionedErr fails SendConditioned for a key present, and noTurnStart makes it land with no turn start seen.
+	// conditionedErr fails SendConditioned for a key present,
+	// and noTurnStart makes it land with no turn start seen.
 	conditionedErr map[string]error
 	noTurnStart    map[string]bool
 	// onConditioned runs inside SendConditioned before it returns, outside the lock.
 	onConditioned func(guid string)
-	// settle is the InterruptSettle answer, and settleErr fails it while set.
+	// settle is the InterruptSettle answer,
+	// and settleErr fails it while set.
 	settle    time.Duration
 	settleErr error
 	producer  string
@@ -92,7 +99,7 @@ func (p *fakePair) Sessions() ([]SessionInfo, error) { return p.sessions, p.sess
 func (p *fakePair) Running() (string, bool, error)   { return p.producer, p.running, nil }
 func (p *fakePair) Live(guid string) (bool, error)   { return !p.dead[guid], nil }
 
-// errNoReedSession is the refusal a pair with no reed session answers Sessions with, as reed's Status words it.
+// errNoReedSession is the refusal, in reed's wording, that a pair with no reed session answers Sessions with.
 var errNoReedSession = fmt.Errorf("no reed session (2 strands persisted): %w", reedengine.ErrNoSession)
 
 // errSessionsRead is a Sessions failure that is not reed's missing-session refusal.
@@ -129,6 +136,7 @@ func (p *fakePair) Background(guid string) ([]string, bool, error) {
 	return labels, background, nil
 }
 
+// PaneRunningTurn counts the reading in paneReads and returns guid's scripted answer and error.
 func (p *fakePair) PaneRunningTurn(guid string) (bool, error) {
 	p.mu.Lock()
 	p.paneReads++
@@ -147,6 +155,7 @@ func (p *fakePair) InterruptSettle(string) (time.Duration, error) {
 	return p.settle, nil
 }
 
+// Interrupt records guid in interrupts and returns its next scripted error.
 func (p *fakePair) Interrupt(guid string) error {
 	p.mu.Lock()
 	p.interrupts = append(p.interrupts, guid)
@@ -165,6 +174,7 @@ func (p *fakePair) Interrupt(guid string) error {
 	return err
 }
 
+// Send takes only the resume line as text, and records each guid it delivers to in sends.
 func (p *fakePair) Send(guid, text string) error {
 	p.mu.Lock()
 	hook := p.onSend
@@ -186,6 +196,8 @@ func (p *fakePair) Send(guid, text string) error {
 	return nil
 }
 
+// SendConditioned takes only the revive line as text, records guid in conditioned
+// and reports whether the send landed with a turn start seen.
 func (p *fakePair) SendConditioned(guid, text string, want shuttleengine.SendCondition) (bool, error) {
 	p.mu.Lock()
 	err, noTurnStart, hook := p.conditionedErr[guid], p.noTurnStart[guid], p.onConditioned
@@ -209,17 +221,20 @@ type fakeClock struct {
 	onSleep func()
 }
 
+// newFakeClock returns a clock standing at a fixed start time.
 func newFakeClock() *fakeClock {
 	start := time.Date(2026, 1, 2, 3, 4, 5, 0, time.UTC)
 	return &fakeClock{start: start, now: start}
 }
 
+// Now returns the clock's current time.
 func (c *fakeClock) Now() time.Time {
 	c.mu.Lock()
 	defer c.mu.Unlock()
 	return c.now
 }
 
+// Sleep advances the clock by d at once, then runs onSleep when set.
 func (c *fakeClock) Sleep(d time.Duration) {
 	c.mu.Lock()
 	c.now = c.now.Add(d)
@@ -230,6 +245,7 @@ func (c *fakeClock) Sleep(d time.Duration) {
 	}
 }
 
+// elapsed returns how far the clock has advanced from its start.
 func (c *fakeClock) elapsed() time.Duration { return c.Now().Sub(c.start) }
 
 // env is one test's world: pairs, a record, a clock and the told holds.
@@ -255,19 +271,21 @@ type env struct {
 	creel fakeCreel
 	// beamOrchs are the beams' orchs beside the prime's.
 	beamOrchs []*beamOrch
-	// pushedPairs, primePushes and boardSyncs record the spawns a lift made through the recording seams.
+	// pushedPairs, primePushes and boardSyncs record the spawns a lift made.
 	pushedPairs []string
 	primePushes int
 	boardSyncs  int
 	// pushPairErr is what the pair push seam answers when set.
 	pushPairErr error
-	// pushOwed holds the pairs with commits origin lacks; a nil map with a nil pushOwedErr leaves the seam unset.
+	// pushOwed holds the pairs with commits origin lacks;
+	// a nil map with a nil pushOwedErr leaves the seam unset.
 	pushOwed    map[string]bool
 	pushOwedErr error
 	// owners and ownersErr are what the owners reading answers; a nil owners leaves the seam unset.
 	owners    []PairOwner
 	ownersErr error
-	// boltHold and boltHoldErr are what the Bolt hold reading answers; a nil boltHold with no error leaves the seam unset.
+	// boltHold and boltHoldErr are what the Bolt hold reading answers;
+	// a nil boltHold with no error leaves the seam unset.
 	boltHold    *BoltHoldState
 	boltHoldErr error
 	// runProcs and runProcsErr are what the owner-record reading answers.
@@ -290,7 +308,7 @@ type beamOrch struct {
 	creel        fakeCreel
 }
 
-// fakeCreel is a mutex-guarded stand-in for the creel journal of tender's orch revive injects, safe for concurrent revives.
+// fakeCreel is a stand-in for the creel journal of tender's orch revive injects, safe for concurrent revives.
 type fakeCreel struct {
 	mu sync.Mutex
 	// lines holds each line injected, in order.
@@ -337,11 +355,13 @@ func (c *fakeCreel) settle() {
 	c.pendingID = 0
 }
 
+// newEnv returns a test world over pairs, with a record path in a temporary directory and a fake clock.
 func newEnv(t *testing.T, pairs ...*fakePair) *env {
 	t.Helper()
 	return &env{t: t, path: filepath.Join(t.TempDir(), "pause", pauserecord.RecordFileName), clock: newFakeClock(), pairs: pairs}
 }
 
+// deps returns the dependencies that read and change this test world.
 func (e *env) deps() Deps {
 	var pairs []Pair
 	for _, p := range e.pairs {
@@ -413,6 +433,7 @@ func (e *env) orchs() ([]Orch, error) {
 	return orchs, nil
 }
 
+// record returns the pause record on disk.
 func (e *env) record() pauserecord.Record {
 	e.t.Helper()
 	record, err := pauserecord.Read(e.path)
@@ -422,6 +443,7 @@ func (e *env) record() pauserecord.Record {
 	return record
 }
 
+// pause pauses slug with the given grace and returns the report.
 func (e *env) pause(slug string, grace time.Duration) PauseReport {
 	e.t.Helper()
 	report, err := Pause(e.deps(), PauseRequest{Slug: slug, Grace: grace})
@@ -431,6 +453,7 @@ func (e *env) pause(slug string, grace time.Duration) PauseReport {
 	return report
 }
 
+// resume resumes slug and returns the report and error.
 func (e *env) resume(slug string) (ResumeReport, error) {
 	e.t.Helper()
 	return Resume(e.deps(), ResumeRequest{Slug: slug})
@@ -457,10 +480,13 @@ func (e *env) seedLive(entries ...pauserecord.Entry) {
 	}
 }
 
+// hubEntry returns a hub-scope entry with caller "EXTERNAL" that owns sessions,
+// paused at the time at and with its grace ending then.
 func hubEntry(at time.Time, sessions ...pauserecord.Session) pauserecord.Entry {
 	return pauserecord.Entry{Scope: pauserecord.ScopeHub, PausedAt: at, GraceEnd: at, Caller: "EXTERNAL", Sessions: sessions}
 }
 
+// recorded returns the record's session for strand of the pair slug, whose guid is "g-" and the strand name.
 func recorded(slug, strand string) pauserecord.Session {
 	return pauserecord.Session{Strand: strand, GUID: "g-" + strand, Slug: slug}
 }
@@ -576,7 +602,8 @@ func TestPause(t *testing.T) {
 		{"the grace waits for a busy session and never past the grace end", func(t *testing.T) {
 			p := newPair("p1", "a")
 			p.busy["g-a"] = []bool{true}
-			// The session stays busy through both keys, and the row pins the clock at the grace.
+			// The session stays busy through both keys,
+			// and the row pins the clock at the grace.
 			p.settle = 0
 			e := newEnv(t, p)
 

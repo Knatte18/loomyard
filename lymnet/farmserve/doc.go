@@ -17,17 +17,15 @@
 // so a policy directory made later gets the policy.
 // On a machine with the farm user each sync also shares the release the machine holds, and its lym.
 // It copies them into the release share the peer setup script makes, for the farm user's server to follow.
-// It runs peerservice's discovery beside the sync, with the hubs the Host's HubFacts returns.
-// It has discovery hand the farm connections of its peers' hubs to this machine's farm server.
+// It also runs peer discovery, with the hubs the Host's HubFacts returns.
+// Discovery hands the farm connections of its peers' hubs to this machine's farm server.
 // Its links carry the mail of the Host's Mail, and none when the Host has no Mail.
-// It runs discovery again after a minute when it returns an error.
 // Once the installed lym is another build than its own, discovery waits for the runs it relays and ends the service.
 // The mode then restarts as the installed lym under the same arguments, so its unit's main process stays.
 // On a machine that has not joined, discovery ends the service too.
 // The mode then exits with RunningExit, which the unit never restarts.
 // The mode's `-test-listen`, `-test-peer` and `-test-recheck` flags have two services meet over loopback addresses.
-// A Host with no HubFacts fails the mode.
-// It holds a lock in the peers directory, so a second peer service ends with ErrRunning.
+// A second peer service ends with ErrRunning.
 // In a WSL distribution with no tailscale of its own the mode has discovery read the Windows host's status feed.
 // The tailnet-feed mode writes that feed.
 //
@@ -42,8 +40,7 @@
 // A server that serves first holds its grants, so no run is ended for a release.
 // A release whose server fails to start is recorded as failed.
 // The farm then stays down until a newer release is shared or the record is lifted.
-// A failed step is tried again after a wait that doubles from a minute to fifteen.
-// A change of the peer record has it tried at once.
+// A failed step is tried again later, and at once after a change of the peer record.
 //
 // # Units
 //
@@ -68,8 +65,6 @@
 // It asks instead whether the user's systemd manager holds the memory controller, without which the unit limits nothing.
 // The way forward turns swap off in WSL's settings in a WSL distribution.
 // On another machine it names /etc/fstab and the systemd swap or zram units.
-// A WSL distribution is told by its kernel's release naming Microsoft, or by WSL's binfmt entry.
-// A server started from a systemd unit with interop off sees the release alone.
 // Only in a WSL distribution do the interop and Windows drive probes run; another machine has neither to probe.
 // There the WSL settings file must hold `[interop] enabled=false`.
 // The interop probe judges by that setting, never by the binfmt entry, which may stay registered for the whole VM.
@@ -78,17 +73,14 @@
 // A process of the server's binary, started as each runner is, must make a runner's namespaces.
 // It must also take its mount steps, set its core file size and install its seccomp filter.
 // A failed filter step names `wsl --update` as the way forward, since WSL2's kernel ships with WSL.
-// The probes read their files and the closed port through one set, which tests point at recordings.
 // SelfCheck runs the handshake between a farm end and a caller end of the binary over a fixed test token.
 //
 // # Lock
 //
 // One server runs per install directory, and it serves every peer.
-// Run takes an exclusive lock there before anything else.
-// It then runs the start probes and writes its pid to a file beside the lock.
+// Run holds an exclusive lock there, runs the start probes and writes its pid to a file beside the lock.
 // A start that finds the lock held by a server that takes farm connections returns ErrRunning at once.
-// A holder that takes none is starting or ending, so the start tries the lock again a second apart, a bounded time.
-// The error then names the holder's pid and the command that stops it.
+// A holder that takes none is starting or ending, so the start waits a bounded time for the lock.
 //
 // # Update
 //
@@ -103,17 +95,14 @@
 // and it neither stores nor swaps to a release below the stored one's serial.
 // A push of the release the server runs closes the connection.
 // A push of the release the farm takes from another caller is refused, and its connection closed once that update ends.
-// The plugin tar arrives into a file in the install directory and must unpack to the manifest's tree hash.
+// The plugin tar must unpack to the manifest's tree hash.
 // A release that fails that check, or the key's once more, is dropped and its connection closed.
 // A release whose lym the server runs already comes without it.
 // The server stores that release at once and closes the connection.
 // It takes one update at a time, and takes the next as soon as the last one ended, with no gap between them.
 // While it takes one, every new grant of every caller waits, and the queue report names the update as its hold.
-// The lym arrives in chunks into a file in the install directory, and must match the manifest's SHA-256.
+// The lym arrives in chunks and must match the manifest's SHA-256.
 // Once no run holds slots and no provision runs, the server runs the binary's probe mode with its own flags.
-// A probe refused at its start because the binary is open for writing is started again until it starts.
-// The restarts stay within the probe's bound, after waits that grow to a second.
-// A child the server forks while it writes the binary holds that file open until the child execs.
 // A probe that passes and prints the server's handshake version puts the binary in place.
 // The new binary takes the installed server's path, the pushed release becomes the stored one,
 // and the process restarts as the new binary with the swapped flag.
@@ -141,7 +130,6 @@
 // Its connection closes after a wait, so it connects again and is judged anew.
 // The farm keeps at most one stored release in its install directory.
 // It keeps the record of one earlier release too, the release whose lym is the previous binary.
-// Every change of them runs under a lock file in the install directory, beside the release directory.
 // A stored release of a key the machine no longer trusts holds back no other release, whatever its serial.
 // The farm runs the stored release when it verifies against that key and its lym is the server's own build.
 // A farm user's server unpacks the stored plugin tar at its start.
@@ -161,7 +149,6 @@
 // # Shared release
 //
 // A farm user's server reads the release share of its machine at its start, at each change of the share and on a timer.
-// The timer's wait doubles from five seconds to a minute, and a change sets it back.
 // The operator's peer service copies the release the machine holds there, with its lym, which the farm user may read.
 // The server takes the release there when it verifies against the trusted key for this platform.
 // Its serial must be above the stored, running and pending ones, and neither its build nor its serial refused for good.
@@ -198,8 +185,7 @@
 // A server that finds no tmpfs there and cannot mount one serves without a root.
 // Once the root is ready, the server's log lines and its runners' standard error go to a file in it.
 // Lines before that go to the server's standard error.
-// The logger's durable trace sink writes only inside a lym worktree.
-// A server started from its install directory never runs in one.
+// A server started from its install directory runs in no lym worktree, so it writes no durable trace.
 // The log names connections, slots, updates and installs, never a command's output.
 //
 // # Farm user
@@ -216,7 +202,7 @@
 //
 // A machine with no farm user serves its peers as the operator's own user, with no root step.
 // EnterOwnUser starts the server in a user namespace and a mount namespace of its own.
-// newuidmap and newgidmap map the operator's ids and subordinate ranges there, each to itself, as a rootless container's.
+// The operator's ids and subordinate ranges are mapped there, each to itself, as a rootless container's.
 // The server holds capabilities over that namespace alone.
 // MountOwnUser covers /srv with a tmpfs there, which needs no right to write /srv, and mounts the RAM root below it.
 // It binds the install directory, the toolchain parent and the running lym there too.
@@ -234,7 +220,7 @@
 // A machine that refuses it, or the namespaces, ranges or mapping ahead of it, serves no peer.
 // The refusal names the kernel settings, the files and the package to check, and no runner is ever started without them.
 // The peer record states the policy, so the farm role and whom it covers hold at every lease here too.
-// A release a caller pushes is installed through lymrelease.Install, under the lock every install on the machine takes.
+// A release a caller pushes is installed under the lock every install on the machine takes.
 // The server then ends, once no run holds slots, and the process that started it restarts as the installed lym.
 // Its machine may also install a release by another way, such as a deploy there or a listener of its own hubs.
 // The server then holds new grants and restarts so as well.
@@ -261,7 +247,6 @@
 //
 // The server reads a policy file at every lease and at every recheck of a connection.
 // A change of the file wakes a recheck, and so does a timer.
-// The timer starts at five seconds by default and doubles to a minute while the connection's verdict is unchanged.
 // On a farm-user machine it is the file the operator's peer verbs write, in the policy directory.
 // A missing or unreadable file covers no peer.
 // The policy says whether the machine has a farm role, and holds the farm's pool of run slots.
@@ -411,9 +396,8 @@
 // It names the machine's hardware thread count too.
 // A connection grants no lease until the caller's Provision is met.
 // A Provision may name toolchains of other languages too, and the caller sends the distributions the Hello lacks in turn.
-// A toolchain distribution the caller sends is spooled and unpacked in a staging directory.
-// That directory lies under its language's toolchain directory.
-// The distribution then takes its version's name there.
+// A toolchain distribution the caller sends is unpacked in a staging directory under its language's toolchain directory,
+// and then takes its version's name there.
 // One that holds no toolchain program where its language has it is refused.
 // A version directory that holds no toolchain program is replaced by a distribution sent for that version.
 // Its stream may carry regular files and directories alone.
@@ -424,8 +408,7 @@
 // Servers on one machine may share a toolchain parent, and each live one holds a lock in it shared.
 // A start removes the staging directories an earlier server left only when no other live server shares the parent,
 // so no server removes a distribution another is still unpacking.
-// A distribution takes its version's name under a second lock in the parent.
-// So two servers never replace a version the other just kept.
+// Two servers never replace a version the other just kept.
 // The server installs no package, since an install needs root.
 // The farm machine's peer setup script installs git, tmux and the packages of the hubs its peers named.
 // `lym peer start` writes and prints that script.
@@ -441,7 +424,7 @@
 // # Runs
 //
 // A started run's data frames carry its tree, ended by an empty run end frame.
-// They are spooled to disk, so an unpack that lags never holds back the other runs' frames.
+// An unpack that lags never holds back the other runs' frames.
 // When the request names a dependency stream, that stream comes first, of the length it names.
 // Its files are kept in the dependency cache of the run's language, and a file the cache holds already stays.
 // The request's dependency streams of other languages follow in order, each kept in its own language's cache.
@@ -486,8 +469,7 @@
 // or the run was cancelled.
 // A cancel, a lost connection or an overdue runner kills the runner, which is the init of its PID namespace.
 // That ends every process in the namespace, whatever group or environment it has.
-// The runner's end is waited for, and the kernel ends it only once its namespace is empty;
-// only then is the run directory emptied.
+// The run directory is emptied only once the runner has ended and its namespace is empty.
 // The lease then keeps its slots and directory, and a further run request of it runs there as a follow-up run.
 // The caller's cancel of the lease, or the end of its connection, removes the directory and releases the slots.
 //
@@ -496,7 +478,7 @@
 // A runner is a process of the server's own binary, so it carries the same guard code as the caller's build.
 // The server starts it in new network, PID and mount namespaces inside a user namespace of their own.
 // That user namespace maps the server's uid and gid, and lets a server without root make the others.
-// Go makes every mount of its mount namespace private before it runs, so no mount it makes reaches the server.
+// Every mount of its mount namespace is private, so no mount it makes reaches the server.
 // As its PID namespace's init it takes the mount steps, which PrepareRunNamespace holds.
 // They mount a fresh /proc and an empty tmpfs over each masked path, the server's own files among them.
 // They lay an empty tmpfs over the RAM root too and bind there the run's directory and each of its peer's caches.

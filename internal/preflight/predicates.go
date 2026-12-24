@@ -1,4 +1,4 @@
-// predicates.go implements HubPresent and ResolveMode, which a CLI's pre-run consults before every command.
+// predicates.go implements HubPresent and ResolveMode.
 
 package preflight
 
@@ -25,16 +25,12 @@ const (
 	ModeStandalone
 )
 
-// HubPresent reports whether the hub this write targets exists:
-// lymcwd.Resolve(cwd) succeeds, and a single os.Stat of the hub's board-level lym directory succeeds.
-// It is both the stencil seed gate and the mode-selection trigger a standalone-capable CLI's pre-run consults:
-// hub mode when a hub exists for this location, standalone mode when one does not.
+// HubPresent reports whether the hub a write from cwd targets exists, shown by its board-level lym directory,
+// and returns the location of cwd when it does, or nil when it does not.
+// An error counts as no hub, so it never blocks a command.
 //
 // HubPresent asks a hub-level question, not a per-worktree one.
 // A hub-level directory can exist while this worktree has no fabric wiring, and that case is still hub mode.
-//
-// It returns (nil, false) on any error rather than surfacing one, because a CLI pre-run must never block a command.
-// It spawns no process beyond the one lymcwd.Resolve performs.
 func HubPresent(cwd string) (*lymcwd.Location, bool) {
 	l, err := lymcwd.Resolve(cwd)
 	if err != nil {
@@ -47,25 +43,21 @@ func HubPresent(cwd string) (*lymcwd.Location, bool) {
 }
 
 // BoardLymPresent reports whether l's hub carries a board-level lym directory (the Bolt checkout's _lym).
-// It is the single implementation of that check, so callers never drift into separate copies of it.
+// It is the single implementation of that check, so separate copies of it never drift apart.
 func BoardLymPresent(l *lymcwd.Location) bool {
 	_, err := os.Stat(filepath.Join(fabriclayout.BoltDir(l.HubPath), lymdirs.LymDirName))
 	return err == nil
 }
 
-// ResolveMode is the single mode trigger every standalone-capable CLI's pre-run consults:
-// it decides hub mode, standalone mode, or refuse for cwd.
+// ResolveMode decides hub mode, standalone mode, or refuse for cwd, and is the single mode trigger.
+// It returns the location of cwd only in hub mode.
 //
 // The discriminator is whether lym geometry exists at this location, not the error class alone:
-// the outside-anchor error fires from an ordinary subdirectory of a plain git repo,
-// and it also fires from a subdirectory of a wired hub worktree.
-// This function tells the two apart by re-probing for hub geometry, not by inspecting the error.
+// a cwd outside the anchor can be an ordinary subdirectory of a plain git repo, which gets standalone mode,
+// or a subdirectory of a wired hub worktree, which is refused.
 //
 // A non-nil error means refuse: it is surfaced verbatim and is never degraded to standalone.
 // The zero Mode value appears only alongside that non-nil error.
-//
-// The extra worktree probe runs only on the outside-anchor path.
-// The hub path and the not-a-repository path each pay for exactly the one lymcwd.Resolve call they already need.
 //
 // The case this function cannot separate from a plain repo is a hub damaged at the Bolt checkout's _lym:
 // nothing distinguishes it there, so it degrades to standalone.

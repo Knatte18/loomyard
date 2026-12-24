@@ -30,7 +30,7 @@ func (uvPythonToolchain) homeDirs() []string {
 }
 
 // settings implements serverToolchain: none.
-// The python row's run settings and the uv-lock dependency kind state each of uv's settings.
+// Each of uv's settings is stated outside the toolchain.
 func (uvPythonToolchain) settings(string, string, string) []string {
 	return nil
 }
@@ -75,9 +75,10 @@ func (d uvLockDependencies) settings(root string) []string {
 
 // cacheItems implements serverDependencies.
 // A package version's marker and the wheels it lists are one held item.
-// Its last use is the latest run that named the package, which markUsed records in the marker's modification time.
+// Its last use is the latest run that named the package, which the marker's modification time records.
 // A wheel that markers of several CPythons list belongs to the one used last.
-// A trim removes the marker first, so a run never reads a package as held while its wheels go.
+// The marker goes before its wheels when the item is removed,
+// so a run never reads a package as held while its wheels go.
 // Any other file, such as a wheel no marker lists, is one item.
 func (d uvLockDependencies) cacheItems(root string) ([]cacheItem, error) {
 	dir := d.cache(root)
@@ -120,8 +121,8 @@ func (d uvLockDependencies) cacheItems(root string) ([]cacheItem, error) {
 }
 
 // markUsed implements usageMarker: it sets the modification time of each marker among files to now.
-// A grant calls it while its run holds slots, so no trim runs meanwhile.
-// A marker that cannot be touched keeps its time, and the package is then evicted as if used no later.
+// It runs while a run holds slots, so no trim runs meanwhile.
+// A failure is only logged.
 func (uvLockDependencies) markUsed(cache string, files []string) {
 	layout := farmlang.LayoutOf(farmlang.DependenciesUVLock)
 	now := time.Now()
@@ -136,7 +137,8 @@ func (uvLockDependencies) markUsed(cache string, files []string) {
 }
 
 // heldWheelsItem returns the held item of marker, a marker file below the wheel root dir.
-// Its parts are the wheels the marker lists, and its bytes are the marker's alone.
+// Its parts are the wheels the marker lists,
+// and its bytes are the marker's alone.
 // A pure-Python wheel fits every CPython, so the markers of two CPythons may list one wheel.
 func heldWheelsItem(dir string, marker cacheItem) (cacheItem, error) {
 	listing, err := os.ReadFile(marker.path)

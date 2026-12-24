@@ -16,7 +16,8 @@ type Machine struct {
 	Lym string
 	// Home is the home directory that holds Claude Code's files.
 	Home string
-	// Production says the receiving lym is production-stamped, and only such a machine installs releases.
+	// Production says the receiving lym is production-stamped,
+	// and only such a machine installs releases.
 	Production bool
 	// ProbeBound bounds one probe of a new lym.
 	ProbeBound time.Duration
@@ -24,7 +25,8 @@ type Machine struct {
 	// An install needs it.
 	Probe func(ctx context.Context, lym string) (string, error)
 	// TempDir names the directory an install unpacks into.
-	// An install needs it, and another use may leave it nil.
+	// An install needs it,
+	// and another use may leave it nil.
 	TempDir func() (string, error)
 }
 

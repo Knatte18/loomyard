@@ -119,8 +119,7 @@ var excludedModules = []scankit.Entry{
 //lym:watch internal/testkit/scankit/*.go
 func TestSandboxCoverage_AllModulesCoveredOrExcluded(t *testing.T) {
 	tiergate.Require(t, 0)
-	// Collect the module names registered on the live cobra root.
-	// The completion subtree is skipped, since it is cobra's and not a lym module.
+	// The completion subtree is cobra's and not a lym module.
 	root := newRoot()
 	registered := make(map[string]bool)
 	for _, child := range root.Commands() {
@@ -147,7 +146,8 @@ func TestSandboxCoverage_AllModulesCoveredOrExcluded(t *testing.T) {
 		}
 	})
 
-	// A module without a covering tag must be on the allowlist, or the scenario coverage has a gap.
+	// A module without a covering tag must be on the allowlist,
+	// or the scenario coverage has a gap.
 	excluded := scankit.NewAllowlist(excludedModules)
 	for m := range registered {
 		if len(covered[m]) > 0 {
@@ -181,7 +181,8 @@ func TestSandboxCoverage_AllModulesCoveredOrExcluded(t *testing.T) {
 	}
 }
 
-// parseCoveredModules scans tools/sandbox/*SUITE.md files and returns modules covered via **Covers:** tags.
+// parseCoveredModules returns the modules covered via **Covers:** tags in tools/sandbox/*SUITE.md files,
+// each with the sorted base names of the files that cover it.
 func parseCoveredModules(t *testing.T) map[string][]string {
 	t.Helper()
 
@@ -210,7 +211,6 @@ func parseCoveredModules(t *testing.T) map[string][]string {
 			if match == nil {
 				continue
 			}
-			// Each token is trimmed and an empty one is skipped; a token that names no module fails the guard.
 			for _, token := range strings.Split(match[1], ",") {
 				token = strings.TrimSpace(token)
 				if token != "" {

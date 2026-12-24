@@ -85,7 +85,7 @@ func TestDotnetRoot(t *testing.T) {
 	}
 }
 
-// goToolchain is the Go toolchain the distribution tests send.
+// goToolchain is a Go toolchain of a made-up version.
 var goToolchain = farmwire.Toolchain{Language: farmwire.LanguageGo, Version: "go1.99.0"}
 
 // entry is one entry of a tar stream: its name, its type and a regular file's content.

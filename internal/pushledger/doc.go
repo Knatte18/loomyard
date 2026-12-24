@@ -3,7 +3,7 @@
 // Package pushledger keeps a hub's machine-local ledger of owed pushes: one entry per push target.
 //
 // The ledger sits under the Bolt checkout's never-tracked directory, one JSON file per target,
-// and every write holds one ledger lock.
+// and writes to it are serialized.
 // An entry is owed while it holds landings or a first-owed time.
 // An entry holding only held records, dropped landings or owed hand-overs is held, not owed.
 // No push ends such an entry: it waits for its pair to go, its commit to leave the parent or its hand-over to succeed.
@@ -18,5 +18,5 @@
 // Every target owed at a milestone pushes then.
 // A missing ledger directory reads as an empty ledger.
 //
-// The package is a leaf: it imports the state, lock and geometry-name packages and the standard library.
+// The package is a leaf.
 package pushledger

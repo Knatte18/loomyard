@@ -1,4 +1,4 @@
-// marker.go declares the running marker Verify writes while a command runs and the reader loom status uses.
+// marker.go declares the running marker of a verify, with the functions that read and write it.
 
 package verifytree
 
@@ -43,7 +43,6 @@ type Marker struct {
 // ReadMarker reads the marker at path.
 // It reports false for an absent marker and for one whose pid is no longer alive, which a crashed run leaves behind.
 // A marker with no state reads as running.
-// A malformed marker is an error.
 func ReadMarker(path string) (Marker, bool, error) {
 	data, err := os.ReadFile(path)
 	if errors.Is(err, os.ErrNotExist) {

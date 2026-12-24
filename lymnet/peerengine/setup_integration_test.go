@@ -1,5 +1,4 @@
 // setup_integration_test.go has the shell check the peer setup script's syntax and run the farm window's script.
-// WriteRootSteps writes both.
 
 package peerengine_test
 

@@ -84,7 +84,7 @@ type OfferHub struct {
 	Packages []string `json:"packages,omitempty"`
 }
 
-// OfferRequest names what BuildOffer puts in what a machine says of itself.
+// OfferRequest names what goes into what a machine says of itself.
 type OfferRequest struct {
 	// Machine is this machine's name.
 	Machine string
@@ -108,7 +108,6 @@ type OfferRequest struct {
 // BuildOffer returns what this machine says of itself to request.Peer.
 // It makes this machine's key for that peer when it has none.
 // It names the release key this machine trusts, and none when it trusts none.
-// It refuses a hub that names a package which is no Debian package name.
 func BuildOffer(dirs Dirs, request OfferRequest) (Offer, error) {
 	if err := validateMachineName(request.Peer); err != nil {
 		return Offer{}, err
@@ -167,7 +166,6 @@ func (o Offer) WithHost(host string) Offer {
 // OfferLogin returns the login user and port the machine of record names to its peers, serving in mode.
 // A farm-user machine names the farm user.
 // Any other names operator only while sshdAnswers says an sshd listens on the recorded port, and empty strings otherwise.
-// It refuses a serving machine that records no port.
 func OfferLogin(record Record, mode Mode, operator string, sshdAnswers bool) (user, port string, err error) {
 	port, recorded := record.SetupPort()
 	switch {
@@ -217,7 +215,6 @@ func checkRequestPackages(hubs []OfferHub) error {
 // ReadOffer decodes a token from a link and checks that it names a machine and a public key.
 // It also checks the release key, when the token names one, and each hub's origin and packages.
 // It returns each hub's origin trimmed and without credentials, and the release key in its canonical encoding.
-// It refuses a hub origin with a character that does not print, which would rewrite the text a list shows.
 func ReadOffer(token string) (Offer, error) {
 	const wayForward = "way forward: run `lym peer start` on both machines with the same release of lym"
 	encoded, ok := strings.CutPrefix(strings.TrimSpace(token), offerTokenPrefix)

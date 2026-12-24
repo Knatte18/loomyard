@@ -15,14 +15,6 @@ import (
 	"github.com/Knatte18/loomyard/internal/testkit/tiergate"
 )
 
-// TestCheckCwdAnchorGate covers the (cwd, anchorRel, worktreePath) triple space: exact match resolves, a subdirectory errors, a parent errors, and a sibling errors.
-// At every triple the gate rejects, it also pins ResolveWorktree as ungated:
-// buildLocation with applyGate=false must still succeed with the anchorRel as given.
-// A ResolveWorktree caller holds a worktree root, which sits above a subpath anchor the gate would reject.
-// buildLocation is exercised directly, so the file spawns no git and stays untagged;
-// ResolveWorktree reaches the same applyGate=false path after finding the worktree root.
-// A row with wantMessage also pins the refusal's whole text, cause and way forward included.
-//
 //testtiming:keep pins the gate's accept and reject verdicts per triple as pure path math, which the resolution scenario covering its blocks only reaches through a real checkout
 func TestCheckCwdAnchorGate(t *testing.T) {
 	tiergate.Require(t, 0)
@@ -105,6 +97,8 @@ func TestCheckCwdAnchorGate(t *testing.T) {
 				t.Errorf("checkCwdAnchorGate(%q, %q, %q) = %v; want %q", tt.cwd, tt.anchorRel, worktreePath, err, tt.wantMessage)
 			}
 
+			// ResolveWorktree must stay ungated: its input is a worktree root, which sits above a subpath anchor.
+			// buildLocation with applyGate=false is the same path without spawning git, so the file stays untagged.
 			loc, err := buildLocation(tt.cwd, worktreePath, hubPath, tt.anchorRel, false)
 			if err != nil {
 				t.Fatalf("buildLocation(%q, ..., applyGate=false) error = %v; want nil", tt.cwd, err)
@@ -116,9 +110,6 @@ func TestCheckCwdAnchorGate(t *testing.T) {
 	}
 }
 
-// TestSamePath covers path-normalization edge cases: trailing separator, "."/".."
-// segments, mixed separators, a symlinked path resolving to its target, and a case-differing path that must match on Windows and must not on Linux.
-//
 //testtiming:keep pins samePath's normalization rows directly, which the gate test covering its blocks only reaches through exact-match triples
 func TestSamePath(t *testing.T) {
 	tiergate.Require(t, 0)

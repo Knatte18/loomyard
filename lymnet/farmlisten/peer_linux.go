@@ -1,4 +1,4 @@
-// peer_linux.go reads the process at the other end of a gate call's socket connection by its SO_PEERPIDFD.
+// peer_linux.go reads the process at the other end of a gate call's socket connection.
 
 package farmlisten
 
@@ -12,8 +12,8 @@ import (
 )
 
 // readPeer returns the process that connected to conn, as the kernel recorded it at connect time.
-// A kernel that hands out no SO_PEERPIDFD leaves the peer with no pidfd, and its exit cannot be told.
-// An error leaves the peer empty.
+// A kernel that hands out no SO_PEERPIDFD leaves the peer with no pidfd,
+// and its exit cannot be told.
 func readPeer(conn net.Conn) (socketPeer, error) {
 	unixConn, ok := conn.(*net.UnixConn)
 	if !ok {

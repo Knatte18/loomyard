@@ -1,14 +1,13 @@
 // doc.go carries the package-level doc comment for internal/segmentcolor.
 
-// Package segmentcolor is a stdlib-only leaf holding lym's closed vocabulary of loom segments and palette colors.
+// Package segmentcolor holds lym's closed vocabulary of loom segments and palette colors.
 //
-// A segment is the loom phase a spawned strand belongs to, named by the spawning module on its launch spec.
-// The segment constants' values are the keys of reed's segment color config.
-// No segment's default color lives here: defaults are reed's config template values.
+// A segment is the loom phase a spawned strand belongs to.
+// The segment constants' values are config keys.
+// No segment's default color lives here: defaults are config template values.
 //
-// The palette is lym's own vocabulary.
-// This package maps it to tmux color names.
-// A provider's names for the same colors live only inside that provider's engine.
+// This package maps the palette to tmux color names.
+// A provider's own names for the same colors do not belong here.
 //
 // Leaf rule: production code imports the standard library only, enforced by leaf_enforcement_test.go.
 // See PATTERN-leaf-packages.

@@ -21,7 +21,6 @@ type Matcher struct {
 }
 
 // New returns a Matcher over the shipped patterns and added.
-// It refuses an added pattern that path.Match cannot parse, naming the pattern.
 func New(added []string) (Matcher, error) {
 	for _, p := range added {
 		if _, err := path.Match(p, ""); err != nil {
@@ -54,7 +53,7 @@ func (m Matcher) Match(relPath string) (pattern string, matched bool) {
 	return "", false
 }
 
-// Hits returns, in input order, every path of relPaths that the Matcher refuses.
+// Hits returns, in input order, every refused path of relPaths.
 func (m Matcher) Hits(relPaths []string) []Hit {
 	var hits []Hit
 	for _, p := range relPaths {

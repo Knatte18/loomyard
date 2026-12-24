@@ -16,9 +16,6 @@ import (
 	"github.com/Knatte18/loomyard/internal/testkit/tiergate"
 )
 
-// TestNewShed_FieldCompleteAssembly asserts NewShed copies the passed ShedPaths values verbatim.
-// It asserts the Producers count matches the parsed recipe's row count.
-// It asserts the Transient classifier is wired.
 func TestNewShed_FieldCompleteAssembly(t *testing.T) {
 	tiergate.Require(t, 0)
 	t.Parallel()
@@ -85,7 +82,6 @@ producers:
 		t.Errorf("shed.RunID, MissingStatusWayForward, RerouteCapWayForward, BudgetWayForward = %q, %q, %q, %q; want the told values", shed.RunID, shed.MissingStatusWayForward, shed.RerouteCapWayForward, shed.BudgetWayForward)
 	}
 
-	// The assembled Shed classifies a never-ready agent start as agent-start and a plain error as not transient.
 	if shed.Transient == nil {
 		t.Fatal("shed.Transient = nil; want the shedtransient classifier")
 	}
@@ -96,9 +92,8 @@ producers:
 		t.Errorf("Transient(plain error) = %q; want empty", got)
 	}
 
-	// A func value is comparable only against nil, never against another func value with ==, so
-	// CommitStatus identity is asserted by calling the returned Shed's own CommitStatus and
-	// observing the passed closure's side effect.
+	// A func value is comparable only against nil, never against another func value with ==,
+	// so only a call can show which func shed.CommitStatus holds.
 	if shed.CommitStatus == nil {
 		t.Fatal("shed.CommitStatus = nil; want the passed closure copied verbatim")
 	}
@@ -109,7 +104,6 @@ producers:
 		t.Errorf("committed = %v after calling shed.CommitStatus; want exactly [%q], proving shed.CommitStatus is paths.CommitStatus itself", committed, "row1:done")
 	}
 
-	// NewShedFrom over the parsed recipe assembles the same shed as NewShed over its bytes.
 	from, err := NewShedFrom(recipe, env, paths)
 	if err != nil {
 		t.Fatalf("NewShedFrom() = _, %v; want nil", err)
@@ -127,11 +121,8 @@ producers:
 	}
 }
 
-// TestNewShed_EmptyProducersErrorsWithoutDoublePrefix asserts an empty-producer recipe still errors,
-// and that NewShed's returned error is identical to Parse's error for the same bytes.
-// NewShed adds no prefix of its own.
-// A prefix added here would double-wrap the error and reword the shipped envelopes.
-// Each recipe package adds exactly one prefix on top of the returned value.
+// NewShed must add no prefix of its own: each recipe package adds exactly one prefix on top of the returned value,
+// and a prefix added by NewShed would double-wrap the error and reword the shipped envelopes.
 func TestNewShed_EmptyProducersErrorsWithoutDoublePrefix(t *testing.T) {
 	tiergate.Require(t, 0)
 	t.Parallel()

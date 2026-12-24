@@ -1,3 +1,5 @@
+// main_test.go tests the report and graph files the command writes for fixture plans.
+
 package main
 
 import (
@@ -68,8 +70,7 @@ func TestRun_WritesMatrixLevelsAndReducedGraph(t *testing.T) {
 		t.Errorf("os.Stat(%s) = %v; want not exist", svgPath, err)
 	}
 
-	// The edges 1 -> 3 and 1 -> 4 are implied through card 2 and dropped.
-	// Cards 3 and 4, the two readers of T, get no edge from card 1.
+	// The edges from card 1 to cards 3 and 4, the two readers of T, are implied through card 2 and dropped.
 	wantDOT := `digraph plan {
 	node [shape=box];
 	1 [label="1-type", tooltip="create type T"];
@@ -288,6 +289,7 @@ func TestRun_ExtendsCellsDropExtendsEdges(t *testing.T) {
 	}
 }
 
+// readFile returns the content of the file at path.
 func readFile(t *testing.T, path string) string {
 	t.Helper()
 	data, err := os.ReadFile(path)

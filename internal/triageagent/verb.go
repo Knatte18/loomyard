@@ -1,5 +1,4 @@
 // verb.go holds the payload and the output of the verb that starts the triage agent.
-// The verb and the callers that run it as a child share them.
 
 package triageagent
 

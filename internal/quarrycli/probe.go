@@ -35,7 +35,7 @@ var probeSignatures = []string{
 }
 
 // newProbeCmd returns the "probe" subcommand.
-// It declines the stencil seed pass, so a binary probed from inside a hub writes nothing to the board.
+// A binary probed from inside a hub writes nothing to the board.
 func newProbeCmd() *cobra.Command {
 	return &cobra.Command{
 		Use:   lymrelease.ProbeVerb,
@@ -66,8 +66,8 @@ func runProbe(out io.Writer) int {
 	return output.Ok(out, map[string]any{lymrelease.ProbeCommitKey: buildvcs.Running().Revision})
 }
 
-// checkProbeParse writes the carried source to a temporary directory and parses it there.
-// It returns an error unless the parse yields the table of contents the source declares.
+// checkProbeParse returns an error unless the parse of the carried source yields
+// the table of contents the source declares.
 func checkProbeParse() error {
 	dir, err := lymtemp.MkdirTemp("quarry-probe-*")
 	if err != nil {

@@ -16,12 +16,11 @@ import (
 	"github.com/Knatte18/lymnet/testkit/tiercheck"
 )
 
-// TestStoreToolchainOpensTheDistributionToEveryUserUnderAnyUmask keeps a .NET distribution under the umask 077.
-// A farm server started over SSH inherits that umask from its start program.
-// It then sends the distribution again over a kept copy whose modes are closed, as an earlier server left it.
-// It does not run in parallel: the umask belongs to the process, and every file the package's tests create takes it.
 func TestStoreToolchainOpensTheDistributionToEveryUserUnderAnyUmask(t *testing.T) {
 	tiercheck.Require(t, 0)
+	// Not parallel: the umask belongs to the process,
+	// and every file the package's tests create takes it.
+	// A farm server started over SSH inherits the umask 077 from its start program.
 	previous := syscall.Umask(0o077)
 	t.Cleanup(func() { syscall.Umask(previous) })
 	toolchain := farmwire.Toolchain{Language: farmwire.Language("dotnet"), Version: "8.0.100"}
@@ -42,6 +41,7 @@ func TestStoreToolchainOpensTheDistributionToEveryUserUnderAnyUmask(t *testing.T
 		before func(t *testing.T)
 	}{
 		{"ANewVersion", func(*testing.T) {}},
+		// An earlier server left its kept copy with closed modes.
 		{"AVersionKeptWithClosedModes", func(t *testing.T) {
 			for name, mode := range wanted {
 				mustDo(t, os.Chmod(filepath.Join(target, filepath.FromSlash(name)), mode.Perm()&^0o077))

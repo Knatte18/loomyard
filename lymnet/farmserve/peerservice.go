@@ -70,11 +70,11 @@ type PeerService struct {
 // Two syncs start at least a second apart.
 // A failed sync or share is logged once per episode and never ends the service.
 // After each sync it has the farm server run, or not, as the record's role and mode want it, when Server is set.
-// It runs the service's Discovery beside the sync, and kicks it at each change of the record.
+// It also runs the service's Discovery, and has it look again at each change of the record.
 // A discovery that returns an error is logged once per episode and run again after the recheck period.
 // A discovery that returns peerservice.ErrInstalled or peerservice.ErrNotJoined ends the service.
 // The service then returns that error.
-// It returns ErrRunning when another peer service holds the lock in the peers directory.
+// It returns ErrRunning when another peer service already runs with the same Dirs.State.
 func RunPeerService(ctx context.Context, service PeerService) error {
 	peersDir := filepath.Join(service.Dirs.State, netdirs.PeersDirName)
 	if err := os.MkdirAll(peersDir, peersDirMode); err != nil {
@@ -271,7 +271,7 @@ func peerServiceTestFlags(args []string) (listen, peer string, recheck time.Dura
 }
 
 // meetOnTestAddresses has discovery listen on listen and dial peer alone, as two machines of one tailnet user.
-// Both are loopback hosts and ports that peerServiceTestFlags admitted.
+// Both must be loopback hosts and ports.
 func meetOnTestAddresses(discovery *peerservice.Discovery, listen, peer string) {
 	node := func(address netip.Addr) tailnet.Node {
 		return tailnet.Node{Addresses: []netip.Addr{address}, UserID: 1, Online: true}

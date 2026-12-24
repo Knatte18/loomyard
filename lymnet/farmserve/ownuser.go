@@ -63,7 +63,6 @@ func (opts Options) AsOwnUser(own OwnUser, recordFile string) Options {
 
 // OwnUserHomes returns the directories to mask as the operator's home, each once.
 // They are account, the home the user database names, and the one HOME names.
-// It returns an error for a home that is the root directory or no absolute path, which no runner could mask.
 func OwnUserHomes(account string) ([]string, error) {
 	homes := []string{account}
 	named, err := os.UserHomeDir()

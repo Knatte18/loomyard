@@ -1,3 +1,6 @@
+// redundancy.go implements the -redundancy mode: which tests cover only what other tests of their package cover,
+// written as a report with one section per package.
+
 package main
 
 import (
@@ -53,7 +56,7 @@ type verdict struct {
 	reason string
 	// candidate is set when other tests of the package cover every block of the package the test covers.
 	candidate bool
-	// removable is set when the greedy pass drops the test, so it is deletable together with the other removable tests.
+	// removable is set when the test is deletable together with the other removable tests.
 	removable bool
 	// covering names, for a candidate, the tests that together cover its blocks, most overlap first.
 	covering []string
@@ -65,7 +68,8 @@ type verdict struct {
 
 // pkgReport is one package's section of the report.
 type pkgReport struct {
-	pkg      string // short import path
+	// pkg is the short import path.
+	pkg      string
 	tests    int
 	wall     float64
 	serial   float64
@@ -74,7 +78,7 @@ type pkgReport struct {
 }
 
 // redundancyTags resolves the build tags of the redundancy mode from -full or -tags.
-// It falls back to defaultRedundancyTags when neither is set.
+// It falls back to the mode's default tags when neither is set.
 func redundancyTags(full bool, tags string) (string, error) {
 	resolved, err := resolveTags(full, tags)
 	if err != nil {
@@ -175,6 +179,7 @@ func renderPackage(r pkgReport) string {
 	return b.String()
 }
 
+// yesNo returns "yes" when set is true, and "no" otherwise.
 func yesNo(set bool) string {
 	if set {
 		return "yes"
@@ -182,6 +187,7 @@ func yesNo(set bool) string {
 	return "no"
 }
 
+// codeList returns the names, each in backticks, separated by commas.
 func codeList(names []string) string {
 	quoted := make([]string, len(names))
 	for i, n := range names {
@@ -209,16 +215,18 @@ func renderReport(tags string, pkgs []pkgReport) string {
 
 // moduleLayout is what the redundancy run needs to know about the module.
 type moduleLayout struct {
-	path string            // module import path
-	dir  string            // module root
-	dirs map[string]string // import path -> directory, every package of the module
+	// path is the module import path.
+	path string
+	// dir is the module root.
+	dir string
+	// dirs maps the import path of every package of the module to its directory.
+	dirs map[string]string
 }
 
 // runRedundancyCapped runs the redundancy measurement in a process capped at redundancyRunMemory.
-// The capped process is this program run again with the same arguments; it holds the lock and writes the report.
-// Where the host's user manager can cap a scope, the cap holds the whole process tree with no swap,
+// The capped process is this program run again with the same arguments, and it writes the report.
+// Where the host can cap a scope, the cap holds the whole process tree with no swap,
 // so a measurement that grows past it is killed inside it, before it drives the machine into swap.
-// A kill of any process of the tree at the cap is returned as an error.
 // On a Linux host that cannot, a headless one included, the cap limits each process's data segment alone.
 // On Windows it is the memory limit of a job object.
 // SIGINT, SIGTERM and SIGHUP sent to this process are forwarded to the capped one.
@@ -326,7 +334,8 @@ func runRedundancy(tags, pkgFlag, outPath string) error {
 		return err
 	}
 	if splicing {
-		// Refuse before the minutes of measuring; spliceReport checks again over the text it rewrites.
+		// Refuse before the minutes of measuring;
+		// spliceReport checks again over the text it rewrites.
 		if err := requireSameTags(string(existing), tags); err != nil {
 			return err
 		}
@@ -416,7 +425,7 @@ func runRedundancy(tags, pkgFlag, outPath string) error {
 
 // holdRedundancyLock takes the machine-wide lock of the redundancy mode, waiting while another measurement holds it.
 // Each measurement runs coverage binaries and holds per-test coverage, so two at once can exhaust the machine's memory.
-// It takes the lock before the gate slot, so a waiting measurement holds no slot.
+// Take the lock before the gate slot, so that a waiting measurement holds no slot.
 // The returned release frees the lock.
 func holdRedundancyLock() (release func(), err error) {
 	stateDir, err := standalonestate.UserStateDir()
@@ -445,7 +454,7 @@ func holdRedundancyLock() (release func(), err error) {
 	}, nil
 }
 
-// measurePackage builds the package's coverage binary, runs each top-level test alone and classifies the runs.
+// measurePackage returns the verdict on each top-level test of the package, from a coverage run of that test alone.
 // Each run is bounded in time and memory, and a test past either bound counts as failed.
 // A test the spawn scan does not find counts as unclassifiable.
 // A test named in keeps carries its keep reason on its verdict.
@@ -498,10 +507,9 @@ func coversModule(layout moduleLayout, targets []string) bool {
 	return true
 }
 
-// runPackageTimings runs the packages matching the patterns once under `go test -json`.
-// It folds the stream with `parseLine`.
+// runPackageTimings runs the packages matching the patterns once under `go test -json`
+// and returns each package's result by import path.
 // A failing test is recorded on its package and does not fail this call.
-// A `go test` ended by a signal does fail it, since its timings are partial.
 func runPackageTimings(tags string, patterns []string, env []string) (map[string]*pkgResult, error) {
 	args := []string{"test"}
 	if tags != "" {
@@ -573,7 +581,6 @@ func listPackages(tags string, patterns []string) ([]string, error) {
 }
 
 // goOutput runs `go args... [target]` with extra environment and returns its stdout.
-// The error carries stderr.
 func goOutput(env, args []string, target string) (string, error) {
 	if target != "" {
 		args = append(args, target)

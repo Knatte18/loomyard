@@ -1,6 +1,5 @@
 // registry.go implements the pinned built-in fallback registry and Registry.Resolve.
 // Resolve is the alias-lookup and default-merge step of the model-spec contract.
-// Grammar checking lives in parse.go.
 
 package modelspec
 
@@ -10,8 +9,8 @@ import (
 )
 
 // builtins returns the pinned fallback registry.
-// It holds the Claude aliases sonnet, opus, haiku and fable with no defaults.
-// Their effort defaults live only in models.yaml, so the registry holds none.
+// It holds the Claude aliases sonnet, opus, haiku and fable with no defaults,
+// since their effort defaults live only in models.yaml.
 // It also holds the Codex aliases sol, astra and luna at effort medium,
 // so a Codex spec naming no effort never launches at the provider's own default.
 func builtins() Registry {
@@ -27,13 +26,12 @@ func builtins() Registry {
 	}
 }
 
-// Resolve resolves s against r and returns the fully realized Resolved.
-// For alias form, s.Alias is looked up in r, and an unknown alias is an error.
-// Resolved.Params starts as the entry's Defaults overlaid by s.Params.
-// For escape form, r is unused.
+// Resolve resolves s against r and returns the Resolved.
+// For alias form, the engine and model are those of the entry for s.Alias in r,
+// and Resolved.Params is that entry's Defaults overlaid by s.Params.
+// For escape form, the engine, model and params are those of s, and r is unused.
 // Resolved.Params is never nil.
 func (r Registry) Resolve(s Spec) (Resolved, error) {
-	// Escape form carries its own engine and model and bypasses the registry: there is nothing to look up.
 	if s.Alias == "" {
 		return Resolved{
 			Engine: s.Engine,
@@ -47,8 +45,7 @@ func (r Registry) Resolve(s Spec) (Resolved, error) {
 		return Resolved{}, fmt.Errorf("modelspec: unknown alias %q; known aliases: %v", s.Alias, sortedKeys(r))
 	}
 
-	// Start from the registry entry's defaults, then let the spec's bracket params override per key.
-	// This is the contract's precedence rule.
+	// The contract's precedence rule: the spec's bracket params override the entry's defaults per key.
 	params := copyParams(entry.Defaults)
 	for k, v := range s.Params {
 		params[k] = v
@@ -70,7 +67,7 @@ func copyParams(m map[string]string) map[string]string {
 	return out
 }
 
-// sortedKeys returns the sorted alias keys of r (for unknown-alias error messages).
+// sortedKeys returns the sorted alias keys of r.
 func sortedKeys(r Registry) []string {
 	keys := make([]string, 0, len(r))
 	for k := range r {

@@ -1,6 +1,6 @@
-// kept.go declares the path of the kept directory a run keeps under its worktree's _lym/kept.
-// It holds the run's kept records.
-// They are the asks copies, the landing fixer reports, the row gate fixer records, the landing record and the index row.
+// kept.go declares the paths of a run's kept directory, under its worktree's _lym/kept, and keeps landing reports there.
+// The directory holds the run's kept records:
+// the asks copies, the landing fixer reports, the row gate fixer records, the landing record and the index row.
 
 package shedrun
 
@@ -17,7 +17,7 @@ import (
 	"github.com/Knatte18/loomyard/internal/state"
 )
 
-// The kinds of landing report KeepLandingReport keeps.
+// The kinds of landing report.
 const (
 	// LandingReportFixer is the kind of a landing fixer turn's report.
 	LandingReportFixer = "fixer"
@@ -26,7 +26,6 @@ const (
 )
 
 // KeptDirRel returns the worktree-anchor-relative path of the kept directory.
-// It is the join of lymdirs.LymDirName and lymdirs.KeptDirName.
 func KeptDirRel() string {
 	return filepath.Join(lymdirs.LymDirName, lymdirs.KeptDirName)
 }
@@ -36,8 +35,7 @@ func KeptGateFixerDirRel() string {
 	return filepath.Join(KeptDirRel(), lymdirs.KeptGateFixerDirName)
 }
 
-// KeptDir returns the absolute path of the kept directory.
-// It is the anchor path of l joined with the kept directory's anchor-relative path.
+// KeptDir returns the absolute path of the kept directory under the anchor path of l.
 func KeptDir(l *lymcwd.Location) string {
 	return filepath.Join(l.AnchorPath(), KeptDirRel())
 }

@@ -10,8 +10,6 @@ import (
 	"github.com/Knatte18/loomyard/internal/weftname"
 )
 
-// TestSiblingPaths covers the container/base joins of SiblingPath over a range of path shapes.
-// The shapes include a nested container and a multi-segment base.
 func TestSiblingPaths(t *testing.T) {
 	tiergate.Require(t, 0)
 	t.Parallel()

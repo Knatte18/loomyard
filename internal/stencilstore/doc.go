@@ -1,8 +1,5 @@
 // Package stencilstore owns the entire stencil lifecycle against a caller-supplied absolute stencils directory:
 // seeding, hash-stamping, edit detection, reading, and validation.
-// It never derives that directory's geometry itself: baseDir always arrives fully resolved from the caller.
-// That keeps this package's tests hermetic against a bare t.TempDir().
-// It also keeps the package free of the Bolt checkout and _lym literals that the geometry packages own.
 //
 // A Mode sets how a pass treats an untouched board copy whose shipped default has changed.
 // ModeFor chooses ModeProduction only for a production-stamped binary with a clean VCS stamp.
@@ -12,7 +9,7 @@
 // and a forced refresh (ForceRefresh) overrides every mode.
 // Only under ModeProduction does a write record the running binary as the writer,
 // so a write from any other mode lets the next production binary refresh the copy once.
-// WritesDue runs the same classification without writing or logging.
+// WritesDue reports whether a pass would write any file, without writing or logging.
 // The caller tells the drift warning its build-ancestry input through Source, because stencilstore runs no git.
 //
 // A process can outlive the binary that wrote the board copies it reads:
@@ -34,8 +31,7 @@
 // A stencil includes it as the bare {{template "engine-<block>"}}.
 // Each engine keeps its own copy at `engine/<engine>/<block>.md` under the stencils directory.
 // A copy is read without its file's final newline, so a block can stand inside a line as well as on lines of its own.
-// Every caller that renders a stencil for a launch reads its blocks for that launch's engine.
-// It does so through ReadSet or ReadForEngine.
+// To render a stencil for a launch, read its blocks for that launch's engine through ReadSet or ReadForEngine.
 // An engine with no copy of an included block is a MissingEngineBlockError naming the block, the engine and the file,
 // so a caller can tell that refusal apart from any other read error.
 //
@@ -44,5 +40,4 @@
 // A fragment is another stencil that a stencil includes with the bare {{template "<name>"}} action.
 // ReadForEngine writes each fragment in place, and ReadSet returns each as a block.
 // A fragment may include engine blocks and one more fragment, which includes engine blocks alone.
-// A fragment nested deeper is refused, naming the fragment that includes it.
 package stencilstore

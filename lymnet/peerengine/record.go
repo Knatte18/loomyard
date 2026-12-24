@@ -141,7 +141,6 @@ func ReadRecord(dirs Dirs) (Record, error) {
 }
 
 // coveredPackages returns the sorted union of the packages of the hubs of each peer the machine's farm role covers.
-// It refuses a name that is no Debian package name, since the names reach a root script.
 func coveredPackages(record Record) ([]string, error) {
 	var names []string
 	for _, peer := range record.Peers {
@@ -174,7 +173,7 @@ func StripOriginCredentials(origin string) string {
 	return parsed.String()
 }
 
-// cleanOrigin returns origin trimmed and without credentials, and refuses an empty one.
+// cleanOrigin returns origin trimmed and without credentials.
 func cleanOrigin(origin string) (string, error) {
 	origin = StripOriginCredentials(strings.TrimSpace(origin))
 	if origin == "" {
@@ -183,7 +182,7 @@ func cleanOrigin(origin string) (string, error) {
 	return origin, nil
 }
 
-// acceptedHubs returns the hubs named, each origin once and without its credentials, and refuses an empty origin.
+// acceptedHubs returns the hubs named, each origin once and without its credentials.
 func acceptedHubs(named []OfferHub) ([]AcceptedHub, error) {
 	hubs := make([]AcceptedHub, 0, len(named))
 	for _, hub := range named {
@@ -223,9 +222,8 @@ func SetSlots(dirs Dirs, slots int, farmUser bool) (Record, int, PolicyWrite, er
 }
 
 // SetKeptOff keeps the language row off this machine, or with remove lets it run here again.
-// The row "all" keeps every row off; the caller has checked that the row is one the language table names.
+// The row must be one the language table names; the row "all" keeps every row off.
 // It rewrites the policy in the same step.
-// Removing a row the record does not hold is an error that names the list verb.
 func SetKeptOff(dirs Dirs, row string, remove bool, farmUser bool) (Record, PolicyWrite, error) {
 	var written PolicyWrite
 	var result Record

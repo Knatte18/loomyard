@@ -1,4 +1,4 @@
-// serverkeeper_test.go covers which step the peer service takes next about its machine's farm server.
+// serverkeeper_test.go covers which step is taken next about a machine's farm server.
 
 package farmserve
 

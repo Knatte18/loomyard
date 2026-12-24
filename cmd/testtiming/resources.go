@@ -1,7 +1,5 @@
-// resources.go implements the -resources mode.
-// It runs one package at a time through `go test` inside a gate slot.
-// It measures the wall time, CPU, peak memory and processes each package costs,
-// and it lists the processes it leaves behind.
+// resources.go implements the -resources mode: what each package's `go test`, run one at a time inside a gate slot,
+// costs in wall time, CPU, peak memory and processes, and which processes it leaves behind.
 
 package main
 
@@ -68,7 +66,7 @@ const leftoverMarkerEnv = "LYM_TESTTIMING_PACKAGE"
 const cgroupRoot = "/sys/fs/cgroup"
 
 // runResources measures every package matching pkgFlag, one at a time, inside one gate slot.
-// It prints the resource table, and it returns an error when a package failed.
+// It prints the resource table.
 func runResources(tags, pkgFlag string) error {
 	patterns := strings.Split(pkgFlag, ",")
 	goTags := goTestTags(tags)
@@ -125,8 +123,8 @@ func runResources(tags, pkgFlag string) error {
 // That value is the pool's tier0 parallel, or the CPU count where the hub declares no tier0.
 // Outside every hub, no slot is held, and mode gets the environment with `-trimpath` alone;
 // the `-p` value is the CPU count.
-// Every mode appends the environment to each go command it runs,
-// so a gate run inside inherits the slot.
+// mode must run each go command under that environment,
+// so that a gate run inside inherits the slot.
 func withGateSlot(cwd, site string, mode func(env []string, parallel int) error) error {
 	lease, tier0Parallel, release, err := takeGateSlot(context.Background(), cwd, site)
 	if err != nil {
@@ -172,8 +170,7 @@ func takeGateSlot(ctx context.Context, cwd, site string) (lease *gateslot.Lease,
 	return lease, limits.Tier0Parallel, release, nil
 }
 
-// measurePackageResources runs `go test` over importPath with a marker variable set in the child's environment.
-// It returns what the run cost.
+// measurePackageResources runs `go test` over importPath and returns what the run cost.
 // The child runs under the build tags it is handed, none when tags is empty.
 // CPU and peak memory come from the child's systemd scope cgroup when systemd-run is on PATH and the scope is readable.
 // Otherwise they come from the child's rusage.
@@ -273,7 +270,7 @@ var (
 )
 
 // systemdScopeUsable reports whether `systemd-run --user --scope` is on PATH and can start a command here.
-// The probe runs once per process.
+// The answer is the same for the whole process.
 func systemdScopeUsable() bool {
 	systemdScopeOnce.Do(func() {
 		if _, err := exec.LookPath("systemd-run"); err != nil {
@@ -284,7 +281,7 @@ func systemdScopeUsable() bool {
 	return systemdScopeResult
 }
 
-// scopeSampler polls a started child's cgroup scope until stopped, keeping the last reading.
+// scopeSampler holds the last CPU and peak memory reading of a started child's cgroup scope, taken until stop is called.
 type scopeSampler struct {
 	done chan struct{}
 	wg   sync.WaitGroup
@@ -458,7 +455,7 @@ func leftoverProcesses(marker string) []string {
 	return leftovers
 }
 
-// carriesMarker reports whether the NUL-separated environ holds an entry equal to marker, never a substring of another entry.
+// carriesMarker reports whether the NUL-separated environ holds an entry equal to marker.
 func carriesMarker(environ []byte, marker string) bool {
 	if marker == "" {
 		return false

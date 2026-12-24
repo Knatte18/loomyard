@@ -12,12 +12,12 @@ import (
 // target is an already-absolute standalone target directory.
 // stateDir is the state directory the caller derived from it.
 //
-// WorktreeRoot is target: the profile's paths resolve against it, so it must be the directory burler reviews.
-// AnchorPath is stateDir: the .lym/burler instruction directory joins onto it.
+// WorktreeRoot is target: the profile's paths resolve against it, so it must be the directory under review.
+// AnchorPath is stateDir: the .lym/burler instruction directory belongs under it.
 // Pointing AnchorPath at target would push a hidden .lym tree into the reviewed folder.
 //
 // Shortname is derived from the session's hash8 and Slug stays empty:
-// the agent names burler forms match the names reed gives the strands.
+// the agent names formed from them match the session's strand names.
 func BurlerGeometry(target, stateDir, hash8 string) burlerengine.Geometry {
 	return burlerengine.Geometry{
 		WorktreeRoot: target,

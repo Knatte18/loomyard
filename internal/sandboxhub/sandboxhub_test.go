@@ -19,7 +19,6 @@ import (
 	"github.com/Knatte18/loomyard/internal/testkit/tiergate"
 )
 
-// TestPermits pins which sessions may write which hub, given the sandbox list of each owning hub.
 func TestPermits(t *testing.T) {
 	tiergate.Require(t, 0)
 	t.Parallel()
@@ -70,7 +69,6 @@ func TestPermits(t *testing.T) {
 	}
 }
 
-// TestChildStatus pins what a run answers when its context ended, before or after the child started.
 func TestChildStatus(t *testing.T) {
 	tiergate.Require(t, 0)
 	t.Parallel()
@@ -112,10 +110,8 @@ func TestChildStatus(t *testing.T) {
 	}
 }
 
-// TestRunMayWrite drives the write and deferral decisions over hubs on disk.
-// It reads a machine record of hubs, Bolt shortname records and a creel.yaml.
-// It is not parallel: it sets the per-user state directory through the environment.
 func TestRunMayWrite(t *testing.T) {
+	// Not parallel: it sets the per-user state directory through the environment.
 	tiergate.Require(t, 0)
 
 	stateDir := t.TempDir()

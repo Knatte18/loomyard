@@ -21,9 +21,6 @@ const (
 // runRAMRoot shows the size of this machine's farm RAM root with what it follows, and returns the exit code.
 // A size, a whole number of MB, is first recorded as the RAM root's size, and the word auto drops a recorded one.
 // A changed size adds a note naming the root steps the machine then lacks.
-// It refuses a size under the least RAM root size and one that is no whole number.
-// It also refuses one above the memory the run slots and the machine's own processes leave, though never the least size.
-// That upper bound does not hold on a WSL machine outside own-user mode, whose Windows script may raise WSL's memory.
 func runRAMRoot(out io.Writer, d deps, size string) int {
 	dirs, err := d.dirs()
 	if err != nil {

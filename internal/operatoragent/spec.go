@@ -1,12 +1,10 @@
 // Package operatoragent builds the session the operator starts from a status-bar agent button:
 // an interactive, unawaited agent in the worktree the button belongs to.
-// The session opens on the `operatoragent-template-start` stencil.
-// That stencil tells the agent what it is and which hub and worktree it sits in.
+// The session's opening prompt tells the agent what it is and which hub and worktree it sits in.
 // It also names the board entry the worktree serves, or says that the worktree is the prime.
-// The session starts as a run session does.
-// It gets the settings, shell guards, standing passages and skills every lym session of its engine gets.
+// The session gets the settings, shell guards, standing passages and skills every lym session of its engine gets.
 // Its skills are the agents.yaml list of the agent role, followed by the hub's language skills the caller passes.
-// Unlike a run session, it takes no earlier session's operator instructions over, and its window closes when it exits.
+// It takes no earlier session's operator instructions over, and its window closes when it exits.
 //
 // The package is told every path and name it renders and imports no resolver.
 package operatoragent
@@ -65,7 +63,6 @@ type Inputs struct {
 // SessionSpec builds the spec the agent's interactive session starts under on choice, its prompt rendered for engine.
 // The session is unawaited, opens focused in a window of its own, and carries the agent role's skills.
 // It ends with its provider, and it neither takes over nor leaves behind operator instructions.
-// It refuses an empty StencilsDir, Name, HubShortname, HubPath or WorktreeRoot by name.
 func SessionSpec(in Inputs, choice shuttleengine.ModelChoice, engine string) (shuttleengine.Spec, error) {
 	prompt, err := RenderPrompt(in, engine)
 	if err != nil {
@@ -89,7 +86,6 @@ func SessionSpec(in Inputs, choice shuttleengine.ModelChoice, engine string) (sh
 // RenderPrompt renders the agent's opening prompt for engine.
 // The implementer PATTERN directive is rendered since the agent may change and commit code.
 // Its overview is read at AnchorPath, and at WorktreeRoot when the anchor holds none.
-// It refuses an empty required input by name, and returns an error when a stencil or directive cannot be rendered.
 func RenderPrompt(in Inputs, engine string) (string, error) {
 	required := []struct{ field, value string }{
 		{"StencilsDir", in.StencilsDir},

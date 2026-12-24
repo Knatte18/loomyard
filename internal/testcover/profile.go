@@ -33,7 +33,6 @@ type Coverage struct {
 
 // ReadCoverage reads a coverage profile and keeps only its covered blocks.
 // importPath names the measured package, whose own covered blocks Coverage.Package holds.
-// A line that is not a mode line and does not parse as a block is an error naming the line.
 func ReadCoverage(r io.Reader, importPath string) (Coverage, error) {
 	var coverage Coverage
 	var index int32

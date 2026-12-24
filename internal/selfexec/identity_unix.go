@@ -1,6 +1,6 @@
 //go:build !windows
 
-// identity_unix.go stats a file's identity and execs the process through the Unix exec call.
+// identity_unix.go stats a file's identity and execs the process on Unix.
 
 package selfexec
 
@@ -29,7 +29,7 @@ func statIdentity(path string) (identity, error) {
 }
 
 // execSelf replaces the process with path under argv and env.
-// It returns errUnderTest without exec'ing inside a test binary.
+// Inside a test binary it execs nothing.
 func execSelf(path string, argv, env []string) error {
 	if testing.Testing() {
 		return errUnderTest

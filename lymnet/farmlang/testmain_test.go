@@ -9,7 +9,7 @@ import (
 	"github.com/Knatte18/lymnet/testkit/testmain"
 )
 
-// TestMain runs the tests under testmain.Main.
+// TestMain runs the package's tests through the module's test entry point.
 func TestMain(m *testing.M) {
 	os.Exit(testmain.Main(m))
 }

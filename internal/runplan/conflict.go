@@ -21,7 +21,6 @@ import (
 // ErrPlanConflict is the sentinel a *PlanConflictError unwraps to.
 // It marks a dispatch refused because the plan re-resolution reported a blocking finding.
 // Callers match it with errors.Is.
-// Dispatching a batch on a re-resolve that failed is worse than not dispatching.
 var ErrPlanConflict = errors.New("runplan: plan re-resolution at dispatch reported a blocking finding")
 
 // The three causes a PlanConflictError carries, and the only values its Cause takes.
@@ -54,7 +53,7 @@ func (e *PlanConflictError) Error() string {
 // Unwrap returns ErrPlanConflict, so errors.Is identifies the refusal.
 func (e *PlanConflictError) Unwrap() error { return ErrPlanConflict }
 
-// ResolveAtDispatch re-resolves plan against the current tree, never from a cache, before batch number is dispatched.
+// ResolveAtDispatch re-resolves plan against the current tree before batch number is dispatched.
 // It returns the informational findings as advisories; the run continues past them.
 // Blocking findings refuse with a *PlanConflictError whose way forward is wayForward(cause).
 // An infrastructure error (errors.Is(err, planindex.ErrQuarryUnavailable)) blocks exactly like a blocking finding:
@@ -63,16 +62,15 @@ func (e *PlanConflictError) Unwrap() error { return ErrPlanConflict }
 // The scope is the cards still to be built:
 // a card already built contradicts the tree by design;
 // re-resolving it would report a working plan as a blocking defect.
-// The caller records the batch after this call, so on a first dispatch this batch is still validated;
+// Call it before the batch is recorded, so on a first dispatch this batch is still validated;
 // a re-dispatch of a batch whose earlier attempt already landed its work is not refused for it.
-// The forthcoming half keeps the Create targets of begun, unrecorded batches out of the status check,
+// The Create targets of a begun batch whose record is not terminal stay out of the status check,
 // so a re-dispatched batch whose attempt landed nothing does not refuse the later cards that Use them.
 // Once any batch is begun, a pending card's Delete target that is already gone is no blocking finding.
 // It arrives in the advisories as delete-target-gone.
 //
-// The resolve pass canonicalizes handles, which rewrites the plan on disk,
-// so the call re-baselines st's plan fingerprint under runDir before every refusal.
-// A restamp failure never masks a resolve error: the caller is already returning for that reason.
+// The call can rewrite the plan on disk, canonicalizing its handles,
+// so it re-baselines st's plan fingerprint under runDir before every refusal.
 func ResolveAtDispatch(geom Geometry, plan *planparser.Plan, batches []batcher.Batch, st *State, number int, wayForward func(cause string) string) (advisories []string, err error) {
 	begun, forthcoming := DispatchScope(batches, st)
 	index, err := geom.index()
@@ -80,9 +78,8 @@ func ResolveAtDispatch(geom Geometry, plan *planparser.Plan, batches []batcher.B
 		return nil, err
 	}
 	resolveFindings, resolveErr := index.ValidateDispatch(plan, geom.WorktreeRoot, begun, forthcoming)
-	// The status and Create-inversion passes run after the resolve pass's rewrite,
-	// so a rewritten plan routinely also reports a blocking finding,
-	// and the rewrite also survives the pass's own hard-error paths.
+	// Restamp even when this call goes on to refuse or fail:
+	// a rewritten plan routinely also reports a blocking finding, and a hard error can follow the rewrite too.
 	// Otherwise the state keeps the pre-rewrite fingerprint while the plan on disk carries this run's own sanctioned edit,
 	// and every later dispatch refuses it as a foreign one.
 	if err := RestampFingerprint(st, plan.Dir, geom.RunDir); err != nil && resolveErr == nil {
@@ -104,7 +101,7 @@ func ResolveAtDispatch(geom Geometry, plan *planparser.Plan, batches []batcher.B
 	if len(blocking) == 0 {
 		return advisories, nil
 	}
-	// begun is computed before the caller records its batch.
+	// begun is computed before this batch is recorded.
 	// A first dispatch of batch 1 has none begun (plan_defect).
 	// A re-dispatch of a recorded batch has it begun (tree_moved).
 	// A set holding any other finding keeps those two causes, since moving a delete would not settle it.
@@ -143,7 +140,7 @@ func RoutedConflictPath(dir string) string {
 }
 
 // WriteConflictRecord writes the conflict record naming conflict's batch, cause and blocking findings.
-// It creates dir first, since no lock file sits in it.
+// It creates dir when it is absent.
 func WriteConflictRecord(dir string, conflict *PlanConflictError) error {
 	if err := os.MkdirAll(dir, 0o755); err != nil {
 		return fmt.Errorf("runplan: create plan-conflict directory: %w", err)
@@ -188,7 +185,6 @@ type ConflictRoute struct {
 // A record whose findings, compared as a set, differ from the routed file's is new:
 // its findings replace the routed file's before the claim returns.
 // A record whose findings equal the routed ones is a recurrence and writes nothing.
-// A read or write error is returned.
 func ClaimConflictRoute(scratchDir string) (ConflictRoute, error) {
 	recordFindings, err := readFindingLines(ConflictRecordPath(scratchDir))
 	if err != nil {

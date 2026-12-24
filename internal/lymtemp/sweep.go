@@ -102,24 +102,19 @@ func (r *Root) Sweep(apply bool) SweepReport {
 
 // SweepRemovingDenied sweeps the root, finding and removing the same candidates as a plain sweep.
 // A dead directory whose removal is denied permission goes to removeDenied, which removes its tree some other way.
-// A process run in a user namespace can leave a tree owned by a subordinate id.
-// The user may neither list nor empty such a tree.
-// The directory counts as removed when removeDenied succeeds;
-// when it fails, the failure joins the denial in the report.
-// A nil removeDenied leaves the denial as the failure, as a plain sweep does.
+// The directory counts as removed when removeDenied succeeds.
+// A nil removeDenied makes this a plain sweep.
 func (r *Root) SweepRemovingDenied(apply bool, removeDenied func(path string) error) SweepReport {
 	denying := *r
 	denying.removeDenied = removeDenied
 	return denying.Sweep(apply)
 }
 
-// removeRunDirectory removes path through r.remove.
-// It retries while a concurrent sweeper's lock probe keeps recreating the lock file mid-removal.
-// deadline is the sweep's shared retry deadline.
-// It stays zero until the first symptom sets it to r.retryNow() plus removeRetryBudget.
+// removeRunDirectory removes the run directory at path,
+// waiting out a concurrent sweeper's lock probe that keeps recreating the lock file mid-removal.
+// deadline bounds that wait for all the removals of one sweep: pass each the same value, zero before the first.
 // A path that no longer exists counts as removed.
-// A denied removal goes to r.removeDenied when the root has one.
-// Any other failure that is not the symptom is returned after its one attempt.
+// A removal denied permission goes to the root's remover for denied paths, when it has one.
 func removeRunDirectory(r *Root, path string, deadline *time.Time) error {
 	for {
 		err := r.remove(path)
@@ -148,11 +143,9 @@ func removeRunDirectory(r *Root, path string, deadline *time.Time) error {
 	}
 }
 
-// removeTreeMakingWritable removes the tree at path.
-// It first gives every directory in the tree owner read, write and search permission.
-// A test binary killed before its cleanups ran can leave a directory it made read-only or unreadable.
-// Such a directory bars the removal of its entries.
-// The permission pass is best-effort: its failures are ignored, so the result is the one the removal itself gives.
+// removeTreeMakingWritable removes the tree at path,
+// giving every directory in it owner read, write and search permission,
+// so that a read-only or unreadable directory does not bar the removal of its entries.
 // A path already gone counts as removed.
 func removeTreeMakingWritable(path string) error {
 	makeTreeOwnerWritable(path)
@@ -160,10 +153,10 @@ func removeTreeMakingWritable(path string) error {
 }
 
 // makeTreeOwnerWritable adds owner read, write and search permission to path and to every directory below it.
-// It sets a directory's bits before it lists the directory, so an unreadable directory is opened too.
+// An unreadable directory is opened too.
 // Files and links keep their bits, since removing one needs only its parent's write permission;
 // a link is never followed.
-// The pass is best-effort: a directory it cannot change or list is skipped, and the walk goes on with the rest.
+// It is best-effort: a directory it cannot change or list is skipped, and the rest are still done.
 func makeTreeOwnerWritable(path string) {
 	info, err := os.Lstat(path)
 	if err != nil || !info.IsDir() {
@@ -183,10 +176,10 @@ func makeTreeOwnerWritable(path string) {
 
 // isRemovalSymptom reports whether err is the directory-not-empty failure of removing path itself.
 // A peer's lock probe recreating the lock file is what causes this failure.
-// The POSIX rmdir errors for a non-empty directory, and Windows' directory-not-empty error, satisfy fs.ErrExist.
 // A not-empty error on a path inside path is no symptom.
 func isRemovalSymptom(err error, path string) bool {
 	var pathErr *fs.PathError
+	// The POSIX rmdir errors for a non-empty directory, and Windows' directory-not-empty error, satisfy fs.ErrExist.
 	return errors.As(err, &pathErr) &&
 		filepath.Clean(pathErr.Path) == filepath.Clean(path) &&
 		errors.Is(pathErr.Err, fs.ErrExist)

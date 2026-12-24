@@ -232,8 +232,6 @@ func TestCheck(t *testing.T) {
 	}
 }
 
-// TestCheck_DetailNamesTheWayForward pins the text that tells the author how to proceed past a refusal.
-//
 //testtiming:keep pins each refusal's detail text, its reason and way forward, which TestCheck never asserts
 func TestCheck_DetailNamesTheWayForward(t *testing.T) {
 	tiergate.Require(t, 0)

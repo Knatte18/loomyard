@@ -136,7 +136,6 @@ func mapOwnUserIDs(pid int, ids SubordinateIDs) error {
 // AwaitOwnUserIDs returns once the ids of this process, which EnterOwnUser started, are mapped.
 // The returned channel is closed once the process that started this one is gone or asks it to end.
 // It must run before anything reads this process's ids.
-// It returns an error when the ids are never mapped.
 func AwaitOwnUserIDs() (<-chan struct{}, error) {
 	syscall.CloseOnExec(ownUserDescriptor)
 	starter := os.NewFile(ownUserDescriptor, "own-user starter")

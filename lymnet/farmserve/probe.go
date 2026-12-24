@@ -124,11 +124,10 @@ func DefaultProbes() Probes {
 // The swap table must list no swap, unless the cgroup of the process or one above it holds a swap limit of 0.
 // With opts.AheadOfUnit a listed swap takes a user's systemd manager that holds the memory controller instead.
 // In a WSL distribution, which the kernel's release or the WSLInterop file tells, the WSL settings must turn interop off,
-// and the mount table must hold no Windows drive; another machine has neither to probe.
+// and the mount table must hold no Windows drive.
 // A process of opts.RunnerBinary, started as opts starts each runner, must make a runner's namespaces.
 // It must also take its mount steps, set its core file size and install its seccomp filter.
-// In own-user mode that process runs as a subordinate id, masks the operator's home and covers the RAM root,
-// and its failure names what that mode needs of the machine.
+// In own-user mode that process runs as a subordinate id, masks the operator's home and covers the RAM root.
 func ProbeMachine(opts Options) error {
 	probes := opts.Probes
 	runner := launch{binary: opts.RunnerBinary, standIns: opts.StandIns, steps: opts.Steps}
@@ -168,8 +167,8 @@ func probeNotRoot(euid int) error {
 		netdirs.FarmUserName)
 }
 
-// probeClosedPort connects to address, or to a loopback port it closes itself when address is empty.
-// It returns an error unless the connect is refused within within.
+// probeClosedPort returns an error unless a connect to address is refused within within.
+// An empty address stands for a closed loopback port of its own.
 func probeClosedPort(address string, within time.Duration) error {
 	if address == "" {
 		closed, err := closedLoopbackAddress()
@@ -197,7 +196,7 @@ func probeClosedPort(address string, within time.Duration) error {
 		"way forward: check that the loopback interface is up", address, err)
 }
 
-// closedLoopbackAddress returns a loopback address whose port it bound and closed, so nothing listens on it.
+// closedLoopbackAddress returns a loopback address nothing listens on.
 func closedLoopbackAddress() (string, error) {
 	listener, err := net.Listen("tcp", "127.0.0.1:0")
 	if err != nil {
@@ -342,9 +341,9 @@ func isWindowsDrive(source string) bool {
 	return 'a' <= letter && letter <= 'z'
 }
 
-// probeNamespaces starts a process of l's binary in a runner's namespaces, as l starts each runner.
-// The process takes the mount steps, sets its core file size and installs the seccomp filter, and then ends.
-// It returns an error naming what the process wrote when the process fails.
+// probeNamespaces returns an error unless a process of l's binary, started in a runner's namespaces as l starts each runner,
+// can take the mount steps, set its core file size and install the seccomp filter.
+// The error names what the process wrote.
 func probeNamespaces(l launch) error {
 	var stderr bytes.Buffer
 	const what = "namespace probe"

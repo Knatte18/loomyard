@@ -86,7 +86,6 @@ func (r *relayRecord) mailboxLists(takenOver bool) (sent, dropped *[]int64, fail
 }
 
 // holdsTakenOver reports whether a forward, an answerer or a sent message of the old module's mailbox stands.
-// While one does, the relay reads that mailbox each tick.
 func (r relayRecord) holdsTakenOver() bool {
 	if len(r.TakenOverSent) > 0 {
 		return true
@@ -192,7 +191,7 @@ func (m *Relay) forwardsOriginal(originalID int64) (bool, error) {
 	return false, nil
 }
 
-// originalStateOf reads where the original id stands from its log lines.
+// originalStateOf returns where the original id stands.
 func (m *Relay) originalStateOf(id int64) (originalState, error) {
 	entries, err := m.deps.Creel.Log(creelengine.LogFilter{ID: id})
 	if err != nil {
@@ -213,9 +212,8 @@ func (m *Relay) originalStateOf(id int64) (originalState, error) {
 }
 
 // relay answers entry's original with the orch's reply, signed as the original's holder, at now, and removes the entry.
-// It first reads the original's log: a settled, moved or removed original takes no answer, so the reply is dropped.
+// A settled, moved or removed original takes no answer, so the reply is dropped.
 // A reply creel refuses is dropped as well, since a refusal repeats on every retry and would block the mailbox.
-// Any other failure is returned and leaves the reply unread for the next tick.
 // A relayed answer starts the asker's wait.
 func (m *Relay) relay(_ context.Context, now time.Time, reply creelengine.Message, entry relayEntry) error {
 	standing, err := m.originalStateOf(entry.OriginalID)
@@ -266,7 +264,6 @@ func (m *Relay) replyInstruction(author string) (string, error) {
 // settleForwards ends the entries of the relay record whose question will take no answer.
 // An original settled, removed or moved to the orch, or whose run left this dobby, drops its entry.
 // A forward creel settled unanswered settles its original unanswered and mails the orch one information line.
-// Each entry's failure is joined into the error and leaves the entry for the next tick.
 func (m *Relay) settleForwards(ctx context.Context) error {
 	record, err := m.readRecord()
 	if err != nil {
@@ -349,7 +346,7 @@ func (m *Relay) settleOriginal(ctx context.Context, forwardID int64, entry relay
 	return m.mailInformation(ctx, entry, information)
 }
 
-// mailInformation mails the orch one information line about entry's question through dispatch.
+// mailInformation mails the orch one information line about entry's question.
 func (m *Relay) mailInformation(ctx context.Context, entry relayEntry, line string) error {
 	orch, recorded := m.deps.Orch()
 	if !recorded {

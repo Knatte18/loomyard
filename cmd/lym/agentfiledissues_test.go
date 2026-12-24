@@ -1,6 +1,5 @@
 // agentfiledissues_test.go enforces `PATTERN-github-auth`:
-// lym files a GitHub issue only through `lym selfreport create`.
-// An agent or the operator runs that verb,
+// lym files a GitHub issue only through `lym selfreport create`, run by an agent or the operator,
 // so no production package outside the selfreport module calls selfreportengine.CreateIssue.
 
 package main
@@ -14,8 +13,7 @@ import (
 	"github.com/Knatte18/loomyard/internal/testkit/tiergate"
 )
 
-// agentFiledIssuesAllowlist names the package directories permitted to reference the issue-creating call:
-// the selfreport CLI that backs `lym selfreport create`, and the engine that declares it.
+// agentFiledIssuesAllowlist names the package directories permitted to reference the issue-creating call.
 var agentFiledIssuesAllowlist = []scankit.Entry{
 	{Key: "internal/selfreportcli/", Why: "the `lym selfreport create` verb"},
 	{Key: "internal/selfreportengine/", Why: "declares CreateIssue"},
@@ -24,9 +22,6 @@ var agentFiledIssuesAllowlist = []scankit.Entry{
 // createIssueCall is the qualified call no other production package may contain.
 const createIssueCall = "selfreportengine.CreateIssue"
 
-// TestAgentFiledIssues_NoCreateIssueOutsideSelfreport walks every non-test *.go file under the module root.
-// It fails on a file outside the allowlisted selfreport directories that contains selfreportengine.CreateIssue.
-//
 //lym:guard
 //lym:only darn-guards finalize
 func TestAgentFiledIssues_NoCreateIssueOutsideSelfreport(t *testing.T) {

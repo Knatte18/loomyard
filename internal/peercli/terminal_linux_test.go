@@ -1,6 +1,6 @@
 //go:build linux
 
-// terminal_linux_test.go checks the terminal test behind a verb's refusal with no terminal.
+// terminal_linux_test.go checks that `stdioIsTerminal` tells a terminal from a pipe.
 // It uses a real pseudo-terminal.
 
 package peercli

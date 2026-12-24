@@ -23,6 +23,7 @@ func blockRowForExpand(name, recipe string, keys ...string) string {
 	return rowYAML(name, append([]string{"block: " + recipe, "block_gate: always"}, keys...))
 }
 
+// rowYAML returns a producers-list item for a row, with each of lines a "key: value" line of the row.
 func rowYAML(name string, lines []string) string {
 	row := "  - name: " + name + "\n"
 	for _, line := range lines {
@@ -36,7 +37,7 @@ func recipeYAML(entry string, rows ...string) string {
 	return "version: 1\nentry: " + entry + "\nterminals: [Post]\nproducers:\n" + strings.Join(rows, "")
 }
 
-// mapResolver resolves a recipe name against sources and refuses any other name.
+// mapResolver returns a resolver that resolves a recipe name against sources.
 func mapResolver(sources map[string]string) func(string) ([]byte, error) {
 	return func(name string) ([]byte, error) {
 		source, ok := sources[name]
@@ -47,7 +48,7 @@ func mapResolver(sources map[string]string) func(string) ([]byte, error) {
 	}
 }
 
-// parentYAML is a parent recipe with one block row, Blk, running recipe sub between Pre and Post.
+// parentYAML returns a parent recipe with one block row, Blk, running recipe sub between Pre and Post.
 func parentYAML(blockKeys ...string) string {
 	return recipeYAML("Pre",
 		stubRowYAML("Pre", "on_done: Blk"),

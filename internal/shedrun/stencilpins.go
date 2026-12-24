@@ -13,11 +13,11 @@ import (
 	"github.com/Knatte18/loomyard/internal/state"
 )
 
-// stencilPinsFileName is the filename of the run's stencil pins record, whose path StencilPinsFile returns.
+// stencilPinsFileName is the filename of the run's stencil pins record.
 const stencilPinsFileName = "stencil-pins.json"
 
 // stencilPinsLockSuffix ends the name of the lock guarding the stencil pins record.
-// lock.TrackedFileLockPath places that lock outside the tracked run directory.
+// That lock lies outside the tracked run directory.
 const stencilPinsLockSuffix = ".lock"
 
 // StencilPins records the stencils a run may render, written once when the run is first seeded.
@@ -37,7 +37,7 @@ func StencilPinsRel(l *lymcwd.Location, runID string) string {
 	return filepath.Join(lymdirs.LymDirName, shedDirName, runSegment(l, runID), stencilPinsFileName)
 }
 
-// WriteStencilPins writes pins as the run's stencil pins record through internal/state.
+// WriteStencilPins writes pins as the run's stencil pins record.
 func WriteStencilPins(l *lymcwd.Location, runID string, pins StencilPins) error {
 	path := StencilPinsFile(l, runID)
 	if err := state.WriteJSON(path, lock.TrackedFileLockPath(path, stencilPinsLockSuffix), pins); err != nil {

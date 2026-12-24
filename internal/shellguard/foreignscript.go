@@ -36,7 +36,6 @@ func foreignScriptInterpreters(languages langtable.Table, language langtable.Row
 
 // foreignScriptRows returns the row that refuses a run session of a hub of language every foreign script interpreter,
 // or no row when languages leaves none to refuse.
-// The interpreters are read from languages.
 func foreignScriptRows(languages langtable.Table, language langtable.Row) []Row {
 	interpreters := foreignScriptInterpreters(languages, language)
 	if len(interpreters) == 0 {
@@ -59,14 +58,14 @@ func foreignScriptRows(languages langtable.Table, language langtable.Row) []Row 
 	}}
 }
 
-// foreignScriptPattern returns the grep -E pattern the foreign-script row matches in the raw PreToolUse payload JSON.
-// It matches one of interpreters as a whole word in command position, optionally path-prefixed.
+// foreignScriptPattern returns a grep -E pattern matching, in the raw PreToolUse payload JSON,
+// one of interpreters as a whole word in command position, optionally path-prefixed.
 // A version suffix such as the .12 of python3.12 may follow the word.
 // It sees static text only.
 // An interpreter behind a launcher such as uv run or npx, behind eval, or behind env with an assignment passes.
 // So does one a script's shebang names.
 // A program of the same name under another directory, such as tools/node, is falsely denied.
-// So is a matching spelling after a separator inside a quote commandPositionPattern misreads.
+// So is a matching spelling after a separator inside a misread quote.
 func foreignScriptPattern(interpreters []string) string {
 	quoted := make([]string, len(interpreters))
 	for i, interpreter := range interpreters {

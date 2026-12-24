@@ -1,5 +1,4 @@
-// record.go declares the owner record: the Record type and its constructors.
-// Register and RegisterOrch write the record files; IsRegistered, List and Owners read them.
+// record.go declares the owner record of a registered process, and builds, writes, removes and reads such records.
 
 package runproc
 
@@ -21,8 +20,7 @@ import (
 )
 
 // HubOwner is the owner of the processes that belong to the hub rather than to one run.
-// It is the Bolt checkout's directory name, which the fabric slug check refuses as reserved hub geometry,
-// so no slug can take it.
+// No slug can take it: it is the Bolt checkout's directory name, which is reserved hub geometry.
 const HubOwner = lymcwd.BoltDirName
 
 // The roles a registered process plays for its owner.
@@ -55,7 +53,7 @@ const (
 	// A record of one is still spared at a subject's process end.
 	RoleAdopt = "adopt"
 	// RoleOrch is the provider process of a worktree's orch session.
-	// The orch's start registers it under the beam's slug, or HubOwner for the prime.
+	// It is registered under the beam's slug, or HubOwner for the prime.
 	RoleOrch = "orch"
 	// RoleBoardServer is the role the board server of an older lym registered under HubOwner.
 	// A record of one is still ended and pruned with the hub's other processes at a subject's process end.
@@ -75,15 +73,13 @@ const (
 
 // Record is one registered process of a run.
 type Record struct {
-	// PID is the process id.
 	PID int `json:"pid"`
 	// PGID is the pid when the process leads its own group, and zero when it does not or the platform cannot signal groups.
 	PGID int `json:"pgid"`
 	// StartTime is the process's start time in the form proc.StartTime returns, empty where none can be read.
 	StartTime string `json:"start_time"`
 	// Role is what the process does for its owner.
-	Role string `json:"role"`
-	// Argv is the process's command line.
+	Role string   `json:"role"`
 	Argv []string `json:"argv"`
 	// RegisteredAt is when the record was built.
 	RegisteredAt time.Time `json:"registered_at"`
@@ -91,7 +87,7 @@ type Record struct {
 	InProcess bool `json:"in_process,omitempty"`
 }
 
-// ChildRecord builds the record of a child a spawner has just started as a detached process.
+// ChildRecord builds the record of a child just started as a detached process.
 // The child leads its own group on every platform but Windows, where a child's group cannot be signalled.
 func ChildRecord(pid int, role string, argv []string) Record {
 	startTime, _ := proc.StartTime(pid)
@@ -139,7 +135,7 @@ func processRecord(pid int, role string) Record {
 }
 
 // RegisterOrch registers pid, the provider process of a worktree's orch session, under owner in dir as RoleOrch.
-// The process runs in its pane rather than as the caller's child, so its group is read from the process table.
+// The process runs in its pane rather than as the caller's child, so its group is recorded only when it leads it.
 // The record outlives the orch's strand and is pruned once the process is gone.
 func RegisterOrch(dir, owner string, pid int) error {
 	return Register(dir, owner, processRecord(pid, RoleOrch))
@@ -160,7 +156,7 @@ func IsRegistered(dir, owner, role string, pid int) (bool, error) {
 }
 
 // Register writes the record of one process of owner under dir, replacing the file of the same pid and start time.
-// dir is supplied by the caller; the record lands at <dir>/<owner>/<pid>-<start time>.json.
+// The record lands at <dir>/<owner>/<pid>-<start time>.json.
 func Register(dir, owner string, rec Record) error {
 	path := recordPath(dir, owner, rec)
 	if err := state.WriteJSON(path, path+".lock", rec); err != nil {
@@ -171,7 +167,7 @@ func Register(dir, owner string, rec Record) error {
 }
 
 // Remove deletes the record of one process of owner under dir, with its lock file and its end notice.
-// It is for the process that waited on a registered child and saw it end; it signals nothing.
+// It signals nothing, and is for a record whose work has ended, such as a child the caller has waited on.
 // A file already gone is no error, since a listing may have pruned it first.
 func Remove(dir, owner string, rec Record) error {
 	path := recordPath(dir, owner, rec)
@@ -188,8 +184,8 @@ func recordPath(dir, owner string, rec Record) string {
 	return filepath.Join(dir, owner, fmt.Sprintf("%d-%s.json", rec.PID, rec.StartTime))
 }
 
-// lister reads the records of an owner against the liveness seams,
-// so a test reaches the Windows branch and a zombie on any platform.
+// lister reads the records of an owner against liveness seams,
+// which can stand for the Windows case and a zombie on any platform.
 type lister struct {
 	startTime func(pid int) (string, bool)
 	// isAlive reports whether the pid answers, a zombie included.
@@ -205,7 +201,7 @@ func productionLister() lister {
 
 // List returns the live records of one owner, ordered by pid.
 // It removes every record whose process is gone or whose pid now carries another start time.
-// It removes the record's lock file and end notice with it, and skips a record file that does not decode.
+// It removes the record's lock file and end notice with it.
 // A record whose process is a zombie is left out of the result but kept on disk.
 // Members of its group may still run and an end must still reach them,
 // so the record is removed once the zombie is reaped.
@@ -214,11 +210,14 @@ func List(dir, owner string) ([]Record, error) {
 	return productionLister().list(dir, owner)
 }
 
-// Owners returns List for every owner directory under dir, leaving out an owner with no live record.
+// Owners returns the live records of each owner directory under dir, by owner name and ordered by pid.
+// It removes the stale records it meets, and leaves out an owner with no live record.
 func Owners(dir string) (map[string][]Record, error) {
 	return productionLister().owners(dir)
 }
 
+// owners returns the live records of each owner directory under dir, by owner name and ordered by pid.
+// It removes the stale records it meets, and leaves out an owner with no live record.
 func (l lister) owners(dir string) (map[string][]Record, error) {
 	entries, err := os.ReadDir(dir)
 	if err != nil {
@@ -243,6 +242,8 @@ func (l lister) owners(dir string) (map[string][]Record, error) {
 	return owners, nil
 }
 
+// list returns the live records of one owner, ordered by pid.
+// It removes the stale records it meets.
 func (l lister) list(dir, owner string) ([]Record, error) {
 	ownerDir := filepath.Join(dir, owner)
 	entries, err := os.ReadDir(ownerDir)

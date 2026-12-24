@@ -1,3 +1,5 @@
+// reflow_test.go tests the reflow of Go doc comments and the report of prose lines that reach the length limit.
+
 package main
 
 import (
@@ -31,6 +33,7 @@ func reflowSource(fset *token.FileSet, filename, src string, limit int) (string,
 	return applyEdits(src, edits), nil
 }
 
+// mustReflow returns src with its reflow edits applied at the line-length limit.
 func mustReflow(t *testing.T, src string, limit int) string {
 	t.Helper()
 	fset := token.NewFileSet()
@@ -41,8 +44,6 @@ func mustReflow(t *testing.T, src string, limit int) string {
 	return out
 }
 
-// TestReflowSource_ReflowsDocComments covers every doc-comment kind that the tool reflows,
-// and the breaks it keeps, joins and makes.
 func TestReflowSource_ReflowsDocComments(t *testing.T) {
 	tiergate.Require(t, 0)
 	t.Parallel()
@@ -232,9 +233,6 @@ func Foo() {}
 	}
 }
 
-// TestReflowSource_LeavesUntouched covers every source the tool must return byte-for-byte.
-// Those are out-of-scope declarations, generated files, and already-reflowed comments.
-// A line reaching the limit is left as written when no accepted or written break can split it.
 func TestReflowSource_LeavesUntouched(t *testing.T) {
 	tiergate.Require(t, 0)
 	t.Parallel()
@@ -392,9 +390,6 @@ func Foo() {}
 	}
 }
 
-// TestCollectEdits_ReportsLongProseLinesInReflowedNumbering covers the lines the run names for a hand rewrite.
-// It reports a prose line in a group that needs no edit, numbered after the lines an earlier edit adds.
-// It reports no list-item line.
 func TestCollectEdits_ReportsLongProseLinesInReflowedNumbering(t *testing.T) {
 	tiergate.Require(t, 0)
 	t.Parallel()

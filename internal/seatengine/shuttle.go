@@ -1,4 +1,4 @@
-// shuttle.go declares the Shuttle seam that a seat run starts and probes its shuttle runs through.
+// shuttle.go declares the Shuttle seam through which a seat's shuttle run is started and probed.
 // RunnerShuttle adapts a shuttleengine.Runner to that seam.
 
 package seatengine
@@ -6,10 +6,9 @@ package seatengine
 import "github.com/Knatte18/loomyard/internal/shuttleengine"
 
 // Handle is one started seat.
-// The engine stops it through Stop, which records the stop and waits for the seat's terminal result.
-// While it waits, Stop sends the chair a line through Send.
-// StrandName is the name reed formed for the seat's strand.
-// SessionState is the seat's own session-state reading, read from files, so it is safe to call while Wait runs.
+// Stop records the stop of the seat.
+// StrandName is the name formed for the seat's strand.
+// SessionState is the seat's own session-state reading, and it is safe to call while Wait runs.
 type Handle interface {
 	StrandGUID() string
 	StrandName() string
@@ -22,7 +21,7 @@ type Handle interface {
 
 var _ Handle = (*shuttleengine.Run)(nil)
 
-// Shuttle is the seam through which the engine starts and probes seats.
+// Shuttle is the seam through which seats are started and probed.
 // StartGated returns only once the seat's provider is past its startup gates;
 // a provider that never came up is an error wrapping shuttleengine.ErrNotStarted, with a nil Handle.
 // ProbeGated returns an unwaited Handle and true for a live run matching the spec's output files.

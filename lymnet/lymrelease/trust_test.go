@@ -84,12 +84,14 @@ func TestTrusted(t *testing.T) {
 	})
 }
 
+// tempDirs returns release directories under a new temporary directory of t.
 func tempDirs(t *testing.T) lymrelease.Dirs {
 	t.Helper()
 	state := t.TempDir()
 	return lymrelease.Dirs{State: state, Credential: filepath.Join(state, "credentials")}
 }
 
+// ensureKey returns the public release key of dirs, which it creates when there is none.
 func ensureKey(t *testing.T, dirs lymrelease.Dirs) ed25519.PublicKey {
 	t.Helper()
 	key, err := lymrelease.EnsureKey(dirs)
@@ -99,6 +101,7 @@ func ensureKey(t *testing.T, dirs lymrelease.Dirs) ed25519.PublicKey {
 	return key
 }
 
+// assertTrusted checks that dirs trusts want, and that it is linked as wantLinked says.
 func assertTrusted(t *testing.T, dirs lymrelease.Dirs, want lymrelease.Trust, wantLinked bool) {
 	t.Helper()
 	got, linked, err := lymrelease.Trusted(dirs)

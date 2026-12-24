@@ -1,9 +1,6 @@
-// tmuxisolation_test.go enforces the Tmux Test Isolation Invariant (`PATTERN-test-isolation`).
-// Every test package runs its tests through its test main kit's `testmain.Main`:
-// `internal/testkit/testmain`, or the network module's own kit in that module.
-// The rule holds under every tag set and platform that builds the package's test files.
-// "Starts tmux" has no static shape, and a package's `t.TempDir` trees belong in the process run directory.
-// So the rule covers every test package, at the cost of one run directory per test binary.
+// tmuxisolation_test.go enforces the Tmux Test Isolation Invariant (`PATTERN-test-isolation`):
+// every test package runs its tests through the `Main` of `internal/testkit/testmain`,
+// or of the network module's own kit in that module, under every tag set and platform that builds its test files.
 
 package main
 
@@ -28,7 +25,9 @@ import (
 // An exempt TestMain removes the process run directory after m.Run through `lymtemp.Remove`.
 // What the entry lets through is the package's tmux isolation and its `t.TempDir` trees;
 // after a kill, those trees stay in the bare system temp directory.
-// "Does not start tmux" is not a reason.
+// "Does not start tmux" is not a reason: that has no static shape,
+// and a package's `t.TempDir` trees belong in the process run directory,
+// so the rule covers every test package, at the cost of one run directory per test binary.
 var allowedNoTmuxMain = []scankit.Entry{}
 
 // isolationTags are the build tags that make a test file tagged.

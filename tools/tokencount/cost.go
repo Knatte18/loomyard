@@ -35,6 +35,7 @@ func messageCost(pricer shuttleengine.MessagePricer, model string, u shuttleengi
 	return Cost{USD: usd}
 }
 
+// add adds o's USD and unpriced counts to c.
 func (c *Cost) add(o Cost) {
 	c.USD += o.USD
 	for model, n := range o.Unpriced {
@@ -51,7 +52,7 @@ func (c Cost) share(f float64) Cost {
 	return Cost{USD: c.USD * f, Unpriced: c.Unpriced}
 }
 
-// String renders the cost for a table cell as "$1.23".
+// String renders the cost as "$1.23".
 // When only unpriced messages hold tokens it reads "unpriced".
 // When both priced and unpriced messages hold tokens it reads "$1.23 + unpriced".
 func (c Cost) String() string {

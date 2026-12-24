@@ -16,10 +16,11 @@ const (
 	ReasonFailed       = "failed"
 )
 
-// Run is one top-level test as Judge sees it.
+// Run is one top-level test as it is judged.
 type Run struct {
 	Name string
-	// Elapsed is the test's standalone seconds; the greedy pass removes slower tests first.
+	// Elapsed is the test's standalone seconds;
+	// slower tests are chosen for removal first.
 	Elapsed float64
 	// Action is ActionPass, ActionFail or ActionSkip.
 	Action string
@@ -36,19 +37,18 @@ type Verdict struct {
 	Reason string
 	// Contained is set when other judged tests cover every block the test covers.
 	Contained bool
-	// Removable is set when the greedy pass drops the test, so it may be deleted together with every other removable test.
+	// Removable is set when the test may be deleted together with every other removable test.
 	Removable bool
 	// Covering names, for a contained test, the tests that together cover its blocks, largest overlap first.
-	// For a removable test they come from the tests the pass keeps.
+	// For a removable test they come from the tests that are not removable.
 	Covering []string
 }
 
 // Judge returns the verdict of every run, in the order given.
-// A test is judged when it passed and covered a block.
-// It must also be one the spawn scan neither saw run module code in another process nor failed to resolve a call.
+// A test is judged when it passed and covered a block, and its Spawn verdict is neither out of process nor unresolved.
 // Only a judged test's blocks count as covered.
-// The removable set is a greedy pass over the contained tests, slowest first, then by name.
-// It re-checks each contained test against the tests still kept.
+// Judge takes the contained tests slowest first, then by name,
+// and marks each removable when the judged tests not yet marked removable still cover its blocks without it.
 func Judge(runs []Run) []Verdict {
 	counts := map[int32]int{}
 	for _, r := range runs {
@@ -123,7 +123,7 @@ func notJudgedReason(r Run) string {
 }
 
 // coveringTests names the tests of the pool that together cover runs[self]'s blocks.
-// It takes the largest overlap first and skips a test that adds no block still uncovered.
+// The names come largest overlap first, and each test adds a block that those before it do not cover.
 func coveringTests(self int, runs []Run, inPool func(int) bool) []string {
 	type overlap struct {
 		idx int

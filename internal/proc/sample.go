@@ -1,4 +1,4 @@
-// sample.go declares the process-tree sample type every platform shares; TreeSample itself is per-platform.
+// sample.go declares the process-tree sample type every platform shares.
 
 package proc
 
@@ -6,7 +6,6 @@ import "time"
 
 // ProcessSample is one process of a sampled tree.
 type ProcessSample struct {
-	// PID is the process id.
 	PID int
 	// Parent is the process id of the process's parent.
 	Parent int

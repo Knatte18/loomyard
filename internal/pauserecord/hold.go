@@ -31,24 +31,27 @@ const (
 	// RunProcessEnv is the environment variable that marks a process, and every process it starts, as a run's own.
 	// A pause holds the network calls of such a process.
 	RunProcessEnv = "LYM_RUN_PROCESS"
-	// RunProcessMarked is the value a run command sets RunProcessEnv to; any non-empty value marks the process.
+	// RunProcessMarked is the value to set RunProcessEnv to;
+	// any non-empty value marks the process.
 	RunProcessMarked = "1"
 )
 
-// Waiter holds the seams of a wait; its zero value waits on real timers and writes to stderr.
+// Waiter holds the seams of a wait;
+// its zero value waits on real timers and writes to stderr.
 type Waiter struct {
 	// Notify receives each line a wait writes; nil writes the line to stderr.
 	Notify func(line string)
 	// NotifyChanges makes the wait write a new line each time the line for the covering entry changes.
 	NotifyChanges bool
-	// Sleep waits d or until ctx ends; nil waits on a timer.
+	// Sleep waits d or until ctx ends;
+	// nil waits on a timer.
 	Sleep func(ctx context.Context, d time.Duration) error
 	// SlugEntryExempt, while it reports true, lets a slug entry pass so that only a hub entry holds the wait.
-	// It serves a caller whose run holds a parent lock.
+	// Use it for a run that holds a parent lock.
 	SlugEntryExempt func() bool
 	// ExemptEntry, when it accepts a live entry, lets that entry pass whatever it covers;
 	// any entry it rejects holds the wait as usual.
-	// It serves a caller that owns one pause entry and must still reach origin while it stands.
+	// Use it when you own one pause entry and must still reach origin while it stands.
 	ExemptEntry func(Entry) bool
 }
 
@@ -72,8 +75,8 @@ func (w Waiter) covering(record Record, slug string) (Entry, bool) {
 
 // WaitUncovered returns once no live entry in the record at path covers slug, and at once when none does.
 // It writes one line through the waiter when it starts waiting, and later ones only under w.NotifyChanges.
-// It polls with a delay doubling from one second to five while the covering entry is unchanged.
-// It has no deadline of its own; it returns the context's error when ctx ends.
+// It has no deadline of its own;
+// it returns the context's error when ctx ends.
 // An unreadable record holds nothing: the wait writes one line naming the path and the error, then returns nil.
 func WaitUncovered(ctx context.Context, path, slug string, w Waiter) error {
 	notify := w.Notify
@@ -118,7 +121,7 @@ func WaitUncovered(ctx context.Context, path, slug string, w Waiter) error {
 	}
 }
 
-// heldLine renders the line a wait writes for its covering entry, naming the pause and the resume that lifts it.
+// heldLine renders the waiting line for a covering entry, naming the pause and the resume that lifts it.
 // An entry carrying BoltHoldCaller names the adopt and its machine instead, even when it carries a hold reason.
 // With no hold reason it names no resume;
 // with one, it names the reason and the resume of its slug that is still owed once the adopt's hold clears.
@@ -164,7 +167,7 @@ func sleepOnTimer(ctx context.Context, d time.Duration) error {
 
 // NetOp is the marker of one network operation in flight.
 // An operation named remote-refs marks a lock hold:
-// it lasts from before the lock is taken until its release, and covers the git calls and retries made under it.
+// it lasts from before the lock is taken until its release, and covers the calls and retries made under it.
 type NetOp struct {
 	PID       int    `json:"pid"`
 	StartTime string `json:"start_time"`
@@ -261,19 +264,22 @@ type Gate struct {
 	// PID and StartTime identify the process, so a marker of a dead process is told from a live one.
 	PID       int
 	StartTime string
-	// HoldsParentLock reports whether the process holds slug's parent lock; nil means it never does.
+	// HoldsParentLock reports whether the process holds slug's parent lock;
+	// nil means it never does.
 	HoldsParentLock func(slug string) bool
 	// Notify and Sleep are the Waiter seams of the waits the gate makes.
 	Notify func(line string)
 	Sleep  func(ctx context.Context, d time.Duration) error
-	// Now is the clock NetworkContext measures the time it held a call on; nil means time.Now.
+	// Now is the clock that measures the time a call was held;
+	// nil means time.Now.
 	Now func() time.Time
 	// ExemptScope and ExemptPausedAt name the one live entry the gate lets pass; both zero means no entry passes.
 	ExemptScope    string
 	ExemptPausedAt time.Time
 	// ExemptAll lets every live entry pass, for a process that runs an operator's verb rather than a run's own work.
 	ExemptAll bool
-	// Defer makes a call that finds a live entry covering the process hand off to the deferral SetGateDeferral stored, before any wait.
+	// Defer makes a call that finds a live entry covering the process hand off to the deferral SetGateDeferral stored,
+	// before any wait.
 	Defer bool
 }
 
@@ -285,7 +291,8 @@ var (
 	admissions     atomic.Int64
 )
 
-// SetGateDeferral stores the function a deferring gate calls when a live entry covers its process, and returns the function that restores the previous one.
+// SetGateDeferral stores the function a deferring gate calls when a live entry covers its process,
+// and returns the function that restores the previous one.
 // The function is a process's exit and does not return;
 // when none is stored, or it returns, the gate waits as it does without Defer.
 func SetGateDeferral(onCovered func()) (restore func()) {
@@ -326,7 +333,8 @@ func (g *Gate) covered() bool {
 // carriedGate is a gate a context carries, with the admissions that stand on it.
 type carriedGate struct {
 	gate Gate
-	// wait is the context the gate was carried on; a wait at the gate ends when it ends.
+	// wait is the context the gate was carried on;
+	// a wait at the gate ends when it ends.
 	wait       context.Context
 	admissions atomic.Int64
 }
@@ -336,7 +344,6 @@ type carriedGateKey struct{}
 
 // WithGate returns a copy of ctx that carries g as the network gate of every call made under it.
 // It serves work that shares a process whose installed gate is not its own, if it has one at all.
-// A pass a long-lived host runs on a goroutine of its own is such work.
 // A call under the returned context waits at g and is marked in flight under g's slug, whatever gate is installed.
 // Its wait ends when ctx ends, and the call then fails with ctx's error.
 // An admission taken under the returned context passes only the calls made under it, never the rest of the process,
@@ -409,7 +416,7 @@ func SetGateSlug(slug string) {
 }
 
 // SetGateExempt replaces the installed gate's exempt entry with the one of scope paused at pausedAt.
-// It serves a process that owns that entry and must still reach origin while it stands.
+// Use it when the process owns that entry and must still reach origin while it stands.
 // It does nothing when no gate is installed, and returns the function that restores the previous exempt entry.
 func SetGateExempt(scope string, pausedAt time.Time) (restore func()) {
 	previous := replaceGateExempt(scope, pausedAt)
@@ -417,7 +424,8 @@ func SetGateExempt(scope string, pausedAt time.Time) (restore func()) {
 }
 
 // SetGateExemptAll makes the installed gate let every live entry pass.
-// It serves an explicit operator verb that runs in a process a pause would otherwise hold, such as one an agent starts.
+// Use it for an explicit operator verb that runs in a process a pause would otherwise hold,
+// such as one an agent starts.
 // It returns the function that restores the previous setting.
 // It does nothing when no gate is installed.
 // The exemption stays in this process: a child installs its own gate.
@@ -427,7 +435,7 @@ func SetGateExemptAll() (restore func()) {
 }
 
 // GateExemptsAll reports whether the installed gate lets every live entry pass; it is false with no gate installed.
-// A parent reads it to hand its exemption to a child, which installs its own gate.
+// Use it to hand the exemption to a child, which installs its own gate.
 func GateExemptsAll() bool {
 	current := installedGate.Load()
 	return current != nil && current.ExemptAll
@@ -474,9 +482,8 @@ func replaceGateExempt(scope string, pausedAt time.Time) gateExempt {
 
 // NetworkContext waits while a pause covers the call, at the gate ctx carries or else at the installed gate.
 // It then marks an operation op in flight under that gate's slug and returns the function that clears the mark.
-// While it waits it keeps a waiting marker under WaitingDir.
-// The marker is removed as soon as the wait returns, before the in-flight marker is written.
-// It returns held, the time from entry until the wait returned, which is zero unless the wait slept at least once.
+// While it waits it keeps a waiting marker under WaitingDir, gone before the operation is marked in flight.
+// It returns held, the time from entry until the wait returned, which is zero when the call never had to wait.
 // With no gate carried or installed it returns zero and a no-op at once.
 // While an admission stands on the call's gate, it marks the operation without waiting.
 // A wait at a carried gate ends when the context the gate was carried on ends:
@@ -523,8 +530,7 @@ func NetworkContext(ctx context.Context, op string) (held time.Duration, done fu
 }
 
 // Admit waits at the installed gate and marks op in flight, then admits the process until the returned release runs.
-// While an admission stands, every network call of the process passes the gate at once, still marked in flight;
-// the pass-through is process-wide for the length of the admission,
+// While an admission stands, every network call of the process passes the gate at once, still marked in flight,
 // so a call on another goroutine or in another repository passes too.
 // A call under a context that carries a gate of its own is not passed by it.
 // It serves a caller that takes a lock other processes wait on and makes network calls under it:
@@ -532,7 +538,8 @@ func NetworkContext(ctx context.Context, op string) (held time.Duration, done fu
 // and a pause that starts meanwhile reads its calls in flight.
 // With no gate installed it waits for nothing and marks nothing.
 func Admit(op string) (release func()) {
-	// The background context carries no gate, and the installed gate's wait never ends, so no error comes back.
+	// The background context carries no gate,
+	// and the installed gate's wait never ends, so no error comes back.
 	release, _ = AdmitContext(context.Background(), op)
 	return release
 }
@@ -592,7 +599,7 @@ func writeMarker(path string, marker any) error {
 	return writeAtomically(path, data)
 }
 
-// writeAtomically writes data to a temp file beside path and renames it over path.
+// writeAtomically writes data to path, so that a reader sees the old content or the new, never part of it.
 func writeAtomically(path string, data []byte) error {
 	temp, err := os.CreateTemp(filepath.Dir(path), filepath.Base(path)+".*.tmp")
 	if err != nil {

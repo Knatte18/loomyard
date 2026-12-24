@@ -1,9 +1,8 @@
 //go:build !windows
 
-// start_integration_test.go covers how `lym machine start` hands the windows it places to the real placement child.
-// The hub is real, the windows open through kwinplace's opener over a recorded KDE session, and lym is built.
-// The child's PATH holds no program reaching a desktop, so its placement fails and settles each window's entry.
-// The fixture links POSIX tools into that PATH, so Windows is left out.
+// start_integration_test.go covers how `lym machine start` hands placed windows to a built lym's placement child.
+// With a real hub and a recorded KDE session, the child's PATH reaches no desktop, so placement fails and settles entries.
+// That PATH links POSIX tools, so Windows is left out.
 
 package machinecli
 
@@ -39,7 +38,7 @@ type handOff struct {
 	prime    bool
 }
 
-// awaitSettledEntry polls the hub's places file until the entry of worktree is settled, failing the test after a minute.
+// awaitSettledEntry returns the places entry of worktree in the hub once it is settled, failing the test after a minute.
 func awaitSettledEntry(t *testing.T, hubPath, worktree string) kwinplace.Entry {
 	t.Helper()
 	path := kwinplace.PlacesPath(fabriclayout.BoltDir(hubPath))
@@ -54,7 +53,7 @@ func awaitSettledEntry(t *testing.T, hubPath, worktree string) kwinplace.Entry {
 	return entry
 }
 
-// awaitNoProcessIn polls until no process works in dir or under it, failing the test after a minute.
+// awaitNoProcessIn returns once no process works in dir or under it, failing the test after a minute.
 // A placement child goes on logging into its hub after it settles its entry, so the hub is removable only once it exits.
 func awaitNoProcessIn(t *testing.T, dir string) {
 	t.Helper()
@@ -78,8 +77,8 @@ func awaitNoProcessIn(t *testing.T, dir string) {
 	}
 }
 
-// recordedSessionOpener returns an opener of terminal windows from the recorded Plasma Wayland session.
-// It opens each window through kwinplace's opener with the Konsole launcher, whose program is konsole.
+// recordedSessionOpener returns an opener of Konsole terminal windows from the recorded Plasma Wayland session.
+// konsole is the Konsole launcher's program.
 func recordedSessionOpener(t *testing.T, konsole string) func(dir, title, lymPath string, arm func() string) (kwinplace.OpenedWindow, error) {
 	t.Helper()
 	session := kdekit.Session(t, kdekit.PlasmaWayland)
@@ -89,9 +88,7 @@ func recordedSessionOpener(t *testing.T, konsole string) func(dir, title, lymPat
 	}
 }
 
-// TestStart_HandsEachPlacedWindowToThePlacementChild checks that each placed window reaches the placement child.
-// The hand-off runs through a wrapper that records the call and passes it to kwinplace.Spawn.
-// Its rows run in order over one hub, and a failed row ends the run.
+// The rows run in order over one hub, and a failed row ends the run.
 // The failed hand-off goes first: it places nothing, so the hub's places file is empty for the row after it.
 // It is not parallel: PATH and the run mark of the environment are process-global.
 func TestStart_HandsEachPlacedWindowToThePlacementChild(t *testing.T) {

@@ -76,7 +76,8 @@ func removeOrphanOwnerFile(_ *Root, path string, _ *time.Time) error {
 	return ignoreNotExist(os.Remove(path))
 }
 
-// removeSessionDirectory removes the session directory at path through removeRunDirectory's retries, then its owner file.
+// removeSessionDirectory removes the session directory at path, with the retries a run directory gets,
+// and its owner file.
 // The owner file goes last, so a directory a failed removal leaves is still judged by the next sweep.
 func removeSessionDirectory(r *Root, path string, deadline *time.Time) error {
 	if err := removeRunDirectory(r, path, deadline); err != nil {

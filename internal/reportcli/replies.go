@@ -1,6 +1,5 @@
 // replies.go implements the `report replies` verb.
-// It resolves the prime and reads the creel journal as the REPORT program.
-// It hands the entries to the report engine, which counts them per receiver role.
+// It reads the creel journal as the REPORT program and counts its entries per receiver role.
 
 package reportcli
 
@@ -17,7 +16,7 @@ import (
 // reportProgram is the program name the verb signs its creel log call with.
 const reportProgram = "REPORT"
 
-// creelLog reads the creel journal for the replies verb; a test replaces it with a fake.
+// creelLog reads the creel journal; a test replaces it with a fake.
 var creelLog = readCreelLog
 
 // readCreelLog reads every entry of the hub's creel journal as the REPORT program, which claims no strand.

@@ -50,7 +50,7 @@ func WayForward(base string) string {
 // LintCommitRange returns a finding for each notebook that the commits from base to HEAD add or change in worktree.
 // A notebook is a finding when it holds outputs at HEAD, is no notebook's JSON there, or is older than nbformat 4.
 // It reads HEAD with the repository's filters applied, never the working tree,
-// so it checks the committed tree a gate verifies.
+// so it checks the committed tree.
 // Findings are ordered by path.
 func LintCommitRange(worktree, base string) ([]Finding, error) {
 	repo := gitrepo.New(worktree)
@@ -83,7 +83,6 @@ func LintCommitRange(worktree, base string) ([]Finding, error) {
 // It covers committed and uncommitted changes and untracked files.
 // An empty base is HEAD, so only the uncommitted notebooks are cleared.
 // It rewrites only a notebook that held outputs, and returns the slash-separated paths it rewrote, sorted.
-// A notebook that is no notebook's JSON, or is older than nbformat 4, fails the call before any notebook is rewritten.
 func StripChanged(worktree, base string) ([]string, error) {
 	if base == "" {
 		base = "HEAD"

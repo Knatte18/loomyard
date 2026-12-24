@@ -7,6 +7,6 @@
 // A worktree's local override therefore cannot set it.
 //
 // LoadConfig degrades to the template when the hub holds no view.yaml.
-// It only parses: whether a layout fits its panels is for the code that knows the panels.
+// It only parses, and does not check whether a layout fits its panels.
 // LoadConfig never resolves cwd itself: the caller hands it the directories.
 package viewconfig

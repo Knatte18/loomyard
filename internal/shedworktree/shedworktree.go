@@ -1,6 +1,5 @@
-// Package shedworktree reads a task's code worktree through fabric's read-only reads.
-// It serves the arbiter's worktree seam, where the arbiter may make one fix of its own,
-// and the snapshot of the worktree a tackler must leave unchanged.
+// Package shedworktree reads a task's code worktree without changing it.
+// It offers the arbiter's worktree seam and the snapshot of the worktree a tackler must leave unchanged.
 package shedworktree
 
 import (

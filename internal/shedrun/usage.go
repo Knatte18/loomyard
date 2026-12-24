@@ -1,7 +1,6 @@
 // usage.go declares the usage records a run keeps under its worktree's _lym/usage.
 // They are one file per agent session, the run's identity and its landed diff size.
-// It holds each record's writer and the one parser of the directory.
-// It also reads one session record, or the run's identity, on its own.
+// It holds each record's writer and the directory's one parser, and reads one session record or the run's identity alone.
 
 package shedrun
 
@@ -27,16 +26,16 @@ const (
 	landedSizeFileName     = "landed.json"
 	sessionUsageFilePrefix = "session-"
 	usageFileSuffix        = ".json"
-	// usageLockSuffix ends the name of each record's lock, which lock.TrackedFileLockPath places outside the tracked usage directory.
+	// usageLockSuffix ends the name of each record's lock, which sits outside the tracked usage directory.
 	usageLockSuffix = ".lock"
 )
 
-// UsageDirRel returns the worktree-anchor-relative path of the usage directory, the join of lymdirs.LymDirName and lymdirs.UsageDirName.
+// UsageDirRel returns the worktree-anchor-relative path of the usage directory.
 func UsageDirRel() string {
 	return filepath.Join(lymdirs.LymDirName, lymdirs.UsageDirName)
 }
 
-// UsageDir returns the absolute path of the durable usage directory: the given *lymcwd.Location's AnchorPath() joined with UsageDirRel().
+// UsageDir returns the absolute path of the durable usage directory under l's worktree anchor.
 func UsageDir(l *lymcwd.Location) string {
 	return filepath.Join(l.AnchorPath(), UsageDirRel())
 }
@@ -120,14 +119,16 @@ type RunUsageRecord struct {
 	StoredRecord bool   `json:"stored_record"`
 }
 
-// LandedSizeRecord is the size of the diff a run landed, written as landed.json at its Finalize.
+// LandedSizeRecord is the size of the diff a run landed, written as landed.json when the run is finalized.
 type LandedSizeRecord struct {
 	LinesAdded   int `json:"lines_added"`
 	LinesDeleted int `json:"lines_deleted"`
 	FilesChanged int `json:"files_changed"`
 }
 
-// RunUsage is the content of a usage directory: the run record and the landed-size record, each with a flag saying it was found, and the session records sorted by file name.
+// RunUsage is the content of a usage directory:
+// the run record and the landed-size record, each with a flag saying it was found,
+// and the session records sorted by file name.
 type RunUsage struct {
 	Run         RunUsageRecord
 	RunFound    bool
@@ -136,8 +137,8 @@ type RunUsage struct {
 	Sessions    []SessionUsageRecord
 }
 
-// WriteSessionUsage writes rec as session-<rec.SessionID>.json in dir, replacing the file of the same session id and keeping any key of it that SessionUsageRecord does not declare.
-// It refuses a session id that is empty or not a single path segment.
+// WriteSessionUsage writes rec as session-<rec.SessionID>.json in dir, replacing the file of the same session id
+// and keeping any key of it that SessionUsageRecord does not declare.
 func WriteSessionUsage(dir string, rec SessionUsageRecord) error {
 	if rec.SessionID == "" || rec.SessionID == "." || rec.SessionID == ".." || rec.SessionID != filepath.Base(rec.SessionID) {
 		return fmt.Errorf("shedrun: usage record session id %q is not a single path segment", rec.SessionID)
@@ -155,7 +156,7 @@ func WriteLandedSize(dir string, rec LandedSizeRecord) error {
 	return writeUsageRecord(filepath.Join(dir, landedSizeFileName), rec)
 }
 
-// writeUsageRecord writes rec to path atomically through internal/state under the lock of a tracked file.
+// writeUsageRecord writes rec to the tracked file at path atomically, under the record's lock.
 func writeUsageRecord[T any](path string, rec T) error {
 	if err := state.WriteJSON(path, lock.TrackedFileLockPath(path, usageLockSuffix), rec); err != nil {
 		return fmt.Errorf("shedrun: write usage record %s: %w", path, err)
@@ -164,7 +165,6 @@ func writeUsageRecord[T any](path string, rec T) error {
 }
 
 // ReadRunUsageRecord reads the identity record run.json in dir and reports whether it was found.
-// A record that does not decode is an error naming it.
 func ReadRunUsageRecord(dir string) (RunUsageRecord, bool, error) {
 	data, err := os.ReadFile(filepath.Join(dir, runUsageFileName))
 	if errors.Is(err, fs.ErrNotExist) {
@@ -181,7 +181,6 @@ func ReadRunUsageRecord(dir string) (RunUsageRecord, bool, error) {
 }
 
 // ReadSessionUsage reads the record session-<sessionID>.json in dir and reports whether it was found.
-// A record that does not decode is an error naming it.
 func ReadSessionUsage(dir, sessionID string) (SessionUsageRecord, bool, error) {
 	name := sessionUsageFilePrefix + sessionID + usageFileSuffix
 	data, err := os.ReadFile(filepath.Join(dir, name))
@@ -198,9 +197,8 @@ func ReadSessionUsage(dir, sessionID string) (SessionUsageRecord, bool, error) {
 	return usage.Sessions[0], true, nil
 }
 
-// ParseRunUsage reads a usage directory's files, given as a map from file name to bytes the way a git tree read hands them.
+// ParseRunUsage reads a usage directory's files, given as a map from file name to bytes.
 // A file of another name is ignored, and a key a record does not declare is accepted.
-// A file that does not decode is an error naming it.
 func ParseRunUsage(files map[string][]byte) (RunUsage, error) {
 	names := make([]string, 0, len(files))
 	for name := range files {

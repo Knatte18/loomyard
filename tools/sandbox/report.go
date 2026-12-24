@@ -1,6 +1,6 @@
-// report.go defines the sandbox-report.json shape that the agent writes into the Hub warp repo.
-// It also implements fetchReport, which reads that report, validates it, and stamps the lym fingerprint into it.
-// The normalized copy lands in the loomyard root's .scratch directory.
+// report.go defines the sandbox-report.json shape that the agent writes into the Hub warp repo,
+// and fetches that report: it validates it, stamps the lym fingerprint into it,
+// and writes the normalized copy into the loomyard root's .scratch directory.
 
 package main
 
@@ -25,7 +25,7 @@ type sandboxReport struct {
 	Items  *[]reportItem `json:"items"`
 }
 
-// reportMeta holds provenance metadata attached to a sandboxReport.
+// reportMeta holds a report's provenance metadata.
 type reportMeta struct {
 	Fingerprint reportFingerprint `json:"fingerprint"`
 }
@@ -47,7 +47,7 @@ type reportItem struct {
 }
 
 // runFetch executes "sandbox fetch" after a suite session.
-// Re-resolves lym, re-fingerprints it, and fetches agent-written sandbox-report.json.
+// It fetches the agent-written sandbox-report.json, stamped with the fingerprint of the lym binary resolved at fetch time.
 func runFetch(parentDir, loomyardRoot string) error {
 	warpRepoDir := filepath.Join(parentDir, hubName, repoDirName)
 
@@ -76,8 +76,7 @@ func runFetch(parentDir, loomyardRoot string) error {
 		fmt.Printf("fetched 0 finding(s) -> %q (clean run -- nothing to triage)\n", destPath)
 		return nil
 	}
-	// Point the operator at the concrete triage skill, quoting the path so it
-	// survives spaces when pasted into the /mill-report-to-tasks invocation.
+	// The path is quoted so it survives spaces when pasted into the /mill-report-to-tasks invocation.
 	fmt.Printf("fetched %d finding(s) -> %q\n\n"+
 		"Next: /mill-report-to-tasks %q\n"+
 		"      (groups the findings into wiki tasks; nothing is written until you approve)\n",
@@ -85,8 +84,8 @@ func runFetch(parentDir, loomyardRoot string) error {
 	return nil
 }
 
-// fetchReport reads and validates sandbox-report.json, then stamps its meta.fingerprint.
-// It writes the normalized result to .scratch and returns the written path and finding count.
+// fetchReport writes a validated, normalized copy of warpRepoDir's sandbox-report.json into loomyardRoot's .scratch,
+// with meta.fingerprint stamped from info, and returns the written path and finding count.
 func fetchReport(warpRepoDir, loomyardRoot string, info binaryInfo) (string, int, error) {
 	reportPath := filepath.Join(warpRepoDir, reportFileName)
 

@@ -11,7 +11,8 @@ import (
 	"github.com/Knatte18/lymnet/testkit/tiercheck"
 )
 
-// fixedToken is the token 00 01 02 ... 1f, and fixedFarm and fixedCaller are challenges of one repeated byte.
+// fixedToken is the token 00 01 02 ... 1f,
+// and fixedFarm and fixedCaller are challenges of one repeated byte.
 // The hex values below were computed from them with openssl.
 var (
 	fixedToken  = []byte{0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20, 21, 22, 23, 24, 25, 26, 27, 28, 29, 30, 31}

@@ -2,10 +2,7 @@
 
 // Package selfreportcli provides the cobra command tree for filing LoomYard bugs and enhancements as GitHub issues.
 // The tree is reachable as `lym selfreport create`.
-// The create subcommand delegates the GitHub API call to `selfreportengine`.
 // It takes the issue body as text through --body or from a file through --body-file.
-// It refuses --body text that is one line naming an existing file.
-// A path meant for --body-file is therefore never filed as the body itself.
 // --attach appends a file's contents to the body under the file's base name.
 // Evidence from a run directory therefore outlives the worktree that held it.
 package selfreportcli
@@ -39,23 +36,21 @@ const attachFlag = "attach"
 // maxIssueBodyRunes is the most characters GitHub accepts in an issue body.
 const maxIssueBodyRunes = 65536
 
-// stdin is the source that runCreate reads body content from when --body or --body-file is "-".
-// Tests replace it with a strings.Reader so the stdin path runs without blocking on OS input.
+// stdin is the source of the body content when --body or --body-file is "-".
+// It is a variable so that a strings.Reader can stand in for OS input, which would block a test.
 var stdin io.Reader = os.Stdin
 
 // Command builds the cobra command tree for the selfreport module.
-// The parent command has no shared setup, so all flags and logic live on the create subcommand.
 func Command() *cobra.Command {
 	cmd := &cobra.Command{
 		Use:   "selfreport",
 		Short: "self-report a LoomYard bug or enhancement to lym's own repo on GitHub",
-		// ArbitraryArgs lets GroupRunE handle unknown subcommands when this group is the cobra root, as under clihelp.Execute.
+		// ArbitraryArgs lets GroupRunE handle unknown subcommands when this group is the cobra root.
 		Args: cobra.ArbitraryArgs,
 		RunE: clihelp.GroupRunE,
 	}
 
-	// The RunE closure passes createCmd to runCreate, which reads flags through it.
-	// The variable is declared before its literal so that the closure can refer to it.
+	// createCmd is declared before its literal so that the RunE closure can refer to it.
 	var createCmd *cobra.Command
 	createCmd = &cobra.Command{
 		Use:         "create <title>",
@@ -108,7 +103,6 @@ Examples:
 // runCreate runs the create subcommand for title and writes the result to out.
 // It resolves the body from --body or --body-file, reading stdin when either is "-".
 // It applies the default "bug" label when no --label is given.
-// The GitHub call is made by `selfreportengine.CreateIssue`.
 func runCreate(out io.Writer, args []string, cmd *cobra.Command) int {
 	title := args[0]
 
@@ -122,8 +116,7 @@ func runCreate(out io.Writer, args []string, cmd *cobra.Command) int {
 		return output.Err(out, err.Error())
 	}
 
-	// Default to the "bug" label when no --label flag is given.
-	// Defect reports against LoomYard are the primary use of this command.
+	// The default label is "bug" because defect reports against LoomYard are the primary use of this command.
 	labels, _ := cmd.Flags().GetStringArray("label")
 	if len(labels) == 0 {
 		labels = selfreportengine.DefaultLabels()
@@ -134,8 +127,6 @@ func runCreate(out io.Writer, args []string, cmd *cobra.Command) int {
 		return output.Err(out, err.Error())
 	}
 
-	// The success envelope always carries url.
-	// It carries number only when CreateIssue returned a non-zero issue number.
 	fields := map[string]any{"url": url}
 	if number != 0 {
 		fields["number"] = number
@@ -144,7 +135,7 @@ func runCreate(out io.Writer, args []string, cmd *cobra.Command) int {
 }
 
 // resolveBody returns the issue body that cmd's --body or --body-file flag gives.
-// It returns nil when neither flag is set, so CreateIssue omits the "body" field and GitHub applies its own default;
+// It returns nil when neither flag is set, which leaves the body to GitHub's own default;
 // --body "" gives an empty body rather than none.
 // It refuses --body text that is one line naming an existing regular file.
 // Filing that text would file the path and lose the report the file holds.
@@ -173,7 +164,6 @@ func readBodySource(source string) (*string, error) {
 	var content []byte
 	var err error
 	if source == stdinArgument {
-		// Read through the stdin variable that tests replace.
 		content, err = io.ReadAll(stdin)
 		if err != nil {
 			return nil, fmt.Errorf("failed to read stdin: %w", err)
@@ -192,8 +182,6 @@ func readBodySource(source string) (*string, error) {
 // It returns body unchanged when paths is empty.
 // Each section names the file by its base name.
 // That keeps a local directory such as a home path out of the public issue.
-// It refuses a body the sections push past GitHub's limit, since GitHub would reject the whole issue.
-// It refuses a file that is not valid UTF-8, since the JSON the issue travels in would replace its invalid bytes.
 func appendAttachments(body *string, paths []string) (*string, error) {
 	if len(paths) == 0 {
 		return body, nil

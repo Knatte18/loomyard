@@ -1,4 +1,4 @@
-// spool.go holds a run's tree stream on disk between the connection's reader and the unpack.
+// spool.go holds a run's tree stream on disk from its arrival to its unpacking.
 
 package farmserve
 
@@ -19,7 +19,8 @@ var errSpoolClosed = errors.New("farmserve: the run was cancelled before its tre
 
 // spool is a file that one goroutine appends to while another reads it from the start.
 // A read waits at the file's end until more arrives, the spool is finished or it is closed.
-// An append never waits for the reader. It is safe for concurrent use by one writer, one reader and Close.
+// An append never waits for the reader.
+// It is safe for concurrent use by one writer, one reader and Close.
 type spool struct {
 	mu      sync.Mutex
 	changed *sync.Cond
@@ -57,7 +58,7 @@ func (s *spool) receive(frame farmwire.Frame) {
 	s.failure = err
 }
 
-// Read implements io.Reader. It returns the failure of an append, and an error once the spool is closed.
+// Read implements io.Reader.
 func (s *spool) Read(p []byte) (int, error) {
 	s.mu.Lock()
 	defer s.mu.Unlock()

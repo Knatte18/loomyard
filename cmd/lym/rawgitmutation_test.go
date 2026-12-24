@@ -1,11 +1,6 @@
-// rawgitmutation_test.go machine-checks the Fabric Git Invariant of `PATTERN-fabric-boundary`.
-// It covers internal/weaverengine.
-// Its production source never constructs a raw gitrepo handle or calls gitexec.Run directly.
-// The grandfathered read-only exemptions are on this file's allowlist.
-//
-// The guard bans the tokens `gitrepo.New(`, `gitrepo.NewBare(` and `gitexec.Run(`, not per-verb method names.
-// A verb-name ban would flag legitimate calls to mutating verbs, such as `.ResetHard(` on an engine-declared interface.
-// It would also miss a raw `gitexec.Run(` bypass, which carries no method token.
+// rawgitmutation_test.go machine-checks the Fabric Git Invariant of `PATTERN-fabric-boundary`:
+// internal/weaverengine's production source never constructs a raw gitrepo handle or calls gitexec.Run directly,
+// except for the grandfathered read-only exemptions on this file's allowlist.
 
 package main
 
@@ -25,6 +20,8 @@ var rawGitMutationScanPackages = []string{
 
 // rawGitMutationBannedTokens lists the raw substrings that a non-test .go file in the scanned packages must not contain.
 // A file is exempt only when it is on the allowlist.
+// Do not ban per-verb method names instead: that would flag legitimate calls to mutating verbs,
+// such as `.ResetHard(` on an engine-declared interface, and miss a raw `gitexec.Run(` bypass, which has no method token.
 var rawGitMutationBannedTokens = []string{
 	"gitrepo.New(",
 	"gitrepo.NewBare(",
@@ -42,11 +39,6 @@ var rawGitMutationAllowlist = []scankit.Entry{
 // A count under it means the walk is misconfigured, not that the package shrank.
 const rawGitMutationMinScannedFiles = 4
 
-// TestNoRawGitMutation_WeaverProductionSource walks the non-test .go files of internal/weaverengine.
-// It fails if one contains the raw substring "gitrepo.New(", "gitrepo.NewBare(" or "gitexec.Run(" and is not allowlisted.
-// Those tokens are the construction and call forms a raw, fabric-bypassing git mutation carries.
-// A narrowed gate runs it only when a file under internal/weaverengine or scankit changes; a whole gate always runs it.
-//
 //lym:guard
 //lym:watch internal/weaverengine/*.go internal/weaverengine/*/*.go internal/testkit/scankit/*.go
 func TestNoRawGitMutation_WeaverProductionSource(t *testing.T) {

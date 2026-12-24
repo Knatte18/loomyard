@@ -40,9 +40,9 @@ var palette = []string{
 	"#7d462d",
 }
 
-// PickBeamColor returns the first palette colour other than green that no colour in held names.
+// PickBeamColor returns the colour for a new beam: the first palette colour other than green that no colour in held names.
+// held is the colours the other open beams hold.
 // Colours compare case-insensitively.
-// It is the colour a new beam records, held being the colours the other open beams hold.
 // When every non-green colour is held it returns the first non-green one.
 func PickBeamColor(held []string) string {
 	return firstFree(PrimeColor, "", held)
@@ -82,11 +82,10 @@ func firstFree(excluded, preferred string, taken []string) string {
 	return fallback
 }
 
-// SiblingWorktreeColors returns the activity-bar colours of the hub's worktrees whose title bar holds projectColor.
+// SiblingWorktreeColors returns the activity-bar colours a new worktree under the same parent avoids:
+// those of the hub's worktrees whose title bar holds projectColor.
 // It skips the worktree named self and reads each worktree's .vscode/settings.json at l's anchor.
-// They are the colours a new worktree under the same parent avoids.
-// A worktree with no readable or decodable settings, or no activity-bar colour, adds nothing.
-// An unreadable hub yields nil.
+// A worktree with no activity-bar colour adds nothing.
 func SiblingWorktreeColors(l *lymcwd.Location, projectColor, self string) []string {
 	entries, err := os.ReadDir(l.HubPath)
 	if err != nil {
@@ -140,14 +139,14 @@ func relativeLuminance(color string) float64 {
 }
 
 // ActivityBarColor returns the activity-bar colour that <dir>/.vscode/settings.json holds, lower-cased.
-// It is empty when the file holds none or cannot be read or decoded.
+// It is empty when the file holds none.
 func ActivityBarColor(dir string) string {
 	_, activity := barColors(dir)
 	return strings.ToLower(activity)
 }
 
 // barColors returns the title-bar and activity-bar background colours that <dir>/.vscode/settings.json holds.
-// Each is empty when the file holds none or cannot be read or decoded.
+// Each is empty when the file holds none.
 func barColors(dir string) (title, activity string) {
 	content, err := os.ReadFile(filepath.Join(dir, ".vscode", "settings.json"))
 	if err != nil {

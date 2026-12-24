@@ -1,3 +1,6 @@
+// count_test.go tests the counting of runs, the choice of recent runs and archive tags,
+// and what the report prints for the counted runs.
+
 package main
 
 import (
@@ -18,7 +21,7 @@ import (
 	"github.com/Knatte18/loomyard/internal/testkit/tiergate"
 )
 
-// RoleTime is how much of the run's span the role's sessions spent in a turn, 0 for a role the run lacks.
+// RoleTime returns how much of the run's span the role's sessions spent in a turn, 0 for a role the run lacks.
 func (run RunTally) RoleTime(role string) time.Duration {
 	t := run.Roles[role]
 	if t == nil {
@@ -41,7 +44,7 @@ func TestRunTimeByRole(t *testing.T) {
 	burler := func(id string, entries ...shuttleengine.TranscriptEntry) shuttleengine.TranscriptRead {
 		return readOf(id, "ly:r:burler", entries...)
 	}
-	// ending is a user entry that ends its turn, such as an interrupt or a local command's output.
+	// ending returns a user entry that ends its turn, such as an interrupt or a local command's output.
 	ending := func(ts, text string) shuttleengine.TranscriptEntry {
 		e := userAt(ts, text)
 		e.StartsTurn, e.EndsTurn = false, true
@@ -112,7 +115,8 @@ func TestRunTimeByRole(t *testing.T) {
 		}
 	}
 
-	// An interval into a turn-start line, or longer than the stall cap, is idle whole; the rest of a session still counts.
+	// An interval into a turn-start line, or longer than the stall cap, is idle whole;
+	// the rest of a session still counts.
 	const done = "done"
 	for _, c := range []struct {
 		name    string
@@ -159,7 +163,7 @@ func TestRunTimeByRole(t *testing.T) {
 func TestCountRun(t *testing.T) {
 	tiergate.Require(t, 0)
 	t.Parallel()
-	// The main run is the Claude reader's own reading of its tokencount-run transcripts, served by the fake.
+	// The main run reads the Claude tokencount-run transcripts, served by the fake.
 	const worktree = "/hub/my-task"
 	claude := newFakeTranscripts()
 	for _, read := range shuttlefake.TokencountRunReads() {
@@ -278,7 +282,8 @@ func TestCountRunWithoutSessions(t *testing.T) {
 		noSession bool
 		locateErr error
 		readErr   error
-		// orch is set when CountOrch fails the same way as CountRun; absence is no failure for it.
+		// orch is set when CountOrch fails the same way as CountRun;
+		// absence is no failure for it.
 		orch      bool
 		wantParts []string
 		wantIs    error
@@ -479,7 +484,7 @@ func TestArchivedSlugs(t *testing.T) {
 	}
 }
 
-// fakeArchiveTrees is an in-memory ArchiveTrees keyed by commit and tree-relative path.
+// fakeArchiveTrees is an in-memory set of archived trees, keyed by commit and tree-relative path.
 type fakeArchiveTrees map[[2]string]string
 
 func (f fakeArchiveTrees) FileAtRevision(rev, relPath string) ([]byte, error) {
@@ -575,7 +580,7 @@ func TestShedRecordSpanAndProducers(t *testing.T) {
 		{name: "tag without status", tags: []ArchiveTag{newest}, files: tree("c2", seed, ""), wantNil: true},
 		{name: "empty history", tags: []ArchiveTag{newest}, files: tree("c2", seed, status()), wantNil: true},
 	}
-	// A run whose burler works 10:00-10:02 and 10:08-10:10.
+	// counted returns a run whose burler works 10:00-10:02 and 10:08-10:10.
 	counted := func(t *testing.T) RunTally {
 		t.Helper()
 		reads := oneEngine("/hub/r", sessionOf(readOf("a.jsonl", "ly:r:burler",

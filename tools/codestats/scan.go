@@ -13,7 +13,7 @@ import (
 
 // FileStats is one scanned file's tally.
 // Lines is always Code + Comment + Blank: a line carrying both code and a trailing comment counts as code,
-// so the three buckets partition the file rather than overlapping,
+// so the three buckets partition the file,
 // and a whitespace-only line inside a block comment counts as blank.
 type FileStats struct {
 	Path    string `json:"path"`
@@ -41,7 +41,7 @@ type commentFamily int
 
 const (
 	// familyNone is every extension with no comment syntax this tool reads: markdown, JSON, plain text.
-	// Their non-blank lines all count as code, which is why the report gives them lines rather than a comment share.
+	// Their non-blank lines all count as code, so they have no comment share.
 	familyNone commentFamily = iota
 	// familyC is the // and /* */ family: Go, C#, and their relatives.
 	familyC
@@ -49,10 +49,9 @@ const (
 	familyHash
 )
 
-// familyFor maps an extension onto its comment family.
-// The list is explicit rather than a catch-all default.
-// An unrecognised extension reporting zero comments is honest;
-// guessing a family for it would quietly invent a comment share.
+// familyFor maps an extension onto its comment family, and an unrecognised one onto familyNone.
+// Never guess a family for an unrecognised extension: that would quietly invent a comment share,
+// while reporting zero comments is honest.
 func familyFor(ext string) commentFamily {
 	switch ext {
 	case ".go", ".cs", ".java", ".js", ".jsx", ".ts", ".tsx",
@@ -65,8 +64,7 @@ func familyFor(ext string) commentFamily {
 }
 
 // cScanner classifies C-family lines.
-// It is a type rather than a function because two states survive a line break:
-// an open /* block comment, and Go's backtick raw string.
+// Two states survive a line break: an open /* block comment, and Go's backtick raw string.
 // C#'s @"" verbatim string is not tracked across line breaks, a limit this tool accepts.
 type cScanner struct {
 	inBlock bool
@@ -137,8 +135,7 @@ func skipQuoted(line string, i int) int {
 // hashClassify classifies a #-family line.
 // It is line-local and string-unaware:
 // a # inside a quoted string is read as a comment start, which overcounts slightly in shell and YAML.
-// Tracking quoting across those languages' very different rules would cost more than it buys a statistics tool,
-// and the overcount is bounded by how rarely a # appears in a string.
+// The overcount is accepted, and is bounded by how rarely a # appears in a string.
 func hashClassify(line string) (code, comment bool) {
 	if strings.HasPrefix(strings.TrimLeft(line, " \t"), "#") {
 		return false, true
@@ -174,7 +171,7 @@ func isTestPath(rel, ext string) bool {
 	return false
 }
 
-// splitLines splits data into lines, dropping the empty element a trailing newline would otherwise produce.
+// splitLines splits data into lines, and a trailing newline adds no empty line.
 // It also normalises CRLF, so a file checked out with Windows line endings does not report a stray \r on every line.
 func splitLines(data []byte) []string {
 	text := strings.ReplaceAll(string(data), "\r\n", "\n")
@@ -185,8 +182,8 @@ func splitLines(data []byte) []string {
 	return strings.Split(text, "\n")
 }
 
-// looksBinary reports whether data holds a NUL byte in its first 8 KiB:
-// the cheap check a file must pass before its "lines" mean anything.
+// looksBinary reports whether data holds a NUL byte in its first 8 KiB,
+// which marks a file whose "lines" mean nothing.
 func looksBinary(data []byte) bool {
 	return bytes.IndexByte(data[:min(len(data), 8192)], 0) >= 0
 }
@@ -223,8 +220,9 @@ func classifyFile(rel string, data []byte) FileStats {
 	return stats
 }
 
-// Scan walks root and returns one FileStats per readable text file.
-// It skips the names in skipDirs, anything matching excludes, and any symlink or binary file.
+// Scan returns one FileStats per readable text file under root.
+// It skips version-control, vendored and build-output directories, anything matching excludes,
+// and any symlink or binary file.
 // Dotted files and directories are skipped unless hidden is set.
 func Scan(root string, hidden bool, excludes []string) ([]FileStats, error) {
 	var out []FileStats
@@ -267,7 +265,7 @@ func Scan(root string, hidden bool, excludes []string) ([]FileStats, error) {
 }
 
 // matchesAny reports whether any pattern matches rel, its base name, or a directory prefix of rel.
-// rel is the path relative to the scan root, so -exclude takes 'docs/generated', '*.pb.go', and 'docs/research' alike.
+// rel is the path relative to the scan root, so a pattern may be 'docs/generated', '*.pb.go', or 'docs/research'.
 func matchesAny(patterns []string, rel, name string) bool {
 	for _, pattern := range patterns {
 		if ok, _ := filepath.Match(pattern, rel); ok {

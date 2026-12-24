@@ -12,7 +12,8 @@ import (
 // Role names which end of a connection a party is.
 type Role string
 
-// The two ends of a connection; each value is the role label its proof is computed over.
+// The two ends of a connection;
+// each value is the role label its proof is computed over.
 const (
 	RoleFarm   Role = "farm"
 	RoleCaller Role = "caller"

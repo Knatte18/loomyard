@@ -15,8 +15,6 @@ import (
 	"github.com/Knatte18/loomyard/internal/testkit/tiergate"
 )
 
-// TestFile files a review of a pull request and one of a branch with none, then meets each refusal.
-// Each filed task is released, runs the sampler recipe and names its branch; no refusal files an entry.
 func TestFile(t *testing.T) {
 	tiergate.Require(t, 1)
 	t.Parallel()

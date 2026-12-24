@@ -1,9 +1,6 @@
-// devbin.go derives where dev and test builds of the lym binary are installed and resolved from.
-// The location is a `.dev-bin` directory at the repository root.
-// Consumers import this package instead of deriving the root or directory name, so they all resolve the same binary.
-
-// Package devbin locates the repository root and the `.dev-bin` directory for dev and test builds of lym.
-// It holds the derivation in one place, so every caller computes the same path.
+// Package devbin locates the repository root and the `.dev-bin` directory at it,
+// where dev and test builds of the lym binary are installed and resolved from.
+// Do not derive the root or the directory name elsewhere: the two places could then resolve different binaries.
 package devbin
 
 import (
@@ -16,10 +13,7 @@ import (
 )
 
 // RepoRoot returns the repository root directory.
-// It takes the root from this source file's absolute path when the build records one.
-// A `-trimpath` build, which every gate run makes, records a module-relative path instead.
-// RepoRoot then falls back to the nearest directory holding go.mod at or above the working directory.
-// Both `go run` from the repository root and a test binary in its package directory start inside the module.
+// In a `-trimpath` build, that is the nearest directory holding go.mod at or above the working directory.
 func RepoRoot() (string, error) {
 	_, thisFile, _, ok := runtime.Caller(0)
 	if !ok {

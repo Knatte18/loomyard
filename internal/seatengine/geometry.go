@@ -1,10 +1,10 @@
 // geometry.go declares Geometry, the struct the seat engine is told its coordinates through.
-// It declares the type only: no constructor, no validator and no default.
 
 package seatengine
 
-// Geometry is the set of paths and names the seat engine is told, once, and never derives itself.
-// Every field is an absolute path or a plain name a caller supplies; the engine validates none of them.
+// Geometry is the set of paths and names the seat engine is told once.
+// Every field is an absolute path or a plain name;
+// the engine validates none of them.
 type Geometry struct {
 	// WorktreeRoot is the root the seats' shuttle runs resolve relative paths against.
 	WorktreeRoot string

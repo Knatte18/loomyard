@@ -11,7 +11,7 @@ import (
 	"github.com/Knatte18/loomyard/internal/testkit/tiergate"
 )
 
-// withAlive replaces the liveness seam for one test.
+// withAlive makes every pid read as alive or as dead, as alive says, for one test.
 func withAlive(t *testing.T, alive bool) {
 	t.Helper()
 	prev := isAlive

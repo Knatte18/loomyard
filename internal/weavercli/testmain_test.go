@@ -1,6 +1,6 @@
-// testmain_test.go runs the package's tests under testmain.Main,
-// so their temp files live in the process run directory and go with it.
-// gitkit.HermeticGitEnv runs once before any test, since the wiring tests spawn git through hubforge fixtures.
+// testmain_test.go sets up the package's test run:
+// temp files live in the process run directory and go with it,
+// and the git environment is made hermetic before any test, since the wiring tests spawn git through hub fixtures.
 
 package weavercli
 

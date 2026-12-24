@@ -29,7 +29,7 @@ const (
 
 // DefaultSlots returns the run slots that suit a machine with threads hardware threads:
 // two per 16 threads, and at least one.
-// It is the count an operator weighs a machine's pool against.
+// It is the count to weigh a machine's pool against.
 func DefaultSlots(threads int) int {
 	return max(1, threads/threadsPerSlot)
 }
@@ -66,7 +66,7 @@ func runsMemoryMB(slots int) int64 {
 }
 
 // MachineMemoryMB returns the machine's memory in MB.
-// It reads the MemTotal line of meminfo, a file in the form of /proc/meminfo.
+// It is the MemTotal figure of meminfo, a file in the form of /proc/meminfo.
 func MachineMemoryMB(meminfo string) (int64, error) {
 	content, err := os.ReadFile(meminfo)
 	if err != nil {
@@ -112,7 +112,7 @@ func SizeRAMRoot(dirs Dirs, record Record, threads int) (RAMRootSize, error) {
 }
 
 // SetRAMRoot records sizeMB as the size of this machine's RAM root, or 0 to size it from the machine's memory again.
-// It returns the written record, taken under the record's lock.
+// It returns the record as this call wrote it.
 func SetRAMRoot(dirs Dirs, sizeMB int64) (Record, error) {
 	var result Record
 	err := records.UpdateJSON(dirs.RecordPath(), dirs.recordLockPath(), func(current Record, _ bool) (Record, error) {

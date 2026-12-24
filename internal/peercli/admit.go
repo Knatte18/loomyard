@@ -32,7 +32,7 @@ const (
 	commandNotFound = 127
 )
 
-// shellWord is a machine name that stands unquoted in the command a remote shell runs.
+// shellWord matches a machine name that stands unquoted in the command a remote shell runs.
 var shellWord = regexp.MustCompile(`^[A-Za-z0-9][A-Za-z0-9._-]*$`)
 
 // errNoAnswer says the other end closed the session before it sent its next line.
@@ -42,12 +42,14 @@ var errNoAnswer = errors.New("the other end closed the session before it answere
 type sshAdmission interface {
 	// Offer returns what the other machine says of itself, which it sends before it records anything.
 	Offer() (peerengine.Offer, error)
-	// Admit sends token, what this machine says of itself, and sending it is the operator's yes.
+	// Admit sends token, what this machine says of itself,
+	// and sending it is the operator's yes.
 	// It returns the key the other machine keeps for this one once it has recorded it.
 	Admit(token string) (publicKey string, err error)
 	// KeepHostKey moves the host key the operator confirmed for this session to path.
 	KeepHostKey(path string) error
-	// Close ends the session; with no Admit the other machine records nothing.
+	// Close ends the session;
+	// with no Admit the other machine records nothing.
 	io.Closer
 }
 
@@ -55,7 +57,8 @@ type sshAdmission interface {
 type admitLine struct {
 	// Offer is the token of what the sending machine says of itself.
 	Offer string `json:"offer,omitempty"`
-	// Done says the other machine recorded the joining one, and PublicKey is the key it keeps for it.
+	// Done says the other machine recorded the joining one,
+	// and PublicKey is the key it keeps for it.
 	Done      bool   `json:"done,omitempty"`
 	PublicKey string `json:"public_key,omitempty"`
 	// Error is the other machine's refusal.
@@ -255,9 +258,8 @@ func admissionRefusal(verdict peerengine.LearnVerdict, here, name string) string
 // runAdmit serves the far end of a join that the machine called machine runs over SSH, and returns the exit code.
 // It sends what this machine says of itself and reads what the other machine says after its operator's yes.
 // Then it records that machine as admitted and answers with the key it keeps for it.
+// It also pins that machine's release key when this one trusts none.
 // A session that ends with no yes records nothing.
-// It refuses under a strand, outside an SSH login and on a machine that has not joined.
-// It also refuses a blocked machine and a word that names another machine than the argument.
 func runAdmit(_ context.Context, in io.Reader, out io.Writer, d deps, machine string) int {
 	if refusal := refuseGrant(d); refusal != "" {
 		return outputErr(out, "admit", refusal)

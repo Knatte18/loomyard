@@ -52,11 +52,8 @@ type skewReadEntry struct {
 	read    func(baseDir string) (string, error)
 }
 
-// TestReadRefusesBoardCopyFromNewerBinary pins when a read refuses a board copy and when it returns it as it stands.
-// A copy a newer binary wrote with a body of its own is refused, edited or not, whatever read path reaches it.
-// Every refusal and every pass leaves the board file unchanged.
-// It is not parallel: stencilstore.SetSkewStateForTest replaces process-global state.
 func TestReadRefusesBoardCopyFromNewerBinary(t *testing.T) {
+	// Not parallel: stencilstore.SetSkewStateForTest replaces process-global state.
 	tiergate.Require(t, 0)
 
 	const shippedBody = "The running binary's text.\n"

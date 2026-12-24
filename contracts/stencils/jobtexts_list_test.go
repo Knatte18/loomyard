@@ -3,7 +3,7 @@
 package stencils
 
 // repeatedLineList maps each set of shipped texts that shares lines to how many it may share.
-// A key is the set's text names, sorted and joined by repeatedSetSeparator.
+// A key is the set's text names, sorted and joined by " + ".
 // An entry is only ever lowered or removed: a change that merges a job's copies takes its lines off.
 var repeatedLineList = map[string]int{
 	"autonomy-kind-notice + orch-role":                                          1,

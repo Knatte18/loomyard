@@ -6,7 +6,7 @@ package loomcore
 type BeamMember struct {
 	// Slug names the member and its pair.
 	Slug string
-	// HasPair is true when the member has a pair.
+	// HasPair reports whether the member has a pair.
 	HasPair bool
 }
 

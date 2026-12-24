@@ -14,21 +14,19 @@ import (
 
 // FirstSession is the first agent session a fresh run launches.
 type FirstSession struct {
-	// Row is the name of the recipe row the session runs for, which the session records as its kind.
+	// Row is the name of the recipe row the session runs for, which is also the session's kind.
 	Row string
 	// ModelKey names the setting that holds the session's model-spec.
 	ModelKey shuttleengine.ModelKey
 }
 
 // FirstSessionOf returns the first agent session a fresh run of the named recipe launches.
-// It follows the rows from the recipe's first row as a run routes them:
-// a row whose gate does not hold is passed to its skip target, and a row that launches no session to its on_done.
 // A row's entry gate reads its settings through setting.
 // discussed reports whether the run's board entry holds its stored decision record.
-// With one, the walk passes over a block that only an undiscussed entry enters.
+// With one, a block that only an undiscussed entry enters is passed over.
 // dependent reports whether the run's board entry has a dependency that has not landed.
-// found is false when the walk ends with no session.
-// It is false too when the walk meets a row whose first session's model it cannot tell from one setting.
+// found is false when the recipe's rows lead to no session.
+// It is false too when they lead to a row whose first session's model cannot be told from one setting.
 // For a dependent run the plan-ahead check row is such a row, since it may or may not launch a session of its own.
 // The recipe names are the shedrun.Recipe* constants, and an empty name reads as the tapestry recipe.
 func FirstSessionOf(recipe string, discussed, dependent bool, setting func(module, key string) (any, error)) (session FirstSession, found bool, err error) {

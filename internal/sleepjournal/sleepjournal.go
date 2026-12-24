@@ -33,7 +33,7 @@ func Args() []string {
 	return []string{"-t", "systemd-sleep", "-o", "json", "--output-fields=MESSAGE,_BOOT_ID", "--no-pager"}
 }
 
-// journalEntry is the part of one `journalctl -o json` line Parse reads.
+// journalEntry is the part of one `journalctl -o json` line that sleep intervals are read from.
 type journalEntry struct {
 	// Realtime is the entry's wall time in microseconds since the Unix epoch, as a decimal string.
 	Realtime string `json:"__REALTIME_TIMESTAMP"`
@@ -48,6 +48,7 @@ type journalEntry struct {
 // A start with no such return, a return with no start and every other message add nothing.
 // A line that does not decode, or a timestamp that does not parse, is an error.
 func Parse(data []byte) ([]Interval, error) {
+	// sleepStart is the start of a sleep operation that awaits its return.
 	type sleepStart struct {
 		at              time.Time
 		boot, operation string

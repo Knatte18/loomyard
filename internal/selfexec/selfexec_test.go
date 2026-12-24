@@ -19,10 +19,12 @@ type statStep struct {
 	err error
 }
 
+// idOf returns a successful stat result whose identity holds inode.
 func idOf(inode uint64) statStep { return statStep{id: identity{inode: inode}} }
 
 var statFailed = statStep{err: errors.New("stat failed")}
 
+// execCall records the arguments of one exec call.
 type execCall struct {
 	path string
 	argv []string

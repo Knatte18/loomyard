@@ -99,7 +99,8 @@ func linkLine(lym, path string, peer Peer) (string, error) {
 	if path != "" {
 		command = "PATH=" + shellQuote(path) + " " + command
 	}
-	// Only a quote is escaped in an option's double quotes; a backslash or a line break there cannot be written faithfully.
+	// Only a quote is escaped in an option's double quotes;
+	// a backslash or a line break there cannot be written faithfully.
 	if strings.ContainsAny(lym+path, "\\\r\n") {
 		return "", errors.New("the path of lym and the PATH of the writing process hold no backslash or line break")
 	}

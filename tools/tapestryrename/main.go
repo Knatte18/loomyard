@@ -3,7 +3,6 @@
 // It moves the files its move table lists.
 // It substitutes the whole tokens its substitution table lists: identifiers, recipe names and prose phrases.
 // It applies the substitutions to every file outside its excluded paths.
-// It formats each Go file it changes, since a renamed identifier shifts the alignment gofmt gives its neighbours.
 // It never runs git and never touches a hub's records.
 //
 //	go run ./tools/tapestryrename [-dry-run] [-root <dir>]
@@ -19,6 +18,8 @@ import (
 	"strings"
 )
 
+// main renames the loom recipe to tapestry under the -root directory and prints each file it moves or changes.
+// Under -dry-run it prints the same report, and it moves and writes nothing.
 func main() {
 	dryRun := flag.Bool("dry-run", false, "report what would change without moving or writing files")
 	root := flag.String("root", ".", "the repository root to rename in")
@@ -44,7 +45,7 @@ func main() {
 	fmt.Printf("\n%d moved, %d changed\n", len(moved), len(changed))
 }
 
-// applyMoves renames each listed file under root whose source exists, refusing a move whose target already exists.
+// applyMoves renames each listed file under root whose source exists.
 // A move whose source is absent and whose target exists counts as done, so a second run moves nothing.
 // It returns the moves it made, or would make under dryRun.
 func applyMoves(root string, table []move, dryRun bool) ([]move, error) {

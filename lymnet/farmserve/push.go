@@ -49,7 +49,7 @@ func (r *incomingRelease) add(chunk farmwire.ReleaseChunk) error {
 }
 
 // checkPlugin closes the spool of the whole plugin tar and returns an error unless its tree hashes to the manifest's.
-// It unpacks below the temp directory tempDir names, and returns an error when tempDir is nil.
+// It unpacks below the temp directory tempDir names.
 func (r *incomingRelease) checkPlugin(tempDir func() (string, error)) error {
 	if err := r.tar.Close(); err != nil {
 		return fmt.Errorf("the plugin tar cannot be written: %w", err)
@@ -57,8 +57,8 @@ func (r *incomingRelease) checkPlugin(tempDir func() (string, error)) error {
 	return checkPluginTar(r.tarPath, r.manifest.PluginTreeHash, tempDir)
 }
 
-// checkPluginTar unpacks the plugin tar at path and returns an error unless its tree hashes to treeHash.
-// It unpacks below the temp directory tempDir names, and returns an error when tempDir is nil.
+// checkPluginTar returns an error unless the tree of the plugin tar at path hashes to treeHash.
+// It unpacks below the temp directory tempDir names.
 func checkPluginTar(path, treeHash string, tempDir func() (string, error)) error {
 	parent, err := processTempDir(tempDir)
 	if err != nil {
@@ -165,7 +165,8 @@ func (c *connection) declinePush(signed lymrelease.Signed, manifest lymrelease.M
 	return false
 }
 
-// takeReleasePush takes the release whose manifest and signature body carries; a later push is ignored.
+// takeReleasePush takes the release whose manifest and signature body carries;
+// a later push is ignored.
 // A release the farm takes has its plugin tar spooled from the chunks that follow.
 func (c *connection) takeReleasePush(body []byte) {
 	if c.pushSeen {
@@ -199,8 +200,8 @@ func (c *connection) takeReleasePush(body []byte) {
 
 // receivePlugin appends the plugin chunk body carries to the pushed release's spool.
 // After the last chunk it checks the plugin and the signature.
-// A chunk or a release that fails a check drops the release and closes the connection.
-// A release the farm declines by then is dropped, and its caller answered as a declined push is.
+// A release the farm declines by then is dropped,
+// and its caller answered as a declined push is.
 // Of the rest, it stores a release whose lym the farm runs already, and takes any other release's lym as an update.
 func (c *connection) receivePlugin(body []byte) {
 	release := c.release

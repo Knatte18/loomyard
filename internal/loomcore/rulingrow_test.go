@@ -9,8 +9,6 @@ import (
 	"github.com/Knatte18/loomyard/internal/testkit/tiergate"
 )
 
-// TestJudgeRulingRow pins that the Describe row takes only a ruling that asks for no change, and notifies nobody.
-// A row on either side of it takes every ruling and notifies.
 func TestJudgeRulingRow(t *testing.T) {
 	tiergate.Require(t, 0)
 	t.Parallel()

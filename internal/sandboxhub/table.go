@@ -70,13 +70,13 @@ type Row struct {
 	Payload Need
 	// PayloadLabel names the payload in the help text.
 	PayloadLabel string
-	// Flags are the flags the row admits; every other flag is refused.
+	// Flags are the flags the row admits.
 	Flags []FlagSpec
 	// OrchSends marks a row that an orch of the owning hub, numbered or not, may send as well as its run sessions.
 	OrchSends bool
 }
 
-// Row ids the judge treats apart, and the flags it reads, by their long names.
+// Row ids treated apart, and the flags read, by their long names.
 const (
 	configRowID  = "config"
 	recordsRowID = "records"
@@ -89,7 +89,7 @@ const (
 	flagWhy      = "why"
 )
 
-// Flags several rows share.
+// whyFlag is the --why flag several rows share.
 var whyFlag = FlagSpec{Name: flagWhy, Kind: FlagSingle}
 
 // boardPayloadLabel names the JSON payload of a board verb in the help text.
@@ -150,7 +150,6 @@ func OrchRows() []string {
 }
 
 // FlagKindOf answers the kind of the flag name among the rows whose verb path is id, and whether any of them declares it.
-// It serves a caller that parses a command line before it knows which of the config verb's two rows a request takes.
 func FlagKindOf(id, name string) (FlagKind, bool) {
 	for _, row := range table {
 		if row.ID != id {

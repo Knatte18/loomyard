@@ -76,11 +76,12 @@ func (f *startFake) starter() starter {
 	}
 }
 
-// startTargets are the targets the rows of TestStart pick from, over one hub.
+// startTargets holds the pair, prime, board and landing targets of one hub.
 type startTargets struct {
 	pair, prime, board, landing Target
 }
 
+// targetsOfHub returns the targets of hub, whose prime worktree is prime and whose pair and run slug are pair-slug.
 func targetsOfHub(hub string) startTargets {
 	prime := &lymcwd.Location{HubPath: hub, WorktreeName: "prime"}
 	pair := &lymcwd.Location{HubPath: hub, WorktreeName: "pair-slug"}
@@ -92,7 +93,6 @@ func targetsOfHub(hub string) startTargets {
 	}
 }
 
-// TestStart covers when a pusher is spawned, what the spawn carries and the ledger entry StartIfAhead keeps.
 func TestStart(t *testing.T) {
 	tiergate.Require(t, 0)
 	t.Parallel()
@@ -275,9 +275,6 @@ func TestStart(t *testing.T) {
 	}
 }
 
-// TestHostInProcess covers that a process hosting its pushers runs each start on a goroutine of its own.
-// A hosted pusher's panic ends that pusher alone, and a hosted pusher holding its lock records itself as in process.
-// A takeover inside the host then cancels a stalled one and takes its lock.
 // It installs the process's host, so it is not parallel.
 func TestHostInProcess(t *testing.T) {
 	tiergate.Require(t, 0)
@@ -400,8 +397,6 @@ func checkTakeoverOfStalledHostedPusher(t *testing.T, target Target) {
 	}
 }
 
-// TestStartMilestone covers that a start through the milestone seam marks a milestone and asks the target to push now,
-// and that a process with pushes off marks nothing.
 // It sets the environment, so it is not parallel.
 func TestStartMilestone(t *testing.T) {
 	tiergate.Require(t, 0)
@@ -453,9 +448,6 @@ func seedEntry(t *testing.T, hub string, key pushledger.Key, entry pushledger.En
 	}
 }
 
-// TestPruneLedger covers which entries the pruning drops: only that of a worktree no longer standing that owes no work.
-// A landing, a hand-over, a dropped landing and held records each keep the entry of a gone worktree.
-// An entry whose worktree cannot be read is kept and its failure returned.
 func TestPruneLedger(t *testing.T) {
 	tiergate.Require(t, 0)
 	t.Parallel()

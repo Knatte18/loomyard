@@ -34,9 +34,8 @@ import (
 	"github.com/Knatte18/loomyard/internal/testkit/tiergate"
 )
 
-// requestCapture describes one HTTP request received by a test's issue server.
-// It records the method and path the CLI or engine sent, and the decoded JSON body,
-// so a test can assert on title, body and labels directly.
+// requestCapture describes one HTTP request received by a test's issue server:
+// its method, path and decoded JSON body.
 type requestCapture struct {
 	method string
 	path   string
@@ -65,12 +64,12 @@ func newIssueServer(t *testing.T, status int, respBody string, captured *[]reque
 	return server
 }
 
-// installGitHubClient replaces selfreportengine.NewGitHubClient with a closure that returns a real go-github client.
-// The client points at baseURL, and carries a fixed placeholder token set directly on it, bypassing token resolution.
+// installGitHubClient makes selfreportengine.NewGitHubClient return, until the test ends,
+// a real go-github client that points at baseURL and carries a fixed placeholder token.
 // Injecting the whole client, not just a base URL, keeps this suite off token resolution:
-// it never reads GH_TOKEN or GITHUB_TOKEN, never shells out to `gh auth token`;
+// it never reads GH_TOKEN or GITHUB_TOKEN, never runs `gh auth token`;
 // it never touches the operator's real credential cache,
-// so it runs on a machine with no gh installed and no GitHub credentials at all.
+// so it runs on a machine with no gh installed and no GitHub credentials.
 func installGitHubClient(t *testing.T, baseURL string) {
 	t.Helper()
 	client := github.NewClient(nil).WithAuthToken("test-token")
@@ -85,11 +84,12 @@ func installGitHubClient(t *testing.T, baseURL string) {
 	t.Cleanup(func() { selfreportengine.NewGitHubClient = orig })
 }
 
-// installGitHubClientPointedAtDeadAddress points a client at an address nothing listens on.
-// The resulting connection-refused failure is deterministic and must surface distinctly from an API rejection.
+// installGitHubClientPointedAtDeadAddress installs a client pointed at an address nothing listens on.
+// The request fails with a deterministic connection refusal.
+// That failure is distinct from an API rejection.
 func installGitHubClientPointedAtDeadAddress(t *testing.T) {
 	t.Helper()
-	// Start and immediately close a server; its address then has nothing listening on it.
+	// A closed server's address has nothing listening on it.
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {}))
 	deadURL := server.URL
 	server.Close()
@@ -105,7 +105,7 @@ func installFailingGitHubClientFactory(t *testing.T, err error) {
 	t.Cleanup(func() { selfreportengine.NewGitHubClient = orig })
 }
 
-// runCLI drives clihelp.Execute into a buffer and returns the exit code and output text.
+// runCLI runs the command with args and returns the exit code and output text.
 // No args are passed as an empty slice, not nil:
 // cobra reads os.Args when handed nil and would then parse the test binary's own -test.* flags.
 func runCLI(t *testing.T, args ...string) (int, string) {
@@ -118,25 +118,25 @@ func runCLI(t *testing.T, args ...string) (int, string) {
 	return code, buf.String()
 }
 
-// reportFileName is the file that chdirToReportFile writes, named by a relative path in the body-file rows.
+// reportFileName is the relative path of the report file.
 const reportFileName = "report.md"
 
-// reportFileContent is the content of the file that chdirToReportFile writes.
+// reportFileContent is the content of reportFileName.
 const reportFileContent = "## What happened\n\nThe report held in a file.\n"
 
-// fencedFileName is the file that chdirToReportFile writes holding a code fence of its own.
+// fencedFileName is the file holding a code fence of its own.
 const fencedFileName = "fenced.md"
 
 // fencedFileContent is the content of fencedFileName.
 const fencedFileContent = "```go\nx\n```\n"
 
-// oversizedFileName is the file that chdirToReportFile writes, one character longer than GitHub's issue body limit.
+// oversizedFileName is the file one character longer than GitHub's issue body limit.
 const oversizedFileName = "huge.log"
 
-// invalidUTF8FileName is the file that chdirToReportFile writes holding bytes that are not valid UTF-8.
+// invalidUTF8FileName is the file holding bytes that are not valid UTF-8.
 const invalidUTF8FileName = "binary.bin"
 
-// infixBacktickFileName and edgeBacktickFileName are files that chdirToReportFile writes whose names hold backticks.
+// infixBacktickFileName and edgeBacktickFileName are files whose names hold backticks.
 const (
 	infixBacktickFileName = "a`b.txt"
 	edgeBacktickFileName  = "`c`"
@@ -148,7 +148,7 @@ const namedFileContent = "named\n"
 // limitBody is a multibyte --body whose attachments, with it, fill the issue body limit in characters but not in bytes.
 const limitBody = "ééé"
 
-// fitFileName and overFileName are the files that chdirToReportFile writes to hit the issue body limit with limitBody.
+// fitFileName and overFileName are the files that hit the issue body limit with limitBody.
 // Filed after limitBody, the first makes the body exactly maxIssueBodyRunes characters and the second one more.
 const (
 	fitFileName  = "fit.log"
@@ -186,7 +186,7 @@ func chdirToReportFile(t *testing.T) {
 }
 
 // labelsFromBody extracts the "labels" array from a decoded request body as a []string.
-// It preserves order, so tests can assert multi-label ordering survives encoding.
+// It preserves order.
 func labelsFromBody(body map[string]any) []string {
 	raw, ok := body["labels"].([]any)
 	if !ok {
@@ -199,9 +199,6 @@ func labelsFromBody(body map[string]any) []string {
 	return labels
 }
 
-// TestRunCreate_Success drives the successful create flow through each flag combination.
-// It checks exit 0, ok:true, and the url and number from the server's response.
-// It also checks the request: its method, path, title, labels and body match the flags.
 func TestRunCreate_Success(t *testing.T) {
 	tiergate.Require(t, 0)
 	const issueURL = "https://github.com/Knatte18/loomyard/issues/123"
@@ -222,7 +219,7 @@ func TestRunCreate_Success(t *testing.T) {
 		wantNumber *float64
 	}{
 		{"defaults", []string{"create", "My bug title"}, "", withNumber, "My bug title", []string{"bug"}, nil, new(123.0)},
-		// Explicit labels replace the default "bug" entirely and keep the order given.
+		// Explicit labels replace the default "bug" and keep the order given.
 		{"custom labels replace default", []string{"create", "T", "--label", "enhancement", "--label", "p1"}, "", withNumber, "T", []string{"enhancement", "p1"}, nil, new(123.0)},
 		{"body via flag", []string{"create", "T", "-b", "details"}, "", withNumber, "T", []string{"bug"}, new("details"), new(123.0)},
 		{"body via stdin", []string{"create", "T", "-b", "-"}, markdownBody, withNumber, "T", []string{"bug"}, new(markdownBody), new(123.0)},
@@ -311,10 +308,6 @@ func TestRunCreate_Success(t *testing.T) {
 	}
 }
 
-// TestRunCreate_Failure verifies each way the create call can fail.
-// Each case expects ok:false, exit 1 and an error message naming the cause:
-// a client factory that cannot resolve a token, a non-2xx response whose message text surfaces,
-// and a connection refused, which must give a non-empty message distinct from an API rejection.
 func TestRunCreate_Failure(t *testing.T) {
 	tiergate.Require(t, 0)
 	tests := []struct {
@@ -351,17 +344,6 @@ func TestRunCreate_Failure(t *testing.T) {
 	}
 }
 
-// TestCommand_RefusedBeforeTransport verifies the cobra-level surface of the selfreport group.
-// A bare invocation lists create; an unknown subcommand gets the shared envelope;
-// a wrong positional count gets cobra's "accepts 1 arg(s)" message.
-// A body the flags cannot give is refused:
-// --body text that is one line naming an existing file;
-// both body flags together;
-// a missing body file;
-// a missing attachment;
-// an attachment that pushes the body past GitHub's limit, by one character at the boundary or by a whole file;
-// an attachment that is not valid UTF-8.
-// None of them reaches the transport.
 func TestCommand_RefusedBeforeTransport(t *testing.T) {
 	tiergate.Require(t, 0)
 	tests := []struct {

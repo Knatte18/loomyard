@@ -24,9 +24,8 @@ const KernelReleaseFile = "/proc/sys/kernel/osrelease"
 // WSLInteropFile exists on every WSL machine whose Windows interop is enabled.
 const WSLInteropFile = "/proc/sys/fs/binfmt_misc/WSLInterop"
 
-// InWSL reports whether this process runs in a WSL distribution.
-// A session of the distribution sets WSL_DISTRO_NAME, and one with interop on has the WSLInterop file.
-// A systemd unit sets neither on a distribution with interop off, which the kernel's release naming Microsoft tells.
+// InWSL reports whether this process runs in a WSL distribution,
+// also as a systemd unit on a distribution with interop off.
 func InWSL() bool {
 	if os.Getenv(wslDistroEnv) != "" {
 		return true

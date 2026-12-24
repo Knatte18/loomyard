@@ -1,5 +1,5 @@
 // link.go runs the link verb, the forced command under which an admitted peer's login reaches the peer service.
-// It also reads this machine's live hubs with the part of their gate config the peer verbs weigh.
+// It also reads this machine's live hubs with part of their gate config.
 
 package peercli
 
@@ -25,7 +25,6 @@ import (
 
 // linkedHub is one live hub of this machine with the part of its gate config that decides where its runs may go.
 type linkedHub struct {
-	// Shortname is the hub's short name.
 	Shortname string
 	// Prime is the hub's prime worktree, where its config is set and its listener runs.
 	Prime *lymcwd.Location
@@ -47,7 +46,7 @@ type linkedHub struct {
 	RetiredFarmSlots int
 }
 
-// liveHubs returns every live hub of this machine's record of hubs whose gate config reads, in shortname order.
+// liveHubs returns every live hub of this machine's record of hubs, in shortname order.
 // A hub whose prime or gate config does not read is left out, with the cause logged.
 func liveHubs() ([]linkedHub, error) {
 	dirs, err := netstate.PeerDirs()
@@ -90,7 +89,6 @@ func liveHubs() ([]linkedHub, error) {
 
 // runLink serves the command a peer's login asked for and returns the exit code.
 // It serves `peer` alone, for a peer that this joined machine admitted over SSH.
-// Outside a login, and for any other command or peer, it prints a refusal that names its way forward.
 func runLink(ctx context.Context, in io.Reader, out io.Writer, d deps, peer string) int {
 	const sshWayForward = "way forward: sshd runs this verb for a peer's key, so ask from the peer's own session"
 	command, connection := d.sshSession()

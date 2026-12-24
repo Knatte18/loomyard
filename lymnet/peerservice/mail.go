@@ -33,12 +33,12 @@ const mailPerRound = 8
 const mailBurst = 64
 
 // mailPerSecond is how many letters and answers a second the peer may send past the burst.
-// A side sends at most mailPerRound letters a round, in rounds a mailRoundFloor apart.
+// A side sends at most mailPerRound letters a round, in rounds no closer than the round floor.
 // It sends one answer per letter the other side sent, so a side that keeps those bounds stays within it.
 const mailPerSecond = 2 * mailPerRound
 
 // MachineMail is the host's mail between the orchs of this machine and those of its peers.
-// The host implements it, and the peer service carries its letters over each link whose peer takes mail.
+// Its letters go over each link whose peer takes mail.
 // A letter is named by its sending orch and the id the sending hub gave it.
 type MachineMail interface {
 	// Outbound returns the letters this machine's hubs hold unsettled for orchs of the machine peer, oldest first.
@@ -65,7 +65,8 @@ type sentLetter struct {
 	sent   time.Time
 }
 
-// mailPoll paces the rounds of mail on one link; the link's writer alone uses it.
+// mailPoll paces the rounds of mail on one link.
+// It is not safe for concurrent use.
 type mailPoll struct {
 	// timer fires at the next round, and is nil when the link carries no mail.
 	timer <-chan time.Time
@@ -85,15 +86,15 @@ func newMailPoll(carries bool) *mailPoll {
 	return poll
 }
 
-// wake brings the next round forward to mailRoundFloor after the last one.
+// wake brings the next round forward to the earliest time after the last one that a round may start.
 func (p *mailPoll) wake() {
 	if p.timer != nil {
 		p.timer = time.After(max(0, mailRoundFloor-time.Since(p.last)))
 	}
 }
 
-// ran sets the wait after a round: mailPollBase when it sent anything.
-// Otherwise it is the last wait doubled, up to mailPollCeiling.
+// ran sets the wait after a round: the base wait when it sent anything.
+// Otherwise it is the last wait doubled, up to the longest wait.
 func (p *mailPoll) ran(progressed bool) {
 	p.last = time.Now()
 	if progressed {
@@ -109,7 +110,7 @@ func keyOf(letter farmwire.PeerMail) mailKey {
 	return mailKey{from: letter.From, id: letter.ID}
 }
 
-// queueAnswer queues answer for the link's writer and wakes it.
+// queueAnswer queues answer to be sent on the link and signals that it waits.
 func (l *heldLink) queueAnswer(answer farmwire.PeerMailAck) {
 	l.mailMu.Lock()
 	l.answers = append(l.answers, answer)
@@ -126,8 +127,9 @@ func (l *heldLink) takeAnswers() []farmwire.PeerMailAck {
 	return answers
 }
 
-// dueLetters returns the letters of outbound to send now, at most mailPerRound, and marks each sent at now.
-// A letter is due when it was never sent on this link or its last send passed mailResend unanswered.
+// dueLetters returns the letters of outbound to send now, at most as many as one round sends,
+// and marks each sent at now.
+// A letter is due when it was never sent on this link or its last send has gone unanswered for the resend wait.
 // It forgets every sent letter outbound no longer holds, since its hub settled it by another route.
 func (l *heldLink) dueLetters(outbound []farmwire.PeerMail, now time.Time) []farmwire.PeerMail {
 	l.mailMu.Lock()
@@ -164,7 +166,8 @@ func (l *heldLink) answered(answer farmwire.PeerMailAck) (farmwire.PeerMail, boo
 	return sent.letter, held
 }
 
-// wakeMail gives the link's writer one pending signal to send its answers and look for letters.
+// wakeMail asks for the link's answers to be sent and its letters to be looked for.
+// At most one such request is pending.
 func (l *heldLink) wakeMail() {
 	select {
 	case l.mailWake <- struct{}{}:
@@ -175,8 +178,7 @@ func (l *heldLink) wakeMail() {
 // takeLetter hands a letter the peer sent on open to the host and queues the hub's answer.
 // A host that gives no answer queues none, so the peer sends the letter again.
 // An error ends the link.
-// It is a letter past the bound, one that does not decode, or one sent though this side takes no mail.
-// A slow host delays the link's reader by the length of its call, which the link's rates are credited for.
+// It blocks while the host works, and the link's rates are credited for that time.
 func (d *Discovery) takeLetter(open *heldLink, body []byte) error {
 	if d.Mail == nil {
 		return errors.New("the peer sends a letter to a side that takes no mail")
@@ -215,8 +217,8 @@ func (d *Discovery) trustsOrch(open *heldLink) bool {
 // takeAnswer settles with the host the letter an answer the peer sent on open names.
 // An answer to a letter this link holds no send of changes nothing.
 // A settle that fails leaves the letter with its hub, which offers it again.
-// An error ends the link: the peer answers faster than the bound or sends an answer undecodable.
-// A slow host delays the link's reader by the length of its call, which the link's rates are credited for.
+// An error ends the link.
+// It blocks while the host works, and the link's rates are credited for that time.
 func (d *Discovery) takeAnswer(open *heldLink, body []byte) error {
 	if !open.mail.admit(time.Now()) {
 		return errors.New("the peer sends letters and answers faster than the mail bound")
@@ -240,8 +242,9 @@ func (d *Discovery) takeAnswer(open *heldLink, body []byte) error {
 }
 
 // sendMail sends the answers queued on open, then the letters the host holds for the peer that are due.
-// It sends letters only to a peer whose link frame says it takes mail.
-// It reports whether it sent anything; an error is a failed send, which ends the link.
+// It sends letters only to a peer that says it takes mail.
+// It reports whether it sent anything.
+// An error ends the link.
 // A host whose letters do not read sends none this round.
 func (d *Discovery) sendMail(open *heldLink) (bool, error) {
 	if d.Mail == nil {

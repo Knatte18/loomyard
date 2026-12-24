@@ -32,6 +32,9 @@ type tap struct {
 	corrupt bool
 }
 
+// Write implements io.Writer.
+// It keeps p as given,
+// and the bytes it sends on may have their last byte corrupted.
 func (t *tap) Write(p []byte) (int, error) {
 	t.mu.Lock()
 	t.writes = append(t.writes, bytes.Clone(p))
@@ -50,12 +53,14 @@ func (t *tap) forget() {
 	t.writes = nil
 }
 
+// written returns the writes kept so far.
 func (t *tap) written() [][]byte {
 	t.mu.Lock()
 	defer t.mu.Unlock()
 	return slices.Clone(t.writes)
 }
 
+// handshakeResult is what one Handshake call returned.
 type handshakeResult struct {
 	conn *farmwire.Conn
 	err  error
@@ -222,7 +227,8 @@ func TestConn(t *testing.T) {
 	tiercheck.Require(t, 0)
 	t.Parallel()
 
-	// The wire bytes of a farm's first frame; the MAC was computed with openssl.
+	// The wire bytes of a farm's first frame;
+	// the MAC was computed with openssl.
 	t.Run("AFrameRoundTripsInFixedBytes", func(t *testing.T) {
 		t.Parallel()
 		c := connect(t, farmwire.DefaultTiming(), farmwire.DefaultTiming())
@@ -372,7 +378,8 @@ func TestConn(t *testing.T) {
 		if got := send(t, c.farm, c.caller, farmwire.Frame{Type: farmwire.FrameHello}); got.err != nil {
 			t.Fatal(got.err)
 		}
-		// A heartbeat written by mistake needs a reader, or its write blocks.
+		// A heartbeat written by mistake needs a reader,
+		// or its write blocks.
 		receive(c.caller)
 
 		beat <- time.Time{}

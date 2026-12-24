@@ -25,10 +25,10 @@ type BootstrapPaths struct {
 }
 
 // BootstrapCommitPaths returns the pathspec of the bootstrap commit.
-// Git refuses a commit pathspec that matches nothing,
-// so the friction directory is named only with content and the pins record only when it is on disk.
-// A first seed's clear of notes the fabric already tracked is so committed with the seed.
+// The friction directory is named only with content and the pins record only when it is on disk.
+// A first seed's clear of already tracked notes is so committed with the seed.
 func BootstrapCommitPaths(p BootstrapPaths) []string {
+	// Git refuses a commit pathspec that matches nothing, so an optional path is named only when it can match.
 	paths := []string{p.Status, p.Seed, p.Origin}
 	if p.FrictionHasContent {
 		paths = append(paths, p.Friction)

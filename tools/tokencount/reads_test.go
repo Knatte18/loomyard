@@ -14,9 +14,7 @@ import (
 	"github.com/Knatte18/loomyard/internal/testkit/tiergate"
 )
 
-// TestLocateSessions_ListedAccount pins that a session run on a registered numbered Claude account is counted.
-// The session is counted through the readers built with the hub's dirs.
-// It sets HOME, XDG_STATE_HOME and CLAUDE_CONFIG_DIR, so it does not run in parallel.
+// TestLocateSessions_ListedAccount pins that a session run on a registered numbered Claude account is counted.// It sets HOME, XDG_STATE_HOME and CLAUDE_CONFIG_DIR, so it does not run in parallel.
 func TestLocateSessions_ListedAccount(t *testing.T) {
 	tiergate.Require(t, 0)
 	home := t.TempDir()

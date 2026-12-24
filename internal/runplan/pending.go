@@ -34,9 +34,7 @@ func PendingPartition(plan *planparser.Plan, st *State, b batcher.Batcher, sizes
 // PendingPartitionKeepingBegun partitions the cards not yet done while a begun batch stays as it was begun.
 // The batch of the card ids begun is the first fresh batch, with the profile and estimate st.Partition records for it.
 // b groups only the cards outside it, and is told that the done batches and the begun one run ahead of them.
-// It refuses an id in begun that is not a card of plan.
-// It also refuses a begun card that now depends on a card outside the batch and not done.
-// Either refusal is an ErrPartitionMismatch whose text ends in wayForward.
+// The text of an ErrPartitionMismatch ends in wayForward.
 func PendingPartitionKeepingBegun(plan *planparser.Plan, st *State, begun []string, b batcher.Batcher, sizes batcher.SizeSource, wayForward string) ([]PartitionBatch, []batcher.Batch, error) {
 	done, remaining := splitDoneCards(plan, st)
 
@@ -92,14 +90,14 @@ func splitDoneCards(plan *planparser.Plan, st *State) (done []PartitionBatch, re
 }
 
 // RecordBeginPartition replaces st.Partition with the done batches as given, followed by the fresh batches.
-// The fresh batches are recorded as RecordPartition records them.
+// Each fresh batch is recorded by its card ids, profile, estimate and estimate breakdown.
 func RecordBeginPartition(st *State, done []PartitionBatch, fresh []batcher.Batch) {
 	RecordPartition(st, fresh)
 	st.Partition = append(append([]PartitionBatch{}, done...), st.Partition...)
 }
 
 // doneCardSlugs returns the slugs of every card a terminal done batch record of st holds.
-// A record written before card ids existed names the single card of its own slug.
+// A record with no card ids names the single card of its own slug.
 func doneCardSlugs(st *State) map[string]bool {
 	slugs := make(map[string]bool)
 	for _, bs := range st.Batches {

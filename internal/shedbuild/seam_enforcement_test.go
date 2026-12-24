@@ -25,7 +25,7 @@ var shedbuildAllowedImports = []string{
 	"gopkg.in/yaml.v3",
 	"github.com/Knatte18/loomyard/internal/shedrecipe",
 	"github.com/Knatte18/loomyard/internal/shedengine",
-	// shedtransient supplies the Shed.Transient classifier NewShed tells (Transient Stop Invariant).
+	// shedtransient supplies the Shed.Transient classifier (Transient Stop Invariant).
 	"github.com/Knatte18/loomyard/internal/shedtransient",
 }
 
@@ -33,9 +33,6 @@ var shedbuildAllowedImports = []string{
 // It names the path, so a violation is reported by name rather than only implied by its absence from the allowlist.
 const shedbuildDeniedLymcwdImport = "github.com/Knatte18/loomyard/internal/lymcwd"
 
-// TestToldGeometryInvariant_AllowlistOnly checks the imports of every production file.
-// Each may import only stdlib or an entry in shedbuildAllowedImports.
-// It also asserts that no production import path is shedbuildDeniedLymcwdImport.
 func TestToldGeometryInvariant_AllowlistOnly(t *testing.T) {
 	tiergate.Require(t, 0)
 	scankit.AssertImportAllowlistNoStale(t, "internal/shedbuild", shedbuildAllowedImports...)

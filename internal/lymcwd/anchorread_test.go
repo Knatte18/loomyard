@@ -1,7 +1,6 @@
 // anchorread_test.go pins the marker semantics of a worktree's recorded anchor in Tier 0.
 // Only the worktree's own marker answers, and an absent or empty marker is a fallback.
-// The reads are pure file reads with no git spawn, so the untagged suite stays sensitive to a removed guard.
-// The integration-tagged anchor_test.go covers the same guard through the full resolvers, but an untagged run never compiles it.
+// It needs no git and stays untagged: an untagged run never compiles the integration-tagged anchor_test.go.
 
 package lymcwd
 
@@ -46,10 +45,11 @@ func TestReadRecordedAnchor_MarkerSemantics(t *testing.T) {
 		// A board marker is never read.
 		boardValue string
 		// ownValue is the content for AnchorFileName in the worktree's own records sibling, "" for absent.
-		ownValue    string
-		wantAnchor  string
-		wantErr     error
-		wantErrFile string // path the error must name, "" for none
+		ownValue   string
+		wantAnchor string
+		wantErr    error
+		// wantErrFile is the path, under the worktree's records sibling, that the error must name, "" for none.
+		wantErrFile string
 	}{
 		{name: "AbsentAll_IsFallback", wantAnchor: "."},
 		{name: "BoardMarkerOnly_IsIgnored", boardValue: "backend\n", wantAnchor: "."},

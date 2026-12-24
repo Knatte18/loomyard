@@ -22,8 +22,6 @@ var allowedImports = []string{
 	"github.com/Knatte18/loomyard/internal/reedengine",
 }
 
-// TestToldGeometryInvariant_AllowlistOnly verifies the import allowlist.
-// The allowlist excludes internal/lymcwd, and the test fails on any allowed path that goes unused.
 func TestToldGeometryInvariant_AllowlistOnly(t *testing.T) {
 	tiergate.Require(t, 0)
 	scankit.AssertImportAllowlistNoStale(t, "internal/shuttleengines", allowedImports...)

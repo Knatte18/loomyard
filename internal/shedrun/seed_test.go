@@ -53,7 +53,6 @@ func TestWriteSeed_ReadSeed_RoundTrip(t *testing.T) {
 				t.Fatalf("StartedAt = %q (%v); want a parseable, non-zero stamp", got.StartedAt, err)
 			}
 
-			// A second agreeing write keeps the first stamp.
 			if err := WriteSeed(l, "self", tt.seed); err != nil {
 				t.Fatalf("second WriteSeed() = %v; want nil", err)
 			}
@@ -237,7 +236,6 @@ func writeLegacySeedFile(t *testing.T, l *lymcwd.Location, body string) {
 	}
 }
 
-// TestSeed_UnknownKey pins that a seed.json carrying keys this binary does not know, the retired parent key included, reads with its known fields decoded, and that an agreeing WriteSeed leaves the file byte for byte.
 func TestSeed_UnknownKey(t *testing.T) {
 	tiergate.Require(t, 0)
 	t.Parallel()
@@ -297,7 +295,6 @@ func TestWriteSeed_RefusesDisagreeingSeed(t *testing.T) {
 		t.Errorf("WriteSeed() under a different run-id = %v; want nil", err)
 	}
 
-	// Params alone disagree: a different count of pairs, then a different value for the same key.
 	withSlug := Seed{Recipe: RecipeTapestry, Driver: DriverGo, Params: map[string]string{"slug": "a"}}
 	if err := WriteSeed(l, "params-run", withSlug); err != nil {
 		t.Fatalf("WriteSeed() with params error = %v; want nil", err)
@@ -316,7 +313,6 @@ func TestList(t *testing.T) {
 	tiergate.Require(t, 0)
 	l := syntheticLocation(t)
 
-	// One directory with a valid, readable seed.json.
 	if err := WriteSeed(l, "b-run", Seed{Recipe: RecipeTapestry, Driver: DriverGo}); err != nil {
 		t.Fatalf("WriteSeed() error = %v", err)
 	}
@@ -324,13 +320,11 @@ func TestList(t *testing.T) {
 		t.Fatalf("WriteSeed() error = %v", err)
 	}
 
-	// One directory with no seed.json at all.
 	noSeedDir := RunDir(l, "no-seed-run")
 	if err := os.MkdirAll(noSeedDir, 0o755); err != nil {
 		t.Fatalf("MkdirAll() error = %v", err)
 	}
 
-	// One directory whose seed.json exists but is unreadable.
 	unreadableDir := RunDir(l, "unreadable-run")
 	if err := os.MkdirAll(unreadableDir, 0o755); err != nil {
 		t.Fatalf("MkdirAll() error = %v", err)

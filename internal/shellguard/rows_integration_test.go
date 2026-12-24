@@ -1,4 +1,5 @@
-// rows_integration_test.go runs each row's patterns under `sh` with grep against PreToolUse payloads, pinning which Bash commands each guard denies and which it lets through.
+// rows_integration_test.go runs each row's patterns under `sh` with grep against PreToolUse payloads,
+// pinning which Bash commands each guard denies and which it lets through.
 
 package shellguard
 
@@ -18,7 +19,8 @@ import (
 	"github.com/Knatte18/loomyard/internal/testkit/tiergate"
 )
 
-// payloadDenied encodes the PreToolUse payload carrying the Bash command, and the description field when it is non-empty, and reports whether every pattern of the row matches it under a real grep -Eq run through sh.
+// payloadDenied reports whether every pattern of the row matches, under a real grep -Eq run through sh,
+// the PreToolUse payload carrying the Bash command, and the description field when it is non-empty.
 func payloadDenied(t *testing.T, row Row, command, description string) bool {
 	t.Helper()
 
@@ -55,7 +57,6 @@ func payloadDenied(t *testing.T, row Row, command, description string) bool {
 	return true
 }
 
-// TestRows_PatternsDenyAndAllow feeds each row's patterns a PreToolUse payload per Bash command and asserts the row denies it or lets it through.
 func TestRows_PatternsDenyAndAllow(t *testing.T) {
 	tiergate.Require(t, 1)
 	t.Parallel()
@@ -738,7 +739,8 @@ func TestRows_PatternsDenyAndAllow(t *testing.T) {
 		{"lym-dir-outside-anchor", "read_from_the_root_lym_dir", "cat /home/u/hub/task/_lym/x > /tmp/y", false},
 		{"lym-dir-outside-anchor", "dir_sharing_a_prefix", "mkdir /home/u/hub/task/_lymx", false},
 	}
-	// Each description names a command the row would deny as a command, in the payload's description field, beside a command that is harmless.
+	// Each description names a command the row would deny as a command,
+	// in the payload's description field, beside a command that is harmless.
 	descriptionTests := []struct {
 		row         string
 		description string

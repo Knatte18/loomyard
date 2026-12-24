@@ -1,7 +1,5 @@
-// config.go holds the configuration of the sampler recipe.
-//
-// It defines the Config type, which mirrors sampler.yaml's keys.
-// It also defines the ConfigTemplate and ConfigSpec accessors, and LoadConfig, which loads the file strictly.
+// config.go holds the configuration of the sampler recipe:
+// the keys of sampler.yaml, its default template and its strict loading.
 
 package samplerengine
 
@@ -36,7 +34,7 @@ type Config struct {
 	// CodeReview reports whether the Code-Review perch runs on a sampler run.
 	CodeReview bool `yaml:"code_review"`
 	// Land reports whether a sampler run describes its change and lands it on the parent branch.
-	// The value a layer writes is not what a run's row gates read, since lym decides it from the run's pair.
+	// The value a layer writes does not decide it for a run, since lym decides it from the run's pair.
 	Land bool `yaml:"land"`
 }
 
@@ -55,9 +53,8 @@ func ConfigSpec() configengine.Spec {
 	}
 }
 
-// LoadConfig loads and unmarshals the sampler module's configuration strictly.
+// LoadConfig loads the sampler module's configuration strictly.
 // The configuration is resolved through the hub-wide layer stack under dirs.
-// It refuses a sampler.agent value that fails the model-spec grammar, naming the key.
 func LoadConfig(dirs configengine.Dirs, module string) (Config, error) {
 	spec := ConfigSpec()
 	spec.Name = module

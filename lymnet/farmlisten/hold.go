@@ -22,7 +22,8 @@ const holdRefusal = "the farm listener starts no new run, since this machine's p
 
 // HoldRuns has the running listener of paths admit no new lease and start no new run, and returns once it relays none.
 // The listener admits them again once resume is called.
-// Where no listener runs there is nothing to hold, and it returns at once.
+// Where no listener runs there is nothing to hold,
+// and it returns at once.
 // Where a hold gets no answer, as from a listener that takes none, HoldRuns returns once it records no active run.
 func HoldRuns(ctx context.Context, paths Paths) (resume func(), err error) {
 	var dialer net.Dialer
@@ -70,7 +71,8 @@ func awaitRunless(conn net.Conn) error {
 	return nil
 }
 
-// waitOutRecordedRuns returns once the record of paths counts no active run, or no listener runs.
+// waitOutRecordedRuns returns once the record of paths counts no active run,
+// or no listener runs.
 func waitOutRecordedRuns(ctx context.Context, paths Paths) error {
 	for {
 		running, err := Held(paths)
@@ -89,7 +91,7 @@ func waitOutRecordedRuns(ctx context.Context, paths Paths) error {
 	}
 }
 
-// heldRefusal returns holdRefusal while a hold is open, and "" otherwise.
+// heldRefusal returns the refusal of a lease or a run while a hold is open, and "" otherwise.
 func (h *hub) heldRefusal() string {
 	h.mu.Lock()
 	defer h.mu.Unlock()
@@ -137,7 +139,8 @@ func (h *hub) endHold() {
 	h.holds--
 }
 
-// answerHolds closes the channel of every hold that waits, once no run is active; the caller holds mu.
+// answerHolds closes the channel of every hold that waits, once no run is active;
+// the caller holds mu.
 func (h *hub) answerHolds() {
 	if h.activeRuns() > 0 {
 		return

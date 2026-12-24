@@ -1,8 +1,8 @@
 // Package proc provides cross-OS primitives for child-process window visibility and detachment.
 // It also reads a process's liveness, start time, CPU time and ancestry.
 //
-// On Windows, HideWindow suppresses the console window using CREATE_NO_WINDOW.
-// Detach additionally creates a new process group (CREATE_NEW_PROCESS_GROUP),
+// On Windows, HideWindow suppresses the console window.
+// Detach additionally creates a new process group,
 // so the child survives parent exit and is unaffected by the parent's Ctrl-C signal.
 //
 // The per-child and named Windows jobs admit breakaway.
@@ -24,10 +24,10 @@
 //
 // The process readers are TreeSample, ResidentInCgroup, ListProcesses, ReadProcess, ListStats and PIDsWithEnv.
 // ResidentInCgroup lists the processes of a cgroup and its descendants with the memory each holds resident.
-// They, the signal senders and the cgroup readers read /proc or signal by pid, so they work on Linux only.
+// They, the signal senders and the cgroup readers work on Linux only.
 // On Windows TreeSample, ResidentInCgroup, ListProcesses, ListStats and PIDsWithEnv return errors.ErrUnsupported.
 // ReadProcess is false there.
-// IsAncestor walks the parent pids of a process snapshot there instead of /proc.
+// IsAncestor works there.
 // SignalProcess only kills, SignalGroup returns ErrNoProcessGroup and QuitProcess returns errors.ErrUnsupported.
 // SignalProcess, SignalGroup and QuitProcess return the raw syscall error.
 // CreationTime is the exception: it reads a process's creation time by pid on Windows, where StartTime is unreadable.
@@ -42,19 +42,19 @@
 //
 // ReadTaskLimit and ReadMemoryLimit return the cgroup v2 limit closest to being reached.
 // They look over the calling process's cgroup and its ancestors.
-// A caller uses them to hold back new work before every fork fails or the memory runs out.
+// They let a caller hold back new work before every fork fails or the memory runs out.
 // They find none on Windows or a cgroup v1 host.
 //
 // RunMemoryCapped runs a command with the memory of its process tree capped.
 // RunMemoryCappedVia does so through a caller's own start and wait.
 // It also reports a kill of any process of the tree at the cap.
 // On Linux the command runs in a transient scope of the systemd user manager, started through `systemd-run`.
-// The scope's `MemoryMax` is the cap and it has no swap, so the kernel kills the command alone.
-// The scope checks its own `memory.max` before it runs the command, and a scope not held to the cap never runs it.
+// The scope has no swap, so at the cap the kernel kills the command alone.
+// A scope not held to the cap never runs the command.
 // The call reports a kill at the scope's own limit.
 // A kill at the limit of an enclosing cgroup or of the host is no such kill.
-// The scope's `OOMPolicy` is `continue`, so the kill never fails the scope with the result `oom-kill`.
-// KDE Plasma's out-of-memory notifier reports each unit that ends with that result as a host low on memory.
+// A kill at the cap never fails the scope with the result `oom-kill`,
+// which KDE Plasma's out-of-memory notifier reports as a host low on memory.
 // The command keeps its pid and process group, so a group kill still reaches it.
 // Where the user manager cannot cap a scope's memory, `RLIMIT_DATA` limits each process's data segment instead.
 // An allocation past that limit fails in the process, and the call reports no kill.
@@ -67,7 +67,6 @@
 // With no cap of its own, the scope keeps the `memory.max` and `memory.swap.max` of the caller's own cgroup.
 // So a cap on the session the command leaves still holds.
 // It starts the command in place, with neither a scope nor a weight, where no scope can be started or reached.
-// With no cap to keep, it learns that from a scope it starts ahead of the command.
 // A cap that could not be set returns an error wrapping `ErrMemoryCap`.
 // So does a scope that never ran the command, or one whose `memory.max` is not the cap.
 // MemoryCapCoversTree reports whether the cap bounds a command's whole tree as one.

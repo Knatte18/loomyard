@@ -1,3 +1,6 @@
+// splice.go merges the sections of measured packages into an existing redundancy report,
+// and splits the -pkg flag value into package patterns.
+
 package main
 
 import (
@@ -54,7 +57,6 @@ type reportSection struct {
 // A failed package keeps its old section and gets its error section only when it had none.
 // The header is rewritten to the current one, so the header and the sections describe one judging method.
 // Every section of an unmeasured package comes back byte-identical.
-// It refuses, writing nothing, when the existing report was made under a different tag set.
 func spliceReport(existing, tags string, measured []measuredPackage) (string, error) {
 	if err := requireSameTags(existing, tags); err != nil {
 		return "", err

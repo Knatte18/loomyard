@@ -45,8 +45,7 @@ type LocalEntry struct {
 
 // ParseLocalEntry parses the text of one local entry:
 // an optional `## <topic>` line, the one-line entry bullet, and the background markdown after it.
-// A background link on the entry line is dropped, since the render writes its own.
-// A text of another shape, or one whose rule text is over MaxEntryTextChars, is refused with a way forward.
+// A background link on the entry line is dropped.
 func ParseLocalEntry(text string) (LocalEntry, error) {
 	var entry LocalEntry
 	lines, _ := splitOverviewLines([]byte(strings.TrimSpace(text)))
@@ -77,7 +76,8 @@ func ParseLocalEntry(text string) (LocalEntry, error) {
 	return entry, nil
 }
 
-// Text renders the entry in the shape ParseLocalEntry reads.
+// Text renders the entry as an optional `## <topic>` line, the one-line entry bullet,
+// and the background markdown after it.
 func (e LocalEntry) Text() string {
 	var parts []string
 	if e.Topic != "" {
@@ -195,7 +195,6 @@ func ReadRules(anchorPath, worktreeRoot string) ([]byte, error) {
 // A relative link in a background is rewritten to resolve from the anchor of the local form:
 // a link to another entry's background becomes a link to its heading, and any other is rebased onto the anchor.
 // It returns nil when the worktree holds no committed overview.
-// A line that is no well-formed entry, and a linked background file that cannot be read, are errors.
 // Text outside the topic headings and entry lines is left out.
 func CommittedEntries(anchorPath, worktreeRoot string) ([]LocalEntry, error) {
 	for _, rel := range TreeDirs(anchorPath, worktreeRoot) {
@@ -287,7 +286,6 @@ func entryIDs(overview []byte) []string {
 
 // readFileAt returns the content of the file at path and reports whether there is one.
 // An absent path and a directory in the file's place hold none.
-// A stat error other than not-existing, or a read error on an existing file, is returned.
 func readFileAt(path string) ([]byte, bool, error) {
 	info, err := statFile(path)
 	if err != nil {

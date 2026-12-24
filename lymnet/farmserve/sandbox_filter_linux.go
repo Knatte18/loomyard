@@ -31,7 +31,7 @@ const seccompWayForward = "way forward: run `wsl --update` from Windows, since W
 // The filter refuses with EPERM a socket of the vsock family, which reaches the Windows host.
 // It refuses io_uring_setup and every system call of a foreign ABI as well.
 // The rings of io_uring_setup can create sockets past the filter.
-// It keeps the core file size where LimitCoreDumps set it:
+// It keeps the core file size limit as it is when the filter is installed:
 // a setrlimit of that limit, and a prlimit64 that sets it and reads nothing back, return 0 without running.
 // A prlimit64 that sets it and asks for the old limit fails with EPERM, so no caller reads an old limit never written.
 func installRunFilter() error {
@@ -159,8 +159,6 @@ func (p *filterProgram) label(name string) {
 }
 
 // assemble returns the program with every jump's offsets resolved.
-// It panics on a label never placed or a jump that does not go forward within reach.
-// Only a change to runFilter causes either.
 func (p *filterProgram) assemble() []unix.SockFilter {
 	offset := func(at int, name string) uint8 {
 		if name == "" {

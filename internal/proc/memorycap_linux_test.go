@@ -1,10 +1,6 @@
-// memorycap_linux_test.go covers what a memory-capped run does on Linux alone.
-// A scope reports the kernel's kill, and a host with no user manager fails the child's own allocation.
-// A kill at the cap, of the child or of one of its children, ends what is left in the scope.
-// The holder that keeps the scope ends with the run and is never a child of the command.
-// A scope that never starts, ignores the cap or lacks setsid is an error,
-// and a cancel still ends a capped run through its process group.
-// A scoped run's scope holds the low CPU weight, and one with no cap of its own keeps its caller's.
+// memorycap_linux_test.go covers what memory-capped and scoped runs do on Linux alone:
+// the kill at the cap, the scope and the holder that keeps it, a run with no user manager or no usable scope,
+// a cancel, and the scope's CPU weight and memory limit.
 
 package proc_test
 
@@ -406,6 +402,7 @@ func TestRunMemoryCapped_ACancelEndsTheRunAndIsNoCapKill(t *testing.T) {
 	proc.ConfigureGroupKill(cmd, func(int, error) {})
 	reader, writer := io.Pipe()
 	cmd.Stdout = writer
+	// outcome is what one capped run returned.
 	type outcome struct {
 		killed bool
 		err    error

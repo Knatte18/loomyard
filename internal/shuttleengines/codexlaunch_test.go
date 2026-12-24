@@ -66,13 +66,8 @@ func newCodexLaunchFixture(t *testing.T) (engine shuttleengine.Engine, anchor, c
 	return engine, anchor, configDir
 }
 
-// TestNewWithSeams_CodexTakesTheGivenSeams pins that a set built with seams runs the given hook runner and sandbox probe.
-// Codex's Prepare calls the probe once under codex.sandbox_mode auto,
-// and the runner once for the installed plugin's hook.
-// The runner's context rides the launch line.
-// The nil-seam fallbacks run `sh` and `codex`, so no tier0 test reaches them.
-// It sets CLAUDE_CONFIG_DIR and HOME, so it does not run in parallel.
 func TestNewWithSeams_CodexTakesTheGivenSeams(t *testing.T) {
+	// Not parallel: the fixture sets CLAUDE_CONFIG_DIR and HOME.
 	tiergate.Require(t, 0)
 
 	_, anchor, configDir := newCodexLaunchFixture(t)
@@ -83,6 +78,7 @@ func TestNewWithSeams_CodexTakesTheGivenSeams(t *testing.T) {
 		filepath.Join(configDir, "plugins", "installed_plugins.json"): `{"plugins":{"p@m":[{"scope":"user","installPath":"` + pluginRoot + `"}]}}`,
 		filepath.Join(pluginRoot, "hooks", "hooks.json"):              `{"hooks":{"SessionStart":[{"hooks":[{"type":"command","command":"emit"}]}]}}`,
 	})
+	// The nil-seam fallbacks run `sh` and `codex`, so no tier0 test reaches them.
 	var hookCommands, probeDirs []string
 	seams := LaunchSeams{
 		RunHook: func(run shuttleengine.HookRun) ([]byte, error) {
@@ -118,10 +114,8 @@ func TestNewWithSeams_CodexTakesTheGivenSeams(t *testing.T) {
 	}
 }
 
-// TestNew_CodexLaunchCarriesTheClaudeUserSetup pins the wiring in the registry's codex entry.
-// A Codex launch's command line carries the user's global CLAUDE.md, which only the Claude source reads.
-// It sets CLAUDE_CONFIG_DIR and HOME, so it does not run in parallel.
 func TestNew_CodexLaunchCarriesTheClaudeUserSetup(t *testing.T) {
+	// Not parallel: the fixture sets CLAUDE_CONFIG_DIR and HOME.
 	tiergate.Require(t, 0)
 
 	engine, _, _ := newCodexLaunchFixture(t)
@@ -130,6 +124,7 @@ func TestNew_CodexLaunchCarriesTheClaudeUserSetup(t *testing.T) {
 	if err != nil {
 		t.Fatalf("Prepare() error: %v", err)
 	}
+	// Only the Claude user setup source reads the global CLAUDE.md, so its text on the launch line shows the wiring.
 	if !strings.Contains(launch.Cmd, "the global rules of the operator") {
 		t.Errorf("Prepare() launch line = %q; want it to carry the global CLAUDE.md's text", launch.Cmd)
 	}

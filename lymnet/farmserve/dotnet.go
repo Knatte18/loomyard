@@ -19,12 +19,12 @@ const dotnetSharedMemoryDir = ".dotnet/corefx/Runtime/SharedMemory/.dotnet/shm"
 // dotnetSDKToolchain is a .NET SDK, whose host needs the root of its distribution.
 type dotnetSDKToolchain struct{}
 
-// cacheDirNames implements serverToolchain: a .NET SDK keeps no cache of its own among a peer's caches.
+// cacheDirNames returns none: a .NET SDK keeps no cache of its own among a peer's caches.
 func (dotnetSDKToolchain) cacheDirNames() []string {
 	return nil
 }
 
-// homeDirs implements serverToolchain: the runtime's shared-memory directory.
+// homeDirs returns the runtime's shared-memory directory.
 // Every `dotnet` command creates a named mutex, and a runtime that creates the directory itself can lose it.
 // Two runtimes that start at once in a home without it race to create it.
 // One's cleanup of a failed create can remove the directory the other has opened,
@@ -37,7 +37,7 @@ func (dotnetSDKToolchain) homeDirs() []string {
 // The runtime puts the crashed process's pid after it, and names the crash report of the dump `<dump>.crashreport.json`.
 const dotnetCrashDumpPrefix = "dotnet-crash-"
 
-// settings implements serverToolchain: DOTNET_ROOT and the runtime's crash report.
+// settings returns the run's DOTNET_ROOT and the settings of the runtime's crash report.
 // DOTNET_ROOT is the directory of the host program the run uses.
 // A host program on PATH is often a link into its distribution, whose directory is the root the host needs.
 // A runtime that crashes, as on an internal CLR error, writes a JSON crash report of its threads' stacks in temp.
@@ -57,12 +57,12 @@ func (dotnetSDKToolchain) settings(temp, _, toolchain string) []string {
 	}
 }
 
-// crashReportPattern implements serverToolchain: the crash report of each dump the runtime's settings name.
+// crashReportPattern returns a pattern that matches the crash report of each dump the runtime's settings name.
 func (dotnetSDKToolchain) crashReportPattern() string {
 	return dotnetCrashDumpPrefix + "*.crashreport.json"
 }
 
-// cacheItems implements serverToolchain: none.
+// cacheItems returns none.
 func (dotnetSDKToolchain) cacheItems(string) ([]cacheItem, error) {
 	return nil, nil
 }
@@ -70,29 +70,29 @@ func (dotnetSDKToolchain) cacheItems(string) ([]cacheItem, error) {
 // nugetLockDependencies is the dependency kind of NuGet packages, kept in a global packages folder among a peer's caches.
 type nugetLockDependencies struct{}
 
-// cacheDirNames implements serverDependencies: the NuGet global packages folder.
+// cacheDirNames returns the name of the NuGet global packages folder.
 func (nugetLockDependencies) cacheDirNames() []string {
 	return []string{netdirs.FarmNuGetPackagesDirName}
 }
 
-// cache implements serverDependencies: the NuGet global packages folder.
+// cache returns the NuGet global packages folder under root.
 func (nugetLockDependencies) cache(root string) string {
 	return filepath.Join(root, netdirs.FarmNuGetPackagesDirName)
 }
 
-// cachePath implements serverDependencies: a package file lies in the global packages folder as the caller names it.
+// cachePath returns name as it is: a package file lies in the global packages folder as the caller names it.
 func (nugetLockDependencies) cachePath(name string) string {
 	return name
 }
 
-// settings implements serverDependencies.
+// settings returns the run's NUGET_PACKAGES setting.
 // Packages come from the global packages folder among the peer's caches, which that peer's runs share;
 // a restore that needs one it lacks reaches for a feed, which the run's network does not reach.
 func (d nugetLockDependencies) settings(root string) []string {
 	return []string{"NUGET_PACKAGES=" + d.cache(root)}
 }
 
-// cacheItems implements serverDependencies: each package version of the global packages folder is one item.
+// cacheItems returns the cache items under root: each package version of the global packages folder is one item.
 // It lies two levels down, under the package's id.
 // Any other file there is one item.
 // An item's last use is when its version directory was made, since NuGet marks no later use of it.

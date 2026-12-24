@@ -1,6 +1,6 @@
-// runid.go declares the run-id vocabulary shedrun owns: the default literal "self", single-segment
-// validation for any run-id joined onto a path, and the reservation check consulted only where a
-// run-id derives from a Board slug.
+// runid.go declares the run-id vocabulary shedrun owns: the default literal "self",
+// single-segment validation for any run-id joined onto a path,
+// and the reservation check that applies only where a run-id derives from a Board slug.
 
 package shedrun
 
@@ -13,17 +13,14 @@ import (
 // SelfRunID is the literal default run-id, meaning "this worktree's own primary run".
 // It is an alias for the worktree's slug that ResolveRunID alone interprets: a run's directory
 // is named by the slug.
-// It is always a legal address: ValidateRunID accepts it and IsReserved is the only check that
-// treats it specially, and only at slug-derivation sites.
+// It is always a legal address, and is reserved only as a run-id derived from a Board slug.
 const SelfRunID = "self"
 
-// ValidateRunID reports whether runID is a legal single path segment to join onto a run-directory
-// anchor.
-// It refuses an empty string, a string containing a forward or backward slash, the exact strings "."
-// and "..", and anything filepath.Base does not return unchanged -- the general test for "this string
-// is not itself a single clean path segment".
-// It accepts SelfRunID: the default run-id must stay addressable by this check, since every path
-// constructor in this package is meant to be called only after ValidateRunID has passed.
+// ValidateRunID reports whether runID is a legal single path segment to join onto a run-directory anchor.
+// A legal run-id is a non-empty string with no forward or backward slash,
+// is neither "." nor "..", and is returned unchanged by filepath.Base.
+// SelfRunID is legal, so the default run-id stays addressable.
+// Pass a run-id to this package's path constructors only after it has passed this check.
 func ValidateRunID(runID string) error {
 	if runID == "" {
 		return fmt.Errorf("shedrun: run-id must not be empty")
@@ -42,9 +39,9 @@ func ValidateRunID(runID string) error {
 
 // IsReserved reports whether runID collides with a meaning shedrun itself already assigns, rather
 // than being a legal choice for a Board slug to seed a run under.
-// It is consulted only where a run-id derives from a Board slug -- a task slugged "self" would
-// collide with SelfRunID's default meaning -- and never on an addressing path, where SelfRunID is
-// always legal: use ValidateRunID there instead.
+// Use it only where a run-id derives from a Board slug: a task slugged "self" would collide with
+// SelfRunID's default meaning.
+// Never use it on an addressing path, where SelfRunID is always legal: use ValidateRunID there instead.
 func IsReserved(runID string) bool {
 	return runID == SelfRunID
 }

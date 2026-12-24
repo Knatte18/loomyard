@@ -1,6 +1,6 @@
 // shuttleengines_test.go verifies the engine registry.
 // It builds the set from a shuttle config and refuses an unregistered engine from any layer.
-// It also keeps the set equal to modelspec's closed engine names.
+// It also keeps the set equal to the closed set of engine names.
 
 package shuttleengines
 
@@ -22,7 +22,7 @@ import (
 	"github.com/Knatte18/loomyard/internal/testkit/tiergate"
 )
 
-// forksWithoutAuditEngine declares RequirementForks through Supports but has no ForkAuditor.
+// forksWithoutAuditEngine is an engine that declares forks but cannot audit them.
 type forksWithoutAuditEngine struct{ shuttleengine.Engine }
 
 func (forksWithoutAuditEngine) Supports(req shuttleengine.Requirement) bool {
@@ -95,7 +95,7 @@ func assertBadClaudeConfigRefusesOnlyARunStart(t *testing.T, set shuttleengine.E
 		t.Errorf("ReadSessionStates: %v", err)
 	}
 
-	// A strand no run record names is driven without loading engine config, so the refusal is never a config error.
+	// Calls on a strand no run record names may fail, but not with an engine config error.
 	shortCfg := cfg
 	shortCfg.SendReadyTimeoutS = 1
 	recordless := shuttleengine.NewRunner(reed, set, dirs.Anchor, dirs.Anchor, shortCfg)
@@ -120,7 +120,6 @@ func assertBadClaudeConfigRefusesOnlyARunStart(t *testing.T, set shuttleengine.E
 	}
 }
 
-// TestNew pins the set the template config builds and the refusal of an engine name no layer may smuggle in.
 func TestNew(t *testing.T) {
 	tiergate.Require(t, 0)
 	t.Parallel()
@@ -142,7 +141,7 @@ func TestNew(t *testing.T) {
 		cfg          shuttleengine.Config
 		dirs         configengine.Dirs
 		constructors map[string]constructor
-		// worktree, when set, builds the set through NewForWorktree with it.
+		// worktree, when set, is the worktree the set is built for.
 		worktree *shuttleengine.Worktree
 		wantErr  []string
 		// after, when set, runs against the built set.
@@ -200,8 +199,6 @@ func TestNew(t *testing.T) {
 	}
 }
 
-// TestNames_EqualModelspecEngineNames pins that the registry and modelspec's closed set name the same engines,
-// and that modelspec hands out a copy.
 func TestNames_EqualModelspecEngineNames(t *testing.T) {
 	tiergate.Require(t, 0)
 	t.Parallel()
@@ -217,8 +214,6 @@ func TestNames_EqualModelspecEngineNames(t *testing.T) {
 	}
 }
 
-// TestEnvScrub_DropsTheConfigDirectoryAndUnionsEntries pins that the scrub drops the account's config directory.
-// It also pins the union over several entries as sorted and deduplicated.
 func TestEnvScrub_DropsTheConfigDirectoryAndUnionsEntries(t *testing.T) {
 	tiergate.Require(t, 0)
 	t.Parallel()
@@ -240,7 +235,6 @@ func TestEnvScrub_DropsTheConfigDirectoryAndUnionsEntries(t *testing.T) {
 	}
 }
 
-// TestAccountKeeper pins that the registry's account keeper is the claude engine, built over the told worktree.
 func TestAccountKeeper(t *testing.T) {
 	tiergate.Require(t, 0)
 	t.Parallel()
@@ -251,7 +245,7 @@ func TestAccountKeeper(t *testing.T) {
 	}
 }
 
-// namingEngine is an engine that also implements reedengine.SessionNamer.
+// namingEngine is an engine that also names sessions.
 type namingEngine struct{ shuttleengine.Engine }
 
 func (namingEngine) SessionNameDrift(string, string, string) bool { return false }
@@ -260,8 +254,6 @@ func (namingEngine) SessionIdle(string) bool { return false }
 
 func (namingEngine) RenameText(want string) string { return want }
 
-// TestSessionNamers pins that the claude and empty tags both map to the claude engine and no other tag is present,
-// and that namersOf maps only the engines that implement a session namer.
 func TestSessionNamers(t *testing.T) {
 	tiergate.Require(t, 0)
 	t.Parallel()
@@ -303,12 +295,9 @@ func (readingEngine) PriceMessage(model string, u shuttleengine.MessageUsage) (f
 	return float64(u.Output), model == "known"
 }
 
-// TestRecordReaders pins that the claude entry carries all three capabilities as adapters that hide the engine,
-// and that readsOf sets exactly the capabilities an engine implements and forwards each to it.
-// It also pins that readers built over a hub's dirs find the sessions of a registered numbered account.
-// It sets HOME, XDG_STATE_HOME and CLAUDE_CONFIG_DIR, so it does not run in parallel.
 func TestRecordReaders(t *testing.T) {
 	tiergate.Require(t, 0)
+	// The test sets HOME, XDG_STATE_HOME and CLAUDE_CONFIG_DIR, so it does not run in parallel.
 	home := t.TempDir()
 	t.Setenv("HOME", home)
 	t.Setenv("XDG_STATE_HOME", t.TempDir())
@@ -379,8 +368,6 @@ func TestRecordReaders(t *testing.T) {
 	}
 }
 
-// TestToolBoundaryRenderer pins that the claude entry renders the hook output as the engine does.
-// The codex entry renders one and wakes an idle session itself; an unknown name renders none.
 func TestToolBoundaryRenderer(t *testing.T) {
 	tiergate.Require(t, 0)
 	t.Parallel()
@@ -403,8 +390,6 @@ func TestToolBoundaryRenderer(t *testing.T) {
 	}
 }
 
-// TestBatchingNudger pins that the claude and codex entries have the batching nudge, silent for a run with no state file,
-// and that an unknown name has none.
 func TestBatchingNudger(t *testing.T) {
 	tiergate.Require(t, 0)
 	t.Parallel()
@@ -425,8 +410,6 @@ func TestBatchingNudger(t *testing.T) {
 	}
 }
 
-// TestConfigModules_ClaudeCheckLoad pins that the claude module's load check passes the template.
-// It also pins that the check refuses a keep-warm cap or a batching threshold a run start would refuse.
 func TestConfigModules_ClaudeCheckLoad(t *testing.T) {
 	tiergate.Require(t, 0)
 	t.Parallel()

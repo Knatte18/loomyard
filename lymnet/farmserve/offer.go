@@ -18,7 +18,7 @@ import (
 
 // offerRelease offers the caller the release the farm runs when its serial is above the one held names.
 // A caller of a release key other than the trusted one is offered nothing.
-// It sends aside, since a send can block on the peer.
+// It does not wait for the send, since a send can block on the peer.
 func (c *connection) offerRelease(held farmwire.ReleaseHeld) {
 	releases := c.served.updates.releases
 	signed, manifest, runs := releases.running()
@@ -42,7 +42,7 @@ func (c *connection) offerRelease(held farmwire.ReleaseHeld) {
 // The parts are the stored release's plugin tar and the server's own binary.
 // A caller that was not offered that release is sent its offer ahead of the parts,
 // so a caller that keeps the release gets its signed manifest.
-// It sends aside, since a send can block on the peer.
+// It does not wait for the send, since a send can block on the peer.
 func (c *connection) sendRelease(body []byte) {
 	var fetch farmwire.ReleaseFetch
 	if err := json.Unmarshal(body, &fetch); err != nil {

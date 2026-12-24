@@ -10,7 +10,7 @@ import (
 	"github.com/Knatte18/loomyard/internal/testkit/tiergate"
 )
 
-// allowedImports admits internal/logger, which the helper uses to log its stat, exec and replace outcomes.
+// allowedImports admits internal/logger, for the package's logging.
 var allowedImports = []string{"github.com/Knatte18/loomyard/internal/logger"}
 
 func TestLeafInvariant_AllowlistOnly(t *testing.T) {

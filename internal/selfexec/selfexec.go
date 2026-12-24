@@ -20,14 +20,14 @@ type identity struct {
 // errNoFileIdentity reports a platform that gives a file no comparable identity.
 var errNoFileIdentity = errors.New("selfexec: no file identity on this platform")
 
-// errNoExecutable is what Reexec hands its failed callback when the running executable never resolved.
+// errNoExecutable reports a running executable that never resolved.
 var errNoExecutable = errors.New("selfexec: the running executable did not resolve")
 
-// errUnderTest is what execSelf returns instead of exec'ing inside a test binary.
+// errUnderTest reports an exec skipped inside a test binary.
 var errUnderTest = errors.New("selfexec: exec skipped under go test")
 
 // Watcher records the binary a process started from and re-execs the process when that binary changes.
-// It is not safe for concurrent use; a single poll loop must call Check.
+// It is not safe for concurrent use; a single goroutine must call Check.
 type Watcher struct {
 	path string
 	stat func(string) (identity, error)
@@ -47,7 +47,7 @@ type Watcher struct {
 }
 
 // New returns a Watcher for the running executable, resolved once now.
-// A failed resolve or stat logs at Debug and yields a Watcher whose Check never execs.
+// A failure is only logged, and yields a Watcher whose Check never execs.
 func New() *Watcher {
 	path, err := os.Executable()
 	if err != nil {
@@ -57,6 +57,8 @@ func New() *Watcher {
 	return newWatcher(path, statIdentity, execSelf)
 }
 
+// newWatcher returns a Watcher for the binary at path, where stat gives a file's identity and exec replaces the process.
+// A failure to read the start identity is only logged, and yields a Watcher whose Check never execs.
 func newWatcher(path string, stat func(string) (identity, error), exec func(path string, argv, env []string) error) *Watcher {
 	w := &Watcher{path: path, stat: stat, exec: exec}
 	start, err := stat(path)
@@ -69,17 +71,17 @@ func newWatcher(path string, stat func(string) (identity, error), exec func(path
 	return w
 }
 
-// Check re-stats the recorded path.
-// When the binary there differs from the start binary on two consecutive checks, the process is replaced with it.
+// Check replaces the process with the binary at the executable's path
+// when that binary differs from the start binary on two consecutive checks.
 // A process whose exec succeeds does not return.
 func (w *Watcher) Check() {
 	w.CheckWith(nil, nil)
 }
 
-// CheckWith re-stats the recorded path.
-// When the binary there differs from the start binary on two consecutive checks, the process is replaced with it.
+// CheckWith replaces the process with the binary at the executable's path
+// when that binary differs from the start binary on two consecutive checks.
 // A process whose exec succeeds does not return.
-// beforeExec runs right before the exec, once the two-sighting rule and the failed-identity rule have passed.
+// beforeExec runs right before the exec.
 // failed receives the exec's error after an exec fails.
 // A failed identity is never exec'd again, so failed runs at most once per identity.
 // A nil callback is skipped.
@@ -105,9 +107,9 @@ func (w *Watcher) CheckWith(beforeExec func(), failed func(error)) {
 // Reexec replaces the process with the binary at the recorded path, changed or not.
 // A process whose exec succeeds does not return.
 // beforeExec runs right before the exec.
-// failed receives the error of an exec that failed, or errNoExecutable when the path never resolved, which execs nothing.
+// failed receives the error of an exec that failed, or an error when the path never resolved, which execs nothing.
 // A nil callback is skipped.
-// It takes no guard against a binary caught mid-write and marks no identity as failed,
+// It does not guard against a binary caught mid-write, and a failed exec does not block a later one,
 // so a caller that needs the re-exec calls it again after a failure.
 func (w *Watcher) Reexec(beforeExec func(), failed func(error)) {
 	err := errNoExecutable
@@ -126,7 +128,7 @@ func (w *Watcher) Reexec(beforeExec func(), failed func(error)) {
 	}
 }
 
-// Replaced reports whether the binary there differs from the start binary on two consecutive calls.
+// Replaced reports whether the binary at the executable's path differs from the start binary on two consecutive calls.
 // It never execs, so a process that exits on a replaced binary can use it instead of replacing itself.
 func (w *Watcher) Replaced() bool {
 	if _, changed := w.changedTwice(); !changed {
@@ -136,7 +138,7 @@ func (w *Watcher) Replaced() bool {
 	return true
 }
 
-// RunsInstalled reports whether the binary at the recorded path is, at this moment, the one the process started from.
+// RunsInstalled reports whether the binary at the executable's path is, at this moment, the one the process started from.
 // It reports false where the two cannot be compared.
 func (w *Watcher) RunsInstalled() bool {
 	if !w.hasStart {
@@ -151,8 +153,8 @@ func (w *Watcher) CanReexec() bool {
 	return w.hasStart
 }
 
-// changedTwice re-stats the recorded path and updates the previous-identity state.
-// It reports the current identity and whether it differs from the start identity on this call and the one before.
+// changedTwice returns the current identity of the binary at the executable's path,
+// and reports whether it differs from the start identity on this call and the one before.
 func (w *Watcher) changedTwice() (identity, bool) {
 	if !w.hasStart {
 		return identity{}, false

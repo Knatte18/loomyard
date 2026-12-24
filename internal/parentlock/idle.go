@@ -46,7 +46,8 @@ func RestoreIdleWatch(bound time.Duration, waiting map[string]time.Duration) *Id
 // The wait is counted from the reading at which Observe first saw the agent waiting.
 // An agent that is no longer waiting, or is absent, drops its first-seen time.
 // A false read, an unreadable state, counts every agent as not waiting.
-// Awake is the caller's reading of a clock that does not run while the host is suspended, so suspended time never counts as waiting.
+// Awake is the caller's reading of a clock that does not run while the host is suspended,
+// so suspended time never counts as waiting.
 func (w *IdleWatch) Observe(agents []AgentState, read bool, awake time.Duration) bool {
 	seen := map[string]time.Duration{}
 	if read {

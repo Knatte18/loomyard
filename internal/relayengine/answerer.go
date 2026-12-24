@@ -1,6 +1,6 @@
 // answerer.go starts the relay's answerer, a cold agent that answers a run agent's question within the run's records.
 // It also settles the answerers in flight.
-// It relays an answer to the asker, has lym record a decision or hands the question on to the orch.
+// It relays an answer to the asker, has a decision recorded or hands the question on to the orch.
 
 package relayengine
 
@@ -51,14 +51,14 @@ const (
 const (
 	// answererAnswer is a question the run's records answer.
 	answererAnswer = "answer"
-	// answererDecide is a decision the run's records settle, which lym records and answers the asker with.
+	// answererDecide is a decision the run's records settle, which is recorded and given to the asker as the answer.
 	answererDecide = "decide"
 	// answererEscalate is a question the answerer hands on to the orch with its reason.
 	answererEscalate = "escalate"
 )
 
-// AnswererDeps are the seams of the answerer, which the hub wiring gives to every relay.
-// A nil Shuttle, Resolve, LoadConfig or Run starts no answerer, and every question goes to the orch as before.
+// AnswererDeps are the seams of the answerer.
+// A nil Shuttle, Resolve, LoadConfig or Run starts no answerer, and every question goes to the orch.
 type AnswererDeps struct {
 	// Shuttle starts and stops the answerers.
 	Shuttle dobbyengine.AgentShuttle
@@ -94,10 +94,9 @@ type AnswererPromptInput struct {
 	Parent string
 }
 
-// AnswererPrompt composes an answerer's launch prompt for the engine named engine.
-// It reads the answerer stencil from stencilsDir at call time and fills its markers from in.
-// The hand-back parent directive names in.Parent, since the verdict file is the answerer's channel to the orch.
-// A stencil read or fill error is returned wrapped with the stencil's name.
+// AnswererPrompt composes an answerer's launch prompt for the engine named engine,
+// from in and from the stencils in stencilsDir as they are at call time.
+// The prompt's hand-back parent directive names in.Parent, since the verdict file is the answerer's channel to the orch.
 func AnswererPrompt(stencilsDir, engine string, in AnswererPromptInput) (string, error) {
 	directive, err := parentdirective.HandBack(stencilsDir, in.Parent)
 	if err != nil {
@@ -129,9 +128,8 @@ func AnswererPrompt(stencilsDir, engine string, in AnswererPromptInput) (string,
 
 // AnswererSpec composes the shuttle spec an answerer launches from.
 // PromptEngine is engine, the engine the prompt was rendered for, which must be the one model resolves to.
-// OutputFiles holds verdictPath alone, and ConfigRole is the answerer role, whose skills come from agents.yaml.
-// The launch is read-only.
-// Its guard refuses every lym verb but the reads, every git write and every write but the verdict.
+// OutputFiles holds verdictPath alone, and ConfigRole is the answerer role.
+// The launch is read-only: apart from writing the verdict, the answerer only reads.
 func AnswererSpec(prompt, verdictPath, engine string, model shuttleengine.ModelChoice, timeout time.Duration) shuttleengine.Spec {
 	return shuttleengine.Spec{
 		Prompt:       prompt,
@@ -171,7 +169,7 @@ type answererEntry struct {
 	// HandOn is the reason the question goes on to the orch once the answerer ended without an answer the relay relays.
 	// It is empty while the answerer works.
 	HandOn string `json:"hand_on,omitempty"`
-	// Recorded reports that lym recorded the answerer's decision, so a retried settle only answers the asker.
+	// Recorded reports that the answerer's decision is recorded, so a retried settle only answers the asker.
 	Recorded bool `json:"recorded,omitempty"`
 	// Held is the newest held-turn notice of the asker batched while the answerer works, nil while none is.
 	Held *batchedNotice `json:"held,omitempty"`
@@ -183,7 +181,7 @@ type answererVerdict struct {
 	Verdict string `yaml:"verdict"`
 	// Answer is what an answer verdict tells the asker.
 	Answer string `yaml:"answer"`
-	// Title, Decision and Rationale are the entry a decide verdict has lym record.
+	// Title, Decision and Rationale are the entry a decide verdict has recorded.
 	Title     string `yaml:"title"`
 	Decision  string `yaml:"decision"`
 	Rationale string `yaml:"rationale"`
@@ -239,9 +237,9 @@ func joinSequence(node *yaml.Node) {
 
 // offerAnswerer starts an answerer on the question item, at every autonomy level.
 // orch is the orch the question goes to when the answerer hands it on.
-// It reports whether an answerer took the question, so the caller forwards nothing.
+// It reports whether an answerer took the question, so that nothing is forwarded.
 // A question no answerer may settle reports false, so it goes straight to the orch.
-// A failure to start reports false, so the question goes to the orch as before, and is logged once per episode.
+// A failure to start is logged once per episode and reports false, so the question goes to the orch.
 // A question an answerer already works on reports true and starts no second one.
 func (m *Relay) offerAnswerer(now time.Time, item Item, orch string) bool {
 	seams := m.deps.Answerer
@@ -270,9 +268,8 @@ func answererMaySettle(sender string) bool {
 }
 
 // startAnswerer launches an answerer on the question item and records it in the relay record.
-// It reads beam.answerer and beam.answerer_timeout_min from the dobby's own beam.yaml at each start,
-// so a change of model takes effect on the next question.
-// A record that cannot be written ends the answerer again, so no unrecorded answerer is left running.
+// A change of beam.answerer or beam.answerer_timeout_min in the dobby's own beam.yaml
+// takes effect on the next question.
 func (m *Relay) startAnswerer(now time.Time, item Item, orch string) error {
 	seams := m.deps.Answerer
 	cfg, err := seams.LoadConfig()
@@ -326,7 +323,6 @@ func (m *Relay) startAnswerer(now time.Time, item Item, orch string) error {
 }
 
 // settleAnswerers settles every answerer in flight at now.
-// Each answerer's failure is joined into the error and leaves its entry for the next tick.
 // A relay with no shuttle leaves every entry for one that has it.
 func (m *Relay) settleAnswerers(ctx context.Context, now time.Time) error {
 	if m.deps.Answerer.Shuttle == nil {
@@ -362,7 +358,7 @@ func (m *Relay) settleAnswerers(ctx context.Context, now time.Time) error {
 // settleAnswerer ends entry's answerer once its verdict is written or its deadline has passed.
 // The deadline moves out by the time the answerer waited at usage limits.
 // An answer is relayed to the asker.
-// A decide has lym record the decision, then answers the asker with it.
+// A decide has the decision recorded, then answers the asker with it.
 // An escalate hands the question on at once.
 // One naming a step only the operator can take also files that step's user note.
 // A verdict that does not read may be caught mid-write, so it hands the question on only once the deadline has passed.
@@ -415,8 +411,6 @@ func (m *Relay) settleAnswerer(ctx context.Context, now time.Time, entry answere
 }
 
 // readAnswererVerdict reads the verdict at path and reports whether it is written.
-// It refuses a verdict other than answer, decide or escalate, an answer with no answer and an escalate with no reason.
-// It refuses a decide that lacks its title, decision, rationale or the lines it rests on.
 func readAnswererVerdict(path string) (answererVerdict, bool, error) {
 	raw, err := os.ReadFile(path)
 	if errors.Is(err, fs.ErrNotExist) {
@@ -466,7 +460,7 @@ func (m *Relay) answererDeadline(entry answererEntry, now time.Time) time.Time {
 // relayAnswer answers entry's question with answer, signed as the question's holder, at now, and removes the entry.
 // The reply opens with the instruction naming the answer as the answerer's reading of the run's records.
 // Under it comes the answer, quoted as data.
-// A reply creel refuses hands the question on to the orch with the answer, since a refusal repeats on every retry.
+// A refused reply hands the question on to the orch with the answer, since a refusal repeats on every retry.
 // A relayed answer starts the asker's wait and drops the held-turn notice batched while the answerer worked.
 func (m *Relay) relayAnswer(ctx context.Context, now time.Time, entry answererEntry, answer string) error {
 	instruction, err := stencilstore.Read(m.deps.StencilsDir, answererReplyStencilName)
@@ -488,7 +482,6 @@ func (m *Relay) relayAnswer(ctx context.Context, now time.Time, entry answererEn
 }
 
 // startHandOn records reason as the hand-on of entry's question and sends the question on to the orch.
-// The reason is stored before the send, so a send that fails is tried again on the next tick.
 func (m *Relay) startHandOn(ctx context.Context, entry answererEntry, reason string) error {
 	entry.HandOn = reason
 	if err := m.putAnswerer(entry); err != nil {
@@ -497,11 +490,10 @@ func (m *Relay) startHandOn(ctx context.Context, entry answererEntry, reason str
 	return m.handOnQuestion(ctx, entry)
 }
 
-// handOnQuestion sends entry's question to the orch with its hand-on reason, as the relay forwards any question.
-// Recording the forward drops the entry in the same write, so the question goes out once.
+// handOnQuestion sends entry's question to the orch with its hand-on reason.
+// The entry is removed with the forward, so the question goes out once.
 // A held-turn notice of the asker batched while the answerer worked goes to the orch first, as a run post.
-// The entry drops the notice once it is mailed,
-// so a hand-on retried after a failed question send does not mail it again.
+// A retried hand-on does not mail a notice again once it is mailed.
 func (m *Relay) handOnQuestion(ctx context.Context, entry answererEntry) error {
 	orch := entry.Orch
 	if orch == "" {

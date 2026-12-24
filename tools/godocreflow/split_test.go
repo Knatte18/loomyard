@@ -24,9 +24,9 @@ func TestSplitSentences(t *testing.T) {
 		},
 		{
 			// The abbreviation guard checks only the letters before the trailing period of "e.g.".
-			// That run is just "g", since the internal period breaks it.
+			// That run is only "g", since the internal period breaks it.
 			// So the guard does not suppress this split.
-			// This is an accepted quirk, not a regression.
+			// This is an accepted quirk.
 			name: "abbreviation guard does not reach across the internal period",
 			in:   "Use small inputs, e.g. a single file, to keep tests fast.",
 			want: []string{"Use small inputs, e.g.", "a single file, to keep tests fast."},

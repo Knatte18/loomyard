@@ -1,7 +1,5 @@
-// output.go holds the JSON envelope helpers for CLI output.
-//
-// Ok and Err write JSON responses in one envelope: an ok flag, plus the caller's fields or an error message.
-// ErrorEnvelopeLine finds an error envelope inside text that should hold none.
+// output.go writes the JSON envelope of CLI output: an ok flag with the caller's fields, an error message, or both.
+// It also finds an error envelope inside text that should hold none.
 
 package output
 
@@ -28,7 +26,9 @@ func Err(w io.Writer, msg string) int {
 }
 
 // ErrFields writes a JSON response with ok=false, the caller's fields, and the given error message.
-// It returns exit code 1, and it accepts a nil fields map.
+// It returns exit code 1,
+// and it accepts a nil fields map.
+// A non-nil fields map is modified in place.
 // The reserved keys "ok" and "error" always win over a caller key of the same name.
 // The message is trimmed of leading and trailing whitespace.
 func ErrFields(w io.Writer, msg string, fields map[string]any) int {
@@ -48,7 +48,6 @@ func ErrFields(w io.Writer, msg string, fields map[string]any) int {
 // A fence closes on a line of the opener's character at least as long as the opener and nothing else.
 // A fence left open to the end of the text hides nothing, since an unclosed fence is likelier a typo than a quotation.
 // It reports false when no line is one.
-// A failed verb's standard output, captured into a file or a variable, leaves one where the expected text belongs.
 func ErrorEnvelopeLine(text string) (string, bool) {
 	var lines []string
 	for line := range strings.Lines(text) {

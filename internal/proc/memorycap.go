@@ -20,14 +20,13 @@ var ErrNoUserBus = errors.New("no user bus is reachable")
 
 // RunMemoryCapped runs cmd as cmd.Run does, with a cap of limit bytes on the memory cmd and the processes it starts hold.
 // It exists so a runaway command is ended alone, before it takes the memory of everything beside it.
-// On Linux, cmd runs in a transient scope of the systemd user manager.
-// The scope's memory limit is limit, with no swap.
+// On Linux, cmd runs in a transient scope of the systemd user manager, with no swap.
 // The kernel kills a command that passes the limit, and killed reports that kill.
 // After a SIGKILL of cmd or a kill at the cap, every process left in the scope is killed too,
 // and the kill raises no desktop low-memory notice.
 // cmd keeps its pid and process group there, so a cancel that kills the group still reaches it.
 // On a Linux host whose user manager cannot cap a scope's memory, the data segment of each process is limited instead.
-// On Windows, cmd runs in a job object whose memory limit is limit, and a cancel ends the whole job.
+// On Windows, cmd runs in a job object, and a cancel ends the whole job.
 // cmd joins the job a moment after it starts, so a process it starts in that moment is outside the limit and the cancel.
 // Under those two an allocation past the limit fails in the process that asks for it, and killed stays false.
 // In a scope cmd.ExtraFiles is replaced, so cmd sets none.
@@ -58,8 +57,8 @@ func RunMemoryCappedVia(cmd *exec.Cmd, limit int64, start StartFunc) (killed, tr
 // Beside such a limit the scope's swap limit is that cgroup's `memory.swap.max`.
 // A limit of 0 starts cmd in place, outside any scope, on Windows.
 // It does so too on a Linux host whose user manager cannot cap a scope's memory.
-// It also does so when cmd's environment names neither `DBUS_SESSION_BUS_ADDRESS` nor `XDG_RUNTIME_DIR`.
-// systemd-run reaches the user manager through those.
+// It also does so when cmd's environment names neither `DBUS_SESSION_BUS_ADDRESS` nor `XDG_RUNTIME_DIR`,
+// which leaves the user manager out of reach.
 // So it does when there is no cap to keep and no scope starts with cmd's environment.
 // treeKilled reports that the kernel killed a process of cmd's tree at the scope's memory limit.
 // That process may be cmd itself or one it started.
@@ -89,7 +88,8 @@ func startAndWait(cmd *exec.Cmd, start StartFunc) error {
 
 // MemoryCapCoversTree reports whether a memory cap bounds a command's whole process tree as one.
 // It is false where the cap limits each process alone.
-// The processes of one command can then hold the limit several times over, so a caller runs one capped command at a time.
+// The processes of one command can then hold the limit several times over,
+// so only one capped command should run at a time.
 func MemoryCapCoversTree() bool {
 	return memoryCapCoversTreePlatform()
 }

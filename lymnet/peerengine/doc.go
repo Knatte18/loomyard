@@ -1,7 +1,8 @@
 // doc.go carries the package-level doc comment for lymnet/peerengine.
 
 // Package peerengine keeps a machine's record of the peers it is linked with.
-// A peer is a machine a connection has proved a key for; the roles of both sides decide which work moves between them.
+// A peer is a machine a connection has proved a key for;
+// the roles of both sides decide which work moves between them.
 //
 // The record lives in one machine-wide file under the per-user lym state directory.
 // The caller hands that directory in.
@@ -11,23 +12,29 @@
 // It holds the machine's pool of run slots, which every peer's runs share and SetSlots changes alone.
 // It also holds the serving mode.
 // It also holds the language rows kept off this machine, whose gates never run here for its own hubs or its peers'.
-// SetKeptOff keeps a row off or lets it run again, and the policy carries the same rows.
+// SetKeptOff keeps a row off or lets it run again,
+// and the policy carries the same rows.
 // It also holds the size the operator set for the farm's RAM root, which SetRAMRoot sets or drops.
 //
 // The record also holds whether the operator joined the machine, and the role the join gave it.
 // The machine's own half is that its hubs may send tier runs, that it runs them for every sender, and its pool.
 // Per peer it holds whether this machine runs that peer's tier runs and whether it trusts that peer's orch.
-// Join records both in one update, and Joining says what a join would leave without storing it.
+// Join records both in one update,
+// and Joining says what a join would leave without storing it.
 // A join that names a machine which only answered a round of asking adds an entry for it, not yet proven.
 // The same blocks and the same cap hold for that entry as for a learned one.
 // A machine whose key an entry holds is that entry.
-// PinReleaseKey pins the release key such machines name, and no exchange pins one.
+// PinReleaseKey pins the release key such machines name,
+// and no exchange pins one.
 // A record that has not joined loses its peers, their keys and their relay key lines at its first join.
-// Farms and FarmsFor read whom the machine runs tier runs for, and FarmForCommand names the join that adds a sender.
+// Farms and FarmsFor read whom the machine runs tier runs for,
+// and FarmForCommand names the join that adds a sender.
 //
-// Three verbs drop peers, and each rewrites the policy and removes relay key lines.
+// Leave, BlockPeer and ForgetPeer drop peers,
+// and each rewrites the policy and removes relay key lines.
 // Leave clears the join, the roles and every peer.
-// BlockPeer drops one entry and records the machine as blocked, which UnblockPeer lifts, and ForgetPeer records nothing.
+// BlockPeer drops one entry and records the machine as blocked, which UnblockPeer lifts,
+// and ForgetPeer records nothing.
 // None removes a key of this machine, so a machine that comes back proves the key the other side still records.
 // A block or a forget of a relay also drops the peers known through it alone.
 // Dropped names them, and says what the removed entry had bound to it.
@@ -38,20 +45,24 @@
 // It is never under FarmRAMRootLeastMB.
 // A size the operator set stands in its place, never under that least size either.
 // The slots are the recorded pool, or DefaultSlots of the machine's threads while none is set.
-// SizeRAMRoot applies those rules to a record, and MemoryNeedMB names the memory a root of a size needs beside its slots.
+// SizeRAMRoot applies those rules to a record,
+// and MemoryNeedMB names the memory a root of a size needs beside its slots.
 //
 // Two services that meet prove their keys to each other.
-// PeerPrivateKey gives this machine's half to sign with, and PeerKeyText gives a proved key the form the record holds.
+// PeerPrivateKey gives this machine's half to sign with,
+// and PeerKeyText gives a proved key the form the record holds.
 // LearnPeer takes what the connection showed into the record, under the rules of blocks, keys, names and nodes.
 // A record holds at most 64 peers.
-// A machine that a peer relayed and introduced is learned the same way, and Peer.Via names each peer that relays it.
+// A machine that a peer relayed and introduced is learned the same way,
+// and Peer.Via names each peer that relays it.
 // Such a sighting never renames an entry.
 // Record.Relay says whether this machine relays between its own peers, which only a join turns on.
 // RecordBlockedBy notes that a peer blocks this machine.
 //
 // Two machines also link over the operator's own SSH login.
 // AdmitPeer records such a peer as proven at once, with its SSHLink: the destination this machine logs in to,
-// or that the peer logs in to this machine. Admitting says what AdmitPeer would leave without storing it.
+// or that the peer logs in to this machine.
+// Admitting says what AdmitPeer would leave without storing it.
 // The host key the operator confirmed lies at HostKeyPath, which a rename moves and a drop removes.
 //
 // What a machine says of itself on a link is an Offer.
@@ -83,7 +94,8 @@
 // KeyLines renders the farm user's one authorized-key line from it.
 // It carries the release key the machine trusts too, which the farm user's server takes releases of.
 //
-// WriteRootSteps alone writes the root steps, two scripts that lie beside the record, and no change of the record does.
+// WriteRootSteps alone writes the root steps, two scripts that lie beside the record,
+// and no change of the record does.
 // A script holds no peer, no hub and no login key.
 // Sshd reads the farm user's login key from the policy file through the farm user's lym.
 // The operator runs each script once per machine, as root or from Windows.
@@ -94,7 +106,7 @@
 // The drop-in's Match User block has sshd run the keys wrapper as the farm user.
 // So sshd never runs that user's lym as root.
 // It also makes the directory the farm user's server keeps its status record in.
-// It makes the release share too, owned by the operator's user, which the peer service copies the machine's release into.
+// It makes the release share too, owned by the operator's user, for a copy of the machine's release.
 // The Windows script serves a WSL distribution.
 // It registers the task TailnetFeedTask, which hands the distribution the host's tailnet status each minute.
 // The task goes through the farm mode TailnetFeedMode, into the file TailnetFeedPath names.
@@ -104,7 +116,8 @@
 // For a farm it also creates the farm user and its directories, and installs no package.
 // Where the operator set no memory for WSL, it raises that to the Windows host's memory less a reserve for Windows.
 // That target is never under what the least RAM root, or the one the operator set, needs beside the slots.
-// A memory the operator set stays, and the script names the target beside a smaller one.
+// A memory the operator set stays,
+// and the script names the target beside a smaller one.
 // It sizes the RAM root from WSL's memory as it runs, writes its line in /etc/fstab and mounts it again at that size.
 // Its logon task then also opens the farm window and points the SSH port at WSL.
 // Its start step then takes up the farm user.
@@ -139,10 +152,11 @@
 // In farm-user mode it names the peer setup script on the same grounds.
 // It names the peer setup script too when dpkg's status lacks a base package or one of a covered peer's hub.
 // It also names that script when it last ran without the release key the machine trusts.
-// The script installs both, and a recorded name that is no Debian package name stops it being written.
+// The script installs both.
 //
 // A farm-user machine logs in to its own farm user over its loopback sshd, with a key made for that alone.
-// FarmLoginCommand builds that login, and no other machine's key reaches the farm user.
+// FarmLoginCommand builds that login,
+// and no other machine's key reaches the farm user.
 // The key's line runs one forced command, the farm user's login that LoginScript renders.
 // The setup script writes it owned by root, with the release key the machine trusts in it.
 // A login that asks for ReleaseInstallWord installs the release WriteReleasePayload writes on its stdin, and runs no lym.

@@ -66,7 +66,7 @@ func TestChooseTrim(t *testing.T) {
 	}
 }
 
-// makeWritable opens every directory below dir for writing, so t's cleanup can remove the read-only modules.
+// makeWritable opens every directory below dir for writing, so that the read-only modules there can be removed.
 func makeWritable(dir string) {
 	_ = filepath.WalkDir(dir, func(path string, entry fs.DirEntry, err error) error {
 		if err == nil && entry.IsDir() {

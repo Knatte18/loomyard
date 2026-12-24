@@ -1,4 +1,4 @@
-// machinemail_integration_test.go is the contract of the machine mail stand-in the network module's tests take:
+// machinemail_integration_test.go is the contract of netkit's machine mail stand-in:
 // the stand-in and lym's carrier take, refuse, hand out and settle the same letters alike.
 
 package main

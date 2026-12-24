@@ -1,9 +1,6 @@
 // leaf_enforcement_test.go enforces the Pattern Leaf Invariant: production code in internal/pattern
-// imports ONLY the standard library, internal/stencilstore, and
-// internal/stencil — never a feature package (burlerengine, loomengine, or any other).
-// Like modelspec's leaf_enforcement_test.go, this check is an ALLOWLIST: any
-// import outside the allowed set fails the test, so a future stray dependency is caught with no
-// list maintenance required.
+// imports ONLY the standard library, internal/stencilstore, and internal/stencil, never a feature package.
+// The check is an ALLOWLIST, so a future stray dependency is caught with no list maintenance required.
 
 package pattern
 

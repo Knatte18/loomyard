@@ -1,4 +1,4 @@
-// farmjob_integration_linux_test.go is the contract of the job stand-in the network module's tests take:
+// farmjob_integration_linux_test.go is the contract of the job stand-in for the network module's tests:
 // the stand-in and the gate's implementation answer the same jobs alike.
 
 package main

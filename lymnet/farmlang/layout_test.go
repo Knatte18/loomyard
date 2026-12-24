@@ -17,7 +17,6 @@ import (
 const sha512Hex = "0f1e2d3c4b5a69788796a5b4c3d2e1f00f1e2d3c4b5a69788796a5b4c3d2e1f0" +
 	"0f1e2d3c4b5a69788796a5b4c3d2e1f00f1e2d3c4b5a69788796a5b4c3d2e1f0"
 
-// TestLayoutOf_CoversEveryDependencyKind fails while a declared dependency kind has no layout.
 func TestLayoutOf_CoversEveryDependencyKind(t *testing.T) {
 	tiercheck.Require(t, 0)
 	t.Parallel()

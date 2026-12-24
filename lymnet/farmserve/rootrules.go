@@ -1,5 +1,5 @@
-// rootrules.go decides over the free space and caches of the RAM root.
-// It decides how they weigh on a grant and whether the head of the lease queue is granted, held for a trim or refused.
+// rootrules.go decides how the free space and caches of the RAM root weigh on a grant,
+// and whether the head of the lease queue is granted, held for a trim or refused.
 // It reads nothing itself.
 
 package farmserve

@@ -28,28 +28,28 @@ type Reader struct{}
 
 var _ importimpact.Reader[Import] = Reader{}
 
-// Imports implements importimpact.Reader: the modules the Python source of file imports, in source order.
+// Imports returns the modules the Python source of file imports, in source order.
 func (Reader) Imports(file string, source []byte) []Import {
 	return importsOf(file, source)
 }
 
-// Resolver implements importimpact.Reader: an import names its module's files and those of each package above it.
+// Resolver returns a function that gives the files an import names:
+// its module's files and those of each package above it.
 func (Reader) Resolver(dir string, files []string) func(Import) []string {
 	return newModuleIndex(dir, files).filesOf
 }
 
-// ForcesWhole implements importimpact.Reader: no Python source file forces a whole run.
+// ForcesWhole reports whether a file forces a whole run: no Python source file does.
 func (Reader) ForcesWhole(string) bool {
 	return false
 }
 
-// SelectsBelow implements importimpact.Reader: a conftest file, whose fixtures reach every test file below it.
+// SelectsBelow reports whether file is a conftest file, whose fixtures reach every test file below it.
 func (Reader) SelectsBelow(file string) bool {
 	return path.Base(file) == ConftestName
 }
 
-// TestSide implements importimpact.Reader.
-// rel is test-side when row names it a test file, or when it is a conftest file.
+// TestSide reports whether rel is test-side: row names it a test file, or it is a conftest file.
 // It is too when it lies under a test directory of row.
 // A test directory is one whose name ends in one of row's test directory suffixes, and every file under it counts.
 func (Reader) TestSide(row langtable.Row, rel string) bool {
@@ -61,12 +61,12 @@ func (Reader) TestSide(row langtable.Row, rel string) bool {
 	})
 }
 
-// DropsFile implements importimpact.Reader: a compiled module, which the interpreter writes.
+// DropsFile reports whether rel is a compiled module, which the interpreter writes.
 func (Reader) DropsFile(rel string) bool {
 	return path.Ext(rel) == compiledExtension
 }
 
-// DropsDir implements importimpact.Reader: a virtual environment, a directory that holds its marker.
+// DropsDir reports whether dir is a virtual environment, a directory that holds its marker.
 func (Reader) DropsDir(dir string) bool {
 	_, err := os.Stat(filepath.Join(dir, venvMarker))
 	return err == nil

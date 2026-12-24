@@ -1,10 +1,6 @@
-// preflight_integration_test.go tests the Preflight producer's outcome mapping against one hubforge fixture hub.
-// It is in-package because nothing in hubforge's dependency set reaches this package:
-// go list -deps ./internal/hubforge lists internal/preflight but not internal/preflightshed.
-//
-// This file tests only the outcome mapping and the hub reconcile ahead of the check.
-// The checks that preflight.Check runs are covered by internal/preflight's own integration suite.
-// Duplicating them here would couple this package's tests to another package's check set.
+// preflight_integration_test.go tests only the Preflight outcome mapping and the hub reconcile ahead of the check.
+// It is in-package because nothing in `go list -deps ./internal/hubforge` reaches this package.
+// Do not duplicate the tests of preflight.Check's checks here: that would couple this package to another's check set.
 
 package preflightshed
 
@@ -29,16 +25,15 @@ import (
 	"github.com/Knatte18/loomyard/internal/testkit/tiergate"
 )
 
-// setupPreflightWrapperFixture builds a fully-configured real hub with fabric and junction setup.
-// It seeds no loom status.json, since the tests in this file never read one.
+// setupPreflightWrapperFixture builds a configured real hub with fabric and junction setup.
+// It seeds no loom status.json.
 func setupPreflightWrapperFixture(t *testing.T) *hubforge.Hub {
 	t.Helper()
 
 	h := hubforge.CopyHub(t, hubforge.Shape{Anchor: "."})
 	slug := filepath.Base(h.Location.WorktreePath())
 
-	// fabricengine.ConfigTemplate() is already reconciled by fabriccli.CloneAndWire when NewHub built h;
-	// the repo-wide fabric.yaml override below is the change this fixture makes.
+	// The repo-wide override below is this fixture's change to the already reconciled fabric.yaml.
 	hubforge.SeedFabricConfig(t, h, "branch_prefix: \"\"\npathspec: _extra\n")
 
 	if err := fabricengine.WireJunctionsWith(nil, h.Location, slug, []string{"_lym", lymdirs.DotLymDirName, "_extra"}); err != nil {
@@ -47,7 +42,7 @@ func setupPreflightWrapperFixture(t *testing.T) *hubforge.Hub {
 
 	// The wired junctions materialize through the _lym junction into the paired-sibling worktree's own git repo.
 	// fabricengine.WireJunctionsWith leaves them untracked, and the cleanliness check would otherwise report them.
-	// The fixture commits them, so a freshly-built fixture is clean on both sides.
+	// Committing them leaves a freshly-built fixture clean on both sides.
 	// The commit is --allow-empty: the records prime arrives clean.
 	// .lym is excluded through the records repo's .git/info/exclude.
 	// The _extra junction target materializes as an empty directory that git does not track.
@@ -73,19 +68,9 @@ func requireNoStamp(t *testing.T, h *hubforge.Hub, why string) {
 	}
 }
 
-// TestPreflight_Scenario runs one fixture hub with two pairs through named steps in a fixed order.
-// A reconcile failure, from a held hub lock or an unparseable config in another pair, warns and does not stop the row.
-// The row then settles Done on an otherwise clean hub and writes no stamp.
-// A stale hub's deleted repo default is reseeded and committed before the clean check.
-// That row ends Done and writes the stamp.
-// Preconditions that all pass yield shedengine.Done.
-// An untracked file in the prime worktree fails the cleanliness check and yields shedengine.Stuck with its way forward.
-// Clearing the dirt lets the same row proceed.
-//
-// The steps share one hub, so the test is parallel as a whole and no step is.
+// TestPreflight_Scenario shares one hub across its steps, so the test is parallel as a whole and no step is.
 // The reconcile-failure steps come first because they assert no stamp is written, and a fresh hub has none;
 // each undoes the fault it made, and the stale-stamp step then writes the stamp.
-// A failed step ends the flow.
 func TestPreflight_Scenario(t *testing.T) {
 	tiergate.Require(t, 1)
 	t.Parallel()

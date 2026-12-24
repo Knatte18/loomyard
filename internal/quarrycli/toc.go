@@ -1,4 +1,4 @@
-// toc.go declares the "toc" subcommand: the structure query that stencil lookup instructions point the planner at.
+// toc.go declares the "toc" subcommand: the structure query over a repository-relative path.
 
 package quarrycli
 

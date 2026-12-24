@@ -1,6 +1,5 @@
-// report.go builds the manifest report of one seat.
+// report.go builds the manifest report of one seat for `lym shuttle manifest`.
 // The report holds both engines' manifests, what the Codex one lacks and what each engine cannot start.
-// It backs `lym shuttle manifest`.
 
 package shuttleparity
 
@@ -28,8 +27,7 @@ type ManifestReport struct {
 }
 
 // Report prepares the seat called name of the seat catalog on each engine of engines and compares the manifests.
-// It runs the catalog's builders on env's stand-ins, written to a temporary directory it removes before it returns.
-// A name no built seat holds is refused.
+// The seat is built on env's stand-ins, written to a temporary directory that is removed before Report returns.
 func Report(env SeatEnv, name string, engines shuttleengine.EngineSet, cfg shuttleengine.Config) (ManifestReport, error) {
 	return report(env, seatTables, name, engines, cfg)
 }
@@ -76,8 +74,7 @@ func report(env SeatEnv, tables []seatTable, name string, engines shuttleengine.
 }
 
 // LookupSeat returns the seat of seats whose Name is name.
-// A name no seat holds is refused naming every seat and every builder error in errs,
-// so a seat missing because its builder failed points at that builder's stand-ins.
+// errs holds the errors of the seat builders that failed.
 func LookupSeat(seats []Seat, errs []error, name string) (Seat, error) {
 	for _, seat := range seats {
 		if seat.Name == name {

@@ -32,10 +32,6 @@ func runCapture(t *testing.T) *bytes.Buffer {
 	return &buf
 }
 
-// TestRun table-drives Run over commands that exit.
-// A passing command captures both of its streams.
-// A non-zero exit is reported as its code with no error, whether the output goes to a buffer or is discarded.
-// The command runs in the told working directory.
 func TestRun(t *testing.T) {
 	tiergate.Require(t, 1)
 	t.Parallel()
@@ -153,6 +149,7 @@ type firstWrite struct {
 	seen chan struct{}
 }
 
+// Write implements io.Writer; it discards p and closes seen on the first call.
 func (w *firstWrite) Write(p []byte) (int, error) {
 	w.once.Do(func() { close(w.seen) })
 	return len(p), nil

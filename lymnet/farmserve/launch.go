@@ -15,7 +15,7 @@ import (
 	"github.com/Knatte18/lymnet/netlog"
 )
 
-// The flags of the runner mode, which the server writes and the runner reads.
+// The flags of the runner mode.
 const (
 	runnerFlagMask       = "mask"
 	runnerFlagReadOnly   = "read-only"
@@ -39,14 +39,16 @@ type MountSteps struct {
 	// A program that accepts only a file of root or its own user refuses such a file but accepts its copy.
 	// ssh is one, for each file its config includes.
 	OwnedCopies []string
-	// View is what the runner sees of the RAM root; the zero View leaves the root as the server sees it.
+	// View is what the runner sees of the RAM root;
+	// the zero View leaves the root as the server sees it.
 	View RunView
 }
 
 // RunView is a directory a runner sees in place of the one mounted there.
 // It is an empty tmpfs that holds the bound directories alone, so no other run or peer is reached through it.
 type RunView struct {
-	// Root is the directory the view covers; empty covers none.
+	// Root is the directory the view covers;
+	// empty covers none.
 	Root string
 	// Binds are the directories the view holds.
 	Binds []ViewBind
@@ -90,10 +92,9 @@ type InitOptions struct {
 	Input, Output, Result *os.File
 }
 
-// ParseRunnerArgs reads the arguments the server starts a runner with, those after the mode word.
+// ParseRunnerArgs reads the arguments a runner is started with, those after the mode word.
 // They name one run directory, or none with the probe flag.
 // It returns the options of the runner's init, with no input, output or result.
-// It returns an error for arguments the server never writes.
 func ParseRunnerArgs(args []string) (InitOptions, error) {
 	flags := flag.NewFlagSet(RunnerMode, flag.ContinueOnError)
 	flags.SetOutput(io.Discard)
@@ -141,12 +142,14 @@ func ParseRunnerArgs(args []string) (InitOptions, error) {
 type launch struct {
 	// binary is the farm server binary whose runner mode runs the run.
 	binary string
-	// toolchains holds the toolchain directories of the runs; empty leaves the runner the farm's toolchain parent.
+	// toolchains holds the toolchain directories of the runs;
+	// empty leaves the runner the farm's toolchain parent.
 	toolchains string
 	// standIns starts the runner in the test-only mode: each path of steps.ReadOnly is bind-mounted onto itself first.
 	standIns bool
 	steps    MountSteps
-	// log takes the runner's standard error; nil leaves it the server's.
+	// log takes the runner's standard error;
+	// nil leaves it the server's.
 	log *os.File
 	// as is the identity the runner and the run's every process run as.
 	as runIdentity
@@ -178,11 +181,10 @@ func (l launch) probeArgs() []string {
 }
 
 // startInNamespaces calls start, which starts a process in a runner's namespaces, with nested set:
-// the namespaces then sit in a user namespace of their own, mapped to the server's uid and gid.
-// That user namespace is what lets a server without root make them.
+// the namespaces then sit in a user namespace of their own, which is what lets a server without root make them.
 // When the kernel refuses that process a user namespace of its own, start is called again with nested unset,
-// so the namespaces sit in the server's user namespace, which succeeds only where the server holds the capabilities.
-// When that start fails too, the error names both starts' errors and wraps each, so neither cause is lost.
+// so the namespaces sit in the server's user namespace.
+// The error after two failed starts wraps both starts' errors.
 // A runner of another identity than the server's is never started in the server's user namespace.
 func (l launch) startInNamespaces(start func(nested bool) error) error {
 	nestedErr := start(true)

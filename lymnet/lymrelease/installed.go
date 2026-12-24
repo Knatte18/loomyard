@@ -31,7 +31,6 @@ func PluginCacheDir(home string, ref PluginRef) string {
 
 // PluginInstalled reports whether Claude Code's record under home names the plugin ref at its version.
 // A missing record names nothing.
-// It returns an error when the record cannot be read or decoded.
 func PluginInstalled(home string, ref PluginRef) (bool, error) {
 	data, err := os.ReadFile(filepath.Join(home, InstalledPluginsPath))
 	if errors.Is(err, fs.ErrNotExist) {

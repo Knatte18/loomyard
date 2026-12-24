@@ -1,4 +1,4 @@
-// validate_test.go covers Validate against a bare t.TempDir(), reusing fakeRegistry from reconcile_test.go.
+// validate_test.go covers Validate against a bare t.TempDir().
 
 package stencilstore
 
@@ -19,7 +19,6 @@ func TestValidate(t *testing.T) {
 		"family-one": []byte("{{.kept}}\n{{.dropped}}\n"),
 	})
 
-	// on-disk body adds an unknown marker and drops the shipped "dropped" marker.
 	onDisk := []byte("{{.kept}}\n{{.unknown}}\n")
 	path := Path(baseDir, "family-one")
 	if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {

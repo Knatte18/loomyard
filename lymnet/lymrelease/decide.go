@@ -35,7 +35,6 @@ type Verdict struct {
 
 // Decide says what machine does with the offered release signed.
 // A release that does not verify against the trusted key gets DecisionNone and is judged again at its next offer.
-// It returns an error when the machine's own release records cannot be read.
 func Decide(machine Machine, signed Signed) (Verdict, error) {
 	trust, linked, err := Trusted(machine.Dirs)
 	if err != nil {

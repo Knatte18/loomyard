@@ -57,7 +57,8 @@ func TestProvisionPackages(t *testing.T) {
 	tests := []struct {
 		name     string
 		language farmwire.Language
-		// extra is the language of the caller's extra toolchain; empty names none.
+		// extra is the language of the caller's extra toolchain;
+		// empty names none.
 		extra farmwire.Language
 		named []string
 		want  []string
@@ -119,7 +120,8 @@ func TestMissingPackages(t *testing.T) {
 	t.Parallel()
 	tests := []struct {
 		name string
-		// status is the dpkg status text to read; empty reads the recording.
+		// status is the dpkg status text to read;
+		// empty reads the recording.
 		status string
 		named  []string
 		want   []string

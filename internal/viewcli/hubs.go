@@ -84,14 +84,12 @@ func worktreesOf(prime *lymcwd.Location) func(slug string) (string, bool) {
 }
 
 // checkHandedHub returns the absolute form of a handed hub path.
-// It refuses a path with no prime worktree or no recorded shortname, naming the way forward.
 func checkHandedHub(path string) (string, error) {
 	absolute, _, _, err := resolveHandedHub(path)
 	return absolute, err
 }
 
 // resolveHandedHub returns the absolute form of a handed hub path, the location of its prime worktree and its shortname.
-// It refuses a path with no prime worktree or no recorded shortname, naming the way forward.
 func resolveHandedHub(path string) (string, *lymcwd.Location, string, error) {
 	absolute, err := filepath.Abs(path)
 	if err != nil {

@@ -1,4 +1,4 @@
-// languages.go holds the named sets of farm language facts that tests hand to the farm code.
+// languages.go holds the named sets of farm language facts for tests.
 
 package netkit
 
@@ -8,7 +8,7 @@ import (
 	"github.com/Knatte18/lymnet/farmlang"
 )
 
-// The names FarmLanguageSets gives its sets.
+// The names of the sets of farm language facts.
 const (
 	shippedSetName = "shipped"
 	nodeSetName    = "node"
@@ -92,7 +92,7 @@ func ShippedFarmLanguages() farmlang.Table {
 	})
 }
 
-// NodeFarmLanguage returns the facts of the TypeScript language alone, for tests of the node-dist toolchain kind.
+// NodeFarmLanguage returns the facts of the TypeScript language alone, whose toolchain is of the node-dist kind.
 func NodeFarmLanguage() farmlang.Table {
 	return farmlang.Table{{
 		Name:           "typescript",

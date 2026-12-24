@@ -1,6 +1,5 @@
 // registry_test.go pins the hand-maintained registry in stencils.go against the on-disk *.md tree, in both directions:
 // every family subfolder's stencil file needs a matching entries row, and every entries row needs a matching file.
-// Without this test, a file the registry silently omits is invisible to `lym stencil list`, never seeded or validated.
 
 package stencils
 
@@ -16,10 +15,9 @@ import (
 	"github.com/Knatte18/loomyard/internal/testkit/tiergate"
 )
 
-// fixedStencils maps each stencil name to the instruction text that lym renders from embedded bytes alone.
-// lym never seeds these texts to a board copy.
-// They live outside this package's tree, so the registry never lists them,
-// and every scan over the shipped stencils reads them through shippedStencils.
+// fixedStencils maps each stencil name to the instruction text that is rendered from embedded bytes alone.
+// These texts are never seeded to a board copy.
+// They live outside this package's tree, so the registry never lists them.
 var fixedStencils = fixedStencilTexts()
 
 // fixedStencilTexts returns the orch role's text and the text of each on-demand file, keyed by name.
@@ -51,10 +49,10 @@ func shippedStencils(t *testing.T) map[string][]byte {
 	return texts
 }
 
-// stencilNamesOnDisk walks this package's own directory and returns the name of each *.md file in a family subfolder.
+// stencilNamesOnDisk returns the name of each *.md file in a family subfolder of this package's own directory.
 // For a family file, the stencil name is the filename without its ".md" extension.
-// An engine block's file lies in the engine blocks directory's per-engine subfolder.
-// stencilstore.EngineBlockName forms its name from the engine and the filename.
+// An engine block's file lies in the engine blocks directory's per-engine subfolder,
+// and its name is formed from the engine and the filename.
 func stencilNamesOnDisk(t *testing.T) []string {
 	t.Helper()
 
@@ -111,9 +109,6 @@ func engineBlockNamesOnDisk(t *testing.T, engineDir, engine string) []string {
 	return names
 }
 
-// TestRegistry_MatchesOnDiskTree verifies that the registry and the on-disk *.md tree name exactly the same stencils.
-// It fails when a .md file is unregistered, and when a registered name has no .md file.
-//
 //testtiming:keep pins that the registry and the on-disk stencil tree name the same stencils in both directions, which no other test compares
 func TestRegistry_MatchesOnDiskTree(t *testing.T) {
 	tiergate.Require(t, 0)
@@ -154,13 +149,6 @@ func TestRegistry_MatchesOnDiskTree(t *testing.T) {
 	}
 }
 
-// TestRegistry_DefaultsAndRelPathAreConsistent verifies every registered entry's Default returns non-empty bytes.
-// It also checks that stencilstore.RelPath(name) resolves each name to the file's actual relative path.
-// That pins the family-from-first-token derivation against the on-disk layout.
-// It also pins the generic Bouncer prompt templates by name.
-// A later accidental removal then fails with a message naming the Bouncer.
-// Without that pin, the removal would show only as a diff in the generic on-disk tree comparison.
-//
 //testtiming:keep pins that RelPath resolves each registered name to its real file and that the Bouncer templates stay registered, which the scans over stencil bodies do not
 func TestRegistry_DefaultsAndRelPathAreConsistent(t *testing.T) {
 	tiergate.Require(t, 0)
@@ -178,6 +166,7 @@ func TestRegistry_DefaultsAndRelPathAreConsistent(t *testing.T) {
 	for _, name := range names {
 		nameSet[name] = true
 	}
+	// The Bouncer prompt templates are pinned by name, so that removing one fails with a message naming the Bouncer.
 	for _, name := range []string{"bouncer-template-seed", "bouncer-template-judge", "bouncer-template-escalation", "bouncer-template-parent-notice"} {
 		if !nameSet[name] {
 			t.Errorf("Registry().Names() = %v; want it to contain %q", names, name)

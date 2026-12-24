@@ -49,12 +49,14 @@ func TreeHash(files []TreeFile) string {
 // DiskTree lists the files under dir as tracked files, mapping each to a git mode.
 // A symlink is listed by its link text and never followed.
 // Only the owner's execute bit marks a regular file executable.
-// It returns an error when dir is missing or holds something that is neither a directory, a regular file nor a symlink.
 func DiskTree(dir string) ([]TreeFile, error) {
 	return diskTreeWithout(dir)
 }
 
-// diskTreeWithout lists dir as DiskTree does, without the entries at the slash paths skipped, which it never reads.
+// diskTreeWithout lists the files under dir as tracked files, mapping each to a git mode.
+// It leaves out the entries at the slash paths skipped, which it never reads.
+// A symlink is listed by its link text and never followed.
+// Only the owner's execute bit marks a regular file executable.
 func diskTreeWithout(dir string, skipped ...string) ([]TreeFile, error) {
 	var files []TreeFile
 	err := fs.WalkDir(os.DirFS(dir), ".", func(path string, entry fs.DirEntry, err error) error {
@@ -77,6 +79,7 @@ func diskTreeWithout(dir string, skipped ...string) ([]TreeFile, error) {
 	return files, nil
 }
 
+// diskTreeFile returns entry, which lies at the slash path path under dir, as a tracked file.
 func diskTreeFile(dir, path string, entry fs.DirEntry) (TreeFile, error) {
 	full := filepath.Join(dir, filepath.FromSlash(path))
 	if entry.Type() == fs.ModeSymlink {
@@ -119,6 +122,7 @@ func FileSHA256(path string) (string, error) {
 	return hex.EncodeToString(hash.Sum(nil)), nil
 }
 
+// contentSHA256 returns the SHA-256 in hex of content.
 func contentSHA256(content string) string {
 	sum := sha256.Sum256([]byte(content))
 	return hex.EncodeToString(sum[:])

@@ -202,7 +202,6 @@ func (h *hub) setPinDown(held *heldFarm, cause string) {
 }
 
 // awaitParts asks the farm for the release of serial and waits until fetch holds every part of it.
-// It returns an error when a chunk does not fit, when the fetch bound passes and when the connection ends.
 func (h *hub) awaitParts(fetch *releaseFetch, serial uint64) error {
 	h.mu.Lock()
 	h.fetch = fetch
@@ -226,7 +225,8 @@ func (h *hub) awaitParts(fetch *releaseFetch, serial uint64) error {
 	}
 }
 
-// install installs the fetched release, counted as under way so the listener does not end meanwhile.
+// install installs the fetched release,
+// and the listener does not end meanwhile.
 func (h *hub) install(held *heldFarm, signed lymrelease.Signed, serial uint64, parts lymrelease.Parts) {
 	ended := make(chan struct{})
 	h.mu.Lock()
@@ -370,13 +370,15 @@ func (f *releaseFetch) add(chunk farmwire.ReleaseChunk) {
 	}
 }
 
-// end stops the fetch with outcome err; the caller holds mu.
+// end stops the fetch with outcome err;
+// the caller holds mu.
 func (f *releaseFetch) end(err error) {
 	f.closeSpools()
 	f.outcome <- err
 }
 
-// closeSpools takes no further chunk and closes the files still pending; the caller holds mu.
+// closeSpools takes no further chunk and closes the files still pending;
+// the caller holds mu.
 func (f *releaseFetch) closeSpools() {
 	f.ended = true
 	for _, spool := range f.pending {

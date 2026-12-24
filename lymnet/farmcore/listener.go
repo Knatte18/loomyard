@@ -1,13 +1,11 @@
-// listener.go decides the farm listener's life.
-// It decides whether a gate call may start the listener.
-// It also decides whether the listen verb serves and whether a running listener drains.
-// It decides as well what a replacing start does with the listener.
+// listener.go decides the farm listener's life: whether a gate call may start the listener,
+// whether the listen verb serves, whether a running listener drains and what a replacing start does with the listener.
 
 package farmcore
 
 import "slices"
 
-// ListenerFacts are the facts about a gate call that MayStartListener reads.
+// ListenerFacts are the facts about a gate call that decide whether it may start the farm listener.
 type ListenerFacts struct {
 	// InHub says the call runs in a hub.
 	InHub bool
@@ -25,7 +23,7 @@ func MayStartListener(facts ListenerFacts) bool {
 	return facts.InHub && !facts.Plain && facts.FarmEnabled && facts.Paired
 }
 
-// ReplaceFacts are the facts about a hub's farm listener that ReplaceListener reads.
+// ReplaceFacts are the facts about a hub's farm listener that decide what a replacing start does.
 // Every field but FarmOn matters only with the farm on, and the listener's own only while it is live.
 type ReplaceFacts struct {
 	// FarmOn says the hub's farm is turned on and paired.
@@ -62,7 +60,6 @@ const (
 // ReplaceListener returns what a replacing start of a hub's farm listener does.
 // A live listener is replaced when it runs another binary than the installed one or serves another config.
 // So is one that records a farm awaiting a release of this machine's own lym.
-// A listener offers a farm the held release only when the farm connects.
 // One with an active run is left instead, so no run in flight is cut.
 func ReplaceListener(facts ReplaceFacts) Replace {
 	switch {
@@ -89,7 +86,7 @@ const (
 	TokenInvalid
 )
 
-// ListenFacts are the facts about the hub that ListenRefusal reads.
+// ListenFacts are the facts about the hub that decide whether `lym gate farm listen` serves.
 type ListenFacts struct {
 	// InHub says the working directory lies in a hub; the other facts are read only when it does.
 	InHub bool
@@ -104,7 +101,7 @@ type ListenFacts struct {
 // ListenBar names why `lym gate farm listen` does not serve.
 type ListenBar int
 
-// The listen bars, in the order ListenRefusal checks them.
+// The listen bars, in the order they are checked.
 const (
 	// ListenServes lets the listener serve.
 	ListenServes ListenBar = iota
@@ -122,7 +119,6 @@ const (
 
 // ListenRefusal returns why `lym gate farm listen` does not serve, or ListenServes when it does.
 // It serves only in a hub whose gate config is whole, with the farm turned on and the token readable.
-// An empty config file loads as its template, which reads as the farm off, so it refuses rather than serve that.
 func ListenRefusal(facts ListenFacts) ListenBar {
 	switch {
 	case !facts.InHub:
@@ -145,7 +141,7 @@ type Toolchain struct {
 	Version  string
 }
 
-// DrainFacts are the facts about a running listener and the hub as it reads now that ListenerDrain reads.
+// DrainFacts are the facts about a running listener and the hub as it reads now that decide whether the listener drains.
 type DrainFacts struct {
 	// Replaced says the listener's lym binary changed on disk.
 	Replaced bool
@@ -165,7 +161,7 @@ type DrainFacts struct {
 // Drain names why a running farm listener drains.
 type Drain int
 
-// The drains, in the order ListenerDrain checks them.
+// The drains, in the order they are checked.
 const (
 	// DrainNone keeps the listener serving.
 	DrainNone Drain = iota
@@ -187,7 +183,7 @@ const (
 // It drains once anything it serves under changes: its binary, the farm's switch, the hub's live peers, the token,
 // or the toolchain the hub's anchor worktree resolves to.
 // An anchor toolchain not read yet drains nothing.
-// So does a hub with no live peer, whose calls send the farm no run.
+// So does a hub with no live peer.
 func ListenerDrain(facts DrainFacts) Drain {
 	switch {
 	case facts.Replaced:

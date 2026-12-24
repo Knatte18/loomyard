@@ -14,8 +14,6 @@ import (
 	"github.com/Knatte18/loomyard/internal/testkit/tiergate"
 )
 
-// TestSettleParent_UnrecordedLandingCommit covers a landing commit on the parent that no landing records.
-// While its run is still landing, the push of every tip carrying it waits with no refusal recorded.
 func TestSettleParent_UnrecordedLandingCommit(t *testing.T) {
 	tiergate.Require(t, 0)
 	t.Parallel()

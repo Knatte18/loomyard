@@ -18,8 +18,8 @@ func UnknownRiskProfile(key, profile string, known []string) error {
 	return fmt.Errorf("config key %q names unknown run profile %q (known: %s); way forward: name a known profile in it, or set it to \"\", with \"lym config gate\" from the hub's prime worktree", key, profile, strings.Join(known, ", "))
 }
 
-// RiskCapsRefusal returns the refusal of the run profile block at the config key block.
-// The block is refused when its settings leave the Code-Review hard cap hard below the budget soft.
+// RiskCapsRefusal returns the refusal of the run profile block at the config key block,
+// whose settings give the Code-Review budget soft and the hard cap hard.
 // It returns nil when hard is at least soft.
 func RiskCapsRefusal(block string, soft, hard int) error {
 	if hard >= soft {

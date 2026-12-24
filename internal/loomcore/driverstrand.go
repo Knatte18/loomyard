@@ -1,13 +1,13 @@
-// driverstrand.go decides what `lym loom start` and `lym loom resume` do with a run's driver.
-// The verbs read the run's locks, its driver strand and its park marker, and act on the choice.
+// driverstrand.go decides what `lym loom start` and `lym loom resume` do with a run's driver,
+// by the run's locks, its driver strand and its park marker.
 
 package loomcore
 
-// ResumeFacts is what `lym loom resume` read of a run that is not done and may take the halted path.
+// ResumeFacts are the facts about a run that is not done and may take the halted path, for `lym loom resume`.
 type ResumeFacts struct {
 	// Running reports whether the run's status reads running.
 	Running bool
-	// DriverLive reports whether reed holds a live driver strand for the run that is not retiring.
+	// DriverLive reports whether the run has a live driver strand that is not retiring.
 	DriverLive bool
 	// RunLockHeld and DriverLockHeld report whether a driver holds the run lock or a Go driver its driver lock.
 	RunLockHeld, DriverLockHeld bool
@@ -61,7 +61,7 @@ func ResumeStepOf(f ResumeFacts) ResumeStep {
 }
 
 // NoLiveDriverRefusal returns the refusal of `lym loom resume` for a run with no driver to wake.
-// Its way forward depends on what reed's directory holds for the driver strand: none, a retiring one or a dead one.
+// Its way forward depends on the run's driver strand: none, a retiring one or a dead one.
 // start and resume are the verbs the way forward names.
 func NoLiveDriverRefusal(driverFound, retiring bool, start, resume string) string {
 	const head = "loom resume: the run has no live driver to wake, and resume starts none; "
@@ -75,13 +75,13 @@ func NoLiveDriverRefusal(driverFound, retiring bool, start, resume string) strin
 	return head + `reed holds no driver strand for it, so run "` + start + `" in the task worktree`
 }
 
-// StartStrandFacts is what `lym loom start` read of a run's driver before it spawns, wakes or leaves one.
+// StartStrandFacts are the facts about a run's driver by which `lym loom start` spawns, wakes or leaves one.
 type StartStrandFacts struct {
 	// MustSpawn reports whether no driver is alive to drive the run, so a spawn is due.
 	MustSpawn bool
 	// RunLockHeld and DriverLockHeld report whether a driver holds the run lock or a Go driver its driver lock.
 	RunLockHeld, DriverLockHeld bool
-	// StrandLive reports whether reed holds a live driver strand for the run.
+	// StrandLive reports whether the run has a live driver strand.
 	StrandLive bool
 	// MarkerPresent reports whether the run's park marker is on disk.
 	MarkerPresent bool
@@ -99,7 +99,6 @@ func (f StartStrandFacts) PostRunWorkHolds() bool {
 }
 
 // PutsDriverToWork reports whether start puts a driver to work, by a spawn or by waking a parked one.
-// Both refuse over an unfinished merge.
 func (f StartStrandFacts) PutsDriverToWork() bool {
 	return f.MustSpawn || f.ParkedLive()
 }

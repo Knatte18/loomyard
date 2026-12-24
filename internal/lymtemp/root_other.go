@@ -10,7 +10,7 @@ import (
 	"syscall"
 )
 
-// rootName is the root's directory name under the system temp directory, which off Windows is shared by every user.
+// rootName returns the root's directory name under the system temp directory, which off Windows is shared by every user.
 func rootName(uid int) string {
 	return "lym-" + strconv.Itoa(uid)
 }

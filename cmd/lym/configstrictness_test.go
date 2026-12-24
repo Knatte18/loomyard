@@ -1,29 +1,7 @@
-// configstrictness_test.go enforces the Config Strictness Invariant.
-// A pinned set of module package directories calls configengine.LoadOrTemplate, the degrading entry point.
-// A second pinned set calls configengine.Load, the strict entry point.
-// The guard walks every non-test *.go file under the module root.
-// It collects the package directory of every call site of configengine.LoadOrTemplate( and of configengine.Load(.
-// It asserts that each collected set equals its pinned set exactly, in both directions.
-// See `PATTERN-config-layers`.
-//
-// internal/configengine is excluded from both collected sets as the declaration site.
-// Its own Load and LoadOrTemplate bodies never contain the qualified call forms.
-// A package never qualifies a call to its own function with its own package name,
-// but the exclusion is explicit and does not rely on that naming rule.
-//
-// internal/modelspec, the own-loader module, calls neither entry point.
-// It reads its layers through configengine.StackLayers and decodes them itself, with its own absent-file fallback.
-// The substring scan cannot see it, so this guard makes no assertion about it either way.
-// It is outside the guard's subject by construction, not by exclusion.
-//
-// The scan skips _test.go files, so the literal call tokens in this file's comments are harmless.
-//
-// # The one blind spot this guard cannot see
-//
-// A substring scan cannot see a call reached through an alias or a function value.
-// An alias is a local name bound to configengine.Load or configengine.LoadOrTemplate.
-// A function value is one passed around and invoked indirectly.
-// Such a call does not contain the literal substring this guard matches on, so it passes undetected.
+// configstrictness_test.go enforces the Config Strictness Invariant (`PATTERN-config-layers`):
+// the pinned sets of non-test callers of configengine.LoadOrTemplate (degrading) and configengine.Load (strict) are exact.
+// A call through an alias or a function value passes undetected.
+
 package main
 
 import (
@@ -89,17 +67,10 @@ var configStrictnessStrictSet = map[string]bool{
 }
 
 // configStrictnessMinScannedFiles is the vacuous-scan floor for this guard's whole-module walk.
-// The module has far more non-test .go files than the floor.
-// A scan that finds fewer than the floor means the walk or module-root resolution is misconfigured.
-// It does not mean the module has shrunk.
+// The module has far more non-test .go files than the floor,
+// so a scan that finds fewer means the walk or module-root resolution is misconfigured.
 const configStrictnessMinScannedFiles = 50
 
-// TestConfigStrictness_PinnedCallSiteSets walks every non-test *.go file under the module root.
-// It asserts that the directories with a configengine.LoadOrTemplate( call equal configStrictnessDegradingSet exactly.
-// It asserts that the directories with a configengine.Load( call equal configStrictnessStrictSet exactly.
-// The check runs in both directions,
-// so a pinned member with no matching call fails as loudly as an unpinned package that gained a call.
-//
 //lym:guard
 //lym:only darn-guards finalize
 func TestConfigStrictness_PinnedCallSiteSets(t *testing.T) {
@@ -110,6 +81,7 @@ func TestConfigStrictness_PinnedCallSiteSets(t *testing.T) {
 
 	scanned := scankit.Walk(t, scankit.Options{}, func(f *scankit.File) {
 		relDir := path.Dir(f.Rel)
+		// configengine declares both entry points, so it belongs to neither set.
 		if relDir == "internal/configengine" {
 			return
 		}
@@ -133,7 +105,7 @@ func TestConfigStrictness_PinnedCallSiteSets(t *testing.T) {
 }
 
 // configStrictnessDiffSets returns a description of how got differs from want, or "" if identical.
-// Its failure text is worded for this guard, and its name is unique within package main.
+// Its failure text is worded for this guard.
 func configStrictnessDiffSets(want, got map[string]bool) string {
 	var missing, unexpected []string
 	for name := range want {

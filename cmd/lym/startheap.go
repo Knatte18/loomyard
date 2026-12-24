@@ -1,6 +1,5 @@
 // startheap.go writes the start heap report of a waiting process: what it holds live once the root pre-run is done.
-// A heap-profile test reads the report of every waiting command.
-// The file also measures the heap report that both the start report and the report on a signal write.
+// It also measures what a process holds live, for the start report and for the report on a signal.
 
 package main
 
@@ -43,7 +42,6 @@ type heapReport struct {
 
 // writeStartHeapReportAndExit writes the start heap report of a waiting cmd and exits.
 // It does so only when startHeapReportEnv names a file.
-// It returns at once for any other command, or when the variable is unset.
 // A report that cannot be written is said on stderr, and the process exits 1.
 func writeStartHeapReportAndExit(cmd *cobra.Command) {
 	path := os.Getenv(startHeapReportEnv)
@@ -63,8 +61,9 @@ func writeStartHeapReportAndExit(cmd *cobra.Command) {
 	os.Exit(0)
 }
 
-// measureHeap collects twice, so the heap profile's in-use figures describe what stays live, and reads the figures.
+// measureHeap returns what the process holds live, labelled with the command path command.
 func measureHeap(command string) heapReport {
+	// Collect twice, so the heap profile's in-use figures describe what stays live.
 	runtime.GC()
 	runtime.GC()
 	var stats runtime.MemStats
@@ -81,7 +80,7 @@ func measureHeap(command string) heapReport {
 	}
 }
 
-// anonymousKiB reads the process's anonymous memory from the kernel's rollup of its mappings, or -1 when it cannot.
+// anonymousKiB returns the process's anonymous memory in KiB as the kernel counts it, or -1 when it cannot read it.
 func anonymousKiB() int64 {
 	file, err := os.Open("/proc/self/smaps_rollup")
 	if err != nil {

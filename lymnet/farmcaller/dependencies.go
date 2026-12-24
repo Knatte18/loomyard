@@ -64,25 +64,21 @@ var projectFileSuffixes = []string{".csproj", ".fsproj", ".vbproj"}
 const globalPackagesPrefix = "global-packages:"
 
 // WorktreeDependencies returns the dependencies of language that the worktree at root names.
-// language is a farm language of languages, whose dependency kind decides how.
+// language is a farm language of languages.
 // A Go worktree names the module versions of the go.sum of each module of the worktree:
 // its root, then each nested module the root's go.mod replaces.
 // Each version is named once, in the order first read.
 // One whose every line in every file names its go.mod alone is MetadataOnly, and a module with no go.sum names none.
-// It returns an error for a go.mod at the root that does not parse.
 // A .NET worktree names the packages in its lock files and assets files.
 // Those are every packages.lock.json in it and every project.assets.json in an obj directory.
 // An assets file of a project with no lock file beside it also names the lowest version each package dependency admits.
 // A restore with no lock file reads that version while it resolves, even when a higher one wins.
 // It names each package once, ordered by id and version.
-// It returns an error for a .NET project with neither a lock file nor an assets file as new as the project file.
-// The packages that project needs are then unknown.
 // A Python worktree names the registry packages of its uv.lock that an install on the farm reaches.
 // That install runs on Linux, on this machine's architecture, with the CPython of the worktree's toolchain.
 // toolchain returns that toolchain, and one with no version names no package.
 // A TypeScript worktree names the registry tarballs of its package-lock.json that an install on the farm takes.
 // That install runs on Linux with glibc, on this machine's architecture.
-// It returns an error for a uv.lock or package-lock.json that the farm cannot be sent, as LocalCause names it.
 func WorktreeDependencies(languages farmlang.Table, language farmwire.Language, root string, toolchain ToolchainReader) ([]farmwire.Dependency, error) {
 	row, err := hubLanguageOf(languages, language)
 	if err != nil {
@@ -123,7 +119,8 @@ func worktreeModules(root string) ([]farmwire.Dependency, error) {
 			return nil, fmt.Errorf("farmlisten: read the worktree's go.sum: %w", err)
 		}
 		for line := range strings.Lines(string(data)) {
-			// A go.sum line is a module path, a version and a hash; any other line names nothing.
+			// A go.sum line is a module path, a version and a hash;
+			// any other line names nothing.
 			fields := strings.Fields(line)
 			if len(fields) != 3 {
 				continue
@@ -144,7 +141,8 @@ func worktreeModules(root string) ([]farmwire.Dependency, error) {
 // packagesLock is the part of a packages.lock.json that names packages: per target framework, each dependency.
 type packagesLock struct {
 	Dependencies map[string]map[string]struct {
-		// Type is Direct, Transitive, CentralTransitive or Project; a project names no package.
+		// Type is Direct, Transitive, CentralTransitive or Project;
+		// a project names no package.
 		Type     string `json:"type"`
 		Resolved string `json:"resolved"`
 	} `json:"dependencies"`
@@ -155,7 +153,8 @@ type packagesLock struct {
 // and each framework's download dependencies, such as a targeting pack.
 type projectAssets struct {
 	Libraries map[string]struct {
-		// Type is package or project; a project names no package.
+		// Type is package or project;
+		// a project names no package.
 		Type string `json:"type"`
 	} `json:"libraries"`
 	// Targets holds per target each library, keyed `<id>/<version>`, with the version range of each of its dependencies.
@@ -180,8 +179,7 @@ type projectAssets struct {
 // An assets file names its package libraries.
 // With no lock file beside its project, it also names the lowest version each package range of its targets admits.
 // Two names of one package that differ in case only are one package.
-// A directory the walk may not read is left out.
-// It returns an error naming a project that has no lock file beside it and no assets file as new as the project file.
+// A directory it may not read is left out.
 func worktreePackages(root string) ([]farmwire.Dependency, error) {
 	found := map[[2]string]farmwire.Dependency{}
 	add := func(name, version string) {
@@ -362,14 +360,17 @@ type DependencySource struct {
 	Program string
 	// Dir is the worktree the program runs in.
 	Dir string
-	// Env is the program's environment; nil means this process's.
+	// Env is the program's environment;
+	// nil means this process's.
 	Env []string
-	// Toolchain returns the worktree's toolchain, whose CPython a Python package's wheels must fit; nil names none.
+	// Toolchain returns the worktree's toolchain, whose CPython a Python package's wheels must fit;
+	// nil names none.
 	Toolchain ToolchainReader
 	// FetchRoot is this machine's fetch root, which keeps the dependencies fetched for a farm.
 	// A dependency kind keeps its fetched files in a directory of the root named after the kind.
 	FetchRoot string
-	// Client fetches the files a dependency kind fetches from the URLs a lock names; nil means http.DefaultClient.
+	// Client fetches the files a dependency kind fetches from the URLs a lock names;
+	// nil means http.DefaultClient.
 	Client *http.Client
 }
 
@@ -390,12 +391,10 @@ type DependencyArchive struct {
 // An npm package travels as its tarball, at the path an npm cache's content directory keeps it under.
 // A tarball the npm-lock kind's directory lacks is fetched into it from the URL the package-lock.json names.
 // It is checked against the lock's SHA-512.
-// A registry that refuses that fetch as unauthorized or forbidden gets an error naming the lock entry and its host.
 // A Rust crate travels unpacked, every file of its directory, as a cargo directory source keeps it.
 // A crate the cargo-lock kind's directory lacks is fetched into it from crates.io's download URL.
 // It is checked against the lock's SHA-256 and unpacked there.
 // The files that mark a dependency whole travel last.
-// It returns an error naming the dependencies whose needed files the cache still lacks, or the command that failed.
 func (s DependencySource) Archive(ctx context.Context, missing []farmwire.Dependency) (*DependencyArchive, error) {
 	if len(missing) == 0 {
 		return &DependencyArchive{}, nil
@@ -408,7 +407,7 @@ func (s DependencySource) Archive(ctx context.Context, missing []farmwire.Depend
 }
 
 // moduleArchive returns the stream of the module cache files of missing.
-// Its go runs set `GOTOOLCHAIN=local`, so a go.mod in the worktree makes go start no other release.
+// A go.mod in the worktree makes it start no other Go release.
 func (s DependencySource) moduleArchive(ctx context.Context, missing []farmwire.Dependency) (*DependencyArchive, error) {
 	s.Env = pinLocalToolchain(s.Env)
 	cache, err := s.run(ctx, "env", "GOMODCACHE")
@@ -491,7 +490,6 @@ func (s DependencySource) packageArchive(ctx context.Context, missing []farmwire
 const toolchainWaitDelay = 5 * time.Second
 
 // run runs the toolchain program with args in the worktree and returns its standard output.
-// A command that fails returns an error carrying its standard error.
 // Once ctx ends, it returns within a few seconds of the program's kill, even while a child of the program lives on.
 func (s DependencySource) run(ctx context.Context, args ...string) (string, error) {
 	program := s.Program
@@ -504,7 +502,8 @@ func (s DependencySource) run(ctx context.Context, args ...string) (string, erro
 	cmd.Stderr = &stderr
 	out, err := spawn.Output(cmd, "toolchain program "+program+" "+strings.Join(args, " "))
 	if errors.Is(err, exec.ErrWaitDelay) {
-		// The program itself succeeded and its output is whole; only a child of it still held the pipes.
+		// The program itself succeeded and its output is whole;
+		// only a child of it still held the pipes.
 		err = nil
 	}
 	if err != nil {
@@ -545,7 +544,7 @@ func (a *DependencyArchive) Write(w io.Writer) error {
 }
 
 // write writes the files to w as a tar stream of regular files, each under its slash path.
-// Every header holds the same fields on every call, so the stream's length depends on the files alone.
+// The stream's length depends on the files alone.
 func (a *DependencyArchive) write(w io.Writer) error {
 	archive := tar.NewWriter(w)
 	for _, name := range a.files {
@@ -634,8 +633,8 @@ func (e *fetchStatusError) Error() string {
 }
 
 // fetchFile fetches the URL source with client into the file target, which it writes whole or not at all.
-// A nil client is http.DefaultClient, and what names the file in its log line and errors.
-// It returns an error for a fetch that fails or a file whose digest is not digest's.
+// A nil client is http.DefaultClient,
+// and what names the file in its log line and errors.
 // A server's status other than 200 OK is a *fetchStatusError in the error's chain.
 func fetchFile(ctx context.Context, client *http.Client, target, source, what string, digest fileDigest) error {
 	request, err := http.NewRequestWithContext(ctx, http.MethodGet, source, nil)
@@ -660,7 +659,7 @@ func fetchFile(ctx context.Context, client *http.Client, target, source, what st
 	return nil
 }
 
-// writeWhole writes what source yields into the file target, under a temporary name it then renames into place.
+// writeWhole writes what source yields into the file target, which it writes whole or not at all.
 // Content whose digest is not digest's leaves no file.
 func writeWhole(target string, source io.Reader, digest fileDigest) error {
 	if err := os.MkdirAll(filepath.Dir(target), 0o755); err != nil {

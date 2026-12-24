@@ -65,7 +65,7 @@ func pruneRevokedPeers(opts Options, root *ramRoot) {
 	}
 }
 
-// writtenPolicy returns the policy of opts, and an error when there is none or it cannot be read.
+// writtenPolicy returns the policy written for opts.
 func writtenPolicy(opts Options) (peerengine.Policy, error) {
 	if _, err := os.Stat(opts.PolicyFile); err != nil {
 		if errors.Is(err, fs.ErrNotExist) {

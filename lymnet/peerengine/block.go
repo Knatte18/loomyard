@@ -92,7 +92,6 @@ func BlockPeer(dirs Dirs, peer string, farmUser bool) (Dropped, PolicyWrite, err
 }
 
 // UnblockPeer lifts the block of peer and rewrites the policy in the same step.
-// Lifting a block the record does not hold is an error that names the list verb.
 func UnblockPeer(dirs Dirs, peer string, farmUser bool) (PolicyWrite, error) {
 	_, written, err := updateRecordAndPolicy(dirs, farmUser, func(next *Record) error {
 		kept := slices.DeleteFunc(slices.Clone(next.Blocked), func(blocked BlockedPeer) bool { return blocked.Name == peer })
@@ -108,7 +107,6 @@ func UnblockPeer(dirs Dirs, peer string, farmUser bool) (PolicyWrite, error) {
 // ForgetPeer removes the entry of peer and records nothing about it.
 // It also removes the peers known through that machine as their relay alone.
 // It rewrites the policy in the same step and removes the key line and confirmed host key of each removed peer.
-// Forgetting a machine with no entry is an error that names the list verb.
 func ForgetPeer(dirs Dirs, peer string, farmUser bool) (Dropped, PolicyWrite, error) {
 	var dropped Dropped
 	_, written, err := updateRecordAndPolicy(dirs, farmUser, func(next *Record) error {

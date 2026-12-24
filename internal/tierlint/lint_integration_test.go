@@ -15,8 +15,6 @@ import (
 	"github.com/Knatte18/loomyard/internal/tierlint"
 )
 
-// TestLint_UnreadableChangedFileIsAnError replaces a committed test file with a directory.
-// Git lists that path as changed, and it cannot be read as a file.
 func TestLint_UnreadableChangedFileIsAnError(t *testing.T) {
 	tiergate.Require(t, 1)
 	t.Parallel()
@@ -29,6 +27,7 @@ func TestLint_UnreadableChangedFileIsAnError(t *testing.T) {
 	}
 	gitkit.Git(t, dir, "add", "-A")
 	gitkit.Git(t, dir, "commit", "-q", "-m", "base")
+	// Git lists a committed test file replaced by a directory as changed, and that path cannot be read as a file.
 	if err := os.Remove(file); err != nil {
 		t.Fatal(err)
 	}
@@ -42,9 +41,6 @@ func TestLint_UnreadableChangedFileIsAnError(t *testing.T) {
 	}
 }
 
-// TestLint_ChangedTestFiles lints a working tree that edits, adds, deletes and leaves test files.
-// It lints against HEAD and against an older base.
-// Only a changed `_test.go` file outside the unchecked directories that breaks the rule is a finding.
 func TestLint_ChangedTestFiles(t *testing.T) {
 	tiergate.Require(t, 1)
 	t.Parallel()

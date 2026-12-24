@@ -34,9 +34,10 @@ type nodeManifest struct {
 	DevDependencies map[string]string `json:"devDependencies"`
 }
 
-// nodePackageTool answers the first formatter of nodeFormatters the manifest at root declares.
-// A worktree with no manifest, or a manifest that declares none, formats nothing and says nothing.
-// A declared formatter whose program node_modules lacks, or a manifest that does not parse, names the skip.
+// nodePackageTool returns the program and arguments of the first formatter, in order of preference,
+// that the manifest at root declares, or the reason for a skip.
+// All three results are empty for a worktree with no manifest, or a manifest that declares no formatter.
+// A declared formatter whose program node_modules lacks, or a manifest that does not parse, is a skip.
 func nodePackageTool(root string) (string, []string, string) {
 	data, err := os.ReadFile(filepath.Join(root, packageManifest))
 	if errors.Is(err, fs.ErrNotExist) {

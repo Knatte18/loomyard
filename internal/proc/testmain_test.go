@@ -1,7 +1,6 @@
 // testmain_test.go runs the package's tests under testmain.Main.
-// Their temp files live in the process run directory and go with it.
 // It is an external test package because testmain imports proc.
-// It also runs the test binary as a memory hog when a capped-run test asks for one.
+// It also runs the test binary as a memory hog when memoryHogEnv is set.
 
 package proc_test
 
@@ -25,8 +24,8 @@ func TestMain(m *testing.M) {
 	os.Exit(testmain.Main(m))
 }
 
-// hoardMemory keeps megabytes megabytes, writing each one so the host counts it, and returns the process exit code.
-// It stops there, so a child no cap ends exits 0.
+// hoardMemory keeps megabytes megabytes that the host counts, and returns the process exit code.
+// A child no cap ends exits 0.
 func hoardMemory(megabytes string) int {
 	count, err := strconv.Atoi(megabytes)
 	if err != nil {

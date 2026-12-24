@@ -24,8 +24,8 @@ import (
 const exitRestart = 6
 
 // runOwnUserMode runs the serve or probe mode over args in own-user mode.
-// The first process starts a second one in namespaces of its own, which serves or probes, and takes its exit code.
-// A server that ended to restart has the first process replaced by the installed lym under the same args.
+// It returns the exit code of serving or probing, which happens in namespaces of its own.
+// A server that ended to restart has this process replaced by the installed lym under the same args.
 func runOwnUserMode(host Host, args []string) int {
 	opts, failStart, ok := serveOptions(host, args)
 	if !ok {

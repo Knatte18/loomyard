@@ -42,7 +42,7 @@ func Install(tb testing.TB) string {
 }
 
 // CopyExecutable copies the file src to dst, creating dst with mode 0o755 or truncating an existing dst in place.
-// It streams the file, so a parallel test that installs a binary holds no copy of it in memory.
+// It holds no copy of the file in memory.
 // No process forks while dst is open for writing:
 // a child forked then holds the write until it execs, and a start of dst fails with "text file busy".
 func CopyExecutable(tb testing.TB, src, dst string) {
@@ -76,8 +76,8 @@ func copyExecutable(src, dst string) error {
 // It returns the command's stdout and stderr apart, with its exit code.
 // extraEnv is appended to the inherited environment of the child alone.
 // A deadline kills the whole group and answers exit code -1 with an error that wraps context.DeadlineExceeded.
-// Any exit of the command answers a nil error, and the error is otherwise the start failure.
-// It calls no testing.TB method, so a concurrent caller can use it.
+// Any exit of the command answers a nil error.
+// A concurrent caller can use it.
 func Run(bin, dir string, extraEnv []string, timeout time.Duration, args ...string) (stdout, stderr string, exitCode int, err error) {
 	ctx, cancel := context.WithTimeout(context.Background(), timeout)
 	defer cancel()

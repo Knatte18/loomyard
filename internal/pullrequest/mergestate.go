@@ -13,7 +13,7 @@ import (
 // A read of a pull request whose mergeability GitHub has not computed is retried for the same length of time.
 const MergeRetryWindow = time.Minute
 
-// GitHub's mergeable_state values, the strings the merge judgment compares against.
+// GitHub's mergeable_state values.
 const (
 	mergeableClean    = "clean"
 	mergeableHasHooks = "has_hooks"
@@ -51,10 +51,9 @@ type MergeState struct {
 
 // ReadMergeState reads pull request number and the required checks of base at its head.
 // It judges whether the pull request can merge now, with wantHead as the head it must be at.
-// A mergeable_state that GitHub has not yet computed is read again after sleep, doubling from one second.
-// Reads stop once MergeRetryWindow of the now clock has passed since the first read,
-// and the unknown state is then reported as a cause.
-// A failed GitHub call, and a failed sleep, are returned.
+// While an open pull request's mergeable_state is one GitHub has not yet computed,
+// it waits through sleep for at most MergeRetryWindow of the now clock,
+// and a state still unknown then is reported as a cause.
 func ReadMergeState(ctx context.Context, api API, number int, wantHead, base string, now func() time.Time, sleep func(ctx context.Context, d time.Duration) error) (MergeState, error) {
 	started := now()
 	status, err := api.Status(ctx, number)
@@ -94,7 +93,7 @@ func ReadMergeState(ctx context.Context, api API, number int, wantHead, base str
 }
 
 // MergeabilityUncomputed reports whether the only thing stopping the merge is that GitHub has not computed mergeability.
-// Such a state is pending, not a definite refusal: the pull request is open, not a draft, and at the expected head.
+// Such a state is pending: the pull request is open, not a draft, and at the expected head.
 func (s MergeState) MergeabilityUncomputed() bool {
 	return s.State == StateOpen && s.MergeableState == mergeableUnknown && len(s.Causes) == 1
 }

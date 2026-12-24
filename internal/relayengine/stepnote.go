@@ -40,8 +40,7 @@ func askedStepNote(slug string, questionID int64) string {
 
 // takeUpStep files the user note of step, a command only the operator can run that entry's question asks for.
 // An empty step, or a relay with no Verb, files none, and a step already taken up files nothing more.
-// The step is recorded before the note is filed, so a note that fails stays owed and Tick retries it.
-// A step that could not be recorded returns the error, which leaves the verdict for the next tick to read again.
+// A note that fails to file stays owed, and a later tick retries it.
 // A failure is logged once per episode.
 func (m *Relay) takeUpStep(ctx context.Context, entry answererEntry, step string) error {
 	step = strings.ReplaceAll(strings.TrimSpace(step), "`", "")
@@ -65,7 +64,8 @@ func (m *Relay) takeUpStep(ctx context.Context, entry answererEntry, step string
 }
 
 // payStep files the user note asked owes under key, and returns asked with what stays owed.
-// It first reads where the run's status stands, so the note can close once the run has left that row.
+// The returned asked is also placed at the run's row, where it was not yet placed and the run's status reads,
+// so the note can close once the run has left that row.
 // A failure is logged and recorded once per episode.
 func (m *Relay) payStep(ctx context.Context, key string, asked askedStep) askedStep {
 	if !asked.Placed && m.deps.RunState != nil {

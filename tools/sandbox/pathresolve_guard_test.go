@@ -25,10 +25,9 @@ const pathResolveMinFiles = 3
 const bareLymLookupLiteral = `lookPath("lym")`
 
 // execSpawnTokens are the substrings that mark an exec.Command or exec.CommandContext call.
-// The guard matches them line by line, together with the "lym" argument.
+// A line holding one of them and the "lym" argument is a banned spawn.
 var execSpawnTokens = []string{"exec.Command", "exec.CommandContext"}
 
-// TestPathResolveGuard_NoBarePathLymOutsideResolve fails when a non-test *.go file holds a banned bare-PATH lym literal.
 func TestPathResolveGuard_NoBarePathLymOutsideResolve(t *testing.T) {
 	tiergate.Require(t, 0)
 	allow := scankit.NewAllowlist(pathResolveAllowlist)
@@ -54,7 +53,7 @@ func TestPathResolveGuard_NoBarePathLymOutsideResolve(t *testing.T) {
 	}
 }
 
-// firstBannedLymToken reports the first banned bare-PATH lym token in content, scanning line by line.
+// firstBannedLymToken reports the first banned bare-PATH lym token in content.
 func firstBannedLymToken(content string) (token string, bad bool) {
 	for _, line := range strings.Split(content, "\n") {
 		if strings.Contains(line, bareLymLookupLiteral) {

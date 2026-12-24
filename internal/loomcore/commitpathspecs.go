@@ -1,5 +1,5 @@
-// commitpathspecs.go decides which record paths a loom commit stages.
-// It works from facts about what exists on disk and in the index.
+// commitpathspecs.go decides which record paths a loom commit stages,
+// from facts about what exists on disk and in the index.
 
 package loomcore
 
@@ -36,13 +36,10 @@ type StatusPathspecFacts struct {
 // StatusCommitPathspec returns the pathspec one status commit stages.
 // The status file is always included, followed by each present record in a fixed order:
 // reviews, durable, the driver's records, settle, stop, usage, kept and the pull request record.
-// A directory is staged whole rather than per file, since the staging step runs `git add -- <pathspec>`:
-// an archive sibling and the removal of the files it covers then land together.
-// Existence alone is not enough for a directory.
-// A recipe creates every review row's run directory when it is built,
-// so the reviews root holds only empty directories at first.
-// Git accepts an empty directory but the commit step then fails with "pathspec did not match any file(s) known to git".
-// A directory with no file is therefore nothing to stage, never an error.
+// A directory is named whole rather than per file,
+// so that `git add -- <pathspec>` lands an archive sibling and the removal of the files it covers together.
+// A directory with no file is nothing to stage, never an error, even though it exists:
+// git accepts an empty directory, but the commit then fails with "pathspec did not match any file(s) known to git".
 func StatusCommitPathspec(facts StatusPathspecFacts) []string {
 	paths := []string{facts.StatusRel}
 	paths = appendPresent(paths, facts.Reviews, facts.Durable)
@@ -52,7 +49,7 @@ func StatusCommitPathspec(facts StatusPathspecFacts) []string {
 
 // StatusWithKeptPathspec returns the pathspec of a commit of the run's status file alone.
 // The kept directory joins when it holds a file.
-// Staging the kept directory beside the status file carries the landing record and the index row in the commit.
+// The kept directory carries the landing record and the index row into the commit.
 func StatusWithKeptPathspec(statusRel string, kept RecordPresence) []string {
 	return appendPresent([]string{statusRel}, kept)
 }

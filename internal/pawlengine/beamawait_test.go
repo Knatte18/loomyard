@@ -1,4 +1,5 @@
-// beamawait_test.go covers the Beam-Await row over a fake beam: the accept path, every refusal path, the entry's markers and notices, the owner check and the wait.
+// beamawait_test.go covers the Beam-Await row over a fake beam:
+// the accept path, every refusal path, the entry's markers and notices, the owner check and the wait.
 
 package pawlengine_test
 
@@ -26,8 +27,6 @@ func cancelAfter(w *world, n int) {
 	}
 }
 
-// TestBeamAwait asserts the row's behavior over each state a run can enter it in and each answer to a land request:
-// what it writes in order, which notices it posts, which files stand afterwards, and how long it waits.
 func TestBeamAwait(t *testing.T) {
 	tiergate.Require(t, 0)
 	t.Parallel()
@@ -614,7 +613,6 @@ func TestBeamAwait(t *testing.T) {
 	}
 }
 
-// TestBeamAwait_WatchEvent asserts a change event wakes the row ahead of its timer, waits out the rest of the one-second floor and returns the timer to a second.
 func TestBeamAwait_WatchEvent(t *testing.T) {
 	tiergate.Require(t, 0)
 	t.Parallel()
@@ -628,13 +626,14 @@ func TestBeamAwait_WatchEvent(t *testing.T) {
 	if !errors.Is(err, context.Canceled) {
 		t.Fatalf("Call() error = %v; want a cancellation", err)
 	}
+	// A change event wakes the row ahead of its timer;
+	// the row still waits out the rest of the one-second floor, and the timer returns to a second.
 	want := []time.Duration{time.Second, time.Second, time.Second, 2 * time.Second}
 	if diff := cmp.Diff(want, w.snapshotSleeps()); diff != "" {
 		t.Errorf("waits mismatch (-want +got):\n%s", diff)
 	}
 }
 
-// TestBeamAwait_CancelledContext asserts a context cancelled before the call is an error and writes nothing.
 func TestBeamAwait_CancelledContext(t *testing.T) {
 	tiergate.Require(t, 0)
 	t.Parallel()
@@ -654,7 +653,6 @@ func TestBeamAwait_CancelledContext(t *testing.T) {
 	}
 }
 
-// TestNextAwaitWait asserts the timer doubles while idle, stops at a minute, and returns to a second on an event.
 func TestNextAwaitWait(t *testing.T) {
 	tiergate.Require(t, 0)
 	t.Parallel()

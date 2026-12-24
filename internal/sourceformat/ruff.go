@@ -1,5 +1,5 @@
-// ruff.go implements the ruff-format formatter kind: `ruff format` from the virtual environment of each file's project.
-// It runs the program once per environment, or from PATH for a project whose environment is not made yet.
+// ruff.go implements the ruff-format formatter kind: `ruff format` from the virtual environment of each file's project,
+// or from PATH for a project whose environment is not made yet.
 
 package sourceformat
 
@@ -51,8 +51,10 @@ func ruffRuns(root string, files []string) (runs []toolRun, skips []toolSkip) {
 }
 
 // ruffOf returns the ruff that formats the slash path file under root, or the reason there is none.
-// It takes the first ruff in a `.venv` beside a project manifest above the file, the nearest first, then in root's.
-// A manifest with no ruff beside it does not end the search, since a uv workspace's members share its root's `.venv`.
+// That is the ruff in a `.venv` beside a project manifest above the file, the nearest such ruff first,
+// else the one in root's `.venv`.
+// A nearer manifest with no ruff beside it does not hide one further up,
+// since a uv workspace's members share its root's `.venv`.
 // The ruff on PATH stands in only for a file in a project when no manifest above it has a `.venv` beside it.
 // A fresh worktree is such a case.
 // A `.venv` without ruff beside such a manifest, or a file outside any project, gets no stand-in.

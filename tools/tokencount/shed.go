@@ -57,7 +57,7 @@ type ProducerRow struct {
 	Idle time.Duration
 }
 
-// Active is the part of the row's elapsed time in which a session of the run was in a turn.
+// Active returns the part of the row's elapsed time in which a session of the run was in a turn.
 func (row ProducerRow) Active() time.Duration {
 	return row.Elapsed - row.Idle
 }
@@ -66,8 +66,6 @@ func (row ProducerRow) Active() time.Duration {
 // It returns nil and no error when there are no tags.
 // It also returns nil when status.json is absent at the tag or its history is empty.
 // An absent seed.json leaves StartedAt zero.
-// A seed or status that does not decode is an error naming the slug, the tag and the file;
-// so is a timestamp in either that does not parse.
 func readShedRecord(trees ArchiveTrees, slug string, tags []ArchiveTag) (*ShedRecord, error) {
 	if len(tags) == 0 {
 		return nil, nil
@@ -131,8 +129,8 @@ func readShedRecord(trees ArchiveTrees, slug string, tags []ArchiveTag) (*ShedRe
 }
 
 // inFlight reports whether the slug's worktree under hub exists.
-// Teardown removes a finished run's worktree.
-// A worktree that still exists is in flight, and its archive tags belong to an older run of the slug.
+// A finished run has no worktree, so a run whose worktree still exists is in flight,
+// and the slug's archive tags belong to an older run.
 func inFlight(hub, slug string) (bool, error) {
 	_, err := os.Stat(filepath.Join(hub, slug))
 	if err != nil && !os.IsNotExist(err) {
@@ -144,17 +142,16 @@ func inFlight(hub, slug string) (bool, error) {
 // countedRecipes are the recipes whose finished runs the default selection counts.
 var countedRecipes = []string{shedrun.RecipeTapestry, shedrun.RecipeArras, shedrun.RecipeDarn}
 
-// recipeList joins countedRecipes for a sentence: commas between all but the last two, the conjunction before the last.
+// recipeList joins the counted recipes for a sentence: commas between all but the last two, the conjunction before the last.
 func recipeList(conjunction string) string {
 	last := len(countedRecipes) - 1
 	return strings.Join(countedRecipes[:last], ", ") + " " + conjunction + " " + countedRecipes[last]
 }
 
-// finishedRun reports whether the slug's latest run went through its whole lifecycle under one of countedRecipes.
+// finishedRun reports whether the slug's latest run went through its whole lifecycle under one of the counted recipes.
 // It holds when its worktree under hub is torn down,
 // and the shed record at its newest archive tag names that recipe and holds a Finalize entry.
 // A run stopped partway, such as a bench pair parked after Discussion-Write or an abandoned run, is not one.
-// Nor is a run of another recipe.
 func finishedRun(trees ArchiveTrees, hub, slug string, tags []ArchiveTag) (bool, error) {
 	running, err := inFlight(hub, slug)
 	if err != nil || running {

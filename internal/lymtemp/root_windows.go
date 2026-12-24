@@ -4,7 +4,7 @@
 
 package lymtemp
 
-// rootName is the root's directory name under the system temp directory, which on Windows is already per user.
+// rootName returns the root's directory name under the system temp directory, which on Windows is already per user.
 func rootName(uid int) string {
 	return "lym"
 }

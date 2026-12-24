@@ -27,10 +27,10 @@ const shortBuildDigits = 12
 const noHeldRelease = "this machine holds no verified release"
 
 // update compares the build id hello names with the one of the lym binary FarmBinary names.
-// It reads that binary at each call, so a rebuilt one counts at the farm's next connection.
+// A rebuilt binary counts at the farm's next connection.
 // A farm that takes releases is told what this machine holds.
 // A farm that takes none, of another build, is sent the lym of the release this machine holds.
-// It is sent nothing without one, or from a dev build.
+// It is sent nothing without one, from a dev build, or when it already runs that lym.
 // It reports whether the farm is then sent no Provision,
 // and the held farm is down for this hub meanwhile, with the cause.
 // An empty FarmBinary sends nothing.
@@ -224,7 +224,7 @@ func awaitsOwnRelease(machine *lymrelease.Machine, holds bool, manifest lymrelea
 }
 
 // LymWaysForward words how the lym of a farm machine changes, and where a release that failed there is named.
-// A refusal that asks for a farm of this hub's build ends in it.
+// It is worded to end a refusal that asks for a farm of this hub's build.
 const LymWaysForward = "a newer signed release reaches the farm machine over the link from a deploy on either machine, " +
 	"and `lym peer list` on the farm machine names a release that failed there"
 

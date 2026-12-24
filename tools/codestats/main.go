@@ -9,13 +9,13 @@
 //
 // The two launchers beside this file, codestats.sh and codestats.cmd, are the intended entry points.
 // Each writes .scratch/codestats.md, one fixed path overwritten per run;
-// the run's instant is recorded inside the report rather than in its name.
+// the run's instant is recorded inside the report.
 //
 // -out writes UTF-8 whatever the shell is, which a redirect does not:
 // PowerShell's own > still produces UTF-16 on Windows.
 //
 // A line carrying both code and a trailing comment counts as code.
-// The three buckets then partition each file rather than overlapping, so the percentages add up.
+// The three buckets then partition each file, so the percentages add up.
 //
 // Comment counting knows two families.
 // The C family (Go, C#, and the other // and /* */ languages) honours string literals and Go's backtick raw strings,
@@ -23,10 +23,9 @@
 // The # family (Python, shell, YAML, TOML) is line-local and string-unaware,
 // so a # inside a quoted string overcounts.
 // C#'s @"" verbatim strings are not tracked across line breaks, so a // inside one can be misread as a comment.
-// The error is accepted, since the alternative is a per-language lexer,
-// and it is bounded by how rarely those strings span lines at all.
+// The error is bounded by how rarely those strings span lines.
 // Every other extension is counted for lines only, markdown among them.
-// The markdown section therefore reports files and lines rather than a comment share.
+// The markdown section therefore reports files and lines.
 package main
 
 import (
@@ -41,11 +40,13 @@ import (
 	"time"
 )
 
-// excludeList collects a repeatable -exclude flag, the one flag that must accumulate rather than overwrite.
+// excludeList collects the values of the repeatable -exclude flag.
 type excludeList []string
 
+// String implements flag.Value.
 func (e *excludeList) String() string { return strings.Join(*e, ",") }
 
+// Set implements flag.Value.
 func (e *excludeList) Set(v string) error {
 	*e = append(*e, v)
 	return nil
@@ -60,6 +61,7 @@ type Bucket struct {
 	Blank   int `json:"blank"`
 }
 
+// add counts the file f into the totals.
 func (b *Bucket) add(f FileStats) {
 	b.Files++
 	b.Lines += f.Lines
@@ -71,15 +73,13 @@ func (b *Bucket) add(f FileStats) {
 // Report is one scan's full result, shaped so -json emits it directly.
 type Report struct {
 	Root string `json:"root"`
-	// GeneratedAt is when the scan ran, recorded in the report rather than only in a file name.
+	// GeneratedAt is when the scan ran.
 	// It keeps a report self-describing once it is copied, pasted, or committed.
 	GeneratedAt string `json:"generated_at"`
 	// DurationMS is how long the walk and the tally took, in milliseconds.
 	// It measures this process only.
 	// The `go run` compile of the tool happens before main starts, outside this measurement.
 	// On a cold build cache, the launcher's wall-clock time is the larger of the two.
-	// It is a single number rather than a number beside a pre-rendered string:
-	// render formats that for a reader, while a consumer comparing two runs gets a value it can subtract.
 	DurationMS int64             `json:"duration_ms"`
 	ByExt      map[string]Bucket `json:"by_ext"`
 	Source     Bucket            `json:"source"`
@@ -121,8 +121,8 @@ func build(root string, at time.Time, files []FileStats) Report {
 	return report
 }
 
-// pct renders part of whole as a percentage, or "-" when whole is zero.
-// A language with no lines then prints a dash rather than a misleading 0.0%.
+// pct renders part of whole as a percentage, or "-" when whole is zero,
+// where 0.0% would be misleading.
 func pct(part, whole int) string {
 	if whole == 0 {
 		return "-"
@@ -130,6 +130,7 @@ func pct(part, whole int) string {
 	return fmt.Sprintf("%.1f%%", float64(part)/float64(whole)*100)
 }
 
+// main scans a source tree and writes its report, as the command-line flags direct.
 func main() {
 	var excludes excludeList
 	root := flag.String("root", ".", "directory to scan")
@@ -168,8 +169,9 @@ func main() {
 }
 
 // openSink returns the writer the report goes to and the close that must run after it.
-// The close is a no-op for stdout: closing os.Stdout would break a caller that pipes this command into another.
-// It creates the parent directories of path, so -out .scratch/stats.txt works in a tree that has no .scratch yet.
+// An empty path means stdout, whose close is a no-op:
+// closing os.Stdout would break a caller that pipes this command into another.
+// It creates the parent directories of path.
 func openSink(path string) (io.Writer, func() error, error) {
 	if path == "" {
 		return os.Stdout, func() error { return nil }, nil
@@ -186,9 +188,7 @@ func openSink(path string) (io.Writer, func() error, error) {
 	return file, file.Close, nil
 }
 
-// emit writes report to out in whichever of the two shapes was asked for.
-// The two paths are joined here rather than at each call site, so -out and -json compose:
-// every combination of the two goes through one writer.
+// emit writes report to out, as indented JSON when asJSON is set and as markdown otherwise.
 func emit(out io.Writer, r Report, asJSON bool) error {
 	if asJSON {
 		enc := json.NewEncoder(out)
@@ -199,7 +199,7 @@ func emit(out io.Writer, r Report, asJSON bool) error {
 	return nil
 }
 
-// fail prints msg and exits non-zero, the one error path every argument and I/O fault takes.
+// fail prints msg and exits non-zero.
 func fail(msg string) {
 	fmt.Fprintln(os.Stderr, "codestats:", msg)
 	os.Exit(1)
@@ -208,9 +208,7 @@ func fail(msg string) {
 // render writes the report as markdown.
 // Each section answers one question, in the order a reader asks them:
 // how big this tree is, how much of it is test, and how much of it is prose.
-// The report is markdown rather than an aligned text table, since it is read in an editor and on GitHub.
-// A fixed-width table lines up in only one of the two.
-// Numeric columns are right-aligned by the separator row, the place markdown takes column alignment.
+// Numeric columns are right-aligned.
 func render(out io.Writer, r Report) {
 	fmt.Fprintln(out, "# codestats")
 	fmt.Fprintln(out)

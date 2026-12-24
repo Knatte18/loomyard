@@ -1,9 +1,6 @@
 // norecoverydeny_test.go enforces `PATTERN-refusal-way-forward`:
 // no refusal, stencil, spec or skill names a command the agents' settings deny as a way forward.
-// The scan reads files only, so it stays in the untagged tier.
-// The scanned surface is the text under `contracts/specs/`, `contracts/stencils/` and `plugins/ly/skills/`.
-// It also covers the string literals of the non-test Go files under the weaver, shed and loom modules.
-// `pattern/` background files and test files are outside it.
+// It scans specs, stencils, skills and weaver, shed and loom Go strings, not test files or `pattern/` background.
 
 package main
 
@@ -43,7 +40,7 @@ func shellGuardForms() [][]string {
 }
 
 // deniedRecoveryForms is the closed list of commands the agents' settings deny, each as its token sequence.
-// Its forms are lym's own denies from internal/shellguard, plus the denies the operator's permission set owns.
+// Its forms are lym's own shell guard denies, plus the denies the operator's permission set owns.
 var deniedRecoveryForms = append(append([][]string{}, operatorDeniedForms...), shellGuardForms()...)
 
 // deniedRecoveryTokenPattern splits a line into command tokens.
@@ -111,7 +108,7 @@ func forbiddenByMarker(before string) bool {
 	return strings.HasSuffix(strings.ToLower(before), deniedRecoveryMarker)
 }
 
-// scanDeniedRecoveryGoFile scans the string literals of one Go source file.
+// scanDeniedRecoveryGoFile returns the denied forms in one Go file's string literals that no "never " marker forbids.
 func scanDeniedRecoveryGoFile(t *testing.T, f *scankit.File) []deniedRecoveryHit {
 	t.Helper()
 	fset := f.FileSet()
@@ -133,7 +130,6 @@ func scanDeniedRecoveryGoFile(t *testing.T, f *scankit.File) []deniedRecoveryHit
 
 // moduleDirsWithPrefix returns the directories under internal/ whose names start with one of prefixes.
 // Each is a slash path relative to the module root.
-// It fails the test when no directory matches, since a walk given no roots scans the whole module.
 func moduleDirsWithPrefix(t *testing.T, prefixes []string) []string {
 	t.Helper()
 	internalDir := filepath.Join(scankit.Root(t), "internal")
@@ -153,10 +149,6 @@ func moduleDirsWithPrefix(t *testing.T, prefixes []string) []string {
 	return dirs
 }
 
-// TestNoDeniedRecovery_ScannedSurfaceHasNone fails, naming file and line, for every denied form the scanned surface offers.
-// A narrowed gate runs it only when a scanned file, the shell guard table or scankit changes;
-// a whole gate always runs it.
-//
 //testtiming:keep pins that no refusal, stencil or spec names a denied recovery command, the guard itself of PATTERN-refusal-way-forward
 //lym:guard
 //lym:watch contracts/specs/* contracts/specs/*/* plugins/ly/skills/* plugins/ly/skills/*/* plugins/ly/skills/*/*/*
@@ -188,8 +180,6 @@ func TestNoDeniedRecovery_ScannedSurfaceHasNone(t *testing.T) {
 	}
 }
 
-// TestNoDeniedRecovery_ScanSelfCheck plants each shape in an in-memory file and asserts the scan's verdict on it.
-//
 //testtiming:keep proves the TestNoDeniedRecovery_ScannedSurfaceHasNone scan fires on each planted denied shape and stays quiet on compliant ones
 func TestNoDeniedRecovery_ScanSelfCheck(t *testing.T) {
 	tiergate.Require(t, 0)

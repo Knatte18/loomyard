@@ -1,5 +1,4 @@
-// testmain_test.go runs the package's tests under testmain.Main, in the hermetic git environment its hub fixtures need.
-// Their temp files then live in the process run directory and go with it.
+// testmain_test.go runs the package's tests in the hermetic git environment its hub fixtures need.
 // It also serves the child process that holds a pusher lock for a takeover test.
 
 package runpusher

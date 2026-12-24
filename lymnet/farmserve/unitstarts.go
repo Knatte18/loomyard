@@ -60,8 +60,6 @@ type StartOutcome struct {
 }
 
 // OwnUserServer starts the own-user farm server unless one serves already.
-// A start through the unit runs the start probe first, whose refusal the unit's start would not show.
-// The probe leaves swap to a unit whose loaded file limits it, and judges any other start by the swap of this process.
 func (s UnitStarts) OwnUserServer(ctx context.Context) (StartOutcome, error) {
 	probe, spawnServer := s.Probe, s.SpawnOwnUser
 	if probe == nil {
@@ -92,6 +90,8 @@ func (s UnitStarts) OwnUserServer(ctx context.Context) (StartOutcome, error) {
 	if serves {
 		return StartOutcome{Running: true, Outside: true, PID: pid}, nil
 	}
+	// A unit's start would not show the start probe's refusal, so the probe runs first.
+	// It leaves swap to a unit whose loaded file limits it, and judges any other start by the swap of this process.
 	var flags []string
 	if !state.NeedDaemonReload && s.Units.limitsSwap(netdirs.OwnFarmServerUnitName) {
 		flags = append(flags, AheadOfUnitFlag)
@@ -201,7 +201,6 @@ func (s UnitStarts) unitState(ctx context.Context, name string) (UnitState, bool
 
 // startOwnUserServer starts `<lym> farm serve -own-user` as a process that outlives this one.
 // It returns once the server serves, and reports true when another one does already.
-// Any other end of the process is an error that carries what it wrote, its refusal and way forward among it.
 func startOwnUserServer(lym, stateDir string) (bool, error) {
 	installDir := filepath.Join(stateDir, netdirs.OwnFarmInstallDirName)
 	if err := os.MkdirAll(installDir, 0o755); err != nil {

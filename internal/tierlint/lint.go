@@ -30,14 +30,13 @@ const WayForward = "open each test function with tiergate.Require naming its tie
 	"a test of the network module opens with tiercheck.Require instead"
 
 // tierTagNames are the build tags a test file must not name in its constraint.
-// `tiergate.Require`, or `tiercheck.Require` in the network module, selects the tier at run time, so no file names one.
+// `tiergate.Require`, or `tiercheck.Require` in the network module, selects the tier at run time.
 var tierTagNames = []string{"tier0", "tier1", "tier2", "tier3"}
 
-// retiredTierSpellings maps each old build tag, superseded by the `tierN` tags, to the tier it named.
+// retiredTierSpellings maps each old build tag to the tier it named.
 var retiredTierSpellings = map[string]string{"integration": "tier1", "tmux": "tier2", "llm": "tier3"}
 
 // skippedDirNames are the directory names, besides any holding `testdata`, whose files Lint does not check.
-// They are the directories the whole-tree source scans never enter.
 var skippedDirNames = []string{".git", lymdirs.LymDirName, lymdirs.DotLymDirName, "_mill", ".scratch", ".wiki", "_raddle"}
 
 // holdsTestFunction reports whether the name is a `Test`, `Benchmark`, `Fuzz` or `Example` function that go test runs;
@@ -71,7 +70,7 @@ func TestFunctions(file *ast.File) []*ast.FuncDecl {
 
 // firstTierTerm returns the first tier tag or retired tier spelling the constraint names, left to right.
 // A negated term counts too; it returns "" when the constraint names none.
-// It walks the expression tree because Eval short-circuits, which would skip an operand to the right of a false term.
+// Do not find the term with Eval: it short-circuits, which would skip an operand to the right of a false term.
 func firstTierTerm(expr constraint.Expr) string {
 	switch e := expr.(type) {
 	case *constraint.TagExpr:
@@ -131,10 +130,9 @@ func FileFailure(rel string, data []byte) string {
 	return ""
 }
 
-// Lint returns the failure lines of the `_test.go` files in worktree's working tree that differ from base.
-// It returns one line per file that breaks the tier rule, ordered by path.
-// It reads the working tree, uncommitted edits and untracked files included,
-// so a fix is checked before it is committed.
+// Lint returns one failure line per `_test.go` file in worktree's working tree
+// that differs from base and breaks the tier rule, ordered by path.
+// Uncommitted edits and untracked files are included, so a fix is checked before it is committed.
 // An empty base is HEAD.
 func Lint(worktree, base string) ([]string, error) {
 	if base == "" {

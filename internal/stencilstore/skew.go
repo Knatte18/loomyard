@@ -11,16 +11,16 @@ import (
 	"github.com/Knatte18/loomyard/internal/buildvcs"
 )
 
-// shipped is the registry of the stencils embedded in the running binary, set at package init by RegisterShipped.
+// shipped is the registry of the stencils embedded in the running binary, set at package init.
 // It is only compared against, never rendered from.
 // A nil shipped turns the refusal off.
 var shipped Registry
 
-// shippedOrdering is the caller's ordering of a recorded writer against the running binary, set by RegisterOrdering.
+// shippedOrdering is the registered ordering of a recorded writer against the running binary.
 // A nil pointer means no ordering is registered.
 var shippedOrdering atomic.Pointer[func(recorded Writer) Ordering]
 
-// runningWriter is the running binary as a board copy's writer, read once per process.
+// runningWriter returns the running binary as a board copy's writer.
 var runningWriter = sync.OnceValue(func() Writer {
 	id := buildvcs.Running()
 	return Writer{Revision: id.Revision, Time: id.Time}
@@ -43,7 +43,7 @@ func (e *NewerBoardCopyError) Error() string {
 // From then on, a read of a board copy that a newer binary wrote is a *NewerBoardCopyError.
 // A copy whose body equals its shipped default is not refused.
 // The registry is only compared against; no read returns its bytes.
-// The owner of the registry calls it once, from its package init; a second call panics.
+// Call it once, from the package init of the registry's owner.
 func RegisterShipped(registry Registry) {
 	if shipped != nil {
 		panic("stencilstore: RegisterShipped called a second time")

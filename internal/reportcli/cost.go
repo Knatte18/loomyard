@@ -1,5 +1,4 @@
-// cost.go is the `report cost` verb: it validates its flags and reads the minimum run count from the report config.
-// It resolves the prime and hands the options to the report engine.
+// cost.go implements the `report cost` verb, whose minimum run count comes from the report config.
 
 package reportcli
 
@@ -113,7 +112,6 @@ Example:
 }
 
 // parseCostOptions validates the flags before anything is read.
-// Each refusal names the flag, the value given and the form accepted.
 // An absent --since opens the window seven days before today, UTC.
 func parseCostOptions(since, format string, now time.Time) (reportengine.CostOptions, error) {
 	var options reportengine.CostOptions

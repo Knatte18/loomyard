@@ -1,5 +1,4 @@
 // acquire.go implements the unbounded queue wait for a parent lock.
-// It attempts until the lock is granted, polling with backoff and waking early on a change to the lock record.
 
 package parentlock
 
@@ -41,6 +40,7 @@ type Waiter struct {
 	Watch func(dir string, names ...string) (*fswatch.Watcher, error)
 }
 
+// sleep waits for d and returns nil, or returns the context's error when ctx ends first.
 func (w Waiter) sleep(ctx context.Context, d time.Duration) error {
 	if w.Sleep != nil {
 		return w.Sleep(ctx, d)
@@ -55,6 +55,7 @@ func (w Waiter) sleep(ctx context.Context, d time.Duration) error {
 	}
 }
 
+// now returns the current time by the waiter's clock.
 func (w Waiter) now() time.Time {
 	if w.Now != nil {
 		return w.Now()
@@ -107,11 +108,6 @@ func channelClosed(changes <-chan fswatch.Event) bool {
 }
 
 // Acquire attempts branch's lock for owner until it is granted, waiting in the queue with no time limit, and returns the granted record.
-// It polls from the wake floor.
-// It doubles toward the wake ceiling while the holder is unchanged, and it returns to the floor when the holder changes.
-// A change to the lock record, such as its holder's release, ends the poll delay early.
-// Even then, no wake comes less than the wake floor after the last attempt began.
-// A watch that cannot open, or that closes mid-wait, leaves the wait on its poll alone.
 // A cancelled context, a pause and an attempt error each return with owner's ticket removed.
 // It only waits and takes: it never frees another owner's live record.
 func (s *Store) Acquire(ctx context.Context, branch string, owner Owner, w Waiter) (Record, error) {

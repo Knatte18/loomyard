@@ -11,8 +11,6 @@ import (
 	"github.com/Knatte18/loomyard/internal/testkit/tiergate"
 )
 
-// TestDarnRecordRefusal pins the refusal of an append to a record a record row wrote, by where the run stands.
-// It also pins which reads each refusal turns on.
 func TestDarnRecordRefusal(t *testing.T) {
 	tiergate.Require(t, 0)
 	t.Parallel()
@@ -114,7 +112,6 @@ func TestDarnRecordRefusal(t *testing.T) {
 	}
 }
 
-// TestDecisionEntries pins the entries a decision call carries and the refusals of a malformed set.
 func TestDecisionEntries(t *testing.T) {
 	tiergate.Require(t, 0)
 	t.Parallel()
@@ -228,7 +225,6 @@ func TestDecisionEntries(t *testing.T) {
 	}
 }
 
-// TestDropsCreateRefusal pins which --drops-create targets a call may record.
 func TestDropsCreateRefusal(t *testing.T) {
 	tiergate.Require(t, 0)
 	t.Parallel()

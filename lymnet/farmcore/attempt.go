@@ -5,7 +5,7 @@ package farmcore
 // AttemptEnd names what the end of a farm attempt makes of its tier run.
 type AttemptEnd int
 
-// The ends AttemptEndOf returns.
+// The ends of a farm attempt.
 const (
 	// EndVerdict lets the farm's result judge the code.
 	EndVerdict AttemptEnd = iota
@@ -28,7 +28,7 @@ const (
 	EndNoResult
 )
 
-// AttemptFacts are the facts about the end of one farm attempt that AttemptEndOf reads.
+// AttemptFacts are the facts about the end of one farm attempt.
 type AttemptFacts struct {
 	// Finished says the farm sent a result.
 	Finished bool

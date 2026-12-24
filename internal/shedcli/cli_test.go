@@ -1,7 +1,7 @@
 // cli_test.go covers armFromSeed's seed-driven arming: run-id defaulting, refusal precedence, and run's argument arity.
-// It stays in tier 0: armFromSeed performs no lymcwd.Resolve of its own,
-// so each case drives it against a hand-built *lymcwd.Location with no git repository.
+// It stays in tier 0: each case drives armFromSeed against a hand-built *lymcwd.Location with no git repository.
 // A real lymcwd.Resolve spawn belongs only in an integration-tagged file.
+
 package shedcli
 
 import (
@@ -26,15 +26,13 @@ import (
 	"github.com/spf13/cobra"
 )
 
-// fixtureLocation builds a synthetic *lymcwd.Location by hand, deriving its fields as lymcwd.Resolve does.
+// fixtureLocation builds a synthetic *lymcwd.Location.
 // It spawns no git process.
 func fixtureLocation(t *testing.T) *lymcwd.Location {
 	t.Helper()
 	return &lymcwd.Location{HubPath: t.TempDir(), WorktreeName: "pair", AnchorRel: "."}
 }
 
-// TestArmFromSeed_RunIDDefaultsToSelf asserts that an omitted run-id positional addresses shedrun.SelfRunID.
-// Seeding only "self" lets a nil-args call succeed, while an explicit run-id with no seed refuses.
 func TestArmFromSeed_RunIDDefaultsToSelf(t *testing.T) {
 	tiergate.Require(t, 0)
 	loc := fixtureLocation(t)
@@ -134,8 +132,6 @@ func (l *loopRun) assertLoop(t *testing.T, envelope map[string]any) {
 	}
 }
 
-// TestArmFromSeed_RefusalEnvelopeKinds pins the envelope's kind per verb for each armFromSeed refusal.
-// It renders each refusal through shedverbs.ReportArmError, as the CLI does.
 // A missing run stays kind-less on step, since a missing run is not a step kind and a driver never re-seeds.
 // Every other arming refusal on step is a bootstrap error with a trace file and a way forward;
 // on any other verb it stays kind-less.
@@ -311,10 +307,8 @@ func TestArmFromSeed_RefusalEnvelopeKinds(t *testing.T) {
 	}
 }
 
-// TestArmFromSeed_RefusalPrecedence pins armFromSeed's refusals as a table, in the order they fire.
-// The first stage is lymcwd.Resolve's not-a-git-repository refusal.
-// It runs before armFromSeed by construction, and lymcwd's integration-tagged suite exercises it.
-// The rows pin stages 2 through 4 against the identical location and verb shape.
+// The rows stand in the order the refusals fire, and pin stages 2 through 4;
+// stage 1, the not-a-git-repository refusal, comes before armFromSeed is called.
 // A regression that reorders them fails the wrong row's assertion, rather than passing for the wrong reason.
 // Rows shrink or replace entries of the package-global recipes table, so neither the rows nor this test run in parallel.
 func TestArmFromSeed_RefusalPrecedence(t *testing.T) {
@@ -342,7 +336,7 @@ func TestArmFromSeed_RefusalPrecedence(t *testing.T) {
 			wants: []string{"no seed found", "alpha", "bravo", "charlie", "lym shed seed charlie --recipe"},
 		},
 		{
-			// shedrun.ReadSeed never validates Recipe against shedrun's own vocabulary (only Driver), so a hand-edited or stale seed.json naming an unrecognised recipe is a real, reachable case.
+			// A hand-edited or stale seed.json naming an unrecognised recipe is a real, reachable case.
 			name: "stage2_seed-naming-unknown-recipe",
 			setup: func(t *testing.T, loc *lymcwd.Location) {
 				if err := os.MkdirAll(shedrun.RunDir(loc, "some-run"), 0o755); err != nil {
@@ -415,8 +409,6 @@ func TestArmFromSeed_RefusalPrecedence(t *testing.T) {
 	}
 }
 
-// TestShedVerbTexts_GotoAdmissionRuleOnlyOnGoto pins that the goto admission sentence sits on goto's help alone.
-//
 //testtiming:keep pins that the goto admission sentence sits on goto's help alone, which its covering test does not
 func TestShedVerbTexts_GotoAdmissionRuleOnlyOnGoto(t *testing.T) {
 	tiergate.Require(t, 0)
@@ -443,11 +435,6 @@ func findRunCommand(t *testing.T, parent *cobra.Command) *cobra.Command {
 	return nil
 }
 
-// TestParity_PositionalArgs asserts positional-argument parity at the structural level: with the
-// shared cobra.ExactArgs(1) value gone (batch 7's own MaximumNArgs(1) replaces it on both trees),
-// each path's own "run" command independently carries cobra.MaximumNArgs(1) -- no positional
-// argument is a legal parse (this batch's own no-slug default-to-"self"/omitted-slug behaviour lives
-// past Args, in Arm/ArmAt, not at this layer), and two are refused as an arity error on both sides.
 func TestParity_PositionalArgs(t *testing.T) {
 	tiergate.Require(t, 0)
 	battenRun := findRunCommand(t, battencli.Command())

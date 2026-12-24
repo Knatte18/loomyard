@@ -15,6 +15,8 @@ import (
 	"github.com/Knatte18/lymnet/testkit/tiercheck"
 )
 
+// addresses returns the address each of texts names, in order.
+// Each must be an IP address.
 func addresses(texts ...string) []netip.Addr {
 	result := make([]netip.Addr, len(texts))
 	for i, text := range texts {

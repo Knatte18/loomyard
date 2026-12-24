@@ -1,6 +1,4 @@
-// build.go declares this package's assembly entry point, Build.
-// It resolves each row's engine through the shedrecipe registry;
-// it calls the constructor it returns to produce the []shedengine.ProducerDef that shedengine.Shed consumes.
+// build.go declares this package's assembly entry point, Build, which turns a recipe into producer definitions.
 
 package shedbuild
 
@@ -11,28 +9,18 @@ import (
 	"github.com/Knatte18/loomyard/internal/shedrecipe"
 )
 
-// Build resolves each row of r against the shedrecipe registry and calls the returned constructor with env.
-// It produces the []shedengine.ProducerDef that shedengine.Shed consumes as is.
+// Build returns the producer definitions of r's rows, in row order, with each producer built from env.
 //
-// Build returns an error when r has no producers, because it also accepts a Recipe that was not parsed.
-//
-// Build takes the expanded recipe.
-// A row carrying Block whose engine is not shedrecipe.EngineBlock was never expanded;
-// Build refuses it ahead of the loom contract check.
-// A row whose engine is shedrecipe.EngineBlock takes the entry gate of the block gate check its BlockGate names;
-// a BlockGate naming no check is refused.
+// Build takes the expanded recipe, which need not have been parsed.
+// A row whose engine is shedrecipe.EngineBlock takes the entry gate of the block gate check its BlockGate names.
 // Every definition carries its row's SkipTo, and its row's BlockPath as Block.
 //
-// A recipe declaring `contract: loom` is checked for the loom contract before any registry lookup;
-// it is refused when it breaks the contract.
+// A recipe declaring `contract: loom` is also checked against the loom contract.
 //
 // Build runs no reachability, cycle, blind-gate, dangling-target or segment analysis.
 // A legitimately resumable graph starts mid-graph, so reachability from the entry is the wrong question at build time.
-// shedengine's own validation rejects dangling targets, duplicate names and cross-segment OnStuck before a run starts.
 //
 // Build is not filesystem-free: some registry constructors reach disk at construction time.
-// Build passes those effects through without suppressing or wrapping them.
-// internal/shedbuild/doc.go lists which constructor produces which effect.
 func Build(r Recipe, env shedrecipe.Env) ([]shedengine.ProducerDef, error) {
 	if len(r.Producers) == 0 {
 		return nil, fmt.Errorf("shedbuild: recipe has no producers")

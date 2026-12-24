@@ -2,5 +2,5 @@
 
 package notebooklint
 
-// StripOutputs is stripOutputs, the strip of one notebook's text that StripChanged applies to each changed notebook.
+// StripOutputs is stripOutputs, the strip of one notebook's text.
 var StripOutputs = stripOutputs

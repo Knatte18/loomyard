@@ -33,13 +33,13 @@ type Config struct {
 	// below that the cell shows "too few runs" instead.
 	CostMinRuns int `yaml:"cost_min_runs"`
 	// EventRetentionDays is the number of days the hub's event record keeps a line;
-	// an append drops the lines past it once one stands a day beyond it.
+	// a line may outlast that by a day or more.
 	EventRetentionDays int `yaml:"event_retention_days"`
 }
 
 // ConfigSpec returns the report module's layered-load spec.
 // The module is hub-wide, and the local layer refuses both keys:
-// the cost key decides which cost figures the raddle agent prices a proposal from,
+// the cost key decides which cost figures a proposal is priced from,
 // and the retention key bounds the one record every machine of the hub shares.
 func ConfigSpec() configengine.Spec {
 	return configengine.Spec{
@@ -53,9 +53,8 @@ func ConfigSpec() configengine.Spec {
 	}
 }
 
-// LoadConfig loads and unmarshals the report module's configuration through the hub-wide layer stack under dirs.
-// A hub whose base file is absent resolves the template, so a report never fails on a hub not yet reconciled.
-// It refuses a report.cost_min_runs or a report.event_retention_days under 1, naming the key and the way forward.
+// LoadConfig loads the report module's configuration through the hub-wide layer stack under dirs.
+// A hub whose base file is absent gets the template's values, so a hub not yet reconciled loads too.
 func LoadConfig(dirs configengine.Dirs) (Config, error) {
 	resolved, err := configengine.LoadOrTemplate(dirs, ConfigSpec())
 	if err != nil {

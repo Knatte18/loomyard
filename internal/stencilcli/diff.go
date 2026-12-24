@@ -1,14 +1,6 @@
-// diff.go declares the diff subcommand and its --all and --exit-code flags.
-// It also holds the line-level unified diff renderer that both diff modes share.
-//
-// The two modes compare different base texts and must never be conflated.
-// `diff <name>` renders the default this file was forked from against the currently shipped default.
-// The base is recovered from board history by stamp hash.
-// It shows upstream changes the operator has not yet taken.
-// `diff --all` renders the worktree's own contracts/stencils/ source body against the live board copy's body.
-// It catches an edit made in the board copy that was never ported back.
-// Comparing --all against the shipped default would leave the port-back warning firing through the fix.
-// Promote does not change the embedded default until the next deploy.
+// diff.go declares the diff subcommand and the line-level unified diff renderer that its two modes share.
+// The modes' base texts differ and must never be conflated: promote leaves the shipped default until the next deploy,
+// so `diff --all` against that default would keep the port-back warning firing through the fix.
 
 package stencilcli
 
@@ -33,7 +25,7 @@ import (
 )
 
 // newDiffCmd builds the diff subcommand.
-// loc returns the *lymcwd.Location that the parent command's PersistentPreRunE stores.
+// loc returns the *lymcwd.Location the subcommand runs in.
 func newDiffCmd(loc func() *lymcwd.Location) *cobra.Command {
 	var all bool
 	var exitCode bool
@@ -70,8 +62,8 @@ func newDiffCmd(loc func() *lymcwd.Location) *cobra.Command {
 	return cmd
 }
 
-// runDiffOne implements `diff <name>`: base-versus-currently-shipped-default, where base is
-// recovered from board history by stamp hash.
+// runDiffOne implements `diff <name>`: base-versus-currently-shipped-default,
+// where base is the default the board copy was stamped from.
 // found=false is reported explicitly in the envelope rather than as an empty diff.
 // The response then falls back to shipped-default-versus-on-disk, so the operator still sees something actionable.
 func runDiffOne(cmd *cobra.Command, out io.Writer, l *lymcwd.Location, name string, exitCode bool) {
@@ -134,8 +126,8 @@ func runDiffOne(cmd *cobra.Command, out io.Writer, l *lymcwd.Location, name stri
 }
 
 // runDiffAll implements `diff --all`: the port-back guard.
-// It compares every registry stencil's worktree contracts/stencils/ source body with its live board copy body.
-// Both bodies are normalised via stencilstore.NormalizeLF and stencil.StripLeadingComment.
+// It compares every registry stencil's worktree contracts/stencils/ source body with its live board copy body,
+// ignoring leading comments and line-ending style.
 // A registry entry whose board copy or source file cannot be read is skipped.
 func runDiffAll(cmd *cobra.Command, out io.Writer, l *lymcwd.Location, exitCode bool) {
 	sourceDir := resolveSourceDir(l)
@@ -200,7 +192,7 @@ type diffOp struct {
 	line string
 }
 
-// diffLines computes a line-level diff between a and b with a longest-common-subsequence dynamic program.
+// diffLines returns the line-level diff that turns a into b.
 // The cost is quadratic in the line counts, which suits prompt-sized files.
 // It is not a general-purpose diff engine.
 func diffLines(a, b []string) []diffOp {
@@ -250,12 +242,10 @@ func diffLines(a, b []string) []diffOp {
 // diffContext is the number of unchanged lines kept on each side of a changed range in a unified diff.
 const diffContext = 3
 
-// renderUnifiedDiff renders a single-hunk unified diff between aBody and bBody.
+// renderUnifiedDiff returns a single-hunk unified diff between aBody and bBody, and reports whether they differ.
 // The labels fromLabel and toLabel appear in the "--- " and "+++ " header lines.
-// It reports whether the two bodies differ at all.
+// text is empty only when the bodies are identical.
 // A caller must gate an "empty diff" reading on differs, never on text == "".
-// It returns ("", false) only when the bodies are identical,
-// and it never returns an empty string when differs is true.
 func renderUnifiedDiff(aBody, bBody []byte, fromLabel, toLabel string) (text string, differs bool) {
 	aLines := strings.Split(string(aBody), "\n")
 	bLines := strings.Split(string(bBody), "\n")

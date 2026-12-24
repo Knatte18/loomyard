@@ -103,7 +103,7 @@ func (d runDir) runView() RunView {
 
 // makeWorkDirs creates the directories a run works in inside the run directory.
 // It also creates in the run's home the directories every language's toolchain needs, readable by their owner alone.
-// An identity of the run's own gets the temporary directory at once, and the rest by handOver.
+// An identity of the run's own gets the temporary directory at once, and the rest when the directory is handed over.
 // The run directory is the server's until then, since git asks whether its user may pass to the tree it lays out,
 // and that answer counts no capability.
 func (d runDir) makeWorkDirs() error {
@@ -129,7 +129,7 @@ func (d runDir) makeWorkDirs() error {
 }
 
 // handOver makes everything in the run directory belong to the run's identity.
-// The server lays the tree out as itself, so it calls this before the runner starts.
+// The server lays the tree out as itself, so hand over after that and before the runner starts.
 func (d runDir) handOver() error {
 	if err := d.peer.as.ownTree(d.path); err != nil {
 		return fmt.Errorf("farmserve: give a run its directory: %w", err)

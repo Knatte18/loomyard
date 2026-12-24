@@ -1,11 +1,11 @@
 // Package pythonimpact derives the pytest test files that a `lym gate test` run over a Python tier must cover.
-// It serves the `python` scoper, is told absolute paths and resolves no cwd.
-// Reader is Python's import reader, through which `importimpact` derives a diff's or a plan's test files.
-// ChangedTests names the test functions a diff adds or changes, which red-first runs on the diff's base by node id.
+// It is told absolute paths and resolves no cwd.
+// Reader is Python's import reader for a diff's or a plan's test files.
+// ChangedTests names the test functions a diff adds or changes.
 //
 // It reads Python source itself, with no interpreter, and reads no pytest configuration.
-// The lexer drops comments and the text of every string literal, the nested literals of f-strings included.
-// It follows line continuations and bracketed lines.
+// An import statement in a comment or a string literal is not read.
+// One continued over several lines by a backslash or an open bracket is read whole.
 // It reads every `import a.b` and `from a.b import c` statement anywhere in a file, nested blocks included.
 // It also reads the string items of a `pytest_plugins` assignment, each split at commas.
 // A relative import resolves against the importing file's directory.
@@ -24,22 +24,21 @@
 // Beside the row's tool paths, the derivation drops a `.pyc` file and a path under a directory holding `pyvenv.cfg`,
 // and the scan skips such a directory.
 // No Python source file forces a whole run of itself; a changed `pyproject.toml` or `uv.lock` does as a non-source path.
-// The test side of a diff, whose working-tree text red-first keeps, is a test file of the row, a `conftest.py`,
+// The test side of a diff is a test file of the row, a `conftest.py`,
 // and every file under a directory whose name ends in one of the row's test directory suffixes.
 //
-// DeriveCards starts the closure from `planparser.CardSeeds`.
+// DeriveCards derives from a plan's card seeds.
 // A seed's file is a changed file; a seed's dotted module names every scanned file an absolute import of it names.
 // It returns the Whole scope, with the reason, when a seed's module names no scanned file.
 //
 // ChangedTests reads the changed test files of two trees through readers the caller gives, and reads no git.
 // A test is a function named `test*` at module level or in a class named `Test*`, as pytest collects by default.
 // A test changed when the base lacks it or the tokens of its definition, decorators included, differ.
-// The lexer finds a definition's end by the column its logical lines open at.
 // Bound: the defaults name the tests even where pytest's configuration collects other names.
 // A test class with `__init__`, which pytest skips, still counts.
 //
 // Bound: the closure misses a module named only in a computed string, such as one `importlib.import_module` takes.
 // It also misses a plugin entry point, a file a test reads by path, and a test file outside pytest's default names.
-// The whole gates catch those.
+// Only a whole run covers those.
 // Two source roots that hold a module of one dotted name both match, which costs time and misses no test.
 package pythonimpact

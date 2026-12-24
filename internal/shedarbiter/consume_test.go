@@ -14,10 +14,6 @@ import (
 	"github.com/Knatte18/loomyard/internal/testkit/tiergate"
 )
 
-// TestConsumeAttempt covers the re-launch consumption over a temp status file and attempt directory.
-// It runs the real shedengine.Relaunch.
-// Rows with a refusal assert its message and the absent applied mark;
-// success rows assert the applied mark and where the run stands.
 func TestConsumeAttempt(t *testing.T) {
 	tiergate.Require(t, 0)
 	t.Parallel()
@@ -206,7 +202,7 @@ func TestConsumeAttempt(t *testing.T) {
 				if err == nil || !strings.Contains(err.Error(), tt.wantErr) {
 					t.Fatalf("ConsumeAttempt() error = %v; want it to contain %q", err, tt.wantErr)
 				}
-				// A guard's refusal comes from Shed with the guard's own way forward, not the attempt's.
+				// A guard's refusal carries the guard's own way forward, not the attempt's.
 				if tt.guard == nil && !strings.Contains(err.Error(), loomengine.ArbiterVerdictPath(attemptDir)) {
 					t.Errorf("ConsumeAttempt() error = %v; want it to name the verdict path", err)
 				}

@@ -21,7 +21,6 @@ import (
 const noteSlugPrefix = 16
 
 // budgetFacts returns the escalation facts of the call's stop, and whether the stop awaits an escalation of cause budget.
-// An error is a malformed escalation record or a circling decision that does not read.
 func (c *Call) budgetFacts() (shedadapters.EscalationFacts, bool, error) {
 	facts, found, err := c.escalationFacts()
 	if err != nil || !found || facts.Cause != shedadapters.EscalationBudget {
@@ -33,7 +32,7 @@ func (c *Call) budgetFacts() (shedadapters.EscalationFacts, bool, error) {
 // budgetPromptFacts renders the budget facts the arbiter's prompt names.
 // They are the round's inputs, live gate, open BLOCKING entries, deferrals and spent continue.
 // They end with which options the rules leave open.
-// Facts that do not read are named as an unread input, which the rules hand on.
+// Facts that do not read are named as an unread input.
 func (c *Call) budgetPromptFacts() string {
 	facts, budget, err := c.budgetFacts()
 	switch {
@@ -126,7 +125,6 @@ func (c *Call) withdrawClosedDecision(attempt loomengine.ArbiterAttempt) (string
 // DeferredNote returns the board note a resume over an accepted budget escalation leaves, or nil when it leaves none.
 // It leaves one only where the task's scope is closed and the accepted round holds open BLOCKING findings,
 // so the findings its fixer deferred are filed for a new task instead of landing unrecorded.
-// An error is a facts or scope read that failed.
 func (c *Call) DeferredNote() (*sheddriver.ArbiterNote, error) {
 	facts, budget, err := c.budgetFacts()
 	if err != nil || !budget || facts.Decision != shedadapters.CirclingAccept || len(facts.OpenBlocking) == 0 {
@@ -154,7 +152,7 @@ func (c *Call) DeferredNote() (*sheddriver.ArbiterNote, error) {
 }
 
 // noteSlug returns the board slug of a note of kind in task slug, hashed from key.
-// It is the same for every filing of one key, so a second filing rewrites the first.
+// It is the same for every filing of one key.
 func noteSlug(slug, kind string, key []byte) string {
 	sum := sha256.Sum256(key)
 	prefix := slug

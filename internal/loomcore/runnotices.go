@@ -57,7 +57,7 @@ func NewBeamSettingsSubject(slug string) string {
 	return fmt.Sprintf("loom: commit the start settings of the new beam %s in its beam.yaml", slug)
 }
 
-// ParentNoticeLine returns line prefixed with the run slug, since the orch reads the notices of every run of the hub.
+// ParentNoticeLine returns line prefixed with the run slug, since one reader gets the notices of every run of the hub.
 func ParentNoticeLine(slug, line string) string {
 	return fmt.Sprintf("loom %s: %s", slug, line)
 }

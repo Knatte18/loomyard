@@ -1,8 +1,6 @@
-// export_test.go exposes to the external tests the rules that send a farm a toolchain distribution.
-// It also exposes the stream the farm is sent and the parser of the toolchain listing.
-// It exposes the read of a uv-managed CPython and the read of a uv.lock for a farm target too.
-// It exposes the read of an official Node.js distribution's root and of a package-lock.json too.
-// It exposes the rustup toolchain kind's version, root and kept entries as well.
+// export_test.go exposes to the external tests the rules that send a farm a toolchain distribution and the stream sent,
+// the toolchain listing's parser, the reads of a uv-managed CPython, a uv.lock for a farm target, a package-lock.json
+// and an official Node.js distribution's root, and the rustup toolchain kind's version, root and kept entries.
 
 package farmcaller
 

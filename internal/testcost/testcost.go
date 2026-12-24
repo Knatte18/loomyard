@@ -6,9 +6,8 @@
 // It also reports the CPU time of the binary and of the children it waited for.
 // That time depends on the machine but little on its load.
 // The line is Prefix followed by a Cost encoded as one JSON object.
-// The test kit that measures a binary writes it, and the gate's go-json counter reads it back through Parse.
 //
-// The package imports the standard library only, so the test kit and the gate both import it.
+// The package imports the standard library only.
 package testcost
 
 import (
@@ -55,7 +54,8 @@ type KernelCounts struct {
 	InvoluntarySwitches int64 `json:"involuntary_switches"`
 }
 
-// Add returns the sum of k and other, field by field, nil when both are nil; a nil one adds nothing.
+// Add returns the sum of k and other, field by field, nil when both are nil;
+// a nil one adds nothing.
 func (k *KernelCounts) Add(other *KernelCounts) *KernelCounts {
 	if k == nil {
 		return other
@@ -76,7 +76,7 @@ func (k *KernelCounts) Add(other *KernelCounts) *KernelCounts {
 }
 
 // Lower returns k with each count lowered to other's where that is lower, nil when both are nil.
-// A nil one lowers nothing, so a baseline measured before the kernel counts existed takes the first ones measured.
+// A nil one lowers nothing, so a nil k gives other.
 func (k *KernelCounts) Lower(other *KernelCounts) *KernelCounts {
 	if k == nil {
 		return other

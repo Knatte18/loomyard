@@ -36,7 +36,8 @@ func DecisionWayDiffers(underLym string) string {
 }
 
 // DarnRecordFacts is what a decision call read of the record its run's record row writes.
-// The call reads the working copy first, HEAD's copy only when ReadsCommitted, and the history only when ReadsHistory.
+// CommittedFound and MatchesCommitted come from HEAD's copy and need setting only when ReadsCommitted,
+// and LostEntries comes from the history and needs setting only when ReadsHistory.
 type DarnRecordFacts struct {
 	// RecordPath is the record's path, which the refusal of an absent record names.
 	RecordPath string
@@ -118,7 +119,7 @@ type DecisionEntry struct {
 }
 
 // DecisionEntryFacts is what a decision call was told of its entries.
-// The call reads the --from file only when ReadsFrom.
+// Data and ReadErr come from the --from file and need setting only when ReadsFrom.
 type DecisionEntryFacts struct {
 	// Flags holds the per-entry flags; every field is empty when none was passed.
 	Flags DecisionEntry
@@ -137,11 +138,10 @@ func (f DecisionEntryFacts) ReadsFrom() bool {
 }
 
 // DecisionEntries returns the entries a call carries, or the refusal text when they are not a well-formed set.
-// A one-entry call refuses an empty title, decision or rationale, and a partial PATTERN-change form.
-// A --from call refuses any per-entry flag beside the file.
-// It refuses a file that is unreadable, is not one JSON array of entries with nothing after it, or holds no entry.
-// It refuses an entry with an empty title, decision or rationale, or a partial PATTERN-change form.
-// It also refuses an unknown key, and two entries that share a title or a PATTERN entry ID.
+// Every call refuses an entry with an empty title, decision or rationale, or a partial PATTERN-change form.
+// A --from call also refuses any per-entry flag beside the file,
+// a file that is unreadable, is not one JSON array of entries with nothing after it, or holds no entry,
+// an unknown key, and two entries that share a title or a PATTERN entry ID.
 func DecisionEntries(f DecisionEntryFacts) ([]DecisionEntry, string) {
 	if f.From == "" {
 		for _, flag := range []struct{ name, value string }{{"title", f.Flags.Title}, {"decision", f.Flags.Decision}, {"rationale", f.Flags.Rationale}} {
@@ -215,7 +215,7 @@ func (f DecisionEntryFacts) patternFormBroken(entry DecisionEntry) bool {
 
 // unknownEntryKey returns the 1-based number of the first entry in data with an undefined key, and that key.
 // It returns 0 and an empty key when every key is defined, or when data is not an array of objects.
-// The check is its own pass because the entries decode must stay tolerant of unknown keys.
+// The decoding of the entries must stay tolerant of unknown keys, so do not fold this check into it.
 func unknownEntryKey(data []byte) (int, string) {
 	var objects []map[string]json.RawMessage
 	if err := json.Unmarshal(data, &objects); err != nil {

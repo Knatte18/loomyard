@@ -8,7 +8,8 @@ import (
 	"github.com/Knatte18/lymnet/farmcore"
 )
 
-// provisionStartFacts is what has been read so far about a caller's Provision; a fact not read yet is zero.
+// provisionStartFacts is what has been read so far about a caller's Provision;
+// a fact not read yet is zero.
 type provisionStartFacts struct {
 	// admission and admissionRefusal are the policy's verdict on the caller and its wording.
 	admission        farmcore.Admission

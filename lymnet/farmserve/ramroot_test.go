@@ -1,5 +1,6 @@
-// ramroot_test.go covers what a server's start keeps of each peer's directories,
-// and the directories a new or emptied run directory holds.
+// ramroot_test.go covers what a server's start keeps of each peer's directories, which peers are listed,
+// the directories a new or emptied run directory holds,
+// and the making anew of an emptied run directory of another identity.
 
 package farmserve
 

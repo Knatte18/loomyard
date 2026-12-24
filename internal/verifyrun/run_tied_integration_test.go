@@ -22,7 +22,7 @@ import (
 	"github.com/Knatte18/loomyard/internal/testkit/tiergate"
 )
 
-// waitForPidFile polls for a pid file a process writes and returns the pid it holds.
+// waitForPidFile waits for a process to write its pid file at path and returns the pid it holds.
 func waitForPidFile(t *testing.T, path string) int {
 	t.Helper()
 	deadline := time.Now().Add(10 * time.Second)

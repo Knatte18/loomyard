@@ -105,7 +105,6 @@ func (d *Discovery) receiveRelease(ctx context.Context, conn *farmwire.Conn, pus
 }
 
 // spoolPart writes the chunks of one part, which arrive as frames of kind, to the file at path.
-// It returns an error for another frame, a chunk out of order or a part past farmwire.MaxReleasePartBytes.
 func spoolPart(conn *farmwire.Conn, kind farmwire.FrameType, path string) error {
 	file, err := os.OpenFile(path, os.O_CREATE|os.O_EXCL|os.O_WRONLY, 0o600)
 	if err != nil {

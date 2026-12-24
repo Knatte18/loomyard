@@ -13,7 +13,6 @@ import (
 const releaseEnvelopeKey = "release"
 
 // runReleaseKey creates this machine's release key when it has none, prints its public key and returns the exit code.
-// It refuses on a machine whose pin names a key that is not its own, creating no key.
 func runReleaseKey(out io.Writer, d deps) int {
 	const verb = "lym machine release key: "
 	fail := func(err error) int {
@@ -41,7 +40,8 @@ func runReleaseKey(out io.Writer, d deps) int {
 
 // runReleaseTrust pins key as the release key of machine, or removes the pin when clear is set.
 // It returns the exit code.
-// A new pin replaces the earlier one, and both forms forget the refused release.
+// A new pin replaces the earlier one,
+// and both forms forget the refused release.
 func runReleaseTrust(out io.Writer, d deps, machine, key string, clear bool) int {
 	const verb = "lym machine release trust: "
 	fail := func(err error) int {

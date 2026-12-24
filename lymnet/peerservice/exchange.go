@@ -1,4 +1,4 @@
-// exchange.go speaks the opening of one connection between two peer services over farmwire.
+// exchange.go speaks the opening of one connection between two peer services.
 // It proves both keys, learns the peer, trades verdicts and then what each machine says of itself.
 
 package peerservice
@@ -34,7 +34,8 @@ const exchangeHeartbeat = 5 * time.Second
 const linkSilence = time.Minute
 
 // The words a verdict refuses a peer with.
-// A proven blocked key is told of its block, and every other refusal is one of the rest.
+// A proven blocked key is told of its block,
+// and every other refusal is one of the rest.
 const (
 	refusalBlocked   = "blocked"
 	refusalUnlearned = "unlearned"
@@ -50,7 +51,8 @@ type provedPeer struct {
 	publicKey string
 }
 
-// connectionRoute is how a connection came to be; the zero value is one this side answers over the tailnet.
+// connectionRoute is how a connection came to be;
+// the zero value is one this side answers over the tailnet.
 type connectionRoute struct {
 	// address is the tailnet address this side dialled.
 	address netip.Addr
@@ -79,8 +81,8 @@ func (r connectionRoute) admitsProved(peer provedPeer) error {
 	return fmt.Errorf("the relay %s introduced %s, and machine %s proved another key or name", r.relay, r.introduced.Machine, peer.hello)
 }
 
-// exchange proves both ends of conn and learns the peer.
-// It trades verdicts and what each machine says of itself, and then hands the connection to link.
+// exchange proves both ends of conn, learns the peer and links the two machines,
+// each recording what the other says of itself.
 // The side that opened the connection sends first.
 // Over SSH it learns nothing, and links only a peer the record already holds for that login.
 // Through a relay the far side must be the machine the relay introduced.
@@ -376,7 +378,8 @@ func (d *Discovery) peerKey(peer string) (ed25519.PrivateKey, error) {
 }
 
 // swapVerdicts sends this machine's verdict on the peer of link, whose refusal is ours.
-// The dialling side sends first and then reads the peer's verdict; the answering side holds that one as opening.
+// The dialling side sends first and then reads the peer's verdict;
+// the answering side holds that one as opening.
 // It returns the peer's refusal, empty when the peer admits this machine.
 func swapVerdicts(link *farmwire.Conn, dialling bool, ours string, opening farmwire.PeerVerdict) (string, error) {
 	if err := sendFrame(link, farmwire.FramePeerVerdict, farmwire.PeerVerdict{Refusal: ours}); err != nil {

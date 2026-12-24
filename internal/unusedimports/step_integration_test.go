@@ -61,8 +61,6 @@ func newBranch(t *testing.T) (h *hubforge.Hub, base string) {
 	return h, base
 }
 
-// TestStepRun drives the step with the real `dotnet format`, and skips where no `dotnet` is on PATH.
-// The build is the hub's real build step, run by gatecli.BuildWorktree over a shell command.
 func TestStepRun(t *testing.T) {
 	tiergate.Require(t, 1)
 	t.Parallel()

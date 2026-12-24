@@ -29,9 +29,8 @@ const (
 // The machine holds it while its installed lym hashes to the manifest's value, which a dev build or a hand deploy ends.
 // It reports whether share holds that release once it returns, and writes nothing when share holds it already.
 // A missing share, an unlinked machine and a release the machine does not hold report false with no error.
-// It reads the release under the machine's install lock, so no install changes it part way.
-// It writes the signature last.
-// A reader that finds the signature beside another release's lym or plugin tar so finds parts that fail their check.
+// No install changes the release while it is copied.
+// A reader that finds the signature beside another release's lym or plugin tar finds parts that fail their check.
 func Share(machine Machine, share string) (bool, error) {
 	releaseDir := machine.Dirs.ReleaseDir()
 	for _, dir := range []string{share, releaseDir} {
@@ -81,7 +80,8 @@ func Share(machine Machine, share string) (bool, error) {
 
 // writeShare replaces the release in share with signed.
 // Its lym is the file at lym, and its plugin tar the file at tar.
-// It returns an error, and leaves share with no signature, when the copied lym does not hash to lymSHA256.
+// The shared lym hashes to lymSHA256 once it returns with no error.
+// A write that dies part way leaves share with no signature.
 func writeShare(share string, signed Signed, lymSHA256, lym, tar string) error {
 	signature := filepath.Join(share, netdirs.ReleaseSignatureFileName)
 	if err := os.Remove(signature); err != nil && !errors.Is(err, fs.ErrNotExist) {
@@ -111,7 +111,7 @@ func writeShare(share string, signed Signed, lymSHA256, lym, tar string) error {
 	return nil
 }
 
-// copyShared copies the file at source to target with mode, through a temporary file beside target and a rename.
+// copyShared atomically replaces the file at target with a copy of the file at source that has mode.
 func copyShared(source, target string, mode os.FileMode) error {
 	in, err := os.Open(source)
 	if err != nil {

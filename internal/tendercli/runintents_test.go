@@ -16,7 +16,6 @@ import (
 	"github.com/Knatte18/loomyard/internal/testkit/tiergate"
 )
 
-// TestResumeVerdict asserts a resume acts on a parked run a pause holds, and refuses one no pause holds as parked.
 func TestResumeVerdict(t *testing.T) {
 	tiergate.Require(t, 0)
 	t.Parallel()
@@ -52,12 +51,11 @@ func TestResumeVerdict(t *testing.T) {
 	}
 }
 
-// TestOwedIntentPush asserts a push that is owed is answered on stderr and any other failure is returned.
-// The owed branch runs here with a built error, since a real unreachable origin waits out the push backoff.
 func TestOwedIntentPush(t *testing.T) {
 	tiergate.Require(t, 0)
 	t.Parallel()
 
+	// The owed branch runs here with a built error, since a real unreachable origin waits out the push backoff.
 	failure := func(class fabriclayout.PushFailureClass) error {
 		return &fabricengine.PushFailedError{Record: fabriclayout.FailedPush{Class: class}, Err: errors.New("push refused")}
 	}

@@ -1,4 +1,4 @@
-// testmain_test.go runs the package's tests under testmain.Main and the hermetic git test environment.
+// testmain_test.go sets up the run of the package's tests, in the hermetic git test environment.
 // Their temp files live in the process run directory and go with it,
 // and the git they spawn reads no operator gitconfig.
 

@@ -1,12 +1,12 @@
 // Package sandboxcli is the `lym sandbox` verb: a run session drives a hub its own hub owns as a sandbox,
 // and an orch of that hub defers a drift baseline there.
 //
-// `lym sandbox <shortname> <verb path> [<slug>] [<payload>] [flags]` reads its command line into a typed request.
-// The request names one row of internal/sandboxhub's table.
-// The verb takes the caller from its environment's strand name, as the verbs' own sandbox guards do.
+// `lym sandbox <shortname> <verb path> [<slug>] [<payload>] [flags]` is a typed request
+// for one row of a closed table of lym verbs.
+// The verb takes the caller from its environment's strand name.
 // That is no boundary.
-// It judges the request with the table and the config write rules and runs the admitted row itself.
-// It prints the child's standard output and standard error and exits with the child's status;
+// It runs a row that the table and the config write rules admit, and runs it itself.
+// It prints the row's standard output and standard error and exits with its status;
 // a refusal prints the JSON error envelope, naming the way forward.
 //
 // A flag's value follows it as `--name=value` or as the next word, and a switch takes no value.

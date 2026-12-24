@@ -21,6 +21,7 @@ import (
 // consumeAttemptOperation names the child operation that consumes the attempt under its root's arbiter directory.
 const consumeAttemptOperation = "consume-arbiter-attempt"
 
+// init registers consumeAttemptOperation as a child operation.
 func init() {
 	fsizekit.Register(consumeAttemptOperation, func(root string) error {
 		return ConsumeAttempt(arbiterAttemptDirAt(root), relaunchRequestAt(root))
@@ -43,8 +44,6 @@ func relaunchRequestAt(root string) shedengine.RelaunchRequest {
 	}
 }
 
-// TestConsumeAttempt_FailedStatusWriteLeavesTheAttemptUnapplied fails the status write that performs the verdict's goto.
-// The attempt carries no applied mark afterwards, so a retry consumes it and moves the run.
 func TestConsumeAttempt_FailedStatusWriteLeavesTheAttemptUnapplied(t *testing.T) {
 	tiergate.Require(t, 1)
 	t.Parallel()

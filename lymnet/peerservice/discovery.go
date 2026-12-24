@@ -126,7 +126,8 @@ type Discovery struct {
 	// farmTries paces the farm connections this machine's hubs need.
 	farmTries map[farmKey]*farmTry
 	farmWake  chan struct{}
-	// hubsHeld are this machine's hubs as the keeper last read them, and farmHubsRead says that reading still stands.
+	// hubsHeld are this machine's hubs as last read for its farm connections,
+	// and farmHubsRead says that reading still stands.
 	hubsHeld     []Hub
 	farmHubsRead bool
 
@@ -157,8 +158,7 @@ type Discovery struct {
 	draining atomic.Bool
 }
 
-// Kick wakes the loop of Run for a pass that checks each open link and dials each peer of the current status at once.
-// It does not wait out the recheck.
+// Kick has Run make a pass that checks each open link and dials each peer of the current status at once.
 // It never blocks and dials nothing itself.
 // A kick while a pass runs is kept for the next pass, and kicks that arrive before it runs count as one.
 func (d *Discovery) Kick() {
@@ -168,7 +168,7 @@ func (d *Discovery) Kick() {
 	}
 }
 
-// kickChannel returns the channel Kick sends on, made at first use.
+// kickChannel returns the channel that carries the kicks.
 func (d *Discovery) kickChannel() chan struct{} {
 	d.mu.Lock()
 	defer d.mu.Unlock()
@@ -209,7 +209,7 @@ type loop struct {
 var ErrNotJoined = errors.New("peerservice: this machine has not joined")
 
 // Run runs discovery until ctx ends and then returns nil, ending every link.
-// It reads the peer record at each round.
+// A change to the peer record takes effect without a restart.
 // On a machine that has not joined it ends every link and listener and returns ErrNotJoined.
 // Once another lym is installed, by a peer's release or any other way, it takes no new run.
 // It then waits until no run its farm connections carry is active.
@@ -225,7 +225,6 @@ var ErrNotJoined = errors.New("peerservice: this machine has not joined")
 // A caller whose proven key the record does not hold is then learned by no connection it opens over the tailnet.
 // While the status feed is stale it dials no one and ends no link.
 // While a hub's listener takes farm connections, it keeps one for that hub to each linked peer that farms for it.
-// It returns an error at once when Status is nil.
 // With or without a tailnet, it listens on the link socket and serves there a peer admitted over SSH.
 // At each read it also opens a session to each peer with an SSH destination that no link is open to.
 // At each read it announces this machine on its local networks through Local, and listens there until it ends.
@@ -496,7 +495,7 @@ func (l *loop) admits(conn net.Conn) bool {
 
 // dialAll starts a round of dials to the addresses no link is open to.
 // While a round runs, a call with again set asks that round to run once more with the current status's addresses.
-// The timed read never sets again, so unreachable peers cost one round a minute at most.
+// Leave again unset for a timed read, so that unreachable peers cost one round a minute at most.
 func (l *loop) dialAll(addresses []netip.Addr, again bool) {
 	if len(addresses) == 0 {
 		return

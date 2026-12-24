@@ -1,5 +1,5 @@
-// recordhistory_test.go tests the cut of a decision record's history at its newest replace.
-// The dropped-entry check reads the history so cut.
+// recordhistory_test.go tests the cut of a decision record's history at its newest replace,
+// and which dropped entries are reported from the history so cut.
 
 package loomcore_test
 
@@ -32,8 +32,6 @@ func replaceTrailerAt(position int, rel, written string) loomcore.RecordTrailerC
 	return loomcore.RecordTrailerCommit{Position: position, Value: loomcore.RecordReplacedValue("parent", rel, []byte(written))}
 }
 
-// TestRecordHistoryFrom asserts which versions the dropped-entry check reads after a replace.
-// It so asserts which dropped entries the check still reports.
 func TestRecordHistoryFrom(t *testing.T) {
 	tiergate.Require(t, 0)
 	t.Parallel()

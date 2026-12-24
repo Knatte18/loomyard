@@ -1,4 +1,4 @@
-// export_test.go gives the external tests the end of a round of dials and the bytes a machine relays.
+// export_test.go exposes the end of a round of dials and the bytes a machine relays.
 
 package peerservice
 

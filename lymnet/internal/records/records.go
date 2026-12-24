@@ -14,7 +14,6 @@
 // A slice or array element merges only with an old element that decodes to the same value,
 // so an element updated in place loses its unknown keys.
 // A type that encodes itself, an interface and a scalar are written whole.
-// The package internal/state of the loomyard module holds the same rule for the records outside this module.
 package records
 
 import (
@@ -34,7 +33,8 @@ import (
 const recordMode os.FileMode = 0o600
 
 // ReadJSON reads the record at path under a shared lock at lockPath.
-// It returns found false with no error when the file does not exist, and it creates no directory.
+// It returns found false with no error when the file does not exist,
+// and it creates no directory.
 // When the lock file's directory is absent it reads without the lock, since no writer can hold one there.
 func ReadJSON[T any](path, lockPath string) (T, bool, error) {
 	var zero T
@@ -88,7 +88,7 @@ func UpdateJSON[T any](path, lockPath string, mutate func(cur T, found bool) (T,
 }
 
 // WriteFile replaces the file at path with data, with the given mode, making its directory first.
-// It writes a temporary file beside the target and renames it over, so a reader never sees a partial write.
+// The replacement is atomic, so a reader never sees a partial write.
 func WriteFile(path string, data []byte, mode os.FileMode) error {
 	dir := filepath.Dir(path)
 	if err := os.MkdirAll(dir, 0o755); err != nil {

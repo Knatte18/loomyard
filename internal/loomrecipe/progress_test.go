@@ -1,6 +1,6 @@
 // progress_test.go runs shedengine.Routing.ProgressAt over loom's real recipe.
 // It checks that every row maps to a step and that a review segment's three rows share one step.
-// It also checks that Finalize is the last step and that a Burler current producer reports its segment's step.
+// It also checks that Finalize is the last main-line step and that a Burler current producer reports its segment's step.
 
 package loomrecipe
 
@@ -12,12 +12,6 @@ import (
 	"github.com/Knatte18/loomyard/internal/testkit/tiergate"
 )
 
-// TestRouting_ProgressAt asserts, over loom's real recipe, the progress that ProgressAt reports.
-// Every row maps to a step; each review segment's three rows share one step.
-// A Burler row reports its segment's step name.
-// Finalize is the last main-line step.
-// The rows after Weave follow the recipe's tail order and reroute edges.
-//
 //testtiming:keep pins the exact reroute table of the tapestry tail, which the covering tests do not assert
 func TestRouting_ProgressAt(t *testing.T) {
 	tiergate.Require(t, 0)

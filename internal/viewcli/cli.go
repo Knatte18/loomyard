@@ -70,7 +70,6 @@ const (
 )
 
 // resolveDevDir returns the absolute form of the dev directory the flag names, empty for none.
-// It refuses a path that is no directory.
 func resolveDevDir(flag string) (string, error) {
 	if flag == "" {
 		return "", nil
@@ -153,7 +152,7 @@ func runServe(opts hubview.Options, out io.Writer) int {
 	return output.Ok(out, map[string]any{})
 }
 
-// runningRefusal is the refusal of a serve while another server holds the server lock.
+// runningRefusal returns the refusal of a serve while another server holds the server lock.
 func runningRefusal(paths hubview.StatePaths) error {
 	running := hubview.ErrRunning.Error()
 	// The holder may not have written its record yet, and the refusal then names no pid.
@@ -163,11 +162,11 @@ func runningRefusal(paths hubview.StatePaths) error {
 	return fmt.Errorf("%s: way forward: reach it with lym view open", running)
 }
 
-// serveOptions returns what hubview.Run runs with over the per-user state directory stateDir.
+// serveOptions returns the options of a hub view server over the per-user state directory stateDir.
 // The server is in dev mode on devDir when it is set.
 // A process that a server replaced itself with keeps that server's token,
 // and the variable that says so is unset, so that no child of this process inherits it.
-// The server's hubs share one cost cache, so a cost read stands across the panels and the refreshes that ask for it.
+// A cost read of the server's hubs stands across the panels and the refreshes that ask for it.
 func serveOptions(stateDir, devDir string, idleBound, lockWait, actionWait time.Duration) hubview.Options {
 	keepIdentity := os.Getenv(hubview.ReexecEnv) != ""
 	// Unsetenv fails on no platform for a well-formed name.

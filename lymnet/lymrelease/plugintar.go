@@ -24,7 +24,6 @@ type PluginFile struct {
 
 // WritePluginTar writes to w a tar of the files under sourceRel, a slash path in the repository at root.
 // Each entry is named relative to sourceRel and takes its permissions or symlink type from the git mode.
-// Files outside sourceRel are left out.
 // It returns the written files as they are to be hashed.
 func WritePluginTar(w io.Writer, root, sourceRel string, files []PluginFile) ([]TreeFile, error) {
 	archive := tar.NewWriter(w)
@@ -80,7 +79,6 @@ func writeTarEntry(archive *tar.Writer, source, name, mode string) (string, erro
 // It returns the slash paths, relative to dir, of the files and symlinks it created.
 // The tar need not be trusted: nothing is written outside dir.
 // Each entry must be a regular file, a directory or a symlink, with a plain relative path as its name.
-// It returns an error for any other entry.
 func ExtractPluginTar(r io.Reader, dir string) ([]string, error) {
 	root, err := os.OpenRoot(dir)
 	if err != nil {
@@ -107,6 +105,8 @@ func ExtractPluginTar(r io.Reader, dir string) ([]string, error) {
 	}
 }
 
+// extractTarEntry creates, at name under root, the directory, file or symlink that header describes.
+// A file takes its bytes from content.
 func extractTarEntry(root *os.Root, content io.Reader, header *tar.Header, name string) error {
 	// A name with ".." in it could stay inside the root here and still leave a tree the files are later copied into.
 	if !fs.ValidPath(name) {

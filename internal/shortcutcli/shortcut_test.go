@@ -1,4 +1,5 @@
-// shortcut_test.go pins the shortcut file's mount and a shortcut's word routing and dispatch, over a fake root that records the commands it runs.
+// shortcut_test.go pins the shortcut file's mount and a shortcut's word routing and dispatch,
+// over a fake root that records the commands it runs.
 
 package shortcutcli
 
@@ -28,7 +29,9 @@ type fakeRun struct {
 	Stdin     string
 }
 
-// fakeScript is a fake leaf's scripted answer: a non-zero exit code writes an error envelope, else the fields are the success envelope.
+// fakeScript is a fake leaf's scripted answer:
+// a non-zero exit code writes an error envelope,
+// else the fields are the success envelope.
 type fakeScript struct {
 	exit   int
 	fields map[string]any
@@ -43,13 +46,15 @@ type fakeRecorder struct {
 	readInput bool
 }
 
+// record adds run to the recorded runs, and is safe for concurrent use.
 func (r *fakeRecorder) record(run fakeRun) {
 	r.mu.Lock()
 	defer r.mu.Unlock()
 	r.runs = append(r.runs, run)
 }
 
-// fakeRootFactory returns a factory building a root of newRoot's shape: the global flags, groups `beam` and `reed`, and the leaves `beam start` and `reed attach`.
+// fakeRootFactory returns a factory building a root shaped like the `lym` root:
+// the global flags, groups `beam` and `reed`, and the leaves `beam start` and `reed attach`.
 func fakeRootFactory(rec *fakeRecorder) func() *cobra.Command {
 	return func() *cobra.Command {
 		var verbosity int

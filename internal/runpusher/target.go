@@ -69,8 +69,7 @@ func ledgerKey(t Target) pushledger.Key {
 }
 
 // TargetOf builds the target of the worktree l for the run slug.
-// The prime's target carries an empty slug whatever slug is passed:
-// its pusher carries every batten run's commits and names no one run.
+// The prime's target carries an empty slug whatever slug is passed.
 // A worktree that no longer stands reads as a pair, since the prime stands while its hub does.
 // A worktree stands while it holds its `.git` entry.
 // A pair read this way starts no pusher.

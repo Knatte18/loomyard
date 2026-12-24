@@ -1,6 +1,5 @@
 // landed.go declares the landed-commit file.
 // It holds the commit a run's landing put on its parent branch and whether that landing's diff was empty.
-// The landing writes it, and the dobby that drives the run reads it.
 
 package shedrun
 
@@ -17,7 +16,7 @@ import (
 // emptyDiffMark is the landed-commit file's second line when the landing's diff was empty.
 const emptyDiffMark = "empty-diff"
 
-// LandedCommit is a run's landing as its landing recorded it.
+// LandedCommit is the record of a run's landing.
 type LandedCommit struct {
 	// Commit is the commit the landing put on the parent branch, empty when none is recorded.
 	Commit string
@@ -26,7 +25,7 @@ type LandedCommit struct {
 	EmptyDiff bool
 }
 
-// LandedCommitFile returns the path of the ephemeral file holding runID's landed commit, under ScratchDir(l, runID).
+// LandedCommitFile returns the path of the ephemeral file holding runID's landed commit, under runID's scratch directory.
 func LandedCommitFile(l *lymcwd.Location, runID string) string {
 	return filepath.Join(ScratchDir(l, runID), "landed-commit")
 }
@@ -46,7 +45,7 @@ func WriteLandedCommit(l *lymcwd.Location, runID string, landed LandedCommit) er
 
 // RecordLandedCommit records landed as the landing of runID.
 // A landing already recorded for the same commit keeps its EmptyDiff,
-// so a landing step run again over a parent that already holds the work does not reclassify the first landing.
+// so landing again over a parent that already holds the work does not reclassify the first landing.
 func RecordLandedCommit(l *lymcwd.Location, runID string, landed LandedCommit) error {
 	recorded, err := ReadLandedCommit(l, runID)
 	if err != nil {

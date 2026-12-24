@@ -1,9 +1,6 @@
-// hermeticenv_test.go enforces the Hermetic Git Test Environment Invariant.
-// Every test package that spawns git, directly or through the gitkit and hubforge fixtures, must be hermetic.
-// Such a package runs under gitkit.HermeticGitEnv() via a TestMain, or is named on an allowlist with a reason.
-// It is the repo-wide grep guard for that invariant,
-// and it machine-enforces what the two-layer hermetic mechanism otherwise relies on every new package remembering to do.
-// See `PATTERN-test-isolation`.
+// hermeticenv_test.go enforces the Hermetic Git Test Environment Invariant of `PATTERN-test-isolation`:
+// every test package that spawns git, directly or through the gitkit and hubforge fixtures,
+// runs under gitkit.HermeticGitEnv() via a TestMain, or is named on an allowlist with a reason.
 
 package main
 
@@ -34,11 +31,12 @@ var allowedNonHermetic = []scankit.Entry{
 }
 
 // gitSpawnTokens are the raw substrings that mark a *_test.go file as git-spawning for the hermetic invariant.
-// A gitkit spawn is not a token here; the gitkit definition in gitkitspawn_test.go matches it instead.
-// hubforge.NewHub joins the set because it drives a real fabriccli.CloneAndWire clone internally.
-// hubforge.SeedConfig and hubforge.SeedFabricConfig take a *Hub that only NewHub can produce,
-// so the hubforge.NewHub token already covers every package that can reach them.
-// hubforge.CopyHub and hubforge.SharedHub join it because each builds a real hub on first use.
+// A gitkit spawn is not a token here and is matched separately.
+// hubforge.NewHub counts because it makes a real git clone.
+// hubforge.SeedConfig and hubforge.SeedFabricConfig need no token:
+// the *Hub they take comes only from hubforge.NewHub,
+// so the hubforge.NewHub token covers every package that can reach them.
+// hubforge.CopyHub and hubforge.SharedHub count because each builds a real hub on first use.
 var gitSpawnTokens = []string{
 	"gitexec.Run",
 	"exec.Command",
@@ -58,22 +56,21 @@ const hermeticPresenceToken = "HermeticGitEnv"
 // the module's test main sets the hermetic git environment itself.
 const moduleHermeticToken = "testmain.Main("
 
-// pkgHermeticStatus holds, per package directory, the evidence the guard's walk collects across its *_test.go files.
-// It records whether any file marks the package git-spawning, and which file and token did so for the failure message.
-// It also records whether any file proves the hermetic presence token is there.
+// pkgHermeticStatus is the evidence the *_test.go files of one package directory give
+// on whether the package spawns git and whether it is hermetic.
 type pkgHermeticStatus struct {
 	spawningFile  string
 	spawningToken string
 	hermetic      bool
 }
 
-// TestHermeticGitEnv_GitSpawningPackagesHaveTestMain walks every *_test.go file under the module root.
-// It fails for each package that spawns git and lacks the presence token of its module.
+// TestHermeticGitEnv_GitSpawningPackagesHaveTestMain fails for each package under the module root
+// that spawns git and lacks the presence token of its module.
 // A git-spawn token counts directly or via the gitkit fixture helpers.
 // A package on the allowedNonHermetic allowlist is exempt.
-// The walk reads every test file, whatever its tier or build constraint.
-// The git-spawning set is almost exactly the tier1 set.
-// So skipping the tiered files would make this guard vacuous.
+// Never skip a test file for its tier or build constraint:
+// the git-spawning set is almost exactly the tier1 set,
+// so skipping the tiered files would make this guard vacuous.
 //
 //lym:guard
 //lym:only darn-guards finalize
@@ -93,7 +90,6 @@ func TestHermeticGitEnv_GitSpawningPackagesHaveTestMain(t *testing.T) {
 	packages := map[string]*pkgHermeticStatus{}
 
 	scanned := scankit.Walk(t, scankit.Options{Filter: scankit.Test}, func(f *scankit.File) {
-		// A file-level allowlist entry is excluded from content-based evidence entirely.
 		if excludedFiles.Allowed(f.Rel) {
 			return
 		}

@@ -1,5 +1,5 @@
 // digest.go implements the `report digest` verb.
-// It reads a span of the hub's event record and the board, and prints the engine's digest grouped by entry.
+// It reads a span of the hub's event record and the board, and prints a digest of them grouped by entry.
 
 package reportcli
 
@@ -18,8 +18,7 @@ import (
 const defaultDigestSpan = 12 * time.Hour
 
 // parseDigestSince reads --since as an RFC 3339 time, or as a positive duration back from now;
-// empty opens defaultDigestSpan before now.
-// The refusal names the flag, the value given and the forms accepted.
+// empty opens the default span before now.
 func parseDigestSince(since string, now time.Time) (time.Time, error) {
 	if since == "" {
 		return now.Add(-defaultDigestSpan), nil

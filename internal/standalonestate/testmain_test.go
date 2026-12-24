@@ -1,4 +1,4 @@
-// testmain_test.go runs the package's tests under tmux isolation through testmain.Main.
+// testmain_test.go runs the package's tests under tmux isolation.
 // It serves every tier's tests, since the package's one test binary holds them all.
 
 package standalonestate

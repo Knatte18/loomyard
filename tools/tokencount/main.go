@@ -1,5 +1,5 @@
 // Command tokencount reports the cost and time of task runs, read from their session transcripts.
-// It writes a markdown report of each run's cost and time.
+// The report is markdown.
 // Each segment's cost and time are split into its parts and summed over all runs first.
 //
 //	go run ./tools/tokencount
@@ -29,12 +29,10 @@
 // The report's header names the runs counted.
 // When the default skipped unfinished runs, the header names them on one line.
 // Slugs named on the command line are counted as given, finished or not.
-// Each registered shuttle engine that can locate a worktree's sessions finds them;
-// the engine that found a session reads it.
+// A worktree's sessions are those of every registered shuttle engine that can locate them.
 // A session's forks, its sub-agents, are read with it.
 // An engine that cannot read transcripts is named in the report's header line "Not counted, no transcript reader:".
 // A session that is absent contributes nothing.
-// An engine's failure to locate or read a session fails the count, naming the session and the engine.
 //
 // A slug's earlier runs share its worktree path, so they share its located sessions.
 // A run counts only the sessions that started after the slug's previous run.
@@ -107,7 +105,7 @@
 // it adds the total weight to the "All runs" total line too.
 //
 // A message can be recorded in several transcripts, so usage is counted once per engine and message key within a run.
-// An engine collapses a message it recorded over several records into one; a repeat it collapsed counts as a duplicate.
+// A message an engine recorded over several records is one message, and each collapsed repeat counts as a duplicate.
 //
 // A -hub naming a directory other than the current worktree's parent needs -weft;
 // the default would read another hub's records.
@@ -119,8 +117,7 @@
 // it is blind to the per-model price difference shown in the models column.
 // The share column is a row's cost as a percentage of its table's total cost, the Orch segment's included.
 //
-// The cost column prices each message through the pricing capability of the engine that read it.
-// The engine owns the price table of its provider,
+// The cost column prices each message from the price table of the provider of the engine that read it,
 // and a message from an engine without one is unpriced.
 // A message with usage that no price was found for is unpriced, never free:
 // its cell reads "unpriced" or "$x + unpriced", and the "All runs" section names the unpriced models.
@@ -143,9 +140,7 @@
 // the "All runs" table sums each run's figures per segment and part, idle and span, with no union across runs.
 //
 // Every time figure leaves out machine sleep: a suspend or hibernate is no time at all, neither working nor idle.
-// The sleeps are read once from the systemd journal (`journalctl -t systemd-sleep`) and parsed by internal/sleepjournal.
-// Each sleep runs from a "Performing sleep operation" entry to the next "System returned from sleep operation" entry;
-// the two entries must share an operation and a boot.
+// The sleeps come from the systemd journal (`journalctl -t systemd-sleep`).
 // A working interval loses the part a sleep covers;
 // the span, the idle row and the Producers table's elapsed and idle count awake time only;
 // each run's section names the sleep left out of its span, and "All runs" the sum.
@@ -158,7 +153,6 @@
 // That start is bounded below by the commit date of the slug's next-older archive tag, unless -no-cutoff is set;
 // it is bounded above by the end of the first history entry.
 // It ends at the latest history entry's end.
-// Both files are read from the slug's newest archive/<slug>/<sha> tag.
 // A run whose worktree still exists, or with no tag or no status at its tag, uses its transcript window instead;
 // it prints no Producers table.
 //
@@ -171,14 +165,21 @@
 // rows are ordered by active time, so a parked row cannot top the table.
 // "All runs" sums the table per producer over the runs that have one.
 //
-// Right after the "All runs" section, before the per-run sections, comes the "Orchestrator" section: the hub orchestrator's own session, which runs in the prime and spans many runs, charged to the counted runs.
-// An orch session is a session in the prime's project directory whose role is orch (ly:orch, lymhub:orch), and its sub-agents, the orch's review, gate and stop forks, count as its forks;
+// Right after the "All runs" section, before the per-run sections, comes the "Orchestrator" section:
+// the hub orchestrator's own session, which runs in the prime and spans many runs, charged to the counted runs.
+// An orch session is a session in the prime's project directory whose role is orch (ly:orch, lymhub:orch),
+// and its sub-agents, the orch's review, gate and stop forks, count as its forks;
 // usage is counted once per message id across them.
-// A run's active window runs from its earliest to its latest user or assistant line over all its transcripts, and only orch messages between the earliest window start and the latest window end are counted, so the orch's older history stays out.
+// A run's active window runs from its earliest to its latest user or assistant line over all its transcripts,
+// and only orch messages between the earliest window start and the latest window end are counted,
+// so the orch's older history stays out.
 // An orch sub-agent whose first user prompt names exactly one counted run slug goes wholly to that run;
-// every other orch message is split equally among the runs whose window holds its timestamp, and one outside every window goes to the unattributed row.
+// every other orch message is split equally among the runs whose window holds its timestamp,
+// and one outside every window goes to the unattributed row.
 // Each charge keeps its session and forks sides apart, which the Orch segment's parts show.
-// The section gives the orch total split into session and forks, then per run the orch tokens and cost charged to it, the run's own cost and orch's percentage of the run's cost with orch included.
+// The section gives the orch total split into session and forks,
+// then per run the orch tokens and cost charged to it, the run's own cost
+// and orch's percentage of the run's cost with orch included.
 package main
 
 import (
@@ -202,8 +203,6 @@ const repositoryFlag = "weft"
 
 // resolveHub makes the hub flag's value absolute and clean.
 // An empty value is the current worktree's parent, and a relative path joins onto wd.
-// It refuses a hub other than that parent when weft is empty;
-// the default weft would then read another hub's records.
 func resolveHub(hub, wd, weft string) (string, error) {
 	parent := filepath.Clean(filepath.Dir(wd))
 	switch {
@@ -233,8 +232,9 @@ func parseSince(value string) (time.Time, error) {
 }
 
 // worktreeConfigDirs returns the config directories of the worktree the tool runs in,
-// so the engines find sessions under every Claude account the hub lists.
-// Outside a lym worktree it returns none, and the engines read the process's own Claude config directory.
+// covering every Claude account the hub lists, for session lookup.
+// Outside a lym worktree it returns none,
+// which stands for the process's own Claude config directory.
 func worktreeConfigDirs() configengine.Dirs {
 	wd, err := lymcwd.Getwd()
 	if err != nil {
@@ -247,6 +247,7 @@ func worktreeConfigDirs() configengine.Dirs {
 	return fabricengine.ConfigDirs(location)
 }
 
+// main runs tokencount on the process's arguments.
 func main() {
 	if err := run(os.Args[1:], os.Stdout, shuttleengines.RecordReaders(worktreeConfigDirs())); err != nil {
 		fmt.Fprintln(os.Stderr, "tokencount:", err)

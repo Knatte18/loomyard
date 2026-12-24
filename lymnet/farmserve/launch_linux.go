@@ -10,13 +10,14 @@ import (
 )
 
 // runnerAttributes returns the attributes that start a runner in new network, PID and mount namespaces.
-// The mount namespace comes through Unshareflags, so Go makes every mount in it private before the runner runs,
-// and no mount the runner makes reaches the server.
-// The runner runs as a uid other than 0, so it gets the capabilities its steps need as ambient ones.
+// Every mount in the mount namespace is private before the runner runs,
+// so no mount the runner makes reaches the server.
+// The runner, which runs as a uid other than 0, gets the capabilities its steps need.
 // nested puts the namespaces in a user namespace of their own, mapped to the uid and gid the runner runs as alone.
 // Those are as's, with no supplementary group, or the server's own when as is the server's identity.
 func runnerAttributes(nested bool, as runIdentity) *syscall.SysProcAttr {
 	attributes := &syscall.SysProcAttr{
+		// Go makes every mount private for a mount namespace asked for in Unshareflags.
 		Cloneflags:   syscall.CLONE_NEWNET | syscall.CLONE_NEWPID,
 		Unshareflags: syscall.CLONE_NEWNS,
 		// A uid other than 0 keeps no capability past its exec unless the capability is ambient.

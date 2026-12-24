@@ -11,7 +11,7 @@
 // Every reader is told a Geometry and derives no path itself.
 //
 // `BoltHoldCaller` is the `Caller` of the slug entry a machine writes for one of its runs while a Bolt hold stands.
-// Such an entry names no resume, since the machine's dobby lifts it once the hold clears.
+// Such an entry names no resume, since that machine lifts it once the hold clears.
 // One whose `HoldReason` is set becomes a hold instead, which only a resume naming its slug lifts,
 // and its refusal and held line name that resume as the step after the adopt's hold clears.
 //
@@ -23,28 +23,28 @@
 // so a reader can tell a pause that stands with no one acting on it from a hold or a pause someone chose.
 //
 // SleepWatch detects machine sleep, and AwakeSince measures time net of sleeps and pauses,
-// so every idle clock measures awake, unpaused time.
+// so an idle clock can measure awake, unpaused time.
 //
-// WaitUncovered is the wait every held entry point shares; it has no deadline of its own.
+// WaitUncovered waits until no live entry covers a slug; it has no deadline of its own.
 // A caller whose run holds a parent lock is exempt from slug entries, so only a hub entry holds it.
 //
 // NetworkContext is the entry to the gate that holds network calls while a pause covers the process.
-// The CLI root installs a Gate once per process.
+// InstallGate installs a Gate for the whole process.
 // The installed gate only waits and marks; it fails no call.
-// With no gate installed, as in every test binary, a call whose context carries none does nothing and reports zero.
+// With no gate installed, a call whose context carries none does nothing and reports zero.
 // Admit takes an admission before a lock other processes wait on, so a pause never holds the lock's holder.
 // The exemptions (`Gate.ExemptAll`, SetGateExemptAll, SetGateExempt) never reach a child, which installs its own gate.
 //
-// WithGate carries a gate of its own on a context, for work that shares a process whose installed gate is not its own.
-// A pass a dobby runs on a goroutine is such work, in a dobby that installs no gate at all.
+// WithGate carries a gate of its own on a context,
+// for work that shares a process whose installed gate is not its own, if it has one at all.
 // NetworkContext and AdmitContext read the carried gate ahead of the installed one.
 // The call waits under the carried gate's slug and is marked in flight there.
 // Only that gate's admissions pass it.
 // A wait at a carried gate ends when the context it was carried on ends,
 // and the call then fails with that context's error.
-// A cancelled pass is therefore never left waiting on a pause.
+// Cancelled work is therefore never left waiting on a pause.
 //
 // The package imports the standard library and `internal/state` only.
-// Update goes through `internal/state`,
-// so a key of the file that the record types do not declare survives a rewrite by an older binary.
+// Update keeps every key of the file that the record types do not declare,
+// so such a key survives a rewrite by an older binary.
 package pauserecord

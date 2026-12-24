@@ -57,7 +57,7 @@ type usageHistory struct {
 }
 
 // AppendSessionSpan adds span to the session history at path, under the history's lock.
-// The history keeps only the usageHistoryPerKey newest spans of each key, by end, newest first.
+// The history keeps only a fixed number of the newest spans of each key, by end, newest first.
 // A history that does not decode is removed and the append starts a new one.
 // The history is a cache a fresh machine starts without.
 func AppendSessionSpan(path string, span SessionSpan) error {
@@ -88,8 +88,8 @@ func AppendSessionSpan(path string, span SessionSpan) error {
 
 // ExpectedSessionTime returns how long a session of key is expected to run.
 // That is the median span of key's sessions in the history at path.
-// It reports false while the history holds fewer than usageHistoryMinimum spans of key; an absent history holds none.
-// A history that does not decode is an error naming it.
+// It reports false while the history holds fewer spans of key than the minimum for an expected time;
+// an absent history holds none.
 func ExpectedSessionTime(path string, key SessionKey) (time.Duration, bool, error) {
 	history, _, err := state.ReadJSON[usageHistory](path, path+usageHistoryLockSuffix)
 	if err != nil {

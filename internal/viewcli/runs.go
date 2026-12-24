@@ -1,5 +1,5 @@
 // runs.go reads the runs of one hub for the hub view: each batten run's state, row, history, recipe and beam.
-// It also reads the halt, parent asks, dobby notices, pull request and asking sessions a run's inbox items show,
+// It also reads a run's halt, parent asks, dobby notices, pull request and asking sessions,
 // and the asking sessions of the hub's prime.
 
 package viewcli
@@ -206,7 +206,7 @@ func readHalt(child shedengine.Status, chaseAfter time.Duration) *hubview.Halt {
 }
 
 // circlingActions returns the names of the circling actions open for a halt of class that left child as it stands.
-// A review escalation takes both.
+// A review or budget escalation takes both.
 // A run blocked at Finalize has fix reviews that ran out of rounds, which only accept settles.
 func circlingActions(class stopclass.Class, child shedengine.Status) []string {
 	switch {
@@ -300,8 +300,8 @@ func readAsks(pair *lymcwd.Location, slug string) []hubview.ParentAsk {
 	return asks
 }
 
-// readPullRequest returns the pull request of the run in pair while the run waits at PR-Review for the operator's word.
-// It reads the run's record alone and makes no GitHub call.
+// readPullRequest returns the pull request on record for the run in pair
+// while the run waits at PR-Review for the operator's word.
 func readPullRequest(pair *lymcwd.Location, slug string, child shedengine.Status) *hubview.PullRequest {
 	if child.CurrentProducer != loomshed.NamePRReview {
 		return nil

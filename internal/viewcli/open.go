@@ -35,7 +35,7 @@ import (
 
 // What `lym view open` waits with.
 const (
-	// openStartBound is how long open waits for a server to take its hub before it refuses.
+	// openStartBound bounds how long open waits for a server to take its hub.
 	openStartBound = 15 * time.Second
 	// openPollInterval is how often open re-reads the server's state while it waits.
 	openPollInterval = time.Second
@@ -46,7 +46,7 @@ const (
 // refusalBodyLimit bounds how much of a server's refusal open repeats.
 const refusalBodyLimit = 4096
 
-// errNoServer marks a hand that reached no server holding the state's token, which the next poll tries again.
+// errNoServer marks a hand that reached no server holding the state's token, so it may be tried again.
 var errNoServer = errors.New("no hub view server answered")
 
 // openCommand builds `lym view open`.
@@ -92,7 +92,7 @@ Output:
 // The browser lands on the layout whose URL segment is layout, or on the hub's first layout when layout is empty.
 // A server in dev mode on devDir is asked for when devDir is set.
 // It returns the fields of the verb's envelope: address, launcher and started.
-// It does not refuse a run agent's session; its callers do.
+// It does not refuse a run agent's session.
 func Open(ctx context.Context, layout, devDir string) (map[string]any, error) {
 	deps, err := resolveOpenDeps(ctx)
 	if err != nil {
@@ -147,7 +147,6 @@ func resolveOpenDeps(ctx context.Context) (openDeps, error) {
 }
 
 // resolveWorkingHub returns the location of the working directory and the path of its hub.
-// It refuses a hub the server would refuse, so the refusal comes before any server is started.
 func resolveWorkingHub(ctx context.Context) (*lymcwd.Location, string, error) {
 	outsideHub := func(err error) error {
 		return fmt.Errorf("lym view open hands the server the hub it is run from, and none resolves here: %w: "+
@@ -200,13 +199,10 @@ func runOpen(deps openDeps) (openResult, error) {
 	return openResult{Address: hubview.Origin(st.ServingPort()) + "/", Launcher: launcher, Started: started}, nil
 }
 
-// handToServer waits up to openStartBound for a server of the asked mode to take the hub.
+// handToServer hands the hub to a server of the asked mode, starting one when none runs.
 // It returns that server's state and reports whether this call started a server.
+// The wait for a server to take the hub is bounded.
 // A running server of another mode is ended first, and the wait for that is outside the bound.
-// A held server lock reads as a live or starting server, which is waited on.
-// A free lock gets a new server, so one that exits while it is waited on is replaced.
-// A server that replaces itself with its new binary frees its lock for a moment.
-// A lock that was held is therefore taken as free only when two polls in a row find it so.
 func handToServer(deps openDeps) (hubview.State, bool, error) {
 	deadline := time.Now().Add(openStartBound)
 	started := false
@@ -242,6 +238,8 @@ func handToServer(deps openDeps) (hubview.State, bool, error) {
 			switch {
 			case live:
 				lockWasHeld, freeAtLastPoll = true, false
+			// A server that replaces itself with its new binary frees its lock for a moment.
+			// A lock that was held is therefore taken as free only when two polls in a row find it so.
 			case lockWasHeld && !freeAtLastPoll:
 				freeAtLastPoll = true
 			default:
@@ -310,6 +308,7 @@ func awaitActionsAndEnd(paths hubview.StatePaths, limit time.Duration, note func
 
 // runningState reads the server state and reports whether it describes a running server:
 // its process runs and the server lock is held.
+// A state holding previousToken, when that is not empty, does not describe one.
 func runningState(paths hubview.StatePaths, previousToken string) (hubview.State, bool) {
 	st, found, err := hubview.ReadState(paths)
 	if err != nil || !found || (previousToken != "" && st.Token == previousToken) || !proc.IsRunning(st.PID) {
@@ -322,8 +321,6 @@ func runningState(paths hubview.StatePaths, previousToken string) (hubview.State
 }
 
 // handHub posts hubPath to the server st describes, to add it to the server's handed hubs.
-// A server that cannot be reached, or holds another token, gives errNoServer.
-// Any other answer but success is the server's refusal.
 func handHub(st hubview.State, hubPath string) error {
 	form := url.Values{hubview.HubsPathField: {hubPath}}.Encode()
 	port := st.ServingPort()

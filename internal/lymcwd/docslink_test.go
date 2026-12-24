@@ -1,4 +1,5 @@
-// docslink_test.go guards markdown link and anchor integrity under docs/: every inline markdown link's file part and #anchor must resolve somewhere in the repo.
+// docslink_test.go guards markdown link and anchor integrity under docs/:
+// every inline markdown link's file part and #anchor must resolve somewhere in the repo.
 // The verbatim data under a study's data/ directory in docs/research/ is outside the guard.
 // Its placement in internal/lymcwd is a file-layout convenience, not an ownership claim on markdown links by that package.
 
@@ -18,20 +19,19 @@ import (
 	"github.com/Knatte18/loomyard/internal/testkit/tiergate"
 )
 
-// inlineLinkPattern matches an inline markdown link "[text](target)". Reference-style links
-// ("[text][ref]") and angle-bracket autolinks ("<https://...>") do not match this pattern and are
-// therefore out of grammar, per the Link grammar decision recorded in _mill/discussion.md.
+// inlineLinkPattern matches an inline markdown link "[text](target)".
+// Reference-style links ("[text][ref]") and angle-bracket autolinks ("<https://...>") do not match this pattern
+// and are therefore out of grammar.
 var inlineLinkPattern = regexp.MustCompile(`\[([^\]]*)\]\(([^)\s]+)\)`)
 
-// atxHeadingPattern matches an ATX heading line ("#" through "######" followed by a space) after
-// leading whitespace has been trimmed.
+// atxHeadingPattern matches an ATX heading line ("#" through "######" followed by a space)
+// after leading whitespace has been trimmed.
 var atxHeadingPattern = regexp.MustCompile(`^#{1,6} `)
 
-// docsLinkSlug implements GitHub's heading-slug rule: strip a leading run of "#" characters and the
-// single following space, delete every backtick, lowercase the remainder, delete every rune that is
-// not a Unicode letter, a Unicode digit, "_", "-", or a space, then replace each remaining space
-// with "-". The deletion step is a deletion, not a replacement — an em-dash surrounded by spaces
-// leaves the two spaces behind, which become a double hyphen once spaces are replaced.
+// docsLinkSlug returns the slug GitHub's heading-slug rule gives heading:
+// lowercase, without the leading run of "#" characters and the single following space,
+// keeping only Unicode letters, Unicode digits, "_", "-" and spaces, with each space then turned into "-".
+// Other runes are deleted, not replaced, so an em-dash surrounded by spaces becomes a double hyphen.
 func docsLinkSlug(heading string) string {
 	s := heading
 
@@ -55,17 +55,17 @@ func docsLinkSlug(heading string) string {
 	return strings.ReplaceAll(kept.String(), " ", "-")
 }
 
-// docsLink is one inline markdown link found in a document, carrying its 1-based source line and
-// its raw, unresolved target string.
+// docsLink is one inline markdown link found in a document,
+// carrying its 1-based source line and its raw, unresolved target string.
 type docsLink struct {
 	Line   int
 	Target string
 }
 
-// docsLinkExtract returns every inline markdown link in data, in document order, with its 1-based
-// line number. It tracks fenced code blocks (both ``` and ~~~ fences, opened and closed at line
-// start allowing up to three leading spaces) and skips every link-shaped match found inside a
-// fence, since a fenced example of a broken link is documentation, not a broken link.
+// docsLinkExtract returns every inline markdown link in data, in document order, with its 1-based line number.
+// It leaves out every link-shaped match inside a fenced code block,
+// since a fenced example of a broken link is documentation, not a broken link.
+// Both ``` and ~~~ fences count, opened and closed at line start allowing up to three leading spaces.
 func docsLinkExtract(data []byte) []docsLink {
 	var links []docsLink
 
@@ -94,8 +94,9 @@ func docsLinkExtract(data []byte) []docsLink {
 	return links
 }
 
-// fenceMarker reports whether line opens or closes a fenced code block (allowing up to three
-// leading spaces before the fence), returning the fence character ('`' or '~') when it does.
+// fenceMarker reports whether line opens or closes a fenced code block
+// (allowing up to three leading spaces before the fence),
+// returning the fence character ('`' or '~') when it does.
 func fenceMarker(line string) (byte, bool) {
 	trimmed := strings.TrimLeft(line, " ")
 	if len(line)-len(trimmed) > 3 {
@@ -110,10 +111,9 @@ func fenceMarker(line string) (byte, bool) {
 	return 0, false
 }
 
-// docsLinkHeadingAnchors returns the set of anchors for every ATX heading in data, in document
-// order, skipping headings inside fenced code blocks. Each heading's text is passed through
-// docsLinkSlug, and GitHub's duplicate-disambiguation suffixes are applied: the first occurrence of
-// a slug is bare, the second gets "-1", the third "-2", and so on.
+// docsLinkHeadingAnchors returns the set of anchors for every ATX heading in data outside fenced code blocks.
+// An anchor is the heading's GitHub slug with GitHub's duplicate-disambiguation suffix:
+// in document order, the first occurrence of a slug is bare, the second gets "-1", the third "-2", and so on.
 func docsLinkHeadingAnchors(data []byte) map[string]bool {
 	anchors := make(map[string]bool)
 	seen := make(map[string]int)
@@ -153,8 +153,6 @@ func docsLinkHeadingAnchors(data []byte) map[string]bool {
 	return anchors
 }
 
-// TestDocsLinkSlug covers GitHub's heading-slug rules against literal data, including the three worked examples from _mill/discussion.md's "Link-checker implementation notes" and a fourth case for the Fabric Git Invariant heading, since card 5 links depend on exactly that slug.
-//
 //testtiming:keep pins GitHub's heading-slug rules on literal headings, which the links scan covering its blocks only meets through the repo's own docs
 func TestDocsLinkSlug(t *testing.T) {
 	tiergate.Require(t, 0)
@@ -198,8 +196,6 @@ func TestDocsLinkSlug(t *testing.T) {
 	}
 }
 
-// TestDocsLinkExtract covers the inline-link grammar over literal data: plain links, links whose text carries backticks, multiple links on one line, fence skipping for both fence styles, and that reference-style links plus autolinks are silently ignored as out of grammar.
-//
 //testtiming:keep pins the inline-link grammar and fence skipping on literal data, which the links scan covering its blocks only meets through the repo's own docs
 func TestDocsLinkExtract(t *testing.T) {
 	tiergate.Require(t, 0)
@@ -258,8 +254,6 @@ func TestDocsLinkExtract(t *testing.T) {
 	}
 }
 
-// TestDocsLinkHeadingAnchors covers anchor-set construction over literal data: distinct headings, duplicate-slug disambiguation up to three occurrences, and that a "#"-prefixed line inside a fence never counts as a heading.
-//
 //testtiming:keep pins anchor-set construction and duplicate-slug disambiguation on literal data, which the links scan covering its blocks only meets through the repo's own docs
 func TestDocsLinkHeadingAnchors(t *testing.T) {
 	tiergate.Require(t, 0)
@@ -308,15 +302,21 @@ func TestDocsLinkHeadingAnchors(t *testing.T) {
 	}
 }
 
-// docsLinkIsResearchData reports whether relPath, slash-separated and relative to the repository root, lies under a data/ directory of a study in docs/research/.
-// A study sits in a topic folder, perhaps inside a series folder, so the data/ directory may lie at any depth below the topic folder's own level; a data/ folder directly under a topic belongs to no study and is scanned.
-// Such files are prompts and reviewer output captured verbatim, whose links are never rewritten to resolve from where the file sits.
+// docsLinkIsResearchData reports whether relPath, slash-separated and relative to the repository root,
+// lies under a data/ directory of a study in docs/research/.
+// A study sits in a topic folder, perhaps inside a series folder,
+// so the data/ directory may lie at any depth below the topic folder's own level;
+// a data/ folder directly under a topic belongs to no study and does not count.
+// Such files are prompts and reviewer output captured verbatim,
+// whose links are never rewritten to resolve from where the file sits.
 func docsLinkIsResearchData(relPath string) bool {
 	parts := strings.Split(relPath, "/")
 	return len(parts) > 5 && parts[0] == "docs" && parts[1] == "research" && slices.Contains(parts[4:len(parts)-1], "data")
 }
 
-// docsLinkKey is the allowlist key of one (file, target) link instance: the base-relative, slash-normalized path of the file the link was found in and the raw target string exactly as written in the source, joined by a space (a target never contains whitespace).
+// docsLinkKey returns the allowlist key of one (file, target) link instance:
+// the base-relative, slash-normalized path of the file the link was found in
+// and the raw target string exactly as written in the source, joined by a space (a target never contains whitespace).
 func docsLinkKey(file, target string) string {
 	return file + " " + target
 }
@@ -326,17 +326,18 @@ type docsLinkBreak struct {
 	File   string
 	Line   int
 	Target string
-	Reason string // "missing file" or "missing anchor"
+	// "missing file" or "missing anchor"
+	Reason string
 }
 
-// docsLinkResolve resolves one split link target against the repo tree rooted at repoRoot, where
-// relPath and data identify the containing file the link was found in. It returns "missing file" or
-// "missing anchor" when the target does not resolve, or "" when it does. A same-file fragment
-// (filePart == "") resolves against data's own headings; otherwise filePart is resolved relative to
-// the containing file's directory, its existence on disk is checked, and — only when it exists,
-// ends in ".md", and fragment is non-empty — fragment is resolved against that target file's own
-// headings. A target that exists but does not end in ".md" has its existence checked and no anchor
-// check attempted.
+// docsLinkResolve returns "missing file" or "missing anchor" when a link target does not resolve
+// against the repo tree rooted at repoRoot, and "" when it does.
+// The target comes split into filePart and fragment, and hasFragment reports whether it had a "#".
+// relPath, slash-separated and relative to repoRoot, names the file the link was found in,
+// and data is that file's content.
+// An empty filePart targets that file itself; otherwise filePart is relative to that file's directory.
+// A non-empty fragment must name a heading anchor of that file itself, or of a target file ending in ".md".
+// A directory, or a target not ending in ".md", needs only to exist.
 func docsLinkResolve(repoRoot, relPath string, data []byte, filePart, fragment string, hasFragment bool) string {
 	if filePart == "" {
 		if hasFragment && fragment != "" && !docsLinkHeadingAnchors(data)[fragment] {
@@ -366,14 +367,16 @@ func docsLinkResolve(repoRoot, relPath string, data []byte, filePart, fragment s
 	return ""
 }
 
-// docsLinkScan walks every ".md" file under roots (base-relative, "." for the whole tree) via scankit, extracts every inline link, and resolves each one against the tree rooted at base.
-// A file under a data/ directory of a study in docs/research/ is visited but its links are never extracted.
-// The root restriction is source-side only: roots names which files are scanned for outgoing links
-// and never restricts where a target may point — every target is resolved wherever it lands in the
-// tree, including the #anchor of any ".md" target whether or not that target is itself inside roots.
-// breaks is every unresolved link whose docsLinkKey is not in allow;
-// stale is every allow key that no break in this run — allowlisted or not — matched, which is how a stale allowlist entry (its link now resolves, or its keyed file was renamed or deleted away) is reported.
-// scanned is the number of markdown files visited.
+// docsLinkScan checks the inline links of every ".md" file under roots against the tree rooted at base.
+// roots are base-relative, "." for the whole tree.
+// http, https and mailto links are not checked,
+// nor are the links of a file under a data/ directory of a study in docs/research/.
+// roots limits only which files' links are checked, never where a target may point:
+// a target is resolved wherever it lands in the tree, its #anchor included, whether or not it is inside roots.
+// breaks is every unresolved link whose docsLinkKey is not in allow.
+// stale is every allow key that no unresolved link, allowlisted or not, matched,
+// such as one whose link now resolves or whose file was renamed or deleted.
+// scanned is the number of markdown files visited, those under such a data/ directory included.
 func docsLinkScan(t *testing.T, base string, roots []string, allow []scankit.Entry) (breaks []docsLinkBreak, stale []string, scanned int) {
 	t.Helper()
 
@@ -417,8 +420,8 @@ var docsLinkAllowlist = []scankit.Entry{
 }
 
 // TestEnforcement_MarkdownLinks is the permanent guard behind the Markdown Link Integrity invariant:
-// every inline markdown link in a .md file under docs/ must resolve, both its file part
-// and its #anchor.
+// every inline markdown link in a .md file under docs/, other than an http, https or mailto one, must resolve,
+// both its file part and its #anchor.
 // Files under a data/ directory of a study in docs/research/ are not scanned for outgoing links:
 // they hold verbatim captures whose links are never rewritten.
 //
@@ -437,10 +440,10 @@ func TestEnforcement_MarkdownLinks(t *testing.T) {
 		}
 	})
 
-	// writeTree materializes files (each keyed by a slash-separated path relative to the tree
-	// root) under a fresh t.TempDir() and returns the tree's absolute root. None of these paths
-	// may contain "testdata" -- scankit skips any directory whose name contains that
-	// substring, which would make the built fixture walk to zero files and pass vacuously.
+	// writeTree materializes files (each keyed by a slash-separated path relative to the tree root)
+	// under a fresh t.TempDir() and returns the tree's absolute root.
+	// None of these paths may contain "testdata": any directory whose name contains that substring is skipped,
+	// which would make the built fixture walk to zero files and pass vacuously.
 	writeTree := func(t *testing.T, files map[string]string) string {
 		t.Helper()
 		root := t.TempDir()
@@ -549,10 +552,8 @@ func TestEnforcement_MarkdownLinks(t *testing.T) {
 	})
 
 	t.Run("stale allowlist entry whose keyed file no longer exists is reported in unmatched", func(t *testing.T) {
-		// The renamed-away case: the allowlisted file is not present in this tree at all, so the
-		// walk never visits it and never produces a matching break. A naive "does the link now
-		// resolve" staleness check would never catch this; docsLinkScan's "was this key matched
-		// by any break in this run" definition catches it because it was never matched.
+		// The renamed-away case: the allowlisted file is not present in this tree at all,
+		// so no break can match its key, and the entry must still be reported stale.
 		root := writeTree(t, map[string]string{
 			"other.md": "# Other\n",
 		})

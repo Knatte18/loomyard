@@ -1,6 +1,5 @@
-// cardgate.go derives each card's gate steps, which a batch prompt renders.
+// cardgate.go derives each card's gate steps and renders them for a batch prompt.
 // The batch's attempt runs these steps, never Go itself.
-// An attempt that skips them is caught by the plan-level verify.
 
 package runplan
 
@@ -14,7 +13,6 @@ import (
 )
 
 // CardPointerPath returns c's card file path re-rooted onto planDirDisplay.
-// Its pointer bullet and its card gate bullet both spell this path.
 func CardPointerPath(c planparser.Card, planDirDisplay string) string {
 	return planDirDisplay + "/" + filepath.Base(c.SourcePath)
 }
@@ -22,7 +20,6 @@ func CardPointerPath(c planparser.Card, planDirDisplay string) string {
 // CardGateCommand returns the gate for card as its ordered steps:
 // the hub's `card` gate call over the card's own scope.
 // The call also runs the lint steps that the `card` key lists.
-// It refuses, with the config's way forward, a hub whose `card` list the config does not hold.
 func CardGateCommand(card planparser.Card, gate gateslot.Config) ([]string, error) {
 	call, err := gate.AgentGateCall(gateslot.CardGateKey, card.ID())
 	if err != nil {

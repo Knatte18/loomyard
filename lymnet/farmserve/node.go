@@ -77,8 +77,8 @@ func (npmLockDependencies) cachePath(name string) string {
 	return name
 }
 
-// settings implements serverDependencies: none.
-// npm's cache is the run's own, which prepareRun makes and names, since the settings get no run's temp directory.
+// settings implements serverDependencies: none,
+// since npm's cache is the run's own and the settings get no run's temp directory.
 func (npmLockDependencies) settings(string) []string {
 	return nil
 }
@@ -89,8 +89,8 @@ func (d npmLockDependencies) cacheItems(root string) ([]cacheItem, error) {
 }
 
 // markUsed implements usageMarker: it sets the modification time of each tarball among files to now.
-// A grant calls it while its run holds slots, so no trim runs meanwhile.
-// A tarball that cannot be touched keeps its time, and is then evicted as if used no later.
+// The run that uses files must hold slots during the call, so that no trim runs meanwhile.
+// A failure is only logged.
 func (npmLockDependencies) markUsed(cache string, files []string) {
 	now := time.Now()
 	for _, file := range files {

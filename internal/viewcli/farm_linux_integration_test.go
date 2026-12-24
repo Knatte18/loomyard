@@ -35,10 +35,9 @@ import (
 	"github.com/Knatte18/lymnet/testkit/farmkit"
 )
 
-// pairFarmMachine turns the hub's farm on and records a farm machine for it, through a real gate call.
-// This machine is joined first, and its peer record links the farm machine, which no call reaches.
-// The gate call runs its one tier on this machine, so it starts no farm listener.
-// It returns the farm machine's name.
+// pairFarmMachine turns the hub's farm on, joins this machine and records a farm machine for the hub.
+// This machine's peer record links the farm machine, which no call reaches.
+// It starts no farm listener, and returns the farm machine's name.
 func pairFarmMachine(t *testing.T, bin, prime, stateHome string) string {
 	t.Helper()
 	const peer = "farm-peer"
@@ -62,8 +61,6 @@ func pairFarmMachine(t *testing.T, bin, prime, stateHome string) string {
 	return peer
 }
 
-// TestViewFarm_SwitchesRunTheirVerbsAndAHungChildEnds flips each switch of the farm panel of a paired hub.
-// It then holds a switch's child on the hub's board lock, to see it refuse and to end it.
 func TestViewFarm_SwitchesRunTheirVerbsAndAHungChildEnds(t *testing.T) {
 	tiergate.Require(t, 1)
 	t.Parallel()

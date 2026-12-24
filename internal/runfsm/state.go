@@ -35,7 +35,7 @@ const (
 )
 
 // Records holds the tracked records a run's state derives from, and nothing machine-local.
-// The caller fills the row facts from the recipes, so this package names no row.
+// The caller fills the row facts from the recipes.
 type Records struct {
 	// Released is true for a task entry whose board status is empty.
 	Released bool
@@ -68,7 +68,7 @@ type Reading struct {
 }
 
 // order lists the states highest precedence first.
-// Each entry holds the condition under which Derive takes the state, over the records after the crash-leftover rule.
+// Each entry holds the condition under which a run takes the state, over the records after the crash-leftover rule.
 var order = []struct {
 	state State
 	holds func(r Records) bool

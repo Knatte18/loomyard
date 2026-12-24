@@ -28,20 +28,12 @@ var sampleStray = StrayLymDirs{Root: "/home/u/hub/task", Anchor: "/home/u/hub/ta
 // sampleLanguage is the hub language row the sample rows are built over, which adds the foreign-script row.
 var sampleLanguage, _ = langtable.Shipped().Lookup("go")
 
-// TestLeafInvariant_AllowlistOnly verifies that every non-test .go file imports only stdlib or an entry in allowedImports.
 func TestLeafInvariant_AllowlistOnly(t *testing.T) {
 	tiergate.Require(t, 0)
 	t.Parallel()
 	scankit.AssertImportAllowlist(t, "internal/shellguard", allowedImports...)
 }
 
-// TestCheckTexts plants each forbidden character in a row's steer and notice and asserts checkTexts refuses it naming the row;
-// it also asserts the shipped rows, rendered over a sample refuse list, pass checkTexts.
-// The shipped rows state the gate rule and the edit rule in one notice each.
-// The refuse-raw steer carries the full gate rule, while its notice names only the refusal and the tier and card scopes.
-// The python and shell-edit steers carry the full edit rule.
-// The Codex python steer opens with the whole-command clause and then the shared refusal.
-// The raw-go steer names the done: false retry of lym gate card-verify.
 func TestCheckTexts(t *testing.T) {
 	tiergate.Require(t, 0)
 	t.Parallel()
@@ -123,12 +115,10 @@ func TestCheckTexts(t *testing.T) {
 	}
 }
 
-// TestShellEditPattern_PythonSources pins that the shell-edit deny refuses a write into a .py file.
-// It lets a .pyc target through.
-// Go's regexp matches the POSIX pattern wherever grep -E does: which match is chosen differs, not whether one exists.
 func TestShellEditPattern_PythonSources(t *testing.T) {
 	tiergate.Require(t, 0)
 	t.Parallel()
+	// Go's regexp matches the POSIX pattern wherever grep -E does: which match is chosen differs, not whether one exists.
 	pattern := regexp.MustCompile(shellEditPattern)
 	tests := []struct {
 		name    string
@@ -155,9 +145,6 @@ func TestShellEditPattern_PythonSources(t *testing.T) {
 	}
 }
 
-// TestRows_EngineTexts pins the per-engine texts.
-// On Codex no row's steer or notice names a Claude tool, the python and shell-edit steers carry the Codex edit rule, and one notice states it.
-// An engine without its own text, Claude's included, gets the plain steer and notice.
 func TestRows_EngineTexts(t *testing.T) {
 	tiergate.Require(t, 0)
 	t.Parallel()
@@ -188,7 +175,6 @@ func TestRows_EngineTexts(t *testing.T) {
 	}
 }
 
-// TestRows_RawGoSteerNamesOnlyUnrefusedCompileChecks asserts the raw go row's steer and notice offer each package-scoped compile check only while no refuse-raw prefix refuses it.
 func TestRows_RawGoSteerNamesOnlyUnrefusedCompileChecks(t *testing.T) {
 	tiergate.Require(t, 0)
 	t.Parallel()
@@ -221,10 +207,6 @@ func TestRows_RawGoSteerNamesOnlyUnrefusedCompileChecks(t *testing.T) {
 	}
 }
 
-// TestRows_SteersOpenWithWholeCommandRefusal asserts every row's steer opens by saying nothing in the command ran.
-// It checks the steer on Claude and on Codex, and the steer then names the refused part.
-// No notice carries that clause, since a notice announces a guard before any command runs.
-//
 //testtiming:keep pins that every row's steer on claude and codex opens with the whole-command clause and that no notice carries it
 func TestRows_SteersOpenWithWholeCommandRefusal(t *testing.T) {
 	tiergate.Require(t, 0)
@@ -236,6 +218,7 @@ func TestRows_SteersOpenWithWholeCommandRefusal(t *testing.T) {
 			if !ok || refusedPart == "" {
 				t.Errorf("%s steer on %s = %q; want the whole-command clause and then the refused part", row.Name, engine, steer)
 			}
+			// No notice carries the whole-command clause, since a notice announces a guard before any command runs.
 			if notice := row.NoticeFor(engine); strings.Contains(notice, "Nothing in this command ran") {
 				t.Errorf("%s notice on %s = %q; want no whole-command clause", row.Name, engine, notice)
 			}

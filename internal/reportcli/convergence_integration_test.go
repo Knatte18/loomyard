@@ -1,4 +1,4 @@
-// convergence_integration_test.go drives `lym report convergence` through clihelp.ExecuteIn over a hubforge hub.
+// convergence_integration_test.go covers `lym report convergence` and `lym report timing` on a fixture hub.
 // It covers the prime-only refusals and the empty report before any tag.
 // It also covers the report of one finished run, seeded the way a landing leaves it.
 
@@ -32,6 +32,7 @@ import (
 	"github.com/Knatte18/loomyard/internal/testkit/tiergate"
 )
 
+// writeFile writes content to the file at path, creating its parent directories.
 func writeFile(t *testing.T, path, content string) {
 	t.Helper()
 	if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
@@ -42,6 +43,7 @@ func writeFile(t *testing.T, path, content string) {
 	}
 }
 
+// marshalStatus returns status as JSON text.
 func marshalStatus(t *testing.T, status shedengine.Status) string {
 	t.Helper()
 	data, err := json.Marshal(status)

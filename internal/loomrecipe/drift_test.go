@@ -11,10 +11,6 @@ import (
 	"github.com/Knatte18/loomyard/internal/testkit/tiergate"
 )
 
-// TestDriftRows_EntryGate asserts every Drift row of the three recipes follows its entry gate.
-// A tapestry or darn row is entered when drift.enabled is true and left out when it is false, whatever drift.scope holds.
-// A sampler row is entered only when drift.enabled is true and drift.scope is full,
-// so the template's empty scope leaves it out.
 func TestDriftRows_EntryGate(t *testing.T) {
 	tiergate.Require(t, 0)
 	t.Parallel()
@@ -23,7 +19,8 @@ func TestDriftRows_EntryGate(t *testing.T) {
 	recipes := []struct {
 		name   string
 		recipe string
-		// needsFullScope is true when the rows hold only under drift.scope full.
+		// needsFullScope is true when the rows hold only under drift.scope full,
+		// so the template's empty scope leaves them out.
 		needsFullScope bool
 	}{
 		{"loom", shedrun.RecipeTapestry, false},

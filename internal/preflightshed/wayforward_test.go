@@ -1,7 +1,6 @@
 // wayforward_test.go covers the per-check mapping of `wayForward` over in-memory preflight reports.
 // The rows that need a real hub belong to the integration suite:
 // a dirty task worktree, and a `_lym` checkout off its paired branch.
-// This file stays offline.
 
 package preflightshed
 

@@ -1,4 +1,4 @@
-// connector_linux.go reads which user connected a unix socket, by SO_PEERCRED.
+// connector_linux.go reads which user connected a unix socket.
 
 package farmserve
 

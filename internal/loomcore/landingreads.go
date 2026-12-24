@@ -1,4 +1,4 @@
-// landingreads.go decides what the landing wiring makes of the git, status and lock reads it takes.
+// landingreads.go decides what the git, status and lock reads of a landing mean.
 
 package loomcore
 
@@ -33,7 +33,7 @@ const (
 
 // ClassifyUpstreamRead returns how an upstream read came out.
 // noUpstream reports that the branch has none, and trackingRefPruned that the tracking ref is gone.
-// A read that failed for neither reason reads as present, and the caller handles the failure.
+// A read that failed for neither reason reads as present.
 func ClassifyUpstreamRead(noUpstream, trackingRefPruned bool) UpstreamRead {
 	switch {
 	case noUpstream:
@@ -45,8 +45,10 @@ func ClassifyUpstreamRead(noUpstream, trackingRefPruned bool) UpstreamRead {
 }
 
 // CommitLacksUpstream reports whether a commit is missing from a branch's upstream.
-// A branch with no upstream lacks every commit, and one whose tracking ref a fetch pruned lacks none.
-// onUpstream reports whether the upstream's tip holds the commit; it is read only for a present upstream.
+// A branch with no upstream lacks every commit,
+// and one whose tracking ref a fetch pruned lacks none.
+// onUpstream reports whether the upstream's tip holds the commit;
+// it is read only for a present upstream.
 func CommitLacksUpstream(read UpstreamRead, onUpstream bool) bool {
 	switch read {
 	case UpstreamAbsent:
@@ -92,7 +94,8 @@ func RowEntryIndex(producers []string, row string) int {
 }
 
 // HoldsLockAsLoop reports whether the parent lock is taken as the run's loop process rather than the calling process.
-// It is the loop when its pid record read, names a loop other than the teardown's mark, and that loop is alive.
+// It is the loop when its pid record read, names a loop other than the teardown's mark,
+// and that loop is alive.
 // Taking the lock as the loop lets it follow the loop across the loop's step children.
 // loopAlive is asked only once the record names a loop.
 func HoldsLockAsLoop(recordReadFailed, recordFound, teardownMark bool, loopAlive func() bool) bool {
@@ -111,7 +114,8 @@ func PauseRequested(found bool, pauseAfter, currentProducer string) bool {
 
 // NextErrorReport decides whether a repeating read failure is logged.
 // last is the failure text last reported, empty when none stands.
-// A failure is reported when its text differs from last, and a read that succeeded clears last.
+// A failure is reported when its text differs from last,
+// and a read that succeeded clears last.
 // It returns whether to report and the text to carry into the next call.
 func NextErrorReport(last, failure string, failed bool) (report bool, next string) {
 	if !failed {
@@ -181,7 +185,7 @@ func StepAfterRecordCommit(stopped, failed, committed bool) RecordCommitStep {
 type RecordPushOutcome int
 
 const (
-	// RecordPushSettled means the push succeeded or failed in a way the caller returns as it is.
+	// RecordPushSettled means the push succeeded or failed in a way that is returned as it is.
 	RecordPushSettled RecordPushOutcome = iota
 	// RecordPushStopped means a pre-push check stopped the push, which leaves its commit local with no error.
 	RecordPushStopped

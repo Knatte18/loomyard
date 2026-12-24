@@ -7,22 +7,23 @@ import (
 	"fmt"
 )
 
-// capProcessMemoryPlatform always fails: Windows has no user manager to start a scope.
+// capProcessMemoryPlatform returns an error wrapping ErrMemoryCap and errors.ErrUnsupported:
+// Windows has no user manager to start a scope.
 func capProcessMemoryPlatform(int, string, int64) (string, error) {
 	return "", fmt.Errorf("%w: %w", ErrMemoryCap, errors.ErrUnsupported)
 }
 
-// processCgroupPlatform always fails: Windows has no cgroup to read.
+// processCgroupPlatform returns errors.ErrUnsupported: Windows has no cgroup to read.
 func processCgroupPlatform(int) (string, error) {
 	return "", errors.ErrUnsupported
 }
 
-// processOOMKillsPlatform always fails: Windows has no cgroup to read.
+// processOOMKillsPlatform returns errors.ErrUnsupported: Windows has no cgroup to read.
 func processOOMKillsPlatform(int) (string, int, error) {
 	return "", 0, errors.ErrUnsupported
 }
 
-// oomKillsInCgroupPlatform always fails: Windows has no kernel journal to read.
+// oomKillsInCgroupPlatform returns errors.ErrUnsupported: Windows has no kernel journal to read.
 func oomKillsInCgroupPlatform(string) ([]OOMKill, error) {
 	return nil, errors.ErrUnsupported
 }

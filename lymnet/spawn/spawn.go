@@ -52,7 +52,7 @@ func Output(cmd *exec.Cmd, what string) ([]byte, error) {
 	return output(&logger, cmd, what)
 }
 
-// OutputQuiet runs cmd to its end and returns its standard output, for a program that a poll runs over and over.
+// OutputQuiet runs cmd to its end and returns its standard output, for a program that is run over and over.
 // It logs the start and the end, both naming the process what, to the function handed in for quiet starts.
 // It returns the error of cmd.Output unwrapped, exec.ErrWaitDelay included.
 func OutputQuiet(cmd *exec.Cmd, what string) ([]byte, error) {
@@ -89,7 +89,7 @@ func Wait(cmd *exec.Cmd, what string) error {
 
 // Reap waits on the started cmd in the background and logs the end, naming the process what.
 // It is for a child its starter never waits on, which would otherwise stay a zombie once it exits.
-// When the starter exits first, the child is reparented and init reaps it.
+// When the starter exits first, the system reaps the child.
 func Reap(cmd *exec.Cmd, what string) {
 	go func() { _ = Wait(cmd, what) }()
 }
@@ -100,26 +100,33 @@ func IsBusy(err error) bool {
 	return errors.Is(err, syscall.ETXTBSY)
 }
 
+// logStarting logs that cmd is starting, naming the process what, to the function for starts that are not quiet.
 func logStarting(cmd *exec.Cmd, what string) {
 	logStartingTo(&logger, cmd, what)
 }
 
+// logEnd logs that cmd ended with err, naming the process what, to the function for starts that are not quiet.
 func logEnd(cmd *exec.Cmd, what string, err error) {
 	logEndTo(&logger, cmd, what, err)
 }
 
+// logStartingTo logs that cmd is starting, naming the process what, to the function sink holds.
 func logStartingTo(sink *atomic.Pointer[func(msg string, args ...any)], cmd *exec.Cmd, what string) {
 	logLineTo(sink, "spawn: starting a process", "what", what, "program", cmd.Path)
 }
 
+// logEndTo logs that cmd ended with err, naming the process what, to the function sink holds.
 func logEndTo(sink *atomic.Pointer[func(msg string, args ...any)], cmd *exec.Cmd, what string, err error) {
 	logLineTo(sink, "spawn: a process ended", "what", what, "program", cmd.Path, "error", err)
 }
 
+// logLine logs msg and args, which are alternating keys and values, to the function for starts that are not quiet.
 func logLine(msg string, args ...any) {
 	logLineTo(&logger, msg, args...)
 }
 
+// logLineTo logs msg and args, which are alternating keys and values, to the function sink holds.
+// While sink holds none, the line goes nowhere.
 func logLineTo(sink *atomic.Pointer[func(msg string, args ...any)], msg string, args ...any) {
 	if log := sink.Load(); log != nil {
 		(*log)(msg, args...)

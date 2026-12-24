@@ -1,4 +1,4 @@
-// write_file_test.go tests WriteFile's verbatim atomic write of raw record bytes, using only temp files.
+// write_file_test.go tests WriteFile's verbatim atomic write of raw record bytes.
 
 package state
 

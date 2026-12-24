@@ -1,5 +1,4 @@
 // pattern.go holds the PATTERN active check and the role-keyed directive read.
-// Directive picks the stencil for a Role and fills it with the PATTERN overview.
 
 package pattern
 
@@ -18,14 +17,12 @@ import (
 const patternFileName = "PATTERN.md"
 
 // patternDirName is the directory of background files beside the overview.
-// The directive stencils spell the directory as the fixed literal "pattern/" rather than using this constant.
 const patternDirName = "pattern"
 
 // worktreeRootDir is the slash-separated spelling of the worktree root among the directories PATTERN is looked for in.
 const worktreeRootDir = "."
 
 // overviewMarker is the marker a directive stencil that inlines the PATTERN overview carries, filled with that overview.
-// The judge's and the fixer's stencils carry none and point at PATTERN's files instead.
 const overviewMarker = "pattern_overview"
 
 // changesMarker is the optional marker every directive stencil carries, filled with the rendered declared changes.
@@ -67,10 +64,10 @@ func InTree(repoPath string, dirs []string) bool {
 }
 
 // ReadOverview returns the committed PATTERN overview of the worktree at worktreeRoot whose anchor is anchorPath.
-// The local form is left out, so a check of what a branch commits reads this one.
+// The local form is left out.
 // It reads the overview at the anchor and, when the anchor holds none, at the worktree root.
-// It returns nil when neither holds one; an absent path and a directory in the overview's place hold none.
-// A stat error other than not-existing, or a read error of an existing overview, is returned.
+// It returns nil when neither holds one;
+// an absent path and a directory in the overview's place hold none.
 func ReadOverview(anchorPath, worktreeRoot string) ([]byte, error) {
 	for _, dir := range TreeDirs(anchorPath, worktreeRoot) {
 		data, present, err := readFileAt(File(filepath.Join(worktreeRoot, filepath.FromSlash(dir))))
@@ -88,11 +85,11 @@ type Role int
 const (
 	// RoleImplementer selects the pre-edit checklist for any agent that edits code.
 	RoleImplementer Role = iota + 1
-	// RoleReviewFix selects the reviewer variant for the burler review half.
+	// RoleReviewFix selects the reviewer variant for the review half.
 	RoleReviewFix
 	// RoleDesigner selects the design variant for the agent that decides a task before any plan exists.
 	RoleDesigner
-	// RoleJudge selects the variant for the Bouncer judge, which weighs findings and never opens the artifacts.
+	// RoleJudge selects the variant for the judge, which weighs findings and never opens the artifacts.
 	RoleJudge
 	// RoleFixer selects the variant for a cold gate fixer, which fixes the failures a gate reports.
 	RoleFixer
@@ -100,9 +97,9 @@ const (
 
 // The background pointer "pattern/" stays a fixed literal in the directive stencil files;
 // it is never interpolated from patternDirName or any path.
-// That keeps fixed-string equality and substring comparisons meaningful in tests, including consumer template tests.
+// That keeps fixed-string equality and substring comparisons meaningful in tests.
 //
-// Each Role's directive stencil name is a constant, so each name is written exactly once.
+// Each Role has its own directive stencil name.
 const (
 	implementerDirectiveStencil = "pattern-directive-implementer"
 	reviewFixDirectiveStencil   = "pattern-directive-review-fix"
@@ -112,8 +109,7 @@ const (
 )
 
 // statFile and readFile are the stat and read calls the overview read makes.
-// They are variables rather than direct os calls so that tests can simulate a stat or read failure.
-// This works on every platform and needs no process privilege.
+// They are variables so that tests can simulate a stat or read failure.
 // Production code never reassigns them.
 var (
 	statFile = os.Stat
@@ -129,12 +125,9 @@ var (
 // the local form is read at the anchor alone.
 // declared is the task's declared PATTERN changes as rendered bullet lines;
 // a non-empty declared adds the declared-changes fragment after the overview, and nil or empty adds nothing.
-// It returns ("", nil) with no read attempted for an empty worktreeRoot, and for an inactive PATTERN:
+// It returns ("", nil) for an empty worktreeRoot, for an unknown or zero role, and for an inactive PATTERN:
 // no overview at either path, a directory in its place, or whitespace-only content.
-// An unknown or zero role also returns ("", nil), and the stencil is never read.
-// It returns ("", err) when stat fails with an error other than not-existing, or when reading the overview fails.
-// It also returns ("", err) when PATTERN is active, the role is known, and a stencil read or fill fails.
-// Any other content is inlined verbatim, however malformed; format violations are the checker's job.
+// Any other content is inlined verbatim, however malformed; its format is not checked.
 func Directive(anchorPath, worktreeRoot, stencilsDir string, role Role, declared []string) (string, error) {
 	if worktreeRoot == "" {
 		return "", nil
@@ -153,7 +146,6 @@ func Directive(anchorPath, worktreeRoot, stencilsDir string, role Role, declared
 	case RoleFixer:
 		name = fixerDirectiveStencil
 	default:
-		// An unknown or zero Role renders no directive and attempts no read.
 		return "", nil
 	}
 
@@ -167,8 +159,6 @@ func Directive(anchorPath, worktreeRoot, stencilsDir string, role Role, declared
 
 	content, err := stencilstore.Read(stencilsDir, name)
 	if err != nil {
-		// stencilstore.Read's error already names the stencil and its base directory,
-		// so this wrap adds only the package prefix.
 		return "", fmt.Errorf("pattern: directive stencil: %w", err)
 	}
 	changes, err := renderChanges(stencilsDir, declared)
@@ -190,7 +180,6 @@ func fillDirective(stencilName, stencilText, overview, changes string) (string, 
 
 // renderChanges returns the declared-changes fragment filled with the declared bullet lines joined by newlines.
 // It returns ("", nil) with no stencil read when declared is empty.
-// A fragment read or fill failure is returned wrapped.
 func renderChanges(stencilsDir string, declared []string) (string, error) {
 	if len(declared) == 0 {
 		return "", nil

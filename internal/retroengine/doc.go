@@ -8,6 +8,6 @@
 // So the newest such name, among the report directories and the board's entries, is the last retro,
 // and a retro still in flight counts as one.
 //
-// The engine reads nothing itself: a caller hands it the landed runs, the names to search for the last retro,
+// The caller provides the landed runs, the names to search for the last retro,
 // and the stencils directory the task body renders from.
 package retroengine

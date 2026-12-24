@@ -70,12 +70,13 @@ type collector struct {
 	measurements []Measurement
 }
 
+// add appends a measurement of value in unit under name.
 func (c *collector) add(name, unit string, value float64) {
 	c.measurements = append(c.measurements, Measurement{Name: name, Unit: unit, Value: value})
 }
 
 // median returns the middle duration of samples, the mean of the two middle ones for an even count.
-// samples is never empty: every count the probe takes is at least one.
+// samples must not be empty.
 func median(samples []time.Duration) time.Duration {
 	sorted := slices.Clone(samples)
 	slices.Sort(sorted)
@@ -86,10 +87,12 @@ func median(samples []time.Duration) time.Duration {
 	return (sorted[middle-1] + sorted[middle]) / 2
 }
 
+// microseconds returns d in microseconds, fraction included.
 func microseconds(d time.Duration) float64 {
 	return float64(d) / float64(time.Microsecond)
 }
 
+// milliseconds returns d in milliseconds, fraction included.
 func milliseconds(d time.Duration) float64 {
 	return float64(d) / float64(time.Millisecond)
 }
@@ -120,7 +123,8 @@ func readReport(path string) (Report, error) {
 }
 
 // ComparisonRow is one measurement name in two reports.
-// A side the name is missing from holds nil; Ratio is other over base, nil when either side is missing or base is zero.
+// A side the name is missing from holds nil;
+// Ratio is other over base, nil when either side is missing or base is zero.
 type ComparisonRow struct {
 	Name  string
 	Unit  string
@@ -203,12 +207,14 @@ func renderComparison(w io.Writer, base, other Report) {
 	table.Flush()
 }
 
+// renderMachine prints machine as text.
 func renderMachine(w io.Writer, machine Machine) {
 	fmt.Fprintf(w, "Machine: %s, %s, %d cores, kernel %s, governor %s\n",
 		machine.Hostname, machine.CPUModel, machine.Cores, machine.Kernel, machine.Governor)
 	fmt.Fprintf(w, "Tools: %s, %s, %s present: %t\n", machine.GoVersion, machine.GitVersion, trapsPath, machine.TrapsPresent)
 }
 
+// formatSnapshot returns s as one line of text, with n/a for each absent figure.
 func formatSnapshot(s Snapshot) string {
 	return fmt.Sprintf("load %s %s %s, cpu pressure avg10 %s avg60 %s, mean %s MHz, throttle count %s",
 		formatOptional(s.Load1, "%.2f"), formatOptional(s.Load5, "%.2f"), formatOptional(s.Load15, "%.2f"),
@@ -216,7 +222,7 @@ func formatSnapshot(s Snapshot) string {
 		formatOptional(s.MeanMHz, "%.0f"), formatOptional(s.ThrottleCount, "%.0f"))
 }
 
-// formatOptional formats a figure the machine may not expose, printing n/a when it is absent.
+// formatOptional returns value formatted with format, or n/a when it is absent.
 func formatOptional(value *float64, format string) string {
 	if value == nil {
 		return "n/a"

@@ -67,7 +67,8 @@ type SettleRecord struct {
 
 // ParseSettleRecords decodes the bytes of a settle-records file into one record per non-blank line, in order.
 // An unknown key is read and dropped, so a record a newer binary wrote stays readable.
-// A line that does not decode is skipped and returned as an error naming its 1-based line number, so a torn append never blocks the records around it.
+// A line that does not decode is skipped and returned as an error naming its 1-based line number,
+// so a torn append never blocks the records around it.
 func ParseSettleRecords(data []byte) ([]SettleRecord, []error) {
 	var records []SettleRecord
 	var skipped []error

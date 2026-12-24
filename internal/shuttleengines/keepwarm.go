@@ -26,16 +26,15 @@ type KeepWarmAnswer struct {
 
 // KeepWarm resolves the keep-warm caps of strand, the full agent name of the caller, over the config layers of dirs.
 // The caps are those of the engine shuttle.engine names.
-// It answers the fallback, never an error, when the strand does not parse.
-// It does the same when the shuttle config, the engine set or the engine's caps cannot be resolved:
+// When the caps cannot be resolved, it answers the fallback, never an error:
 // both caps are shuttleengine.DefaultAwaitCap, MaxReruns is 0 and Fallback holds the cause.
-// It never logs; the caller logs a fallback at its own level.
+// It never logs.
 func KeepWarm(dirs configengine.Dirs, strand string) KeepWarmAnswer {
 	return keepWarmWith(dirs, strand, "", registeredConstructors())
 }
 
 // KeepWarmOn resolves the keep-warm caps of strand on the engine named engine, over the config layers of dirs.
-// It is for a caller that sizes the wait of a session whose engine its model choice picks.
+// It fits the wait of a session whose engine the session's model choice picks.
 // It answers the fallback, never an error, when the strand or the caps do not resolve, and never logs.
 func KeepWarmOn(dirs configengine.Dirs, strand, engine string) KeepWarmAnswer {
 	return keepWarmWith(dirs, strand, engine, registeredConstructors())
@@ -72,7 +71,7 @@ func keepWarmWith(dirs configengine.Dirs, strand, engineName string, constructor
 }
 
 // baseRole drops the numbered suffix of role.
-// A role of the form <base>-<N> that agentname numbers from base answers base; any other role answers itself.
+// A role of the form <base>-<N>, with N a whole number of 2 or more, answers base; any other role answers itself.
 func baseRole(role string) string {
 	index := strings.LastIndex(role, "-")
 	if index < 0 {

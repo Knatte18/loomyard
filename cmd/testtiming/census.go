@@ -31,6 +31,7 @@ type gitCensus struct {
 	code        int
 }
 
+// add counts one git process that ran subcommand, as fixture setup when fixture is true and as code under test otherwise.
 func (c *gitCensus) add(subcommand string, fixture bool) {
 	if c.subcommands == nil {
 		c.subcommands = map[string]subcommandCount{}
@@ -46,9 +47,9 @@ func (c *gitCensus) add(subcommand string, fixture bool) {
 	c.subcommands[subcommand] = count
 }
 
-// traceEnv returns the environment lines that make each git process under a child write one trace2 event file to dir.
-// The lines also list the fixture marker's variable in GIT_TRACE2_ENV_VARS, so the events record whether it is set.
-// They set trace2.maxFiles to 0, so git never stops writing files at its cap.
+// traceEnv returns the environment lines that make each git process under a child write one trace2 event file to dir,
+// recording whether the fixture marker is set.
+// The lines lift git's cap on the number of those files, so git never stops writing them.
 func traceEnv(dir string) []string {
 	return []string{
 		"GIT_TRACE2_EVENT=" + dir,

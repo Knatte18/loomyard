@@ -56,10 +56,12 @@ type storeCreel struct {
 	sender creelengine.Sender
 	// refuseReplies makes Reply answer a daemon refusal while it points at true.
 	refuseReplies *bool
-	// failAcks counts the next handled reads whose acknowledgement fails, each leaving its mail unread; nil fails none.
+	// failAcks counts the next handled reads whose acknowledgement fails, each leaving its mail unread;
+	// nil fails none.
 	failAcks *int
 }
 
+// ReadAll leaves the mail unread when the test asks for a failed acknowledgement.
 func (c storeCreel) ReadAll(handle func([]creelengine.Message) error) error {
 	reading, err := c.store.Read(c.sender, "")
 	if err != nil {
@@ -90,6 +92,7 @@ func (c storeCreel) Ask(receiver, body string, tags creelengine.PostTags) (int64
 	return posted.ID, err
 }
 
+// Reply answers a daemon refusal in place of posting when the test asks for one.
 func (c storeCreel) Reply(id int64, text string) (int64, error) {
 	if *c.refuseReplies {
 		return 0, fmt.Errorf("%w: creel: message #%d takes no reply", creelengine.ErrDaemonRefusal, id)
@@ -120,7 +123,8 @@ type relayWorld struct {
 	events        []hubevents.Draft
 	refuseReplies bool
 	failAcks      int
-	// listedRuns is the run listing the module reads, and runsUnknown makes the listing unknown.
+	// listedRuns is the run listing the module reads,
+	// and runsUnknown makes the listing unknown.
 	listedRuns  []string
 	runsUnknown bool
 	// answerer is the relay's answerer seams, zero for a relay that starts none.
@@ -167,6 +171,7 @@ func newRelayWorld(t *testing.T, level stopclass.Level) *relayWorld {
 	}
 }
 
+// newRelay returns a new relay over the world's store and seams.
 func (w *relayWorld) newRelay() *relayengine.Relay {
 	return relayengine.New(relayengine.Deps{
 		Creel: storeCreel{
@@ -201,6 +206,7 @@ func (w *relayWorld) tickAt(module *relayengine.Relay, now time.Time) {
 	}
 }
 
+// tick runs one tick of module at the fake clock's time.
 func (w *relayWorld) tick(module *relayengine.Relay) {
 	w.t.Helper()
 	if err := module.Tick(context.Background(), w.clock.Now()); err != nil {
@@ -277,7 +283,7 @@ func isSweepWait(d time.Duration) bool { return d > 8*time.Second && d <= 50*tim
 
 // stepUntilUnanswered steps the clock by each wait keep accepts until message id is settled unanswered.
 // The loop that arms those waits may arm its next one after a step was taken,
-// so the number of steps is not fixed; stepping stops only once the event shows.
+// so the number of steps is not fixed.
 func (w *relayWorld) stepUntilUnanswered(id int64, keep func(time.Duration) bool) {
 	w.t.Helper()
 	stop := make(chan struct{})
@@ -315,7 +321,6 @@ func (w *relayWorld) postedByModule() int {
 }
 
 // awaitEvent waits until the log of message id holds an event named event.
-// The real-time deadline only bounds a failing test.
 func (w *relayWorld) awaitEvent(id int64, event string) {
 	w.t.Helper()
 	deadline := time.Now().Add(10 * time.Second)
@@ -332,6 +337,7 @@ func (w *relayWorld) awaitEvent(id int64, event string) {
 	}
 }
 
+// awaitsReply reports whether the asker awaits a reply.
 func (w *relayWorld) awaitsReply() bool {
 	w.t.Helper()
 	awaits, err := w.store.AwaitsReply(askerStrand)
@@ -369,7 +375,8 @@ func TestRelay_RelaysAQuestionThroughTheOrch(t *testing.T) {
 	store, del := w.store, w.del
 	module := w.newRelay()
 
-	// A first tick over the empty mailbox writes the tick record, and the read makes the program a receiver.
+	// A first tick over the empty mailbox writes the tick record,
+	// and the read makes the program a receiver.
 	w.tick(module)
 	if _, found, err := relayengine.ReadTick(w.paths); err != nil || !found {
 		t.Fatalf("ReadTick() = (_, %v, %v); want (_, true, nil)", found, err)
@@ -419,7 +426,8 @@ func TestRelay_RelaysAQuestionThroughTheOrch(t *testing.T) {
 	w.tick(module)
 	assertSettled(t, w, second)
 
-	// A forward whose holder leaves after reading it is settled as holder-gone, and a chase line naming it adds no forward.
+	// A forward whose holder leaves after reading it is settled as holder-gone,
+	// and a chase line naming it adds no forward.
 	third := w.post("which engine?", true)
 	w.tick(module)
 	thirdForward := w.forwardOf("[relay] question p: ")
@@ -447,7 +455,8 @@ func TestRelay_RelaysAQuestionThroughTheOrch(t *testing.T) {
 	w.tick(module)
 	assertSettled(t, w, third)
 
-	// A listing of the runs that is unknown settles no forward, and one that omits the forward's run settles its original.
+	// A listing of the runs that is unknown settles no forward,
+	// and one that omits the forward's run settles its original.
 	fifth := w.post("which table?", true)
 	w.tick(module)
 	w.forwardOf("[relay] question p: ")
@@ -514,7 +523,8 @@ func TestRelay_RelaysAQuestionThroughTheOrch(t *testing.T) {
 		t.Errorf("os.Stat(%q) = %v; want the open question's forward file kept past the bound", openPath, err)
 	}
 
-	// A run notice with no orch recorded returns the seam's error, and once one is recorded the module mails the notice.
+	// A run notice with no orch recorded returns the seam's error,
+	// and once one is recorded the module mails the notice.
 	// The dobby hands it with no sender, so its forward file names the relay as the sender.
 	notice := relayengine.Item{Kind: relayengine.KindRunNotice, Slug: runSlug, Line: "p halted at Code-Review"}
 	w.orchRecords = false
@@ -555,7 +565,8 @@ func TestRelay_DropsAForwardWhoseRunLeftItsStop(t *testing.T) {
 	unstamped := relayengine.Item{Kind: relayengine.KindRunNotice, Slug: runSlug, Line: "p driver: dead", Sender: "ly:DOBBY"}
 	tests := []struct {
 		name string
-		// item is handed to the module; a zero item posts escalation to the module's mailbox instead.
+		// item is handed to the module;
+		// a zero item posts escalation to the module's mailbox instead.
 		item  relayengine.Item
 		state shedengine.State
 		// halt is the halt key the run's status records, empty for none.
@@ -624,7 +635,8 @@ func TestRelay_DropsAMailboxMessageThatKeepsFailing(t *testing.T) {
 	start := w.clock.Now()
 	w.tickAt(module, start)
 
-	// A file where the forwards directory belongs fails every forward, and the third read drops every post it fails.
+	// A file where the forwards directory belongs fails every forward,
+	// and the third read drops every post it fails.
 	if err := os.MkdirAll(w.paths.Dir, 0o755); err != nil {
 		t.Fatalf("os.MkdirAll(%q) = %v; want nil", w.paths.Dir, err)
 	}
@@ -656,7 +668,8 @@ func TestRelay_DropsAMailboxMessageThatKeepsFailing(t *testing.T) {
 
 	// A question with no fallback while no orch is recorded fails like any other message until the third read drops it.
 	// That read's acknowledgement fails, so the next read, with the orch back, takes the dropped question again:
-	// it skips the question, and only the post behind it, sent once, reaches the orch.
+	// it skips the question,
+	// and only the post behind it, sent once, reaches the orch.
 	w.orchRecords = false
 	stranded, err := w.store.PostWith(creelengine.StrandSender(askerStrand), relaySender, "which schema?",
 		creelengine.PostOptions{ExpectReply: true, Tags: creelengine.PostTags{Run: runSlug}})
@@ -810,7 +823,8 @@ func TestRelay_TakesOverTheOldModulesRecordAndMailbox(t *testing.T) {
 		t.Errorf("os.Stat(%q) = %v, %v; want the taken-over forward file renewed where the orch was told it is", forwardPath, info, err)
 	}
 
-	// The orch answers the old forward after the takeover, and the asker gets the answer under the old module's name.
+	// The orch answers the old forward after the takeover,
+	// and the asker gets the answer under the old module's name.
 	if _, err := w.store.ReplyWith(creelengine.StrandSender(orchStrand), forward.ID, "use v2"); err != nil {
 		t.Fatalf("ReplyWith(orch) = %v; want nil", err)
 	}

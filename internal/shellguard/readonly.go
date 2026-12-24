@@ -22,13 +22,9 @@ const lymConfigReadFlag = "--resolved"
 
 // lymReadOnlyAllowed maps each lym module the read-only lym row lets through to the subcommands it lets through.
 // A nil list lets through every subcommand.
-// They read the board, the hub's instruction entries, the glyph alphabet, the peers and the pause state.
-// The quarry probe writes nothing either.
-// The loom verbs also read the caller's output paths.
-// The one gate verb prints the rule on the host of timed gate calls, which a session quotes and runs nothing by.
-// Every other module and subcommand is refused.
-// The config module is listed for its module word alone: lymConfigReadFlag decides which of its calls pass.
-// Each word is lowercase letters and dashes only, which notWordPattern relies on.
+// Every listed subcommand writes nothing, and the gate one runs nothing either.
+// The config module is listed for its module word alone: the --resolved flag decides which of its calls pass.
+// Each word is lowercase letters and dashes only, which the row's pattern relies on.
 var lymReadOnlyAllowed = map[string][]string{
 	"board":         {"entry-types", "find", "get", "labels", "list", "list-full", "profiles"},
 	lymConfigModule: nil,
@@ -41,9 +37,9 @@ var lymReadOnlyAllowed = map[string][]string{
 }
 
 // gitReadOnlyAllowed lists the git subcommands the read-only git row lets through.
-// The branch subcommand is listed too.
-// Its own alternatives refuse a call that creates, moves, copies or deletes a branch.
-// Each word is lowercase letters and dashes only, which notWordPattern relies on.
+// The branch subcommand is listed too,
+// but a branch call that creates, moves, copies or deletes a branch is refused.
+// Each word is lowercase letters and dashes only, which the row's pattern relies on.
 var gitReadOnlyAllowed = []string{
 	"blame", "branch", "cat-file", "describe", "diff", "for-each-ref", "grep", "log", "ls-files", "ls-tree",
 	"merge-base", "rev-list", "rev-parse", "shortlog", "show", "show-ref", "status",
@@ -73,7 +69,7 @@ func lymReadOnlyModules() []string {
 }
 
 // readOnlyLymRefusal returns what the read-only lym row refuses and lets through.
-// It names the lym calls lymReadOnlyAllowed lets through.
+// It names the lym calls the row lets through.
 // It must contain no single/double quote or backslash (checked at init).
 func readOnlyLymRefusal() string {
 	modules := lymReadOnlyModules()
@@ -92,7 +88,7 @@ func readOnlyLymRefusal() string {
 }
 
 // readOnlyGitRefusal returns what the read-only git row refuses and lets through.
-// It names the git subcommands gitReadOnlyAllowed lets through.
+// It names the git subcommands the row lets through.
 // It must contain no single/double quote or backslash (checked at init).
 func readOnlyGitRefusal() string {
 	return "git runs only its reads in this session: " + joinWords(gitReadOnlyAllowed, "and") +
@@ -105,8 +101,8 @@ const readOnlyWriteRefusal = "a shell write to a file is refused in this session
 
 // readOnlyLymCommandPattern returns the grep -E pattern the read-only lym row matches against the raw payload JSON.
 // In command position and optionally path-prefixed, it matches lym followed by any flag words.
-// A module word that lymReadOnlyAllowed does not list then matches.
-// So does a listed module followed by a subcommand it does not list.
+// A module word outside the read-only list of lym modules and subcommands then matches.
+// So does a listed module followed by a subcommand outside that list.
 // It also matches lym config with no unquoted --resolved word among its words.
 // And it matches lym config with --set, --unset or --apply.
 // A module or subcommand word may sit in double quotes.
@@ -134,7 +130,7 @@ func readOnlyLymIn(scope shellScope) string {
 // readOnlyGitCommandPattern returns the grep -E pattern the read-only git row matches against the raw payload JSON.
 // In command position and optionally path-prefixed, it matches git followed by any flag words.
 // The flags -C and -c take their value word.
-// A subcommand gitReadOnlyAllowed does not list then matches.
+// A subcommand outside the read-only list of git subcommands then matches.
 // It also matches git branch with a short flag cluster or a long flag that creates, moves, copies, deletes or tracks.
 // And it matches git branch with a first argument that is no flag, which creates a branch.
 func readOnlyGitCommandPattern() string {
@@ -169,9 +165,7 @@ func redirectIntoPattern(target string) string {
 }
 
 // devNullRedirectTargetBreakers is the bracket body of the characters that end a redirect target word.
-// The target pattern built from it matches any word but /dev/null.
-// It matches none that opens with &;
-// the write pattern reads the word after >& itself, since a digit or a dash there is a fd duplication.
+// A digit or a dash after >& is a fd duplication, not a redirect target.
 const devNullRedirectTargetBreakers = `[:space:]"\\;&|()<>'` + "`"
 
 // readOnlyWritePattern is the grep -E pattern the read-only write row matches against the raw PreToolUse payload JSON.
@@ -191,8 +185,6 @@ func readOnlyRows() []Row {
 	lymRefusal, gitRefusal := readOnlyLymRefusal(), readOnlyGitRefusal()
 	return []Row{
 		{
-			// Installed only for a launch spec that sets ReadOnly, such as the answerer's.
-			// That session reads the board and the repository and posts nothing but its one output file.
 			// A guardrail, not a barrier.
 			// A script file, env forms the pattern does not list, an alias and a lym spelled through a variable pass.
 			// So does a flag word between a module and its subcommand.
@@ -205,7 +197,6 @@ func readOnlyRows() []Row {
 			Switch:   SwitchReadOnly,
 		},
 		{
-			// Installed only for a launch spec that sets ReadOnly.
 			// A guardrail, not a barrier.
 			// A script file, env forms the pattern does not list and a git alias pass.
 			// A quoted -C directory and a flag taking a separate value word are falsely denied.
@@ -218,7 +209,6 @@ func readOnlyRows() []Row {
 			Switch:   SwitchReadOnly,
 		},
 		{
-			// Installed only for a launch spec that sets ReadOnly.
 			// A guardrail, not a barrier.
 			// A write behind a script file, awk, curl -o or wget passes.
 			// So does a redirect after a heredoc operator's line.

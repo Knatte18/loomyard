@@ -24,7 +24,8 @@ type startFarmServer struct {
 
 // startOwnUserServer starts the farm server through lymPath on an own-user machine with a farm role.
 // It returns nil for any other machine.
-// A server that serves already is left alone, and one that serves outside its unit is reported running.
+// A server that serves already is left alone,
+// and one that serves outside its unit is reported running.
 func startOwnUserServer(d deps, lymPath string) *startFarmServer {
 	record, failure := stepPeerRecord(d)
 	if failure != nil {
@@ -53,7 +54,8 @@ func startOwnUserServer(d deps, lymPath string) *startFarmServer {
 
 // startPeerService starts the peer service through lymPath on a machine that has joined.
 // It returns nil for one that has not.
-// A service that runs already is left alone, and one that runs outside its unit is reported running.
+// A service that runs already is left alone,
+// and one that runs outside its unit is reported running.
 func startPeerService(d deps, lymPath string) *startFarmServer {
 	record, failure := stepPeerRecord(d)
 	if failure != nil {

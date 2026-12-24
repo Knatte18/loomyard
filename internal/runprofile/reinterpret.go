@@ -1,8 +1,6 @@
-// reinterpret.go carries a hub's profiles.yaml across template changes the reconcile's follow alone gets wrong.
-// The first is the move from one flat block per profile to one block per recipe.
-// Then come the drop of the retired arras recipe's blocks and default, and the drop of the pawl default.
-// Then come the arras blocks the profiles gained beside their tapestry blocks,
-// and the move of the blocks and default the profiles held under the arras recipe's former name, jacquard.
+// reinterpret.go carries a hub's profiles.yaml across these template changes: one block per recipe,
+// the drop of the retired arras recipe's blocks and default and of the pawl default, arras blocks beside tapestry blocks,
+// and the move of the blocks and default under jacquard, the arras recipe's former name, to arras.
 
 package runprofile
 
@@ -272,7 +270,7 @@ func retiredArrasBlock(block any) bool {
 }
 
 // ReinterpretJacquardRenamed moves a hub profiles.yaml's jacquard blocks and default under arras, the recipe's new name.
-// Each profile's jacquard block is laid over its arras block, which the template follow may already have written.
+// Each profile's jacquard block is laid over its arras block, which may already hold the template's values.
 // A value the hub set under jacquard wins and the template's values fill the rest; the jacquard block is then removed.
 // defaults.jacquard replaces defaults.arras the same way.
 // It keeps comments and every other key, and returns one rewrote line per moved block or default.
@@ -405,7 +403,6 @@ func dropUncoveredDefault(existing []byte, recipe string) (rewritten []byte, rew
 // Each profile holding a tapestry block gets an arras block.
 // The new block holds that block's settings but loom.discussion and module motif.
 // That block replaces any arras block that differs.
-// A profile whose tapestry block the operator tuned so keeps that tuning for arras runs.
 // defaults.arras is set to the profile defaults.tapestry names when that profile then holds an arras block.
 // It is dropped otherwise.
 // It keeps comments and every other key, and returns one rewrote line per changed block or default.
@@ -541,7 +538,7 @@ func reinterpretArrasDefault(defaultsNode *yaml.Node, defaults any, holdsArras m
 // arrasSettings returns an arras block's settings for a profile whose tapestry block holds tapestry:
 // every module's keys but module motif and the loom module's Discussion area,
 // and no loom module when that area was its only key.
-// Both are left out, so the derived block holds no Discussion setting whether the block move has reached the file or not.
+// The result holds no Discussion setting, whether tapestry keeps it under module motif or under loom.discussion.
 func arrasSettings(tapestry map[string]any) map[string]any {
 	settings := maps.Clone(tapestry)
 	delete(settings, loomengine.MotifModule)

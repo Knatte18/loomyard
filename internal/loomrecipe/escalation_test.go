@@ -1,7 +1,6 @@
-// escalation_test.go drives the recipes' Stuck routes and review budgets through the real shed.
-// It covers a bounce to the declared target and a block without one.
-// It covers a spent budget up to the hard cap and its accept.
-// It covers the budget New and Routing take from the caller.
+// escalation_test.go drives the recipes' Stuck routes and review budgets through the real shed:
+// a bounce to the declared target, a block without one, a spent budget up to the hard cap and its accept,
+// and the budget New and Routing take from the caller.
 
 package loomrecipe
 
@@ -34,7 +33,6 @@ import (
 // they run under a hard cap one above it.
 const budgetEscalationBudget = 2
 
-// TestEscalationAndReviewBudgetFlow drives the routes a Stuck row takes and the review budget that bounds them.
 func TestEscalationAndReviewBudgetFlow(t *testing.T) {
 	tiergate.Require(t, 0)
 	t.Parallel()
@@ -106,8 +104,8 @@ func runTapestry(t *testing.T, env shedrecipe.Env, paths shedbuild.ShedPaths) sh
 	return result
 }
 
-// stuckBouncerContinuesAtDeclaredTarget scripts every judge round non-approving.
-// It checks that the run goes on at Discussion-Bouncer's on_stuck target.
+// stuckBouncerContinuesAtDeclaredTarget checks that a run whose every judge round is non-approving
+// goes on at Discussion-Bouncer's on_stuck target.
 func stuckBouncerContinuesAtDeclaredTarget(t *testing.T) {
 	_, env, paths := buildSequenceFixture(t)
 	blockBouncerJudge(env)
@@ -125,8 +123,8 @@ func stuckBouncerContinuesAtDeclaredTarget(t *testing.T) {
 	}
 }
 
-// stuckWeaveBlocks makes Weave, a real producer, Stuck with a malformed on-disk batcher config.
-// Its row declares no on_stuck, so the run blocks with the batcher fault's own cause.
+// stuckWeaveBlocks checks that Weave, a real producer made Stuck by a malformed on-disk batcher config,
+// blocks the run with the batcher fault's own cause, as its row declares no on_stuck.
 func stuckWeaveBlocks(t *testing.T) {
 	_, env, paths := buildSequenceFixture(t)
 	writeBatcherConfig(t, env.AnchorPath, "profiles: [not valid yaml\n")
@@ -142,8 +140,9 @@ func stuckWeaveBlocks(t *testing.T) {
 	}
 }
 
-// spentBouncerBudgetBlocks scripts every judge round non-approving, so Discussion-Bouncer never returns Done.
-// Every Stuck entry it authors therefore counts against the budget New applies to its row.
+// spentBouncerBudgetBlocks checks that a run whose every judge round is non-approving,
+// so Discussion-Bouncer never returns Done, blocks on the budget New applies to its row.
+// Every Stuck entry Discussion-Bouncer authors therefore counts against that budget.
 // The review and fix hand-backs are budget-exempt.
 func spentBouncerBudgetBlocks(t *testing.T) {
 	_, env, paths := buildSequenceFixture(t)
@@ -164,7 +163,7 @@ func spentBouncerBudgetBlocks(t *testing.T) {
 	}
 }
 
-// wireSegmentBounces wires env.SegmentBounces over env's status file through recipe's Routing, as loomcli wires it.
+// wireSegmentBounces wires env.SegmentBounces over env's status file through recipe's Routing.
 func wireSegmentBounces(env *shedrecipe.Env, recipe string) {
 	env.SegmentBounces = func(row string) (int, int, bool, error) {
 		st, found, err := state.ReadJSON[shedengine.Status](env.StatusPath, env.StatusLockPath)
@@ -180,7 +179,8 @@ func wireSegmentBounces(env *shedrecipe.Env, recipe string) {
 	}
 }
 
-// autoAcceptSetting answers loom.code.auto_accept as accept and every other setting from the templates.
+// autoAcceptSetting returns a setting lookup that answers loom.code.auto_accept as accept
+// and every other setting from the templates.
 func autoAcceptSetting(accept bool) func(module, key string) (any, error) {
 	return func(module, key string) (any, error) {
 		if module == "loom" && key == "code.auto_accept" {
@@ -212,10 +212,10 @@ func countStuck(history []shedengine.HistoryEntry, producer string) (total, exem
 	return total, exempt
 }
 
-// tapestryPerchEscalatesThenAccepts spends Discussion-Review's budget under a hard cap one above it.
-// The judge rules CONTINUE over one open design-wrong entry every round.
-// The soft-cap rule continues the spent budget with one automatic continue.
-// The next round halts awaiting at the hard cap with a parent notice rather than blocked,
+// tapestryPerchEscalatesThenAccepts checks Discussion-Review's spent budget under a hard cap one above it,
+// with a judge that rules CONTINUE over one open design-wrong entry every round:
+// the soft-cap rule continues the spent budget with one automatic continue,
+// the next round halts awaiting at the hard cap with a parent notice rather than blocked,
 // and an accept settles the segment.
 func tapestryPerchEscalatesThenAccepts(t *testing.T) {
 	_, env, paths := buildSequenceFixture(t)
@@ -295,11 +295,11 @@ func tapestryPerchEscalatesThenAccepts(t *testing.T) {
 	}
 }
 
-// darnPerchEscalatesThenAccepts drives the darn Code-Review perch past a budget of 1 under a hard cap of 2.
-// It runs with loom.code.auto_accept off.
-// The soft-cap rule continues round 1 automatically.
-// At the hard cap the Bouncer escalates to the parent with a rendered brief instead of blocking.
-// An accept settles the perch onto Describe and files the open finding under Code-Review.
+// darnPerchEscalatesThenAccepts checks the darn Code-Review perch past a budget of 1 under a hard cap of 2,
+// with loom.code.auto_accept off:
+// the soft-cap rule continues round 1 automatically,
+// at the hard cap the Bouncer escalates to the parent with a rendered brief instead of blocking,
+// and an accept settles the perch onto Describe and files the open finding under Code-Review.
 func darnPerchEscalatesThenAccepts(t *testing.T) {
 	_, env, paths := buildSequenceFixture(t)
 	designWrongBouncerJudge(env)
@@ -449,9 +449,9 @@ func assertSettlesWithoutShuttle(t *testing.T, env shedrecipe.Env, shed *shedeng
 	}
 }
 
-// zeroBudgetSettlesAtOnce returns a row over the tapestry budgets runWide and own.
-// Each zeroed Bouncer settles Done with no shuttle start.
-// New and Routing keep each perch's route, the writers and Drift-Verify still handing to their Bouncer.
+// zeroBudgetSettlesAtOnce returns a row asserting that, under the tapestry budgets runWide and own,
+// each zeroed Bouncer settles Done with no shuttle start,
+// and New and Routing keep each perch's route, the writers and Drift-Verify still handing to their Bouncer.
 func zeroBudgetSettlesAtOnce(runWide int, own map[string]int, zeroed ...string) func(t *testing.T) {
 	return func(t *testing.T) {
 		_, env, paths := buildSequenceFixture(t)
@@ -485,7 +485,8 @@ func zeroBudgetSettlesAtOnce(runWide int, own map[string]int, zeroed ...string) 
 	}
 }
 
-// zeroDarnBudgetSettlesAtOnce checks the darn Code-Bouncer under a zero Code-Review budget.
+// zeroDarnBudgetSettlesAtOnce checks that the darn Code-Bouncer settles Done with no shuttle start
+// under a zero Code-Review budget.
 func zeroDarnBudgetSettlesAtOnce(t *testing.T) {
 	_, env, paths := buildSequenceFixture(t)
 	setCodeBudget(&env, 0)
