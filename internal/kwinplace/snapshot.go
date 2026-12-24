@@ -1,4 +1,4 @@
-// snapshot.go declares what a query of KWin reports, what an apply is told and what it reports back.
+// snapshot.go declares what a query of KWin reports, and the order and the report of a change to its windows.
 
 package kwinplace
 
@@ -89,6 +89,8 @@ func (s Snapshot) homeOf(entry Entry) string {
 	return homeIn(s.Desktops, entry)
 }
 
+// zoneHolding returns the index of the first tile in tiles that holds windowID,
+// and reports whether a tile holds it.
 func zoneHolding(tiles []Tile, windowID string) (int, bool) {
 	for i, tile := range tiles {
 		if slices.Contains(tile.Windows, windowID) {
@@ -99,12 +101,13 @@ func zoneHolding(tiles []Tile, windowID string) (int, bool) {
 }
 
 // freeTiles returns the indexes, in reading order, of the tiles of desktop that no window takes up.
-// A window takes up a tile when the snapshot shows it open and not minimized, and the tile holds it.
+// A window takes up a tile when the snapshot shows it open and not minimized,
+// and the tile holds it.
 // A window that no tile holds takes up each tile of desktop its frame overlaps more than half of.
 // It does so only while it is on desktop and on tilingOutput.
-// A window on every desktop, for which KWin lists none, is on desktop too.
+// A window for which KWin lists no desktop is on every desktop.
 // taken names tile indexes already promised to other windows, which are left out too.
-// moving names the windows the caller is about to put into a tile, which cover no tile.
+// moving names windows about to go into a tile, which cover no tile.
 func (s Snapshot) freeTiles(desktop, tilingOutput string, taken map[int]bool, moving map[string]bool) []int {
 	held := map[string]bool{}
 	for _, tiles := range s.Tiles {
@@ -159,13 +162,14 @@ func coversMoreThanHalf(frame, tile Rect) bool {
 	return width > 0 && height > 0 && width*height > tile.Width*tile.Height/2
 }
 
-// Snap puts a window into a tile of the apply's desktop: Tile indexes that desktop's tiles in reading order.
+// Snap puts a window into a tile of the target desktop: Tile indexes that desktop's tiles in reading order.
 type Snap struct {
 	Window string `json:"window"`
 	Tile   int    `json:"tile"`
 }
 
-// ApplyOrder tells an apply what to do on the target Desktop of TilingOutput, whose tiling it never changes.
+// ApplyOrder names what to do on the target Desktop of TilingOutput.
+// The tiling of TilingOutput is never changed.
 // Moved names the windows to move onto that desktop alone and onto that output.
 // Snaps names the windows to put into that desktop's tiles.
 type ApplyOrder struct {
@@ -175,11 +179,11 @@ type ApplyOrder struct {
 	Snaps        []Snap   `json:"snaps"`
 }
 
-// AppliedWindow is one window as an apply reports it.
+// AppliedWindow is one window once the order is carried out.
 // Output is the name of the screen it stands on, "" when KWin names none.
 // Zone is the index of the target desktop's tile that holds it, -1 for none.
 // Tiled reports whether any tile of any desktop holds it.
-// Frame may lag the window's place when read right after the apply.
+// Frame may lag the window's place when read right after the order.
 type AppliedWindow struct {
 	InternalID string   `json:"internalId"`
 	Desktops   []string `json:"desktops"`
@@ -189,7 +193,7 @@ type AppliedWindow struct {
 	Frame      Rect     `json:"frameGeometry"`
 }
 
-// ApplyReport is what an apply reports: the target desktop's usable area, its tiles and the windows.
+// ApplyReport is what an order reports back: the target desktop's usable area, its tiles and the windows.
 type ApplyReport struct {
 	Area    Rect
 	Tiles   []Tile

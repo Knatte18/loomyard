@@ -1,5 +1,5 @@
-// verify.go holds the plan-level verify Weaver's Done rests on, the verify fixer's spawn and the run's summary record.
-// RunDeps, the seams the row's producer is told, is declared here for its first user.
+// verify.go holds the plan-level verify, the verify fixer's spawn and the run's summary record.
+// It also declares RunDeps, the seams the row's producer is told.
 
 package weaverengine
 
@@ -40,18 +40,17 @@ const verifyFixerWayForward = "Weaver hands this failure to a verify fixer, whic
 // fixCommitPrefix opens the subject of every commit a verify fixer makes.
 const fixCommitPrefix = "fix:"
 
-// VerifyFunc runs command through the verified-tree record for site and returns its result.
+// VerifyFunc runs command for site and returns its result.
 type VerifyFunc func(site verifytree.Site, command string) (verifytree.Result, error)
 
 // RunDeps is everything the row's producer is told.
 // A nil Verify or Clock takes the production value, and a nil Deliver or ParentBranch is legal.
 // Run refuses any other nil seam as a wiring error naming the field.
 type RunDeps struct {
-	// Geom is the told geometry.
 	Geom Geometry
 	// Config is the loaded weaver.yaml.
 	Config Config
-	// Ladder is the resolved rung choices, one per rung of Config.Ladder.
+	// Ladder holds one resolved choice per rung of the config's ladder.
 	Ladder []shuttleengine.ModelChoice
 	// Batcher forms the batches from the remaining cards.
 	Batcher batcher.Batcher
@@ -59,7 +58,8 @@ type RunDeps struct {
 	Gate shuttleengine.GateSpec
 	// DriftGate names the entry of Gate that checks the code's drift, empty when the row carries none.
 	// An attempt may report NEEDS_PARENT with a need naming `lym drift amend` while that entry fails.
-	// It then ends with no further re-prompt, and its stop waits for the parent's drift amendment.
+	// It then ends with no further re-prompt,
+	// and its stop waits for the parent's drift amendment.
 	// A pass_on_cap entry never ends an attempt this way.
 	DriftGate string
 	// DriftAmendments returns one text per amendment the run's parent recorded to the drift expectation, oldest first.
@@ -71,10 +71,11 @@ type RunDeps struct {
 	Fixer gatefixer.Fixer
 	// Reed answers strand liveness for a resume.
 	Reed shuttleengine.ReedOps
-	// Verify runs the plan-level verify; nil takes verifytree.Verify over the geometry's paths.
+	// Verify runs the plan-level verify.
+	// Nil takes the production verify, run over the geometry's paths.
 	Verify VerifyFunc
-	// DropPass removes a command's entry from the verified-tree record;
-	// nil takes verifytree.RemovePass over the geometry's paths.
+	// DropPass removes a command's entry from the verified-tree record.
+	// Nil takes the production removal over the geometry's paths.
 	DropPass func(command string) error
 	// CommitRecords commits Weaver's run directory and the plan directory.
 	CommitRecords func(msg string) error
@@ -83,24 +84,28 @@ type RunDeps struct {
 	// ParentBranch names the parent branch a clean merge-in comes from.
 	ParentBranch ParentBranchFunc
 	// MergeParent merges the parent branch for the plan-level verify.
-	// The verify calls it when its only failures are cost findings judged against baselines the branch lacks.
-	// It takes a conflict-free merge alone, since the head checks accept no other; nil merges nothing.
+	// It is used when the verify's only failures are cost findings judged against baselines the branch lacks.
+	// It takes only a conflict-free merge.
+	// Nil merges nothing.
 	MergeParent verifytree.ParentMerge
 	// Deliver sends a strand the decision entries recorded since it began whose headings delivered lacks.
-	// It returns the headings it sent; nil sends nothing.
+	// It returns the headings it sent.
+	// Nil sends nothing.
 	Deliver func(strandName string, delivered []string) ([]string, error)
 	// LanguageSkills are the hub's language skills, loaded after the implementer role's own.
 	LanguageSkills []string
-	// Rename is the hub's rename tools, which the batch prompt lists, and the checks that run before a batch's attempts.
+	// Rename is the hub's rename tools and the checks that run before a batch's attempts.
 	Rename RenameTooling
 	// FrictionDir is the friction directory, empty when friction capture is off.
 	FrictionDir string
-	// ReentryStep is the step that re-enters the run, and an empty one means defaultReentryStep.
+	// ReentryStep is the step that re-enters the run.
+	// An empty one means the default re-entry step.
 	ReentryStep string
 	// RowName is the name of the recipe row the run serves, which every batch and fixer session records as its kind.
 	// Empty for a run no row drives.
 	RowName string
-	// Clock stamps attempts; nil takes the wall clock.
+	// Clock stamps attempts.
+	// Nil takes the wall clock.
 	Clock runplan.Clock
 }
 
@@ -124,7 +129,8 @@ func (d RunDeps) dropPass() func(command string) error {
 	return func(command string) error { return verifytree.RemovePass(paths, command) }
 }
 
-// driftAmendments returns what the told amendments seam reads, and none when no seam was told.
+// driftAmendments returns what the told amendments seam reads,
+// and none when no seam was told.
 func (d RunDeps) driftAmendments() ([]string, error) {
 	if d.DriftAmendments == nil {
 		return nil, nil
@@ -132,7 +138,7 @@ func (d RunDeps) driftAmendments() ([]string, error) {
 	return d.DriftAmendments()
 }
 
-// attemptTimeout returns the bound of one batch attempt's strand, from `weaver.attempt_timeout_min`.
+// attemptTimeout returns the bound of one batch attempt's strand, from the config's attempt timeout in minutes.
 func (d RunDeps) attemptTimeout() time.Duration {
 	return time.Duration(d.Config.AttemptTimeoutMin) * time.Minute
 }
@@ -148,6 +154,7 @@ func (d RunDeps) clock() runplan.Clock {
 // wallClock is the production clock.
 type wallClock struct{}
 
+// Now returns the current time.
 func (wallClock) Now() time.Time { return time.Now() }
 
 // verifyOutcome is the result of one plan-level verify evaluation.
@@ -156,13 +163,15 @@ type verifyOutcome struct {
 	Passed bool
 	// Flaky lists the identities that failed on the first run of a verify whose rerun passed.
 	Flaky []string
-	// Findings is the failure rendered for a fixer, or the halt's reason; empty when the verify passed.
+	// Findings is the failure rendered for a fixer, or the halt's reason.
+	// It is empty when the verify passed.
 	Findings string
 	// Report is the failure's record, and the zero value when the verify passed or halted.
 	Report runplan.VerifyGateReport
-	// Halts reports that no fixer can mend the verify, so the row stops on Findings:
-	// it judged no code, by a runner crash, a memory pressure stop, a farm fault or a gate config refusal;
-	// or it lost its prebuilt binary, or its only failures are test packages over their time budget, cost or test count.
+	// Halts reports that no fixer can mend the verify, so the row stops on Findings.
+	// The verify judged no code, by a runner crash, a memory pressure stop, a farm fault or a gate config refusal.
+	// It also halts when the verify lost its prebuilt binary,
+	// or when its only failures are test packages over their time budget, cost or test count.
 	Halts bool
 }
 
@@ -207,9 +216,10 @@ func haltOnBudget(deps RunDeps, st *State, evaluation int, spans *[]shuttleengin
 	return again, nil
 }
 
-// passedVerify returns the outcome of a verify that passed as res says, with the identities in flaky.
-// A pass that ran the call replaces the record of changed tests left unrun when its log names some.
-// Otherwise it only takes the tests its log shows as passed off the record.
+// passedVerify returns the outcome of a verify that passed, with flaky as its Flaky identities.
+// A pass with a log updates the verified-tree record.
+// It records the changed tests left unrun when the log names any;
+// otherwise it removes the tests the log shows as passed.
 // A call whose log names none may not have looked for any.
 // A test that ran only in a tier skipped as already green is not in the log, so it stays listed.
 // A skipped pass leaves the record as it is.
@@ -309,7 +319,8 @@ func verifyOnce(deps RunDeps, st *State, evaluation int, spans *[]shuttleengine.
 
 // spentFixersCause words the stop of a verify that still fails as report says after the last fixer the run may start.
 // ran counts the verify fixers whose strand was recorded as started, over every call.
-// It leaves out the output tails and puts the log path last, so that the path outlasts the bound on a stop's cause.
+// The cause leaves out the output tails and ends with the log path,
+// so that the path outlasts the bound on a stop's cause.
 func spentFixersCause(ran int, report runplan.VerifyGateReport) string {
 	logPath := report.LogPath
 	report.LogPath = ""
@@ -338,8 +349,7 @@ func timedVerify(verify VerifyFunc, clock runplan.Clock, spans *[]shuttleengine.
 // cardHint names the cards whose commits touched a failing package, from the batches' card trails.
 // A failing package maps to a directory through the worktree's go.mod only on a hub whose row narrows by Go packages.
 // An unreadable gate config gives no module path.
-// A card's changed paths are the paths that differ between its batch's start and HEAD but not between its end and HEAD,
-// so a path a later batch changed again is not attributed to it.
+// A card's changed paths are those changed since its batch started and not changed again after its commit.
 func cardHint(deps RunDeps, st *State, failures []runplan.VerifyFailure) ([]string, error) {
 	if len(failures) == 0 {
 		return nil, nil
@@ -381,13 +391,14 @@ func cardHint(deps RunDeps, st *State, failures []runplan.VerifyFailure) ([]stri
 	return runplan.CardHint(modulePath, failures, shas, labels, changedPaths)
 }
 
-// fixerStore adapts State.Fixers to gatefixer.Store for the fixer number it holds.
+// fixerStore adapts the run's state to the gate fixer's store, for the fixer with one number.
 type fixerStore struct {
 	st     *State
 	number int
 }
 
-// Live returns the newest fixer record that is set and not terminal, and nil when there is none.
+// Live returns the newest fixer record that is set and not terminal,
+// and nil when there is none.
 func (s *fixerStore) Live() (*gatefixer.Record, error) {
 	for i := len(s.st.Fixers) - 1; i >= 0; i-- {
 		if rec := s.st.Fixers[i].Record; rec != nil && rec.Status == "" {
@@ -409,9 +420,9 @@ func (s *fixerStore) Save(rec *gatefixer.Record) error {
 }
 
 // fixerSpec renders the launch of one plan-level verify fixer.
-// Its prompt is the verify fixer body behind gatefixer's cold frame, told the findings and the journal path.
-// It runs on its rung's choice under weaver.fixer_timeout_min and carries no shuttle gates:
-// Weaver's re-run of the verify judges it.
+// Its prompt is the verify fixer body inside the shared fixer frame, told the findings and the journal path.
+// It runs on its rung's choice within the config's fixer timeout.
+// It carries no shuttle gates, since the verify's rerun judges it.
 func fixerSpec(deps RunDeps, st *State, fixer *FixerState, findings string) (gatefixer.Spec, error) {
 	if fixer.Rung < 0 || fixer.Rung >= len(deps.Ladder) {
 		return gatefixer.Spec{}, fmt.Errorf("weaver: fixer %d names rung %d, but the ladder holds %d rung(s)", fixer.Number, fixer.Rung+1, len(deps.Ladder))
@@ -465,14 +476,15 @@ func fixerSpec(deps RunDeps, st *State, fixer *FixerState, findings string) (gat
 	}, nil
 }
 
-// writeSummary writes summary.md in Weaver's run directory in the shared final-summary format.
-// It opens with a title naming the task, then lists the batches with their outcomes.
-// Under each batch it names the files the batch changed outside its targets and its `Pattern-Departure:` trailers.
-// Either list reads `none` when it is empty.
+// writeSummary writes `summary.md` in Weaver's run directory, in the shared final-summary format.
+// It opens with the plan's title, or `Weaver run` when the plan overview has none.
+// Then it lists each batch with its status and attempt count.
+// Under each batch it names the files changed outside its targets and its `Pattern-Departure:` trailers.
+// Either list reads `none` when empty.
 // A batch that built a target with another signature than its card declared adds a line naming each such change.
-// When flaky is non-empty it adds `## Integration suite triage`.
-// When a verify fixer ran it adds `## Verify gate fixes` with each fixer's findings.
-// The fixers' `fix:` commits and departure lines follow them, those made before a later batch included.
+// When flaky is not empty, it adds `## Integration suite triage`.
+// When a verify fixer was recorded, it adds `## Verify gate fixes` with each fixer's findings.
+// The fixers' `fix:` commits and departure lines follow, those made before a later batch included.
 func writeSummary(deps RunDeps, st *State, flaky []string) error {
 	var b strings.Builder
 	fmt.Fprintf(&b, "# %s\n\n## Batches\n\n", readPlanTitle(deps.Geom.PlanDir))
@@ -562,7 +574,8 @@ func fixCommitLines(deps RunDeps, st *State) ([]string, error) {
 	return lines, nil
 }
 
-// readPlanTitle returns the title heading of the plan's overview, or a fixed title when it has none.
+// readPlanTitle returns the title heading of the plan's overview,
+// or a fixed title when it has none.
 func readPlanTitle(planDir string) string {
 	data, err := os.ReadFile(filepath.Join(planDir, runplan.PlanOverviewFile))
 	if err == nil {

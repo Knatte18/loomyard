@@ -1,5 +1,6 @@
 // replacecheck.go implements the checks a whole-record replacement runs before it writes.
-// A replacement file may drop added entries and appended PATTERN bullets, but it must not touch what Go wrote.
+// A replacement file may drop added entries and appended PATTERN bullets,
+// but it must not touch what Go wrote.
 
 package discussionparser
 
@@ -19,9 +20,10 @@ const (
 // CheckCarryOversKept returns one Finding per carry-over block of the `## Open risks` section.
 // It reports each block that next drops, changes or adds.
 // A block is its lines from the opening marker through the closing marker, compared byte for byte.
-// Findings come sorted by segment, and each Detail names the segment and says that only Go writes carry-over blocks.
 // A record with no `## Open risks` heading holds no blocks.
-// A malformed marker set in current or in next yields one Finding carrying the scan error, for each record that has one.
+// Findings come sorted by segment.
+// Each Detail names the segment and says that only Go writes carry-over blocks.
+// A malformed marker set in current or next yields one Finding per such record, carrying the scan error.
 func CheckCarryOversKept(current, next []byte) []Finding {
 	return carryOverFindings(current, next, true)
 }
@@ -29,8 +31,8 @@ func CheckCarryOversKept(current, next []byte) []Finding {
 // CheckRulingsKept returns one Finding per ruling block of prior's `## Rulings` section that next drops or changes.
 // A block is its lines from the opening marker through the closing marker, compared byte for byte.
 // A block that next adds is no finding.
-// Findings come in prior's block order, and each Detail names the ruling's ID.
-// A malformed marker set in prior or in next yields one Finding carrying the scan error, for each record that has one.
+// Findings come in prior's block order,
+// and each Detail names the ruling's ID.
 func CheckRulingsKept(prior, next []byte) []Finding {
 	priorIDs, priorTexts, priorErr := rulingBlockTexts(prior)
 	_, nextTexts, nextErr := rulingBlockTexts(next)
@@ -66,7 +68,7 @@ func CheckRulingsKept(prior, next []byte) []Finding {
 }
 
 // rulingBlockTexts returns the IDs of record's ruling blocks in order and the text of each, keyed by ID.
-// A record with no `## Rulings` section yields no blocks; a malformed marker set is an error.
+// A record with no `## Rulings` section yields no blocks.
 func rulingBlockTexts(record []byte) ([]string, map[string]string, error) {
 	lines := strings.Split(string(record), "\n")
 	fenced := fencedLines(lines)
@@ -83,12 +85,14 @@ func rulingBlockTexts(record []byte) ([]string, map[string]string, error) {
 	return ids, texts, nil
 }
 
-// CheckCarryOversNotLost returns one Finding per carry-over block that next drops or changes.
-// It reads the blocks of the `## Open risks` section.
+// CheckCarryOversNotLost returns one Finding per carry-over block of the `## Open risks` section.
+// It reports each block that next drops or changes.
 // A block that next adds is no finding.
 // A block is its lines from the opening marker through the closing marker, compared byte for byte.
-// Findings come sorted by segment, and each Detail names the segment.
-// A malformed marker set in current or in next yields one Finding carrying the scan error, for each record that has one.
+// A record with no `## Open risks` heading holds no blocks.
+// Findings come sorted by segment.
+// Each Detail names the segment and says that only Go writes carry-over blocks.
+// A malformed marker set in current or next yields one Finding per such record, carrying the scan error.
 func CheckCarryOversNotLost(current, next []byte) []Finding {
 	return carryOverFindings(current, next, false)
 }
@@ -147,7 +151,7 @@ func carryOverFindings(current, next []byte, includeAdded bool) []Finding {
 }
 
 // carryOverBlockTexts returns the text of each carry-over block of record's `## Open risks` section, keyed by segment.
-// A record with no such section yields no blocks; a malformed marker set is an error.
+// A record with no `## Open risks` section yields no blocks.
 func carryOverBlockTexts(record []byte) (map[string]string, error) {
 	lines := strings.Split(string(record), "\n")
 	section, err := locateOpenRisks(lines)
@@ -168,10 +172,11 @@ func carryOverBlockTexts(record []byte) (map[string]string, error) {
 	return texts, nil
 }
 
-// CheckAddedEntriesSubset returns one Finding per `### Added after Discussion` entry of next.
+// CheckAddedEntriesSubset returns one Finding per `### Added after Discussion` entry of next's `## Decisions` section.
 // It reports each entry that no unmatched entry of current equals.
 // Each entry of current matches at most one entry of next, so an entry the file repeats is a finding.
-// Entries are compared as heading and body with trailing whitespace trimmed, and findings come in record order.
+// Entries are compared as heading and body, with trailing whitespace trimmed.
+// Findings come in record order.
 // Each Detail names the entry's heading line and says the file may drop an added entry but never insert or rewrite one.
 // A fenced heading starts no entry.
 func CheckAddedEntriesSubset(current, next []byte) []Finding {

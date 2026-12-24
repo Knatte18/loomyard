@@ -1,5 +1,4 @@
-// git.go declares Git, the questions Weaver asks about a worktree's git repository, and the real implementation of it.
-// A Geometry whose Git is nil uses the real one, so only a test that fakes git sets one.
+// `git.go` declares `Git`, the questions Weaver asks about a worktree's git repository, and the real implementation of it.
 
 package weaverengine
 
@@ -9,7 +8,7 @@ import (
 )
 
 // Git is every question Weaver puts to a worktree's git repository:
-// the shared run-plan machinery's questions and Weaver's own.
+// the questions of the embedded interface and Weaver's own.
 // Each method takes the worktree to ask about.
 type Git interface {
 	runplan.Git
@@ -22,7 +21,7 @@ type Git interface {
 	// CommitParents returns the parent SHAs of commit.
 	CommitParents(worktree, commit string) ([]string, error)
 	// MergeRejection returns why the merge commit is not a clean merge of the run's parent branch, or "" when it is.
-	// parents lists the commit's parent SHAs; a parentBranch that cannot be resolved is itself a rejection.
+	// It returns "" only when commit is a clean merge of the branch that parentBranch names.
 	MergeRejection(worktree, commit string, parents []string, parentBranch ParentBranchFunc) string
 	// CommitsNamedBy returns, sorted, the full SHA of every commit whose object name starts with prefix.
 	// It returns none when no commit does.

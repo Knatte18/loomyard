@@ -28,7 +28,8 @@ const (
 type Places map[string]Entry
 
 // Entry is what is remembered about one worktree's window.
-// PID and Title name the window, and SettledBy is the process id of the window whose placement last finished.
+// PID and Title name the window.
+// SettledBy is the process id of the window whose placement last finished.
 // Home is the id of the desktop the window goes back to, "" for none.
 // HomeName and HomeNumber are that desktop's name and its position among the desktops from 1, 0 when not known.
 // They find the home again once KWin gives the desktops new ids, as it may across a reboot.
@@ -49,8 +50,9 @@ type Entry struct {
 }
 
 // homeIn returns the id of the desktop among desktops that the entry's home is, "" when none is or it has no home.
-// It is the desktop of the remembered id while one has it.
-// Failing that it is the one desktop of the remembered name, and failing that the one at the remembered position.
+// The remembered id wins.
+// When no desktop has it, the only desktop with the remembered name,
+// or else the one at the remembered position, is the home.
 func homeIn(desktops []Desktop, entry Entry) string {
 	if entry.Home == "" {
 		return ""
@@ -89,12 +91,13 @@ func PlacesPath(boltDir string) string {
 	return filepath.Join(boltDir, lymdirs.DotLymDirName, lymdirs.WindowPlacesDirName, placesFileName)
 }
 
+// placesLockPath returns the path of the lock file beside the places file at path.
 func placesLockPath(path string) string {
 	return filepath.Join(filepath.Dir(path), placesLockFileName)
 }
 
-// ReadPlaces returns the places recorded at path.
-// An absent file reads as empty, and so does one that cannot be read or decoded, which is logged.
+// ReadPlaces returns the places recorded at path, empty when there are none.
+// A failure is only logged, and reads as empty.
 func ReadPlaces(path string) Places {
 	places, found, err := state.ReadJSON[Places](path, placesLockPath(path))
 	if err != nil {
@@ -171,9 +174,9 @@ type ReportUpdate struct {
 	Now    time.Time
 	// Desktops are the desktops the report showed, by which every remembered home is found again.
 	Desktops []Desktop
-	// Worktrees lists every worktree the hub has.
-	// It is called while the places are locked for writing, so no entry then present is newer than the list.
-	// When it fails, no entry is dropped.
+	// Worktrees lists every worktree the hub has, current with the entries it is checked against.
+	// It is called while the places are locked, so it must not lock them.
+	// A failure drops no entry.
 	Worktrees func() ([]string, error)
 	// Windows holds every reported window of the hub, the placed one included.
 	Windows []SeenWindow
@@ -186,8 +189,8 @@ func RecordReport(path string, update ReportUpdate) error {
 	})
 }
 
-// writePlaces is one locked read-modify-write of the places file.
-// A file that does not decode is removed and written afresh.
+// writePlaces passes the places at path to mutate under the file's lock, and saves what mutate returns.
+// A file that does not decode is replaced.
 func writePlaces(path string, mutate func(Places) Places) error {
 	write := func() error {
 		return state.UpdateJSON(path, placesLockPath(path), func(places Places, _ bool) (Places, error) {
@@ -210,7 +213,7 @@ func writePlaces(path string, mutate func(Places) Places) error {
 	return nil
 }
 
-// removeUndecodablePlaces removes the file at path if it still does not decode once the lock is held,
+// removeUndecodablePlaces removes the file at path if, under the file's lock, it still does not decode,
 // so a file another writer has since written is kept.
 func removeUndecodablePlaces(path string) error {
 	held, err := lock.AcquireWriteLock(placesLockPath(path))
@@ -262,7 +265,6 @@ func updatePlaces(cur Places, update ReportUpdate) Places {
 			places[worktree] = entry
 		}
 	}
-	// The desktops whose order keys are to be renumbered.
 	disturbed := map[string]bool{}
 
 	windows := slices.Clone(update.Windows)
@@ -306,7 +308,6 @@ func updatePlaces(cur Places, update ReportUpdate) Places {
 		disturbed[window.Desktop] = true
 	}
 
-	// sitting lists, per desktop, the settled windows that sit on it and are homed on it, in current order.
 	// A minimized window is left out, so it keeps its position as an absent one does.
 	sitting := map[string][]string{}
 	for _, window := range seen {

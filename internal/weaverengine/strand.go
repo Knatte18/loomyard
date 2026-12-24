@@ -24,7 +24,7 @@ import (
 // batchGateAttempts is the re-prompt budget of each of a batch attempt's own gate entries.
 const batchGateAttempts = 3
 
-// batchGateSite labels the batch attempt gates' verify runs in the running marker.
+// batchGateSite labels the verify runs of the batch attempt gates in the running marker.
 const batchGateSite = "weaver batch gate"
 
 // driftAmendStep is the parent's step a NEEDS_PARENT report's need names to hand an intended drift over.
@@ -33,7 +33,7 @@ const driftAmendStep = "lym drift amend"
 // batchGateWayForward opens the findings of a failed batch gate entry.
 const batchGateWayForward = "Fix every failure below, commit your fixes, and end your turn."
 
-// The kinds of verdict classifyAttempt reaches over a waited attempt.
+// The kinds of verdict that `classifyAttempt` gives a waited attempt.
 const (
 	// verdictRecordable is a done attempt whose report is OK and whose gates all passed.
 	verdictRecordable = "recordable"
@@ -45,24 +45,22 @@ const (
 	verdictNeedsParent = "needs_parent"
 )
 
-// StrandRunner is the part of *shuttleengine.Runner that Weaver drives:
-// starting a gated strand, probing for a live one, and stopping one by guid.
-// EngineName names the engine a rung's model choice launches on, which the attempt's prompt is rendered for.
+// StrandRunner is the set of operations on gated strands:
+// starting one, probing for a live one, and stopping one by guid.
 type StrandRunner interface {
 	shuttleengine.EngineNamer
 	// StartGated starts spec with gate and returns once the strand is past its provider's startup gates.
 	StartGated(spec shuttleengine.Spec, gate shuttleengine.GateSpec) (*shuttleengine.Run, error)
 	// ProbeGated finds the live run matching spec's output files and reports whether one exists, without waiting on it.
 	ProbeGated(spec shuttleengine.Spec, gate shuttleengine.GateSpec) (*shuttleengine.Run, bool, error)
-	// StopStrand ends the strand guid names and records the stop on its run.
+	// StopStrand ends the strand guid names.
 	StopStrand(guid string) error
 }
 
 var _ StrandRunner = (*shuttleengine.Runner)(nil)
 
-// attemptLaunch is what attemptSpec builds one attempt's spawn from.
+// attemptLaunch holds the inputs of one batch attempt's spawn.
 type attemptLaunch struct {
-	// Prompt is the rendered batch prompt.
 	Prompt []byte
 	// Engine names the engine Prompt was rendered for, the one Choice launches on.
 	Engine string
@@ -70,18 +68,17 @@ type attemptLaunch struct {
 	ReportPath string
 	// Choice is the model choice of the attempt's ladder rung.
 	Choice shuttleengine.ModelChoice
-	// Label names the batch as NN-<slug> and names the strand's run directory.
+	// Label names the batch as NN-<slug>.
 	Label string
-	// Skills are the hub's language skills, loaded after the implementer role's own.
+	// Skills are the hub's language skills.
 	Skills []string
-	// Timeout bounds the attempt's strand from its spawn, or from an attach for a strand a crash left.
+	// Timeout bounds how long the attempt's strand runs.
 	Timeout time.Duration
-	// RowName is the recipe row the run serves, which the attempt's session records as its kind.
+	// RowName is the recipe row the run serves.
 	RowName string
 }
 
-// attemptSpec builds the spawn of one batch attempt.
-// The attempt runs autonomously under the implementer role's skills, in a pane with no operator.
+// attemptSpec returns the spawn of one batch attempt.
 func attemptSpec(in attemptLaunch) shuttleengine.Spec {
 	return shuttleengine.Spec{
 		Timeout:      in.Timeout,
@@ -102,9 +99,8 @@ func attemptSpec(in attemptLaunch) shuttleengine.Spec {
 const batchGateName = "batch"
 
 // batchGateCall returns the gate call of one batch attempt: one `card` call over every card of the batch.
-// It runs the cards' own packages alone.
-// The plan-level verify after the last batch runs the dependent packages, the guard tests and the main packages once.
-// A gate config without the `card` key refuses with the config's way forward.
+// geom must carry a gate config reader.
+// The config it reads must have a `card` key.
 func batchGateCall(geom Geometry, cards []planparser.Card) (string, error) {
 	if geom.GateConfig == nil {
 		return "", errors.New("weaver: the geometry carries no gate config reader; way forward: the CLI layer must set Geometry.GateConfig")
@@ -120,12 +116,11 @@ func batchGateCall(geom Geometry, cards []planparser.Card) (string, error) {
 	return cfg.GateCall(gateslot.CardGateKey, ids...)
 }
 
-// batchGateSpec returns the must-pass gates of one batch attempt's strand, so the agent fixes its own gate failures.
-// The batch's gate call comes first, then rowGates.
-// The batch's entry runs its call through verifytree.Verify under the geometry's pause hold, with a budget of re-prompts.
-// The attempt's report at reportPath may ask the parent for a drift amendment.
-// The row entry named driftGate then hands its failure to the parent.
-// Every other row entry is unchanged, and so is a pass_on_cap drift entry, which may not fail terminally.
+// batchGateSpec returns the must-pass gates of one batch attempt's strand.
+// The batch's own gate comes first, with batchGateAttempts re-prompts, and rowGates follow.
+// Of rowGates, only the entry named driftGate changes:
+// its failure becomes terminal once the report at reportPath asks the parent for a drift amendment.
+// A pass_on_cap entry may not fail terminally, so it is left as it is.
 func batchGateSpec(geom Geometry, cards []planparser.Card, rowGates shuttleengine.GateSpec, driftGate, reportPath string) (shuttleengine.GateSpec, error) {
 	call, err := batchGateCall(geom, cards)
 	if err != nil {
@@ -146,12 +141,12 @@ func asksForDriftAmend(report *runplan.Report) bool {
 	return report.Status == runplan.ReportStatusNeedsParent && strings.Contains(report.Need, driftAmendStep)
 }
 
-// driftGateHandedToParent returns gate with one change to its failures.
-// A failure is terminal once the report at reportPath asks the parent for a drift amendment.
-// A drift the batch intends is accepted only by the parent's drift amendment, which no re-prompt of the attempt can make,
-// so the attempt ends at once and its NEEDS_PARENT stops the row for the parent.
-// A NEEDS_PARENT report for another step leaves the failure to the entry's re-prompts.
-// The gate still runs first, so a drift the code has cleared passes whatever the report says.
+// driftGateHandedToParent returns gate with its failures made terminal once the report at reportPath
+// asks the parent for a drift amendment.
+// A drift the batch intends is accepted only by that amendment, which no re-prompt can make.
+// The failure therefore ends the attempt at once, and its NEEDS_PARENT stops the row for the parent.
+// A NEEDS_PARENT report for another step leaves the failure to the re-prompts.
+// A gate that passes stays passing, whatever the report says.
 func driftGateHandedToParent(gate shuttleengine.Gate, reportPath string) shuttleengine.Gate {
 	return func() (shuttleengine.GateResult, error) {
 		result, err := gate()
@@ -168,10 +163,7 @@ func driftGateHandedToParent(gate shuttleengine.Gate, reportPath string) shuttle
 	}
 }
 
-// batchGateClosure returns the gate that runs call through verifytree.Verify at each arrival.
-// A dirty tree and a failed run fail with findings the agent reads.
-// A run that judged no code fails terminally.
-// So does one whose only failures are test packages over their time budget, cost baseline or test count.
+// batchGateClosure returns the gate that runs call at each arrival.
 func batchGateClosure(geom Geometry, name, call string) shuttleengine.Gate {
 	paths := verifytree.NewPaths(geom.PaneCwd, geom.VerifyDir)
 	attempt := 0
@@ -251,17 +243,13 @@ type attemptVerdict struct {
 	// Need is the step only the parent can take, set for a needs-parent verdict.
 	Need string
 	// DriftGateFailed reports that the drift gate entry still failed when the attempt asked for a drift amendment.
-	// Only the parent's drift amendment then settles the stop; it is set for a needs-parent verdict alone.
+	// It is set for a needs-parent verdict alone.
 	DriftGateFailed bool
 	// Report is the attempt's parsed report, nil when none parsed.
 	Report *runplan.Report
 }
 
-// classifyAttempt judges one waited result into a verdict.
-// A wait error from reed, a dead strand and a provider API error are machinery losses.
-// A timeout, a missing or unparseable report, a FAILED report and a gate that failed after its re-prompts are failures.
-// A NEEDS_PARENT report stops for its need, and an OK report with every gate passed is recordable.
-// A needs-parent verdict records whether it asks for a drift amendment while the gate entry named driftGate fails.
+// classifyAttempt returns the verdict of one waited attempt.
 func classifyAttempt(result shuttleengine.Result, waitErr error, reportPath, driftGate string) attemptVerdict {
 	if waitErr != nil {
 		return attemptVerdict{Kind: verdictLost, Cause: fmt.Sprintf("waiting on the strand failed: %v", waitErr)}
@@ -335,7 +323,7 @@ type StrandStopError struct {
 	Err  error
 }
 
-// Error names the strand and the way forward: remove it with reed, then re-step the row.
+// Error returns the message that names the strand and the way forward.
 func (e *StrandStopError) Error() string {
 	return fmt.Sprintf("weaver: could not stop strand %s: %v; way forward: remove it with `lym reed remove %s`, then re-step the row", e.GUID, e.Err, e.GUID)
 }
@@ -343,8 +331,8 @@ func (e *StrandStopError) Error() string {
 // Unwrap returns the stop's own error.
 func (e *StrandStopError) Unwrap() error { return e.Err }
 
-// stopAttempt stops the strand guid names through the runner's stop verb, which records the stop on the strand's run.
-// A failure returns a *StrandStopError.
+// stopAttempt stops the strand guid names.
+// A failure returns a `*StrandStopError`.
 // An empty guid names no strand, so nothing is stopped.
 func stopAttempt(runner StrandRunner, guid string) error {
 	if guid == "" {

@@ -1,5 +1,4 @@
-// testmain_test.go runs the package's tests under the hermetic git environment and testmain.Main,
-// so their temp files live in the process run directory and go with it.
+// testmain_test.go holds `TestMain`, which sets the hermetic git environment before the package's tests run.
 
 package weaverengine_test
 

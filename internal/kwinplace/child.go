@@ -43,15 +43,16 @@ const ArmedField = "armed"
 const armTimeout = 15 * time.Second
 
 // ArmVerbBudget is the time the arm verb gives its plan and load.
-// It leaves room before the verb is killed for one script unload, which the budget does not cut,
-// so the verb names a script it left loaded rather than dying with it unnamed.
+// The unload of one script is not counted in it.
+// The room kept before `armTimeout` lets the verb name a script it left loaded.
 const ArmVerbBudget = 7 * time.Second
 
-// Arm runs the arm verb for the window about to be opened, and waits for it.
+// Arm returns the name of the plugin of the script loaded to put the window on its planned desktop,
+// or "" when none was loaded.
+// prime tells whether worktree is the hub's prime.
 // The window is titled title and opened for worktree of the hub at hubPath.
-// prime reports that worktree is the hub's prime.
-// It returns the plugin name of the script the verb loaded to put the window on its planned desktop, "" for none.
-// A run that fails or passes its bound is logged and returns "", and the window is then placed once it shows.
+// Arm waits for the arm verb, for no longer than `armTimeout`.
+// A failure is only logged.
 func Arm(lymPath, hubPath, worktree, title string, prime bool) string {
 	args := []string{
 		"reed", ArmVerbName,
@@ -82,14 +83,13 @@ func Arm(lymPath, hubPath, worktree, title string, prime bool) string {
 	return armed
 }
 
-// Spawn starts the detached process that places one window.
-// The window is that of process pid, titled title and opened for worktree of the hub at hubPath.
-// prime reports that worktree is the hub's prime.
-// armed is the plugin name Arm returned for the window, "" for none.
-// It returns once the process has started, before the window need have appeared.
-// A process started for a task from inside a run is registered under the worktree's name,
-// so that the end of its run ends it.
-// A failed registration only warns.
+// Spawn starts a detached process that places one window.
+// The window belongs to process pid, is titled title and is opened for worktree of the hub at hubPath.
+// prime tells whether worktree is the hub's prime.
+// armed is the name of the plugin of the script loaded for the window, "" for none.
+// It returns once the process has started, without waiting for the window to appear.
+// Inside a run, the child is registered with that run under the worktree's name, unless prime is set.
+// A failed registration is only logged.
 func Spawn(lymPath, hubPath, worktree, title string, pid int, prime bool, armed string) error {
 	args := []string{
 		"reed", ChildVerbName,

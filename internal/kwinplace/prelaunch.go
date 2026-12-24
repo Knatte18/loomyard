@@ -25,7 +25,7 @@ const (
 	waylandSessionType = "wayland"
 )
 
-// The programs that reach KWin, its journal and the screen setup.
+// The programs that reach KWin, its journal and the screen setup, all on PATH.
 const (
 	qdbusProgram      = "qdbus6"
 	journalctlProgram = "journalctl"
@@ -45,9 +45,8 @@ func ThisSession() Session {
 	return Session{Getenv: os.Getenv, LookPath: exec.LookPath}
 }
 
-// PreLaunch returns nil when the session can place a window.
-// Otherwise it returns an error naming the first check that failed.
-// konsole reports whether the window opens in Konsole.
+// PreLaunch returns nil when the session can place a window, and an error otherwise.
+// konsole reports whether the launcher opens a Konsole window.
 func (s Session) PreLaunch(konsole bool) error {
 	if got := s.Getenv(kdeVersionEnv); got != kdeVersion {
 		return fmt.Errorf("%s is %q, not %q", kdeVersionEnv, got, kdeVersion)
@@ -69,22 +68,22 @@ func (s Session) PreLaunch(konsole bool) error {
 	return nil
 }
 
-// OpenedWindow is a terminal window OpenWindow opened.
+// OpenedWindow is a terminal window that was opened from a session.
 type OpenedWindow struct {
-	// PID is the window's process id, 0 for a window that is not placed.
+	// PID is the window's process id.
 	PID int
-	// Placed reports that the window is to be placed.
+	// Placed reports whether the window is to be placed.
 	Placed bool
-	// Armed is the plugin name of the script loaded before the launch to put the window on its desktop, "" for none.
+	// Armed is the plugin name of the script that puts the window on its desktop, "" for none.
 	Armed string
 }
 
 // OpenWindow opens a terminal window on dir through launcher, from the session.
-// Whether the window is placed is for the session's checks to decide.
-// A window that is placed is armed before its launch:
-// arm plans its desktop, loads the script that puts it there and returns that script's plugin name, "" for none.
-// A window that is not placed opens as it would without placement, and the reason is logged once.
-// A launch that fails unloads the script arm loaded.
+// A window is placed when the session can place one. Otherwise the reason is logged once,
+// and the window opens unplaced.
+// For a placed window, arm is called before the launch: it returns the plugin name of the script that puts
+// the window on its desktop, "" for none, and that name is kept in Armed.
+// When the launch fails, the script armed for the window is unloaded.
 func (s Session) OpenWindow(launcher termwindow.Launcher, dir, title, lymPath string, arm func() string) (OpenedWindow, error) {
 	skipped := s.PreLaunch(launcher.IsKonsole())
 	if skipped != nil {

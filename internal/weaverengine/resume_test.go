@@ -47,7 +47,7 @@ func (f *runFixture) seedBegun(number int, slug string, attempts ...*weaverengin
 	return st
 }
 
-// seededAttempt returns attempt n of batch number on rung with its outcome, with the report path Run gives it.
+// seededAttempt returns attempt n of batch number on rung with its outcome and the report path Run gives it.
 func (f *runFixture) seededAttempt(number int, slug string, n, rung int, outcome string, inFlight bool) *weaverengine.AttemptState {
 	return &weaverengine.AttemptState{
 		Batch:      number,
@@ -60,7 +60,7 @@ func (f *runFixture) seededAttempt(number int, slug string, n, rung int, outcome
 }
 
 // startStrand starts a strand over output the way a crashed call left it running, and returns its run handle.
-// The scripted runner's next script decides what the strand writes.
+// What the strand writes is set by the runner's next script.
 func (f *runFixture) startStrand(output string) *shuttleengine.Run {
 	f.t.Helper()
 	if err := os.MkdirAll(filepath.Dir(output), 0o755); err != nil {

@@ -17,16 +17,13 @@ import (
 const decisionsHeading = "## Decisions"
 
 // ErrNoDecisionsHeading reports a decision record with no `## Decisions` heading to insert under.
-// The caller can refuse with its own way forward.
 var ErrNoDecisionsHeading = errors.New("decision record has no \"## Decisions\" heading")
 
 // ErrDecisionTextBreaksRecord reports a multi-line decision or rationale that would split the record's sections.
 // Such a text leaves a code fence open or holds a heading line outside a fence.
-// The caller can refuse with its own way forward.
 var ErrDecisionTextBreaksRecord = errors.New("it would split the record's sections")
 
 // AddedDecision is one design call recorded after a Discussion.
-// It holds who made the call, the heading title, the decision, its rationale, and the day it was made.
 type AddedDecision struct {
 	By        string
 	Title     string
@@ -37,44 +34,27 @@ type AddedDecision struct {
 	// It is written as a bullet of the `## PATTERN changes` section in the same write as the decision's entry.
 	PatternChange *PatternChange
 	// WithdrawnPattern, when set, is the entry ID of a declared PATTERN change the decision takes back.
-	// Its bullet is struck with the decision's entry, which names the ID; it is never set with PatternChange.
+	// Its bullet is struck with the decision's entry, which names the ID.
+	// Never set it with PatternChange: the withdrawal wins, and PatternChange is not written.
 	WithdrawnPattern string
-	// DroppedCreates are the Create targets, as a plan card spells them, the decision drops.
+	// DroppedCreates are the Create targets the decision drops, each spelled as the plan spells it.
 	// Each is written as its own `Drops Create: `<target>`` line after the Rationale paragraph.
 	DroppedCreates []string
 }
 
-// AppendDecisions adds every entry of ds, in order, at the end of the decision record's `## Decisions` section.
-// It then runs Validate over the result.
+// AppendDecisions adds every entry of ds, in order, to the end of decisionRecordPath's `## Decisions` section.
+// A PatternChange writes a bullet ending in ` — added after Discussion (<by>, <date>)` to `## PATTERN changes`.
+// It replaces the bullet for its ID in the section, or else goes after its last bullet, and a missing section is created.
+// A WithdrawnPattern removes its ID's bullet, and its entry names the ID in a `Withdraws:` line.
+// Every other byte of the record is unchanged, and supportLogPath is only read.
 //
-// The entries land after the section's last non-blank line.
-// The blank lines that separate the section from the next H2 keep separating it.
-// Every other byte of the record is unchanged.
-// The support log is read, never written.
-//
-// An entry that sets PatternChange or WithdrawnPattern also writes the `## PATTERN changes` section.
-// The section holds one bullet per entry ID, so a bullet it already holds for the change's ID is replaced in place.
-// Otherwise the bullet goes after the section's last bullet, and the section is created when the record has none.
-// The bullet carries the suffix ` — added after Discussion (<by>, <date>)`.
-// A bullet of the wrong shape comes back as a finding like any other.
-// With WithdrawnPattern set, it strikes that entry's bullet and keeps the section's heading.
-// It closes the entry with a `Withdraws:` line naming the ID, so the strike does not read as a dropped bullet.
-// A record with no bullet for that ID is an error wrapping ErrPatternBulletAbsent, and nothing is written.
-//
-// It reads the record at decisionRecordPath first; a missing file comes back as an error wrapping os.ErrNotExist,
-// so the caller can refuse with its own way forward.
-// The record is written once and Validate runs once over the result, so the batch lands whole or not at all.
-// A one-line Decision or Rationale follows its `Decision: ` or `Rationale: ` label on the same line.
-// A multi-line one starts on the line after its label and a blank line, so a block on its first line stays a block;
-// it loses only its leading blank lines and trailing whitespace, so its first line keeps its indent.
-// An entry with an empty By, Title, Decision or Rationale after trimming is an error and nothing is written.
-// So is a record with no `## Decisions` heading.
-// A multi-line Decision or Rationale that leaves a code fence open is an error wrapping ErrDecisionTextBreaksRecord.
-// So is one that holds a heading line outside a fence, and in both cases nothing is written.
-// An empty ds is an error.
-//
-// When Validate returns findings, the prior bytes are restored and the findings come back with a nil error.
-// When Validate returns an error, the prior bytes are restored and the error comes back.
+// Each entry's By, Title, Decision and Rationale must not be blank, and ds must not be empty.
+// A multi-line Decision or Rationale must leave no code fence open and no heading line outside a fence;
+// otherwise the error wraps `ErrDecisionTextBreaksRecord`.
+// A missing record and a WithdrawnPattern without its bullet are errors wrapping os.ErrNotExist and ErrPatternBulletAbsent.
+// A record with no `## Decisions` heading is an error wrapping ErrNoDecisionsHeading.
+// After the write, `Validate` checks the record; on an error, or when it has findings, the record is left as it was:
+// findings come back with a nil error.
 func AppendDecisions(decisionRecordPath, supportLogPath string, ds []AddedDecision) ([]Finding, error) {
 	if len(ds) == 0 {
 		return nil, errors.New("no decision to append")
@@ -114,9 +94,6 @@ func AppendDecisions(decisionRecordPath, supportLogPath string, ds []AddedDecisi
 
 // insertDecision returns content with d's entry added at the end of its `## Decisions` section.
 // When d.PatternChange or d.WithdrawnPattern is set, it also writes or strikes d's `## PATTERN changes` bullet.
-// An empty field of d after trimming and a record with no `## Decisions` heading are errors.
-// So is a multi-line decision or rationale that leaves a code fence open or holds a heading line outside a fence,
-// and a withdrawal of a bullet that content lacks.
 func insertDecision(content string, d AddedDecision) (string, error) {
 	by, title := strings.TrimSpace(d.By), strings.TrimSpace(d.Title)
 	decision, rationale := entryText(d.Decision), entryText(d.Rationale)
@@ -189,8 +166,7 @@ func insertDecision(content string, d AddedDecision) (string, error) {
 }
 
 // labeledParagraph renders text under label as an entry paragraph.
-// A one-line text follows `<label>: ` on the same line.
-// A multi-line text starts on its own line after `<label>:` and a blank line,
+// A multi-line text starts after a blank line below its label,
 // so a block such as a code fence or a list on its first line stays a block.
 func labeledParagraph(label, text string) string {
 	if strings.Contains(text, "\n") {
@@ -200,7 +176,7 @@ func labeledParagraph(label, text string) string {
 }
 
 // entryText returns text as an entry writes it: without its trailing whitespace and its leading blank lines.
-// A text left on one line is trimmed whole, since it follows its label on the label's line.
+// A one-line text is trimmed at both ends, since it follows its label on the same line.
 // A multi-line text keeps its first line's indent, so an indented code block there stays one.
 func entryText(text string) string {
 	text = strings.TrimRight(text, " \t\r\n")
@@ -216,10 +192,9 @@ func entryText(text string) string {
 	}
 }
 
-// checkMultiLineText returns an error wrapping ErrDecisionTextBreaksRecord when text would split the record's sections.
-// Written below its label, such a text opens a code fence it never closes or holds a heading line outside a fence.
-// The error names the field by name and quotes the heading line.
-// A one-line text follows its label on the label's line, where it opens no fence and starts no heading, so it passes.
+// checkMultiLineText checks that text can stand below its label without splitting the record's sections.
+// A multi-line text passes only when it leaves no code fence open and holds no heading line outside a fence.
+// A one-line text always passes, since it follows its label on the same line.
 func checkMultiLineText(name, text string) error {
 	if !strings.Contains(text, "\n") {
 		return nil
@@ -241,10 +216,9 @@ func checkMultiLineText(name, text string) error {
 // addedDecisionHeadingPrefix starts the heading of every added-decision entry.
 const addedDecisionHeadingPrefix = "### Added after Discussion ("
 
-// ParseAddedDecisions returns every added-decision heading of record outside a fenced block, in order.
+// ParseAddedDecisions returns one AddedDecision per added-decision heading of record outside a fenced block, in order.
 // A heading has the form `### Added after Discussion (<by>, <date>): <title>`.
 // Each comes back with By, Date (the `2006-01-02` day in UTC) and Title set, and Decision and Rationale empty.
-// A heading with that prefix but no non-empty author or no valid date is an error naming its line number.
 func ParseAddedDecisions(record []byte) ([]AddedDecision, error) {
 	lines := strings.Split(string(record), "\n")
 	fenced := fencedLines(lines)
@@ -268,12 +242,11 @@ func ParseAddedDecisions(record []byte) ([]AddedDecision, error) {
 }
 
 // AddedDecisionTexts returns the entries of the decision record at recordPath, in record order.
-// Callers render the texts into an agent's prompt.
-// Each text is one `### Added after Discussion` entry, heading and body verbatim.
-// An entry runs from its heading to its last non-blank line before the next heading of any level.
-// A heading inside a fenced block starts no entry.
-// An empty recordPath, a missing record and a record without an entry return nil and no error;
-// a read error is returned.
+// Each text is one `### Added after Discussion` entry: its heading and body, without trailing whitespace.
+// It runs to the entry's last non-blank line before the next heading of any level.
+// A heading inside a fenced code block starts no entry.
+// An empty recordPath, or a missing record, returns nil and no error, as does a record with no entry.
+// Other read errors are returned.
 func AddedDecisionTexts(recordPath string) ([]string, error) {
 	if recordPath == "" {
 		return nil, nil
@@ -301,7 +274,7 @@ var droppedCreateLine = regexp.MustCompile("^Drops Create: `([^`]+)`$")
 // Each target maps to the title of the entry whose `Drops Create: `<target>“ line names it;
 // when several entries drop the same target, the later entry's title is kept.
 // It reads only inside added-decision entries and outside fenced blocks.
-// An empty recordPath and a missing record return nil and no error; a read error is returned.
+// An empty recordPath and a missing record return nil and no error.
 func DroppedCreates(recordPath string) (map[string]string, error) {
 	if recordPath == "" {
 		return nil, nil
@@ -337,8 +310,7 @@ func DroppedCreates(recordPath string) (map[string]string, error) {
 	return dropped, nil
 }
 
-// addedDecisionSpanText renders the added-decision entry at span as its lines joined by newlines.
-// Trailing whitespace is trimmed.
+// addedDecisionSpanText returns the text of the added-decision entry at span, without trailing whitespace.
 func addedDecisionSpanText(lines []string, span lineSpan) string {
 	return strings.TrimRight(strings.Join(lines[span.first:span.last+1], "\n"), " \t\r")
 }
@@ -347,17 +319,16 @@ func addedDecisionSpanText(lines []string, span lineSpan) string {
 const checkAddedDecisionDropped = "added-decision-dropped"
 
 // CheckAddedDecisionsKept returns one Finding per added-decision entry an earlier version holds and record lacks.
-// An entry is keyed by its author, date and title, and findings come in order of first appearance across versions.
-// Each finding's Detail names the entry's full heading and says to restore it from the record's history, since an added entry is never the writer's to remove.
-//
-// It then returns one pattern-change-dropped Finding per entry ID of an appended `## PATTERN changes` bullet some of versions holds for which record holds no appended bullet, in the same order and with a Detail that names the bullet and says to restore it.
-// The ID alone is the key.
-// AppendDecisions replaces the bullet it finds for an ID with one carrying the new call's author and date.
-// An ID a `Withdraws:` line of an added-decision entry of record names is no finding, since that call struck the bullet; such a line exempts the ID for good, so a bullet re-added after the withdrawal is not held to the record either.
-//
-// A record whose added-decision heading does not parse is one finding carrying the parse error, because the writer can fix it.
-// A version whose heading does not parse contributes no entries: only `lym loom decision add` writes these headings, and a garbled historical copy must not block the run.
-// A version whose PATTERN changes section does not parse contributes no bullets, and a record whose own section does not parse yields no bullet finding, since Validate reports it.
+// An entry is keyed by its author, date and title.
+// Findings come in order of first appearance across versions.
+// Each Detail names the dropped entry's full heading or bullet and says to restore it from the record's history,
+// since an added entry or bullet is never the writer's to remove.
+// It then returns one `pattern-change-dropped` Finding per ID of an added bullet that a version holds and record lacks.
+// Bullets match by ID alone; an ID named by a `Withdraws:` line of an added-decision entry is exempt, even if re-added.
+// A record whose added-decision heading does not parse gets one Finding carrying the parse error, and no other.
+// A version with unparsable headings adds no entries, so a garbled historical copy does not block the run;
+// one with an unparsable PATTERN changes section adds no bullets.
+// A record with an unparsable PATTERN changes section gets no bullet Finding.
 // It reads nothing from disk.
 func CheckAddedDecisionsKept(record []byte, versions [][]byte) []Finding {
 	kept, err := ParseAddedDecisions(record)
@@ -372,9 +343,8 @@ const checkPatternChangeDropped = "pattern-change-dropped"
 
 // checkDroppedPatternBullets returns one pattern-change-dropped Finding per ID of an appended PATTERN change bullet.
 // An ID is reported when some version holds an appended bullet for it and the record holds none.
-// An ID the `Withdraws:` lines of the record's added-decision entries name is exempt, and so is an ID already reported.
-// A version whose PATTERN changes section does not parse contributes nothing,
-// and a record whose own section does not parse yields no findings.
+// An ID the `Withdraws:` lines of the record's added-decision entries name is exempt,
+// and so is an ID already reported.
 func checkDroppedPatternBullets(record []byte, versions [][]byte) []Finding {
 	keptBullets, problems := ParsePatternChanges(record)
 	if len(problems) > 0 {
@@ -460,6 +430,7 @@ func checkDroppedAddedDecisions(kept []AddedDecision, versions [][]byte) []Findi
 
 // parseAddedDecisionHeading parses the part of an added-decision heading after its opening parenthesis:
 // `<by>, <date>): <title>`.
+// It returns the entry with By, Date and Title set, and reports whether the part has that form.
 func parseAddedDecisionHeading(rest string) (AddedDecision, bool) {
 	inside, title, ok := strings.Cut(rest, "): ")
 	if !ok {
@@ -480,7 +451,6 @@ func parseAddedDecisionHeading(rest string) (AddedDecision, bool) {
 // decisionsInsertOffset returns the byte offset in content where a new entry goes:
 // just after the last non-blank line of the `## Decisions` section.
 // The section ends at the next H2 line or at the end of content.
-// It returns ErrNoDecisionsHeading when content has no such heading.
 // Headings inside a fenced code block are not headings.
 func decisionsInsertOffset(content string) (int, error) {
 	lines := strings.Split(content, "\n")
@@ -522,17 +492,15 @@ func decisionsInsertOffset(content string) (int, error) {
 	return starts[end], nil
 }
 
-// fencedLines reports for each line whether it is a fence line or lies inside a fenced block.
+// fencedLines reports for each line whether it is a fence line or lies inside a fenced code block.
 // A heading or marker on such a line is ordinary text.
-//
-// A fence follows CommonMark's rule for a top-level fenced code block.
-// It opens on a line of at most three leading spaces and a run of at least three backticks or tildes;
-// a backtick run whose info string holds a backtick opens none.
-// An open fence closes only on a line of at most three leading spaces and a run of the opening character.
-// That run must be at least as long as the opening run, and nothing but spaces or tabs may follow it.
-// Any other line inside an open fence is body text, and an unclosed fence runs to the end of the lines.
-// A line indented four or more spaces neither opens nor closes.
-// A list item or blockquote is not read, so a fence nested in one counts as a top-level line.
+// A fence opens on a line of at most three leading spaces and a run of at least three backticks or tildes.
+// A backtick fence whose info string holds a backtick opens none.
+// A fence closes on a line of at most three leading spaces and a run of the opening character,
+// at least as long as the opening run, followed only by spaces or tabs.
+// An unclosed fence runs to the end of the lines.
+// A line indented four or more spaces neither opens nor closes a fence.
+// A fence inside a list item or blockquote is not recognized.
 func fencedLines(lines []string) []bool {
 	fenced := make([]bool, len(lines))
 	var openChar byte

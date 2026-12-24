@@ -15,15 +15,14 @@ import (
 // patternChangesHeading is the H2 heading of the optional PATTERN changes section.
 const patternChangesHeading = "## PATTERN changes"
 
-// checkPatternChangeMalformed names a Finding produced when a bullet of the PATTERN changes section breaks the bullet shape.
+// checkPatternChangeMalformed is the check name for a bullet of the PATTERN changes section
+// that breaks the bullet shape.
 const checkPatternChangeMalformed = "pattern-change-malformed"
 
 // ErrPatternChangesInvalid reports a decision record whose `## PATTERN changes` section is malformed.
-// The caller can refuse with its own way forward.
 var ErrPatternChangesInvalid = errors.New("decision record's PATTERN changes section is malformed")
 
 // ErrPatternBulletAbsent reports a withdrawal of an entry the record's `## PATTERN changes` section holds no bullet for.
-// The caller can refuse with its own way forward.
 var ErrPatternBulletAbsent = errors.New("decision record's \"## PATTERN changes\" section holds no bullet to withdraw")
 
 // The actions a PATTERN change bullet declares.
@@ -33,7 +32,7 @@ const (
 	patternActionRemoves = "removes"
 )
 
-// PatternActionWithdraws is the action a `lym loom decision add` call names to strike a declared bullet.
+// PatternActionWithdraws is the action an added decision names to strike a declared bullet.
 // It is no bullet action, since a withdrawal leaves no bullet behind.
 const PatternActionWithdraws = "withdraws"
 
@@ -43,12 +42,12 @@ var patternWithdrawalLine = regexp.MustCompile("^Withdraws: `(PATTERN-[a-z0-9-]+
 // patternBulletHead matches the start of a bullet: the backticked entry ID and the em dash, capturing the ID and the rest of the line.
 var patternBulletHead = regexp.MustCompile("^- `(PATTERN-[a-z0-9-]+)` — (.+)$")
 
-// patternBulletSuffix matches the suffix `lym loom decision add` appends to a bullet, capturing the author and the day.
+// patternBulletSuffix matches the suffix appended to a bullet after the Discussion, capturing the author and the day.
 var patternBulletSuffix = regexp.MustCompile(` — added after Discussion \(([^,()]+), ([0-9]{4}-[0-9]{2}-[0-9]{2})\)$`)
 
 // PatternChange is one entry of the decision record's `## PATTERN changes` section:
 // a PATTERN entry the task adds, changes or removes.
-// By and Date are set only on a bullet `lym loom decision add` appended after the Discussion.
+// By and Date are set only on a bullet appended after the Discussion.
 type PatternChange struct {
 	// ID is the entry ID with its `PATTERN-` prefix and no backticks.
 	ID string
@@ -61,7 +60,6 @@ type PatternChange struct {
 }
 
 // Bullet renders the change as the section's bullet, without the appended-after-Discussion suffix.
-// This is the form the directives and the plan carry.
 func (c PatternChange) Bullet() string {
 	bullet := "- `" + c.ID + "` — " + c.Action
 	if c.Action == patternActionRemoves {
@@ -72,9 +70,7 @@ func (c PatternChange) Bullet() string {
 
 // ParsePatternChanges reads the `## PATTERN changes` section of record and returns its entries in order.
 // The section runs from its heading to the next H2 outside a fenced block.
-// Each defect yields one pattern-change-malformed finding naming its line.
-// A defect is a non-blank line that is not a bullet of the shape, or an unknown action.
-// It is also `adds` or `changes` without text, `removes` followed by text, or a repeated entry ID.
+// The findings name the line of each malformed entry.
 // A record without the section returns nil and no finding.
 // A finding's Path is left empty for the caller to set.
 func ParsePatternChanges(record []byte) ([]PatternChange, []Finding) {
@@ -121,7 +117,8 @@ func ParsePatternChanges(record []byte) ([]PatternChange, []Finding) {
 }
 
 // parsePatternBullet parses one non-blank line of the section.
-// A non-empty problem names the defect, and the returned change is then meaningless.
+// The second result is empty for a bullet of the shape,
+// and the first result is meaningful only then.
 func parsePatternBullet(line string) (PatternChange, string) {
 	head := patternBulletHead.FindStringSubmatch(line)
 	if head == nil {
@@ -160,12 +157,12 @@ func parsePatternBullet(line string) (PatternChange, string) {
 	return change, ""
 }
 
-// checkPatternChangeOverCap names a Finding produced when an `adds` or `changes` bullet is over the cap.
-// The cap is the length a PATTERN.md entry's rule text may have.
+// checkPatternChangeOverCap is the check name for an `adds` or `changes` bullet
+// whose rule text is over the PATTERN.md entry cap.
 const checkPatternChangeOverCap = "pattern-change-over-cap"
 
 // patternEntryTextCap is the longest a PATTERN.md entry's rule text may be, in runes.
-// It equals the PATTERN format checker's cap, which this stdlib-only package may not import.
+// It equals the cap of the PATTERN.md format, a value this stdlib-only package may not import.
 const patternEntryTextCap = 280
 
 // patternLinkTailRe matches the background link that may close a prescribed entry text, with its separator.
@@ -178,8 +175,8 @@ func patternRuleText(text string) string {
 }
 
 // patternOverCapFindings returns one pattern-change-over-cap finding per over-cap change, in order.
-// A bullet `lym loom decision add` appended is measured like any other, since the entry text it prescribes is the same.
-// A finding's Path is left empty for the caller to set.
+// A bullet appended after the Discussion is measured like any other, since the entry text it prescribes is the same.
+// The finding's Path is left empty.
 func patternOverCapFindings(changes []PatternChange) []Finding {
 	var findings []Finding
 	for _, c := range changes {
@@ -218,9 +215,8 @@ type PatternClusterMapping struct {
 
 // MapPatternChanges returns record with each mapping's bullet rewritten in place as a `changes` bullet.
 // The bullet names the live entry that absorbs the change.
-// A record cut for a part thereby declares the entry the plan gate and PATTERN.md know.
-// Every other byte stays, and no mappings return record unchanged.
-// A SketchID the `## PATTERN changes` section holds no bullet for is an error naming it.
+// Every other byte stays,
+// and with no mappings record comes back unchanged.
 func MapPatternChanges(record []byte, mappings []PatternClusterMapping) ([]byte, error) {
 	content := string(record)
 	for _, mapping := range mappings {
@@ -240,7 +236,7 @@ const notesHeading = "## Notes for the plan writer"
 // patternChangeAppendedBullet renders change as a bullet marked as added after the Discussion.
 // It names by and the UTC day of date in that suffix.
 // The fields are trimmed.
-// A `removes` bullet that still carries text keeps it, so the record's own check refuses it.
+// A `removes` bullet keeps the text it carries, so `ParsePatternChanges` refuses it.
 func patternChangeAppendedBullet(change PatternChange, by string, date time.Time) string {
 	change.ID = strings.TrimSpace(change.ID)
 	change.Action = strings.TrimSpace(change.Action)
@@ -304,7 +300,7 @@ func patternChangesInsertOffset(content string) (offset int, needHeading bool) {
 
 // patternBulletRange returns the byte range in content of the first `## PATTERN changes` bullet naming id;
 // the range excludes the newline.
-// The head alone decides, so a bullet for id of a malformed shape is found too.
+// A bullet of a malformed shape is found too, as long as its entry ID and dash are in place.
 // found is false when the record has no such section or the section has no bullet for id.
 // Headings and bullets inside a fenced code block are not headings or bullets.
 func patternBulletRange(content, id string) (start, end int, found bool) {
@@ -355,11 +351,10 @@ func patternChangesInsertion(content string, offset int, needHeading bool, bulle
 }
 
 // DeclaredPatternChanges returns the bullets of the decision record's `## PATTERN changes` section in order.
-// The bullets carry no appended suffix, so a caller can render them into an agent's prompt.
+// The bullets carry no appended suffix.
 // An empty recordPath or a record that does not exist returns nil and no error, as does a record without the section.
-// A read error is returned.
-// A malformed section returns an error wrapping ErrPatternChangesInvalid.
-// The error names the record, the section and each defect, and ends with a way forward that the caller completes.
+// Other errors reading the record are returned unchanged.
+// A malformed section is reported as an error wrapping `ErrPatternChangesInvalid`.
 func DeclaredPatternChanges(recordPath string) ([]string, error) {
 	if recordPath == "" {
 		return nil, nil

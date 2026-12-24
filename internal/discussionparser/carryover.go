@@ -1,6 +1,6 @@
 // carryover.go implements WriteCarryOver, which writes one review segment's carry-over entry into a decision record.
 // The entry sits in the record's `## Open risks` section.
-// It lists the findings a closing review round left open, so the sessions that read the record next see them.
+// It lists the findings a closing review round left open.
 
 package discussionparser
 
@@ -26,15 +26,15 @@ const (
 )
 
 // ErrNoOpenRisksHeading reports a decision record with no `## Open risks` heading to write under.
-// The caller can refuse with its own way forward.
 var ErrNoOpenRisksHeading = errors.New("decision record has no \"## Open risks\" heading")
 
 // CarryOverClosing says how a review segment's closing round ended.
 type CarryOverClosing string
 
 const (
-	// CarryOverConverged is a round closed by a CONVERGED verdict.
-	// Each listed finding was fixed or disputed by the round's fixer, and no fresh reviewer has seen the result.
+	// CarryOverConverged is a round closed as converged.
+	// Each listed finding was fixed or disputed by the round's fixer,
+	// and no fresh reviewer has seen the result.
 	// The fixer report says which.
 	CarryOverConverged CarryOverClosing = "converged"
 
@@ -58,10 +58,7 @@ type CarryOverFinding struct {
 }
 
 // CarryOver is one review segment's carry-over entry.
-// It holds the segment, the round that closed it and how it closed.
-// It also holds the anchor-relative, slash-separated paths of that round's review and fixer report.
-// The findings still open are in Findings.
-// With no Findings, writing the entry removes the segment's entry from the record.
+// It holds the closing round's number and the anchor-relative, slash-separated paths of its review and fixer report.
 type CarryOver struct {
 	Segment         string
 	Round           int
@@ -75,25 +72,13 @@ type CarryOver struct {
 // It replaces the segment's existing entry or appends one after the section's last non-blank line.
 // When entry has no findings, it removes the segment's entry.
 // An entry is delimited by marker lines naming the segment.
-// The rendering is deterministic, so a replay writes the same bytes.
+// Writing the same entry again gives the same bytes.
 //
 // Every line outside the written entry stays byte-identical.
 // A record with no entry for the segment is not rewritten when the entry has no findings.
-// A malformed marker set in the section is an error, and nothing is written.
-// A record with no `## Open risks` heading fails with ErrNoOpenRisksHeading, and nothing is written.
-// A Segment that is empty or holds anything but letters, digits and hyphens is refused, and nothing is written.
-// The new bytes are checked against the prior ones before they replace the record through a sibling temporary file.
-// A failed write or check leaves the record unchanged.
+// entry.Segment must be a non-empty run of ASCII letters, digits and hyphens.
 //
-// A concurrent writer of the record, such as `lym loom decision add`, is detected by two checks and no lock.
-// The record is checked just before the rename.
-// When it differs from the bytes read at the start, the write is refused and nothing is written.
-// It is checked again just after the rename.
-// When it differs from the bytes written, an error is returned and the other writer's bytes stay in place.
-// A write landing between the pre-rename check and the rename is still overwritten unseen.
-// Re-running the write after the other writer is done writes the same entry, since the rendering is deterministic.
-//
-// Every error is prefixed with decisionRecordPath; a missing record wraps os.ErrNotExist.
+// Do not write the record from another process during the call: that write can be overwritten without notice.
 func WriteCarryOver(decisionRecordPath string, entry CarryOver) error {
 	if err := writeCarryOver(decisionRecordPath, entry, carryOverHooks{}); err != nil {
 		return fmt.Errorf("%s: %w", decisionRecordPath, err)
@@ -101,6 +86,8 @@ func WriteCarryOver(decisionRecordPath string, entry CarryOver) error {
 	return nil
 }
 
+// writeCarryOver writes entry into the `## Open risks` section of the decision record at path,
+// and calls the hooks that are set around the replacement of the record's bytes.
 func writeCarryOver(path string, entry CarryOver, hooks carryOverHooks) error {
 	if err := validateCarryOverSegment(entry.Segment); err != nil {
 		return err
@@ -160,7 +147,7 @@ func writeCarryOver(path string, entry CarryOver, hooks carryOverHooks) error {
 	return replaceFile(path, prior, []byte(strings.Join(next, "\n")), info.Mode().Perm(), hooks)
 }
 
-// validateCarryOverSegment refuses a segment that cannot be spelled inside a marker line.
+// validateCarryOverSegment returns nil when segment is a non-empty run of ASCII letters, digits and hyphens.
 func validateCarryOverSegment(segment string) error {
 	if segment == "" {
 		return errors.New("carry-over segment is empty")
@@ -173,6 +160,7 @@ func validateCarryOverSegment(segment string) error {
 	return nil
 }
 
+// isSegmentRune reports whether r is an ASCII letter, an ASCII digit or a hyphen.
 func isSegmentRune(r rune) bool {
 	return r == '-' || (r < unicode.MaxASCII && (unicode.IsLetter(r) || unicode.IsDigit(r)))
 }
@@ -213,7 +201,8 @@ func renderCarryOver(entry CarryOver) []string {
 }
 
 // sanitizeCarryOverField makes a field render on one line without opening a heading, a fence or a marker line.
-// Line breaks and other control characters become spaces, and backticks are escaped.
+// Line breaks and other control characters become spaces,
+// and backticks are escaped.
 func sanitizeCarryOverField(field string) string {
 	var b strings.Builder
 	for _, r := range field {
@@ -230,7 +219,6 @@ func sanitizeCarryOverField(field string) string {
 }
 
 // openRisksSection is the line range of the `## Open risks` section.
-// head is the heading line.
 // end is the next H2 line, or len(lines) when there is none.
 // inFence marks the fence lines and the lines inside a fenced block.
 type openRisksSection struct {
@@ -293,7 +281,7 @@ func carryOverMarker(line string) (segment string, isOpen, ok bool) {
 	return segment, isOpen, true
 }
 
-// scanCarryOverPairs returns the section's entries by segment, or an error naming the first malformed marker.
+// scanCarryOverPairs returns the section's entries by segment.
 // Marker text outside the section or inside a fence is ordinary prose.
 func scanCarryOverPairs(lines []string, section openRisksSection) (map[string]carryOverPair, error) {
 	pairs := map[string]carryOverPair{}
@@ -368,18 +356,17 @@ func h2Headings(lines []string) []string {
 	return headings
 }
 
-// carryOverHooks are optional callbacks run around the rename of a file, so a test can interleave another writer.
-// Both are nil in production.
+// carryOverHooks are optional callbacks run around the rename of a file.
+// Both are nil in the zero value, so no callback runs.
 type carryOverHooks struct {
 	beforeRename func()
 	afterRename  func()
 }
 
-// replaceFile writes data to a sibling temporary file and renames it over path.
+// replaceFile replaces the file at path with data.
 // prior is the content of path the caller read before computing data.
-// When path no longer holds prior before the rename, nothing is written;
-// the temporary file is removed and an error is returned.
-// When path does not hold data after the rename, an error is returned and the other writer's bytes stay in place.
+// When path no longer holds prior before the rename, it keeps its current content.
+// When path does not hold data after the rename, the other writer's bytes stay in place.
 func replaceFile(path string, prior, data []byte, perm os.FileMode, hooks carryOverHooks) error {
 	temp, err := os.CreateTemp(filepath.Dir(path), filepath.Base(path)+".*.tmp")
 	if err != nil {

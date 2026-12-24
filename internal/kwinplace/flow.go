@@ -58,7 +58,7 @@ type Request struct {
 	Armed string
 }
 
-// Mode returns the window placement mode in force: the task's own value unless it is empty, else the machine's.
+// Mode returns the window placement mode in force: the task's own value, or the machine's when the task inherits.
 func Mode(perTask, machine string) string {
 	if perTask != beamsetting.WindowPlacementInherit {
 		return perTask
@@ -66,8 +66,7 @@ func Mode(perTask, machine string) string {
 	return machine
 }
 
-// Flow places windows.
-// Query, Apply, Arm, Disarm and ReadTilingOutput are its calls into the screen session.
+// Flow places windows through its function fields, which act on the desktop.
 type Flow struct {
 	Query            func(ctx context.Context, tilingOutput string, after time.Time, within time.Duration) (Snapshot, time.Time, error)
 	Apply            func(ctx context.Context, order ApplyOrder) (ApplyReport, error)
@@ -90,8 +89,8 @@ type Flow struct {
 	retryPause    time.Duration
 }
 
-// NewFlow returns the flow that places windows through runner.
-// It calls afterPlace once the placement of a window it did not move has ended.
+// NewFlow returns a flow that places windows through runner.
+// It calls afterPlace, once the placement has ended, for each window it does not move.
 func NewFlow(runner *Runner, afterPlace func(ctx context.Context) error) Flow {
 	return Flow{
 		Query:            runner.Query,
@@ -125,10 +124,11 @@ func sleepWithin(ctx context.Context, d time.Duration) {
 // transientError is a failure that a later attempt of the placement may not meet.
 type transientError struct{ error }
 
+// Unwrap returns the error it wraps, for errors.Is and errors.As.
 func (e transientError) Unwrap() error { return e.error }
 
 // worthRetrying reports whether a later attempt may not meet the failure err.
-// A busy script lock is such a failure whichever script run met it, since that run loaded no script.
+// A busy script lock always counts, since a script run that meets it has loaded no script.
 func worthRetrying(err error) bool {
 	return errors.As(err, new(transientError)) || errors.Is(err, errScriptLockBusy)
 }
@@ -151,16 +151,16 @@ type flowRun struct {
 }
 
 // Place records the window of req, places it and remembers where it landed.
-// It then calls the flow's afterPlace for a window it did not move.
-// A window it moved gets no call, since what the call runs may move it off that desktop.
-// An apply that fails counts as no move, even if it moved the window before failing.
-// A placement that fails because the window did not show or a lock stayed taken is tried again a few times.
+// It retries a placement that fails for want of the window or a lock, a few times.
 // Every way the placement can end leaves the window's entry settled.
 // The one exception is an entry a newer window of the worktree has taken.
 // The script armed before the launch is unloaded once the window shows, or once the placement ends.
-// Whatever kept the window from being placed is returned for the caller to log, joined with any error of afterPlace;
-// the window itself stays open.
-// A ctx that ends before afterPlace is started skips it, and one that ends during it reaches it through ctx.
+// It calls the callback the flow was built with for a window it did not move, unless ctx has ended.
+// A window it moved gets no call, since what the callback runs may move it off that desktop.
+// An apply that fails counts as no move, even if it moved the window before failing.
+// Place returns the reason the window was not placed, joined with that callback's error when it runs.
+// If ctx has ended, Place returns ctx's error when there is no reason.
+// The window itself stays open.
 func (f Flow) Place(ctx context.Context, req Request) error {
 	run := &flowRun{req: req, placesPath: PlacesPath(req.BoltDir)}
 	if err := RecordOpen(run.placesPath, req.Worktree, req.PID, req.Title, f.now()); err != nil {
@@ -191,7 +191,7 @@ func (f Flow) Place(ctx context.Context, req Request) error {
 	return errors.Join(warning, f.afterPlace(ctx))
 }
 
-// placeWindow waits for the window, then places it under the placement lock.
+// placeWindow places the window under the placement lock, once it shows.
 func (f Flow) placeWindow(ctx context.Context, run *flowRun) error {
 	tilingOutput, err := f.ReadTilingOutput(ctx)
 	if err != nil {
@@ -217,8 +217,8 @@ func (f Flow) placeWindow(ctx context.Context, run *flowRun) error {
 
 // disarm unloads, once, the script loaded before the launch to put the window on its desktop.
 // That script unloads itself once it has moved the window, so this unloads only one that never saw it.
-// A failure is logged, since the script moves no window but the one it was loaded for.
-// So is a script that was still loaded, since it then has not moved the window it matches by title.
+// A failure is only logged, since the script moves no window but the one it was loaded for.
+// So is a script still loaded when disarmed, since it has then not moved its window.
 func (f Flow) disarm(ctx context.Context, run *flowRun) {
 	if run.req.Armed == "" || run.disarmed {
 		return
@@ -234,7 +234,7 @@ func (f Flow) disarm(ctx context.Context, run *flowRun) {
 	}
 }
 
-// awaitWindow queries until a snapshot shows the window.
+// awaitWindow returns once a snapshot shows the window.
 func (f Flow) awaitWindow(ctx context.Context, run *flowRun) error {
 	// A shared report counts only if it ended after the previous query of this wait, or after the wait began.
 	after := f.now()
@@ -263,7 +263,7 @@ func (f Flow) awaitWindow(ctx context.Context, run *flowRun) error {
 	}
 }
 
-// takeLock takes the placement lock within what is left of the run's budget, and charges the wait to it.
+// takeLock returns the placement lock, taken within the lock wait the run has left, and charges the wait to the run.
 func (f Flow) takeLock(ctx context.Context, run *flowRun) (*lock.FileLock, error) {
 	if err := ctx.Err(); err != nil {
 		return nil, err
@@ -286,7 +286,7 @@ func (f Flow) takeLock(ctx context.Context, run *flowRun) (*lock.FileLock, error
 	return held, nil
 }
 
-// placeLocked plans, applies and records the placement from a fresh snapshot, for a caller holding the placement lock.
+// placeLocked places the window from a fresh snapshot and records where it landed, for a caller holding the placement lock.
 // A window that counts from its parent orch's window while that window is not found stays where it opened.
 // It is recorded there without taking it as its home, and the log says why.
 func (f Flow) placeLocked(ctx context.Context, run *flowRun) error {
@@ -360,9 +360,7 @@ func (f Flow) placeLocked(ctx context.Context, run *flowRun) error {
 }
 
 // logPlaced logs the desktops, output and tile the apply's report shows the moved window in, beside the planned ones.
-// The log thereby tells a placement KWin carried out from one it did not.
 // A tile is an index among the target desktop's tiles, -1 for none of them.
-// tiled reports whether any tile of any desktop of the tiling screen holds the window.
 // A window on every desktop is logged on "all", and one the report leaves out on "not reported".
 func logPlaced(snap Snapshot, worktree, tilingOutput string, plan Placement, windowID string, report ApplyReport) {
 	desktop, output, tile, tiled := "not reported", "not reported", -1, false
@@ -388,6 +386,7 @@ func (f Flow) orchAnchor(req Request, snap Snapshot) (desktop, why string) {
 	return OrchDesktop(snap, clients, f.parentPID)
 }
 
+// see records the one desktop the window sits on in snap, or "" unless it sits on exactly one.
 func (r *flowRun) see(snap Snapshot) {
 	window, _ := windowIn(snap, r.req.PID, r.req.Title)
 	r.seenOn = desktopOf(window)
@@ -402,6 +401,8 @@ func (r *flowRun) needsAnchor(snap Snapshot, places Places) bool {
 	return snap.homeOf(places[r.req.Worktree]) == ""
 }
 
+// record writes update to the places file and returns the error of the write.
+// It marks the run recorded only when the write succeeds.
 func (r *flowRun) record(update ReportUpdate) error {
 	if err := RecordReport(r.placesPath, update); err != nil {
 		return err
@@ -410,6 +411,7 @@ func (r *flowRun) record(update ReportUpdate) error {
 	return nil
 }
 
+// windowIn returns the window in snap that matches pid and title, and reports whether there is one.
 func windowIn(snap Snapshot, pid int, title string) (Window, bool) {
 	i := slices.IndexFunc(snap.Windows, func(w Window) bool { return w.Matches(pid, title) })
 	if i < 0 {

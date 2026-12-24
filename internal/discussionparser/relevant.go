@@ -1,5 +1,5 @@
-// relevant.go implements CheckRelevant, the format check of `_lym/discussion/relevant.md`.
-// That file is the Discussion-Write lead's list of the code it read, per contracts/specs/loom-discussion-spec.md.
+// relevant.go implements `CheckRelevant`, the format check of `_lym/discussion/relevant.md`.
+// That file is the list of the code read for a discussion, per `contracts/specs/loom-discussion-spec.md`.
 
 package discussionparser
 
@@ -10,30 +10,30 @@ import (
 	"strings"
 )
 
-// checkRelevantNoEntry names a Finding produced when a present relevant list holds no entry line.
+// checkRelevantNoEntry names the check produced when a present relevant list holds no entry line.
 const checkRelevantNoEntry = "relevant-no-entry"
 
-// checkRelevantStrayLine names a Finding produced by any line other than the optional H1 title or a top-level bullet.
+// checkRelevantStrayLine names the check produced by any line other than the optional H1 title or a top-level bullet.
 const checkRelevantStrayLine = "relevant-stray-line"
 
-// checkRelevantPathMalformed names a Finding produced by an entry whose backticked path is defective.
+// checkRelevantPathMalformed names the check produced by an entry whose backticked path is defective.
 // The path is missing, unclosed, empty, absolute, or climbs out of the worktree.
 const checkRelevantPathMalformed = "relevant-path-malformed"
 
-// checkRelevantReasonMissing names a Finding produced by an entry with no ` — ` and reason after its path.
+// checkRelevantReasonMissing names the check produced by an entry with no ` — ` and reason after its path.
 const checkRelevantReasonMissing = "relevant-reason-missing"
 
 // relevantReasonSeparator separates an entry's path and members from its reason.
 const relevantReasonSeparator = " — "
 
-// CheckRelevant checks that the relevant list at relevantPath is well-formed.
+// CheckRelevant checks the relevant list at relevantPath and returns its findings.
 // A well-formed list is an optional H1 title followed by top-level bullets.
 // Each bullet opens with one backticked worktree-relative path, followed by ` — ` and a reason.
-// Member names between the path and the reason are not checked, and no named path or member is checked for existence.
-//
-// A missing file returns nil findings and a nil error, since the list is optional.
-// Any other read error is returned with nil findings.
+// Member names between the path and the reason are not checked.
+// No named path or member is checked for existence.
+// A missing file yields no findings and no error, since the list is optional.
 // A present list yields one finding per defective line, and one finding when it holds no entry.
+// When the error is non-nil, the findings are nil.
 func CheckRelevant(relevantPath string) ([]Finding, error) {
 	data, err := os.ReadFile(relevantPath)
 	if err != nil {
@@ -111,8 +111,7 @@ func checkRelevantEntry(text string) (check, problem string) {
 }
 
 // relevantPathProblem describes why path is not a worktree-relative path, or returns an empty string when it is.
-// It reads the path as text on any host, treating both "/" and "\" as separators.
-// A verdict therefore never depends on the OS the check runs on.
+// It treats both "/" and "\" as separators, so its verdict is the same on every operating system.
 func relevantPathProblem(path string) string {
 	if path == "" {
 		return "entry's backticked path is empty"

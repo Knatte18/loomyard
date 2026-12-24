@@ -23,16 +23,19 @@ type remembered struct {
 	settled bool
 }
 
-// at is a settled window homed and last seen on home.
+// Returns a settled window homed and last seen on home.
 func at(home string, key int) remembered {
 	return remembered{home: home, key: key, last: home, settled: true}
 }
 
+// unsettled returns a copy of r that is not settled.
 func unsettled(r remembered) remembered {
 	r.settled = false
 	return r
 }
 
+// placesOf returns Places with an entry for each worktree in entries, keyed by that worktree.
+// Each entry has PID 1, the home, order key and last desktop of its value, and is settled when the value is.
 func placesOf(entries map[string]remembered) Places {
 	places := Places{}
 	for worktree, r := range entries {
@@ -45,6 +48,7 @@ func placesOf(entries map[string]remembered) Places {
 	return places
 }
 
+// rememberedOf returns the remembered part of each entry in places, keyed by worktree.
 func rememberedOf(places Places) map[string]remembered {
 	got := map[string]remembered{}
 	for worktree, entry := range places {
@@ -53,12 +57,12 @@ func rememberedOf(places Places) map[string]remembered {
 	return got
 }
 
-// listing is a worktree list that answers names.
+// Returns a function that answers the worktree names.
 func listing(names ...string) func() ([]string, error) {
 	return func() ([]string, error) { return names, nil }
 }
 
-// seenAt is a window that stands on desktop at position order, not minimized.
+// Returns a window that stands on desktop at position order, not minimized.
 func seenAt(worktree, desktop string, order int) SeenWindow {
 	return SeenWindow{Worktree: worktree, Desktop: desktop, Order: order}
 }
@@ -288,7 +292,6 @@ func TestPlacesFile(t *testing.T) {
 
 	now := time.Date(2026, 1, 2, 3, 4, 5, 0, time.UTC)
 	newPath := func(t *testing.T) string { return PlacesPath(t.TempDir()) }
-	// seed writes entries straight to the places file.
 	seed := func(t *testing.T, path string, entries map[string]remembered) {
 		t.Helper()
 		if err := writePlaces(path, func(Places) Places { return placesOf(entries) }); err != nil {

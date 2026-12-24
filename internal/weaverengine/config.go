@@ -1,6 +1,4 @@
 // config.go defines Config, which mirrors the keys of weaver.yaml, and the loading and ladder resolution over it.
-// LoadConfig resolves the file through configengine.LoadOrTemplate with ConfigTemplate().
-// An absent file in every layer resolves to the embedded template.
 
 package weaverengine
 
@@ -31,7 +29,8 @@ type Config struct {
 	FixerTimeoutMin int `yaml:"fixer_timeout_min"`
 	// VerifyGate is the gate key of the plan-level verify Weaver's Done rests on.
 	VerifyGate string `yaml:"verify_gate"`
-	// BatchProfile names the batcher.yaml profile Weaver groups its cards with; empty means one card per batch.
+	// BatchProfile names the batcher.yaml profile Weaver groups its cards with.
+	// Empty means one card per batch.
 	BatchProfile string `yaml:"batch_profile"`
 }
 
@@ -64,16 +63,15 @@ func ConfigSpec() configengine.Spec {
 			"verify_gate":         configengine.CategoryGuard,
 			batcher.ChoiceKey:     configengine.CategoryNone,
 		},
-		// webster.yaml configured an implementer lym no longer has, so its keys go and nothing takes them over.
+		// The webster keys are dropped, and nothing takes them over, since no implementer reads them.
 		CrossMoves: []configengine.CrossMove{{Module: "webster", Drop: true}},
 		OpenMaps:   ConfigOpenMaps(),
 	}
 }
 
-// LoadConfig loads configuration from the weaver module's layer stack under dirs.
-// It refuses a ladder spec modelspec.Parse rejects, an empty `weaver.verify_gate` and one holding a gate key's old name.
-// It also refuses a non-positive `weaver.attempt_timeout_min` or `weaver.fixer_timeout_min`.
-// Each refusal names the key and is marked configengine.MarkInvalid.
+// LoadConfig returns the config of module, resolved over the layers under dirs.
+// An absent file in every layer resolves to the embedded template.
+// An invalid config returns an error for which errors.Is reports configengine.ErrInvalid.
 // module names the config file to read.
 func LoadConfig(dirs configengine.Dirs, module string) (Config, error) {
 	spec := ConfigSpec()
@@ -108,8 +106,8 @@ func LoadConfig(dirs configengine.Dirs, module string) (Config, error) {
 	return cfg, nil
 }
 
-// ResolveLadder resolves cfg's ladder against reg and returns one ModelChoice per rung, in order.
-// It refuses an empty ladder and a spec the registry cannot resolve, each naming the key and `lym config weaver`.
+// ResolveLadder returns one model choice per rung of cfg's ladder, in order, each resolved against reg.
+// The ladder must hold at least one rung, and each rung must be a spec reg can resolve.
 func ResolveLadder(cfg Config, reg modelspec.Registry) ([]shuttleengine.ModelChoice, error) {
 	if len(cfg.Ladder) == 0 {
 		return nil, fmt.Errorf("weaver: %s is empty; way forward: list at least one model-spec under it with `lym config weaver`", keyName(ladderKey))

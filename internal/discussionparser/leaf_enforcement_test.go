@@ -1,8 +1,5 @@
 // leaf_enforcement_test.go enforces the Discussionparser Sole-Parser Invariant's stdlib-only half:
-// production code in internal/discussionparser imports the standard library and nothing else:
-// never internal/lymcwd, never any feature package.
-// The check is an allowlist, empty here because no non-stdlib import is permitted;
-// a stray dependency is caught without any list to maintain.
+// production code in internal/discussionparser imports the standard library and nothing else.
 
 package discussionparser
 

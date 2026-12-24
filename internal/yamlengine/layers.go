@@ -37,7 +37,7 @@ func (rule unitRule) descends(value *yaml.Node, path string, topLevel bool) bool
 // A unit upper holds replaces lower's, a unit only lower holds stays, and a mapping both hold merges recursively;
 // no layer can delete a key from the one below.
 // Each key at a declared openMaps path, and with wholeEntries each top-level key, is carried whole.
-// Otherwise a mapping key is descended into, and a scalar or a sequence is one unit.
+// Otherwise a scalar or a sequence is one unit.
 // An empty or comment-only side yields the other side's bytes, and both empty yields empty bytes.
 // Comments and key order come from lower, with upper's new keys appended in upper's order.
 func Merge(lower, upper []byte, openMaps []string, wholeEntries bool) ([]byte, error) {
@@ -163,7 +163,7 @@ func (rule unitRule) stripMapping(lower, upper *yaml.Node, path string, topLevel
 // A list key takes a YAML flow list such as [] or [a, b], and an open-map entry is a scalar in the mapping at P.
 // A key at P itself, when P holds a scalar or a list, takes either form.
 // A value starting with [ is written as a flow list of scalars or mappings of scalars, and any other value as a string.
-// A bracketed value that is not such a list is an error.
+// A bracketed value must be such a list.
 // A key at P itself, when P holds a mapping, replaces P whole with the YAML flow mapping its value spells.
 // Unknown lists the requested keys that are not known.
 // Known is the sorted known set.
@@ -173,9 +173,8 @@ func (rule unitRule) stripMapping(lower, upper *yaml.Node, path string, topLevel
 // So does a value on a template leaf holding a null.
 // A value that tag cannot decode is written as text, unless it resolves to another scalar type, when it keeps the tag.
 // A YAML 1.1 boolean spelling such as `yes` or `off` over a boolean tag keeps the tag too.
-// An open map that shapes maps to a shape takes a key at any path the shape reaches.
-// A path the shape does not reach is an error naming the key.
-// A whole-map value holding a mapping or list where the shape takes a string is an error naming the key.
+// An open map that shapes maps to a shape takes a key at any path the shape reaches, and at no other.
+// A whole-map value must hold no mapping or list where the shape takes a string.
 // Preserved stays empty.
 //
 // Each perNameMaps entry is a dotted key path whose template value is a mapping of names:
@@ -189,7 +188,7 @@ func (rule unitRule) stripMapping(lower, upper *yaml.Node, path string, topLevel
 // the pair writes that key into the mapping at P.<name>, creating the mapping when absent.
 // The key is written under the tag a set over the template entry's leaf takes, or as a flow list.
 // A per-name map whose template holds no entry takes its entries' keys from its shape, when shapes holds one.
-// A value at P that is neither a mapping nor null is an error naming P and its shape, and nothing is written.
+// A value existing holds at P must be a mapping or null.
 func SetSparse(template, existing []byte, pairs []KV, perNameMaps []string, shapes map[string]*Shape, openMaps ...string) (SetResult, error) {
 	var templateNode yaml.Node
 	if err := yaml.Unmarshal(template, &templateNode); err != nil {
@@ -353,6 +352,8 @@ func unknownKeys(pairs []KV, templateLeaves, templateSequences map[string]*yaml.
 	return slices.Compact(unknown)
 }
 
+// splitLastSegment splits the dotted path into its last segment, name, and the path before it, parent.
+// parent is empty when path has one segment.
 func splitLastSegment(path string) (parent, name string) {
 	if at := strings.LastIndex(path, "."); at >= 0 {
 		return path[:at], path[at+1:]
@@ -362,7 +363,7 @@ func splitLastSegment(path string) (parent, name string) {
 
 // parentMappingOf returns the mapping under root that holds the last segment of the dotted key, and that segment.
 // Missing mappings on the way are created,
-// and a value on the way that is neither a mapping nor null is an error naming its path.
+// and every value already on the way must be a mapping or null.
 func parentMappingOf(root *yaml.Node, key string) (*yaml.Node, string, error) {
 	parentPath, name := splitLastSegment(key)
 	if parentPath == "" {
@@ -373,7 +374,7 @@ func parentMappingOf(root *yaml.Node, key string) (*yaml.Node, string, error) {
 }
 
 // mappingAt returns the mapping at the dotted path under root, creating missing mappings on the way.
-// A null value becomes an empty mapping; any other non-mapping value is an error naming its path.
+// Every value already on the path must be a mapping or null, and a null becomes an empty mapping.
 func mappingAt(root *yaml.Node, path string) (*yaml.Node, error) {
 	node := root
 	walked := ""
@@ -454,7 +455,7 @@ func Prune(template, existing []byte, perNameMaps []string, openMaps ...string) 
 
 // RemoveKeys removes the value at each dotted key from existing, whatever the template holds, and returns the result.
 // A mapping the removal leaves empty is removed with its key, and an existing left with nothing returns empty bytes.
-// A key existing does not hold is an error naming it, and nothing is removed.
+// existing must hold every key.
 // A key named more than once is removed once.
 func RemoveKeys(existing []byte, keys []string) ([]byte, error) {
 	doc, root, err := parseMappingRoot(existing, "existing")
@@ -638,7 +639,7 @@ func (rule unitRule) mappingUnitPaths(mapping *yaml.Node, path string, topLevel 
 	return paths
 }
 
-// AnnotateLeaves writes each notes[path] as the line comment of the unit at path and returns the re-marshalled document.
+// AnnotateLeaves writes each notes[path] as the line comment of the unit at path and returns the annotated document.
 // Units are as openMaps and wholeEntries define them.
 // A path the document lacks, or that is not a unit, is ignored.
 // A note without a leading # gets "# " in front.
@@ -687,7 +688,8 @@ func (rule unitRule) annotateMapping(mapping *yaml.Node, path string, topLevel b
 }
 
 // parseMappingRoot parses data and returns the document and its root mapping.
-// The root is nil for empty or comment-only data; a root that is not a mapping is an error naming what.
+// The root is nil for empty or comment-only data.
+// The top level of data must be a mapping, and what names data in an error.
 func parseMappingRoot(data []byte, what string) (doc, root *yaml.Node, err error) {
 	doc = &yaml.Node{}
 	if len(strings.TrimSpace(string(data))) == 0 {

@@ -1,11 +1,12 @@
-// pernameshape.go reads the entry keys of a per-name map from a declared shape.
+// `pernameshape.go` fills in the kinds and entry-key leaves of per-name maps from a declared shape.
 
 package yamlengine
 
 import "gopkg.in/yaml.v3"
 
-// addShapedEntries fills in kinds and leaves for each per-name map that kinds lacks and shapes gives an entry.
-// Such a map's entries are mappings, and each scalar field of an entry gets the leaf a set writes it after.
+// `addShapedEntries` fills in kinds and leaves for each per-name map that kinds lacks and shapes gives an entry.
+// Such a map's entries are mappings,
+// and each scalar field of an entry gets an empty leaf: a string when the field is text, null otherwise.
 func addShapedEntries(perNameMaps []string, shapes map[string]*Shape, kinds map[string]yaml.Kind, leaves map[string]map[string]*yaml.Node) {
 	for _, path := range perNameMaps {
 		shape := shapes[path]
@@ -15,7 +16,7 @@ func addShapedEntries(perNameMaps []string, shapes map[string]*Shape, kinds map[
 		kinds[path] = yaml.MappingNode
 		leaves[path] = make(map[string]*yaml.Node, len(shape.Entries.Fields))
 		for name, field := range shape.Entries.Fields {
-			// A null tag makes a set resolve the tag from the value's own text.
+			// A null tag lets the tag be resolved from the value's own text.
 			tag := "!!null"
 			if field.Text {
 				tag = "!!str"

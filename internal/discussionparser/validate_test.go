@@ -1,3 +1,6 @@
+// validate_test.go tests the checks on a decision record and its support log,
+// and the reading of the record's PATTERN changes, decision ids and citations.
+
 package discussionparser
 
 import (
@@ -14,7 +17,7 @@ import (
 	"github.com/Knatte18/loomyard/internal/testkit/tiergate"
 )
 
-// allSectionsContent returns a decision record body with every heading in requiredDiscussionSections, in order.
+// allSectionsContent returns a decision record body with every required heading, in required order.
 // Each section has a one-line body.
 func allSectionsContent() string {
 	var b strings.Builder
@@ -45,8 +48,6 @@ func patternChangesSection(lines ...string) string {
 	return patternChangesHeading + "\n\n" + strings.Join(lines, "\n") + "\n\n"
 }
 
-// TestValidate_PatternChanges asserts each defect of the `## PATTERN changes` section yields exactly one finding.
-// The finding is pattern-change-malformed, sits at the decision record's path and names the line.
 func TestValidate_PatternChanges(t *testing.T) {
 	tiergate.Require(t, 0)
 	t.Parallel()
@@ -90,9 +91,6 @@ func TestValidate_PatternChanges(t *testing.T) {
 	}
 }
 
-// TestValidate_PatternChangeOverCap asserts that an `adds` or `changes` bullet over the cap yields one finding.
-// The cap counts runes; the finding is pattern-change-over-cap and names the way forward.
-// A text at the cap yields no finding, whatever the entry's name length and any trailing "(test)" or background link.
 func TestValidate_PatternChangeOverCap(t *testing.T) {
 	tiergate.Require(t, 0)
 	t.Parallel()
@@ -153,11 +151,10 @@ func TestValidate_PatternChangeOverCap(t *testing.T) {
 	}
 }
 
-// TestPatternEntryTextCap_EqualsThePatternCap asserts the cap and rule-text cut match the pattern package's.
-// The discussion check and the plan gate thus refuse the same texts.
 func TestPatternEntryTextCap_EqualsThePatternCap(t *testing.T) {
 	tiergate.Require(t, 0)
 	t.Parallel()
+	// A difference in the cap or the rule-text cut would make the two checks that apply them refuse different texts.
 	if patternEntryTextCap != pattern.MaxEntryTextChars {
 		t.Errorf("patternEntryTextCap = %d; want pattern.MaxEntryTextChars = %d", patternEntryTextCap, pattern.MaxEntryTextChars)
 	}
@@ -174,9 +171,6 @@ func TestPatternEntryTextCap_EqualsThePatternCap(t *testing.T) {
 	}
 }
 
-// TestDeclaredPatternChanges asserts a clean section renders its bullets.
-// A missing path, file or section yields nil.
-// A malformed section is refused with ErrPatternChangesInvalid, which names the validate verb.
 func TestDeclaredPatternChanges(t *testing.T) {
 	tiergate.Require(t, 0)
 	t.Parallel()
@@ -237,7 +231,8 @@ func TestDeclaredPatternChanges(t *testing.T) {
 	})
 }
 
-// sectionsWithout returns a decision record carrying every required heading except the given ones.
+// sectionsWithout returns a decision record body with every required heading except the given ones, in required order.
+// Each section has a one-line body.
 func sectionsWithout(skip ...string) string {
 	var b strings.Builder
 	for _, h := range requiredDiscussionSections {
@@ -250,10 +245,6 @@ func sectionsWithout(skip ...string) string {
 	return b.String()
 }
 
-// TestValidate_CleanRecords asserts a record with every required heading yields no finding.
-// The record may hold trailing whitespace on a heading, headings in any order, or an extra heading.
-// It may omit the optional notes section, and the support log may be a directory.
-//
 //testtiming:keep pins that a record with every required heading yields no finding across whitespace, order, extra-heading and support-directory variants, which its covering test does not assert
 func TestValidate_CleanRecords(t *testing.T) {
 	tiergate.Require(t, 0)
@@ -289,7 +280,7 @@ func TestValidate_CleanRecords(t *testing.T) {
 			"- `PATTERN-late-rule` — changes: Reworded. — added after Discussion (parent, 2026-10-16)",
 			"- `PATTERN-late-gone` — removes — added after Discussion (arbiter, 2026-10-16)",
 		) + "## Notes for the plan writer\n\nhint.\n"},
-		// os.Stat accepts a directory as "exists", so the support-log check is exhaustively "both files exist";
+		// os.Stat accepts a directory as "exists", so the support-log check is only "both files exist";
 		// an is-regular-file test would be a new check.
 		{name: "support log path is a directory", content: allSectionsContent(), supportIsDir: true},
 	}
@@ -316,9 +307,6 @@ func TestValidate_CleanRecords(t *testing.T) {
 	}
 }
 
-// TestValidate_MissingHeadings asserts one section-missing finding per absent required heading.
-// Each finding sits at the decision record's path and names its heading, in heading order.
-//
 //testtiming:keep pins the section-missing finding per absent heading with its path and detail, which its covering test does not assert
 func TestValidate_MissingHeadings(t *testing.T) {
 	tiergate.Require(t, 0)
@@ -330,8 +318,7 @@ func TestValidate_MissingHeadings(t *testing.T) {
 	for _, h := range requiredDiscussionSections {
 		switch h {
 		case fenced:
-			// A heading indented by two spaces, as a fenced example block would quote it, must not count as present:
-			// missingSections right-trims but never left-trims, so this line is not an exact match for h.
+			// A heading indented by two spaces, as a fenced example block would quote it, must not count as present.
 			hidden.WriteString("```\n  " + h + "\n```\n\n")
 		case midSentence:
 			hidden.WriteString("See " + h + " above for details.\n\n")
@@ -418,8 +405,6 @@ func TestValidate_MissingHeadings(t *testing.T) {
 	}
 }
 
-// TestCheckRecordSections asserts the bytes-only check reports each defect of a decision record with an empty Path.
-// Missing required sections come first, in required order, then the `## PATTERN changes` findings.
 func TestCheckRecordSections(t *testing.T) {
 	tiergate.Require(t, 0)
 	t.Parallel()
@@ -491,10 +476,8 @@ func TestValidate_SupportLogAbsent(t *testing.T) {
 	t.Parallel()
 	dir := t.TempDir()
 	supportPath := filepath.Join(dir, "support-log.md")
-	// decisionPath is a directory, not a file.
-	// If Validate read it despite the absent support log, os.ReadFile would return a non-not-exist error.
-	// The test below asserts a finding with a nil error instead:
-	// the decision record is never read once the absent support log short-circuits Validate.
+	// Reading a directory with os.ReadFile fails with an error other than not-exist,
+	// so the nil error asserted below shows that an absent support log leaves the decision record unread.
 	decisionPath := filepath.Join(dir, "decision-record.md")
 	if err := os.Mkdir(decisionPath, 0o755); err != nil {
 		t.Fatalf("mkdir decision record: %v", err)
@@ -537,16 +520,13 @@ func TestValidate_DecisionRecordPathIsDirectory(t *testing.T) {
 	}
 }
 
-// TestMissingSections_ASingleHugeLineDoesNotHideEveryHeadingBelowIt pins one regression.
-// A line over 64 KB must not hide the headings below it.
-// A bufio.Scanner stops at a line over bufio.MaxScanTokenSize and reports it only through scanner.Err().
-// missingSections must check that error, or every heading below the line reports as missing.
-//
 //testtiming:keep pins the R6-28 regression that a line over 64 KB does not hide the headings below it, which its covering test does not assert
 func TestMissingSections_ASingleHugeLineDoesNotHideEveryHeadingBelowIt(t *testing.T) {
 	tiergate.Require(t, 0)
 	t.Parallel()
 
+	// A bufio.Scanner stops at a line over bufio.MaxScanTokenSize and reports it only through its Err method,
+	// so a scan that ignores that error reports every heading below such a line as missing.
 	required := []string{"## First", "## Second"}
 	huge := strings.Repeat("A", 128*1024)
 	content := "## First\n" + huge + "\n## Second\n"
@@ -582,6 +562,7 @@ func TestCheckDecisionIDs(t *testing.T) {
 	const twoDecisions = "### D1 — x\n\nDecision: a.\n\n### D2 — y\n\nDecision: b.\n"
 	const bothNamed = "- D1 holds.\n- D2 holds.\n"
 
+	// want is one expected finding: its check and the substrings its detail must contain.
 	type want struct {
 		check    string
 		contains []string

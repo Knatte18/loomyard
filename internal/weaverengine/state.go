@@ -35,7 +35,6 @@ type State struct {
 	// the task branch's HEAD when the batch's attempt ended, done or failed.
 	BatchEnds map[int]string `json:"batchEnds,omitempty"`
 	// LastEnd is the end commit of the batch whose attempt ended last.
-	// The repair advice for a corrupt state file compares it with the task branch's HEAD.
 	LastEnd string `json:"lastEnd,omitempty"`
 	// Fixers records every plan-level verify fixer, in spawn order.
 	Fixers []*FixerState `json:"fixers,omitempty"`
@@ -43,7 +42,7 @@ type State struct {
 	FixCommits []string `json:"fixCommits,omitempty"`
 	// Stop is the row's last batch, needs-parent or verify stop that has not been moved past.
 	// A batch begin leaves it alone, which a re-entry's Reentered marking needs.
-	// A batch recorded done and a passing verify re-run clear it.
+	// A batch recorded done or a passing verify re-run clears it.
 	// So does the re-entry of a verify stop whose plan has since gained a card.
 	Stop *StopRecord `json:"stop,omitempty"`
 }
@@ -89,7 +88,7 @@ type FixerState struct {
 	ReplyPath string `json:"replyPath"`
 	// Rung is the ladder rung the fixer runs on.
 	Rung int `json:"rung"`
-	// Record is the fixer strand's record, nil until gatefixer saves it.
+	// Record is the fixer strand's record, nil until it is saved.
 	Record *gatefixer.Record `json:"record,omitempty"`
 	// StrandName is the fixer strand's name.
 	StrandName string `json:"strandName,omitempty"`
@@ -103,7 +102,7 @@ type FixerState struct {
 	Reentry bool `json:"reentry,omitempty"`
 }
 
-// StopRecord is the stop a re-entry reads to know where to start again.
+// StopRecord is the stop a run starts again from.
 // A plan-conflict stop and a fault in Weaver's own config or state record none.
 type StopRecord struct {
 	// Kind is batch, needs_parent or verify.
@@ -113,17 +112,17 @@ type StopRecord struct {
 	// Rung is the ladder rung the stop was on.
 	Rung int `json:"rung,omitempty"`
 	// Reentered is set by the save that records the first attempt or fixer the stop's re-entry starts.
-	// A re-entry a crash interrupts therefore marks no second Reentry.
+	// So a re-entry marks no second Reentry.
 	Reentered bool `json:"reentered,omitempty"`
 	// DriftAmendments counts the parent's drift amendments when a needs-parent stop was recorded,
 	// so its re-entry names the ones recorded since.
-	// A stop whose read failed then takes the count its first re-entry reads, when it awaits an amendment.
+	// A stop with DriftAmendmentsUnread set then takes the count its first re-entry reads, when it awaits an amendment.
 	DriftAmendments int `json:"driftAmendments,omitempty"`
-	// DriftAmendmentsUnread marks a needs-parent stop whose amendments could not be read.
+	// DriftAmendmentsUnread marks a needs-parent stop whose amendments are unread.
 	// DriftAmendments then counts nothing.
 	DriftAmendmentsUnread bool `json:"driftAmendmentsUnread,omitempty"`
 	// AwaitsDriftAmend marks a needs-parent stop whose attempt asked for a drift amendment over a failing drift gate.
-	// Its re-entry refuses until the parent records another drift amendment.
+	// Its re-entry proceeds only once the parent records another drift amendment.
 	AwaitsDriftAmend bool `json:"awaitsDriftAmend,omitempty"`
 }
 
@@ -133,7 +132,6 @@ func StateRel() string {
 }
 
 // ParseState decodes a past copy of the state file from data, the bytes a commit stores.
-// It serves a reader of a run's history, such as a report.
 // A key the type does not declare is ignored.
 func ParseState(data []byte) (State, error) {
 	var st State
@@ -167,7 +165,7 @@ func LoadState(runDir, scratchDir string) (*State, error) {
 }
 
 // SaveState writes st to <runDir>/state.json under an exclusive lock at <scratchDir>/state.json.lock.
-// It creates the scratch directory first, then writes atomically, so a crash never leaves a half-written file.
+// It creates the scratch directory when missing, and the file is never left half-written.
 func SaveState(runDir, scratchDir string, st *State) error {
 	if err := os.MkdirAll(scratchDir, 0o755); err != nil {
 		return fmt.Errorf("weaver: create scratch dir %s: %w", scratchDir, err)

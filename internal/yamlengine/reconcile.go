@@ -17,30 +17,29 @@ import (
 // keys absent from existing are reported in added, keys absent from template are reported in removed.
 // Reconcile is idempotent.
 //
-// Each openMaps entry is a dotted key path whose value is an open map.
+// Each `openMaps` entry is a dotted key path whose value is an open map.
 // When existing holds the key, its value replaces the template's value whole, whatever its kind,
-// and nothing at or under the path is reported added or removed.
-// When existing lacks the key, the template's value stays and added reports the path itself.
+// and nothing at or under the path is reported `added` or `removed`.
+// When existing lacks the key, the template's value stays and `added` reports the path itself.
 //
-// Each perNameMaps entry is a dotted key path whose template value is a mapping of names;
+// Each `perNameMaps` entry is a dotted key path P whose template value is a mapping of names;
 // each name is one unit, carried whole.
-// The merged mapping holds only what the file changed: the load resolves every other template name from the template.
 // The mapping lists, in template order, each template name the file holds with a value other than the template's.
 // Names only the file holds follow, in file order.
-// A template name the file holds with the template's value is left out and reported in dropped, sorted, as P.<name>;
+// A template name the file holds with the template's value is left out and reported in `dropped`, sorted, as `P.<name>`;
 // equal means the two values decode to the same data, whatever their style or quoting.
 // A template name the file lacks is left out and not reported.
-// added reports P itself when the file lacks P or holds null there, and the merged mapping is then empty;
-// kept reports, sorted, P.<name> for each name only the file holds.
-// Nothing at or under P is reported removed.
-// A file value at P that is neither a mapping nor null is an error naming P and its shape.
+// `added` reports P itself when the file lacks P or holds null there,
+// and the merged mapping is then empty;
+// `kept` reports, sorted, `P.<name>` for each name only the file holds.
+// Nothing at or under P is reported `removed`.
 func Reconcile(template, existing []byte, perNameMaps []string, openMaps ...string) (merged []byte, added, removed, kept, dropped []string, err error) {
 	var templateNode yaml.Node
 	if parseErr := yaml.Unmarshal(template, &templateNode); parseErr != nil {
 		return nil, nil, nil, nil, nil, fmt.Errorf("parse template YAML: %w", parseErr)
 	}
 
-	// Blank existing yields an empty document rather than a parse error.
+	// A blank existing is an empty document, not a parse error.
 	var existingNode yaml.Node
 	if len(strings.TrimSpace(string(existing))) == 0 {
 		existingNode.Kind = yaml.DocumentNode
@@ -51,9 +50,8 @@ func Reconcile(template, existing []byte, perNameMaps []string, openMaps ...stri
 		}
 	}
 
-	// A declared open map that existing holds is carried whole before any leaf is collected,
-	// so both trees agree under it.
-	// An open map existing lacks is reported as the path itself.
+	// Declared open maps that existing holds are carried whole before any leaf is collected,
+	// so both trees agree under them.
 	absentOpenMaps := carryOpenMaps(&templateNode, &existingNode, openMaps)
 
 	// A declared per-name map is merged into one mapping both trees then share,
@@ -105,7 +103,6 @@ func Reconcile(template, existing []byte, perNameMaps []string, openMaps ...stri
 	}
 	sort.Strings(removed)
 
-	// Existing values override template leaves, then existing lists are carried whole.
 	applyExistingOverrides(templateLeaves, existingLeaves)
 	applyExistingSequences(templateSequences, existingSequences)
 	liftEmptyValueComments(&templateNode)
@@ -121,20 +118,21 @@ func Reconcile(template, existing []byte, perNameMaps []string, openMaps ...stri
 // MissingKeys returns the leaf key-paths present in template but absent from existing, sorted.
 // A key present with an empty value counts as present.
 //
-// A template leaf at or under a declared openMaps path is satisfied by the presence of that key in existing,
+// A template leaf at or under a declared `openMaps` path is satisfied when existing holds that key,
 // whatever its value.
 //
 // A template list is a default, not a minimum length.
-// A sequence element is satisfied by the presence of its owning key in existing, whatever that key's length,
-// so an emptied list is a valid way to say "none of these".
-// Every other leaf path needs an exact match.
+// A sequence element, such as `items[0]`, is satisfied when existing holds its owning key,
+// whatever that key's length.
+// An emptied list is therefore a valid way to say that none of its elements are wanted.
+// A leaf under a sequence element, such as `items[0].name`, needs an exact match, as does every other leaf path.
 func MissingKeys(template, existing []byte, openMaps ...string) ([]string, error) {
 	var templateNode yaml.Node
 	if parseErr := yaml.Unmarshal(template, &templateNode); parseErr != nil {
 		return nil, fmt.Errorf("parse template YAML: %w", parseErr)
 	}
 
-	// Parse existing (empty/nil yields empty document)
+	// A blank existing is an empty document, not a parse error.
 	var existingNode yaml.Node
 	if len(strings.TrimSpace(string(existing))) == 0 {
 		existingNode.Kind = yaml.DocumentNode
@@ -151,8 +149,8 @@ func MissingKeys(template, existing []byte, openMaps ...string) ([]string, error
 	existingLeaves := make(map[string]*yaml.Node)
 	collectLeafPaths(&existingNode, existingLeaves)
 
-	// Every mapping key in existing, at any depth, whatever its value.
-	// A sequence-valued key has no leaf when its list is empty, so the leaf map cannot answer whether the key is present.
+	// A sequence-valued key has no leaf when its list is empty,
+	// so the leaf map cannot answer whether the key is present.
 	existingKeys := make(map[string]bool)
 	collectMappingKeyPaths(&existingNode, "", existingKeys)
 
@@ -226,7 +224,8 @@ func findValueNode(node *yaml.Node, path string) *yaml.Node {
 	return node
 }
 
-// carryOpenMaps replaces the template's value at each declared open-map path with existing's value, whatever its kind.
+// carryOpenMaps replaces the template's value at each declared open-map path that both trees hold,
+// with existing's value, whatever its kind.
 // It returns the sorted declared paths the template holds and existing lacks, which keep the template's value.
 func carryOpenMaps(templateNode, existingNode *yaml.Node, openMaps []string) []string {
 	var absent []string
@@ -306,7 +305,8 @@ func mergePerNameMaps(templateNode, existingNode *yaml.Node, perNameMaps []strin
 	return added, kept, dropped, nil
 }
 
-// liftEmptyValueComments moves the line comment of each key under node onto its empty mapping or list value.
+// liftEmptyValueComments moves the line comment of each key under node onto its empty mapping or list value,
+// when the value has none.
 // The value is then written in flow style.
 // A key's line comment over an empty block collection marshals as invalid YAML.
 func liftEmptyValueComments(node *yaml.Node) {
@@ -326,7 +326,7 @@ func liftEmptyValueComments(node *yaml.Node) {
 }
 
 // sameValue reports whether two nodes decode to the same data, whatever their style, quoting or comments.
-// A node that does not decode equals nothing.
+// A node that does not decode is never the same as another.
 func sameValue(a, b *yaml.Node) bool {
 	var aValue, bValue any
 	if a.Decode(&aValue) != nil || b.Decode(&bValue) != nil {
@@ -359,10 +359,9 @@ func sequenceBasePath(path string) (base string, isElement bool) {
 	return path[:open], true
 }
 
-// collectMappingKeyPaths walks a YAML node tree and records every mapping key's dotted path in keys.
-// It records a key whatever the shape of its value.
-// It does not descend into sequences: a sequence's elements are not keys,
-// and the only question this map answers is whether a key is present.
+// collectMappingKeyPaths records the dotted path of each mapping key under node in keys, whatever its value is.
+// Keys inside a sequence are never recorded,
+// and the map answers only whether a key is present.
 func collectMappingKeyPaths(node *yaml.Node, prefix string, keys map[string]bool) {
 	if node == nil {
 		return
@@ -402,8 +401,9 @@ func applyExistingOverrides(templateLeaves, existingLeaves map[string]*yaml.Node
 	}
 }
 
-// collectSequencePaths records every sequence-valued mapping key's dotted path and its sequence node in sequences.
-// It does not descend into sequences: an element is never itself a list key.
+// collectSequencePaths records the dotted path of each sequence-valued mapping key under node,
+// with its sequence node, in sequences.
+// Nothing inside a sequence is recorded.
 func collectSequencePaths(node *yaml.Node, prefix string, sequences map[string]*yaml.Node) {
 	if node == nil {
 		return
@@ -434,7 +434,7 @@ func collectSequencePaths(node *yaml.Node, prefix string, sequences map[string]*
 }
 
 // applyExistingSequences replaces each template list's elements with the same-path existing list's, whole.
-// Merging element by element would re-add the template's entries to a list the file shortened or emptied.
+// A list the file shortened or emptied is not refilled from the template.
 func applyExistingSequences(templateSequences, existingSequences map[string]*yaml.Node) {
 	for path, existingSequence := range existingSequences {
 		if templateSequence, ok := templateSequences[path]; ok {
@@ -444,14 +444,13 @@ func applyExistingSequences(templateSequences, existingSequences map[string]*yam
 	}
 }
 
-// collectLeafPaths walks a YAML node tree and collects all leaf key-paths into the leaves map.
+// collectLeafPaths records the dotted path of each leaf under node in leaves.
 func collectLeafPaths(node *yaml.Node, leaves map[string]*yaml.Node) {
 	var paths []string
 	collectLeafPathsHelper(node, "", leaves, &paths)
 }
 
-// collectLeafPathsHelper recursively walks a node and collects leaf key-paths.
-// It uses depth-first traversal with dotted notation for nested keys.
+// collectLeafPathsHelper records the dotted path of each leaf under node in leaves and paths.
 func collectLeafPathsHelper(node *yaml.Node, prefix string, leaves map[string]*yaml.Node, paths *[]string) {
 	if node == nil {
 		return
@@ -459,7 +458,7 @@ func collectLeafPathsHelper(node *yaml.Node, prefix string, leaves map[string]*y
 
 	switch node.Kind {
 	case yaml.DocumentNode:
-		// Document node: process the root content (usually one child)
+		// A document usually holds one root node.
 		for _, child := range node.Content {
 			collectLeafPathsHelper(child, "", leaves, paths)
 		}
@@ -472,7 +471,7 @@ func collectLeafPathsHelper(node *yaml.Node, prefix string, leaves map[string]*y
 			keyNode := node.Content[i]
 			valNode := node.Content[i+1]
 
-			// Extract the key (should be a scalar)
+			// A mapping key should be a scalar: its text is the key.
 			key := keyNode.Value
 			if key == "" {
 				continue
@@ -489,9 +488,8 @@ func collectLeafPathsHelper(node *yaml.Node, prefix string, leaves map[string]*y
 		}
 
 	case yaml.SequenceNode:
-		// Each element is indexed by position, and a scalar element is a leaf.
 		for i, elem := range node.Content {
-			// Build indexed path (e.g., "items[0]", "items[1]")
+			// A list element's path ends in its index, such as "items[0]".
 			indexPath := fmt.Sprintf("%s[%d]", prefix, i)
 			collectLeafPathsHelper(elem, indexPath, leaves, paths)
 		}
@@ -503,6 +501,6 @@ func collectLeafPathsHelper(node *yaml.Node, prefix string, leaves map[string]*y
 		}
 
 	case yaml.AliasNode:
-		// Alias nodes are references; skip them
+		// An alias repeats a node already collected, so it adds no leaf.
 	}
 }

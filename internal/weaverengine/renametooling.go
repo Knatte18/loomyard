@@ -12,25 +12,23 @@ import (
 )
 
 // ErrRenameToolMissing is the sentinel error a rename-tool refusal wraps.
-// It applies when a batch holds a symbol Rename pair and the hub lists no rename tool or a rename check fails.
+// It also applies when a rename check fails.
 var ErrRenameToolMissing = errors.New("the batch holds a symbol Rename pair and the hub has no runnable rename tool")
 
 // RenameTooling is the hub's structure-aware rename tools and the checks that prove they run on this machine.
 type RenameTooling struct {
-	// Tools are the language.rename_tools rules an implementer prompt renders; empty for none.
+	// Tools are the hub's rename tools, set with `lym config language`; empty for none.
 	Tools []string
-	// Checks are the language.rename_checks commands; empty for none.
+	// Checks are the commands that check the rename tools, set with `lym config language`; empty for none.
 	Checks []string
 	// Run runs one check; nil runs it through the platform shell.
 	Run languageconfig.RenameCheckRunner
 }
 
-// CheckRenameTooling refuses cards holding a symbol Rename pair unless rename lists a tool and every check passes.
-// The checks run from dir, and only when a card holds a symbol pair.
-// So an implementer is never told to run a tool this machine cannot run.
-// A refusal wraps ErrRenameToolMissing and names the first symbol pair and its card.
-// It ends with a way forward the caller extends with the step that re-runs it.
-// A failed check's refusal also wraps languageconfig.ErrRenameToolUnrunnable.
+// CheckRenameTooling returns nil when no card in cards holds a symbol Rename pair.
+// It also returns nil when rename lists a tool and every check in rename.Checks passes when run from dir.
+// Otherwise it returns an error that wraps ErrRenameToolMissing and names the first symbol pair and its card.
+// A failed check's error also wraps languageconfig.ErrRenameToolUnrunnable.
 func CheckRenameTooling(plan *planparser.Plan, cards []planparser.Card, rename RenameTooling, dir string) error {
 	for _, card := range cards {
 		pairs := planparser.SymbolRenamePairs(plan, []planparser.Card{card})

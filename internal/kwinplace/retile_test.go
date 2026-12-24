@@ -17,19 +17,20 @@ import (
 	"github.com/google/go-cmp/cmp"
 )
 
-// retile runs the harness's flow over its hub, with mode answering each worktree's mode; nil answers same for all.
+// retile runs the harness's flow over its hub, with mode answering each worktree's mode;
+// nil answers same for all.
 func (h *flowHarness) retile(mode func(worktree string) (string, error)) (RetileReport, error) {
 	h.t.Helper()
 	return h.retileWithin(context.Background(), mode)
 }
 
-// retileWithin is retile under ctx.
+// retileWithin runs the harness's flow over its hub under ctx, with mode answering each worktree's mode.
 func (h *flowHarness) retileWithin(ctx context.Context, mode func(worktree string) (string, error)) (RetileReport, error) {
 	h.t.Helper()
 	return h.flow.Retile(ctx, h.retileRequest(mode))
 }
 
-// retileRequest is the harness's hub as a retile or a seating is told it, every worktree's mode answered by mode;
+// retileRequest returns the harness's hub as a request, with each worktree's mode answered by mode;
 // nil answers same for all.
 func (h *flowHarness) retileRequest(mode func(worktree string) (string, error)) RetileRequest {
 	if mode == nil {
@@ -82,7 +83,8 @@ func TestFlow_Retile(t *testing.T) {
 	}
 
 	run("AWindowOutOfItsTileGoesIntoAFreeTileOfItsHomeInKeyOrder", func(t *testing.T, h *flowHarness) {
-		// Window 1 has left its home d2 for d1; window 100 is no window of the hub.
+		// Window 1 has left its home d2 for d1;
+		// window 100 is no window of the hub.
 		h.windows = []Window{planWindow(1, "d1"), planWindow(2, "d2"), planWindow(100, "d2")}
 		h.seed(homed(1, "d2", 1))
 		h.seed(homed(2, "d2", 0))
@@ -110,7 +112,8 @@ func TestFlow_Retile(t *testing.T) {
 	})
 
 	run("AWindowStandingOnTheOnlyTileOfItsHomeTakesItOverAnEarlierKey", func(t *testing.T, h *flowHarness) {
-		// Window 2 stands untiled over the one tile of d2, and window 1, ahead of it in key order, sits on d1.
+		// Window 2 stands untiled over the one tile of d2,
+		// and window 1, ahead of it in key order, sits on d1.
 		standing := planWindow(2, "d2")
 		standing.Frame = Rect{Width: 100, Height: 100}
 		h.windows = []Window{planWindow(1, "d1"), standing}
@@ -204,7 +207,8 @@ func TestFlow_Retile(t *testing.T) {
 	})
 
 	run("AHomeWithTooFewFreeTilesTakesTheWindowsThatFitInKeyOrder", func(t *testing.T, h *flowHarness) {
-		// Window 100 is no window of the hub, and it holds the first tile of d2.
+		// Window 100 is no window of the hub,
+		// and it holds the first tile of d2.
 		h.windows = []Window{planWindow(1, "d1"), planWindow(2, "d1"), planWindow(3, "d1"), planWindow(100, "d2")}
 		h.tiles["d2"] = tilesHolding("w100", "", "")
 		h.seed(homed(1, "d2", 0))

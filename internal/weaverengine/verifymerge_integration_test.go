@@ -18,9 +18,6 @@ import (
 	"github.com/Knatte18/loomyard/internal/weaverengine"
 )
 
-// TestRunVerify_MergesTheParentForItsCostBaselines drives the plan-level verify on one kind of result.
-// That is a budget-only result whose cost baselines the task branch lacks.
-// The steps run in order over one pair, so none is parallel.
 func TestRunVerify_MergesTheParentForItsCostBaselines(t *testing.T) {
 	tiergate.Require(t, 1)
 	t.Parallel()
@@ -41,7 +38,7 @@ func TestRunVerify_MergesTheParentForItsCostBaselines(t *testing.T) {
 	failsBehind := "cat '" + filepath.ToSlash(report) + "'; exit 1"
 	paths := verifytree.NewPaths(task, t.TempDir())
 	reports := t.TempDir()
-	// run evaluates the plan-level verify once, running command in place of the hub's gate call.
+	// run runs the plan-level verify once; command stands in for the hub's gate call.
 	run := func(t *testing.T, command string) (passed, halts bool, findings string) {
 		t.Helper()
 		deps := weaverengine.RunDeps{
@@ -62,6 +59,7 @@ func TestRunVerify_MergesTheParentForItsCostBaselines(t *testing.T) {
 		return passed, halts, findings
 	}
 
+	// The steps run in order over one pair, so none is parallel.
 	if !t.Run("merges the parent and passes on the merged tree", func(t *testing.T) {
 		passed, _, findings := run(t, "test -f landed.txt || { "+failsBehind+"; }")
 		if _, err := os.Stat(filepath.Join(task, "landed.txt")); !passed || err != nil {

@@ -17,8 +17,8 @@ const (
 	autoModeAssumptionsHeading = "## Auto-mode assumptions"
 )
 
-// PartSplice holds the inputs for cutting one part's decision record out of the full record.
-// Goal and Scope are the text the caller renders from the part's contract and packages.
+// PartSplice holds the inputs for cutting one part out of a decision record.
+// Goal and Scope are the text rendered from the part's contract and packages.
 // Decisions are the ids of the decisions the part builds.
 // OpenRisks and Criteria are the texts of the Open risks and Acceptance criteria bullets the part carries.
 // PatternChanges are the ids of the PATTERN entries the part carries, such as `PATTERN-sole-parsers`.
@@ -34,11 +34,11 @@ type PartSplice struct {
 // SectionBullets returns the top-level bullets of the record's `## <heading>` section, in order.
 // The heading is given without its `## `.
 // A bullet is its text without the marker, followed by its continuation lines, each trimmed and joined by a newline.
-// A continuation line that follows with no blank line between is indented or a lazy unindented line.
-// An unindented line is none of these: an ATX heading, a thematic break, a blockquote,
-// or the start of an HTML block that can interrupt a paragraph.
-// An indented line after blank lines continues the bullet too, as markdown reads a list item's later paragraph;
+// A line with no blank line before it continues the bullet,
+// except an unindented ATX heading, thematic break, blockquote or HTML block start that can interrupt a paragraph.
+// An indented line after blank lines continues the bullet too;
 // the blank lines before it read as one empty line of the bullet.
+// Any other non-blank line ends the bullet.
 // A bullet inside a fenced block is not read.
 // Neither is a bullet inside a `<!-- lym:carry-over … -->` block of the `## Open risks` section.
 // A record without the section returns none.
@@ -54,7 +54,6 @@ func SectionBullets(record []byte, heading string) []string {
 
 	var bullets []string
 	var current []string
-	// afterBlank is set while blank lines follow the current bullet.
 	afterBlank := false
 	flush := func() {
 		if current != nil {
@@ -103,8 +102,8 @@ func bulletBody(line string) string {
 // `## Open risks` and `## Acceptance criteria` hold only the listed bullets.
 // `## PATTERN changes` is present only when the part carries one,
 // and it holds the listed entries' bullets as the record holds them.
-// A listed decision id, bullet or PATTERN entry that the record does not hold is an error naming it.
-// A section it must copy that the record lacks is an error naming it too.
+// The record must hold every listed decision id, bullet and PATTERN entry, and every section the part copies.
+// The returned error names what the record lacks.
 func SplicePart(record []byte, part PartSplice) ([]byte, error) {
 	lines := strings.Split(string(record), "\n")
 	fenced := fencedLines(lines)
@@ -212,7 +211,8 @@ func trimBlankLines(lines []string) []string {
 	return lines
 }
 
-// requireBullets returns an error naming the first text in listed that is no bullet of the record's section heading.
+// requireBullets returns nil when the record's section under heading holds every text in listed as a bullet;
+// its error names the first text the section lacks.
 func requireBullets(record []byte, heading string, listed []string) error {
 	held := SectionBullets(record, heading)
 	for _, text := range listed {

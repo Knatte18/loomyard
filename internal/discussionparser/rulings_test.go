@@ -16,7 +16,6 @@ func testRuling(id, call string) Ruling {
 	return Ruling{ID: id, By: "arbiter", Date: time.Date(2026, 12, 6, 15, 0, 0, 0, time.UTC), Finding: "D1", Where: "round 2 at Code-Bouncer", Call: call}
 }
 
-// TestWriteRuling pins the `## Rulings` section a sequence of rulings leaves, and the lines RulingLines reads back.
 func TestWriteRuling(t *testing.T) {
 	tiergate.Require(t, 0)
 	t.Parallel()
@@ -84,7 +83,6 @@ func TestWriteRuling(t *testing.T) {
 	}
 }
 
-// TestWriteRuling_RefusesWithoutWriting pins each ruling and record the write refuses, leaving the record as it was.
 func TestWriteRuling_RefusesWithoutWriting(t *testing.T) {
 	tiergate.Require(t, 0)
 	t.Parallel()

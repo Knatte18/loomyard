@@ -1,4 +1,4 @@
-// skew.go turns a stop whose cause is a build skew into Run's error, so the row's halt keeps the skew's class.
+// skew.go makes a stop caused by a build skew an error, and every other stop a stuck result.
 
 package weaverengine
 
@@ -10,9 +10,9 @@ import (
 	"github.com/Knatte18/loomyard/internal/stencilstore"
 )
 
-// ErrBuildSkew marks a Run error whose cause is a build skew:
-// a board stencil or a hub config that a lym build newer than the running one wrote.
-// Such a stop needs a driver of the newer build, never a fix of what the stop names, so Run returns it as an error.
+// ErrBuildSkew marks an error whose cause is a build skew:
+// a board stencil or a hub config written by a newer build than the running one.
+// Such a stop needs a driver of the newer build, never a fix of what the stop names.
 // The error wraps the skew's own error, whose message carries the skew's way forward.
 var ErrBuildSkew = errors.New("weaver: build skew")
 

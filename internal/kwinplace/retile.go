@@ -1,4 +1,4 @@
-// retile.go puts a hub's open windows back into free tiles of their home desktops, run by hand.
+// retile.go puts a hub's open windows back into free tiles of their home desktops.
 
 package kwinplace
 
@@ -28,7 +28,7 @@ const (
 
 // RetileRequest is a hub whose open windows go back to their remembered places.
 type RetileRequest struct {
-	// BoltDir is the hub's Bolt checkout, under which the remembered places are kept.
+	// BoltDir is the hub's checkout directory, under which the remembered places are kept.
 	BoltDir string
 	// Mode returns the window placement mode in force for the window of a worktree: off, same or next.
 	Mode func(worktree string) (string, error)
@@ -90,7 +90,7 @@ func (f Flow) lockPlacements(ctx context.Context) (func(), error) {
 	}, nil
 }
 
-// queryTiling queries KWin for a run that tiles on tilingOutput.
+// queryTiling returns KWin's snapshot for a run that tiles on tilingOutput.
 func (f Flow) queryTiling(ctx context.Context, tilingOutput string) (Snapshot, error) {
 	snap, _, err := f.Query(ctx, tilingOutput, f.now(), defaultScriptLockWait)
 	if err != nil {
@@ -105,21 +105,17 @@ func (f Flow) queryTiling(ctx context.Context, tilingOutput string) (Snapshot, e
 	return snap, nil
 }
 
-// Retile puts each open window of the hub back on its home desktop, into a free tile of the tiling that stands there.
-// It holds the placement lock throughout, so no placement runs between its query and its applies.
+// Retile puts the open windows of the hub back into free tiles of their home desktops, and moves no other window.
+// No placement runs from the query of the windows until it returns, and no tiling changes.
 // A window already in a tile of its home stays in it.
-// The others homed on a desktop take its free tiles in reading order, in order-key order, while there are free tiles.
-// No tiling is changed, and no window but the hub's own is moved.
-// A window is not taken home when its placement is still running or its worktree's mode is off or cannot be read.
-// Nor is one that is minimized, has no home that is still a desktop, or has a home with no free tile left for it.
-// No window is put into a tile covered by one that stays for want of a free tile,
-// so a window takes the tile it stands over ahead of an earlier key when no other is left for it.
-// Then the hub's windows that sit in no tile are put into the first free tile of the desktop they sit on or a later one.
-// An error from the screen, the lock or a query means no window was placed on its home.
-// Such an error, and a ctx that ends during the applies, is returned with the report of what was done until then.
-// An apply that fails leaves that desktop's windows unplaced, naming the failure,
-// and the other desktops are still retiled.
+// The other windows homed on a desktop take its free tiles in reading order, in order-key order, while free tiles remain.
+// A window stays where it is while its placement is still running, when its worktree's mode is off or cannot be read,
+// when it is minimized, when it has no home that is still a desktop, or when its home has no free tile left for it.
+// Windows of the hub that sit in no tile go into the first free tile of the desktop they sit on or a later one.
 // The windows put on their home are recorded as last seen there; no order key changes.
+// A failed apply lists its desktop's windows as not placed, naming the failure, and the other desktops are still retiled.
+// An error from the screen, the lock or a query means no window was placed on its home.
+// The report comes back with the error, holding what was done before it, also when a ctx ends during the applies.
 func (f Flow) Retile(ctx context.Context, req RetileRequest) (RetileReport, error) {
 	tilingOutput, err := f.ReadTilingOutput(ctx)
 	if err != nil {
@@ -236,8 +232,8 @@ func planRetile(snap Snapshot, places Places, tilingOutput string, mode func(str
 	for {
 		going = nil
 		var full []homeGoing
-		// A window with no tile covers tiles where it stands, so the tiles are planned again with it out of moving.
-		// moving only shrinks, so the replanning ends.
+		// A window without a free tile still covers the tiles where it stands, so it stops counting as moving.
+		// moving only shrinks, so the planning terminates.
 		replan := false
 		for _, desktop := range desktops {
 			members := byHome[desktop.ID]

@@ -13,15 +13,10 @@ import (
 	"gopkg.in/yaml.v3"
 )
 
-// RunInFlight reports whether a Weaver run is mid-flight at anchorRoot.
-// It lets another package ask without constructing Weaver's paths itself.
-//
-// A run is in flight when state.json exists and outcome.yaml is either absent or names an outcome other than done.
-// stuck counts as in flight because the run resumes; only done ends it.
-// Run removes outcome.yaml on entry, so a re-stepped run reads as in flight until its Done return.
-//
-// A state.json stat failure other than not-exist, and an unreadable or malformed outcome.yaml, return the error.
-// A malformed outcome.yaml holds an unknown key or an outcome that is neither done nor stuck.
+// RunInFlight reports whether a run is mid-flight at anchorRoot.
+// A run is in flight when it has a state record and its outcome record is either absent or names stuck.
+// A stuck run is in flight, because it resumes; only done ends a run.
+// A run that is stepped again is in flight until it returns done.
 func RunInFlight(anchorRoot string) (bool, error) {
 	dir := Dir(anchorRoot)
 	if _, err := os.Stat(filepath.Join(dir, stateFileName)); err != nil {

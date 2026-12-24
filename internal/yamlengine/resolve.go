@@ -1,5 +1,4 @@
-// resolve.go expands ${env:...} markers in YAML content.
-// It walks the YAML node tree and replaces each marker with a value from a supplied environment map.
+// resolve.go expands ${env:...} markers in YAML content, taking their values from a supplied environment map.
 
 package yamlengine
 
@@ -12,13 +11,15 @@ import (
 )
 
 // envMarkerRe matches ${env:NAME} and ${env:NAME:-default} tokens.
-// Group 1 is NAME, group 2 is the optional ":-default" suffix including the ":-", and group 3 is the default value.
+// Group 1 is NAME.
+// Group 2 is the optional ":-default" suffix, including the ":-".
+// Group 3 is the default value.
 // Group 3 is captured only when group 2 matched.
 var envMarkerRe = regexp.MustCompile(`\$\{env:([A-Za-z_][A-Za-z0-9_]*)(:-((?s).*?))?\}`)
 
 // Resolve expands ${env:...} markers in YAML content using the supplied environment map.
 // An empty or whitespace-only src resolves to itself.
-// The caller populates env, since Resolve performs no I/O.
+// The caller populates env.
 func Resolve(src []byte, env map[string]string) ([]byte, error) {
 	if len(strings.TrimSpace(string(src))) == 0 {
 		return src, nil
@@ -50,7 +51,7 @@ func walkAndExpand(n *yaml.Node, env map[string]string) error {
 
 	switch n.Kind {
 	case yaml.DocumentNode:
-		// Document node: recurse into Content (usually has one child — the root)
+		// A document node's Content usually holds one child, the root.
 		for _, child := range n.Content {
 			if err := walkAndExpand(child, env); err != nil {
 				return err
@@ -58,7 +59,7 @@ func walkAndExpand(n *yaml.Node, env map[string]string) error {
 		}
 
 	case yaml.MappingNode:
-		// Content alternates keys and values, so only the odd indices, the values, are expanded.
+		// Content alternates keys and values, and keys stay unexpanded.
 		for i := 1; i < len(n.Content); i += 2 {
 			if err := walkAndExpand(n.Content[i], env); err != nil {
 				return err
@@ -80,15 +81,14 @@ func walkAndExpand(n *yaml.Node, env map[string]string) error {
 		n.Value = expanded
 
 	case yaml.AliasNode:
-		// Alias nodes are references, so they are skipped;
-		// the nodes they point to are processed where they occur directly.
+		// An alias only references a node, and that node is expanded at its own position.
 	}
 
 	return nil
 }
 
 // expandScalar expands the ${env:NAME} and ${env:NAME:-default} markers in a scalar string.
-// The required form errors when NAME is absent from env.
+// The required form needs NAME in env.
 // The optional form uses the default when NAME is absent or empty.
 func expandScalar(s string, env map[string]string) (string, error) {
 	matches := envMarkerRe.FindAllStringSubmatchIndex(s, -1)

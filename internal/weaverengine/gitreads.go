@@ -1,5 +1,4 @@
-// gitreads.go holds git reads behind the real Git: HEAD, the merge state, the parent-merge check and the commit log.
-// A read goes through gitrepo, and through a checked gitexec call where gitrepo has no method for it.
+// gitreads.go holds git reads a run needs: HEAD, the merge state, the parent-merge check and the commit log.
 
 package weaverengine
 
@@ -15,12 +14,11 @@ import (
 	"github.com/Knatte18/loomyard/internal/runplan"
 )
 
-// ParentBranchFunc names the branch the run merges its parent in from, resolved only when a check needs it.
-// A nil ParentBranchFunc means the run has no parent branch, so no merge commit is ever accepted.
+// ParentBranchFunc gives the name of the branch the run merges its parent in from.
+// A nil ParentBranchFunc means the run has no parent branch, so no merge commit qualifies.
 type ParentBranchFunc func() (string, error)
 
 // headSHA returns the SHA of worktree's HEAD commit.
-// An unborn HEAD returns an error that wraps gitrepo.ErrNoCommits.
 func headSHA(worktree string) (string, error) {
 	sha, err := gitrepo.New(worktree).CurrentSHA()
 	if err != nil {
@@ -40,7 +38,6 @@ func commitParents(worktree, commit string) ([]string, error) {
 }
 
 // mergeRejection returns why commit does not qualify as a clean merge of the run's parent branch, or "" when it does.
-// A parentBranch that cannot be resolved is itself a rejection, so no merge is accepted without one.
 func mergeRejection(worktree, commit string, parents []string, parentBranch ParentBranchFunc) string {
 	repo := gitrepo.New(worktree)
 	tips, err := resolveParentTips(repo, parentBranch)
@@ -52,7 +49,6 @@ func mergeRejection(worktree, commit string, parents []string, parentBranch Pare
 
 // resolveParentTips returns every tip a parent merge-in may merge from:
 // the local branch and its origin remote-tracking ref, whichever exist.
-// A nil parentBranch, an empty branch name, or a branch with neither ref resolving is an error, so no merge is accepted.
 func resolveParentTips(repo *gitrepo.Repo, parentBranch ParentBranchFunc) ([]string, error) {
 	errUnknown := errors.New("the run has no known parent branch")
 	if parentBranch == nil {
@@ -80,8 +76,7 @@ func resolveParentTips(repo *gitrepo.Repo, parentBranch ParentBranchFunc) ([]str
 // parentMergeRejection returns why merge commit sha does not qualify as a clean parent merge, or "" when it does.
 // It qualifies only when it has exactly two parents, its second parent is reachable from one of parentTips,
 // and its tree equals the conflict-free merge of its two parents.
-// The first parent is not checked here; the walk that calls this continues from it.
-// Any git error is itself a rejection, so the check fails closed.
+// Its first parent is not required to be on the parent branch.
 func parentMergeRejection(repo *gitrepo.Repo, sha string, parents, parentTips []string) string {
 	if len(parents) != 2 {
 		return fmt.Sprintf("it has %d parents, and only a two-parent merge qualifies", len(parents))
@@ -120,12 +115,10 @@ func onAnyTip(repo *gitrepo.Repo, commit string, tips []string) (bool, error) {
 	return false, nil
 }
 
-// commitsNamedBy returns, sorted, the full SHA of each commit whose object name starts with prefix.
-// The search covers worktree's repository, and only object names match, never ref names.
+// commitsNamedBy returns, sorted, the full SHA of each commit in worktree's repository
+// whose object name starts with prefix.
+// Only object names match, never ref names.
 // It returns an empty slice when none does.
-// `git rev-parse --disambiguate` lists every object the prefix names,
-// and it prints nothing, exiting 0, for a prefix that names none.
-// The listed objects are classified in one `git cat-file --batch-check` run, and only the commits are kept.
 func commitsNamedBy(worktree, prefix string) ([]string, error) {
 	stdout, err := gitexec.Run([]string{"rev-parse", "--disambiguate=" + prefix}, worktree)
 	if err != nil {
@@ -148,9 +141,7 @@ func commitsNamedBy(worktree, prefix string) ([]string, error) {
 }
 
 // commitsFromBatchCheck returns the object names typed commit in `git cat-file --batch-check` output.
-// Each output line is `<name> <type> <size>`, one per object.
-// A `<name> missing` line is an error naming the object, since the caller just listed it,
-// and any other malformed line is an error too.
+// Each output line describes one object: `<name> <type> <size>`, or `<name> missing` when the repository lacks it.
 func commitsFromBatchCheck(output string) ([]string, error) {
 	var commits []string
 	for _, line := range strings.Split(output, "\n") {
@@ -174,8 +165,7 @@ func commitsFromBatchCheck(output string) ([]string, error) {
 const departureTrailerKey = "Pattern-Departure:"
 
 // commitLog returns, oldest first, the non-merge commits on head's first-parent line after base.
-// It walks head's first-parent line through gitrepo and stops at base.
-// A walk that reaches the root without meeting base is an error.
+// base must lie on head's first-parent line.
 func commitLog(worktree, base, head string) ([]runplan.CommitLogEntry, error) {
 	walked, err := gitrepo.New(worktree).Log(head, gitrepo.LogQuery{FirstParent: true})
 	if err != nil {
@@ -205,9 +195,8 @@ func commitLog(worktree, base, head string) ([]runplan.CommitLogEntry, error) {
 	return entries, nil
 }
 
-// departureTrailers returns the values of the departure trailer lines in message's last paragraph.
-// Git reads trailers from that paragraph.
-// Each value is trimmed and otherwise verbatim.
+// departureTrailers returns the values of the departure trailer lines in the last paragraph of message.
+// Each value has its surrounding space trimmed and is otherwise unchanged.
 // A message of one paragraph has no trailers.
 func departureTrailers(message string) []string {
 	trimmed := strings.TrimSpace(strings.ReplaceAll(message, "\r\n", "\n"))

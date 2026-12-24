@@ -1,4 +1,6 @@
-// move_test.go table-drives MoveKeys: where an old key's value and comments land, and which old keys are dropped.
+// `move_test.go` tests `AreaLeafMoves`, `MoveBetween` and `MoveKeys`:
+// where an old key's value and comments land,
+// and which old keys are dropped.
 
 package yamlengine_test
 
@@ -11,8 +13,6 @@ import (
 	"github.com/Knatte18/loomyard/internal/yamlengine"
 )
 
-// TestMoveBetween table-drives the area expansion and the move of its leaves from one document into another.
-// A last subtest moves the leaves of a flow-style area inside one document.
 func TestMoveBetween(t *testing.T) {
 	tiergate.Require(t, 0)
 	t.Parallel()

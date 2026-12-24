@@ -1,4 +1,4 @@
-// geometry_test.go pins Weaver's directory accessors and the geometry's mapping onto the shared machinery.
+// `geometry_test.go` pins Weaver's directory accessors and the mapping of `Geometry` onto the shared machinery.
 
 package weaverengine_test
 

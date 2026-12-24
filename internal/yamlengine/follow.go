@@ -1,5 +1,4 @@
-// follow.go carries a template change into an operator-owned file, unit by unit.
-// Each unit is judged against the template the file last followed, so a value the operator set is kept.
+// follow.go carries a template change into an operator-owned file, and keeps each value the operator set.
 
 package yamlengine
 
@@ -19,12 +18,14 @@ import (
 type FollowReport struct {
 	// Added lists the dotted path of each template unit the file gained.
 	Added []string
-	// Updated lists, as "<path>: <old> -> <new>", each unit the file held at the base's value and now holds at the template's.
+	// Updated lists, as "<path>: <old> -> <new>",
+	// each unit the file held at the base's value and now holds at the template's.
 	Updated []string
 	// Removed lists the dotted path of each unit the file held at the base's value and the template dropped.
 	Removed []string
 	// Differs lists each unit the operator set that the template holds otherwise.
-	// Each is shown as "<path>: file <value>, template <value>", and the file keeps it.
+	// Each is shown as "<path>: file <value>, template <value>",
+	// and the file keeps it.
 	// A value absent from one side renders as "absent".
 	Differs []string
 }
@@ -103,7 +104,7 @@ func FollowTemplate(base, template, existing []byte, haveBase bool) ([]byte, Fol
 	return out.Bytes(), f.report, nil
 }
 
-// follower walks one follow of a file and gathers its report.
+// follower represents one follow of a file and holds its report.
 type follower struct {
 	haveBase bool
 	report   FollowReport
@@ -152,7 +153,7 @@ func (f *follower) followMapping(path string, base, template, existing *yaml.Nod
 	}
 }
 
-// followUnit decides one unit compared whole and returns the value the file holds after the merge, nil for absent.
+// followUnit compares one unit whole and returns the value the file holds at path after the merge, nil for absent.
 func (f *follower) followUnit(path string, base, template, existing *yaml.Node) *yaml.Node {
 	if !f.haveBase {
 		switch {

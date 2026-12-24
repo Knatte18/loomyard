@@ -1,6 +1,6 @@
-// config_test.go verifies that weaver.yaml's template loads through LoadConfig, that a bad key refuses naming itself,
-// and that the default ladder resolves to one model choice per rung.
-// It seeds files with plain os.MkdirAll and os.WriteFile against a t.TempDir(), so it spawns nothing.
+// config_test.go verifies that weaver.yaml's template loads through LoadConfig and that the default ladder resolves
+// to one model choice per rung.
+// It starts no process.
 
 package weaverengine_test
 
@@ -29,8 +29,6 @@ func seedConfig(t *testing.T, baseDir, module, content string) {
 	}
 }
 
-// TestLoadConfig pins how LoadConfig resolves weaver.yaml:
-// the template loads its defaults, and each invalid key refuses naming itself, marked configengine.ErrInvalid.
 func TestLoadConfig(t *testing.T) {
 	tiergate.Require(t, 0)
 	t.Parallel()
@@ -93,8 +91,6 @@ func TestLoadConfig(t *testing.T) {
 	})
 }
 
-// TestResolveLadder pins that the default ladder resolves to one choice per rung in order,
-// and that an empty ladder and an unknown alias each refuse naming `lym config weaver`.
 func TestResolveLadder(t *testing.T) {
 	tiergate.Require(t, 0)
 	t.Parallel()

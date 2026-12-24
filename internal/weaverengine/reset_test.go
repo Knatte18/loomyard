@@ -1,7 +1,6 @@
 // reset_test.go pins Reset over fake seams.
-// It covers the refusals Reset makes in order.
-// It covers what a reset moves, restores, archives and commits.
-// It covers how an interrupted reset is finished.
+// It covers the refusals Reset makes in order, what a reset moves, restores, archives and commits,
+// and how an interrupted reset is finished.
 
 package weaverengine_test
 
@@ -23,13 +22,13 @@ import (
 	"github.com/Knatte18/loomyard/internal/weaverengine"
 )
 
-// resetMove is one call of the ResetCode seam.
+// resetMove is one branch move a reset asked for, with the commit it moved to and the paths the attempt owned.
 type resetMove struct {
 	sha string
 	own []string
 }
 
-// resetHarness is ResetDeps over the run fixture's fakes, recording what Reset asks of each seam.
+// resetHarness is the reset's dependencies wired to fakes, recording the moves and commits the reset makes.
 type resetHarness struct {
 	t        *testing.T
 	fx       *runFixture
@@ -80,7 +79,8 @@ func newResetHarness(t *testing.T) *resetHarness {
 	return h
 }
 
-// seed saves a begun state for batch 1 recorded over plan commit "plan-commit", holding the given attempts.
+// seed returns the begun state for batch 1 after saving it.
+// The state holds the given attempts and records plan commit "plan-commit".
 func (h *resetHarness) seed(attempts ...*weaverengine.AttemptState) *weaverengine.State {
 	h.t.Helper()
 	st := h.fx.seedBegun(1, "one", attempts...)
@@ -108,7 +108,8 @@ func TestReset(t *testing.T) {
 
 	refusals := []struct {
 		name string
-		// setup shapes the harness; it returns the strand-stop flag.
+		// setup shapes the harness.
+		// It returns the strand-stop flag.
 		setup func(h *resetHarness) (stopStrands bool)
 		want  []string
 	}{

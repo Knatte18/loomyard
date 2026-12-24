@@ -1,3 +1,6 @@
+// carryover_test.go tests WriteCarryOver, which writes carry-over entries into a decision record.
+// It covers rendering, splicing, refusals, concurrent writers and hostile field text.
+
 package discussionparser
 
 import (
@@ -30,6 +33,8 @@ func recordWithOpenRisks(body string) string {
 	return b.String()
 }
 
+// carryOverEntry returns a converged carry-over entry for segment in round 2,
+// with one MEDIUM design finding named key, open in rounds 1 and 2.
 func carryOverEntry(segment, key string) CarryOver {
 	return CarryOver{
 		Segment:         segment,
@@ -41,18 +46,18 @@ func carryOverEntry(segment, key string) CarryOver {
 	}
 }
 
+// renderedEntry returns entry as the decision record holds it, with its lines joined by newlines.
 func renderedEntry(entry CarryOver) string {
 	return strings.Join(renderCarryOver(entry), "\n")
 }
 
+// writeRecord stores content as a decision record in a new temporary directory and returns the record's path.
 func writeRecord(t *testing.T, content string) string {
 	t.Helper()
 	path, _ := writeFixture(t, t.TempDir(), content, "support")
 	return path
 }
 
-// TestWriteCarryOver_RendersConvergedAndAcceptedEntries pins the rendered entry.
-// It has marker lines, a closing bullet per closing kind, a paths line and one nested bullet per finding.
 func TestWriteCarryOver_RendersConvergedAndAcceptedEntries(t *testing.T) {
 	tiergate.Require(t, 0)
 	t.Parallel()
@@ -100,10 +105,6 @@ func TestWriteCarryOver_RendersConvergedAndAcceptedEntries(t *testing.T) {
 	}
 }
 
-// TestWriteCarryOver_SplicesEntries asserts that append, replace and remove touch only the segment's entry.
-// The one blank line before the entry is touched too; other segments and prose stay byte-identical.
-// A replay writes the same bytes, and the record stays valid.
-// Marker text inline, in another section or in a fence is ordinary prose.
 func TestWriteCarryOver_SplicesEntries(t *testing.T) {
 	tiergate.Require(t, 0)
 	t.Parallel()
@@ -176,7 +177,6 @@ func TestWriteCarryOver_SplicesEntries(t *testing.T) {
 	}
 }
 
-// TestWriteCarryOver_RefusesWithoutWriting asserts each refusal names the record's path and leaves the file unchanged.
 func TestWriteCarryOver_RefusesWithoutWriting(t *testing.T) {
 	tiergate.Require(t, 0)
 	t.Parallel()
@@ -233,10 +233,6 @@ func TestWriteCarryOver_RefusesWithoutWriting(t *testing.T) {
 	})
 }
 
-// TestWriteCarryOver_DetectsConcurrentWriter asserts a write by another process is caught.
-// A write between the carry-over's read and its rename is refused with nothing written.
-// A write just after the rename is reported.
-// Either way the file holds the other writer's bytes.
 func TestWriteCarryOver_DetectsConcurrentWriter(t *testing.T) {
 	tiergate.Require(t, 0)
 	t.Parallel()
@@ -288,9 +284,6 @@ func TestWriteCarryOver_DetectsConcurrentWriter(t *testing.T) {
 	}
 }
 
-// TestWriteCarryOver_SanitizesHostileFields asserts that a hostile field renders on one line.
-// The field holds a line break, a backtick, a marker string and a heading.
-// It cannot end the entry early or add a heading.
 func TestWriteCarryOver_SanitizesHostileFields(t *testing.T) {
 	tiergate.Require(t, 0)
 	t.Parallel()

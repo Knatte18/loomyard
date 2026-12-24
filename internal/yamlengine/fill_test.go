@@ -21,6 +21,7 @@ status_line:
   enabled: true
 `
 
+// decodeMap returns the mapping in data, with its values decoded to Go values.
 func decodeMap(t *testing.T, data []byte) map[string]any {
 	t.Helper()
 	var m map[string]any
@@ -45,10 +46,6 @@ func rootKeyOrder(t *testing.T, data []byte) []string {
 	return order
 }
 
-// TestFillMissing pins the merge: missing keys are inserted whole and reported by path;
-// every value, shape and byte the file already holds survives.
-// A row sets wantBytes to pin the merged bytes exactly; wantMap pins the decoded document;
-// wantOrder pins the top-level key order.
 func TestFillMissing(t *testing.T) {
 	tiergate.Require(t, 0)
 	t.Parallel()

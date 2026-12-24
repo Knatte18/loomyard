@@ -1,5 +1,4 @@
-// runstate.go is the one seam every loom reader of Weaver's run state goes through.
-// It refuses with the way forward when the state file cannot be read.
+// runstate.go reads Weaver's run state, and builds the way forward for a state file that cannot be read.
 
 package weaverengine
 
@@ -12,10 +11,10 @@ import (
 	"github.com/Knatte18/loomyard/internal/runplan"
 )
 
-// Title is Weaver's name as the board and the overview show it beside the implementer row.
+// Title is Weaver's display name.
 const Title = "Weaver"
 
-// BatchStrandRole is the reed role of Weaver's batch strands.
+// BatchStrandRole is the role in an agent name that marks Weaver's batch strands.
 const BatchStrandRole = "weaver"
 
 // ErrStateRefused is wrapped by every refusal to read the run's state.
@@ -25,11 +24,10 @@ var ErrStateRefused = errors.New("weaver: the run's state cannot be read")
 type StateVersion struct {
 	// Commit is the records-repository commit the version was read from.
 	Commit string
-	// Data is the version's bytes.
-	Data []byte
+	Data   []byte
 }
 
-// StateDeps carries what RunState reads.
+// StateDeps holds the anchor and the reads that repair advice draws on.
 type StateDeps struct {
 	// AnchorRoot is the anchor Weaver's run directory hangs off.
 	AnchorRoot string
@@ -37,13 +35,13 @@ type StateDeps struct {
 	StateHistory func() ([]StateVersion, error)
 	// TaskHead returns the task branch's HEAD.
 	TaskHead func() (string, error)
-	// LiveStrands returns the names of the strands `lym reed status` lists live.
+	// LiveStrands returns the names of the live strands.
 	// A nil StateHistory, TaskHead or LiveStrands makes the repair advice name `lym weaver reset` alone.
 	LiveStrands func() ([]string, error)
 }
 
 // RunState returns the run-plan state of the run, nil when its state file is missing.
-// A state file that fails to load is refused with an error that wraps ErrStateRefused and ends in its way forward.
+// An error wrapping `ErrStateRefused` carries the way forward when the state file fails to load.
 // A corrupt file never counts as missing.
 func RunState(deps StateDeps) (*runplan.State, error) {
 	st, err := LoadState(Dir(deps.AnchorRoot), ScratchDir(deps.AnchorRoot))
@@ -56,8 +54,9 @@ func RunState(deps StateDeps) (*runplan.State, error) {
 	return &st.State, nil
 }
 
-// repairAdvice names how to repair a state file that fails to load.
-// It names the committed version restorableVersion picks, and `lym weaver reset` when it picks none.
+// repairAdvice returns the way forward for a state file that fails to load.
+// It names the restore of a committed version when one can be restored,
+// and otherwise starting the run over with `lym weaver reset`.
 func repairAdvice(deps StateDeps) string {
 	version, ok := restorableVersion(deps)
 	if !ok {
@@ -68,11 +67,10 @@ func repairAdvice(deps StateDeps) string {
 		" and neither has; or start the run over with `lym weaver reset`", StateRel(), version.Commit)
 }
 
-// restorableVersion picks the newest committed version of Weaver's state file that parses.
-// It picks it only when its LastEnd equals the task branch's HEAD and no strand of Weaver's roles is live.
-// A restored state then holds, because the next begin captures HEAD as the start.
-// So no attempt may have committed since, and none may be in flight.
-// A read that is not wired or that fails picks none.
+// restorableVersion returns the newest committed version of Weaver's state file that parses,
+// and reports whether it can be restored.
+// It can be restored only when its LastEnd equals the task branch's HEAD and no strand of Weaver's roles is live:
+// the next begin captures HEAD as the start, so no attempt may have committed since, and none may be in flight.
 func restorableVersion(deps StateDeps) (StateVersion, bool) {
 	if deps.StateHistory == nil || deps.TaskHead == nil || deps.LiveStrands == nil {
 		return StateVersion{}, false

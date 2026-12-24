@@ -1,4 +1,4 @@
-// resolve_test.go contains table-driven tests for Resolve and its supporting expansion logic.
+// resolve_test.go tests `Resolve` and `expandScalar`.
 
 package yamlengine
 

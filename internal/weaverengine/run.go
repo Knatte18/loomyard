@@ -1,5 +1,5 @@
-// run.go holds Run, the row's producer body: every batch in Go, then the plan-level verify and its fixers.
-// A stop is returned as a stuck result, which carries the reason shed's stop chain reads;
+// run.go holds Run, the row's producer body: every batch, then the plan-level verify and its fixers.
+// A stop is returned as a stuck result, which carries the stop's reason;
 // a build skew's stop is returned as an error.
 
 package weaverengine
@@ -46,7 +46,7 @@ const (
 // maxLostPerRung is how many lost attempts or fixers one rung takes before the next one counts as a failure.
 const maxLostPerRung = 2
 
-// fixerWaitSlice is how long one wait on a verify fixer blocks before Run asks again.
+// fixerWaitSlice is how long one wait on a verify fixer blocks.
 const fixerWaitSlice = time.Minute
 
 // stuckReasonBytes bounds each of the leading text and the way forward of the cause a stuck reason quotes,
@@ -61,16 +61,16 @@ const parentStepGateRule = "Let the batch's gates judge the committed tree befor
 	"finish and commit your cards, write an OK report and end your turn. " +
 	"Report NEEDS_PARENT again only when a gate's findings show that the step is still needed."
 
-// ErrRunBusy is returned by Run when another call already holds the scratch directory's run lock.
+// ErrRunBusy reports that another call already holds the scratch directory's run lock.
 var ErrRunBusy = errors.New("weaver: run is already in progress")
 
-// RunResult is what one Run call returns.
+// RunResult is what one run returns.
 type RunResult struct {
-	// Outcome is resultDone or resultStuck.
+	// Outcome is "done" or "stuck".
 	Outcome string
-	// StuckReason is the one-line account of the stop, set when Outcome is resultStuck.
+	// StuckReason is the one-line account of the stop, set when Outcome is "stuck".
 	StuckReason string
-	// BatchesDone counts the batches recorded done, set when Outcome is resultDone.
+	// BatchesDone counts the batches recorded done, set when Outcome is "done".
 	BatchesDone int
 	// VerifySpans are the time spans of this call's plan-level verify, in the order they started:
 	// one gate span per run of the verify and one rework span per verify fixer, from its spawn to its end.
@@ -97,13 +97,13 @@ func writeOutcome(path string, rec outcomeRecord) error {
 	return nil
 }
 
-// batchEnd is how runBatch ended: the batch recorded done, or the run stopped with a reason.
+// batchEnd is how one batch ended: the batch recorded done, or the run stopped with a reason.
 type batchEnd struct {
 	Done   bool
 	Reason string
 }
 
-// checkDeps refuses a nil seam Run needs as a wiring error naming the field.
+// checkDeps refuses a nil seam a run needs as a wiring error naming the field.
 func checkDeps(deps RunDeps) error {
 	missing := ""
 	switch {
@@ -130,15 +130,13 @@ func checkDeps(deps RunDeps) error {
 	return nil
 }
 
-// Run drives one step of Weaver's row to a stop or to Done.
+// Run drives one step of Weaver's row to a stop or to Done: every batch, then the plan-level verify and its fixers.
 // It holds the run lock for its whole call, and a held lock returns ErrRunBusy wrapped with the way forward.
 // It removes a stale plan-conflict record, and the outcome and summary of an earlier call, on entry.
-// It then begins each batch under the state-mutation lease and runs its attempts up the model ladder.
-// After the last batch it runs the plan-level verify and its fixers.
 // A pass writes the summary and the outcome and commits.
 // Every stop is returned as a stuck result.
 // The exception is a stop whose cause is a build skew, returned as an error wrapping ErrBuildSkew.
-// A seam that was never told is an error.
+// Every seam a run needs must be set in deps.
 func Run(deps RunDeps) (RunResult, error) {
 	if err := checkDeps(deps); err != nil {
 		return RunResult{}, err
@@ -266,14 +264,13 @@ func newRunGUID() (string, error) {
 	return hex.EncodeToString(b), nil
 }
 
-// beginBatch begins the next batch under the state-mutation lease.
-// It re-reads the plan and partitions the cards no batch has recorded done.
-// A begun batch with no terminal record stays the first batch with the cards it was begun over.
-// It is refused when it names a card the plan no longer holds, or a card of it now depends on an unbuilt one outside it.
-// It records the partition and re-resolves the plan for the first fresh batch.
+// beginBatch begins the next batch under the state-mutation lease and returns it with the plan as it now stands.
+// A begun batch with no terminal record stays the first batch with the cards it was begun over;
+// the plan must still hold each of them, and none may depend on an unbuilt card outside the batch.
+// It records the partition in st and saves st, and may rewrite the plan on disk.
 // It records the batch's card set, card hashes and start commit once, and the records head on the run's first begin.
 // With that record it keeps the summary lines of the verify fixers' commits that precede the batch.
-// It leaves the stop record alone, which a re-entry's Reentered marking reads, then saves.
+// It leaves the stop record alone, for a re-entry's Reentered marking.
 // It reports finished when no card remains.
 // A plan conflict is returned as a *runplan.PlanConflictError.
 func beginBatch(deps RunDeps, st *State) (plan *planparser.Plan, batch batcher.Batch, finished bool, err error) {
@@ -411,7 +408,6 @@ func checkDoneCardsUnedited(deps RunDeps, plan *planparser.Plan, st *State) erro
 }
 
 // runBatch runs the attempts of one begun batch from startRung until it records done or the run must stop.
-// Each attempt renders its prompt, starts a gated strand, waits on it, is judged and is ended through endAttempt.
 // A failed attempt climbs to the next rung, and a failure on the last rung stops the row.
 // A lost attempt is retried once on its rung, counted from the batch's latest re-entry attempt, and the next loss climbs.
 // A NEEDS_PARENT report stops the row at once.
@@ -576,7 +572,7 @@ func failedStopCause(out recordOutcome, stopErr error) string {
 	return stopErr.Error()
 }
 
-// settleInputs is everything settleAttempt ends one attempt from.
+// settleInputs is everything one attempt is ended from.
 type settleInputs struct {
 	Deps    RunDeps
 	State   *State
@@ -588,7 +584,7 @@ type settleInputs struct {
 	Verdict attemptVerdict
 }
 
-// settleAttempt ends one attempt through endAttempt.
+// settleAttempt ends one attempt.
 // An attempt that does not record done, or whose end failed, then has its strand stopped.
 // A clean end also clears the attempt's in-flight mark.
 // The failed stop of a strand after a clean end is returned as stopErr, with the attempt still marked in flight.
@@ -718,7 +714,7 @@ func lastCause(st *State, batch int, fallback string) string {
 
 // lostOnRung counts the lost attempts of batch on rung, from the batch's latest re-entry attempt on.
 // It counts from the batch's first attempt when none is marked.
-// The count is read from the recorded attempts, so a crash and a new call never reset it.
+// A crash and a new call never reset the count.
 func lostOnRung(st *State, batch, rung int) int {
 	var attempts []*AttemptState
 	for _, attempt := range st.Attempts {
@@ -792,7 +788,8 @@ func stopReason(deps RunDeps, st *State, label, cause string) string {
 		label, cause, geom.PlanDir, filepath.Join(geom.RunDir, stateFileName), lastReport, JournalPath(geom.RunDir), geom.DecisionRecordPath, stepOrDefault(deps.ReentryStep))
 }
 
-// truncateCause bounds the leading text of cause and the way forward it ends with to stuckReasonBytes each.
+// truncateCause bounds the leading text of cause and the way forward it ends with,
+// each to the byte limit of a stuck reason's quote.
 // A way forward is cut only when it alone is overlong, since the reader acts on it.
 func truncateCause(cause string) string {
 	lead, wayForward := cause, ""
@@ -802,7 +799,8 @@ func truncateCause(cause string) string {
 	return clipBytes(lead) + clipBytes(wayForward)
 }
 
-// clipBytes returns text cut to stuckReasonBytes on rune boundaries, an ellipsis marking the cut.
+// clipBytes returns text cut to the byte limit of a stuck reason's quote on rune boundaries,
+// an ellipsis marking the cut.
 // It keeps the start and the end and drops the middle:
 // a wrapped error names what failed at its start and the underlying OS or tool error at its end.
 func clipBytes(text string) string {
@@ -915,7 +913,7 @@ func nextFixerRung(st *State) int {
 }
 
 // runFixer spawns one verify fixer and waits for its end, then records the end on the fixer's state.
-// A terminal result sets the record's status, since the wait never marks it, and the fixer's outcome.
+// A terminal result sets the record's status and the fixer's outcome.
 // It returns a non-empty stop cause when the fixer's strand could not be stopped, and an error for any other fault.
 // A fixer that spawned appends one rework span to spans, however its run then ends.
 func runFixer(deps RunDeps, st *State, fixer *FixerState, spans *[]shuttleengine.GateSpan) (stopCause string, err error) {

@@ -1,6 +1,6 @@
 //go:build !windows
 
-// git_unix_test.go holds the test of the real Git whose recording git is a shell script.
+// git_unix_test.go holds the test of how CommitsNamedBy calls Git, run on every system except Windows.
 
 package weaverengine_test
 
@@ -20,12 +20,8 @@ import (
 	"github.com/Knatte18/loomyard/internal/weaverengine"
 )
 
-// TestCommitsNamedBy_OneBatchCheck pins that CommitsNamedBy classifies a prefix's objects in one git call.
-// It runs one `cat-file --batch-check` call, never one `cat-file -t` per object.
-// A recording git first on PATH logs each invocation from its subcommand on.
-// The prefix names a commit, a blob and a tree.
-// It sets PATH, process-global state, so it runs without t.Parallel.
 func TestCommitsNamedBy_OneBatchCheck(t *testing.T) {
+	// It sets PATH, process-global state, so it runs without t.Parallel.
 	tiergate.Require(t, 1)
 	realGit, err := exec.LookPath("git")
 	if err != nil {
@@ -60,7 +56,7 @@ func TestCommitsNamedBy_OneBatchCheck(t *testing.T) {
 
 	binDir := t.TempDir()
 	logPath := filepath.Join(binDir, "git-calls.log")
-	// The log skips the -c config overrides that open every call, so a line opens with the subcommand.
+	// Each logged line starts with the subcommand, not with the `-c` overrides that precede it on every call.
 	script := fmt.Sprintf("#!/bin/sh\nlog() { while [ \"$1\" = \"-c\" ]; do shift 2; done; echo \"$@\" >> %q; }\nlog \"$@\"\nexec %q \"$@\"\n", logPath, realGit)
 	if err := os.WriteFile(filepath.Join(binDir, "git"), []byte(script), 0o755); err != nil {
 		t.Fatalf("write recording git: %v", err)

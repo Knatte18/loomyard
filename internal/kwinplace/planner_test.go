@@ -129,6 +129,7 @@ func planWindow(n int, desktops ...string) Window {
 	}
 }
 
+// homed returns an entry for worktree t<n> with PID and SettledBy both n, Home set to home and OrderKey set to key.
 func homed(n int, home string, key int) Entry {
 	return Entry{Worktree: "t" + strconv.Itoa(n), PID: n, Title: "T" + strconv.Itoa(n) + "!", SettledBy: n, Home: home, OrderKey: key}
 }
@@ -171,7 +172,7 @@ func TestPlan(t *testing.T) {
 	onEveryDesktop.Desktops = nil
 	onAnotherScreen := covering(2, "d1", 0)
 	onAnotherScreen.Output = "HDMI"
-	// formerHome is the placed window's home on a desktop whose id KWin has since given up.
+	// formerHome returns the placed window's home on a desktop whose id is gone, with the given name and number.
 	formerHome := func(name string, number int) Entry {
 		entry := homed(1, "gone", 0)
 		entry.HomeName, entry.HomeNumber = name, number
@@ -409,7 +410,7 @@ func TestPlan(t *testing.T) {
 				}
 				return
 			}
-			// Only a person reads the reason, in the placement's log.
+			// The comparison leaves out the reason, which is free text.
 			got.Reason = ""
 			want := Placement{Target: tt.target, Tile: tt.tile, Overflowed: tt.overflowed}
 			if !reflect.DeepEqual(got, want) {

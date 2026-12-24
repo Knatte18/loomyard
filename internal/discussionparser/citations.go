@@ -1,4 +1,4 @@
-// citations.go implements Citations, which extracts the inline code spans of a decision record that the citation check judges.
+// citations.go implements Citations, which extracts the inline code spans of a decision record without judging them.
 
 package discussionparser
 
@@ -14,14 +14,16 @@ type Citation struct {
 	Marked bool
 }
 
-// citationMarks are the suffixes after a closing backtick that mark a span as naming something the task creates or removes.
+// citationMarks are the suffixes after a closing backtick
+// that mark a span as naming something the task creates or removes.
 var citationMarks = []string{" (new)", " (removed)"}
 
 // Citations returns every inline code span of the record in record order, without judging any of them.
-// A span runs from a backtick to the next backtick on the same line, and a span with empty text is skipped.
-// It skips the lines inside fenced code blocks and the lines of each `### Added after Discussion` entry.
-// It also skips a `## PATTERN changes` bullet line that `lym loom decision add` appended.
-// It skips every line of a `<!-- lym:carry-over … -->` block; a block left unclosed runs to the end of the record.
+// A span is the text between two backticks on one line; two backticks with nothing between them are no span.
+// It skips the lines inside fenced code blocks.
+// It skips the lines of each `### Added after Discussion` entry.
+// It skips the bullet lines of the `## PATTERN changes` section that end in ` — added after Discussion (author, date)`.
+// It skips every line of a `<!-- lym:carry-over … -->` block; an unclosed block runs to the end of the record.
 // It skips every line of the `## Rulings` section below its heading.
 // A heading line is read like any other line.
 func Citations(record []byte) []Citation {

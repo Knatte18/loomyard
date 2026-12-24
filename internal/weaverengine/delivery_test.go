@@ -42,7 +42,7 @@ func TestRecordDelivery(t *testing.T) {
 				t.Fatal(err)
 			}
 
-			// A second call records nothing more: a heading is kept once.
+			// Repeating the call checks that a heading is recorded once.
 			for range 2 {
 				if err := weaverengine.RecordDelivery(anchor, tt.strand, tt.headings); err != nil {
 					t.Fatalf("RecordDelivery() error = %v", err)

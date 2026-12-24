@@ -1,5 +1,6 @@
-// contract_test.go drives a real KWin session and compares what the package reads from it with the recordings.
-// It needs a Plasma 6 Wayland desktop and is run by hand.
+// contract_test.go checks the package's queries and applied moves in a live KWin session against the recordings.
+// It needs a Plasma 6 Wayland desktop, and is run by hand:
+// `lym gate test --tier 3 ./internal/kwinplace -- -run <test name>`.
 
 package kwinplace
 
@@ -32,7 +33,7 @@ func lineKinds(lines []string) []string {
 	return slices.Compact(kinds)
 }
 
-// addFieldNames adds to names the path of every object key in value, looking into nested objects and arrays.
+// addFieldNames adds to names the dotted path of every object key in value, at any depth; array elements add no index.
 func addFieldNames(names map[string]bool, path string, value any) {
 	switch v := value.(type) {
 	case map[string]any:
@@ -62,7 +63,8 @@ func reportFieldNames(t *testing.T, lines []string) []string {
 	return slices.Sorted(maps.Keys(names))
 }
 
-// requireOutputFields asserts every output of the kscreen JSON holds the fields that rank the screens.
+// requireOutputFields asserts every output in kscreenJSON holds the fields that rank the screens:
+// name, enabled and priority.
 func requireOutputFields(t *testing.T, source string, kscreenJSON []byte) {
 	t.Helper()
 	var screens struct {
@@ -83,10 +85,6 @@ func requireOutputFields(t *testing.T, source string, kscreenJSON []byte) {
 	}
 }
 
-// TestContract_TheRealKWinAnswersAsRecorded runs the query script in the real KWin with the journal left unread,
-// so its report must come over the session bus, and compares that report and qdbus6's answers with the recordings:
-//
-//	lym gate test --tier 3 ./internal/kwinplace -- -run TestContract_TheRealKWinAnswersAsRecorded
 func TestContract_TheRealKWinAnswersAsRecorded(t *testing.T) {
 	tiergate.Require(t, 3)
 	t.Parallel()
@@ -136,7 +134,7 @@ func TestContract_TheRealKWinAnswersAsRecorded(t *testing.T) {
 		t.Errorf("tiling output %q is not among %+v", tilingOutput, snapshot.Outputs)
 	}
 	if !slices.ContainsFunc(snapshot.Windows, func(w Window) bool {
-		// The script reports an empty output name when it reads none, so the name is checked here and not by the key.
+		// The script leaves the output name empty when it reads none, so the window must also have one.
 		return w.InternalID != "" && w.PID > 0 && w.ResourceClass != "" && w.Caption != "" && w.Output != "" && w.Frame != (Rect{})
 	}) {
 		t.Errorf("no window has every field filled: %+v", snapshot.Windows)
@@ -198,12 +196,9 @@ func TestContract_TheRealKWinAnswersAsRecorded(t *testing.T) {
 	}
 }
 
-// TestContract_TheRealKWinAppliesAsRecorded moves two throwaway windows onto a desktop that is not current.
-// It also puts the first window into that desktop's first tile.
-// It changes no tiling, but it leaves a window in that tile for as long as the test runs, so run it only on purpose:
-//
-//	lym gate test --tier 3 ./internal/kwinplace -- -run TestContract_TheRealKWinAppliesAsRecorded
 func TestContract_TheRealKWinAppliesAsRecorded(t *testing.T) {
+	// It changes no tiling, but a window stays in the first tile of the target desktop while the test runs,
+	// so run it only on purpose.
 	tiergate.Require(t, 3)
 	t.Parallel()
 
@@ -286,7 +281,7 @@ func TestContract_TheRealKWinAppliesAsRecorded(t *testing.T) {
 			t.Errorf("tile = %+v; want a geometry", tile)
 		}
 	}
-	// A padding of 0 is a setting a desktop may hold, so the script's line is checked for the field, not the value.
+	// A padding of 0 is a value a desktop may hold, so only the presence of the padding field can be asserted.
 	if !slices.ContainsFunc(lines, func(l string) bool {
 		return strings.HasPrefix(l, kindTiles+" ") && strings.Contains(l, `"padding":`)
 	}) {

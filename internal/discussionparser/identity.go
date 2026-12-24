@@ -1,5 +1,5 @@
 // identity.go implements IdentityText, the decision record's identity under re-entry.
-// It strips what the record's write paths add after the Discussion.
+// It strips the carry-over blocks, added-decision entries and ruling blocks that a record gains after its Discussion.
 // Only the reviewed text decides whether the record changed.
 
 package discussionparser
@@ -8,7 +8,7 @@ import (
 	"strings"
 )
 
-// IdentityText returns record without what a settle, a ruling and `lym loom decision add` write into it.
+// IdentityText returns record without what the record gains after its Discussion.
 // It drops every `<!-- lym:carry-over … -->` block of the `## Open risks` section, marker lines included.
 // It drops every `### Added after Discussion (…)` entry of the `## Decisions` section.
 // It drops every `<!-- lym:ruling … -->` block of the `## Rulings` section.
@@ -16,7 +16,7 @@ import (
 // so a record with such blocks and the same record without them give equal text.
 // A `## Rulings` section left with no block loses its heading and the blank line above it too.
 // Every other byte stays, so an edit anywhere else changes the text.
-// A section that is missing, or a marker set that is malformed, removes nothing from that section.
+// Nothing is removed from a section that is missing, or whose marker set is malformed.
 // It is a pure function of record.
 func IdentityText(record []byte) []byte {
 	lines := strings.Split(string(record), "\n")

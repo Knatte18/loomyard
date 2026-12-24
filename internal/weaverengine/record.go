@@ -1,6 +1,6 @@
 // record.go ends every batch attempt the same way.
 // It records the attempt's outcome, journals its report, saves the run state and commits Weaver's records.
-// A recordable attempt first passes the shared post-batch checks, and a pass takes its batch terminal done.
+// A recordable attempt first passes the shared post-batch checks before its batch is terminal done.
 
 package weaverengine
 
@@ -29,22 +29,23 @@ const (
 // defaultReentryStep is the step that re-enters the run when the told one is empty.
 const defaultReentryStep = "re-step the row"
 
-// minAbbreviatedSHA is the shortest hex head_sha that resolves as an abbreviation.
+// minAbbreviatedSHA is the fewest hex digits a commit id may have and still resolve as an abbreviation.
 const minAbbreviatedSHA = 4
 
 // fullSHALength is the length of a full commit id in hex digits.
 const fullSHALength = 40
 
-// recordInputs is everything endAttempt records one ended attempt from.
+// recordInputs is everything one ended attempt is recorded from.
 type recordInputs struct {
 	// Geom is the told geometry the worktree, the run directories and the state are read from.
 	Geom Geometry
-	// State is the run state, which endAttempt updates and saves.
+	// State is the run state, which the attempt's end updates and saves.
 	State *State
 	// Plan is the parsed plan the post-batch checks read.
 	Plan *planparser.Plan
-	// Batch is the batch the attempt builds, and Label names it as NN-<slug>.
+	// Batch is the batch the attempt builds.
 	Batch batcher.Batch
+	// Label names it as NN-<slug>.
 	Label string
 	// Record is the batch's own record in State.Batches.
 	Record *runplan.BatchState
@@ -52,17 +53,19 @@ type recordInputs struct {
 	Attempt *AttemptState
 	// Verdict is how the attempt ended, and carries its parsed report when one parsed.
 	Verdict attemptVerdict
-	// ParentBranch names the branch a clean parent merge-in comes from; nil accepts no merge.
+	// ParentBranch names the branch a clean parent merge-in comes from;
+	// nil accepts no merge.
 	ParentBranch ParentBranchFunc
 	// CommitRecords commits Weaver's run directory and the plan directory.
 	CommitRecords func(msg string) error
-	// ReentryStep is the step that re-enters the run, and an empty one means defaultReentryStep.
+	// ReentryStep is the step that re-enters the run,
+	// and an empty one means defaultReentryStep.
 	ReentryStep string
 	// Clock stamps the end of a batch the attempt records done.
 	Clock runplan.Clock
 }
 
-// recordOutcome is what endAttempt recorded about one attempt.
+// recordOutcome is what was recorded about one attempt.
 type recordOutcome struct {
 	// Outcome is the attempt's recorded outcome, one of the outcome constants.
 	Outcome string
@@ -72,16 +75,13 @@ type recordOutcome struct {
 	Uncommitted []string
 }
 
-// endAttempt ends one attempt, whatever its verdict.
-// A failed, lost or needs-parent attempt keeps its journal entry and its commit, as a done one does.
-// A recordable verdict first passes the clean-tree check and the head check.
-// It then passes the shared post-batch checks.
-// A pass takes the batch's record terminal done and clears the run's stop record, and a finding fails the attempt.
-// Every verdict then records the attempt's outcome and cause and the batch's end commit.
-// It appends the report's journal when a report parsed, saves the state and commits.
-// The journal append precedes the state save, so a crash between them re-appends nothing.
-// A check that cannot run, a failed save or a failed commit is returned as an error.
-// The outcome is returned beside it as far as it was recorded.
+// endAttempt ends one attempt, whatever its verdict, and saves the run records that show its end and commits them.
+// The verdict's report is journaled when one parsed.
+// The journal append runs before the state save, so a crash between them re-appends nothing.
+// A recordable verdict ends done only when every check on it passes;
+// a finding fails the attempt instead.
+// A done batch also clears the run's stop record.
+// The outcome is returned beside the error, as far as it was recorded.
 func endAttempt(in recordInputs) (recordOutcome, error) {
 	var checkErr error
 	var out recordOutcome
@@ -139,7 +139,7 @@ func endAttempt(in recordInputs) (recordOutcome, error) {
 }
 
 // checkRecordable runs the checks a recordable attempt owes before its batch is recorded done.
-// A finding about the attempt's work is returned as a failed outcome, and a check that cannot run as an error.
+// A finding about the attempt's work comes back as a failed outcome.
 func checkRecordable(in recordInputs) (recordOutcome, error) {
 	git := in.Geom.git()
 	report := in.Verdict.Report
@@ -211,12 +211,11 @@ func checkRecordable(in recordInputs) (recordOutcome, error) {
 	return recordOutcome{Outcome: outcomeDone}, nil
 }
 
-// reconcileReportHead resolves a report's head_sha and cross-checks it against the worktree's HEAD.
-// It returns the full SHA the batch is recorded at, or a problem naming why the head cannot be accepted.
-// HEAD equal to the head is accepted.
-// Otherwise HEAD's first-parent chain is walked down to the head, and each commit on it must be a clean parent merge.
-// A merge is clean when Git.MergeRejection accepts it against the told parent branch.
-// A git failure is returned as an error.
+// reconcileReportHead returns the full commit id the batch is recorded at, which a report's `head_sha` names.
+// `reportHead` is a full or abbreviated commit id; an abbreviation must name exactly one commit.
+// A head is accepted when it is the worktree's HEAD,
+// or when every commit between HEAD and it, along the first parents, is a clean merge of the parent branch.
+// A head that is not accepted comes back as the problem.
 func reconcileReportHead(git Git, worktree, reportHead string, parentBranch ParentBranchFunc) (head, problem string, err error) {
 	head = reportHead
 	if len(reportHead) >= minAbbreviatedSHA && len(reportHead) < fullSHALength && isHex(reportHead) {
@@ -260,7 +259,7 @@ func isHex(s string) bool {
 	return s != ""
 }
 
-// partitionWayForward is the way forward of a recorded partition that no longer matches the plan.
+// partitionWayForward returns the way forward of a recorded partition that no longer matches the plan.
 func partitionWayForward(reentryStep string) string {
 	return "restore the plan the run recorded, or start the run over with `lym weaver reset`, then " + stepOrDefault(reentryStep)
 }
@@ -283,7 +282,7 @@ func recordBatchWarning(bs *runplan.BatchState, id, class, detail string) (strin
 	return detail, true
 }
 
-// checkCleanTree returns the worktree's uncommitted paths through Git.DirtyPaths, empty for a clean tree.
+// checkCleanTree returns the worktree's uncommitted paths, empty for a clean tree.
 func checkCleanTree(git Git, worktree string) ([]string, error) {
 	paths, err := git.DirtyPaths(worktree)
 	if err != nil {
@@ -292,13 +291,12 @@ func checkCleanTree(git Git, worktree string) ([]string, error) {
 	return paths, nil
 }
 
-// saveRunState is Weaver's one save of its state from Run.
-// With leaseHeld unset it first acquires the state-mutation lease over the scratch directory.
-// With it set the caller already holds the lease, and a second acquire in the same process would block forever.
-// Under the lease it loads the state file.
-// It merges each attempt's and fixer's delivered headings as loaded with those st holds.
-// It then writes the result and leaves st holding the merged lists.
-// The decision verb's process records deliveries into the same file, so a save never drops a heading it recorded.
+// saveRunState saves `st` as the run state.
+// Delivered headings the saved state holds for an attempt or fixer are kept in `st` as well.
+// The decision verb's process records deliveries into the same file, so a save never drops a delivered heading.
+// Set `leaseHeld` only when the caller already holds the state-mutation lease,
+// because taking it again in the same process blocks forever.
+// When `leaseHeld` is unset, the save holds the state-mutation lease over the scratch directory while it runs.
 func saveRunState(geom Geometry, st *State, leaseHeld bool) error {
 	if !leaseHeld {
 		lease, err := runplan.AcquireStateMutation(geom.ScratchDir)
@@ -346,7 +344,7 @@ func mergeDelivered(loaded, held []string) []string {
 }
 
 // RecordDelivery adds headings to the Delivered list of the attempt or fixer whose strand is strandName.
-// It runs under the state-mutation lease, so it never races a batch begin or a save of the run's own process.
+// A call never races another write of the run state.
 // An empty strand name, a name the state does not record and an absent state file change nothing.
 func RecordDelivery(anchorRoot, strandName string, headings []string) error {
 	if strandName == "" {

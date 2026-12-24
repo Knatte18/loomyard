@@ -60,12 +60,15 @@ type recordedExec struct {
 	journalArgs []string
 }
 
+// newRecordedExec returns a recordedExec with no script loaded,
+// whose journal holds the recorded query run and then the recorded apply run.
 func newRecordedExec(t *testing.T) *recordedExec {
 	t.Helper()
 	journal := append(readRecording(t, "neve-query/journal.txt"), readRecording(t, "neve-apply/journal.txt")...)
 	return &recordedExec{t: t, loaded: map[string]bool{}, journal: journal}
 }
 
+// run returns the standard output and standard error of one call.
 func (e *recordedExec) run(ctx context.Context, name string, args ...string) ([]byte, []byte, error) {
 	if name == journalctlProgram {
 		output, err := e.answer(ctx, name, args...)
@@ -159,35 +162,41 @@ func (e *recordedExec) answer(ctx context.Context, name string, args ...string) 
 	return nil, errors.New("no recording for " + name + " " + strings.Join(args, " "))
 }
 
+// log returns the calls so far, in order,
+// each as its qdbus6 method or program name, followed by the plugin name where the call has one.
 func (e *recordedExec) log() []string {
 	e.mu.Lock()
 	defer e.mu.Unlock()
 	return slices.Clone(e.calls)
 }
 
+// loads returns the number of loadScript calls so far.
 func (e *recordedExec) loads() int {
 	return len(slices.DeleteFunc(e.log(), func(c string) bool { return !strings.HasPrefix(c, "loadScript ") }))
 }
 
+// isLoaded reports whether plugin is loaded.
 func (e *recordedExec) isLoaded(plugin string) bool {
 	e.mu.Lock()
 	defer e.mu.Unlock()
 	return e.loaded[plugin]
 }
 
+// readsOfTheJournal returns the number of journalctl calls so far.
 func (e *recordedExec) readsOfTheJournal() int {
 	e.mu.Lock()
 	defer e.mu.Unlock()
 	return e.journalReads
 }
 
+// loadedScripts returns the scripts of the load calls so far, in order.
 func (e *recordedExec) loadedScripts() []string {
 	e.mu.Lock()
 	defer e.mu.Unlock()
 	return slices.Clone(e.scripts)
 }
 
-// reportDestination is the bus name the report channel stand-in gives, which the runner only hands to the script.
+// reportDestination is a made-up bus name, which the report channel stand-in gives.
 const reportDestination = ":1.42"
 
 // errNoSessionBus is why a test runner opens no report channel on the session bus.
@@ -221,6 +230,8 @@ func splitBeforeEndLine(report []byte) (head, tail string) {
 
 func (r *recordedReports) Destination() string { return reportDestination }
 
+// Lines returns what the inbox holds of the run runID, and whether that run has ended.
+// A report held back for later arrives once the first call has its answer.
 func (r *recordedReports) Lines(runID string) ([]string, bool) {
 	lines, ended := r.inbox.lines(runID)
 	r.mu.Lock()
@@ -237,7 +248,7 @@ func (r *recordedReports) Close() error { return nil }
 // armRunID is the run id of the arm runs the tests script, which no recording holds.
 const armRunID = "a1b2c3d4e5f6"
 
-// armJournal is the journal an arm run leaves when its script logs one line of kind, then its end marker.
+// armJournal returns the journal an arm run leaves when its script logs one line of kind, then its end marker.
 func armJournal(kind, payload string) []byte {
 	prefix := "js: " + scriptLineMarker + armRunID + " "
 	return []byte(prefix + kind + " " + payload + "\n" + prefix + kindEnd + " {}\n")
@@ -249,18 +260,22 @@ type fakeClock struct {
 	at time.Time
 }
 
+// now returns the clock's time.
 func (c *fakeClock) now() time.Time {
 	c.mu.Lock()
 	defer c.mu.Unlock()
 	return c.at
 }
 
+// sleep moves the clock forward by d and returns at once.
 func (c *fakeClock) sleep(d time.Duration) {
 	c.mu.Lock()
 	defer c.mu.Unlock()
 	c.at = c.at.Add(d)
 }
 
+// newTestRunner returns a runner over stateDir that gives every run the id runID, has answers answer its calls,
+// keeps time on a fake clock and has no session bus.
 func newTestRunner(stateDir, runID string, answers *recordedExec) *Runner {
 	clock := &fakeClock{at: time.Date(2026, 1, 2, 3, 4, 5, 0, time.UTC)}
 	return &Runner{
@@ -279,6 +294,7 @@ func newTestRunner(stateDir, runID string, answers *recordedExec) *Runner {
 	}
 }
 
+// loadedName returns the plugin name recorded as loaded in stateDir, or "" when there is no record.
 func loadedName(t *testing.T, stateDir string) string {
 	t.Helper()
 	data, err := os.ReadFile(filepath.Join(stateDir, loadedScriptFileName))
@@ -288,6 +304,7 @@ func loadedName(t *testing.T, stateDir string) string {
 	return string(data)
 }
 
+// holdScriptLock returns the script lock of stateDir, held; the caller releases it.
 func holdScriptLock(t *testing.T, stateDir string) *lock.FileLock {
 	t.Helper()
 	held, err := lock.AcquireWriteLock(filepath.Join(stateDir, scriptLockFileName))
@@ -452,7 +469,8 @@ func TestRunner_ScriptRuns(t *testing.T) {
 		if err != nil || len(snapshot.Desktops) != 10 {
 			t.Fatalf("Query() = %d desktops, %v; want 10 from the report on the session bus", len(snapshot.Desktops), err)
 		}
-		// The first poll reads the journal once, finds it unreadable and drops it; the next poll ends the run from the bus.
+		// An unreadable journal is not read again,
+		// and the report on the session bus ends the run.
 		if got := answers.readsOfTheJournal(); got != 1 {
 			t.Errorf("journal reads = %d; want 1", got)
 		}

@@ -14,17 +14,16 @@ import (
 // FillMissing merges every mapping key the template holds and existing lacks into existing's own document.
 // It returns the merged bytes and the sorted dotted key-paths it inserted.
 //
-// It builds on existing: file keys the template lacks stay, file values are never replaced,
-// and a shape mismatch is an error rather than a replacement.
-// A missing key is appended to its mapping after the file's own keys, in template order, as a deep copy of the template's nodes.
+// File keys the template lacks stay, and file values are never replaced.
+// A missing key is appended to its mapping after the file's own keys,
+// in template order, as a deep copy of the template's nodes.
 // The reported path is the inserted key's own path, never its descendants.
 //
-// A key at a declared openMaps path that the file holds is skipped before any shape check,
-// so a list at that path against a mapping template is no mismatch;
-// a missing one is appended whole like any other key.
+// A key at a declared openMaps path that the file holds is left as it is, whatever its shape.
+// A missing one is appended whole like any other key.
 //
-// Sequences are carried whole and never descended into,
-// so a template key missing inside an element of a present list stays missing and is not reported.
+// Sequences are carried whole,
+// so a template key missing inside an element of a present list is neither added nor reported.
 // An empty or comments-only existing returns the template bytes verbatim, reporting every top-level template key.
 // When nothing is missing, existing is returned byte-for-byte with an empty key list.
 func FillMissing(template, existing []byte, openMaps ...string) (filled []byte, keys []string, err error) {
@@ -78,12 +77,12 @@ func documentRoot(doc *yaml.Node) *yaml.Node {
 	return doc.Content[0]
 }
 
-// fillMapping walks template and existing in parallel and appends each missing template key to existing.
-// path is the dotted path of the two mappings; it is empty at the root.
+// fillMapping appends to existing each key of template it lacks, and fills the nested mappings both hold.
+// path is the dotted path of the two mappings.
+// It is empty at the root.
 // A present key at an openMaps path is left alone, whatever its shape.
 func fillMapping(template, existing *yaml.Node, path string, keys *[]string, openMaps []string) error {
 	if template.Kind != yaml.MappingNode {
-		// A scalar or sequence template node has nothing to fill.
 		return nil
 	}
 	if existing.Kind != yaml.MappingNode {
@@ -128,6 +127,7 @@ func fillMapping(template, existing *yaml.Node, path string, keys *[]string, ope
 	return nil
 }
 
+// joinKeyPath returns the dotted path of key below path, or key alone when path is empty.
 func joinKeyPath(path, key string) string {
 	if path == "" {
 		return key
@@ -135,7 +135,8 @@ func joinKeyPath(path, key string) string {
 	return path + "." + key
 }
 
-// nodeShape names a node's shape for a mismatch message; a null scalar reads as null.
+// nodeShape returns the name of a node's shape.
+// A null scalar reads as null.
 func nodeShape(node *yaml.Node) string {
 	switch node.Kind {
 	case yaml.MappingNode:
@@ -153,6 +154,9 @@ func nodeShape(node *yaml.Node) string {
 	return "unknown"
 }
 
+// shapeMismatch returns an error that names the key at path, the shape the template holds as want
+// and the shape the file holds as got.
+// An empty path names the document root.
 func shapeMismatch(path, want, got string) error {
 	if strings.TrimSpace(path) == "" {
 		path = "<document root>"
@@ -160,6 +164,7 @@ func shapeMismatch(path, want, got string) error {
 	return fmt.Errorf("key %q: template holds a %s, file holds a %s", path, want, got)
 }
 
+// deepCopyNode returns a copy of node that shares no nodes with it, alias targets included.
 func deepCopyNode(node *yaml.Node) *yaml.Node {
 	clone := *node
 	clone.Content = make([]*yaml.Node, len(node.Content))

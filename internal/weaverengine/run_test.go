@@ -1,4 +1,4 @@
-// run_test.go pins Run's behavior over the fakes of run_fixture_test.go:
+// run_test.go pins Run's behavior:
 // the batches it runs, the ladder it climbs, how it stops and how it ends the run.
 
 package weaverengine_test
@@ -190,7 +190,7 @@ func TestRun(t *testing.T) {
 
 	summaries := []struct {
 		name string
-		// outsideTargets is what the scope guard reports for the batch.
+		// outsideTargets lists the batch's findings of files changed outside its targets.
 		outsideTargets []planindex.Finding
 		// script is the batch's one attempt.
 		script attemptScript
@@ -898,7 +898,8 @@ func TestRun(t *testing.T) {
 	for _, tt := range []struct {
 		name   string
 		script verifyScript
-		// wantCalls is the verify calls the evaluation makes; a rerun's pass also drops the call's entry.
+		// wantCalls is the verify calls the evaluation makes;
+		// a rerun's pass also drops the call's entry.
 		wantCalls int
 	}{
 		{name: "BudgetOnlyVerifyStopsTheRowWithNoRerunOrFixer", script: verifyScript{budget: "example.test/slow"}, wantCalls: 1},

@@ -1,6 +1,4 @@
-// set_test.go contains table-driven tests for SetValues.
-// They cover unknown-key rejection, byte-for-byte round-trips of tricky values, and comment and order preservation.
-// They also cover orphan-key preservation, list keys, open maps, and a file holding part of the template.
+// set_test.go tests SetValues and SetEntries: the YAML they merge and the input they refuse.
 
 package yamlengine
 
@@ -33,8 +31,6 @@ var (
 )
 
 // shapedTier is the decode type that a shaped open map takes its shape from.
-// It holds a text key, a number key, a list key, a map of names and a yaml.Node.
-// It also holds an untagged field, a field whose tag holds an option, a field tagged out and an unexported field.
 type shapedTier struct {
 	Command    string            `yaml:"command"`
 	TimeoutMin *int              `yaml:"timeout_min"`
@@ -53,6 +49,7 @@ var _ = shapedTier{secret: ""}
 // shapedOpenMaps shapes tiers as a mapping of names to shapedTier entries and build as one shapedTier.
 var shapedOpenMaps = map[string]*Shape{"tiers": ShapeOf(map[string]shapedTier{}), "build": ShapeOf(shapedTier{})}
 
+// intPointer returns a pointer to an int holding v.
 func intPointer(v int) *int { return &v }
 
 // assertDecodesAsInts fails unless merged decodes each key of want into an *int equal to want's entry, nil included.
@@ -76,14 +73,6 @@ func assertDecodesAsInts(t *testing.T, merged []byte, want map[string]*int) {
 	}
 }
 
-// TestSetValues pins what a successful SetValues merges:
-// the requested values land byte-for-byte;
-// every other key keeps its existing value or its template default;
-// template comments and key order survive;
-// an orphan top-level key is preserved whole and reported;
-// list keys and open maps are set whole;
-// a per-name map keeps only the names that differ from the template;
-// and a second call on the merged output reproduces it.
 func TestSetValues(t *testing.T) {
 	tiergate.Require(t, 0)
 	t.Parallel()
@@ -136,7 +125,7 @@ func TestSetValues(t *testing.T) {
 			inOrder:    []string{"key1: ", "key2: "},
 		},
 		{
-			// A key that the template has but a non-empty, partial existing lacks must still be applied, not silently dropped.
+			// A key that the template has but a non-empty, partial existing lacks must still be applied.
 			name:       "partial existing does not suppress the set",
 			template:   "key1: default1\nkey2: default2\nkey3: default3\n",
 			existing:   "key1: user_val1\n",
@@ -544,10 +533,6 @@ func TestSetValues(t *testing.T) {
 	}
 }
 
-// TestSetValues_UnknownKeys pins that an unknown key rejects the whole call:
-// Unknown names it;
-// Merged is nil, so no partial mutation is observable;
-// and Known lists what was settable.
 func TestSetValues_UnknownKeys(t *testing.T) {
 	tiergate.Require(t, 0)
 	t.Parallel()
@@ -627,7 +612,6 @@ func TestSetValues_UnknownKeys(t *testing.T) {
 	}
 }
 
-// TestSetValues_Refusals pins the errors SetValues returns for a value that does not fit its key.
 func TestSetValues_Refusals(t *testing.T) {
 	tiergate.Require(t, 0)
 	t.Parallel()
@@ -832,13 +816,12 @@ func TestSetValues_Refusals(t *testing.T) {
 	}
 }
 
-// TestSetValues_WholeOpenMapKeepsLineComment pins that replacing an open map whole keeps the template's line comment.
-// It is kept out of the table-driven round trip:
-// a file that already holds the open map does not carry the template's comment,
-// so a second call would not reproduce the first.
 func TestSetValues_WholeOpenMapKeepsLineComment(t *testing.T) {
 	tiergate.Require(t, 0)
 	t.Parallel()
+	// This case stays out of the table-driven round trip:
+	// a file that already holds the open map does not carry the template's comment,
+	// so a second call would not reproduce the first.
 	result, err := SetValues([]byte("labels: {} # note\n"), nil, []KV{{Key: "labels", Value: "{bug: desc}"}}, nil, nil, "labels")
 	if err != nil {
 		t.Fatalf("SetValues() unexpected error: %v", err)
@@ -848,8 +831,6 @@ func TestSetValues_WholeOpenMapKeepsLineComment(t *testing.T) {
 	}
 }
 
-// TestSetValues_ShapedRefusalRejectsWholeCall pins that a misspelled shaped key after a valid pair rejects the call:
-// the error names the key, and no merged bytes come back.
 func TestSetValues_ShapedRefusalRejectsWholeCall(t *testing.T) {
 	tiergate.Require(t, 0)
 	t.Parallel()
@@ -863,7 +844,7 @@ func TestSetValues_ShapedRefusalRejectsWholeCall(t *testing.T) {
 	}
 }
 
-// assertMergedKeyValue asserts that the given top-level key of result.Merged holds want.
+// assertMergedKeyValue fails unless the top-level key of result.Merged holds want.
 func assertMergedKeyValue(t *testing.T, result SetResult, key, want string) {
 	t.Helper()
 	got := extractYAMLValue(t, result.Merged, key)
@@ -872,12 +853,6 @@ func assertMergedKeyValue(t *testing.T, result SetResult, key, want string) {
 	}
 }
 
-// TestSetEntries pins entry sets:
-// a new entry is appended;
-// an existing one is replaced whole with its key's comment kept;
-// a dotted key sets one value below an entry, creating the mappings it lacks;
-// the other entries and comments are untouched;
-// and a top-level value that is not a JSON object, an empty segment or a key through a scalar is refused.
 func TestSetEntries(t *testing.T) {
 	tiergate.Require(t, 0)
 	t.Parallel()
@@ -1009,11 +984,11 @@ func TestSetEntries(t *testing.T) {
 	}
 }
 
-// extractYAMLValue is a minimal top-level-key extractor for asserting a single scalar value out of merged YAML bytes.
-// It avoids a full YAML-to-map round trip.
-// Such a round trip would normalize quoting and defeat the byte-for-byte assertions this test file makes.
+// extractYAMLValue returns the text that follows the top-level key on its line in data, quoting and comment included.
+// data must hold key with its value on that line.
 func extractYAMLValue(t *testing.T, data []byte, key string) string {
 	t.Helper()
+	// Never decode data into a map here: that normalizes quoting and defeats the byte-for-byte assertions.
 	prefix := key + ": "
 	for _, line := range strings.Split(string(data), "\n") {
 		if strings.HasPrefix(line, prefix) {

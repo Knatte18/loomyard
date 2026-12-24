@@ -1,6 +1,6 @@
-// run_fixture_test.go holds the fakes and the fixture TestRun drives Run over.
-// A real shuttle runner over the shuttlefake reed and engine sits behind a scripted StrandRunner.
-// Beside it sit an in-memory git, a scripted verify and a scripted verify fixer.
+// run_fixture_test.go holds the fakes behind a run's dependencies and the fixture that wires them together.
+// The scripted runner wraps a real runner on fakes.
+// Among the other fakes are an in-memory git, a scripted verify and a scripted fixer.
 
 package weaverengine_test
 
@@ -48,20 +48,22 @@ type fakeClock struct {
 	now time.Time
 }
 
+// Now returns the clock's current time.
 func (c *fakeClock) Now() time.Time {
 	c.mu.Lock()
 	defer c.mu.Unlock()
 	return c.now
 }
 
+// Sleep advances the clock by d without blocking.
 func (c *fakeClock) Sleep(d time.Duration) {
 	c.mu.Lock()
 	defer c.mu.Unlock()
 	c.now = c.now.Add(d)
 }
 
-// fakeGit answers the git questions Run asks from an in-memory commit chain.
-// Every other method of weaverengine.Git is nil and panics when called.
+// fakeGit is a git over an in-memory commit chain.
+// Calling any other method panics, since the fake does not implement it.
 type fakeGit struct {
 	weaverengine.Git
 	mu      sync.Mutex
@@ -76,6 +78,7 @@ type fakeGit struct {
 	log       []runplan.CommitLogEntry
 }
 
+// newFakeGit returns a fake git whose HEAD is a single commit with no parents.
 func newFakeGit() *fakeGit {
 	g := &fakeGit{parents: map[string][]string{}}
 	g.head = g.mint()
@@ -88,7 +91,7 @@ func (g *fakeGit) mint() string {
 	return fmt.Sprintf("%040x", g.counter)
 }
 
-// commit adds a commit on top of HEAD whose message carries departures as `Pattern-Departure:` trailers, and returns it.
+// commit adds a commit on top of HEAD carrying the departures as `Pattern-Departure:` trailers, and returns it.
 func (g *fakeGit) commit(subject string, departures ...string) string {
 	g.mu.Lock()
 	defer g.mu.Unlock()
@@ -109,34 +112,40 @@ func (g *fakeGit) merge() string {
 	return sha
 }
 
+// HeadSHA returns the id of the commit at HEAD.
 func (g *fakeGit) HeadSHA(string) (string, error) {
 	g.mu.Lock()
 	defer g.mu.Unlock()
 	return g.head, nil
 }
 
+// MergeInProgress reports whether the fake has a merge in progress.
 func (g *fakeGit) MergeInProgress(string) (bool, error) {
 	g.mu.Lock()
 	defer g.mu.Unlock()
 	return g.merging, nil
 }
 
+// DirtyPaths returns a copy of the dirty paths set on the fake.
 func (g *fakeGit) DirtyPaths(string) ([]string, error) {
 	g.mu.Lock()
 	defer g.mu.Unlock()
 	return append([]string(nil), g.dirty...), nil
 }
 
+// CommitParents returns the parent ids recorded for commit.
 func (g *fakeGit) CommitParents(_, commit string) ([]string, error) {
 	g.mu.Lock()
 	defer g.mu.Unlock()
 	return g.parents[commit], nil
 }
 
+// MergeRejection returns the rejection set on the fake, the same for every merge.
 func (g *fakeGit) MergeRejection(string, string, []string, weaverengine.ParentBranchFunc) string {
 	return g.rejection
 }
 
+// CommitsNamedBy returns the commits added after the first whose ids start with prefix.
 func (g *fakeGit) CommitsNamedBy(_, prefix string) ([]string, error) {
 	g.mu.Lock()
 	defer g.mu.Unlock()
@@ -149,7 +158,8 @@ func (g *fakeGit) CommitsNamedBy(_, prefix string) ([]string, error) {
 	return named, nil
 }
 
-// CommitLog returns the commits after base up to head, which the fixed-width counter ids order as strings.
+// CommitLog returns the commits after base up to and including head, in commit order.
+// The ids must keep the fixed width `mint` gives them, since the range compares them as strings.
 func (g *fakeGit) CommitLog(_, base, head string) ([]runplan.CommitLogEntry, error) {
 	g.mu.Lock()
 	defer g.mu.Unlock()
@@ -162,7 +172,8 @@ func (g *fakeGit) CommitLog(_, base, head string) ([]runplan.CommitLogEntry, err
 	return entries, nil
 }
 
-// fakeIndex is a planindex.Index that finds nothing wrong; it embeds nil for every method Run never calls.
+// fakeIndex is an index whose zero value reports nothing wrong.
+// Calling any other method panics, since the fake does not implement it.
 type fakeIndex struct {
 	planindex.Index
 	// notDone is what DoneChecks reports.
@@ -181,12 +192,13 @@ type fakeIndex struct {
 	outsideTargets []planindex.Finding
 }
 
+// ValidateDispatch returns the dispatch findings set on the fake, whatever it is asked.
 func (i fakeIndex) ValidateDispatch(*planparser.Plan, string, []planparser.Card, []planparser.Card) ([]planindex.Finding, error) {
 	return i.dispatch, nil
 }
 
-// DoneChecks reports notDone.
-// When notDoneTarget is set, it reports notDone only while a Create group of the asked cards still names that target.
+// DoneChecks returns the findings set on the fake for the cards given.
+// When notDoneTarget is set, it returns them only while a Create group of the cards still names that target.
 func (i fakeIndex) DoneChecks(_ *planparser.Plan, cards []planparser.Card, _ string) ([]planindex.Finding, error) {
 	if i.notDoneTarget == "" {
 		return i.notDone, nil
@@ -201,14 +213,17 @@ func (i fakeIndex) DoneChecks(_ *planparser.Plan, cards []planparser.Card, _ str
 	return nil, nil
 }
 
+// RebindResigns returns no findings, whatever it is asked.
 func (fakeIndex) RebindResigns(*planparser.Plan, []planparser.Card, string) ([]planindex.Finding, error) {
 	return nil, nil
 }
 
+// Delta returns a delta built from the removed, rename and outside-target settings of the fake.
 func (i fakeIndex) Delta(string, string, string) (planindex.Delta, error) {
 	return fakeDelta{removed: i.removed, removedOnlyWithLaterCards: i.removedOnlyWithLaterCards, rewriteRenames: i.rewriteRenames, outsideTargets: i.outsideTargets}, nil
 }
 
+// fakeDelta is a delta whose findings are the ones it is built with.
 type fakeDelta struct {
 	planindex.Delta
 	removed                   []planindex.Finding
@@ -217,14 +232,18 @@ type fakeDelta struct {
 	outsideTargets            []planindex.Finding
 }
 
+// BindHandles returns no findings and no outcomes, whatever it is asked.
 func (fakeDelta) BindHandles(*planparser.Plan, string, []planparser.Card) ([]planindex.Finding, []planindex.BindOutcome, error) {
 	return nil, nil, nil
 }
 
+// ScopeGuard returns the outside-target findings set on the fake.
 func (d fakeDelta) ScopeGuard(*planparser.Plan, []planparser.Card) []planindex.Finding {
 	return d.outsideTargets
 }
 
+// RemovedTargets returns the removed findings set on the fake.
+// It returns none instead when those are limited to a batch and no card is left to build.
 func (d fakeDelta) RemovedTargets(plan *planparser.Plan, completed, own []planparser.Card, _ []planindex.Rename) []planindex.Finding {
 	if d.removedOnlyWithLaterCards {
 		later := slices.ContainsFunc(plan.Cards, func(card planparser.Card) bool {
@@ -238,6 +257,8 @@ func (d fakeDelta) RemovedTargets(plan *planparser.Plan, completed, own []planpa
 	return d.removed
 }
 
+// DetectDrift returns no findings.
+// When the fake rewrites renames, it applies each reported rename to the card files not yet built in planDir.
 func (d fakeDelta) DetectDrift(plan *planparser.Plan, completed []planparser.Card, reported []planindex.Rename, planDir, _, _, _ string) ([]planindex.Finding, error) {
 	if !d.rewriteRenames {
 		return nil, nil
@@ -265,11 +286,13 @@ func (d fakeDelta) DetectDrift(plan *planparser.Plan, completed []planparser.Car
 	return nil, nil
 }
 
-// chunkBatcher forms batches of at most size cards.
+// chunkBatcher is a batcher whose batches hold at most size cards each.
 type chunkBatcher struct{ size int }
 
+// Name returns the batcher's name, `chunk`.
 func (chunkBatcher) Name() string { return "chunk" }
 
+// Batch returns cards split into consecutive batches of the chunk size, the last one possibly shorter.
 func (b chunkBatcher) Batch(_ *planparser.Plan, cards []planparser.Card, _ batcher.SizeSource, _ int) ([]batcher.Batch, error) {
 	var batches []batcher.Batch
 	for start := 0; start < len(cards); start += b.size {
@@ -278,7 +301,7 @@ func (b chunkBatcher) Batch(_ *planparser.Plan, cards []planparser.Card, _ batch
 	return batches, nil
 }
 
-// attemptScript scripts one batch attempt of the scripted runner.
+// attemptScript scripts one batch attempt.
 type attemptScript struct {
 	// startErr makes the start fail.
 	startErr error
@@ -294,9 +317,9 @@ type attemptScript struct {
 	rawReport string
 	// failGate makes the named gate entry fail terminally.
 	failGate string
-	// dieAfterStart makes reed lose the strand, so the wait fails.
+	// dieAfterStart makes the strand's status fail after the start, so the wait fails.
 	dieAfterStart bool
-	// paneDies marks the strand's pane dead after the start and writes no report, so the strand dies before its report.
+	// paneDies marks the strand not live after the start and writes no report, so the strand dies before its report.
 	paneDies bool
 	// dirty is the dirty paths the worktree holds when the attempt ends.
 	dirty []string
@@ -304,13 +327,12 @@ type attemptScript struct {
 	abbreviate bool
 	// mergeOnTop adds a clean parent merge on top of the report's head.
 	mergeOnTop bool
-	// onGate runs once, when the strand's first gate entry is evaluated, which is while the run waits on the strand.
+	// onGate runs once, when the strand's first gate entry is evaluated, while the run waits on the strand.
 	onGate func()
 }
 
-// scriptedRunner is a StrandRunner over a real shuttle runner on fake reed and engine.
-// It starts each strand with the entries' closures replaced by scripted ones.
-// It writes the scripted report after the start.
+// scriptedRunner is a runner that plays one attempt script per start, in start order.
+// A start past the last script plays an empty one.
 type scriptedRunner struct {
 	inner *shuttleengine.Runner
 	reed  *shuttlefake.Reed
@@ -340,6 +362,7 @@ func (r *scriptedRunner) EngineName(choice shuttleengine.ModelChoice) string {
 	return "claude"
 }
 
+// StartGated starts spec with gate, playing the attempt script of this start, and returns the run.
 func (r *scriptedRunner) StartGated(spec shuttleengine.Spec, gate shuttleengine.GateSpec) (*shuttleengine.Run, error) {
 	r.reed.StatusErr = nil
 	r.mu.Lock()
@@ -429,6 +452,8 @@ func writeReport(path string, report *runplan.Report) error {
 	return os.WriteFile(path, data, 0o644)
 }
 
+// ProbeGated records spec and returns what the probe set on the fake answers for it.
+// It returns no run when no probe is set.
 func (r *scriptedRunner) ProbeGated(spec shuttleengine.Spec, _ shuttleengine.GateSpec) (*shuttleengine.Run, bool, error) {
 	r.mu.Lock()
 	r.probed = append(r.probed, spec)
@@ -440,6 +465,7 @@ func (r *scriptedRunner) ProbeGated(spec shuttleengine.Spec, _ shuttleengine.Gat
 	return probe(spec)
 }
 
+// StopStrand records guid as stopped and returns the stop error set on the fake.
 func (r *scriptedRunner) StopStrand(guid string) error {
 	r.mu.Lock()
 	defer r.mu.Unlock()
@@ -462,7 +488,7 @@ func (r *scriptedRunner) gateNames(n int) []string {
 type fixerScript struct {
 	// dead ends the fixer dead, and otherwise it ends done.
 	dead bool
-	// warnings are the warnings its wait returns.
+	// warnings are what its wait returns.
 	warnings []string
 	// commit is the subject of a commit the fixer makes, empty for none.
 	commit string
@@ -474,7 +500,7 @@ const (
 	fixerRunTime  = 5 * time.Minute
 )
 
-// fakeFixer is a gatefixer.Fixer over scripts.
+// fakeFixer is a fixer over scripts.
 type fakeFixer struct {
 	git   *fakeGit
 	clock *fakeClock
@@ -489,6 +515,8 @@ type fakeFixer struct {
 
 var _ gatefixer.Fixer = (*fakeFixer)(nil)
 
+// SpawnOrAttach returns the live record in the store with false when there is one.
+// Otherwise it returns a new record for spec, saved to the store, with true.
 func (f *fakeFixer) SpawnOrAttach(store gatefixer.Store, spec gatefixer.Spec) (*gatefixer.Record, bool, error) {
 	f.mu.Lock()
 	defer f.mu.Unlock()
@@ -501,6 +529,8 @@ func (f *fakeFixer) SpawnOrAttach(store gatefixer.Store, spec gatefixer.Spec) (*
 	return rec, true, store.Save(rec)
 }
 
+// Await returns the result scripted for the latest spawned fixer.
+// It advances the clock by one fixer run's time.
 func (f *fakeFixer) Await(rec *gatefixer.Record, _, _ time.Duration) (*gatefixer.Result, error) {
 	f.mu.Lock()
 	index := len(f.specs) - 1
@@ -520,6 +550,7 @@ func (f *fakeFixer) Await(rec *gatefixer.Record, _, _ time.Duration) (*gatefixer
 	return result, nil
 }
 
+// Stop does nothing and returns no error.
 func (f *fakeFixer) Stop(*gatefixer.Record) error { return nil }
 
 // verifyScript scripts one call of the verify seam.
@@ -530,14 +561,15 @@ type verifyScript struct {
 	timedOut bool
 	crash    bool
 	dirty    []string
-	// budget names the packages the run finds over their time budget, and othersStand whether other failures stand beside.
+	// budget names the packages the run finds over their time budget,
+	// and othersStand whether other failures stand beside.
 	budget      string
 	othersStand bool
 	// rawLog, when set, is the run's whole log, in place of the one built from failing for a failed run.
 	rawLog string
 }
 
-// scriptedVerify is a weaverengine.VerifyFunc over scripts; a call past the scripts passes.
+// scriptedVerify is a verify function over scripts; a call past the scripts passes.
 type scriptedVerify struct {
 	dir   string
 	clock *fakeClock
@@ -557,6 +589,9 @@ func (v *scriptedVerify) drop(command string) error {
 	return nil
 }
 
+// run returns the next scripted result for command and advances the clock by one verify run's time.
+// A call past the scripts returns a passed result.
+// A failed result carries a log in the fake's directory.
 func (v *scriptedVerify) run(_ verifytree.Site, command string) (verifytree.Result, error) {
 	v.mu.Lock()
 	defer v.mu.Unlock()
@@ -584,7 +619,7 @@ func (v *scriptedVerify) run(_ verifytree.Site, command string) (verifytree.Resu
 	return res, nil
 }
 
-// runFixture is Run's deps over the fakes, with the paths of the run.
+// runFixture is a run's dependencies over the fakes, with the paths of that run.
 type runFixture struct {
 	t       *testing.T
 	deps    weaverengine.RunDeps
@@ -608,8 +643,8 @@ func (f *runFixture) commitMessages() []string {
 	return append([]string(nil), f.commits...)
 }
 
-// newRunFixture writes a plan of the given card slugs, numbered from one, and wires Run's deps over fakes.
-// The batcher forms batches of chunk cards.
+// newRunFixture writes a plan of the given card slugs, numbered from one, and returns a fixture over fakes.
+// Its batcher forms batches of chunk cards.
 func newRunFixture(t *testing.T, chunk int, slugs ...string) *runFixture {
 	t.Helper()
 	anchor := t.TempDir()
@@ -677,7 +712,7 @@ func newRunFixture(t *testing.T, chunk int, slugs ...string) *runFixture {
 	return fx
 }
 
-// loadState loads the state Run left in the fixture's run directory.
+// loadState returns the state the run left in the fixture's run directory.
 func (f *runFixture) loadState() *weaverengine.State {
 	f.t.Helper()
 	st, err := weaverengine.LoadState(f.deps.Geom.RunDir, f.deps.Geom.ScratchDir)

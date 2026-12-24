@@ -1,6 +1,6 @@
-// recordings_test.go runs the readers over every recording of KWin and kscreen-doctor.
-// It also plans, places and seats windows over the recordings of desktop B3.
-// It pins the arm report reader too, which no recording covers.
+// recordings_test.go tests the readers over every recording of KWin and kscreen-doctor.
+// It also tests planning, placing and seating windows over the recordings of desktop B3.
+// It tests the arm report reader as well, which no recording covers.
 
 package kwinplace
 
@@ -19,8 +19,10 @@ import (
 	"github.com/google/go-cmp/cmp"
 )
 
+// recordingsDir is the directory that holds the recorded states the tests read.
 const recordingsDir = "testdata/recordings"
 
+// readRecording returns the contents of the recording name, a slash-separated path under recordingsDir.
 func readRecording(t *testing.T, name string) []byte {
 	t.Helper()
 	data, err := os.ReadFile(filepath.Join(recordingsDir, filepath.FromSlash(name)))
@@ -46,6 +48,7 @@ func journalRunIDs(journal []byte) []string {
 	return ids
 }
 
+// applyReportOf returns the apply report a recorded apply run reports.
 func applyReportOf(t *testing.T, name, runID string) ApplyReport {
 	t.Helper()
 	lines, ended := ReportLines(readRecording(t, name), runID)
@@ -100,18 +103,19 @@ const (
 	recordedLooseFirst  = "{009bd3c7-4da5-43cf-a0b5-51c1d1730db8}"
 	recordedLooseSecond = "{a00b4684-2d2b-40aa-9003-c245cf22a323}"
 	recordedLooseThird  = "{10c0eee5-1345-4fcc-80d1-f71c63da5deb}"
-	// recordedPlaced is the window of the worktree kwinplace-shared-desktop-hubs, the one the tests place.
+	// recordedPlaced is the window recorded for the worktree kwinplace-shared-desktop-hubs.
 	recordedPlaced = "{f485327c-de7e-4910-b038-470f594f95e0}"
 )
 
-// TestRecordings_PlanTakesTheFirstFreeTileOfARecordedDesktop plans a placement over three recorded states of desktop B3.
-// The tiling stands as the operator set it: four tiles with the last free, then eight and ten with the first row held.
-// A window that sits in no tile takes up the tile it covers, unless it is the placed window itself.
-// Of eight tiles, one such window covers the first of the second row, and the placed window covers the next.
 func TestRecordings_PlanTakesTheFirstFreeTileOfARecordedDesktop(t *testing.T) {
 	tiergate.Require(t, 0)
 	t.Parallel()
 
+	// The tiling of desktop B3 stands as the operator set it:
+	// four tiles with the last free, then eight and ten with the first row held.
+	// A window that sits in no tile takes up the tile it covers, unless it is the placed window itself.
+	// Of eight tiles, one such window covers the first of the second row,
+	// and the placed window covers the next.
 	tests := []struct {
 		name  string
 		runID string
@@ -145,12 +149,6 @@ func TestRecordings_PlanTakesTheFirstFreeTileOfARecordedDesktop(t *testing.T) {
 	}
 }
 
-// TestRecordings_PlaceCountsFromTheRetitledOrchWindow places a window over a recorded state.
-// The parent orch's window sits on B2 under a caption its shell has retitled, and is found from its tmux client.
-// B3, the desktop after it, has a tiling of three tiled windows and a free tile.
-// The hub remembers the three tiled windows, homed on B3, and B3's two loose windows belong to no hub.
-// The places entries, the client's process chain and the current desktop are not recorded:
-// the operator is taken to view B0.
 func TestRecordings_PlaceCountsFromTheRetitledOrchWindow(t *testing.T) {
 	tiergate.Require(t, 0)
 	t.Parallel()
@@ -161,6 +159,11 @@ func TestRecordings_PlaceCountsFromTheRetitledOrchWindow(t *testing.T) {
 		orchClient   = 3500600
 		recordedB0   = "df845716-4ee2-4cf3-882d-1052b45e85c8"
 	)
+	// The parent orch's window sits on B2 under a caption its shell has retitled.
+	// B3, the desktop after it, has a tiling of three tiled windows and a free tile.
+	// The hub remembers the three tiled windows, homed on B3, and B3's two loose windows belong to no hub.
+	// The places entries, the client's process chain and the current desktop are not recorded:
+	// the operator is taken to view B0.
 	snap := querySnapshotOf(t, "neve-query-over-capacity/journal.txt", "488818c1ef66")
 	snap.CurrentDesktop = recordedB0
 
@@ -193,14 +196,14 @@ func TestRecordings_PlaceCountsFromTheRetitledOrchWindow(t *testing.T) {
 	h.wantApplies([]ApplyOrder{{TilingOutput: "DP-2", Desktop: recordedB3, Moved: []string{recordedPlaced}, Snaps: []Snap{{recordedPlaced, 3}}}})
 }
 
-// TestRecordings_SeatPutsTheLooseWindowsOfARecordedDesktopIntoItsFreeTiles seats the windows of a recorded state of B3.
-// B3 holds ten tiles, four of them held in the first row, and three windows of the hub that sit in no tile.
-// The places entries are not recorded.
-// Their titles are taken from the recorded captions.
 func TestRecordings_SeatPutsTheLooseWindowsOfARecordedDesktopIntoItsFreeTiles(t *testing.T) {
 	tiergate.Require(t, 0)
 	t.Parallel()
 
+	// Desktop B3 of the recorded state holds ten tiles, four of them held in the first row,
+	// and three windows of the hub that sit in no tile.
+	// The places entries are not recorded.
+	// Their titles are taken from the recorded captions.
 	snap := querySnapshotOf(t, "neve-query-over-capacity/journal.txt", "fdba7f37b488")
 
 	h := newFlowHarness(t)

@@ -1,4 +1,4 @@
-// arm.go plans, before a window is launched, the desktop it opens on.
+// `arm.go` plans, before a window is launched, the desktop it opens on.
 // KWin then puts it there as it adds the window, and keeps the focus where it was.
 
 package kwinplace
@@ -17,17 +17,16 @@ import (
 const armScriptLockWait = 5 * time.Second
 
 // ArmDesktop plans the desktop the window of req opens on, before the window is launched.
-// It then loads the script that puts the window there as KWin adds it, before its first frame shows.
-// The script also hands the focus back to the window that held it, so the new window opens in the background.
-// It is loaded for every window, one with no planned desktop included, which it then leaves where it opens.
+// It loads a script that places the window on that desktop before the window first shows.
+// The focus stays on the window that held it.
+// The script is loaded for every window.
+// A window with no planned desktop is left where it opens.
 // No desktop is planned under the off mode.
 // Nor is one planned for a window that counts from its parent orch's window while that window is not found.
-// req.PID is 0, since no window process runs yet; the script finds the window by its title.
-// It returns the plugin name the script is loaded under, "" when no script was loaded.
-// The placement unloads that script should it outlive its use.
-// A plan that fails is returned joined with any failure of the load, and the window is then placed once it shows.
-// The plan takes no placement lock, so a placement that ends meanwhile may make it stale.
-// The placement that follows the launch plans again under that lock and moves the window should the desktop differ.
+// The window is identified by its title, since no window process runs yet.
+// It returns the name of the plugin the script is loaded under, or "" when no script was loaded.
+// The error joins the planning error and the loading error, and is nil when both succeed.
+// The plan takes no placement lock, so it may be stale by the time the window is launched.
 func (f Flow) ArmDesktop(ctx context.Context, req Request) (string, error) {
 	tilingOutput, desktop, planErr := f.planBeforeLaunch(ctx, req)
 	plugin, err := f.Arm(ctx, tilingOutput, desktop, req.Title, armScriptLockWait)

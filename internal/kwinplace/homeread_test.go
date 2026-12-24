@@ -11,8 +11,6 @@ import (
 	"github.com/google/go-cmp/cmp"
 )
 
-// TestFlow_RecordMovedHomes starts each case from window 1, homed on d2, standing in the first tile of d3.
-// Its session's one terminal client, process 950, runs under the window's process.
 func TestFlow_RecordMovedHomes(t *testing.T) {
 	tiergate.Require(t, 0)
 	t.Parallel()
@@ -28,9 +26,11 @@ func TestFlow_RecordMovedHomes(t *testing.T) {
 	tests := []struct {
 		name  string
 		setup func(h *flowHarness, entry *Entry)
-		// clients answers the session's terminal clients of t1; nil means process 950.
+		// clients answers the session's terminal clients of t1;
+		// nil means process 950.
 		clients func(h *flowHarness) ([]int, error)
-		// mode answers each worktree's mode; nil means same.
+		// mode answers each worktree's mode;
+		// nil means same.
 		mode     func(string) (string, error)
 		wantHome string
 		// wantPID and wantLast are the saved entry's window process and last desktop, unchecked when zero.
@@ -40,7 +40,6 @@ func TestFlow_RecordMovedHomes(t *testing.T) {
 	}{
 		{
 			name: "AWindowInATileOfAnotherDesktopIsHomedThere",
-			// Window 3, homed on d3 under key 1, stands in the tile after window 1.
 			setup: func(h *flowHarness, _ *Entry) {
 				h.windows = append(h.windows, planWindow(3, "d3"))
 				h.tiles["d3"] = tilesHolding("w1", "w3", "")

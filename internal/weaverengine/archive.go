@@ -1,6 +1,4 @@
 // archive.go moves Weaver's run record out of the way, so the next run starts fresh.
-// archiveRunInPlace renames the record's entries under a UTC stamp inside the run directory.
-// ArchiveRunRecord moves every entry of the run directory into a directory the caller names.
 
 package weaverengine
 
@@ -22,7 +20,6 @@ const archiveTimestampFormat = "20060102T150405Z"
 var recordEntryNames = []string{stateFileName, reportsDirName, journalFileName, summaryparser.FileName, outcomeFileName}
 
 // archiveRunInPlace renames the run record's entries inside the run directory under a UTC stamp, so no reader reads them.
-// The entries are the state file, the reports directory, the journal, the summary and the outcome record.
 // An absent entry is skipped, and a stamped name already taken gets a numeric suffix.
 func archiveRunInPlace(geom Geometry, now func() time.Time) error {
 	stamp := now().UTC().Format(archiveTimestampFormat)
@@ -67,11 +64,9 @@ func firstFreeArchivePath(candidate func(suffix string) string) (string, error) 
 }
 
 // ArchiveRunRecord moves every entry of Weaver's run directory into dest, so the next run finds no state.
-// The caller passes dest, and ArchiveRunRecord does not derive it.
-// It refuses with ErrRunBusy while a run holds the run lock, and holds the state-mutation lease across the moves.
 // An absent run directory moves nothing.
-// An entry present at both source and destination is an error, and nothing is moved.
-// Either copy may be the stale one.
+// While a run holds the run lock, it returns an error wrapping `ErrRunBusy`, and nothing moves.
+// Nothing moves when an entry of the run directory already exists in dest.
 func ArchiveRunRecord(geom Geometry, dest string) error {
 	if err := os.MkdirAll(geom.ScratchDir, 0o755); err != nil {
 		return fmt.Errorf("weaver: create scratch dir %s: %w", geom.ScratchDir, err)

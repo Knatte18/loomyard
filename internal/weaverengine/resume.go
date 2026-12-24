@@ -1,4 +1,4 @@
-// resume.go holds what a new call of Weaver's row does before it begins a batch.
+// resume.go holds what a new run does before it begins a batch.
 // It finds the strands a crash left running and judges where the open batch stands.
 // After a stop it re-enters the stopped batch, the needs-parent step or the plan-level verify.
 
@@ -32,7 +32,7 @@ const reentryLabel = "the re-entry"
 // reentrySite labels the batch gate runs of a re-entry in the running marker.
 const reentrySite = "weaver re-entry"
 
-// resumeResult is what resumeStrands judged about the run a crash interrupted.
+// resumeResult is what a resume judged about the run a crash interrupted.
 type resumeResult struct {
 	// Batch is the number of the begun batch with no terminal record that continues, zero when none does.
 	Batch int
@@ -42,7 +42,7 @@ type resumeResult struct {
 	Stuck string
 }
 
-// reentry is what reenter decided about the stop a call re-enters.
+// reentry is what a re-entry decided about the stop it re-enters.
 type reentry struct {
 	// Batch is the stopped batch whose next attempt runs first, zero when the run goes on from its next begin.
 	Batch int
@@ -53,13 +53,8 @@ type reentry struct {
 }
 
 // resumeStrands settles the strands an earlier call left behind and judges where the open batch stands.
-// It stops the strand of every attempt and fixer whose outcome state records.
-// It then probes each attempt recorded in flight by its report path.
-// It records the result of a run it finds, and counts a run it does not find as a machinery loss.
-// It attaches a fixer whose record is live, and probes a fixer recorded without one.
-// A failed stop or a failed probe is returned as a stuck reason, with nothing started.
-// Last it judges the open batch from its last attempt, unless a recorded stop is still to be re-entered.
-// The attempt count behind that judgement is read from the recorded attempts, so a crash never resets it.
+// The result's `Stuck` is set when the run must stop the row before it starts anything.
+// A crash never resets the attempt count behind that judgement.
 func resumeStrands(deps RunDeps, st *State) (resumeResult, error) {
 	stuckWith := func(cause string) resumeResult {
 		return resumeResult{Stuck: stopReason(deps, st, resumeLabel, cause)}
@@ -109,8 +104,8 @@ func stopRecordedStrands(deps RunDeps, st *State) (stopCause string, err error) 
 
 // resumeAttempts resumes every attempt recorded in flight with no outcome, one after another.
 // With one to resume, it first records in st the partition plan now runs as.
-// It then refuses a plan that changes a begun batch's card set or a done batch's card text.
-// It also refuses one in which a card of a kept batch depends on a card outside the kept batches.
+// The plan must keep the card set of every begun batch and the text of every done batch's card.
+// A card of a kept batch may depend only on cards of kept batches.
 func resumeAttempts(deps RunDeps, st *State) (stopCause string, err error) {
 	var open []*AttemptState
 	for _, attempt := range st.Attempts {
@@ -143,7 +138,6 @@ func resumeAttempts(deps RunDeps, st *State) (stopCause string, err error) {
 }
 
 // resumeAttempt finds the run of one in-flight attempt by its report path and ends the attempt on the run's result.
-// A found run is a handle nobody waited on: its strand is recorded and sent the decisions it lacks before the wait.
 // A run that is not found carries no gate verdict and counts as a machinery loss, never as done.
 func resumeAttempt(deps RunDeps, st *State, plan *planparser.Plan, attempt *AttemptState) (stopCause string, err error) {
 	geom := deps.Geom
@@ -219,10 +213,10 @@ func deliverUndelivered(deps RunDeps, strandName string, delivered *[]string) er
 }
 
 // resumeFixers resumes every verify fixer recorded with no outcome.
-// A fixer whose record is terminal takes its outcome from the record.
-// A fixer whose record is live is attached to, sent the decisions it lacks and awaited.
-// A fixer recorded without a record is probed by its reply path, and a run found is stopped.
-// A fixer with no live strand is lost, and the verify runs again before any new fixer.
+// A fixer with a terminal record ends done when the record says done, and lost otherwise.
+// A fixer with a live record is awaited.
+// A fixer with no record is lost, and a run found for it is stopped.
+// The verify then runs again before any new fixer.
 func resumeFixers(deps RunDeps, st *State) (stopCause string, err error) {
 	for _, fixer := range st.Fixers {
 		if fixer.Outcome != "" {
@@ -252,7 +246,7 @@ func resumeFixers(deps RunDeps, st *State) (stopCause string, err error) {
 	return "", nil
 }
 
-// attachFixer attaches to the live record of fixer, sends its strand the decisions it lacks and awaits it.
+// attachFixer waits for the live run of fixer and returns its stop cause, empty when there is none.
 func attachFixer(deps RunDeps, st *State, fixer *FixerState) (stopCause string, err error) {
 	spec, err := fixerSpec(deps, st, fixer, fixer.Findings)
 	if err != nil {
@@ -275,7 +269,7 @@ func attachFixer(deps RunDeps, st *State, fixer *FixerState) (stopCause string, 
 	return awaitFixer(deps, st, fixer, store, rec)
 }
 
-// strandNameOf returns the name reed lists for the strand guid names, empty when reed lists none.
+// strandNameOf returns the name of the strand with the given GUID, empty when no strand has it.
 func strandNameOf(reed shuttleengine.ReedOps, guid string) string {
 	status, err := reed.Status()
 	if err != nil {
@@ -290,7 +284,7 @@ func strandNameOf(reed shuttleengine.ReedOps, guid string) string {
 }
 
 // probeUnrecordedFixer looks for the run of a fixer whose spawn never recorded its strand, by the fixer's reply path.
-// A run it finds is stopped through its handle, and the fixer counts as a machinery loss either way.
+// A run it finds is stopped, and the fixer counts as a machinery loss either way.
 func probeUnrecordedFixer(deps RunDeps, fixer *FixerState) (stopCause string, err error) {
 	if fixer.Rung < 0 || fixer.Rung >= len(deps.Ladder) {
 		return "", fmt.Errorf("weaver: fixer %d names rung %d, but the ladder holds %d rung(s)", fixer.Number, fixer.Rung+1, len(deps.Ladder))
@@ -313,11 +307,9 @@ func probeUnrecordedFixer(deps RunDeps, fixer *FixerState) (stopCause string, er
 }
 
 // judgeOpenBatch judges the begun batch with no terminal record from its last attempt.
-// It judges nothing while a recorded stop awaits its re-entry, since the re-entry decides where the batch starts.
-// A failed attempt starts the next one on the next rung.
-// A lost one retries on its own rung until the rung's lost allowance is spent.
-// A fault one retries on its own rung, since the fault says nothing of the model.
-// A failure on the last rung and a needs-parent attempt stop the row and record the stop.
+// `Batch` and `Rung` name the attempt that runs next, unless `Stuck` is set.
+// `Batch` is zero when no batch is open, and also while a recorded stop awaits its re-entry.
+// When `Stuck` is set, the stop is recorded in `st`.
 func judgeOpenBatch(deps RunDeps, st *State) (resumeResult, error) {
 	if st.Stop != nil && !st.Stop.Reentered {
 		return resumeResult{}, nil
@@ -364,9 +356,9 @@ func openBatch(st *State) (int, *runplan.BatchState) {
 	return number, open
 }
 
-// checkDriftAmended refuses a stop that awaits a drift amendment until the parent has recorded one since the stop.
-// A stop whose amendment count is unread takes the count read now, saves it and refuses.
-// Every other stop passes.
+// checkDriftAmended returns nil for a stop that awaits no drift amendment,
+// and for one with a drift amendment recorded since the stop.
+// A stop awaiting an amendment not yet recorded is refused with an error.
 func checkDriftAmended(deps RunDeps, st *State) error {
 	stop := st.Stop
 	if stop.Kind != stopKindNeedsParent || !stop.AwaitsDriftAmend {
@@ -389,20 +381,16 @@ func checkDriftAmended(deps RunDeps, st *State) error {
 	return nil
 }
 
-// reenter decides where a call that finds a recorded stop starts again.
-// A needs-parent stop that awaits a drift amendment is refused until the parent has recorded one since the stop.
-// The refusal starts nothing and leaves the plan baseline as it was.
-// It then keeps the begun batches, batches the plan's other cards again and restamps the plan baseline,
-// so an edit to a card's text, the stopped batch's included, carries into the next attempt.
-// A plan that changes the card set of a begun batch, or the text of a done batch's card, is refused.
-// So is one in which a card of a kept batch depends on a card outside the kept batches.
-// A verify stop returns the verify as next, unless the plan holds a card not yet built:
-// the stop is then cleared, and the run goes on from its next begin.
-// A needs-parent stop returns the asking batch and rung.
-// A batch stop is checked at HEAD.
-// One whose post-batch checks and gates pass is recorded done with no spawn.
-// A row with gate entries of its own never takes that path.
-// Any other stopped batch gets one attempt on the last rung.
+// reenter returns where the run starts again after a recorded stop.
+// The plan must keep the card set of every begun batch and the text of every done batch's card,
+// and a card of a kept batch may depend only on cards of kept batches.
+// A needs-parent stop awaiting a drift amendment must have one recorded since the stop.
+// An edit to a card's text, the stopped batch's included, carries into the next attempt.
+// A verify stop sets `Verify`, unless a plan card is not yet built; then the stop is cleared.
+// A needs-parent stop returns its asking batch and rung.
+// A batch stop is recorded done, with `Batch` zero, when its checks pass at HEAD,
+// the row has no gate entries of its own, and its gate passes at HEAD.
+// Otherwise `Batch` is the stopped batch and `Rung` the last rung of the ladder.
 func reenter(deps RunDeps, st *State, plan *planparser.Plan) (reentry, error) {
 	geom := deps.Geom
 	if err := checkDriftAmended(deps, st); err != nil {
@@ -484,10 +472,8 @@ func keepBegunBatches(deps RunDeps, st *State, plan *planparser.Plan) ([]batcher
 }
 
 // checkStoppedBatch checks a stopped batch's work at HEAD.
-// It runs the clean-tree check and the shared post-batch checks.
-// The checks read from the batch's recorded start commit, with no renames.
-// It checks no report's head_sha, since a repair committed after the stop moves HEAD past the last report.
 // It returns the scope guard's deviations and the reasons the batch does not pass, none when it does.
+// It checks no report's `head_sha`, since a repair committed after the stop moves HEAD past the last report.
 func checkStoppedBatch(deps RunDeps, st *State, plan *planparser.Plan, batch *runplan.BatchState) (deviations, reasons []string, err error) {
 	geom := deps.Geom
 	batches, err := runplan.MapPartition(plan, st.Partition, partitionWayForward(deps.ReentryStep))
@@ -544,7 +530,7 @@ func checkStoppedBatch(deps RunDeps, st *State, plan *planparser.Plan, batch *ru
 	return deviations, nil, nil
 }
 
-// stoppedBatchGatePasses runs at HEAD the call batchGateCall returns for batch, through the verify seam.
+// stoppedBatchGatePasses runs the call `batchGateCall` returns for batch at HEAD.
 // It reports whether the call passed.
 func stoppedBatchGatePasses(deps RunDeps, batch batcher.Batch) (bool, error) {
 	call, err := batchGateCall(deps.Geom, batch.Cards)
@@ -559,10 +545,10 @@ func stoppedBatchGatePasses(deps RunDeps, batch batcher.Batch) (bool, error) {
 }
 
 // recordDoneWithoutSpawn takes a stopped batch's record terminal done without an attempt.
-// It records no distilled digest, since that needs a report.
-// The digest it writes carries the deviations, the batch's departures and its head.
-// The card trail is the head, as endAttempt records it.
-// It sets the batch's end commit from HEAD, clears the stop record, saves the state and commits the run records.
+// It writes no distilled digest.
+// The digest carries the deviations, the batch's departures and HEAD.
+// The card trail is HEAD alone.
+// It makes HEAD the batch's end commit, clears the stop and commits the run records.
 func recordDoneWithoutSpawn(deps RunDeps, st *State, batch *runplan.BatchState, deviations []string) error {
 	geom := deps.Geom
 	number := 0

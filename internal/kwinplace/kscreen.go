@@ -1,4 +1,4 @@
-// kscreen.go reads kscreen-doctor's JSON for the screen KDE ranks first.
+// kscreen.go picks the screen windows are tiled on from the JSON that `kscreen-doctor -j` prints.
 
 package kwinplace
 
@@ -9,7 +9,6 @@ import (
 )
 
 // TilingOutput returns the name of the enabled output with the lowest priority in the JSON of `kscreen-doctor -j`.
-// No enabled output is an error.
 func TilingOutput(kscreenJSON []byte) (string, error) {
 	var screens struct {
 		Outputs []struct {

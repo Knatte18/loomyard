@@ -1,4 +1,5 @@
-// report.go reads the marker lines the KWin scripts report over the session bus or log to the journal.
+// report.go reads the marker lines of a run that the KWin scripts log to the journal,
+// and decodes them into the results of the query, arm and apply runs.
 
 package kwinplace
 
@@ -23,12 +24,12 @@ const (
 	kindArea     = "area"
 	kindNoOutput = "no-output"
 	kindArmed    = "armed"
-	// kindNoDesktop says the desktop an arm script was told is no desktop of KWin's.
+	// kindNoDesktop says KWin has no desktop the arm run was told to use.
 	kindNoDesktop = "no-desktop"
 	kindEnd       = "end"
 )
 
-// ErrNoTilingOutput reports that KWin drives no output of the name a script was told to tile on.
+// ErrNoTilingOutput reports that KWin drives no output of the tiling screen's name.
 var ErrNoTilingOutput = errors.New("kwinplace: KWin has no output of the tiling screen's name")
 
 // ReportLines returns the lines of the run runID in journal, in order, each as "<kind> <json>".

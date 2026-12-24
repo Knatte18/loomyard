@@ -1,6 +1,6 @@
 // rulings.go implements the decision record's `## Rulings` section:
-// WriteRuling keeps one ruling's block there; RulingLines and RecordedRulings read every block back.
-// A ruling is a call made on a run once its task's scope closed, so it records how the run went on and sets no scope.
+// WriteRuling keeps one ruling's block there;
+// RulingLines and RecordedRulings read every block back.
 
 package discussionparser
 
@@ -22,6 +22,7 @@ const (
 )
 
 // Ruling is one call made on a run after its task's scope closed, such as a ruling on a review finding.
+// A ruling records how the run went on and sets no scope.
 type Ruling struct {
 	// ID names the ruling's block and holds only letters, digits and hyphens.
 	// Writing a ruling whose ID the record already holds rewrites that block.
@@ -32,11 +33,13 @@ type Ruling struct {
 	Date time.Time
 	// Finding is the id of the review finding the ruling settles; empty for a ruling on no finding.
 	Finding string
-	// Where names the review round the ruling closed; empty when it closed none.
+	// Where names the review round the ruling closed;
+	// empty when it closed none.
 	Where string
 	// Call is the ruling itself.
 	Call string
-	// FollowUp names the board note that carries the work the ruling leaves outside the run; empty when it leaves none.
+	// FollowUp names the board note that carries the work the ruling leaves outside the run;
+	// empty when it leaves none.
 	FollowUp string
 }
 
@@ -47,21 +50,23 @@ type rulingBlock struct {
 }
 
 // rulingsSection is the line range of the `## Rulings` section.
-// head is its heading line, -1 when the record has none; end is the next H2 line, or the line count when there is none.
+// head is its heading line, -1 when the record has none;
+// end is the next H2 line, or the line count when there is none.
 type rulingsSection struct {
 	head, end int
 }
 
 // WriteRuling writes ruling's block into the `## Rulings` section of the decision record at decisionRecordPath.
-// It rewrites the block of the same ID, or appends one after the section's last non-blank line.
-// A record with no such section gets one after its last non-blank line.
-// Every line outside the written block, and the heading a first write adds, stays byte-identical.
-// The rendering is deterministic, so a replay of one ruling writes the same bytes.
+// The block replaces any block with the same ID, or goes after the section's last non-blank line.
+// A record without the section gets it, heading included, after its last non-blank line.
+// Every line outside the written block stays byte-identical, except the blank lines and heading the write adds.
+// Writing the same ruling again leaves the same bytes.
 //
-// It refuses an ID that is empty or holds anything but letters, digits and hyphens, and writes nothing.
-// It refuses the same way an empty By or Call after trimming, and a section whose markers are malformed.
-// It takes no lock: its callers hold the run's decision lock across the write and its commit.
-// Every error is prefixed with decisionRecordPath; a missing record wraps os.ErrNotExist.
+// The ID must be non-empty and hold only letters, digits and hyphens.
+// By and Call must each hold text after trimming spaces.
+// The record changes only when these hold and the section's markers are well formed.
+// It takes no lock: the caller must hold the decision lock across the write and its commit.
+// Errors name decisionRecordPath, and a missing record satisfies `errors.Is(err, os.ErrNotExist)`.
 func WriteRuling(decisionRecordPath string, ruling Ruling) error {
 	if err := writeRuling(decisionRecordPath, ruling); err != nil {
 		return fmt.Errorf("%s: %w", decisionRecordPath, err)
@@ -69,6 +74,14 @@ func WriteRuling(decisionRecordPath string, ruling Ruling) error {
 	return nil
 }
 
+// writeRuling writes ruling's block into the `## Rulings` section of the decision record at path.
+// The block replaces any block with the same ID, or goes after the section's last non-blank line.
+// A record without the section gets it, heading included, after its last non-blank line.
+// Every line outside the written block stays byte-identical, except the blank lines and heading the write adds.
+// Writing the same ruling again leaves the same bytes.
+// The ID must be non-empty and hold only letters, digits and hyphens.
+// By and Call must each hold text after trimming spaces.
+// The record changes only when these hold and the section's markers are well formed.
 func writeRuling(path string, ruling Ruling) error {
 	if err := validateRulingID(ruling.ID); err != nil {
 		return err
@@ -119,7 +132,6 @@ func writeRuling(path string, ruling Ruling) error {
 // RulingLines returns the text lines of every ruling block of record's `## Rulings` section in record order.
 // The marker lines are left out.
 // It returns none for a record with no such section or no block.
-// A malformed marker set is an error.
 func RulingLines(record []byte) ([]string, error) {
 	lines := strings.Split(string(record), "\n")
 	fenced := fencedLines(lines)
@@ -135,7 +147,8 @@ func RulingLines(record []byte) ([]string, error) {
 }
 
 // RulingText returns the lines of ruling's block as a decision record holds them.
-// The marker lines are left out, and the rest are joined by newlines.
+// The marker lines are left out,
+// and the rest are joined by newlines.
 func RulingText(ruling Ruling) string {
 	lines := renderRuling(ruling)
 	return strings.Join(lines[1:len(lines)-1], "\n")
@@ -144,7 +157,6 @@ func RulingText(ruling Ruling) string {
 // RecordedRulings returns the text of every ruling block of the decision record at recordPath, in record order.
 // A block's text is its lines, marker lines left out, joined by newlines.
 // An empty recordPath, a missing record and a record with no block give none and no error.
-// A malformed marker set is an error prefixed with recordPath.
 func RecordedRulings(recordPath string) ([]string, error) {
 	if recordPath == "" {
 		return nil, nil
@@ -169,7 +181,7 @@ func RecordedRulings(recordPath string) ([]string, error) {
 	return rulings, nil
 }
 
-// validateRulingID refuses an ID that cannot be spelled inside a marker line.
+// validateRulingID returns nil for an ID that can be spelled inside a marker line.
 func validateRulingID(id string) error {
 	if id == "" {
 		return errors.New("ruling id is empty")
@@ -201,7 +213,8 @@ func renderRuling(ruling Ruling) []string {
 	return append(lines, rulingClosePrefix+ruling.ID+carryOverMarkerEnd)
 }
 
-// locateRulings finds the `## Rulings` section, ignoring headings inside fenced blocks.
+// locateRulings returns the line range of the `## Rulings` section;
+// a heading inside a fenced block does not count.
 func locateRulings(lines []string, fenced []bool) rulingsSection {
 	section := rulingsSection{head: -1, end: len(lines)}
 	for i, line := range lines {
@@ -251,8 +264,9 @@ func rulingMarker(line string) (id string, isOpen, ok bool) {
 	return id, isOpen, true
 }
 
-// scanRulingBlocks returns the section's ruling blocks in order, or an error naming the first malformed marker.
-// A record with no section holds none, and marker text inside a fence is ordinary prose.
+// scanRulingBlocks returns the section's ruling blocks in order.
+// A record with no section holds none,
+// and marker text inside a fence is ordinary prose.
 func scanRulingBlocks(lines []string, fenced []bool, section rulingsSection) ([]rulingBlock, error) {
 	if section.head < 0 {
 		return nil, nil
@@ -290,8 +304,7 @@ func scanRulingBlocks(lines []string, fenced []bool, section rulingsSection) ([]
 
 // dropRulingBlocks marks every well-formed ruling block, and the blank line above it, in drop.
 // When the section then holds nothing but blank lines, it also marks the heading and the blank line above it.
-// The first write added both.
-// A malformed marker set marks nothing.
+// When the markers are malformed, nothing is marked.
 func dropRulingBlocks(lines []string, fenced, drop []bool) {
 	section := locateRulings(lines, fenced)
 	blocks, err := scanRulingBlocks(lines, fenced, section)

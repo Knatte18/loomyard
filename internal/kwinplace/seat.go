@@ -24,7 +24,8 @@ type seat struct {
 // Each goes into the first free tile of the desktop it sits on or a later one.
 // A window counts when a settled entry of places names it and its worktree's mode is read and is not off.
 // It must sit on the tiling output, on one desktop alone, not minimized and in no tile of that desktop.
-// The windows are taken in desktop order, and on one desktop as they stand.
+// Windows on an earlier desktop are seated first.
+// On one desktop, they are seated in the order they stand.
 // A window that no desktop from its own on has a free tile for stays where it is,
 // and no other window is put into a tile it covers.
 func planSeats(snap Snapshot, places Places, tilingOutput string, mode func(string) (string, error)) []seat {
@@ -87,11 +88,14 @@ func planSeats(snap Snapshot, places Places, tilingOutput string, mode func(stri
 
 // seatUntiled puts the hub's untiled windows into free tiles, for a caller holding the placement lock.
 // snap is a query made under the lock.
-// A window goes to a later desktop only into a free tile there, and no tiled window moves.
-// It records where the moved windows are now; no home and no order key changes.
+// A window goes to a later desktop only into a free tile there,
+// and no tiled window moves.
+// It records where the moved windows are now.
+// No home and no order key changes.
 // It returns the windows KWin put in their tile's desktop.
-// Whatever fails is logged, and the windows it keeps from their tile stay where they are.
-// A caller checks ctx afterwards.
+// A failure is only logged,
+// and the windows it would have put into their tiles stay where they are.
+// When ctx is done, only the windows seated before then are returned.
 func (f Flow) seatUntiled(ctx context.Context, tilingOutput string, snap Snapshot, req RetileRequest) []seat {
 	path := PlacesPath(req.BoltDir)
 	var seated []seat
@@ -130,9 +134,9 @@ func (f Flow) seatUntiled(ctx context.Context, tilingOutput string, snap Snapsho
 	return seated
 }
 
-// recordSeated records each seated window as last seen on the desktop of its tile,
-// so a later report does not take a window moved to a later desktop for one moved by hand and rehome it.
-// An entry that has since taken a newer window is left unchanged.
+// recordSeated records each seated window as last seen on the desktop of its tile, on tilingOutput,
+// so a later report does not take a window moved to a later desktop for one moved by hand.
+// An entry whose process ID differs from the window's, or that is missing, is left unchanged.
 func recordSeated(path string, seated []seat, tilingOutput string) error {
 	if len(seated) == 0 {
 		return nil

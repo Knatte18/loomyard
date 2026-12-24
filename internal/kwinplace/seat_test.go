@@ -19,7 +19,7 @@ func (h *flowHarness) hubWindow(n int, desktop string) {
 	h.seed(entry)
 }
 
-// seat queries the harness's screen and seats the hub's untiled windows, with mode answering each worktree's mode;
+// seat seats the hub's untiled windows on the harness's screen, with mode answering each worktree's mode;
 // nil answers same for all.
 func (h *flowHarness) seat(mode func(worktree string) (string, error)) {
 	h.t.Helper()

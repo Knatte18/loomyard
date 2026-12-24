@@ -1,5 +1,5 @@
-// render_test.go pins the values Go fills into Weaver's batch attempt prompt.
-// It reads the shipped template from a seeded stencils directory and runs no subprocess.
+// render_test.go pins the values Go fills into the batch attempt prompt.
+// It needs no external process.
 
 package weaverengine_test
 
@@ -17,7 +17,7 @@ import (
 	"github.com/Knatte18/loomyard/internal/weaverengine"
 )
 
-// batchTestGate returns a gate config holding the `card` list a batch prompt renders.
+// batchTestGate returns a gate config holding the `card` gate a batch prompt renders, which runs in tier 0.
 func batchTestGate() gateslot.Config {
 	return gateslot.Config{
 		Tiers: map[string]gateslot.Tier{"tier0": {About: "unit"}, "tier1": {About: "integration"}},
@@ -28,7 +28,7 @@ func batchTestGate() gateslot.Config {
 }
 
 // batchTestCards returns the two cards of the batch the prompt tests render.
-// Card 2 cites decision D2 and uses the target of card 4, which is in no batch the tests render.
+// Card 2 cites decision D2 and uses the target of card 4, which is not in this batch.
 func batchTestCards() []planparser.Card {
 	return []planparser.Card{
 		{Number: 1, Slug: "one", Summary: "add the parser", SourcePath: "_lym/plan/01-one.md", Text: "# Card 1 — one\n\n**Create:**\n- `internal/x/parse.go`\n", Targets: []string{"internal/x/parse.go"}},

@@ -1,7 +1,6 @@
-// reset.go holds Reset, the engine of `lym weaver reset`.
-// It starts a Weaver run over.
+// reset.go holds Reset, the engine of `lym weaver reset`, which starts a Weaver run over.
 // It moves the task branch back to the run's start commit and restores the plan to what it was when the run began.
-// It then archives the run record and commits the result.
+// It archives the run record and commits it with the restored plan.
 
 package weaverengine
 
@@ -26,7 +25,7 @@ import (
 )
 
 // resetPendingFileName is the reset-pending marker's name inside the scratch directory.
-// A reset writes it before it moves anything and removes it once its commit lands.
+// It stands from before a reset moves anything until the reset's commit lands.
 const resetPendingFileName = "reset-pending"
 
 // resetCommitMessage is the message of the commit that holds a reset's plan restore and archived record.
@@ -37,11 +36,10 @@ const resetRerun = "lym weaver reset"
 
 // ResetDeps is everything Reset is told.
 type ResetDeps struct {
-	// Geom is the told geometry.
 	Geom Geometry
 	// Runner probes for the strands of the run's recorded attempts and fixers.
 	Runner StrandRunner
-	// Reed lists the live strands, which a corrupt state file's reset refuses over.
+	// Reed lists the live strands, which a reset over a corrupt state file checks.
 	Reed shuttleengine.ReedOps
 	// StateHistory returns the state file's committed versions, newest first.
 	StateHistory func() ([]StateVersion, error)
@@ -72,7 +70,7 @@ type ResetResult struct {
 	Finished bool
 }
 
-// resetRefusal returns a refusal that changes nothing, ending in its way forward.
+// resetRefusal returns an error that refuses a reset without changing anything, naming the reason and the way forward.
 func resetRefusal(reason, wayForward string) error {
 	return fmt.Errorf("weaver: reset refused: %s; way forward: %s", reason, wayForward)
 }
@@ -175,11 +173,11 @@ func Reset(deps ResetDeps, stopStrands bool) (ResetResult, error) {
 	return ResetResult{StartSHA: startSHA, PlanCommit: st.PlanRecordsCommit, Archived: archived}, nil
 }
 
-// resetOverAbsentState handles a reset that finds no state file.
+// resetOverAbsentState returns the result of a reset that finds no state file.
 // A standing marker with uncommitted changes in the records means an earlier reset's commit is still owed.
 // It commits them and removes the marker.
 // A marker with nothing pending is removed, since its reset's commit landed.
-// With no marker nothing began, so it refuses and commits nothing, which keeps plan edits under review out of a commit.
+// With no marker nothing began, so it commits nothing, which keeps plan edits under review out of a commit.
 func resetOverAbsentState(deps ResetDeps) (ResetResult, error) {
 	marker := filepath.Join(deps.Geom.ScratchDir, resetPendingFileName)
 	if _, err := os.Stat(marker); err != nil {
@@ -205,7 +203,6 @@ func resetOverAbsentState(deps ResetDeps) (ResetResult, error) {
 }
 
 // resetOverCorruptState returns the newest committed version of the state file that parses.
-// It refuses with the manual repair when none does, and while reed lists a live strand of a Weaver role.
 func resetOverCorruptState(deps ResetDeps, loadErr error) (*State, error) {
 	var versions []StateVersion
 	if deps.StateHistory != nil {
@@ -273,7 +270,8 @@ func ownUncommittedPaths(st *State) []string {
 	return own
 }
 
-// refuseForeignPaths refuses while a tracked path outside own holds an uncommitted change.
+// refuseForeignPaths returns the refusal naming the tracked paths outside own that hold uncommitted changes, or nil when there are none.
+// The paths in own are the ones the run left uncommitted.
 func refuseForeignPaths(deps ResetDeps, own []string) error {
 	dirty, err := deps.DirtyTracked()
 	if err != nil {
@@ -292,9 +290,7 @@ func refuseForeignPaths(deps ResetDeps, own []string) error {
 		fmt.Sprintf("commit them on the task branch, or restore each with `git checkout -- <path>`, then re-run `%s`", resetRerun))
 }
 
-// settleRecordedStrands probes by output file for the strand of every attempt and fixer the state records.
-// A probe error refuses with the error.
-// A run found refuses unless stopStrands is set, and with it each run found is stopped through its handle.
+// settleRecordedStrands stops the strands that wrote an output file the state records, when stopStrands is set.
 // It reports whether it stopped at least one run.
 func settleRecordedStrands(deps ResetDeps, st *State, stopStrands bool) (stopped bool, err error) {
 	var outputs []string
@@ -355,9 +351,8 @@ func firstBatchStart(st *State) string {
 	return start
 }
 
-// restorePlan writes the plan directory back to its content at the records commit rev.
-// The plan is parsed at that commit through ReadPlanAt, each plan file is written back,
-// and each plan file the directory holds that was absent there is removed.
+// restorePlan writes the plan directory back to its content at the records commit rev,
+// and removes each plan file that rev does not hold.
 // An empty rev restores nothing.
 func restorePlan(deps ResetDeps, rev string) error {
 	if rev == "" {
@@ -470,8 +465,7 @@ func entryNames(dir string) ([]string, error) {
 	return names, nil
 }
 
-// commitReset commits the plan restore and the archived record, then removes the marker.
-// A failed commit leaves the marker and names the re-run that finishes it.
+// commitReset commits the plan restore and the archived record, and removes the marker only once that commit lands.
 func commitReset(deps ResetDeps, marker string) error {
 	if err := deps.Commit(resetCommitMessage); err != nil {
 		return fmt.Errorf("weaver: reset: the branch moved and the plan was restored, but committing the restore and the archived record failed: %w; way forward: re-run `%s`, which finishes the commit", err, resetRerun)

@@ -7,9 +7,6 @@ import (
 	"github.com/Knatte18/loomyard/internal/testkit/tiergate"
 )
 
-// TestCheckRulingsKept asserts a replacement keeps every ruling block of the record byte for byte.
-// Each dropped or changed block is one finding naming its ID, in the record's order; an added block is none.
-// A malformed marker set in either record is one finding carrying the scan error.
 func TestCheckRulingsKept(t *testing.T) {
 	tiergate.Require(t, 0)
 	t.Parallel()
@@ -63,9 +60,6 @@ func TestCheckRulingsKept(t *testing.T) {
 	}
 }
 
-// TestCheckCarryOversKept asserts a replacement keeps every carry-over block byte for byte.
-// Each dropped, changed or added block is one finding naming its segment, in segment order.
-// A malformed marker set in either record is one finding carrying the scan error.
 func TestCheckCarryOversKept(t *testing.T) {
 	tiergate.Require(t, 0)
 	t.Parallel()
@@ -124,7 +118,6 @@ func TestCheckCarryOversKept(t *testing.T) {
 	}
 }
 
-// TestCheckCarryOversNotLost asserts a record may gain carry-over blocks but never lose or change one.
 func TestCheckCarryOversNotLost(t *testing.T) {
 	tiergate.Require(t, 0)
 	t.Parallel()
@@ -168,9 +161,6 @@ func TestCheckCarryOversNotLost(t *testing.T) {
 	}
 }
 
-// TestCheckAddedEntriesSubset asserts every added entry of the replacement equals its own entry of the current record.
-// Dropping entries is no finding; an inserted or rewritten entry is one finding naming its heading.
-// A heading inside a fenced block starts no entry.
 func TestCheckAddedEntriesSubset(t *testing.T) {
 	tiergate.Require(t, 0)
 	t.Parallel()

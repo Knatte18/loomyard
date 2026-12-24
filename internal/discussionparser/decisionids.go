@@ -30,15 +30,16 @@ const (
 )
 
 // CheckDecisionIDs checks the record's `## Decisions` section for decision ids and their acceptance coverage.
-// Each H3 of the section must read `### D<n> — <title>`, with n a positive integer and the title non-empty.
+// Each H3 of the section must read `### D<n> — <title>`,
+// with n a positive integer without leading zeros and a title that is not blank.
 // An added-decision entry heading is exempt and carries no id.
 // Ids must be unique.
 // When the record has an `## Acceptance criteria` section, each id must appear as a whole word in one of its bullets.
 // A range such as "D1 to D4" covers only the ids it spells.
 // Lines inside fenced blocks are not read.
-// A record without a `## Decisions` section yields no finding.
-// A record without an acceptance section gets no coverage finding.
-// The findings carry an empty Path, which the caller stamps.
+// A record without a `## Decisions` section yields no finding,
+// and a record without an acceptance section gets no coverage finding.
+// The findings leave `Path` empty.
 func CheckDecisionIDs(record []byte) []Finding {
 	lines := strings.Split(string(record), "\n")
 	fenced := fencedLines(lines)
@@ -113,13 +114,14 @@ func DecisionIDs(record []byte) []string {
 }
 
 // DecisionTexts returns the decisions of the `## Decisions` section of the record at recordPath, keyed by id `D<n>`.
-// Callers render the texts a card cites into an agent's prompt.
 // Each text is the decision's `### D<n> — <title>` heading and its body verbatim.
 // The body runs to its last non-blank line before the next H3 heading or the section's end.
-// An added-decision entry and a malformed heading are no decision, and each ends the decision before it.
-// A heading inside a fenced block starts and ends nothing, and a repeated id keeps its first text.
-// An empty recordPath, a missing record and a record without a `## Decisions` section return nil and no error;
-// a read error is returned.
+// An added-decision entry and a malformed heading are no decision,
+// and each ends the decision before it.
+// A heading inside a fenced block starts and ends nothing,
+// and a repeated id keeps its first text.
+// An empty recordPath, a missing record and a record without a `## Decisions` section return nil and no error,
+// and other read errors are returned.
 func DecisionTexts(recordPath string) (map[string]string, error) {
 	if recordPath == "" {
 		return nil, nil
@@ -171,7 +173,8 @@ func DecisionTexts(recordPath string) (map[string]string, error) {
 }
 
 // walkDecisionHeadings calls visit for each unfenced H3 in [first, end) that is not an added-decision entry heading.
-// visit gets the line index, the trimmed heading, the id read from it, and ok, which is false for a malformed heading.
+// The heading visit gets has its right-hand whitespace trimmed;
+// a malformed heading comes with ok false.
 func walkDecisionHeadings(lines []string, fenced []bool, first, end int, visit func(i int, heading, id string, ok bool)) {
 	for i := first; i < end; i++ {
 		if fenced[i] {
@@ -270,7 +273,6 @@ var (
 // continuesItem reports whether line, right-trimmed and right after a list item's line, continues that item.
 // An indented line continues it.
 // So does an unindented line, as markdown reads a lazy continuation.
-// A record writer may leave a long criterion's second line unindented.
 // An unindented ATX heading, thematic break or blockquote ends the item.
 // So does the start of an HTML block that can interrupt a paragraph.
 // A blank line ends the item.
@@ -321,6 +323,7 @@ func anyContainsWord(lines []string, word string) bool {
 	return false
 }
 
+// isAlphanumeric reports whether r is a letter or a digit.
 func isAlphanumeric(r rune) bool {
 	return unicode.IsLetter(r) || unicode.IsDigit(r)
 }

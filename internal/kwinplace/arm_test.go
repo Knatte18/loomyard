@@ -1,4 +1,4 @@
-// arm_test.go pins the script loaded before a window's launch, and the desktop it is told.
+// `arm_test.go` pins the script loaded before a window's launch, and the desktop it is told.
 
 package kwinplace
 
@@ -21,7 +21,7 @@ func TestFlow_ArmDesktop(t *testing.T) {
 	tests := []struct {
 		name  string
 		setup func(h *flowHarness)
-		// wantPlugin is the plugin name ArmDesktop returns, "" for none.
+		// wantPlugin is the plugin name the call under test returns, "" for none.
 		wantPlugin string
 		wantArms   []armCall
 		// wantErr is what the error holds, "" for none.

@@ -22,8 +22,8 @@ const (
 	reportMethod     = "Report"
 )
 
-// ReportTarget is where a script sends its whole report over the session bus once it logs its end marker.
-// The zero ReportTarget sends nothing, and the report is then read from the journal alone.
+// ReportTarget is where a script sends its whole report over the session bus once the run ends.
+// The zero ReportTarget sends nothing, and the report is then only logged.
 type ReportTarget struct {
 	// Destination is the bus name of the connection that receives the report, "" for none.
 	Destination string `json:"destination"`
@@ -40,7 +40,7 @@ func reportTargetFor(destination string) ReportTarget {
 	return ReportTarget{Destination: destination, Path: reportObjectPath, Interface: reportInterface, Method: reportMethod}
 }
 
-// reportChannel is a back channel that carries a script run's report past the journal.
+// reportChannel is a back channel that carries a script run's report apart from the log.
 type reportChannel interface {
 	// Destination returns the bus name a script sends its report to.
 	Destination() string
@@ -58,7 +58,7 @@ type reportInbox struct {
 }
 
 // Report receives one script's whole report, its lines joined by newlines.
-// The bus calls it; its exported name and signature are the method a script calls.
+// Do not rename it or change its signature: the reports sent over the bus are delivered by that name and signature.
 func (i *reportInbox) Report(report string) *dbus.Error {
 	i.mu.Lock()
 	defer i.mu.Unlock()
@@ -79,11 +79,8 @@ type sessionBusReports struct {
 	inbox *reportInbox
 }
 
-// openSessionBusReports connects to the running session bus and exports the method a script sends its report to.
-// It never starts a bus: with no session bus address to be found, it fails.
-// It waits at most within for a bus that accepts the connection but does not answer, and ends with ctx.
-// A connection that opens after the wait was given up on is closed at once;
-// one that never opens leaves its goroutine until the process ends.
+// openSessionBusReports returns a report channel on a private connection to the running session bus.
+// It never starts a bus, and the wait for the connection is bounded by within and by ctx.
 func openSessionBusReports(ctx context.Context, within time.Duration) (reportChannel, error) {
 	type opened struct {
 		channel reportChannel
@@ -118,7 +115,8 @@ func openSessionBusReports(ctx context.Context, within time.Duration) (reportCha
 	}
 }
 
-// dialSessionBusReports opens the connection openSessionBusReports hands out, with no bound on how long a bus takes.
+// dialSessionBusReports returns a report channel on a private connection to the running session bus.
+// It never starts a bus, and the wait for the connection has no time limit.
 func dialSessionBusReports() (reportChannel, error) {
 	conn, err := dbus.SessionBusPrivateNoAutoStartup()
 	if err != nil {
@@ -143,12 +141,11 @@ func (s *sessionBusReports) Destination() string {
 	return s.conn.Names()[0]
 }
 
-// Lines returns the lines of the run runID among the reports received so far.
 func (s *sessionBusReports) Lines(runID string) ([]string, bool) {
 	return s.inbox.lines(runID)
 }
 
-// Close closes the connection, so a script that reports later reaches no one.
+// Close closes the connection, after which the bus name receives no reports.
 func (s *sessionBusReports) Close() error {
 	return s.conn.Close()
 }

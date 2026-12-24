@@ -1,6 +1,6 @@
-// validate.go implements Validate, which checks that a discussion's support log and decision record exist.
+// `validate.go` checks that a discussion's support log and decision record exist.
 // It also checks that the decision record carries every required H2 section.
-// CheckRecordSections runs that check on a record's bytes alone.
+// A record held as bytes can be checked for its sections without a support log beside it.
 
 package discussionparser
 
@@ -10,24 +10,22 @@ import (
 	"strings"
 )
 
-// Finding is one defect found in a discussion.
-// It records the check that tripped, the absolute path it concerns, and a human-readable detail.
+// Finding is one defect found in a discussion, with the absolute path it concerns.
 type Finding struct {
 	Check  string
 	Path   string
 	Detail string
 }
 
-// Error implements the error interface as the check name, then the detail.
-// Path is left out.
+// Error implements error as the check name, then the detail; Path is left out.
 func (f Finding) Error() string {
 	return f.Check + ": " + f.Detail
 }
 
-// checkFileMissing names a Finding produced when a required `_lym/discussion/` file does not exist.
+// checkFileMissing is the check name for a required file under `_lym/discussion/` that does not exist.
 const checkFileMissing = "discussion-file-missing"
 
-// checkSectionMissing names a Finding produced when the decision record lacks a required H2 heading.
+// checkSectionMissing is the check name for a required H2 heading that the decision record lacks.
 const checkSectionMissing = "discussion-section-missing"
 
 // requiredDiscussionSections are the H2 headings the decision record must carry.
@@ -43,18 +41,13 @@ var requiredDiscussionSections = []string{
 }
 
 // Validate checks a discussion's two files and reports each defect as a Finding.
-// The support log is checked for existence first, then the decision record.
-// A missing file yields one Finding and a nil error, and ends the check.
-// Any other stat or read failure is returned as the error, with no findings.
-//
+// A missing support log gives one Finding and a nil error, even when the record is missing too.
+// Otherwise a missing decision record gives one Finding and a nil error.
+// An error other than a missing file is returned, with no findings.
 // Each missing required H2 heading is one Finding.
 // The optional `## PATTERN changes` section, when present, yields one Finding per malformed bullet.
 // It yields another per `adds` or `changes` bullet whose rule text is longer than a PATTERN.md entry's rule text may be.
 // A record without that section passes it.
-//
-// Validate never returns a non-empty findings slice together with a non-nil error.
-// A clean run returns a nil or empty slice and a nil error.
-//
 // Section order is not checked, and neither is an extra H2.
 // The optional `## Notes for the plan writer` section is never required.
 func Validate(decisionRecordPath, supportLogPath string) ([]Finding, error) {
@@ -82,13 +75,12 @@ func Validate(decisionRecordPath, supportLogPath string) ([]Finding, error) {
 }
 
 // CheckRecordSections checks the sections of a decision record held as bytes, with no support log beside it.
-// A caller that keeps a record apart from its discussion directory, such as the board's stored record, uses it.
 // Each missing required H2 heading is one Finding.
 // The optional `## PATTERN changes` section, when present, yields one Finding per malformed bullet.
 // It yields another per `adds` or `changes` bullet whose rule text is longer than a PATTERN.md entry's rule text may be.
 // A record without that section passes it.
 // Section order is not checked, and neither is an extra H2.
-// The findings carry an empty Path, which the caller stamps.
+// Each Finding leaves Path empty.
 func CheckRecordSections(record []byte) []Finding {
 	var findings []Finding
 	for _, missing := range missingSections(string(record), requiredDiscussionSections) {
@@ -107,9 +99,8 @@ func CheckRecordSections(record []byte) []Finding {
 // A heading nested inside a fenced block, or part of a longer line, never counts.
 // The result keeps the order of required.
 //
-// It splits content by newline rather than reading it with a bufio.Scanner.
-// A Scanner stops at the first line longer than bufio.MaxScanTokenSize.
-// It reports that only through Err, so every heading below such a line would count as missing.
+// Do not read content with `bufio.Scanner`: it stops at the first line longer than `bufio.MaxScanTokenSize`,
+// and reports that only through `Err`, so every heading below that line would count as missing.
 func missingSections(content string, required []string) []string {
 	found := make(map[string]bool, len(required))
 

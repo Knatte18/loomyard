@@ -1,5 +1,4 @@
 // journal.go names the files each Weaver strand writes, and appends the run journal.
-// An attempt's report path and a fixer's reply path fix the strand's identity on disk before it spawns.
 
 package weaverengine
 
@@ -13,7 +12,7 @@ import (
 )
 
 // AttemptReportPath returns the report file of one batch attempt, <reportsDir>/NN-<slug>-a<attempt>.yaml.
-// It is unique to the batch and the attempt number, so every attempt's strand has its own output file.
+// Its path differs for each batch and attempt number.
 func AttemptReportPath(reportsDir string, number int, slug string, attempt int) string {
 	base := runplan.ReportFileName(number, slug)
 	stem := strings.TrimSuffix(base, filepath.Ext(base))
@@ -65,7 +64,7 @@ func signatureChangeText(change runplan.ReportSignatureChange) string {
 	return fmt.Sprintf("%s: %s -> %s (%s)", oneLine(change.Target), oneLine(change.Declared), oneLine(change.Built), oneLine(change.Reason))
 }
 
-// oneLine joins the words of value with single spaces,
+// oneLine returns value with its words joined by single spaces,
 // so a multi-line value cannot write a line of its own into the journal, such as a batch heading.
 func oneLine(value string) string {
 	return strings.Join(strings.Fields(value), " ")
@@ -77,10 +76,9 @@ func JournalHeading(batch string, attempt int) string {
 }
 
 // AppendJournal appends heading and text to the journal at path, creating the file.
-// It does nothing when the file already holds the heading as a line.
-// Recording a report again after a crash therefore adds no second entry.
+// It does nothing when the file already holds the heading as a line, so a repeated call adds no second entry.
 // An empty text appends the heading alone.
-// It writes through a temp file and a rename, so a crash never leaves half an entry.
+// The write is atomic, so the file never holds half an entry.
 func AppendJournal(path, heading, text string) error {
 	existing, err := os.ReadFile(path)
 	if err != nil && !os.IsNotExist(err) {

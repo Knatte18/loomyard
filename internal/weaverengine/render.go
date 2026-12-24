@@ -44,15 +44,16 @@ const textFence = "````"
 // citedDecisionID matches a decision id `D<n>` standing as a whole word in a card's text.
 var citedDecisionID = regexp.MustCompile(`\bD[1-9][0-9]*\b`)
 
-// BatchPromptInputs is everything RenderBatchPrompt fills the batch template from.
+// BatchPromptInputs is everything one batch prompt is filled from.
 type BatchPromptInputs struct {
-	// StencilsDir is the told directory the template and the directive stencils are read from.
+	// StencilsDir is the directory the template and the directive stencils are read from.
 	StencilsDir string
 	// Engine names the engine the attempt launches on, whose copy of the edit directive the prompt carries.
 	Engine string
 	// PromptsDir is the directory the rendered prompt is written into.
 	PromptsDir string
-	// Label names the batch as NN-<slug>, and Attempt is the attempt number; together they name the prompt file.
+	// Label names the batch as NN-<slug>.
+	// Label and Attempt together name the prompt file.
 	Label   string
 	Attempt int
 	// Plan is the parsed plan, whose Shared Decisions, Rename mechanic and Card Index the prompt carries a slice of.
@@ -63,9 +64,9 @@ type BatchPromptInputs struct {
 	PlanDirDisplay string
 	// Gate is the hub's gate config the card gates and the batch gate render from.
 	Gate gateslot.Config
-	// AnchorPath is the anchor the PATTERN directive reads PATTERN.md at first.
+	// AnchorPath is the anchor PATTERN.md is read from first.
 	AnchorPath string
-	// RepoRoot is the worktree root, where the PATTERN directive reads PATTERN.md when the anchor holds none.
+	// RepoRoot is the worktree root, the fallback for PATTERN.md when AnchorPath holds none.
 	RepoRoot string
 	// DecisionRecordPath is the decision record, whose cited decisions the prompt carries and whose path it names.
 	DecisionRecordPath string
@@ -87,15 +88,14 @@ type BatchPromptInputs struct {
 }
 
 // RenderBatchPrompt fills the batch template for one attempt, writes it under in.PromptsDir and returns its bytes.
-// The template and the edit directive it carries are worded for in.Engine, the engine the attempt launches on.
-// Each card renders as its pointer, its card gate, its Card Index entry and its text,
-// and the batch gate is one `card` gate call over every card of the batch.
-// The prompt also carries the run journal and the plan's Shared Decisions and Rename mechanic.
-// It carries the Card Index entries of the other cards whose targets the batch's cards use.
-// It carries the decision record's decisions the cards cite by id, followed by every added-after-Discussion entry.
-// A missing journal or decision record renders `none` in its place.
-// A gate config that lacks the `card` list refuses with the config's way forward.
-// A friction directive that cannot be rendered is logged and left out.
+// The template and its edit directive are worded for in.Engine, the engine the attempt launches on.
+// Each card renders as its pointer, its card gate, its Card Index entry and its text.
+// The batch gate is one `card` gate call over every card of the batch.
+// The prompt carries the run journal, the plan's Shared Decisions and Rename mechanic,
+// the Card Index entries of the other plan cards whose targets the batch's cards use,
+// and the decision record's decisions the cards cite by id, followed by every added-after-Discussion entry.
+// A missing or blank journal or decision record renders `none` in its place.
+// A friction directive that cannot be rendered is only logged and left out.
 func RenderBatchPrompt(in BatchPromptInputs) ([]byte, error) {
 	cards, err := renderBatchCards(in.Cards, in.PlanDirDisplay, in.Gate)
 	if err != nil {

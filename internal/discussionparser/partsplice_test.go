@@ -12,8 +12,7 @@ import (
 	"github.com/Knatte18/loomyard/internal/testkit/tiergate"
 )
 
-// spliceRecord is a decision record with three decisions, one added entry, a carry-over block and two PATTERN changes;
-// § stands for a backtick.
+// spliceRecord is a decision record fixture, where § stands for a backtick.
 var spliceRecord = strings.NewReplacer("§", "`").Replace(`# Decision record
 
 ## Goal
@@ -79,10 +78,6 @@ for every call.
 - §PATTERN-two§ — changes: Two rule.
 `)
 
-// TestSectionBullets covers plain bullets and their continuation lines, indented, unindented and after a blank line.
-// It covers a fenced bullet, a carry-over block and an absent heading.
-// It covers each kind of unindented line that ends a bullet: heading, thematic break, blockquote and HTML block.
-// It also covers lines that only resemble a heading or an HTML block, which continue the bullet.
 func TestSectionBullets(t *testing.T) {
 	tiergate.Require(t, 0)
 	t.Parallel()
@@ -125,8 +120,6 @@ func TestSectionBullets(t *testing.T) {
 	}
 }
 
-// TestMapPatternChanges covers a mapped bullet rewritten in place as a `changes` bullet whatever its action;
-// no mapping leaves the record as it is, and an id the record lacks is refused.
 func TestMapPatternChanges(t *testing.T) {
 	tiergate.Require(t, 0)
 	t.Parallel()
@@ -169,8 +162,6 @@ func TestMapPatternChanges(t *testing.T) {
 	}
 }
 
-// TestSplicePart covers the spliced record's content, and that it passes the decision-id and heading checks;
-// it also refuses an id, bullet or PATTERN entry the record lacks.
 func TestSplicePart(t *testing.T) {
 	tiergate.Require(t, 0)
 	t.Parallel()

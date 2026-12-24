@@ -111,6 +111,7 @@ func TestMode(t *testing.T) {
 // parentName is the worktree whose orch's window the placed window of a harness counts from.
 const parentName = "t9"
 
+// queryCall is what the flow told one query call, and when.
 type queryCall struct {
 	at     time.Time
 	after  time.Time
@@ -177,6 +178,8 @@ type flowHarness struct {
 	disarms []string
 }
 
+// newFlowHarness returns a harness with its own places file and placement lock.
+// Its placed window is open on d3, the current desktop is d1, the mode is same and no parent orch window shows.
 func newFlowHarness(t *testing.T) *flowHarness {
 	t.Helper()
 	boltDir := t.TempDir()
@@ -362,6 +365,7 @@ func (h *flowHarness) reopen(worktree string, pid int) {
 	}
 }
 
+// place runs the flow on the harness's request and returns its error.
 func (h *flowHarness) place() error {
 	return h.flow.Place(context.Background(), h.req)
 }
@@ -385,6 +389,7 @@ func (h *flowHarness) wantApplies(want []ApplyOrder) {
 	}
 }
 
+// wantTarget checks that the flow ran one apply, on desktop.
 func (h *flowHarness) wantTarget(desktop string) {
 	h.t.Helper()
 	if len(h.applies) != 1 || h.applies[0].Desktop != desktop {
@@ -411,6 +416,7 @@ func (h *flowHarness) wantKeys(want map[string]int) {
 	}
 }
 
+// wantWarning checks that err is an error whose text holds holding.
 func wantWarning(t *testing.T, err error, holding string) {
 	t.Helper()
 	if err == nil || !strings.Contains(err.Error(), holding) {

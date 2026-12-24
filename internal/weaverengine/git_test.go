@@ -1,5 +1,5 @@
 // git_test.go exercises the real Git: its reads of a repository, and its judgement of a parent merge.
-// Each test builds its own scratch repository under t.TempDir().
+// Each test works in a scratch repository of its own, under t.TempDir().
 
 package weaverengine_test
 
@@ -31,9 +31,7 @@ func newScratchRepo(t *testing.T) string {
 	return dir
 }
 
-// objectNamedLike returns the first candidate body whose object id starts with prefix.
-// It hashes objects of kind with bodies from bodyFor(0), bodyFor(1), … in turn.
-// A test uses it to plant a blob and a tree sharing the commit's abbreviated name.
+// objectNamedLike returns the first body from bodyFor whose object of kind has an id starting with prefix.
 func objectNamedLike(t *testing.T, kind, prefix string, bodyFor func(attempt int) []byte) []byte {
 	t.Helper()
 	for attempt := 0; attempt < 5_000_000; attempt++ {
@@ -107,7 +105,7 @@ func TestNewGit_ReadsARepository(t *testing.T) {
 	})
 }
 
-// parentBranchName is the parent branch the merge judgement tests merge from.
+// parentBranchName is the name of the branch that a merge is taken from as the parent.
 const parentBranchName = "parent"
 
 // commitOnBranch commits name=content on branch, which it creates off the current branch when absent.
@@ -201,7 +199,7 @@ func TestNewGit_MergeRejectionAcceptsOnlyACleanParentMerge(t *testing.T) {
 			name:   "octopus merge",
 			parent: parent,
 			move: func(t *testing.T, dir string) {
-				// Two independent lines, both merged into the parent branch, so each octopus head is reachable from its tip.
+				// Each octopus head is reachable from the parent branch's tip.
 				base := strings.TrimSpace(gitkit.Git(t, dir, "rev-parse", "--abbrev-ref", "HEAD"))
 				commitOnBranch(t, dir, "line-a", "a-line.txt", "a")
 				commitOnBranch(t, dir, "line-b", "b-line.txt", "b")

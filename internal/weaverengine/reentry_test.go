@@ -1,7 +1,6 @@
-// reentry_test.go pins how a call of Run re-enters a stop:
-// the stopped batch recorded done with no spawn, and the attempt or fixer on the last rung.
-// It also pins the needs-parent step and the drift a batch hands to the parent.
-// It pins the verify and a plan whose cards changed since the partition was recorded.
+// reentry_test.go pins how a call of Run re-enters a stop: a stopped batch recorded done with no spawn,
+// an attempt or fixer on the last rung, the needs-parent step, the drift a batch hands to the parent,
+// and the verify and a plan whose cards changed since the partition was recorded.
 
 package weaverengine_test
 
@@ -21,7 +20,7 @@ import (
 	"github.com/Knatte18/loomyard/internal/testkit/tiergate"
 )
 
-// stopFirstBatch runs fx until its first batch stops on the last rung, three failed attempts scripted.
+// stopFirstBatch runs fx until its first batch stops on the last rung after three failed attempts.
 func stopFirstBatch(t *testing.T, fx *runFixture) {
 	t.Helper()
 	failed := attemptScript{report: runplan.Report{Status: runplan.ReportStatusFailed, Journal: "tried"}}
@@ -98,8 +97,7 @@ func TestRun_Reentry(t *testing.T) {
 	})
 
 	reentered := []struct {
-		name string
-		// setup shapes the fixture after the stop.
+		name  string
 		setup func(fx *runFixture)
 	}{
 		{"DirtyTree", func(fx *runFixture) { fx.git.dirty = []string{"x.go"} }},
@@ -262,7 +260,6 @@ func TestRun_Reentry(t *testing.T) {
 		// wantRefusal lists what the re-entry's refusal names; empty expects a done run of wantBatches batches.
 		wantRefusal []string
 		wantBatches int
-		// wantStarted is how many strands the re-entry starts.
 		wantStarted int
 	}{
 		{

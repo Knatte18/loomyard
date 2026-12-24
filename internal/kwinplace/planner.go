@@ -17,13 +17,13 @@ const frameTolerance = 1
 // maxAncestorSteps bounds the walk up the process tree from a terminal client to the window that shows it.
 const maxAncestorSteps = 32
 
-// OrchDesktop returns the desktop the parent orch's window sits on, and "" with the reason when it is not found.
+// OrchDesktop returns the desktop the parent orch's window sits on, or "" and the reason when it is not found.
 // clients are the process ids of the terminal clients attached to the parent orch's session.
-// A client's window is the one KWin reports for the nearest process up its ancestor chain, the client itself included,
-// so it is found whoever opened the window and whatever its title reads.
-// parentOf returns the parent process of a process, and false when it is not known.
+// parentOf must report the parent of a process, and false when that parent is not known.
+// A client's window is the window of its own process or, failing that, of the nearest ancestor process that has one.
+// The window title does not matter.
 // The first client, in the order given, whose window sits on one desktop decides.
-// A window on several desktops or on all, or a process with windows on several desktops, decides nothing.
+// A window on several desktops or on all desktops, or a process with windows on several desktops, decides nothing.
 func OrchDesktop(snap Snapshot, clients []int, parentOf func(pid int) (int, bool)) (desktop, why string) {
 	if len(clients) == 0 {
 		return "", "no terminal client is attached to the parent orch's session"
@@ -46,8 +46,8 @@ func OrchDesktop(snap Snapshot, clients []int, parentOf func(pid int) (int, bool
 	return "", why
 }
 
-// windowsUpFrom returns the nearest process up the ancestor chain of pid that KWin shows windows of, and those windows.
-// The chain starts at pid itself, and it returns none when no process within maxAncestorSteps has a window.
+// windowsUpFrom returns the nearest process from pid upward, pid itself included, that has windows, and those windows.
+// It returns 0 and no windows when no process within a fixed number of levels has windows.
 func windowsUpFrom(snap Snapshot, pid int, parentOf func(pid int) (int, bool)) (int, []Window) {
 	for range maxAncestorSteps {
 		windows := slices.DeleteFunc(slices.Clone(snap.Windows), func(w Window) bool { return w.PID != pid })
@@ -65,7 +65,8 @@ func windowsUpFrom(snap Snapshot, pid int, parentOf func(pid int) (int, bool)) (
 
 // CurrentOrder returns the ids of the windows sitting on one desktop in the order they stand in its tiles.
 // A window counts in the tile that holds it, and an untiled one in the tile whose inset corner its frame starts at.
-// Windows in no tile come last, and windows sharing a place keep their stacking order.
+// Windows in no tile come last,
+// and windows sharing a place keep their stacking order.
 func CurrentOrder(tiles []Tile, windows []Window) []string {
 	zoneOf := func(window Window) int {
 		if zone, ok := zoneHolding(tiles, window.InternalID); ok {
@@ -96,9 +97,9 @@ type PlanInput struct {
 	// Mode is the window placement mode, one that places.
 	Mode         string
 	TilingOutput string
-	// Worktree names the placed window's worktree.
-	Worktree string
-	// Window is the placed window's internal id, "" before it shows; it takes up no tile it covers.
+	Worktree     string
+	// Window is the placed window's internal id, "" before it shows;
+	// it takes up no tile it covers.
 	Window string
 	// Prime reports that the placed window is the prime worktree's own, which has no parent to start after.
 	Prime bool
@@ -112,7 +113,7 @@ type Placement struct {
 	Target string
 	// Tile indexes the tile of Target the window goes into, in reading order, -1 when it goes there untiled.
 	Tile int
-	// Overflowed reports that the window does not land in a tile of its home, so it takes Target as no home.
+	// Overflowed reports that the window does not land in a tile of its home.
 	Overflowed bool
 	// Warning says why the window is left where it is, "" when it is placed.
 	Warning string
@@ -120,11 +121,13 @@ type Placement struct {
 	Reason string
 }
 
-// Plan returns where the placed window goes: the first free tile of the tiling that stands on a desktop.
-// The window starts at its home while that desktop exists.
-// Otherwise the window starts at a desktop counted from the anchor by the mode, never past the last desktop.
+// Plan returns where the placed window goes:
+// the first free tile on the first desktop, from its start on, that has one.
+// The start is the window's home desktop while that desktop exists.
+// Otherwise the start is the anchor, or the desktop after it in the next-window mode unless the window is the prime one.
+// The start is never past the last desktop.
 // An anchor that is no desktop leaves the window where it is.
-// It passes on to later desktops while one has no free tile, so a full desktop is never where it is tiled.
+// A desktop with no free tile is passed over.
 // When no desktop from the start on has a free tile, the window goes untiled onto the last desktop.
 // No desktop is created and no tiling is changed.
 func Plan(in PlanInput) Placement {
@@ -151,7 +154,6 @@ func Plan(in PlanInput) Placement {
 		}
 		reason = "starts at the anchor " + in.Snapshot.desktopLabel(in.Anchor)
 		if !in.Prime && in.Mode == beamsetting.WindowPlacementNext {
-			// A window counted past the last desktop starts there, so it takes a tile that desktop has free.
 			start = min(start+1, len(desktops)-1)
 			reason = fmt.Sprintf("starts after the anchor %s, up to the last desktop, the mode being %s", in.Snapshot.desktopLabel(in.Anchor), in.Mode)
 		}

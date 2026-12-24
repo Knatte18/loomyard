@@ -1,3 +1,6 @@
+// append_test.go tests appending entries added after Discussion to a decision record,
+// and reading and checking the entries a record holds.
+
 package discussionparser
 
 import (
@@ -15,7 +18,7 @@ import (
 )
 
 // addedDecision returns a complete AddedDecision whose Date falls in a non-UTC zone.
-// The zone puts the local day one behind the UTC day, so the test also pins that the heading date is the UTC day.
+// The zone puts the local day one behind the UTC day, and the heading date is the UTC day.
 func addedDecision() AddedDecision {
 	zone := time.FixedZone("late", -5*3600)
 	return AddedDecision{
@@ -30,9 +33,11 @@ func addedDecision() AddedDecision {
 const wantEntry = "\n### Added after Discussion (parent, 2026-03-04): Keep the cache\n\n" +
 	"Decision: Keep the cache per run.\n\nRationale: A shared cache races.\n"
 
-// wantBullet is the PATTERN changes bullet addedDecision's author and day produce for a `PATTERN-new` adds change.
+// wantBullet is the PATTERN changes bullet for a `PATTERN-new` adds change,
+// carrying the author and UTC day of the added decision under test.
 const wantBullet = "- `PATTERN-new` — adds: New rule. — added after Discussion (parent, 2026-03-04)"
 
+// readFile returns the content of the file at path.
 func readFile(t *testing.T, path string) string {
 	t.Helper()
 	data, err := os.ReadFile(path)
@@ -42,14 +47,11 @@ func readFile(t *testing.T, path string) string {
 	return string(data)
 }
 
-// AppendDecision appends d alone, as AppendDecisions does for a batch of one.
+// AppendDecision appends d to the decision record as a batch of one.
 func AppendDecision(decisionRecordPath, supportLogPath string, d AddedDecision) ([]Finding, error) {
 	return AppendDecisions(decisionRecordPath, supportLogPath, []AddedDecision{d})
 }
 
-// TestAppendDecision_AppendsAtEndOfDecisionsSection asserts the entry follows the Decisions body's last non-blank line.
-// A heading inside a fence is ignored, and the support log and the rest of the record stay byte-identical.
-// A PATTERN change replaces the section's bullet for its ID in place and is appended when the section holds none.
 func TestAppendDecision_AppendsAtEndOfDecisionsSection(t *testing.T) {
 	tiergate.Require(t, 0)
 	t.Parallel()
@@ -78,7 +80,7 @@ func TestAppendDecision_AppendsAtEndOfDecisionsSection(t *testing.T) {
 	indentedFence := inGoal("   ```\n## Decisions\n   ```\n")
 	unclosedInnerFence := inGoal("````\n```js\n## Decisions\n````\n")
 
-	// withEntry returns record with wantEntry placed after its Decisions section's body, where AppendDecision puts it.
+	// withEntry returns record with the expected entry placed after its Decisions section's body.
 	withEntry := func(record string) string {
 		return strings.Replace(record, "## Decisions\n\nbody text.\n", "## Decisions\n\nbody text.\n"+wantEntry, 1)
 	}
@@ -154,7 +156,8 @@ func TestAppendDecision_AppendsAtEndOfDecisionsSection(t *testing.T) {
 			want:          withEntry(strings.Replace(withSection, "removes\n", "removes\n"+wantBullet+"\n", 1)),
 		},
 		{
-			// The entry follows the section's last non-blank line; the blank line before the next H2 stays.
+			// The entry follows the section's last non-blank line;
+			// the blank line before the next H2 stays.
 			name:  "followed by further sections",
 			prior: middleBefore + middleAfter,
 			want:  strings.TrimSuffix(middleBefore, "\n") + wantEntry + "\n" + middleAfter,
@@ -227,10 +230,6 @@ func TestAppendDecision_AppendsAtEndOfDecisionsSection(t *testing.T) {
 	}
 }
 
-// TestAppendDecision_WithdrawnPatternStrikesBullet asserts a withdrawal strikes its entry's bullet.
-// The strike lands in the write that adds the entry, on the Discussion's bullet or an appended one.
-// The record then counts as keeping its history.
-// A withdrawal of an ID the section holds no bullet for is an error that writes nothing.
 func TestAppendDecision_WithdrawnPatternStrikesBullet(t *testing.T) {
 	tiergate.Require(t, 0)
 	t.Parallel()
@@ -311,10 +310,6 @@ func TestAppendDecision_WithdrawnPatternStrikesBullet(t *testing.T) {
 	}
 }
 
-// TestAppendDecision_RefusedFieldWritesNothing asserts a refused field is an error that leaves the record unchanged.
-// An empty field is refused.
-// So is a multi-line decision or rationale that leaves a code fence open or holds a heading line.
-// Those errors name the fence or the heading, since the record's checks would only report its later sections missing.
 func TestAppendDecision_RefusedFieldWritesNothing(t *testing.T) {
 	tiergate.Require(t, 0)
 	t.Parallel()
@@ -328,6 +323,8 @@ func TestAppendDecision_RefusedFieldWritesNothing(t *testing.T) {
 		{"EmptyTitle", func(d *AddedDecision) { d.Title = "" }, "decision title is empty", nil},
 		{"EmptyDecision", func(d *AddedDecision) { d.Decision = "\n" }, "decision decision is empty", nil},
 		{"EmptyRationale", func(d *AddedDecision) { d.Rationale = "" }, "decision rationale is empty", nil},
+		// A fence or heading error names the fence or the heading,
+		// since the record's checks would only report its later sections missing.
 		{"DecisionOpensAFence", func(d *AddedDecision) { d.Decision = "```text\nnever closed" }, "decision decision opens a code fence it never closes", ErrDecisionTextBreaksRecord},
 		{"RationaleOpensAFence", func(d *AddedDecision) { d.Rationale = "Plain.\n~~~\n```" }, "decision rationale opens a code fence it never closes", ErrDecisionTextBreaksRecord},
 		{"DecisionHoldsAHeading", func(d *AddedDecision) { d.Decision = "## Foo\nmore" }, "decision decision holds the heading line \"## Foo\"", ErrDecisionTextBreaksRecord},
@@ -411,9 +408,6 @@ func TestAppendDecision_FindingRestoresRecord(t *testing.T) {
 	}
 }
 
-// TestAppendDecisions_WritesBatchWholeOrNothing asserts a batch lands its entries in input order.
-// Each PATTERN bullet lands with its entry.
-// An empty batch, an empty field in a later entry or a finding over the result also leaves the record unchanged.
 func TestAppendDecisions_WritesBatchWholeOrNothing(t *testing.T) {
 	tiergate.Require(t, 0)
 	t.Parallel()
@@ -520,8 +514,6 @@ func TestParseAddedDecisions(t *testing.T) {
 	}
 }
 
-// TestAppendDecision_DroppedCreates asserts each dropped target renders as its own line after the Rationale paragraph.
-// A target is trimmed, and an empty one or one holding a backtick or a newline is an error that writes nothing.
 func TestAppendDecision_DroppedCreates(t *testing.T) {
 	tiergate.Require(t, 0)
 	t.Parallel()
@@ -529,7 +521,8 @@ func TestAppendDecision_DroppedCreates(t *testing.T) {
 	tests := []struct {
 		name    string
 		targets []string
-		// want is the entry's text after the Decisions body; empty means the call must fail.
+		// want is the entry's text after the Decisions body;
+		// empty means the call must fail.
 		want string
 	}{
 		{"OneTarget", []string{"internal/x/a.go"}, wantEntry + "\nDrops Create: `internal/x/a.go`\n"},
@@ -567,9 +560,6 @@ func TestAppendDecision_DroppedCreates(t *testing.T) {
 	}
 }
 
-// TestDroppedCreates asserts the targets of two added entries come back with their entries' titles.
-// A later entry's title replaces an earlier one's for the same target, a fenced line is ignored,
-// and a missing record and an empty path read as none.
 func TestDroppedCreates(t *testing.T) {
 	tiergate.Require(t, 0)
 	t.Parallel()
@@ -602,9 +592,6 @@ func TestDroppedCreates(t *testing.T) {
 	}
 }
 
-// TestAddedDecisionTexts asserts each added entry comes back whole, in record order.
-// An entry runs from its heading to the next heading, and a fenced heading starts no entry.
-// A record with no entry, a missing record and an empty path all read as none.
 func TestAddedDecisionTexts(t *testing.T) {
 	tiergate.Require(t, 0)
 	t.Parallel()
@@ -655,11 +642,6 @@ func TestAddedDecisionTexts(t *testing.T) {
 	}
 }
 
-// TestCheckAddedDecisionsKept asserts a record is held to every added entry its history held.
-// Each dropped entry is one finding naming its heading.
-// An entry with the same title on another date is distinct.
-// An unparseable heading in the record is a finding, and one in a history version contributes nothing.
-// An appended PATTERN bullet counts as kept while the record holds an appended bullet for its ID.
 func TestCheckAddedDecisionsKept(t *testing.T) {
 	tiergate.Require(t, 0)
 	t.Parallel()
