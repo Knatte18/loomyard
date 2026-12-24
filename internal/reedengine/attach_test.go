@@ -1,11 +1,5 @@
 // attach_test.go pins AttachArgv's argv shape, its pre-flight and its window selection.
-// The unexported test functions are subtests of the verb-family tests in verbfamilies_test.go.
-//
-// The cases that drive AttachArgv do so entirely through TmuxCmd's execHook seam,
-// and the rest call pure functions.
 // No case spawns an external process, starts a live tmux server or sleeps.
-// The fake answers display-message by its format argument (the last element of args), never by call order,
-// so these tests do not silently pass when the call sequence changes.
 
 package reedengine
 
@@ -21,7 +15,6 @@ import (
 	"github.com/Knatte18/loomyard/internal/testkit/tiergate"
 )
 
-// testClientAttachedFailedListing drives ClientAttached through a fake tmux whose client listing fails.
 func testClientAttachedFailedListing(t *testing.T) {
 	e, fake := newAttachTestEngine(t, nil)
 	fake.answer("list-clients", "", errors.New("tmux unreachable"))
@@ -36,8 +29,6 @@ func testClientAttachedFailedListing(t *testing.T) {
 	}
 }
 
-// TestParseClientList is a table of `list-clients` answer shapes.
-// It asserts the parsed attachedClient slice element by element.
 func TestParseClientList(t *testing.T) {
 	tiergate.Require(t, 0)
 	tests := []struct {
@@ -78,12 +69,11 @@ func TestParseClientList(t *testing.T) {
 
 const goodAttachListPanes = "%1 0 0 40 20 4321\n%2 0 20 40 20 4322\n"
 
-// goodAttachSelvagePane is the console pane newAttachTestEngine records when the strand table is not empty;
-// it is the first pane of goodAttachListPanes and sits in the shell window.
+// goodAttachSelvagePane is the id of the console pane:
+// the first pane of the fixture's pane listing, in the shell window.
 const goodAttachSelvagePane = "%1"
 
-// goodAttachStrands is the strand table this file's tests persist via SaveState;
-// its one strand is bound to the second pane of goodAttachListPanes.
+// goodAttachStrands returns a strand table whose one strand is bound to the second pane of the fixture's pane listing.
 func goodAttachStrands() []Strand {
 	return []Strand{
 		{GUID: "a", PaneID: "%2", Display: render.Display{Anchor: render.AnchorOwnWindow}},
@@ -105,21 +95,21 @@ func newAttachTestEngine(t *testing.T, strands []Strand) (*Engine, *fakeTmux) {
 		t.Fatalf("SaveState: %v", err)
 	}
 	fake := installFakeTmux(t, e)
-	// The pane-generation probe runs in loadOrInitStateLocked, through adoptPaneGenerationLocked.
-	// It queries display-message in a three-field format, and the fixture answers it well-formed.
-	// A malformed answer would make the probe's fail-open path clear pane bindings and break the hermetic fixture.
+	// The pane-generation probe reads this display-message answer.
+	// Keep it well-formed, in three fields:
+	// a malformed answer would make the probe clear pane bindings and break the hermetic fixture.
 	fake.answer("display-message", "$0|4321|1700000000", nil)
 	fake.answerFormat(liveBoxFormat, "", errors.New("AttachArgv must never query the live window size"))
 	fake.answer("list-panes", goodAttachListPanes, nil)
 	return e, fake
 }
 
-// wantBareAttachArgv builds the expected five-element argv for e.
-// Tests compare it element by element rather than by length alone.
+// wantBareAttachArgv returns the bare attach argv expected for e.
 func wantBareAttachArgv(e *Engine) []string {
 	return []string{"-L", e.Socket(), "attach-session", "-t", "=" + e.SessionName()}
 }
 
+// assertBareArgv fails unless got is exactly the bare attach argv expected for e.
 func assertBareArgv(t *testing.T, e *Engine, got []string) {
 	t.Helper()
 	want := wantBareAttachArgv(e)
@@ -143,7 +133,7 @@ func assertResizedHookUntouched(t *testing.T, fake *fakeTmux) {
 
 // testAttachArgvDegradedPaths covers the pre-flight's remaining paths:
 // no client size, has-session failing, a pane listing that errors and a state with no strand owning a present pane.
-// Every one must yield exactly the bare argv, asserted element by element.
+// Every one must yield exactly the bare argv.
 // A path that gets past the session check still pins the geometry options,
 // so it also pins the unseen-clear hook and leaves the window-resized hook alone.
 // has-session failing returns before any pin.
@@ -181,15 +171,10 @@ func testAttachArgvDegradedPaths(t *testing.T) {
 	}
 }
 
-// testAttachArgvPreflight pins the pre-flight of one known-good AttachArgv call.
-// AttachArgv itself issues every geometry pin,
-// and the window-resized hook is left alone.
-// It sets window options and hooks, but it issues no pane-set mutation and leaves reed.json untouched.
-// A set-hook error does not change a single element of the returned argv.
 func testAttachArgvPreflight(t *testing.T) {
 	e, fake := newAttachTestEngine(t, goodAttachStrands())
 	fake.mustNotCall("select-layout", "select-pane", "kill-pane", "split-window")
-	// Where the shell resolves, the pre-flight also pins the session's two shell options.
+	// Where the shell resolves, the pre-flight also pins the session's shell options.
 	wantShellPins := 0
 	if runtime.GOOS != "windows" {
 		e.cfg.Shell = "sh"
@@ -263,10 +248,9 @@ func testAttachArgvPreflight(t *testing.T) {
 	}
 }
 
-// assertStrandOptionsReasserted asserts that the pre-flight marks the strand window.
-// The @strand label must land on the bound pane %2, never on the console pane %1.
-// The pre-flight must also issue exactly wantShellPins session shell pins.
-// None are issued where the configured shell does not resolve.
+// assertStrandOptionsReasserted fails unless fake saw the strand window marked,
+// the @strand label set on the bound pane %2 only and exactly wantShellPins session shell pins.
+// Pass zero for wantShellPins where the configured shell does not resolve.
 func assertStrandOptionsReasserted(t *testing.T, fake *fakeTmux, wantShellPins int) {
 	t.Helper()
 	var marked, labeled bool
@@ -295,7 +279,7 @@ func assertStrandOptionsReasserted(t *testing.T, fake *fakeTmux, wantShellPins i
 // relevantWindowFixture returns the strands and the scripted window and pane listings of a session.
 // The session has the shell window @0 and the overview windows runs @4 at index 0 and status @3 at index 1.
 // Its live agent windows are alpha @1 and beta @2, in start order.
-// The strands also hold the strand of goodAttachStrands, whose pane is not listed.
+// The strands also hold one whose pane is not listed.
 func relevantWindowFixture() (strands []Strand, windows, panes string) {
 	own := render.Display{Anchor: render.AnchorOwnWindow}
 	strands = append(goodAttachStrands(),
@@ -313,10 +297,6 @@ func relevantWindowFixture() (strands []Strand, windows, panes string) {
 	return strands, windows, panes
 }
 
-// testAttachArgvSelectsRelevantWindow pins how a failing client listing or follow read gates the selection.
-// AttachArgv appends the selection to the bare argv.
-// The selection is kept only if the follow state reads on, and dropped when its read fails.
-// Attach reads the follow state only when another client is attached or the listing fails, and it never writes it.
 func testAttachArgvSelectsRelevantWindow(t *testing.T) {
 	const cols, rows = 80, 24
 	tests := []struct {
@@ -368,8 +348,6 @@ func testAttachArgvSelectsRelevantWindow(t *testing.T) {
 	}
 }
 
-// TestClientsAtAnotherSize pins which attached clients an attach warns about.
-// It warns about each client whose size differs from the told one, and about none when no size is told.
 func TestClientsAtAnotherSize(t *testing.T) {
 	tiergate.Require(t, 0)
 	t.Parallel()
@@ -397,10 +375,8 @@ func TestClientsAtAnotherSize(t *testing.T) {
 	}
 }
 
-// testAttachArgvMultiClientWarning checks that a failed client listing is logged and yields the bare argv.
-// The failed listing counts as another client, so the follow state decides the selection; off drops it.
-// It captures the process-global logger, so it does not call t.Parallel.
 func testAttachArgvMultiClientWarning(t *testing.T) {
+	// Not parallel: it captures the process-global logger.
 	const cols, rows = 80, 24
 
 	t.Run("ListClientsError_WarnsAndAppendsNoSelection", func(t *testing.T) {
@@ -409,7 +385,8 @@ func testAttachArgvMultiClientWarning(t *testing.T) {
 		fake.answer("list-windows", windows, nil)
 		fake.answerWindowPanes(panes, nil)
 		fake.answer("list-clients", "", errors.New("boom"))
-		// A failed listing counts as another client, so follow decides the selection; off drops it.
+		// A failed listing counts as another client, so follow decides the selection;
+		// off drops it.
 		fake.answerFormat("#{@lym_follow}", "off", nil)
 		buf := logcapture.CaptureVerbose(t)
 

@@ -1,4 +1,4 @@
-// tmuxfloor_helper_test.go holds the probe-injection helper the tmux floor tests share across operating systems.
+// tmuxfloor_helper_test.go holds the helper that injects a tmux version probe, on every operating system.
 
 package reedengine
 

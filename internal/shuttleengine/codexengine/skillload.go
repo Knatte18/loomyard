@@ -1,5 +1,4 @@
-// skillload.go implements Codex's one-turn skill load: the model reads and follows each SKILL.md by absolute path,
-// and the rollout that the turn end names says which of those files a tool call of that turn named or printed.
+// skillload.go implements and checks Codex's one-turn load of each skill's SKILL.md, read and followed by absolute path.
 // A skill is a file the model reads, since Codex's own skill discovery outside a repository is untested,
 // and a typed `$` opens a popup that takes the next Enter.
 
@@ -41,8 +40,7 @@ func (c *Codex) DefaultSkillLoadTimeout() time.Duration {
 
 // SkillLoadMessage returns the one line asking the model to read each skill's SKILL.md by absolute path and follow it.
 // The line asks for all of them in one turn, in the order given.
-// A skill that neither a skill root nor the anchor's project skills hold is left out of the line,
-// and the load check reports it as unknown.
+// A skill that neither a skill root nor the anchor's project skills hold is left out of the line.
 func (c *Codex) SkillLoadMessage(skills []string) string {
 	return skillLoadOver(skills, c.skillRoots(), c.dirs.Anchor)
 }
@@ -54,7 +52,7 @@ func skillLoadOver(skills, roots []string, anchor string) string {
 
 // ClassifySkillLoad sorts skills into loaded, missing and unknown, from the rollout turnEnd's transcript_path names.
 // The latest user message that is a load message starts the turn, and only the tool calls and outputs after it count;
-// a load message is recognised by its fixed text, not by the paths it names,
+// a load message counts whatever skill files it names,
 // so a skill file that appeared after the launch does not hide it.
 // A skill is unknown when neither a skill root nor the anchor's project skills hold it.
 // It is loaded when a call names its skills/<name>/SKILL.md tail.
@@ -173,10 +171,9 @@ func skillPath(skill string, roots []string, anchor string) string {
 	return ""
 }
 
-// projectSkillPath returns the SKILL.md of the project skill name, or "" when no directory holds such a file.
-// It looks in anchor and then in each directory above it.
-// It stops after the first directory that holds a `.git` entry.
-// That is how far a Claude session's skill listing reaches.
+// projectSkillPath returns the nearest SKILL.md of the project skill name, or "" when no directory holds such a file.
+// The directories are anchor and those above it, up to the first that holds a `.git` entry, that one included:
+// that is how far a Claude session's skill listing reaches.
 func projectSkillPath(anchor, name string) string {
 	if anchor == "" || name == "" {
 		return ""
@@ -199,8 +196,7 @@ func projectSkillPath(anchor, name string) string {
 
 // skillFiles returns the SKILL.md of plugin's skill name in every marketplace and version folder under root.
 // The files come in folder order.
-// It lists folders rather than globbing, so a root holding a glob metacharacter resolves as written;
-// an unreadable folder holds no skill.
+// A glob metacharacter in root is taken as written, and an unreadable folder holds no skill.
 func skillFiles(root, plugin, name string) []string {
 	var files []string
 	marketplaces, _ := os.ReadDir(root)

@@ -1,5 +1,5 @@
 // stepstop.go ties each shuttle run to the shed step that started it.
-// It stops one step's live runs, or the runs every gone step of a shed run left, through the stop verb.
+// It stops one step's live runs, or the runs every gone step of a shed run left.
 
 package shuttleengine
 
@@ -46,9 +46,8 @@ func (r *Runner) SetStepTie(tie StepTie) {
 	r.step = &tie
 }
 
-// StopStepRuns stops every run under the runner's run-directory root that is still running.
-// A run qualifies when its record names tie as its step.
-// Each is stopped through the stop verb, which records the stop before removing the strand.
+// StopStepRuns stops every run under the runner's run-directory root that is still running
+// and whose record names tie as its step.
 // The stop is recorded as interrupted, since the step ended before the run's work did,
 // so a later start of the run's role resumes its session.
 // A strand is removable when it is live, held for a relaunch, or an own-window strand whose pane is present but not live.
@@ -56,28 +55,27 @@ func (r *Runner) SetStepTie(tie StepTie) {
 // So a step stop ends the window of a run whose own-window agent died.
 // A run of the step whose strand is dead but not removable has its record stopped.
 // No strand is removed, since no process waits on it.
-// A run whose record carries a relaunching mark, within its bound or past it, is stopped whatever its pane state.
-// Its session holder is not looked up, since the relaunch ended the session's process on purpose.
-// A run whose strand reed does not track, or tracks with no pane bound, may have a live agent.
-// That agent works in a pane reed cannot address.
+// A run whose record carries a relaunching mark, within its bound or past it,
+// is stopped whatever its pane state and its session holder, since the relaunch ended the session's process on purpose.
+// A run whose strand is untracked, or tracked with no pane bound, may have a live agent.
+// That agent works in a pane that cannot be addressed.
 // Such a run is stopped only when its record's engine names no live process holding its session.
 // When a holder is live, or the engine cannot name one, the run stays running and is listed under Held.
 // A run whose output files all exist keeps reading running through the stop and is listed under Finished.
 // A running run with no step and a removable strand is listed under Untied without being touched.
 // A run of another step, a run with a terminal record and an untied run without a removable strand are left alone.
 // A record that does not decode is skipped.
-// A stop that fails is listed under Failed and the stop goes on with the next run.
-// Reed is probed only when a running run of the step or with no step is found.
 func (r *Runner) StopStepRuns(tie StepTie) (StepStopReport, error) {
 	return r.stopStepRunsWhere(func(rs RunState) bool { return *rs.Step == tie }, true)
 }
 
 // StopOrphanedStepRuns stops the running runs that gone steps of one shed run left under the run-directory root.
-// A run qualifies when its record names a step under stepsDir and its waiting process is gone or never recorded.
-// It is for a caller that knows no step of the shed run is in flight.
+// A run qualifies when its record names a step under stepsDir, its waiting process is gone or never recorded,
+// and it carries no relaunching mark still within its bound.
+// The caller must know that no step of the shed run is in flight.
 // Every such run is then a leftover, whatever the step left on record.
 // A run whose waiting process lives is left alone, and so is a run naming no step or a step of another steps directory.
-// Each qualifying run is stopped, held or listed as finished the way StopStepRuns treats a run of its step.
+// Each qualifying run is stopped, held or listed as finished as in a stop of its own step.
 // Untied stays empty.
 func (r *Runner) StopOrphanedStepRuns(stepsDir string) (StepStopReport, error) {
 	now, bound := r.clock.Now(), relaunchBound(r.cfg)
@@ -91,11 +89,10 @@ type stepRunCandidate struct {
 }
 
 // stopStepRunsWhere stops the running runs whose record names a step that selects accepts.
-// Each is stopped, held or listed the way StopStepRuns describes.
+// Each is stopped, held or listed the way a step stop treats a run of its step.
 // selects is called only for a record that names a step.
 // A run whose record no longer reads running or no longer selected when its stop is reached is skipped and unlisted.
 // listUntied lists a running run naming no step under Untied when its strand is removable.
-// Reed is probed only when a run qualifies or may be listed.
 func (r *Runner) stopStepRunsWhere(selects func(RunState) bool, listUntied bool) (StepStopReport, error) {
 	var report StepStopReport
 	if r.toldErr != nil {
@@ -172,7 +169,6 @@ func (r *Runner) stopStepRunsWhere(selects func(RunState) bool, listUntied bool)
 // It is false only when rs's engine can name the process holding a session, and finds none for a recorded session.
 // A record with no session reads held.
 // So does an engine the set no longer holds, an engine that cannot name a holder, and a failed lookup.
-// Each leaves a live holder unruled out.
 func (r *Runner) sessionMayBeHeld(rs RunState) bool {
 	engine, _, err := r.engineFor(rs)
 	if err != nil {

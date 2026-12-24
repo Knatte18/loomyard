@@ -1,24 +1,5 @@
 // cli.go builds the cobra command tree for the shuttle module.
-// The parent "shuttle" command carries a PersistentPreRunE that resolves cwd -> layout -> shuttle
-// config -> reed config -> the reed access seam exactly once per invocation.
-// The seam gives the reed, the engines and the runner to a receiver every verb (run.go, open.go, state.go) closes over.
-// No subcommand therefore re-resolves geometry, config, or engine construction itself.
-// The verbs are run, open, agent, manifest and the read-only state, which lists the session state of each running run.
-// agent, implemented in agent.go, starts the operator's agent session from the worktree's reed geometry.
-// The read-only manifest, which prints what each engine gives one seat's session, is implemented in manifest.go.
-// The read-only await, the capped wait on one or more files, is implemented in await.go.
-// await-forks, the capped wait until the calling session's forks have finished, is implemented in awaitforks.go.
-// It writes only the mark of the forks' target in the run directory.
-// await-forks resolves its geometry from anywhere under the anchored directory or in the records sibling.
-// A session's harness can move its cwd there; every other verb takes the strict cwd gate.
-// await is the verb that skips the resolution and needs no hub; it reads only the keep-warm config, and only inside a git worktree.
-// The hidden hook-batching, which a session's after-tool-call hook runs, is implemented in hookbatching.go; it skips the resolution too and reads only its hook input and the state file it is told.
-// The hidden hook-edit, which a session's after-edit hook runs, is implemented in hookedit.go.
-// It skips the resolution too and writes only the edit records file it is told.
-// The hidden hook-python-allowed, which a session's python guard hook runs, is implemented in hookpython.go.
-// It skips the shared resolution and resolves only the shuttle config, so its exit code alone answers the hook.
-// The hidden hook-fork-target, which a session's before-tool hook runs, is implemented in hookforktarget.go.
-// It skips the resolution too and writes only the mark of the forks' target in the run directory it is told.
+// The parent "shuttle" command resolves geometry, config and engines once per invocation, for its verbs to share.
 
 package shuttlecli
 
@@ -36,7 +17,7 @@ import (
 	"github.com/spf13/cobra"
 )
 
-// strandResolver resolves a strand name to the guid of the one strand it addresses, refusing an unknown or ambiguous name.
+// strandResolver resolves a strand name to the guid of the one strand it addresses.
 type strandResolver interface {
 	ResolveStrandGUID(name string) (string, error)
 }
@@ -46,14 +27,14 @@ type strandResolver interface {
 // The read-only verbs read through cfg, anchorPath and engines directly.
 type shuttleCLI struct {
 	runner *shuttleengine.Runner
-	// reed resolves the calling strand's name to its guid for await-forks.
+	// reed resolves the calling strand's name to its guid.
 	reed       strandResolver
 	cfg        shuttleengine.Config
 	anchorPath string
 	engines    shuttleengine.EngineSet
-	// reedGeometry is the worktree's reed geometry, whose hub, worktree, entry and parent agent renders into its prompt.
+	// reedGeometry is the worktree's reed geometry.
 	reedGeometry reedengine.Geometry
-	// configDirs are the config layers both configs load from, set by PersistentPreRunE; open resolves its model registry through them.
+	// configDirs are the config layers both configs load from, set by PersistentPreRunE.
 	configDirs configengine.Dirs
 	// manifestReport prepares the named seat on each engine for the current worktree and compares the manifests.
 	// PersistentPreRunE sets it.
@@ -61,12 +42,14 @@ type shuttleCLI struct {
 }
 
 // Command returns the cobra command tree for the shuttle module.
-// The parent command carries a PersistentPreRunE that resolves geometry and engines, skipping
-// resolution when the group command itself is invoked (no git repo required).
+// Its verbs share one resolution of geometry and engines, with the exceptions below.
+// The group command itself skips it and requires no git repository.
 // The await verb skips it too and needs no hub, reading only the keep-warm config inside a git worktree.
 // So do the hidden hook-batching, hook-edit and hook-fork-target verbs.
 // So do hook-python-allowed, which resolves its own config, and hook-web, which resolves its own hub.
-// The manifest verb takes the strict cwd gate like run and open.
+// The await-forks verb resolves from anywhere under the anchored directory or in the records sibling,
+// because a session's harness can move its cwd there.
+// The other verbs that share the resolution, such as manifest, run and open, take the strict cwd gate.
 func Command() *cobra.Command {
 	c := &shuttleCLI{}
 
@@ -78,13 +61,12 @@ agent's output files (the file contract) and a classified outcome
 (done/died/timeout) come out. The provider itself is swappable behind
 an engine seam (Claude Code today) so the run loop and CLI never depend on
 provider specifics.`,
-		// RunE is set so that bare "lym shuttle" lists subcommands and "lym shuttle bogus" emits a JSON error envelope instead of falling through to cobra's plain-text help.
+		// RunE is set so that bare "lym shuttle" lists subcommands
+		// and "lym shuttle bogus" emits a JSON error envelope instead of falling through to cobra's plain-text help.
 		RunE: clihelp.GroupRunE,
 		PersistentPreRunE: func(cmd *cobra.Command, args []string) error {
-			// Guard: when the shuttle group command itself is invoked (bare
-			// listing or unknown-subcommand error path via GroupRunE), skip
-			// cwd/layout/config/engine resolution so that neither path
-			// requires a git repository to be present.
+			// The bare listing and the unknown-subcommand error of the shuttle group command
+			// must not require a git repository.
 			if cmd.Name() == "shuttle" || cmd.Name() == awaitVerb || cmd.Name() == shuttleengine.BatchingHookVerb || cmd.Name() == shuttleengine.EditHookVerb || cmd.Name() == shuttleengine.PythonAllowedHookVerb || cmd.Name() == shuttleengine.WebHookVerb || cmd.Name() == shuttleengine.ForkTargetHookVerb {
 				return nil
 			}
@@ -105,17 +87,15 @@ provider specifics.`,
 			}
 			layout, err := resolve(cwd)
 			if err != nil {
-				// lymcwd.Resolve's error is already self-describing (it
-				// IS the "not a git repository" sentinel); pass it through
-				// bare rather than doubling that same text on top of it.
+				// Add no prefix: lymcwd.Resolve's error is itself the "not a git repository" sentinel,
+				// and a prefix of that text would double it.
 				output.Err(out, err.Error())
 				clihelp.Abort(ctx, 1)
 				return nil
 			}
 
-			// Both configs are anchored at layout.AnchorPath(), matching reedcli's own
-			// resolution: the worktree the operator is actually standing in,
-			// never WorktreeRoot or any fabric sibling.
+			// Both configs must be anchored at layout.AnchorPath(), the worktree the operator is standing in,
+			// never at WorktreeRoot or any fabric sibling.
 			shuttleCfg, err := shuttleengine.LoadConfig(fabricengine.ConfigDirs(layout), "shuttle")
 			if err != nil {
 				output.Err(out, err.Error())

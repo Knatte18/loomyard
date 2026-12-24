@@ -1,7 +1,4 @@
-// prober_test.go covers Claude's SessionProber.
-// Process liveness is checked over a temp session registry, with injected liveness and start-time probes.
-// The interrupt marker is checked over temp transcripts named by a turn start's payload.
-// The turn progress reader is covered over the testdata/turnprogress fixtures.
+// prober_test.go covers Claude's process liveness, turn-start interrupt and turn progress.
 
 package claudeengine
 

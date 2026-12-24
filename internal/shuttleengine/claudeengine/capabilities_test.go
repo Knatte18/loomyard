@@ -12,8 +12,6 @@ import (
 	"github.com/Knatte18/loomyard/internal/testkit/tiergate"
 )
 
-// TestClaude_Capabilities pins the instruction file names and their order.
-// It also pins the requirements Claude meets and the resume context bytes.
 func TestClaude_Capabilities(t *testing.T) {
 	tiergate.Require(t, 0)
 	t.Parallel()
@@ -53,8 +51,6 @@ func TestClaude_Capabilities(t *testing.T) {
 	}
 }
 
-// TestClaude_HookInput pins what the hook-input parse reads from Claude Code's payload.
-// It also pins the wake output's text and exit code.
 func TestClaude_HookInput(t *testing.T) {
 	tiergate.Require(t, 0)
 	t.Parallel()

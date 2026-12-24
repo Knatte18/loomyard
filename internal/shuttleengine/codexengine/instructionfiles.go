@@ -40,7 +40,6 @@ var codexReadOrder = []string{agentsOverrideFile, agentsFile, instructionFallbac
 // Codex reads one file in each directory from the checkout root down to workDir:
 // the first of AGENTS.override.md, AGENTS.md and CLAUDE.md that exists there.
 // The cap is the sum of their sizes, and never less than Codex's own default.
-// A file that cannot be examined for a reason other than being absent refuses the launch, naming it.
 func projectDocMaxBytes(found checkout, workDir string) (int, error) {
 	relative, err := filepath.Rel(found.root, workDir)
 	if err != nil {
@@ -71,19 +70,20 @@ func projectDocMaxBytes(found checkout, workDir string) (int, error) {
 	return max(total, defaultProjectDocMaxBytes), nil
 }
 
-// unreadClaudeFiles returns the sorted absolute paths of the CLAUDE.md files in the checkout.
-// It lists those that Codex does not read itself and that the session is pointed to.
-// The walk starts at the checkout root, follows no link and skips the directories in unreadScanSkippedDirectories.
-// It never skips the root or a directory that holds workDir, since a session working there reads its files.
+// unreadClaudeFiles returns the sorted absolute paths of the CLAUDE.md files in the checkout
+// that Codex does not read itself and that the session is pointed to.
+// Links are not followed.
+// Version control's directory and the dependency trees are left out,
+// but never the checkout root or a directory that holds workDir, since a session working there reads its files.
 // A CLAUDE.md is unread when it lies in a directory below workDir.
 // It is also unread when it sits beside an AGENTS.md.
-// The exception is workDir when the AGENTS.override.md there opens with heddleengine.Marker.
+// The exception is workDir when the AGENTS.override.md there opens with the marker heddle's render writes.
 // Heddle's render then holds the instructions written for Codex.
 // The CLAUDE.md beside it is written for Claude Code and is never pointed to, whether or not an AGENTS.md is there.
 // An override without the marker is the repository's own, so the CLAUDE.md beside it stays unread.
 // A CLAUDE.md on the path from the root to workDir that Codex reads, whose imports resolve to files, is unread too:
 // Codex reads it without expanding them.
-// A directory the walk cannot read is skipped and named in a warning, since the pointers are advisory.
+// A directory that cannot be read is skipped and named in a warning, since the pointers are advisory.
 func (c *Codex) unreadClaudeFiles(found checkout, workDir string) []string {
 	var unread []string
 	filepath.WalkDir(found.root, func(path string, entry fs.DirEntry, err error) error {

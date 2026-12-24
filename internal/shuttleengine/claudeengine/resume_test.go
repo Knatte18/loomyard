@@ -1,11 +1,6 @@
 // resume_test.go covers checkResumable, sessionHolder and CarryTranscript.
 // It uses a temp project directory, a fixture session registry and a fake liveness probe.
 // The carry runs on fake config directories under a temp hub.
-// A malformed id, a missing or unstattable transcript and a live holder refuse.
-// A live holder whose start time cannot be compared refuses as unproven.
-// A dead, non-matching or pid-reused holder proceeds;
-// an absent registry directory proceeds silently;
-// an unreadable registry or an undecodable entry proceeds with a warning.
 
 package claudeengine
 
@@ -44,6 +39,7 @@ func resumeFixture(t *testing.T, withTranscript bool) (projectDir, registryDir s
 	return projectDir, registryDir
 }
 
+// writeRegistryEntry writes content to the file name in the registry directory dir.
 func writeRegistryEntry(t *testing.T, dir, name, content string) {
 	t.Helper()
 	if err := os.WriteFile(filepath.Join(dir, name), []byte(content), 0o644); err != nil {
@@ -60,11 +56,13 @@ func TestCheckResumable(t *testing.T) {
 		name       string
 		id         string
 		transcript bool
-		setup      func(t *testing.T, registryDir string) string // returns the registry dir to use
+		// returns the registry dir to use
+		setup func(t *testing.T, registryDir string) string
 		// secondEntry, when set, is the one file of a second registry directory read after the first.
 		secondEntry string
 		alive       func(int) bool
-		start       func(int) (string, bool) // nil reads "100" for every pid
+		// nil reads "100" for every pid
+		start       func(int) (string, bool)
 		wantErr     string
 		wantWarning bool
 		// wantNoTranscript expects the refusal to wrap shuttleengine.ErrNoTranscript.
@@ -240,14 +238,12 @@ func TestCheckResumable(t *testing.T) {
 	}
 }
 
-// TestClaude_CarryTranscript pins which copy of a session's transcript the resolved account's directory ends up holding.
-// The account 2 is the one every row resolves to, and a carry never writes the account file.
-// Each copy's content names the account it was written under.
 func TestClaude_CarryTranscript(t *testing.T) {
 	tiergate.Require(t, 0)
 	t.Parallel()
 
 	base := time.Unix(2_000_000, 0)
+	// Every row resolves to account 2.
 	tests := []struct {
 		name string
 		// prime tells the engine the prime worktree, told beam.account 2 and holding the row of account 1.
@@ -257,7 +253,8 @@ func TestClaude_CarryTranscript(t *testing.T) {
 		copies map[int]time.Time
 		// wantCopied is what CarryTranscript reports.
 		wantCopied bool
-		// wantContent is the account whose copy account 2's project holds afterwards; 0 means it holds none.
+		// wantContent is the account whose copy account 2's project holds afterwards;
+		// 0 means it holds none.
 		wantContent int
 	}{
 		{name: "ATranscriptOnlyUnderAnotherDirectoryIsCopiedIntoAProjectThatDoesNotExist", copies: map[int]time.Time{1: base}, wantCopied: true, wantContent: 1},
@@ -339,11 +336,6 @@ func TestClaude_CarryTranscript(t *testing.T) {
 	}
 }
 
-// TestClaude_ResumeFollowsTheRunDirRecord pins which account a resume of a run's session runs under.
-// A record naming a registered number decides.
-// A fresh pick would take account 1, which account 2's use ranks last.
-// A record naming `default` or a number the registry lacks resolves afresh.
-// It is rewritten and carries the transcript there.
 func TestClaude_ResumeFollowsTheRunDirRecord(t *testing.T) {
 	tiergate.Require(t, 0)
 	t.Parallel()
@@ -368,6 +360,7 @@ func TestClaude_ResumeFollowsTheRunDirRecord(t *testing.T) {
 			worktree := shuttleengine.Worktree{Name: "t", Kind: shuttleengine.WorktreeTask}
 			engine, _ := verbsEngine(t, "", worktree, forecastNow, registeredOneTwo...)
 			loginAccounts(t, engine.home, 1, 2)
+			// A fresh pick would take account 1, which account 2's use ranks last.
 			seedUsage(t, engine, map[string]usageRecord{"2": windowsRecord(forecastNow.Add(4*time.Hour), map[string]float64{fiveHourWindow: 95})})
 			runDir, workdir := t.TempDir(), filepath.Join(t.TempDir(), "work")
 			if err := writeLaunchedAccount(runDir, tt.record); err != nil {
@@ -393,8 +386,6 @@ func TestClaude_ResumeFollowsTheRunDirRecord(t *testing.T) {
 	}
 }
 
-// TestClaude_ResumeWithNoRunDirLaunchesWhereItsTranscriptWasCarried pins a resume that names no run directory.
-// It launches on the account its transcript was carried to, though a pick for the launch's kind would take another.
 func TestClaude_ResumeWithNoRunDirLaunchesWhereItsTranscriptWasCarried(t *testing.T) {
 	tiergate.Require(t, 0)
 	t.Parallel()
@@ -440,7 +431,8 @@ func TestSessionHolder(t *testing.T) {
 
 	tests := []struct {
 		name string
-		// entry is the one registry file's content; empty leaves the registry empty.
+		// entry is the one registry file's content;
+		// empty leaves the registry empty.
 		entry string
 		// laterEntry, when set, is a second registry file read after entry.
 		laterEntry string

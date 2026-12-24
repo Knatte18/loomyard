@@ -263,7 +263,6 @@ func wakeIdleCases() []hookCase {
 	}
 }
 
-// TestHookCommands_RunUnderSh runs each kind of rendered guard and hook command under sh, and the idle wake.
 // The table does not call t.Parallel: the idle wake's rows set LYM_CODEX_BINARY and CODEX_HOME, and run first.
 func TestHookCommands_RunUnderSh(t *testing.T) {
 	tiergate.Require(t, 1)

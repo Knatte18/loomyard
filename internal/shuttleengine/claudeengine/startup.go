@@ -1,5 +1,5 @@
-// startup.go implements Startup, which classifies a pane's capture during launch.
-// It also holds the fixed key sequences, InterruptSequence and ComposeSend, that interrupt a turn or resume one.
+// startup.go classifies a pane's capture during launch.
+// It also builds the key sequences that dismiss a gate, interrupt a turn, and type or submit the next one.
 // Every function here is pure over a capture string or literal text.
 
 package claudeengine
@@ -13,11 +13,8 @@ import (
 
 // startupGateNeedles are whitespace-stripped, lowercased phrases that identify a one-time claude gate.
 // Two such gates exist, and both must be recognized here.
-// An unrecognized gate draws its selection caret with the same "❯" that Startup reads as the ready marker.
-// It would then classify as `StartupReady`, and the run would park on the dialog until the master timeout.
-// Recognized as a gate, the dialog is sent its dismissal keys instead of parking the run.
-// The list is built from gateAcceptNeedles and filesInThisFolderNeedle,
-// so a wording added to gateAcceptNeedles is recognized here too.
+// An unrecognized gate draws its selection caret with the same "❯" as the ready marker.
+// It would then classify as ready, and the run would park on the dialog until the master timeout.
 //
 // The bypass gate is matched by its accepting option's label, not its banner text.
 // A running claude session also renders "bypass permissions" in its footer,
@@ -30,23 +27,13 @@ const filesInThisFolderNeedle = "filesinthisfolder"
 
 // Startup classifies the pane's rendered content during launch.
 // It answers StartupSetup, StartupTrustPrompt, StartupReady or StartupPending.
-// A first-run screen and the gates are checked first, because their carets draw the "❯" that the ready check reads.
+// A first-run screen gives StartupSetup and a gate gives StartupTrustPrompt,
+// although their carets draw the "❯" that also marks a ready pane.
 // Ready markers, the input "❯" or the footer hint "shortcuts", give StartupReady; otherwise the pane is booting.
 //
-// A needle alone does not make a gate, since its phrases are ordinary English that an agent's transcript can contain.
-// A gate needs positive evidence: a needle plus an accepting-option line or the gate footer.
-// A real gate is a two-option select list: its accepting option sits next to the last caret line,
-// and its footer is drawn a few lines below.
-// A healthy pane's only caret is its input box at the bottom, far from any prose above it.
-// A capture with no caret still classifies as a gate: nothing is pressed for it, and the startup window bounds the wait.
-//
-// A gate whose accepting option matches no needle and that draws no footer falls through to the ready check.
-// It then parks until the run timeout instead of failing at the startup deadline.
-// Prose that opens with an option label on the line directly adjacent to the input-box caret still misclassifies.
-// claude draws a blank line between the transcript and its input box, so that window is one rendering quirk wide.
-//
-// The heuristics were verified against a live claude TUI:
-// docs/research/reed/reed-hooks-exploration.md and reedcli's `dismissTrust`.
+// A gate phrase alone does not make a gate, since such phrases are ordinary English that an agent's transcript can contain.
+// A gate also needs an accepting-option line or the gate footer;
+// in a capture with a caret, that line sits next to the last caret line, or that footer a few lines below it.
 func (c *Claude) Startup(capture string) shuttleengine.StartupState {
 	if setupScreenShown(capture) {
 		return shuttleengine.StartupSetup
@@ -70,7 +57,7 @@ var setupScreenNeedles = []string{"choosethetextstyle", "selectloginmethod"}
 // A heading counts only below the last input-box rule:
 // a first-run screen draws no input box, and a healthy pane's transcript sits above its box.
 // It also needs a selection caret on a line below the heading, as both pickers draw beside their options.
-// A start that sees a setup screen ends at once, and a capture drawn before the box renders carries no caret.
+// A false positive is fatal to a start, and a capture drawn before the box renders carries no caret.
 func setupScreenShown(capture string) bool {
 	lines := strings.Split(capture, "\n")
 	belowBox := 0
@@ -107,9 +94,8 @@ const gateAcceptAdjacencyLines = 1
 const gateFooterAdjacencyLines = 4
 
 // acceptLineIsGateOption reports whether acceptLine, an accepting-option line index, is a rendered gate's option.
-// It holds when the line is present and either within gateAcceptAdjacencyLines of caretLine,
+// It holds when the line is present and either near caretLine,
 // or the capture has no caret, where caretLine is -1.
-// Startup and the `TrustDismissSequence` walk share this rule, so they cannot disagree about what a gate's option is.
 func acceptLineIsGateOption(caretLine, acceptLine int) bool {
 	if acceptLine == -1 {
 		return false
@@ -124,8 +110,8 @@ func acceptLineIsGateOption(caretLine, acceptLine int) bool {
 	return distance <= gateAcceptAdjacencyLines
 }
 
-// gateIsRendered reports whether capture shows a one-time gate dialog, not prose that merely names a needle.
-// The evidence is an accepting option near the last caret, or the footer within gateFooterAdjacencyLines below it.
+// gateIsRendered reports whether capture shows a one-time gate dialog, not prose that names a needle.
+// The evidence is an accepting option near the last caret, or the footer close below it.
 // A rendered footer never sits above its own dialog's caret, so the footer must be strictly below.
 // With no caret in the capture, either piece of evidence stands alone.
 func gateIsRendered(capture string) bool {
@@ -158,7 +144,6 @@ func locateGateFooterLine(capture string) int {
 
 // gateOptionDecoration is the set of runes claude may draw before an option's label on a select list line.
 // It holds the selection caret, the list numbering and its punctuation, and the whitespace between them.
-// Stripping them lets an option line be recognized by what it begins with.
 const gateOptionDecoration = " \t❯>-*.)([]0123456789"
 
 // isGateAcceptOptionLine reports whether line is a gate's accepting option, not prose that contains the same words.
@@ -215,13 +200,13 @@ func (c *Claude) InterruptSequence() []shuttleengine.PaneInput {
 var gateAcceptNeedles = []string{"trustthisfolder", "yes,itrust", "yes,iaccept", "yes,proceed"}
 
 // gateCaretMarker is the glyph claude draws beside the selected option of a select list.
-// The startup check also reads this glyph as its ready marker.
+// The glyph is also the ready marker.
 const gateCaretMarker = "❯"
 
-// ReadyFooterFixture is the footer text a live claude TUI draws when ready, in the form the readiness check matches.
+// ReadyFooterFixture is the footer text a live claude TUI draws when ready.
+// It reads as ready at startup.
 // A caller outside this package that needs a realistic ready-marker fixture should use this constant,
 // so a rewording of claude's ready marker is fixed in one place.
-// One such caller is a stubbed provider binary standing in for claude in a black-box test.
 const ReadyFooterFixture = "? for shortcuts"
 
 // IdleInputBoxFixture is a live claude TUI's idle bottom rows:
@@ -248,8 +233,6 @@ const gateFooterNeedle = "entertoconfirm"
 //
 // The last occurrence wins, because the gate is drawn at the bottom of the pane.
 // Everything above it is scrollback that may carry a stale caret or stale option text.
-//
-// Callers share this one locator, so a capture classified as a gate is one the dismissal can act on.
 func locateGateLines(capture string) (caretLine, acceptLine int) {
 	caretLine, acceptLine = -1, -1
 	for i, line := range strings.Split(capture, "\n") {
@@ -269,20 +252,13 @@ const gateSelectSettleMS = 150
 
 // TrustDismissSequence returns the key choreography that accepts the one-time claude gate shown in capture:
 // Down or Up presses that move the caret onto the accepting option, then Enter.
-// Both gates are the same two-option select list, so one mechanism covers both.
 //
-// The caret is read from capture rather than assumed:
+// The presses start from where the caret is in capture:
 // the provider chooses which option the caret starts on, and that option can be the refusing one.
 // A bare Enter would then confirm the refusing option, and claude would quit.
 //
-// It returns no inputs when capture has no caret line or no accepting option line.
-// It also returns no inputs when the caret and the accepting option are not adjacent.
-// A real gate's caret sits on one of two adjacent option lines.
-// A longer walk means the caret is a healthy pane's own input-box marker and the option is transcript prose.
-//
-// Returning nothing is safer than a blind Enter, which presses whatever is selected.
-// The caller re-probes on its next liveness tick,
-// and the startup window bounds the retries, so an empty result costs a bounded wait.
+// It returns no inputs when capture has no caret line or no accepting option line,
+// or when the two are not adjacent, since a blind Enter presses whatever is selected.
 func (c *Claude) TrustDismissSequence(capture string) []shuttleengine.PaneInput {
 	caretLine, acceptLine := locateGateLines(capture)
 	if caretLine == -1 || !acceptLineIsGateOption(caretLine, acceptLine) {
@@ -304,7 +280,7 @@ func (c *Claude) TrustDismissSequence(capture string) []shuttleengine.PaneInput 
 }
 
 // ComposeSend returns the choreography that submits text as claude's next turn: the text step and the Enter.
-// It opens with no Escape: prompt suggestion is off in every shuttle-launched session,
+// It opens with no Escape: prompt suggestion is off in every launched session,
 // so there is no leaked suggestion to clear, and an Escape could complete a double-Esc or interrupt a turn.
 func (c *Claude) ComposeSend(text string) []shuttleengine.PaneInput {
 	return []shuttleengine.PaneInput{

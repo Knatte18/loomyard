@@ -8,11 +8,6 @@ import (
 	"github.com/Knatte18/loomyard/internal/testkit/tiergate"
 )
 
-// TestSessionFold covers how session signals and facts reduce to a session state.
-// Each row folds its steps in order on one SessionFold and compares the final state and the whole history.
-// The rows cover every state and cause and the precedence of facts over signals.
-// They also cover each source of Since and the re-judging of the newest turn end once outputs appear.
-// They also cover the transcript markers.
 func TestSessionFold(t *testing.T) {
 	tiergate.Require(t, 0)
 	t.Parallel()

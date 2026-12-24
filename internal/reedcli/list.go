@@ -1,6 +1,6 @@
 // list.go implements the `list` reed verb: the hub-wide name directory, one row per strand in every worktree.
 // Each row shows the strand's pane title and whether it has drifted from the name.
-// It is read-only — each worktree's engine only reads its own state and its tmux panes.
+// It is read-only.
 
 package reedcli
 
@@ -18,6 +18,7 @@ import (
 	"github.com/spf13/cobra"
 )
 
+// listCmd returns the `list` command.
 func (c *reedCLI) listCmd() *cobra.Command {
 	return &cobra.Command{
 		Use:         "list",
@@ -72,7 +73,8 @@ Example:
 	}
 }
 
-// worktreeDirectory reads one worktree's name directory; it returns nil and logs a warning when any step fails.
+// worktreeDirectory returns the name directory of the one worktree at path.
+// A failure is only logged, as a warning, and gives nil.
 func worktreeDirectory(path string) []reedengine.DirectoryRow {
 	location, err := lymcwd.ResolveWorktree(path)
 	if err != nil {

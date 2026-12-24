@@ -1,90 +1,5 @@
-// wait.go implements Run.Wait, the poll loop that reads a run's events.jsonl and classifies its terminal outcome:
-// done, died, timeout or api-error.
-// It probes the startup window for a trust-dialog dismissal or a fast-failing dead pane,
-// and it runs the done-outcome cleanup: strand removal and run directory deletion.
-// It also hosts awaitStartup, the startup probe that the start method in run.go calls before a run handle exists.
-// It also hosts abandonStartup, the teardown for a provider that never became ready or never took its first input.
-// Wait and awaitStartup are the only two places in the run loop that sleep.
-// Both sleep through the clock seam defined here, which lets tests replay a whole poll sequence instantly.
-// A pane that goes not-live is classified done, not died, when every output file already exists:
-// a crash, a kill or an exit counts, since the file contract can be satisfied an instant before the process disappears.
-// That can race ahead of the run's own Stop hook.
-// died is reserved for a strand that reed still tracks and still holds a pane for, whose pane is not alive;
-// the two ways reed's bookkeeping can go away instead are mechanism failures, not classifications.
-// errStrandNotTracked covers a strand reed does not track.
-// errStrandPaneBindingCleared covers a strand whose pane binding reed cleared.
-// The exception is a handle whose own Stop removed the strand:
-// its Wait ends OutcomeDied, which finalize records as stopped unless the files show the run done.
-// A turn end without every output file never ends the run: Wait logs the hold and keeps polling the same agent.
-// The run ends only through the other exits: OutcomeDone, OutcomeDied, a liveness mechanism failure or OutcomeTimeout.
-// OutcomeAPIError ends it once API-error re-sends are spent, or at once for a turn end the engine marks ModelRejected.
-// A turn end the usage limit ended, whose account switch answers false, is waited out instead:
-// it is neither counted nor re-sent as an API error until the limit's reset, capped.
-// The turn is then sent again once.
-// The deadline counts no time of that wait, and only a stop or the pane's death ends the run during it.
-// The hold is logged at Info, so it reaches the durable trace sink in internal/logger.
-// It does not reach the detached driver's own log, which captures stderr and so keeps only Warn and above.
-// The trace sink is .lym/logs/trace-<stamp>-<trace>-<pid>.log, unconditionally enabled at Info.
-// An operator who asks whether a run is waiting for input or is wedged reads the trace sink.
-// A permission or input dialog that an autonomous run's pane shows past a bound is reported to the parent:
-// once per dialog, through the same notifier. The rules live in dialog.go.
-// A hold never extends run.deadline.
-// A held run is bounded by its caller's own Spec.Timeout (shuttle.run_timeout_min only where that is zero).
-// The liveness check still classifies a dead pane while the run is held.
-// While an output file is missing, a turn end that leaves a fork or an awaited shell outstanding is a wait.
-// It is never a held stop, and it expires into no hold or notice.
-// The wait is bounded only by the run deadline and the liveness check:
-// a shell that never ends ends the run OutcomeTimeout, and lym reaps no shell.
-// A turn end whose only outstanding work is shells the session does not await is no work product's wait.
-// A gated run with an output file missing holds it at once.
-// A gated run with every output file present does not count the run Done while such a shell runs.
-// The shell may hold a commit or a gate run whose result the session never read.
-// The gate tells the agent, once per shell, to wait for the shell and read its result.
-// Once every such shell has been outstanding for the shell wait bound, the turn end counts Done through the gate.
-// An ungated run with an output file missing holds once every such shell has been outstanding for the shell wait bound.
-// The hold notifies the parent once.
-// A gated run's waiting turn end on a fork or an awaited shell is never an arrival:
-// it waits until the task's completion starts the next turn, bounded by the run deadline and the liveness check.
-// At the deadline, classifyDeadlineExpiry ends the run OutcomeDone when the output files exist.
-// finalize then evaluates the gate once more over the tree as it stands.
+// wait.go waits for a run's terminal outcome: it probes the startup, evaluates the gate and finalizes the run.
 // Every shell outstanding when the run ends, by whatever exit, is recorded in Result.EndedShells.
-//
-// A turn end that would end the run, or start its gate's evaluation, is held in one case.
-// The case is the runner's reply probe reporting the run's strand awaiting the reply to a question it asked.
-// replyhold.go holds the rules.
-// Any event or turn start read afterwards ends that hold, so the turn the reply starts decides afresh at its end.
-//
-// The events-tick Done branch splits in two, on whether run.gate is empty:
-// An ungated run's Done finalizes without consulting the gate.
-// A gated Done instead evaluates the gate's entries through run.evaluateGate().
-// When an entry failed with its own budget remaining, it sends a one-line re-prompt naming the findings file.
-// The run keeps polling rather than finalizing. This is the bounded re-prompt loop.
-// Each re-prompt actually sent counts as an attempt.
-// A gated Done is also the writer's turn boundary, and a PassOnCap entry may answer pending there:
-// the loop sends the entry's carried text at a boundary only, and keeps polling.
-// While the writer is idle with no new arrival, the loop re-evaluates at most once per gateRecheckEvery.
-// A verdict recorded meanwhile is therefore read without a new arrival.
-// Both paths run through handleGatedBoundary.
-// The run deadline and liveness checks keep running throughout, and the wait never extends them.
-// For an engine with the idle reading and session signals, a boundary is confirmed idle before the gate sends:
-// a turn start left unmatched by a later turn end clears the boundary.
-// The loop then keeps polling and reads the pane every tick.
-// The boundary is restored when the engine reports the turn interrupted, or when a session start follows it;
-// the pane reading idle for turnStartIdleOverride restores it too, unless the engine reads that turn in flight.
-// Every gate send goes through sendWithin, so its idle wait and submit window end by the run deadline.
-// A re-prompt that fails busy or unlanded spends no attempt and is re-sent on a later tick, bounded by the run deadline.
-// A re-prompt whose strand is gone resumes the writer's session in a fresh strand.
-// Held maxNoInputBoxReprompts times in a row, a pane with no input box ends the loop with the attempts spent so far.
-// The loop thus ends before a picker that shuttle cannot dismiss holds the run until its deadline.
-// A gated run off the boundary also asks each entry's read-only Expired probe once per gateRecheckEvery.
-// That covers a run mid-turn, or attached with no boundary seen.
-// The first entry whose wait bound has run out finalizes the run done.
-// The bound ends the wait even when the writer never ends its turn.
-// That finalize call is a positive outcome, so it needs no allOutputFilesExist check.
-// The other finalize call sites in this file attempt no Send:
-// the mechanism-failure exits through finishedDespiteMechanismFailure, the liveness-tick exit and the deadline exit.
-// Each is reached because the session is gone, the clock ran out, or the bookkeeping broke.
-// The finalize evaluation reports Attempts as it stands.
 //
 // # Completion Signal Invariant
 //
@@ -92,32 +7,17 @@
 // it must first consult allOutputFilesExist over the run's OutputFiles.
 // These negative answers include OutcomeDied, OutcomeTimeout, OutcomeAPIError and runOutcomeStopped records.
 // So do a mechanism-failure error and a verdictRespawnEligible.
-// The check runs directly or through one of the helpers that own it:
-// classifyDeadlineExpiry, finishedDespiteMechanismFailure (both here), or soleFinishedCandidate in attach.go.
-// The startup step, awaitStartup and abandonStartup, follows the same rule through the same primitives:
-// its retry-cap and tick-cap exits call allOutputFilesExist directly;
-// its not-ready answer comes through checkLivenessTick and classifyStartupWindow, which already consult it;
-// its run-deadline exit goes through classifyDeadlineExpiry.
-//
-// The rule rests on two different questions, and only one of them is the one asked.
-// A deadline running out, reed not tracking a strand, or a stale pane binding answers whether something went wrong.
-// So do maxStatusRetries consecutive reed.Status errors and maxEventsReadRetries unreadable reads of the events file.
-// So does a reed.json absent or undecodable at attach time.
-// None of them answers whether the run finished.
-// The agent's output files are its return value,
-// so a run that wrote all of them finished, whatever went wrong afterwards.
-// Publishing the first answer as though it were the second records a completed, expensive LLM step as a failure.
-// The next resume then archives the finished files and re-runs the step, which is the rework this invariant prevents.
-//
-// Each such path calls the shared primitive; it does not reimplement it.
+// Consult it directly or through a helper that does, and never reimplement it.
 // The tripwire test completionsignal_enforcement_test.go guards the rule.
 //
+// A deadline running out, lost bookkeeping or a read that keeps failing says that something went wrong,
+// not whether the run finished.
+// The agent's output files are its return value,
+// so a run that wrote all of them finished, whatever went wrong afterwards.
+// Recording it as a failure makes the next resume archive the finished files and re-run an expensive LLM step.
+//
 // The rule rests on one structural precondition:
-// a *Run with an empty OutputFiles exists only for an unawaited session.
-// Spec.validate refuses an empty list for every other spec.
-// An unawaited run never reaches Wait or Attach, since Runner.StartSession never calls Wait.
-// Attach set-matches a persisted record's output files against the caller's spec.
-// Every caller passes an awaited spec that names its output files, so an unawaited record's empty list never matches.
+// a *Run with an empty OutputFiles exists only for an unawaited session, which never reaches Wait or Attach.
 // allOutputFilesExist answers false for an empty list, so no negative answer of an unawaited run reads as finished.
 
 package shuttleengine
@@ -142,7 +42,8 @@ import (
 	"github.com/Knatte18/loomyard/internal/reedengine/render"
 )
 
-// Clock is a run's time source: Now reads the time deadlines are measured against and Sleep waits between polls.
+// Clock is a run's time source: Now reads the time deadlines are measured against,
+// and Sleep waits for the given duration.
 type Clock interface {
 	Now() time.Time
 	Sleep(d time.Duration)
@@ -172,20 +73,20 @@ func (realClock) Awake() time.Duration { return awakeReading()() }
 // pollFloor is the shortest poll interval; a configured value below it is floored to it.
 const pollFloor = time.Second
 
-// gateRecheckEvery is the minimum spacing between gate evaluations that the wait loop starts with no new arrival.
-// Each evaluation re-reads the entries' files; this spacing keeps those reads rare,
+// gateRecheckEvery is the minimum spacing between gate evaluations started with no new arrival.
+// It keeps the re-reads of the entries' files rare,
 // and a verdict read this much later costs nothing.
 const gateRecheckEvery = 5 * time.Second
 
 // maxNoInputBoxReprompts bounds the consecutive re-prompt sends a pane showing no input box may hold.
-// The gated loop then ends with the attempts spent so far.
+// The gated run then ends with the attempts spent so far.
 // Each held send has already waited out its idle window,
 // so the bound ends a wait on a picker shuttle cannot dismiss within a few idle windows, not at the run deadline.
 const maxNoInputBoxReprompts = 5
 
-// pollInterval returns the wait loop's tick interval.
-// It floors a value below pollFloor, non-positive values included, to pollFloor so the loop cannot busy-spin.
-// It floors silently; the config load logs the one warning.
+// pollInterval returns the wait's tick interval.
+// A configured value below the shortest poll interval, non-positive values included, is silently floored to it,
+// so the wait cannot busy-spin.
 func pollInterval(cfg Config) time.Duration {
 	interval := time.Duration(cfg.PollIntervalMS) * time.Millisecond
 	if interval < pollFloor {
@@ -194,8 +95,8 @@ func pollInterval(cfg Config) time.Duration {
 	return interval
 }
 
-// dismissalGap returns the spacing of the startup probe's backoff ceiling and of startup-gate dismissals:
-// pollInterval(cfg) times LivenessEveryNPolls, with a non-positive multiple counted as 1.
+// dismissalGap returns the spacing of startup-gate dismissals, which is also the startup probe's backoff ceiling:
+// the poll interval of cfg times cfg.LivenessEveryNPolls, with a non-positive multiple counted as 1.
 func dismissalGap(cfg Config) time.Duration {
 	livenessEvery := cfg.LivenessEveryNPolls
 	if livenessEvery <= 0 {
@@ -208,16 +109,14 @@ func dismissalGap(cfg Config) time.Duration {
 const maxEventsReadRetries = 3
 
 // maxStatusRetries bounds consecutive liveness-check failures:
-// a reed.Status that could not be run,
-// a Status that ran but no longer lists this run's strand,
-// and a Status that lists it with no pane bound.
+// a status call that could not be run,
+// a status call that ran but no longer lists this run's strand,
+// and a status call that lists it with no pane bound.
 const maxStatusRetries = 2
 
-// errStrandNotTracked reports that reed answered the liveness check successfully,
-// but its strand table no longer holds this run's guid.
+// errStrandNotTracked reports that the liveness check succeeded, but no strand is listed under this run's guid.
 //
-// That answer says nothing about the agent.
-// reed's bookkeeping is reset under runs whose agents keep working:
+// That answer says nothing about the agent, which may keep working after
 // a lym reed down or remove, a lost or rebuilt reed.json, a git clean of .lym,
 // or a worktree renamed while the run was in flight.
 // Classifying the run as dead would make an unattended caller respawn it.
@@ -227,12 +126,11 @@ var errStrandNotTracked = errors.New(
 		"(a reed remove/down, a lost or rebuilt reed.json, or a worktree renamed while the run was in flight), " +
 		`which says nothing about the agent: its process may still be working in its pane. Check "lym reed status"`)
 
-// errStrandPaneBindingCleared reports that reed still lists this run's strand but holds no pane id for it.
+// errStrandPaneBindingCleared reports that this run's strand is still listed, but with no pane id.
 //
 // The strand is not dead.
-// reed clears its pane bindings when the persisted pane generation is not the incarnation now running:
+// A persisted pane generation that is not the session incarnation now running clears the binding:
 // a restored backup, a copied .lym, or a reed.json older than the session.
-// It then reports the strand with an empty pane id, which the liveness lookup answers as not live.
 // The agent may still work in a pane reed can no longer address.
 // Classifying that as dead would make an unattended caller start a second agent on the worktree.
 var errStrandPaneBindingCleared = errors.New(
@@ -243,7 +141,7 @@ var errStrandPaneBindingCleared = errors.New(
 
 // ErrNotStarted reports that a run's provider never became ready inside its startup window.
 // It also reports a provider that never took its first input.
-// A gated start wraps it after tearing the strand down, when startup ends not ready or a start-time send fails.
+// A gated start wraps it after tearing the strand down.
 var ErrNotStarted = errors.New("shuttle: the provider never became ready")
 
 // ErrAgentDied reports that a run's provider started and then died before it wrote its outputs.
@@ -259,27 +157,20 @@ var ErrAgentDied = errors.New("shuttle: the agent died before it wrote its outpu
 var ErrAgentDiedOnAPIError = errors.New("shuttle: the agent's session stood stalled on an API error")
 
 // Wait blocks until run reaches a terminal outcome.
-// It returns an error only for a mechanism failure that leaves no classifiable outcome.
-// A turn end without every output file is held, never terminal: Wait logs the hold and keeps polling.
-// It terminates on OutcomeDone, OutcomeDied, a liveness mechanism failure or OutcomeTimeout.
-// It terminates on OutcomeAPIError once a spec's APIErrorRetries re-sends of API-error turn ends are spent.
+// A turn end without every output file is held, never terminal, and a hold never extends the run deadline.
+// The run ends on OutcomeDone, OutcomeDied, a liveness mechanism failure or OutcomeTimeout.
+// It ends on OutcomeAPIError once a spec's APIErrorRetries re-sends of API-error turn ends are spent.
 // With no APIErrorRetries, one re-send follows a stall that stood for a bound, and an uncleared stall ends the run.
-// It terminates at once on a turn end the engine marks ModelRejected.
+// It ends at once on a turn end the engine marks ModelRejected.
 //
 // A result with an error has an empty Outcome but still carries the run's identity: SessionID, StrandGUID and RunDir.
-// The caller needs them most then: no cleanup ran,
+// The caller needs them to diagnose, resume or tear down the run: no cleanup ran,
 // so the run directory is still on disk and the strand may still be registered.
-// Without them the caller cannot diagnose, resume or tear down the run.
 //
-// A mechanism failure is never reported as OutcomeDied:
-// reed returns the same untyped error for a foreign-session refusal.
-// The run may still be alive under another session, and no sentinel tells the two apart.
-// Reporting it as OutcomeDied would report a live agent as dead.
-// A status without this run's strand, or one that holds it with no pane bound, exits here too.
-//
-// The exception is a handle Stop marked: its own Stop removed the strand,
-// so a status without it ends the run as OutcomeDied.
-// finalize records that as stopped unless the files show the run done.
+// A mechanism failure is never reported as OutcomeDied, since the run may still be alive.
+// A status without this run's strand, or one that holds it with no pane bound, is such a failure.
+// The exception is a handle whose own Stop removed the strand:
+// a status without it ends the run as OutcomeDied, recorded as stopped unless the files show the run done.
 func (run *Run) Wait() (Result, error) {
 	cfg := run.runner.cfg
 	interval := pollInterval(cfg)
@@ -290,15 +181,11 @@ func (run *Run) Wait() (Result, error) {
 	startupTimeout := time.Duration(cfg.StartupTimeoutS) * time.Second
 	startupDeadline := run.clock.Now().Add(startupTimeout)
 
-	// started seeds from run.state.Started alone, for a started run and an attached one alike.
-	// A handle from Start has Started true, except on the satisfied-file-contract branch, where re-probing is harmless.
-	// Liveness reads cannot tell a booted provider from a failed launch or a killed driver.
-	// Only a persisted Started fact skips the probe.
+	// Only a persisted Started fact skips the startup probe:
+	// liveness reads cannot tell a booted provider from a failed launch or a killed driver.
 	// A probe against a mid-turn pane would misclassify a live agent as OutcomeDied.
 	// It could also play the trust-dismiss keys into a live agent's pane when its capture trips a dialog needle.
-	// So the startup probe in checkLivenessTick and classifyStartupWindow runs only for runs never marked Started.
-	// For an attached run of that kind, the startup window counts from this Wait call's entry.
-	// Liveness checks run for every run regardless of Started; only the startup probe depends on it.
+	// For an attached run never marked Started, the startup window counts from this Wait call's entry.
 	started := run.state.Started
 	run.sessionLiveness = sessionLivenessState{}
 	eventsFailures := 0
@@ -362,7 +249,7 @@ func (run *Run) Wait() (Result, error) {
 			eventsFailures = 0
 			if held != nil {
 				// A turn end without every output file never ends the run.
-				// Log it so the durable trace records each one, and keep polling the same agent.
+				// The log line puts each one in the durable trace.
 				logger.Info("shuttle: turn end held, output files missing", "strandGUID", run.state.StrandGUID, "offset", held.offset, "lastAssistantMessage", held.message)
 				result, finished, action, serr := run.switchAccountAtLimit(held)
 				switch {
@@ -492,12 +379,10 @@ func (run *Run) Wait() (Result, error) {
 	}
 }
 
-// observePause reads the pause and machine sleep on each Wait tick, then moves run.deadline by the newly excluded time.
-// It feeds the sleep watch when the clock is an AwakeClock,
-// and it records the runner's coverage of the run's own session in run.covered.
-// The session is judged by the slug of its strand's name, the same slug a send into it is judged by.
+// observePause moves run.deadline by the newly excluded time and records whether a pause covers the run's session.
 // The excluded time is the union of the sleeps, the paused intervals, the usage-limit waits and the gate waits.
 // The deadline thus counts none of them.
+// Sleeps are detected only when the run's clock is an AwakeClock.
 // A runner with no pause geometry never covers the run.
 // An unreadable record reads as uncovered, and it logs one Warn per change of error.
 func (run *Run) observePause() {
@@ -540,7 +425,6 @@ func (run *Run) observePause() {
 // coverageSlug returns the slug the run's own session is judged by.
 // It uses the slug of the strand name in the run's record.
 // Failing that, it uses the slug of the name reed reports for the strand, and then the runner's geometry slug.
-// A lookup that resolves a name is kept, so reed is asked at most until the first success.
 func (run *Run) coverageSlug() string {
 	if run.sessionSlugKnown {
 		return run.sessionSlug
@@ -552,15 +436,16 @@ func (run *Run) coverageSlug() string {
 	return slug
 }
 
-// gateRecheckDue reports whether gateRecheckEvery has passed since the last gate evaluation.
+// gateRecheckDue reports whether the minimum recheck spacing has passed since the last gate evaluation.
 // It is always true before the first evaluation.
 func (run *Run) gateRecheckDue() bool {
 	return gateRecheckDueAt(run.lastGateEvalAt, run.clock.Now())
 }
 
-// probeExpiry calls the Expired probe of every entry that has one and is not off, in list order.
-// It returns the name of the first entry whose probe reports expired.
-// A probe error counts as not expired, so the loop keeps polling under its deadline and liveness checks;
+// probeExpiry returns the name of the first entry, in list order, whose Expired probe reports expired,
+// and whether there is one.
+// Off entries and entries without a probe are skipped.
+// A probe error counts as not expired and is only logged:
 // it warns once per entry and episode, and an answer after an error logs one Info.
 func (run *Run) probeExpiry() (string, bool) {
 	for _, entry := range run.gate {
@@ -581,30 +466,22 @@ func (run *Run) probeExpiry() (string, bool) {
 }
 
 // gateEntryError builds the error for a gate entry that breaks the gate contract.
-// It uses errors.New rather than fmt.Errorf.
-// evaluateGate's returns are infrastructure faults that callers wrap with "shuttle: gate: %w".
-// They are not negative verdicts on whether the run finished.
+// Do not build it with fmt.Errorf in place of errors.New:
+// it is an infrastructure fault, not a negative verdict on whether the run finished.
 func gateEntryError(name, problem string) error {
 	return errors.New("entry " + strconv.Quote(name) + " " + problem)
 }
 
 // handleGatedBoundary evaluates the gate list from its first entry at a turn boundary,
 // and it reports whether Wait finishes with the returned Result and error.
-// It runs on a gated Done arrival, and on a poll tick that brings no new arrival.
-// That poll tick runs only while an entry is pending and the writer is idle.
-// It also needs gateRecheckEvery to have passed since the last evaluation.
-// Run.Interrupt is not used here: the gate fires at a turn boundary, when no turn is in progress to interrupt.
-// It sets no new deadline and never extends run.deadline: the loop runs under the deadline Start set.
-// A timeout mid-wait still reaches classifyDeadlineExpiry, which classifies OutcomeDone when the files are present,
-// and the gate then runs one final time through finalize.
+// It never extends run.deadline.
 //
 // A pass finalizes done, and so does a failure whose budget is spent.
 // A terminal failure (GateResult.Terminal) also finalizes done, whatever the entry's failure count.
 // It sends no re-prompt.
 // A failure with budget remaining re-prompts and keeps polling.
-// A re-prompt send that fails with ErrSessionBusy, ErrSubmissionNotLanded or ErrPaused changes neither count.
-// It clears the memo and keeps the writer at the boundary with the re-prompt marked unsent,
-// so a later tick re-sends it until the run deadline.
+// A re-prompt send that fails with ErrSessionBusy, ErrSubmissionNotLanded or ErrPaused changes neither count,
+// and it is re-sent later, until the run deadline.
 // When maxNoInputBoxReprompts such failures follow each other from a pane with no input box, the loop finalizes done.
 // The attempts spent so far are kept.
 // A re-prompt whose strand can take no keys is the first turn of the writer's session, resumed in a fresh strand.
@@ -613,10 +490,8 @@ func gateEntryError(name, problem string) error {
 // Any other re-prompt send failure ends the loop.
 // A pending result sends its Send text when non-empty and keeps polling.
 // It sets the result's Delivered once the text is delivered.
-// A failed pending send warns once per entry and episode, naming the entry, the error and the closure's way-forward.
-// It logs Debug while it keeps failing and Info when it is delivered.
-// It leaves the entry pending and the writer at the boundary, and never ends the loop.
-// The memo is cleared after a pending result, so the next evaluation and any later finalize read the closures afresh.
+// A failed pending send is only logged: it leaves the entry pending and the writer at the boundary,
+// and never ends the loop.
 func (run *Run) handleGatedBoundary() (Result, bool, error) {
 	run.lastGateEvalAt = run.clock.Now()
 	verdict, gerr := run.evaluateGate(false)
@@ -728,13 +603,12 @@ func (run *Run) handleGatedBoundary() (Result, bool, error) {
 	return Result{}, false, nil
 }
 
-// startupTickCap returns the maximum number of checkLivenessTick calls that awaitStartup's loop makes.
+// startupTickCap returns the maximum number of liveness ticks for a startup window of startupTimeout.
 // The interval is the startup probe's base interval, which is also its shortest sleep.
 // The cap is the ceiling of startupTimeout/interval, plus 1, plus maxStatusRetries.
 //
-// Each tick runs a real tmux process through reed, for its status and its pane capture.
 // The count is the attempt bound that the Live-Substrate Spawn Observability retry clause requires.
-// It also ends the loop when the clock never advances.
+// It also ends the ticks when the clock never advances.
 // The maxStatusRetries slack keeps tolerated status errors from using up the ticks the window needs.
 //
 // A negative startupTimeout counts as 0 before the division, so the cap is never below 1 + maxStatusRetries.
@@ -746,10 +620,7 @@ func startupTickCap(startupTimeout, interval time.Duration) int {
 	return ticks + 1 + maxStatusRetries
 }
 
-// awaitStartup runs the startup probe that Wait runs, on its own, before a *Run handle is issued.
-// The probe runs checkLivenessTick's liveness check and a pane capture.
-// It then applies the engine's startup classification and its trust-dismiss sequence for a recognized one-time gate.
-// The loop runs until the provider reaches StartupReady or the window closes.
+// awaitStartup blocks until the provider reaches StartupReady or the startup window closes.
 //
 // Its answer is that the provider's input TUI is on screen, with any recognized one-time gate dismissed.
 // It never says that the provider read its prompt.
@@ -757,11 +628,11 @@ func startupTickCap(startupTimeout, interval time.Duration) int {
 //
 // It returns (Result{}, nil) when the handle may be issued.
 // That holds when StartupReady was reached, or when the run's file contract is already satisfied.
-// On StartupReady, checkLivenessTick persists Started to run.json, so a later Attach skips the startup probe.
+// On StartupReady, Started is persisted to run.json, so a later Attach skips the startup probe.
 // It returns (result, err) when the pane died, the startup window closed, or the run's own deadline arrived first.
 // The error wraps ErrNotStarted, and the Outcome is died or timeout.
-// Each of these cases tears down through abandonStartup first.
-// The same teardown and a died Result follow when checkLivenessTick fails maxStatusRetries times in a row.
+// Each of these cases tears the start down first.
+// The same teardown and a died Result follow when the liveness check fails maxStatusRetries times in a row.
 // That holds only while the file contract is unsatisfied,
 // and the error then wraps ErrNotStarted beside the mechanism failure's own sentinel.
 //
@@ -773,23 +644,6 @@ func startupTickCap(startupTimeout, interval time.Duration) int {
 // A shuttle.startup_timeout_s of 0 has no floor: the probe answers on its first tick unless the TUI is already ready.
 //
 // Every negative answer honors the Completion Signal Invariant.
-// The not-ready answer comes only from checkLivenessTick and classifyStartupWindow.
-// Both already consult allOutputFilesExist.
-// The run-deadline exit goes through classifyDeadlineExpiry.
-// The retry-cap and tick-cap exits consult allOutputFilesExist directly.
-//
-// The tick cap (startupTickCap) bounds the loop by count as well as by the deadline.
-//
-// Probe cadence: awaitStartup calls checkLivenessTick once per sleep.
-// The base is pollInterval(cfg) and the ceiling is dismissalGap(cfg).
-// The first sleep is the base.
-// After each later probe, the sleep returns to the base if the pane's capture differs from the previous probe's.
-// Otherwise it doubles, up to the ceiling.
-// A probe whose capture failed leaves the capture unchanged, so it backs off.
-// A ready provider shows within the first one or two probes.
-// This is because Claude's boot redraws the pane and resets the backoff.
-// Gate keys are spaced by the dismissal gap, not by the probe cadence,
-// so a capture taken before the provider redraws after a dismissal never sends a second key into the next gate.
 //
 // With eventsProof unset the probe never starts a run on its events file.
 // So a launch that keeps the file of an earlier session starts on its pane capture alone.
@@ -871,20 +725,17 @@ func (run *Run) awaitStartup(eventsProof bool) (Result, error) {
 // It finalizes the run's Outcome and removes the strand, keeping the run directory and last pane capture.
 // cause is nil when the provider never reached StartupReady inside its window.
 // Otherwise cause is the error that ended the start, and the returned error wraps it beside ErrNotStarted.
+// outcome is never OutcomeDone here.
 //
-// In order, it saves lastStartupCapture to startupCaptureFileName:
-// the startup probe's last capture, or the pane at a failed prompt delivery.
-// A write failure is a Warn, and the returned error then says no capture was saved.
-// It calls run.finalize(outcome), which persists RunState.Outcome and logs "run finished".
-// It skips the gate and cleanup, since outcome is never OutcomeDone here.
-// It removes the strand, trying up to startupRemoveAttempts times with a doubling run-clock wait.
+// The last capture is the startup probe's, or the pane at a failed prompt delivery,
+// and it is saved to startupCaptureFileName.
 // Spec.KeepPane does not apply here, since a provider that never came up leaves no pane worth keeping.
-// It leaves the run directory in place, so the capture file, prompt.md, settings.json and events.jsonl stay findable.
+// The run directory stays, so the capture file, prompt.md, settings.json and events.jsonl stay findable.
 // The Warn names the run dir, strand guid and outcome, as the Live-Substrate Spawn Observability invariant requires.
 //
 // The returned error wraps ErrNotStarted; a setup screen's error leads with that screen and the engine's way forward.
 // It names the run dir, the strand guid, the outcome, whether the capture was saved, and whether the strand was removed.
-// When removal failed, the error carries reed's own error text and an operator remedy:
+// When removal failed, the error carries the removal's own error text and an operator remedy:
 // a strand that abandonStartup could not remove is the one residual an operator must clear by hand.
 //
 // When cause is nil and the run never started, it also names a missing session-start line the last probe recorded.
@@ -892,7 +743,6 @@ func (run *Run) awaitStartup(eventsProof bool) (Result, error) {
 // The cause is nil.
 // The provider never reached StartupReady (run.state.Started is false).
 // A startup capture was recorded.
-// The excerpt is the capture's last lines and, for a capture longer than one tail, its first lines before them.
 // Other teardowns leave the excerpt out, since their cause already carries a screen or a mechanism failure.
 // A pane that died after it was ready has the ready screen as its last capture.
 func (run *Run) abandonStartup(outcome Outcome, cause error) (Result, error) {
@@ -944,9 +794,7 @@ const (
 	startupRemoveFirstDelay = time.Second
 )
 
-// removeStartupStrand removes the run's strand.
-// While the removal fails it tries again after a doubling wait on the run clock, up to startupRemoveAttempts tries.
-// It returns nil once a removal succeeds, and the last removal's error otherwise.
+// removeStartupStrand removes the run's strand, retrying a failed removal a bounded number of times.
 // A strand reed no longer knows counts as removed, since a pane line that ends its own strand may get there first.
 func (run *Run) removeStartupStrand() error {
 	delay := startupRemoveFirstDelay
@@ -964,10 +812,10 @@ func (run *Run) removeStartupStrand() error {
 	}
 }
 
-// startupCaptureExcerpt returns the pane lines the not-ready error ends with, each block under its own heading.
-// A capture whose non-blank lines fit in paneTailLines is shown whole as the last lines.
-// A longer one shows its first lines, up to paneTailLines of them and none the tail repeats.
-// It then shows its last paneTailLines lines.
+// startupCaptureExcerpt returns an excerpt of capture's non-blank lines, each block under its own heading.
+// A capture no longer than one pane tail is shown whole as the last lines.
+// A longer one shows its first lines, up to one tail of them and none the last lines repeat.
+// It then shows one tail of last lines.
 // The first lines keep the first error line of a launch that scrolled away.
 func startupCaptureExcerpt(capture string) string {
 	lines := nonBlankLines(capture)
@@ -979,17 +827,12 @@ func startupCaptureExcerpt(capture string) string {
 }
 
 // pollEventsTick reads the events.jsonl bytes appended since run.offset and classifies them by the batch's last event.
-// run.offset advances past the bytes only after ParseEvents succeeds.
-// A parse failure leaves them unconsumed.
-// The next tick then re-reads and re-classifies them.
-// Discarding the batch could lose the run's only qualifying event.
-// A batch that holds more than one event is classified by its most recent one.
-// Every consumed byte still counts once parsing succeeds, so no earlier event of the batch is reprocessed.
+// Bytes that fail to parse stay unconsumed, since discarding them could lose the run's only qualifying event.
+// Parsed bytes are consumed whole, so no earlier event of the batch is reprocessed.
 // When every output file exists the run is done, whatever the last event's Kind is.
 // Otherwise the turn end is held, whatever its Kind:
 // an EventStop or an EventAsk with output files missing returns a held turn end.
-// It carries the event's message and the offset just past its line, and the caller keeps polling the same agent.
-// The Kind only selects the source of Message inside ParseEvents; it does not change this branch.
+// It carries the event's message and the offset just past its line.
 // An EventWaiting is the one Kind that is not held at once: the session waits on its own background work.
 // The tick then returns the waiting turn end's expiry answer.
 // That answer is nothing while the work is outstanding and the files are missing.
@@ -1213,8 +1056,8 @@ func (run *Run) shellWaitBound() time.Duration {
 	return ShellWaitBound(run.runner.cfg)
 }
 
-// ShellWaitBound returns how long a background shell of either signal may stay outstanding before the wait logs it.
-// The wait shows the shell in the wait marker after the same bound.
+// ShellWaitBound returns how long a background shell of either signal may stay outstanding
+// before it is logged and shown in the wait marker.
 // The bound is cfg.BackgroundShellWaitMin minutes, or the template default when that value is not positive.
 // It is also the bound after which a waiting turn end whose every outstanding task is a non-awaited shell expires:
 // The expiry turns an ungated turn end with an output file missing into a held turn end.
@@ -1249,8 +1092,7 @@ func awaitedLabel(label string, prefixes []string) bool {
 // it counts it as a Done, expires it into a held turn end, or keeps it waiting.
 // A kept turn end waits until the task's completion starts the next turn, the run's deadline or the liveness check.
 // A shell outstanding past the bound is logged once per shell.
-// Counting or expiring a turn end clears the waiting list and keeps its tasks in countedTasks for the run's record;
-// a turn start read past the recorded turn end clears it the same way.
+// A counted or expired turn end no longer waits, and its tasks are kept for the run's record.
 // Returns outcome == "" and a nil held turn end while the turn keeps waiting.
 func (run *Run) expiredTurnEnd() (Outcome, *heldTurnEnd, error) {
 	if len(run.waitingTasks) == 0 {
@@ -1340,7 +1182,6 @@ func (run *Run) logEndedShells(ended []EndedShell, strandRemoved bool) {
 }
 
 // endedShells lists the shells outstanding when the run ends.
-// It reads them from the recorded waiting turn end, or from the turn end counted at once when none is recorded.
 // Each entry's duration runs from the shell's first sighting to now.
 func (run *Run) endedShells(now time.Time) []EndedShell {
 	tasks := run.waitingTasks
@@ -1358,7 +1199,7 @@ func (run *Run) endedShells(now time.Time) []EndedShell {
 }
 
 // readEventsFrom reads path from byte offset onward, returning the bytes up to the last complete line.
-// A partial trailing line is left unconsumed for the next tick.
+// A partial trailing line is left unconsumed.
 func readEventsFrom(path string, offset int64) ([]byte, int64, error) {
 	f, err := os.Open(path)
 	if err != nil {
@@ -1391,7 +1232,6 @@ func readEventsFrom(path string, offset int64) ([]byte, int64, error) {
 
 // strandStatusByGUID returns the strand reed reports for guid, and whether reed reported one at all.
 // The second result separates a strand reed tracks with no live pane from one it does not track at all.
-// A bare liveness flag cannot express that difference.
 func strandStatusByGUID(strands []reedengine.StrandStatus, guid string) (reedengine.StrandStatus, bool) {
 	for _, s := range strands {
 		if s.GUID == guid {
@@ -1416,8 +1256,7 @@ func allOutputFilesExist(files []string) bool {
 }
 
 // checkLivenessTick checks strand liveness and probes the pane during startup.
-// It returns a non-nil error when the status call cannot run.
-// It also returns one for two status answers that describe reed's own bookkeeping rather than the agent's fate:
+// Two status answers describe reed's own bookkeeping rather than the agent's fate:
 // a status that no longer lists this run's strand, and one that lists it with no pane bound.
 // Both are failures of the mechanism, not classifications of the agent.
 // A satisfied file contract wins over every negative answer.
@@ -1427,33 +1266,27 @@ func allOutputFilesExist(files []string) bool {
 // The stop removed the strand, so its going is the stop, not reed's bookkeeping.
 // The run is recorded as stopped.
 //
-// A startup gate is dismissed at most once per dismissal gap on the run's clock.
-// A probe inside the gap that still sees a gate plays nothing and does not send the dismissal keys.
+// A startup gate is dismissed at most once per dismissal gap on the run's clock,
+// so a capture taken before the provider redraws after a dismissal never sends a second key into the next gate.
 // Any play that sent at least one input starts the gap, whether it failed partway or not.
 // An empty sequence, or a first input that failed, does not start it.
-// The throttle only removes key presses and never adds one.
 // The startup deadline and the tick cap still end a gate that never clears.
 //
-// Once the strand reads live, every tick checks whether the session is gone.
-// This check runs before the started short-circuit, so startup is covered too.
-// A gone session returns OutcomeDone when every output file exists and OutcomeDied otherwise, as a dead pane does.
-// The wait's own startup probe already runs at least one dismissal gap apart, so the throttle never holds a dismissal there.
+// A session gone behind a live pane, during startup or after it,
+// returns OutcomeDone when every output file exists and OutcomeDied otherwise, as a dead pane does.
 // A setup screen ends the start at once as died, since no key a run sends answers it.
 //
 // For a record with `RecordsSessionStarts`, a ready pane marks the run started only once the events file also holds a session-start line.
-// Until then the tick stays not started, records the reason on the run for the teardown, and answers as a still-booting pane does.
+// Until then the tick stays not started, records the reason for the teardown, and answers as a still-booting pane does.
 // Gate detection and dismissal run as for any run.
 // A session-start line an earlier launch of the same run left satisfies the line half; the pane half still gates it.
-// A resumed strand's startup is the exception: both halves read the events file only past run.startupEventsOffset.
+// A resumed strand's startup is the exception: it reads the events file only past run.startupEventsOffset.
 //
 // With eventsProof set, a record with `RecordsSessionStarts` also starts once the events file holds a session start followed by a turn start.
-// That check runs before the pane capture; a false answer falls through to the capture path, so a recognized gate is still dismissed.
-// Only a strand's own startup wait sets eventsProof.
-// It reads the events file from run.startupEventsOffset.
-// A launch's file is created fresh and its offset is zero, so only that launch's hooks satisfy it.
-// A resume keeps the file, and its offset is the file's size at the resume.
-// So only the resumed session's hooks satisfy it.
-// The wait's probe of a not-yet-started run may read an earlier incarnation's lines, so it leaves eventsProof unset.
+// Without that proof the pane capture still decides, so a recognized gate is still dismissed.
+// Set eventsProof only for a strand's own startup wait: any other probe may read an earlier incarnation's lines.
+// The proof reads the events file from run.startupEventsOffset,
+// so only the hooks of this launch or resume satisfy it.
 func (run *Run) checkLivenessTick(started *bool, startupDeadline time.Time, eventsProof bool) (Outcome, error) {
 	status, err := run.runner.reed.Status()
 	if err != nil {
@@ -1478,11 +1311,11 @@ func (run *Run) checkLivenessTick(started *bool, startupDeadline time.Time, even
 		if strand.Held && strand.PaneID == "" && run.relaunchWithinBound() {
 			return "", nil
 		}
-		// Reed reports a strand it holds no pane id for as not live, as it does for a strand whose pane died.
+		// A strand with no pane id reads as not live, as a strand whose pane died does.
 		// Those are different facts, and only the second is a dead run.
 		// An anchor:hidden strand is the one case where an empty pane id is normal.
 		// It keeps the not-live classification.
-		// Reed realizes a pane for every other anchor, so an empty pane id there is a cleared binding.
+		// Every other anchor gets a pane, so an empty pane id there is a cleared binding.
 		if strand.PaneID == "" && run.spec.Display.Anchor != render.AnchorHidden {
 			return "", errStrandPaneBindingCleared
 		}
@@ -1565,9 +1398,9 @@ func (run *Run) checkLivenessTick(started *bool, startupDeadline time.Time, even
 }
 
 // markStarted persists that the provider is past its startup gates.
-// It persists at once, since this is the one fact a killed driver must not lose.
-// A later attach uses it to tell a booted, mid-turn pane from one whose launch already failed.
-// The save is best-effort: a failure costs a later attach one extra startup probe, never this run's correctness.
+// It persists at once, since this is the one fact a killed driver must not lose:
+// it tells a booted, mid-turn pane from one whose launch already failed.
+// A failed save is only logged: it costs a later attach one extra startup probe, never this run's correctness.
 func (run *Run) markStarted() {
 	run.recordMu.Lock()
 	err := run.updateState(func(rs *RunState) { rs.Started = true })
@@ -1590,13 +1423,13 @@ type sessionLivenessState struct {
 
 // sessionGone reports whether this tick proves the provider's process is gone behind a live pane.
 // An engine that does not both parse session signals and probe session liveness always reports false.
-// Otherwise it reads the registry once for the newest session id the events file names,
+// The session judged is the newest session id the events file names,
 // or the record's session id when the file names none.
 // It reports true when either of two proofs holds.
 // The first is a process-ending session end in the events file past the size taken at the wait's first call;
 // the process must also not be alive.
 // The second is a dead reading for an id this wait read alive at an earlier tick.
-// An alive reading records the id and reports false.
+// An alive reading reports false.
 // So does an unproven reading: a dead one for an id this wait never read alive,
 // or a session end at or before the first-call size.
 // An unreadable events file counts no session end.
@@ -1649,7 +1482,7 @@ func (run *Run) sessionGone() bool {
 
 // sessionStartRecorded reports whether the events file holds a session-start signal of any source.
 // It reads the file from byte offset onward.
-// An absent file reports false with no error, and an unreadable one returns the read error.
+// An absent file reports false with no error.
 // An engine that does not parse session signals reports false.
 func sessionStartRecorded(engine Engine, eventsPath string, offset int64) (bool, error) {
 	parser, ok := engine.(SessionSignalParser)
@@ -1675,7 +1508,6 @@ func sessionStartRecorded(engine Engine, eventsPath string, offset int64) (bool,
 // turnStartedAfterSessionStart reports whether the events file holds a turn-start signal after a session-start signal.
 // Signals are taken in file order, from byte offset onward.
 // An absent or unreadable file, and an engine that does not parse session signals, report false.
-// It reads signals through the engine's parser, never by a provider's hook names.
 func turnStartedAfterSessionStart(engine Engine, eventsPath string, offset int64) bool {
 	parser, ok := engine.(SessionSignalParser)
 	if !ok {
@@ -1711,10 +1543,9 @@ func eventsFrom(data []byte, offset int64) []byte {
 // classifyStartupWindow reports the outcome once startupDeadline has passed.
 // On a run whose provider has not reached StartupReady, it returns "" while the window is still open.
 //
-// The window covers every not-started exit of the liveness check, not only the still-booting one.
-// Enforcing it on StartupPending alone let two silent paths skip the deadline:
-// a trust prompt that never clears, and a pane that fails every capture.
-// Such a run ran until the run deadline and was reported as timed out rather than died.
+// The window covers every not-started exit of the liveness check, not only the still-booting one:
+// otherwise a trust prompt that never clears, or a pane that fails every capture,
+// runs until the run deadline and is reported as timed out rather than died.
 //
 // Once the window has expired, the answer is OutcomeDone if the file contract is already satisfied.
 // Otherwise it is OutcomeDied.
@@ -1728,8 +1559,6 @@ func (run *Run) classifyStartupWindow(startupDeadline time.Time) Outcome {
 // classifyDeadlineExpiry reports the outcome for a deadline that has just expired: OutcomeDone when
 // the run's file contract is already satisfied, and expired otherwise.
 // A deadline answers whether the clock has run out, not whether the run finished, so the file contract outranks it.
-// Without that rule, a run whose agent wrote every output file but left no parseable terminal event was
-// classified as died at the startup deadline or as timed out at the run deadline.
 func (run *Run) classifyDeadlineExpiry(expired Outcome) Outcome {
 	if allOutputFilesExist(run.spec.OutputFiles) {
 		return OutcomeDone
@@ -1739,17 +1568,11 @@ func (run *Run) classifyDeadlineExpiry(expired Outcome) Outcome {
 
 // finishedDespiteMechanismFailure finalizes the run as OutcomeDone if its file contract is satisfied.
 // It reports whether it did.
-// It runs where a run would otherwise be abandoned with a mechanism-failure error.
-// The two exits are: the events file unreadable for maxEventsReadRetries consecutive ticks;
-// or reed.Status failing for maxStatusRetries consecutive ticks.
-// They describe reed's bookkeeping, not whether the run finished; a satisfied file contract outranks them.
+// A mechanism failure does not say whether the run finished, so a satisfied file contract outranks it.
 // Without this check, a run could be recorded as a mechanism failure after its agent wrote every output file;
 // if reed.json was left corrupt, the next resume would archive the finished files and re-run the step.
 // That is the rework the Completion Signal Invariant exists to prevent.
-// When the contract is not satisfied, it returns a zero Result and a nil error, with false;
-// the caller then surfaces its mechanism error unchanged.
-//
-// An empty OutputFiles exists only on an unawaited run, which never reaches this loop.
+// When the contract is not satisfied, it returns a zero Result and a nil error, with false.
 func (run *Run) finishedDespiteMechanismFailure() (Result, error, bool) {
 	if allOutputFilesExist(run.spec.OutputFiles) {
 		result, err := run.finalize(OutcomeDone)
@@ -1771,37 +1594,32 @@ func (run *Run) identity() Result {
 }
 
 // evaluateGate runs run's gate entries and returns the verdict, memoized on run.gateVerdict.
-// A stored memo is returned unchanged, so the gate runs once per settling;
-// Wait clears the memo before each re-prompt, so the next arrival re-validates.
+// A stored memo is returned unchanged, so the gate runs once per settling.
 //
 // It returns (nil, nil) when run.gate is empty, an ungated run.
 //
 // The entries run in list order and stop at the first failure:
 // an off entry (Attempts 0) is reported off wherever it sits;
 // a PassOnCap entry whose failure count has reached its Attempts is not run and is reported let through;
-// every other entry runs its closure and is reported passed, failed, or, for a PassOnCap or MayHold entry, waiting;
+// every other entry is run and is reported passed, failed, or, for a PassOnCap or MayHold entry, waiting;
 // every non-off entry after the stopping entry is reported not reached.
 // Passed is true only when every entry that is neither off nor PassOnCap passed at this arrival;
 // a pending MayHold entry is never a pass.
-// A Terminal flag on a passed or pending result, or on a result from a PassOnCap entry, is a returned gate error;
-// so is Pending, or a non-nil Final, on an entry that is neither PassOnCap nor MayHold.
+// Only a failing result of an entry without PassOnCap may set Terminal,
+// and only a PassOnCap or MayHold entry may answer Pending or set Final.
 // A Terminal failing result is recorded on run.gateTerminal, and its Findings text is carried on GateOutcome.Reason.
-// The method never changes a count; only Wait's re-prompt branch does.
-// So a finalize that evaluates afresh after a lost session or a deadline cannot change one.
+// The method never changes a count,
+// so an evaluation afresh after a lost session or a deadline cannot change one.
 //
 // An entry's closure is Gate, replaced by Forked when the run's record carries fork authorization;
-// at a final evaluation it is Final.
-//
-// A non-nil error from a closure is returned verbatim and stores no memo and changes no count.
+// at a final evaluation it is Final, when the entry sets one.
 // A gate that could not run has found no defect; it is an infrastructure fault, not a GateResult{Passed: false}.
 //
 // On a failing entry the method writes GateResult.Findings to <run.runDir>/gateFindingsFileName.
 // It overwrites any previous arrival's file, so the agent always reads the current complaint.
 // It sets GateOutcome.FindingsPath and GateOutcome.Findings when the outcome did not pass.
-// A write failure is a returned error, not a failed gate, because findings the agent cannot read cannot fix anything.
-// Both error returns are unwrapped, because the finalize and Wait call sites add their own "shuttle: gate: %w" context;
-// wrapping here too would double it.
-// Its negative-verdict returns use no Errorf:
+// Do not wrap its errors with "shuttle: gate: %w" context here: that context is added outside, and would be doubled.
+// Do not build an error here with fmt.Errorf:
 // the completionsignal_enforcement_test.go tripwire reserves that marker for the call sites that finalize a run.
 //
 // GateOutcome.Attempts is the sum of the entries' re-prompts sent.
@@ -1935,24 +1753,20 @@ func (run *Run) evaluateGate(final bool) (*GateOutcome, error) {
 // On OutcomeDone it evaluates the gate before the Outcome write, the fork audit and cleanup;
 // it stamps the verdict onto result.Gate, so no Done escapes ungated.
 // An exhausted gate still takes the ordinary Done-path cleanup.
-// Every finalize call in Wait reaches this one site; "no Done escapes ungated" then holds by construction.
-// classifyStartupWindow and classifyDeadlineExpiry cannot host the gate themselves;
-// they return an Outcome rather than a Result.
 //
 // The Outcome write happens for every terminal outcome, before the fork audit.
 // finalize returns early with (result, err) when AuditForks fails.
 // A write placed after the audit would leave a run that classified OutcomeDone persisted at "running";
 // that is the live-but-idle state the sentinel exists to prevent, when its pane is still alive on a later resume.
-// The write is best-effort: a failed record write is logged with logger.Warn, never returned as an error;
+// The write is best-effort: a failed record write is only logged;
 // the run already reached its outcome, and failing a successful run over a bookkeeping write would invert the cost.
 // The accepted residual is that such a record keeps "running";
 // if its pane is also still live and idle, it stays attachable for that one run.
 //
 // finalize is also the run's teardown observability point.
 // The Live-Substrate Spawn Observability invariant requires teardown to be instrumented as the spawn is:
-// Start logs "run started" through internal/logger;
-// without the logger.Info below, the durable Info+ trace file would show every run beginning and none ending.
-// The cleanup failures go to logger.Warn for the same reason:
+// without the "run finished" Info line, the durable Info+ trace file would show every run beginning and none ending.
+// The cleanup failures are logged at Warn for the same reason:
 // a teardown that did not confirm clean is what that level is for.
 func (run *Run) finalize(outcome Outcome) (Result, error) {
 	run.logSessionState(outcome, true)
@@ -2038,9 +1852,8 @@ func (run *Run) finalize(outcome Outcome) (Result, error) {
 		audit, err := run.auditForks(auditor)
 		if err != nil {
 			// The run succeeded and nothing has been cleaned up yet, so the caller gets the whole classified Result.
-			// identity() is for the mechanism-failure exits, where no outcome was reached.
-			// Here one was, and the identity fields alone would make a run that finished look like one that never classified;
-			// this branch skips cleanup either way, so they do not separate the two.
+			// Do not return identity() here: it is for the mechanism-failure exits, where no outcome was reached.
+			// Here one was, and the identity fields alone would make a run that finished look like one that never classified.
 			// ForkAudit stays nil, which means "not audited".
 			return result, fmt.Errorf("shuttle: audit forks for session %q: %w", run.state.SessionID, err)
 		}
@@ -2069,7 +1882,7 @@ const diedCaptureFileName = "died-capture.txt"
 
 // gateEndedEarly returns why the run ends while outcome's failing entry still has re-prompts left.
 // It returns "" on a pass, a terminal failure and a failure whose entry spent its budget.
-// A finalize that no boundary step gave a cause ends on the session's end or the run's deadline.
+// With no cause recorded, it names the session's end or the run's deadline.
 func (run *Run) gateEndedEarly(outcome *GateOutcome) string {
 	failed := run.gateFailedAt
 	if outcome.Passed || failed < 0 || run.gateTerminal || run.gateFails[failed] >= run.gate[failed].Attempts {
@@ -2092,7 +1905,7 @@ func (run *Run) finalizeAndRemoveDiedWindow(outcome Outcome) (Result, error) {
 
 // removeEndedOwnWindowStrand saves a died or api-error run's last pane capture to died-capture.txt in the run directory;
 // it then removes the run's strand when the strand is tracked, own-window and present.
-// A window 0 strand is left to reed's reconcile.
+// A window 0 strand is left in place.
 // A failed capture or write is a Warn, and the removal still runs;
 // a failed removal is a Warn naming `lym reed remove` as the way forward.
 func (run *Run) removeEndedOwnWindowStrand() {

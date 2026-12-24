@@ -1,8 +1,6 @@
 // strand.go implements the strand-mutation engine ops AddStrand, UpdateStrand and RemoveStrand.
 // It also holds the pure helpers they compose:
 // parent validation, display-name resolution, hidden/visible transitions, and the recursive-removal cascade.
-// Each exported op acquires the op lock once and calls an unexported *Locked mutation helper.
-// It then runs the shared tail, reconcileApplyPersistLocked in spawn.go, so reconcile and apply run once per op.
 
 package reedengine
 
@@ -19,22 +17,22 @@ import (
 // A caller uses errors.Is to tell a strand that is already gone from other failures.
 var ErrUnknownStrand = errors.New("unknown strand")
 
-// AddSpec carries the caller-supplied inputs AddStrand needs to build a new Strand.
+// AddSpec carries the caller-supplied inputs needed to build a new Strand.
 type AddSpec struct {
 	// Role is the role segment of the strand's name, numbered `-2`, `-3` against the worktree's strands when taken;
-	// empty means reed's default role, defaultRole.
+	// empty means reed's default role, "strand".
 	Role string
 	// NameOverride is an explicit name, a role segment or a full name, and is never renumbered:
 	// an add naming a name another strand holds is refused.
 	NameOverride   string
 	Parent         string
 	Cmd, ResumeCmd string
-	// SessionID is opaque caller metadata that reed never reads.
+	// SessionID is opaque caller metadata.
 	// It is stamped verbatim onto the appended Strand, and reed never interprets or branches on it.
 	SessionID string
 	Display   render.Display
 	// IfAbsent is opt-in: false (the default) adds the strand unconditionally.
-	// When true, AddStrand first matches NameOverride against this worktree's persisted strands.
+	// When true, the add first matches NameOverride against this worktree's persisted strands.
 	// A matched strand is a no-op, unless it is dead, in which case it is relaunched.
 	// When nothing matches, the strand is added as usual.
 	// NameOverride must be non-empty when IfAbsent is set.
@@ -65,9 +63,8 @@ func (r Removed) guids() []string {
 	return guids
 }
 
-// validateDisplay rejects an invalid Display at the op boundary, before any pane is launched or state persisted.
-// The anchor must be hidden, own-window or overview, and render must accept the whole display.
-// The retired below-parent and top anchors are refused with the way forward.
+// validateDisplay rejects an invalid Display.
+// The anchor must be hidden, own-window or overview, and the whole display must be valid for rendering.
 // An overview display takes no window group, since it always gets the window of its own.
 func validateDisplay(display render.Display) error {
 	switch display.Anchor {
@@ -89,7 +86,6 @@ func validateDisplay(display render.Display) error {
 // It also refuses an update that changes an overview strand's order or an own-window strand's window group.
 // A strand's pane lives in a window of its own from launch on.
 // Such a move would strand the pane where the new display does not expect it.
-// The error names the way forward: remove the strand and add it again.
 func refuseWindowMove(name string, current, next render.Display) error {
 	if isOwnWindow(current) != isOwnWindow(next) || isOverview(current) != isOverview(next) {
 		return fmt.Errorf("strand %q cannot move between own-window, overview and another anchor; way forward: lym reed remove --name %s, then add it again with the new anchor", name, name)
@@ -104,7 +100,6 @@ func refuseWindowMove(name string, current, next render.Display) error {
 }
 
 // validateIfAbsent rejects spec when IfAbsent is set without NameOverride.
-// It runs at the op boundary, before any state is loaded.
 //
 // The name is required because an auto-numbered role never matches the strand it would duplicate:
 // the number moves past the existing strand, so each reopen would add a duplicate instead of finding one to match.
@@ -191,11 +186,8 @@ func descendantSubtree(strands []Strand, guid string) []string {
 // It lets a bare `lym reed add --cmd …` run without naming a role.
 const defaultRole = "strand"
 
-// validateNaming refuses an add or replace whose name cannot be formed from the hub's shortname and slug.
+// validateNaming refuses a spec whose name cannot be formed from the hub's shortname and slug.
 // It returns the full name NameOverride resolves to, or the empty string when NameOverride is empty.
-// It runs before any tmux command.
-// A hub with no recorded shortname refuses every name.
-// A shortname or slug that fails its grammar is a wiring guard.
 func (e *Engine) validateNaming(spec AddSpec) (string, error) {
 	shortname, slug := e.geom.NameShortname, e.geom.NameSlug
 	if shortname == "" {
@@ -222,8 +214,8 @@ func (e *Engine) validateNaming(spec AddSpec) (string, error) {
 
 // strandNameLocked forms the full name of the strand spec describes against st's strands.
 // An explicit NameOverride is used as given;
-// otherwise Role, defaulting to defaultRole, is numbered past every role segment in state, live or dormant.
-// The geometry's shortname and slug were validated by validateNaming.
+// otherwise Role, defaulting to "strand", is numbered past every role segment in state, live or dormant.
+// The geometry's shortname and slug must already be validated.
 func (e *Engine) strandNameLocked(st *ReedState, spec AddSpec) (string, error) {
 	shortname, slug := e.geom.NameShortname, e.geom.NameSlug
 	if spec.NameOverride != "" {
@@ -254,17 +246,15 @@ func (e *Engine) strandNameLocked(st *ReedState, spec AddSpec) (string, error) {
 	return agentname.Format(shortname, slug, agentname.NumberRole(role, held))
 }
 
-// reclaimDeadNameLocked removes the strand holding the name spec asks for when its engine is dead.
-// This lets the add take that name instead of a numbered one or a refusal.
+// reclaimDeadNameLocked removes the strand holding the name spec asks for when its engine is dead,
+// so that an add can take that name instead of a numbered one or a refusal.
 // The asked-for name is explicitName when spec sets NameOverride, else the un-numbered role name;
 // a numbered form is never reclaimed.
 // The holder keeps the name, unchanged, when it is hidden, when the pair is paused, or when it has children.
 // It also keeps the name when its engine reads live, a launch grace included.
-// Otherwise it is removed as the ordinary removal does, its pane killed only when this session lists it,
-// and the removal reaches the state file with the add's own save.
-// It answers the GUIDs it removed, none when the name is kept.
-// Their identity records stay until the caller deletes them once that save has succeeded.
-// A failed pane listing is returned, since the add lists panes again to launch and would fail the same way.
+// Otherwise it is removed, and its pane is killed only when this session lists it.
+// It returns the GUIDs it removed, none when the name is kept.
+// The caller must save st, and delete the removed strands' identity records only once that save has succeeded.
 func (e *Engine) reclaimDeadNameLocked(st *ReedState, spec AddSpec, explicitName string) ([]string, error) {
 	name := explicitName
 	if spec.NameOverride == "" {
@@ -307,36 +297,27 @@ func (e *Engine) reclaimDeadNameLocked(st *ReedState, spec AddSpec, explicitName
 type ifAbsentDecision int
 
 const (
-	// ifAbsentAdd means no strand carries the name: the caller falls through to its ordinary add path.
+	// ifAbsentAdd means no strand carries the name: the ordinary add path applies.
 	ifAbsentAdd ifAbsentDecision = iota
-	// ifAbsentNoOpAlive means a matched, visible candidate is alive: the caller returns it unchanged.
+	// ifAbsentNoOpAlive means a matched, visible candidate is alive: it is returned unchanged.
 	ifAbsentNoOpAlive
 	// ifAbsentRelaunch means a matched, visible candidate exists but none is alive:
-	// the caller relaunches the first one in persisted order.
+	// the first one in persisted order is relaunched.
 	ifAbsentRelaunch
 	// ifAbsentNoOpHidden means every matched strand is hidden (anchor:hidden):
-	// the caller returns the first matched strand unchanged.
+	// the first matched strand is returned unchanged.
 	ifAbsentNoOpHidden
 )
 
-// classifyIfAbsent decides which branch the --if-absent path takes for name against strands, given aliveIDs.
-//
-// aliveIDs maps pane IDs to engine liveness, not pane presence: a dead-but-present pane,
-// or a shell-only pane whose engine exited, must read as not alive.
-// A candidate is alive only when it has a pane ID and aliveIDs reports that ID alive;
-// the pane-ID check matters because a server reboot clears every binding and leaves strands with no pane ID.
-//
-// It returns the decision and the index into strands that the decision names.
+// classifyIfAbsent returns what an --if-absent add of name does against strands,
+// and the index into strands that the decision names.
 // The index is -1 only for ifAbsentAdd, which names no existing strand.
-//
-// matched is every strand whose Name equals name, hidden ones included.
-// candidates is matched without the hidden strands, in persisted order.
-// No matched strand gives ifAbsentAdd.
-// Matched strands that are all hidden give ifAbsentNoOpHidden, with the first matched strand.
-// An alive candidate gives ifAbsentNoOpAlive, with the first alive candidate in persisted order.
-// Otherwise the result is ifAbsentRelaunch, with the first candidate.
-//
-// The four decisions are mutually exclusive and exhaustive.
+// A strand matches when its Name equals name.
+// aliveIDs must map pane IDs to engine liveness, not pane presence:
+// a dead-but-present pane, or a shell-only pane whose engine exited, must read as not alive.
+// A strand is alive only when it has a pane ID that aliveIDs reports alive;
+// a server reboot leaves strands with no pane ID.
+// Of several alive visible matches, the first in persisted order is named.
 func classifyIfAbsent(strands []Strand, name string, aliveIDs map[string]bool) (ifAbsentDecision, int) {
 	var matched []int
 	for i, s := range strands {
@@ -389,7 +370,7 @@ func needsLaunchOnSurface(wasHidden bool, display render.Display) bool {
 }
 
 // addStrandLocked builds and registers a new Strand from spec.
-// It validates the parent chain and writes the strand's identity record.
+// It writes the strand's identity record.
 // It realizes each non-hidden strand into a live pane.
 func (e *Engine) addStrandLocked(st *ReedState, spec AddSpec) (Strand, error) {
 	if err := validateDisplay(spec.Display); err != nil {
@@ -446,7 +427,7 @@ func (e *Engine) addStrandLocked(st *ReedState, spec AddSpec) (Strand, error) {
 }
 
 // updateStrandLocked mutates guid's Display.
-// It rejects a visible-to-hidden transition and realizes a hidden-to-visible one into a pane.
+// It realizes a hidden-to-visible transition into a pane.
 func (e *Engine) updateStrandLocked(st *ReedState, guid string, display render.Display) (Strand, error) {
 	if err := validateDisplay(display); err != nil {
 		return Strand{}, err
@@ -479,7 +460,6 @@ func (e *Engine) updateStrandLocked(st *ReedState, guid string, display render.D
 }
 
 // removeStrandLocked removes guid, and with recursive set its descendants too.
-// Without recursive it rejects a strand that has children.
 // It returns the pane IDs of every removed strand that held a live binding.
 // It also deletes the launch script of every removed strand, so surviving strands keep theirs.
 // It leaves their identity records, which the caller deletes once a save has persisted the removal.
@@ -536,14 +516,12 @@ func removalEmptiedSession(remaining []Strand, sessionGone bool) bool {
 // AddStrand registers a new strand from spec.
 // Unless the strand is added anchor:hidden, it realizes the strand into a live pane and runs its cmd.
 // It then reconciles and re-applies the layout.
-// The engine, not the caller, stamps Worktree and generates the GUID.
-// It forms the full name under the state lock, from the prefix the geometry gives it.
+// The engine, not the caller, stamps Worktree, generates the GUID
+// and forms the full name from the prefix the geometry gives it.
 //
 // AddStrand self-heals a cold worktree.
-// When there is nothing usable to add into, its pre-flight boots a session with the semantics of `up`:
+// When there is nothing usable to add into, it first boots a session with the semantics of `up`:
 // a bare substrate, with no persisted strand relaunched.
-// The boot path refuses a recorded foreign session before anything creates a session.
-//
 // After a self-heal boot every pane binding is cleared.
 // A --if-absent add of a persisted name therefore relaunches that strand rather than finding it alive.
 // That is the intended behavior.
@@ -555,7 +533,6 @@ func (e *Engine) AddStrand(spec AddSpec) (Strand, error) {
 // logColdAddAttribution logs at Info that an add booted this worktree's session itself, when booted is true.
 // The entry names the verb behind a session that appears out of a bare `lym reed add`,
 // and it carries this engine's socket and session name.
-// A warm add booted nothing, so it logs nothing.
 func (e *Engine) logColdAddAttribution(booted bool) {
 	if !booted {
 		return
@@ -565,8 +542,7 @@ func (e *Engine) logColdAddAttribution(booted bool) {
 
 // AddStrandUnless adds a strand unless this worktree's state holds a strand named unlessName.
 // The match counts live, dormant and hidden strands alike.
-// A non-empty unlessName resolves to a full name by the rule an explicit name follows, before the session pre-flight,
-// so an unformable name refuses without booting a server.
+// A non-empty unlessName resolves to a full name by the rule an explicit name follows.
 // On a match it returns that strand and true.
 // It then saves no state, reconciles nothing, launches nothing and moves no focus.
 // A worktree whose state holds no such strand, a cold one included, gets the add and false.
@@ -648,9 +624,8 @@ func (e *Engine) AddStrandUnless(spec AddSpec, unlessName string) (Strand, bool,
 				if err := SaveState(e.stateDir(), st); err != nil {
 					return fmt.Errorf("persist strand: %w", err)
 				}
-				// This branch alone logs at Info.
-				// The sibling paths through launchStrandLocked log no per-strand Info line.
-				// They rely on the generic tmux Debug trace instead.
+				// This branch alone logs a per-strand line at Info.
+				// The sibling paths through launchStrandLocked rely on the generic tmux Debug trace instead.
 				logger.Info("reed: relaunched strand for --if-absent reopen",
 					"socket", e.Socket(), "session", e.SessionName(), "guid", strand.GUID, "name", strand.Name)
 				if _, err := e.reconcileApplyPersistLocked(st); err != nil {
@@ -695,12 +670,8 @@ func (e *Engine) AddStrandUnless(spec AddSpec, unlessName string) (Strand, bool,
 }
 
 // UpdateStrand mutates guid's display settings, then reconciles and re-applies the layout.
-// It refuses a visible-to-hidden transition.
 // A hidden-to-visible transition surfaces the strand, which creates its pane and runs its cmd.
-// It checks the session first.
-// Surfacing a hidden strand before `up` fails with the no-session error, not a raw tmux error from the launch.
-// It does not self-heal a cold worktree.
-// UpdateStrand is reached through the engine API only; there is no CLI verb for it.
+// It requires a live session and does not self-heal a cold worktree.
 func (e *Engine) UpdateStrand(guid string, display render.Display) (Strand, error) {
 	var result Strand
 	err := e.withOpLock(func() error {
@@ -733,20 +704,18 @@ func (e *Engine) UpdateStrand(guid string, display render.Display) (Strand, erro
 	return result, err
 }
 
-// safeReapRoot reports whether p's #{pane_pid} may be used as a descendant-closure root by a
-// pane-destroying op.
-// Only a still-running pane qualifies.
-// tmux keeps reporting a dead pane's recorded #{pane_pid} long after that process exited:
-// remain-on-exit is on for every reed session, so a corpse can sit in its window for hours.
-// Once the OS recycles that pid, the closure walk expands it into an unrelated process's whole subtree.
-// The caller then waits on that subtree and finally SIGKILLs it.
-// It is the single declaration of that rule, so the snapshots that take reap roots share it.
+// safeReapRoot reports whether p's #{pane_pid} may be used as a descendant-closure root.
+// Only a still-running pane with a pid qualifies.
+// Never use a dead pane's: tmux keeps reporting its recorded #{pane_pid} long after that process exited,
+// and remain-on-exit is on for every reed session, so a corpse can sit in its window for hours.
+// Once the OS recycles that pid, its closure is an unrelated process's whole subtree,
+// which a reap would wait on and finally SIGKILL.
 func safeReapRoot(p LivePane) bool {
 	return !p.Dead && p.PID > 0
 }
 
 // alivePanePIDs returns the pids of the panes in paneIDs that are not dead and have a pid.
-// Panes of live that paneIDs does not name, and ids absent from live, contribute nothing.
+// Ids absent from live contribute nothing.
 func alivePanePIDs(paneIDs []string, live []LivePane) []int {
 	wanted := make(map[string]bool, len(paneIDs))
 	for _, id := range paneIDs {
@@ -779,8 +748,6 @@ func paneIDsInSession(paneIDs []string, live []LivePane) []string {
 }
 
 // sessionReapRoots returns the pids of every pane in live that is not dead and has a pid.
-// It is the whole-session form, for teardown that removes every pane rather than a named subset.
-// The targeted and whole-session forms share one root test, so they never disagree about which pids are safe to kill.
 func sessionReapRoots(live []LivePane) []int {
 	var pids []int
 	for _, p := range live {
@@ -791,37 +758,25 @@ func sessionReapRoots(live []LivePane) []int {
 	return pids
 }
 
-// killStrandPanes kills the removed strands' panes.
-// It returns the process ids the caller must reap once the layout has been repaired.
+// killStrandPanes kills the panes in paneIDs that belong to this session, in any of its windows.
+// It returns the process ids of their subtrees, taken while those processes still ran,
+// which the caller must reap once the layout has been repaired.
 //
-// It snapshots the doomed panes' process subtrees before kill-pane.
-// The panes still exist to be listed, and the processes still run, so their pids are not yet reused.
-// The same enumeration narrows the kill list to panes that belong to this session.
-// A stale or copied reed.json cannot make remove kill a sibling worktree's pane on the shared server.
-// The enumeration is free: this call site already lists panes for the reap snapshot.
-// The listing spans every window of the session, so an own-window strand's pane is killed too,
-// and its window ends with its last pane.
-// A failed enumeration kills nothing rather than falling back to the unchecked list.
-// list-panes exits non-zero exactly when the session is gone.
-// Its panes are gone with the session, so this remove has nothing left to destroy.
-//
-// The removed strands' panes are killed explicitly, not left to select-layout.
-// Neither backend reaps deterministically enough to rely on select-layout for it.
+// Only this session's panes are killed:
+// a stale or copied reed.json can name a sibling worktree's pane on the shared server.
+// When the panes cannot be listed, that is only logged and none is killed; never kill from the unchecked list.
+// list-panes exits non-zero exactly when the session is gone, and its panes are gone with it.
+// The kills are best-effort: a pane may already be dead or gone.
+// Never leave the removed panes for select-layout to reap: neither backend does so deterministically enough.
 // psmux reaps the extra panes as a side effect.
 // tmux accepts a layout whose cell count differs from the pane count, assigning cells by position.
-// The kills are best-effort: a pane may already be dead or gone.
-// What killing a session's last pane does next depends on the backend.
-// On psmux, remain-on-exit leaves the pane as a dead corpse (pane_dead=1, exit 0) and the session stays alive.
-// On tmux, killing the true last pane destroys the session, and the server exits too if it was the only session.
-// The reconcile tail after the kill then fails its listPanes call against the gone session.
-// RemoveStrand handles both outcomes by re-probing hasSession.
-// It treats the reconcile failure as success only when the session is confirmed gone.
-// On psmux the reconcile tail simply re-enumerates and re-applies; a strand's pane is always a fresh split,
-// so a corpse is never reused.
+// On psmux, killing a session's last pane leaves it as a dead corpse (pane_dead=1, exit 0),
+// and the session stays alive; a strand's pane is always a fresh split, so a corpse is never reused.
+// On tmux, killing that pane destroys the session, and the server exits too if it was the only session.
+// A later layout apply then fails, which is success only when the session is confirmed gone.
 //
-// Before any kill, an own window whose every listed pane is being killed is about to end.
-// The session's current window is read once, and only when a window ends;
-// the endedCurrent result reports whether it is among the ending windows.
+// Before any kill, an own window whose every listed pane is being killed is about to end,
+// and endedCurrent reports whether the session's current window is among those.
 // With selectOnEnd set, a viewer on an ending window is first moved to a window that stays:
 // the newest live agent, else the lowest-index overview, never the shell.
 // When no such window is left, the viewer is left to tmux.
@@ -860,7 +815,7 @@ func (e *Engine) killStrandPanes(st *ReedState, paneIDs []string, selectOnEnd bo
 	return reapPIDs, leftWindows, endedCurrent
 }
 
-// MarkRetiring sets or clears guid's Retiring flag under the op lock and persists the state.
+// MarkRetiring sets or clears guid's Retiring flag and persists the state.
 // It touches only the strand table, so it needs no live session.
 // An unknown guid wraps ErrUnknownStrand.
 func (e *Engine) MarkRetiring(guid string, retiring bool) error {
@@ -882,11 +837,9 @@ func (e *Engine) MarkRetiring(guid string, retiring bool) error {
 }
 
 // RemoveStrand removes guid and, when it has descendants, cascades the removal through its whole subtree.
-// A non-leaf requires recursive to be true; otherwise the call errors instead of silently deleting descendants.
+// A non-leaf requires recursive to be true.
 // It then reconciles and re-applies the layout, and returns every strand actually removed.
-// It requires a live session, and a remove before up fails with the no-session error.
-// Without that check, a raw tmux error would surface later, from the reconcile.
-// It does not self-heal a cold worktree.
+// It requires a live session and does not self-heal a cold worktree.
 // It waits for the destroyed panes' process subtrees to exit before returning.
 // tmux terminates a pane's children asynchronously.
 // On Windows the process holding the worktree directory is a deep descendant of #{pane_pid}.
@@ -916,14 +869,12 @@ func (e *Engine) RemoveStrand(guid string, recursive bool) (Removed, error) {
 		// Always reap, even when the repair failed: the panes were already killed above,
 		// so their subtrees are dying either way.
 		// Skipping the reap on a transient apply error would leave a grandchild holding the worktree directory.
-		// The reap confirms each pid is gone within the engine's reap timeout rather than trusting a fixed timer.
 		_, applyErr := e.reconcileApplyPersistLocked(st)
 		reapPaneChildren(reapPIDs, e.reapTimeout)
 		if applyErr != nil {
 			// applyErr alone cannot tell a removal that legitimately emptied the session from a genuine failure.
-			// So the session is re-probed directly rather than string-matching applyErr.
+			// So the session is re-probed directly.
 			// hasSession maps a "no server running" exit (1) to (false, nil).
-			// The session pre-flight relies on the same classification.
 			up, herr := e.tmux.hasSession(e.SessionName())
 			sessionGone := herr == nil && !up
 			if removalEmptiedSession(st.Strands, sessionGone) {

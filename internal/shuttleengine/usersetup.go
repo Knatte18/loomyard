@@ -6,9 +6,8 @@ package shuttleengine
 
 import "time"
 
-// UserSetupSource resolves what a Claude session in a worktree loads from the user's Claude setup.
-// It lets a provider other than Claude give its sessions the same instruction files, skills and plugin contexts.
-// That provider does not import the Claude engine.
+// UserSetupSource resolves what a Claude session in a worktree loads from the user's Claude setup,
+// so that a session of another provider can be given the same instruction files, skills and plugin contexts.
 type UserSetupSource interface {
 	// UserSetup resolves the setup of the session req describes.
 	UserSetup(req UserSetupRequest) (UserSetup, error)
@@ -50,7 +49,7 @@ type UserSetup struct {
 
 // InstructionItem is one named piece of instruction text.
 type InstructionItem struct {
-	// Name labels the item, in a refusal that names the largest item.
+	// Name labels the item.
 	Name string
 	// Text is the item's text.
 	Text string

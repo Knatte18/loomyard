@@ -1,12 +1,6 @@
 // window.go implements the `window` reed verb.
-// It opens one desktop terminal window attached to a told worktree's reed session through internal/termwindow.
-// Under window placement it first has `arm-window` plan the window's desktop.
-// It then hands the window to the placement child.
-// That child runs the machine's window command only for a window it did not move.
-// Otherwise it runs that command itself through internal/desktophook.
-// The command runs with the config of the worktree holding the told directory.
-// It needs no acting location or engine, so the root pre-run skips it.
-// With no told title it titles the window from the told directory's worktree and the hub's board.
+// It opens one desktop terminal window attached to a told worktree's reed session.
+// It needs no acting location or engine.
 
 package reedcli
 
@@ -29,7 +23,7 @@ import (
 	"github.com/spf13/cobra"
 )
 
-// openTerminalWindow opens a terminal window titled title in dir, through the launcher this machine resolves.
+// openTerminalWindow opens a window of this machine's terminal, titled title, in dir.
 // Its shell runs `lymPath reed attach`.
 // A window to be placed has its desktop planned before the launch.
 func openTerminalWindow(dir, title, lymPath string) (kwinplace.OpenedWindow, error) {
@@ -40,12 +34,12 @@ func openTerminalWindow(dir, title, lymPath string) (kwinplace.OpenedWindow, err
 	return kwinplace.ThisSession().OpenWindow(launcher, dir, title, lymPath, func() string { return armTerminalWindow(lymPath, dir, title) })
 }
 
-// errNoHub reports a window on a checkout that belongs to no hub, which no placement child is started for.
+// errNoHub reports a window on a checkout that belongs to no hub.
+// Such a window is not placed.
 var errNoHub = errors.New("the window's directory belongs to no hub")
 
 // windowWorktree returns the worktree holding the absolute dir and whether it is its hub's prime.
 // A dir in no worktree has no hub to place a window for and returns a nil location.
-// A checkout that belongs to no hub returns errNoHub.
 func windowWorktree(dir string) (*lymcwd.Location, bool, error) {
 	l, err := lymcwd.ResolveWorktree(dir)
 	board := ""
@@ -71,7 +65,7 @@ func windowWorktree(dir string) (*lymcwd.Location, bool, error) {
 // windowHubOf decides which hub a window's directory has.
 // It takes the worktree l the directory resolved to, or resolveErr, and l's board directory.
 // A directory in no worktree returns a nil location and no error.
-// A checkout with no board belongs to no hub and returns errNoHub.
+// A checkout with no board belongs to no hub.
 func windowHubOf(l *lymcwd.Location, resolveErr error, board string) (*lymcwd.Location, error) {
 	if resolveErr != nil {
 		return nil, nil
@@ -102,11 +96,11 @@ func armTerminalWindow(lymPath, dir, title string) string {
 	return kwinplace.Arm(lymPath, l.HubPath, l.WorktreeName, title, prime)
 }
 
-// handTerminalWindow hands a just-opened window to the placement child.
+// handTerminalWindow hands a just-opened window over to be placed.
 // The window is that of process pid, titled title and opened on the absolute dir.
 // armed names the script loaded before its launch, "" for none.
 // A dir in no worktree has no hub to place a window for and no config naming a window command, so nothing is handed.
-// A checkout that belongs to no hub is not handed either and returns errNoHub.
+// A checkout that belongs to no hub is not handed either.
 // Its own config may still name a window command.
 func handTerminalWindow(lymPath, dir, title string, pid int, armed string) error {
 	l, prime, err := windowWorktree(dir)
@@ -130,7 +124,8 @@ func placeTerminalWindow(dir string) error {
 
 // terminalWindowTitle returns the title of a terminal window on dir:
 // the console title of the reed session of the worktree holding dir, or dir's base name when dir is in no worktree.
-// A prime it cannot resolve is logged at Warn, and the worktree is then titled as a task.
+// A prime it cannot resolve is logged at Warn,
+// and the worktree is then titled as a task.
 func terminalWindowTitle(dir string) string {
 	l, err := lymcwd.ResolveWorktree(dir)
 	if title, ok := windowTitleFallback(dir, err); ok {
@@ -189,7 +184,7 @@ Example:
 				return nil
 			}
 			// A relative path would name its worktree or hub by "." or "..".
-			// It would also name another place to the placement child, which starts in the hub.
+			// It would also name another place to a process that starts in the hub.
 			dir, err := filepath.Abs(dir)
 			if err != nil {
 				clihelp.SetExit(cmd.Context(), output.Err(out, fmt.Sprintf("window: make the directory absolute: %v", err)))

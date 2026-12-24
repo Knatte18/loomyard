@@ -15,23 +15,17 @@ import (
 	"github.com/Knatte18/loomyard/internal/testkit/tiergate"
 )
 
-// TestHookEditVerb_RunsOutsideAHub pins that the verb skips hub resolution outside a git repository.
-// Run through the shuttle command tree, the verb exits 0 and prints its own report.
-// It prints no error envelope from hub resolution.
 func TestHookEditVerb_RunsOutsideAHub(t *testing.T) {
 	tiergate.Require(t, 0)
 	t.Parallel()
 	var out bytes.Buffer
 	code := clihelp.ExecuteIn(Command(), t.TempDir(), &out, []string{"hook-edit", "no-such-engine", "unused-edit-records-file"})
+	// Hub resolution outside a git repository would print its error envelope in place of the verb's own report.
 	if code != 0 || !strings.HasPrefix(out.String(), "shuttle: the engine") {
 		t.Errorf("ExecuteIn(hook-edit) = exit %d, output %q; want exit 0 and the verb's own report", code, out.String())
 	}
 }
 
-// TestHookEditVerb pins the verb's effect on the edit records file, its output and its exit code.
-// An edit appends its record and prints nothing.
-// An unknown engine or a malformed input is reported on standard error and appends nothing.
-// The verb still returns no error.
 func TestHookEditVerb(t *testing.T) {
 	tiergate.Require(t, 0)
 	t.Parallel()

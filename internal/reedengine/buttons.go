@@ -1,6 +1,6 @@
 // buttons.go decodes, validates and fills the status-bar button entries of reed.yaml and desktop.yaml.
 // It also names the placeholders a click fills.
-// The render and the click verb call these pure functions; none reads a file or runs a command.
+// None of its functions reads a file or runs a command.
 
 package reedengine
 
@@ -175,8 +175,8 @@ func fillPromptPlaceholders(prompt string, values map[string]string) string {
 	return placeholderReplacer(values, doubled.Replace).Replace(prompt)
 }
 
-// placeholderReplacer builds one single-pass replacer from {name} to transform(value),
-// so a substituted value is never scanned for placeholders again.
+// placeholderReplacer returns a replacer from {name} to transform(value) for each entry of values,
+// in which a substituted value is never scanned for placeholders again.
 func placeholderReplacer(values map[string]string, transform func(string) string) *strings.Replacer {
 	oldNew := make([]string, 0, 2*len(values))
 	for name, value := range values {

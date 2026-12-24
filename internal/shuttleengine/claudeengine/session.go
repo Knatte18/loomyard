@@ -1,8 +1,7 @@
-// session.go implements shuttleengine.SessionCycler for Claude:
-// the idle-session probe and the clear-session and compact-session choreographies.
-// The shuttleengine.SkillLoader implementation lives in skillload.go.
-// The session-cycling pieces are pure over a capture string or literal text;
-// all Claude TUI shape knowledge stays in this package, per the Shuttle Provider-Seam Invariant.
+// session.go implements shuttleengine.SessionCycler for Claude: the idle-session probe
+// and the clear-session and compact-session choreographies, while skillload.go holds shuttleengine.SkillLoader.
+// All Claude TUI shape knowledge stays in this package, per the Shuttle Provider-Seam Invariant.
+
 package claudeengine
 
 import (
@@ -58,7 +57,7 @@ const boxRuleChars = "─╭╮╰╯│"
 // the caret and side bars, on top of whitespace.
 const boxInteriorChars = gateCaretMarker + "│>"
 
-// shellEOLMark is zsh's PROMPT_EOL_MARK, which the pane's login shell prints before reed's launch line starts Claude.
+// shellEOLMark is zsh's PROMPT_EOL_MARK, which the pane's login shell prints before the launch line starts Claude.
 // A pane resize can leave it on the row Claude later draws its box on, so Claude never received it as input.
 const shellEOLMark = "%"
 
@@ -78,26 +77,19 @@ func (c *Claude) PaneTooShort(capture string) bool {
 }
 
 // IdleSession reports whether capture shows Claude idle: no turn in progress, and an empty input box on screen.
+// A permission prompt or other select dialog is not idle, and neither is a box holding a draft.
 //
-// The box is located from the last line carrying gateCaretMarker.
-// It walks up and down to the first horizontal-rule line on each side.
-// A permission prompt or other select dialog draws its caret on an option line with no rule below it, so it is not idle;
-// a draft leaves non-blank text between the rules.
-//
-// A plain capture carries no styling, so any non-empty box classifies as not idle,
-// and the watcher skips the poll and retries.
+// A plain capture carries no styling, so any non-empty box classifies as not idle.
 // The greyed prompt suggestion does not appear in a shuttle-launched session, since every settings file switches it off.
 // A caller that reads through PlainBoxCapture sees a box holding only the placeholder or suggestion as empty.
 // This holds only under that method's bounds.
 // A transcript line quoting "esc to interrupt" anywhere in the capture classifies as not idle.
-// The running-turn hint is matched over the whole capture.
 //
 // A box holding only a lone `%` reads idle: that is the shell's end-of-line mark left on screen, never input.
 // A box holding only the prompt Claude Code leaves there after an API error reads idle too.
-// Bound: an operator draft of exactly `%` typed outside reed's quiet window reads as empty,
+// Bound: an operator draft of exactly `%` typed outside the operator-activity quiet window reads as empty,
 // so a paste can merge with it.
-// The operator-activity hold runs before every write behind the pre-write guard,
-// but a caller that reads the box without that hold sees a lone `%` as idle with no operator check.
+// A caller that reads the box without an operator-activity hold sees a lone `%` as idle with no operator check.
 func (c *Claude) IdleSession(capture string) bool {
 	if c.RunningTurn(capture) {
 		return false
@@ -120,13 +112,12 @@ func (c *Claude) IdleSession(capture string) bool {
 // InputBoxText returns the text the input box holds in capture:
 // the non-blank interior lines, stripped of the caret, side bars and surrounding whitespace, joined by single spaces.
 // ok is false when capture shows no input box.
-// The box is located from the last caret line to the rules on either side of it;
-// a running turn over an empty box answers ok true with empty text.
+// A running turn over an empty box answers ok true with empty text.
 // A box holding only a lone `%`, the shell's end-of-line mark left on screen, answers empty text too.
 // So does a box holding only the prompt Claude Code puts there after an API error, which nobody typed.
-// Bound: an operator draft of exactly `%`, or of exactly that prompt, typed outside reed's quiet window reads as empty,
-// so a paste can merge with it;
-// the pre-write guard's operator-activity hold still runs before every write.
+// Bound: an operator draft of exactly `%`, or of exactly that prompt,
+// typed outside the operator-activity quiet window reads as empty,
+// so a paste can merge with it.
 func (c *Claude) InputBoxText(capture string) (text string, ok bool) {
 	interior, ok := inputBoxInterior(capture)
 	if !ok {
@@ -193,7 +184,7 @@ func (c *Claude) QueuedInput(capture, command string) bool {
 }
 
 // RewindPicker reports whether capture shows Claude's rewind picker: its subtitle is on screen and the input box is not.
-// The no-box condition keeps a transcript that quotes the subtitle above a live input box from reading as the picker.
+// A transcript that quotes the subtitle above a live input box is not the picker.
 // Bound: a release that rewords the subtitle leaves the picker undetected.
 func (c *Claude) RewindPicker(capture string) bool {
 	if !strings.Contains(normalizeCapture(capture), rewindPickerNeedle) {
@@ -222,7 +213,7 @@ var dismissiblePickers = []dismissiblePicker{
 
 // DismissiblePicker reports whether capture shows a known Claude Code mid-session picker in place of the input box:
 // it returns the picker's name and one Escape, which closes it and keeps the current setting.
-// Every needle of the picker must be on screen and the input box must not,
+// All of the picker's wording must be on screen and the input box must not,
 // so a transcript quoting the wording above a live box is not the picker.
 // Bound: a release that rewords the picker leaves it unrecognised.
 func (c *Claude) DismissiblePicker(capture string) (name string, keys []shuttleengine.PaneInput, ok bool) {
@@ -251,7 +242,7 @@ func (c *Claude) SubmitSettle() time.Duration {
 }
 
 // ClearInputSequence returns one C-u, which deletes from the caret to the start of the line.
-// Sent text is one line with the caret at its end, and so is a lone stray-character candidate, so that empties the box;
+// That empties a box holding one line with the caret at its end, such as sent text or a lone stray-character candidate.
 // C-u is neither Escape nor C-c, so it never interrupts a running turn.
 // A restored multi-line prompt needs more than one C-u, since one C-u deletes only the caret's row.
 func (c *Claude) ClearInputSequence() []shuttleengine.PaneInput {
@@ -295,7 +286,7 @@ func (c *Claude) RestoredPromptClearSequence(capture string) []shuttleengine.Pan
 }
 
 // pasteSubmitsOnEnter is whether an Enter right after a bracketed paste's end submits the pasted text in Claude Code.
-// A live check pins it; false makes shuttle paste without the Enter and send the first Enter as a guarded one.
+// A live check pins it.
 const pasteSubmitsOnEnter = true
 
 // PasteCollapseMinChars is the length from which Claude Code collapses a paste into a placeholder in its input box.
@@ -324,8 +315,7 @@ func (c *Claude) OwnPastePlaceholder(boxText, text string) bool {
 }
 
 // inputBoxInterior returns the lines between the input box's rules in capture.
-// The box is located from the last line carrying gateCaretMarker.
-// It walks up and down to the first horizontal-rule line on each side.
+// The box is the one around the last caret line, bounded by the nearest horizontal-rule line on each side.
 // ok is false when there is no caret line or no rule on either side of it.
 func inputBoxInterior(capture string) (interior []string, ok bool) {
 	lines := strings.Split(capture, "\n")
@@ -369,8 +359,8 @@ const labelledRuleEnd = " ─"
 // A label that fills the pane leaves no rule glyph before it (` ly:run:code-burler-review ─`),
 // and a label too long for the pane is cut with an ellipsis first (` ly:run:code-burler… ─`),
 // so a line ending in a label and one rule glyph counts as a top rule too.
-// Only the top rule carries a label, so the bottom rule must be a plain rule.
-// A draft line shaped like a labelled rule below the caret therefore never closes the box.
+// Only the top rule carries a label, so the bottom rule must be a plain rule:
+// do not test for it with isTopBoxRule, or a draft line shaped like a labelled rule below the caret closes the box.
 func isTopBoxRule(line string) bool {
 	trimmed := strings.TrimSpace(line)
 	if strings.HasPrefix(trimmed, "─") && strings.HasSuffix(trimmed, "─") {
@@ -399,15 +389,15 @@ func isBoxRule(line string) bool {
 
 // apiErrorRetryPrompts are the texts Claude Code leaves in its input box after an API error ends a turn.
 // Its releases have used each of these wordings.
-// Each is Claude Code's own prompt, never input anyone typed.
+// None of them is input anyone typed.
 var apiErrorRetryPrompts = []string{
 	"Resend your message to try again",
 	"Send a message to try again",
 }
 
-// holdsOnlyAPIErrorPrompt reports whether interior holds nothing but one of apiErrorRetryPrompts.
-// The caret and side bars are stripped, and the words of every line are joined by single spaces,
-// so a prompt wrapped over lines still matches.
+// holdsOnlyAPIErrorPrompt reports whether interior holds nothing but one of the API-error retry prompts,
+// besides the caret, side bars and whitespace.
+// A prompt wrapped over lines still matches.
 func holdsOnlyAPIErrorPrompt(interior []string) bool {
 	stripper := strings.NewReplacer(gateCaretMarker, "", "│", "")
 	var words []string
@@ -417,8 +407,8 @@ func holdsOnlyAPIErrorPrompt(interior []string) bool {
 	return slices.Contains(apiErrorRetryPrompts, strings.Join(words, " "))
 }
 
-// holdsOnlyEOLMark reports whether interior holds nothing but the shell's end-of-line mark.
-// The caret, side bars and whitespace are stripped from each line, and the lines are then joined.
+// holdsOnlyEOLMark reports whether interior holds nothing but the shell's end-of-line mark,
+// besides the caret, side bars and whitespace.
 func holdsOnlyEOLMark(interior []string) bool {
 	stripper := strings.NewReplacer(gateCaretMarker, "", "│", "")
 	var remaining strings.Builder
@@ -442,9 +432,8 @@ func isBlankBoxInterior(line string) bool {
 }
 
 // ClearSessionSequence returns /clear and its Enter, with no leading Escape.
-// The caller has just read the input box empty and empties any whitespace in it before the paste,
+// It needs none, since the input box must already hold no text,
 // and an Escape landing right after another Escape opens Claude's rewind menu instead.
-// There is no pause between the text and the Enter: the paste path submits them in one tmux invocation.
 func (c *Claude) ClearSessionSequence() []shuttleengine.PaneInput {
 	return []shuttleengine.PaneInput{
 		{Text: "/clear"},
@@ -454,8 +443,7 @@ func (c *Claude) ClearSessionSequence() []shuttleengine.PaneInput {
 
 // CompactSessionSequence returns /compact and its Enter, followed by focus when it is non-empty.
 // It has no leading Escape:
-// the caller has just read the input box empty and empties any whitespace in it before the paste.
-// There is no pause between the text and the Enter: the paste path submits them in one tmux invocation.
+// the input box must already hold no text.
 func (c *Claude) CompactSessionSequence(focus string) []shuttleengine.PaneInput {
 	text := "/compact"
 	if focus != "" {
@@ -469,9 +457,8 @@ func (c *Claude) CompactSessionSequence(focus string) []shuttleengine.PaneInput 
 
 // ReloadPluginsSequence returns /reload-plugins and its Enter.
 // It has no leading Escape:
-// the caller has just read the input box empty and empties any whitespace in it before the paste.
+// the input box must already hold no text.
 // The command rebuilds the skill list the Skill tool reads and ends no turn.
-// There is no pause between the text and the Enter: the paste path submits them in one tmux invocation.
 func (c *Claude) ReloadPluginsSequence() []shuttleengine.PaneInput {
 	return []shuttleengine.PaneInput{
 		{Text: "/reload-plugins"},
@@ -481,8 +468,7 @@ func (c *Claude) ReloadPluginsSequence() []shuttleengine.PaneInput {
 
 // RemoteControlSequence returns /remote-control with name and its Enter.
 // It has no leading Escape:
-// the caller has just read the input box empty and empties any whitespace in it before the paste.
-// There is no pause between the text and the Enter: the paste path submits them in one tmux invocation.
+// the input box must already hold no text.
 func (c *Claude) RemoteControlSequence(name string) []shuttleengine.PaneInput {
 	return []shuttleengine.PaneInput{
 		{Text: "/remote-control " + name},

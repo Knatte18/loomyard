@@ -18,10 +18,6 @@ import (
 	"github.com/Knatte18/loomyard/internal/testkit/tiergate"
 )
 
-// TestHookWebVerb_LogsEachWebLookupInTheHubsWebLog runs the verb through the shuttle command tree.
-// From a hub's prime worktree a search and a fetch each append a line to the hub's web log and print nothing,
-// and a call of another tool appends nothing.
-// From a directory outside any worktree it exits 0 and reports why on standard error.
 func TestHookWebVerb_LogsEachWebLookupInTheHubsWebLog(t *testing.T) {
 	tiergate.Require(t, 1)
 	t.Parallel()

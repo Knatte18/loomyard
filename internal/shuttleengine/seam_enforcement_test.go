@@ -1,8 +1,6 @@
 // seam_enforcement_test.go enforces the Shared Decision "provider-seam import rule":
 // only internal/shuttleengines and an engine's own directory import a concrete engine package under internal/shuttleengine/.
-// The interface (Engine) and its value types live in shuttleengine;
-// engines import shuttleengine and implement the interface, never the reverse, and the registry alone wires them in.
-// This is what lets a further provider engine be added without touching this package or any caller.
+// Engines implement this package's Engine, never the reverse, so a new provider changes neither this package nor a caller.
 
 package shuttleengine
 
@@ -35,7 +33,7 @@ var sharedPackages = []string{"bashlookup"}
 // providerSeamViolations returns the production files under base that import a concrete engine package.
 // Imports from outside that engine's own directory tree count as violations, except from the registry directory.
 // It also returns the count of files scanned.
-// It reads actual import paths through the harness parse, so string literals in doc comments do not count.
+// Only actual imports count, so a package path in a doc comment or a string literal does not.
 func providerSeamViolations(t *testing.T, base string) ([]string, int) {
 	t.Helper()
 	var violations []string

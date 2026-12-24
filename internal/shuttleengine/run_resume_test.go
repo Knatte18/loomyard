@@ -1,8 +1,4 @@
 // run_resume_test.go covers Runner.start's resume preflight.
-// A spec with a ResumeSessionID runs the engine's SessionResumer check against the runner's pane cwd before Prepare.
-// A refusal leaves no run directory or strand, and a warning reaches Run.ResumeWarning.
-// An engine without the capability refuses.
-// A transcript carry runs first, and its copy fact reaches the run record and a held refusal.
 
 package shuttleengine
 
@@ -17,10 +13,12 @@ import (
 	"github.com/Knatte18/loomyard/internal/testkit/tiergate"
 )
 
+// newResumeTestEngine returns a resume-capable fake engine whose prepared launch has a fixed command and session ID.
 func newResumeTestEngine() *resumeFakeEngine {
 	return &resumeFakeEngine{fakeEngine: &fakeEngine{PrepareLaunch: Launch{Cmd: "cmd", SessionID: "sess"}}}
 }
 
+// resumeSpec returns a spec that resumes a fixed session ID, with a prompt and one output file.
 func resumeSpec() Spec {
 	return Spec{Prompt: "x", OutputFiles: []string{"out.md"}, ResumeSessionID: "11111111-2222-3333-4444-555555555555"}
 }
@@ -51,8 +49,6 @@ func TestRunnerStart_Resume_ChecksSessionAgainstPaneCwdBeforePrepare(t *testing.
 	}
 }
 
-// TestRunnerStart_Resume_CarriesTheTranscriptFirst pins the carry order: before the check and Prepare.
-// The copy fact reaches the run record and a held refusal, and a failed carry refuses before any run directory.
 func TestRunnerStart_Resume_CarriesTheTranscriptFirst(t *testing.T) {
 	tiergate.Require(t, 0)
 	t.Parallel()

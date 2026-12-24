@@ -27,10 +27,8 @@ func (r *Runner) prepareStart(engine Engine, runDir string, spec Spec) (Launch, 
 
 // PromptTaken reports whether the deferred prompt line of the run of strand guid has started a turn.
 // A provider can drop a line the start read as submitted.
-// A caller that does not wait on the run reads through PromptTaken whether the run took its task.
 // A run whose prompt rode on its launch line, with no deferred line, reads as taken.
 // So does a run on an engine that parses no session signals, since nothing then shows the line's turn.
-// A guid no run record names, an events file that does not read and one that ends before the prompt's offset fail.
 func (r *Runner) PromptTaken(guid string) (bool, error) {
 	if r.toldErr != nil {
 		return false, r.toldErr

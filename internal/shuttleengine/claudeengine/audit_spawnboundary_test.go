@@ -1,8 +1,6 @@
 // audit_spawnboundary_test.go covers what the audit reads from a subagent transcript's sibling <transcript>.meta.json.
-// On Claude Code 2.1.205, a fork transcript's first assistant line replays the parent's own spawning Agent tool_use.
-// Counting that entry would flag every legitimate fork as a nested-Agent violation,
-// so the audit excludes it by the tool_use id that the meta file records.
-// These tests pin that exclusion and the fallback for a transcript with no meta file, which skips nothing.
+// On Claude Code 2.1.205, a fork transcript's first assistant line replays the parent's own spawning Agent tool_use,
+// and counting that entry would flag every legitimate fork as a nested-Agent violation.
 
 package claudeengine
 
@@ -28,7 +26,6 @@ func TestAuditForkTranscript_SpawnBoundaryAgentCallExcluded(t *testing.T) {
 	}
 
 	// The only Agent tool_use in the transcript is the parent's own spawning call.
-	// The fork never called Agent itself, so the audit must report zero.
 	if report.AgentCalls != 0 {
 		t.Errorf("AgentCalls = %d; want 0 (the spawn-boundary Agent call is the parent's, not the fork's)", report.AgentCalls)
 	}

@@ -21,7 +21,7 @@ import (
 )
 
 // seedLymConfig creates <tmpDir>/_lym/config/<module>.yaml with content.
-// It writes the minimal on-disk shape that LoadConfig reads, with no git repository required.
+// It writes the minimal on-disk config shape, with no git repository required.
 func seedLymConfig(t *testing.T, tmpDir, module, content string) {
 	t.Helper()
 	lymDir := filepath.Join(tmpDir, lymdirs.LymDirName)
@@ -38,16 +38,14 @@ func seedLymConfig(t *testing.T, tmpDir, module, content string) {
 	}
 }
 
-// TestLoadConfig_TemplateDefaultsResolve also pins that shuttle.yaml carries no Claude key.
-//
 //testtiming:keep pins every shipped template default, which no override table asserts
 func TestLoadConfig_TemplateDefaultsResolve(t *testing.T) {
 	tiergate.Require(t, 0)
 	t.Parallel()
 
 	tmpDir := t.TempDir()
-	// Seed the config file with the template itself.
-	// It is the file "lym config reconcile" would produce, so LoadConfig must accept it verbatim,
+	// The template itself is the file "lym config reconcile" would produce,
+	// so LoadConfig must accept it verbatim,
 	// and every default must resolve.
 	seedLymConfig(t, tmpDir, "shuttle", shuttleengine.ConfigTemplate())
 
@@ -119,8 +117,6 @@ func TestLoadConfig_TemplateDefaultsResolve(t *testing.T) {
 	})
 }
 
-// TestLoadConfig_KeepWarmMaxReruns pins that a local layer sets the break-even.
-// It also pins that 0 turns the long wait off, and that a negative value is refused with its way forward.
 func TestLoadConfig_KeepWarmMaxReruns(t *testing.T) {
 	tiergate.Require(t, 0)
 	t.Parallel()
@@ -165,10 +161,6 @@ func TestLoadConfig_KeepWarmMaxReruns(t *testing.T) {
 	}
 }
 
-// TestLoadConfig_EditLoop pins the template's edit-loop count and window.
-// It pins that a count of 0 turns the watch off whatever the window.
-// It also pins that a negative count is refused with its way forward.
-// So is a non-positive window while the count is above 0.
 func TestLoadConfig_EditLoop(t *testing.T) {
 	tiergate.Require(t, 0)
 	t.Parallel()
@@ -219,8 +211,6 @@ func TestLoadConfig_EditLoop(t *testing.T) {
 	}
 }
 
-// TestLoadConfig_AgentsYAML pins that LoadConfig fills Config.Agents from the hub's agents.yaml.
-// It also pins that an unusable agents.yaml fails the call.
 func TestLoadConfig_AgentsYAML(t *testing.T) {
 	tiergate.Require(t, 0)
 	t.Parallel()
@@ -265,8 +255,6 @@ func TestLoadConfig_AgentsYAML(t *testing.T) {
 	}
 }
 
-// TestLoadConfig_RetiredClaudeKeys pins the local layer's handling of a retired Claude key and of a guard key.
-// A key is refused there when its category guards it, the refusal naming the file, and admitted otherwise.
 func TestLoadConfig_RetiredClaudeKeys(t *testing.T) {
 	tiergate.Require(t, 0)
 	t.Parallel()
@@ -310,7 +298,6 @@ func TestLoadConfig_RetiredClaudeKeys(t *testing.T) {
 	}
 }
 
-// TestLoadConfig_RetiredTentingKeyLoads pins that a file of any layer loads with any value of the retired key.
 func TestLoadConfig_RetiredTentingKeyLoads(t *testing.T) {
 	tiergate.Require(t, 0)
 	t.Parallel()
@@ -474,10 +461,10 @@ func TestLoadConfig_SubmitSettleKeys(t *testing.T) {
 func TestLoadConfig_ModuleArgIsThreadedThrough(t *testing.T) {
 	tiergate.Require(t, 0)
 	tmpDir := t.TempDir()
-	// Seed under a module name other than "shuttle", with a config whose
-	// shuttle.poll_interval_ms differs from the template default.
-	// A hardcoded module name would be caught either way:
-	// this module reads back its seeded value, and the never-seeded "shuttle" module reads back the template default.
+	// A module name other than "shuttle", with a shuttle.poll_interval_ms that differs from the template default,
+	// catches a hardcoded module name either way:
+	// this module reads back its seeded value,
+	// and the never-seeded "shuttle" module reads back the template default.
 	seeded := strings.Replace(shuttleengine.ConfigTemplate(), "poll_interval_ms: 1000", "poll_interval_ms: 1500", 1)
 	seedLymConfig(t, tmpDir, "othershuttle", seeded)
 
@@ -493,7 +480,6 @@ func TestLoadConfig_ModuleArgIsThreadedThrough(t *testing.T) {
 		t.Errorf("a poll interval at or above the floor warned: %q", logs.String())
 	}
 
-	// A module seeded below the floor loads, logging the one warning that names the key and the floor.
 	below := strings.Replace(shuttleengine.ConfigTemplate(), "poll_interval_ms: 1000", "poll_interval_ms: 250", 1)
 	if err := os.WriteFile(configengine.ConfigFile(tmpDir, "belowshuttle"), []byte(below), 0o644); err != nil {
 		t.Fatalf("write config file: %v", err)
@@ -506,8 +492,6 @@ func TestLoadConfig_ModuleArgIsThreadedThrough(t *testing.T) {
 		t.Errorf("below-floor load logged %q, want one warning naming poll_interval_ms and the floor", logs.String())
 	}
 
-	// The never-seeded "shuttle" module must fall back to the template
-	// default, not the "othershuttle" module's seeded value.
 	defaultCfg, err := shuttleengine.LoadConfig(configengine.Dirs{Anchor: tmpDir}, "shuttle")
 	if err != nil {
 		t.Fatalf("unexpected error: %v", err)
@@ -517,8 +501,6 @@ func TestLoadConfig_ModuleArgIsThreadedThrough(t *testing.T) {
 	}
 }
 
-// TestConfig_StartAllowance verifies the start allowance, which covers shuttle.startup_timeout_s for every launch.
-// The first launch and each retry count, and the retry delay is added once per retry.
 func TestConfig_StartAllowance(t *testing.T) {
 	tiergate.Require(t, 0)
 	t.Parallel()

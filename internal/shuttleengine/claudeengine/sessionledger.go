@@ -1,6 +1,4 @@
 // sessionledger.go keeps the machine-wide session ledger and each account's sample log.
-// A status line call that names its launch stamps the launch's entry in the ledger.
-// It also appends a sample of its account's windows and active launches to the account's sample log.
 // The sample log is written only while the ledger's lock is held.
 // A reader of both under the ledger's lock sees them agree.
 
@@ -46,7 +44,7 @@ type sessionLedger struct {
 	LaunchWaits []launchWait `json:"launch_waits,omitempty"`
 }
 
-// pruneRecords drops the reservations and pick records written more than ledgerPruneAge before now.
+// pruneRecords drops the reservations and pick records written more than the ledger's prune age before now.
 // It also drops each launch wait whose launch stopped asking.
 func (l *sessionLedger) pruneRecords(now time.Time) {
 	maps.DeleteFunc(l.Reservations, func(_ string, held reservation) bool { return now.Sub(held.At) > ledgerPruneAge })
@@ -120,19 +118,19 @@ func samplePath(dir, id string) string {
 }
 
 // recordLaunch stamps launch with entry in the session ledger in dir, and samples the account's windows.
-// Both happen under one hold of the ledger's lock.
+// Both happen under one hold of the ledger's lock, so samples of one account appear in the order the lock admits them.
 // The launch's last activity and call time never move back.
-// Every other entry whose last activity and newest call both lie more than ledgerPruneAge before now is pruned,
+// Every other entry whose last activity and newest call both lie more than the ledger's prune age before now is pruned,
 // and its launch's cached status line in dir is removed.
 // So is every file of dir's status line cache directory last written that long ago.
-// So are the reservations and pick records older than that.
+// So are the reservations and pick records older than that, and each launch wait whose launch stopped asking.
 // The first stamp that carries activity drops the launch's reservation, since only then does the launch count as active.
 // With sampling set and a reading in the account's usage record in dir, it appends a sample of that record's windows.
-// The record is read under the ledger's lock, so samples of one account appear in the order the lock admits them.
-// It appends none when the log's last sample holds the same windows and lies less than sampleSpacing before now.
+// It appends none when the log's last sample holds the same windows and lies less than the sample spacing before now.
 // It also appends none when the log's last sample lies after now.
-// The sample's active launches are the ledger's entries on the account whose last activity lies within activeSpan of now.
-// Samples older than ledgerPruneAge are pruned.
+// The sample's active launches are the ledger's entries on the account
+// whose last activity lies within the active span of now.
+// Samples older than the prune age are pruned.
 func recordLaunch(dir, launch string, entry ledgerEntry, sampling bool, now time.Time) error {
 	return updateCacheRecord(ledgerPath(dir), func(ledger sessionLedger) (sessionLedger, error) {
 		if ledger.Launches == nil {
@@ -178,13 +176,13 @@ func recordLaunch(dir, launch string, entry ledgerEntry, sampling bool, now time
 	})
 }
 
-// activeOn reports whether the launch runs under account and is active at now: its last activity lies within activeSpan.
+// activeOn reports whether the launch runs under account and is active at now: its last activity lies within the active span.
 func (entry ledgerEntry) activeOn(account string, now time.Time) bool {
 	return entry.Account == account && !entry.LastActivity.IsZero() && now.Sub(entry.LastActivity) <= activeSpan
 }
 
 // activeLaunches returns the kind and model of each active launch in ledger on account.
-// A launch is active when its last activity lies within activeSpan of now.
+// A launch is active when its last activity lies within the active span of now.
 // They are ordered by kind, then model.
 func activeLaunches(ledger sessionLedger, account string, now time.Time) []activeLaunch {
 	active := []activeLaunch{}
@@ -200,9 +198,10 @@ func activeLaunches(ledger sessionLedger, account string, now time.Time) []activ
 }
 
 // appendSample appends sample to the sample log at path under the log's own lock.
-// It prunes the samples older than ledgerPruneAge.
+// It prunes the samples older than the ledger's prune age.
 // It appends nothing when the log's last sample lies after sample, which keeps the log oldest first.
-// It appends nothing when the log's last sample holds the same windows and lies less than sampleSpacing before sample.
+// It appends nothing when the log's last sample holds the same windows
+// and lies less than the sample spacing before sample.
 func appendSample(path string, sample usageSample) error {
 	return updateCacheRecord(path, func(log sampleLog) (sampleLog, error) {
 		log.Samples = slices.DeleteFunc(log.Samples, func(held usageSample) bool { return sample.At.Sub(held.At) > ledgerPruneAge })

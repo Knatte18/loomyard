@@ -1,7 +1,6 @@
-// gate_test.go covers the gate attempt loop end to end, driven over the package's existing fakes and seams:
-// fakeReed, fakeEngine, newFixture, and the fakeClock and multiStepClock seams.
-// It is hermetic and untagged, per the Test Tier Purity Invariant.
-// It spawns no external process, builds no real fixture hub, and never sleeps for real.
+// gate_test.go covers the gate attempt loop end to end.
+// It is hermetic and untagged, per the Test Tier Purity Invariant:
+// it spawns no external process, builds no real fixture hub, and never sleeps for real.
 
 package shuttleengine
 
@@ -47,12 +46,9 @@ func spanKinds(spans []GateSpan) []GateSpanKind {
 	return kinds
 }
 
-// repromptCaptureSequence returns the fakeReed.CaptureQueue entries for n Send() calls, three per call.
-// Each Send() succeeds on its first delivery poll.
-// Per call, a probe capture answers requireReadyAgentPane.
-// A clean baseline capture answers sendVerified's pre-send snapshot, holding no copy of the re-prompt needle.
-// A delivery capture holds the re-prompt text itself,
-// so the needle's count rises above the baseline's on the very first poll.
+// repromptCaptureSequence returns the fakeReed.CaptureQueue entries for n Send() calls, three per call,
+// with which each Send() succeeds on its first delivery poll.
+// The re-prompt text naming findingsPath appears only in each call's third capture.
 func repromptCaptureSequence(findingsPath string, n int) []string {
 	var out []string
 	for i := 0; i < n; i++ {
@@ -61,11 +57,6 @@ func repromptCaptureSequence(findingsPath string, n int) []string {
 	return out
 }
 
-// TestGate_FirstDoneSettlesWithoutReprompt pins the happy path, which preserves ungated behaviour:
-// a gate that passes when finalize first evaluates it sends no re-prompt and reports zero attempts.
-// Its cleanup is identical to an ungated run's.
-// A zero-value GateSpec, which every ungated run supplies, leaves Result.Gate nil and cleans up the same way.
-//
 //testtiming:keep pins that a gate passing on the first Done sends nothing and charges no attempt, that it reports one gate span the closure's length without writing it through the memoised verdict, that a zero GateSpec leaves Result.Gate nil, and that both clean the run dir
 func TestGate_FirstDoneSettlesWithoutReprompt(t *testing.T) {
 	tiergate.Require(t, 0)
@@ -210,12 +201,6 @@ func TestGate_ClosureError(t *testing.T) {
 	}
 }
 
-// TestGate_NoLiveSessionDonePaths covers the Done exits a gated run reaches with no live session:
-// the strand is not tracked, its pane is dead, its startup window expires, the run deadline expires,
-// or the events file is unreadable.
-// Each exit finalizes without the events-tick Send loop.
-// So each asserts a failed verdict, zero sends, zero attempts charged, and the gate running exactly once.
-//
 //testtiming:keep pins that every exit with no live session finalizes through its own branch with the gate run once, a failed verdict, and no re-prompt or attempt charged
 func TestGate_NoLiveSessionDonePaths(t *testing.T) {
 	tiergate.Require(t, 0)
@@ -225,7 +210,8 @@ func TestGate_NoLiveSessionDonePaths(t *testing.T) {
 		cfg           Config
 		statusQueue   []reedengine.StatusResult
 		startupScript []StartupState
-		// eventsSeed is written to the events file; empty leaves it unwritten, so no Stop event arrives.
+		// eventsSeed is written to the events file;
+		// empty leaves it unwritten, so no Stop event arrives.
 		eventsSeed     string
 		parseEventsErr error
 		// deadlineOffset is where the run deadline sits relative to the clock's start.
@@ -238,11 +224,10 @@ func TestGate_NoLiveSessionDonePaths(t *testing.T) {
 			statusQueue:   []reedengine.StatusResult{liveStatus("strand-1", "%1")},
 			startupScript: []StartupState{StartupPending},
 		},
-		// The deadline is already expired, so the very first deadline check trips it.
-		// The gate still runs once, through classifyDeadlineExpiry and finalize, with no session addressed.
+		// The deadline is already expired when the wait starts.
+		// The gate still runs once, with no session addressed.
 		{name: "run_deadline_expires", cfg: gateConfig, deadlineOffset: -time.Minute},
-		// The events-unreadable mechanism-failure exit still runs the gate once, through
-		// finishedDespiteMechanismFailure and finalize.
+		// The events-unreadable mechanism-failure exit still runs the gate once.
 		{
 			name: "events_unreadable_mechanism_failure", cfg: gateConfig, deadlineOffset: time.Hour,
 			eventsSeed: "STOP:x\n", parseEventsErr: errors.New("events file unparseable"),
@@ -299,9 +284,8 @@ func TestGate_NoLiveSessionDonePaths(t *testing.T) {
 	}
 }
 
-// TestGate_EvaluateOncePerAttempt_Memoized pins that the gate runs exactly once per settling: a
-// second evaluateGate() call within the same attempt reads the stored memo rather than re-invoking
-// the closure.
+// TestGate_EvaluateOncePerAttempt_Memoized pins that the gate runs exactly once per settling:
+// a second evaluateGate() call within the same attempt does not run the closure again.
 //
 //testtiming:keep pins that evaluateGate memoizes within an attempt, returning the same pointer without re-running the closure
 func TestGate_EvaluateOncePerAttempt_Memoized(t *testing.T) {
@@ -329,18 +313,15 @@ func TestGate_EvaluateOncePerAttempt_Memoized(t *testing.T) {
 	}
 }
 
-// TestGate_SendFailsMidLoop_EndsLoopWithAttemptsSoFar covers a re-prompt Send that itself fails.
-// The loop ends there rather than retrying, and the failed send charges no attempt.
-// A pane that swallows the input fails the send after it was typed.
-// A renderer returning two lines fails it before anything is typed.
-//
 //testtiming:keep pins that a failed re-prompt send ends the loop without a retry and charges no attempt or rework span, and that an invalid rendered line sends nothing
 func TestGate_SendFailsMidLoop_EndsLoopWithAttemptsSoFar(t *testing.T) {
 	tiergate.Require(t, 0)
 	tests := []struct {
-		name          string
-		sendTextErr   error
-		reprompt      func(findingsPath string) string
+		name        string
+		sendTextErr error
+		reprompt    func(findingsPath string) string
+		// A pane that swallows the input fails the send after it was typed.
+		// A renderer returning two lines fails it before anything is typed.
 		wantSendCalls int
 		// wantEndedEarly is a text the gate's EndedEarly holds.
 		wantEndedEarly string
@@ -411,21 +392,6 @@ func TestGate_SendFailsMidLoop_EndsLoopWithAttemptsSoFar(t *testing.T) {
 	}
 }
 
-// TestGate_RepromptToGoneStrand covers a re-prompt whose strand can take no keys.
-// The strand is untracked, has a dead pane or has a cleared pane binding.
-// With an engine that can resume the session and no live process holding it, the session resumes in a fresh strand.
-// The re-prompt is its first turn and counts as an attempt.
-// The resumed launch keeps the run's skills and takes no skill-load turn.
-// The strand carries no done-when list, the run's record names it, and its manifest copy is kept.
-// A removable old strand is removed after the record names the new one.
-// A resumed provider that never becomes ready ends the wait with the startup teardown's result.
-// That holds even when the events file already holds an earlier session's session start and turn start.
-// These end the loop with no attempt: a live holder, a failing holder lookup, or an engine that cannot name a holder.
-// So do a refused or unconfirming resume check, and a failing prepare, strand add or record save.
-// That end names the gone strand and why the session was not resumed, and leaves no new strand behind.
-// A record a stop made terminal during the resume keeps naming the old strand and ends the wait as died.
-// The new strand and a removable old one are then removed.
-//
 //testtiming:keep pins that a re-prompt to a strand that takes no keys resumes the writer's session in a fresh strand and that every refusal or failure of the resume ends the loop instead
 func TestGate_RepromptToGoneStrand(t *testing.T) {
 	tiergate.Require(t, 0)
@@ -686,12 +652,6 @@ func removedStrandGUIDs(reed *fakeReed) []string {
 	return guids
 }
 
-// TestGate_DeadlineExpiresBetweenAttempts covers a run that ends mid-loop after one successful re-prompt.
-// The run ends by its deadline or by a lost session.
-// The loop stops, and the Done classification runs the gate once more.
-// The reported Attempts stays honest about the one send that preceded it,
-// and the rework span is closed at the run's end.
-//
 //testtiming:keep pins that a deadline expiring or a session lost after one re-prompt runs the gate once more through its own Done, with Attempts still honest at one and the rework span closed at the run's end
 func TestGate_DeadlineExpiresBetweenAttempts(t *testing.T) {
 	tiergate.Require(t, 0)
@@ -803,7 +763,8 @@ func TestAttach_GateThreading(t *testing.T) {
 		gated bool
 		// ifLive attaches through AttachIfLiveGated instead of AttachGated.
 		ifLive bool
-		// recordedFork seeds the run record's fork authorization; specFork sets the attaching Spec's.
+		// recordedFork seeds the run record's fork authorization;
+		// specFork sets the attaching Spec's.
 		recordedFork, specFork bool
 		// wantForked is whether the Forked closure, not Gate, is the one called.
 		wantForked bool
@@ -1027,7 +988,8 @@ func TestGateHolds_ReadsOnlyALiveHolder(t *testing.T) {
 
 	tests := []struct {
 		name string
-		// content is the hold file's content; nil leaves the file absent.
+		// content is the hold file's content;
+		// nil leaves the file absent.
 		content []byte
 		want    bool
 	}{
@@ -1054,12 +1016,12 @@ func TestGateHolds_ReadsOnlyALiveHolder(t *testing.T) {
 }
 
 // hookClock is a fakeClock that calls onSleep with the new time after every Sleep.
-// A test uses it to move the writer between two ticks.
 type hookClock struct {
 	*fakeClock
 	onSleep func(now time.Time)
 }
 
+// Sleep sleeps on the fakeClock, then calls onSleep, when set, with the new time.
 func (c *hookClock) Sleep(d time.Duration) {
 	c.fakeClock.Sleep(d)
 	if c.onSleep != nil {
@@ -1112,7 +1074,8 @@ func withStrandName(name string) gateRigOption {
 
 // newGateRig builds the rig with a 30 s run deadline and one-second ticks.
 // Its gate always fails and allows three attempts.
-// cfg supplies the send windows; the poll cadence and liveness are set here.
+// cfg supplies the send windows;
+// the poll cadence and liveness are set here.
 func newGateRig(t *testing.T, cfg Config, events string, opts ...gateRigOption) *gateRig {
 	t.Helper()
 	var settings gateRigSettings
@@ -1169,12 +1132,6 @@ func resumeOldestLive(t *testing.T, path string, at time.Time) {
 	}
 }
 
-// TestGate_HoldsItsBoundaryWhileCovered pins the boundary of a gated Wait under a pause.
-// A pause that covers the run's own session, by that session's slug, stops the gate closure and the typing.
-// Both happen again after the resume.
-// A failing gate's re-prompt spends one attempt.
-// A closure's pending send goes out on each arrival.
-// An expiry probe still finalizes a covered run whose writer is off the boundary.
 func TestGate_HoldsItsBoundaryWhileCovered(t *testing.T) {
 	tiergate.Require(t, 0)
 	t.Parallel()
@@ -1192,18 +1149,23 @@ func TestGate_HoldsItsBoundaryWhileCovered(t *testing.T) {
 		cfg  Config
 		// events seeds the events file.
 		events string
-		// strandName is the run record's StrandName; statusName is the name reed's status reports for the strand.
+		// strandName is the run record's StrandName;
+		// statusName is the name reed's status reports for the strand.
 		strandName, statusName, runnerSlug string
 		// initialScope is the scope of the entry live from the start, empty for none.
 		initialScope string
-		// addAt adds a hub entry once the clock passes it, zero for never; appendAt appends a turn end to the events file;
+		// addAt adds a hub entry once the clock passes it, zero for never;
+		// appendAt appends a turn end to the events file;
 		// resumeAt resumes the oldest live entry, zero for never.
 		addAt, appendAt, resumeAt time.Duration
 		// activeFor keeps an operator active in the pane that long from the start.
 		activeFor time.Duration
-		// entry builds the rig's gate entry; evals counts its closure runs, and add adds a hub entry at the rig's clock.
+		// entry builds the rig's gate entry;
+		// evals counts its closure runs,
+		// and add adds a hub entry at the rig's clock.
 		entry func(evals *int, add func()) GateEntry
-		// wantEvalsAtResume and wantSendsAtResume are the closure runs and typed texts at the resume; -1 is unchecked.
+		// wantEvalsAtResume and wantSendsAtResume are the closure runs and typed texts at the resume;
+		// -1 is unchecked.
 		wantEvalsAtResume, wantSendsAtResume int
 		// wantEvalsSoonAfterResume is the closure run count two seconds after the resume, within gateRecheckEvery.
 		// Zero is unchecked.
@@ -1213,7 +1175,8 @@ func TestGate_HoldsItsBoundaryWhileCovered(t *testing.T) {
 		wantAttempts int
 		// wantCachedSlug is the slug the run caches from reed's status, empty for none.
 		wantCachedSlug string
-		// wantEndedEarly is a text the gate's EndedEarly holds; empty leaves it unchecked.
+		// wantEndedEarly is a text the gate's EndedEarly holds;
+		// empty leaves it unchecked.
 		wantEndedEarly string
 	}{
 		{
@@ -1377,14 +1340,6 @@ func TestGate_HoldsItsBoundaryWhileCovered(t *testing.T) {
 	}
 }
 
-// TestGate_WaitsForIdleWriter drives a gated Wait over a writer whose newest turn start has no matching turn end.
-// This is the state an AttachGated replay of a writer mid-turn finds.
-// No gate send is typed until one of these holds:
-// a turn end follows the turn start;
-// the engine reports the turn interrupted;
-// a session start follows it;
-// or the pane has read idle for turnStartIdleOverride while the engine does not read the turn in flight.
-// All but the turn end restore the boundary and evaluate the gate.
 func TestGate_WaitsForIdleWriter(t *testing.T) {
 	tiergate.Require(t, 0)
 	tests := []struct {
@@ -1392,7 +1347,8 @@ func TestGate_WaitsForIdleWriter(t *testing.T) {
 		interrupted bool
 		// progress is what the engine reads of any turn start.
 		progress TurnProgress
-		// events seeds the events file; empty is a turn end then an unmatched turn start.
+		// events seeds the events file;
+		// empty is a turn end then an unmatched turn start.
 		events string
 		// turnEndAt, when positive, is when the writer's turn end lands.
 		turnEndAt time.Duration
@@ -1411,6 +1367,7 @@ func TestGate_WaitsForIdleWriter(t *testing.T) {
 
 			events := tt.events
 			if events == "" {
+				// A turn start with no turn end is the state an AttachGated replay of a writer mid-turn finds.
 				events = "STOP:turn1\nSTART\n"
 			}
 			rig := newGateRig(t, Config{}, events)
@@ -1443,11 +1400,6 @@ func TestGate_WaitsForIdleWriter(t *testing.T) {
 	}
 }
 
-// TestGate_UnsentRepromptRetries covers a re-prompt that cannot be delivered.
-// Busy or unlanded, it spends no attempt and is re-sent on a later tick.
-// A writer turn that starts meanwhile cancels it.
-// Its idle wait and submit window end by the run deadline,
-// and a re-prompt that stays undelivered is retried until the run deadline.
 // repromptCounter is a RepromptRecorder counting into n.
 type repromptCounter struct{ n *int }
 
@@ -1469,7 +1421,8 @@ func TestGate_UnsentRepromptRetries(t *testing.T) {
 		// wantTypedMin bounds the first typed text from the start.
 		wantTypedMin time.Duration
 		wantClears   bool
-		// wantEndBy bounds the clock at the end, from the start, under a 3 s run deadline; zero leaves it unchecked.
+		// wantEndBy bounds the clock at the end, from the start, under a 3 s run deadline;
+		// zero leaves it unchecked.
 		wantEndBy time.Duration
 		// wantEndAtLeast bounds the clock at the end from below, from the start, under the rig's own run deadline;
 		// zero leaves it unchecked.
@@ -1549,7 +1502,8 @@ func TestGate_UnsentRepromptRetries(t *testing.T) {
 			if result.Gate == nil || result.Gate.Attempts != tt.wantAttempts {
 				t.Errorf("Gate = %+v, want %d attempts spent", result.Gate, tt.wantAttempts)
 			}
-			// A failed or unlanded send opens no rework span; the delivery that landed opens exactly one.
+			// A failed or unlanded send opens no rework span;
+			// the delivery that landed opens exactly one.
 			reworks := 0
 			for _, span := range result.Gate.Entries[0].Spans {
 				if span.Kind != GateSpanRework {
@@ -1596,16 +1550,9 @@ func TestGate_UnsentRepromptRetries(t *testing.T) {
 	}
 }
 
-// TestGate_RepromptOverPicker pins a re-prompt whose pane shows a picker in place of the input box.
-// The engine under test has the readiness reading.
-// A known picker is dismissed with its key, and the re-prompt is delivered.
-// A pane with no input box that the dismissal does not clear ends the loop after maxNoInputBoxReprompts held sends.
-// Such a loop spends no attempt.
-// For a known picker it sends one key per send, whether or not the key can be sent; for an unknown one it sends none.
-// An operator active over a known picker gets no key, and the re-prompt is held until the run deadline.
-// It is not parallel: it captures the process-wide logger.
 func TestGate_RepromptOverPicker(t *testing.T) {
 	tiergate.Require(t, 0)
+	// Not parallel: it captures the process-wide logger.
 	const boundWarn = "re-prompt held by a pane with no input box past the bound"
 	tests := []struct {
 		name         string
@@ -1616,12 +1563,15 @@ func TestGate_RepromptOverPicker(t *testing.T) {
 		wantSends    int
 		wantAttempts int
 		wantEscapes  int
-		// wantEndBefore bounds the clock at the end from above, from the start; zero leaves it unchecked.
+		// wantEndBefore bounds the clock at the end from above, from the start;
+		// zero leaves it unchecked.
 		wantEndBefore time.Duration
-		// wantEndAtLeast bounds the clock at the end from below, from the start; zero leaves it unchecked.
+		// wantEndAtLeast bounds the clock at the end from below, from the start;
+		// zero leaves it unchecked.
 		wantEndAtLeast time.Duration
 		wantBoundWarn  bool
-		// wantEndedEarly is a text the gate's EndedEarly holds; empty leaves it unchecked.
+		// wantEndedEarly is a text the gate's EndedEarly holds;
+		// empty leaves it unchecked.
 		wantEndedEarly string
 	}{
 		{

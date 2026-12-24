@@ -68,11 +68,6 @@ func writeMalformedPlugins(t *testing.T) string {
 	return configDir
 }
 
-// TestSessionScope_WrittenSettingsPerRole pins the scope keys of the settings document each kind of session gets:
-// the orch, which keeps its memory, git status block and agent types;
-// an opened session with no skills;
-// the board session with the ly plugin and scribe skills;
-// a darn writer with its language's skills; and a scope switched off.
 func TestSessionScope_WrittenSettingsPerRole(t *testing.T) {
 	tiergate.Require(t, 0)
 	t.Parallel()
@@ -86,6 +81,7 @@ func TestSessionScope_WrittenSettingsPerRole(t *testing.T) {
 		orch      bool
 		want      string
 	}{
+		// The orch keeps its memory, git status block and agent types.
 		{
 			name:      "Orch",
 			cfg:       enabled,
@@ -141,8 +137,6 @@ func TestSessionScope_WrittenSettingsPerRole(t *testing.T) {
 	}
 }
 
-// TestReadInstalledPlugins pins the reading of Claude Code's plugins file: the id of each plugin, sorted.
-// An absent file reads as no plugins, and a malformed one is an error.
 func TestReadInstalledPlugins(t *testing.T) {
 	tiergate.Require(t, 0)
 	t.Parallel()
@@ -175,8 +169,6 @@ func TestReadInstalledPlugins(t *testing.T) {
 	}
 }
 
-// TestClaudeConfigDir pins the config directory's resolution.
-// The directory CLAUDE_CONFIG_DIR names wins; otherwise it is .claude under the home directory.
 func TestClaudeConfigDir(t *testing.T) {
 	tiergate.Require(t, 0)
 	home := t.TempDir()
@@ -205,16 +197,11 @@ func TestClaudeConfigDir(t *testing.T) {
 	}
 }
 
-// TestSessionScope_ReachesWrittenSettings pins that Prepare and OpenLaunch write the scope.
-// That scope is the one the shipped claude.yaml turns on.
-// A run's and an opened session's plugins follow their preloaded skills, and their auto-memory is off.
-// An opened orch session's auto-memory is left alone.
-// An opened session's settings deny the agent types the shipped claude.yaml lists.
-// An opened orch session's settings deny none.
-// If Prepare cannot read the plugins file, no plugin is named and the run's auto-memory is still off.
 func TestSessionScope_ReachesWrittenSettings(t *testing.T) {
 	tiergate.Require(t, 0)
 	t.Parallel()
+	// The session scope these engines write is the one the shipped claude.yaml turns on,
+	// and the denied agent types are the ones it lists.
 	installed := []string{"ly@loomyard", "scribe@scribe"}
 
 	t.Run("Prepare", func(t *testing.T) {
@@ -260,9 +247,8 @@ func TestSessionScope_ReachesWrittenSettings(t *testing.T) {
 	})
 
 	openLaunchTests := []struct {
-		name string
-		role string
-		// wantMemoryOff is whether the settings turn auto-memory off.
+		name          string
+		role          string
 		wantMemoryOff bool
 		// wantPermissions is the settings' permissions object, nil when the settings hold none.
 		wantPermissions any

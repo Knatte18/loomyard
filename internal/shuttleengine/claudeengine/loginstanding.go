@@ -17,10 +17,8 @@ import (
 )
 
 // readLoginEnd returns when the login in configDir runs out, so the account needs a new `/login`.
-// It reads `claudeAiOauth.refreshTokenExpiresAt`, in Unix milliseconds, from the credentials file.
 // It returns the zero time when that is not known.
 // That is so on darwin, whose login is in the keychain lym does not read.
-// It is so too for a credentials file that does not read, does not decode or lacks the field.
 func readLoginEnd(goos, configDir string) time.Time {
 	if goos == "darwin" {
 		return time.Time{}

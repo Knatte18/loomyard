@@ -1,6 +1,4 @@
 // posix_test.go tables PosixPath's conversion and rejection cases.
-// It covers drive roots, spaces, forward-slash input, UNC rejection, and relative rejection.
-
 package shuttleengine
 
 import "testing"

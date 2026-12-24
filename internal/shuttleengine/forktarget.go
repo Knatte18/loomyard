@@ -1,5 +1,4 @@
 // forktarget.go records the git state of a run's target around its forks and compares it.
-// A before-tool hook marks the target ahead of the first fork of each wave, and the wait on the forks marks it again.
 // The marks lie in the run directory, so they outlive a session that is resumed.
 
 package shuttleengine
@@ -18,7 +17,7 @@ import (
 	"github.com/Knatte18/loomyard/internal/state"
 )
 
-// ForkTargetHookVerb is the name of the hidden `lym shuttle` verb an engine's before-tool hook runs on a subagent spawn.
+// ForkTargetHookVerb is the name of the hidden `lym shuttle` verb for a before-tool hook on a subagent spawn.
 // It marks the run's target when the spawn is a fork's.
 const ForkTargetHookVerb = "hook-fork-target"
 
@@ -64,7 +63,7 @@ type forkWave struct {
 	After *forkTargetMark `json:"after,omitempty"`
 }
 
-// forkTargetRecord is the content of the file forkTargetFileName names.
+// forkTargetRecord is the content of the run-directory file that holds the marks of the run's target.
 type forkTargetRecord struct {
 	// Dir is the absolute root of the marked worktree.
 	Dir   string     `json:"dir"`

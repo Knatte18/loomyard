@@ -17,14 +17,11 @@ import (
 	"github.com/Knatte18/loomyard/internal/testkit/tiergate"
 )
 
-// TestCommand_AwaitForksResolvesFromTheRecordsSibling runs two verbs from a subdirectory of a pair's records sibling.
-// The hub is anchored at a subpath.
-// await-forks passes the resolution gate and reaches its own check of the calling strand.
-// state takes the strict cwd gate and is refused with the outside-anchor error.
-// It is not parallel: it sets the strand-name environment variable.
 func TestCommand_AwaitForksResolvesFromTheRecordsSibling(t *testing.T) {
+	// It is not parallel: it sets the strand-name environment variable.
 	tiergate.Require(t, 1)
 
+	// The hub is anchored at a subpath.
 	hub := hubforge.NewHub(t, "backend")
 	hubforge.AddPair(t, hub, "feat")
 	siblingDir := filepath.Join(hub.PairRecordsSibling("feat"), "plan")
@@ -38,6 +35,7 @@ func TestCommand_AwaitForksResolvesFromTheRecordsSibling(t *testing.T) {
 		args    []string
 		wantErr string
 	}{
+		// This error is from await-forks' own check of the calling strand, past the resolution gate.
 		{"AwaitForksPassesTheResolutionGate", []string{"await-forks"}, "no shuttle strand"},
 		{"StateIsRefusedOutsideTheAnchor", []string{"state"}, lymcwd.ErrCwdOutsideAnchor.Error()},
 	}

@@ -1,6 +1,5 @@
 // editrecord.go implements the edit hook: the PostToolUse hook command that runs on each Edit and Write call.
-// It also holds RecordEdit, which appends one slim record of an edited file to the run's edit records file.
-// Shuttle's edit-loop watch reads those records.
+// It also appends one slim record of an edited file to the run's edit records file.
 
 package claudeengine
 
@@ -35,7 +34,7 @@ const contentHashKey = "content_hash"
 // It has Claude Code's own payload shape and holds only the fields a file edit reads.
 // It adds the hash of the edited file's content.
 // Claude Code's full payload carries the edit's text and the file's content.
-// The edit records file must not hold them, since every watch of the run rereads it.
+// The edit records file must not hold them, since it is reread on every watch of the run.
 type editRecord struct {
 	HookEventName string `json:"hook_event_name"`
 	SessionID     string `json:"session_id,omitempty"`
@@ -48,10 +47,10 @@ type editRecord struct {
 }
 
 // RecordEdit appends the Edit or Write call a PostToolUse payload describes to the edit records file at recordsPath:
-// a stamp line with the hook-side time, then an editRecord, in one write.
-// The record carries the SHA-256 of the edited file's content as the hook reads it,
+// a stamp line with the hook-side time, then the record of the edit, in one write.
+// The record carries the SHA-256 of the edited file's content at the time of the call,
 // or no hash when the file cannot be read, such as after a later edit removed it.
-// A payload naming another tool or no file path appends nothing; a malformed payload or a failed write is an error.
+// A payload naming another tool or no file path appends nothing.
 func (c *Claude) RecordEdit(recordsPath string, payload []byte) error {
 	var record editRecord
 	if err := json.Unmarshal(payload, &record); err != nil {

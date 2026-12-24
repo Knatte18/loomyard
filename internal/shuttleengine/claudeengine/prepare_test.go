@@ -1,9 +1,6 @@
-// prepare_test.go tests Prepare's handling of a spec.
-// Prepare rejects an unrealizable effort, permission mode, resume session id, or model-plus-version combination.
-// It does so before any artifact is written.
-// A valid spec's flags thread into Launch.Cmd and Launch.ResumeCmd.
-// The append-system-prompt file carries the deny notice and the creel trust sentence.
-// ResumeSessionID adoption and the skills-deferred prompt pointer are covered too.
+// prepare_test.go tests that Prepare rejects an unrealizable effort, permission mode, resume session id
+// or model-plus-version combination before writing any artifact, and threads a valid spec's flags into the launch lines;
+// also the deny notice, creel trust sentence, ResumeSessionID adoption, skills-deferred pointer, TTL and keep-warm caps.
 
 package claudeengine
 
@@ -61,7 +58,7 @@ func keepWarmConfig(t testing.TB, defaultCap string, capRoles map[string]string)
 	return claude
 }
 
-// templateConfig is the template's TTL, keep-warm cap and pacing fields alone.
+// templateConfig returns the template's TTL, keep-warm cap and pacing fields alone.
 func templateConfig(t testing.TB) Config {
 	t.Helper()
 	return ttlConfig(t, "", nil)
@@ -119,10 +116,6 @@ func promptCacheTTLAssignment(value string) string {
 	return strings.TrimSuffix(shell.ForGOOS().WithEnv(promptCacheTTLEnvKey, value, marker), marker)
 }
 
-// TestPrepare_RejectedBeforeArtifacts proves every unrealizable spec value fails Prepare.
-// It fails before prompt.md and settings.json are written;
-// a half-prepared run dir would look resumable to a later diagnosis pass.
-// A dashed model with a Version is a contradiction: the id already pins its own version.
 func TestPrepare_RejectedBeforeArtifacts(t *testing.T) {
 	tiergate.Require(t, 0)
 	t.Parallel()
@@ -130,7 +123,8 @@ func TestPrepare_RejectedBeforeArtifacts(t *testing.T) {
 	tests := []struct {
 		name string
 		spec shuttleengine.Spec
-		// claude is the claude.yaml the row's engine loads; invalidConfig replaces it with a file the loader refuses.
+		// claude is the claude.yaml the row's engine loads;
+		// invalidConfig replaces it with a file the loader refuses.
 		claude          Config
 		invalidConfig   bool
 		wantErrContains string
@@ -138,6 +132,7 @@ func TestPrepare_RejectedBeforeArtifacts(t *testing.T) {
 		wantTTLAdvice bool
 	}{
 		{name: "bad_effort", spec: shuttleengine.Spec{ModelChoice: shuttleengine.ModelChoice{Effort: "bogus"}}, claude: templateConfig(t), wantErrContains: "bogus"},
+		// A dashed model with a Version is a contradiction: the id already pins its own version.
 		{name: "dashed_model_with_version", spec: shuttleengine.Spec{ModelChoice: shuttleengine.ModelChoice{Model: "claude-sonnet-4-5", Version: "4.5"}}, claude: templateConfig(t), wantErrContains: ""},
 		{name: "permission_prompt_on_autonomous", spec: shuttleengine.Spec{PermissionMode: "prompt"}, claude: templateConfig(t), wantErrContains: ""},
 		{name: "permission_unknown_value", spec: shuttleengine.Spec{PermissionMode: "yolo", Interactive: true}, claude: templateConfig(t), wantErrContains: ""},
@@ -187,6 +182,7 @@ func TestPrepare_RejectedBeforeArtifacts(t *testing.T) {
 					}
 				}
 			}
+			// A half-prepared run dir would look resumable to a later diagnosis pass.
 			for _, name := range []string{"prompt.md", "settings.json"} {
 				if _, statErr := os.Stat(filepath.Join(runDir, name)); !os.IsNotExist(statErr) {
 					t.Errorf("%s exists after a rejected Prepare (stat err=%v); want no artifacts written", name, statErr)
@@ -196,8 +192,6 @@ func TestPrepare_RejectedBeforeArtifacts(t *testing.T) {
 	}
 }
 
-// TestPrepare_PromptEngine proves Prepare launches only a prompt rendered for claude, or a hand-written one.
-// A prompt rendered for another engine, or for none, is refused before anything is written to the run directory.
 func TestPrepare_PromptEngine(t *testing.T) {
 	tiergate.Require(t, 0)
 	t.Parallel()
@@ -205,7 +199,8 @@ func TestPrepare_PromptEngine(t *testing.T) {
 	tests := []struct {
 		name string
 		spec shuttleengine.Spec
-		// wantErr is a text the refusal must hold; empty means the spec launches.
+		// wantErr is a text the refusal must hold;
+		// empty means the spec launches.
 		wantErr string
 	}{
 		{name: "RenderedForClaude", spec: shuttleengine.Spec{PromptEngine: "claude"}},
@@ -236,8 +231,6 @@ func TestPrepare_PromptEngine(t *testing.T) {
 	}
 }
 
-// TestPromptCacheLifetime proves PromptCacheLifetime parses the role's resolved TTL to a duration.
-// It also passes a resolution error through with its claude.yaml advice.
 func TestPromptCacheLifetime(t *testing.T) {
 	tiergate.Require(t, 0)
 	t.Parallel()
@@ -245,7 +238,8 @@ func TestPromptCacheLifetime(t *testing.T) {
 	tests := []struct {
 		name string
 		spec shuttleengine.Spec
-		// claude is the claude.yaml the row's engine loads; invalidConfig replaces it with a file the loader refuses.
+		// claude is the claude.yaml the row's engine loads;
+		// invalidConfig replaces it with a file the loader refuses.
 		claude          Config
 		invalidConfig   bool
 		want            time.Duration
@@ -288,8 +282,6 @@ func TestPromptCacheLifetime(t *testing.T) {
 	}
 }
 
-// TestKeepWarmCaps proves KeepWarmCaps answers a role's cap with the long cap.
-// It also refuses an unusable cap or config, naming the key and the file to fix.
 func TestKeepWarmCaps(t *testing.T) {
 	tiergate.Require(t, 0)
 	t.Parallel()
@@ -297,7 +289,8 @@ func TestKeepWarmCaps(t *testing.T) {
 	tests := []struct {
 		name string
 		role string
-		// claude is the claude.yaml the row's engine loads; invalidConfig replaces it with a file the loader refuses.
+		// claude is the claude.yaml the row's engine loads;
+		// invalidConfig replaces it with a file the loader refuses.
 		claude          Config
 		invalidConfig   bool
 		wantCap         time.Duration
@@ -353,13 +346,6 @@ type flagExpectation struct {
 	absent  []string
 }
 
-// TestPrepare_ThreadsSpecIntoLaunchCmds proves Prepare threads the spec into the commands it returns.
-// A valid effort is rendered as buildLaunchCmd renders it;
-// an empty effort emits no --effort flag, leaving the choice to claude's own default.
-// A bare-word model with a dotted version composes the pinned id: "sonnet" and "4.5" give "claude-sonnet-4-5".
-// ForkSubagents wraps the line in the CLAUDE_CODE_FORK_SUBAGENT env prefix.
-// An empty ResumeSessionID mints a new session.
-// The resolved permission mode decides --dangerously-skip-permissions on the launch line and the resume line alike.
 func TestPrepare_ThreadsSpecIntoLaunchCmds(t *testing.T) {
 	tiergate.Require(t, 0)
 	t.Parallel()
@@ -373,6 +359,7 @@ func TestPrepare_ThreadsSpecIntoLaunchCmds(t *testing.T) {
 		onBothLines flagExpectation
 	}{
 		{name: "valid_effort", spec: shuttleengine.Spec{ModelChoice: shuttleengine.ModelChoice{Effort: "high"}}, claude: templateConfig(t), onLaunch: flagExpectation{present: []string{"--effort 'high'"}}},
+		// With no effort, the choice is left to claude's own default.
 		{name: "empty_effort", spec: shuttleengine.Spec{}, claude: templateConfig(t), onLaunch: flagExpectation{absent: []string{"--effort"}}},
 		{name: "model_and_version", spec: shuttleengine.Spec{ModelChoice: shuttleengine.ModelChoice{Model: "sonnet", Version: "4.5"}}, claude: templateConfig(t), onLaunch: flagExpectation{present: []string{"--model 'claude-sonnet-4-5'"}}},
 		{name: "fork_subagents_on", spec: shuttleengine.Spec{ForkSubagents: true}, claude: templateConfig(t), onLaunch: flagExpectation{present: []string{"CLAUDE_CODE_FORK_SUBAGENT"}}},
@@ -422,11 +409,6 @@ func TestPrepare_ThreadsSpecIntoLaunchCmds(t *testing.T) {
 	}
 }
 
-// TestPrepare_AppendSystemPromptMatchesDenyNotice proves, for every combination of the deny inputs:
-// Launch.Cmd and Launch.ResumeCmd pass --append-system-prompt-file for the run directory's append-system-prompt.txt;
-// they never pass --append-system-prompt.
-// The file holds the deny notice and the creel trust sentence, space-separated; the notice is left out when empty.
-//
 //testtiming:keep pins append-system-prompt.txt equal to the notice and the trust sentence, named on both lines over every deny combination, which its covering tests do not assert
 func TestPrepare_AppendSystemPromptMatchesDenyNotice(t *testing.T) {
 	tiergate.Require(t, 0)
@@ -473,9 +455,6 @@ func TestPrepare_AppendSystemPromptMatchesDenyNotice(t *testing.T) {
 	}
 }
 
-// TestPrepare_ResumeSessionID proves a spec carrying ResumeSessionID launches that session with --resume.
-// It names the same id on the resume line and in Launch.SessionID.
-//
 //testtiming:keep pins that a ResumeSessionID launches with --resume, no --session-id, and the same id on the resume line and in Launch.SessionID, which its covering tests do not assert
 func TestPrepare_ResumeSessionID(t *testing.T) {
 	tiergate.Require(t, 0)
@@ -509,10 +488,6 @@ func TestPrepare_ResumeSessionID(t *testing.T) {
 	}
 }
 
-// TestPrepare_SkillsDeferPromptPointer proves that a spec naming skills puts the skill-load message on the launch line.
-// For fresh and resumed launches, it returns the prompt pointer as PromptLine.
-// Without skills, or with SkipSkillLoadTurn, the pointer stays on the line and PromptLine is empty.
-// A skill-load message over the launch limit fails before any prompt file is written.
 func TestPrepare_SkillsDeferPromptPointer(t *testing.T) {
 	tiergate.Require(t, 0)
 	const id = "0a1b2c3d-4e5f-4a6b-8c7d-9e0f1a2b3c4d"
@@ -567,12 +542,10 @@ func TestPrepare_SkillsDeferPromptPointer(t *testing.T) {
 	}
 }
 
-// TestPrepare_LogsResolvedPromptCacheTTL proves Prepare logs the role and the TTL it resolved for it.
-// It does not run in parallel: the logger it captures is process-global.
-//
 //testtiming:keep pins the role and the TTL in the log line, which TestPrepare_BatchingNudgeHook does not assert
 func TestPrepare_LogsResolvedPromptCacheTTL(t *testing.T) {
 	tiergate.Require(t, 0)
+	// Not parallel: the captured logger is process-global.
 	logs := logcapture.CaptureVerbose(t)
 
 	if _, err := engineWith(t, templateConfig(t)).Prepare(t.TempDir(), shuttleengine.Spec{Prompt: "p", PromptEngine: engineName, Role: "driver"}, shuttleengine.Config{}); err != nil {
@@ -587,22 +560,17 @@ func TestPrepare_LogsResolvedPromptCacheTTL(t *testing.T) {
 	}
 }
 
-// TestPrepare_AppendsStandingPassages proves the append-system-prompt file carries the reader's standing passages.
-// The reader is asked for the claude engine and the spec's role.
-// Its passages follow lym's own sentences, each after a blank line and in order.
-// With no reader installed, or outside a hub, the file holds lym's sentences only and the reader is never called;
-// a reader error leaves the launch successful, with lym's sentences only, and logs the way to inspect the store.
-// It installs the process-wide passage reader and captures the logger, so it does not run in parallel.
-//
 //testtiming:keep pins the passages appended to append-system-prompt.txt and the reader-error log, which its covering tests do not assert
 func TestPrepare_AppendsStandingPassages(t *testing.T) {
 	tiergate.Require(t, 0)
+	// Not parallel: it installs the process-wide passage reader and captures the logger.
 	// The subagent passage comes before every standing passage.
 	// It holds the no-cd brief, then the gate rule the template's default five-minute cache lifetime adds.
 	sentences := shuttleengine.CreelTrustSentence + "\n\n" + subagentShellDirectoryBrief() + " " + subagentGateRule
 	tests := []struct {
 		name string
-		// board is the told Bolt checkout; empty means a session outside a hub.
+		// board is the told Bolt checkout;
+		// empty means a session outside a hub.
 		board string
 		// role is the spec's strand role.
 		role string
@@ -649,7 +617,8 @@ func TestPrepare_AppendsStandingPassages(t *testing.T) {
 			reader: func(string, string, string, string) (shuttleengine.Standing, error) {
 				return shuttleengine.Standing{}, errors.New("heddle.json does not decode")
 			},
-			want:       sentences,
+			want: sentences,
+			// The log names the way to inspect the store.
 			wantLogged: "lym heddle list",
 		},
 	}

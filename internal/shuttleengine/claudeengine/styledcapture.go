@@ -1,4 +1,4 @@
-// styledcapture.go turns a styled pane capture into the plain capture the box readings take.
+// styledcapture.go turns a styled pane capture into a plain capture.
 // A box holding only Claude's placeholder or prompt suggestion, drawn faint, comes back blank.
 
 package claudeengine
@@ -46,7 +46,6 @@ type styledCell struct {
 // A blanked box has its faint cells replaced by spaces.
 // Unstyled text, a box mixing unstyled and faint text, and a faint collapsed-paste placeholder come back unblanked,
 // so a release that restyles the placeholder reads as a draft.
-// A caller reads the box, the running turn and every other classification from the one plain capture it returns.
 func (c *Claude) PlainBoxCapture(styled string) string {
 	rawLines := strings.Split(styled, "\n")
 	cells := make([][]styledCell, len(rawLines))
@@ -210,7 +209,7 @@ func isBoxSeparator(r rune) bool {
 	return unicode.IsSpace(r) || strings.ContainsRune(boxInteriorChars, r)
 }
 
-// withoutEOLMarks returns cells with every lone unstyled shellEOLMark token removed.
+// withoutEOLMarks returns cells with every lone unstyled `%` end-of-line mark removed.
 func withoutEOLMarks(cells []styledCell) []styledCell {
 	var kept []styledCell
 	var token []styledCell
@@ -233,7 +232,8 @@ func withoutEOLMarks(cells []styledCell) []styledCell {
 	return kept
 }
 
-// placeholderOnly reports whether the box interior holds only faint text, ignoring a lone unstyled shellEOLMark.
+// placeholderOnly reports whether the box interior holds only faint text,
+// ignoring a lone unstyled `%` end-of-line mark.
 // The text must also not be the collapsed-paste placeholder, and an interior with no text reports false.
 func placeholderOnly(interior [][]styledCell) bool {
 	var texts []string

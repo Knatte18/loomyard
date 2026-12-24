@@ -1,5 +1,5 @@
-// promptengine.go implements CheckPromptEngine.
-// An engine's Prepare runs it so a prompt rendered for one engine never launches on another.
+// promptengine.go implements CheckPromptEngine, which keeps a prompt rendered for one engine
+// from launching on another.
 
 package shuttleengine
 

@@ -1,7 +1,5 @@
 // codexengine.go defines the Codex type, its constructors, Prepare and OpenLaunch.
-// Prepare readies the lym Codex home and assembles the developer instructions.
-// It writes the run's prompt file before returning the launch.
-// OpenLaunch readies the same home for a session opened with no prompt.
+// Prepare returns the launch of a run, and OpenLaunch that of a session opened with no prompt.
 
 package codexengine
 
@@ -20,8 +18,7 @@ import (
 	"github.com/Knatte18/loomyard/internal/shuttleengine"
 )
 
-// LymBinary resolves the absolute path of the lym binary that Prepare names in the python guard hook.
-// It defaults to `selfexec.LymBinary`, which refuses a test binary.
+// LymBinary resolves the absolute path of the lym binary that the python guard hook runs.
 // A test that runs Prepare points it at a stand-in path.
 var LymBinary = selfexec.LymBinary
 
@@ -42,35 +39,40 @@ const (
 )
 
 // Codex implements shuttleengine.Engine for the Codex CLI's interactive TUI.
-// Methods that read codex.yaml do so through the dirs fixed at construction.
-// Every other method is a pure function of its arguments, the redraw settle and the files it is pointed at,
-// so a Codex is safe to share across concurrent runs.
+// A Codex is safe to share across concurrent runs.
 type Codex struct {
 	// dirs locate the layered codex.yaml, the anchor a launch starts in and the records checkout the session may write.
 	// The zero value refuses a launch, so an engine built without dirs serves reading uses only.
 	dirs configengine.Dirs
 	// submitRedrawSettleMS is the wait after an Enter before the composer is read, so Codex has redrawn it.
 	submitRedrawSettleMS int
-	// warn logs what a launch goes on despite; tests replace it to read the warnings of one engine.
+	// warn logs what a launch goes on despite;
+	// tests replace it to read the warnings of one engine.
 	warn func(msg string, args ...any)
 	// sandboxProbe runs executable bin under the Codex home in dir and reports why Codex's sandbox cannot start.
-	// It returns nil when the sandbox starts; tests replace it so that no test runs Codex.
+	// It returns nil when the sandbox starts;
+	// tests replace it so that no test runs Codex.
 	sandboxProbe func(bin, home, dir string) error
-	// userSetup resolves the user's Claude setup for a launch; nil adds none.
+	// userSetup resolves the user's Claude setup for a launch;
+	// nil adds none.
 	userSetup shuttleengine.UserSetupSource
-	// runHook runs a plugin hook for the user setup; nil lists each hook as not run.
+	// runHook runs a plugin hook for the user setup;
+	// nil lists each hook as not run.
 	runHook shuttleengine.HookRunner
 	// rolloutWait bounds the batching nudge's wait for the call it judges to reach the rollout.
 	rolloutWait batchingRolloutWait
-	// now stamps the edit hook's records; tests replace it to pin the stamp.
+	// now stamps the edit hook's records;
+	// tests replace it to pin the stamp.
 	now func() time.Time
 }
 
 // Seams are the collaborators a Codex engine takes from its wiring, so a test can fake each of them.
 type Seams struct {
-	// UserSetup resolves the user's Claude setup; nil adds no user setup to a launch.
+	// UserSetup resolves the user's Claude setup;
+	// nil adds no user setup to a launch.
 	UserSetup shuttleengine.UserSetupSource
-	// RunHook runs one plugin hook for UserSetup; nil lists each hook as not run.
+	// RunHook runs one plugin hook for UserSetup;
+	// nil lists each hook as not run.
 	RunHook shuttleengine.HookRunner
 	// SandboxProbe runs executable bin under the Codex home in dir and reports why Codex's sandbox cannot start;
 	// nil runs Codex's own probe.
@@ -131,28 +133,20 @@ func validateChoice(choice shuttleengine.ModelChoice, permissionMode string, cod
 }
 
 // Prepare readies a Codex launch for the run in runDir and returns it.
-// It first refuses a spec whose prompt was not rendered for Codex, unless the prompt is marked hand-written.
-// Before anything is written, it validates the spec and reads the hub gate config's gate.refuse_raw list.
-// A gate key the launch does not read never refuses it.
-// A gate config that does not merge or holds an invalid gate.refuse_raw refuses the launch.
-// So does a checkout that Codex rules refuse.
+// It reads the hub gate config's gate.refuse_raw list.
 // It readies the lym home, settles the sandbox and writes prompt.md into runDir.
-// Under a codex.sandbox_mode of workspace-write, a sandbox that cannot start on the machine refuses the launch.
-// The refusal names the cause.
 // The prompt file holds the spec's prompt alone.
 // The launch line carries the standing items as the developer instructions:
 // the deny notice with the creel trust sentence.
 // Then comes the subagent passage.
 // The standing passages follow.
-// After the sandbox settles, the user's Claude setup follows them:
+// The user's Claude setup follows them:
 // the instruction files, the skill listing, then the plugin contexts.
-// A source error refuses the launch before the prompt file is written.
 // The instruction-file pointers sit between the instruction files and the skill listing.
 // They name each CLAUDE.md in the worktree that Codex does not read itself.
 // The launch line raises Codex's cap on the project instructions it reads to the size of the files it reads there.
 // The launch line also carries the effort its subagents take and the cap on their concurrent threads.
 // A spec's context cap rides it as a compaction limit below the cap.
-// Items whose setting reaches the argument cap refuse the launch before anything is written.
 // The launch line carries a PreToolUse hook per installed shell guard.
 // An autonomous spec's question-tool deny comes before them, and the deny notice announces both.
 // With the codex.batching_nudge block on, Prepare seeds the nudge's state file in runDir.
@@ -164,8 +158,8 @@ func validateChoice(choice shuttleengine.ModelChoice, permissionMode string, cod
 // Once Codex exits, the launch appends the exit record to the run's events file.
 // A board directory adds creel's hook delivery and marks the launch CreelHooks.
 // A spec with skills starts with the skill load as its first turn.
-// Last, it writes the launch manifest into runDir, read back from the launch line it built.
-// It returns the prompt pointer as Launch.PromptLine, for shuttle to send once the skills load.
+// It writes the launch manifest into runDir.
+// It returns the prompt pointer as Launch.PromptLine, to be sent once the skills load.
 // The launch records session starts and names no session id, since Codex mints its own at the first turn.
 func (c *Codex) Prepare(runDir string, spec shuttleengine.Spec, cfg shuttleengine.Config) (shuttleengine.Launch, error) {
 	if err := shuttleengine.CheckPromptEngine(spec, engineName); err != nil {
@@ -178,7 +172,8 @@ func (c *Codex) Prepare(runDir string, spec shuttleengine.Spec, cfg shuttleengin
 	if err := validateSpec(spec, codex); err != nil {
 		return shuttleengine.Launch{}, err
 	}
-	// The refuse list and the language row live in the hub's gate config; an absent file means the hub refuses nothing.
+	// The refuse list and the language row live in the hub's gate config;
+	// an absent file means the hub refuses nothing.
 	launchGuards, err := gateslot.LoadLaunchGuards(c.dirs)
 	if err != nil {
 		return shuttleengine.Launch{}, fmt.Errorf("codexengine: %w", err)
@@ -272,7 +267,6 @@ func (c *Codex) Prepare(runDir string, spec shuttleengine.Spec, cfg shuttleengin
 		tools.editRecordsPath = filepath.Join(absRunDir, shuttleengine.EditRecordsFileName)
 	}
 	firstTurn, promptLine := launchPointer(promptPath), ""
-	// The roots come from the codex.yaml this launch already loaded, so one load serves the whole launch.
 	skillRoots := c.expandSkillRoots(codex)
 	if len(spec.Skills) > 0 && !spec.SkipSkillLoadTurn {
 		firstTurn, promptLine = skillLoadOver(spec.Skills, skillRoots, workDir), firstTurn
@@ -335,17 +329,15 @@ func (c *Codex) Prepare(runDir string, spec shuttleengine.Spec, cfg shuttleengin
 }
 
 // OpenLaunch returns the launch of a named interactive Codex session with no prompt.
-// It validates the model choice and the permission mode, readies the lym home and settles the sandbox as Prepare does.
-// It refuses under Codex rules before anything is written.
+// It readies the lym home and settles the sandbox.
 // Its line runs Codex with no hooks and no first turn, so the session carries no shell guard and waits at its composer.
-// When Codex exits, the pane's shell writes the exit marker, asks reed to remove the strand and exits.
 // The line runs the settled sandbox mode, and under workspace-write it turns on the sandbox's network access,
 // so an opened session reaches the creel daemon's socket too.
 // It writes nothing into the directory it is given and names no session id.
 // It carries no creel hooks, since the session has no developer instructions to hold the creel trust sentence.
 // Codex reads a hook's block as a failed tool call without that sentence, so the strand gets its mail by the pane path.
 // Its resume line is empty: Codex mints the session id at the first turn,
-// so a revive starts no Codex and the chain after it ends the strand.
+// so a revive starts no Codex.
 func (c *Codex) OpenLaunch(_ string, spec shuttleengine.OpenSpec, _ shuttleengine.Config) (shuttleengine.Launch, error) {
 	codex, err := loadConfigOrRefuse(c.dirs)
 	if err != nil {
@@ -376,9 +368,7 @@ func (c *Codex) OpenLaunch(_ string, spec shuttleengine.OpenSpec, _ shuttleengin
 
 // readyHome readies the lym home for a launch in the checkout the engine's anchor sits in.
 // The lym home is the one codex.yaml names.
-// Before anything is written, it refuses an anchor that is not absolute or sits in no git checkout.
-// It also refuses a checkout that Codex rules refuse, and an empty or relative codex.writable_roots value.
-// Then it trusts the checkout's roots in the home.
+// It trusts the checkout's roots in the home.
 // It returns the home, the launch's writable roots and the checkout it read.
 // The roots are each symlink-resolved, in this order:
 // the records checkout the engine is told, or none outside a hub;
@@ -424,13 +414,12 @@ func (c *Codex) readyHome(codex Config) (home string, writableRoots []string, fo
 	return homes.lym, writableRoots, found, nil
 }
 
-// PromptCacheLifetime returns zero: Codex has no warm lifetime for its prompt cache, so a caller keeps nothing warm.
+// PromptCacheLifetime returns zero: Codex has no warm lifetime for its prompt cache.
 func (c *Codex) PromptCacheLifetime(shuttleengine.Spec, shuttleengine.Config) (time.Duration, error) {
 	return 0, nil
 }
 
-// KeepWarmCaps returns zero for both durations.
-// With no warm lifetime to keep, a Codex session blocks to the end of a wait.
+// KeepWarmCaps returns zero for both durations: Codex has no warm lifetime to keep.
 func (c *Codex) KeepWarmCaps(string) (time.Duration, time.Duration, error) {
 	return 0, 0, nil
 }

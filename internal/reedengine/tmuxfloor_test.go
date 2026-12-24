@@ -1,7 +1,6 @@
 // tmuxfloor_test.go pins the tmux floor check.
 // It covers the runner's refusal, the per-path cache and the retry of a probe that could not run.
 // It also covers the allow-set-title answer, the refusal to spawn a server and the Windows admission without a probe.
-// The unexported test functions are subtests of the verb-family tests in verbfamilies_test.go.
 
 package reedengine
 
@@ -22,11 +21,13 @@ type countingProbe struct {
 	paths []string
 }
 
+// probe records tmuxPath and returns p's line with a nil error.
 func (p *countingProbe) probe(tmuxPath string) (string, error) {
 	p.paths = append(p.paths, tmuxPath)
 	return p.line, nil
 }
 
+// requireFloorError marks the test as failed, naming what, unless err is or wraps a *toolfloor.FloorError.
 func requireFloorError(t *testing.T, what string, err error) {
 	t.Helper()
 	var floorErr *toolfloor.FloorError

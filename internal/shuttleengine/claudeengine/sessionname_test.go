@@ -23,8 +23,6 @@ func homeProjectDir(t *testing.T, workdir string) string {
 
 const otherLine = `{"type":"assistant","message":{"content":[]}}`
 
-// TestSessionNameDrift_FollowsAGrowingTranscript checks one engine across a transcript's life:
-// each step changes the file, then asks again.
 func TestSessionNameDrift_FollowsAGrowingTranscript(t *testing.T) {
 	tiergate.Require(t, 0)
 	const want = "tst:slug:worker"

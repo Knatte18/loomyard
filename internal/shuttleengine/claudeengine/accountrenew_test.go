@@ -14,8 +14,6 @@ import (
 	"github.com/Knatte18/loomyard/internal/testkit/tiergate"
 )
 
-// TestClaude_RenewLaunchedAccount pins which launched accounts fail the setting's check.
-// It also pins where the run's record moves, and that restoring a move puts the record and the row back.
 func TestClaude_RenewLaunchedAccount(t *testing.T) {
 	tiergate.Require(t, 0)
 	t.Parallel()

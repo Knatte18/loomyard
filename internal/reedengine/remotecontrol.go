@@ -1,7 +1,6 @@
-// remotecontrol.go holds the RC button's pane mark.
-// The mark shows that an agent's session recorded its remote control connecting.
-// It holds the engine-less pane read a click on the RC button runs.
-// It also holds the engine ops that read a named strand's mark and set the mark once a session's connection is recorded.
+// remotecontrol.go holds the RC button's pane mark,
+// which shows that an agent's session recorded its remote control connecting.
+// It reads a clicking client's active pane without an engine, and reads or sets a strand's mark through one.
 
 package reedengine
 
@@ -34,7 +33,7 @@ func ClientAgentPane(tmuxPath, socketPath, client string) (AgentPane, error) {
 	return clientAgentPaneVia(newTmuxCmdForSocketPath(tmuxPath, socketPath), client)
 }
 
-// clientAgentPaneVia reads the active pane of client's own session over cmd, so a test can replace the tmux command.
+// clientAgentPaneVia reads the active pane of client's own session over cmd.
 func clientAgentPaneVia(cmd TmuxCmd, client string) (AgentPane, error) {
 	fields, err := readClientFormatsVia(cmd, client, "#{pane_id}", "#{"+strandNamePaneOption+"}", "#{"+remoteControlPaneOption+"}")
 	if err != nil {
@@ -51,13 +50,13 @@ const strandRemoteControlFormat = "#{" + strandNamePaneOption + "}\t#{" + remote
 
 // StrandRemoteControl reports whether a pane on this engine's tmux server runs the strand strandName.
 // It also reports whether that pane carries the RC mark.
-// It reads every session of the server, so it finds a strand of any worktree of the hub.
+// It finds a strand of any worktree of the hub.
 // A server that is not running runs no strand.
 func (e *Engine) StrandRemoteControl(strandName string) (running, marked bool, err error) {
 	return strandRemoteControlVia(e.tmux, strandName)
 }
 
-// strandRemoteControlVia reads the RC mark of strandName's pane over cmd, so a test can replace the tmux command.
+// strandRemoteControlVia reads the RC mark of strandName's pane over cmd.
 func strandRemoteControlVia(cmd TmuxCmd, strandName string) (running, marked bool, err error) {
 	out, err := cmd.output("list-panes", "-a", "-F", strandRemoteControlFormat)
 	switch {
@@ -75,7 +74,7 @@ func strandRemoteControlVia(cmd TmuxCmd, strandName string) (running, marked boo
 	return false, false, nil
 }
 
-// markPaneRemoteControlOnVia sets the RC mark on paneID over cmd, so a test can replace the tmux command.
+// markPaneRemoteControlOnVia sets the RC mark on paneID over cmd.
 func markPaneRemoteControlOnVia(cmd TmuxCmd, paneID string) error {
 	if err := cmd.run("set-option", "-p", "-t", paneID, remoteControlPaneOption, remoteControlPaneMark); err != nil {
 		return fmt.Errorf("reed: set the RC mark on pane %s: %w", paneID, err)
@@ -83,10 +82,10 @@ func markPaneRemoteControlOnVia(cmd TmuxCmd, paneID string) error {
 	return nil
 }
 
-// MarkRemoteControlOn sets the RC mark on the live pane of the strand guid in this session.
-// Its caller calls it once the strand's session records its remote control connecting,
+// MarkRemoteControlOn sets the RC mark on the live pane of the strand guid in this session,
 // so the RC button shows the strand lit.
-// Nothing is persisted: a failed call returns an error for the caller to log.
+// Call it once the strand's session records its remote control connecting.
+// Nothing is persisted.
 func (e *Engine) MarkRemoteControlOn(guid string) error {
 	return e.withOpLock(func() error {
 		if err := e.requireSessionLocked(); err != nil {

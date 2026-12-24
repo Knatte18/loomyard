@@ -20,6 +20,7 @@ import (
 
 // predecessorEvents is the events file of a seeded predecessor, with a skill-load turn start before the prompt offset:
 // the prompt, an operator instruction, a text a send typed, and a repeat of the instruction.
+// Neither the prompt's turn start nor the text a send typed is an operator instruction.
 const predecessorEvents = "PROMPT:skill load\nPROMPT:the prompt\nPROMPT:also fix the README\nPROMPT:a parent send\nPROMPT:also fix the README\n"
 
 // seedPredecessor writes the run record of an earlier run into the run root of fx.
@@ -44,9 +45,6 @@ func seedPredecessor(t *testing.T, fx *fixture, rs RunState, events string) {
 	recordSentText(dir, "a parent send")
 }
 
-// TestStart_CarriesOverOperatorInstructions pins which earlier run of a role a start carries instructions over from.
-// It also pins what that run carries.
-// The predecessor's prompt turn start is no operator instruction, and neither is a text its sends typed.
 func TestStart_CarriesOverOperatorInstructions(t *testing.T) {
 	tiergate.Require(t, 0)
 	t.Parallel()
@@ -218,11 +216,9 @@ func TestStart_CarriesOverOperatorInstructions(t *testing.T) {
 	}
 }
 
-// TestStart_CarryOverSurvivesAStartRetry pins that a start whose first launch died still carries its instructions.
-// The successful launch's prompt carries them; the start then sends one notice and logs the carry-over once.
-// It captures the process-global logger, so it runs serially.
 func TestStart_CarryOverSurvivesAStartRetry(t *testing.T) {
 	tiergate.Require(t, 0)
+	// The test captures the process-global logger, so it runs serially.
 	buf := logcapture.CaptureVerbose(t)
 	logger.SetVerbosity(2)
 	live := reedengine.StatusResult{Strands: []reedengine.StrandStatus{{GUID: "strand-1", PaneID: "%1", Live: true}}}
@@ -266,11 +262,9 @@ func TestStart_CarryOverSurvivesAStartRetry(t *testing.T) {
 	}
 }
 
-// TestRun_Send_SucceedsWhenTheSentTextCannotBeRecorded pins that the send still succeeds.
-// The sent-texts file cannot be written in the run directory, and the failure is logged once.
-// It captures the process-global logger, so it runs serially.
 func TestRun_Send_SucceedsWhenTheSentTextCannotBeRecorded(t *testing.T) {
 	tiergate.Require(t, 0)
+	// The test captures the process-global logger, so it runs serially.
 	buf := logcapture.CaptureVerbose(t)
 	logger.SetVerbosity(2)
 	reed := &fakeReed{StatusQueue: liveStrandStatus(true), CaptureQueue: []string{"❯ ", "❯ ", "❯ updated instructions"}}

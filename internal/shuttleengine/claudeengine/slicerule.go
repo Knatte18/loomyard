@@ -9,13 +9,10 @@ import (
 
 // sliceFacts is what is known about the file a sliced Read names.
 type sliceFacts struct {
-	// linesKnown reports whether the file's lines could be counted.
 	linesKnown bool
 	// lines is the file's line count, counted no further than the slice lines.
-	lines int
-	// statted reports whether the file could be statted.
+	lines   int
 	statted bool
-	// modTime is the file's last modification time.
 	modTime time.Time
 	// lastReadAt is the time of the latest earlier message that read the file.
 	// It is zero when no message read it or that message's time is unknown.

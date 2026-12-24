@@ -1,10 +1,7 @@
 //go:build linux
 
-// realtmux_pty_linux_test.go holds the pty harness the tmux suites attach their clients through,
-// and the helpers that attach those clients.
-//
-// Linux-only: the pty harness needs a /dev/ptmx pseudo-terminal and sizes it with the TIOCSWINSZ ioctl.
-// Neither has a portable equivalent.
+// realtmux_pty_linux_test.go holds the pty harness for tmux clients, and the helpers that attach those clients.
+// Linux-only: the pty harness needs a /dev/ptmx pseudo-terminal and the TIOCSWINSZ ioctl, with no portable equivalent.
 // psmux's behaviour under a real pty is unverified anywhere in this repo.
 
 package reedengine
@@ -50,13 +47,10 @@ func (p *attachGeometryPTY) forget() {
 	p.output.Reset()
 }
 
-// startInPTY opens a fresh pseudo-terminal sized to cols x rows.
-// It starts argv[0] with the pty slave as its stdin, stdout and stderr.
-// It sets Setsid and Setctty, which make the slave the controlling terminal.
-// Ctty's zero value names fd 0 in the child's descriptor table, and fd 0 is the slave because stdin is wired to it.
-//
-// The master is drained continuously in a background goroutine, so the child never blocks writing to a full pty buffer.
-// Both the master and the started process are torn down via t.Cleanup, so a failing assertion never leaks either.
+// startInPTY starts argv on a fresh pseudo-terminal sized to cols x rows and returns the running child.
+// The pty slave is the child's stdin, stdout, stderr and controlling terminal.
+// The child never blocks writing to a full pty buffer.
+// Both the master and the started process are torn down at cleanup, so a failing assertion never leaks either.
 func startInPTY(t *testing.T, argv []string, cols, rows int) *attachGeometryPTY {
 	t.Helper()
 
@@ -75,6 +69,7 @@ func startInPTY(t *testing.T, argv []string, cols, rows int) *attachGeometryPTY 
 	cmd.Stdout = slave
 	cmd.Stderr = slave
 	cmd.Env = append(os.Environ(), "TERM=xterm")
+	// Ctty's zero value names fd 0 in the child's descriptor table, and fd 0 is the slave because stdin is wired to it.
 	cmd.SysProcAttr = &syscall.SysProcAttr{Setsid: true, Setctty: true}
 	startErr := cmd.Start()
 	// The child keeps its own copy of the slave once started, or for good after a failed start.
@@ -106,7 +101,7 @@ func startInPTY(t *testing.T, argv []string, cols, rows int) *attachGeometryPTY 
 	return pty
 }
 
-// waitForClientAttached polls list-clients until this session reports at least one attached client.
+// waitForClientAttached waits until e's session reports at least one attached client.
 func waitForClientAttached(t *testing.T, e *Engine, timeout time.Duration) {
 	t.Helper()
 	waitUntil(t, timeout, "no tmux client ever attached to the session", func() bool {

@@ -44,7 +44,7 @@ func decideGateBoundary(f gateBoundaryFacts) gateBoundaryStep {
 
 // heldRepromptCount counts the re-prompt sends held in a row by a pane with no input box.
 // It returns the next count, which is zero when the pane did show an input box.
-// It also reports whether that count reached maxNoInputBoxReprompts.
+// It also reports whether that count reached the bound on such sends.
 func heldRepromptCount(count int, noInputBox bool) (int, bool) {
 	if !noInputBox {
 		return 0, false

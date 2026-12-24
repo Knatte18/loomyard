@@ -1,5 +1,4 @@
-// io.go holds the pane-transport ops that shuttle drives directly:
-// SendText, SendKey, PasteSubmit, OperatorActive, and CapturePane.
+// io.go holds the pane-transport ops.
 // Each writes into or reads from a strand's live pane, and none reconciles, re-renders, or persists state.
 
 package reedengine
@@ -22,10 +21,8 @@ const (
 )
 
 // resolveLivePaneID returns guid's bound pane id.
-// It returns an error naming guid when the strand is unknown or its anchor is hidden.
 // A hidden strand was never launched, so it has no pane.
-// A strand with an empty PaneID is registered but not yet realized into a pane, and that is an error too.
-// The pane-transport ops share this resolution, so their error messages stay identical.
+// A strand with an empty PaneID is registered but not yet realized into a pane.
 func resolveLivePaneID(st *ReedState, guid string) (string, error) {
 	strand, ok := strandByGUID(st.Strands, guid)
 	if !ok {
@@ -40,15 +37,11 @@ func resolveLivePaneID(st *ReedState, guid string) (string, error) {
 	return strand.PaneID, nil
 }
 
-// resolvePaneInThisSessionLocked returns guid's bound pane id and refuses one outside this worktree's session.
-// The tmux socket is shared by every worktree on a hub, and tmux pane ids are server-global.
-// A stale or copied reed.json can carry a pane id that belongs to a sibling worktree's live session.
-// Send-keys or capture-pane against that pane then succeeds, so one agent's input lands in another agent's pane.
-// The pane-generation guard in generation.go discards such bindings at load.
-// This check is therefore reached only when that guard fails open:
-// a tmux probe hiccup, or a state file written before the stamp existed.
-// It costs one list-panes round trip per op.
-// The check only confirms membership: it does not reconcile, re-render, or persist.
+// resolvePaneInThisSessionLocked returns guid's bound pane id when that pane belongs to this worktree's session.
+// Every worktree on a hub shares one tmux server, and pane ids are server-global,
+// so a stale or copied state file can carry the id of a pane in a sibling worktree's live session.
+// Input sent to that pane succeeds and lands in another agent's pane.
+// It does not reconcile, re-render, or persist state.
 func (e *Engine) resolvePaneInThisSessionLocked(st *ReedState, guid string) (string, error) {
 	paneID, err := resolveLivePaneID(st, guid)
 	if err != nil {
@@ -99,8 +92,8 @@ func (e *Engine) SendText(guid, text string, submit bool) error {
 
 // PasteSubmit pastes text into guid's live pane as one bracketed paste.
 // When submit is true, it sends Enter right behind the paste.
-// The paste and the Enter reach the pane in one tmux invocation, so nothing the operator types lands between them.
-// The text, of any length, is loaded from standard input.
+// The paste and the Enter reach the pane together, so nothing the operator types lands between them.
+// The text may be of any length.
 // It does not reconcile, re-render, or persist state.
 func (e *Engine) PasteSubmit(guid, text string, submit bool) error {
 	return e.withOpLock(func() error {
@@ -122,17 +115,16 @@ func (e *Engine) PasteSubmit(guid, text string, submit bool) error {
 	})
 }
 
-// pasteSubmitLocked pastes text into paneID through a fresh named tmux buffer.
-// The named buffer leaves the operator's automatic paste-buffer stack untouched.
+// pasteSubmitLocked pastes text into paneID and leaves the operator's automatic paste-buffer stack untouched.
 // The caller holds the op lock and has resolved paneID.
-// When the invocation fails, it can stop before the paste deletes the buffer,
-// so a best-effort delete-buffer runs next and its error is dropped.
 func (e *Engine) pasteSubmitLocked(paneID, text string, submit bool) error {
 	buffer, err := injectBufferName()
 	if err != nil {
 		return err
 	}
 	if err := e.tmux.runStdin([]byte(text), pasteSubmitArgv(paneID, buffer, submit)...); err != nil {
+		// A failed invocation can stop before the paste deletes the buffer.
+		// This delete is best-effort, so its error is dropped.
 		_ = e.tmux.run("delete-buffer", "-b", buffer)
 		return fmt.Errorf("paste text: %w", err)
 	}
@@ -171,7 +163,6 @@ func injectBufferName() (string, error) {
 // OperatorActive reports whether an attached client has been active on guid's live pane within the quiet window.
 // It also returns that quiet window.
 // It is read-only: it does not reconcile, re-render, or persist.
-// A failed client listing is returned as the error, and a caller decides whether to hold its write on it.
 func (e *Engine) OperatorActive(guid string) (active bool, quiet time.Duration, err error) {
 	err = e.withOpLock(func() error {
 		if err := e.requireSessionLocked(); err != nil {
@@ -264,8 +255,8 @@ func (e *Engine) SendKey(guid, key string) error {
 
 // SetWaitMark sets guid's pane wait mark to label, started at start, or clears it when label is empty.
 // The mark is two pane user options, `@lym_wait` (the label) and `@lym_wait_start` (epoch seconds).
-// The status bar renders them on the strand's button, and they die with the pane.
-// Nothing is persisted: a failed call returns an error for the caller to log.
+// They die with the pane.
+// Nothing is persisted.
 func (e *Engine) SetWaitMark(guid, label string, start time.Time) error {
 	return e.withOpLock(func() error {
 		if err := e.requireSessionLocked(); err != nil {

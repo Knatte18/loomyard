@@ -1,4 +1,4 @@
-// usersetup_test.go covers how Prepare carries the user's Claude setup into a launch.
+// usersetup_test.go covers how the user's Claude setup is carried into a launch.
 // A fake source stands in for the setup, so no test reads a Claude config directory.
 
 package codexengine
@@ -17,10 +17,6 @@ import (
 	"github.com/Knatte18/loomyard/internal/testkit/tiergate"
 )
 
-// TestPrepare_UserSetup pins how the user's Claude setup reaches a launch.
-// The request carries the launch's facts, and the items follow the creel head in the source's order.
-// A source warning and an omitted hook reach the warnings, and a source error refuses the launch.
-// An item that takes the setting over the argument cap refuses it, naming the item and its way forward.
 func TestPrepare_UserSetup(t *testing.T) {
 	tiergate.Require(t, 0)
 	t.Parallel()

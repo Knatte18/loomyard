@@ -1,7 +1,5 @@
 // usagelimitwait.go holds a run's wait at a usage limit that its engine's account switch did not move it past.
-// The wait holds the limited turn end uncounted until the limit's reset, capped, and then sends the turn again once.
-// Each wait is kept in the run's record.
-// A caller that bounds the run by a deadline of its own can thus extend it by the wait.
+// Each wait is kept in the run's record, so that a separate deadline that bounds the run can be extended by the wait.
 
 package shuttleengine
 
@@ -75,8 +73,8 @@ func (rs RunState) usageLimitWaitAt(offset int64) (UsageLimitWait, bool) {
 }
 
 // usageLimitWaitEnd returns when the wait at the usage limit that ended turnEnd ends, the limit read at readAt.
-// That is the reset the engine reads from the limit, or UsageLimitFallback after readAt when it reads none.
-// It is never later than usageLimitWaitCap after readAt.
+// That is the reset the engine reads from the limit, or the fallback span after readAt when it reads none.
+// It is never later than the cap on a wait, counted from readAt.
 func usageLimitWaitEnd(engine Engine, turnEnd Event, readAt time.Time) time.Time {
 	var end time.Time
 	if reader, ok := engine.(ActivityReader); ok {
@@ -113,9 +111,8 @@ func endOrAppendUsageLimitWait(waits []UsageLimitWait, ended UsageLimitWait) []U
 }
 
 // beginUsageLimitWait starts the run's wait at the usage limit that ended turnEnd, whose line ends at offset.
-// The wait is kept in the run's record before the run holds it.
-// A record that cannot be written is logged and the run still waits:
-// the run's own deadline still counts the wait, and callers that read the record miss it.
+// The wait is kept in the run's record.
+// A failure to write it is only logged: the run still waits, and its own deadline still counts the wait.
 func (run *Run) beginUsageLimitWait(turnEnd Event, offset int64) {
 	now := run.clock.Now()
 	wait := UsageLimitWait{Start: now, End: usageLimitWaitEnd(run.engine, turnEnd, now), Offset: offset}
@@ -160,7 +157,7 @@ func (run *Run) foldUnrecordedUsageWaits(rs *RunState) {
 	}
 }
 
-// restoreUsageLimitWait reads the run's waits at usage limits from its record, at the entry of a Wait.
+// restoreUsageLimitWait reads the run's waits at usage limits from its record.
 // Every turn end a wait took is handled, so the API-error re-send never counts it.
 // A wait the record holds unended goes on.
 func (run *Run) restoreUsageLimitWait() {
@@ -188,11 +185,11 @@ func (run *Run) endUsageLimitWaitAtTurnStart() bool {
 	return true
 }
 
-// advanceUsageLimitWait moves the run's wait at a usage limit on by one tick of Wait; it does nothing when no wait runs.
+// advanceUsageLimitWait moves the run's wait at a usage limit on; it does nothing when no wait runs.
 // A turn start read past the limited turn end ends the wait with no send.
-// Otherwise, once the wait's end has passed and no pause covers the run, it sends the turn again.
-// The send carries usageLimitResumeLine, and the wait ends.
-// A send that fails is tried again on a later tick.
+// Otherwise, once the wait's end has passed and no pause covers the run, it sends the turn again,
+// with a line that says the limit has reset, and the wait ends.
+// A send that fails is tried again on a later call.
 func (run *Run) advanceUsageLimitWait() {
 	wait := run.usageWait
 	if wait == nil {
@@ -215,7 +212,7 @@ func (run *Run) advanceUsageLimitWait() {
 
 // UsageLimitWaitWithin returns how long the run of strand guid waited at usage limits inside the window from to.
 // A wait still running counts up to to.
-// It is the time a caller that bounds the run by a deadline of its own extends that deadline by.
+// It is the time to add to a separate deadline that bounds the run.
 func (r *Runner) UsageLimitWaitWithin(guid string, from, to time.Time) (time.Duration, error) {
 	if r.toldErr != nil {
 		return 0, r.toldErr
@@ -230,15 +227,14 @@ func (r *Runner) UsageLimitWaitWithin(guid string, from, to time.Time) (time.Dur
 // HoldAtUsageLimit waits out the usage limit that ended turnEnd, for a run of strand guid that no Wait awaits.
 // It reports whether the run is held: the caller then reads its turn end as no end of the run's work.
 // The first call for a turn end asks the engine's account switch.
-// When the switch answers false, the run's record keeps a wait that ends at the limit's capped reset, as a Wait's would.
+// When the switch answers false, the run's record keeps a wait that ends at the limit's capped reset.
 // Later calls for that turn end ask nothing.
 // Once the wait's end has passed, the first of them sends the turn again and ends the wait.
 // A send that fails is logged and tried again on the next call.
 // The turn end stays held after the send, as the session's next turn is awaited.
 // It reports false, and holds nothing, for a turn end the engine reads as no usage limit.
 // It does the same for a turn end whose line the events file lacks.
-// It reports false too for an engine with no account switch, and for a switch that moved the worktree or failed;
-// a failed switch also returns its error, and so does a wait the record cannot take.
+// It reports false too for an engine with no account switch, and for a switch that moved the worktree.
 // A record that cannot take the end of a wait the send ended leaves the turn end held, and the next call sends again.
 func (r *Runner) HoldAtUsageLimit(guid string, turnEnd Event) (bool, error) {
 	if r.toldErr != nil {

@@ -1,6 +1,5 @@
 // usersetup.go resolves what a Claude session in a worktree loads from the user's Claude setup:
 // the CLAUDE.md files, and the listing of the skills the session's scope turns on.
-// It hands that out through shuttleengine's user-setup seam.
 
 package claudeengine
 
@@ -69,8 +68,7 @@ func NewUserSetupSource(dirs configengine.Dirs) *UserSetupSource {
 // So is a hooks file that cannot be read.
 // A config directory that cannot be resolved leaves out the parts that need it and adds a warning naming the cause.
 // An unreadable plugins file, plugin or SKILL.md is left out with a warning.
-// So is an unreadable CLAUDE.md above the repository root, since that walk reaches directories the user may not own.
-// The one error is an unreadable global file, and a claude.yaml that does not load.
+// So is an unreadable CLAUDE.md above the repository root, since it may be in a directory the user does not own.
 func (s *UserSetupSource) UserSetup(req shuttleengine.UserSetupRequest) (shuttleengine.UserSetup, error) {
 	claude, err := loadConfigOrRefuse(s.dirs)
 	if err != nil {
@@ -118,12 +116,13 @@ func (s *UserSetupSource) resolveConfigDir() (string, error) {
 	return claudeConfigDir()
 }
 
-// instructionFiles returns the CLAUDE.md files a Claude session loads that Codex does not read itself:
-// the global file in configDir, then each CLAUDE.md in a directory above repoRoot, outermost first.
+// instructionFiles returns the global CLAUDE.md in configDir,
+// then each CLAUDE.md in a directory above repoRoot, outermost first.
+// Files inside repoRoot are left for the agent to read itself.
 // An empty configDir leaves out the global file.
-// Each file is expanded through claudeimports.Expand, and its name is its absolute path.
+// Each file comes with its `@` imports expanded, and its name is its absolute path.
 // An absent file adds nothing.
-// An unreadable global file is the error; an unreadable file above repoRoot is left out with a warning.
+// An unreadable file above repoRoot is left out with a warning.
 func instructionFiles(configDir, repoRoot string) (items []shuttleengine.InstructionItem, warnings []string, err error) {
 	if configDir != "" {
 		item, found, err := readInstructionFile(filepath.Join(configDir, instructionFileName))

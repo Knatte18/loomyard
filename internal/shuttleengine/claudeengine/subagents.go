@@ -68,7 +68,8 @@ func subagentPassage(agents agentconfig.Config, role agentconfig.Role, skills []
 	return strings.Join(sentences, " ")
 }
 
-// subagentShellDirectoryBrief tells a session to copy the shipped no-`cd` rule into each fresh subagent's brief.
+// subagentShellDirectoryBrief returns the text that tells a session
+// to copy the shipped no-`cd` rule into each fresh subagent's brief.
 func subagentShellDirectoryBrief() string {
 	return "Write this rule into the brief of each fresh subagent you spawn: " + heddleengine.ShellDirectoryRule()
 }

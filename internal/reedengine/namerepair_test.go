@@ -1,7 +1,6 @@
 // namerepair_test.go pins the name-repair pass's planning, its namer routing and its failure logging.
 // The planning tests are pure, and the failure tests run on a fake tmux and a fake SessionNamer.
 // The pass's effect on real panes and the watch loop's waits are pinned in strandflow_integration_test.go.
-// The unexported test functions are subtests of the verb-family tests in verbfamilies_test.go.
 
 package reedengine
 
@@ -68,6 +67,7 @@ func newRepairTestEngine(t *testing.T, strands []Strand, live []LivePane) (*Engi
 	return e, fake
 }
 
+// repairStrand returns a strand with the given GUID, name, pane ID and session ID, anchored in its own window.
 func repairStrand(guid, name, pane, session string) Strand {
 	return Strand{GUID: guid, Name: name, PaneID: pane, SessionID: session, Display: render.Display{Anchor: render.AnchorOwnWindow}}
 }
@@ -75,9 +75,6 @@ func repairStrand(guid, name, pane, session string) Strand {
 // repairStrandName is the full name of the strand the repair fixtures persist.
 const repairStrandName = "tc:s:worker"
 
-// TestPlanSessionNameChecks pins which strands get a session name check, and through which namer.
-// A strand goes to the namer of its provider tag, the empty tag included.
-// A strand with no session ID, no live pane, no namer for its tag or no namers at all gets no check.
 func TestPlanSessionNameChecks(t *testing.T) {
 	tiergate.Require(t, 0)
 	t.Parallel()
@@ -143,12 +140,7 @@ func TestPlanTitleRepairs(t *testing.T) {
 	}
 }
 
-// testRepairNamesSessionName pins that a drifted session name still gets one paste-submit of the rename text.
-// This holds when a tmux call beside the paste fails.
-// An unreadable client list does not hold the rename.
-// Each row runs the repair failedRuns times on one engine before heal, then once after it.
-// A failure logs one Warn, and one Debug per further run; the heal logs one Info.
-// It captures the process-global logger at Debug, so it stays serial.
+// testRepairNamesSessionName captures the process-global logger at Debug, so it stays serial.
 func testRepairNamesSessionName(t *testing.T) {
 	tests := []struct {
 		name  string

@@ -1,8 +1,6 @@
 // directory_test.go pins the name directory on a fake tmux:
 // which strands map to which rows, that a retiring strand's row carries the flag,
 // and that a cold session reports every row dormant.
-// The function here is a subtest of a verb-family test in verbfamilies_test.go.
-
 package reedengine
 
 import (

@@ -34,12 +34,8 @@ var selvagePaneAllowlist = []scankit.Entry{
 	{Key: "internal/reedengine/state.go", Why: "carries the SelvagePaneID field declaration of ReedState"},
 }
 
-// TestSelvageIdentifiersConfinedToSelvagePane checks that rule over internal/reedengine.
-// Outside selvagePaneAllowlist, no file may use a Selvage-naming identifier except as selvageIdentViolations exempts.
-// It spawns no process, so it carries no build tag.
-// It parses every non-test .go file directly inside internal/reedengine;
-// it never enters internal/reedengine/render/ or any sibling package.
 func TestSelvageIdentifiersConfinedToSelvagePane(t *testing.T) {
+	// This test spawns no process, so the file carries no build tag.
 	tiergate.Require(t, 0)
 	allow := scankit.NewAllowlist(selvagePaneAllowlist)
 
@@ -62,9 +58,6 @@ func TestSelvageIdentifiersConfinedToSelvagePane(t *testing.T) {
 	}
 }
 
-// TestSelvageIdentViolations_ExemptionsAndFlags drives selvageIdentViolations over synthetic in-memory source.
-// It checks both exemptions and each flagged form, so a scanner that stops exempting or stops flagging fails here.
-//
 //testtiming:keep pins the Selvage identifier scanner's exemptions and flags over a synthetic source, so the confinement scan cannot pass vacuously; its covering tests run this code without asserting it
 func TestSelvageIdentViolations_ExemptionsAndFlags(t *testing.T) {
 	tiergate.Require(t, 0)
@@ -114,19 +107,12 @@ func example(e *engine, st *state, selvagePaneID string) {
 
 // selvageIdentViolations returns one "position: identifier" string per flagged identifier in astFile.
 // An identifier is flagged when its name contains "selvage" in any case, unless one of two exemptions applies.
-//
-// Exemption (i) is the function position of a call expression:
-// the Fun of an *ast.CallExpr, whether a bare f(...) identifier or the Sel of an x.f(...) selector.
-// A file may call a Selvage-named helper.
-//
-// Exemption (ii) is a composite-literal field key:
-// the Key of an *ast.KeyValueExpr inside an *ast.CompositeLit.
-// A file may populate a struct field named Selvage, as in render.Params{Selvage: x}.
-// The field's declaration carries the name, not the key.
-//
+// The function position of a call is exempt, as in f(...) or the f of x.f(...):
+// a file may call a Selvage-named helper.
+// A composite-literal field key is exempt, as in T{Selvage: x}:
+// the field's declaration carries the name, not the key.
 // Every other occurrence is flagged:
 // field selectors, composite-literal types, func/method/type/var declarations, struct fields, parameters and locals.
-// Comments and string literals are never read, since go/parser does not turn either into an *ast.Ident.
 // A comment naming Selvage and a `yaml:"selvage"` struct tag both pass.
 func selvageIdentViolations(fset *token.FileSet, astFile *ast.File) []string {
 	exempt := make(map[*ast.Ident]bool)

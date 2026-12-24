@@ -1,18 +1,7 @@
-// completionsignal_enforcement_test.go is a tripwire for the Completion Signal Invariant.
-// The invariant covers every path in this package that finalizes a negative answer to "did this run finish":
-// such a path must consult allOutputFilesExist over the run's OutputFiles first.
-//
+// completionsignal_enforcement_test.go is a tripwire for the Completion Signal Invariant:
+// every path in this package that finalizes a negative answer to "did this run finish"
+// must consult allOutputFilesExist over the run's OutputFiles first.
 // The tripwire forces a human to look; it does not prove the invariant holds.
-// A diff that adds a negative-verdict return or deletes a file-contract check fails a test naming what moved.
-// The reader then confirms the new site consults the check and updates the audited set below.
-//
-// Two assertions cover different mutations, and neither subsumes the other.
-//   - TestCompletionSignal_NegativeVerdictReturnSites catches an unguarded new exit.
-//     A count of allOutputFilesExist calls cannot catch one, since an unguarded return adds no such call.
-//   - TestCompletionSignal_FileContractCallSites catches a guard deleted from an exit that already has one,
-//     which leaves the return-site set unchanged.
-//
-// Both scans are AST-based, so a mention in a doc comment or a string literal cannot trip them.
 
 package shuttleengine
 
@@ -37,10 +26,9 @@ var completionSignalScannedFiles = []string{"wait.go", "attach.go", "stop.go", "
 // negativeVerdictMarkers are the identifiers whose appearance anywhere in a return statement's
 // results makes that return a negative answer to "did this run finish".
 //
-// The invariant names four: OutcomeDied, OutcomeTimeout, a mechanism-failure error, and verdictRespawnEligible.
-// Three more are how two of those four are actually spelled at a return.
-// Errorf is the spelling of the mechanism-failure errors.
-// The two package-level sentinels checkLivenessTick returns, when reed's bookkeeping is gone, are also markers.
+// The invariant names OutcomeDied, OutcomeTimeout, a mechanism-failure error and verdictRespawnEligible.
+// A mechanism-failure error is spelled at a return as Errorf,
+// or as errStrandNotTracked or errStrandPaneBindingCleared, the sentinels for lost reed bookkeeping.
 // verdictError is the third disposition of the three-way choice that verdictRespawnEligible belongs to.
 // A new return of it is worth a human look too.
 //
@@ -104,7 +92,7 @@ var negativeVerdictMarkers = map[string]bool{
 //     It is a refusal to record a stop, not a verdict on whether the run finished.
 //   - removeStrandIfPresent [Errorf] — the failed reed probe and the failed removal, after the record was
 //     written. They are infrastructure faults of the removal, not verdicts on any run.
-//   - attach [Errorf] — the returns in attach's body, which Attach, AttachGated and AttachIfLive share.
+//   - attach [Errorf] — the returns in attach's body.
 //     Three are the reed-state gates, each consulting soleFinishedCandidate first;
 //     two are multiplicity refusals, which refuse to choose a candidate rather than judge any run.
 //   - removeSupersededStrands [Errorf]: the failed removal of a respawn-eligible candidate's strand.
@@ -175,7 +163,7 @@ var auditedNegativeVerdictReturns = map[string]int{
 //   - in wait.go: pollEventsTick, classifyDeadlineExpiry, finishedDespiteMechanismFailure;
 //   - checkLivenessTick, two of its three sites;
 //   - in attach.go: dispositionCandidate and leftoverThenAgeVerdict;
-//   - soleFinishedCandidate, which the three reed-state gates consult first;
+//   - soleFinishedCandidate;
 //   - awaitStartup (x2: its retry-cap guard and its tick-cap answer);
 //   - expiredTurnEnd: a waiting turn end counts as a Done only after the files are consulted;
 //     otherwise it keeps waiting.
@@ -263,7 +251,7 @@ func assertAuditedSet(t *testing.T, kind string, got, audited map[string]int, re
 		kind, completionSignalScannedFiles, strings.Join(drift, "\n"), remedy)
 }
 
-// scanNegativeVerdictReturns parses the scanned files and returns a count per "<function> [<markers>]" key.
+// scanNegativeVerdictReturns returns a count per "<function> [<markers>]" key over the scanned files.
 // Each count is the number of return statements in that function that yield exactly that set of negative markers.
 func scanNegativeVerdictReturns(t *testing.T) map[string]int {
 	t.Helper()
@@ -295,9 +283,9 @@ func scanNegativeVerdictReturns(t *testing.T) map[string]int {
 	return found
 }
 
-// scanFileContractCallSites parses the scanned files and returns a count per enclosing function name.
+// scanFileContractCallSites returns a count per enclosing function name over the scanned files.
 // Each count is the number of allOutputFilesExist calls inside that function.
-// The function's own declaration is skipped, so the definition never counts as a call site.
+// A call inside allOutputFilesExist itself is not counted.
 func scanFileContractCallSites(t *testing.T) map[string]int {
 	t.Helper()
 	found := map[string]int{}
@@ -319,8 +307,8 @@ func scanFileContractCallSites(t *testing.T) map[string]int {
 	return found
 }
 
-// forEachScannedFunc parses each file in completionSignalScannedFiles.
-// It calls visit once per function declaration that has a body, with the bare function or method name and that body.
+// forEachScannedFunc calls visit once per function declaration that has a body in the scanned files,
+// with the bare function or method name and that body.
 // The receiver is left out, since no two of these share one.
 func forEachScannedFunc(t *testing.T, visit func(funcName string, body *ast.BlockStmt)) {
 	t.Helper()
@@ -347,9 +335,8 @@ func forEachScannedFunc(t *testing.T, visit func(funcName string, body *ast.Bloc
 	scankit.RequireFloor(t, parsed, len(completionSignalScannedFiles), "completion-signal scan")
 }
 
-// collectIdentifiers walks expr and records every bare identifier name and every selector's final name in into.
-// Both `OutcomeDied` and `fmt.Errorf`'s `Errorf` are seen.
-// The scan need not know which package qualifier a marker carries.
+// collectIdentifiers records in into every bare identifier name and every selector's final name in expr.
+// Both `OutcomeDied` and `fmt.Errorf`'s `Errorf` are recorded, whatever package qualifier a name carries.
 func collectIdentifiers(expr ast.Expr, into map[string]bool) {
 	ast.Inspect(expr, func(n ast.Node) bool {
 		switch node := n.(type) {

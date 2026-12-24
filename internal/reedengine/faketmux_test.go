@@ -1,8 +1,6 @@
-// faketmux_test.go holds the one scripted tmux fake the reedengine tests install on an engine's TmuxCmd.execHook.
-// It serves the cases real tmux cannot be driven into: an injected failure, an answer real tmux never gives,
-// and a check of only the calls the engine sends.
+// faketmux_test.go holds the one scripted tmux fake for what real tmux cannot be driven into: an injected failure,
+// an answer it never gives, or a check of only the calls the engine sends; use it, not a hand-written recording closure.
 // A case that reads what tmux answers runs in tier2 against a real server, where the fake only records the calls.
-// Tests use it rather than hand-writing their own recording closure.
 
 package reedengine
 
@@ -24,8 +22,8 @@ const sessionListVerb = "list-panes-session"
 // so a test scripts it apart from the session listings; unscripted, it answers empty, which reads as found nowhere.
 const serverListVerb = "list-panes-all"
 
-// markerListVerb is the verb name the fake gives the session's window listing in strandsMarkerFormat (list-windows),
-// so the marker fallback's listing stays countable and scriptable apart from the plain window listing.
+// markerListVerb is the verb name the fake gives the session's window listing in the strand marker format (list-windows),
+// so that listing stays countable and scriptable apart from the plain window listing.
 const markerListVerb = "list-windows-marker"
 
 // callVerb names the verb a call is scripted and counted under.
@@ -46,9 +44,10 @@ func callVerb(args []string) string {
 // and so the target the window seam resolves while the engine's state records a listed pane.
 const fakeStrandWindow = "@0"
 
-// liveBoxFormat is the display-message format the live window-size query spends.
+// liveBoxFormat is the display-message format of the live window-size query.
 const liveBoxFormat = "#{window_width} #{window_height}"
 
+// tmuxAnswer is the scripted result of one tmux call: its output and its error.
 type tmuxAnswer struct {
 	out string
 	err error
@@ -73,7 +72,7 @@ type fakeTmux struct {
 	stdins    [][]byte
 	real      *TmuxCmd
 
-	// windowPanes, when set, answers the session-wide windowPaneFormat listing.
+	// windowPanes, when set, answers the session-wide window-pane listing.
 	windowPanes *tmuxAnswer
 }
 
@@ -130,7 +129,7 @@ func (f *fakeTmux) answerFormat(format, out string, err error) {
 	f.formats[format] = tmuxAnswer{out, err}
 }
 
-// answerWindowPanes scripts the session-wide windowPaneFormat listing from now on.
+// answerWindowPanes scripts the session-wide window-pane listing from now on.
 // It replaces the default listing, which is derived from the list-panes script.
 func (f *fakeTmux) answerWindowPanes(out string, err error) {
 	f.mu.Lock()
@@ -187,7 +186,7 @@ func (f *fakeTmux) LastArgv(verb string) []string {
 	return calls[len(calls)-1]
 }
 
-// CapturedFor reports, per call to verb in order, whether the call captured stdout (output) or discarded it (run).
+// CapturedFor reports, per call to verb in order, whether the call captured stdout or discarded it.
 func (f *fakeTmux) CapturedFor(verb string) []bool {
 	f.mu.Lock()
 	defer f.mu.Unlock()
@@ -225,7 +224,7 @@ func (f *fakeTmux) SetHookCalls(hook string) [][]string {
 	return out
 }
 
-// unseenClearPinCount is how many unseen-clear hook pins one pinGeometryOptionsLocked run issues:
+// unseenClearPinCount returns how many unseen-clear hook pins one pinning of the geometry options issues:
 // one wherever set-hook exists, none on Windows.
 func unseenClearPinCount() int {
 	if runtime.GOOS == "windows" {
@@ -234,7 +233,7 @@ func unseenClearPinCount() int {
 	return 1
 }
 
-// assertUnseenClearHookPinned fails unless fake recorded exactly unseenClearPinCount pins.
+// assertUnseenClearHookPinned fails unless fake recorded exactly one unseen-clear hook pin, or none on Windows.
 // Each pin must sit on e's session and carry the hook's own command.
 func assertUnseenClearHookPinned(t *testing.T, e *Engine, fake *fakeTmux) {
 	t.Helper()
@@ -255,6 +254,8 @@ func (f *fakeTmux) Count(verb string) int {
 	return len(f.ArgvFor(verb))
 }
 
+// exec logs one tmux call and returns its answer.
+// args is the call's argv, stdin its standard input, and capture reports whether its output is wanted.
 func (f *fakeTmux) exec(capture bool, stdin []byte, args ...string) (string, error) {
 	verb := callVerb(args)
 	f.mu.Lock()
@@ -308,7 +309,7 @@ func (f *fakeTmux) exec(capture bool, stdin []byte, args ...string) (string, err
 }
 
 // sessionListingOf renders a per-window list-panes answer as the session-wide listing.
-// It places every pane in window fakeStrandWindow.
+// It places every pane in the fake's strand window.
 func sessionListingOf(windowListing string) string {
 	out := ""
 	for _, line := range strings.Split(windowListing, "\n") {
@@ -319,8 +320,8 @@ func sessionListingOf(windowListing string) string {
 	return out
 }
 
-// windowPaneListingOf renders each pane of a per-window list-panes answer as one windowPaneFormat line.
-// Each line sits in window fakeStrandWindow, is not own, has no group, and keeps the dead flag, pid and title.
+// windowPaneListingOf renders each pane of a per-window list-panes answer as one window-pane line.
+// Each line sits in the fake's strand window, is not own, has no group, and keeps the dead flag, pid and title.
 func windowPaneListingOf(windowListing string) string {
 	out := ""
 	for _, line := range strings.Split(windowListing, "\n") {

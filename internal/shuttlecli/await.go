@@ -1,5 +1,6 @@
 // await.go implements the read-only `await` shuttle verb: the capped wait on one or more files, the keep-cache-warm wait any agent can run.
-// It stats the told paths and ends each call by its cap, which defaults to the caller role's keep-warm cap; it writes nothing and reads no file's content.
+// Each call ends by its cap, which defaults to the caller role's keep-warm cap;
+// it writes nothing and reads no file's content.
 // Inside a git worktree it reads the keep-warm config for that cap.
 
 package shuttlecli
@@ -22,12 +23,13 @@ import (
 )
 
 // awaitVerb is the cobra name of the await verb.
-// Command's PersistentPreRunE still skips resolution for it, since the verb resolves only its own config dirs when its directory lies in a git worktree and needs no hub.
+// The verb needs no hub.
 const awaitVerb = "await"
 
 // awaitCap returns the cap one await call waits.
 // A given --cap (flagGiven) wins and neither function is called.
-// Otherwise a cwd inside a git worktree answers the caller role's keep-warm cap from keepWarm, and one outside any repository answers shuttleengine.DefaultAwaitCap so the verb needs no hub or repository.
+// Otherwise a cwd inside a git worktree answers the caller role's keep-warm cap from keepWarm,
+// and one outside any repository answers the default await cap.
 // A fallback answer and an unresolved worktree are logged at Debug.
 func awaitCap(cwd, strand string, flagCap time.Duration, flagGiven bool, keepWarm func(configengine.Dirs, string) shuttleengines.KeepWarmAnswer, resolveWorktree func(string) (*lymcwd.Location, error)) time.Duration {
 	if flagGiven {
@@ -49,7 +51,6 @@ func awaitCap(cwd, strand string, flagCap time.Duration, flagGiven bool, keepWar
 // It prints ok with ready true, the absolute path that was met and every absolute path watched as soon as one exists.
 // When --cap elapses first it prints ok with ready false, telling the caller to run the command again.
 // A relative path resolves against the seam cwd.
-// A stat error other than not-exist and a cancelled context are errors with exit 1.
 func (c *shuttleCLI) awaitCmd() *cobra.Command {
 	var flagCap time.Duration
 	cmd := &cobra.Command{

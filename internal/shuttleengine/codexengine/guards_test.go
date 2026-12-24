@@ -13,13 +13,6 @@ import (
 	"github.com/Knatte18/loomyard/internal/testkit/tiergate"
 )
 
-// TestInstalledGuards_CoverEveryRow pins that a launch with every switch on installs every row, in table order.
-// The refuse-raw row is included for a non-empty refuse list.
-// The python row is installed under every input.
-// The publish row and the read-only rows each follow their own switch.
-// The tmux-script row and the push row are each installed unless the launch exempts itself.
-// The foreign-script row, added for a language row with source extensions, is left out of an interactive launch.
-//
 //testtiming:keep pins the literal installed row names per input, which TestPrepare_InstallsGuardsFromItsInputs derives from installedGuards itself
 func TestInstalledGuards_CoverEveryRow(t *testing.T) {
 	tiergate.Require(t, 0)
@@ -32,7 +25,8 @@ func TestInstalledGuards_CoverEveryRow(t *testing.T) {
 	autonomous := guardInputs{denyPython: true, denyPublish: true, readOnly: true, languages: shipped, language: goLanguage}
 	interactive := autonomous
 	interactive.interactive = true
-	// switchedRows are the rows a launch spec turns on: the publish row and the read-only rows.
+	// switchedRows are the rows a launch spec turns on.
+	// The python row is not one of them: it is installed under every input.
 	switchedRows := []string{"publish", "read-only-lym", "read-only-git", "read-only-write"}
 	tests := []struct {
 		name      string
@@ -59,16 +53,12 @@ func TestInstalledGuards_CoverEveryRow(t *testing.T) {
 	}
 }
 
-// TestGuardEntries_RenderEveryRowWithItsCodexText pins the literal deny output Codex honours.
-// It pins one entry per row: each opens with the literal Bash matcher and carries the row's Codex steer in its deny.
-// It also pins a deny notice of the rows' Codex notices in order.
-// That notice names the python row only while the launch's config denies Python.
-//
 //testtiming:keep pins the literal deny JSON and the deny notice order, question notice first, which TestPrepare_CreelHooksInAHub does not read
 func TestGuardEntries_RenderEveryRowWithItsCodexText(t *testing.T) {
 	tiergate.Require(t, 0)
 	t.Parallel()
 
+	// Codex honours this literal deny output.
 	if got, want := denyDecision("x"), `{"hookSpecificOutput":{"hookEventName":"PreToolUse","permissionDecision":"deny","permissionDecisionReason":"x"}}`; got != want {
 		t.Errorf("denyDecision(x) = %s; want %s", got, want)
 	}

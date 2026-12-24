@@ -1,5 +1,5 @@
-// settings_test.go tests the settings document buildSettings builds for a run, across the deny toggles and run modes.
-// It also runs Prepare end to end against a temp directory.
+// settings_test.go tests the settings document built for a run, across the deny toggles and run modes.
+// It also tests preparing a run end to end against a temp directory.
 
 package claudeengine
 
@@ -25,8 +25,8 @@ import (
 	"github.com/Knatte18/loomyard/internal/testkit/tiergate"
 )
 
-// parseSettings unmarshals the JSON from buildSettings into a generic map.
-// Tests assert on that map, not on the typed settings struct's (de)serialization.
+// parseSettings returns the settings JSON in data as a generic map,
+// so that assertions do not depend on the typed settings struct's (de)serialization.
 func parseSettings(t *testing.T, data []byte) map[string]any {
 	t.Helper()
 	var doc map[string]any
@@ -83,8 +83,8 @@ func TestBuildSettings_LeavesWorktreeSettingsOut(t *testing.T) {
 	}
 }
 
-// stampPrintf writes out by hand the stamp line a recording hook for hookEventName runs before its payload.
-// Tests pin the line shape against this copy.
+// stampPrintf returns the stamp line a recording hook for hookEventName runs before its payload,
+// written out by hand as the copy that pins the line's shape.
 func stampPrintf(hookEventName, quotedEventsPath string) string {
 	return `printf '{"lym_stamp":"` + hookEventName + `","lym_at":"%s"}\n' "$(date -u +%Y-%m-%dT%H:%M:%SZ)" >> ` + quotedEventsPath
 }
@@ -97,7 +97,6 @@ func stampPrintf(hookEventName, quotedEventsPath string) string {
 // Outside a hub, PostToolUse, PreCompact and PostCompact each carry one command.
 // It touches the activity stamp beside the events file and exits 0.
 // A run directory path with a literal apostrophe must not break out of the hooks' single-quoted shell argument.
-// The embedded quote is escaped with the standard sh idiom.
 //
 //testtiming:keep pins the recording hooks' exact commands and their single-quote escaping, which its covering test does not assert
 func TestBuildSettings_RecordingHooks(t *testing.T) {
@@ -163,10 +162,6 @@ func TestBuildSettings_RecordingHooks(t *testing.T) {
 	}
 }
 
-// TestBuildSettings_SessionStartHook pins the SessionStart entries: every source is recorded exactly once.
-// An empty command gives one recording entry with no matcher.
-// Otherwise the sources other than compaction record in one entry.
-// The compaction entry runs the recording command, which ends in `; true`, and then the given command verbatim.
 func TestBuildSettings_SessionStartHook(t *testing.T) {
 	tiergate.Require(t, 0)
 	t.Parallel()
@@ -220,9 +215,6 @@ func TestBuildSettings_SessionStartHook(t *testing.T) {
 	}
 }
 
-// TestHookContext pins the exact JSON the session-start hook and creel's hook output print, with the text escaped:
-// The mail is the additional context, and the operator's system message is the echo.
-// The mail after a tool call comes with no echo, and no output carries a decision or a reason.
 func TestHookContext(t *testing.T) {
 	tiergate.Require(t, 0)
 	t.Parallel()
@@ -269,6 +261,7 @@ func TestBuildSettings_CreelMailHook(t *testing.T) {
 	const eventsPath = "/c/run/events.jsonl"
 	quotedEventsPath := shQuote(eventsPath)
 	quotedFlagDir := `'/c/hub'\''s/` + fabriclayout.BoltDirName + `/.lym/creel/flags'`
+	// stopHook holds the compared fields of one Stop hook.
 	type stopHook struct {
 		command       string
 		asyncRewake   bool
@@ -401,8 +394,6 @@ func TestBuildSettings_TurnHookCommand(t *testing.T) {
 	}
 }
 
-// TestBuildSettings_DenyToggleMatrix proves each Bash deny's presence and the PreToolUse count follow the deny inputs.
-//
 //testtiming:keep pins each Bash deny's presence and the PreToolUse count across every interactive and publish combination, which TestPrepare_WritesTheManifest checks for one autonomous spec
 func TestBuildSettings_DenyToggleMatrix(t *testing.T) {
 	tiergate.Require(t, 0)
@@ -454,8 +445,6 @@ func TestBuildSettings_DenyToggleMatrix(t *testing.T) {
 				t.Errorf("AskUserQuestion PreToolUse entry present = %v; want %v (preToolUse: %v)", present, tt.wantAskUserEntry, preToolUse)
 			}
 			if present && tt.interactive {
-				// The interactive marker must be non-denying, with no deny JSON.
-				// It must equal the Stop hook's command, with its stamp naming PreToolUse.
 				if strings.Contains(command, "permissionDecision") {
 					t.Errorf("interactive AskUserQuestion command = %q; want no deny JSON", command)
 				}
@@ -470,7 +459,6 @@ func TestBuildSettings_DenyToggleMatrix(t *testing.T) {
 				}
 			}
 			if present && !tt.interactive {
-				// The autonomous deny must carry the deny JSON payload.
 				if !strings.Contains(command, "permissionDecision") {
 					t.Errorf("autonomous AskUserQuestion command = %q; want the deny JSON payload", command)
 				}
@@ -494,7 +482,7 @@ func TestBuildSettings_DenyToggleMatrix(t *testing.T) {
 			if !rawGoInstalled {
 				t.Errorf("raw go Bash PreToolUse entry present = false; want it installed under every input (preToolUse: %v)", preToolUse)
 			}
-			// The shell-edit, computed-rm, sleep, headless claude and adopt takeover denies have no toggle either.
+			// The denies checked from here up to the publish deny have no toggle either.
 			if !adoptTakeHoldInstalled {
 				t.Errorf("adopt takeover Bash PreToolUse entry present = false; want it installed under every input (preToolUse: %v)", preToolUse)
 			}
@@ -523,9 +511,6 @@ func TestBuildSettings_DenyToggleMatrix(t *testing.T) {
 	}
 }
 
-// TestStandingDenies_RenderEveryShellGuardRow pins that every shell guard row has exactly one standingDeniesFor entry.
-// Each entry has matcher Bash and carries its row's steer and notice and the command shape of its pattern count.
-// The refuse-raw row of a non-empty list is included, in table order after the Claude rows.
 func TestStandingDenies_RenderEveryShellGuardRow(t *testing.T) {
 	tiergate.Require(t, 0)
 	t.Parallel()
@@ -554,14 +539,11 @@ func TestStandingDenies_RenderEveryShellGuardRow(t *testing.T) {
 	}
 }
 
-// TestBuildSettings_NoForbiddenCharsInSteerText pins that no steer or notice text carries a forbidden character.
-//
 //testtiming:keep a guard that fires when a steer constant gains a forbidden character, which no covering test asserts
 func TestBuildSettings_NoForbiddenCharsInSteerText(t *testing.T) {
 	tiergate.Require(t, 0)
 	// Each steer constant rides inside a JSON string literal, so a literal `"` or `\` would corrupt the payload.
 	// The JSON sits inside a single-quoted echo argument under git-bash, so a literal `'` would corrupt the hook command.
-	// All three characters must stay absent.
 	for _, deny := range standingDeniesFor(sampleRefuseRaw, shellguard.StrayLymDirs{}, langtable.Shipped(), langtable.Row{}, testLymPath) {
 		if strings.ContainsAny(deny.steer, steerTextForbiddenChars) {
 			t.Errorf("steer text contains a forbidden character (one of %q): %q", steerTextForbiddenChars, deny.steer)
@@ -741,10 +723,6 @@ func TestBuildSettings_AgentWorktreeGuard(t *testing.T) {
 	}
 }
 
-// TestPrepare_PromptLaunchLimit pins that the launch line carries a pointer to prompt.md, never the prompt text,
-// so a prompt too large for the launch line still launches, and prompt.md holds all of it.
-// Only a pointer over maxLaunchPromptBytes is rejected, which a pathological run-directory path can cause.
-// The rejection happens before any run artifact is written.
 func TestPrepare_PromptLaunchLimit(t *testing.T) {
 	tiergate.Require(t, 0)
 	cfg := shuttleengine.Config{}
@@ -793,10 +771,6 @@ func TestPrepare_PromptLaunchLimit(t *testing.T) {
 	})
 }
 
-// TestPrepare_CreelMailHookFollowsTheBoardDirectory pins the creel flag directory Prepare derives from the board.
-// It marks the launch CreelHooks.
-// An engine in no hub writes the activity stamp alone on PostToolUse and marks nothing.
-//
 //testtiming:keep pins the creel flag directory that Prepare derives from the told board directory into the written PostToolUse commands, which the settings-builder test covering it does not drive through Prepare
 func TestPrepare_CreelMailHookFollowsTheBoardDirectory(t *testing.T) {
 	tiergate.Require(t, 0)
@@ -1113,9 +1087,7 @@ func TestPrepare_WritesArtifactsAndReturnsConsistentLaunch(t *testing.T) {
 		t.Errorf("Launch.ResumeCmd = %q; want it to lead with %q", launch.ResumeCmd, wantLead)
 	}
 
-	// The refuse list comes from the gate config under the engine's dirs:
-	// a seeded list reaches settings.json and the notice, also when a gate key the launch does not read fails to load;
-	// an absent file adds no row, and an unparsable file refuses the spawn before any artifact.
+	// The refuse list comes from the gate config under the engine's dirs.
 	// A seeded scoper go adds the foreign-script row to the autonomous spec.
 	var refuseRow shellguard.Row
 	for _, row := range shellguard.Rows(bashForegroundPhrase, []string{"go test"}, shellguard.StrayLymDirs{}, langtable.Shipped(), langtable.Row{}) {
@@ -1186,7 +1158,7 @@ func TestPrepare_WritesArtifactsAndReturnsConsistentLaunch(t *testing.T) {
 	}
 }
 
-// TestBuildDenyNotice_MatchesInstalledDenies pins that the notice names exactly the denies buildSettings installs.
+// TestBuildDenyNotice_MatchesInstalledDenies pins that the notice names exactly the denies the settings install.
 // The python deny is the one exception:
 // it is installed in every run, and named only while the launch's config denies Python.
 // It checks every deny combination, in a Go hub:

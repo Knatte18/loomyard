@@ -1,8 +1,7 @@
-// waitmark.go declares the wait marker and pane mark that shuttle keeps while the Go side waits.
+// waitmark.go declares the wait marker and pane mark that shuttle keeps while the Go side waits, and reads the markers.
 // The wait is on a gate entry, on background shells or on a held turn end.
-// ReadWaitMarker and ReadWaitMarkers read them for `lym loom status` and batten.
 // Both are display and status only: no shuttle decision reads them,
-// and a failure to write, remove, set or clear either is logged and changes nothing else.
+// and a failure to write, remove, set or clear either is only logged.
 
 package shuttleengine
 
@@ -28,14 +27,14 @@ const (
 	heldWaitLabel = "held"
 )
 
-// isAlive is the liveness seam over proc.IsAlive,
+// isAlive is the liveness seam,
 // so the marker tests stay tier 1.
 var isAlive = proc.IsAlive
 
-// WaitMarker is the file `lym loom status` reads to see what a shuttle run waits on.
-// It records the wait's label, when the wait started, and the pid of the process running Wait.
+// WaitMarker is the content of the file that says what a shuttle run waits on.
+// It records the wait's label, when the wait started, and the pid of the waiting process.
 // The label is `gate <entry name>`, `background shells` or `held`.
-// Batten's wait reading ignores a held marker, since a held run is idle at its turn end rather than working.
+// A held marker's run is idle at its turn end rather than working.
 type WaitMarker struct {
 	Kind    string    `yaml:"kind"`
 	Started time.Time `yaml:"started"`
@@ -72,7 +71,7 @@ func ReadWaitMarker(cfg Config, anchorPath string) (WaitMarker, bool, error) {
 
 // ReadWaitMarkers returns the wait markers with a live pid among the run directories under the run-directory root.
 // The markers come in directory order.
-// A marker whose pid is dead reads as absent and the scan goes on.
+// A marker whose pid is dead reads as absent.
 // An unreadable or undecodable marker is skipped with a warning logged once per episode.
 // This keeps one torn file from hiding another run's wait.
 func ReadWaitMarkers(cfg Config, anchorPath string) ([]WaitMarker, error) {
@@ -117,7 +116,7 @@ func (run *Run) waitMarkerPath() string {
 }
 
 // clearWait removes any wait marker file of the run and clears the strand's pane mark, whatever this process last showed.
-// Wait calls it on entry,
+// It belongs at the start of a wait,
 // so a mark a crashed step left behind is gone at the next touch.
 func (run *Run) clearWait() {
 	run.wait = waitState{}
@@ -127,9 +126,9 @@ func (run *Run) clearWait() {
 	}
 }
 
-// endWait removes the wait marker file and clears the pane mark when this process has one on show.
-// Wait defers it,
-// so every return leaves neither behind.
+// endWait removes the wait marker file, and clears the pane mark when this process has one on show.
+// Deferred at the start of a wait,
+// it leaves neither behind on any return.
 func (run *Run) endWait() {
 	run.removeWaitMarker()
 	if run.wait.shown == "" {
@@ -178,10 +177,6 @@ func (run *Run) syncShellWait() {
 
 // shellWaitActive reports whether the recorded waiting turn end holds only non-awaited background shells:
 // the shells may be of either signal, and at least one has been outstanding for the bound by its first-seen stamp.
-// It shows only while shells are outstanding at staggered first-seen times, one past the bound and another not:
-// a lone shell crossing the bound expires an ungated wait in the same tick,
-// and a gated run with every output file present counts Done in the tick the last shell crosses the bound;
-// neither leaves a list to show.
 func (run *Run) shellWaitActive() bool {
 	if len(run.waitingTasks) == 0 {
 		return false

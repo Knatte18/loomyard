@@ -1,7 +1,4 @@
-// attachplan_test.go pins how AttachArgv's selection and size warning depend on the attached clients.
-// They also depend on the follow state.
-// The scripted tmux fake answers the client listing and the follow read, and the captured log shows the warnings.
-// The function here is a subtest of a verb-family test in verbfamilies_test.go.
+// attachplan_test.go pins how AttachArgv's selection and size warning depend on the attached clients and follow state.
 
 package reedengine
 

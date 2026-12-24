@@ -9,9 +9,6 @@ import (
 	"github.com/Knatte18/loomyard/internal/testkit/tiergate"
 )
 
-// TestCheckPromptEngine_RefusesAPromptRenderedForAnotherEngine covers each prompt-engine case a launching engine meets:
-// its own name and a hand-written prompt pass;
-// another engine's name and an unset one are refused, naming the engines and the model setting as the way forward.
 func TestCheckPromptEngine_RefusesAPromptRenderedForAnotherEngine(t *testing.T) {
 	tiergate.Require(t, 0)
 	t.Parallel()
@@ -48,7 +45,6 @@ func TestCheckPromptEngine_RefusesAPromptRenderedForAnotherEngine(t *testing.T) 
 	}
 }
 
-// TestEngineSetEngineName_EmptyChoiceTakesTheDefault covers a choice naming an engine and one naming none.
 func TestEngineSetEngineName_EmptyChoiceTakesTheDefault(t *testing.T) {
 	tiergate.Require(t, 0)
 	t.Parallel()

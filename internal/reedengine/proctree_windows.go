@@ -15,8 +15,8 @@ import (
 	"github.com/Knatte18/loomyard/internal/logger"
 )
 
-// descendantClosurePIDs expands roots to their transitive descendants via Win32_Process.
-// Pane teardown must reap the full subtree, because the shell nests below the launcher.
+// descendantClosurePIDs expands roots to their transitive descendants.
+// The full subtree matters, because the shell nests below the launcher.
 // Falls back to bare roots on probe failure.
 func (e *Engine) descendantClosurePIDs(roots []int) []int {
 	if len(roots) == 0 {
@@ -26,8 +26,6 @@ func (e *Engine) descendantClosurePIDs(roots []int) []int {
 	for i, pid := range roots {
 		rootLiterals[i] = strconv.Itoa(pid)
 	}
-	// Seed a set with the root pids, then repeatedly absorb any process whose parent is already in the set:
-	// the transitive descendant closure.
 	script := fmt.Sprintf(`$roots=@(%s)
 $all=Get-CimInstance Win32_Process | Select-Object ProcessId,ParentProcessId
 $acc=New-Object System.Collections.Generic.HashSet[int]
@@ -52,13 +50,13 @@ $acc`, strings.Join(rootLiterals, ","))
 	return pids
 }
 
-// PaneProcessAge answers 0 and false on Windows, since the liveness rule that reads a pane's age is skipped there.
+// PaneProcessAge returns 0 and false: Windows needs no pane age.
 func PaneProcessAge(pid int) (time.Duration, bool) {
 	return 0, false
 }
 
 // sessionMemberPIDs returns nil: Windows has no POSIX sessions,
-// so a pane's processes are reaped through the descendant snapshot alone.
+// so a pane's processes are found only as its descendants.
 func sessionMemberPIDs(sessions []int) []int {
 	return nil
 }
@@ -72,15 +70,14 @@ func tmuxProcessName(binary string) string {
 	return name
 }
 
-// serverProcessesOnSocket returns OS pids on this engine's socket, read through Get-CimInstance Win32_Process.
-// That query is the only reliable liveness signal on Windows.
-// Returns nil on query failure; callers degrade to best-effort behavior.
+// serverProcessesOnSocket returns OS pids on this engine's socket.
+// Returns nil on query failure.
 func (e *Engine) serverProcessesOnSocket() []int {
 	pids, _ := e.socketProcesses()
 	return pids
 }
 
-// socketProcesses returns OS pids on this engine's socket, read through Get-CimInstance Win32_Process,
+// socketProcesses returns OS pids on this engine's socket,
 // and an error when the query fails, so a caller can tell a failed query from a free socket.
 func (e *Engine) socketProcesses() ([]int, error) {
 	// The Name filter must match the configured binary: any other name finds no server,

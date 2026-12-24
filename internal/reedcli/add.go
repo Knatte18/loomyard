@@ -14,7 +14,7 @@ import (
 	"github.com/spf13/cobra"
 )
 
-// addCmd builds the `add` subcommand, validating the --anchor vocabulary before delegating to the engine.
+// addCmd builds the `add` subcommand.
 func (c *reedCLI) addCmd() *cobra.Command {
 	var (
 		cmdFlag   string
@@ -71,8 +71,7 @@ Example:
 			}
 			out := cmd.OutOrStdout()
 
-			// The CLI accepts only own-window and hidden;
-			// every other anchor, overview included, is rejected here.
+			// The CLI accepts no other anchor, overview included.
 			switch render.Anchor(anchor) {
 			case render.AnchorHidden, render.AnchorOwnWindow:
 			default:
@@ -128,10 +127,8 @@ Example:
 	cmd.Flags().BoolVar(&ifAbsent, "if-absent", false, "make a repeated add idempotent by matching --name against this worktree's strands")
 	cmd.Flags().StringVar(&unlessName, "unless-name", "", "skip the add while this worktree's state holds a strand, live or dormant, matching this role segment or full name; checked before --if-absent, never touches that strand")
 	if err := cmd.MarkFlagRequired("cmd"); err != nil {
-		// MarkFlagRequired errors only when the named flag is not registered on cmd.
-		// --cmd is registered immediately above, so this can never fire at runtime.
-		// Panicking surfaces a wiring mistake immediately;
-		// it does not silently accept adds with no --cmd.
+		// MarkFlagRequired errors only when the named flag is not registered on cmd,
+		// so an error here is a wiring mistake.
 		panic(fmt.Sprintf("reedcli: mark --cmd required: %v", err))
 	}
 

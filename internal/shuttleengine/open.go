@@ -1,7 +1,6 @@
 // open.go implements Runner.Open: it opens a named interactive provider session with no prompt in a window of its own.
-// An open writes no run directory, run record or output file.
-// The file also holds a run's prepared launch and the start refusal under a pause.
-// The pane line that ends a session's own strand lies here too.
+// The file also holds a run's prepared launch, the start refusal under a pause
+// and the pane line that ends a session's own strand.
 
 package shuttleengine
 
@@ -89,7 +88,7 @@ func withSessionEnd(spec Spec, runDir string, launch Launch) Launch {
 }
 
 // RefuseCovered returns an error when a live pause covers the runner's worktree, naming wayForward as what to do next.
-// It is the check of a session start that refuses under a pause instead of waiting it out.
+// It does not wait the pause out.
 // A runner told no pause geometry is never covered, and an unreadable pause record is warned about and reads uncovered.
 func (r *Runner) RefuseCovered(wayForward string) error {
 	if r.toldErr != nil {
@@ -110,19 +109,14 @@ func (r *Runner) RefuseCovered(wayForward string) error {
 }
 
 // Open opens a named interactive session with no prompt in its own window and returns without waiting.
-// The strand takes its name from spec.Role, numbered by reed when the role is held.
-// It carries the launch's CreelHooks mark.
-// Its pane line runs the provider.
-// It then writes the exit marker and asks reed to remove the strand, then exits the shell.
-// Ending the session therefore closes its window.
-// When the self-removal fails, the strand stays as a dead pane until `lym reed remove`;
-// a resume drops it through the marker instead of relaunching it.
+// The session runs in the caller's own worktree under its settings.
+// The strand takes its name from spec.Role, numbered when the role is held.
+// It carries the launch's creel-hooks mark.
+// Ending the session removes the strand and closes its window.
+// A strand whose self-removal fails stays as a dead pane until `lym reed remove`, and a resume drops it, not relaunches it.
 // It writes no run directory, run record or output file;
-// the engine may write its launch files into the session's own directory beside the marker.
+// the engine may write its launch files into the session's own directory beside its exit marker.
 // spec.Engine names the engine; empty selects the set's default.
-// An open refuses before creating anything if the engine name is unregistered or the pause geometry is covered.
-// It also refuses an engine without SessionOpener, and a non-empty spec.Skills for an engine without SkillLoader.
-// Each call opens one interactive session in the caller's own worktree under its settings.
 // The session takes no turn but the load of spec.Skills, and nothing caps how many calls open.
 func (r *Runner) Open(spec OpenSpec) (OpenResult, error) {
 	if r.toldErr != nil {

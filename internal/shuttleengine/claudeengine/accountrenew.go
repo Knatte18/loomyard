@@ -19,7 +19,6 @@ import (
 // RenewLaunchedAccount implements shuttleengine.AccountKeeper.
 // The setting is read under the pin of the worktree's row.
 // The fresh resolution settles the row as a launch would, but records an auto pick only when the run moves.
-// It refuses an engine told no worktree.
 func (c *Claude) RenewLaunchedAccount(runDir string, always bool) (shuttleengine.AccountRenewal, error) {
 	if _, err := c.loadAccountConfig(); err != nil {
 		return shuttleengine.AccountRenewal{}, err
@@ -93,8 +92,8 @@ func restoreLaunchedAccount(dir string, launched launchedAccount, recorded bool)
 // numbered is false for a run that recorded no numbered account, which always fails.
 // Under a letter the number must be the one the letter maps to on this machine.
 // Under auto it must be a registered account the hub's letters map to, holding a login and blocked by no usage limit.
-// The check is of usability rather than of the account an auto pick would take now,
-// so an auto run is not moved each time the pick's order shifts.
+// Under auto it need not be the account an auto pick would take now,
+// so that a shift in the pick's order alone never fails it.
 func (c *Claude) launchedAccountRefusal(number int, numbered bool) (string, error) {
 	if !numbered {
 		return "the run recorded no numbered account it launched under", nil

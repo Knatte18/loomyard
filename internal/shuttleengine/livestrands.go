@@ -12,9 +12,8 @@ import (
 // LiveStrandsOf returns the names of the live strands reed reports for the run slug.
 // An empty slug selects the strands of the prime's own session, whose names carry no run.
 // A strand counts when its agent name has role as its role, plain or numbered.
-// A caller reads it to learn whether an agent of a role still works for a run whose record does not name its strand.
 // A strand whose name does not parse as an agent name belongs to no run.
-// An absent reed session has no strand; any other status error is returned.
+// An absent reed session has no strand.
 func LiveStrandsOf(reed ReedOps, slug, role string) ([]string, error) {
 	status, err := reed.Status()
 	if errors.Is(err, reedengine.ErrNoSession) {

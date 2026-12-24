@@ -21,7 +21,7 @@ type SessionEnd struct {
 	StartedAt time.Time
 	// EndedAt is when the session ended.
 	EndedAt time.Time
-	// Outcome is how the session ended: the run's classification, or "stopped" for a session the stop verb ended.
+	// Outcome is how the session ended: the run's classification, or "stopped" for a session ended by a stop.
 	Outcome Outcome
 	// Usage is the session's token reading, the unknown reading when the engine cannot read it.
 	Usage SessionUsage
@@ -29,7 +29,8 @@ type SessionEnd struct {
 
 // SetSessionEnd sets the function called once for each session that ends.
 // The hook runs at every terminal outcome of a run.
-// It also runs when a stop ends an unfinished run's record and when StopFinishedStrand records a run done.
+// It also runs when a stop ends an unfinished run's record,
+// and when a stop of a finished run's strand records the run done.
 // A session that never started, with no session id, is not reported.
 // A nil fn, the default, reports nothing.
 // fn runs synchronously and its panics are not recovered, so it must never block and must report its own failures.

@@ -1,5 +1,5 @@
 // gate_terminal_test.go covers the MayHold entry and the Terminal gate result.
-// It is driven through gate_pending_test.go's fixture and fakes: hermetic, untagged, and never sleeping for real.
+// The tests are hermetic, untagged, and never sleep for real.
 
 package shuttleengine
 
@@ -114,7 +114,7 @@ func TestGateTerminal_NonTerminalFailureBelowBudgetStillReprompts(t *testing.T) 
 	wantStates(t, result.Gate, GateEntryPassed)
 }
 
-// gateFindingsPath is the findings file the fixture's run writes a failing entry's text to.
+// gateFindingsPath returns the path of the findings file the fixture's run writes a failing entry's text to.
 func gateFindingsPath(f *pendingFixture) string {
 	return filepath.Join(f.run.runDir, gateFindingsFileName)
 }

@@ -27,7 +27,7 @@ const (
 	relaunchRepeat
 )
 
-// errRelaunchDeclined marks a relaunch that never began, so the caller handles the usage limit as it would without one.
+// errRelaunchDeclined marks a relaunch that never began.
 var errRelaunchDeclined = errors.New("shuttle: the relaunch did not begin")
 
 // limitAction is what a run does with a usage-limited turn end after asking the engine's account switch.
@@ -47,9 +47,9 @@ const (
 // raw is the turn end's events-file line.
 // limited reports that the engine reads the turn end as a usage limit and so asked the switch.
 // action is limitSwitched when the switch moved the worktree to another account, and limitWaits when it answered false.
-// An engine without the switch or the activity reading leaves the turn end to the load hold.
-// So does a turn end that is no usage limit.
-// So does a failed switch, which is logged at Warn.
+// action is limitUnhandled for an engine without the switch or the activity reading.
+// So it is for a turn end that is no usage limit.
+// So it is for a failed switch, which is logged at Warn.
 func (run *Run) switchAtLoadLimit(raw []byte) (limited bool, action limitAction) {
 	switcher, canSwitch := run.engine.(AccountSwitcher)
 	reader, canRead := run.engine.(ActivityReader)
@@ -68,15 +68,16 @@ func (run *Run) switchAtLoadLimit(raw []byte) (limited bool, action limitAction)
 }
 
 // settleStaleRelaunch settles a relaunch whose waiter died, once its relaunching mark is past its bound.
-// It re-reads the mark from the record first, so a relaunch another process finished or cleared is seen.
+// A relaunch another process finished or cleared in the record is seen.
 // It does nothing for a record with no mark.
 // It does nothing for a mark within its bound, which a live relaunch or a Wait beside it keeps.
 // Past the bound, over a strand that is not live, held or not, it ends the run as a strand that died.
-// A run whose output files all exist ends done, through classifyDeadlineExpiry.
+// A run whose output files all exist ends done.
 // It removes the strand in both cases.
 // Over a live strand it clears the mark and takes the record as it stands, which already names the new launch.
-// Wait then goes on as an attach, from the record's prompt offset, and types a prompt line the dead waiter never sent.
-// A failed read of reed's status or of the record leaves the mark for a later tick.
+// The run is then waited on as an attach, from the record's prompt offset,
+// and a prompt line the dead waiter never sent is typed.
+// A failed read of the strand's status or of the record leaves the mark for a later tick.
 // It returns the Result and true when it ended the run.
 func (run *Run) settleStaleRelaunch() (Result, bool, error) {
 	run.recordMu.Lock()
@@ -140,7 +141,7 @@ func (run *Run) relaunchWithinBound() bool {
 // action is limitSwitched when the switch moved the worktree to another account and the session was relaunched under it.
 // It is limitWaits when the switch answered false: the run then waits the limit out.
 // A turn end either takes is neither counted nor re-sent as an API error.
-// finished is true when the relaunch ended the run, and the Result and error are Wait's own.
+// finished is true when the relaunch ended the run, and the Result and error are then the run's final ones.
 // An engine without the switch, a turn end that is no usage limit and a run a pause covers all report limitUnhandled.
 // So do a failed switch and a relaunch that never began, and the turn end is handled as it is without a switch.
 func (run *Run) switchAccountAtLimit(held *heldTurnEnd) (result Result, finished bool, action limitAction, err error) {
@@ -216,10 +217,9 @@ func (run *Run) startFreshAfterRefusedResume() (result Result, finished, handled
 
 // relaunchAfterLoadHold relaunches the launch of a start whose skill-load hold ended uncounted.
 // launch is relaunchRepeat for a usage limit whose account was switched, and relaunchFresh for a refused resume.
-// It returns as loadSkillsThenPrompt does:
-// a relaunch whose pane starts, or whose output files all exist, returns Result{} and nil,
+// A relaunch whose pane starts, or whose output files all exist, returns Result{} and nil,
 // and a relaunch that ends the run returns the Result beside an error wrapping ErrNotStarted.
-// A relaunch that never began ends the start as a provider that died would, so the start's own retry judges it.
+// A relaunch that never began ends the start as a provider that died would, so it is open to the start's retry.
 func (run *Run) relaunchAfterLoadHold(launch relaunchLaunch) (Result, error) {
 	result, _, err := run.relaunchUnderAccount(launch, true)
 	if errors.Is(err, errRelaunchDeclined) {
@@ -229,24 +229,21 @@ func (run *Run) relaunchAfterLoadHold(launch relaunchLaunch) (Result, error) {
 }
 
 // relaunchUnderAccount relaunches the run's session in its strand, under the account the worktree now resolves to.
-// It serves an account switch and a refused resume.
 // launch selects the launch the session gets, and startPath says the caller is a start that holds no handle yet.
 //
-// It marks the record relaunching and ends the strand's process, keeping the strand, through stopForRelaunch.
-// It builds the spec for launch and, for a spec that resumes a session, carries and checks the transcript.
-// A check refused with ErrNoTranscript starts the session fresh instead.
-// Any other refusal and any failure up to the strand's startup ends the run as a strand that died.
-// It then records the new session, its deferred prompt line and the cleared started flag.
-// It records the events file's size as the prompt and launch offsets, and whether the transcript was copied.
-// All of that happens before reed relaunches the strand.
-// The startup wait decides on the pane capture alone, since the events file still holds the limited session's lines.
-// Once the strand started it clears the mark and types a deferred prompt line the way a launch does.
+// The record is marked relaunching until the strand has started.
+// It then names the new session, with the events file's size at the relaunch as its prompt and launch offsets.
+// A session to resume has its transcript carried over and checked first.
+// One whose transcript is in no known directory starts fresh instead.
+// Once the relaunch has begun, any other refusal and any failure up to the strand's startup
+// ends the run as a strand that died.
 //
-// It returns (Result{}, false, nil) once the session runs, and also, on the start path, when every output file exists.
+// It returns (Result{}, false, nil) once the session runs, with any deferred prompt line typed,
+// and also, on the start path, when every output file exists.
 // It returns the Result and true when it ended the run.
 // On the Wait path the error is nil; on the start path it wraps ErrNotStarted.
 // It returns an error wrapping errRelaunchDeclined when nothing was relaunched.
-// A relaunch a stop ended removes the strand and returns as endStoppedRelaunch states.
+// A relaunch a stop ended removes the strand and returns true with a Result whose Outcome is OutcomeDied.
 func (run *Run) relaunchUnderAccount(launch relaunchLaunch, startPath bool) (Result, bool, error) {
 	stopped, err := run.stopForRelaunch()
 	if err != nil {
@@ -300,6 +297,7 @@ func (run *Run) relaunchUnderAccount(launch relaunchLaunch, startPath bool) (Res
 
 	run.startupEventsOffset = eventsOffset
 	run.dismissed, run.dismissedAt = false, time.Time{}
+	// The startup is judged on the pane capture alone, since the events file still holds the limited session's lines.
 	if result, err := run.awaitStartup(false); err != nil {
 		if startPath {
 			return result, true, err
@@ -332,7 +330,6 @@ func (run *Run) relaunchUnderAccount(launch relaunchLaunch, startPath bool) (Res
 // It returns the spec and whether the check copied the session's transcript.
 // A spec with no session to resume runs no check.
 // A continuing relaunch resumes the session under the account the run's own record names.
-// A check that cannot rule out a process holding the session refuses the relaunch.
 func (run *Run) relaunchSpec(launch relaunchLaunch) (Spec, bool, error) {
 	spec := run.spec
 	switch launch {
@@ -362,11 +359,11 @@ func (run *Run) relaunchSpec(launch relaunchLaunch) (Spec, bool, error) {
 }
 
 // endFailedRelaunch ends a relaunch whose steps failed with cause, as a strand that died.
-// The outcome is classified through classifyDeadlineExpiry, so a run whose output files all exist ends done.
+// A run whose output files all exist ends done.
 // On the Wait path it finalizes once, removes the strand, and returns the Result beside the finalize's own error.
 // On the start path with every output file existing, it clears the mark and returns Result{} and nil.
 // That leaves the strand and the finalize to Wait.
-// Otherwise it ends the start through abandonStartup, which finalizes once and removes the strand.
+// Otherwise on the start path it finalizes once, removes the strand, and returns the Result beside the start's error.
 func (run *Run) endFailedRelaunch(cause error, startPath bool) (Result, bool, error) {
 	logger.Warn("shuttle: the relaunch of the session failed; the run ends as a strand that died", "strandGUID", run.state.StrandGUID, "error", cause)
 	outcome := run.classifyDeadlineExpiry(OutcomeDied)
@@ -391,9 +388,9 @@ func (run *Run) endFailedRelaunch(cause error, startPath bool) (Result, bool, er
 
 // endStoppedRelaunch ends a relaunch whose record a stop made terminal.
 // It removes the strand, also one the stop failed to remove, and writes nothing to the record.
-// A stop the handle made through Run.Stop finalizes the run as a strand that died, once;
-// finalize keeps the record stopped, stamps the run end and reports the session end.
-// A stop the runner made through StopStrand wrote the record and reported the session end itself.
+// A stop made through the run's handle finalizes the run as a strand that died, once;
+// the record stays stopped, the run end is stamped and the session end is reported.
+// A stop the runner made wrote the record and reported the session end itself.
 // So nothing is finalized, and the run's identity is returned with Outcome OutcomeDied.
 // The Wait path returns either beside a nil error.
 // The start path returns the second beside an error wrapping ErrNotStarted.

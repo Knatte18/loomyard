@@ -1,4 +1,4 @@
-// events_test.go tests ParseEvents on a fixture JSONL of Stop, non-Stop, garbage, and blank lines.
+// events_test.go tests the parsing of events.jsonl on a fixture JSONL of Stop, non-Stop, garbage, and blank lines.
 // It pins the lenient skip of unrecognized lines, that Raw keeps each event's exact line, and the live-ask signal.
 
 package claudeengine
@@ -47,8 +47,6 @@ func TestParseEvents_LenientFixture(t *testing.T) {
 	}
 }
 
-// TestParseEvents_LiveAsk verifies a PreToolUse+AskUserQuestion line becomes an EventAsk.
-// Its Message joins every tool_input.questions[].question string with a newline between them.
 func TestParseEvents_LiveAsk(t *testing.T) {
 	tiergate.Require(t, 0)
 	c := New()
@@ -72,9 +70,6 @@ func TestParseEvents_LiveAsk(t *testing.T) {
 	}
 }
 
-// TestParseEvents_LiveAsk_UnexpectedShape verifies a PreToolUse+AskUserQuestion line with an unexpected tool_input.
-// It still classifies as EventAsk, since the hook_event_name and tool_name pair matches.
-// Its Message is empty, and ParseEvents returns no error.
 func TestParseEvents_LiveAsk_UnexpectedShape(t *testing.T) {
 	tiergate.Require(t, 0)
 	c := New()
@@ -86,6 +81,7 @@ func TestParseEvents_LiveAsk_UnexpectedShape(t *testing.T) {
 	if len(events) != 1 {
 		t.Fatalf("ParseEvents() returned %d events; want 1", len(events))
 	}
+	// The hook_event_name and tool_name pair makes the line an ask, even with an unexpected tool_input.
 	if events[0].Kind != shuttleengine.EventAsk {
 		t.Errorf("events[0].Kind = %v; want EventAsk", events[0].Kind)
 	}
@@ -94,8 +90,6 @@ func TestParseEvents_LiveAsk_UnexpectedShape(t *testing.T) {
 	}
 }
 
-// TestParseEvents_PreToolUse_OtherToolSkipped verifies a PreToolUse line for a tool other than AskUserQuestion.
-// ParseEvents skips such a line the way it skips any other unrecognized line.
 func TestParseEvents_PreToolUse_OtherToolSkipped(t *testing.T) {
 	tiergate.Require(t, 0)
 	c := New()
@@ -109,10 +103,8 @@ func TestParseEvents_PreToolUse_OtherToolSkipped(t *testing.T) {
 	}
 }
 
-// fixtureJSONL mirrors a Stop-hook events.jsonl that holds two valid Stop events.
-// A garbage line simulates a partial or truncated append;
-// a non-Stop event and a blank line sit between the two Stop events.
-// The second Stop line carries leading and trailing whitespace.
+// fixtureJSONL mirrors a Stop-hook events.jsonl.
+// Its garbage line simulates a partial or truncated append.
 const fixtureJSONL = `{"hook_event_name":"Stop","last_assistant_message":"first message","session_id":"s1"}
 {this is not valid json
 {"hook_event_name":"SessionStart","session_id":"s1"}

@@ -115,15 +115,14 @@ func payloadField(raw []byte, key string) string {
 	return value
 }
 
-// ProcessLiveness reads every session unproven: Codex keeps no registry of its live sessions,
-// so a Codex exit is caught by the exit record and the dead pane the launch line leaves.
+// ProcessLiveness reads every session unproven: Codex keeps no registry of its live sessions.
 func (c *Codex) ProcessLiveness(string) shuttleengine.Liveness {
 	return shuttleengine.LivenessUnproven
 }
 
 // TurnStartInterrupt reports whether the turn that turnStart began was interrupted, with the interrupt's own time.
-// It reads the rollout that turnStart's payload names:
-// the turn is interrupted when the newest of its turn-ending events is turn_aborted.
+// The turn is interrupted when the newest of its turn-ending events,
+// in the rollout that turnStart's payload names, is turn_aborted.
 // An event belongs to the turn when both carry a turn id and the ids are equal.
 // When either lacks a turn id, an event belongs to the turn when it is not older than turnStart.
 // Any failure to read reads as not interrupted.

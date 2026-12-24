@@ -40,13 +40,6 @@ func assertJSONError(t *testing.T, output string) {
 	}
 }
 
-// TestHookPythonAllowedVerb_FollowsTheHubsDenyPython runs the verb through the shuttle command tree.
-// It runs from a hub's prime worktree, or from a directory below its anchor.
-// It sets shuttle.deny_python at the hub's default layer before each row, and the verb answers the value then set:
-// exit 0 with nothing printed for false, exit 1 with nothing printed for true.
-// A config that does not parse exits 1 with a JSON error, so a broken config never allows Python.
-// From a directory outside any worktree it exits 1 and reports why as a JSON error.
-// The rows share one hub and rewrite its config in turn, so they do not run in parallel.
 func TestHookPythonAllowedVerb_FollowsTheHubsDenyPython(t *testing.T) {
 	tiergate.Require(t, 1)
 	t.Parallel()
@@ -72,9 +65,11 @@ func TestHookPythonAllowedVerb_FollowsTheHubsDenyPython(t *testing.T) {
 		{name: "PythonDenied", denyPython: "true", wantCode: 1},
 		{name: "AllowedAgainAfterAChange", denyPython: "false", wantCode: 0},
 		{name: "AllowedFromBelowTheAnchor", denyPython: "false", belowAnchor: true, wantCode: 0},
+		// A broken config must never allow Python.
 		{name: "ConfigThatDoesNotLoad", rawConfig: "deny_python: [unclosed\n", wantCode: 1, wantError: true},
 		{name: "OutsideAWorktree", wantCode: 1, wantError: true},
 	}
+	// The rows share one hub and rewrite its config in turn, so they do not run in parallel.
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			dir := t.TempDir()

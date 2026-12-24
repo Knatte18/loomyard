@@ -14,7 +14,6 @@ import (
 )
 
 // copyFixture copies the named testdata fixture to dest, creating dest's parent directory as needed.
-// The tests use it to build the fake project directory under t.TempDir().
 func copyFixture(t *testing.T, name, dest string) {
 	t.Helper()
 	data, err := os.ReadFile(filepath.Join("testdata", name))
@@ -29,15 +28,13 @@ func copyFixture(t *testing.T, name, dest string) {
 	}
 }
 
-// TestAuditForks_FullLayout builds a complete fake project dir:
-// a parent transcript and three fork transcripts under subagents/.
-// It asserts the ForkAudit and ForkReport fields the audit populates.
 func TestAuditForks_FullLayout(t *testing.T) {
 	tiergate.Require(t, 0)
 	home := t.TempDir()
 	t.Setenv("HOME", home)
 
-	workdir := "/home/op/work dir" // a space exercises the non-alnum encoding
+	// a space exercises the non-alnum encoding
+	workdir := "/home/op/work dir"
 	sessionID := "sess-full"
 	projectDir := filepath.Join(home, ".claude", "projects", encodeForTest(workdir))
 
@@ -95,8 +92,6 @@ func TestAuditForks_FullLayout(t *testing.T) {
 	if mutating.WriteCalls != 1 {
 		t.Errorf("mutating fork WriteCalls = %d; want 1", mutating.WriteCalls)
 	}
-	// WritePaths carries the written paths themselves, not only their count.
-	// A caller whose forks may write checks which files each fork touched.
 	if len(mutating.WritePaths) != 1 || mutating.WritePaths[0] != "/tmp/repo/notes.md" {
 		t.Errorf("mutating fork WritePaths = %v; want [\"/tmp/repo/notes.md\"]", mutating.WritePaths)
 	}
@@ -111,13 +106,9 @@ func TestAuditForks_FullLayout(t *testing.T) {
 	}
 }
 
-// TestAuditForks_FreshSubagentReadFromMeta checks the FreshSubagent flag AuditForks reports for a subagent transcript.
-// The flag is read from the sibling .meta.json the transcript carries.
-// Only a meta file that records a subagent type other than the fork type, with no fork flag, reads as fresh.
-// A missing, unparseable or kind-less meta file reads as a fork.
-// It runs sequentially because each row sets HOME.
 func TestAuditForks_FreshSubagentReadFromMeta(t *testing.T) {
 	tiergate.Require(t, 0)
+	// Not parallel: each row sets HOME.
 	tests := []struct {
 		name string
 		meta string
@@ -164,8 +155,6 @@ func TestAuditForks_FreshSubagentReadFromMeta(t *testing.T) {
 	}
 }
 
-// TestAuditForks_MissingParentTranscriptErrors proves a missing parent transcript is an error.
-// Without the parent transcript there is no way to know what the session spawned.
 func TestAuditForks_MissingParentTranscriptErrors(t *testing.T) {
 	tiergate.Require(t, 0)
 	home := t.TempDir()
@@ -173,14 +162,12 @@ func TestAuditForks_MissingParentTranscriptErrors(t *testing.T) {
 
 	c := New()
 	_, err := c.AuditForks("sess-absent", "/home/op/never-ran")
+	// Without the parent transcript there is no way to know what the session spawned.
 	if err == nil {
 		t.Fatal("AuditForks() with no parent transcript on disk = nil error; want an error")
 	}
 }
 
-// TestClaudeProjectDirFor_EncodesNonAlnumBytes pins the exact cwd-encoding derivation:
-// every non-alphanumeric byte becomes '-'.
-//
 //testtiming:keep pins the literal encoding of a backslash-and-space path, which its covering test computes through its own reimplementation of the encoding
 func TestClaudeProjectDirFor_EncodesNonAlnumBytes(t *testing.T) {
 	tiergate.Require(t, 0)

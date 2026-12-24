@@ -11,10 +11,6 @@ import (
 	"github.com/Knatte18/loomyard/internal/testkit/tiergate"
 )
 
-// TestSessionReads asserts the liveness read finds a strand live only while it is live and not retiring.
-// The registrar registers the pane process of a strand that has one, and refuses a strand that is absent or has none.
-// The live-name read names every live strand, a retiring one included.
-// A failing table read passes through.
 func TestSessionReads(t *testing.T) {
 	tiergate.Require(t, 0)
 	t.Parallel()
@@ -39,6 +35,7 @@ func TestSessionReads(t *testing.T) {
 	}{
 		{name: "LiveStrandIsLiveAndRegistersItsPanePID", strands: []reedengine.StrandStatus{strand("g", true, false, 4242)}, wantLive: true, wantPID: 4242, wantRegister: true, wantNames: []string{"name-g"}},
 		{name: "DeadStrandIsNotLiveAndHasNoPaneToRegister", strands: []reedengine.StrandStatus{strand("g", false, false, 0)}},
+		// The live-name read names every live strand, a retiring one included.
 		{name: "RetiringStrandIsNotLive", strands: []reedengine.StrandStatus{strand("g", true, true, 4242)}, wantPID: 4242, wantRegister: true, wantNames: []string{"name-g"}},
 		{name: "AbsentStrandIsNotLive", strands: []reedengine.StrandStatus{strand("other", true, false, 1)}, wantNames: []string{"name-other"}},
 		{name: "TableReadFailureIsPassedThrough", statusErr: statusErr, wantLiveErr: statusErr, wantRegErr: statusErr},

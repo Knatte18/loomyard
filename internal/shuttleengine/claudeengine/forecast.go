@@ -1,10 +1,6 @@
-// forecast.go forecasts each account's usage windows from the rates its sessions were measured at.
-// The rates come from the account's sample log, and the burn from the launches active on it and its open reservations.
-// An account admits one more session while its five-hour forecast with that session is at most the five-hour target,
-// and its seven-day window is below its limit.
-// A session whose expected time is known also needs room in each window to the end of that time.
-// A window the session alone would outrun is exempt.
-// It also forecasts the seven-day room the orch sessions on an account need until that window's reset.
+// forecast.go forecasts each account's usage windows from the rates its sessions were measured at,
+// decides whether an account has room for one more session,
+// and forecasts the seven-day room the orch sessions on an account need until that window's reset.
 
 package claudeengine
 
@@ -24,7 +20,7 @@ import (
 	"github.com/Knatte18/loomyard/internal/fabriclayout"
 )
 
-// The usage windows a status line or the account usage endpoint reports, by name.
+// The names of an account's usage windows, as its usage reports spell them.
 const (
 	fiveHourWindow = "five_hour"
 	sevenDayWindow = "seven_day"
@@ -41,8 +37,7 @@ const reservationLapse = 10 * time.Minute
 type reservation struct {
 	// Account is the account number the session is promised to, in decimal.
 	Account string `json:"account"`
-	// Kind is the kind of the promised session.
-	Kind string `json:"kind"`
+	Kind    string `json:"kind"`
 	// Model is the model key of the promised session.
 	Model string `json:"model"`
 	// At is when the reservation was written or last renewed.
@@ -55,7 +50,7 @@ type reservation struct {
 	Taken bool `json:"taken,omitempty"`
 }
 
-// open reports whether the reservation holds at now: it was written or renewed less than reservationLapse before.
+// open reports whether the reservation holds at now: it was written or renewed less than the reservation lapse before.
 func (r reservation) open(now time.Time) bool {
 	return now.Sub(r.At) < reservationLapse
 }
@@ -115,10 +110,9 @@ func measureRates(samples []usageSample, window string, since time.Time) windowR
 // Else it takes the whole account's rate, which needs only the active time.
 // An account whose percentage never ticked rates at one point over its active time:
 // the tick it lacks bounds the rate rather than zeroing it.
-// A key's rise is a share of the ticks, often under one point, so a key's share is never raised to one point.
-// A key that reaches minimumActive and saw no rise caps the rate taken in its place.
-// The cap is one point over the key's own active time.
-// It applies because the rate taken instead may carry rise from times the key was not active.
+// A key's rise is a share of the ticks, often under one point, so it is never raised to one point.
+// A key that reaches minimumActive and saw no rise caps the rate taken in its place at one point over its own active time,
+// because that rate may carry rise from times the key was not active.
 // rated is false when the account's active time falls short too, and the launch then has no rate.
 func (r windowRates) rateOf(launch activeLaunch, minimumActive time.Duration) (rate float64, rated bool) {
 	quietCap := math.Inf(1)
@@ -151,8 +145,7 @@ type windowForecast struct {
 	// horizon is how far the forecast reaches: resetsIn, capped at the pacing horizon.
 	horizon time.Duration
 	// burn is the summed rate of the account's active launches and open reservations, in points an hour.
-	burn float64
-	// rates are the account's measured rates in the window.
+	burn  float64
 	rates windowRates
 }
 
@@ -170,9 +163,8 @@ func (w windowForecast) forecastOver(extra float64, reach time.Duration) float64
 // accountForecast is one account's usage windows, its sessions and its measured rates, judged at one time.
 type accountForecast struct {
 	account numberedAccount
-	// usage is the account's usage record.
-	usage usageRecord
-	// windows holds each usage window, in accountWindows order.
+	usage   usageRecord
+	// windows holds each usage window, in the fixed order of an account's windows.
 	windows []windowForecast
 	// active holds the kind and model of each launch active on the account.
 	active []activeLaunch
@@ -322,13 +314,12 @@ func (f accountForecast) fitRefusal(session activeLaunch, expected time.Duration
 // A usage limit's block refuses it whatever the pacing.
 // With pacing on, the five-hour window must forecast at most the five-hour target with the session's rate added.
 // An account whose plan lacks that window is not held to this.
-// The seven-day horizon forecast refuses no session.
-// A day may spend as much of the week as the five-hour windows let it.
-// A seven-day window already at its limit does refuse.
-// An account none of whose keys gives a rate has a further limit.
-// It applies while its live five-hour reading is used to at least the fallback threshold, or while it holds none.
-// It admits a session only while its active launches and open reservations number fewer than the fallback cap,
-// and the refusal names each by its kind and where it runs or is promised, running and reserved apart.
+// The seven-day window refuses only once it is at its limit,
+// so a day may spend as much of the week as the five-hour windows let it.
+// An account none of whose keys gives a rate,
+// and whose live five-hour reading is used to at least the fallback threshold or which holds no five-hour reading,
+// admits a session only while its active launches and open reservations number fewer than the fallback cap;
+// that refusal names each by its kind and where it runs or is promised, running and reserved apart.
 func (f accountForecast) refusal(session activeLaunch, pacing pacingSettings, now time.Time) string {
 	reason, _ := f.refusalUntil(session, pacing, now)
 	return reason
@@ -336,10 +327,8 @@ func (f accountForecast) refusal(session activeLaunch, pacing pacingSettings, no
 
 // refusalUntil returns the refusal's reason and the time it is blocked until.
 // That time is the end of the usage limit's block, or the reset of the window that refuses.
-// It is the zero time when the account admits the session.
-// It is also the zero time when the fallback cap refuses the session, since no reset ends that refusal.
-// It is also the zero time when the refusing five-hour window has no live reading.
-// No known reset ends that refusal.
+// It is the zero time when the account admits the session,
+// and when no known reset ends the refusal: the fallback cap's, or that of a five-hour window with no live reading.
 func (f accountForecast) refusalUntil(session activeLaunch, pacing pacingSettings, now time.Time) (string, time.Time) {
 	if f.blocked(now) {
 		return "a usage limit blocks it until " + f.usage.BlockedUntil.UTC().Format(time.RFC3339), f.usage.BlockedUntil
@@ -467,14 +456,13 @@ func weekPerWindowPoint(samples []usageSample) float64 {
 }
 
 // orchWeekRate returns the seven-day points an hour of wall time the orch sessions used over samples, oldest first.
-// It reads only the samples of the seven-day period the latest sample holding that window lies in.
-// The whole log counts, not the rate span, since the seven-day percentage ticks far more slowly than the five-hour one.
-// A pair of consecutive samples, each holding an active launch, gives the orchs their share of its rise:
-// the rise over the launches active at its later sample, once per orch among them.
-// The rate is the summed share over the time from the earlier sample of the first pair that counts an orch to now,
-// so the hours after an orch first ran in which none ran count as hours the orchs used nothing,
-// and the hours before it do not dilute the rate.
-// A window that never rose over the pairs the orchs ran in counts one point, the tick it lacks.
+// It covers the seven-day period of the latest sample holding that window, as far back as the log goes,
+// not only the rate span, since the seven-day percentage ticks far more slowly than the five-hour one.
+// The orchs' use is their share of each rise the window made while launches were active,
+// split equally among the launches active at the end of that rise.
+// The hours count to now from the sample just before an orch is first counted:
+// later hours with no orch count as hours the orchs used nothing, and earlier hours do not dilute the rate.
+// A window that never rose while the orchs ran counts one point, the tick it lacks.
 // rated is false when the orchs' summed active time falls short of minimumActive.
 func orchWeekRate(samples []usageSample, minimumActive time.Duration, now time.Time) (rate float64, rated bool) {
 	var reset int64

@@ -1,6 +1,5 @@
-// accountrow.go resolves each worktree's row in the account file: its account setting and the account it runs under.
-// A launch and `lym claude account set` resolve and write the row, and a usage-limit switch rewrites its pick record;
-// every other reader only reads it.
+// accountrow.go resolves and writes each worktree's row in the account file:
+// its account setting and the account it runs under.
 
 package claudeengine
 
@@ -93,7 +92,7 @@ var accountSettingKeyName = configengine.KeyName(beamsetting.Module, beamsetting
 // taskAccountSettingKeyName is the full name of the beam setting that sets the account of the tasks below a place.
 var taskAccountSettingKeyName = configengine.KeyName(beamsetting.Module, beamsetting.TaskAccountKey)
 
-// rowMode says how settleRow treats a row the worktree already holds.
+// rowMode says how settling treats a row the worktree already holds.
 type rowMode int
 
 const (
@@ -107,11 +106,10 @@ const (
 
 // settleRow resolves the told worktree's row and writes it to the account file, under one hold of the file's lock.
 // setting returns the account setting to resolve given the worktree's pin, "" for none.
-// It is called only when the row is resolved from the setting.
 // session is the kind and model of the session the row is settled for, zero when none is known; an auto pick weighs it.
-// reserved is the number of the account a reservation promised the session, 0 for none; see resolveSetting.
+// reserved is the number of the account a reservation promised the session, 0 for none;
+// an `auto` setting takes that account when it is usable.
 // A row the worktree holds that is not usable counts as none.
-// A refused resolution writes nothing and returns the refusal.
 // A row an auto pick decided writes the pick's record to the session ledger once the account file is written.
 // The worktree is told and has an account directory.
 func (c *Claude) settleRow(mode rowMode, setting func(pin string) (string, error), session activeLaunch, reserved int) (accountRow, error) {
@@ -133,8 +131,7 @@ type rowSettlement struct {
 
 // writeSettledRow resolves and writes the told worktree's row.
 // It leaves the record of an auto pick to the caller, who writes it when the pick launches a session.
-// It takes the stale usage readings of the hub's accounts before it holds the account file's lock.
-// Under the lock it judges the accounts from the stored readings alone, so no request runs there.
+// It also refreshes the stale usage readings of the hub's accounts.
 func (c *Claude) writeSettledRow(mode rowMode, setting func(pin string) (string, error), session activeLaunch, reserved int) (rowSettlement, error) {
 	accounts, letters, err := c.accountContext()
 	if err != nil {
@@ -191,7 +188,8 @@ func (c *Claude) restoreRow(settled rowSettlement) error {
 // The settled row stays pinned only then, or when mode is rowPin.
 // The settled row of the prime or a beam is marked as an orch's.
 // A task's auto pick keeps the accounts the file's orch rows run on for the orchs, past their reserve.
-// reserved is the number of the account a reservation promised the session, 0 for none; see resolveSetting.
+// reserved is the number of the account a reservation promised the session, 0 for none;
+// an `auto` setting takes that account when it is usable.
 func (c *Claude) decideRow(file accountFile, accounts []numberedAccount, letters letterMap, mode rowMode, setting func(pin string) (string, error), session activeLaunch, reserved int) (accountRow, *pickRecord, error) {
 	pin := ""
 	if mode == rowAtLaunch {
@@ -219,8 +217,6 @@ func (c *Claude) decideRow(file accountFile, accounts []numberedAccount, letters
 // Otherwise auto picks among those accounts for session anew, and returns the pick's record.
 // orchs holds the numbers of the accounts kept for the hub's orchs.
 // The pick takes one of them past the orch reserve only when no other account admits the session.
-// A value in no form, a number above 26 and a letter the hub's list lacks are refused, naming the ways forward.
-// So is a letter whose number the machine does not register.
 func (c *Claude) resolveSetting(accounts []numberedAccount, letters letterMap, value string, session activeLaunch, reserved int, orchs map[int]bool) (accountRow, *pickRecord, error) {
 	choice, err := letters.readChoice(value)
 	if err != nil {
@@ -265,11 +261,11 @@ func (c *Claude) reservedRow(accounts []numberedAccount, letters letterMap, rese
 	return accountRow{Value: beamsetting.AccountAuto, Letter: letterOf[reserved], Account: account.id()}, true, nil
 }
 
-// pickRow returns the auto row of the account the pick's candidate order takes first for session, the fallback on.
+// pickRow returns the auto row of the account a pick takes for session.
+// When a usage limit blocks every candidate that holds a login, the pick takes the one whose block ends first.
 // It also returns the record of the pick.
 // The candidates are the registered accounts the hub's letters map to, and the row's letter is the first that maps there.
 // An account of orchs past the orch reserve ranks after every other that admits the session.
-// With no candidate whose directory holds a login it refuses, naming the verbs that register and log in one.
 func (c *Claude) pickRow(accounts []numberedAccount, letters letterMap, session activeLaunch, orchs map[int]bool) (accountRow, *pickRecord, error) {
 	candidates, letterOf := letters.hubCandidates(accounts)
 	forecasts, pacing, err := c.judgeStoredAccounts(candidates)

@@ -1,6 +1,6 @@
 // batchingnudge.go implements the batching nudge:
-// the claude.batching_nudge block, the PostToolUse hook command that runs it, the per-run state file Prepare seeds,
-// and the judgment that reads the calling chain's transcript tail for a breach of lym's batching rules and answers with one line of additional context.
+// the claude.batching_nudge block, the PostToolUse hook command that runs it, the per-run state file,
+// and the judgment that answers the calling chain's breach of lym's batching rules with one line of additional context.
 
 package claudeengine
 
@@ -24,9 +24,10 @@ var _ shuttleengine.BatchingNudger = (*Claude)(nil)
 
 // BatchingNudgeConfig is the claude.batching_nudge block:
 // the switches and thresholds of the after-tool-call hook that nudges a session back to batching its calls.
-// Prepare copies it into the run's state file, so a running session keeps the values it started with.
+// A running session keeps the values it started with.
 type BatchingNudgeConfig struct {
-	// Enabled installs the hook; off, a run's settings carry no batching hook and Prepare writes no state file.
+	// Enabled installs the hook;
+	// off, a run's settings carry no batching hook and the run gets no state file.
 	Enabled bool `yaml:"enabled" json:"enabled"`
 	// LookupChain switches the single-lookup chain breach.
 	LookupChain bool `yaml:"lookup_chain" json:"lookup_chain"`
@@ -42,7 +43,8 @@ type BatchingNudgeConfig struct {
 	EditRun int `yaml:"edit_run" json:"edit_run"`
 	// SliceLines is the line count under which a sliced Read of a file is a breach.
 	SliceLines int `yaml:"slice_lines" json:"slice_lines"`
-	// MaxNudges is the most nudges one run's session, and each of its subagents and forks, gets, so a session that ignores the line is not nagged on every turn.
+	// MaxNudges is the most nudges one run's session, and each of its subagents and forks, gets,
+	// so a session that ignores the line is not nagged on every turn.
 	MaxNudges int `yaml:"max_nudges" json:"max_nudges"`
 }
 
@@ -87,14 +89,15 @@ const (
 	toolWrite = "Write"
 )
 
-// batchingNudgeMatcher is the PostToolUse matcher of the batching hook: the tools a breach is made of, so no other tool call starts a process.
+// batchingNudgeMatcher is the PostToolUse matcher of the batching hook: the tools a breach is made of,
+// so no other tool call starts a process.
 const batchingNudgeMatcher = toolRead + "|" + toolGrep + "|" + toolGlob + "|" + toolBash + "|" + toolEdit + "|" + toolWrite
 
 // batchingNudgeStateFileName is the file in a run directory that holds the run's nudge settings and count.
 const batchingNudgeStateFileName = "batching-nudge.json"
 
-// batchingNudgeHookCommand returns the PostToolUse command of the batching hook: the shuttle verb, told this engine's registry name and the run's state file at quotedStatePath.
-// It ends in `; true`, so a missing or failing lym never shows the session a hook error.
+// batchingNudgeHookCommand returns the PostToolUse command of the batching hook for the run's state file at quotedStatePath.
+// A missing or failing lym never shows the session a hook error.
 func batchingNudgeHookCommand(quotedStatePath string) string {
 	return "lym shuttle " + shuttleengine.BatchingHookVerb + " claude " + quotedStatePath + "; true"
 }
@@ -105,11 +108,11 @@ const batchingTailBytes = 4 << 20
 // batchingTranscriptWait bounds the judgment's wait for the call it judges to reach the calling chain's transcript.
 // Claude Code writes a message's lines to the transcript only after its calls start,
 // so a fast call such as a Read or an Edit runs its after-tool-call hook before its own message is there to judge.
-// The judgment rereads the transcript every tick, at most attempts times, while the file grows.
+// A wait is at most attempts pauses of tick each.
 type batchingTranscriptWait struct {
 	tick     time.Duration
 	attempts int
-	// sleep pauses between attempts; a test passes one that changes the transcript instead of waiting.
+	// sleep pauses between attempts.
 	sleep func(time.Duration)
 }
 
@@ -126,7 +129,8 @@ func defaultBatchingTranscriptWait() batchingTranscriptWait {
 	return batchingTranscriptWait{tick: batchingTranscriptTick, attempts: batchingTranscriptAttempts, sleep: time.Sleep}
 }
 
-// The nudge lines, one per breach; each names the breach and quotes the rule it breaks.
+// The nudge lines, one per breach;
+// each names the breach and quotes the rule it breaks.
 const (
 	lookupChainNudge = "[lym batching] Your last %d messages each made one lookup and nothing else. The rule: list every question, then send every grep and read for all of them in one message; wait for a result only to choose the next call, then send every call it unlocks and every call you know in one message."
 	readSliceNudge   = "[lym batching] You read a slice of %s, %s. The rule: read a file whole, or every span you need from it, in one message; this overrides the Read tool's advice to read only the part you need, and never grep for a line and then read a slice around it."
@@ -145,11 +149,13 @@ var errNoNudge = errors.New("no nudge")
 // batchingNudgeCount is the nudges one chain of a session got: the main session's, or one subagent's or fork's.
 type batchingNudgeCount struct {
 	Nudges int `json:"nudges"`
-	// NudgedMessage is the id of the assistant message the latest nudge answered, so the parallel calls of one message nudge at most once.
+	// NudgedMessage is the id of the assistant message the latest nudge answered,
+	// so the parallel calls of one message nudge at most once.
 	NudgedMessage string `json:"nudged_message"`
 }
 
-// batchingNudgeState is a run's nudge state file: the settings Prepare copied from claude.yaml, and the nudge count of the main session and of each subagent and fork.
+// batchingNudgeState is a run's nudge state file: the settings copied from claude.yaml,
+// and the nudge count of the main session and of each subagent and fork.
 type batchingNudgeState struct {
 	Settings BatchingNudgeConfig `json:"settings"`
 	// batchingNudgeCount is the main session's count.
@@ -206,7 +212,9 @@ type batchingHookInput struct {
 }
 
 // chainTranscript returns the transcript the call's own chain is written to:
-// the session's for a main-chain call, and for a subagent's or fork's call its own transcript under the subagents directory beside the session's, unless transcript_path already names that file.
+// the session's for a main-chain call,
+// and for a subagent's or fork's call its own transcript under the subagents directory beside the session's,
+// unless transcript_path already names that file.
 // It reports false for an agent id that is not a plain file name part.
 func (in batchingHookInput) chainTranscript() (string, bool) {
 	if in.AgentID == "" {
@@ -230,16 +238,19 @@ func (in batchingHookInput) sliced() bool {
 	return in.ToolInput.Limit != nil || (in.ToolInput.Offset != nil && *in.ToolInput.Offset > 1)
 }
 
-// BatchingNudge judges the tool call a PostToolUse input describes and returns the hook output that adds one nudge line to the calling chain's context, or nil when no nudge is due.
-// A call from a subagent or fork is judged against that agent's own transcript, context reading and nudge count, under the same settings as the main session.
-// A Bash call whose command is no read-only lookup, a run with no state file, a chain below the context threshold, a chain past its nudge cap and a message already nudged get none.
-// Claude Code writes a call's message to the transcript after the call starts,
-// so a call whose message the transcript does not hold yet is waited for a bounded time;
+// BatchingNudge judges the tool call a PostToolUse input describes
+// and returns the hook output that adds one nudge line to the calling chain's context, or nil when no nudge is due.
+// A returned nudge is counted in the run's state file at statePath.
+// A call from a subagent or fork is judged against that agent's own transcript, context reading and nudge count,
+// under the same settings as the main session.
+// A Bash call whose command is no read-only lookup, a run with no state file,
+// a chain below the context threshold and a chain at its nudge cap get none.
+// The parallel calls of one message nudge at most once.
+// A call whose message the transcript does not hold yet is waited for a bounded time;
 // a call still missing at the bound gets none.
-// The context threshold is read from the first tail, which lacks the call's own message while the call is waited for,
-// so the one call whose message first reaches the threshold gets none.
-// The judgment and the count update hold the state file's lock, so the parallel calls of one message nudge at most once.
-// A transcript that cannot be read gets no nudge and no error, since its format is a Claude Code internal; a malformed input or state file is an error.
+// The one call whose message first reaches the context threshold gets none
+// when the transcript does not hold that message yet.
+// A transcript that cannot be read gets no nudge and no error, since its format is a Claude Code internal.
 func (c *Claude) BatchingNudge(statePath string, payload []byte) ([]byte, error) {
 	var input batchingHookInput
 	if err := json.Unmarshal(payload, &input); err != nil {
@@ -248,7 +259,8 @@ func (c *Claude) BatchingNudge(statePath string, payload []byte) ([]byte, error)
 	if input.TranscriptPath == "" || input.ToolUseID == "" {
 		return nil, nil
 	}
-	// A Bash call that is no lookup makes a message that is neither a lookup nor edits, so no breach can fire and the transcript is left unread.
+	// A Bash call that is no lookup makes a message that is neither a lookup nor edits,
+	// so no breach can fire and the transcript is left unread.
 	if input.ToolName == toolBash && !bashlookup.IsReadOnlyLookup(input.ToolInput.Command) {
 		return nil, nil
 	}
@@ -304,11 +316,10 @@ func (c *Claude) BatchingNudge(statePath string, payload []byte) ([]byte, error)
 // It returns the tail of the transcript at transcriptPath once one does.
 // It reports false when none does within the wait's bound.
 // It reports false at once for a transcript that cannot be read.
-// It also reports false at once for a chain whose context is below contextTokens by the first tail's latest reading.
+// It also reports false at once for a chain whose context is below contextTokens
+// by the transcript's latest reading as the wait starts.
 // While the call's message is not in the transcript yet, that reading is the previous message's,
-// so the one call whose message first reaches contextTokens is left silent.
-// A chain the judgment would leave silent therefore never waits.
-// It rereads the tail only when the file's size changed since the last read.
+// so the one call whose message first reaches contextTokens gets false.
 func (c *Claude) awaitCallInTranscript(transcriptPath, toolUseID string, sidechain bool, contextTokens int) ([]byte, bool) {
 	wait := c.transcriptWait
 	readSize := int64(-1)
@@ -339,7 +350,8 @@ func (c *Claude) awaitCallInTranscript(transcriptPath, toolUseID string, sidecha
 	}
 }
 
-// tailMessage is one assistant message of a transcript tail's chain: its id, the time of its first line and its tool calls in order.
+// tailMessage is one assistant message of a transcript tail's chain:
+// its id, the time of its first line and its tool calls in order.
 type tailMessage struct {
 	id    string
 	at    time.Time
@@ -354,7 +366,8 @@ type tailCall struct {
 	command  string
 }
 
-// lookup reports whether the call is one lookup: a Read, Grep or Glob call, or a Bash call whose command is a read-only lookup.
+// lookup reports whether the call is one lookup: a Read, Grep or Glob call,
+// or a Bash call whose command is a read-only lookup.
 func (call tailCall) lookup() bool {
 	switch call.name {
 	case toolRead, toolGrep, toolGlob:
@@ -399,7 +412,8 @@ func tailMessages(tail []byte, sidechain bool) []tailMessage {
 	return messages
 }
 
-// contentToolCalls returns the tool calls of an assistant line's content, with the file path or shell command a call's input names.
+// contentToolCalls returns the tool calls of an assistant line's content,
+// with the file path or shell command a call's input names.
 func contentToolCalls(content json.RawMessage) []tailCall {
 	var blocks []struct {
 		Type  string `json:"type"`
@@ -494,8 +508,10 @@ func judgeBatching(settings BatchingNudgeConfig, messages []tailMessage, current
 }
 
 // sliceBreach returns why a sliced Read of filePath in message current breaks the rule, or "" when it does not:
-// the file holds fewer than the settings' slice lines, or the latest earlier message that read it is not older than the file's last modification.
-// A file that cannot be read is no breach, and neither is a long file that cannot be statted.
+// the file holds fewer than the settings' slice lines,
+// or the latest earlier message that read it is not older than the file's last modification.
+// A file that cannot be read is no breach,
+// and neither is a long file that cannot be statted.
 func sliceBreach(settings BatchingNudgeConfig, messages []tailMessage, current int, filePath string) string {
 	lines, err := shuttleengine.CountLinesUpTo(filePath, settings.SliceLines)
 	facts := sliceFacts{linesKnown: err == nil, lines: lines}

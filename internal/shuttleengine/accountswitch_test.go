@@ -9,7 +9,6 @@ import (
 	"github.com/Knatte18/loomyard/internal/testkit/tiergate"
 )
 
-// TestRunner_SwitchAccountOnLimit pins that the runner asks the engine the run's record names, with the run's directory.
 func TestRunner_SwitchAccountOnLimit(t *testing.T) {
 	tiergate.Require(t, 0)
 	t.Parallel()

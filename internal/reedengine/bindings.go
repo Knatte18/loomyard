@@ -1,21 +1,6 @@
-// bindings.go declares the server-wide key and mouse bindings of reed's navigation.
-// They are the four Alt keys and the left click on the status bar.
-// Alt+Up and Alt+Down step across windows in index order,
-// and a left click on the shell button returns to the strands' window.
-// The click dispatches on the shell, window and session ranges.
-// It also dispatches on the follow button, the Slack toggles, the RC button and the auto toggle.
-// So it does on the farm field and the button ranges.
-// The builder is pure.
-// pinBindingsLocked issues its argvs, each non-fatal.
-// Its caller is the geometry pin path that boot and the attach pre-flight run.
-// The pin stamps the server with the build that made it.
-// Every op under the blocking op lock re-pins when the stamp is absent or unparseable.
-// It also re-pins when another build's stamp has a commit time not after the running build's,
-// so a deploy reaches a running server at its first reed op.
-// That re-pin also gives every session pinned to another count of status lines this build's count.
-// Alt+Up, Alt+Down and the shell and window clicks write the follow state off.
-// The follow button toggles it.
-// @lym_follow is the one option these bindings write that a Go decision reads.
+// bindings.go declares the server-wide key and mouse bindings of reed's navigation:
+// the four Alt keys and the left click on the status bar.
+// It pins them on a running server, and re-pins what another build pinned.
 
 package reedengine
 
@@ -33,14 +18,14 @@ import (
 )
 
 const (
-	// hiddenWindowCondition is true in a window a step landed on that carries @lym_hidden.
+	// hiddenWindowCondition is true in a window that carries @lym_hidden.
 	hiddenWindowCondition = "#{@lym_hidden}"
 
 	// viewWindowID expands, at click time, to the id of the window carrying @lym_strands, and to nothing when no window does.
 	viewWindowID = "#{W:#{?#{@lym_strands},#{window_id},}}"
 
-	// selectStrandsWindowCommand selects the strands' window, and does nothing when no window carries the marker.
-	// It is expanded by run-shell -C at click time.
+	// selectStrandsWindowCommand selects the strands' window as found at click time,
+	// and does nothing when no window carries the marker.
 	selectStrandsWindowCommand = "run-shell -C \"#{?" + viewWindowID + ",select-window -t " + viewWindowID + ",}\""
 
 	// shellClickCommand selects the strands' window, the shell window.
@@ -48,30 +33,25 @@ const (
 )
 
 // followCommandOption is the server-global user option holding the shell line the follow button runs.
-// The button reads it through `#{E:...}` inside run-shell, which keeps the composed line out of tmux's nested command-string quoting.
+// The composed line is held in an option, which keeps it out of tmux's nested command-string quoting.
 const followCommandOption = "@lym_follow_command"
 
 // buttonCommandOption is the server-global user option holding the shell line a click on a button range runs.
-// The click reads it through `#{E:...}` inside run-shell, like followCommandOption.
 const buttonCommandOption = "@lym_button_command"
 
 // slackToggleCommandOption is the server-global user option holding the shell line a click on a Slack toggle runs.
-// The click reads it through `#{E:...}` inside run-shell, like followCommandOption.
 const slackToggleCommandOption = "@lym_slack_toggle_command"
 
 // slackToggleCondition is true for a click on either Slack toggle.
 const slackToggleCondition = "#{||:#{==:#{mouse_status_range}," + slackToggleRange + "},#{==:#{mouse_status_range}," + awayToggleRange + "}}"
 
 // remoteControlClickCommandOption is the server-global user option holding the shell line a click on the RC button runs.
-// The click reads it through `#{E:...}` inside run-shell, like followCommandOption.
 const remoteControlClickCommandOption = "@lym_rc_click_command"
 
 // autonomyClickCommandOption is the server-global user option holding the shell line a click on the auto toggle runs.
-// The click reads it through `#{E:...}` inside run-shell, like followCommandOption.
 const autonomyClickCommandOption = "@lym_autonomy_click_command"
 
 // farmClickCommandOption is the server-global user option holding the shell line a click on the farm field runs.
-// The click reads it through `#{E:...}` inside run-shell, like followCommandOption.
 const farmClickCommandOption = "@lym_farm_click_command"
 
 // bindingsBuildOption is the server-global user option naming the build whose bindings the server holds.
@@ -140,28 +120,24 @@ func followClickCommand(followJump bool) string {
 	return "if-shell -F '#{==:#{" + followSessionOption + "},off}' '" + turnOn + "' '" + followOffCommand + "'"
 }
 
-// bindingArgvs returns the argvs of the Alt keys and the status click, each in the root table.
-// Every argv is a `bind-key -n`.
-// switchPrev and switchNext are the shell lines run-shell runs for M-Left and M-Right;
+// bindingArgvs returns the `bind-key -n` argvs, in the root table, of the Alt keys and the left click on the status bar.
+// switchPrev and switchNext are the shell lines M-Left and M-Right run in the background;
 // an empty one leaves its key unbound.
-// followJump reports that the follow button's jump line is pinned in followCommandOption.
-// A click that turns follow on then runs it.
-// M-Down and M-Up write follow off, then step to the next and previous window with tmux's own wrap, in every window,
-// and the step then goes on if it landed on a window carrying @lym_hidden.
-// The write comes first so it lands also when the step wraps onto the current window.
-// Hidden windows sit after the shell window, so one conditional step reaches a visible window.
-// Forward, the step lands on the session's first window, the lowest-index overview;
-// back, it lands on the strands' window, the shell.
-// The status click and each step are dispatched by chained commands, joined by tmux's escaped `\;` separator argument;
-// only one range type matches a click.
-// The click dispatch ends in the follow button's branch.
-// When buttonClick holds, a click on a range named by buttonRangePrefix runs the button branch.
-// That branch runs the line pinned in buttonCommandOption, resolved through the session's own options.
-// When slackClick holds, a click on a Slack toggle then runs the line pinned in slackToggleCommandOption the same way.
-// When remoteControlClick holds, a click on the RC button then runs the line pinned in remoteControlClickCommandOption.
-// When autonomyClick holds, a click on the auto toggle then runs the line pinned in autonomyClickCommandOption.
-// When farmClick holds, a click on the farm field then runs the line pinned in farmClickCommandOption.
-// Each reports that its line is pinned; when false its branch is not bound.
+// M-Up and M-Down write follow off, also when the step wraps onto the current window,
+// and step to the previous and next window from every window, wrapping at the ends.
+// Hidden windows, those carrying @lym_hidden, sit after the shell window,
+// so a step that lands on one goes on to a visible window:
+// M-Down to the session's first window, the lowest-index overview, and M-Up to the strands' window, the shell.
+// The click always covers the shell, window and session ranges and the follow button.
+// followJump, buttonClick, slackClick, remoteControlClick, autonomyClick and farmClick
+// each report that a click's shell line is pinned.
+// With followJump, a click that turns follow on also runs the follow jump line.
+// With buttonClick or slackClick, a click on a button range or a Slack toggle runs its line,
+// resolved through the session's own options.
+// With remoteControlClick, autonomyClick or farmClick,
+// a click on the RC button, the auto toggle or the farm field runs its line.
+// Without its flag, a click on a button range, a Slack toggle, the RC button, the auto toggle or the farm field
+// is not bound.
 func bindingArgvs(switchPrev, switchNext string, followJump, buttonClick, slackClick, remoteControlClick, autonomyClick, farmClick bool) [][]string {
 	argvs := [][]string{
 		{"bind-key", "-n", "M-Up", "set-option", followSessionOption, "off", `\;`, "previous-window", `\;`, "if-shell", "-F", "-t", ":", hiddenWindowCondition, selectStrandsWindowCommand},
@@ -202,7 +178,7 @@ func bindingArgvs(switchPrev, switchNext string, followJump, buttonClick, slackC
 
 // pinGlobalLineLocked sets the server-global option to line, or unsets it when line is empty,
 // so a stale line never outlives the binary that pinned it.
-// A failure is logged via logger.Warn naming what the line is for.
+// A failure is only logged, and the log names what the line is for.
 // Assumes the op lock is already held.
 func (e *Engine) pinGlobalLineLocked(option, line, what string) {
 	if line != "" {
@@ -216,19 +192,14 @@ func (e *Engine) pinGlobalLineLocked(option, line, what string) {
 	}
 }
 
-// pinBindingsLocked issues the navigation bindings on the server.
-// Each call's failure is logged via logger.Warn and ignored.
-// No GOOS branch guards it, since psmux may refuse some or all of them.
-// An unresolvable executable, socket path or tmux path logs a named warning.
-// Then M-Left and M-Right stay unbound and the follow button goes without its jump; the other bindings are still pinned.
-// The follow jump line is set in followCommandOption when it resolves and unset otherwise,
-// so a stale line never outlives the binary that pinned it.
-// The button click line is set in buttonCommandOption and unset the same way.
-// The Slack toggle click line in slackToggleCommandOption is set and unset the same way.
-// The RC click line in remoteControlClickCommandOption is too, and the RC button is not drawn while it is unset.
-// So are the auto toggle's click line in autonomyClickCommandOption and the farm field's in farmClickCommandOption.
-// This binary's build stamp is then set in bindingsBuildOption, ahead of the bindings themselves.
-// It is unset for a binary with no VCS stamp.
+// pinBindingsLocked pins the navigation bindings on the server, on every OS,
+// although psmux may refuse some or all of them.
+// It also sets the server options holding the shell lines of the follow jump and of the clicks on a button range,
+// a Slack toggle, the RC button, the auto toggle and the farm field.
+// A line that cannot be built is unset, so a stale line never outlives the binary that pinned it.
+// The RC button is not drawn while its click line is unset.
+// It stamps the server with this binary's build, and unsets the stamp for a binary with no VCS stamp.
+// A failure is only logged.
 // Assumes the op lock is already held.
 func (e *Engine) pinBindingsLocked() {
 	lines := e.bindingLinesLocked()
@@ -255,9 +226,8 @@ func (e *Engine) pinBindingsLocked() {
 // repinStaleBindingsLocked re-pins the global status formats and the navigation bindings another build pinned.
 // It also re-pins the status line count of every session another build pinned to a different count.
 // The formats are server-wide, but each session draws only as many lines as its own count.
-// It acts only when `bindingsStale` finds the stamp in `bindingsBuildOption` stale against this binary.
-// A binary with no VCS stamp reads nothing.
-// A failed read, for example when no server is up, is logged at Debug and pins nothing.
+// It acts only when the server's build stamp is stale against this binary, and never for a binary with no VCS stamp.
+// A failure is only logged.
 // Assumes the op lock is already held.
 func (e *Engine) repinStaleBindingsLocked() {
 	if e.build.Revision == "" {
@@ -284,8 +254,8 @@ func (e *Engine) repinStaleBindingsLocked() {
 // repinSessionLineCountsLocked gives one status line per status format to every reed session pinned to another count.
 // A session whose status is not a number, such as `on` or `off`, is left as it is:
 // no build gave it a multi-line bar.
-// Off Windows a session an operator tmux config created is not listed, so its own bar is left alone.
-// A failed listing or pin is logged via logger.Warn and ignored.
+// Off Windows it leaves alone the bar of a session an operator tmux config created.
+// A failure is only logged.
 // Assumes the op lock is already held.
 func (e *Engine) repinSessionLineCountsLocked() {
 	lineCount := strconv.Itoa(len(statusFormats))
@@ -325,10 +295,7 @@ type bindingLines struct {
 }
 
 // bindingLinesLocked returns the shell lines of the bindings.
-// Every line is empty when the socket path or the tmux path cannot be resolved.
-// The switch, follow and button lines are empty together when this binary cannot be resolved.
-// The Slack toggle, RC, autonomy and farm click lines are each empty when it cannot be composed.
-// That holds under a test binary, and the other lines are still returned then.
+// A line that cannot be built is empty, and the switch, follow and button lines are empty together.
 func (e *Engine) bindingLinesLocked() bindingLines {
 	socketPath, err := e.tmux.output("display-message", "-p", "#{socket_path}")
 	socketPath = strings.TrimSpace(socketPath)

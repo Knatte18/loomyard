@@ -1,5 +1,5 @@
-// accountverbs.go implements the operator verbs of shuttleengine.AccountKeeper for the Claude engine:
-// setting the told worktree's account, showing the accounts, and recording a status line's usage reading and launch.
+// accountverbs.go implements the operator verbs of shuttleengine.AccountKeeper for the Claude engine,
+// such as setting the told worktree's account, showing the accounts and recording a status line's usage reading and launch.
 
 package claudeengine
 
@@ -27,25 +27,24 @@ var statusLineWindowLengths = map[string]time.Duration{
 	sevenDayWindow: 7 * 24 * time.Hour,
 }
 
-// statusBarWindowLabels is the label the status bar shows each usage window under, in accountWindows order.
+// statusBarWindowLabels is the label the status bar shows each usage window under.
 var statusBarWindowLabels = map[string]string{
 	fiveHourWindow: "5h",
 	sevenDayWindow: "7d",
 }
 
-// statusBarAccountPrefix starts the status bar's label of a numbered account; the account's letters and number follow it.
+// statusBarAccountPrefix starts the status bar's label of a numbered account;
+// the account's letters and number follow it.
 const statusBarAccountPrefix = "Account "
 
 // SetAccount implements shuttleengine.AccountKeeper.
 // value is `auto` or a hub letter.
 // The legacy `default` reads as auto, and a legacy number from 1 to 26 as its letter.
-// It resolves the told task worktree's row as a launch would, under one hold of the account file's lock.
+// It resolves the told task worktree's row as a launch would.
 // A letter pins the worktree to it: its number must be registered and its directory must hold a login.
 // auto clears the pin, and the row resolves the worktree's setting up the hub as a launch with no pin would.
 // The row takes effect at the worktree's next launch, and a running strand keeps its account.
-// It refuses the prime and a beam worktree, whose row follows beam.account in their beam.yaml at each launch.
-// It also refuses an engine told no worktree, a value of no form, and a letter the hub's list lacks;
-// a refusal writes nothing.
+// The row of the prime and of a beam worktree follows beam.account in their beam.yaml at each launch.
 func (c *Claude) SetAccount(value string) error {
 	if _, err := c.loadAccountConfig(); err != nil {
 		return err
@@ -69,7 +68,6 @@ func (c *Claude) SetAccount(value string) error {
 // CheckAccountValue implements shuttleengine.AccountKeeper.
 // It refuses a value in no form, a number above 26 and a letter written as a letter that the hub's list lacks.
 // With requireRegistered set it also refuses a letter whose number the registry lacks, through this machine's map.
-// That refusal names the registered numbers, the verb that registers the number and the map.
 func (c *Claude) CheckAccountValue(value string, requireRegistered bool) error {
 	if _, err := c.loadAccountConfig(); err != nil {
 		return err
@@ -96,8 +94,6 @@ func (c *Claude) CheckAccountValue(value string, requireRegistered bool) error {
 // A letter, or a legacy number from 1 to 26, resolves to its letter and the number this machine maps it to.
 // It does so whether or not the machine registers that number.
 // auto resolves to the account a fresh auto session would take now.
-// The forecast on the machine-wide records judges it.
-// It refuses a value the account setting refuses, and auto with no logged-in account the hub's letters map to.
 // It writes nothing but the registry's one-time seed and a usage record's one-time take of the hubs' reading.
 func (c *Claude) ResolveAccount(value string) (shuttleengine.AccountPick, error) {
 	accounts, letters, err := c.accountContext()
@@ -145,7 +141,7 @@ func (c *Claude) HubLetters() ([]string, bool, error) {
 
 // ShowAccounts implements shuttleengine.AccountKeeper.
 // It returns one line per fact, joined by newlines.
-// It writes only the registry's one-time seed and any migration of a retired account list that loading the config runs.
+// It writes only the registry's one-time seed and any migration of a retired account list.
 // The first fact is the told worktree's row: its value and the letter and account number it runs under.
 // The second is the worktree's account setting and the place that set it, or why it does not resolve.
 // The next names the account number each hub letter maps to on this machine, and the registered numbers.
@@ -256,7 +252,7 @@ func (c *Claude) ShowAccounts() (string, error) {
 }
 
 // ExplainPicks implements shuttleengine.AccountKeeper.
-// It returns the latest explainedPicks pick records of the machine's session ledger, newest first, joined by newlines.
+// It returns the latest pick records of the machine's session ledger, newest first, joined by newlines.
 // Each pick shows its time and the kind and model it was for.
 // It then lists each account the pick weighed, in the order weighed.
 // An account shows whether it was chosen and admitted, its total, and each factor's score, weight and inputs.
@@ -280,8 +276,7 @@ func (c *Claude) ExplainPicks() (string, error) {
 }
 
 // AccountOverview implements shuttleengine.AccountKeeper.
-// It reads the registered accounts, their usage records, the session ledger and the sample logs,
-// so a retired account list stays as it is.
+// A retired account list stays as it is.
 // It shows every registered account, except while the hub sets claude.account_letters.
 // It then shows only the accounts those letters map to on this machine, the only ones a session of the hub runs on.
 // Each account is named by its hub letters and number, such as `A, B [1]`, and carries every usage window:
@@ -358,15 +353,14 @@ func (c *Claude) AccountOverview() (shuttleengine.AccountOverview, error) {
 // It also samples the account's windows and active launches when the payload holds a reading.
 // The last activity is the modification time of call.Activity, the launch's activity stamp.
 // Without a stamp it is the newest write of the payload's transcript_path or of the session's subagents' transcripts.
-// It then caches the status bar's line for the launch, standing statusLineCacheSpan from now,
-// so the launch's status line command prints it without running lym until then.
+// It then caches the status bar's line for the launch for a limited span from now,
+// so the line can be shown without running lym until the cache lapses.
 // A cache that cannot be written is logged, and the line is still returned.
 // A call naming no launch, from a session an older build launched, records the reading alone.
 // It returns the status bar's line, `<account>: [5h: <n>%] [7d: <n>%]`.
-// `<account>` names a number as the board does: the hub letters that map to it and the number, as `Account A [1]`.
+// `<account>` names a number by the hub letters that map to it and the number, as `Account A [1]`.
 // Outside every hub, and in a hub none of whose letters maps to the number, it is the number alone, as `Account [1]`.
 // It is `default` for a session an older build launched with no account.
-// It refuses any other account, and writes nothing.
 // A payload with no readable window records no reading and returns the account alone.
 func (c *Claude) RecordStatusLine(call shuttleengine.StatusLineCall) (string, error) {
 	now := c.now()

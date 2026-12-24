@@ -1,5 +1,5 @@
 // gate_list_test.go covers the ordered gate list, its per-entry consecutive-failure counts, PassOnCap and off entries;
-// it checks the per-entry GateOutcome report, driven through a fake engine and scripted gate closures.
+// it checks the per-entry GateOutcome report.
 
 package shuttleengine
 
@@ -90,11 +90,6 @@ func wantStates(t *testing.T, outcome *GateOutcome, want ...GateEntryState) {
 	}
 }
 
-// TestGateList_FailPassFailStartsBudgetAfresh pins the consecutive-failure reset:
-// an entry that fails, passes on an arrival where a later entry fails, then fails again gets its whole budget back.
-// So with Attempts 1 it is run and re-prompted again instead of finalizing;
-// with PassOnCap it is not let through without running.
-//
 //testtiming:keep pins the consecutive-failure reset: an entry that fails, passes and fails again gets its whole budget back, with and without pass_on_cap
 func TestGateList_FailPassFailStartsBudgetAfresh(t *testing.T) {
 	tiergate.Require(t, 0)
@@ -135,10 +130,6 @@ func TestGateList_FailPassFailStartsBudgetAfresh(t *testing.T) {
 	}
 }
 
-// TestGateList_FinalArrivalAtFailingPassOnCapEntry covers both final arrivals that cannot re-prompt:
-// a failed send and an expired deadline, each stopping at a failing PassOnCap entry with a required entry after it;
-// the outcome is failed and the later entry is reported not reached.
-//
 //testtiming:keep pins both final arrivals that cannot re-prompt, a failed send and an expired deadline, ending at a failing pass_on_cap entry with the later required entry reported not reached
 func TestGateList_FinalArrivalAtFailingPassOnCapEntry(t *testing.T) {
 	tiergate.Require(t, 0)
@@ -226,10 +217,6 @@ func TestGateList_FinalArrivalAtFailingPassOnCapEntry(t *testing.T) {
 	})
 }
 
-// TestGateList_FinalReports drives runGateList over lists whose final per-entry report is the point.
-// An exhausted budget without pass_on_cap finalizes failed.
-// A list of nothing but off entries still yields a non-nil passed outcome.
-// One list reaches all five per-entry states, and GateOutcome.Attempts is the sum of the entries' sent counts.
 func TestGateList_FinalReports(t *testing.T) {
 	tiergate.Require(t, 0)
 	tests := []struct {

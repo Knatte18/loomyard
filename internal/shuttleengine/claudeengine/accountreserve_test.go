@@ -90,7 +90,6 @@ func readLedger(t *testing.T, engine *Claude) sessionLedger {
 	return ledger
 }
 
-// TestClaude_ReserveAccount pins a reservation's admission: the account it takes, what it writes and when it refuses.
 func TestClaude_ReserveAccount(t *testing.T) {
 	tiergate.Require(t, 0)
 	t.Parallel()
@@ -148,7 +147,8 @@ func TestClaude_ReserveAccount(t *testing.T) {
 
 		tests := []struct {
 			name string
-			// other is the usage of account B; account A, the orchs', is past the reserve and ranks first.
+			// other is the usage of account B;
+			// account A, the orchs', is past the reserve and ranks first.
 			other usageRecord
 			want  int
 		}{
@@ -295,9 +295,6 @@ func TestClaude_ReserveAccount(t *testing.T) {
 	})
 }
 
-// TestPrepare_ResumeLeavesTheWorktreesReservationOpen pins that a resume takes no reservation:
-// the reservation stays open for the worktree's next fresh launch.
-// The resume's status line carries its own launch id.
 func TestPrepare_ResumeLeavesTheWorktreesReservationOpen(t *testing.T) {
 	tiergate.Require(t, 0)
 	t.Parallel()
@@ -327,9 +324,6 @@ func TestPrepare_ResumeLeavesTheWorktreesReservationOpen(t *testing.T) {
 	}
 }
 
-// TestPrepare_TakesTheWorktreesReservation pins that a fresh launch runs on the account its worktree reserved,
-// and that its status line carries the reservation's id as the launch.
-// A reservation that lapsed before the launch is not taken, and the launch picks afresh.
 func TestPrepare_TakesTheWorktreesReservation(t *testing.T) {
 	tiergate.Require(t, 0)
 	t.Parallel()
@@ -338,7 +332,8 @@ func TestPrepare_TakesTheWorktreesReservation(t *testing.T) {
 		name string
 		// wait is how long after the reservation the launch runs.
 		wait time.Duration
-		// wantAccount is the account the launch runs on; the reservation is on account 2, a fresh pick takes account 1.
+		// wantAccount is the account the launch runs on;
+		// the reservation is on account 2, a fresh pick takes account 1.
 		wantAccount string
 		// wantReserved reports that the launch carries the reservation's id.
 		wantReserved bool

@@ -30,7 +30,8 @@ const settingsKey = "settings"
 type artifact int
 
 const (
-	// inNothing marks an item the provider loads itself or that no artifact carries; the manifest keeps it as listed.
+	// inNothing marks an item the provider loads itself or that no artifact carries;
+	// the manifest keeps it as listed.
 	inNothing artifact = iota
 	// inAppendedPrompt is the appended system prompt file.
 	inAppendedPrompt
@@ -60,7 +61,7 @@ type manifestInputs struct {
 	settings []byte
 	// appendedPrompt is the text of the appended system prompt file.
 	appendedPrompt string
-	// launchLine is the launch command the engine returned.
+	// launchLine is the command that starts the session.
 	launchLine string
 	// localInstructions is the text of the anchor's local instruction file, empty when it is absent.
 	localInstructions string
@@ -103,7 +104,7 @@ func claudeManifest(in manifestInputs) shuttleengine.Manifest {
 }
 
 // hookCommands returns the commands of the hooks the settings document holds for event.
-// The document was marshalled by buildSettings, so it always decodes.
+// settings must be a document this package marshalled, so it always decodes.
 func hookCommands(settings []byte, event string) []string {
 	var doc struct {
 		Hooks map[string][]struct {
@@ -122,17 +123,17 @@ func hookCommands(settings []byte, event string) []string {
 	return commands
 }
 
-// launchArtifacts is what Prepare composed and wrote for a launch, which the manifest reads back.
+// launchArtifacts is what was composed and written for one launch.
 type launchArtifacts struct {
 	spec      shuttleengine.Spec
 	cfg       shuttleengine.Config
 	sessionID string
 	// configDir is the Claude Code config directory the launch's session reads.
 	configDir string
-	// settingsPath and appendPromptPath are the files Prepare wrote.
+	// settingsPath and appendPromptPath are the written settings file and appended system prompt file.
 	settingsPath     string
 	appendPromptPath string
-	// launchLine is the launch command Prepare returns.
+	// launchLine is the command that starts the session.
 	launchLine string
 	// eventsPathPosix is the events path the settings' hook commands name.
 	eventsPathPosix string
@@ -145,8 +146,7 @@ type launchArtifacts struct {
 }
 
 // writeLaunchManifest writes the launch's manifest into runDir.
-// It reads the artifacts back from the run directory and the launch line,
-// so a delivery dropped from Prepare drops its item.
+// The manifest lists a delivery that goes through an artifact only when the artifact as written holds it.
 func (c *Claude) writeLaunchManifest(runDir string, launched launchArtifacts) error {
 	in, err := c.manifestInputsFor(launched)
 	if err != nil {
@@ -158,7 +158,7 @@ func (c *Claude) writeLaunchManifest(runDir string, launched launchArtifacts) er
 	return nil
 }
 
-// manifestInputsFor reads the launch's artifacts and lists every item their deliveries may give.
+// manifestInputsFor returns the launch's artifacts as written and every item their deliveries may give.
 func (c *Claude) manifestInputsFor(launched launchArtifacts) (manifestInputs, error) {
 	spec := launched.spec
 	settings, err := os.ReadFile(launched.settingsPath)
@@ -257,7 +257,7 @@ func standingCandidates(standing shuttleengine.Standing) []manifestCandidate {
 	return candidates
 }
 
-// noticeCandidates returns the fixed sentences the appended system prompt carries.
+// noticeCandidates returns one item per fixed text the appended system prompt carries.
 func noticeCandidates(launched launchArtifacts) []manifestCandidate {
 	notices := []struct{ key, text string }{
 		{shuttleengine.DenyNoticeKey, launched.notice},
@@ -283,15 +283,14 @@ func noticeCandidates(launched launchArtifacts) []manifestCandidate {
 const agentWorktreeDenyKey = "agent-worktree-deny"
 
 // readOnlyEditDenyKey is the guard key of the deny on an edit of any file but the run's output files.
-// The item is keyed to this engine alone.
-// It guards the file-writing tools of Claude Code, which no other engine has.
+// The item is keyed to this engine alone, since it guards the file-writing tools of Claude Code.
 const readOnlyEditDenyKey = "read-only-edit-deny"
 
 // guardCandidates returns one item per PreToolUse deny lym may install, keyed by its engine-neutral name.
 // The settings document holds a command only for a deny the run installs.
 // A live check in a command runs the lym binary at lymPath.
-// The shell guard rows are rendered over the hub's refuse list and language row and the stray root the launch was told.
-// The read-only edit deny is rendered over outputFiles, the run's absolute output files.
+// refuseRaw and language are the hub's refuse list and language row, stray is the stray root the launch was told,
+// and outputFiles are the run's absolute output files.
 func guardCandidates(refuseRaw []string, stray shellguard.StrayLymDirs, languages langtable.Table, language langtable.Row, lymPath string, outputFiles []string) []manifestCandidate {
 	guard := func(key, command string) manifestCandidate {
 		return manifestCandidate{

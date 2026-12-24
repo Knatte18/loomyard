@@ -35,7 +35,7 @@ func shellNudgeText(labels []string) string {
 		". The run does not count as done while one runs: wait for each to finish, read its result and act on it before you end your turn."
 }
 
-// sendShellNudge types the queued shell nudge into the run's pane through the gated send, then clears it.
+// sendShellNudge types the queued shell nudge into the run's pane, then clears it.
 // It marks the shells the nudge named once the send succeeds.
 // While a pause covers the run, it drops the line unsent.
 // A failed send is logged at Info and not retried in place.

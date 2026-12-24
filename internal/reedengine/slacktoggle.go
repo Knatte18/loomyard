@@ -1,5 +1,4 @@
 // slacktoggle.go holds the engine-less redraw a toggle's click asks for once it has changed the state the toggle shows.
-// The slack, auto and away toggles end their clicks through it.
 
 package reedengine
 
@@ -9,14 +8,14 @@ import (
 	"github.com/Knatte18/loomyard/internal/logger"
 )
 
-// toggleMessageMillis is how long, in milliseconds, a message ShowToggleOutcome shows stays on the clicking client's bar.
+// toggleMessageMillis is how long, in milliseconds, a toggle's message stays on the clicking client's bar.
 // tmux's default display-time is under a second, too short to read a refusal off the bar.
 const toggleMessageMillis = "10000"
 
 // ShowToggleOutcome redraws the status bar of the clicking client on the tmux server at socketPath.
 // It first shows message on that client for toggleMessageMillis when message is not empty.
-// The toggle's new state reaches the bar when the hub's watchdog pushes it, which RequestBarRefresh asks for.
-// It reads nothing of reed's, and a failed tmux call is logged at Debug and never returned.
+// RequestBarRefresh asks for the toggle's new state to reach the bar.
+// It reads nothing of reed's, and a failure is only logged.
 func ShowToggleOutcome(tmuxPath, socketPath, client, message string) {
 	cmd := newTmuxCmdForSocketPath(tmuxPath, socketPath)
 	if message != "" {

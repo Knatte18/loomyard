@@ -10,9 +10,6 @@ import (
 	"github.com/Knatte18/loomyard/internal/testkit/tiergate"
 )
 
-// TestHookInput pins the parse of a Codex hook payload.
-// PostToolUse is the tool boundary, Stop the turn end with its stop_hook_active, and another event is none.
-// A payload that is no JSON object is refused.
 func TestHookInput(t *testing.T) {
 	tiergate.Require(t, 0)
 	t.Parallel()
@@ -45,9 +42,6 @@ func TestHookInput(t *testing.T) {
 	}
 }
 
-// TestHookOutput pins that mail goes out as a block whose reason is the mail on either event.
-// The echo is dropped; no mail is the empty hook output.
-// It also pins that no hook exit wakes an idle Codex session.
 func TestHookOutput(t *testing.T) {
 	tiergate.Require(t, 0)
 	t.Parallel()

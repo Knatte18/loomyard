@@ -1,8 +1,4 @@
-// cli.go builds the cobra command tree for the reed module.
-// The group's pre-run resolves the Engine once per invocation, and the verbs that need it read it from reedCLI.
-// These verbs skip it: watchdog, switch, follow, button, window, detach, arm-window, place-window and retile.
-// None of them but retile resolves anything from the cwd;
-// arm-window and place-window resolve their worktrees from their flags.
+// cli.go builds the cobra command tree for the reed module and holds the state its verbs share.
 
 package reedcli
 
@@ -31,81 +27,85 @@ import (
 type reedCLI struct {
 	eng *reedengine.Engine
 
-	// hubPath is the hub path of the resolved *lymcwd.Location.
+	// hubPath is the hub path of the resolved location.
 	// It holds only the path: a stored Location would invite code to re-read geometry the engine was already told.
 	hubPath string
 
-	// anchorPath is the invoking worktree's anchor, Location.AnchorPath().
+	// anchorPath is the invoking worktree's anchor.
 	// The detached remove child runs in it.
 	// The strand verbs resolve their session, socket and reed.json from the cwd, which must equal the anchor.
 	// Neither the hub nor, under a subpath anchor, the worktree root is that cwd.
 	anchorPath string
 
 	// suppressWatchdogSpawn, when true, makes the watchdog spawn a no-op.
-	// Command sets it from testing.Testing().
 	// Spawning the test binary would run the whole suite recursively.
-	// An in-package test clears it to drive the real spawn path.
 	suppressWatchdogSpawn bool
 
-	// strands is the test seam for the strand verbs' operations; nil means the in-process engine.
+	// strands is the test seam for the strand verbs' operations;
+	// nil means the in-process engine.
 	strands strandOps
-	// spawnRemove is the test seam for the detached spawn; nil means the real spawn.
+	// spawnRemove is the test seam for the detached spawn;
+	// nil means the real spawn.
 	spawnRemove func(guid string, recursive bool) error
 
-	// endProcesses is the test seam for the pre-step `down` runs in a pair; nil means endPairProcesses.
+	// endProcesses is the test seam for the pre-step `down` runs in a pair;
+	// nil means the real pre-step.
 	endProcesses func(ctx context.Context) ([]runproc.Ended, error)
 
-	// openTerminal is the test seam for the window verb; nil means openTerminalWindow.
+	// openTerminal is the test seam for the window verb's opening of a terminal window;
+	// nil means the real opening.
 	openTerminal func(dir, title, lymPath string) (kwinplace.OpenedWindow, error)
 
-	// handPlacement is the test seam for the hand-off of a window to the placement child; nil means handTerminalWindow.
+	// handPlacement is the test seam for the hand-off of a window to the placement child;
+	// nil means the real hand-off.
 	handPlacement func(lymPath, dir, title string, pid int, armed string) error
 
-	// lymBinary is the test seam for the lookup of this lym binary that the window verb hands the launcher.
-	// nil means selfexec.LymBinary, which refuses a test binary.
+	// lymBinary is the test seam for the window verb's lookup of this lym binary.
+	// nil means the real lookup.
 	lymBinary func() (string, error)
 
 	// placeWindow is the test seam for the placement the window verb runs after it opens a window.
-	// nil means placeTerminalWindow.
+	// nil means the real placement.
 	placeWindow func(dir string) error
 
 	// windowTitle is the test seam for the title the window verb forms when no --title is told.
-	// nil means terminalWindowTitle.
+	// nil means the real title.
 	windowTitle func(dir string) string
 
-	// watchdogTiming, when non-nil, replaces watchdogDefaultTiming() in watchdogCmd's loop.
-	// It lets a test shorten the wait on the daemon; production never sets it.
+	// watchdogTiming is the test seam for the daemon's timing;
+	// nil means the default timing.
 	watchdogTiming *watchdogTiming
 
-	// watchdogExeStat and respawnWatchdog are test seams for the replaced-binary retirement in watchdogCmd.
-	// nil means a stat of this process's own binary and reedengine.SpawnWatchdog.
+	// watchdogExeStat and respawnWatchdog are test seams for the daemon's retirement when its binary is replaced.
+	// nil means a stat of this process's own binary and the real watchdog spawn.
 	watchdogExeStat func() (os.FileInfo, error)
 	respawnWatchdog func(hubPath, tmuxPath, shellPath string, suppress bool)
 
-	// watchdogListSessions is the test seam for the daemon's session listing, in its loop and in its exit re-check.
-	// nil means reedengine.ListSessions.
+	// watchdogListSessions is the test seam for the daemon's session listing.
+	// nil means the real listing.
 	watchdogListSessions func(tmuxPath, socketKey string) ([]string, error)
 
-	// watchdogOpenWatch is the test seam for the daemon's discover signal watch; nil means reedengine.OpenFileWatch.
+	// watchdogOpenWatch is the test seam for the daemon's discover signal watch;
+	// nil means the real watch.
 	watchdogOpenWatch reedengine.FileWatchOpener
 
 	// watchdogBarSources are the sources the daemon's bar push computes the status bar's fields from.
-	// Command sets the production sources; nil runs no bar push, as in a test that builds its own reedCLI.
+	// nil runs no bar push.
 	watchdogBarSources *barSources
 
 	// watchdogSinkDir is the test seam for pointing the process-global durable log sink at the hub's logs directory.
-	// nil means logger.SetDurableSinkDir.
+	// nil means the real setter.
 	watchdogSinkDir func(dir string)
 
 	// The downLock fields are test seams for the wait `down` makes for the watchdog lock.
-	// Zero or nil means watchdogDownWait, watchdogDownPoll, probeWatchdogLock and time.Sleep.
+	// Zero or nil means the real wait, poll interval, lock probe and time.Sleep.
 	downLockWait  time.Duration
 	downLockPoll  time.Duration
 	downLockProbe func(lockPath string) (bool, error)
 	downLockSleep func(time.Duration)
 }
 
-// strandOps is the subset of *reedengine.Engine that the strand verbs call, so tests can substitute a fake.
+// strandOps is the set of engine operations behind the strand verbs, so tests can substitute a fake.
 type strandOps interface {
 	Down() (reedengine.DownResult, error)
 	ResolveStrandGUID(name string) (string, error)
@@ -143,9 +143,7 @@ func (c *reedCLI) strandEngine() strandOps {
 
 // Command returns the cobra command tree for the reed module.
 //
-// The group's pre-run resolves the cwd, location, config and geometry into a *reedengine.Engine stored on c.
-// The group command and the verbs the pre-run guard lists skip that resolution,
-// so a bare listing or an unknown subcommand needs no git repository.
+// A bare listing or an unknown subcommand needs no git repository.
 func Command() *cobra.Command {
 	sources := productionBarSources()
 	c := &reedCLI{suppressWatchdogSpawn: testing.Testing(), watchdogBarSources: &sources}
@@ -166,8 +164,7 @@ rather than booting substrate it cannot reach.`,
 		// emits a JSON error envelope instead of falling through to cobra's plain-text help.
 		RunE: clihelp.GroupRunE,
 		PersistentPreRunE: func(cmd *cobra.Command, args []string) error {
-			// The group command skips the resolution.
-			// So do the watchdog, switch, follow, button, window, detach, arm-window, place-window and retile verbs.
+			// Each command named in this condition skips the resolution.
 			// arm-window and place-window are told their hub on a flag and resolve their worktrees from it.
 			// The watchdog daemon is told its hub path on its own flags, and it must never use c.eng.
 			// Running the normal pre-run would make it refuse to start outside a worktree and hold a geometry it must not use.
@@ -192,8 +189,8 @@ rather than booting substrate it cannot reach.`,
 
 			location, err := lymcwd.Resolve(cwd)
 			if err != nil {
-				// lymcwd.Resolve's error is already self-describing: it is the "not a git repository" sentinel.
-				// Passing it through unchanged avoids repeating that text.
+				// The error is already self-describing.
+				// Passing it through unchanged avoids repeating its text.
 				output.Err(out, err.Error())
 				clihelp.Abort(ctx, 1)
 				return nil

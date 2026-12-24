@@ -12,11 +12,6 @@ import (
 	"github.com/Knatte18/loomyard/internal/testkit/tiergate"
 )
 
-// TestRunner_SessionEnd covers the hook StopStrand calls for an unawaited record it moves to stopped,
-// and the one StopFinishedStrand calls for a record it moves to done.
-// The hook receives the record's session, engine, role, model and start, the stop time, and the engine's reading.
-// An engine without the capability gives the unknown reading, and a record already terminal gets no call.
-// A second stop reports nothing.
 func TestRunner_SessionEnd(t *testing.T) {
 	tiergate.Require(t, 0)
 	t.Parallel()

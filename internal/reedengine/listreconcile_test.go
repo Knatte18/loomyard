@@ -1,9 +1,6 @@
 // listreconcile_test.go covers the reconcile listing that moves strand panes left in the shell window.
-// Those panes move into windows of their own.
-// The cases are the ones a real tmux cannot be driven into:
+// Those panes move into windows of their own; the cases are the ones a real tmux cannot be driven into:
 // an injected relisting, break-out or option failure, and a malformed break-out answer.
-// They run against the scripted multiplexer fake.
-// The function here is a subtest of a verb-family test in verbfamilies_test.go.
 
 package reedengine
 
@@ -15,15 +12,15 @@ import (
 	"github.com/Knatte18/loomyard/internal/reedengine/render"
 )
 
-// testListReconcileMovesShellWindowStrands drives the listing that the reconcile call sites share:
-// list-panes answers the pre-move listing until a break-pane succeeds and the post-move listing after.
 func testListReconcileMovesShellWindowStrands(t *testing.T) {
+	// breakAnswer is the scripted reply to one pane's break-out.
 	type breakAnswer struct {
 		out string
 		err error
 	}
 	bound := func(guid, paneID string) Strand {
-		// The anchor and group an older binary left; a moved strand reads own-window with no group afterwards.
+		// The anchor and group an older binary left;
+		// a moved strand reads own-window with no group afterwards.
 		return Strand{GUID: guid, Name: guid, PaneID: paneID, Display: render.Display{Anchor: render.Anchor("legacy"), Window: "g"}}
 	}
 	pane := func(id string) LivePane { return LivePane{ID: id} }

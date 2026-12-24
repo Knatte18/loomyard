@@ -108,15 +108,15 @@ type launchRequest struct {
 // It also returns the launch id its status line carries, empty for the launch's session id.
 // A launch that resumes a run whose record names a registered number runs on it and settles no row.
 // Any other launch resolves as a fresh one.
-// A resume among them picks as for a session of no known kind,
-// so its kind and model never set it apart from a pick made for its transcript before they were told.
+// A resume among them picks as for a session of no known kind.
 // A record on `default` or on a number the registry no longer holds counts as none.
-// A fresh launch of a told worktree settles and writes the row, and a refused resolution refuses the launch.
+// A fresh launch of a told worktree settles and writes the row.
 // One that may take a reservation takes its worktree's first.
 // An auto setting then runs on the reserved account while it is usable, and the launch id is the reservation's id.
 // A launch that settles on another account releases the reservation instead.
-// An engine told no worktree runs on auto over every registered account, and refuses when none holds a login.
-// Every launch sets or unsets the variable, so no CLAUDE_CONFIG_DIR of the env module reaches a session.
+// An engine told no worktree runs on auto over every registered account.
+// Every launch sets or unsets the variable,
+// so a CLAUDE_CONFIG_DIR the launch's environment already holds never reaches a session.
 func (c *Claude) resolveLaunchAccount(launch launchRequest) (accountEnv, launchedAccount, string, error) {
 	if launch.resumeRunDir != "" {
 		env, launched, recorded, err := c.recordedAccountLaunch(launch.resumeRunDir)
@@ -197,7 +197,6 @@ func (c *Claude) recordedAccountLaunch(dir string) (accountEnv, launchedAccount,
 // It also returns the record of that pick for session, without writing it.
 // The pick judges the machine-wide usage records, sample logs and session ledger.
 // Stale usage readings of the accounts are taken anew first.
-// With no registered account holding a login it refuses, naming the verbs that register and log in one.
 func (c *Claude) unboundAccount(session activeLaunch) (numberedAccount, pickRecord, error) {
 	accounts, err := c.registeredAccounts()
 	if err != nil {
@@ -241,8 +240,7 @@ func (c *Claude) accountLaunch(number int) (accountEnv, launchedAccount, error) 
 }
 
 // SetupWayForward implements shuttleengine.SetupScreenGuide.
-// It names `lym claude login` for the account the run directory's record names, and for `<account>` with no record:
-// that verb opens Claude on the account's config directory, where the operator finishes its first-run setup and logs in.
+// It names `lym claude login` for the account the run directory's record names, and for `<account>` with no record.
 func (c *Claude) SetupWayForward(runDir string) string {
 	account := "<account>"
 	if launched, found, err := readLaunchedAccount(runDir); err == nil && found && launched.Account != "" {
@@ -277,8 +275,7 @@ func (c *Claude) rowConfigDir() (string, error) {
 // launchConfigDir returns the config directory the told worktree's next launch runs under.
 // It writes no account file.
 // Stale usage readings of the hub's accounts are taken anew first, which sends requests and writes records.
-// It decides the row the launch would settle from the account file and the account setting.
-// An engine told no worktree decides the account a launch with no row would take.
+// An engine told no worktree returns the directory of the account a launch with no row would take.
 // A launch that would refuse reads as the row as it stands, since the launch refuses itself.
 // So does a registry or a config that does not read.
 // An auto pick may differ at the launch when the usage records change in between, or the launch takes a reading anew.

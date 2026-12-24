@@ -214,7 +214,7 @@ func stampLine(hook, at string) string {
 	return `{"` + stampHookKey + `":"` + hook + `","` + stampAtKey + `":"` + at + `"}`
 }
 
-// sampleRefuseRaw is the non-empty refuse list the guard tests render the rows with.
+// sampleRefuseRaw is a non-empty refuse list to render the guard rows with.
 var sampleRefuseRaw = []string{"go test", "dotnet test"}
 
 // rowNames returns the names of rows, in order.
@@ -290,7 +290,7 @@ func (f *fakeUserSetupSource) UserSetup(req shuttleengine.UserSetupRequest) (shu
 }
 
 // writeSkill writes the SKILL.md of a plugin's skill at version under root's marketplace folder and returns its path.
-// The file holds skillBody(name).
+// The file holds the fixture body of the skill name.
 func writeSkill(t *testing.T, root, marketplace, plugin, version, name string) string {
 	t.Helper()
 	file := filepath.Join(root, marketplace, plugin, version, skillsDirName, name, skillFileName)
@@ -299,7 +299,7 @@ func writeSkill(t *testing.T, root, marketplace, plugin, version, name string) s
 	return file
 }
 
-// skillBody returns the content of the SKILL.md writeSkill writes for the skill name.
+// skillBody returns the content of a fixture SKILL.md for the skill name.
 func skillBody(name string) string {
 	return "# " + name + "\n\nThe rules of " + name + ".\n"
 }

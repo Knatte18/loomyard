@@ -26,8 +26,6 @@ type refusedRow struct {
 	ask *refusedAsk
 }
 
-// TestWait_RefusedResumeStartsFresh pins when a resume whose first turn ends on an API error starts fresh in its run.
-// It also pins that Runner.RefusedResume answers the same question for a run found by its strand GUID.
 func TestWait_RefusedResumeStartsFresh(t *testing.T) {
 	tiergate.Require(t, 0)
 	t.Parallel()
@@ -137,9 +135,6 @@ func TestWait_RefusedResumeStartsFresh(t *testing.T) {
 	}
 }
 
-// TestStart_RefusedResumeOfALoadTurnStartsFresh pins the fresh start of a refused copied resume.
-// The refusal is an API error ending the first skill-load turn.
-// The fresh launch loads the skills again, and the prompt is typed once.
 func TestStart_RefusedResumeOfALoadTurnStartsFresh(t *testing.T) {
 	tiergate.Require(t, 0)
 	t.Parallel()

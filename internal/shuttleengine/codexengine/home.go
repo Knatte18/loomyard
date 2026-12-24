@@ -67,9 +67,7 @@ func (c checkout) trustRoots() []string {
 	return []string{c.root, c.mainRoot}
 }
 
-// readCheckout reads the checkout the directory anchor sits in from its `.git` entries, without running git.
-// A linked worktree's main checkout root is the directory holding its common git dir.
-// The checkout's git dirs are read from the same entries.
+// readCheckout returns the checkout the directory anchor sits in.
 func readCheckout(anchor string) (checkout, error) {
 	root, geometry, err := dotgit.FindRoot(anchor)
 	if err != nil {
@@ -101,7 +99,7 @@ func readCheckout(anchor string) (checkout, error) {
 }
 
 // checkCodexFolders warns about the Codex settings a launch in found and anchor runs.
-// It reads the folders on disk, whether git tracks them or not, since Codex reads them either way.
+// Folders that git does not track count too, since Codex reads them either way.
 // A `.codex/config.toml` in the worktree is named in a Warn.
 // For a linked worktree whose root holds a `.codex` folder, the main checkout's `.codex/config.toml` is named too.
 // Codex then takes its hooks from that file.
@@ -132,13 +130,13 @@ func (c *Codex) checkCodexFolders(found checkout, anchor string) error {
 }
 
 // prepareHome readies the lym Codex home for a launch that trusts roots.
-// It first links the home's auth.json and sessions to the operator home's,
-// so a platform that cannot link a file refuses before anything is written.
+// It links the home's auth.json and sessions to the operator home's.
 // With no operator home it links nothing, and the home keeps both as its own.
-// Then, under the home's file lock, it adds roots to the trust record.
-// It drops recorded roots whose folder no longer exists.
-// It renders config.toml from the result before the record is written.
+// It adds roots to the trust record, drops recorded roots whose folder no longer exists,
+// and renders config.toml from the result.
+// The record is updated under the home's file lock.
 func (c *Codex) prepareHome(homes homeDirs, roots []string) error {
+	// The links come first, so a platform that cannot link a file refuses before anything is written.
 	if homes.operator == "" {
 		if err := os.MkdirAll(homes.lym, 0o700); err != nil {
 			return fmt.Errorf("codexengine: create the Codex home %s: %w", homes.lym, err)
@@ -167,9 +165,9 @@ func (c *Codex) prepareHome(homes homeDirs, roots []string) error {
 
 // ensureLink makes link a link to target with create when nothing sits at link.
 // A link that already points at target is kept.
-// A regular file, or a link elsewhere, is kept and named in a Warn with the way forward.
-// It may hold a login made in the lym home, which is why it is kept.
-// A create that fails because a concurrent launch made the same link meanwhile counts as made.
+// A regular file, or a link elsewhere, may hold a login made in the lym home,
+// so it is kept and named in a Warn with the way forward.
+// The same link made by a concurrent launch meanwhile counts as made.
 func (c *Codex) ensureLink(link, target string, create func(link, target string) error) error {
 	info, err := os.Lstat(link)
 	switch {
@@ -233,7 +231,7 @@ func projectTableHeader(root string) string {
 
 // CheckAfterStartup reads the lym home's config.toml back once a launch is past its startup gates.
 // It logs at Warn each trust root the file no longer holds, since Codex writes the file itself and ignores lym's lock.
-// It checks the roots of the checkout this engine's anchor sits in, and reads at Warn whatever stops it from checking.
+// It checks the roots of this engine's checkout, and a failure to check is only logged, at Warn.
 func (c *Codex) CheckAfterStartup() {
 	codex, err := loadConfigOrRefuse(c.dirs)
 	if err != nil {

@@ -1,6 +1,5 @@
 // transcriptread.go implements shuttleengine.TranscriptReader for Claude.
-// It locates the sessions Claude Code recorded under a worktree in every known config directory.
-// It reads them into neutral transcript entries.
+// It reads a worktree's sessions from every known Claude config directory into neutral transcript entries.
 // The project directory layout lives here; the line format is parsed in usage.go.
 
 package claudeengine
@@ -32,18 +31,18 @@ const subagentsDirName = "subagents"
 // subagentTranscriptPrefix starts the file name of a subagent's transcript, followed by its agent id and ".jsonl".
 const subagentTranscriptPrefix = "agent-"
 
-// knownConfigDirs returns every Claude config directory a session of this machine may have been recorded under.
-// Each appears once.
-// They include every registered account's directory.
-// They include the config directory of each entry of the machine file's retired account list.
-// They include the config directory each kept run directory's account.json records.
-// They include the directory of the number the told worktree's row names.
-// The recorded directories let a session launched on a named account's directory still be found.
-// They do so whether or not the retired list is still in the machine file.
+// knownConfigDirs returns every Claude config directory a session of this machine may have been recorded under,
+// each once.
+// They are every registered account's directory,
+// the config directory of each entry of the machine file's retired account list,
+// the config directory each kept run directory's account.json records,
+// the directory of the number the told worktree's row names,
+// the env module's CLAUDE_CONFIG_DIR when set, and ~/.claude.
+// The recorded directories let a session launched on a named account's directory still be found,
+// whether or not the retired list is still in the machine file.
 // The row's number lets a number dropped from the registration still find its sessions.
-// They also include the env module's CLAUDE_CONFIG_DIR when set, and ~/.claude.
-// An engine told no hub board directory reads the process's own CLAUDE_CONFIG_DIR.
-// It reads that in place of the kinds derived from the accounts.
+// An engine told no hub board directory reads the process's own CLAUDE_CONFIG_DIR
+// in place of the kinds derived from the accounts.
 // A config or account file that fails to read is logged at Warn and the remaining directories are still returned.
 func (c *Claude) knownConfigDirs() []string {
 	var dirs []string
@@ -82,10 +81,10 @@ func (c *Claude) knownConfigDirs() []string {
 	return dirs
 }
 
-// addAccountConfigDirs hands add the directory of each registered account under home.
-// It then hands add the config directory of each entry of the machine file's retired account list,
-// and the config directory recorded by each kept run directory's account.json.
-// Last it hands add the directory of the number the told worktree's row names.
+// addAccountConfigDirs hands add, in this order, the directory of each registered account under home,
+// the config directory of each entry of the machine file's retired account list,
+// the config directory recorded by each kept run directory's account.json,
+// and the directory of the number the told worktree's row names.
 // A config or account file that fails to read is logged at Warn and its directories are skipped.
 func (c *Claude) addAccountConfigDirs(home string, add func(dir string)) {
 	if accounts, err := c.registeredAccounts(); err != nil {
@@ -255,7 +254,7 @@ func (c *Claude) LocateSessions(worktree string) ([]shuttleengine.LocatedSession
 
 // locateSessions lists the sessions of worktree's project directory under projects:
 // every .jsonl file directly in it is a session, and the .jsonl files in its <name>/subagents/ directory are its forks.
-// os.ReadDir sorts by file name, which is the ID, so sessions and forks come back sorted.
+// Sessions and forks come back sorted by ID.
 func locateSessions(projects, worktree string) ([]shuttleengine.LocatedSession, error) {
 	projectDir := projectDirUnder(projects, worktree)
 	entries, err := os.ReadDir(projectDir)
@@ -311,7 +310,6 @@ func locateForks(subagentsDir string) ([]shuttleengine.TranscriptRef, error) {
 // It reads the session's own transcript with sidechain lines included, then each fork transcript.
 // A fork skips the message ids the session's own transcript counted, since it replays its parent's spawning message.
 // A fork transcript reads as a fresh subagent's when the .meta.json beside it names a subagent type other than a fork's.
-// A transcript that cannot be read is an error naming its path, including one that vanished after it was located.
 func (c *Claude) ReadSession(s shuttleengine.LocatedSession) (shuttleengine.SessionRead, error) {
 	main, err := readTranscript(s.TranscriptRef, s.ID, nil)
 	if err != nil {

@@ -52,7 +52,7 @@ func (c *Codex) HookInput(payload []byte) (shuttleengine.HookInput, error) {
 // The JSON sets `decision` to `block` and `reason` to the mail.
 // Codex hands the reason to the model at its next step and shows the block to the operator as `Blocked by hook`.
 // With no mail it returns `{}`, the empty hook output.
-// The echo is dropped: the idle wake queued the same lines as a user turn the operator already sees.
+// The echo is dropped: the operator already sees the same lines as a queued user turn.
 // Codex shows a system message beside the reason, so an echo would read as new mail.
 func (c *Codex) HookOutput(_ shuttleengine.HookEvent, mail, _ string) ([]byte, error) {
 	if mail == "" {
@@ -69,7 +69,7 @@ func (c *Codex) HookOutput(_ shuttleengine.HookEvent, mail, _ string) ([]byte, e
 }
 
 // RewakeOutput returns no text and exit code 0:
-// no exit of a Codex hook wakes an idle session, so the idle wake starts the turn itself.
+// no exit of a Codex hook wakes an idle session.
 func (c *Codex) RewakeOutput(string) (stderr []byte, exitCode int) {
 	return nil, 0
 }
@@ -81,7 +81,6 @@ const queueTimeout = 30 * time.Second
 // It queues the text through `codex queue --thread <session_id> --message <text>`.
 // It runs the executable that `LYM_CODEX_BINARY` names in the waiter's environment, or `codex` on PATH if unset.
 // It runs under the CODEX_HOME that environment sets.
-// A payload naming no session id, or a queue that fails or outlasts its timeout, returns an error and starts no turn.
 func (c *Codex) WakeIdle(payload []byte, text string) error {
 	var parsed struct {
 		SessionID string `json:"session_id"`

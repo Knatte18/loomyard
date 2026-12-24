@@ -37,7 +37,7 @@ func (rig *ledgerRig) payload(percentage float64, transcript string) []byte {
 	return fmt.Appendf(nil, `{"transcript_path":%q,"rate_limits":{"five_hour":{"used_percentage":%g,"resets_at":%d}}}`, transcript, percentage, rig.reset)
 }
 
-// record runs call through RecordStatusLine and fails the test on an error.
+// record records call and fails the test on an error.
 func (rig *ledgerRig) record(t *testing.T, call shuttleengine.StatusLineCall) {
 	t.Helper()
 	if _, err := rig.engine.RecordStatusLine(call); err != nil {
@@ -65,7 +65,7 @@ func (rig *ledgerRig) samples(t *testing.T, id string) ([]usageSample, bool) {
 	return log.Samples, found
 }
 
-// readJSONFile decodes the JSON record at path through readCacheRecord, reporting whether the file exists.
+// readJSONFile decodes the JSON record at path, reporting whether the file exists.
 func readJSONFile[T any](path string) (T, bool, error) {
 	if _, err := os.Stat(path); os.IsNotExist(err) {
 		var zero T
@@ -84,8 +84,6 @@ func touch(t *testing.T, path string, at time.Time) {
 	}
 }
 
-// TestClaude_RecordStatusLineStampsTheLedger pins the ledger entry and the samples a status line call writes.
-// It also pins which launches count as active, and the pruning of entries and samples past their age.
 func TestClaude_RecordStatusLineStampsTheLedger(t *testing.T) {
 	tiergate.Require(t, 0)
 	t.Parallel()

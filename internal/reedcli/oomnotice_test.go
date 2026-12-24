@@ -20,7 +20,8 @@ func TestPlanPaneOOMNotices(t *testing.T) {
 	tiergate.Require(t, 0)
 	t.Parallel()
 
-	// Each pane shell's pid reads as the cgroup and kill count below; pid 4 cannot be read.
+	// Each pane shell's pid reads as the cgroup and kill count below;
+	// pid 4 cannot be read.
 	// Pid 6 shares a tmux scope the memory cap never reached.
 	// Pid 7 is in pid 3's pane scope, so its kills are the ones pid 3's notice tells.
 	kills := map[int]struct {
@@ -137,7 +138,8 @@ func TestPaneOOMNoticeLine(t *testing.T) {
 }
 
 // oomBoundariesOfOnePane returns boundaries that show one capped strand pane whose cgroup counts *kills.
-// The journal holds journal, and the post appends to *posted and answers *postErr.
+// The journal holds journal,
+// and the post appends to *posted and answers *postErr.
 func oomBoundariesOfOnePane(kills *int, journal []proc.OOMKill, posted *[]string, postErr *error) paneOOMBoundaries {
 	return paneOOMBoundaries{
 		strands: func() ([]reedengine.StrandStatus, error) {
@@ -234,7 +236,8 @@ func watchPostsANewKillOnce(t *testing.T) {
 	case <-time.After(30 * time.Second):
 		t.Fatal("the watch posted no notice for a new kill")
 	}
-	// The watch reads on after the post; the kill must not be told again by any of those reads.
+	// The watch reads on after the post;
+	// the kill must not be told again by any of those reads.
 	for range 3 {
 		select {
 		case <-reads:

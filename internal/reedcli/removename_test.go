@@ -1,7 +1,6 @@
 // removename_test.go pins `lym reed remove --name`'s Tier 1 surface:
 // the argument rules and the parent-exit wait over a fake liveness check.
 // It spawns nothing and drives no tmux.
-// TestWaitParentExit swaps the package-level pidAlive, so it does not call t.Parallel.
 
 package reedcli
 
@@ -49,6 +48,8 @@ func TestValidateRemoveArgs(t *testing.T) {
 	}
 }
 
+// TestWaitParentExit swaps the package-level pidAlive, so it does not call t.Parallel.
+//
 //testtiming:keep pins that a zero pid is never polled and that the wait returns after the third poll finds the pid gone, counts its covering tests do not assert
 func TestWaitParentExit(t *testing.T) {
 	tiergate.Require(t, 0)

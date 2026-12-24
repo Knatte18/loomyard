@@ -152,7 +152,7 @@ func writeForkTranscript(t *testing.T, subagentsDir, name string, lines []string
 // writeNestedLayout writes a session that spawned a general-purpose subagent, agent-gp, and a fork, agent-direct.
 // agent-gp spawned forks agent-first and agent-last in turn.
 // Each fork's transcript opens with the history it inherits from its spawner, then holds its own calls.
-// agent-last's own calls include an Agent call of its own.
+// agent-last's own calls include an Agent call.
 // It sets HOME and returns the session id and workdir.
 func writeNestedLayout(t *testing.T) (sessionID, workdir string) {
 	t.Helper()

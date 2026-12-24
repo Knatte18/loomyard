@@ -7,16 +7,14 @@ import (
 	"strconv"
 )
 
-// serverSpawnArgv is the argv of the invocation that starts this hub's tmux server with its first session.
+// serverSpawnArgv returns the argv of the invocation that starts this hub's tmux server with its first session,
+// whose first pane runs the configured shell.
+// The session's default pane cwd is the told pane spawn directory, not the server process's own, the logs directory.
 // debugArgs are tmux GLOBAL flags (e.g. -v/-vv) and lead the argv.
-// Everywhere but Windows, `-f /dev/null` follows them, so the server reads none of the operator's `~/.tmux.conf`;
-// a running server ignores the flag.
-// `-c` pins new-session's pane default cwd to the told pane spawn directory;
-// the server process's own cwd has moved to the logs directory.
-// The configured shell is the first pane's trailing command.
-// Off Windows, three `set-option` commands chain after it in the same invocation.
-// They pin the new session `destroy-unattached off`, tag it `@lym_reed_session`, and set `@lym_follow on`,
-// so all of this happens before any operator config could act.
+// When goos is not "windows", the server reads none of the operator's `~/.tmux.conf`,
+// though a server already running ignores the flag that says so,
+// and the session is set `destroy-unattached off`, tagged `@lym_reed_session` and set `@lym_follow on`
+// before any operator config could act.
 // On Windows the follow option stays unset, which reads on.
 func (e *Engine) serverSpawnArgv(goos string, debugArgs []string) []string {
 	argv := append([]string{}, debugArgs...)

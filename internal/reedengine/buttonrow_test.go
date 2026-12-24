@@ -1,6 +1,5 @@
 // buttonrow_test.go covers buttonrow.go's render of the status-bar button row into session options.
-// It runs where `sh` resolves only, and drives the render through the fake tmux with a stub button context.
-// The unexported test function is a subtest of a verb-family test in verbfamilies_test.go.
+// It runs where `sh` resolves only.
 
 package reedengine
 
@@ -18,8 +17,7 @@ import (
 )
 
 // rowFragment returns the literal tmux format of one drawn button.
-// It is written out by hand rather than derived from the render format,
-// so the test checks the drawn output against an independent copy.
+// Do not derive it from the render format: the test checks the drawn output against an independent copy.
 func rowFragment(index int, label string) string {
 	return fmt.Sprintf("#[range=user|lymbtn%d bg=colour236 fg=white] %s #[norange list=on default] ", index, label)
 }
@@ -27,10 +25,8 @@ func rowFragment(index int, label string) string {
 // buttonRowSpecSlot is the index of the spec JSON within a button row invocation.
 const buttonRowSpecSlot = 16
 
-// testPinButtonRowLocked pins the five options one render sets, for each shape of button context.
-// The orch directory is the session's anchor for a prime or a beam, with or without buttons, and empty for a task.
-// It reads Warns through logcapture, whose output is process-global, so it does not call t.Parallel.
 func testPinButtonRowLocked(t *testing.T) {
+	// Not parallel: the Warns are read through logcapture, whose output is process-global.
 	posix := shell.Posix()
 	shPath, err := exec.LookPath("sh")
 	if err != nil {

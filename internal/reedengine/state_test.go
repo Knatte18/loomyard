@@ -1,5 +1,5 @@
 // state_test.go round-trips ReedState through Save/Load and pins the unreadable-file refusals.
-// The unexported test functions are subtests of the verb-family tests in verbfamilies_test.go.
+// The unexported test functions are subtests, not top-level tests.
 
 package reedengine
 
@@ -13,8 +13,6 @@ import (
 	"github.com/Knatte18/loomyard/internal/reedengine/render"
 )
 
-// testSaveStateThenLoadStateRoundTrips pins that LoadState answers (nil, nil) for an absent file.
-// It also pins that LoadState returns what SaveState wrote.
 func testSaveStateThenLoadStateRoundTrips(t *testing.T) {
 	dotLymDir := filepath.Join(t.TempDir(), ".lym")
 	absent, err := LoadState(dotLymDir)
@@ -84,12 +82,6 @@ func testSaveStateThenLoadStateRoundTrips(t *testing.T) {
 	}
 }
 
-// testLoadStateUnreadableFile pins the refusal of an unreadable reed.json.
-//
-// A corrupt file must not make every state-loading verb fail with a bare JSON error.
-// The tmux session and its strand processes stay alive, and the only verb that still works would destroy them.
-// A `null` file decodes to a valid empty state: status answers ok:true with zero strands.
-// The persisted table vanishes silently.
 func testLoadStateUnreadableFile(t *testing.T) {
 	tests := []struct {
 		name    string
@@ -98,6 +90,7 @@ func testLoadStateUnreadableFile(t *testing.T) {
 		{name: "truncated mid-object", content: `{"socket":"lym-x","session":"svc","stra`},
 		{name: "empty file", content: ""},
 		{name: "garbage bytes", content: "\x00\x00\x00\x00"},
+		// A null document is valid JSON that would otherwise decode to an empty state with zero strands.
 		{name: "a bare null document", content: "null"},
 		{name: "a bare null document with surrounding whitespace", content: "  null\n"},
 		{name: "not json", content: "not json"},

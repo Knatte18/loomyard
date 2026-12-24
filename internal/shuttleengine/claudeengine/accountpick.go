@@ -1,6 +1,4 @@
 // accountpick.go takes a numbered account for a worktree or a launch from the pick's candidate order.
-// The rules are pure functions over the ordered candidates.
-// The login check is the one exception, since it stats the account's directory.
 
 package claudeengine
 
@@ -22,7 +20,7 @@ func hasHeadroom(usage usageRecord, now time.Time) bool {
 
 // loggedIn reports whether account holds a login on the platform goos names.
 // On darwin the login is in the keychain, which a stat cannot see, so the account's directory existing counts.
-// Elsewhere the account's config directory holds a credentials file, which the check stats and never reads.
+// Elsewhere the account's config directory holds a credentials file, which is never read.
 func loggedIn(goos string, account numberedAccount) bool {
 	if goos == "darwin" {
 		info, err := os.Stat(account.configDir)
@@ -63,7 +61,8 @@ func pickAccount(req pickRequest) (pickCandidate, bool) {
 
 // nextAutoPick returns the candidate a worktree that lets the engine pick would take now from order, and why.
 // It writes nothing.
-// The pick's fallback is on, as at a worktree's creation; ok is false when no candidate holds a login.
+// With every candidate that holds a login blocked, it returns the one of them whose block ends first;
+// ok is false when no candidate holds a login.
 func nextAutoPick(order []pickCandidate, now time.Time) (candidate pickCandidate, reason string, ok bool) {
 	candidate, ok = pickAccount(pickRequest{
 		candidates: order,

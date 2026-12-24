@@ -1,5 +1,5 @@
 // usersetup.go turns the user's Claude setup into developer-instructions items and launch warnings.
-// The setup comes from a shuttleengine.UserSetupSource the engine is wired with.
+// The setup comes from a source the engine is wired with.
 
 package codexengine
 
@@ -23,9 +23,8 @@ var (
 
 // resolveUserSetup resolves the user's Claude setup for the launch req describes.
 // An engine told no source resolves an empty setup.
-// Each warning of the setup, and each plugin hook it leaves out, is logged through c.warn.
+// Each warning of the setup, and each plugin hook it leaves out, is logged as a warning.
 // A hook left out only because it is listed unrun is no hook to fix, so it logs nothing.
-// A source error refuses the launch and keeps the file and way forward the source names.
 func (c *Codex) resolveUserSetup(req shuttleengine.UserSetupRequest) (shuttleengine.UserSetup, error) {
 	if c.userSetup == nil {
 		return shuttleengine.UserSetup{}, nil

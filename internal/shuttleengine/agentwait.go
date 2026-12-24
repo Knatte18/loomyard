@@ -1,5 +1,5 @@
-// agentwait.go declares the files-only reading of whether each live run is waiting or busy, the reading the parent lock's idle rule folds.
-// Like ReadAgentActivity it reads files only, so any process may call it, and it writes nothing.
+// agentwait.go declares the files-only reading of whether each live run is waiting or busy.
+// Any process may call it, and it writes nothing.
 
 package shuttleengine
 
@@ -13,7 +13,7 @@ import (
 
 // AgentWait is one live run's waiting and busy reading.
 type AgentWait struct {
-	// StrandName is the run's strand name, the strand guid for a record that predates the name.
+	// StrandName is the run's strand name, or the strand guid for a record without one.
 	StrandName string
 	// Waiting is true when the run waits on something outside its own work: its held turn end, a question or a stall.
 	Waiting bool
@@ -21,14 +21,20 @@ type AgentWait struct {
 	Busy bool
 }
 
-// ReadAgentWaits returns one reading per run under the run-directory root of anchorPath whose record reads running and whose waiting process is alive.
-// A run is Waiting when its own wait marker is live and is the held turn end, or when its session state is asking or idle-stalled.
+// ReadAgentWaits returns one reading per run under the run-directory root of anchorPath
+// whose record reads running and whose waiting process is alive.
+// A run is Waiting when its own wait marker is live and is the held turn end,
+// or when its session state is asking or idle-stalled.
 // A run is Busy when its session state is busy and it is not waiting; every other state is neither.
 // A run whose record carries a relaunching mark within its bound reads live whatever its pid.
 // Such a run is neither waiting nor busy.
-// The session state is the fold ReadSessionStates reads, at now, through the engine the run's record names, the set's default for a record naming none.
-// A directory that is not a run directory, a run with no record, a run that is not live and an unreadable record are skipped, and an unreadable record is logged once per episode.
-// A run whose record names an engine the set does not hold is skipped the same way, so it reads as neither busy nor waiting.
+// The session state is the one at now, read through the engine the run's record names,
+// the set's default for a record naming none.
+// A directory that is not a run directory, a run with no record, a run that is not live
+// and an unreadable record are skipped,
+// and an unreadable record is logged once per episode.
+// A run whose record names an engine the set does not hold is skipped the same way,
+// so it reads as neither busy nor waiting.
 // An absent root returns no readings and no error.
 func ReadAgentWaits(cfg Config, anchorPath string, engines EngineSet, now time.Time) ([]AgentWait, error) {
 	root := runDirRoot(cfg, anchorPath)

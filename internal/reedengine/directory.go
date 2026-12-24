@@ -20,8 +20,8 @@ type DirectoryRow struct {
 	Retiring bool
 }
 
-// Directory lists this worktree's strands under the op lock without requiring a session.
-// With no session up every row is dormant with an empty title; otherwise panes are listed once and each row is filled from them.
+// Directory lists this worktree's strands without requiring a session.
+// With no session up every row is dormant with an empty title.
 // It is read-only: nothing is repaired and nothing is persisted.
 func (e *Engine) Directory() ([]DirectoryRow, error) {
 	var rows []DirectoryRow
@@ -58,7 +58,7 @@ func (e *Engine) Directory() ([]DirectoryRow, error) {
 // directoryRows maps strands onto the live pane set; a nil live set makes every row dormant.
 // A row reads live, and carries its pane's title and drift, only when its pane is in alive.
 // alive is the set of panes whose engine still runs.
-// Drift is set for each row whose pane title needs repair, so drift and repair never disagree.
+// Drift is set for each live row whose pane title needs repair.
 func directoryRows(strands []Strand, live []LivePane, alive map[string]bool) []DirectoryRow {
 	titles := make(map[string]string, len(live))
 	for _, p := range live {

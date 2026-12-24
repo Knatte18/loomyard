@@ -1,5 +1,4 @@
 // serverpanes.go reads strand liveness for every worktree on reed's tmux server from one server-wide pane listing.
-// A caller that watches all of a hub's strands lists the server once instead of reading each worktree's status.
 
 package reedengine
 
@@ -9,12 +8,9 @@ import (
 	"strings"
 )
 
-// serverPaneFormat is the server-wide listing format of serverPane.
-// The session name leads, cut from the rest by paneTailSeparator.
-// Then come the session id, the server pid and the session's creation time, which name the session's incarnation.
-// The window id, the active-window flag, the strands-window flag and the own-window flag follow them.
-// Then come the pane id, the dead flag and the pid.
-// The tail joins the pane title, the current command and the start command with paneTailSeparator.
+// serverPaneFormat is the format of the server-wide pane listing, one line per pane.
+// The session name, session id, server pid and session creation time name the session's incarnation.
+// A tab ends the session name, and tabs separate the pane title, the current command and the start command.
 const serverPaneFormat = "#{session_name}\t#{session_id} #{pid} #{session_created} #{window_id} #{window_active} #{?#{@lym_strands},1,0} #{?#{@lym_own},1,0} #{pane_id} #{pane_dead} #{pane_pid} #{pane_title}\t#{pane_current_command}\t#{pane_start_command}"
 
 // noCurrentTarget is the tmux error of a server that holds no session, so a listing has no window to start from.
@@ -89,7 +85,7 @@ type StrandLiveness struct {
 	PanePID int
 }
 
-// ListServerPanes lists every pane of every session on this engine's tmux server in one tmux call.
+// ListServerPanes lists every pane of every session on this engine's tmux server.
 // A server that is not running, or that holds no session, lists no pane.
 // It takes no lock and reads no state, so one listing serves the strands of every worktree on the server.
 func (e *Engine) ListServerPanes() (ServerPanes, error) {
@@ -105,17 +101,14 @@ func (e *Engine) ListServerPanes() (ServerPanes, error) {
 	return listing, nil
 }
 
-// SessionStrands reports the liveness of each strand of st.
-// st is the reed state of the worktree whose session is named session.
-// It judges each strand as the engine's status read does, from the listing alone.
+// SessionStrands reports the liveness of each strand of st, the reed state of the worktree whose session is named session.
 // A strand is live when its engine still runs in its pane and the pane sits where the strand belongs.
 // That place is the session's strands window, or anywhere in the session for an own-window strand.
 // The strands window is the window of the recorded shell pane.
 // Without that pane it is the window carrying the strands marker, and without a marker the session's current window.
-// Pane ids recorded against another incarnation of the session bind no strand, since tmux reuses them.
+// Pane ids recorded against another incarnation of the session bind no strand, since pane ids are reused.
 // Nor does an id the shell pane or an earlier strand already claims.
-// st is not changed.
-// A nil st reports no strand.
+// st is not changed, and a nil st reports no strand.
 func (p ServerPanes) SessionStrands(session string, st *ReedState) []StrandLiveness {
 	if st == nil {
 		return nil

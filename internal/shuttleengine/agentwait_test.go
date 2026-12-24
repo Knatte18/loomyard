@@ -1,6 +1,5 @@
 // agentwait_test.go covers ReadAgentWaits over run directories written by the test.
-// It replaces the liveness seam and runs an engine double that parses session signals.
-// The seam is process-global state, so these tests do not run in parallel.
+// The tests replace the liveness seam, which is process-global state, so they do not run in parallel.
 
 package shuttleengine
 
@@ -20,7 +19,8 @@ import (
 
 // waitRun describes one run directory under the run-directory root.
 type waitRun struct {
-	// pid is the recorded waiting process; zero reads as the live one.
+	// pid is the recorded waiting process;
+	// zero reads as the live one.
 	pid         int
 	events      string
 	interactive bool
@@ -28,9 +28,11 @@ type waitRun struct {
 	outputExists bool
 	// marker, when set, is the kind of a wait marker held by the live process.
 	marker string
-	// engine is the engine name the record carries; empty leaves the record naming none.
+	// engine is the engine name the record carries;
+	// empty leaves the record naming none.
 	engine string
-	// relaunchingAt is the RFC 3339 relaunching mark the record carries; empty leaves none.
+	// relaunchingAt is the RFC 3339 relaunching mark the record carries;
+	// empty leaves none.
 	relaunchingAt string
 }
 

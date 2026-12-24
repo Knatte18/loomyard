@@ -58,7 +58,6 @@ type Config struct {
 const (
 	// sandboxAuto runs workspace-write when Codex's sandbox starts on the machine.
 	// It runs danger-full-access when the sandbox refuses to start.
-	// A probe that cannot run to a verdict refuses the launch.
 	sandboxAuto = "auto"
 	// sandboxWorkspaceWrite bounds the session's writes to the workspace, the writable roots and the temporary folders.
 	sandboxWorkspaceWrite = "workspace-write"
@@ -94,12 +93,7 @@ func ConfigSpec() configengine.Spec {
 }
 
 // LoadConfig resolves codex.yaml from the layer stack under dirs.
-// An absent file in every layer resolves the template; a layer file that exists but is invalid is an error.
-// A codex.sandbox_mode other than auto, workspace-write or danger-full-access is invalid.
-// So is a codex.max_subagent_threads below 1.
-// So is a codex.plugin_hook_timeout that is not a positive Go duration.
-// While the batching nudge is on, a negative codex.batching_nudge.context_tokens is invalid.
-// So is any other threshold of the block below 1.
+// An absent file in every layer resolves the template.
 func LoadConfig(dirs configengine.Dirs) (Config, error) {
 	resolved, err := configengine.LoadOrTemplate(dirs, ConfigSpec())
 	if err != nil {
@@ -124,7 +118,7 @@ func LoadConfig(dirs configengine.Dirs) (Config, error) {
 	return cfg, nil
 }
 
-// loadConfigOrRefuse returns a load error with the way forward added.
+// loadConfigOrRefuse returns the resolved codex.yaml under dirs, or a load error with the way forward added.
 // The error still names the file and key and still carries its invalid mark.
 func loadConfigOrRefuse(dirs configengine.Dirs) (Config, error) {
 	codex, err := LoadConfig(dirs)
@@ -134,6 +128,7 @@ func loadConfigOrRefuse(dirs configengine.Dirs) (Config, error) {
 	return codex, nil
 }
 
+// codexBinary returns the codex executable that codex names, or "codex" when it names none.
 func codexBinary(codex Config) string {
 	if codex.Binary != "" {
 		return codex.Binary
@@ -150,8 +145,8 @@ type homeDirs struct {
 	operator string
 }
 
-// The keys of the two Codex homes.
-// The launch preparation writes and links into lym's own, and those links point into the operator's.
+// The keys of the two Codex homes: lym's own, which is written and linked into,
+// and the operator's, which those links point into.
 const (
 	homeKey         = "home"
 	operatorHomeKey = "operator_home"
@@ -163,7 +158,6 @@ func LaunchPreparedKeys() []string {
 }
 
 // resolveHomes resolves the codex.home and codex.operator_home keys into absolute paths.
-// It refuses an empty or relative value by its key.
 func resolveHomes(codex Config) (homeDirs, error) {
 	lym, err := expandHomePath(homeKey, codex.Home)
 	if err != nil {
@@ -177,8 +171,7 @@ func resolveHomes(codex Config) (homeDirs, error) {
 }
 
 // expandHomePath returns value with a leading "~/" replaced by the user's home directory.
-// It refuses a value that is then empty or relative.
-// The key names the codex.yaml entry the value came from, so the refusal points at what to fix.
+// The key names the codex.yaml entry the value came from.
 func expandHomePath(key, value string) (string, error) {
 	if rest, ok := strings.CutPrefix(value, "~/"); ok {
 		userHome, err := os.UserHomeDir()
@@ -194,7 +187,6 @@ func expandHomePath(key, value string) (string, error) {
 }
 
 // configuredWritableRoots returns codex.writable_roots as absolute, symlink-resolved folders.
-// It refuses an empty or relative value by its key.
 // A folder that does not exist is left out,
 // so a root the machine has not made, such as a cache of a toolchain it lacks, adds nothing to the launch.
 func configuredWritableRoots(codex Config) ([]string, error) {

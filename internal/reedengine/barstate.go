@@ -1,6 +1,6 @@
-// barstate.go sets the status bar fields that the hub's watchdog computes and pushes into tmux user options:
+// barstate.go sets the computed status bar fields in tmux user options:
 // the hub's sync and farm fields, and each session's Slack and autonomy state lines.
-// It also holds the signal that has the watchdog compute them again at once.
+// It also writes the signal that asks for them to be computed again at once.
 
 package reedengine
 
@@ -15,10 +15,10 @@ import (
 )
 
 // BarSignalFileName is the name of the bar refresh signal file inside the hub scratch directory.
-// It is written once a state the bar shows has changed, and the watchdog's bar push wakes on it.
+// It is written once a state the bar shows has changed, to ask for the bar's fields to be pushed again.
 const BarSignalFileName = "reed-bar.signal"
 
-// BarState is the text of the status bar fields the hub's watchdog pushes.
+// BarState is the text of the pushed status bar fields.
 // The bar draws only these options, so a redraw starts no process.
 type BarState struct {
 	// Sync is the hub's sync field; empty draws none.
@@ -102,7 +102,7 @@ func barStatePushes(pushed *BarState, next BarState) []barPush {
 // A nil pushed knows no field, so every field is set.
 // It returns the state the server now holds:
 // a field whose set failed keeps its value from pushed, so the next push sets it again.
-// Each session's lines go in one tmux invocation of their own, so a session that ended meanwhile fails no other.
+// A session that ended meanwhile fails no other session's fields.
 // A failure is logged at Debug, since the bar is display only.
 func PushBarState(tmuxPath, socketKey string, pushed *BarState, next BarState) BarState {
 	held := BarState{Sessions: make(map[string]SessionBarState, len(next.Sessions))}
@@ -130,9 +130,9 @@ func PushBarState(tmuxPath, socketKey string, pushed *BarState, next BarState) B
 }
 
 // RequestBarRefresh writes the bar refresh signal of the hub at hubPath,
-// so the hub's watchdog computes the bar's fields again and pushes what changed.
-// A failed write, such as one in a hub whose watchdog never ran, is logged at Debug:
-// the watchdog's own cadence still brings the change to the bar.
+// to have the bar's fields computed again and what changed pushed.
+// A failed write is only logged at Debug:
+// the periodic push still brings the change to the bar.
 func RequestBarRefresh(hubPath string) {
 	path := filepath.Join(fabriclayout.HubScratchDir(hubPath), BarSignalFileName)
 	if err := os.WriteFile(path, nil, 0o644); err != nil {

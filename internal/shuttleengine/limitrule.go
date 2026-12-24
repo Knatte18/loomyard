@@ -1,4 +1,4 @@
-// limitrule.go holds the usage-limit choice as pure functions over facts the caller has already read:
+// limitrule.go holds the usage-limit choice:
 // whether the engine's account switch is asked, and what the run does with its answer.
 
 package shuttleengine

@@ -1,5 +1,4 @@
-// pricing.go implements shuttleengine.MessagePricer for Claude.
-// It holds the per-model API list-price table and prices one message's usage.
+// pricing.go holds the per-model API list-price table for Claude and prices one message's usage.
 
 package claudeengine
 
@@ -29,9 +28,8 @@ type modelPrice struct {
 // 1.25x input for the five-minute lifetime and 2x for the one-hour one.
 // The Opus 5.6, Sonnet 5.6 and Sonnet 5.5 rows come from Anthropic's own price page instead, read 2026-12-22:
 // https://platform.claude.com/docs/en/about-claude/pricing.
-// Haiku 5.5 is the one model with a long-prompt rate card.
-// Its source is shared/model-migration.md, "Migrating to Claude Haiku 5.5".
-// The long-prompt card applies to prompts over 100K tokens and keeps the same cache multipliers.
+// The Haiku 5.5 long-prompt rate card comes from shared/model-migration.md, "Migrating to Claude Haiku 5.5".
+// It keeps the same cache multipliers.
 // The skill measures the prompt with count_tokens, which counts the whole prompt whether cached or not,
 // so a message's prompt is its input + cache write + cache read.
 var prices = map[string]modelPrice{
@@ -51,7 +49,8 @@ var prices = map[string]modelPrice{
 
 // PriceMessage prices one message's usage at its model's list price in USD, on the rate card its prompt size selects.
 // A message whose usage is all zero costs nothing whatever its model, so a placeholder message is never unpriced.
-// The second result reports whether the message was priced; it is false only for a model the price table lacks.
+// The second result reports whether the message was priced;
+// it is false only for a model the price table lacks.
 func (c *Claude) PriceMessage(model string, u shuttleengine.MessageUsage) (float64, bool) {
 	if u == (shuttleengine.MessageUsage{}) {
 		return 0, true

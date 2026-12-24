@@ -8,8 +8,6 @@ import (
 	"testing"
 )
 
-// testUnknownStrandRefusals pins that every refusal naming an unknown guid wraps ErrUnknownStrand.
-// The wrap holds whether the state file holds other strands, is absent, or is handed to the locked remove.
 func testUnknownStrandRefusals(t *testing.T) {
 	tests := []struct {
 		name    string

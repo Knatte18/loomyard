@@ -1,4 +1,4 @@
-// events.go parses a run's events.jsonl into the shuttleengine events the run loop classifies outcomes from.
+// events.go parses a run's events.jsonl into the events the run's outcome is classified from.
 // It keeps the Stop and AskUserQuestion lines and skips every other line, the stamp lines included.
 package claudeengine
 
@@ -63,7 +63,7 @@ func (c *Claude) ParseEvents(data []byte) ([]shuttleengine.Event, error) {
 }
 
 // askQuestionText extracts the newline-joined question strings from tool_input.questions[].question.
-// It returns "" for unexpected shapes, staying lenient.
+// It returns "" for unexpected shapes.
 func askQuestionText(fields map[string]any) string {
 	toolInput, ok := fields["tool_input"].(map[string]any)
 	if !ok {

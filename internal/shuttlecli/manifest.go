@@ -80,8 +80,8 @@ Example:
 }
 
 // manifestFields returns the fields the verb prints for result.
-// Each manifest is printed without its stored verdict, which lists every plugin context as omitted since none ran,
-// so the verdict is the missing list alone and the plugin contexts are listed unrun by engine.
+// Each manifest is printed without its stored verdict: the verdict is the missing list alone,
+// and the plugin contexts are listed unrun by engine.
 func manifestFields(result shuttleparity.ManifestReport) map[string]any {
 	manifests := make(map[string]shuttleengine.Manifest, len(result.Manifests))
 	unrun := map[string][]string{}
@@ -106,14 +106,14 @@ func manifestFields(result shuttleparity.ManifestReport) map[string]any {
 }
 
 // manifestEngines builds the engine set the verb prepares seats on, for the config layers of dirs.
-// The set runs under the manifest-only seams, so a Prepare runs no plugin hook or sandbox probe:
+// A Prepare on the set runs no plugin hook or sandbox probe:
 // each plugin context is listed unrun, and the sandbox setting is the mode codex.yaml configures.
 func manifestEngines(cfg shuttleengine.Config, dirs configengine.Dirs) (shuttleengine.EngineSet, error) {
 	return shuttleengines.NewWithSeams(cfg, dirs, shuttleengines.LaunchSeams{RunHook: shuttleparity.UnrunHooks, SandboxProbe: shuttleparity.ConfiguredSandbox})
 }
 
-// manifestReportOf prepares the seat called name on both engines for the worktree layout resolves to.
-// It then compares the manifests.
+// manifestReportOf prepares the seat called name on both engines for the worktree layout resolves to,
+// and returns the comparison of their manifests.
 func manifestReportOf(layout *lymcwd.Location, cfg shuttleengine.Config, dirs configengine.Dirs, name string) (shuttleparity.ManifestReport, error) {
 	registry, err := modelspec.LoadRegistry(dirs)
 	if err != nil {

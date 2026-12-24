@@ -6,7 +6,7 @@ import "fmt"
 
 // launchPlannedStrandsLocked relaunches each strand of st named in toLaunch, in table order.
 // It answers how many it launched.
-// Each launch is saved before the layout is applied again, so the new pane is tracked at once.
+// Each launch is saved, so the new pane is tracked at once.
 func (e *Engine) launchPlannedStrandsLocked(st *ReedState, toLaunch []Strand) (int, error) {
 	launch := make(map[string]bool, len(toLaunch))
 	for _, s := range toLaunch {
@@ -27,7 +27,6 @@ func (e *Engine) launchPlannedStrandsLocked(st *ReedState, toLaunch []Strand) (i
 		if err := SaveState(e.stateDir(), st); err != nil {
 			return launched, fmt.Errorf("persist strand: %w", err)
 		}
-		// Re-apply the layout after each launch.
 		// Consecutive splits without a re-apply halve the same target pane until tmux silently refuses to split it;
 		// a re-apply re-stretches the bottom or active pane,
 		// so the next launch splits the tallest pane the policy just sized.

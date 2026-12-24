@@ -13,17 +13,11 @@ import (
 	"github.com/Knatte18/loomyard/internal/testkit/tiergate"
 )
 
-// TestSkillPath pins that the lookup returns the newest version under the first root holding the skill.
-// A skill that names no plugin is found among the anchor's project skills.
-// It returns none for a skill that neither holds.
-// The newest is the highest number field by field;
-// a number orders above text, so a release beats its pre-release and a hash-named folder,
-// and a set of versions that would cycle under a mixed comparison still yields one answer.
-// A root holding a glob metacharacter resolves as written.
 func TestSkillPath(t *testing.T) {
 	tiergate.Require(t, 0)
 	t.Parallel()
 
+	// The third root's name holds a glob metacharacter, which must be taken as written.
 	first, second, third := t.TempDir(), t.TempDir(), filepath.Join(t.TempDir(), "root[1]")
 	writeSkill(t, first, "market", "scribe", "1.9.0", "prose")
 	newest := writeSkill(t, first, "market", "scribe", "1.10.0", "prose")
@@ -31,7 +25,9 @@ func TestSkillPath(t *testing.T) {
 	onlySecond := writeSkill(t, second, "market", "ly", "0.1", "board")
 	release := writeSkill(t, third, "market", "versions", "1.0.0", "prose")
 	writeSkill(t, third, "market", "versions", "1.0.0-beta", "prose")
+	// abc123 stands for a hash-named version folder.
 	writeSkill(t, third, "market", "versions", "abc123", "prose")
+	// The cycle versions would cycle under a mixed comparison of numbers and text, and must still yield one answer.
 	ten := writeSkill(t, third, "market", "cycle", "10", "prose")
 	writeSkill(t, third, "market", "cycle", "2", "prose")
 	writeSkill(t, third, "market", "cycle", "1a", "prose")
@@ -60,8 +56,6 @@ func TestSkillPath(t *testing.T) {
 	}
 }
 
-// TestSkillPath_ProjectSkillAboveTheAnchor pins that a project skill is found in a directory above the anchor.
-// The search stops at the repository root.
 func TestSkillPath_ProjectSkillAboveTheAnchor(t *testing.T) {
 	tiergate.Require(t, 0)
 	t.Parallel()
@@ -85,8 +79,6 @@ func TestSkillPath_ProjectSkillAboveTheAnchor(t *testing.T) {
 	}
 }
 
-// TestSkillLoadMessage_WarnsOnceWhenCodexYamlDoesNotLoad pins that a codex.yaml that does not load resolves no skill.
-// It logs one Warn.
 func TestSkillLoadMessage_WarnsOnceWhenCodexYamlDoesNotLoad(t *testing.T) {
 	tiergate.Require(t, 0)
 	t.Parallel()
@@ -104,15 +96,6 @@ func TestSkillLoadMessage_WarnsOnceWhenCodexYamlDoesNotLoad(t *testing.T) {
 	}
 }
 
-// TestClassifySkillLoad pins the load line and the classification from a rollout.
-// The load line names each found skill's path in order, on one line, and leaves an unfound one out.
-// A skill version written after the line was sent leaves the report verified.
-// A tool call of any call payload type after the load message naming a skill's tail loads it,
-// and a call before the message does not.
-// A tool call output after the message holding the whole SKILL.md loads it too, as a read through a built path leaves;
-// one holding part of the file, or one before the message, does not.
-// A repeated load message restarts the count, and a truncated line is skipped.
-// A skill no root holds is unknown, and an unreadable rollout or one without the load message is unverified.
 func TestClassifySkillLoad(t *testing.T) {
 	tiergate.Require(t, 0)
 	t.Parallel()

@@ -1,7 +1,5 @@
-// run_test.go covers Runner.Start.
-// The happy path passes the exact AddSpec wiring, including SessionID and Display.
-// Validation short-circuits before any reed call, and an AddStrand failure cleans up the run dir.
-// The opportunistic orphan sweep never blocks Start on its own failure, and keeps the run dir a resume names.
+// run_test.go covers the runner's told-path checks, Runner.Start and its orphan sweep,
+// and the interrupts, sends and deferred prompt written into a run's pane.
 
 package shuttleengine
 
@@ -27,18 +25,15 @@ import (
 	"github.com/Knatte18/loomyard/internal/testkit/tiergate"
 )
 
-// TestNewRunner_RefusesUnusableToldPaths pins the told-pair guard.
+// TestNewRunner_RefusesUnusableToldPaths pins that every public entry point, not just Start,
+// refuses an unusable told pair.
 // anchorPath and worktreeRoot are adjacent parameters of the same type, so a swap compiles cleanly.
 // In a subpath-anchored worktree, a swap silently moves the run-dir root to the worktree root.
-// The same swap also moves reed's state lookup and the fork audit's transcript directory.
-// An empty or relative value fails the same way: it succeeds against whatever working directory the process has.
-// Every public entry point must refuse, not just Start.
-// Interrupt, Send and Inject resolve their run through the same anchorPath.
+// An empty or relative value would resolve against whatever working directory the process has.
 //
-// The rows with no wantIn pin the other side:
-// every pair hubgeom.ReedGeometry can produce must pass.
-// That includes the anchor-at-worktree-root case (AnchorRel "."), where the two values are equal and a swap is a no-op.
-// An accepted pair also pins the directory names the shell guard is told to refuse at the worktree root.
+// The rows with no wantIn pin the accepted pairs.
+// They include the anchor-at-worktree-root case (AnchorRel "."), where the two values are equal and a swap is a no-op.
+// An accepted pair also pins the directory names refused at the worktree root.
 func TestNewRunner_RefusesUnusableToldPaths(t *testing.T) {
 	tiergate.Require(t, 0)
 	worktreeRoot := t.TempDir()
@@ -94,11 +89,6 @@ func TestNewRunner_RefusesUnusableToldPaths(t *testing.T) {
 	}
 }
 
-// TestNewDetachedRunner_RefusesUnusableToldPaths pins validateDetachedToldPaths' guard.
-// anchorPath and worktreeRoot must be two distinct, non-overlapping directories.
-// paneCwd is checked only for non-empty and absolute.
-// Every public entry point is driven, not just Start.
-// Interrupt, Send and Inject resolve their run through the same anchorPath.
 func TestNewDetachedRunner_RefusesUnusableToldPaths(t *testing.T) {
 	tiergate.Require(t, 0)
 	anchor := t.TempDir()
@@ -149,12 +139,11 @@ func TestNewDetachedRunner_RefusesUnusableToldPaths(t *testing.T) {
 	}
 }
 
-// TestNewDetachedRunner_AcceptsStandaloneShapeAndBothPaneCwdPositions pins the accepted side of
-// validateDetachedToldPaths: a standalone pair of two disjoint absolute directories passes, and
-// paneCwd is accepted whether it equals anchorPath or worktreeRoot, the hub and standalone shapes.
-// The told-path check makes no relational assertion about paneCwd, so neither position is refused.
-// The verdict is asserted through Start, a public entry point.
-// It does not read an unexported error field, which is implementation, not contract.
+// TestNewDetachedRunner_AcceptsStandaloneShapeAndBothPaneCwdPositions pins the accepted side of the told-path check:
+// a standalone pair of two disjoint absolute directories passes,
+// and paneCwd is accepted whether it equals anchorPath or worktreeRoot, the hub and standalone shapes.
+// The verdict is asserted through Start, a public entry point,
+// because an unexported error field is implementation, not contract.
 func TestNewDetachedRunner_AcceptsStandaloneShapeAndBothPaneCwdPositions(t *testing.T) {
 	tiergate.Require(t, 0)
 	anchor := t.TempDir()
@@ -181,10 +170,6 @@ func TestNewDetachedRunner_AcceptsStandaloneShapeAndBothPaneCwdPositions(t *test
 	}
 }
 
-// TestRunner_Start_HappyPath covers one successful Start whose readyStart scripting resolves
-// StartupReady on the very first tick.
-// The steps share that run and read what it left behind.
-//
 //testtiming:keep pins Start's exact AddSpec wiring, its single ready probe, the persisted Started, running Outcome and fork authorization, and RunDir naming the created directory
 func TestRunner_Start_HappyPath(t *testing.T) {
 	tiergate.Require(t, 0)
@@ -243,8 +228,6 @@ func TestRunner_Start_HappyPath(t *testing.T) {
 		}
 	})
 
-	// A ready start issues exactly one Status/CapturePane probe before returning and persists
-	// Started: true. The startup step does not linger past the first successful probe.
 	t.Run("probes exactly once and persists Started", func(t *testing.T) {
 		statusCalls, captureCalls := 0, 0
 		for _, c := range reed.CallLog {
@@ -271,8 +254,7 @@ func TestRunner_Start_HappyPath(t *testing.T) {
 		}
 	})
 
-	// A freshly started run's run.json carries the runOutcomeRunning sentinel before any classification.
-	// A later Attach relies on that fact on disk to tell a live run from an ended one.
+	// The outcome on disk is what tells a live run from an ended one.
 	t.Run("persists the running outcome", func(t *testing.T) {
 		rs, found, err := loadRunState(run.runDir)
 		if err != nil {
@@ -295,7 +277,6 @@ func TestRunner_Start_HappyPath(t *testing.T) {
 		}
 	})
 
-	// A runner told no step tie writes no step key, and one told a tie records it.
 	t.Run("persists the told step tie only", func(t *testing.T) {
 		data, err := os.ReadFile(filepath.Join(run.RunDir(), runStateFileName))
 		if err != nil {
@@ -324,8 +305,7 @@ func TestRunner_Start_HappyPath(t *testing.T) {
 		}
 	})
 
-	// RunDir() names the one directory holding prompt.md, settings.json and the events file, for a
-	// caller that starts a run and never Waits on it.
+	// RunDir() names the one directory holding prompt.md, settings.json and the events file.
 	t.Run("RunDir names the directory Start created", func(t *testing.T) {
 		root := runDirRoot(runner.cfg, anchorPath)
 		dir := run.RunDir()
@@ -349,14 +329,12 @@ type sleepHookClock struct {
 
 func (c *sleepHookClock) Awake() time.Duration { return c.Clock.(AwakeClock).Awake() }
 
+// Sleep sleeps on the wrapped clock and then runs onSleep.
 func (c *sleepHookClock) Sleep(d time.Duration) {
 	c.Clock.Sleep(d)
 	c.onSleep()
 }
 
-// TestRunner_Start_WaitsWhileAPauseCoversItsPair pins that a start registers no strand while the pair is paused,
-// and that the run it then returns counts its deadline from the resume, not from the call.
-// A pause landing during a start's typed-line idle wait holds the line until the resume, then types it once.
 func TestRunner_Start_WaitsWhileAPauseCoversItsPair(t *testing.T) {
 	tiergate.Require(t, 0)
 	t.Parallel()
@@ -364,7 +342,8 @@ func TestRunner_Start_WaitsWhileAPauseCoversItsPair(t *testing.T) {
 	const prompt = "do the task"
 	tests := []struct {
 		name string
-		// later is false for the start's own wait; true rows start with no entry and add one during a typed line's idle wait.
+		// later is false for the start's own wait;
+		// true rows start with no entry and add one during a typed line's idle wait.
 		later      bool
 		runnerSlug string
 		strandName string
@@ -688,10 +667,6 @@ func TestRunner_Start_AddStrandFailure_CleansRunDir(t *testing.T) {
 	}
 }
 
-// TestRunner_Start_KeepsTheManifestCopy drives a run to done and reads what the launch kept at the run-directory root.
-// A copy of the manifest the engine wrote outlives the run directory a done run's cleanup removes;
-// an engine that writes none leaves no manifests directory, and a copy that cannot be kept or read never fails the run.
-// A start that fails to register its strand keeps no copy.
 func TestRunner_Start_KeepsTheManifestCopy(t *testing.T) {
 	tiergate.Require(t, 0)
 	t.Parallel()
@@ -819,12 +794,10 @@ func TestRunner_Start_KeepsTheManifestCopy(t *testing.T) {
 	}
 }
 
-// TestRunner_Start_SaveRunStateFailure covers AddStrand succeeding and the subsequent saveRunState failing.
+// TestRunner_Start_SaveRunStateFailure covers a run-state save that fails after the strand is added.
 // Start must tear the strand back down and remove the run directory, so no live pane is left untracked.
 //
-// The RemoveStrand that follows is a live-substrate teardown.
-// A RemoveStrand error means a teardown that did not confirm clean,
-// and that is logged at Warn through internal/logger.
+// A teardown of the live strand that errors did not confirm clean, and is logged at Warn.
 func TestRunner_Start_SaveRunStateFailure(t *testing.T) {
 	tiergate.Require(t, 0)
 	tests := []struct {
@@ -893,12 +866,11 @@ func TestRunner_Start_SaveRunStateFailure(t *testing.T) {
 // TestShuttleengine_LiveSubstrateLoggingGoesThroughLogger pins that operational messages avoid the stdlib log package.
 //
 // Every operational message in this package is about a real pane or a real provider process,
-// so each belongs on internal/logger's durable sink.
+// so each belongs on the durable trace sink.
 // The stdlib log package never reaches the trace file and carries no trace correlation id.
 // A behavioural test pins only the sites it exercises, so this is a source scan of the package's production files.
 //
-// The scan reads those files from the test's working directory and spawns no process,
-// so it needs no allowlist entry under the Test Tier Purity Invariant.
+// The scan spawns no process, so it needs no allowlist entry under the Test Tier Purity Invariant.
 //
 //testtiming:keep scans this package's production sources for bare log and fmt.Println calls, which no behavioral test can pin
 func TestShuttleengine_LiveSubstrateLoggingGoesThroughLogger(t *testing.T) {
@@ -937,11 +909,11 @@ func TestShuttleengine_LiveSubstrateLoggingGoesThroughLogger(t *testing.T) {
 // Start must log and continue, not fail the whole run over a housekeeping error,
 // and the sweep is skipped for this Start entirely.
 //
-// A LoadState error must not degrade to a sweep with an empty live set:
-// it would delete every old-enough run dir, including a kept died/timeout dir reed still tracks.
-// An absent reed.json must not either: reed's corrupt-state error recommends deleting it by hand,
+// An unreadable reed.json must not count as an empty live set:
+// a sweep would delete every old-enough run dir, including a kept died/timeout dir reed still tracks.
+// An absent reed.json must not either: the corrupt-state error recommends deleting it by hand,
 // and a `git clean -xdf` of .lym leaves it absent.
-// The sweep would then remove a running agent's events.jsonl and run.json;
+// The sweep would then remove a running agent's events.jsonl and run.json,
 // after which interrupt and send answer "is not a shuttle strand".
 func TestRunner_Start_SweepSkipsEntirelyWithoutReedState(t *testing.T) {
 	tiergate.Require(t, 0)
@@ -961,7 +933,6 @@ func TestRunner_Start_SweepSkipsEntirelyWithoutReedState(t *testing.T) {
 
 			// anchorPath is a real subpath of worktree, never the same value twice:
 			// one directory for both fields would let a swapped NewRunner argument pair pass.
-			// that masking is what newFixture's contract exists to prevent.
 			worktree := t.TempDir()
 			anchorPath := filepath.Join(worktree, "sub", "dir")
 			cfg := defaultConfig
@@ -998,10 +969,6 @@ func TestRunner_Start_SweepSkipsEntirelyWithoutReedState(t *testing.T) {
 	}
 }
 
-// TestRunner_Start_SweepKeepsTheResumedRunDir pins that Start's orphan sweep spares the run directory a resume names.
-// The launch reads the account the resumed session ran under from that directory after the sweep,
-// and its strand is gone by then, as a restart removes the old strand before it resumes the session.
-// Once the resumed session is up, the run it resumed is set aside, so a later sweep may remove its directory.
 func TestRunner_Start_SweepKeepsTheResumedRunDir(t *testing.T) {
 	tiergate.Require(t, 0)
 	t.Parallel()
@@ -1012,6 +979,8 @@ func TestRunner_Start_SweepKeepsTheResumedRunDir(t *testing.T) {
 	if err := reedengine.SaveState(fx.DotLym, &reedengine.ReedState{}); err != nil {
 		t.Fatalf("reedengine.SaveState: %v", err)
 	}
+	// The resumed session's strand is gone before the sweep,
+	// and its run directory is still needed for the account the session ran under.
 	resumed := seedRun(t, fx.RunRoot, "resumed-run", "strand-gone")
 	orphan := seedRun(t, fx.RunRoot, "orphan-run", "strand-gone")
 	for _, dir := range []string{resumed, orphan} {
@@ -1033,11 +1002,9 @@ func TestRunner_Start_SweepKeepsTheResumedRunDir(t *testing.T) {
 	}
 }
 
-// liveStrandStatus scripts a fakeReed Status answer reporting strand-1 with the given liveness.
-// The Interrupt and Send liveness guard consumes it.
-// The fixture carries a pane id on purpose: reed reports one for every strand whose pane it still holds.
-// An empty pane id means reed cleared the binding;
-// a not-live fixture without one would test that case instead of a dead pane.
+// liveStrandStatus returns a fakeReed Status answer reporting strand-1 with the given liveness.
+// The strand carries a pane id even when not live:
+// an empty one means a cleared pane binding, which is a different case from a dead pane.
 func liveStrandStatus(live bool) []reedengine.StatusResult {
 	return []reedengine.StatusResult{
 		{Strands: []reedengine.StrandStatus{{GUID: "strand-1", PaneID: "%0", Live: live}}},
@@ -1059,9 +1026,8 @@ func assertNoPendingSendRecord(t *testing.T, runRoot string) {
 	})
 }
 
-// readyAgentEngine returns a fakeEngine whose Startup classification sticks at StartupReady.
-// That is the pane state requireReadyAgentPane demands before any Interrupt or Send key is played.
-// Tests of the key choreography itself therefore pass the guard without scripting captures per call.
+// readyAgentEngine returns a fakeEngine whose Startup classification stays at StartupReady,
+// the pane state an Interrupt or Send needs before it plays a key, with no capture scripted per call.
 func readyAgentEngine() *fakeEngine {
 	return &fakeEngine{StartupScript: []StartupState{StartupReady}}
 }
@@ -1155,8 +1121,6 @@ func TestRun_Interrupt_PlaysEscape(t *testing.T) {
 	}
 }
 
-// TestRunner_InterruptRestoring covers the interrupt that also clears the prompt the provider restored into the box.
-// It runs on a stateful pane and checks the keys sent, the box left behind, and the error.
 func TestRunner_InterruptRestoring(t *testing.T) {
 	tiergate.Require(t, 0)
 	t.Parallel()
@@ -1274,8 +1238,6 @@ func TestRunner_InterruptRestoring(t *testing.T) {
 	}
 }
 
-// TestGuardedPickerClose covers the guarded rewind-picker close before an interrupt and before a verified send.
-// One interrupt key closes an open picker and fails the operation, nothing more is sent, and no text is typed.
 func TestGuardedPickerClose(t *testing.T) {
 	tiergate.Require(t, 0)
 	boom := errors.New("boom")
@@ -1403,10 +1365,9 @@ func TestGuardedPickerClose(t *testing.T) {
 
 func TestRun_Send_RejectsEmptyOrWhitespace(t *testing.T) {
 	tiergate.Require(t, 0)
-	// An empty or whitespace-only send has nothing to deliver.
-	// It would still play the Escape+submit choreography (a stray empty turn),
-	// and it would make sendVerified's delivery check vacuous (an empty needle every capture "contains").
-	// Send must therefore refuse before touching the pane rather than report a falsely-verified success.
+	// An empty or whitespace-only send has nothing to deliver:
+	// it would submit a stray empty turn, and every capture contains an empty string,
+	// so its delivery would be falsely verified.
 	tests := []struct {
 		name string
 		text string
@@ -1431,9 +1392,7 @@ func TestRun_Send_RejectsEmptyOrWhitespace(t *testing.T) {
 	}
 }
 
-// stubInputSleep replaces the package-level inputSleep seam with a no-op for the duration of the calling test.
-// It restores the real implementation via t.Cleanup.
-// That lets sendVerified's poll and replay loops, and playInputs' SettleMS pause, run at test speed.
+// stubInputSleep turns the package-level input sleep into a no-op until the calling test ends.
 func stubInputSleep(t *testing.T) {
 	t.Helper()
 	orig := inputSleep
@@ -1441,7 +1400,7 @@ func stubInputSleep(t *testing.T) {
 	t.Cleanup(func() { inputSleep = orig })
 }
 
-// repeatCapture returns n copies of capture, the fixture shape fakeReed's CaptureQueue consumes one-per-call.
+// repeatCapture returns n copies of capture.
 func repeatCapture(capture string, n int) []string {
 	out := make([]string, n)
 	for i := range out {
@@ -1557,10 +1516,10 @@ func TestRun_InterruptAndSend_RefuseAgentlessShellPane(t *testing.T) {
 	} else if !errors.Is(err, ErrPaneNotReady) {
 		t.Errorf("Send() error = %v, want it to wrap ErrPaneNotReady", err)
 	}
-	// The refusal must own BOTH readings of a non-Ready capture — a provider
-	// still starting up and one that exited behind a surviving shell — since
-	// the probe cannot distinguish them and misdiagnosing a booting pane as a
-	// dead agent steers an operator toward tearing down a healthy run.
+	// The refusal must own both readings of a non-Ready capture,
+	// a provider still starting up and one that exited behind a surviving shell,
+	// since the probe cannot distinguish them,
+	// and misdiagnosing a booting pane as a dead agent steers an operator toward tearing down a healthy run.
 	if err := run.Interrupt(); err == nil || !strings.Contains(err.Error(), "still starting up") || !strings.Contains(err.Error(), "exited") {
 		t.Errorf("Interrupt() error = %v, want it to name both the still-starting and exited readings", err)
 	}
@@ -1569,10 +1528,9 @@ func TestRun_InterruptAndSend_RefuseAgentlessShellPane(t *testing.T) {
 	}
 }
 
-// liveRecordedPaneFrame reads one of the pane captures recorded from a real Claude TUI.
-// The capture is a 220x48 pane read with `tmux capture-pane -p`.
-// The frames are kept verbatim rather than hand-written.
-// A test built on them is pinned to what the provider TUI rendered, not to a reviewer's model of it.
+// liveRecordedPaneFrame returns the named capture from testdata,
+// a 220x48 pane of a real Claude TUI read with `tmux capture-pane -p`.
+// Do not edit a frame by hand: a test built on it is pinned to what the provider TUI rendered.
 func liveRecordedPaneFrame(t *testing.T, name string) string {
 	t.Helper()
 	data, err := os.ReadFile(filepath.Join("testdata", name))
@@ -1583,20 +1541,21 @@ func liveRecordedPaneFrame(t *testing.T, name string) string {
 }
 
 // recordedScrollSendText is the exact text sent when the recorded pane frames were captured.
-// Its first 48 normalized characters, the needle sendVerified derives, also occur in the baseline frame.
+// Its first 48 normalized characters, the needle of the delivery check, also occur in the baseline frame.
 // That copy is why the baseline count is 1 rather than 0.
 const recordedScrollSendText = "reply with the numbers 1 to 38 one per line and nothing else, and take care to print each number on its very own separate line, with no extra commentary, no preamble, no summary and no trailing remarks whatsoever, just the plain numbers in order"
 
 // TestRun_Send_DeliveryVerification drives Send's delivery check over scripted pane captures.
-// The first capture of every queue answers requireReadyAgentPane's TUI probe, and the second is
-// sendVerified's pre-send baseline; the rest are the verification polls, the last entry sticking.
+// The first capture of every queue answers the TUI ready probe, and the second is the pre-send baseline;
+// the rest answer the verification reads, the last entry sticking.
 //
-// The sent text can already be on screen before the send, from an operator retrying the same
-// instruction after an uncertain first attempt, or from text quoting the agent's own visible output.
-// Presence alone would "verify" even a swallowed send, so delivery is judged by the occurrence
-// count rising above the pre-send baseline.
-// CapturePane returns the pane's visible viewport, not its scrollback.
-// So an occurrence counted at baseline time can scroll off while the agent works.
+// The sent text can already be on screen before the send,
+// from an operator retrying the same instruction after an uncertain first attempt,
+// or from text quoting the agent's own visible output.
+// Presence alone would "verify" even a swallowed send,
+// so delivery is judged by the occurrence count rising above the pre-send baseline.
+// A capture holds the pane's visible viewport, not its scrollback,
+// so an occurrence counted at baseline time can scroll off while the agent works.
 // A false negative there is not a harmless retry but a duplicate agent turn, from a send that landed.
 // Where a count cannot tell the copies apart, the delivered copy's position is the evidence:
 // a pane only appends at its bottom, so a new copy lands below the copies already on screen.
@@ -1748,6 +1707,7 @@ type boxTestClock struct {
 	sleeps []time.Duration
 }
 
+// Sleep records d and then sleeps on the fake clock.
 func (c *boxTestClock) Sleep(d time.Duration) {
 	c.sleeps = append(c.sleeps, d)
 	c.fakeClock.Sleep(d)
@@ -2084,9 +2044,11 @@ func TestRun_Send_ConfirmsSubmission(t *testing.T) {
 		strayBox string
 		// wantRecord asserts the failure recorded the pending send.
 		wantRecord bool
-		// recordless sends through a Runner whose run root holds no record of the strand, and asserts no pending-send record exists anywhere.
+		// recordless sends through a Runner whose run root holds no record of the strand,
+		// and asserts no pending-send record exists anywhere.
 		recordless bool
-		// suggestion is the prompt suggestion the tui pane draws in an empty box; styled gives the engine the styled box read that blanks it.
+		// suggestion is the prompt suggestion the tui pane draws in an empty box;
+		// styled gives the engine the styled box read that blanks it.
 		suggestion string
 		styled     bool
 		// wantNoPaste asserts the send held before pasting anything.
@@ -2226,7 +2188,8 @@ func TestRun_Send_ConfirmsSubmission(t *testing.T) {
 	const retriedText = "run the suite"
 	retryTests := []struct {
 		name string
-		// firstBox is the box the first send ends on; wantRecord is whether that failure records the text.
+		// firstBox is the box the first send ends on;
+		// wantRecord is whether that failure records the text.
 		firstBox   inputBoxAnswer
 		wantRecord bool
 		// turnStarted appends a turn start to the events file between the sends.
@@ -2379,9 +2342,11 @@ func TestSend_WaitsForIdleSession(t *testing.T) {
 		// activeQueue and activityErr script the fake reed's operator-activity answers.
 		activeQueue []bool
 		activityErr error
-		// activityErrQueue scripts operator-activity failures per query; the last sticks, a nil entry answers from activeQueue.
+		// activityErrQueue scripts operator-activity failures per query;
+		// the last sticks, a nil entry answers from activeQueue.
 		activityErrQueue []error
-		// sends is how many sends the row makes through one run; zero means one, so the activity queries span several waits.
+		// sends is how many sends the row makes through one run;
+		// zero means one, so the activity queries span several waits.
 		sends int
 		// frozen gives the run a clock that never advances, so only the poll count can end the wait.
 		frozen bool
@@ -2540,21 +2505,21 @@ func TestSend_WaitsForIdleSession(t *testing.T) {
 	}
 }
 
-// strayRow is one Send into a pane whose input box starts holding box, driven over a strayPasteEngine.
-// hook seeds a finished turn in the events file, so the hook-derived reading decides;
-// otherwise the file holds no signal and the pane does.
-// keepOnClear makes the clear leave the box as it is.
-// active scripts the operator-activity answers.
-// wantClears is how many C-u keys the send plays.
+// strayRow is one Send into a pane whose input box starts holding box.
 // A row with wantBusy fails with ErrSessionBusy naming each fragment and pastes nothing;
 // any other row pastes "hello" once.
 type strayRow struct {
-	box         string
-	hook        bool
+	box string
+	// hook seeds a finished turn in the events file, so the hook-derived reading decides;
+	// otherwise the file holds no signal and the pane does.
+	hook bool
+	// keepOnClear makes the clear leave the box as it is.
 	keepOnClear bool
-	active      []bool
-	wantClears  int
-	wantBusy    []string
+	// active scripts the operator-activity answers.
+	active []bool
+	// wantClears is how many C-u keys the send plays.
+	wantClears int
+	wantBusy   []string
 	// wantDraft is whether the busy error names a draft in the input box.
 	wantDraft bool
 }
@@ -2612,13 +2577,14 @@ type onceStepClock struct {
 	step func()
 }
 
+// Sleep sleeps on the fake clock and then, on the first call only, runs step.
 func (c *onceStepClock) Sleep(d time.Duration) {
 	c.fakeClock.Sleep(d)
 	c.once.Do(c.step)
 }
 
 // gatedRunWithNotice drives a gated Wait that fails its gate once and then passes.
-// A non-empty notice goes through Run.Send on a goroutine started at the re-prompt's first key,
+// A non-empty notice goes through Run.Send from the re-prompt's first key on,
 // so the notice contends with the re-prompt for the run's send lock.
 // The writer then ends its second turn only once that Send has returned,
 // so the gate's second evaluation never holds the session against the notice.
@@ -2690,7 +2656,7 @@ func gatedRunWithNotice(t *testing.T, notice string) (Result, *paneReed, error) 
 // TestRun_Send_ConcurrentSendsTypeInSequence pins the per-run send lock:
 // two in-process sends on one run, and a Send beside a gated Wait's re-prompt, type one after the other.
 // Each send's Escape and text land together, each delivery verifies without a replay,
-// and the notice, which waits out the re-prompt holding the send lock, types after it and costs the gate no attempt.
+// and the notice types after the re-prompt and costs the gate no attempt.
 //
 // It is not parallel: stubInputSleep replaces a package-level function.
 func TestRun_Send_ConcurrentSendsTypeInSequence(t *testing.T) {

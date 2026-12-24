@@ -1,6 +1,5 @@
 // watchdog.go implements the per-hub watchdog daemon behind `lym reed watchdog`.
 // It holds the daemon's discovery loop and idle-exit rule.
-// Its pure seams are unit-testable without a live tmux server.
 
 package reedcli
 
@@ -29,9 +28,8 @@ import (
 )
 
 // watchdogHubDiscoveryCycle is the base wait between the daemon's discovery cycles.
-// Each cycle runs one list-sessions round trip against its hub socket.
-// The wait doubles across cycles that find the session set unchanged, up to watchdogHubDiscoveryCeiling.
-// A changed set or a discover signal returns it to this base.
+// The wait backs off from this base while the session set stays unchanged,
+// and a changed set or a discover signal returns it to the base.
 //
 // The base is well below any human `down` and `up` gap.
 // Discovery therefore costs at most one list-sessions round trip per hub per cycle.
@@ -60,14 +58,12 @@ const watchdogStopFloor = time.Second
 const watchdogOrphanGoneCycles = 3
 
 // watchdogTiming carries the daemon's loop tunables as data.
-// A test drives the loop with compressed cycles.
-// Production uses the fixed package constants through watchdogDefaultTiming.
 //
 // DiscoveryCycle is the base cadence, and DiscoveryCeiling is the cap it backs off to across unchanged cycles.
 // A ceiling equal to the cycle means no backoff.
 // StopFloor is the shortest wait between a cycle and the next one that a stop request wakes.
 // ReapTimeout bounds the reap's graceful wait before it force-kills.
-// Zero selects reedengine's reap budget, which production uses.
+// Zero selects the default reap budget.
 type watchdogTiming struct {
 	DiscoveryCycle   time.Duration
 	DiscoveryCeiling time.Duration
@@ -77,8 +73,8 @@ type watchdogTiming struct {
 	ReapTimeout      time.Duration
 }
 
-// watchdogDefaultTiming returns the daemon's production timings, built from the fixed watchdog* constants.
-// ReapTimeout stays zero, which selects reedengine's reap budget.
+// watchdogDefaultTiming returns the daemon's production timings.
+// Their ReapTimeout is zero, which selects the default reap budget.
 func watchdogDefaultTiming() watchdogTiming {
 	return watchdogTiming{
 		DiscoveryCycle:   watchdogHubDiscoveryCycle,
@@ -89,8 +85,8 @@ func watchdogDefaultTiming() watchdogTiming {
 	}
 }
 
-// discoveryWake plans when the discovery loop runs its next cycle.
-// It holds the last cycle's time and the current cadence, which backs off while cycles find the session set unchanged.
+// discoveryWake plans when the next discovery cycle runs.
+// The wait between cycles backs off while they find the session set unchanged.
 // A consumed discover signal runs a cycle sooner, but never sooner than the base after the last one.
 // A process that touches the signal in a loop therefore costs one cycle per base.
 // A signal that carried a stop request is held to the stop floor instead of the base.
@@ -161,10 +157,9 @@ func sameSessionSet(a, b []string) bool {
 }
 
 // consumeDiscoverSignal reads and removes the discover signal file at path.
-// It reports whether the file was there, and whether its trimmed content is reedengine.DiscoverStopMarker.
+// It reports whether the file was there, and whether it held a stop request.
 // An absent file answers false, false with no error.
-// An empty file, which a cold boot's touch leaves in place of a pending stop, answers true, false.
-// A read error other than not-exist, or a removal error after a successful read, is returned with both results false.
+// An empty file answers true, false, also when it replaced a pending stop.
 func consumeDiscoverSignal(path string) (consumed, stop bool, err error) {
 	content, err := os.ReadFile(path)
 	if errors.Is(err, fs.ErrNotExist) {
@@ -186,17 +181,15 @@ func consumeDiscoverSignal(path string) (consumed, stop bool, err error) {
 // Every other combination is idle:
 // an exit-0 empty listing, a "no server running" error, and any other list-sessions failure alike.
 //
-// This totality is forced rather than merely tolerated.
-// The normal last-`down` case is an error, not an empty list,
-// so a rule counting only exit-0 empty listings would leave the daemon's own main exit path undefined.
-// internal/reedengine/proctree_windows.go records that tmux CLI probes exit identically with or without a server.
-// A rule telling a no-server error from a transient one would therefore be unimplementable there.
+// Never count only exit-0 empty listings as idle:
+// the normal last-`down` case is an error, not an empty list, and it is the daemon's own main exit path.
+// Never rely on telling a no-server error from a transient one:
+// on Windows, tmux CLI probes exit identically with or without a server.
 func sessionsAreIdle(names []string, err error) bool {
 	return !(err == nil && len(names) > 0)
 }
 
 // watchedSession is one worktree session the daemon has entered.
-// It holds the *reedengine.Engine built for the session.
 // Its cancel stops every goroutine running on its behalf: the OOM watch, and the name-repair loop when there is one.
 // cancel returns at once, while a goroutine may still be inside a read that writes under the worktree;
 // running counts those goroutines down to zero as each returns.
@@ -214,7 +207,7 @@ type watchedSession struct {
 	rereadOrchDir func() (string, error)
 }
 
-// readOrchDir reads the button place of the session with geometry geom and returns the directory of its orch:
+// readOrchDir returns the directory of the orch of the session with geometry geom:
 // the worktree's anchor for the prime and a beam, and empty for a task.
 func readOrchDir(geom reedengine.Geometry) (string, error) {
 	buttons, err := geom.Buttons()
@@ -226,8 +219,6 @@ func readOrchDir(geom reedengine.Geometry) (string, error) {
 
 // planSessionDiff compares one discovery cycle's live session names against the daemon's known set.
 // It reports which names newly appeared and which known names are no longer live.
-//
-// It is pure, with no tmux or filesystem access, so it needs no fixture to test.
 func planSessionDiff(live []string, known map[string]watchedSession) (appeared, departed []string) {
 	liveSet := make(map[string]bool, len(live))
 	for _, name := range live {
@@ -245,36 +236,25 @@ func planSessionDiff(live []string, known map[string]watchedSession) (appeared, 
 }
 
 // planReapCycle decides one whole cycle's reap bookkeeping.
-// It is the daemon's pure decision seam for that bookkeeping.
-// The caller passes the cycle's inputs, and the three rules below interact only in this function.
+// It returns reap, the names to dispatch a reap for this cycle, and remaining, the names that go on in the cycle,
+// both in the order of live, and updates counters in place.
+// gone is true for each name whose worktree is gone, and inFlight for each name whose reap is still running.
+// It performs no filesystem access.
 //
-// It performs no filesystem access; gone-ness is an input the caller computes.
-// It mutates counters in place and returns two name lists:
-// reap, the names to dispatch a reap for this cycle, and remaining, the names that go on in the cycle.
+// A name in inFlight appears in neither list, also when hubLive is false:
+// a hub outage must not be the one path that hands back a name whose reap is still running.
+// When hubLive is false, reap is nil, remaining holds every other name in live, and counters stays untouched.
 //
-// "Three consecutive cycles" means three consecutive *affirmative* cycles.
-// A cycle whose listing is non-affirmative never reaches this function, so it advances, resets and prunes nothing.
+// When hubLive is true, counters drops every name that is not in live,
+// so a name that left the live list starts from zero when it returns.
+// Each gone name has its counter raised by one, and goes in reap when the counter reaches threshold.
+// Every other name goes in remaining, and a name that is not gone has its counter deleted.
 //
-// Behaviour, in this order:
-//
-//  1. When hubLive is false, short-circuit: return a nil reap and a remaining holding every name in
-//     live except those in inFlight.
-//     No file is read, and every entry in counters stays untouched: neither advanced, reset, nor pruned.
-//     This is the hub probe's refusal to act.
-//     The in-flight exclusion holds on this branch too: a hub outage must not be the one path
-//     on which the caller sees a name whose reap goroutine is still running.
-//  2. Otherwise, prune counters: delete every key that is not present in live.
-//     A name that left the live list starts from zero when it returns.
-//  3. Then walk live in order.
-//     A name in inFlight is skipped entirely: it appears in neither return value.
-//     For a name whose gone entry is true, increment counters[name].
-//     If the incremented value is at or above threshold, append it to reap and delete(counters, name);
-//     otherwise, append it to remaining.
-//     For a name whose gone entry is false or absent, delete(counters, name) and append it to remaining.
-//
-// The counter is deleted at dispatch, not left at threshold, because kill-session teardown is asynchronous.
+// threshold counts consecutive affirmative cycles:
+// pass in only a cycle whose listing is affirmative, so that any other cycle advances, resets and prunes nothing.
+// A name put in reap has its counter deleted, not left at threshold, because kill-session teardown is asynchronous.
 // A reaped name can still appear in the next cycle's listing,
-// and a still-listed name must re-confirm across three more affirmative cycles before a second kill is issued.
+// and a still-listed name must re-confirm across threshold more affirmative cycles before a second kill is issued.
 func planReapCycle(live []string, hubLive bool, gone map[string]bool, counters map[string]int, inFlight map[string]bool, threshold int) (reap []string, remaining []string) {
 	if !hubLive {
 		for _, name := range live {
@@ -317,14 +297,8 @@ func planReapCycle(live []string, hubLive bool, gone map[string]bool, counters m
 }
 
 // resolveWatchedSession resolves a live tmux session name back to its worktree's location.
-// It does this by a direct join.
-//
-// The join is exact: in hub mode a session name is the base name of its worktree root, verbatim,
-// and an unusable name is refused rather than sanitized.
-// The hub is the directory of the worktree root, so joining the hub and the session name recovers the root exactly.
-// Resolving the location is still required on top of the join.
-// The geometry needs a resolved location.
-// Resolving also rejects a session name that does not name a worktree at all.
+// In hub mode a session name is the base name of its worktree root, verbatim and never sanitized,
+// and hub is the directory of that root.
 func resolveWatchedSession(hub, sessionName string) (*lymcwd.Location, error) {
 	worktreeRoot := filepath.Join(hub, sessionName)
 	// The direct join is a git spawn inside a polling probe, so it is logged at Debug per
@@ -334,22 +308,22 @@ func resolveWatchedSession(hub, sessionName string) (*lymcwd.Location, error) {
 }
 
 // enterSession builds the watchedSession entry for a newly-appeared live tmux session name.
-// It starts the session's OOM watch, paced by timing.
-// It also starts the name-repair goroutine, unless the worktree's own config says watchdog: off.
-// It reads the session's button place, to know whether the session has an orch for the bar's toggles;
-// a place that cannot be read is logged at Warn and leaves the session with none until a later read succeeds.
+// It starts the session's OOM watch, paced by timing,
+// and its name repair, unless the worktree's own config says watchdog: off.
+// A button place that cannot be read is logged at Warn
+// and leaves the session with no orch for the bar's toggles until a later read succeeds.
 //
 // The config loads leniently on purpose: a worktree with no _lym still resolves the embedded template.
 // The daemon therefore watches that worktree instead of refusing it.
 //
-// A watchdog: off worktree still gets an entry and its OOM watch, which only reads, but no name-repair goroutine.
+// A watchdog: off worktree still gets an entry and its OOM watch, which only reads, but no name repair.
 // The entry keeps the session known and keeps departure bookkeeping uniform across enabled and disabled worktrees.
 //
-// The engine drives tmuxPath, the binary the daemon was told, whatever the worktree's own config names.
+// The entry drives tmuxPath, the binary the daemon was told, whatever the worktree's own config names.
 // So a --tmux shim counts every subcommand of every watcher.
 // That binary is the tmux value of the worktree whose spawn started the daemon.
 // The watchers ignore every other worktree's tmux value, including a debugging wrapper.
-// Nothing compares the two, since a config value and a resolved path to one binary differ as text.
+// Never compare the two: a config value and a resolved path to one binary differ as text.
 func enterSession(hub, tmuxPath, sessionName string, timing watchdogTiming) (watchedSession, error) {
 	location, err := resolveWatchedSession(hub, sessionName)
 	if err != nil {
@@ -381,10 +355,9 @@ func enterSession(hub, tmuxPath, sessionName string, timing watchdogTiming) (wat
 		watchPaneOOMKills(ctx, hub, sessionName, engineOOMBoundaries(eng, location), timing)
 	})
 
-	// A worktree reaches the daemon's discovery loop only after "lym reed up" already booted it,
-	// and that boot already validated cfg.Watchdog loudly (ensureServerAndSessionLocked), so the
-	// only value this needs to recognize here is the "off" spelling itself — every other value,
-	// valid or not, behaves as enabled, failing safe toward watching for a value it cannot parse.
+	// Only the "off" spelling needs recognizing here:
+	// a worktree reaches the daemon only after "lym reed up" booted it, which validates cfg.Watchdog loudly.
+	// Every other value, valid or not, behaves as enabled, failing safe toward watching for a value it cannot parse.
 	if strings.EqualFold(strings.TrimSpace(cfg.Watchdog), "off") {
 		return watchedSession{eng: eng, cancel: cancel, running: running, orchDir: orchDir, rereadOrchDir: rereadOrchDir}, nil
 	}
@@ -397,21 +370,19 @@ func enterSession(hub, tmuxPath, sessionName string, timing watchdogTiming) (wat
 	return watchedSession{eng: eng, cancel: cancel, running: running, repairsNames: true, orchDir: orchDir, rereadOrchDir: rereadOrchDir}, nil
 }
 
-// dispatchReap starts the one off-loop goroutine that reaps sessionName, registering it with wg and
-// returning immediately so the calling cycle is never blocked by a reap in progress.
+// dispatchReap starts a reap of sessionName off the loop, registers it with wg and returns immediately,
+// so the calling cycle is never blocked by a reap in progress.
 //
-// The goroutine's only cross-goroutine act, after the reap itself returns, is a non-blocking send
-// of sessionName on done: `select { case done <- sessionName: default: }`.
-// The send must not block, because nothing drains done once the loop has exited.
-// A blocking or unbuffered send would deadlock this goroutine against the deferred wg.Wait at daemon exit.
+// When the reap returns, sessionName is sent on done, and the send is dropped when done cannot take it.
+// Never make that send block: nothing drains done once the loop has exited,
+// and the reap would deadlock against the wait on wg at daemon exit.
 // A dropped send is inert: the loop is already gone, and with it the in-flight set the send would have cleared.
 //
-// A failed reap is only logged, at Warn: there is no retry loop, no backoff, and no escalation.
-// Recovery is the ordinary cycle loop: the gone counter for sessionName was deleted at dispatch,
-// so a still-live orphan must re-confirm across three more affirmative cycles before it is reaped again.
+// A failed reap is only logged, at Warn: there is no retry, no backoff, and no escalation.
+// A still-live orphan must re-confirm across three more affirmative cycles before it is reaped again.
 //
-// This goroutine never touches the in-flight map, the gone-counter map, or the known map.
-// All three stay single-threaded on the loop goroutine, and reapDone is the only channel between them.
+// The reap must never touch the in-flight map, the gone-counter map, or the known map.
+// All three stay single-threaded on the loop goroutine, and done is the only channel between them and the reap.
 func dispatchReap(wg *sync.WaitGroup, done chan<- string, hub, tmuxPath, shellPath, sessionName string, reapTimeout time.Duration) {
 	wg.Add(1)
 	go func() {
@@ -429,73 +400,58 @@ func dispatchReap(wg *sync.WaitGroup, done chan<- string, hub, tmuxPath, shellPa
 }
 
 // runWatchdogLoop is the daemon's outer loop.
-// It polls hub for live sessions, enters newly appeared sessions, tears down departed ones, and reaps orphaned ones.
-// It returns when one of these holds:
-//
-//   - a cycle woken by a stop request lists no live session: it returns nil at once, without waiting for timing.IdleCycles;
-//   - timing.IdleCycles consecutive cycles are idle, meaning the listing failed or names no session: it returns nil;
-//   - replaced answers true: when that cycle's listing is affirmative, it returns errWatchdogBinaryReplaced;
-//     when that cycle is idle, it returns nil, since a successor is only for a live hub;
-//   - ctx is done: it returns ctx.Err().
+// It watches hub for live sessions, enters newly appeared sessions, tears down departed ones, and reaps orphaned ones.
+// It returns nil at once, without waiting for timing.IdleCycles,
+// when a cycle woken by a stop request lists no live session.
+// It also returns nil after timing.IdleCycles consecutive idle cycles, whose listing failed or names no session.
+// An affirmative cycle resets that count, even when every session in it was reaped,
+// since the hub socket did answer with sessions.
+// When replaced answers true, it returns errWatchdogBinaryReplaced if that cycle's listing is affirmative,
+// and nil if that cycle is idle, since a successor is only for a live hub.
+// When ctx is done, it returns ctx.Err().
 //
 // list is the session lister; it is called once per cycle with tmuxPath and the hub's server name.
 //
 // The wait between cycles starts at timing.DiscoveryCycle.
-// It doubles up to timing.DiscoveryCeiling across cycles that find the session set unchanged,
+// It backs off up to timing.DiscoveryCeiling across cycles that find the session set unchanged,
 // and a changed session set returns it to the base.
-// The loop also waits on the hub-level discover signal file, opened through open.
-// A consumed signal runs a cycle at once, never sooner than the base after the previous one.
+// The hub-level discover signal file, watched through open, brings the next cycle forward,
+// never sooner than the base after the previous one.
 // A signal file holding reedengine.DiscoverStopMarker is a stop request;
 // its cycle runs no sooner than timing.StopFloor after the previous one.
-// When open fails, or the event channel closes, the loop logs that once at Warn and wakes on its timer alone.
-// From then on each timer wake first consumes the signal file itself, so a stop request is still seen.
+// When open fails, or the event channel closes, that is logged once at Warn and cycles are woken by the timer alone.
+// From then on each timer wake first consumes the signal file, so a stop request is still seen.
 //
 // tmuxPath and shellPath are told together, and the reap pass needs both.
 // An empty shellPath is logged once at Warn when the loop starts, naming hub.
 // The reap still runs, but on Windows it kills each orphaned session's pane root pids without their descendants.
 //
-// Each cycle that is not idle runs these steps in order:
+// A session is reaped once its worktree root under hub has been gone
+// for timing.OrphanGoneCycles consecutive affirmative cycles, and the reap is logged at Warn naming hub and session.
+// None is reaped while hub is not a live directory.
+// A session under reap is not entered again while its reap is in flight, even when tmux still lists it:
+// the daemon would otherwise watch a session it is killing.
 //
-//  1. Drain the finished reaps from the in-flight set without blocking.
-//  2. Probe whether hub is a live directory.
-//  3. When it is, check each listed name's worktree root under hub for being gone; when it is not, check none.
-//  4. Split the listed names into those to reap and those remaining.
-//  5. For each name to reap, cancel and remove its known entry.
-//     That stops the goroutine polling a session about to be killed.
-//     Mark the name in-flight, log the reap at Warn naming hub and session, and dispatch the reap off-loop.
-//  6. Read again the button place of each known session whose read has failed so far.
-//  7. Diff the remaining names, not the full listing, against the known entries, then enter each appeared session
-//     and tear down each departed one.
-//     The remaining names exclude this cycle's reaps and every name still in-flight from an earlier cycle.
-//     That exclusion is load-bearing: a session under reap that tmux still lists would otherwise read as appeared,
-//     and the daemon would start watching a session it is killing.
-//
-// Entering a session also starts its OOM watch.
-// The watch posts a notice to the worktree's parent orch for each new OOM kill in a strand pane.
+// Each entered session has an OOM watch,
+// which posts a notice to the worktree's parent orch for each new OOM kill in a strand pane.
 // The `watchdog: off` value does not stop the watch, which only reads.
-// The watch runs in its own goroutine, never in a cycle.
-// Reading the strands waits on the worktree's reed operation lock, so one long operation must not stall discovery.
+// Never run the watch in a cycle:
+// reading the strands waits on the worktree's reed operation lock, and one long operation must not stall discovery.
 //
-// A cycle whose listing is affirmative resets the idle count, even when every session in it was reaped:
-// the hub socket did answer with sessions.
-// A hub that goes quiet later is seen by the following cycles through the normal idle path.
+// Never run a reap inline: it would stall the loop for as long as it takes,
+// which would stretch the confirmation cadence, delay entry into a newly appeared healthy session
+// and leave ctx.Done() unread.
 //
-// The reap runs off-loop because an inline reap would stall the loop for as long as it takes.
-// That would stretch the confirmation cadence and delay entry into a newly appeared healthy session.
-// It would also leave ctx.Done() unread for the whole stall.
-//
-// A departed session's entry is torn down because its name-repair loop never returns while its context is live;
-// left running, its goroutine would keep polling a dead session for the rest of the daemon's life.
-// Cancelling on departure also lets a changed watchdog value take effect:
-// enterSession reads cfg.Watchdog once, so a flipped value applies only when the entry leaves and re-enters.
+// A departed session must be torn down: its name repair never returns while its context is live,
+// and would keep polling a dead session for the rest of the daemon's life.
+// A changed watchdog value is read on entry only, so it applies when the session leaves and re-enters.
 //
 // replaced, when non-nil, is called once on each timer wake, after the session listing.
-// A true answer returns through the deferred teardown.
 // It adds no wakeup of its own and never runs on a discover-signal wake.
 //
-// bar, when non-nil, runs the bar push in its own goroutine for as long as the loop runs.
-// The push computes the status bar's fields for the sessions the loop has entered,
-// so an entered session joins it and a departed or reaped one leaves it.
+// bar, when non-nil, keeps the status bar's fields pushed for as long as the loop runs,
+// for the sessions the loop has entered:
+// an entered session joins them and a departed or reaped one leaves them.
 func runWatchdogLoop(ctx context.Context, hub, tmuxPath, shellPath string, timing watchdogTiming, open reedengine.FileWatchOpener, list func(tmuxPath, socketKey string) ([]string, error), replaced func() bool, bar *barPusher) error {
 	logger.Info("reed: watchdog daemon starting", "hub", hub)
 	if shellPath == "" {
@@ -512,8 +468,7 @@ func runWatchdogLoop(ctx context.Context, hub, tmuxPath, shellPath string, timin
 			ws.cancel()
 			logger.Debug("reed: watchdog stopped watching session on daemon exit", "hub", hub, "session", name)
 		}
-		// The daemon never returns mid-reap and never force-kills its own reaper:
-		// wg.Wait() runs only after every known entry's cancel has already been issued above.
+		// The daemon never returns mid-reap and never force-kills its own reaper.
 		wg.Wait()
 	}()
 
@@ -684,7 +639,7 @@ func runWatchdogLoop(ctx context.Context, hub, tmuxPath, shellPath string, timin
 }
 
 // errWatchdogBinaryReplaced is returned when the watchdog finds its binary replaced while the hub still lists live sessions.
-// The caller retires the daemon and respawns it.
+// It means the daemon must retire and be respawned.
 var errWatchdogBinaryReplaced = errors.New("reed: the watchdog's binary was replaced")
 
 // exeReplaced reports whether the binary at the daemon's path is no longer the one it started from.
@@ -697,8 +652,7 @@ func exeReplaced(start, now os.FileInfo, statErr error) bool {
 	return !os.SameFile(start, now) || !now.ModTime().Equal(start.ModTime())
 }
 
-// exeWatch stats the binary once through stat to record its baseline,
-// and it returns a check that reports whether the binary was replaced since.
+// exeWatch returns a check that reports whether the binary that stat describes was replaced since the call to exeWatch.
 // A failed stat, at startup or in the check, logs at Debug and counts as unchanged.
 func exeWatch(stat func() (os.FileInfo, error)) func() bool {
 	baseline, err := stat()
@@ -716,9 +670,8 @@ func exeWatch(stat func() (os.FileInfo, error)) func() bool {
 }
 
 // ownExecutableStat returns a stat function for the path this process started from, resolved once at the call.
-// The path is not re-resolved per stat.
-// On Linux, a replaced binary's /proc/self/exe link names a deleted file.
-// Re-resolving it would stat a path that no longer exists.
+// On Linux, a replaced binary's /proc/self/exe link names a deleted file,
+// so re-resolving the path per stat would stat a path that no longer exists.
 func ownExecutableStat() func() (os.FileInfo, error) {
 	path, pathErr := os.Executable()
 	return func() (os.FileInfo, error) {
@@ -730,7 +683,7 @@ func ownExecutableStat() func() (os.FileInfo, error) {
 }
 
 // validateWatchdogFlags returns an error when --hub-path is empty or not absolute, or when --tmux is empty.
-// It takes no shell parameter, so --shell is accepted and never validated.
+// --shell is accepted and never validated.
 //
 // A hard check on --shell would silently cost the hub its whole watchdog daemon:
 // the spawn is best-effort and detached, with no stderr anyone watches.
@@ -747,10 +700,8 @@ func validateWatchdogFlags(hubPath, tmuxPath string) error {
 
 // worktreeRootGone reports whether path is proven gone.
 // That holds when a stat fails with a not-exist error, or succeeds on something other than a directory.
-// Every other outcome reports false:
-// a successful stat of a directory, or any other stat error such as EACCES, EIO or a network-filesystem hiccup.
 //
-// An unreadable path is not gone.
+// An unreadable path is not gone, such as on EACCES, EIO or a network-filesystem hiccup.
 // Treating it as gone would let a momentary permission or I/O fault destroy a session full of live work.
 func worktreeRootGone(path string) bool {
 	info, err := os.Stat(path)
@@ -771,10 +722,10 @@ func hubIsLiveDir(hub string) bool {
 }
 
 // watchdogLockFileName names the daemon's single-instance lock file.
-// It lies in the directory that fabriclayout.HubScratchDir returns for the hub.
+// It lies in the hub's scratch directory.
 const watchdogLockFileName = "reed-watchdog.lock"
 
-// The bounds of the wait that `down` makes, after it ends the hub's server, for the watchdog to leave its loop.
+// The bounds of the wait for the watchdog to leave its loop after the hub's server has ended.
 // watchdogDownWait is the longest the wait lasts, and watchdogDownPoll is the pause between lock probes.
 const (
 	watchdogDownWait = 10 * time.Second
@@ -782,8 +733,7 @@ const (
 )
 
 // probeWatchdogLock reports whether the watchdog lock at lockPath is free.
-// A probe that acquires the lock releases it at once and reports free;
-// contention reports not free, and an unusable lock path is returned as the error.
+// It does not keep the lock.
 func probeWatchdogLock(lockPath string) (free bool, err error) {
 	held, acquired, err := lock.TryAcquireWriteLock(lockPath)
 	if err != nil {
@@ -897,9 +847,8 @@ Example:
 				return nil
 			}
 			if !acquired {
-				// Contention: another daemon already holds the lock.
-				// This costs one short-lived process and nothing else.
-				// It logs at Debug, so a lost race at the default level writes nothing and creates no trace file.
+				// A lost race costs one short-lived process and nothing else.
+				// It logs at Debug, so at the default level it writes nothing and creates no trace file.
 				logger.Debug("reed: watchdog lock already held, exiting", "hub", hubPath, "lock", lockPath)
 				return nil
 			}

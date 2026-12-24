@@ -10,9 +10,8 @@ import (
 	"github.com/Knatte18/loomyard/internal/segmentcolor"
 )
 
-// validateSegmentColors fails on the first configured value outside the palette.
-// Keys are checked in sorted order, so the same config always reports the same key.
-// The error names the key and asks for one of the palette colors.
+// validateSegmentColors returns an error when a configured value is outside the palette, and nil otherwise.
+// The error names the first such key in sorted order and asks for one of the palette colors.
 func validateSegmentColors(colors map[string]string) error {
 	keys := make([]string, 0, len(colors))
 	for key := range colors {

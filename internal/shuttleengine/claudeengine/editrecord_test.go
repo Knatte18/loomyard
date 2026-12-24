@@ -1,4 +1,4 @@
-// editrecord_test.go pins the edit hook: the slim record RecordEdit appends, read back as a file-edit signal,
+// editrecord_test.go pins the edit hook: the slim record it appends, read back as a file-edit signal,
 // and the settings entry that runs it.
 
 package claudeengine
@@ -20,9 +20,6 @@ import (
 	"github.com/Knatte18/loomyard/internal/testkit/tiergate"
 )
 
-// TestRecordEdit pins the record an edit hook input appends and the file-edit signal ParseSessionSignals reads from it.
-// The record leaves out the edit's text and the file's content the input carries,
-// and it carries the hash of the edited file's content when the file can be read.
 func TestRecordEdit(t *testing.T) {
 	tiergate.Require(t, 0)
 	t.Parallel()
@@ -120,11 +117,9 @@ func TestRecordEdit(t *testing.T) {
 	}
 }
 
-// editedFilePath stands in a TestRecordEdit row's payload and want for the path of the file the row writes.
+// editedFilePath stands in a table row's payload and want for the path of the file the row writes.
 const editedFilePath = "EDITED_FILE"
 
-// TestBuildSettings_EditHook pins that the settings carry the edit hook, which names the edit records file.
-// They carry it exactly when the edit-loop watch is on and the run is not interactive.
 func TestBuildSettings_EditHook(t *testing.T) {
 	tiergate.Require(t, 0)
 	t.Parallel()

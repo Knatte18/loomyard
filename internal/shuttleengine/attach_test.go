@@ -1,9 +1,5 @@
-// attach_test.go covers Runner.Attach's scan, disposition, combine, and reconstruction.
-// Each test runs over a temp run-dir root with hand-written run.json fixtures.
-// The fakeReed, fakeEngine and fakeClock doubles replace the real collaborators.
-// Reed's state file is seeded through the exported `reedengine.SaveState`,
-// so the absent/present/unreadable three-way answer is exercised through the real decoder.
-// Only the unreadable answer is written by hand, as a corrupt file.
+// attach_test.go covers Runner.Attach's scan, disposition, combine, and reconstruction over hand-written run.json fixtures.
+// Reed's state file is seeded through `reedengine.SaveState`, or by hand as a corrupt file, so the real decoder answers.
 // Every test here is hermetic: no tmux, no claude, no real sleeping.
 
 package shuttleengine
@@ -25,9 +21,9 @@ import (
 	"github.com/Knatte18/loomyard/internal/testkit/tiergate"
 )
 
-// seedPresentReedState writes a minimal, valid ReedState via the real SaveState/decoder path.
-// Loading reed's state then reports the state table as present.
-// The strand table's content does not matter here: tracked and live answers come from `fakeReed.StatusQueue`.
+// seedPresentReedState writes a minimal, valid ReedState under dotLymDir,
+// so that loading reed's state reports the state table as present.
+// The strand table's content does not matter here: tracked and live answers come from the reed double.
 func seedPresentReedState(t *testing.T, dotLymDir string) {
 	t.Helper()
 	if err := reedengine.SaveState(dotLymDir, &reedengine.ReedState{}); err != nil {
@@ -35,7 +31,7 @@ func seedPresentReedState(t *testing.T, dotLymDir string) {
 	}
 }
 
-// seedUnreadableReedState writes a corrupt reed.json directly, bypassing SaveState,
+// seedUnreadableReedState writes a corrupt reed.json under dotLymDir,
 // so the decode fails rather than reporting the state absent.
 func seedUnreadableReedState(t *testing.T, dotLymDir string) {
 	t.Helper()
@@ -57,7 +53,7 @@ type seedAttachRunOpts struct {
 	outcome        string
 	includeOutcome bool
 	// started seeds RunState.Started.
-	// Call sites leave it unset unless they pin started-seed behavior:
+	// Leave it unset except to pin started-seed behavior:
 	// the zero value (false) is also what a run.json from an older binary decodes to.
 	// The fixture default matches the production default.
 	started bool
@@ -71,8 +67,7 @@ type seedAttachRunOpts struct {
 	relaunchingAt string
 }
 
-// seedAttachRun writes a run.json fixture at <root>/<id>/run.json from a plain map.
-// includeOutcome can then omit the "outcome" key entirely.
+// seedAttachRun writes the run.json fixture opts describes at <root>/<id>/run.json.
 // It returns the run directory.
 func seedAttachRun(t *testing.T, root, id string, opts seedAttachRunOpts) string {
 	t.Helper()
@@ -496,12 +491,9 @@ func TestAttach_Multiplicity(t *testing.T) {
 	})
 }
 
-// TestAttach_UntrackedTerminalRecord_RespawnEligibleRegardlessOfAge pins the following rule:
-// a candidate whose persisted Outcome is terminal (done/asking/died/timeout) is respawn-eligible at any age.
-// That holds whatever reed says of the candidate's pane.
-// A tracked, live strand with a terminal Outcome is respawn-eligible at any age too.
-// The test covers both routes into leftoverThenAgeVerdict:
-// an untracked strand, and a tracked strand with a cleared pane binding.
+// TestAttach_UntrackedTerminalRecord_RespawnEligibleRegardlessOfAge pins that
+// a candidate whose persisted Outcome is terminal is respawn-eligible at any age, whatever reed says of its pane.
+// The cases are an untracked strand, and a tracked strand with a cleared pane binding.
 //
 //testtiming:keep pins that a terminal persisted Outcome is respawn-eligible at any directory age for both an untracked strand and a cleared pane binding, which the age-rule rows never reach
 func TestAttach_UntrackedTerminalRecord_RespawnEligibleRegardlessOfAge(t *testing.T) {
@@ -654,23 +646,15 @@ func TestAttach_NegativeTimeout(t *testing.T) {
 	}
 }
 
-// TestAttach_RunningRecordSatisfiedFileContract_HarvestsNotRespawn pins that such a run is harvested.
-// Its run.json still reads runOutcomeRunning, but every declared output file is already on disk.
-// The run finished, but its driver crashed before any Wait could classify it.
-// It is harvested as OutcomeDone, not archived and respawned.
-// The rows cover each negative liveness answer (untracked, a dead pane, a cleared pane binding).
-// They hold at any directory age.
-//
-// The run's own Wait checks the output files first for an untracked or not-live strand,
-// so every shape reaches OutcomeDone and the same run-directory cleanup.
-//
-// Attach's three reed-state gates consult the file contract before refusing:
-// an unreadable reed.json, an absent one, and a failing Status().
-// They run ahead of `dispositionCandidate`, so each gate needs the check itself.
-// Without it, a finished run would fail the whole Shed step.
-//
-// Each row drives the reconstructed run to its own Outcome.
-// Harvesting is only correct if Wait can classify OutcomeDone while reed stays broken.
+// TestAttach_RunningRecordSatisfiedFileContract_HarvestsNotRespawn pins that
+// a run whose run.json still reads running, but whose declared output files are all on disk,
+// is harvested as OutcomeDone and its run directory cleaned up, not archived and respawned.
+// Such a run finished, but its driver crashed before it could be classified.
+// The rows cover each negative liveness answer (untracked, a dead pane, a cleared pane binding),
+// which hold at any directory age.
+// They also cover an unreadable reed.json, an absent one, and a failing Status():
+// none of these may refuse a finished run, since that would fail the whole step.
+// Harvesting is only correct if the run can be classified OutcomeDone while reed stays broken.
 func TestAttach_RunningRecordSatisfiedFileContract_HarvestsNotRespawn(t *testing.T) {
 	tiergate.Require(t, 0)
 	tests := []struct {
@@ -727,22 +711,19 @@ func TestAttach_RunningRecordSatisfiedFileContract_HarvestsNotRespawn(t *testing
 	}
 }
 
-// TestAttach_RunningRecordUnsatisfiedFileContract_RespawnsOrErrors pins a running record with missing outputs.
-// Such a record is never harvested, and it respawns or errors instead.
+// TestAttach_RunningRecordUnsatisfiedFileContract_RespawnsOrErrors pins that
+// a running record with missing outputs is never harvested, and it respawns or errors instead.
 // A partly written or never-started run has no finished work to attribute,
 // so the ordinary liveness dispositioning applies.
 // The harvest is gated on the file contract, not on the presence of run.json.
-//
-// The rows also pin the leftover-then-age rule (`leftoverThenAgeVerdict`).
 // A tracked strand with a dead pane is unambiguous evidence that the agent is gone,
 // so it respawns at any directory age.
-// An untracked strand (`errStrandNotTracked`) returns an error while the directory is young.
-// A young directory may hold a run that is still starting.
-// A binding-cleared strand (`errStrandPaneBindingCleared`) does too.
-// It is tracked and not live, with an empty PaneID and a spec Anchor that is not hidden.
-// Both respawn once the directory is at least `minAge` old, which is twice `StartupTimeoutS`.
-// An empty legacy Outcome gets the same age rule as `runOutcomeRunning`.
-// It is neither a terminal Outcome nor a satisfied file contract, so a young directory cannot be ruled dead.
+// An untracked or binding-cleared strand returns an error while the directory is young,
+// since a young directory may hold a run that is still starting,
+// and respawns once the directory is at least twice `StartupTimeoutS` old.
+// A binding-cleared strand is tracked and not live, with an empty PaneID and a spec Anchor that is not hidden.
+// An empty legacy Outcome gets the same age rule as a running one:
+// it is neither a terminal Outcome nor a satisfied file contract, so a young directory cannot be ruled dead.
 func TestAttach_RunningRecordUnsatisfiedFileContract_RespawnsOrErrors(t *testing.T) {
 	tiergate.Require(t, 0)
 	tests := []struct {
@@ -807,10 +788,9 @@ func TestAttach_RunningRecordUnsatisfiedFileContract_RespawnsOrErrors(t *testing
 
 // TestAttach_KeepPane pins that KeepPane on the caller's spec is honoured by the attached run.
 // When set, it suppresses the Done cleanup; when absent, cleanup runs exactly as it does for a started run.
-//
-// Both rows seed a tracked-and-live candidate whose output files exist and whose events file holds a Done.
-// They also pin that liveness is answered first: the candidate is attached, never treated as a leftover.
-// They also pin that the reconstructed run's Wait reads the persisted events path and classifies OutcomeDone.
+// It also pins that liveness is answered first:
+// a tracked, live candidate whose output files exist is attached, never treated as a leftover,
+// and the attached run reads the persisted events path and classifies OutcomeDone.
 //
 //testtiming:keep pins that Spec.KeepPane suppresses an attached run's done cleanup (run dir kept, no RemoveStrand) and that its absence performs both
 func TestAttach_KeepPane(t *testing.T) {
@@ -897,14 +877,12 @@ func TestAttach_UnreadableRunJSONMidScan_DoesNotAbortScan(t *testing.T) {
 	}
 }
 
-// TestAttach_DeadlineAtAttachTime pins the deadline of an attached run.
-// The deadline restarts at attach time (now + spec.Timeout, never CreatedAt + Timeout).
-// The test attaches to a run directory aged far past spec.Timeout and asserts it does not immediately time out.
+// TestAttach_DeadlineAtAttachTime pins that an attached run's deadline restarts at attach time
+// (now + spec.Timeout, never CreatedAt + Timeout),
+// so a run directory aged far past spec.Timeout does not immediately time out.
 // A spec with a zero Timeout attaches with cfg.RunTimeoutMin applied, normalized the way the spec it matches on is.
-//
-// If Attach got either wrong, tick 1 would classify OutcomeTimeout immediately, before any call to Sleep.
-// So the terminating event is planted only inside the first Sleep call.
-// Only a correct (fresh, non-zero) deadline ever reaches that call.
+// The terminating event is planted only inside the first Sleep call, which only a fresh, non-zero deadline reaches:
+// any other classifies OutcomeTimeout before it.
 func TestAttach_DeadlineAtAttachTime(t *testing.T) {
 	tiergate.Require(t, 0)
 	tests := []struct {
@@ -1019,7 +997,7 @@ func TestAttach_OutputFileMatching_ResolvedAbsoluteSet(t *testing.T) {
 	seedPresentReedState(t, dotLymDir)
 
 	// NewRunner's worktreeRoot is the parent of anchorPath.
-	// Resolve the absolute files a caller gets by joining a relative OutputFiles entry against worktreeRoot.
+	// A caller gets these absolute files by joining a relative OutputFiles entry against worktreeRoot.
 	worktreeRoot := runner.worktreeRoot
 	absA := filepath.Join(worktreeRoot, "out-a.md")
 	absB := filepath.Join(worktreeRoot, "out-b.md")
@@ -1183,6 +1161,7 @@ type scheduledClock struct {
 	actions []*scheduledAction
 }
 
+// Sleep advances the clock by d and runs each action that has come due and not yet run.
 func (c *scheduledClock) Sleep(d time.Duration) {
 	c.fakeClock.Sleep(d)
 	for _, action := range c.actions {
@@ -1210,11 +1189,11 @@ func appendToEvents(t *testing.T, path, text string) {
 }
 
 // TestWait_RetypesAPromptLineThatStartedNoTurn pins the lost-prompt retype.
-// A prompt line typed through the handle that no turn start follows within the submit window is typed once more.
+// A typed prompt line that no turn start follows within the submit window is typed once more.
 // It is never typed a third time.
 // A line whose turn starts is typed once.
 // A turn start from before the typing is not the line's turn.
-// A retype held busy before it typed leaves the retype for a later tick.
+// A retype held busy before it typed is tried again later.
 // A pause covering the run types nothing more.
 // Neither does an engine that parses no session signals, nor a timeout inside the submit window.
 func TestWait_RetypesAPromptLineThatStartedNoTurn(t *testing.T) {
@@ -1334,15 +1313,13 @@ func TestWait_RetypesAPromptLineThatStartedNoTurn(t *testing.T) {
 	}
 }
 
-// TestAttach_StartedSeededTrue pins the started seed.
-// Once the persisted Started is true, the startup probe must never run, whatever else is true of the run.
-// The case is an attach to a strand whose run.json carries Started: true.
-// It must not classify OutcomeDied after shuttle.startup_timeout_s.
-// That holds when CapturePane returns a mid-turn capture with no ready markers.
-// The attach must also not play the trust-dismiss key sequence, even when the capture holds a trust-dialog phrase.
-// Without the seeded started: true, this run.json would decode with Started at its zero value (false),
-// and the mid-turn capture would correctly re-trigger the startup probe.
-// So the test proves the seed, not just the field's existence.
+// TestAttach_StartedSeededTrue pins the started seed:
+// once the persisted Started is true, the startup probe must never run, whatever else is true of the run.
+// An attach to a strand whose run.json carries Started: true must not classify OutcomeDied
+// after shuttle.startup_timeout_s, even on a mid-turn pane capture with no ready markers.
+// It must also not play the trust-dismiss key sequence, even when the capture holds a trust-dialog phrase.
+// Without the seeded started: true, Started would be false and the mid-turn capture would correctly re-trigger the probe,
+// so the test proves the seed, not just the field's existence.
 //
 //testtiming:keep pins that a persisted Started: true skips the startup probe on attach, with no engine Startup call and no trust-dismiss Enter played into a live pane
 func TestAttach_StartedSeededTrue(t *testing.T) {
@@ -1401,14 +1378,11 @@ func TestAttach_StartedSeededTrue(t *testing.T) {
 	}
 }
 
-// TestAttach_StrandLaterLosesPaneBinding pins that an attached run keeps full liveness coverage.
-// Attach's own dispositioning read sees a live pane, so the candidate is attachable.
-// Wait's first liveness tick then sees the binding cleared.
+// TestAttach_StrandLaterLosesPaneBinding pins that an attached run keeps full liveness coverage:
+// the candidate is attachable on a live pane, and the run's first liveness check then sees the binding cleared.
 // With output files present, a hidden-anchor spec still classifies OutcomeDone.
-// That shows the inherited checkLivenessTick branches are reached.
-// The output file is never created and the Anchor is empty.
-// Attach then defaults the Anchor to AnchorOwnWindow on the reconstructed Run.
-// Wait then surfaces errStrandPaneBindingCleared.
+// With the output file never created and the Anchor empty,
+// the attached run's Anchor defaults to AnchorOwnWindow and the cleared binding is an error.
 // The empty Anchor must not take the hidden-strand carve-out and classify OutcomeDied.
 //
 //testtiming:keep pins that an attached run keeps liveness coverage after a cleared binding: done with files present, and errStrandPaneBindingCleared once an empty Anchor is defaulted to own-window
@@ -1460,14 +1434,13 @@ func TestAttach_StrandLaterLosesPaneBinding(t *testing.T) {
 }
 
 // TestAttach_ReedStateUnavailable_StillRefusesWithoutAFinishedRun pins the refusal when reed state is unavailable.
-// The harvest is gated on a satisfied file contract and a record still declaring itself running.
-// Each reed gate still refuses when either condition is missing.
-//
+// The harvest is gated on a satisfied file contract and a record still declaring itself running,
+// and the attach still refuses when either condition is missing.
 // The unsatisfied-contract row guards against the crash-versus-bounce trap.
 // The terminal-record row keeps a record that already ended from being re-harvested.
-// The two-running-records row covers soleFinishedCandidate's exactly-one rule.
-// Reed state is absent here, so it cannot pick between the two running records.
-// The attach falls through to the gate's refusal instead of silently choosing one.
+// The two-running-records row covers the exactly-one rule:
+// reed state is absent, so nothing can pick between the two running records,
+// and the attach refuses instead of silently choosing one.
 func TestAttach_ReedStateUnavailable_StillRefusesWithoutAFinishedRun(t *testing.T) {
 	tiergate.Require(t, 0)
 	tests := []struct {

@@ -1,5 +1,4 @@
 // checkmark_test.go pins the tmux argument lists SetCheckMark issues on the engine's session.
-// The function here is a subtest of a verb-family test in verbfamilies_test.go.
 
 package reedengine
 

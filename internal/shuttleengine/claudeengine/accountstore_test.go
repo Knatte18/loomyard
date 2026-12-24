@@ -13,7 +13,6 @@ import (
 	"github.com/Knatte18/loomyard/internal/testkit/tiergate"
 )
 
-// TestMergeUsage pins the usage merge and the reads and rewrites of the two cache files.
 func TestMergeUsage(t *testing.T) {
 	tiergate.Require(t, 0)
 	t.Parallel()

@@ -1,5 +1,5 @@
 // events.go reads a run's events file, where the launch's hooks append a stamp line and a payload line per hook event.
-// Its parsers yield the turn ends that outcomes are classified from and the session signals that session state folds.
+// Its parsers yield the turn ends and the session signals.
 // All Codex payload-shape knowledge the events file needs lives in this file.
 
 package codexengine
@@ -50,13 +50,13 @@ type pendingStamp struct {
 
 // ParseSessionSignals parses events file bytes into session signals, in file order.
 // SessionStart reads as a session start, UserPromptSubmit as a turn start, and Stop as a turn end.
-// PermissionRequest reads as an ask, and the launch line's exit record reads as a session end that ends the process.
-// A PostToolUse line the edit hook recorded reads as a file edit with its agent id and content hash.
+// PermissionRequest reads as an ask, and the exit record reads as a session end that ends the process.
+// A PostToolUse line that names a file reads as a file edit with its agent id and content hash.
 // A payload line takes its time from the nearest preceding untaken stamp naming its hook.
 // A payload line with no such stamp, or whose stamp time is empty or malformed, reads a zero time.
 // The returned count is the number of bytes consumed, up to the last newline-terminated line.
 // The count stops before the trailing run of stamp lines, which have no payload line after them yet.
-// It is lenient: malformed lines, stamp lines and unknown hooks yield no signal.
+// Malformed lines, stamp lines and unknown hooks yield no signal.
 func (c *Codex) ParseSessionSignals(data []byte) ([]shuttleengine.SessionSignal, int) {
 	var signals []shuttleengine.SessionSignal
 	var pending []pendingStamp

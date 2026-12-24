@@ -1,7 +1,6 @@
 // attach.go implements the `attach` reed verb, which hands the operator's terminal to the tmux session in place.
 // Once the handover begins, stdio belongs to tmux and the verb writes no JSON, even on failure;
-// it is the one registered JSON-envelope exception in this package,
-// and `handOver` is declared per platform.
+// it is the one registered JSON-envelope exception in this package.
 
 package reedcli
 
@@ -21,7 +20,7 @@ import (
 // attachVerb is the name of the `attach` subcommand.
 const attachVerb = "attach"
 
-// attachCmd builds the `attach` subcommand, handing the operator's terminal to tmux attach-session.
+// attachCmd builds the `attach` subcommand.
 func (c *reedCLI) attachCmd() *cobra.Command {
 	cmd := &cobra.Command{
 		Use:         attachVerb,
@@ -54,21 +53,17 @@ Example:
 			}
 			out := cmd.OutOrStdout()
 
-			// The floor check comes first.
-			// A below-floor tmux is refused with the floor error before `EnsureSession` or `Status` runs tmux;
-			// the refusal still reaches the envelope, because stdio has not been handed to tmux yet.
+			// The floor check comes first:
+			// a below-floor tmux is refused with the floor error before `EnsureSession` or `Status` runs tmux.
 			if err := reedengine.CheckTmuxFloor(c.eng.TmuxPath()); err != nil {
 				clihelp.SetExit(cmd.Context(), output.Err(out, err.Error()))
 				return nil
 			}
 
 			// The order is load-bearing: `EnsureSession` runs before `Status`.
-			// `EnsureSession` boots the session of a cold worktree.
-			// `Status` calls `requireSessionLocked`, which refuses when no session is up.
-			// Running `Status` first would refuse a cold worktree before anything booted.
-			// `Status` also reaches `loadOrInitStateLocked`, which refuses an unreadable `.lym/reed.json`.
-			// The same read refuses a live foreign session.
-			// `EnsureSession`'s early return cannot produce those refusals, since it reads no state.
+			// `EnsureSession` boots the session of a cold worktree, and `Status` run first would refuse that worktree.
+			// On a session already up, `EnsureSession` reads no state,
+			// so only `Status` catches an unreadable `.lym/reed.json` or a live foreign session.
 			booted, err := c.eng.EnsureSession()
 			if err != nil {
 				clihelp.SetExit(cmd.Context(), output.Err(out, err.Error()))
@@ -78,8 +73,8 @@ Example:
 				logger.Info("reedcli: attach booted a cold worktree's session", "socket", c.eng.Socket(), "session", c.eng.SessionName())
 			}
 
-			// Status failures, including the friendly no-session error, go on the envelope before stdio is touched.
-			// After the handover no JSON can reach the caller.
+			// After the handover no JSON can reach the caller,
+			// so `Status` failures, including the friendly no-session error, must go on the envelope before stdio is touched.
 			if _, err := c.eng.Status(); err != nil {
 				clihelp.SetExit(cmd.Context(), output.Err(out, err.Error()))
 				return nil
@@ -89,9 +84,8 @@ Example:
 			// A spawn placed after the handover would fire only once the operator detaches, which is the one moment it is useless.
 			c.ensureWatchdogSpawned()
 
-			// Read the operator's terminal size from stdout.
-			// On error (piped output, no controlling terminal) the read neither reports on the envelope nor aborts;
-			// `cols` and `rows` stay zero, which `AttachArgv` reads as no known size.
+			// An unreadable size (piped output, no controlling terminal) must neither report on the envelope nor abort:
+			// zero `cols` and `rows` tell `AttachArgv` that no size is known.
 			cols, rows, err := term.GetSize(int(os.Stdout.Fd()))
 			if err != nil {
 				logger.Warn("reed: no terminal size available, attaching without a chained layout", "err", err)

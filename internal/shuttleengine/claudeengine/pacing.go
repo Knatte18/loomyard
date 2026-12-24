@@ -27,13 +27,14 @@ const (
 	pacingWeightsKey        = pacingKey + ".weights"
 )
 
-// retiredPacingTargetKey is the retired claude.yaml key of the one target every window's forecast was held to.
+// retiredPacingTargetKey is the retired claude.yaml key of the one target for every window's forecast.
 const retiredPacingTargetKey = pacingKey + ".target"
 
 // PacingConfig is claude.pacing as written: the forecast that orders an auto pick and admits a session to an account.
 // Every value is a machine property, so each hub's machine layer sets its own.
 type PacingConfig struct {
-	// Enabled switches the forecast; off, every account admits and a pick orders the accounts by room alone.
+	// Enabled switches the forecast;
+	// off, every account admits and a pick orders the accounts by room alone.
 	Enabled bool `yaml:"enabled"`
 	// FiveHourTarget is the percentage the five-hour window's forecast may not pass for an account to admit one more session.
 	// It sits close to the limit and bounds the forecast over the horizon only.
@@ -59,7 +60,8 @@ type PacingConfig struct {
 	FallbackFrom float64 `yaml:"fallback_from"`
 	// Horizon is how far ahead a window's forecast reaches, capped at the window's reset.
 	// Shorter than the five-hour window, it front-loads that window:
-	// early on the forecast counts only the burn up to the horizon, and it reaches the reset only near the window's end.
+	// early on the forecast counts only the burn up to the horizon,
+	// and it reaches the reset only near the window's end.
 	Horizon string `yaml:"horizon"`
 	// Weights maps each pick factor's name to its weight in the pick's total.
 	Weights map[string]float64 `yaml:"weights"`
@@ -79,10 +81,6 @@ type pacingSettings struct {
 }
 
 // resolvePacing checks the written pacing block and resolves it.
-// It refuses a five-hour target or an orch reserve outside (0, 100], and a fallback cap below 1.
-// It refuses a fallback threshold outside [0, 100].
-// It refuses a duration that does not parse or is not positive, and a weight naming no pick factor.
-// It refuses a rate span longer than the samples are kept, naming the key and that limit.
 func resolvePacing(written PacingConfig) (pacingSettings, error) {
 	settings := pacingSettings{
 		enabled: written.Enabled, fiveHourTarget: written.FiveHourTarget, orchReserve: written.OrchReserve,

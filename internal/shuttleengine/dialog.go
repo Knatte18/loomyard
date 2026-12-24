@@ -38,11 +38,11 @@ func dialogNotice(strandName string) string {
 }
 
 // watchDialog advances the dialog latch one tick.
-// It notifies the parent once when the latch has stood for permissionNoticeBound with no input box on the pane.
+// It notifies the parent once when the latch has stood for the permission notice bound with no input box on the pane.
 // It does nothing for an interactive run or for a runner with no notifier.
 // It also does nothing for an engine that cannot parse session signals or read an input box.
-// A failed capture, which warns once per episode, changes nothing and is retried on a later tick.
-// A pane too short to draw the box does the same.
+// A failed capture is logged, changes nothing and is retried on a later tick.
+// A pane too short to draw the input box also changes nothing and is retried on a later tick.
 // While a pause covers the run the latch stands but no notice is sent.
 // It never types into the pane and never changes the run's outcome.
 func (run *Run) watchDialog() {
@@ -80,8 +80,7 @@ func (run *Run) watchDialog() {
 // The first ask while the latch is clear sets it, stamped with the signal's time or, when that is zero, the run clock's;
 // a further ask while it is set keeps the stamp.
 // A later turn end or turn start never clears the latch.
-// When an ask folds into an episode whose notice was sent, the cursor after the batch is persisted.
-// It is stored as RunState.DialogNotifiedOffset,
+// When an ask folds into an episode whose notice was sent, the run's record keeps how far the events were read,
 // so a reattach never rebuilds a latch from that episode's later asks.
 func (run *Run) foldDialogAsks(parser SessionSignalParser) {
 	data, _, err := readEventsFrom(run.state.EventsPath, run.dialog.cursor)
@@ -116,9 +115,9 @@ func (run *Run) foldDialogAsks(parser SessionSignalParser) {
 }
 
 // notifyDialog sends the parent one notice for the current dialog episode and reports whether the notice counts as sent.
-// The latest folded offset is persisted as RunState.DialogNotifiedOffset before the notifier is called,
-// so a crash between the write and the call loses that one notice and never repeats it.
-// A write that fails skips the notice and returns false; a notifier error is only logged and still counts as sent.
+// The latest folded offset is persisted as RunState.DialogNotifiedOffset before the notice is sent,
+// so a crash between the two loses that one notice and never repeats it.
+// Without that write it sends nothing and returns false; a failure to send is only logged and still counts as sent.
 func (run *Run) notifyDialog() bool {
 	if err := run.persistDialogNotifiedOffset(run.dialog.latestOffset); err != nil {
 		logger.Warn("shuttle: persist dialog notified offset failed, skipping this dialog notice", "runDir", run.runDir, "strandGUID", run.state.StrandGUID, "error", err)
@@ -135,7 +134,6 @@ func (run *Run) notifyDialog() bool {
 }
 
 // persistDialogNotifiedOffset writes offset as RunState.DialogNotifiedOffset.
-// A failed write leaves the previous value.
 func (run *Run) persistDialogNotifiedOffset(offset int64) error {
 	run.recordMu.Lock()
 	defer run.recordMu.Unlock()

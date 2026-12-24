@@ -10,11 +10,6 @@ import (
 	"github.com/Knatte18/loomyard/internal/testkit/tiergate"
 )
 
-// TestReadOnly_InstallsTheShellRowsTheEditDenyAndTheNotice pins what a read-only launch carries.
-// The settings hold the read-only shell rows and one edit deny whose steer names the output file.
-// A path the steer cannot carry is left out of it.
-// The notice ends with the edit deny's sentence.
-// A launch that is not read-only holds none of them.
 func TestReadOnly_InstallsTheShellRowsTheEditDenyAndTheNotice(t *testing.T) {
 	tiergate.Require(t, 0)
 	t.Parallel()

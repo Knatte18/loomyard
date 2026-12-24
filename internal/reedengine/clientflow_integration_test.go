@@ -1,7 +1,6 @@
 // clientflow_integration_test.go drives a session with attached clients against a real tmux server.
 // It covers attach and detach, the status bar, key and click bindings, the run button and remote-control marks.
 // It also covers operator activity and the mouse option at boot.
-// Its clients are attached through the pty harness of this package.
 
 package reedengine
 
@@ -50,18 +49,15 @@ func TestAttachedClient_RealTmux(t *testing.T) {
 	t.Run("MouseNoLiveToggle", upDoesNotToggleMouseOnALiveSession)
 }
 
-// attachSelectsDetachesAndExits walks one session through its clients, on one server.
-// ClientAttached reads false with no client, and ClientPIDs lists none.
-// ClientAttached reads true once a client attached through the argv of an attach with no size known.
-// ClientPIDs then lists that client's process alone.
-// AttachArgv reads the real window listing: it selects the agent's window with no other client.
-// Beside another client it selects while follow is unset and not while follow reads off.
-// DetachClients detaches that client: it exits 0, and the session and the agent's pane stay up.
-// A second call with no client detaches none.
-// A client attached to a session that is killed while the server lives on exits 0.
-// ClientAttached then reads false for the missing session, and ClientPIDs lists none.
-// A client attached to a session whose server is killed exits non-zero.
-// A second session keeps the server running under tmux's exit-empty when the first is killed.
+// attachSelectsDetachesAndExits pins what one session reports and does as clients attach to it and leave it.
+// ClientAttached reads true, and ClientPIDs lists the client's process alone, once a client attached
+// through the argv of an attach with no size known.
+// With no client, or with the session gone, they read false and list none.
+// AttachArgv selects the agent's window with no other client,
+// and beside another client while follow is unset, not while follow reads off.
+// DetachClients detaches the client, which exits 0 while the session and the agent's pane stay up;
+// a second call with no client detaches none.
+// A client of a killed session exits 0 while the server lives on, and a client of a killed server exits non-zero.
 func attachSelectsDetachesAndExits(t *testing.T) {
 	t.Parallel()
 	e := newIntegrationEngine(t, "off")
@@ -72,6 +68,7 @@ func attachSelectsDetachesAndExits(t *testing.T) {
 	if err != nil {
 		t.Fatalf("AddStrand: %v", err)
 	}
+	// A second session keeps the server running under tmux's exit-empty when the first is killed.
 	const otherSession = "attach-exit-status-other"
 	if err := e.tmux.run("new-session", "-d", "-s", otherSession, "sleep 300"); err != nil {
 		t.Fatalf("new-session %s: %v", otherSession, err)
@@ -201,6 +198,7 @@ type barFixture struct {
 	otherWindowIndex string
 }
 
+// newBarFixture returns a barFixture on a server of its own, with its client attached.
 func newBarFixture(t *testing.T) *barFixture {
 	t.Helper()
 	e := newIntegrationEngine(t, "off")
@@ -248,21 +246,18 @@ func newBarFixture(t *testing.T) *barFixture {
 }
 
 // expand returns format expanded for the attached client.
-// Callers pass a #{T:status-format[N]} format so the strftime parts are filled in as the status line does.
+// A #{T:status-format[N]} format has its strftime parts filled in as the status line does.
 func (f *barFixture) expand(t *testing.T, format string) string {
 	t.Helper()
 	return strings.TrimSpace(mustTmuxOutput(t, f.e, "display-message", "-c", f.client, "-p", format))
 }
 
-// barExpandsAsAClientRendersIt expands the window, session and toggle lines for one attached client.
-// One rig serves all steps.
+// barExpandsAsAClientRendersIt pins the window, session and toggle lines of the bar for one attached client.
 // Line 1 lights the shell button or the current window's button, and gives every visible window one button.
 // Own windows take their segment's color, are underscored until first selected, and carry their strands' wait marks.
 // The overview window's button comes first in the plain unlit style.
-// Line 2 lists each session once: the client's session lit with its full name and the others cut to 12 characters.
-// It has no stray comma from a second loop format, and the session carrying @lym_prime_session comes ahead of the rest.
-// With no session marked, the first loop draws nothing.
-// The second loop's order is session name on tmux 3.4 and session id on newer tmux, so the test asserts no order.
+// Line 2 lists each session once, also with none marked: the client's lit with its full name,
+// the others cut to 12 characters, with no stray comma, and the session carrying @lym_prime_session ahead of the rest.
 // Line 2 shows the check mark before the clock:
 // absent while unset, styled by its running state with growing seconds, then green or red without seconds, then gone.
 // Line 3 starts with the follow button, lit while @lym_follow is unset and unlit while it is off.
@@ -431,6 +426,8 @@ func (f *barFixture) assertSessionLine(t *testing.T) {
 		}
 	}
 
+	// The order of the unmarked sessions is session name on tmux 3.4 and session id on newer tmux,
+	// so no order is asserted among them.
 	line := f.expand(t, "#{T:status-format[1]}")
 	assertSessionButtonsOnce(line)
 
@@ -561,6 +558,7 @@ func recorderScript(recordPath string) string {
 		"if [ \"$2\" = button ]; then exit 3; fi\n"
 }
 
+// newBindingsFixture returns a bindingsFixture on a server of its own, with its client attached.
 func newBindingsFixture(t *testing.T) *bindingsFixture {
 	t.Helper()
 
@@ -681,7 +679,7 @@ type recording struct {
 const recorderDeadline = 30 * time.Second
 
 // awaitRecording waits for the recorder script to run and returns what it wrote.
-// The script moves its record into place whole, so a record that exists is complete.
+// The record it returns is complete.
 func (f *bindingsFixture) awaitRecording(t *testing.T, step string) recording {
 	t.Helper()
 	var raw []byte
@@ -761,7 +759,7 @@ func (f *bindingsFixture) addHiddenWindow(t *testing.T) {
 	}
 }
 
-// useButtonRow gives the shell window one button, HALT, whose verb runs in dir, and re-runs the geometry pins.
+// useButtonRow gives the shell window one button, HALT, whose verb runs in dir.
 func (f *bindingsFixture) useButtonRow(t *testing.T, dir string) {
 	t.Helper()
 	var holder struct {
@@ -787,20 +785,19 @@ func (f *bindingsFixture) useButtonRow(t *testing.T, dir string) {
 	}
 }
 
-// bindingsActThroughARealClient drives each binding the way an operator's terminal does.
-// The terminal's own byte sequences go into the client's pty (ESC [1;3A..D, SGR mouse clicks at the bar's cells).
-// That exercises the whole key path.
-// One rig serves every key and click step, since booting a server and a client costs more than any step.
-// The Alt keys step across windows and write follow off, past a window carrying @lym_hidden.
+// bindingsActThroughARealClient pins what each binding does when an operator's terminal sends it:
+// ESC [1;3A..D and SGR mouse clicks at the bar's cells, written into the client's pty.
+// Alt+Up and Alt+Down step across windows and write follow off, past a window carrying @lym_hidden.
 // Alt+Right and Alt+Left run the switch line with the told socket, client and tmux path.
 // The status bar's clicks select a window, return to the shell, and toggle follow.
 // A click on the lit follow button keeps the window and runs no jump.
-// A click on a button runs the line pinned for it in the beam's run directory.
-// The run carries no caller identity and the told arguments.
+// A click on a button runs the line pinned for it in the beam's run directory, with no caller identity
+// and the told arguments.
 // A click on a session button switches the client and leaves both sessions' follow state alone.
 // A click in a session whose name holds a space, a quote and a hash hands the name over as one argument.
 func bindingsActThroughARealClient(t *testing.T) {
 	t.Parallel()
+	// One rig serves every key and click step, since booting a server and a client costs more than any step.
 	f := newBindingsFixture(t)
 	session := f.e.SessionName()
 	socketPath := strings.TrimSpace(mustTmuxOutput(t, f.e, "display-message", "-p", "#{socket_path}"))
@@ -1001,9 +998,9 @@ func runButtonStrandNamesTheClickingClientsOwnPane(t *testing.T) {
 	}
 }
 
-// runButtonPromptsAndReenters runs the prompting kinds of spec entry through one real server with an attached client.
-// The real process runner runs the click's commands, with a recorder script standing in for the lym binary.
-// A plain entry runs in the run directory through that runner.
+// runButtonPromptsAndReenters pins the prompting kinds of spec entry, clicked by an attached client.
+// A recorder script stands in for the lym binary.
+// A plain entry runs in the run directory.
 // A confirm prompt is answered in the client's terminal and re-enters through the recorder with its hash and session.
 // An ask prompt carries every shell and tmux metacharacter of the answer into the file intact.
 // Escape at it runs nothing and leaves the answer option alone.
@@ -1251,8 +1248,8 @@ func clientAgentPaneReadsTheMarkAndReportsWhatItCannotRead(t *testing.T) {
 	})
 }
 
-// markingAnUnknownPaneNamesIt pins an error that names the pane.
-// The error is tmux's refusal of a pane that no longer exists, returned with the pane named.
+// markingAnUnknownPaneNamesIt pins that tmux's refusal of a pane that no longer exists
+// is returned as an error that names the pane.
 func markingAnUnknownPaneNamesIt(t *testing.T) {
 	t.Parallel()
 	e := newSharedServerEngine(t)
@@ -1269,7 +1266,6 @@ func markingAnUnknownPaneNamesIt(t *testing.T) {
 }
 
 // markRemoteControlOnMarksTheStrandsPane pins that the mark lands on the pane the strand is bound to.
-// The test reads the mark back from tmux.
 func markRemoteControlOnMarksTheStrandsPane(t *testing.T) {
 	t.Parallel()
 	e := newSharedServerEngine(t)
@@ -1315,7 +1311,6 @@ func operatorActiveReadsAClientsKeystroke(t *testing.T) {
 	client := startInPTY(t, append([]string{e.cfg.Tmux}, e.AttachArgv(120, 30)...), 120, 30)
 	waitForClientAttached(t, e, 15*time.Second)
 	// The attach pre-flight selects the newest agent window, which is other's window.
-	// Move the client onto strand's window afterwards.
 	if err := e.tmux.run("select-window", "-t", windowOfPane(t, e, strand.PaneID)); err != nil {
 		t.Fatalf("select-window: %v", err)
 	}
@@ -1354,15 +1349,14 @@ func operatorActiveReadsAClientsKeystroke(t *testing.T) {
 	}
 }
 
-// readMouseOption reads the live "mouse" server-global option back with a raw show-options query.
-// It returns the option's value without the name.
+// readMouseOption returns the value of the live "mouse" server-global option, without the name.
 func readMouseOption(t *testing.T, e *Engine) string {
 	t.Helper()
 	out, err := e.tmux.output("show-options", "-g", "mouse")
 	if err != nil {
 		t.Fatalf("show-options -g mouse: %v", err)
 	}
-	// show-options prints "mouse <value>"; the value is the second field.
+	// show-options prints "mouse <value>".
 	fields := strings.Fields(out)
 	if len(fields) != 2 {
 		t.Fatalf("show-options -g mouse = %q, want two fields (name value)", out)
@@ -1387,11 +1381,8 @@ func upPinsTheMouseOptionAtBoot(t *testing.T) {
 	}
 }
 
-// upDoesNotToggleMouseOnALiveSession pins that the live mouse option stays put without a restart.
-// It boots once with Mouse="off" and confirms it.
-// A second Engine on the same geometry with Mouse="on" then calls Up without tearing the first session down.
-// The already-up session hits ensureServerAndSessionLocked's early return and never re-applies set-option,
-// so the live value stays "off", since there is no live toggle without a server restart.
+// upDoesNotToggleMouseOnALiveSession pins that the live mouse option stays put without a server restart:
+// on a session booted with Mouse="off", an Up with Mouse="on" leaves it "off".
 func upDoesNotToggleMouseOnALiveSession(t *testing.T) {
 	t.Parallel()
 	e1 := newIntegrationEngine(t, "off")
@@ -1402,8 +1393,7 @@ func upDoesNotToggleMouseOnALiveSession(t *testing.T) {
 		t.Fatalf("show-options -g mouse after first boot = %q, want %q", got, "off")
 	}
 
-	// Build a second Engine from e1's geometry and cfg, with only Mouse overridden,
-	// so it targets the same socket and session rather than a fresh temp dir.
+	// e1's geometry makes the second Engine target the same socket and session rather than a fresh temp dir.
 	cfg2 := e1.cfg
 	cfg2.Mouse = "on"
 	e2 := New(cfg2, e1.geom, testScrub)

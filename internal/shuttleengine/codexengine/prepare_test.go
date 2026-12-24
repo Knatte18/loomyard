@@ -1,8 +1,6 @@
-// prepare_test.go covers Prepare and the lym Codex home.
-// It covers the launch Prepare returns, the trust record and config.toml it renders, and the links it makes.
-// It also covers the refusals that write nothing.
-// It covers the warnings about a Codex folder in the worktree and about a home entry that is not lym's link.
-// It covers the check after startup.
+// prepare_test.go covers `Prepare` and the lym Codex home: the returned launch, trust record, config.toml and links,
+// the refusals that write nothing, the warnings about a Codex folder in the worktree,
+// the warnings about a home entry that is not lym's link, and the check after startup.
 
 package codexengine
 
@@ -29,19 +27,18 @@ import (
 )
 
 // TestPrepare_Launch pins the launch a valid spec gets.
-// The line is built from the lym home, the model and effort, and the writable roots.
-// The writable roots are the told records checkout (none when the engine is told none).
-// After it come the git dirs of a linked worktree or a plain clone, then the configured roots that exist.
-// The hooks of the run are carried, with a guard per row that the python switch and the publish guard install.
-// The line runs the workspace-write sandbox, which the fixture's probe reports as starting.
-// The line also carries the prompt pointer.
-// It also pins the resume line, which exits and records the session start.
+// The line carries the lym home, the model and effort, the prompt pointer and the writable roots.
+// The writable roots are, in order, the told records checkout (none when the engine is told none),
+// the git dirs of a linked worktree or a plain clone, and the configured roots that exist.
+// The line carries the hooks of the run, with a guard per row that the python switch and the publish guard install,
+// and runs the workspace-write sandbox, which the fixture's probe reports as starting.
+// The resume line only exits, and the launch records session starts.
 // An engine told no board gets no creel hooks, and the resume line has no session id.
-// The developer instructions hold the deny notice and the creel trust sentence.
-// They end with the pointer to the CLAUDE.md beside the checkout's AGENTS.md.
+// The developer instructions hold the deny notice and the creel trust sentence,
+// and end with the pointer to the CLAUDE.md beside the checkout's AGENTS.md.
 // The prompt file holds the spec's prompt alone.
-// The same prepare links the lym home to the operator's login and sessions.
-// It also trusts the checkout's roots and writes the launch manifest into the run directory.
+// The same prepare links the lym home to the operator's login and sessions,
+// trusts the checkout's roots and writes the launch manifest into the run directory.
 // Over an existing trust record it drops a vanished root and keeps a key it does not know.
 // The config.toml carries the [tui] settings.
 func TestPrepare_Launch(t *testing.T) {
@@ -462,8 +459,6 @@ func TestPrepare_InstallsGuardsFromItsInputs(t *testing.T) {
 // and the prompt file holds the prompt alone.
 // A setting one byte under the argument cap goes ahead;
 // one at the cap refuses the launch, naming its size, the largest item and the way forward, and writes no prompt file.
-// A told board hides the local layer of a worktree with no `_lym` folder;
-// its base layer names the fixture's homes.
 // The test also checks that a launch that goes ahead readied the fixture's lym home, so it never reaches the operator's.
 // It installs the process-wide passage reader, so it does not run in parallel.
 //
@@ -496,6 +491,8 @@ func TestPrepare_AppendsStandingPassages(t *testing.T) {
 			anchor, _ := repo.addWorktree(t, "wt")
 			engine, _ := newEngine(anchor)
 			board := t.TempDir()
+			// A told board hides the local layer of a worktree with no `_lym` folder,
+			// so the board's base layer names the fixture's homes.
 			repo.writeCodexConfig(t, configengine.ConfigFile(board, "codex"), "")
 			engine.dirs.Board = board
 			var asked []string
@@ -661,8 +658,8 @@ func TestPrepare_SwitchedToolHooks(t *testing.T) {
 	}
 }
 
-// TestPrepare_ConcurrentLaunchesLoseNoRoot pins that concurrent launches into one lym home keep every root.
-// Every root must end up in both the record and config.toml.
+// TestPrepare_ConcurrentLaunchesLoseNoRoot pins that concurrent launches into one lym home keep every root
+// in both the trust record and config.toml.
 func TestPrepare_ConcurrentLaunchesLoseNoRoot(t *testing.T) {
 	tiergate.Require(t, 0)
 	t.Parallel()
@@ -804,8 +801,8 @@ func TestPrepare_RefusesBeforeWriting(t *testing.T) {
 	}
 }
 
-// TestPrepare_PromptEngine pins that Prepare launches only a prompt rendered for codex, or a hand-written one.
-// A prompt rendered for another engine, or for none, is refused before anything is written to the run directory.
+// TestPrepare_PromptEngine pins that Prepare launches only a prompt rendered for codex, or a hand-written one,
+// and refuses any other before anything is written to the run directory.
 func TestPrepare_PromptEngine(t *testing.T) {
 	tiergate.Require(t, 0)
 	t.Parallel()

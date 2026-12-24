@@ -1,7 +1,6 @@
 // gate.go declares the gate contract: the types a caller uses to attach validators to a gated run and read its report.
-// It also holds the package-private helpers the run loop (run.go, wait.go) spends them through.
-// The gate loop asks whether a new event arrived only through the existing Engine.ParseEvents seam,
-// and it knows nothing about any provider's own hook payloads, per the Shuttle Provider-Seam Invariant in doc.go.
+// It also holds the package-private helpers for them.
+// The gate loop knows nothing about any provider's own hook payloads, per the Shuttle Provider-Seam Invariant in doc.go.
 
 package shuttleengine
 
@@ -27,26 +26,25 @@ type GateResult struct {
 	// The run deadline and liveness checks keep running while an entry is pending,
 	// and a deadline or liveness finalize evaluates the entry's Final closure instead.
 	Pending bool
-	// Send is one line the wait loop sends the writer when the result is Pending, empty for none.
-	// The closure never sends; the loop does, only at a turn boundary.
+	// Send is one line to be sent to the writer when the result is Pending, empty for none.
+	// The closure never sends it: it is sent only at a turn boundary.
 	Send string
-	// SendFailedWayForward is the clause the loop's Warn quotes when sending Send fails.
+	// SendFailedWayForward is the clause quoted in the warning logged when sending Send fails.
 	SendFailedWayForward string
-	// Delivered, when non-nil, is set true by the loop each time it has delivered Send to the writer.
+	// Delivered, when non-nil, is set true each time Send has been delivered to the writer.
 	// A closure that offers Send until it is delivered reads it to stop offering.
 	Delivered *bool
-	// Reprompted, when non-nil, is told by the loop once it has delivered the re-prompt of this failing result.
+	// Reprompted, when non-nil, is told once the re-prompt of this failing result has been delivered.
 	// A closure that must offer its findings until the writer has them records that there.
 	Reprompted RepromptRecorder
 	// Terminal marks a failing result the run finalizes at once, with no re-prompt.
 	// The entry's failure count is not incremented for it.
 	// Its Findings text rides GateOutcome.Reason to the producer:
-	// finalize deletes the findings file with the run directory.
-	// Only a must-pass entry may return it:
-	// Terminal on a passed or pending result, or from a PassOnCap entry, is a returned gate error.
+	// the findings file is deleted with the run directory.
+	// Only a must-pass entry may return it.
 	Terminal bool
 	// WriterOnly marks a failing result meant for the writer alone, which no cold fixer is handed.
-	// The run loop treats it as any failing result:
+	// Otherwise it is as any failing result:
 	// the findings are written, the entry's failure counts and the writer is re-prompted.
 	WriterOnly bool
 }
@@ -57,10 +55,10 @@ type RepromptRecorder interface {
 	RecordReprompt()
 }
 
-// Gate is a mechanical validator a gated run consults at each arrival and at its single verdict site, finalize.
+// Gate is a mechanical validator a gated run consults at each arrival and at its single final verdict.
 // It evaluates the run's declared output artifacts and reports a GateResult.
 // It takes no argument, because the validators take materially different path shapes,
-// so a closure captures its own paths rather than this seam threading them through.
+// so a closure captures its own paths.
 type Gate func() (GateResult, error)
 
 // GateEntry is one gate in a GateSpec: a validator closure with its own re-prompt budget.
@@ -74,15 +72,14 @@ type GateEntry struct {
 	// Forked, when non-nil, is the closure evaluated in place of Gate for a run whose record carries fork authorization.
 	// Final keeps precedence over it at a final evaluation.
 	Forked Gate
-	// Final, when non-nil, is the closure finalize evaluates in place of Gate,
-	// so a pending-capable entry is read at the final verdict without its opening and consuming transitions.
-	// Only a PassOnCap or MayHold entry may set it:
-	// a non-nil Final on any other entry is a returned gate error at evaluation.
+	// Final, when non-nil, is the closure evaluated in place of Gate at the final verdict,
+	// so a pending-capable entry is read there without its opening and consuming transitions.
+	// Only a PassOnCap or MayHold entry may set it.
 	// Final can therefore never let a must-pass entry through.
 	Final Gate
 	// Expired, when non-nil, is a read-only probe reporting whether the entry's wait has run out; nil means none.
 	// It sends, counts and writes nothing, and only an entry whose Attempts is above zero is probed.
-	// The loop calls it only while the writer is not at an idle boundary.
+	// It is called only while the writer is not at an idle boundary.
 	// At an idle boundary the entry's own closure handles its expiry,
 	// so a wait bound ends the run even when the writer never ends its turn.
 	Expired func() (bool, error)
@@ -97,23 +94,17 @@ type GateEntry struct {
 	// A PassOnCap entry may also pend and set Final; every other entry needs MayHold for that.
 	PassOnCap bool
 	// MayHold lets a must-pass entry return Pending and set Final.
-	// evaluateGate otherwise refuses that combination on an entry that is not PassOnCap.
-	// It lifts those two refusals and nothing else:
+	// It permits those two and nothing else:
 	// the entry stays must-pass, a failure sets GateOutcome.Passed false, and a Pending result never counts as passed.
-	// Finalize never reads a held entry as a pass.
 	// A Pending result at a turn boundary holds the run exactly as a PassOnCap entry's does.
 	MayHold bool
 	// Reprompt, when non-nil, renders the re-prompt line sent after this entry fails with budget remaining.
 	// It replaces the default line; nil keeps the default.
 	// It receives the findings file's path.
-	// The line is validated where every send is.
-	// A result of several lines, or an empty or whitespace-only line, fails the send,
-	// and the loop ends with the attempts spent so far.
 	Reprompt func(findingsPath string) string
 }
 
 // GateSpec is the ordered list of gate entries a gated run consults at each arrival.
-// Every seam from the point the spec is known to the run loop carries it as this one value.
 // An empty or nil list means ungated.
 type GateSpec []GateEntry
 
@@ -173,21 +164,21 @@ type GateOutcome struct {
 	Passed bool
 	// Entries reports each entry in list order.
 	Entries []GateEntryOutcome
-	// Attempts counts re-prompts actually sent on this run over all entries, and nothing else:
+	// Attempts counts re-prompts sent on this run over all entries, and nothing else:
 	// a gate that passed first try reports 0;
 	// a Done reached with no live session reports the re-prompts sent before the session was lost;
 	// a deadline that expires after N sends reports N.
 	Attempts int
 	// FindingsPath is the absolute path of the findings file the failing entry wrote, or empty when Passed.
 	// It is diagnostic text only: opening the path after Wait returns is a defect.
-	// finalize deletes the run directory, and the findings file with it, on the Done cleanup every exhausted gate takes.
+	// The run directory, and the findings file with it, is deleted on the Done cleanup every exhausted gate takes.
 	// A producer that keeps the findings reads Findings.
 	FindingsPath string
 	// Findings is the findings text of the failing entry, empty when Passed.
 	// It rides the outcome because the findings file dies with the run directory, so it is the text a producer keeps.
 	Findings string
 	// Reason is the Findings text of the terminal failing result, empty otherwise.
-	// It rides the outcome because finalize deletes the run directory and the findings file with it,
+	// It rides the outcome because the run directory, and the findings file with it, is deleted,
 	// so a terminal entry's explanation reaches the producer only here.
 	Reason string
 	// EndedEarly says why the run ended while its failing entry still had re-prompts left, and is empty otherwise:
@@ -197,6 +188,7 @@ type GateOutcome struct {
 	EndedEarly string
 }
 
+// endReworkSpans ends every open rework span of the run at the time at.
 func (run *Run) endReworkSpans(at time.Time) {
 	for i, since := range run.gateReworkSince {
 		if since.IsZero() {
@@ -207,6 +199,7 @@ func (run *Run) endReworkSpans(at time.Time) {
 	}
 }
 
+// closeGateSpans ends the run's open held span, if there is one, at the time at.
 func (run *Run) closeGateSpans(at time.Time) {
 	if run.gateHeldAt < 0 || run.gateHeldAt >= len(run.gateSpans) {
 		return
@@ -229,7 +222,7 @@ func (run *Run) withGateSpans(outcome *GateOutcome) *GateOutcome {
 	return &stamped
 }
 
-// gateRepromptText returns the default single-line re-prompt text the agent receives after a failed gate attempt.
+// gateRepromptText returns the default re-prompt text the agent receives after a failed gate attempt.
 // It names findingsPath and tells the agent to read it, fix every finding, and end its turn.
 // The text carries no newline, because a re-prompt must be one line.
 // An entry whose `Reprompt` is set supplies its own line instead.

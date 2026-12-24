@@ -24,7 +24,7 @@ type retiredAccount struct {
 	Weight int `yaml:"weight"`
 }
 
-// loadAccountConfig migrates the machine file's retired account list, then loads claude.yaml as loadConfigOrRefuse does.
+// loadAccountConfig migrates the machine file's retired account list, then loads claude.yaml.
 // A migration that fails is logged, and the load goes on with the retired keys read as absent.
 func (c *Claude) loadAccountConfig() (Config, error) {
 	if err := c.migrateRetiredAccounts(); err != nil {
@@ -37,10 +37,10 @@ func (c *Claude) loadAccountConfig() (Config, error) {
 // It acts only while the file holds that list.
 // Each entry of positive weight whose directory is the home directory's `.claude-account<n>` registers number n.
 // A list with no such entry is left as it is.
-// It registers the numbers, then removes the retired `claude.accounts` and `claude.account_pins`, and logs what it did.
+// It removes the retired `claude.accounts` and `claude.account_pins` only once the numbers are registered,
+// and logs what it did.
 // It seeds no usage record.
-// A failed registration leaves the machine file untouched, and the next run retries the migration.
-// It decides and writes under one hold of a lock beside the machine file, so concurrent launches migrate once.
+// Concurrent launches migrate once.
 func (c *Claude) migrateRetiredAccounts() error {
 	keys, _, err := readMachineRetiredKeys(c.dirs)
 	if err != nil || keys.Accounts.Kind != yaml.SequenceNode {

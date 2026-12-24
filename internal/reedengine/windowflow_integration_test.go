@@ -1,7 +1,6 @@
 // windowflow_integration_test.go drives a session's windows and layout against a real tmux server.
 // It covers own and shared windows, window order, the Selvage pane and follow.
 // It also covers the strands' window, opened windows, the session listing, the session reap and own-window status.
-// The decisions behind those outcomes are pinned offline by the window tests of this package.
 
 package reedengine
 
@@ -20,11 +19,6 @@ import (
 	"github.com/Knatte18/loomyard/internal/testkit/tmuxkit"
 )
 
-// TestWindowsAndLayout_RealTmux drives windows and layout against real sessions, one subtest per scenario:
-// an own-window strand through add, restart and down, and a split of a group window;
-// window order, a replaced strand under a following viewer, and the Selvage pane's split and healing;
-// follow with an attached client, the strands' window, the shared-window resize hook and open window;
-// the session listing, the session reap, a second current window and status of own-window strands.
 func TestWindowsAndLayout_RealTmux(t *testing.T) {
 	tiergate.Require(t, 2)
 	t.Parallel()
@@ -47,7 +41,6 @@ func TestWindowsAndLayout_RealTmux(t *testing.T) {
 }
 
 // ownWindowSurvivesItsLifecycle runs one cold session through the steps only a real tmux can show.
-// It overrides the executable path, so the launch line of a strand runs a stub `lym`.
 func ownWindowSurvivesItsLifecycle(t *testing.T) {
 	t.Parallel()
 	stub := lymSleepStub(t)
@@ -317,10 +310,8 @@ func groupWindowJoinSplitsItsFirstPaneDetached(t *testing.T) {
 	}
 }
 
-// nextOpenRenamesAndMovesAnOldShellWindow starts from a misnamed shell window that sits before a visible window.
-// It opens an own window on that session and reads the window names back in index order.
-// It calls the engine's own-window open directly, so no strand launch or server boot is spent on it.
-// It overrides the executable path, so the detached window's `lym` is a stub.
+// nextOpenRenamesAndMovesAnOldShellWindow pins what an own-window open does to a misnamed shell window:
+// it renames that window and moves it from before a visible window to the end of the index order.
 func nextOpenRenamesAndMovesAnOldShellWindow(t *testing.T) {
 	t.Parallel()
 	e := newSharedServerEngine(t)
@@ -416,7 +407,7 @@ func replacingTheViewedStrandMovesTheViewer(t *testing.T) {
 // paneGeometry is the top row and width tmux reports for a pane.
 type paneGeometry struct{ top, width int }
 
-// paneGeometries reads the top row and width of every pane of window from tmux, by pane id.
+// paneGeometries returns the top row and width tmux reports for every pane of window, by pane id.
 func paneGeometries(t *testing.T, e *Engine, window string) map[string]paneGeometry {
 	t.Helper()
 	out := mustTmuxOutput(t, e, "list-panes", "-t", window, "-F", "#{pane_id} #{pane_top} #{pane_width}")
@@ -436,12 +427,12 @@ func paneGeometries(t *testing.T, e *Engine, window string) map[string]paneGeome
 	return geometries
 }
 
-// selvageSplitsOnceBelowTheBottommostPane pins the Selvage create path on two stacked panes:
-//   - the split targets the bottommost pane, with -f and without -b,
-//     so the new pane lands below every other pane and spans the whole window's width;
-//   - the pane starts in Geometry.PaneCwd, not AnchorPath, which the test makes differ;
-//   - the shell is the trailing shell-command argument of split-window, never typed with send-keys;
-//   - the new pane's id is recorded onto the state and persisted, and the pane carries the console marker.
+// selvageSplitsOnceBelowTheBottommostPane pins how the Selvage pane is created on two stacked panes.
+// The split targets the bottommost pane, with -f and without -b,
+// so the new pane lands below every other pane and spans the whole window's width.
+// The pane starts in Geometry.PaneCwd, not AnchorPath, which the test makes differ.
+// The shell is the trailing shell-command argument of split-window, never typed with send-keys.
+// The new pane's id is recorded onto the state and persisted, and the pane carries the console marker.
 func selvageSplitsOnceBelowTheBottommostPane(t *testing.T) {
 	t.Parallel()
 	e := newSharedServerEngine(t)
@@ -520,10 +511,8 @@ func selvageSplitsOnceBelowTheBottommostPane(t *testing.T) {
 }
 
 // deadSelvageIsHealedByUp drives the dead-Selvage lifecycle end to end on a server of its own.
-// Selvage's shell process exits, leaving its pane dead (pane_dead=1 under remain-on-exit).
-// The next Up must heal Selvage by splitting a fresh one off the corpse, the window's only pane.
-// It then kills the corpse and persists the new id.
-// It must not treat the corpse as a working Selvage.
+// Selvage's shell process exits, leaving its pane, the window's only one, dead (pane_dead=1 under remain-on-exit).
+// The next Up must heal Selvage with a fresh pane and persist the new id.
 // The shell window must hold exactly one pane after a fresh up.
 // It must still hold exactly one after the healing up and after a resize-window with no client attached.
 // That pane is the live Selvage, and its height equals the window's height.
@@ -573,8 +562,6 @@ func deadSelvageIsHealedByUp(t *testing.T) {
 		return false
 	})
 
-	// The heal: Up must replace the corpse, which is the window's only pane.
-	// It must put a fresh, alive Selvage in its place, one that fills the window, and persist its id.
 	if _, err := e.Up(); err != nil {
 		t.Fatalf("Up (heal) = %v, want success", err)
 	}
@@ -754,11 +741,10 @@ func followMovesTheAttachedClient(t *testing.T) {
 }
 
 // strandWindowTargetReadsTheSession pins what the strands' window seam reads from a real session.
-// Its cases are the shell pane's window beside a marked second window and a dead pane kept in its window.
-// They also include a pane of another session and a listing that fails.
 func strandWindowTargetReadsTheSession(t *testing.T) {
 	t.Parallel()
 
+	// shape is what a case's setup prepares: the state to resolve and the target to expect.
 	type shape struct {
 		state *ReedState
 		// want is the target the seam returns; empty when it returns an error.
@@ -1092,7 +1078,7 @@ func sessionListingTellsServersApart(t *testing.T) {
 	})
 }
 
-// livePanesOfSession reads the panes of every window of e's session from tmux's own fields.
+// livePanesOfSession returns the panes of every window of e's session, from tmux's own fields.
 func livePanesOfSession(t *testing.T, e *Engine) []LivePane {
 	t.Helper()
 	out := mustTmuxOutput(t, e, "list-panes", "-s", "-t", exactSessionTarget(e.SessionName()),

@@ -1,7 +1,5 @@
-// retiredkeys_test.go pins that a reed.json still carrying retired keys keeps loading with them ignored.
-// The retired display keys are fixedRows, shrinkWhenWaitingOnChild and size.
-// The retired strand key is contentRows, and the retired anchors are below-parent and top.
-// Such a file decodes exactly like one without them, and a rewrite of it writes own-window.
+// retiredkeys_test.go pins that a reed.json still carrying retired keys or anchors loads like one without them,
+// and that a rewrite of it writes own-window.
 // The unexported test function is a subtest of a verb-family test in verbfamilies_test.go.
 
 package reedengine
@@ -27,6 +25,8 @@ const currentKeysState = `{
   ]
 }`
 
+// loadStateFromJSON writes doc as the state file in a new temporary .lym directory,
+// and returns that directory and the state loaded from it.
 func loadStateFromJSON(t *testing.T, doc string) (string, *ReedState) {
 	t.Helper()
 	dotLymDir := filepath.Join(t.TempDir(), ".lym")

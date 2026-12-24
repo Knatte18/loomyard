@@ -1,6 +1,6 @@
 // usage.go reads a Claude session's token readings from its transcript.
 // It provides the context reading, the compaction boundary, and the session's usage totals.
-// The transcript format is a Claude Code internal, so a failed read degrades to unknown or not found, never an error.
+// The transcript format is a Claude Code internal.
 package claudeengine
 
 import (
@@ -18,13 +18,12 @@ import (
 	"github.com/Knatte18/loomyard/internal/shuttleengine"
 )
 
-// initialReadChunk is the size of the first backward read; each further round doubles the window.
+// initialReadChunk is the size of the first backward read.
 const initialReadChunk = 64 * 1024
 
 // ContextTokens returns the context reading of the transcript that turnEnd's transcript_path names.
-// A /clear starts a new session ID and transcript file, and every later Stop payload names the new file.
-// Reading the path from the turn end being evaluated follows the session through a clear with no state.
-// It returns an unknown reading for a missing transcript_path, an unreadable file, or a transcript with no usable entry.
+// The reading follows the session through a /clear.
+// It returns an unknown reading for a transcript with no usable entry.
 func (c *Claude) ContextTokens(turnEnd shuttleengine.Event) shuttleengine.ContextReading {
 	var payload struct {
 		TranscriptPath string `json:"transcript_path"`
@@ -45,7 +44,6 @@ func (c *Claude) ContextTokens(turnEnd shuttleengine.Event) shuttleengine.Contex
 }
 
 // readContext returns the reading of the latest qualifying entry in the size bytes of the JSONL transcript r.
-// It reads backward from the end, so a long transcript is read only as far back as that entry.
 // A main-chain assistant entry qualifies when its input, cache-creation and cache-read tokens sum above zero.
 // A main-chain compact_boundary system entry qualifies when it has a positive postTokens and an RFC 3339 timestamp.
 // A zero-sum entry, such as a synthetic one for an API error or an interrupt, says nothing about the context.
@@ -60,11 +58,10 @@ func readContext(r io.ReaderAt, size int64, chunk int) shuttleengine.ContextRead
 	return reading
 }
 
-// readBackward calls scan with the complete lines of the last size bytes of r, in windows that double from chunk.
-// The walk ends once scan returns true or the window reaches the file start.
-// A window's first line is dropped unless the window starts the file.
-// A line that spans the window edge is scanned whole once a later window reaches its start.
-// A read error ends the walk without a further scan.
+// readBackward calls scan with the complete lines of a tail of the size bytes of r,
+// first of chunk bytes and then of longer ones.
+// Each call's data holds the earlier call's lines again.
+// The calls end once scan returns true or the tail is the whole file.
 func readBackward(r io.ReaderAt, size int64, chunk int, scan func(data []byte) bool) {
 	if chunk < 1 {
 		chunk = 1
@@ -99,8 +96,6 @@ func readBackward(r io.ReaderAt, size int64, chunk int, scan func(data []byte) b
 // It reports a match when the newest of them has final text equal to the Stop payload's last_assistant_message.
 // Surrounding whitespace is ignored on both sides.
 // Without a message or a turn end after the boundary, there is no match.
-// Claude writes a turn's assistant entry before its Stop hook fires.
-// So the turn end being read is already in the transcript.
 func (c *Claude) CompactedSince(turnEnd shuttleengine.Event, since time.Time) (shuttleengine.CompactionBoundary, bool) {
 	var payload struct {
 		TranscriptPath       string `json:"transcript_path"`
@@ -118,11 +113,13 @@ func (c *Claude) CompactedSince(turnEnd shuttleengine.Event, since time.Time) (s
 	if err != nil {
 		return shuttleengine.CompactionBoundary{}, false
 	}
+	// Claude writes a turn's assistant entry before its Stop hook fires.
+	// So the turn end being read is already in the transcript.
 	return compactedSince(f, info.Size(), initialReadChunk, since, payload.LastAssistantMessage)
 }
 
-// compactedSince walks the transcript backward and returns the first compaction boundary after since.
-// It stops at the first entry whose timestamp is not after since, so the walk goes no further back than that entry.
+// compactedSince returns the newest main-chain compaction boundary after since in the size bytes of the transcript r.
+// It looks no further back than the newest entry whose timestamp is not after since.
 // readMessage is the Stop payload's last_assistant_message.
 func compactedSince(r io.ReaderAt, size int64, chunk int, since time.Time, readMessage string) (shuttleengine.CompactionBoundary, bool) {
 	var boundary shuttleengine.CompactionBoundary
@@ -135,7 +132,7 @@ func compactedSince(r io.ReaderAt, size int64, chunk int, since time.Time, readM
 	return boundary, found
 }
 
-// transcriptEntry is the part of a transcript line the compaction reads look at.
+// transcriptEntry is the part of a transcript line that bears on compaction boundaries and turn ends.
 type transcriptEntry struct {
 	Type            string `json:"type"`
 	Subtype         string `json:"subtype"`
@@ -178,9 +175,9 @@ func (e transcriptEntry) finalText() string {
 	return ""
 }
 
-// boundarySince scans data backward, line by line, and returns the first main-chain compaction boundary after since.
-// It also counts the main-chain turn ends it passes on the way.
-// reachedSince reports whether it met an entry timestamped at or before since, which ends the walk with no boundary.
+// boundarySince returns the newest main-chain compaction boundary after since in the JSONL lines of data.
+// The boundary counts the main-chain turn ends that follow it.
+// reachedSince reports whether an entry timestamped at or before since rules out a boundary here and in any earlier data.
 func boundarySince(data []byte, since time.Time, readMessage string) (boundary shuttleengine.CompactionBoundary, found, reachedSince bool) {
 	turnEnds := 0
 	newestText := ""
@@ -217,7 +214,7 @@ func boundarySince(data []byte, since time.Time, readMessage string) (boundary s
 	return shuttleengine.CompactionBoundary{}, false, false
 }
 
-// latestReading scans data backward and returns the reading of the latest qualifying entry.
+// latestReading returns the reading of the latest qualifying entry in data.
 // When sidechain is true it reads the sidechain entries of a subagent's transcript; otherwise the main-chain entries.
 func latestReading(data []byte, sidechain bool) (shuttleengine.ContextReading, bool) {
 	type usage struct {
@@ -274,8 +271,6 @@ var _ shuttleengine.UsageReader = (*Claude)(nil)
 // and the forks are the .jsonl files under <project dir>/<session id>/subagents/.
 // The totals include the forks, which are also reported separately as their count and their own sums.
 // A missing subagents directory is zero forks.
-// An unreadable parent transcript, fork transcript or subagents directory makes the whole reading unknown:
-// it is not an error, since the layout is a Claude Code internal.
 func (c *Claude) SessionUsage(sessionID, workdir string) shuttleengine.SessionUsage {
 	projectDir, err := c.sessionProjectDir(sessionID, workdir)
 	if err != nil {
@@ -323,7 +318,7 @@ func (c *Claude) SessionUsage(sessionID, workdir string) shuttleengine.SessionUs
 	return reading
 }
 
-// launchLine matches the launch line lym types into a session, capturing the prompt file's path.
+// launchLine matches the launch line typed into a session, capturing the prompt file's path.
 var launchLine = regexp.MustCompile(`(?m)^Read (.+) in full first; it is your complete, authoritative instructions\.\s*$`)
 
 // claudeUsage is the usage record of a Claude transcript message.
@@ -504,8 +499,7 @@ func recordToolResults(content json.RawMessage) []shuttleengine.ToolResult {
 	return results
 }
 
-// parsedTranscript is the result of reading one Claude transcript:
-// its user and assistant entries, its name, its start time and its repeat count.
+// parsedTranscript is the result of reading one Claude transcript.
 type parsedTranscript struct {
 	entries []shuttleengine.TranscriptEntry
 	// name is the latest non-empty customTitle of a custom-title line.
@@ -514,7 +508,7 @@ type parsedTranscript struct {
 	started time.Time
 	// repeats counts the assistant lines folded into their message's last line, plus every line of a skipped message.
 	repeats int
-	// countedIDs holds the ids of the messages that carry usage, the set a fork's parse skips.
+	// countedIDs holds the ids of the messages that carry usage; a fork transcript's copy of one is not counted again.
 	countedIDs map[string]struct{}
 }
 
@@ -538,7 +532,7 @@ func (p parsedTranscript) tokens() (fresh, cacheRead int) {
 // a fork transcript replays the parent's spawning message as its first entry.
 // A message streamed over several lines carries usage on its last line only;
 // the earlier lines hold a partial output count.
-// Malformed lines, a half-written last line included, are skipped, and an unreadable file is an error.
+// Malformed lines, a half-written last line included, are skipped.
 func parseTranscript(path, transcriptKey string, includeSidechain bool, skipIDs map[string]struct{}) (parsedTranscript, error) {
 	f, err := os.Open(path)
 	if err != nil {

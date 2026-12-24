@@ -16,10 +16,6 @@ import (
 	"github.com/Knatte18/loomyard/internal/testkit/tiergate"
 )
 
-// TestWait_EditLoopNotice pins the edit-loop watch through Wait.
-// The config is two repeat edits within one minute, a repeat redoing content an earlier edit of the file undid.
-// The watch reads the run's edit records file, not its events file.
-// The run clock moves dialogTick per sleep, and an edit with no stamp takes the run clock's time.
 func TestWait_EditLoopNotice(t *testing.T) {
 	tiergate.Require(t, 0)
 	t.Parallel()
@@ -29,6 +25,7 @@ func TestWait_EditLoopNotice(t *testing.T) {
 		return editLoop{key: editLoopKey{agentID: agentID, filePath: "a.go"}, repeats: repeats}
 	}
 	// half is two edits of a.go; an edit after it that returns a.go to h1 undoes the second.
+	// A repeat is an edit that redoes content an earlier edit of the file undid.
 	half := "EDIT::a.go:h1\nEDIT::a.go:h2\n"
 	// flip is six edits that swap a.go between two contents, so the fourth and the sixth redo h2 and are repeats.
 	flip := strings.Repeat(half, 3)
@@ -51,6 +48,7 @@ func TestWait_EditLoopNotice(t *testing.T) {
 		name   string
 		events string
 		// markEvents makes the fake engine read "@<time>" lines as the stamp of the edit after them.
+		// An edit with no stamp takes the run clock's time.
 		markEvents bool
 		// off sets shuttle.edit_loop_edits to 0.
 		off         bool

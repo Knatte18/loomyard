@@ -108,19 +108,17 @@ func hookContext(hookEventName, text string) ([]byte, error) {
 	return data, nil
 }
 
-// creelMailCommand is the command the PostToolUse hook runs when the strand's mail flag stands.
-// It is creel's claim verb, given this engine's registry name.
+// creelMailCommand is creel's claim verb, given this engine's registry name.
 // It renders the claimed mail as this engine's hook output.
 const creelMailCommand = "lym creel hook-read claude"
 
 // creelMailHookCommand returns the PostToolUse hook command that hands the strand its creel mail at each tool boundary.
-// It forms the flag's file name from the strand's name by shell parameter expansion alone, turning every ":" into ".".
-// It exits 0 at once unless that flag stands in the directory at quotedFlagDir,
+// quotedFlagDir is the shell-quoted directory of the strand's mail flag,
+// whose file name is the strand's name with every ":" turned into ".".
+// Without that flag, or with an empty or unset strand name, the command exits 0 at once,
 // so a tool call with no mail starts no process.
-// An empty or unset strand name names no regular file and exits the same way.
-// When the flag stands, it changes to the session's project directory,
-// so a session that moved out of the hub still reaches it.
-// It then runs creel's claim verb, whose output is the hook's.
+// With the flag, mail is claimed from the session's project directory,
+// so a session that moved out of the hub still reaches it, and the claim's output is the hook's.
 func creelMailHookCommand(quotedFlagDir string) string {
 	return shuttleengine.StrandFlagNameShell() + `; [ -f ` + quotedFlagDir + `/"$f$n" ] || exit 0; cd "${CLAUDE_PROJECT_DIR:-.}" 2>/dev/null; ` + creelMailCommand
 }
@@ -129,16 +127,16 @@ func creelMailHookCommand(quotedFlagDir string) string {
 // so the record is written only when no mail was handed to the session.
 // Claude Code runs an event's hooks in parallel,
 // so a separate creel hook could not keep the recording from logging a turn end the mail then continues.
-// The command reads the hook input once.
-// A non-empty turnHookCommand gets that input first, through turnHookStep,
+// quotedFlagDir and quotedEventsPath are the shell-quoted paths of the mail flag's directory and the events file.
+// A non-empty turnHookCommand gets the hook input first,
 // so it sees the end of every turn, one whose handed-out mail continues the turn included.
-// When the strand's flag stands in the directory at quotedFlagDir, the command pipes the input to creel's claim verb.
-// That runs from the session's project directory, and its output is the hook's.
-// An exit 0 of that step means mail was handed to the session, which continues the turn,
-// and the command then exits 0 having appended nothing to the events file at quotedEventsPath.
-// Otherwise, or when the flag is absent, the command appends the Stop stamp and the input as the recording command does.
-// It exits with that append's status, and what the delivery step printed stays the hook's output.
-// An echo printed with exit 1 relies on that output to reach the operator.
+// Mail is claimed only while the strand's flag stands, from the session's project directory,
+// and the claim's output is the hook's.
+// Mail handed to the session continues the turn,
+// and the command then exits 0 having appended nothing to the events file.
+// Otherwise the command appends a Stop stamp and the hook input to that file, and exits with that append's status.
+// What the claim printed stays the hook's output then too:
+// an echo printed with exit 1 relies on that output to reach the operator.
 func creelStopHookCommand(quotedFlagDir, quotedEventsPath, turnHookCommand string) string {
 	command := `in=$(cat); `
 	if turnHookCommand != "" {
@@ -148,8 +146,8 @@ func creelStopHookCommand(quotedFlagDir, quotedEventsPath, turnHookCommand strin
 }
 
 // recordHeldStop returns the step that appends the Stop stamp and the hook input held in $in to the events file.
-// It keeps the append's status as the command's, as the recording command does.
-// A non-empty turnHookCommand then gets the same input through turnHookStep, and the command exits with the kept status.
+// The command's exit status is the append's.
+// A non-empty turnHookCommand then gets the same input, and the command still exits with the append's status.
 func recordHeldStop(quotedEventsPath, turnHookCommand string) string {
 	record := `printf '%s' "$in" | { ` + recordingCommand(hookEventStop, quotedEventsPath) + `; }`
 	if turnHookCommand == "" {
@@ -168,33 +166,31 @@ const (
 
 // turnHookStep returns the step that pipes the hook input held in $in to turnHookCommand, given this engine's name.
 // redirection says what becomes of what the step prints.
-// It runs in a subshell from the session's project directory, so it leaves the calling shell where it was.
+// The command runs from the session's project directory, and the step leaves the calling shell where it was.
 func turnHookStep(turnHookCommand, redirection string) string {
 	return `printf '%s' "$in" | (cd "${CLAUDE_PROJECT_DIR:-.}" 2>/dev/null; ` + turnHookCommand + ` ` + engineName + `) ` + redirection
 }
 
 // creelOpenStopHookCommand returns the Stop hook command of a session with no events file:
 // creel's turn-end delivery alone.
-// It reads the hook input once.
-// When the strand's flag stands in the directory at quotedFlagDir, it pipes the input to creel's mail command.
-// The mail command runs from the session's project directory, and its output is the hook's.
-// It always exits 0;
-// whatever the delivery printed, an echo with exit 1 included, reaches Claude Code as the hook's output.
+// quotedFlagDir is the shell-quoted directory of the strand's mail flag.
+// Mail is claimed only while that flag stands, from the session's project directory,
+// and the claim's output is the hook's.
+// The command always exits 0;
+// whatever the claim printed, an echo with exit 1 included, reaches Claude Code as the hook's output.
 func creelOpenStopHookCommand(quotedFlagDir string) string {
 	return `in=$(cat); ` + creelStopDelivery(quotedFlagDir) + `; true`
 }
 
-// creelStopDelivery returns the delivery step of a creel Stop hook command, over the hook input held in $in:
-// it forms the strand's flag name.
-// When that flag stands in the directory at quotedFlagDir, it pipes the input to creel's mail command.
+// creelStopDelivery returns the delivery step of a creel Stop hook command, over the hook input held in $in.
+// When the strand's flag stands in the directory at quotedFlagDir, the step pipes the input to creel's mail command.
 // The command runs from the session's project directory, and the shell exits 0 when that hands out mail.
 func creelStopDelivery(quotedFlagDir string) string {
 	deliver := `if [ -f ` + quotedFlagDir + `/"$f$n" ]; then cd "${CLAUDE_PROJECT_DIR:-.}" 2>/dev/null; printf '%s' "$in" | ` + creelMailCommand + ` && exit 0; fi`
 	return shuttleengine.StrandFlagNameShell() + `; ` + deliver
 }
 
-// creelWaitCommand is the command the idle waiter hook runs.
-// It runs creel's waiter verb with this engine's registry name, so the wake renders as this engine's.
+// creelWaitCommand is creel's waiter verb, given this engine's registry name, so the wake renders as this engine's.
 const creelWaitCommand = "lym creel hook-wait claude"
 
 // creelWaitTimeout is the idle waiter hook's timeout in seconds, a day.
@@ -212,9 +208,9 @@ const creelRewakeMessage = "[creel] Mail that arrived while you were idle:"
 // so the summary is fixed for the session.
 const creelRewakeSummary = "creel mail"
 
-// creelWaitHookCommand returns the Stop hook command of the idle waiter:
-// it changes to the session's project directory and runs creel's waiter verb.
-// The change lets a session that moved out of the hub still reach the waiter.
+// creelWaitHookCommand returns the Stop hook command of creel's idle waiter.
+// The command runs from the session's project directory,
+// so a session that moved out of the hub still reaches the waiter.
 // It runs whether or not the strand's mail flag stands, since the waiter wakes an idle session for later mail.
 func creelWaitHookCommand() string {
 	return `cd "${CLAUDE_PROJECT_DIR:-.}" 2>/dev/null; ` + creelWaitCommand
@@ -280,14 +276,14 @@ type settingsDoc struct {
 // it reads a smaller value as this one.
 const minAutoCompactWindow = 100_000
 
-// shQuote wraps s in POSIX shell single quotes, escaping embedded quotes with the standard sh idiom.
+// shQuote wraps s in POSIX shell single quotes, escaping embedded quotes.
 // It keeps a path that contains an apostrophe from breaking out of the quoted argument.
 func shQuote(s string) string {
 	return "'" + strings.ReplaceAll(s, "'", `'\''`) + "'"
 }
 
 // addStatusLine returns the settings document with its `statusLine` key set to a command entry running command.
-// The entry also runs command every statusLineRefreshSeconds.
+// The entry also runs command at a fixed refresh interval.
 // Every other key of the document is kept.
 func addStatusLine(settings []byte, command string) ([]byte, error) {
 	var doc map[string]json.RawMessage
@@ -346,7 +342,6 @@ func guardSwitchesOf(spec shuttleengine.Spec) guardSwitches {
 }
 
 // standingDeny is one PreToolUse deny lym installs, with the system-prompt sentence announcing it.
-// The hook entries and the announcement are rendered from one list of denies, so they cannot drift.
 type standingDeny struct {
 	// matcher is the tool name the PreToolUse entry matches.
 	matcher string
@@ -396,16 +391,12 @@ func standingDeniesFor(refuseRaw []string, stray shellguard.StrayLymDirs, langua
 }
 
 // bashForegroundPhrase is Claude's phrase for running a long command in the foreground.
-// The `raw-go` row's steer and notice carry it.
 var bashForegroundPhrase = "with the Bash tool timeout set to " + bashMaxTimeoutMS
 
 // pythonAllowedCheck returns the command the python row's hook runs on a matching call.
-// It asks the lym binary at lymPath whether the shuttle config the launch read allows Python now.
-// It runs from the session's project directory.
-// The verb finds that config from the session's own worktree.
-// When no hub holds the worktree, it reads the standalone target's state directory.
-// The verb prints nothing, so the hook's output stays the deny alone.
-// A missing or failing lym, or a project directory it cannot enter, exits non-zero, so the hook keeps denying.
+// The command asks the lym binary at lymPath, from the session's project directory,
+// whether the shuttle config the launch read allows Python now.
+// It exits 0 only on a yes from that binary, and it prints nothing, so the hook's output stays the deny alone.
 func pythonAllowedCheck(lymPath string) string {
 	return `(cd "${CLAUDE_PROJECT_DIR:-.}" && ` + shQuote(lymPath) + ` shuttle ` + shuttleengine.PythonAllowedHookVerb + `) >/dev/null 2>&1`
 }
@@ -456,8 +447,7 @@ func shellGuardAnnounced(sw shellguard.Switch, in denyInputs) bool {
 	return known && announced(in)
 }
 
-// shellGuardDenies renders every shellguard row as a standing deny, in table order.
-// The rows are built over the told refuse list, stray root, language table and language row.
+// shellGuardDenies renders every shell guard row as a standing deny, in table order.
 // A live check in a row's command runs the lym binary at lymPath.
 func shellGuardDenies(refuseRaw []string, stray shellguard.StrayLymDirs, languages langtable.Table, language langtable.Row, lymPath string) []standingDeny {
 	var denies []standingDeny
@@ -467,12 +457,10 @@ func shellGuardDenies(refuseRaw []string, stray shellguard.StrayLymDirs, languag
 	return denies
 }
 
-// renderShellGuard wraps a shell guard row as a PreToolUse(Bash) hook entry.
-// A one-pattern row greps the payload once;
-// a row of several patterns greps the payload once per pattern and denies only when all match.
+// renderShellGuard returns a shell guard row as a PreToolUse(Bash) deny.
+// It denies a call only when all of the row's patterns match, and a pattern may hold a single quote.
 // A row whose switch has a live check denies a match only when that check, run through the lym binary at lymPath, fails.
-// Each pattern is shell-quoted, since a pattern may hold a single quote.
-// The command ends with `; true`, so a non-match exits 0 and allows the call.
+// The hook command exits 0 on a non-match, which allows the call.
 func renderShellGuard(row shellguard.Row, lymPath string) standingDeny {
 	deny := "echo '" + denyJSON(row.Steer) + "'"
 	if check, live := shellSwitchLiveCheck[row.Switch]; live {
@@ -522,9 +510,8 @@ func buildDenyNotice(interactive bool, cfg shuttleengine.Config, claude Config, 
 
 // recordingCommand returns the hook command that appends one hook event to the events file at quotedEventsPath:
 // a stamp line naming hookEventName with the hook-side time, then the payload on standard input followed by a newline.
-// The two are joined by `;` so a failed stamp never blocks the payload,
-// and the command's exit status is the payload append's.
-// A failed `date` leaves the stamp's time empty, which the parser reads as no time.
+// A failed stamp never blocks the payload, and the command's exit status is the payload append's.
+// An empty time in the stamp means no time.
 func recordingCommand(hookEventName, quotedEventsPath string) string {
 	stamp := `printf '{"` + stampHookKey + `":"` + hookEventName + `","` + stampAtKey + `":"%s"}\n' "$(date -u +%Y-%m-%dT%H:%M:%SZ)" >> ` + quotedEventsPath
 	payload := "cat >> " + quotedEventsPath + " && printf '\\n' >> " + quotedEventsPath
@@ -540,12 +527,11 @@ func activityStampHook(eventsPathPosix string) []hookEntry {
 
 // buildSettings marshals settings.json:
 // a Stop hook and the other recording hooks append their events to eventsPathPosix.
-// That path must be a git-bash POSIX path, and it is shell-quoted, so an apostrophe in it cannot break the command.
+// That path must be a git-bash POSIX path, and it may hold an apostrophe.
 // The PreToolUse guardrails follow from interactive, cfg, claude and switches.
-// PreToolUse ends with the web hook, bar the edit deny addReadOnlyEditDeny appends after it for a read-only run.
-// The web hook logs each web search and page fetch in the background.
-// The edit deny of a read-only run's output files is added to the finished document by addReadOnlyEditDeny.
-// That function needs the run's files.
+// PreToolUse ends with the web hook, which logs each web search and page fetch in the background.
+// A read-only run's edit deny for its output files is not among them:
+// it needs the run's files, and is added to the finished document, after the web hook.
 // Every SessionStart source is recorded exactly once.
 // A non-empty contextAfterCompaction splits the SessionStart hook in two:
 // one entry records every source but compaction,
@@ -555,24 +541,23 @@ func activityStampHook(eventsPathPosix string) []hookEntry {
 // The recordings print nothing and exit 0, so the PermissionRequest recording answers no request,
 // and the SessionStart recording adds nothing to the session's context.
 // claude's batching nudge, when on, adds a PostToolUse entry matched to the tools a breach is made of,
-// and it names the state file beside the events file.
-// A cfg whose EditLoopEdits is above 0 adds a PostToolUse entry matched to Edit and Write.
-// It adds the entry only for a run that is not interactive.
+// which keeps its state in a file beside the events file.
+// A cfg whose EditLoopEdits is above 0 adds, for a run that is not interactive,
+// a PostToolUse entry matched to Edit and Write.
 // It records each edited file in the edit records file beside the events file.
-// A non-empty creelFlagDirPosix is a git-bash POSIX path like eventsPathPosix.
+// A non-empty creelFlagDirPosix, the directory of the strand's mail flag, is a git-bash POSIX path like eventsPathPosix.
 // It adds the creel mail hook to PostToolUse,
-// and the hook tests the strand's flag in that directory.
-// It also replaces the Stop recording with the command that merges it with creel's turn-end delivery.
-// Creel's idle waiter is added as a second Stop entry.
+// replaces the Stop recording with the command that merges it with creel's turn-end delivery,
+// and adds creel's idle waiter as a second Stop entry.
 // An empty creelFlagDirPosix adds none of them and keeps the plain Stop recording.
-// A non-empty turnHookCommand reads the hook input once in the UserPromptSubmit and Stop commands.
-// It runs after their recording on the same input, through turnHookStep;
+// A non-empty turnHookCommand runs in the UserPromptSubmit and Stop commands,
+// after their recording and on the same hook input;
 // the prompt command still exits 0, and the Stop command exits with its recording's status.
 // What it prints at a prompt is the hook's output, and what it prints at a turn end is discarded.
 // In a merged creel Stop command it runs first, before creel's delivery, whether or not mail is then handed out.
 // A non-empty advisorModel, an alias or a full model id, is written as `advisorModel`; an empty one leaves the key out.
 // A contextCap above zero is written as `autoCompactWindow`; zero leaves the key out.
-// lymPath is the lym binary the python row's live check runs, shell-quoted into its command.
+// lymPath is the lym binary the python row's live check runs.
 // scope is the session's scope, carried as the document's last keys; the zero scope adds none.
 func buildSettings(eventsPathPosix string, interactive bool, cfg shuttleengine.Config, claude Config, switches guardSwitches, contextAfterCompaction, turnHookCommand, creelFlagDirPosix, advisorModel string, contextCap int, lymPath string, scope sessionScope) ([]byte, error) {
 	quotedEventsPath := shQuote(eventsPathPosix)
@@ -669,7 +654,6 @@ func buildSettings(eventsPathPosix string, interactive bool, cfg shuttleengine.C
 }
 
 // steerTextForbiddenChars are characters that would corrupt steer constants in JSON or shell quoting.
-// The package checks them at load.
 const steerTextForbiddenChars = `'"\`
 
 // noticeTextForbiddenChars are the characters a deny notice must not hold:
@@ -695,7 +679,7 @@ func appendPromptText(notice string, passages []string) string {
 	return text
 }
 
-// init panics if any steer constant contains a forbidden character (checked at package load).
+// init panics if any steer constant contains a forbidden character.
 func init() {
 	if strings.ContainsAny(shuttleengine.CreelTrustSentence, "\n\r") {
 		panic(fmt.Sprintf("claudeengine: the creel trust sentence holds a line break, which the append-system-prompt file's single line cannot carry: %q", shuttleengine.CreelTrustSentence))

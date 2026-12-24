@@ -110,7 +110,7 @@ func (m letterMap) lettersOf(number int, hub []string) []string {
 }
 
 // lettersNow returns the hub letters that map to number now, in alphabetical order.
-// It reads the machine's registry only while the hub sets no list, since the hub's letters then follow it.
+// While the hub sets no list, a number this machine does not register has none.
 func (c *Claude) lettersNow(number int) ([]string, error) {
 	letters, err := c.letterMap()
 	if err != nil {
@@ -170,7 +170,6 @@ type accountChoice struct {
 // auto and the legacy default read as auto.
 // A letter, or a legacy number from 1 to 26 read as its letter, maps through the machine's map.
 // A legacy number counts as listed even while the hub's list lacks its letter.
-// A value in no form, a number above 26 and a letter written as a letter that the hub's list lacks are refused.
 func (m letterMap) readChoice(value string) (accountChoice, error) {
 	letter, form := beamsetting.ReadAccount(value)
 	switch form {

@@ -1,6 +1,6 @@
 // awaitforks.go implements the `await-forks` shuttle verb: the capped wait a role agent runs after spawning forks,
 // so it takes every fork's result in one turn instead of waking once per fork.
-// It reads the calling session's own transcript through the engine.
+// It reads the calling session's own transcript.
 // For a run that marks its forks' target, it records the target's git state in the run directory once they have finished.
 
 package shuttlecli
@@ -21,10 +21,8 @@ import (
 const awaitForksVerb = "await-forks"
 
 // awaitForksCmd builds `lym shuttle await-forks [--cap <duration>]`.
-// It resolves the calling session's run from the strand name reed gave its pane.
-// It prints ok with ready true once none of the session's forks is still running.
+// It prints ok with ready true once none of the calling session's forks is still running.
 // When --cap elapses first it prints ok with ready false and the forks still running, telling the caller to run the command again.
-// A caller outside a shuttle strand, an unknown strand and a transcript read error are errors with exit 1.
 func (c *shuttleCLI) awaitForksCmd() *cobra.Command {
 	var awaitCap time.Duration
 	cmd := &cobra.Command{

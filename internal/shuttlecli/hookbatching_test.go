@@ -1,6 +1,6 @@
-// hookbatching_test.go pins the hidden hook-batching verb.
-// It pins the one line of hook output it prints for a breach and the silence of every other call;
-// it also pins the exit code 0 it keeps on every failure.
+// hookbatching_test.go pins the hidden hook-batching verb:
+// the one line of hook output it prints for a breach, the silence of every other call,
+// and the exit code 0 it keeps on every failure.
 
 package shuttlecli
 
@@ -45,22 +45,17 @@ func writeHookTranscript(t *testing.T, dir string, calls []string) string {
 	return transcript
 }
 
-// TestHookBatchingVerb_RunsOutsideAHub pins that the verb skips hub resolution outside a git repository.
-// Run through the shuttle command tree, the verb exits 0 and prints its own report.
-// It does not print the error envelope that hub resolution would give.
 func TestHookBatchingVerb_RunsOutsideAHub(t *testing.T) {
 	tiergate.Require(t, 0)
 	t.Parallel()
 	var out bytes.Buffer
 	code := clihelp.ExecuteIn(Command(), t.TempDir(), &out, []string{"hook-batching", "no-such-engine", "unused-state-file"})
+	// Hub resolution outside a git repository would print its error envelope in place of the verb's own report.
 	if code != 0 || !strings.HasPrefix(out.String(), "shuttle: the engine") {
 		t.Errorf("ExecuteIn(hook-batching) = exit %d, output %q; want exit 0 and the verb's own report", code, out.String())
 	}
 }
 
-// TestHookBatchingVerb pins the verb's output and exit code.
-// A nudge prints the engine's hook output and a newline; any other outcome prints nothing.
-// An unknown engine or a malformed input is reported on standard error, and the verb still returns no error.
 func TestHookBatchingVerb(t *testing.T) {
 	tiergate.Require(t, 0)
 	t.Parallel()

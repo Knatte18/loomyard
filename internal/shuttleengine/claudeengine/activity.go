@@ -1,9 +1,7 @@
-// activity.go implements shuttleengine.ActivityReader for Claude: the session's last activity, its forks included, and whether the newest main-chain turn end of the transcript a Stop payload names through transcript_path is an API error, and whether that error is the usage limit, with its reset time.
-// It also implements shuttleengine.UsageLimitReader: whether Claude Code's usage-limit classification stopped that turn end or a fork during its turn.
-// The session's last activity is the newest of the main transcript's last write and its fork transcripts' activity;
-// a fork's pending tool call reads active up to bashMaxTimeout past its last write, and the API-error part reads the main transcript only.
+// activity.go reads a Claude session's last activity, forks included, and its turn end's API error and usage limit.
 // The marker Claude Code writes on a synthetic API-error assistant entry stays in this file, per the Shuttle Provider-Seam Invariant.
-// Like the other transcript reads it degrades to the zero reading on every failure and never errors, since the transcript format is a Claude Code internal.
+// A failed read only gives the zero reading, since the transcript format is a Claude Code internal.
+
 package claudeengine
 
 import (
@@ -22,10 +20,12 @@ var (
 	_ shuttleengine.UsageLimitReader = (*Claude)(nil)
 )
 
-// usageLimitError is the classification Claude Code sets in the error field of the synthetic API-error entry it writes when the account's usage limit refuses a request.
+// usageLimitError is the classification in the error field of the synthetic API-error entry
+// for a request the account's usage limit refused.
 const usageLimitError = "rate_limit"
 
-// apiErrorEntry is a transcript entry with the marker Claude Code sets on the synthetic assistant entry it writes for an API error, and that entry's error classification.
+// apiErrorEntry is a transcript entry with the marker set on the synthetic assistant entry written for an API error,
+// and that entry's error classification.
 type apiErrorEntry struct {
 	transcriptEntry
 	IsAPIErrorMessage bool   `json:"isApiErrorMessage"`
@@ -37,10 +37,11 @@ func (e apiErrorEntry) isUsageLimit() bool {
 	return e.Type == "assistant" && e.IsAPIErrorMessage && e.Error == usageLimitError
 }
 
-// TurnEndActivity reads the transcript turnEnd's transcript_path names.
-// Its TranscriptModTime is the session's last activity, its forks included: the later of the transcript's modification time and forkActivity over the session's fork transcripts.
-// The newest main-chain assistant entry that ends a turn or carries the API-error marker decides whether the session stands on an API error, with that entry's final text.
-// A missing transcript_path or an unreadable file reads as the zero reading.
+// TurnEndActivity returns what the transcript turnEnd's transcript_path names says about the session.
+// Its TranscriptModTime is the session's last activity, its forks included:
+// the later of the transcript's modification time and the activity of the session's fork transcripts.
+// The newest main-chain assistant entry that ends a turn or carries the API-error marker
+// decides whether the session stands on an API error, with that entry's final text.
 func (c *Claude) TurnEndActivity(turnEnd shuttleengine.Event) shuttleengine.TurnEndActivity {
 	var payload struct {
 		TranscriptPath string `json:"transcript_path"`
@@ -69,10 +70,11 @@ func (c *Claude) TurnEndActivity(turnEnd shuttleengine.Event) shuttleengine.Turn
 	return activity
 }
 
-// forkActivity returns the newest activity across the fork transcripts under the subagents directory beside transcriptPath, or the zero time when there is none.
-// A fork last written no more than bashMaxTimeout before now that holds a pending tool call reads now, since a held foreground call writes nothing;
+// forkActivity returns the newest activity across the fork transcripts
+// under the subagents directory beside transcriptPath, or the zero time when there is none.
+// A fork last written no more than the maximum Bash timeout before now that holds a pending tool call reads now,
+// since a held foreground call writes nothing;
 // any other fork reads its last write time.
-// A fork transcript that cannot be read is skipped.
 func forkActivity(transcriptPath string, now time.Time) time.Time {
 	dir := filepath.Join(strings.TrimSuffix(transcriptPath, ".jsonl"), subagentsDirName)
 	entries, err := os.ReadDir(dir)
@@ -99,9 +101,9 @@ func forkActivity(transcriptPath string, now time.Time) time.Time {
 	return newest
 }
 
-// holdsPendingToolCall reports whether the newest assistant message of the transcript at path that holds tool_use blocks has a tool_use no later tool_result names.
-// It reads the transcript backward from its end, so its cost is bounded by the tail.
-// A transcript with no tool use, and a read error, report false.
+// holdsPendingToolCall reports whether the newest assistant message of the transcript at path that holds tool_use blocks
+// has a tool_use no later tool_result names.
+// A transcript with no tool use reports false.
 func holdsPendingToolCall(path string) bool {
 	f, err := os.Open(path)
 	if err != nil {
@@ -121,9 +123,11 @@ func holdsPendingToolCall(path string) bool {
 	return pending
 }
 
-// newestToolCallingMessagePending scans the complete lines of data from the last to the first and reports whether the newest assistant message holding tool_use blocks has one that no tool_result in data names.
+// newestToolCallingMessagePending reports whether, in the complete lines of data,
+// the newest assistant message holding tool_use blocks has one that no tool_result in data names.
 // A message is every assistant entry sharing one message id, since Claude writes each parallel call as its own entry.
-// settled is true once the scan has passed every entry of that message, which is when an older assistant entry of another message turns up; false when data ends inside the message or holds no tool use, so a wider window may change the answer.
+// settled is true when data holds an older assistant entry of another message, so every entry of that message is in data;
+// false when data ends inside the message or holds no tool use, so a wider window may change the answer.
 func newestToolCallingMessagePending(data []byte) (pending, settled bool) {
 	called := map[string]bool{}
 	answered := map[string]bool{}
@@ -164,7 +168,8 @@ func newestToolCallingMessagePending(data []byte) (pending, settled bool) {
 	return false, settled
 }
 
-// newestTurnEndError scans the complete lines of data from the last to the first and reports whether the first main-chain assistant entry that ends a turn or carries the API-error marker is an API error, with its final text and its usage-limit reading.
+// newestTurnEndError reports whether the newest main-chain assistant entry in the complete lines of data
+// that ends a turn or carries the API-error marker is an API error, with its final text and its usage-limit reading.
 // found is false when data holds no such entry.
 func newestTurnEndError(data []byte) (apiError bool, text string, limit shuttleengine.UsageLimit, found bool) {
 	for end := len(data); end > 0; {
@@ -193,11 +198,13 @@ func newestTurnEndError(data []byte) (apiError bool, text string, limit shuttlee
 	return false, "", shuttleengine.UsageLimit{}, false
 }
 
-// TurnEndUsageLimited reads the transcript turnEnd's transcript_path names.
-// The usage limit stopped the turn end when the newest main-chain assistant entry that ends a turn or carries the API-error marker is a usage-limit entry.
-// It stopped a fork during the turn when a fork transcript beside it, last written after the main chain's previous turn end, has a usage-limit entry as its newest assistant entry.
+// TurnEndUsageLimited reports whether the usage limit stopped the turn end, or a fork during its turn,
+// in the transcript turnEnd's transcript_path names.
+// The usage limit stopped the turn end when the newest main-chain assistant entry
+// that ends a turn or carries the API-error marker is a usage-limit entry.
+// It stopped a fork during the turn when a fork transcript beside it,
+// last written after the main chain's previous turn end, has a usage-limit entry as its newest assistant entry.
 // A transcript with no previous turn end counts every fork.
-// A missing transcript_path and an unreadable transcript read as no limit.
 func (c *Claude) TurnEndUsageLimited(turnEnd shuttleengine.Event) bool {
 	var payload struct {
 		TranscriptPath string `json:"transcript_path"`
@@ -231,7 +238,8 @@ type turnLimitReading struct {
 	previousTurnEndAt time.Time
 }
 
-// readTurnLimit scans the complete lines of data from the last to the first for the two newest main-chain assistant entries that end a turn or carry the API-error marker.
+// readTurnLimit returns what the complete lines of data say about the usage limit at the newest turn end.
+// A turn end is a main-chain assistant entry that ends a turn or carries the API-error marker.
 // settled is true once the reading cannot change: the newest is a usage-limit entry, or the one before it turned up.
 func readTurnLimit(data []byte) (reading turnLimitReading, settled bool) {
 	foundNewest := false
@@ -262,8 +270,8 @@ func readTurnLimit(data []byte) (reading turnLimitReading, settled bool) {
 	return reading, false
 }
 
-// forkStoppedOnUsageLimit reports whether a fork transcript under the subagents directory beside transcriptPath, last written after since, has a usage-limit entry as its newest assistant entry.
-// A fork transcript that cannot be read is skipped.
+// forkStoppedOnUsageLimit reports whether a fork transcript under the subagents directory beside transcriptPath,
+// last written after since, has a usage-limit entry as its newest assistant entry.
 func forkStoppedOnUsageLimit(transcriptPath string, since time.Time) bool {
 	dir := filepath.Join(strings.TrimSuffix(transcriptPath, ".jsonl"), subagentsDirName)
 	entries, err := os.ReadDir(dir)
@@ -285,8 +293,9 @@ func forkStoppedOnUsageLimit(transcriptPath string, since time.Time) bool {
 	return false
 }
 
-// newestAssistantIsUsageLimit reports whether the newest assistant entry of the size bytes of the transcript at path is a usage-limit entry.
-// A read error and a transcript with no assistant entry report false.
+// newestAssistantIsUsageLimit reports whether the newest assistant entry
+// of the size bytes of the transcript at path is a usage-limit entry.
+// A transcript with no assistant entry reports false.
 func newestAssistantIsUsageLimit(path string, size int64) bool {
 	f, err := os.Open(path)
 	if err != nil {

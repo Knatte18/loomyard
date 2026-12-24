@@ -10,8 +10,6 @@ import (
 	"github.com/Knatte18/loomyard/internal/testkit/tiergate"
 )
 
-// TestNewForWorktree pins that NewForWorktree keeps the told worktree and NewFromConfig keeps none.
-//
 //testtiming:keep pins that NewFromConfig tells no worktree, which no covering test asserts
 func TestNewForWorktree(t *testing.T) {
 	tiergate.Require(t, 0)

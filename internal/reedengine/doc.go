@@ -1,66 +1,57 @@
-// doc.go carries the package-level godoc comment for reedengine.
-// It holds no code, only the package's role and contract.
+// doc.go carries the package-level godoc comment for reedengine: the package's role and contract.
 
 // Package reedengine is the domain kernel for lym's tmux window manager.
 // It holds the tmux subprocess overlay, strand bookkeeping, persisted state and config.
-// Its operations layer holds the lifecycle verbs that compose them.
+// Its operations layer holds the lifecycle verbs.
 // It is the "dumb carrier" for its caller's strand data:
 // it stores every field a caller writes into a strand and reads none of them semantically.
 // A strand has no domain `type` field:
 // `cmd`, `resumeCmd`, `Provider` and `CreelHooks` are opaque values that reedengine never parses or branches on.
 // `--role` and `--round` are formatting-only inputs, consumed at add-time to fill the strand-name template.
 //
-// reedengine imports internal/reedengine/render (the pure display-vocabulary leaf) and render never imports it back.
-//
 // # Told inputs
 //
 // reedengine is told its geometry as a Geometry value (geometry.go) and derives none of it.
 // internal/lymcwd is absent from its direct production imports (the Told-Geometry Invariant).
-// hubgeom.ReedGeometry builds a Geometry from a resolved *lymcwd.Location for every hub-mode caller.
-// The one fabric call, fabriclayout.HubScratchDir in SpawnWatchdog and RequestBarRefresh, takes hubPath as a parameter.
 // reedengine's production files import no internal/fabricengine.
 // The environment keys the tmux server spawn must not inherit are told as an EnvScrub passed to New;
 // reedengine carries no provider's names itself.
 // New reaches the real tmux binary, process table and systemd user manager, and mints random strand guids.
-// NewOver takes an Outside that replaces any of them, so a test can run the engine over a recorded tmux.
+// NewOver takes an Outside that replaces any of them.
 // The spawn order of a hub's worktrees is told as Geometry.SpawnOrder, nil in standalone mode.
 //
 // # Invariants
 //
 // Exactly one named tmux server per hub.
 // The server name is derived from the hub path (ServerName), so every worktree under one hub shares that server.
-// The op lock is per worktree, so a hub-wide server lock in Geometry.LogsDir orders the hub's session boots.
-// It orders each against the check that no session is left and the kill-server that check decides.
-// Down, EndSessionByName and a boot the operator's tmux config refused each make that check.
-// Each ends the server only on an empty session listing, one no server answers, or one that fails with the socket free.
+// The op lock is per worktree, and a hub-wide server lock in Geometry.LogsDir orders the hub's session boots
+// against the check that no session is left and the kill-server that check decides.
+// Down, EndSessionByName and a boot the operator's tmux config refused each end the server
+// only on an empty session listing, one no server answers, or one that fails with the socket free.
 // A listing that fails while a process holds the socket, or while the process table cannot be read, leaves the server up.
 //
 // Every session carries exactly one permanent pane beyond its strands: Selvage (ReedState.SelvagePaneID).
 // Selvage is never a Strand (Shared Decision header-is-not-a-strand).
 // It is excluded from strand accounting and is never the preferred split target.
-// It is also outside both halves of reconcile's kill schedule.
+// Reconcile never kills it.
 // Removing a session's last strand therefore never destroys the session.
 // Selvage runs the operator's configured shell, which reed never writes to, clears or sends keys to.
 // It is always the bottom-most pane of the shell window.
-// Every split that creates or rebuilds it targets the bottommost live pane.
-// A Selvage pane whose shell died is kept by reconcile as a corpse and healed by the next Up or Resume.
-// These rules live here rather than in a PATTERN entry because they describe this package's own design.
-// selvagepane_enforcement_test.go is the mechanical check.
+// A Selvage pane whose shell died stays as a corpse until the next Up or Resume heals it.
+// selvagepane_enforcement_test.go is the mechanical check of these Selvage rules.
 //
 // Every strand pane reed creates resolves `lym` to the binary that spawned it.
-// launchStrandLocked prepends that binary's directory to the pane's PATH and exports LYM_BIN.
-// It then exports `proc.BuildServerOffEnv` and the variables Geometry.PaneEnv tells.
-// The composition lives in panebin.go and is reached from the one pane-creation chokepoint,
-// so the property holds by construction for every AddStrand caller, Resume's replay included.
-// panebin_enforcement_test.go fails on a split-window or new-window call outside the chokepoint;
-// its named allowlist is the only exception.
-// Every key binding that runs `lym` names the pinning binary's absolute path from selfexec.ResolveLymBinary.
+// The pane's PATH starts with that binary's directory,
+// and the pane exports LYM_BIN, `proc.BuildServerOffEnv` and the variables Geometry.PaneEnv tells.
+// A split-window or new-window call must not be added outside the one pane-creation chokepoint,
+// since this holds for the panes created there;
+// panebin_enforcement_test.go fails on such a call, and its named allowlist is the only exception.
+// Every key binding that runs `lym` names the pinning binary's absolute path.
 // So no prelude, binding, button or Slack line names a running test binary.
 //
 // Every strand pane runs in a memory-capped scope of the systemd user manager.
 // So a runaway process it starts is killed inside that scope before the host runs out of memory.
-// The same chokepoint moves the fresh pane's shell into a scope named `lym-pane-<pid>.scope`.
-// It does so before it types anything, through `proc.CapProcessMemory`.
+// The scope is named `lym-pane-<pid>.scope`, and the fresh pane's shell is in it before anything is typed there.
 // The scope is capped at `reed.pane_memory_max_mib` with no swap.
 // A kill at the cap ends the process the kernel picks, and the pane lives on.
 // The scope is delegated, so a program in the pane may make child cgroups below it.
@@ -68,10 +59,9 @@
 // Such a pane runs on a host whose user manager holds no memory controller, or on Windows.
 // On a host whose environment names no user bus the cause is logged at Info instead, since such a host never caps a pane.
 //
-// A strand's full name is formed once, in AddStrand under the state lock, from the told prefix and the role.
+// A strand's full name is formed once, in AddStrand, from the told prefix and the role.
 // The name is a birth attribute and the only lookup key; a lookup matches the full name or its role segment.
-// A role already held is numbered `-N`, and an explicit name that is held refuses.
-// An empty told shortname refuses before anything boots.
+// A role already held is numbered `-N`.
 // An ordinary add reclaims the name it asks for only from a holder that is dead, not hidden, childless and not paused.
 // The name is mirrored outward, never read back as truth.
 //
@@ -90,7 +80,7 @@
 // It is filed as `<anchor hash>/<guid>` and holds the strand's GUID, name, worktree anchor, starter and server socket.
 // It also holds the strand's pane binding: the pane id and the pid of the pane's process.
 // The add writes it, and no resume, replay or relaunch creates one.
-// launchStrandLocked binds it, so every path that binds the strand's pane binds the record too.
+// Every path that binds the strand's pane binds the record too.
 // Reconcile clearing a gone pane, a kill of the strand's pane, a hold and a server rebirth clear the binding.
 // The removal of the strand deletes the record once the removal is saved.
 // Down deletes the anchor's whole record directory.
@@ -102,13 +92,11 @@
 // Reconcile spares every pane a record binds live from the untracked-pane reap.
 // A record binds a pane live when the pane's own pid matches.
 // Reconcile also keeps an own window holding such a pane.
-// Resume, the add's `--if-absent` branch and the dead-name reclaim first restore a binding into reed.json.
-// They restore the binding of each strand of this worktree whose record binds a live pane.
-// So a strand a record binds live is never relaunched over its own pane whatever reed.json says.
+// A strand of this worktree that a record binds live is never relaunched over its own pane whatever reed.json says:
+// Resume, the add's `--if-absent` branch and the dead-name reclaim first restore its binding into reed.json.
 //
 // Strand liveness (StrandStatus.Live) holds only for a pane that is listed in this session and is not dead.
 // The pane must also not show only the shell it was started with.
-// engineAliveIDs is the one predicate.
 // Every pane on Windows reads live.
 // An engine that never takes the foreground reads dead, and a shell-only pane younger than the launch grace reads live.
 // StrandStatus.Down names which of these conditions a strand that is not live fails.
@@ -119,8 +107,8 @@
 // # Revival
 //
 // A restarted server's sessions come back in spawn order (revive.go).
-// A booter whose reed.json records a session that is not live runs Revive for each earlier Geometry.SpawnOrder entry.
-// Revive runs first, outside the booter's own lock; the booter then runs its own step again.
+// A boot of a session that reed.json records and that is not live
+// first runs Revive for each earlier Geometry.SpawnOrder entry.
 // No two op locks are ever held at once.
 // Revival is for the booter's own recorded session only, never a first boot, and it starts no strand.
 // An entry whose Revive fails is logged and skipped.
@@ -130,14 +118,13 @@
 // A launch writes the composed line to a script and types a statement that sources it.
 // The script lies under the per-user lym state directory, outside every worktree.
 // A launch whose script cannot be written types the composed line into the pane.
-// A line that holds a control character fails the launch instead.
 //
 // # Placement and windows
 //
 // Every placed strand gets a window of its own, a group window or the overview.
 // The shell window holds Selvage alone.
 // The anchors are own-window, overview and hidden (internal/reedengine/render); a hidden strand never owns a pane.
-// The retired anchors `below-parent` and `top` read as own-window on decode, and a write refuses them.
+// The anchors `below-parent` and `top` read as own-window on decode.
 // Reed computes no layout in the shell window; the only layout it issues is the even layout of a group window.
 // Windows sit in this index order:
 //
@@ -148,16 +135,10 @@
 //
 // Reed ends only a window carrying @lym_own and reuses only one carrying @lym_hidden; a window opened by hand stays.
 //
-// The strands live in one window of the session.
-// Every op addresses it by its id ("@<n>").
-// No op uses the session's current window (windowtarget.go's TmuxCmd.strandWindowTarget).
-//
 // Strands declaring a window group (Display.Window, Display.WindowSize) share one window.
 // That holds while the declared size is at most reed.window_share_max.
 // ReedState.WindowGroups records the choice until the group's last strand goes,
 // so a later reed.window_share_max edit never splits a group.
-// A strand declaring another size than the record's is refused.
-// UpdateStrand refuses a move into or out of the anchor, and a change of an overview strand's order.
 // An invalid reed.window_split or reed.window_share_max never refuses a removal;
 // it is reported in Removed.ConfigWarning.
 //
@@ -174,11 +155,10 @@
 // The follow state is the session option @lym_follow; it is off only while it reads off.
 // An automatic window switch happens only at three points:
 // attach, a new own-window strand's window, and a viewed window ending.
-// Each is decided from reed state, window ids, strand roles, pane liveness and the follow state.
-// None reads @lym_unseen, @lym_hidden or a wait mark.
+// No such switch depends on @lym_unseen, @lym_hidden or a wait mark.
 // A new agent window takes a viewer who stands on the paused window, or on the shell window having typed nothing there.
 // Neither the follow state nor the strand's KeepViewer changes that.
-// On Linux the shell pane's terminal tells whether anyone typed; Windows records no such time, so the viewer stays there.
+// Windows records no time of typing, so there a viewer on the shell window stays on it.
 // Any other viewer moves only as the follow state and the strand's display decide.
 // FollowRun is the one engine operation that turns follow on, beside the engine-less FollowSession.
 // Opening a window never changes the follow state.
@@ -228,12 +208,11 @@
 // The binary is psmux on Windows and tmux elsewhere.
 // contract_integration_test.go's TestMultiplexerContract exercises this surface against a running binary.
 //
-// Tmux floor: off Windows, every tmux command first checks the version against `toolfloor.TmuxFloor`.
+// Tmux floor: off Windows, tmux must be at least `toolfloor.TmuxFloor`.
 // A below-floor tmux returns `*toolfloor.FloorError`.
 //
 // Operator config: a server reed starts reads no `~/.tmux.conf` (`-f /dev/null`), except on Windows.
-// The `reed.tmux_conf` key names a file sourced once per server start;
-// the boot fails when that file ends the session or unpins `destroy-unattached` or `exit-unattached`.
+// The `reed.tmux_conf` key names a file sourced once per server start.
 //
 // Session targeting: every -t argument that names a session is passed in an exact-match form.
 // Session targets use "=<name>"; window and pane targets use "=<name>:".
@@ -246,39 +225,34 @@
 // Load-bearing behavioral assumptions:
 //
 //   - Silent split failure: split-window against a pane too small to split exits 0 and prints an existing pane's id.
-//     Every split site checks that the returned pane id was absent from the pre-split live set
-//     (validateSplitCreatedNewPane).
+//     A returned pane id is a new pane only when it was absent from the pre-split live set.
 //   - Dead panes under remain-on-exit: a pane whose command exits stays enumerable (pane_dead=1).
 //     A corpse is never reused as a strand's pane, because send-keys into a dead pane exits 0 while running nothing.
 //   - Untracked-pane reap gate: every pane in a reed session is either Selvage, a bound strand's pane
 //     or a pane a live identity record binds.
-//     The reap runs at one chokepoint inside launchStrandLocked, and a dead Selvage id never authorizes sparing
-//     the untracked set.
+//     A dead Selvage id never authorizes sparing the untracked set.
 //   - Last-pane fate depends on the binary: killing a session's true last pane destroys the session on tmux
 //     and corpses the pane on psmux.
-//     RemoveStrand's post-kill re-probe therefore uses hasSession, never list-sessions.
+//     A probe after a pane kill must therefore use has-session, never list-sessions.
 //   - Told-geometry lifetime: a told Geometry is pinned for the process's life, so a `mv` of the worktree makes it stale.
-//     withOpLock and withTryOpLock refuse when the told worktree root is no longer live.
 //   - Silent session-name rewriting: tmux rewrites '.' and ':' to '_', doubles '\' and vis-encodes control
 //     and invalid-UTF-8 bytes, with exit 0.
 //     The session is then unreachable by the exact-match name that created it.
-//     validateToldTmuxIdentity refuses such a name at withOpLock rather than sanitizing,
+//     Such a session name must not be sanitized instead,
 //     because sanitizing would map sibling worktrees "svc.v2" and "svc_v2" onto one session.
 //     contract_integration_test.go's TestSessionNameRewriteIsSilentAndExactTargetsMissIt pins the wire behavior.
-//     ServerName substitutes separators out at the derivation instead of refusing.
+//     ServerName substitutes separators out of the server name it derives.
 //   - The -l leading-dash send-keys bug: send-keys -l silently drops a '-'-prefixed literal,
-//     so sendKeysLiteralArg prefixes a space onto it.
+//     so such a literal must be sent with a space before it.
 //   - Pane ids are server-global and not stable across a server rebirth (generation.go):
 //     the counter restarts at %0, so a persisted pane id identifies a pane only within one server generation.
 //     reed.json records the generation (session_id, server pid, session_created),
 //     and the engine discards every binding whose generation is not the live one.
-//     A recorded session still running on this socket under another name is refused rather than cleared.
 //   - display-message does not exit 1 for an absent session (generation.go).
 //     has-session and list-panes exit 1 for a `-t` target that names no session.
 //     display-message exits 0 and expands every session-scoped format to empty, while the server-global #{pid} still fills.
 //     It does not fall back to a current session when several exist.
-//     The generation probe's absent case therefore surfaces as parsePaneGeneration's empty-field rejection,
-//     not as a tmux error.
+//     A generation probe of an absent session therefore shows empty fields, not a tmux error.
 //     An error from that probe means the round trip could not be run, never that the session is gone.
 //   - display-message -c run from outside tmux expands its format against the most recently active client's session,
 //     not the named client's (clientrow.go).
@@ -286,9 +260,9 @@
 //     which tmux expands against each client's own session.
 //   - Duplicate-pane-cell session destruction: select-layout accepts a layout that names one pane twice
 //     and destroys every pane the short cell list no longer covers.
-//     The engine clears such bindings from a corrupt persisted table at the single load chokepoint.
+//     The engine clears such bindings from a corrupt persisted table when it loads it.
 //   - Async kill-server: no probe distinguishes "no server" from "server dying asynchronously",
-//     so Down waits on the OS process exiting and trusts no CLI exit code as a death signal.
+//     so no CLI exit code may be trusted as a death signal; Down waits on the OS process exiting.
 //   - Mouse boot pin: "-g mouse" is pinned at boot to the configured value, default "on".
 //     "off" is not neutral: the terminal's wheel translation then types arrow keys into the agent.
 //   - Window size: window-size is "latest" and is not changed, made configurable or conditioned on the client count.
@@ -297,7 +271,7 @@
 //     The dots are painted by tmux itself, so capture-pane never sees them.
 //   - Geometry option pins are non-fatal, unlike the remain-on-exit and mouse pins,
 //     which are correctness dependencies (Shared Decision geometry-tmux-failures-are-non-fatal-everywhere).
-//     set-hook and list-clients are absent from requiredSubcommands for the same reason.
+//     set-hook and list-clients are not required subcommands, for the same reason.
 //   - The attach argv separates "; select-window" as a literal one-character ";" element, never "\;",
 //     because exec.Command passes argv to the child with no shell to unescape it.
 //

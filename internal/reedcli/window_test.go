@@ -1,4 +1,5 @@
-// window_test.go pins the `window` reed verb against a recording launcher seam; it opens no window.
+// window_test.go pins the `window` reed verb against a recording launcher seam;
+// it opens no window.
 // It also tables the decisions of placing a window: its mode, its hub, its title and its retile slug.
 
 package reedcli
@@ -118,6 +119,7 @@ func TestWindowPlacementDecisions(t *testing.T) {
 	})
 }
 
+// windowCall holds the arguments of one call of the launcher seam.
 type windowCall struct {
 	dir, title, lymPath string
 }
@@ -152,7 +154,8 @@ func TestWindowCmd_OpensATerminalAttachedToTheToldWorktree(t *testing.T) {
 		wantCode      int
 		wantTitle     string
 		wantCalls     int
-		// wantErr must appear in the error envelope; empty means an ok envelope.
+		// wantErr must appear in the error envelope;
+		// empty means an ok envelope.
 		wantErr string
 	}{
 		{name: "TitleFlag", args: []string{existing, "--title", "t"}, wantTitle: "t", wantCalls: 1},
@@ -171,6 +174,7 @@ func TestWindowCmd_OpensATerminalAttachedToTheToldWorktree(t *testing.T) {
 			t.Parallel()
 			var calls []windowCall
 			var placed []string
+			// handOff holds the arguments of one call of the hand-off seam.
 			type handOff struct {
 				lymPath, dir, title string
 				pid                 int

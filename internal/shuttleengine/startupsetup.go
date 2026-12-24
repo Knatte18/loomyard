@@ -9,7 +9,7 @@ import (
 )
 
 // ErrSetupScreen reports that a start ended because its provider showed its first-run setup or login screen.
-// Only the operator answers that screen, so a caller that relaunches a not-ready start never relaunches this one.
+// Only the operator answers that screen, so never relaunch a start that ended on it.
 // Every error that matches it also matches ErrNotStarted.
 var ErrSetupScreen = errors.New("shuttle: the provider shows its first-run setup or login screen")
 
@@ -29,14 +29,13 @@ func (e setupScreenError) Error() string {
 	return text + "; way forward: " + e.wayForward
 }
 
-// Unwrap returns ErrNotStarted, so a caller that classifies a not-ready start still matches it.
+// Unwrap returns ErrNotStarted, so `errors.Is` matches the error with it.
 func (setupScreenError) Unwrap() error { return ErrNotStarted }
 
 // Is reports whether target is ErrSetupScreen.
-// Every setupScreenError matches it beside the ErrNotStarted it unwraps to.
 func (setupScreenError) Is(target error) bool { return target == ErrSetupScreen }
 
-// NotStartedCause returns the error a not-started result stands for, for a caller that rebuilds the start error from it.
+// NotStartedCause returns the error a not-started result stands for.
 // It is ErrNotStarted, and for a result that ended on its provider's setup screen it also matches ErrSetupScreen.
 func (r Result) NotStartedCause() error {
 	if r.SetupScreen {

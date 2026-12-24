@@ -14,11 +14,6 @@ import (
 	"github.com/Knatte18/loomyard/internal/testkit/tiergate"
 )
 
-// TestRunner_SendConditioned pins the conditioned send over a session stalled on an API error:
-// a clean send lands and reports its turn start;
-// every refusal types nothing and waits on nothing;
-// a send that does not land leaves its text in the box;
-// and a pending-send record is not consulted.
 func TestRunner_SendConditioned(t *testing.T) {
 	tiergate.Require(t, 0)
 	const line = "run the suite"

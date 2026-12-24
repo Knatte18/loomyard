@@ -1,7 +1,6 @@
 // identity.go keeps reed's strand identity records, which place each strand outside every worktree.
-// The add that creates a strand writes its record, and each launch of its pane binds the record to that pane.
-// The paths that lose the pane clear the binding.
-// The removal of the strand deletes its record.
+// A strand's record is written when the strand is added and deleted when it is removed;
+// each launch of its pane binds the record to that pane, and losing the pane clears the binding.
 
 package reedengine
 
@@ -58,7 +57,6 @@ func (e *Engine) identityDir() (string, error) {
 
 // StrandIdentityDir returns the directory that holds the identity records of the strands added from anchorPath.
 // It sits under the per-user lym state directory, in a directory of its own per anchor, named by the anchor's hash.
-// It fails when the state directory or the anchor's hash cannot be resolved.
 func StrandIdentityDir(anchorPath string) (string, error) {
 	userStateDir, err := standalonestate.UserStateDir()
 	if err != nil {
@@ -110,9 +108,8 @@ func (e *Engine) ownsIdentity(record StrandIdentity) bool {
 }
 
 // writeStrandIdentityLocked writes the identity record of s, a strand this engine's add just created, with no binding.
-// Its starter is the strand the adding process runs in, as that process's agentname.StrandNameEnv names it.
-// A record that cannot be written is logged at Warn and the add goes on:
-// the strand then has no record, as a strand added before records were kept has none.
+// Its starter is the strand the adding process runs in, as that process's environment names it.
+// A failure is only logged, at Warn, and leaves the strand with no record.
 func (e *Engine) writeStrandIdentityLocked(s Strand) {
 	path, lockPath, ok := e.identityPaths(s.GUID)
 	if !ok {
@@ -139,7 +136,7 @@ func (e *Engine) updateOwnIdentityLocked(guid string, change func(*StrandIdentit
 	if !ok {
 		return
 	}
-	// A strand added before records were kept has none, and the update creates none for it.
+	// A strand may have no record, and the update creates none for it.
 	if _, err := os.Lstat(path); errors.Is(err, os.ErrNotExist) {
 		return
 	}
@@ -189,8 +186,8 @@ func clearIdentityBinding(record *StrandIdentity) bool {
 
 // clearAllPaneBindingsLocked clears every pane binding of st's strands after a server rebirth,
 // and the binding of every identity record this engine owns.
-// The records are found by a listing of the anchor's record directory, never through st,
-// so a strand the state file no longer names keeps no binding to a pane id the reborn server reuses.
+// The records must never be found through st:
+// a strand the state file no longer names would then keep a binding to a pane id the reborn server reuses.
 func (e *Engine) clearAllPaneBindingsLocked(st *ReedState) {
 	clearAllPaneBindings(st)
 	e.clearIdentityBindingsLocked(e.identityGUIDsLocked())
@@ -198,7 +195,7 @@ func (e *Engine) clearAllPaneBindingsLocked(st *ReedState) {
 
 // deleteStrandIdentitiesLocked deletes the identity record, and its lock, of each strand in guids that this engine owns.
 // A record of another engine, or one that does not parse, is left: a GUID in the state file cannot delete it.
-// A failure is logged at Warn and never fails the removal that triggered it.
+// A failure is only logged, at Warn.
 func (e *Engine) deleteStrandIdentitiesLocked(guids []string) {
 	for _, guid := range guids {
 		path, lockPath, ok := e.identityPaths(guid)
@@ -251,9 +248,8 @@ func (e *Engine) identityGUIDsLocked() []string {
 
 // ScanStrandIdentities lists the identity records under the per-user state directory whose Socket equals socketPath.
 // Those are the records of the strands on that reed server, across every anchor.
-// A record is read without a lock, decoded tolerantly;
-// lock files, the dot files of a rewrite and a record that does not decode are skipped.
-// A missing records directory lists none, and a directory that cannot be listed fails the scan.
+// Lock files, the dot files of a rewrite and a record that does not decode are skipped.
+// A missing records directory lists none.
 func ScanStrandIdentities(socketPath string) ([]StrandIdentity, error) {
 	userStateDir, err := standalonestate.UserStateDir()
 	if err != nil {
@@ -297,7 +293,7 @@ func ScanStrandIdentities(socketPath string) ([]StrandIdentity, error) {
 }
 
 // serverRecordsLocked lists the identity records of the strands on this engine's own server.
-// A failed scan is logged at Warn and lists none, so a reap then spares no extra pane.
+// A failed scan is logged at Warn and lists none.
 func (e *Engine) serverRecordsLocked() []StrandIdentity {
 	records, err := ScanStrandIdentities(ServerSocketPath(e.Socket()))
 	if err != nil {

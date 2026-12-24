@@ -17,7 +17,6 @@ const (
 	bridgeLine = `{"type":"bridge-session","sessionId":"s","bridgeSessionId":"cse_01","lastSequenceNum":0}` + "\n"
 )
 
-// TestBridgeSessionRecordedIn pins which transcripts read as a session whose remote control connected.
 func TestBridgeSessionRecordedIn(t *testing.T) {
 	tiergate.Require(t, 0)
 	t.Parallel()
@@ -74,9 +73,6 @@ func TestBridgeSessionRecordedIn(t *testing.T) {
 	}
 }
 
-// TestClaude_RemoteControlReadsTheSessionTranscript pins the checkpoint as the transcript's size.
-// A missing transcript checkpoints at zero.
-// It also pins that the connection read looks in that same transcript for a bridge-session record past the checkpoint.
 // It is not parallel: it points HOME at a fake Claude config directory.
 func TestClaude_RemoteControlReadsTheSessionTranscript(t *testing.T) {
 	tiergate.Require(t, 0)

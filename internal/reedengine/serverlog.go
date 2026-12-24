@@ -1,7 +1,6 @@
 // serverlog.go maps the reed.debug_log config value to tmux verbose-logging flags.
 // It also plans the boot-time pruning of the per-hub server's log files under the Bolt checkout's .lym/logs/.
-// Both functions are pure planning helpers with no filesystem or process I/O;
-// the caller in lifecycle.go performs the tmux spawn and the file removals.
+// It does no filesystem or process I/O.
 
 package reedengine
 
@@ -45,8 +44,8 @@ func planLogPrune(names []string, mtimes []time.Time, keep int) []string {
 	for i, n := range names {
 		entries[i] = namedMtime{name: n, mtime: mtimes[i]}
 	}
-	// Sort newest-first with a stable sort, which keeps the input order of entries with equal mtimes.
-	// Tie-breaking is therefore deterministic, not dependent on sort's internal pivot choice.
+	// The sort is stable so that entries with equal mtimes keep their input order,
+	// not one that depends on sort's internal pivot choice.
 	sort.SliceStable(entries, func(i, j int) bool {
 		return entries[i].mtime.After(entries[j].mtime)
 	})

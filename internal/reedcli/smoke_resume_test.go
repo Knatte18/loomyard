@@ -1,3 +1,5 @@
+// smoke_resume_test.go proves that a real claude session recalls its conversation after a server kill and a resume.
+
 package reedcli
 
 import (
@@ -63,8 +65,9 @@ func waitTranscriptStable(t *testing.T, projectDir string, before map[string]boo
 		dismissTrust(paneID)
 
 		for path := range claudeTranscriptFiles(t, projectDir) {
+			// A pre-existing transcript is not this test's.
 			if before[path] {
-				continue // pre-existing — not this test's transcript
+				continue
 			}
 			info, err := os.Stat(path)
 			if err != nil {
@@ -88,10 +91,6 @@ func waitTranscriptStable(t *testing.T, projectDir string, before map[string]boo
 // env hygiene on the server spawn, plus the opaque resumeCmd replay.
 // Without it, a claude launched inside a Claude Code session treats itself as a nested child,
 // so it silently stops persisting its transcript.
-// The test launches a real claude in a strand with a codeword prompt.
-// It kills the whole tmux server out from under it.
-// It then resumes via the stored `claude --continue` and asserts the codeword comes back.
-// That is possible only if the transcript was persisted and found again.
 // It needs a logged-in claude CLI and runs a real subscription session, which takes minutes.
 func TestSmokeClaudeResumeRecallsCodeword(t *testing.T) {
 	tiergate.Require(t, 3)
@@ -116,16 +115,13 @@ func TestSmokeClaudeResumeRecallsCodeword(t *testing.T) {
 	prompt := fmt.Sprintf("Remember the codeword %s. Reply with exactly: STORED %s", codeword, codeword)
 	// --model is pinned to the cheapest model on both lines, launch and resume.
 	// Nothing this test asserts is model-specific.
-	// It checks that a transcript persisted and that `--continue` found it again.
-	// That is reed's env-hygiene and opaque-replay contract, not a model capability.
 	// A bare `-run Smoke` sweep matches this test's name.
 	// Without the pin, it would start a real subscription session on the operator's default model.
 	launch := smokeInvokeLine(claudePath, "--model", smokeClaudeModel, prompt)
 	resume := smokeInvokeLine(claudePath, "--continue", "--model", smokeClaudeModel)
 
-	// Scope the transcript watch to this test's claude project directory, derived from the fixture hub (the pane's cwd).
-	// Snapshot what is already there before the launch.
-	// Phase 1 then matches only the transcript this test's own claude produces.
+	// Phase 1 must match only the transcript this test's own claude produces.
+	// Claude's project directory follows the pane's cwd, which comes from the fixture hub.
 	// Each suite has a unique temp hub, hence a unique project dir,
 	// so a concurrent sibling suite's transcript is never matched.
 	projectDir := claudeProjectDir(t, h.PrimeWorktree())
@@ -153,8 +149,8 @@ func TestSmokeClaudeResumeRecallsCodeword(t *testing.T) {
 	// dismissTrust answers claude's one-time "do you trust this folder?" gate whenever that screen is visible.
 	// It sends Enter, which selects claude's default "yes".
 	// A fresh fixture dir triggers the gate; it is operator setup, not the contract under test.
-	// The caller invokes it on every poll iteration.
-	// A single early Enter can land before the prompt is interactive and be dropped, so a one-time call is not enough.
+	// A one-time call is not enough, so call it repeatedly while waiting:
+	// a single early Enter can land before the prompt is interactive and be dropped.
 	dismissTrust := func(paneID string) {
 		content := capturePane(t, tmuxPath, socket, paneID)
 		if strings.Contains(content, "trust") && strings.Contains(content, "folder") {
@@ -163,20 +159,19 @@ func TestSmokeClaudeResumeRecallsCodeword(t *testing.T) {
 	}
 
 	// Phase 1: let claude receive the codeword and persist a transcript before the crash.
-	// The persistence gate is the transcript file itself, not a TUI idle marker.
+	// The persistence gate is the .jsonl transcript file itself appearing and ceasing to grow, not a TUI idle marker:
+	// that is the direct proof that env hygiene let claude persist.
 	// The "? for shortcuts" hint is on screen even while claude is still starting or thinking,
 	// so a marker-based wait can fire before the first transcript flush.
 	// The crash would then truncate the session before anything reaches disk.
 	// A resume then reports "No conversation found", which is a test artifact, not a reed defect.
-	// Waiting for the .jsonl to appear and stop growing is the direct proof that env hygiene let claude persist.
 	paneID := readPane()
 	transcript := waitTranscriptStable(t, projectDir, transcriptsBefore, dismissTrust, paneID, 180*time.Second)
 	t.Logf("phase 1 transcript persisted: %s", transcript)
 
-	// Phase 2: crash the whole server, then resume. The stored resumeCmd is
-	// `claude --continue`, which reopens the most recent conversation for
-	// this directory — it only finds one because the transcript above
-	// persisted.
+	// Phase 2: crash the whole server, then resume.
+	// The stored resumeCmd is `claude --continue`, which reopens the most recent conversation for this directory;
+	// it only finds one because the transcript above persisted.
 	if err := execkit.Command(tmuxPath, "-L", socket, "kill-server").Run(); err != nil {
 		t.Fatalf("kill-server: %v", err)
 	}
@@ -195,12 +190,12 @@ func TestSmokeClaudeResumeRecallsCodeword(t *testing.T) {
 	}
 
 	// Phase 3: the codeword must come back in the resumed pane.
-	// The resume command line is `claude --continue`, which carries no codeword,
+	// The resume command line carries no codeword,
 	// so the codeword can only come from the persisted transcript being reloaded.
 	// Match the codeword token alone: it has no internal spaces,
 	// so it survives capture-pane's space-stripping of claude's rendered response boxes.
 	// `--continue` re-renders the prior turn, so the codeword typically returns on its own.
-	// If a future TUI hides history, ask for it explicitly; the question carries no codeword, so it cannot false-match.
+	// The explicit question, for a future TUI that hides history, carries no codeword, so it cannot false-match.
 	resumedPane := readPane()
 	dismissTrust(resumedPane)
 	if paneEventuallyContains(t, tmuxPath, socket, resumedPane, codeword, 30*time.Second) {

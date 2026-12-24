@@ -56,14 +56,13 @@ func (w launchWait) lapsed(now time.Time) bool {
 // That reservation is its room.
 // With a known time that reservation is judged afresh: a refusal keeps it, and an admission replaces it.
 // Otherwise the accounts the hub's letters map to are ordered for the session spec starts,
-// and the first that holds a login decides, under one hold of the session ledger's lock.
-// Before that hold it takes a reading itself of each candidate whose stored reading is stale.
+// and the first that holds a login decides.
+// Before it decides, it takes a reading itself of each candidate whose stored reading is stale.
 // With a known expected session time an account admits only when its windows have room for the session to its end.
 // When it admits, the session is reserved on it for the worktree.
 // The pick is then recorded and the worktree's wait is dropped.
 // When it refuses, the ledger keeps the worktree's wait, started at its first refused ask,
 // and the answer names the account with its forecast and the reason.
-// A setting that resolves to no account, and `auto` with no logged-in candidate, are refused, naming the way forward.
 func (c *Claude) ReserveLaunchRoom(spec shuttleengine.Spec, expected time.Duration) (shuttleengine.LaunchRoom, error) {
 	admitted := shuttleengine.LaunchRoom{Admitted: true}
 	hub, name := c.worktree.AccountDir, c.worktree.Name

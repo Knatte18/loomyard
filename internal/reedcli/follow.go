@@ -1,6 +1,6 @@
 // follow.go implements the `follow` reed verb: it turns follow on for a told session and selects its relevant window.
-// The follow button calls it through run-shell; it prints nothing on success, so run-shell opens no output view.
-// It carries clihelp.SkipStencilSeedAnnotation so that a button click never runs the root pre-run's stencil-seed pass.
+// The verb is for a status-bar button: it prints nothing on success, so tmux's run-shell opens no output view,
+// and it skips the stencil-seed pass, which a button click must never run.
 
 package reedcli
 
@@ -27,6 +27,7 @@ func validateFollowFlags(socketPath, session, tmuxPath string) error {
 	return nil
 }
 
+// followCmd returns the `follow` command.
 func (c *reedCLI) followCmd() *cobra.Command {
 	var socketPath, session, tmuxPath string
 

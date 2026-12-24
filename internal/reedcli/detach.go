@@ -1,6 +1,5 @@
 // detach.go implements the `detach` reed verb.
 // It detaches every client attached to the reed session of a told worktree.
-// It resolves its own location from the told directory, so the root pre-run skips it.
 
 package reedcli
 

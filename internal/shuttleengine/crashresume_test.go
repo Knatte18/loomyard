@@ -20,11 +20,6 @@ import (
 // interruptedSession is the session id of a seeded earlier run.
 const interruptedSession = "11111111-2222-3333-4444-555555555555"
 
-// TestStart_ResumesAnInterruptedRunsSession pins when a start resumes the session of its role's newest earlier run.
-// A resumed start prepares that session with the continue preamble and no skill-load turn;
-// any other start prepares a fresh session with the prompt as given.
-// The earlier run is set aside once a start of its output files is up, resumed or fresh.
-// The end of a resumed session reports its first start, over every run that resumed it.
 func TestStart_ResumesAnInterruptedRunsSession(t *testing.T) {
 	tiergate.Require(t, 0)
 	t.Parallel()
@@ -144,10 +139,6 @@ func TestStart_ResumesAnInterruptedRunsSession(t *testing.T) {
 	}
 }
 
-// TestStart_FailedResumeRetriesAsAFreshSession pins how a start retries a resumed attempt.
-// An attempt that dies before its first input is not resumed again.
-// The failed attempt and the earlier run are both set aside.
-// The retry prepares a fresh session with the prompt as given.
 func TestStart_FailedResumeRetriesAsAFreshSession(t *testing.T) {
 	tiergate.Require(t, 0)
 	t.Parallel()
@@ -194,9 +185,6 @@ func TestStart_FailedResumeRetriesAsAFreshSession(t *testing.T) {
 	}
 }
 
-// TestRunner_RetireInterruptedRuns_SetsAsideOnlyResumableRuns pins which runs a deliberate restart sets aside.
-// Only a run whose session a later start would resume is marked, and a missing run root marks nothing.
-// A run whose record cannot be rewritten fails the call without keeping it from marking the others.
 func TestRunner_RetireInterruptedRuns_SetsAsideOnlyResumableRuns(t *testing.T) {
 	tiergate.Require(t, 0)
 	t.Parallel()

@@ -66,7 +66,8 @@ func TestMeasureRates(t *testing.T) {
 		name    string
 		samples []usageSample
 		session activeLaunch
-		// wantRate is the session's rate in points an hour; wantRated is false when no key gives one.
+		// wantRate is the session's rate in points an hour;
+		// wantRated is false when no key gives one.
 		wantRate  float64
 		wantRated bool
 	}{
@@ -164,7 +165,8 @@ func TestAccountForecast_Refusal(t *testing.T) {
 		active       int
 		reservations map[string]reservation
 		pacingOff    bool
-		// wantRefusal is a text the refusal holds; empty means the account admits the session.
+		// wantRefusal is a text the refusal holds;
+		// empty means the account admits the session.
 		wantRefusal string
 		// wantForecast maps a window to its forecast with the session added.
 		wantForecast map[string]float64
@@ -302,7 +304,8 @@ func TestAccountForecast_FitRefusal(t *testing.T) {
 		// active is how many launches of buildOpus are active on the account.
 		active    int
 		pacingOff bool
-		// wantRefusal is the refusal; empty means the account has room for the session.
+		// wantRefusal is the refusal;
+		// empty means the account has room for the session.
 		wantRefusal string
 	}{
 		{

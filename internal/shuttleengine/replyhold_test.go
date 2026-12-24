@@ -25,7 +25,8 @@ type replyHoldRun struct {
 
 // newReplyHoldRun builds a run over one seeded turn end, with every output file present and the probe awaiting a reply.
 // The engine reads session signals and an idle pane.
-// A nil gate leaves the run ungated, and a zero pause geometry leaves the runner with no pause record.
+// A nil gate leaves the run ungated,
+// and a zero pause geometry leaves the runner with no pause record.
 // A test scripts the run with at, one step per poll tick.
 func newReplyHoldRun(t *testing.T, strand string, probeErr error, gate GateSpec, pause pauserecord.Geometry) *replyHoldRun {
 	t.Helper()
@@ -88,7 +89,8 @@ func TestRun_Wait_ReplyHold(t *testing.T) {
 		// replyAt is the script step at which the strand stops awaiting a reply, and replyTurn whether a turn end follows then.
 		replyAt   int
 		replyTurn bool
-		// busyUntil is the script step at which the pane stops reading mid-turn; zero leaves the pane idle throughout.
+		// busyUntil is the script step at which the pane stops reading mid-turn;
+		// zero leaves the pane idle throughout.
 		busyUntil int
 		// eventLines maps a script step to a line appended to the events file then.
 		eventLines map[int]string
@@ -108,7 +110,8 @@ func TestRun_Wait_ReplyHold(t *testing.T) {
 			wantSteps: 4, wantAsked: true,
 		},
 		{
-			// The probe runs every five seconds of a one-second poll, and two quiet probes end the hold: ten ticks.
+			// The probe runs every five seconds of a one-second poll,
+			// and two quiet probes end the hold: ten ticks.
 			name:   "a question settled with no reply ends the hold after two quiet probes",
 			strand: askingStrand, replyAt: 0,
 			wantSteps: 10, wantAsked: true,
@@ -212,9 +215,7 @@ func TestRun_Wait_ReplyHold(t *testing.T) {
 	}
 }
 
-// TestRun_Wait_ReplyHold_ReleaseOfAFailingGateRepromptsOnce pins that a released hold is gone:
-// the failing gate is evaluated once and re-prompts once, rather than again at every probe interval.
-// It does not run in parallel: stubInputSleep replaces a package-level seam.
+// Not parallel: stubInputSleep replaces a package-level seam.
 func TestRun_Wait_ReplyHold_ReleaseOfAFailingGateRepromptsOnce(t *testing.T) {
 	tiergate.Require(t, 0)
 	stubInputSleep(t)
@@ -261,8 +262,6 @@ func TestRun_Wait_ReplyHold_ReleaseOfAFailingGateRepromptsOnce(t *testing.T) {
 	}
 }
 
-// TestRun_Wait_ReplyHold_ReleaseUnderAPauseWaitsForTheLift pins a hold that releases while a pause covers the run:
-// the gate runs on the first uncovered tick, and not before.
 func TestRun_Wait_ReplyHold_ReleaseUnderAPauseWaitsForTheLift(t *testing.T) {
 	tiergate.Require(t, 0)
 	t.Parallel()

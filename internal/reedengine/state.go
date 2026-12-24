@@ -1,7 +1,6 @@
-// state.go defines the persisted strand record and ReedState container, plus the .lym/reed.json load/save wrappers.
-// Strand carries the fields a caller writes as opaque data.
-// Reed stores them and reads one only where its field comment says so.
-// Retiring is lifecycle bookkeeping that a reed verb sets (MarkRetiring); no caller of AddStrand writes it.
+// state.go defines the persisted Strand and ReedState records and loads and saves .lym/reed.json.
+// Reed stores a Strand's caller-written fields as opaque data and reads one only where its field comment says so.
+// Retiring is lifecycle bookkeeping that a reed verb sets, and adding a strand never writes it.
 
 package reedengine
 
@@ -18,7 +17,6 @@ import (
 )
 
 // Strand is the persisted record for one tmux pane reedengine owns.
-// Its Display field uses the display vocabulary of render.Display.
 type Strand struct {
 	GUID      string         `json:"guid"`
 	Name      string         `json:"name"`
@@ -63,7 +61,7 @@ type Strand struct {
 }
 
 // ReedState is the persisted record for one hub's tmux server.
-// It holds the socket name, the session, the stripped env keys, and every strand as a flat list.
+// It holds every strand in one flat list.
 type ReedState struct {
 	Socket      string   `json:"socket"`
 	Session     string   `json:"session"`
@@ -77,11 +75,8 @@ type ReedState struct {
 	SelvagePaneID string `json:"selvagePaneId,omitempty"`
 	// PaneGeneration identifies the tmux session incarnation that every pane id in this state was bound against:
 	// the strands' ids and SelvagePaneID alike.
-	// It is the one field in this struct that reed reads back semantically rather than carrying for its caller.
 	// A persisted pane id cannot be told apart from a live pane belonging to something else without it.
 	// Tmux pane ids are server-global and restart at %0 on every server rebirth.
-	// See generation.go for the two guards built on it.
-	// The server-wide pane listing also ignores the bindings of another incarnation.
 	// A zero value means the state predates this field or has no bindings yet.
 	// Such a state is adopted rather than treated as a mismatch.
 	PaneGeneration PaneGeneration `json:"paneGeneration"`
@@ -95,7 +90,6 @@ type ReedState struct {
 // The zero value means no generation was recorded.
 type PaneGeneration struct {
 	// SessionName is the tmux session name the bindings were minted under.
-	// It is the lookup key for the still-alive-orphan check.
 	// It is the only field that a tmux rename-session can change without the session becoming a different one.
 	// SameIncarnation therefore ignores it.
 	SessionName string `json:"sessionName,omitempty"`
@@ -114,8 +108,8 @@ func (g PaneGeneration) Recorded() bool {
 	return g != PaneGeneration{}
 }
 
-// SameIncarnation reports whether g and other name the same live tmux session, ignoring SessionName.
-// The name is excluded: tmux rename-session changes it in place without making the session a different one.
+// SameIncarnation reports whether g and other name the same live tmux session, ignoring SessionName:
+// tmux rename-session changes it in place without making the session a different one.
 // Treating that as a new generation would discard a healthy worktree's whole binding table.
 func (g PaneGeneration) SameIncarnation(other PaneGeneration) bool {
 	return g.TmuxSessionID == other.TmuxSessionID &&
@@ -126,18 +120,15 @@ func (g PaneGeneration) SameIncarnation(other PaneGeneration) bool {
 // reedStateFileName is the reed.json file name inside the .lym directory.
 const reedStateFileName = "reed.json"
 
-// UnmarshalJSON decodes a ReedState and refuses a file whose entire content is the JSON document "null".
-//
-// encoding/json accepts "null" into any type and leaves the value untouched.
-// Without this check such a file would decode to an empty ReedState.
-// Reed would then report zero strands, and the persisted table would go unseen.
-// Truncated, partial, and garbage files already fail loud, and this shape has to fail loud too.
+// UnmarshalJSON decodes a ReedState.
+// A file whose entire content is the JSON document "null" is not a state object.
+// encoding/json accepts "null" into any type and leaves the value untouched,
+// so taking it would give an empty ReedState that reports zero strands and leaves the persisted table unseen.
 func (s *ReedState) UnmarshalJSON(data []byte) error {
 	if string(bytes.TrimSpace(data)) == "null" {
 		return errors.New(`the file's entire content is the JSON document "null", not a state object`)
 	}
-	// A local defined type with the same fields but no method set, so this call cannot recurse
-	// back into UnmarshalJSON.
+	// The local type has no method set, so this call cannot recurse back into UnmarshalJSON.
 	type reedStateFields ReedState
 	var fields reedStateFields
 	if err := json.Unmarshal(data, &fields); err != nil {
@@ -148,8 +139,7 @@ func (s *ReedState) UnmarshalJSON(data []byte) error {
 }
 
 // LoadState reads the ReedState persisted at dotLymDir/reed.json.
-// It returns (nil, nil) if the file is absent, and (nil, err) on a corrupt file or a read error.
-// The error for a corrupt file names the file and both remedies, so callers return it unwrapped.
+// It returns (nil, nil) if the file is absent.
 func LoadState(dotLymDir string) (*ReedState, error) {
 	path := filepath.Join(dotLymDir, reedStateFileName)
 	lockPath := path + ".lock"
@@ -166,14 +156,12 @@ func LoadState(dotLymDir string) (*ReedState, error) {
 
 // unreadableStateError describes a reed.json that exists but cannot be decoded.
 // It names the file and the two ways out, because a bare decode error names neither.
-// A crash, a partial write, or a full disk can leave such a file while the tmux session it describes keeps running.
-// Every verb that loads state then refuses to run.
-// The one verb that still works, `down`, destroys the running work.
+// A crash, a partial write, or a full disk can leave such a file while the tmux session it describes keeps running,
+// and `lym reed down` destroys that running work.
 //
 // Both remedies are named because they trade differently, and the operator, not reed, has to pick.
-// Deleting the file keeps the session: its panes and processes keep running and can be attached to.
-// They stay that way only until the next mutating verb (up, resume, add, or remove) reaps them.
-// An alive Selvage then authorizes reaping every other pane when that verb reconciles.
+// Deleting the file keeps the session: its panes and processes keep running and can be attached to,
+// but only until the next up, resume, add, or remove reaps them.
 //
 // Reed does not repair the file automatically, since every repair it could perform discards the strand table.
 func unreadableStateError(path string, err error) error {

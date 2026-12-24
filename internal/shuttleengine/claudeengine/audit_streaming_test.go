@@ -10,11 +10,6 @@ import (
 	"github.com/Knatte18/loomyard/internal/testkit/tiergate"
 )
 
-// TestForEachTranscriptLine_EdgeCases pins the two shapes a naive streaming port silently breaks.
-//
-// An abnormally ended session, one whose process died mid-write, leaves a final line with no trailing newline.
-// A large tool result can produce a single line far past bufio.Scanner's 64 KiB default token cap.
-// That is why the walk reads with bufio.Reader.ReadString, whose line length is unbounded, and not with a Scanner.
 func TestForEachTranscriptLine_EdgeCases(t *testing.T) {
 	tiergate.Require(t, 0)
 	// This line is past bufio.Scanner's 64 KiB default token cap,
@@ -27,11 +22,13 @@ func TestForEachTranscriptLine_EdgeCases(t *testing.T) {
 		wantVisited int
 	}{
 		{
+			// An abnormally ended session, one whose process died mid-write, leaves a final line with no trailing newline.
 			name:        "final_line_without_trailing_newline",
 			body:        assistantBashLine("first") + "\n" + assistantBashLine("last-no-newline"),
 			wantVisited: 2,
 		},
 		{
+			// A large tool result can produce such a line.
 			name:        "single_line_far_past_the_scanner_token_cap",
 			body:        assistantBashLine(strings.Repeat("y", oversizedCommandBytes)) + "\n",
 			wantVisited: 1,

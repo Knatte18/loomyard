@@ -1,3 +1,5 @@
+// usage_test.go tests the context reading, the compaction boundary and the session's usage totals.
+
 package claudeengine
 
 import (
@@ -13,6 +15,7 @@ import (
 	"github.com/Knatte18/loomyard/internal/testkit/tiergate"
 )
 
+// fixturePath returns the absolute path of the file name in testdata.
 func fixturePath(t *testing.T, name string) string {
 	t.Helper()
 	abs, err := filepath.Abs(filepath.Join("testdata", name))
@@ -22,11 +25,9 @@ func fixturePath(t *testing.T, name string) string {
 	return abs
 }
 
-// TestContextTokens_IgnoresSidechainAndZeroUsage pins the reading of the transcript each turn end names.
-// The last main-chain assistant entry with usage, or a later compaction boundary, is the reading.
-// One engine reads every row in turn, as it does across a cleared session.
 func TestContextTokens_IgnoresSidechainAndZeroUsage(t *testing.T) {
 	tiergate.Require(t, 0)
+	// One engine reads every row in turn, as it does across a cleared session.
 	c := &Claude{}
 	tests := []struct {
 		fixture string
@@ -144,8 +145,6 @@ func TestCompactedSince_DegradesToNotFound(t *testing.T) {
 	}
 }
 
-// TestCompactedSince_CountsTurnEndsAfterTheBoundary checks the turn-end count after the boundary.
-// It also checks that the read turn end is the transcript's newest one.
 func TestCompactedSince_CountsTurnEndsAfterTheBoundary(t *testing.T) {
 	tiergate.Require(t, 0)
 	t.Parallel()
@@ -193,13 +192,9 @@ func TestCompactedSince_CountsTurnEndsAfterTheBoundary(t *testing.T) {
 	}
 }
 
+// ptr returns a pointer to a copy of s.
 func ptr(s string) *string { return &s }
 
-// TestSessionUsage_SumsParentAndForks pins the session-usage reading over fixture transcripts.
-// A message repeated across lines counts once; sidechain and malformed lines are skipped.
-// Forks are summed into the totals and broken out, and the four split counts are summed over parent and forks.
-// A session without a subagents directory has zero forks.
-// An unreadable session reads unknown with the split unread.
 // It runs serially because it sets the process-global HOME.
 func TestSessionUsage_SumsParentAndForks(t *testing.T) {
 	tiergate.Require(t, 0)

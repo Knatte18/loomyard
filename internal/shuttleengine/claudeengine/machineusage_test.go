@@ -26,9 +26,6 @@ func otherHubEngine(t *testing.T, engine *Claude, now time.Time) *Claude {
 	return other
 }
 
-// TestClaude_UsageIsMachineWide pins that every hub of a machine reads and writes one usage record per account.
-// It also pins that a block in an older build's per-hub record still counts,
-// and that a record with no reading takes the newest per-hub reading once.
 func TestClaude_UsageIsMachineWide(t *testing.T) {
 	tiergate.Require(t, 0)
 	t.Parallel()

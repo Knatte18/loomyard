@@ -22,8 +22,6 @@ import (
 	"github.com/Knatte18/loomyard/internal/testkit/tiergate"
 )
 
-// TestPaneBinPrelude_ComposesPrependThenExport drives paneBinPrelude directly, once per dialect.
-//
 //testtiming:keep pins the prelude's own shape per dialect: one line, the PATH prepend of the executable's directory before the LYM_BIN export of the full path, joined by "; "; its covering tests run this code without asserting it
 func TestPaneBinPrelude_ComposesPrependThenExport(t *testing.T) {
 	tiergate.Require(t, 0)
@@ -55,7 +53,7 @@ func TestPaneBinPrelude_ComposesPrependThenExport(t *testing.T) {
 			}
 			// The directory is a prefix of exe, so the first occurrence of dir inside got may be
 			// the one inside the export statement rather than the prepend.
-			// Locate the export statement itself via agentname.LymBinEnv, which is unique to it, and compare positions against that.
+			// agentname.LymBinEnv is unique to the export statement.
 			exportStmtIdx := strings.Index(got, agentname.LymBinEnv)
 			if exportStmtIdx < 0 {
 				t.Fatalf("paneBinPrelude(%s, %q) = %q, want it to carry the %s export", d.name, exe, got, agentname.LymBinEnv)
@@ -78,13 +76,7 @@ func TestPaneBinPrelude_ComposesPrependThenExport(t *testing.T) {
 	}
 }
 
-// testComposePaneLaunchLine drives composePaneLaunchLine in both dialects with an injected executable path:
-// the prelude, then the .NET build-server exports, the name export (always when a name is told);
-// the parent export (only when a parent is told), then the command, all on one line;
-// an empty command emits the prelude and exports alone with no trailing separator;
-// and a failed executable lookup drops only the prelude;
-// the command and exports pass through with a warning naming the strand.
-// It captures the process-global logger, so it does not run in parallel.
+// This test captures the process-global logger, so it does not run in parallel.
 func testComposePaneLaunchLine(t *testing.T) {
 	const (
 		exe       = "/opt/lym/bin/lym"
@@ -203,9 +195,7 @@ func testComposePaneLaunchLine(t *testing.T) {
 	}
 }
 
-// testComposeLinesDropPreludeForTestBinary pins the pane launch line and the window command.
-// Both drop the lym-bin prelude when the executable lookup answers the running test binary.
-// It captures the process-global logger, so it does not run in parallel.
+// This test captures the process-global logger, so it does not run in parallel.
 func testComposeLinesDropPreludeForTestBinary(t *testing.T) {
 	tests := []struct {
 		name    string
@@ -237,10 +227,7 @@ func testComposeLinesDropPreludeForTestBinary(t *testing.T) {
 	}
 }
 
-// testPaneEnvExports pins per dialect that a strand pane exports the geometry's PaneEnv variables in name order.
-// It also pins that no PaneEnv, an empty answer and a failed read each export nothing;
-// the failure is logged, naming the strand.
-// It is not parallel, since it captures the process-global logger.
+// This test captures the process-global logger, so it does not run in parallel.
 func testPaneEnvExports(t *testing.T) {
 	const guid = "strand-guid-env"
 	readFailed := errors.New("env.yaml unreadable")
@@ -301,14 +288,11 @@ func testPaneEnvExports(t *testing.T) {
 	}
 }
 
-// launchScriptDialects lists both dialects for the composePaneLaunchLine and stageLaunchScript cases.
+// launchScriptDialects returns the POSIX and PowerShell dialects.
 func launchScriptDialects() []shell.Shell {
 	return []shell.Shell{shell.Posix(), shell.Pwsh()}
 }
 
-// testStageLaunchScript pins per dialect that the payload is the dialect's source command for the script path,
-// the file holds the last staged line and a newline (an empty line still writes a newline-only script),
-// regenerating replaces the content without leftovers, and the script carries 0o644 on non-Windows hosts.
 func testStageLaunchScript(t *testing.T) {
 	tests := []struct {
 		name  string
@@ -360,8 +344,6 @@ func testStageLaunchScript(t *testing.T) {
 	}
 }
 
-// testStageLaunchScriptWriteFailure checks an unwritable directory returns the line and warns.
-// A strand GUID that would leave the directory returns the line too and writes no file.
 func testStageLaunchScriptWriteFailure(t *testing.T) {
 	sh := shell.Posix()
 	blocker := filepath.Join(t.TempDir(), "blocker")
@@ -388,10 +370,7 @@ func testStageLaunchScriptWriteFailure(t *testing.T) {
 	}
 }
 
-// testComposeSwitchCommand pins the switch command a key binding runs and the follow command the follow button runs.
-// The pinned tokens are quoted once and have every # doubled.
-// #{q:client_name} or #{q:session_name} stays an unquoted word; an unresolvable executable pins nothing.
-// It captures the process-global logger, so it does not run in parallel.
+// This test captures the process-global logger, so it does not run in parallel.
 func testComposeSwitchCommand(t *testing.T) {
 	const (
 		exe        = "/opt/it's#here/lym"

@@ -18,15 +18,9 @@ import (
 	"github.com/Knatte18/loomyard/internal/testkit/tiergate"
 )
 
-// TestHookPythonAllowedVerb_FollowsAStandaloneRunsStateDirConfig runs the verb from below a git repository.
-// No hub holds that repository.
-// The verb answers the shuttle.deny_python of the config in the state directory derived for the repository root.
-// A standalone launch loads its shuttle config from that directory.
-// A sibling Bolt directory with no `_lym` is a damaged hub, which a launch also runs as standalone.
-// With no shuttle file in the state directory, the verb answers the template default, which denies.
-// It does not run in parallel: it points the state root at a temp directory through the environment.
 func TestHookPythonAllowedVerb_FollowsAStandaloneRunsStateDirConfig(t *testing.T) {
 	tiergate.Require(t, 0)
+	// Not parallel: the test points the state root at a temp directory through the environment.
 	t.Setenv("XDG_STATE_HOME", t.TempDir())
 	t.Setenv("LOCALAPPDATA", t.TempDir())
 
@@ -35,6 +29,7 @@ func TestHookPythonAllowedVerb_FollowsAStandaloneRunsStateDirConfig(t *testing.T
 		// denyPython is the value written into the state directory's shuttle file; empty writes no shuttle file.
 		denyPython string
 		// damagedHub adds a Bolt directory beside the target that holds no `_lym`.
+		// That is a damaged hub, which a launch also runs as standalone.
 		damagedHub bool
 		wantCode   int
 	}{
@@ -47,7 +42,7 @@ func TestHookPythonAllowedVerb_FollowsAStandaloneRunsStateDirConfig(t *testing.T
 		t.Run(tt.name, func(t *testing.T) {
 			root := t.TempDir()
 			target := filepath.Join(root, "target")
-			// The target holds the entries dotgit reads as a usable repository, so no process is spawned.
+			// The target holds the entries of a usable repository, so no process is spawned.
 			gitDir := filepath.Join(target, ".git")
 			dirs := []string{filepath.Join(gitDir, "objects"), filepath.Join(gitDir, "refs"), filepath.Join(target, "below", "the", "root")}
 			if tt.damagedHub {
@@ -62,6 +57,7 @@ func TestHookPythonAllowedVerb_FollowsAStandaloneRunsStateDirConfig(t *testing.T
 				t.Fatalf("write HEAD: %v", err)
 			}
 			if tt.denyPython != "" {
+				// A standalone launch loads its shuttle config from this state directory.
 				stateDir, err := cliwire.StandaloneStateDir(target)
 				if err != nil {
 					t.Fatalf("StandaloneStateDir(%s) error: %v", target, err)

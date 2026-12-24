@@ -24,7 +24,7 @@ func CreelFlagDir(boardDir string) string {
 }
 
 // StrandFlagNameShell returns the plain-sh fragment that forms the strand's flag file name in $f$n.
-// It builds the name from the strand's name by parameter expansion alone, turning every ":" into ".".
+// The name is the strand's name with every ":" turned into ".".
 // An empty or unset strand name leaves $f$n empty, which names no regular file.
 func StrandFlagNameShell() string {
 	return `n="${` + agentname.StrandNameEnv + `:-}"; f=; while :; do case "$n" in *:*) f="$f${n%%:*}."; n="${n#*:}";; *) break;; esac; done`

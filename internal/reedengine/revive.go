@@ -11,8 +11,8 @@ import (
 	"github.com/Knatte18/loomyard/internal/logger"
 )
 
-// errReviveFirst is returned by ensureServerAndSessionLocked.
-// It means this worktree must wait for the earlier worktrees to revive their sessions, and nothing was created.
+// errReviveFirst means this worktree must wait for the earlier worktrees to revive their sessions,
+// and nothing was created.
 // It never leaves the package.
 var errReviveFirst = errors.New("earlier worktrees revive first")
 
@@ -52,7 +52,7 @@ func (e *Engine) withRevivalFirst(lock func(fn func() error) error, step func() 
 
 // reviveEarlierWorktrees calls Revive on each worktree before this one in the spawn order, one at a time.
 // A spawn order that fails to list, or that lacks this worktree, revives nothing.
-// A Revive that fails is logged and skipped, and the boot goes on.
+// A Revive that fails is logged and skipped.
 func (e *Engine) reviveEarlierWorktrees() {
 	entries, err := e.geom.SpawnOrder()
 	if err != nil {
@@ -82,8 +82,8 @@ func (e *Engine) reviveEarlierWorktrees() {
 }
 
 // Revive brings this worktree's recorded session back when it is not live and reports whether it did.
-// It runs the ordinary up (session and Selvage, no strand relaunch) under the op lock.
-// It sets the revival skip while it runs, so it never recurses into the earlier worktrees.
+// It takes the op lock and brings back the session and Selvage, with no strand relaunch.
+// It never recurses into the earlier worktrees.
 // A worktree that records no session, or whose session is live, creates nothing and reports false.
 func (e *Engine) Revive() (bool, error) {
 	revived := false

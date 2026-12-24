@@ -12,18 +12,18 @@ import (
 )
 
 // RelaunchSpec is the launch a held strand comes back up with.
-// RelaunchStrand stores it on the strand's record in place of the commands and session id it held.
+// Its commands and session id replace those on the strand's record.
 type RelaunchSpec struct {
 	Cmd       string
 	ResumeCmd string
 	SessionID string
 }
 
-// EndStrandProcess marks guid held, then ends its pane and its pane's process tree, keeping the record.
+// EndStrandProcess marks guid held and ends its pane and its pane's process tree, keeping the record.
 // The record keeps its GUID and its commands, and its pane binding is cleared, its identity record's binding too.
-// The mark is saved before any pane is touched, so a failure after it returns the error with the strand still held.
-// The caller then ends the hold with ReleaseStrandHold or RelaunchStrand.
-// It requires a live session and refuses an unknown strand.
+// A failure after the hold is saved leaves the strand held.
+// The caller ends the hold with ReleaseStrandHold or RelaunchStrand.
+// It requires a live session, and an unknown guid wraps ErrUnknownStrand.
 func (e *Engine) EndStrandProcess(guid string) error {
 	return e.withOpLock(func() error {
 		if err := e.requireSessionLocked(); err != nil {
@@ -55,15 +55,15 @@ func (e *Engine) EndStrandProcess(guid string) error {
 				"socket", e.Socket(), "session", e.SessionName(), "cause", warning)
 		}
 
-		// The reap follows the layout repair.
-		// It runs even when the repair failed, since the panes are already killed and their subtrees are dying either way.
+		// The reap runs even when the layout repair failed,
+		// since the panes are already killed and their subtrees are dying either way.
 		_, applyErr := e.reconcileApplyPersistLocked(st)
 		reapPaneChildren(reapPIDs, e.reapTimeout)
 		return applyErr
 	})
 }
 
-// ReleaseStrandHold clears guid's held mark under the op lock and saves the state, leaving its pane as it is.
+// ReleaseStrandHold clears guid's held mark and saves the state, leaving its pane as it is.
 // It touches only the strand table, so it needs no live session.
 // An unknown guid wraps ErrUnknownStrand.
 func (e *Engine) ReleaseStrandHold(guid string) error {
@@ -84,12 +84,10 @@ func (e *Engine) ReleaseStrandHold(guid string) error {
 	})
 }
 
-// RelaunchStrand brings the held strand guid back up under the same GUID.
-// It replaces the strand's stored commands and session id with spec's.
-// It then launches a pane running spec.Cmd.
-// It then clears the held mark and saves.
-// A strand that is not held, or not tracked, is refused, so a removal that ran in between wins.
+// RelaunchStrand brings the held strand guid back up under the same GUID, in a pane running spec.Cmd.
+// It replaces the strand's stored commands and session id with spec's, clears the held mark and saves.
 // A failed launch leaves the strand held with its old commands.
+// A strand removed in the meantime stays removed, and an unknown guid wraps ErrUnknownStrand.
 // It requires a live session.
 func (e *Engine) RelaunchStrand(guid string, spec RelaunchSpec) error {
 	return e.withOpLock(func() error {

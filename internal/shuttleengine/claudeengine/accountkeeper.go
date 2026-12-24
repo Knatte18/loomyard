@@ -17,7 +17,7 @@ var _ shuttleengine.AccountKeeper = (*Claude)(nil)
 // CheckAccount implements shuttleengine.AccountKeeper.
 // It refuses the told worktree's account setting when it resolves to no account this machine can run a session on.
 // The setting is read under the pin of the worktree's row.
-// It loads claude.yaml and returns its error, and does nothing for an engine told no worktree.
+// It checks that claude.yaml loads, and for an engine told no worktree it checks nothing else.
 // It refuses a letter whose number is unregistered or holds no login, and a letter the hub's list lacks.
 // It also refuses a number above 26, and auto with no logged-in account the hub's letters map to.
 // It writes nothing, since each fresh session picks its account at its own launch.
@@ -46,7 +46,6 @@ func (c *Claude) CheckAccount() error {
 // It reads the told worktree's row from the account file; a row that is not usable counts as none.
 // The pick is the row's letter and account number, and a task worktree's pinned row reads as pinned.
 // The letters are the hub's that map to the row's account number now.
-// An account file or claude.yaml that does not read is an error.
 // It writes no row.
 // While the hub sets no list of letters it reads the machine's registry, seeding it on a machine that holds none.
 func (c *Claude) HeldAccount() (shuttleengine.HeldAccount, bool, error) {

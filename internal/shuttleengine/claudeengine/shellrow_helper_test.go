@@ -1,4 +1,4 @@
-// shellrow_helper_test.go holds the shell guard row lookup the tier0 settings tests and the tier1 hook command tests share.
+// shellrow_helper_test.go holds the test lookup of a shell guard row by its name.
 // It carries no build tag, so it compiles into every tag set.
 
 package claudeengine
@@ -10,11 +10,10 @@ import (
 	"github.com/Knatte18/loomyard/internal/shellguard"
 )
 
-// sampleRefuseRaw is the non-empty refuse list the deny tests render the shell guard rows with.
+// sampleRefuseRaw is a non-empty sample refuse list for the shell guard rows.
 var sampleRefuseRaw = []string{"go test", "dotnet test"}
 
-// shellRow returns the row named name from shellguard.Rows over sampleRefuseRaw, no stray root and no language row.
-// It fails the test when no row has that name.
+// shellRow returns the shell guard row named name, with the sample refuse list, no stray root and no language row.
 func shellRow(t *testing.T, name string) shellguard.Row {
 	t.Helper()
 	for _, row := range shellguard.Rows(bashForegroundPhrase, sampleRefuseRaw, shellguard.StrayLymDirs{}, langtable.Shipped(), langtable.Row{}) {

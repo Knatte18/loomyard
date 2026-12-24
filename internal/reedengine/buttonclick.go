@@ -1,6 +1,6 @@
 // buttonclick.go handles the engine-less click of a status-bar button.
-// It finds the clicked entry in the session's button spec and raises the prompts the entry names.
-// It runs the entry in the current anchor of its worktree and shows any failure on the clicking client.
+// It raises the prompts the clicked entry names, runs the entry in the current anchor of its worktree
+// and shows any failure on the clicking client.
 
 package reedengine
 
@@ -21,7 +21,7 @@ import (
 	"github.com/Knatte18/loomyard/internal/shell"
 )
 
-// ButtonRequest is one click of a status-bar button, as the click verb supplies it.
+// ButtonRequest is one click of a status-bar button.
 type ButtonRequest struct {
 	// TmuxPath is the tmux binary and SocketPath the server's socket the click addresses.
 	TmuxPath   string
@@ -36,7 +36,7 @@ type ButtonRequest struct {
 	Confirmed bool
 	// Answered reports that the ask prompt was answered; Hash and Strand are the answered line's values.
 	Answered bool
-	// Hash is the buttonRunHash of the run text the prompt was raised for; it is read only when Confirmed or Answered.
+	// Hash is the hex SHA-256 of the run text the prompt was raised for; it is read only when Confirmed or Answered.
 	Hash string
 	// Strand is the strand name the prompt was raised for, set when the entry names {strand}.
 	Strand string
@@ -44,8 +44,8 @@ type ButtonRequest struct {
 	Answer string
 }
 
-// buttonAnswerOption is the session user option an ask prompt stores its answer in, which the answered click reads.
-// The answer travels through an option rather than the answered line because tmux can escape it for its own parser but not quote it for a shell.
+// buttonAnswerOption is the session user option an ask prompt stores its answer in.
+// Keep the answer off the answered line: tmux can escape it for its own parser but not quote it for a shell.
 const buttonAnswerOption = "@lym_button_answer"
 
 // buttonAnswerMarker leads the value an ask prompt stores, escaped the way tmux's %%% escapes the answer.
@@ -56,11 +56,11 @@ const buttonAnswerMarker = "$A"
 // keptDollarEscape matches a backslash that tmux's parser kept before a $ starting a variable name.
 var keptDollarEscape = regexp.MustCompile(`\\\$([A-Za-z_{])`)
 
-// buttonDeps holds the process-level calls of a button click, so a test can replace them.
+// buttonDeps holds the process-level calls of a button click.
 type buttonDeps struct {
 	// run starts shellPath with flag and script in dir, waits for it, and returns its combined output and exit code.
 	run func(shellPath, flag, script, dir string) (output string, exitCode int, err error)
-	// executablePath resolves the running binary, which the confirmed line invokes.
+	// executablePath resolves the running binary.
 	executablePath func() (string, error)
 	// anchorOf returns the anchored directory, as recorded now, of the worktree holding dir.
 	anchorOf func(dir string) (string, error)
@@ -69,11 +69,11 @@ type buttonDeps struct {
 }
 
 // RunButton handles one click of a status-bar button on the tmux server that req addresses.
-// It builds its tmux command from req's paths and reads nothing else of reed's.
+// It takes its tmux paths from req and reads nothing else of reed's.
 // anchorOf returns the anchored directory, as recorded now, of the worktree holding a directory.
 // The entry runs in that anchor rather than in the rendered run directory.
 // The rendered directory goes stale when an anchor marker changes after the render.
-// It returns nothing: every failure is shown to the clicking client or logged, so the click verb always exits 0.
+// Every failure is shown to the clicking client or logged.
 func RunButton(req ButtonRequest, anchorOf func(dir string) (string, error)) {
 	runButtonVia(newTmuxCmdForSocketPath(req.TmuxPath, req.SocketPath), req, buttonDeps{
 		run:            runButtonScript,
@@ -135,7 +135,7 @@ func runButtonVia(cmd TmuxCmd, req ButtonRequest, deps buttonDeps) {
 		return
 	}
 	// The rendered directory is frozen at the last attach while an anchor marker can change after it,
-	// and a lym verb refuses anywhere but its worktree's anchor, so the entry runs in the anchor read now.
+	// so the entry runs in the anchor read now.
 	runDir, err := deps.anchorOf(spec.Dir)
 	if err != nil {
 		logger.Warn("reed: could not read the anchor of a button's run directory", "label", entry.Label, "dir", spec.Dir, "err", err)
@@ -195,8 +195,8 @@ func runButtonVia(cmd TmuxCmd, req ButtonRequest, deps buttonDeps) {
 	}
 }
 
-// readButtonSpec reads and decodes the session's buttonSpecOption.
-// A failed read, an empty value and a value that is not JSON each log a Warn and report false.
+// readButtonSpec returns the button spec of session and reports whether it could be read.
+// A failure is only logged.
 func readButtonSpec(cmd TmuxCmd, session string) (buttonSpec, bool) {
 	raw, err := cmd.output("show-options", "-qv", "-t", exactSessionWindowTarget(session), buttonSpecOption)
 	if err != nil {
@@ -216,8 +216,7 @@ func readButtonSpec(cmd TmuxCmd, session string) (buttonSpec, bool) {
 	return spec, true
 }
 
-// findButtonEntry returns the entry of spec whose index the clicked range names.
-// A range without the prefix, a suffix that is no number, and an index no entry holds all report false.
+// findButtonEntry returns the entry of spec whose index the clicked range names and reports whether there is one.
 func findButtonEntry(spec buttonSpec, rangeName string) (buttonSpecEntry, bool) {
 	suffix, ok := strings.CutPrefix(rangeName, buttonRangePrefix)
 	if !ok {
@@ -254,7 +253,7 @@ func buttonStrand(cmd TmuxCmd, req ButtonRequest, entry buttonSpecEntry) (strand
 
 // buttonAnswer returns the value that fills {answer} for an answered or confirmed click, or the message to show instead.
 // A confirmed click carries the value.
-// An answered click reads the session's buttonAnswerOption, decoded and trimmed of surrounding space,
+// An answered click's value is the one the session stores, decoded and trimmed of surrounding space,
 // and an empty answer takes the entry's ask default.
 func buttonAnswer(cmd TmuxCmd, req ButtonRequest, entry buttonSpecEntry) (answer, problem string) {
 	if req.Confirmed {
@@ -272,12 +271,11 @@ func buttonAnswer(cmd TmuxCmd, req ButtonRequest, entry buttonSpecEntry) (answer
 	return answer, ""
 }
 
-// decodeStoredAnswer returns the typed answer from the value an ask prompt stored behind buttonAnswerMarker.
-// A marker stored with its backslash shows a tmux that kept the backslash of every \$ before a variable name,
-// so each such kept backslash is dropped from the answer.
-// tmux escapes each backslash the answer holds as well, so a kept one always stands directly before the $.
+// decodeStoredAnswer returns the typed answer held in stored, the value an ask prompt stored,
+// without its leading marker and without any backslash tmux kept before a $.
 func decodeStoredAnswer(stored string) string {
 	if rest, ok := strings.CutPrefix(stored, `\`+buttonAnswerMarker); ok {
+		// tmux escapes each backslash the answer holds as well, so a kept one always stands directly before the $.
 		return keptDollarEscape.ReplaceAllString(rest, "$$${1}")
 	}
 	return strings.TrimPrefix(stored, buttonAnswerMarker)
@@ -288,7 +286,7 @@ func decodeStoredAnswer(stored string) string {
 // The spawn and the end, with the exit code and the output, are logged at Info.
 // A process that ran and exited non-zero is no error; an error means it could not be started, with exit code -1.
 // It sets no caller identity.
-// The process inherits the tmux server's environment, which reed stripped of the strand name variables at spawn.
+// The process inherits the tmux server's environment, which holds no strand name variables.
 func runButtonScript(shellPath, flag, script, dir string) (output string, exitCode int, err error) {
 	logger.Info("reed: running a status-bar button", "shell", shellPath, "dir", dir, "script", script)
 	command := exec.Command(shellPath, flag, script)
@@ -307,7 +305,7 @@ func runButtonScript(shellPath, flag, script, dir string) (output string, exitCo
 	return string(combined), exitCode, err
 }
 
-// buttonRunHash returns the hex SHA-256 of run, which a confirmed click carries instead of the run text.
+// buttonRunHash returns the hex SHA-256 of run.
 func buttonRunHash(run string) string {
 	sum := sha256.Sum256([]byte(run))
 	return hex.EncodeToString(sum[:])

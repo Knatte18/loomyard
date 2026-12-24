@@ -13,8 +13,6 @@ import (
 	"github.com/Knatte18/loomyard/internal/testkit/tiergate"
 )
 
-// TestAttach_RelaunchingRecordPastItsBound pins how an attached Wait treats a record marked relaunching.
-// Within its bound the mark holds the run live; past it, Wait settles the run by what the strand shows.
 func TestAttach_RelaunchingRecordPastItsBound(t *testing.T) {
 	tiergate.Require(t, 0)
 	t.Parallel()
@@ -33,7 +31,8 @@ func TestAttach_RelaunchingRecordPastItsBound(t *testing.T) {
 		// markedAgo is how long before Attach the record's mark was written.
 		markedAgo time.Duration
 		strand    reedengine.StrandStatus
-		// events is the events file; promptOffset and promptLine seed the record's new launch.
+		// events is the events file;
+		// promptOffset and promptLine seed the record's new launch.
 		events       string
 		promptOffset int64
 		promptLine   string
@@ -44,7 +43,8 @@ func TestAttach_RelaunchingRecordPastItsBound(t *testing.T) {
 		wantTyped    []string
 		// wantElapsed is the least run-clock time Attach takes.
 		wantElapsed time.Duration
-		// wantMarkCleared is whether the record's mark is gone once Attach returns; it is read only when set.
+		// wantMarkCleared is whether the record's mark is gone once Attach returns;
+		// it is read only when set.
 		wantMarkCleared bool
 	}{
 		{

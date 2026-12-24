@@ -1,4 +1,4 @@
-// keynames.go renders the full name of a codex.yaml key.
+// keynames.go renders the full name of a key of codex.yaml or of another config module.
 
 package codexengine
 

@@ -1,4 +1,4 @@
-// await.go implements the capped polls the keep-cache-warm wait verbs run on: one over files, one over a run's outstanding forks.
+// await.go implements the capped keep-cache-warm waits: one over files, one over a run's outstanding forks.
 
 package shuttleengine
 
@@ -13,29 +13,32 @@ import (
 	"github.com/Knatte18/loomyard/internal/logger"
 )
 
-// DefaultAwaitCap is the longest one call of a keep-cache-warm wait blocks: under the 5-minute prompt-cache lifetime.
-// It is the fallback when the keep-warm resolver cannot answer; a caller runs a keep-warm wait with a Bash tool timeout of 3600000 ms so a long or raised cap fits, and re-runs it to keep its cache warm.
-// A wait verb's --cap flag declares it as its flag default.
+// DefaultAwaitCap is the longest one call of a keep-cache-warm wait blocks by default,
+// under the 5-minute prompt-cache lifetime.
+// It is also the fallback when the keep-warm cap cannot be resolved.
+// Run such a wait with a Bash tool timeout of 3600000 ms, so that a long or raised cap fits,
+// and re-run it to keep the cache warm.
 const DefaultAwaitCap = 250 * time.Second
 
-// AwaitAny stats the told absolute paths once a second until one exists or cap elapses, on the real clock.
+// AwaitAny waits until one of the told absolute paths exists or cap elapses, on the real clock,
+// looking once a second.
 // It returns the first existing path, in the order told, with true; "", false and no error when cap elapses first.
-// A stat error other than not-exist, and a cancelled ctx, are returned.
-// It watches no directory, since a watched path's parent may not exist yet.
+// A path's parent directory need not exist yet.
 func AwaitAny(ctx context.Context, paths []string, cap time.Duration) (string, bool, error) {
 	return awaitAny(ctx, realClock{}, paths, cap, pollFloor)
 }
 
-// AwaitAnyEvery stats the told absolute paths once per period until one exists or cap elapses, on the real clock.
-// It serves a caller whose own poll period is injectable, so a test of that caller polls at its short period.
+// AwaitAnyEvery waits until one of the told absolute paths exists or cap elapses, on the real clock,
+// looking once per period.
 // It returns the first existing path, in the order told, with true; "", false and no error when cap elapses first.
-// A stat error other than not-exist, and a cancelled ctx, are returned.
+// A path's parent directory need not exist yet.
 func AwaitAnyEvery(ctx context.Context, paths []string, cap, period time.Duration) (string, bool, error) {
 	return awaitAny(ctx, realClock{}, paths, cap, period)
 }
 
-// awaitAny stats the paths over a told clock and sleeps min(period, remaining) between two rounds of stats,
-// so it never sleeps past the cap.
+// awaitAny waits until one of the paths exists or cap elapses, on the told clock, looking once per period.
+// It returns the first existing path, in the order told, with true; "", false and no error when cap elapses first.
+// It never sleeps past the cap.
 func awaitAny(ctx context.Context, clock Clock, paths []string, cap, period time.Duration) (string, bool, error) {
 	deadline := clock.Now().Add(cap)
 	for {
@@ -60,11 +63,11 @@ func awaitAny(ctx context.Context, clock Clock, paths []string, cap, period time
 	}
 }
 
-// AwaitForks waits, capped, until the session of the run identified by guid has no fork outstanding, polling once a second on the runner's clock.
-// A session that spawns forks and then waits in this call takes every fork's result in the one turn after it returns, instead of waking once per fork.
+// AwaitForks waits until the session of the run identified by guid has no fork outstanding or cap elapses.
+// A session that spawns forks and then waits in this call takes every fork's result in the one turn after it returns,
+// instead of waking once per fork.
 // It returns true once no fork is outstanding, and the forks still outstanding with false when cap elapses first.
 // Before it returns true for a run that marked its forks' target, it records the target's git state in the run directory.
-// An unknown guid, an engine without the OutstandingForkReader capability, a read error and a cancelled ctx are errors.
 func (r *Runner) AwaitForks(ctx context.Context, guid string, cap time.Duration) ([]BackgroundTask, bool, error) {
 	if r.toldErr != nil {
 		return nil, false, r.toldErr
@@ -85,7 +88,8 @@ func (r *Runner) AwaitForks(ctx context.Context, guid string, cap time.Duration)
 		return reader.OutstandingForks(state.SessionID, r.paneCwd)
 	}, cap)
 	if ready {
-		// The forks' results matter more than the mark, and the audit reports a missing one.
+		// The forks' results matter more than the mark,
+		// and the audit reports a missing one.
 		if err := markForkEnd(runDir); err != nil {
 			logger.Warn("shuttle: could not mark the forks' target after the forks", "runDir", runDir, "error", err)
 		}
@@ -93,8 +97,10 @@ func (r *Runner) AwaitForks(ctx context.Context, guid string, cap time.Duration)
 	return outstanding, ready, err
 }
 
-// awaitForks is AwaitForks over a told clock and outstanding-fork read:
-// it reads once, then sleeps min(pollFloor, remaining) between reads, so it wakes at most once a second and never past the cap.
+// awaitForks waits until readOutstanding reports no fork outstanding or cap elapses, on the told clock,
+// looking once a second.
+// It returns true once no fork is outstanding, and the forks still outstanding with false when cap elapses first.
+// It never sleeps past the cap.
 func awaitForks(ctx context.Context, clock Clock, readOutstanding func() ([]BackgroundTask, error), cap time.Duration) ([]BackgroundTask, bool, error) {
 	deadline := clock.Now().Add(cap)
 	for {

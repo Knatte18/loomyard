@@ -1,13 +1,6 @@
-// panebin.go owns the pane-binary seam.
-// The seam resolves `lym` to the binary that spawned each strand pane or detached window.
-// Two chokepoints reach it, launchStrandLocked for strand panes and OpenWindow for detached windows,
-// so every pane reed creates for a `lym` command resolves `lym` to its spawning binary by construction.
-// It also composes the session-switch and follow-jump commands.
-// The key and mouse bindings run them, built from the same executable-path lookup.
-// The launch line exports LYM_BIN, LYM_STRAND_NAME and LYM_PARENT when told.
-// It also exports the .NET build-server switches and the hub's PaneEnv variables, ahead of the strand's command.
-// The file also owns the per-strand launch script the line is written to,
-// so the pane types a short source statement instead of the full line.
+// panebin.go owns the pane-binary seam: `lym` in a strand pane or detached window resolves to the binary that spawned it.
+// It composes the strand launch line, the window command and the shell lines the key and mouse bindings run,
+// and it owns the per-strand launch script, so a pane types a short source statement instead of the full line.
 
 package reedengine
 
@@ -28,13 +21,12 @@ import (
 	"github.com/Knatte18/loomyard/internal/standalonestate"
 )
 
-// paneBinPrelude returns the pure, injectable pane-binary composition for exe on sh's dialect.
-// It is sh's PrependPathEntry of exe's parent directory, then sh's ExportEnv of agentname.LymBinEnv to exe,
-// joined by sh.Chain.
+// paneBinPrelude returns the statements that prepend exe's parent directory to PATH and export LYM_BIN as exe,
+// on sh's dialect.
 // The prepend is unconditional, with no guard against the directory already being on the pane's PATH:
-// Nothing accumulates across relaunches or resumes, because every strand pane is a fresh pane with a fresh shell.
-// The one nesting case is a pane whose command itself spawns another strand pane.
-// That produces a duplicate PATH entry, which resolves identically.
+// nothing accumulates across relaunches or resumes, because every strand pane is a fresh pane with a fresh shell.
+// The one nesting case, a pane whose command itself spawns another strand pane,
+// produces a duplicate PATH entry, which resolves identically.
 func paneBinPrelude(sh shell.Shell, exe string) string {
 	return sh.Chain(sh.PrependPathEntry(filepath.Dir(exe)), sh.ExportEnv(agentname.LymBinEnv, exe))
 }
@@ -64,8 +56,8 @@ func envExports(sh shell.Shell, vars map[string]string) string {
 
 // paneEnvExports returns the statements exporting the variables from the geometry's PaneEnv, on sh's dialect.
 // It returns empty when PaneEnv is nil or returns none.
-// A failed read logs a named logger.Warn and exports nothing, so the strand still launches.
-// A variable named by proc.BuildServerOffEnv is left out.
+// A failed read is only logged and exports nothing, so the strand still launches.
+// A .NET build-server switch is left out.
 // The launch line exports those switches itself, and a hub value must not undo them.
 func (e *Engine) paneEnvExports(sh shell.Shell, strandGUID string) string {
 	if e.geom.PaneEnv == nil {
@@ -83,7 +75,7 @@ func (e *Engine) paneEnvExports(sh shell.Shell, strandGUID string) string {
 	return envExports(sh, vars)
 }
 
-// buildServerExports returns the statements exporting proc.BuildServerOffEnv on sh's dialect.
+// buildServerExports returns the statements exporting the .NET build-server switches on sh's dialect.
 // They keep any .NET build the strand's process runs from leaving MSBuild servers behind.
 func buildServerExports(sh shell.Shell) string {
 	parts := make([]string, 0, len(proc.BuildServerOffEnv))
@@ -93,15 +85,13 @@ func buildServerExports(sh shell.Shell) string {
 	return sh.Chain(parts...)
 }
 
-// composePaneLaunchLine returns the launch script's content:
-// the pane-binary prelude, the build-server exports, the name exports, then launchCmd, on sh's dialect.
-// It reads the running process's own path via executablePath.
-// When the path does not resolve, or names the running test binary, it logs a named logger.Warn and drops the prelude,
-// so the pane launches with no prelude rather than failing the strand launch.
-// The build-server and name exports do not depend on that lookup and stay either way.
-// Because Chain drops empty parts, an empty launchCmd yields the statements alone.
-// The result has no trailing separator and no empty command fragment.
-// It also returns the executable path the prelude exports, empty when the lookup failed and the prelude was dropped.
+// composePaneLaunchLine returns the launch script's content, on sh's dialect:
+// the pane-binary prelude, the build-server exports, the name exports, then launchCmd.
+// An empty launchCmd yields the statements alone, with no trailing separator and no empty command fragment.
+// executablePath returns the running process's own path.
+// It also returns the executable path the prelude exports.
+// When that path does not resolve, or names the running test binary, exe is empty and the line has no prelude,
+// while the build-server and name exports stay.
 func composePaneLaunchLine(sh shell.Shell, executablePath func() (string, error), launchCmd, strandGUID, name, parent string) (line, exe string) {
 	prelude := ""
 	exe, err := selfexec.ResolveLymBinary(executablePath)
@@ -117,8 +107,8 @@ func composePaneLaunchLine(sh shell.Shell, executablePath func() (string, error)
 // composeWindowCommand returns the shell line a detached reed window runs:
 // the pane-binary prelude, then `lym` invoked with lymArgs, each quoted, on sh's dialect.
 // No strand name exports, since a window is not a strand.
-// An executable path that does not resolve, or names the running test binary, logs a named logger.Warn.
-// The window then opens with no prelude.
+// An executable path that does not resolve, or names the running test binary, is only logged,
+// and the window then opens with no prelude.
 func composeWindowCommand(sh shell.Shell, executablePath func() (string, error), lymArgs []string) string {
 	prelude := ""
 	exe, err := selfexec.ResolveLymBinary(executablePath)
@@ -135,16 +125,16 @@ func composeWindowCommand(sh shell.Shell, executablePath func() (string, error),
 	return sh.Chain(prelude, strings.Join(words, " "))
 }
 
-// composeSwitchCommand returns the shell line a key binding's run-shell runs to move the client one session along.
-// The line starts with the absolute path of this binary.
-// It then runs `reed switch` with the told socket and tmux paths and the key-press client, on sh's dialect.
-// It reads the running process's own path via executablePath,
+// composeSwitchCommand returns the shell line a key binding's run-shell runs to move the client one session along,
+// on sh's dialect: to the next one when next is true, else to the previous one.
+// The line runs `reed switch` on the absolute path of this binary,
+// with the told socket and tmux paths and the key-press client.
+// executablePath returns the running process's own path,
 // so the binding names the `lym` that pinned it, never the one PATH resolves.
-// Every pinned token is quoted once and then has each # doubled.
-// The doubling keeps run-shell's format expansion at key press from touching the pinned tokens.
+// Every pinned token is quoted once and then has each # doubled,
+// which keeps run-shell's format expansion at key press from touching it.
 // #{q:client_name} is the one value left for that expansion, as its own unquoted word.
-// An executable path that does not resolve, or names the running test binary, logs a named logger.Warn.
-// It then returns false, so the caller pins no switch binding.
+// It returns false when the executable path does not resolve or names the running test binary.
 func composeSwitchCommand(sh shell.Shell, executablePath func() (string, error), next bool, socketPath, tmuxPath string) (string, bool) {
 	exe, err := selfexec.ResolveLymBinary(executablePath)
 	if err != nil {
@@ -165,18 +155,17 @@ func composeSwitchCommand(sh shell.Shell, executablePath func() (string, error),
 	return strings.Join(words, " "), true
 }
 
-// composeFollowCommand returns the shell line the follow button's run-shell runs to jump back to the run.
-// The line starts with the absolute path of this binary.
-// It then runs `reed follow` with the told socket and tmux paths and the clicking client's session, on sh's dialect.
-// It reads the running process's own path via executablePath,
+// composeFollowCommand returns the shell line the follow button's run-shell runs to jump back to the run,
+// on sh's dialect.
+// The line runs `reed follow` on the absolute path of this binary,
+// with the told socket and tmux paths and the clicking client's session.
+// executablePath returns the running process's own path,
 // so the button names the `lym` that pinned it, never the one PATH resolves.
-// Every pinned token is quoted once and then has each # doubled.
-// The line is format-expanded when the button is clicked,
-// and the doubling keeps that expansion from touching the pinned tokens.
+// Every pinned token is quoted once and then has each # doubled,
+// which keeps the format expansion at the click from touching it.
 // #{q:session_name} is the one value left for that expansion, as its own unquoted word,
 // so the session reaches the verb as one quoted argument.
-// An executable path that does not resolve, or names the running test binary, logs a named logger.Warn.
-// It then returns false, so the caller pins no follow jump.
+// It returns false when the executable path does not resolve or names the running test binary.
 func composeFollowCommand(sh shell.Shell, executablePath func() (string, error), socketPath, tmuxPath string) (string, bool) {
 	exe, err := selfexec.ResolveLymBinary(executablePath)
 	if err != nil {
@@ -194,19 +183,17 @@ func composeFollowCommand(sh shell.Shell, executablePath func() (string, error),
 }
 
 // composeButtonCommand returns the shell line the click binding runs for a button range, on sh's dialect.
-// It changes into the session's run directory, then runs the absolute path of this binary with `reed button`.
-// The line also carries the told socket and tmux paths, and the clicked session, range and client.
-// The run directory rides in the line because run-shell format-expands its command but not its start directory;
-// it is read from the session option #{@lym_button_dir}, which the render pins already quoted in sh's dialect,
-// so the word is left for the click's expansion unquoted.
-// Every pinned token is quoted once and then has each # doubled.
-// The line is format-expanded when the button is clicked,
-// and the doubling keeps that expansion from touching the pinned tokens.
+// The line changes into the session's run directory, then runs `reed button` on the absolute path of this binary,
+// with the told socket and tmux paths and the clicked session, range and client.
+// The run directory rides in the line because run-shell format-expands its command but not its start directory.
+// It comes from the session option #{@lym_button_dir}, which holds it already quoted in sh's dialect,
+// so that word must stay unquoted.
+// Every pinned token is quoted once and then has each # doubled,
+// which keeps the format expansion at the click from touching it.
 // #{q:session_name}, #{q:mouse_status_range} and #{q:client_name} are left for that expansion, each as its own word.
 // The output of the directory change and of the verb is discarded,
 // and the line ends with status zero, so tmux opens no view mode whatever either does, a gone run directory included.
-// An executable path that does not resolve, or names the running test binary, logs a named logger.Warn.
-// It then returns false, so the caller pins no button click.
+// It returns false when the executable path does not resolve or names the running test binary.
 func composeButtonCommand(sh shell.Shell, executablePath func() (string, error), socketPath, tmuxPath string) (string, bool) {
 	exe, err := selfexec.ResolveLymBinary(executablePath)
 	if err != nil {
@@ -226,14 +213,13 @@ func composeButtonCommand(sh shell.Shell, executablePath func() (string, error),
 }
 
 // composeSlackToggleCommand returns the shell line the click binding runs for a Slack toggle, on sh's dialect.
-// It changes into the session's run directory, as composeButtonCommand's line does.
-// Then it runs the absolute path of this binary with `slack toggle` and the clicked range, slack or away.
-// The line also carries the told socket and tmux paths and the clicking client, so the verb can redraw its bar.
+// The line changes into the session's run directory,
+// then runs `slack toggle` on the absolute path of this binary with the clicked range, slack or away.
+// It also carries the told socket and tmux paths and the clicking client, so the verb can redraw its bar.
 // Every pinned token is quoted once and then has each # doubled, since the click format-expands the line.
 // #{q:mouse_status_range} and #{q:client_name} are left for that expansion, each as its own word.
 // The output of both steps is discarded and the line ends with status zero, so tmux opens no view mode.
-// An executable path that does not resolve, or names the running test binary, logs a named logger.Warn.
-// It then returns false, so the caller pins no toggle click.
+// It returns false when the executable path does not resolve or names the running test binary.
 func composeSlackToggleCommand(sh shell.Shell, executablePath func() (string, error), socketPath, tmuxPath string) (string, bool) {
 	exe, err := selfexec.ResolveLymBinary(executablePath)
 	if err != nil {
@@ -251,15 +237,13 @@ func composeSlackToggleCommand(sh shell.Shell, executablePath func() (string, er
 }
 
 // composeRemoteControlClickCommand returns the shell line the click binding runs for the RC button, on sh's dialect.
-// It changes into the session's run directory, as composeButtonCommand's line does.
-// Then it runs the absolute path of this binary with `orch rc-on`.
-// That verb turns remote control on for the agent of the clicking client's active pane.
-// The line also carries the told socket and tmux paths and the clicking client, so the verb can find the pane and redraw.
+// The line changes into the session's run directory, then runs `orch rc-on` on the absolute path of this binary,
+// which turns remote control on for the agent of the clicking client's active pane.
+// It also carries the told socket and tmux paths and the clicking client, so the verb can find the pane and redraw.
 // Every pinned token is quoted once and then has each # doubled, since the click format-expands the line.
 // #{q:client_name} is left for that expansion as its own word.
 // The output of both steps is discarded and the line ends with status zero, so tmux opens no view mode.
-// An executable path that does not resolve, or names the running test binary, logs a named logger.Warn.
-// It then returns false, so the caller pins no RC click.
+// It returns false when the executable path does not resolve or names the running test binary.
 func composeRemoteControlClickCommand(sh shell.Shell, executablePath func() (string, error), socketPath, tmuxPath string) (string, bool) {
 	exe, err := selfexec.ResolveLymBinary(executablePath)
 	if err != nil {
@@ -277,8 +261,8 @@ func composeRemoteControlClickCommand(sh shell.Shell, executablePath func() (str
 }
 
 // composeAutonomyClickCommand returns the shell line the click binding runs for the auto toggle, on sh's dialect.
-// It changes into the session's orch directory, the worktree whose level the toggle shows.
-// Then it runs the absolute path of this binary with `beam` and AutonomySetVerb.
+// The line changes into the session's orch directory, the worktree whose level the toggle shows,
+// then runs the level-setting `beam` verb on the absolute path of this binary.
 // The click's expansion picks the level: halts while the toggle shows full, else full.
 // Naming the level keeps a second click, made before the bar shows the first one's level, from switching back.
 // The line also carries the told socket and tmux paths and the clicking client, so the verb can redraw its bar.
@@ -286,8 +270,7 @@ func composeRemoteControlClickCommand(sh shell.Shell, executablePath func() (str
 // The level's condition and #{q:client_name} are left for that expansion, each as its own word.
 // A failed directory change ends the line before the verb, which writes the level of whatever worktree it starts in.
 // The output of both steps is discarded and the line ends with status zero, so tmux opens no view mode.
-// An executable path that does not resolve, or names the running test binary, logs a named logger.Warn.
-// It then returns false, so the caller pins no autonomy click.
+// It returns false when the executable path does not resolve or names the running test binary.
 func composeAutonomyClickCommand(sh shell.Shell, executablePath func() (string, error), socketPath, tmuxPath string) (string, bool) {
 	exe, err := selfexec.ResolveLymBinary(executablePath)
 	if err != nil {
@@ -307,17 +290,16 @@ func composeAutonomyClickCommand(sh shell.Shell, executablePath func() (string, 
 }
 
 // composeFarmClickCommand returns the shell line the click binding runs for the farm field, on sh's dialect.
-// It changes into the session's run directory, as composeButtonCommand's line does.
+// The line changes into the session's run directory,
+// then runs the throttle verb of `gate farm` on the absolute path of this binary.
 // Run there, the verb names the farm machine of that worktree's hub.
-// Then it runs the absolute path of this binary with `gate farm` and FarmThrottleVerb.
-// The click's expansion picks the leaf: FarmThrottleOffVerb while the field shows the throttle, else FarmThrottleOnVerb.
+// The click's expansion picks the leaf: off while the field shows the throttle, else on.
 // The line also carries the told socket and tmux paths and the clicking client, so the verb can redraw its bar.
 // Every pinned token is quoted once and then has each # doubled, since the click format-expands the line.
 // The leaf's condition and #{q:client_name} are left for that expansion, each as its own word.
 // A failed directory change ends the line before the verb, which picks the farm machine of the hub it starts in.
 // The output of both steps is discarded and the line ends with status zero, so tmux opens no view mode.
-// An executable path that does not resolve, or names the running test binary, logs a named logger.Warn.
-// It then returns false, so the caller pins no farm click.
+// It returns false when the executable path does not resolve or names the running test binary.
 func composeFarmClickCommand(sh shell.Shell, executablePath func() (string, error), socketPath, tmuxPath string) (string, bool) {
 	exe, err := selfexec.ResolveLymBinary(executablePath)
 	if err != nil {
@@ -344,14 +326,13 @@ const (
 )
 
 // composeButtonReentryLine returns the shell line a button's prompt runs once answered, on sh's dialect.
-// The line changes into dir, then runs exe as `reed button` with req's socket, tmux, session, range and client.
-// The line then adds the stage and `--hash <hash>`,
-// and it adds `--strand` and `--answer` with their values when values holds them.
+// The line changes into dir, then runs `reed button` on exe with req's socket, tmux, session, range and client,
+// the stage and `--hash <hash>`, and `--strand` and `--answer` with their values when values holds them.
 // Every value is quoted as one word.
 // The line opens with the directory change because run-shell does not format-expand its start directory,
 // so the re-entered verb starts in the run directory.
-// The directory change and the verb discard their output.
-// The line ends with status zero, so tmux opens no view mode on the target pane whatever either does.
+// The output of the directory change and of the verb is discarded,
+// and the line ends with status zero, so tmux opens no view mode on the target pane whatever either does.
 func composeButtonReentryLine(sh shell.Shell, exe string, req ButtonRequest, dir, stage, hash string, values map[string]string) string {
 	words := []string{
 		sh.Invoke(exe), "reed", "button",
@@ -371,7 +352,6 @@ func composeButtonReentryLine(sh shell.Shell, exe string, req ButtonRequest, dir
 }
 
 // launchScriptDir returns the directory that holds this engine's per-strand launch scripts.
-// It fails when the state directory or the anchor's hash cannot be resolved.
 func (e *Engine) launchScriptDir() (string, error) {
 	return LaunchScriptDir(e.geom.AnchorPath)
 }
@@ -418,9 +398,9 @@ func isPlainFileName(name string) bool {
 }
 
 // stageLaunchScript writes composedLine plus a trailing newline to the strand's launch script under launchDir.
-// It returns sh's source statement for that script, the send-keys payload.
-// A strandGUID that is no plain file name writes nothing, and a write can fail.
-// Either logs a named logger.Warn and returns composedLine unchanged, so a launch can still type the line.
+// It returns sh's source statement for that script.
+// A strandGUID that is no plain file name writes nothing.
+// That case and a failed write are only logged and return composedLine unchanged, so a launch can still type the line.
 func stageLaunchScript(sh shell.Shell, launchDir, strandGUID, composedLine string) string {
 	if !isPlainFileName(strandGUID) {
 		logger.Warn("reed: strand GUID is no plain file name, sending the full launch line", "strand", strandGUID)
@@ -436,8 +416,7 @@ func stageLaunchScript(sh shell.Shell, launchDir, strandGUID, composedLine strin
 
 // removeLaunchScripts deletes the launch script of every GUID in guids.
 // Deletion is best-effort: a missing file is silent,
-// and an unresolvable directory or any other error is logged with logger.Warn and never returned,
-// so a cosmetic file never fails the removal that triggered it.
+// and any other failure is only logged, so a cosmetic file never fails a removal.
 func (e *Engine) removeLaunchScripts(guids []string) {
 	launchDir, err := e.launchScriptDir()
 	if err != nil {
@@ -459,7 +438,6 @@ func (e *Engine) removeLaunchScripts(guids []string) {
 
 // writeLaunchScript atomically writes content to path with mode 0o644.
 // The file is sourced, never executed, so it carries no exec bit.
-// The temp file that os.CreateTemp creates has mode 0o600, so the mode is set explicitly before the rename.
 func writeLaunchScript(path, content string) error {
 	dir := filepath.Dir(path)
 	if err := os.MkdirAll(dir, 0o755); err != nil {
@@ -483,6 +461,7 @@ func writeLaunchScript(path, content string) error {
 	if err := tmp.Close(); err != nil {
 		return err
 	}
+	// os.CreateTemp creates the file with mode 0o600.
 	if err := os.Chmod(tmpName, 0o644); err != nil {
 		return err
 	}

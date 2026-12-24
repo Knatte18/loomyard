@@ -9,17 +9,6 @@ import (
 	"github.com/Knatte18/loomyard/internal/testkit/tiergate"
 )
 
-// TestBuildLaunchCmd pins the POSIX launch line.
-// CODEX_HOME leads, and the spike's flags carry the sandbox mode and, under workspace-write, the network access.
-// It carries the writable root, model, effort, developer instructions, subagent effort and thread cap when set.
-// It carries the compaction limit when set too.
-// It also carries each hook setting, the bypass flag and the first turn.
-// A danger-full-access line carries neither the network access nor the writable roots.
-// It ends with the exit record appended to the events file, and then the shell exit.
-// It also pins an opened session's command.
-// That command has the network access.
-// It has no hook bypass, first turn, exit record or exit when the line has no hooks and no first turn.
-//
 //testtiming:keep pins the literal flag order and shell quoting of the launch line, which TestPrepare_Launch and TestPrepare_SubagentTerms miss since they compare against buildLaunchCmd itself
 func TestBuildLaunchCmd(t *testing.T) {
 	tiergate.Require(t, 0)
@@ -63,14 +52,6 @@ func TestBuildLaunchCmd(t *testing.T) {
 	}
 }
 
-// TestHookSettings pins one setting per recorded hook, in order.
-// A PreToolUse setting follows when the launch has a deny: the question-tool deny on every tool, then every guard entry.
-// Then comes the activity hook on every tool, the edit hook on apply_patch when the launch names an edit records file,
-// and the batching hook when the launch names a state file.
-// Each runs the command for the run's events file.
-// A creel delivery swaps the Stop setting for the merged creel Stop command and the async idle waiter.
-// It adds the creel mail hook last.
-//
 //testtiming:keep pins the exact hook setting strings and their order and the literal batching hook command, which TestPrepare_CreelHooksInAHub derives from hookSettings itself
 func TestHookSettings(t *testing.T) {
 	tiergate.Require(t, 0)
@@ -144,7 +125,6 @@ func TestHookSettings(t *testing.T) {
 	}
 }
 
-// TestTOMLString pins the basic-string escapes: quote, backslash, newline, tab and other control characters.
 func TestTOMLString(t *testing.T) {
 	tiergate.Require(t, 0)
 	t.Parallel()

@@ -1,7 +1,4 @@
 // config.go defines Config, which mirrors the keys of reed.yaml, and LoadConfig, which reads it.
-// LoadConfig resolves the file through `configengine.LoadOrTemplate` with `ConfigTemplate()`.
-// When no layer holds the file, the embedded template is used.
-// Reed never reads config files or knows their on-disk layout itself.
 
 package reedengine
 
@@ -48,7 +45,7 @@ type Config struct {
 	SegmentColors map[string]string `yaml:"segment_colors"`
 
 	// Buttons maps each of the groups task, beam and prime to the operator's own list of status-bar button entries.
-	// The node is decoded and validated only when the status bar renders, never by LoadConfig.
+	// The node is not decoded or validated when the config loads.
 	Buttons yaml.Node `yaml:"buttons"`
 }
 
@@ -90,7 +87,7 @@ func ConfigSpec() configengine.Spec {
 }
 
 // windowSplitLayout maps a reed.window_split value to the tmux split flag and layout a shared window uses.
-// The empty string reads as "width", the template default, so a Config built in code without the key keeps working.
+// The empty string reads as "width", the template default.
 func windowSplitLayout(raw string) (splitFlag, layout string, err error) {
 	switch raw {
 	case "", "width":
@@ -113,9 +110,8 @@ func validateWindowConfig(cfg Config) error {
 	return nil
 }
 
-// LoadConfig loads and unmarshals configuration for the reed module through the layer stack under dirs.
-// An absent config file in every layer resolves the embedded template;
-// a layer file that exists but is invalid still errors.
+// LoadConfig loads configuration for the reed module through the layer stack under dirs.
+// An absent config file in every layer resolves the embedded template.
 // module names the config file to read, so a caller may load a sibling file with reed's shape.
 func LoadConfig(dirs configengine.Dirs, module string) (Config, error) {
 	spec := ConfigSpec()

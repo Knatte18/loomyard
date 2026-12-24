@@ -12,10 +12,11 @@ import (
 	"github.com/Knatte18/loomyard/internal/proc"
 )
 
-// defaultPaneMemoryMaxMiB is the pane memory cap, in MiB, a Config without a positive reed.pane_memory_max_mib takes.
+// defaultPaneMemoryMaxMiB is the pane memory cap, in MiB, when reed.pane_memory_max_mib is not positive.
 const defaultPaneMemoryMaxMiB = 8192
 
-// PaneScopeUnitPrefix starts the name of the scope a strand pane runs in; the pane's shell pid and ".scope" end it.
+// PaneScopeUnitPrefix starts the name of the scope a strand pane runs in;
+// the pane's shell pid and ".scope" end it.
 const PaneScopeUnitPrefix = "lym-pane-"
 
 // paneMemoryMax returns cfg's pane memory cap in bytes, floored to the default for a zero or negative value.

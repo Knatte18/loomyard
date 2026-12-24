@@ -1,8 +1,6 @@
 // bindings_test.go pins the output of `bindingArgvs`: the Alt keys and the status click.
 // Each is a root-table binding, and no other key is bound.
 // It also pins the bindings' build stamp and the rule saying when a stamp is stale.
-// verbfamilies_test.go drives the op lock's re-pin through the scripted tmux fake.
-// The unexported test functions are subtests of the verb-family tests there.
 
 package reedengine
 
@@ -191,7 +189,6 @@ func clickArgv(t *testing.T, argvs [][]string) []string {
 }
 
 // clickBranchCommand returns the command the click binding runs for rangeType.
-// It is the element after that branch's range condition in click.
 func clickBranchCommand(t *testing.T, click []string, rangeType string) string {
 	t.Helper()
 	condition := "#{==:#{mouse_status_range}," + rangeType + "}"
@@ -202,10 +199,8 @@ func clickBranchCommand(t *testing.T, click []string, rangeType string) string {
 	return click[at+1]
 }
 
-// testPinGlobalLineLocked pins that a told line is set on the server globally and an empty one unsets the option.
-// It also pins that a failed call is logged naming what the line is for and never returned.
-// It captures the process-global logger, so it does not run in parallel.
 func testPinGlobalLineLocked(t *testing.T) {
+	// This test reads the process-global logger output, so it does not run in parallel.
 	const option, what = "@lym_test_line", "the test line"
 	tests := []struct {
 		name    string
@@ -241,9 +236,8 @@ func testPinGlobalLineLocked(t *testing.T) {
 	}
 }
 
-// testPinBindingsLockedToggleLines pins the click options of the four toggles.
-// They are the Slack toggle's, the RC button's, the auto toggle's and the farm field's.
-// It also pins the click's toggle branches.
+// testPinBindingsLockedToggleLines pins the click options and click branches of the Slack toggle, the RC button,
+// the auto toggle and the farm field.
 // A resolved socket, tmux binary and executable pin each toggle's lines and bind its branch.
 // Any one failing to resolve unsets every toggle line and binds no toggle branch.
 // An executable that resolves to this test binary unsets them too and pins no button line.
@@ -332,10 +326,6 @@ func testPinBindingsLockedToggleLines(t *testing.T) {
 	}
 }
 
-// testBindingsBuildStamp pins the bindings' build stamp.
-// It covers when a stamp is stale and what the pin writes.
-// It also covers the op lock leaving the bindings alone when the stamp is unreadable,
-// and its stale re-pin setting the status line count of sessions pinned to another count.
 func testBindingsBuildStamp(t *testing.T) {
 
 	commitTime := time.Date(2026, 10, 15, 12, 0, 0, 0, time.UTC)

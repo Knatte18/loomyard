@@ -9,10 +9,6 @@ import (
 	"github.com/Knatte18/loomyard/internal/testkit/tiergate"
 )
 
-// TestDismissPicker_Guards pins that a picker shown over a running turn gets no key and records no try,
-// so a later poll can try again.
-// A picker over a quiet pane gets one Escape and records the try;
-// it leaves the pane alone for the engine's interrupt settle.
 func TestDismissPicker_Guards(t *testing.T) {
 	tiergate.Require(t, 0)
 	t.Parallel()
@@ -25,7 +21,9 @@ func TestDismissPicker_Guards(t *testing.T) {
 		wantEscapes int
 		wantSlept   time.Duration
 	}{
+		// No key and no recorded try, so a later poll can try again.
 		{name: "a picker over a running turn", capture: "COMPACT-PICKER RUNNING"},
+		// After the Escape the pane is left alone for the engine's interrupt settle.
 		{name: "a picker over a quiet pane", capture: "COMPACT-PICKER", wantHandled: true, wantEscapes: 1, wantSlept: settle},
 	}
 	for _, tt := range tests {

@@ -10,9 +10,6 @@ import (
 	"github.com/Knatte18/loomyard/internal/testkit/tiergate"
 )
 
-// TestReadFileTail pins the window of a file the tail read returns.
-// A file under the budget is read whole, and a larger one is cut to its complete lines.
-// A window holding no line end yields nothing.
 func TestReadFileTail(t *testing.T) {
 	tiergate.Require(t, 0)
 	t.Parallel()
@@ -51,7 +48,6 @@ func TestReadFileTail(t *testing.T) {
 	}
 }
 
-// TestCountLinesUpTo pins the capped line count: a count stops at the limit, and an unterminated last line counts.
 func TestCountLinesUpTo(t *testing.T) {
 	tiergate.Require(t, 0)
 	t.Parallel()

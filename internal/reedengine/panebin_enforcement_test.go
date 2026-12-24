@@ -1,14 +1,10 @@
-// panebin_enforcement_test.go enforces the pane-binary rule's two-sided guarantee.
-// No pane-creation site exists outside the named allowlist.
-// The one allowlisted chokepoint still composes the prelude rather than becoming a plain pass-through.
-// The scan walks every non-_test.go .go file directly inside internal/reedengine.
-// It skips internal/reedengine/render/ and any sibling package.
+// panebin_enforcement_test.go enforces that no pane or window creation site exists outside the named allowlists,
+// and that the strand-pane chokepoint still composes the pane-binary prelude.
+// It covers only the non-_test.go .go files directly inside internal/reedengine,
+// not internal/reedengine/render/ or any sibling package.
+// It is a tripwire over string literals: a pane created by a helper in another package is not seen,
+// nor is one created through a "split-window" value assembled from fragments or held in a variable defined elsewhere.
 // It spawns no process, so it carries no build tag.
-//
-// The scan is a tripwire over string literals in this one package.
-// A pane created by a helper in another package is not seen.
-// Nor is one created through a "split-window" value assembled from fragments or held in a variable defined elsewhere.
-// The test narrows the gap the invariant exists to close rather than closing it.
 
 package reedengine
 
@@ -25,7 +21,7 @@ import (
 // It guards against a misconfigured directory read passing vacuously instead of failing.
 const panebinScanMinFiles = 10
 
-// reedengineScanDir is the module-relative package directory both reedengine enforcement scans walk.
+// reedengineScanDir is the module-relative package directory the reedengine enforcement scans walk.
 const reedengineScanDir = "internal/reedengine"
 
 // paneCreationAllowlist names the files in this package permitted to contain the "split-window" string literal, each with the reason.
@@ -57,12 +53,6 @@ var windowCreationAllowlist = []scankit.Entry{
 	},
 }
 
-// TestPaneCreationSitesRouteThroughThePreludeChokepoint walks each parsed file.
-// It looks for an *ast.BasicLit whose value is the string "split-window" or "new-window".
-// It fails for such a literal in any file outside its allowlist (paneCreationAllowlist, windowCreationAllowlist).
-// Scanning the AST rather than raw bytes keeps a doc comment that mentions split-window from tripping the check;
-// go/parser turns a comment into neither an identifier nor a basic literal.
-//
 //testtiming:keep pins that no file outside the pane-creation allowlist holds the "split-window" string literal, so every strand pane is created through the prelude chokepoint; its covering tests run this code without asserting it
 func TestPaneCreationSitesRouteThroughThePreludeChokepoint(t *testing.T) {
 	tiergate.Require(t, 0)
@@ -79,6 +69,7 @@ func TestPaneCreationSitesRouteThroughThePreludeChokepoint(t *testing.T) {
 
 		var failures []string
 		scanned := scankit.Walk(t, scankit.Options{Roots: []string{reedengineScanDir}, Shallow: true}, func(f *scankit.File) {
+			// The scan reads the AST, not raw bytes, so that a comment mentioning a scanned literal never trips it.
 			if !fileContainsStringLiteral(f.AST(t, 0), scan.literal) {
 				return
 			}
@@ -97,11 +88,6 @@ func TestPaneCreationSitesRouteThroughThePreludeChokepoint(t *testing.T) {
 	}
 }
 
-// TestLaunchStrandLockedStillComposesThePrelude parses spawn.go, locates the launchStrandLocked
-// function declaration, and fails unless its body contains a call to composePaneLaunchLine.
-// It keeps the allowlisted pane-creation chokepoint from becoming a plain pass-through:
-// the single site must still compose the prelude.
-//
 //testtiming:keep pins launchStrandLocked still calling composePaneLaunchLine, so the allowlisted chokepoint cannot become a plain pass-through; its covering tests run this code without asserting it
 func TestLaunchStrandLockedStillComposesThePrelude(t *testing.T) {
 	tiergate.Require(t, 0)

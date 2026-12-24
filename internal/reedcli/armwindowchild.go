@@ -1,7 +1,6 @@
 // armwindowchild.go implements the hidden `arm-window` reed verb.
-// The verb plans, before a terminal window is launched, the desktop the window opens on.
-// Through internal/kwinplace it loads the KWin script that puts the window there as KWin adds it.
-// Its envelope names that script's plugin, which the opener hands to `place-window`.
+// The verb plans, before a terminal window is launched, the desktop the window opens on,
+// and its envelope names the plugin of the KWin script that puts the window there as KWin adds it.
 
 package reedcli
 

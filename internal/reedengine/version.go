@@ -1,8 +1,6 @@
 // version.go defines the pinned minimum multiplexer versions, the pure `-V` parsers, and the comparator.
-// The capability probe (probe.go) builds on them.
-// Native tmux and its Windows port, psmux, have independent, differently-shaped `-V` output.
-// So one constant cannot compare both.
-// Every function here is build-tag-free and host-testable: it transforms strings and never touches an OS primitive.
+// Native tmux and its Windows port, psmux, have independent, differently-shaped `-V` output,
+// so one constant cannot compare both.
 
 package reedengine
 
@@ -14,11 +12,12 @@ import (
 	"strings"
 )
 
-// Pinned minimum multiplexer versions: minTmuxVersionWindows for psmux,
-// minTmuxVersion for native tmux.
+// Pinned minimum multiplexer versions.
 var (
-	minTmuxVersionWindows = [3]int{3, 3, 3} // Windows tmux port / psmux (3-component version)
-	minTmuxVersion        = [3]int{3, 3, 0} // native POSIX tmux (2-component version)
+	// minTmuxVersionWindows is for the Windows tmux port, psmux, which has a 3-component version.
+	minTmuxVersionWindows = [3]int{3, 3, 3}
+	// minTmuxVersion is for native POSIX tmux, which has a 2-component version.
+	minTmuxVersion = [3]int{3, 3, 0}
 )
 
 // tmuxVersionLinePattern extracts the major.minor pair from tmux's -V output.
@@ -78,7 +77,7 @@ func versionAtLeast(got, min [3]int) bool {
 }
 
 // minMultiplexerVersion returns this GOOS's pinned minimum version:
-// minTmuxVersionWindows on Windows, minTmuxVersion elsewhere.
+// psmux's on Windows, native tmux's elsewhere.
 func minMultiplexerVersion() [3]int {
 	if runtime.GOOS == "windows" {
 		return minTmuxVersionWindows
@@ -86,7 +85,7 @@ func minMultiplexerVersion() [3]int {
 	return minTmuxVersion
 }
 
-// parseMultiplexerVersion parses -V output using the GOOS-specific parser.
+// parseMultiplexerVersion parses -V output as psmux's on Windows and as native tmux's elsewhere.
 func parseMultiplexerVersion(out string) ([3]int, error) {
 	if runtime.GOOS == "windows" {
 		return parseTmuxVersionWindows(out)

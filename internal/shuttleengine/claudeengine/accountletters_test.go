@@ -25,10 +25,6 @@ func lettersEngine(t *testing.T, machine, list string, numbers ...int) *Claude {
 	return engine
 }
 
-// TestClaude_ResolveAccount_ReadsEveryFormOfTheSetting pins what an account setting value resolves to.
-// auto and the legacy default pick over the registered accounts, and a legacy number reads as its letter.
-// The hub's list refuses a letter it lacks and a number above 26, and the machine's map moves a letter to a number.
-// Without a list the hub's letters are those whose number the machine registers.
 func TestClaude_ResolveAccount_ReadsEveryFormOfTheSetting(t *testing.T) {
 	tiergate.Require(t, 0)
 	t.Parallel()

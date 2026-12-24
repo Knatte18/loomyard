@@ -1,3 +1,5 @@
+// signals_test.go tests how ParseSessionSignals turns hook lines into session signals.
+
 package claudeengine
 
 import (
@@ -16,12 +18,6 @@ import (
 // transcriptPlaceholder in a chunk is replaced by the JSON-encoded path of the row's transcript file.
 const transcriptPlaceholder = `"TRANSCRIPT"`
 
-// TestParseSessionSignals covers how hook lines become session signals.
-// Its rows cover each hook's kind and fields and the stamp pairing, zero-time cases included.
-// They also cover the held trailing stamps across incremental reads,
-// and the background tasks a turn end reads from the transcript at parse time.
-// Every row feeds its chunks one at a time, each call resuming at the previous call's consumed,
-// and the signals of all calls must equal one whole-data call's.
 func TestParseSessionSignals(t *testing.T) {
 	tiergate.Require(t, 0)
 	t.Parallel()

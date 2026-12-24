@@ -1,8 +1,5 @@
-// session.go holds Runner's session-cycling surface.
-// It reads a live run's events from a caller-held offset.
-// It also holds the SessionCycler-backed operations an orchestrator watcher needs:
-// context usage, idle probe, clear and compact.
-// All of it is provider-invariant; provider specifics stay behind Engine and SessionCycler.
+// session.go holds the provider-invariant session operations on a live run,
+// such as reading its events from a caller-held offset, context usage, idle probe, clear and compact.
 
 package shuttleengine
 
@@ -16,7 +13,7 @@ import (
 	"github.com/Knatte18/loomyard/internal/logger"
 )
 
-// sessionCycler returns the engine's SessionCycler capability, or an error naming it when the engine lacks it.
+// sessionCycler returns the engine's SessionCycler capability.
 func (r *Runner) sessionCycler(engine Engine) (SessionCycler, error) {
 	cycler, ok := engine.(SessionCycler)
 	if !ok {
@@ -25,7 +22,7 @@ func (r *Runner) sessionCycler(engine Engine) (SessionCycler, error) {
 	return cycler, nil
 }
 
-// skillLoader returns the engine's SkillLoader capability, or an error naming it when the engine lacks it.
+// skillLoader returns the engine's SkillLoader capability.
 func (r *Runner) skillLoader(engine Engine) (SkillLoader, error) {
 	loader, ok := engine.(SkillLoader)
 	if !ok {
@@ -35,7 +32,7 @@ func (r *Runner) skillLoader(engine Engine) (SkillLoader, error) {
 }
 
 // LoadSkills types the provider's one-turn skill load message into the live pane of the run identified by guid.
-// The send goes through the verified send path.
+// It verifies that the message is delivered.
 // It waits for an idle session first and fails with ErrSessionBusy if the session stays busy.
 func (r *Runner) LoadSkills(guid string, skills []string) error {
 	if r.toldErr != nil {
@@ -82,15 +79,13 @@ func (r *Runner) ClassifySkillLoad(guid string, turnEnd Event, skills []string) 
 }
 
 // ReadEvents returns the events of the run identified by guid past byte offset, and the offset to resume from.
-// A partial trailing line stays unconsumed; a parse error returns the original offset;
-// an absent events file returns no events and the original offset.
+// A partial trailing line stays unconsumed.
+// An absent events file returns no events and the original offset.
 //
 // When the run's engine reads session signals, each event gets the time of the signal marked as yielding it.
-// Marked signals pair with events in file order.
-// The offset then advances only by the bytes the signal reading consumed.
-// A time stamp read ahead of its payload therefore stays unconsumed until the payload arrives.
+// A time stamp read ahead of its payload then stays unconsumed until the payload arrives.
 // When the marked signals and the events do not pair one to one, every event of the read gets the zero time.
-// An engine without a signal reading advances to the last complete line and gives every event the zero time.
+// An engine without a signal reading gives every event the zero time.
 func (r *Runner) ReadEvents(guid string, offset int64) ([]Event, int64, error) {
 	if r.toldErr != nil {
 		return nil, offset, r.toldErr
@@ -148,7 +143,7 @@ func stampEventTimes(events []Event, signals []SessionSignal) {
 }
 
 // SessionState returns the session state of the run identified by guid, read from its files.
-// The time comes from the runner's clock.
+// The state is as of the time of the call.
 func (r *Runner) SessionState(guid string) (RunSessionState, error) {
 	if r.toldErr != nil {
 		return RunSessionState{}, r.toldErr
@@ -235,9 +230,9 @@ func (r *Runner) UsageLimit(guid string, turnEnd Event) (UsageLimit, error) {
 	return reader.TurnEndActivity(turnEnd).UsageLimit, nil
 }
 
-// SwitchAccountOnLimit asks the engine of the run identified by guid to record the usage limit turnEnd names.
-// It also asks the engine to switch the run's worktree to another account.
-// It reports whether the worktree now resolves to another account, so the caller relaunches the session.
+// SwitchAccountOnLimit records the usage limit turnEnd names
+// and tries to switch the worktree of the run identified by guid to another account.
+// It reports whether the worktree now resolves to another account, in which case the session needs a relaunch.
 // An engine without the capability answers false.
 func (r *Runner) SwitchAccountOnLimit(guid string, turnEnd Event) (bool, error) {
 	if r.toldErr != nil {
@@ -288,8 +283,7 @@ func (r *Runner) RenewAccount(guid string, always bool) (RunAccountRenewal, erro
 // That is the first turn end past the launch offset of the record of the run identified by guid.
 // The record's launch must have copied a resumed session's transcript.
 // The turn end must be an API error no usage limit caused.
-// It reads the run's events file from the launch offset to turnEnd.
-// The answer is then the one the run's own Wait would give.
+// The answer is the one a wait on the run would give.
 // An engine that parses no session signals answers false.
 func (r *Runner) RefusedResume(guid string, turnEnd Event) (bool, error) {
 	if r.toldErr != nil {
@@ -334,16 +328,14 @@ func (r *Runner) RefusedResume(guid string, turnEnd Event) (bool, error) {
 }
 
 // SessionIdle reports whether the run identified by guid can take typed input.
-// The answer is the readiness reading over the run's hook-derived session state and one pane capture.
-// The pane capture is styled where the engine can blank its placeholder.
+// The answer is the readiness reading over the run's hook-derived session state and its pane.
 // A ready reading is idle; a held one is not idle, with its Reason.
-// The runner keeps one turn-start hold per strand across calls.
+// A turn-start hold on a strand lasts across calls on one runner.
 // A ready reading beside a pane that does not show the provider idle still answers idle;
-// it logs the disagreement at Debug, with the pane's last lines.
-// An unknown reading, and a strand with no run record, fall back to the pane probe, which logs the cause at Debug.
+// the disagreement is only logged, at Debug.
+// An unknown reading, and a strand with no run record, fall back to the pane alone.
 // The engine is the one the run's record names, or for a strand with no run record the live strand's provider.
 // So an opened session is read by its own engine.
-// A guid that no run record names and reed does not track as a live strand fails.
 // TooShort, Draft and NoInputBox are filled only for an answer that is not idle.
 // They are filled on the pane fallback as on the readiness reading.
 // NoTurn and TurnEndedAt are filled for a ready or held readiness reading that finds no turn.
@@ -424,7 +416,7 @@ func (r *Runner) SessionIdle(guid string) (IdleProbe, error) {
 }
 
 // sendSessionSequence sends the sequence that sequenceFor returns into the live pane of the run identified by guid.
-// It goes through the guarded send path.
+// It waits for an idle session first.
 // A non-empty landing makes a session-start line of that source the send's confirmation.
 func (r *Runner) sendSessionSequence(guid string, landing SessionStartSource, sequenceFor func(SessionCycler) []PaneInput) error {
 	state, runDir, err := FindRun(r.cfg, r.anchorPath, guid)
@@ -474,10 +466,9 @@ func (r *Runner) ReloadPlugins(guid string) error {
 // so a connection the provider refuses, such as by an organization's policy, reports false.
 // A paste not seen to land still waits for the connection, and the call reports it beside ErrSubmissionNotLanded.
 // A failed read of the record after the paste is logged and reports false with no error, since the command has landed.
-// An engine without the RemoteController capability types nothing and reports false.
+// An engine without the remote-control capability types nothing and reports false.
 // It waits for an idle session first,
 // and it fails with ErrSessionBusy while the session or its input box is held.
-// It refuses a name containing a newline, since the name is sent as one line.
 func (r *Runner) TurnOnRemoteControl(guid, name string) (bool, error) {
 	if r.toldErr != nil {
 		return false, r.toldErr
@@ -524,7 +515,6 @@ func (r *Runner) TurnOnRemoteControl(guid, name string) (bool, error) {
 // The command keeps what focus names.
 // It waits for an idle session first,
 // and it fails with ErrSessionBusy while the session or its input box is held.
-// It refuses a focus containing a newline, since the focus is sent as one line.
 func (r *Runner) CompactSession(guid, focus string) error {
 	if r.toldErr != nil {
 		return r.toldErr

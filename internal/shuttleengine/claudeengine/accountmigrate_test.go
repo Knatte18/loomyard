@@ -18,18 +18,12 @@ import (
 	"github.com/Knatte18/loomyard/internal/testkit/tiergate"
 )
 
-// TestClaude_MigratesTheRetiredAccounts pins what an account verb makes of a machine file holding the retired list.
-// The list adds each numbered directory of positive weight to the registry, beside the numbers already registered.
-// The first of two entries naming one number changes nothing, and a number of weight 0 is not added.
-// The retired keys `accounts` and `account_pins` go, and no usage is seeded.
-// The retired `registered_accounts` stays and registers nothing.
-// A list naming no numbered directory is left as it is.
-// The verb migrates under an engine told no account directory too.
 func TestClaude_MigratesTheRetiredAccounts(t *testing.T) {
 	tiergate.Require(t, 0)
 	t.Parallel()
 
 	const (
+		// The two entries naming account 2 register it once.
 		retiredList = "accounts:\n" +
 			"  - {name: work, config_dir: ~/.claude-account2, weight: 1, windows: {five_hour: 80, seven_day: 0}}\n" +
 			"  - {name: other, config_dir: ~/.claude-account2, weight: 1, windows: {five_hour: 50}}\n" +

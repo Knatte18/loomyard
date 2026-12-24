@@ -19,8 +19,8 @@ import (
 	"github.com/Knatte18/loomyard/internal/testkit/tiergate"
 )
 
-// dispatchRig is a Runner over a set of two dispatchEngines, "a" (the default) and "b", and a plain engine "p".
-// The plain engine "p" carries no optional capabilities.
+// dispatchRig is a Runner over a set of two dispatchEngines, "a" (the default) and "b",
+// and a plain engine "p", which carries no optional capabilities.
 type dispatchRig struct {
 	t       *testing.T
 	fx      *fixture
@@ -29,6 +29,7 @@ type dispatchRig struct {
 	engines EngineSet
 }
 
+// newDispatchRig returns a dispatchRig whose fake reed is ready for a start on engine "a" or "b".
 func newDispatchRig(t *testing.T) *dispatchRig {
 	t.Helper()
 	a, b := newDispatchEngine("a", 7*time.Millisecond), newDispatchEngine("b", 9*time.Millisecond)
@@ -52,7 +53,7 @@ func (r *dispatchRig) start(engine string) *Run {
 	return run
 }
 
-// record returns the run record the Runner holds for strand-1.
+// record returns the run record the Runner holds for strand-1, and its run directory.
 func (r *dispatchRig) record() (RunState, string) {
 	r.t.Helper()
 	state, runDir, err := FindRun(r.fx.Runner.cfg, r.fx.Anchor, "strand-1")
@@ -81,6 +82,7 @@ type dispatchOp struct {
 	wantOutcome string
 }
 
+// dispatchOps returns the table of engine-consulting operations.
 func dispatchOps() []dispatchOp {
 	return []dispatchOp{
 		{"Runner.Send", func(r *dispatchRig) error { return r.fx.Runner.Send("strand-1", "hello") }, "IdleSession", ""},
@@ -148,7 +150,8 @@ func dispatchOps() []dispatchOp {
 	}
 }
 
-// requireConsulted fails unless used recorded the method, and other recorded nothing.
+// requireConsulted fails unless used recorded the method,
+// and other recorded nothing.
 func requireConsulted(t *testing.T, used, other *dispatchEngine, method string) {
 	t.Helper()
 	if !slices.Contains(used.consulted(), method) {
@@ -159,7 +162,6 @@ func requireConsulted(t *testing.T, used, other *dispatchEngine, method string) 
 	}
 }
 
-// TestRunner_EngineSetDispatch pins which engine of the set each operation consults.
 func TestRunner_EngineSetDispatch(t *testing.T) {
 	tiergate.Require(t, 0)
 	t.Parallel()

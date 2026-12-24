@@ -1,7 +1,5 @@
-// probe.go checks the multiplexer binary's surface once, at server-ensure.
-// probeCapability is the pure core: it checks the `-V` version against the minimum floor,
-// and it checks the `list-commands` output against the required subcommands.
-// probeCapabilityLocked binds that core to this engine's `TmuxCmd`, re-pointed off Windows at a private socket.
+// probe.go checks the multiplexer binary's surface:
+// its `-V` version against the minimum floor, and its `list-commands` output against the required subcommands.
 
 package reedengine
 
@@ -26,9 +24,8 @@ func (e *CapabilityError) Error() string {
 	return e.Reason
 }
 
-// requiredSubcommands lists the tmux subcommands the engine's lifecycle, overlay, and pane-management code issues.
+// requiredSubcommands lists the tmux subcommands the engine issues.
 // A multiplexer whose list-commands output omits any of them is unusable.
-// The probe fails loud here, once at server-ensure, rather than deep inside an unrelated engine operation later.
 var requiredSubcommands = []string{
 	"new-session",
 	"has-session",
@@ -59,7 +56,7 @@ var optionalSubcommands = []string{
 }
 
 // probeCapability checks the version floor and the required subcommands, and warns about missing optional ones.
-// run is the multiplexer invocation, injected so that tests can supply their own.
+// run is the multiplexer invocation.
 func probeCapability(run func(args ...string) (string, error)) error {
 	versionOut, err := run("-V")
 	if err != nil {
@@ -97,7 +94,6 @@ func probeCapability(run func(args ...string) (string, error)) error {
 }
 
 // parseCommandNames returns the set of command names in list-commands output.
-// Each name is the first token of its line, since descriptions and aliases follow it.
 func parseCommandNames(out string) map[string]bool {
 	names := make(map[string]bool)
 	for _, line := range strings.Split(out, "\n") {
@@ -111,24 +107,20 @@ func parseCommandNames(out string) map[string]bool {
 }
 
 // probeCapabilityLocked runs the capability probe against the configured multiplexer binary.
-// It goes through this engine's `TmuxCmd`, and off Windows that is a copy bound to a private `-L` socket.
-//
-// The socket is load-bearing: `-V` is answered client-side and creates nothing.
-// `list-commands` is answered by a server.
-// On a socket with none, tmux starts a transient one that exits as soon as it has answered.
-// A shared socket makes that transient server a race:
-// a concurrent reed invocation whose client connects while it exits fails with `server exited unexpectedly`.
-// Off Windows the probe therefore addresses a private `-L` key that no client of the hub's socket reaches.
-// It also reads `-f /dev/null`,
-// so an operator config that creates a session cannot keep the transient server alive.
-// Once the server is gone, the probe removes the private key's socket file;
-// a removal failure is logged, not returned.
-// Windows keeps the engine's own `TmuxCmd`, since psmux has no /dev/null.
-// Going through `TmuxCmd` also means a failure carries tmux's own stderr instead of a bare exit status.
+// Off Windows it addresses a private `-L` socket that no client of the hub's socket reaches,
+// and removes that socket's file once the server is gone; a removal failure is only logged.
 func (e *Engine) probeCapabilityLocked() error {
+	// Run the probe through `TmuxCmd`, never the bare binary:
+	// a failure then carries tmux's own stderr instead of a bare exit status.
+	// Windows keeps the engine's own `TmuxCmd`, since psmux has no /dev/null.
 	if runtime.GOOS == "windows" {
 		return probeCapability(e.tmux.output)
 	}
+	// Do not share the hub's socket: `-V` is answered client-side and creates nothing,
+	// but `list-commands` is answered by a server.
+	// On a socket with none, tmux starts a transient one that exits as soon as it has answered,
+	// and a concurrent reed invocation whose client connects while it exits fails with `server exited unexpectedly`.
+	// `-f /dev/null` stops an operator config that creates a session from keeping the transient server alive.
 	probe := e.tmux
 	probe.configFile = os.DevNull
 	probe.socket = newProbeSocketKey()

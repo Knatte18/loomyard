@@ -1,7 +1,7 @@
 // sessionsignal.go declares the provider-neutral session signals:
 // what a provider's hook lines say a session did, with the hook-side time of each.
 // The signals are a capability kept apart from the provider's events:
-// the wait loop's classification does not depend on them.
+// a run's classification does not depend on them.
 
 package shuttleengine
 
@@ -25,11 +25,11 @@ const (
 	// SessionSignalSessionEnd: the provider reported the session ended.
 	SessionSignalSessionEnd SessionSignalKind = "session_end"
 	// SessionSignalSessionStart: the provider started or resumed the session, or restarted its context after a compaction.
-	// A session fold reads a resume, a clear and a startup beside no running turn as an idle session with an empty context.
-	// On any other source it leaves the state alone.
+	// A resume, a clear and a startup beside no running turn mean an idle session with an empty context.
+	// Any other source says nothing about the session's state.
 	SessionSignalSessionStart SessionSignalKind = "session_start"
 	// SessionSignalFileEdit: the session, or one of its subagents or forks, edited a file.
-	// A session fold reads no state from it.
+	// It says nothing about the session's state.
 	SessionSignalFileEdit SessionSignalKind = "file_edit"
 )
 
@@ -109,7 +109,7 @@ type SessionProber interface {
 	// Dead needs positive evidence that the session's process is gone; every doubt reads unproven.
 	ProcessLiveness(sessionID string) Liveness
 	// TurnStartInterrupt reports whether the user interrupted the turn that turnStart began, with the interrupt's own time.
-	// It reads the provider's transcript, and any failure to read it reads as not interrupted.
+	// Any failure to read the provider's transcript reads as not interrupted.
 	TurnStartInterrupt(turnStart SessionSignal) (at time.Time, interrupted bool)
 }
 

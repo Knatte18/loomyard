@@ -1,6 +1,5 @@
 // buttonclick_test.go covers buttonclick.go's click of a status-bar button and the re-entry lines its prompts run.
-// The click is driven through TmuxCmd's execHook seam with a stub process runner, so nothing is spawned.
-// The unexported test function is a subtest of a verb-family test in verbfamilies_test.go.
+// Nothing is spawned.
 
 package reedengine
 
@@ -22,9 +21,7 @@ type buttonRunCall struct {
 	shell, flag, script, dir string
 }
 
-// testRunButtonVia drives one click through each path of runButtonVia.
-// It asserts what runs, what is prompted, and what the clicking client is shown.
-// It reads the logger's output through logcapture, which is process-global, so it does not call t.Parallel.
+// This test does not call t.Parallel, because it reads the logger's output through a process-global capture.
 func testRunButtonVia(t *testing.T) {
 	posix := shell.Posix()
 	const exe = "/opt/lym/bin/lym"
@@ -38,10 +35,10 @@ func testRunButtonVia(t *testing.T) {
 	strandedAsking := buttonSpecEntry{Index: 0, Label: "go", Run: "tell {strand} {answer}", Ask: "Say:", Strand: true}
 	strandNamingAsk := buttonSpecEntry{Index: 0, Label: "go", Run: "tell {strand} {answer}", Ask: "Say to {strand}:", Strand: true}
 
-	// promptRequest is the request every prompt's re-entry line is composed from.
 	promptRequest := ButtonRequest{TmuxPath: "tmux", SocketPath: "/sock", Session: "sess", Range: "lymbtn0", Client: "c1"}
 
-	// promptFor is the confirm-before argv a click on entry raises carrying values, with the run directory dir.
+	// promptFor returns a function from the run directory dir to the confirm-before argv
+	// a click on entry raises carrying values.
 	promptFor := func(entry buttonSpecEntry, prompt string, values map[string]string) func(dir string) []string {
 		return func(dir string) []string {
 			line := composeButtonReentryLine(posix, exe, promptRequest, dir, buttonStageConfirmed, buttonRunHash(entry.Run), values)
@@ -49,7 +46,8 @@ func testRunButtonVia(t *testing.T) {
 		}
 	}
 
-	// askFor is the command-prompt argv a click on entry raises carrying values, with the run directory dir.
+	// askFor returns a function from the run directory dir to the command-prompt argv
+	// a click on entry raises carrying values.
 	askFor := func(entry buttonSpecEntry, prompt string, values map[string]string) func(dir string) []string {
 		return func(dir string) []string {
 			line := composeButtonReentryLine(posix, exe, promptRequest, dir, buttonStageAnswered, buttonRunHash(entry.Run), values)
@@ -325,5 +323,5 @@ func testRunButtonVia(t *testing.T) {
 	})
 }
 
-// ptr returns a pointer to s, for a table field where the zero string and absence differ.
+// ptr returns a pointer to s.
 func ptr(s string) *string { return &s }

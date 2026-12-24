@@ -1,6 +1,6 @@
 // stop.go is shuttle's stop verb: it ends a run's strand after recording the stop in run.json.
-// It has two forms, the handle form (Run.Stop) and the guid form (Runner.StopStrand),
-// and a third for a finished run no Wait finalizes (Runner.StopFinishedStrand).
+// It has a handle form (`Run.Stop`), a guid form (`Runner.StopStrand`),
+// and a form for a finished run no Wait finalizes (`Runner.StopFinishedStrand`).
 
 package shuttleengine
 
@@ -32,7 +32,6 @@ func stopOutcome(outcome string, outputFiles []string) string {
 // Every field change leaves alone keeps what the record holds, so a stop, a set-aside or a usage-limit wait survives.
 // The write also carries every ended usage-limit wait an earlier failed write left out, and the run stops holding them.
 // An absent record is written from the handle's copy with change applied.
-// A failed read or write returns its error with the record and the handle's copy as they were.
 // The caller holds run.recordMu, which guards the stop mark, run.state.Outcome and every write of run.state.
 func (run *Run) updateState(change func(rs *RunState)) error {
 	err := updateRunState(run.runDir, func(rs RunState, found bool) (RunState, error) {
@@ -56,15 +55,10 @@ func (run *Run) updateState(change func(rs *RunState)) error {
 // A record already terminal keeps its outcome.
 // A record still reading running keeps running when all its output files exist.
 // Any other record, an unawaited run's included, reads stopped.
-// The record is read, changed and written in one hold of its lock,
-// so a stop racing another writer of the record loses neither change.
-// The handle's copy of the record follows what the hold read and wrote.
+// A stop racing another writer of the record loses neither change.
+// The handle's copy of the record follows what the stop read and wrote.
 // That copy also takes every ended usage-limit wait an earlier failed write left out.
-// A successful stop then drops those waits from the run's held list.
-// The record is written before the strand is removed, so a failed write returns its error with the strand untouched,
-// and a failed removal leaves the terminal record over a live strand.
-// A Wait on this handle that sees the strand go finalizes with the stop mark,
-// so it records stopped unless the run's files show it done.
+// A wait on this handle that sees the strand go records stopped, unless the run's files show it done.
 func (run *Run) Stop() error {
 	run.recordMu.Lock()
 	previousState, previousMark := run.state, run.stopMarked
@@ -98,7 +92,6 @@ func (run *Run) Stop() error {
 // and the run holds such a wait apart until a write that carries it succeeds.
 // A record a stop made terminal is left as it is, and stopped reports it;
 // the handle's copy still takes the held waits, and the run keeps holding them.
-// A failed read or write returns its error with the record and the handle's copy as they were.
 func (run *Run) updateRelaunchRecord(change func(rs *RunState)) (stopped bool, err error) {
 	run.recordMu.Lock()
 	defer run.recordMu.Unlock()
@@ -127,13 +120,11 @@ func (run *Run) updateRelaunchRecord(change func(rs *RunState)) (stopped bool, e
 }
 
 // stopForRelaunch is the stop verb's relaunch mode: it ends the run's strand process and keeps the strand and its GUID.
-// In one hold of the record it first marks the record relaunching, so every reader of a running run reads it as live.
-// It records no outcome, so a Wait on the handle keeps its run.
+// Before ending the process it marks the record relaunching, so every reader of a running run reads it as live.
+// It records no outcome, so a wait on the handle keeps its run.
 // It reports true, having ended nothing, when a stop already made the record terminal.
-// When ending the process fails while the strand still reads live, it ends the strand's hold and clears the mark.
-// It returns the failure, joined with the hold's own failure when ending the hold failed too.
-// The caller then leaves the run as it was.
-// When ending it fails over a strand no longer live, the process is gone and the relaunch may go on.
+// With false and no error, the process is gone and the relaunch may go on.
+// With an error from ending the process, it has also ended the strand's hold and cleared the mark, as far as it could.
 func (run *Run) stopForRelaunch() (bool, error) {
 	markedAt := run.clock.Now().UTC().Format(time.RFC3339)
 	guid := run.state.StrandGUID
@@ -230,12 +221,11 @@ func (r *Runner) recordFinish(runDir, guid string) error {
 }
 
 // RecordInterruptedStop records the run of the strand guid names as stopped and interrupted, and leaves the strand alone.
-// It serves a caller that removes the strand itself and resumes the run's session later:
+// Use it when the strand is removed separately and the run's session is resumed later:
 // the record keeps the run's directory, and the account its session ran under, until that resume.
 // A record already terminal keeps its outcome, and one still reading running whose output files all exist keeps running.
 // A guid with no run record has nothing to record.
-// Any other failure to find the run is returned.
-// That includes a search that matched no record while some run directory's record was absent or unreadable.
+// A guid that matches no record counts as having none only when every run directory's record is present and readable.
 func (r *Runner) RecordInterruptedStop(guid string) error {
 	if r.toldErr != nil {
 		return r.toldErr
@@ -261,8 +251,7 @@ func (r *Runner) stopRecorded(runDir, guid string, interrupted bool) error {
 }
 
 // recordStop writes the stop of the strand guid names into the record at runDir.
-// The record is read and written in one hold of its lock,
-// so a stop racing another writer of the record loses neither change.
+// A stop racing another writer of the record loses neither change.
 // A record already terminal keeps its outcome, and one still reading running whose output files all exist keeps running.
 // interrupted marks the stopped record as one whose session ended unfinished, which a later start of its role resumes.
 func (r *Runner) recordStop(runDir, guid string, interrupted bool) error {
@@ -313,14 +302,12 @@ func (r *Runner) reportRecordedSession(rs RunState, outcome Outcome) {
 // strandRemovable reports whether a stop removes strand:
 // a live strand, a strand held for a relaunch whatever its pane state,
 // or an own-window strand whose pane is present but not live, a dead pane or one showing only its shell.
-// A window 0 strand with a dead pane is not removable, since reconcile kills its pane at the next reed op.
 func strandRemovable(strand reedengine.StrandStatus) bool {
 	return strand.Live || strand.Held || (strand.OwnWindow && strand.Present)
 }
 
 // removeStrandIfPresent removes guid's strand when reed tracks it and it is removable.
 // It logs the removal, because a removal may kill a real agent process.
-// A probe that could not answer has not shown the strand gone, so it returns an error rather than guessing.
 func removeStrandIfPresent(reed ReedOps, guid string) error {
 	status, err := reed.Status()
 	if err != nil {

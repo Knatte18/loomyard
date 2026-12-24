@@ -52,7 +52,6 @@ type pluginHook struct {
 // The plugin is the one installed at root.
 // A matcher is admitted when it is empty, `*`, or a pattern that matches `startup` whole.
 // A plugin with no hooks file has none.
-// An unreadable or malformed hooks file, or a matcher that is no pattern, is an error naming the file.
 func sessionStartHooks(pluginID, root string) ([]pluginHook, error) {
 	path := filepath.Join(root, pluginHooksDirName, pluginHooksFileName)
 	data, err := os.ReadFile(path)
@@ -188,8 +187,6 @@ func pluginSessionStartContexts(req shuttleengine.UserSetupRequest, ids []string
 // RunPluginHook runs one plugin hook as `sh -c <command>` in run.Dir and returns its standard output.
 // The command's environment is the process environment plus run.Env, and it reads run.Stdin.
 // When run.Timeout passes, it ends the command and the processes it forked.
-// It then returns an error naming the timeout.
-// A non-zero exit returns an error carrying the exit status and the trimmed standard error.
 func RunPluginHook(run shuttleengine.HookRun) ([]byte, error) {
 	ctx, cancel := context.WithTimeout(context.Background(), run.Timeout)
 	defer cancel()

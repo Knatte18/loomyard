@@ -1,5 +1,4 @@
-// parse.go implements the pure, I/O-free pane-list parser that the tmux overlay (overlay.go) calls after shelling out.
-// It does no subprocess I/O, so it is unit-testable without a running tmux server.
+// parse.go implements the pure, I/O-free pane-list parser.
 
 package reedengine
 

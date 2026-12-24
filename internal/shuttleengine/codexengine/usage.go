@@ -1,4 +1,4 @@
-// usage.go reads a finished Codex session's token usage from its rollout file for the UsageReader capability.
+// usage.go reads a finished Codex session's token usage from its rollout file.
 
 package codexengine
 
@@ -12,7 +12,7 @@ var _ shuttleengine.UsageReader = (*Codex)(nil)
 
 // SessionUsage reads the tokens of session sessionID from its rollout file.
 // The rollout is the rollout-*-<session id>.jsonl file under the sessions directory of the lym Codex home.
-// A missing home config, missing rollout, unreadable rollout or rollout with no total reads unknown, never an error.
+// A usage that cannot be read is unknown, never an error.
 // workdir is unused: Codex keys its rollouts by date and session id, not by the pane cwd.
 func (c *Codex) SessionUsage(sessionID, _ string) shuttleengine.SessionUsage {
 	if sessionID == "" {
@@ -39,7 +39,7 @@ func (c *Codex) SessionUsage(sessionID, _ string) shuttleengine.SessionUsage {
 // Input is the total's input tokens less its cached ones;
 // Output already holds the reasoning tokens, so they are never added again.
 // A total without cache-write tokens reads cache-write zero, not unknown.
-// An unreadable rollout or one with no total returns the unknown reading.
+// Without such a total the usage is the unknown reading.
 func rolloutTotalUsage(path string) (shuttleengine.SessionUsage, bool) {
 	events, err := readRolloutEvents(path)
 	if err != nil {

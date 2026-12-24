@@ -20,11 +20,11 @@ import (
 	"github.com/Knatte18/loomyard/internal/testkit/tiergate"
 )
 
-// TestAutonomyStateWords_TellEachLevel pins the word the bar's auto toggle reads for each beam.autonomy level.
 func TestAutonomyStateWords_TellEachLevel(t *testing.T) {
 	tiergate.Require(t, 0)
 	t.Parallel()
 
+	// The bar's auto toggle reads these words.
 	tests := []struct {
 		name  string
 		level dobbyengine.AutonomyLevel
@@ -43,15 +43,6 @@ func TestAutonomyStateWords_TellEachLevel(t *testing.T) {
 	}
 }
 
-// TestRunBarPush_PushesOnItsCadenceAndAtOnceOnASignal drives the push through its cadence and a signal.
-// The first run pushes knowing no field.
-// While nothing changes the wait doubles from the base up to the ceiling.
-// A bar refresh signal runs it at once and returns the wait to the base,
-// and a signal within the floor of the previous run waits out the floor.
-// A discover signal's write makes the next push know no field, and its removal wakes nothing.
-// A session that left and entered again between two wakes holds no pushed state,
-// and a session entering during a backed-off wait is pushed at once.
-// Each session's lines come from its orch directory, and a session with none gets empty ones.
 func TestRunBarPush_PushesOnItsCadenceAndAtOnceOnASignal(t *testing.T) {
 	tiergate.Require(t, 0)
 	t.Parallel()
@@ -77,6 +68,7 @@ func TestRunBarPush_PushesOnItsCadenceAndAtOnceOnASignal(t *testing.T) {
 				return autonomy
 			},
 		}
+		// pushCall is one recorded call of the push.
 		type pushCall struct {
 			at   time.Duration
 			knew bool

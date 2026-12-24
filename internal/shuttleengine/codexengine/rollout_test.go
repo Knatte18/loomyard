@@ -10,10 +10,6 @@ import (
 	"github.com/Knatte18/loomyard/internal/testkit/tiergate"
 )
 
-// TestTurnStartInterrupt pins the interrupt reading.
-// A newest turn_aborted of the turn reads interrupted at its time.
-// A task_complete after it or a turn_aborted of another turn does not.
-// An event older than an id-less turn start is not the turn's, and an unreadable rollout reads not interrupted.
 func TestTurnStartInterrupt(t *testing.T) {
 	tiergate.Require(t, 0)
 	t.Parallel()
@@ -73,8 +69,6 @@ func TestTurnStartInterrupt(t *testing.T) {
 	}
 }
 
-// TestContextTokens pins that the context size is the newest token_count's latest call total.
-// A rollout without one, or none at all, reads unknown.
 func TestContextTokens(t *testing.T) {
 	tiergate.Require(t, 0)
 	t.Parallel()

@@ -1,15 +1,6 @@
-// modelpin_test.go guards the smoke suite's model pin.
-// Every site in that suite starting a real `claude` process must thread the shared smokeClaudeModel constant,
-// so no future edit can silently put a live spawn back on the account-default model.
-//
-// It is an untagged source scan on purpose.
-// The smoke files are behind `//go:build llm`, so an assertion in them runs only on the rare `-tags llm` invocation.
-// That is the run that would already have spent the money.
-// Reading them as text runs on every ordinary `go test`, before any spawn happens.
-// The constant can therefore only be named here, never used as a value, since it does not exist in an untagged build.
-//
-// No process is spawned and no scan root is resolved: the test's own working directory is the package directory,
-// so the Test Tier Purity Invariant is satisfied with no allowlist entry.
+// modelpin_test.go guards the smoke suite's model pin: a site starting a real `claude` must pass smokeClaudeModel,
+// so no live spawn runs on the account-default model.
+// It is an untagged source scan, to run on every `go test`: behind `//go:build llm` it would run only as money is spent.
 
 package shuttlecli
 
@@ -28,15 +19,13 @@ import (
 const modelPinConstantName = "smokeClaudeModel"
 
 // wantSpawnSiteCount is how many sites in the smoke suite start a real `claude`.
-// The scan fails loudly when its count differs, so a recogniser that stops matching cannot pass vacuously.
+// The scan fails when its count differs, so a recogniser that stops matching cannot pass vacuously.
 // Raise it in the same commit as a new smoke test, never ahead of one.
 const wantSpawnSiteCount = 16
 
-// spawnSiteOpeners recognises the two shapes a real-`claude` spawn takes in this package's smoke suite.
-// Each shape is paired with the bracket that closes its argument list.
+// spawnSiteOpeners recognises the shapes a real-`claude` spawn takes in this package's smoke suite.
 // A `clihelp.Execute(Command(), ...` call runs this package's own command tree, including `lym shuttle run`.
 // A `clihelp.Execute(reedcli.Command(), ...` call is a reed verb that spawns no provider.
-// The scan keeps an Execute call only when its argument list carries the "run" verb.
 var spawnSiteOpeners = []struct {
 	name    string
 	pattern *regexp.Regexp
@@ -46,15 +35,11 @@ var spawnSiteOpeners = []struct {
 	{"shuttleengine.Spec literal", regexp.MustCompile(`shuttleengine\.Spec\{`), '}'},
 }
 
-// TestSmokeSuite_EveryRealClaudeSpawnPinsTheModel fails when a real-claude spawn site omits the model pin.
-//
-// Nothing else in the suite fails when a site drops the pin:
-// build, vet and the hermetic tests stay green, and the only symptom is a larger bill on the next `-tags llm` run.
-// The defect is invisible while it costs money.
-//
 //testtiming:keep a guard that fires when a real-claude spawn site omits the model pin, which no covering test asserts
 func TestSmokeSuite_EveryRealClaudeSpawnPinsTheModel(t *testing.T) {
 	tiergate.Require(t, 0)
+	// The working directory is the package directory, so the scan resolves no root and spawns no process,
+	// which satisfies the Test Tier Purity Invariant with no allowlist entry.
 	smokeFiles, err := filepath.Glob("smoke_*_test.go")
 	if err != nil {
 		t.Fatalf("glob smoke files: %v", err)
@@ -128,8 +113,7 @@ func TestSmokeSuite_ModelPinConstantIsDeclaredAndNonEmpty(t *testing.T) {
 
 // bracketedSpan returns the substring of source from the opening bracket at openIndex through its balancing closer.
 // It reports whether that closer was found.
-// It skips interpreted and raw string literals and rune literals while balancing.
-// A bracket inside a prompt string cannot throw the count off, and smoke prompts routinely contain them.
+// A bracket inside an interpreted string, raw string or rune literal does not count, such as one in a prompt.
 func bracketedSpan(source string, openIndex int, closer byte) (string, bool) {
 	opener := source[openIndex]
 	depth := 0

@@ -18,7 +18,6 @@ import (
 // AdmitAccount implements shuttleengine.AccountKeeper.
 // It judges the registered account number at now on the machine-wide usage record, sample log and session ledger.
 // It uses the pacing settings of the hub the engine is told, or the template's for an engine told none.
-// It refuses a number the machine does not register, naming the verb that registers it.
 func (c *Claude) AdmitAccount(number int, kind, model string) (shuttleengine.AccountAdmission, error) {
 	accounts, err := c.registeredAccounts()
 	if err != nil {
@@ -40,7 +39,7 @@ func (c *Claude) AdmitAccount(number int, kind, model string) (shuttleengine.Acc
 // AccountOrder implements shuttleengine.AccountKeeper.
 // The accounts are the registered ones the hub's letters map to, each with the first of those letters.
 // They come in the order an auto pick weighs them at now, which writes nothing.
-// In a task worktree the order holds the orch reserve, as the pick does.
+// In a task worktree the order holds the orch reserve.
 func (c *Claude) AccountOrder(kind, model string) ([]shuttleengine.AccountCandidate, error) {
 	accounts, letters, err := c.accountContext()
 	if err != nil {

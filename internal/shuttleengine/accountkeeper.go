@@ -5,23 +5,20 @@ package shuttleengine
 import "time"
 
 // AccountKeeper is the optional capability of an engine that spreads its sessions over several accounts.
-// A caller reaches it through the engine registry and never names the engine.
 type AccountKeeper interface {
-	// CheckAccount is for a worktree that is being made on this machine, or that this machine takes over.
-	// It refuses the told worktree's account setting when it resolves to no account this machine can run a session on.
-	// Such an account is one this machine does not register or one with no login.
-	// The refusal names the way forward.
+	// CheckAccount checks that the told worktree's account setting resolves to an account this machine can run a session on,
+	// one that this machine registers and that holds a login.
+	// It is for a worktree that is being made on this machine, or that this machine takes over.
 	// It writes nothing, since each fresh session picks its account at its own launch.
 	CheckAccount() error
 	// ReserveAccount admits and reserves one session of kind and model for a run's first launch in the told worktree.
 	// It reserves on the account the worktree's setting resolves to:
 	// under the value that lets the engine pick, the first account of the pick's order that admits the session;
 	// under a fixed value, that account.
-	// The admission and the reservation happen under one hold of the machine's session ledger lock.
-	// So reservers in every hub of the machine see each other's.
+	// The admission and the reservation are one atomic step,
+	// so reservers in every hub of the machine see each other's.
 	// A refusal writes nothing and reports why.
 	// An empty kind or model leaves the rate to the account's own measurements until the launch names its own.
-	// A non-nil error names why the setting resolves to no account and the way forward.
 	ReserveAccount(kind, model string) (AccountReservation, error)
 	// HeldAccount returns the account the told worktree holds on this machine.
 	// It writes no row.
@@ -34,15 +31,13 @@ type AccountKeeper interface {
 	// SetAccount pins the told task worktree to value, in the engine's own terms.
 	// A value that lets the engine pick clears the pin instead.
 	// It takes effect at the worktree's next launch the engine builds, and a running strand keeps its account.
-	// A non-nil error refuses the change, naming the way forward.
 	SetAccount(value string) error
-	// CheckAccountValue refuses an account setting value in no form the engine takes, or one the hub does not list.
-	// With requireRegistered set it also refuses a value whose account this machine does not register.
-	// A refusal names the way forward.
+	// CheckAccountValue checks that an account setting value is in a form the engine takes and is one the hub lists.
+	// With requireRegistered set it also checks that this machine registers the value's account.
 	CheckAccountValue(value string, requireRegistered bool) error
 	// ResolveAccount resolves an account setting value to the letter and account number it runs under on this machine.
 	// A value that lets the engine pick resolves to the account a fresh session would take now.
-	// It writes no worktree's account, and a non-nil error names why the value resolves to none and the way forward.
+	// It writes no worktree's account.
 	ResolveAccount(value string) (AccountPick, error)
 	// RenewLaunchedAccount moves runDir's record of its launched account onto the account the setting names now.
 	// A resume of the run then runs on that account, carrying the session's transcript there.
@@ -52,14 +47,13 @@ type AccountKeeper interface {
 	// A usable account is one the hub's letters map to that is registered, holds a login and is blocked by no usage limit.
 	// A run that recorded no account, or one an older build named otherwise, fails the check.
 	// A fresh resolution that names the account the run launched under moves nothing either.
-	// A non-nil error names why the setting resolves to no account and the way forward, and nothing is moved.
+	// A failure moves nothing.
 	RenewLaunchedAccount(runDir string, always bool) (AccountRenewal, error)
 	// HubLetters returns the letters the hub names its accounts by, in order.
 	// listed reports that the hub sets its own list; without one the letters are those whose accounts this machine registers.
 	HubLetters() (letters []string, listed bool, err error)
 	// RegisterAccount registers the account number on this machine, for every hub.
 	// It creates the account's directory when it is absent, sharing the default login's settings with it.
-	// A non-nil error refuses the number, naming the way forward, and registers nothing.
 	RegisterAccount(number int) error
 	// UnregisterAccount removes the account number from this machine's registry.
 	// It leaves the account's directory and login as they are, and a number not registered is left unregistered.
@@ -68,8 +62,6 @@ type AccountKeeper interface {
 	RegisteredAccounts() ([]RegisteredAccount, error)
 	// OperatorLaunch returns the launch of the operator's own interactive session on the registered account number.
 	// The session runs in the operator's terminal, and args go to the provider's executable as they are.
-	// With requireLogin set it refuses an account that holds no login.
-	// A non-nil error refuses the launch, naming the way forward.
 	OperatorLaunch(number int, requireLogin bool, args []string) (OperatorLaunch, error)
 	// ShowAccounts returns a readable report of the told worktree's account, its setting and each account's usage.
 	// It covers every account registered on this machine, and names which of them the hub's letters map to.
@@ -77,7 +69,6 @@ type AccountKeeper interface {
 	// RecordStatusLine records, machine-wide, the usage that a status line call's payload reports for the account it names.
 	// A call naming its launch also stamps the launch in the machine's session ledger and samples the account's use.
 	// It returns one short line for the status line to show.
-	// A non-nil error refuses an account the engine knows by no name, and nothing is recorded.
 	RecordStatusLine(call StatusLineCall) (string, error)
 	// AccountOverview returns the hub's accounts on this machine, their latest usage and each window's forecast.
 	// It also returns when each one's login runs out.
@@ -86,7 +77,7 @@ type AccountKeeper interface {
 	// It writes nothing but the registry's one-time seed on a machine that has no registry yet.
 	AccountOverview() (AccountOverview, error)
 	// AdmitAccount reports whether the account number admits one more session of kind and model now, by its forecast.
-	// It writes nothing, and a non-nil error names why the account cannot be judged and the way forward.
+	// It writes nothing.
 	AdmitAccount(number int, kind, model string) (AccountAdmission, error)
 	// AccountOrder returns the accounts the hub's letters map to, in the order an auto pick takes them now.
 	// The pick is for a session of kind and model.
@@ -99,9 +90,7 @@ type AccountKeeper interface {
 
 // AccountAdmission is whether an account admits one more session.
 type AccountAdmission struct {
-	// Number is the account's number.
-	Number int
-	// Admitted reports that the account admits the session.
+	Number   int
 	Admitted bool
 	// Reason says why the account admits no session; empty when it admits one.
 	Reason string
@@ -130,7 +119,7 @@ type AccountRenewal struct {
 	// Account is the account the record was moved to; zero when nothing moved.
 	Account AccountPick
 	// Restore puts the run's record and the worktree's account back as they were before the move; nil when nothing moved.
-	// It serves a caller whose resume of the run never replaced the session still running on the old account.
+	// It is for a resume of the run that never replaced the session still running on the old account.
 	Restore func() error
 }
 
@@ -145,13 +134,11 @@ type RunAccountRenewal struct {
 
 // AccountCandidate is one account in the order an auto pick takes them.
 type AccountCandidate struct {
-	// Number is the account's number.
 	Number int
 	// Letter is the first hub letter that maps to the account.
 	Letter string
 	// LoggedIn reports whether the account holds a login; a pick passes over one that holds none.
 	LoggedIn bool
-	// Admitted reports that the account admits the session.
 	Admitted bool
 	// Reason says why the account admits no session; empty when it admits one.
 	Reason string
@@ -183,7 +170,6 @@ type StatusLineCall struct {
 
 // RegisteredAccount is one account registered on a machine.
 type RegisteredAccount struct {
-	// Number is the account's number.
 	Number int
 	// Dir is the account's config directory.
 	Dir string
@@ -195,7 +181,6 @@ type RegisteredAccount struct {
 
 // AccountPick is the account a worktree runs under, as the hub letter it was reached by and its number here.
 type AccountPick struct {
-	// Letter is the hub letter.
 	Letter string
 	// Number is the account number the letter maps to on this machine.
 	Number int
@@ -211,7 +196,7 @@ type OperatorLaunch struct {
 	Env map[string]string
 }
 
-// AccountOverview is the accounts an engine keeps for a hub on one machine, as a view outside the engine shows them.
+// AccountOverview is the accounts an engine keeps for a hub on one machine.
 type AccountOverview struct {
 	// Accounts holds each of the hub's registered accounts, in the engine's order.
 	Accounts []AccountUsage
@@ -244,7 +229,7 @@ type LaunchWait struct {
 
 // AccountUsage is one account, the usage its sessions last reported and the forecast of each window.
 type AccountUsage struct {
-	// Name is the account as views name it: its hub letters and its number.
+	// Name is the account's display name: its hub letters and its number.
 	Name string
 	// Number is the account's number on this machine.
 	Number int
@@ -275,8 +260,7 @@ type UsageWindow struct {
 	Stale bool
 	// UsedPercentage is the share of the window's allowance used at the reading.
 	UsedPercentage float64
-	// ResetsAt is when the window resets.
-	ResetsAt time.Time
+	ResetsAt       time.Time
 	// ReadAt is when the reading was taken, the zero time when that is not known.
 	ReadAt time.Time
 	// Forecast is the percentage the window reaches at its horizon at the account's current burn; 0 for an absent window.

@@ -1,5 +1,5 @@
-// tmuxconf_test.go — tests for the operator tmux config feature's path validation.
-// The unexported test functions are subtests of the verb-family tests in verbfamilies_test.go.
+// tmuxconf_test.go tests the operator tmux config's path validation, the boot guard and the server identity.
+// The guard's effect on a real server is pinned in serverflow_integration_test.go.
 
 package reedengine
 
@@ -76,12 +76,8 @@ func testTmuxConfPath(t *testing.T) {
 	}
 }
 
-// testTmuxConfBootGuard pins the boot guard's chained argv and its candidacy from the server identity.
-// It also pins the guard's refusals, a pin that does not read back off and a boot session the file ended,
-// and the warning a failed guard run raises.
-// The guard's effect on a real server is pinned in serverflow_integration_test.go.
-// It swaps the process-global logger output, so it does not run parallel.
 func testTmuxConfBootGuard(t *testing.T) {
+	// Not parallel: it swaps the process-global logger output.
 	const path = "/home/operator/tmux.conf"
 	claimWithPath := "set-option -s @lym_tmux_conf_claimed sourced ; source-file " + path
 	claimWithoutPath := "set-option -s @lym_tmux_conf_claimed empty"
@@ -245,8 +241,6 @@ func testTmuxConfBootGuard(t *testing.T) {
 	})
 }
 
-// testServerIdentityLocked pins that the identity is what the server prints for its pid and start time, trimmed.
-// It is empty when the round trip fails or prints nothing, as for a socket with no server.
 func testServerIdentityLocked(t *testing.T) {
 	tests := []struct {
 		name string

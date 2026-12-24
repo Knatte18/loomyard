@@ -27,16 +27,18 @@ const (
 	switchLimitWrittenAt = "2026-10-28T11:03:42.000Z"
 )
 
-// switchRow is one case of TestClaude_SwitchAccount.
+// switchRow is one case of the account switch test.
 type switchRow struct {
 	name string
 	// registered is the registry's numbers.
 	registered []int
 	// launched names the account the run launched under: a number, `default`, or any other text a record may hold.
 	launched string
-	// row is the row worktree t holds; nil holds none.
+	// row is the row worktree t holds;
+	// nil holds none.
 	row *accountRow
-	// setting is the worktree's beam.account; empty tells the worktree none, which reads as auto.
+	// setting is the worktree's beam.account;
+	// empty tells the worktree none, which reads as auto.
 	setting string
 	// blocked maps an account id to the time a stored limit blocks it until.
 	blocked map[string]time.Time
@@ -44,7 +46,8 @@ type switchRow struct {
 	message string
 	// wantRelaunch is the result the call must give.
 	wantRelaunch bool
-	// check judges the state after the calls; nil judges nothing more.
+	// check judges the state after the calls;
+	// nil judges nothing more.
 	check func(t *testing.T, after switchState)
 }
 
@@ -114,7 +117,7 @@ func newSwitchRig(t *testing.T, row switchRow) *switchRig {
 	return &switchRig{accountDir: accountDir, runDir: runDir, engine: engine, turnEnd: shuttleengine.Event{Kind: shuttleengine.EventStop, Raw: raw}, now: now}
 }
 
-// state reads the account file and the machine-wide usage records the switches left.
+// state returns the account file's rows, the run's account record and the machine-wide usage records the switches left.
 func (rig *switchRig) state(t *testing.T) switchState {
 	t.Helper()
 	usage := map[string]usageRecord{}
@@ -132,7 +135,6 @@ func (rig *switchRig) state(t *testing.T) switchState {
 	return switchState{rows: readRows(t, rig.accountDir), launched: launched, usage: usage, now: rig.now}
 }
 
-// TestClaude_SwitchAccount pins what a usage limit records and when it moves the worktree's row.
 func TestClaude_SwitchAccount(t *testing.T) {
 	tiergate.Require(t, 0)
 	t.Parallel()

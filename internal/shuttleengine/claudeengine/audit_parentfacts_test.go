@@ -1,6 +1,5 @@
 // audit_parentfacts_test.go covers how AuditForks fills the parent-session facts of ForkAudit:
 // the spawn counts, the write and bash facts, and the empty fork list of a session with no subagents directory.
-// The test writes its transcript itself, so it reads no fixture file and runs no subprocess.
 
 package claudeengine
 
@@ -12,11 +11,6 @@ import (
 	"github.com/Knatte18/loomyard/internal/testkit/tiergate"
 )
 
-// TestAuditForks_ParentWritesAndBashInOrder checks the parent's own tool calls, in transcript order:
-// Write, Edit and NotebookEdit fill ParentWriteCalls and ParentWrites, and Bash fills ParentBashCommands.
-// A write with no path key counts as a call and adds no entry.
-// NamedSpawns counts every named Agent call, and NamedForkSpawns only the named calls of the fork type.
-// A session with no subagents directory reports an empty, non-nil fork list and still reports these facts.
 func TestAuditForks_ParentWritesAndBashInOrder(t *testing.T) {
 	tiergate.Require(t, 0)
 	home := t.TempDir()

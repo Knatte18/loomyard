@@ -1,7 +1,6 @@
 // bootwindowlog_test.go pins the Info line that names the first window of a fresh boot.
 // It also pins that a failed or malformed read of that window logs no Info line.
-// It runs against the scripted fake tmux and needs no live server.
-// The function here is a subtest of a verb-family test in verbfamilies_test.go.
+// It needs no live server.
 
 package reedengine
 
@@ -13,11 +12,8 @@ import (
 	"github.com/Knatte18/loomyard/internal/testkit/logcapture"
 )
 
-// testLogBootWindow pins the boot-window Info line.
-// Three tokens log the window id, the pane id and the name, and a name with spaces stays one field.
-// A failed read and a single-token answer both log none.
-// It reads the logger's output through logcapture, which is process-global, so it does not call t.Parallel.
 func testLogBootWindow(t *testing.T) {
+	// This test reads the process-global logger output, so it does not run in parallel.
 	const infoLine = "reed: opened the session's first window"
 	tests := []struct {
 		name string

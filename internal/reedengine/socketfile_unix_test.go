@@ -1,5 +1,4 @@
-// socketfile_unix_test.go holds the socket file tests; psmux on Windows keeps no socket file.
-// The unexported test functions are subtests of the verb-family tests in verbfamilies_test.go.
+// socketfile_unix_test.go holds the socket file tests; the multiplexer on Windows keeps no socket file.
 
 package reedengine
 

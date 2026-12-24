@@ -18,7 +18,6 @@ import (
 const foregroundPhrase = "with the shell command timeout set to 3600000 milliseconds"
 
 // toolMatcherBash is the tool name that Codex's PreToolUse payload carries for a shell command.
-// Every guard entry matches on this name.
 const toolMatcherBash = "Bash"
 
 // guardInputs are the launch inputs that decide which shell guard rows a launch installs and announces.
@@ -30,10 +29,9 @@ type guardInputs struct {
 	// readOnly follows the `ReadOnly` field of the launch spec.
 	// It installs the read-only shell rows alone.
 	// Codex has no edit deny of the spec's output files:
-	// the hooks of this engine run on Bash and on the question tools.
-	// The one hook the engine places on apply_patch is the PostToolUse edit record, which runs after the patch.
-	// It cannot refuse the patch.
-	// The engine therefore meets no read-only requirement, so a start refuses a read-only run on it.
+	// the one hook the engine places on apply_patch is the PostToolUse edit record,
+	// which runs after the patch and cannot refuse it.
+	// The engine therefore meets no read-only requirement.
 	readOnly bool
 	// allowRawTmux follows the `AllowRawTmux` field of the launch spec; it leaves out the tmux and script row.
 	allowRawTmux bool
@@ -52,11 +50,8 @@ type guardInputs struct {
 
 // pythonAllowedCheck returns the command the python row's hook runs on a matching call.
 // It asks the lym binary at lymPath whether the shuttle config the launch read allows Python now.
-// It runs from the hook's working directory, the session's own.
-// The verb finds that config from the session's worktree.
-// When no hub holds the worktree, it reads the standalone target's state directory.
-// The verb prints nothing, so the hook's output stays the deny alone.
-// A missing or failing lym exits non-zero, so the hook keeps denying.
+// The command answers for the session whose working directory it runs in.
+// It exits 0 only when Python is allowed, and it prints nothing.
 func pythonAllowedCheck(lymPath string) string {
 	return shell.Posix().Quote(lymPath) + " shuttle " + shuttleengine.PythonAllowedHookVerb + " >/dev/null 2>&1"
 }
@@ -94,8 +89,6 @@ var switchLiveCheck = map[shellguard.Switch]func(lymPath string) string{
 }
 
 // installedGuards returns the shell guard rows a launch with in installs over the hub's refuse list, in table order.
-// It panics on a row hanging on a switch the engine does not know.
-// Such a row would otherwise stay uninstalled or unannounced unseen.
 func installedGuards(refuseRaw []string, in guardInputs) []shellguard.Row {
 	var rows []shellguard.Row
 	for _, row := range shellguard.Rows(foregroundPhrase, refuseRaw, in.strayLymDirs, in.languages, in.language) {
@@ -113,17 +106,17 @@ func installedGuards(refuseRaw []string, in guardInputs) []shellguard.Row {
 
 // denyDecision returns the PreToolUse output that blocks a command with steer as the reason.
 // The output has the shape Codex honours.
-// steer must hold no quote or backslash, which shellguard checks at init.
+// steer must hold no quote or backslash.
 func denyDecision(steer string) string {
 	return `{"hookSpecificOutput":{"hookEventName":"PreToolUse","permissionDecision":"deny","permissionDecisionReason":"` + steer + `"}}`
 }
 
 // guardCommand returns the hook command of row.
-// It reads the payload once and greps it for every pattern.
-// It prints the row's Codex deny when all match and the empty hook output otherwise, exiting 0 either way.
-// A row whose switch has a live check prints the deny on a match only when that check fails.
-// The check runs through the lym binary at lymPath.
-// Each pattern is shell-quoted, since a pattern may hold a single quote.
+// The command prints the row's Codex deny when the payload matches all the row's patterns
+// and the empty hook output otherwise, exiting 0 either way.
+// A row whose switch has a live check prints the deny on a match only when that check,
+// run through the lym binary at lymPath, fails.
+// A pattern may hold a single quote.
 func guardCommand(row shellguard.Row, lymPath string) string {
 	posix := shell.Posix()
 	greps := make([]string, len(row.Patterns))
@@ -158,8 +151,8 @@ const steerQuestionDeny = "you cannot ask the operator a question here. If you a
 const noticeQuestionDeny = "request_user_input is unavailable: when blocked or needing operator input, state the question as your final message and end your turn without writing the result file; the run then waits for the answer, which arrives as your next turn."
 
 // questionDenyCommand returns the hook command of the question-tool deny.
-// It greps the payload for a question tool's name.
-// It prints Codex's deny when the name matches and the empty hook output otherwise, exiting 0 either way.
+// The command prints Codex's deny when the payload names a question tool and the empty hook output otherwise,
+// exiting 0 either way.
 func questionDenyCommand() string {
 	posix := shell.Posix()
 	return `grep -Eq ` + posix.Quote(questionToolPattern) + ` && echo ` + posix.Quote(denyDecision(steerQuestionDeny)) + ` || ` + emptyHookOutput

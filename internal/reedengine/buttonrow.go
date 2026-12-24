@@ -1,6 +1,5 @@
 // buttonrow.go renders a session's status-bar buttons into session options.
 // It writes the two drawn rows, and the spec and run directory a click reads.
-// The render runs from the geometry pins, which boot and the attach pre-flight both run.
 
 package reedengine
 
@@ -18,7 +17,7 @@ const (
 	buttonSpecOption = "@lym_button_spec"
 
 	// buttonDirOption is the session user option holding the run directory as one word quoted in reed's shell dialect.
-	// The pinned click line reads it to change into the directory before the click verb starts.
+	// A click changes into that directory before the click verb starts.
 	// A prime's or a beam's session that draws no button holds its own anchor here, for the toggles' clicks.
 	buttonDirOption = "@lym_button_dir"
 
@@ -26,7 +25,7 @@ const (
 	// The directory is one word quoted in reed's shell dialect.
 	// It is the session's own anchor for the prime and a beam.
 	// It holds no directory for a task, whose session draws no auto toggle.
-	// Like the bar's other options it is display only, and no Go decision reads it.
+	// It is display only.
 	orchDirOption = "@lym_orch_dir"
 
 	// buttonRangePrefix starts the user range name of every drawn button, followed by the button's index in the spec.
@@ -34,7 +33,7 @@ const (
 	buttonRangePrefix = "lymbtn"
 )
 
-// buttonSpec is the JSON stored in buttonSpecOption: how to run a click and the buttons the row draws.
+// buttonSpec is the JSON stored in the session's spec option: how to run a click and the buttons the row draws.
 type buttonSpec struct {
 	// Shell is the absolute path of reed's configured shell.
 	Shell string `json:"shell"`
@@ -42,11 +41,11 @@ type buttonSpec struct {
 	Flag string `json:"flag"`
 	// Dir is the run directory as rendered; a click runs in the current anchor of the worktree holding it.
 	Dir string `json:"dir"`
-	// Entries are the drawn buttons, entry N being drawn as the range buttonRangePrefix followed by N.
+	// Entries are the drawn buttons, entry N being drawn as the button range numbered N.
 	Entries []buttonSpecEntry `json:"entries"`
 }
 
-// buttonSpecEntry is one drawn button in a buttonSpec.
+// buttonSpecEntry is one drawn button in a session's button spec.
 type buttonSpecEntry struct {
 	// Index is the entry's position in the row, the number its range carries.
 	Index int `json:"index"`
@@ -64,7 +63,8 @@ type buttonSpecEntry struct {
 	Strand bool `json:"strand"`
 }
 
-// buttonRangeFormat is one drawn button: a user range named by index, labelled with the entry's label and styled unlit.
+// buttonRangeFormat returns the format of one drawn button:
+// a user range named by index, labelled with the entry's label and styled unlit.
 func buttonRangeFormat(index int, label string) string {
 	return fmt.Sprintf("#[range=user|%s%d %s] %s #[norange list=on default] ", buttonRangePrefix, index, unlitButtonStyle, label)
 }
@@ -72,12 +72,12 @@ func buttonRangeFormat(index int, label string) string {
 // composeButtonRowLocked renders the session's buttons: the plain row, the agent row and the spec a click reads.
 // It also returns the orch directory: the session's own anchor for the prime and a beam, and empty for a task.
 // The plain row is drawn in a window whose active pane is no strand pane; the agent row is drawn in every window.
-// A standalone geometry, a failed button context, an unresolvable shell or a failed beam lookup yields empty rows.
-// In each case the spec is zero, and the action row is empty.
+// A standalone geometry yields empty rows and a zero spec.
+// A failure is only logged, and yields the same.
 // The orch directory is returned whenever the button context was read, with or without rows.
 // Reed's entries come before the machine's, each valid entry numbered in that order.
 // An entry using {beam} is left out, with a Warn, when the beam's directory is absent on this machine.
-// An entry whose filled ask text holds a ',' is left out, with a Warn, since tmux splits a prompt at its commas.
+// An entry whose filled ask text holds a ',' is left out, with a Warn, since a comma would split the prompt.
 func (e *Engine) composeButtonRowLocked() (plain, agent string, spec buttonSpec, orchDir string) {
 	if e.geom.Buttons == nil {
 		return "", "", buttonSpec{}, ""
@@ -170,10 +170,10 @@ func usesBeamPlaceholder(entries []buttonEntry) bool {
 
 // pinButtonRowLocked sets the session's five button options on target.
 // They are the two row options, the spec option, the run directory option and the orch directory option.
-// It sets them in one tmux invocation, so no click sees a row and a spec from different renders.
+// It sets them together, so no click sees a row and a spec from different renders.
 // An empty render sets all five to the empty string.
 // The two directory options are the exception: they still hold the orch directory when there is one.
-// A failure is logged at Warn and ignored, like every status pin.
+// A failure is logged at Warn and ignored.
 // Assumes the op lock is already held.
 func (e *Engine) pinButtonRowLocked(target string) {
 	plain, agent, spec, orchDir := e.composeButtonRowLocked()

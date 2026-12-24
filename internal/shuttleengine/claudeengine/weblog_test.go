@@ -9,9 +9,6 @@ import (
 	"github.com/Knatte18/loomyard/internal/testkit/tiergate"
 )
 
-// TestWebLookup pins the lookup a PreToolUse hook input parses into:
-// a search's query, a fetch's URL, and the whole tool input when the field is missing.
-// It also pins `null` for a call with no tool input, and nothing for another tool.
 func TestWebLookup(t *testing.T) {
 	tiergate.Require(t, 0)
 	t.Parallel()

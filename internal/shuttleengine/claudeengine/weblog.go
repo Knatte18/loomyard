@@ -23,10 +23,10 @@ const (
 // Claude Code reads a matcher of letters and `|` alone as a list of exact tool names.
 const webLookupMatcher = toolWebSearch + "|" + toolWebFetch
 
-// webLookupHookCommand returns the PreToolUse command of the web hook:
-// the shuttle verb, told this engine's registry name, run from the session's project directory,
-// so the verb finds the hub of a session that moved out of it.
-// Its output is discarded and it ends in `; true`, so a missing or failing lym never reaches the session.
+// webLookupHookCommand returns the PreToolUse command of the web hook.
+// The command runs from the session's project directory,
+// so it finds the hub of a session that moved out of that directory.
+// It prints nothing and exits zero, so a missing or failing `lym` never reaches the session.
 func webLookupHookCommand() string {
 	return `(cd "${CLAUDE_PROJECT_DIR:-.}" 2>/dev/null; lym shuttle ` + shuttleengine.WebHookVerb + ` ` + engineName + `) >/dev/null 2>&1; true`
 }
@@ -46,10 +46,9 @@ type webLookupInput struct {
 
 // WebLookup parses a PreToolUse hook input into the web search or page fetch it asks for.
 // The target is the tool input's `query` for WebSearch and its `url` for WebFetch.
-// Claude Code's hooks reference names both fields.
 // When that field is missing or empty, the target is the whole tool input as compact JSON,
-// or `null` when the call carries no tool input, so the line still shows what the call held.
-// A call of any other tool reports false, and a payload that is not JSON is an error.
+// or `null` when the call carries no tool input, so the target still shows what the call held.
+// A call of any other tool reports false.
 func (c *Claude) WebLookup(payload []byte) (shuttleengine.WebLookup, bool, error) {
 	var input webLookupInput
 	if err := json.Unmarshal(payload, &input); err != nil {

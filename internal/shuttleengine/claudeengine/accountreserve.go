@@ -1,5 +1,5 @@
 // accountreserve.go implements the reservation of a session on an account ahead of its launch.
-// A reservation is admitted under the session ledger's lock, taken by the worktree's next fresh launch or released.
+// A reservation is admitted, taken by the worktree's next fresh launch or released.
 
 package claudeengine
 
@@ -23,11 +23,10 @@ import (
 // and its seven-day window must be below its limit.
 // The fallback cap holds it too while no rate is measured on it.
 // The cap lifts while its live five-hour reading is used below the fallback threshold.
-// The judgment and the reservation happen under one hold of the session ledger's lock.
-// Before that hold it takes a reading itself of each candidate whose stored reading is stale.
+// The judgment and the reservation are one atomic step.
+// Before the judgment it takes a reading itself of each candidate whose stored reading is stale.
 // An admitted reservation replaces the worktree's earlier one that no launch took, and records the pick.
 // Otherwise nothing is written, and the outcome names the account the order takes first with the reason it refuses.
-// It refuses an engine told no worktree, a setting that resolves to no account, and auto with no logged-in candidate.
 func (c *Claude) ReserveAccount(kind, model string) (shuttleengine.AccountReservation, error) {
 	if _, err := c.loadAccountConfig(); err != nil {
 		return shuttleengine.AccountReservation{}, err
@@ -81,10 +80,10 @@ func (c *Claude) ReserveAccount(kind, model string) (shuttleengine.AccountReserv
 // When it admits, the session is reserved on it for the told worktree and the pick is recorded;
 // the returned ledger holds both, with the records past their age pruned.
 // The outcome names that account with its forecast, and the reason when it refuses; the ledger is then returned as it is.
-// With no candidate holding a login it returns the refusal noLogin gives.
+// noLogin gives the refusal for when no candidate holds a login.
 // ledger holds its own reservation map, which is never nil.
-// It never reads the account file, since its callers hold the ledger's lock,
-// and a writer of the account file takes the ledger's lock while it holds the account file's.
+// The caller holds the ledger's lock, so the account file must not be read here:
+// a writer of the account file takes the ledger's lock while it holds the account file's.
 func (c *Claude) admitAndReserve(ledger sessionLedger, candidates []numberedAccount, letterOf map[int]string, orchs map[int]bool, session activeLaunch, expected time.Duration, noLogin func() error) (sessionLedger, shuttleengine.AccountReservation, error) {
 	forecasts, pacing, err := c.judgeAccountsOver(candidates, ledger)
 	if err != nil {
@@ -155,7 +154,7 @@ func forecastText(forecast accountForecast, session activeLaunch, pacing pacingS
 }
 
 // takeReservation takes the open reservation the told worktree holds that no launch took yet.
-// It marks the reservation taken, renews it and gives it the kind and model of session, all under the ledger's lock.
+// It marks the reservation taken, renews it and gives it the kind and model of session.
 // It returns the reservation and its id, and reports false when the worktree holds none.
 func (c *Claude) takeReservation(session activeLaunch) (reservation, string, bool, error) {
 	dir, err := c.machineDir()
@@ -185,8 +184,8 @@ func (c *Claude) takeReservation(session activeLaunch) (reservation, string, boo
 	return taken, takenID, found, nil
 }
 
-// releaseReservation deletes the reservation id from the session ledger, under its lock.
-// A launch that does not run on its reserved account releases it, so it counts in no account's burn.
+// releaseReservation deletes the reservation id from the session ledger.
+// A released reservation counts in no account's burn.
 func (c *Claude) releaseReservation(id string) error {
 	dir, err := c.machineDir()
 	if err != nil {

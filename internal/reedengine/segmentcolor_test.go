@@ -1,5 +1,4 @@
 // segmentcolor_test.go pins segmentColor's resolution of a segment to a palette color.
-// testSegmentColor is a subtest of a verb-family test in verbfamilies_test.go.
 
 package reedengine
 

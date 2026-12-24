@@ -1,6 +1,5 @@
-// startup_test.go table-tests how Startup classifies pane-capture fixtures:
-// the trust screen, readiness by the input marker or the shortcuts footer, and a still-booting capture.
-// It also checks the fixed shape of InterruptSequence and ComposeSend.
+// startup_test.go tests how Startup classifies pane captures.
+// It also tests the key sequences that dismiss a gate, interrupt a turn, and type or submit text.
 
 package claudeengine
 
@@ -13,9 +12,9 @@ import (
 	"github.com/Knatte18/loomyard/internal/testkit/tiergate"
 )
 
-// realBypassGateCapture is the Bypass Permissions acceptance modal as claude 2.1.263 renders it.
-// It is transcribed from a live pane.
-// Like the trust gate, its caret sits on the REFUSING option.
+// realBypassGateCapture is the Bypass Permissions acceptance modal as claude 2.1.263 renders it,
+// transcribed from a live pane.
+// Like the trust gate, its caret sits on the refusing option.
 const realBypassGateCapture = `  WARNING: Claude Code running in Bypass Permissions mode
 
   In Bypass Permissions mode, Claude Code will not ask for your approval before running potentially dangerous commands.
@@ -45,7 +44,6 @@ func TestStartup_Classification(t *testing.T) {
 			// The dialog contains the "❯" ready marker as its option-selection caret,
 			// so the classifier must not read that marker as a ready pane.
 			// A capture classified as ready here would never dismiss the dialog.
-			// It guards against that misclassification.
 			name: "trust_prompt_real_dialog_with_ready_caret",
 			capture: "Accessingworkspace:\n\nC:\\some\\fresh\\dir\n\n" +
 				"Quicksafetycheck:Isthisaprojectyoucreatedoroneyoutrust?\n\n" +
@@ -67,7 +65,7 @@ func TestStartup_Classification(t *testing.T) {
 		{
 			// The "Yes, proceed" option is in gateAcceptNeedles, so startupGateNeedles matches this capture on its own.
 			// The capture carries only the option list and the gate footer, the shape a cropped or scrolled viewport produces.
-			// Reed's capture-pane carries no -S, so it is viewport-only.
+			// The pane capture is taken without -S, so it is viewport-only.
 			// The caret sits on the option line, so the ready marker alone would read this capture as ready.
 			// Read as ready, the startup deadline would silently stop covering the gate.
 			name:    "trust_prompt_older_wording_no_prose_in_capture",
@@ -90,7 +88,7 @@ func TestStartup_Classification(t *testing.T) {
 			// Startup reads its "shortcuts" needle directly, not through ReadyFooterFixture.
 			// This row ties the exported fixture to Startup's classification.
 			// Without it, a rewording of the needle leaves the fixture stale.
-			// Only a live-substrate caller built from the fixture would notice.
+			// Only a run against a live substrate would notice.
 			name:    "ready_shortcuts_footer",
 			capture: ReadyFooterFixture,
 			want:    shuttleengine.StartupReady,
@@ -112,8 +110,8 @@ func TestStartup_Classification(t *testing.T) {
 		},
 		{
 			// A ready pane whose agent text mentions trusting a folder must still classify Ready.
-			// The trust needles match whole phrases ("trust this folder", "files in this folder").
-			// They do not match loose word co-occurrence, which keeps the trust-first ordering from masking an already-ready pane.
+			// The trust needles match whole phrases ("trust this folder", "files in this folder"),
+			// which keeps the trust-first ordering from masking an already-ready pane.
 			name:    "ready_wins_over_coincidental_trust_words",
 			capture: "❯ please trust that the folder layout is correct before proceeding",
 			want:    shuttleengine.StartupReady,
@@ -186,7 +184,7 @@ func TestStartup_Classification(t *testing.T) {
 			want:    shuttleengine.StartupReady,
 		},
 		{
-			// The picker's caret marks it ready, so the guards that close the picker run after the ready-agent-pane check.
+			// The picker's caret marks it ready, so whatever closes the picker has to act on a ready pane.
 			name:    "rewind picker reads ready",
 			capture: readPaneFixture(t, "pane-rewind-picker.txt"),
 			want:    shuttleengine.StartupReady,
@@ -278,7 +276,7 @@ func TestTrustDismissSequence(t *testing.T) {
 			},
 		},
 		{
-			// The same mechanism dismisses the second gate, with no second code path.
+			// The same mechanism dismisses the second gate.
 			name:    "bypass-permissions gate walks the caret onto Yes, I accept",
 			capture: realBypassGateCapture,
 			want: []shuttleengine.PaneInput{
@@ -340,7 +338,6 @@ func TestTrustDismissSequence(t *testing.T) {
 		},
 		{
 			// A healthy, ready pane whose agent transcript renders a gate phrase must get no pane input at all.
-			// Choosing the wrong key was not the defect; sending any key was.
 			// TestStartup_Classification pins the same captures as Ready.
 			name:    "live pane whose agent prose names the files in this folder presses nothing",
 			capture: "● I'll start by reading the files in this folder.\n\n❯\n⏵⏵ bypass permissions on (shift+tab to cycle)",
@@ -415,7 +412,6 @@ func TestComposeSend(t *testing.T) {
 				}
 			}
 
-			// TypeSequence is the text step alone.
 			wantTyped := []shuttleengine.PaneInput{{Text: "hello"}}
 			typed := tt.engine.TypeSequence("hello")
 			if len(typed) != len(wantTyped) {

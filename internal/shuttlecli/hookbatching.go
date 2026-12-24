@@ -1,4 +1,5 @@
-// hookbatching.go implements the hidden hook-batching verb, which a session's after-tool-call hook runs to nudge the session back to batching its calls.
+// hookbatching.go implements the hidden hook-batching verb for a session's after-tool-call hook:
+// it nudges the session back to batching its calls.
 
 package shuttlecli
 
@@ -14,7 +15,7 @@ import (
 	"github.com/Knatte18/loomyard/internal/shuttleengines"
 )
 
-// hookBatchingCmd builds the hidden hook-batching verb, run only by a session's after-tool-call hook.
+// hookBatchingCmd builds the hidden hook-batching verb for a session's after-tool-call hook.
 // Its standard output is the engine's hook output carrying a nudge, or nothing;
 // a failure goes to standard error and the exit code is 0 either way, so the hook never disturbs the session.
 func hookBatchingCmd() *cobra.Command {
@@ -44,7 +45,8 @@ code is always 0.`,
 	}
 }
 
-// hookBatching judges the hook input on the command's standard input through the named engine's batching nudge and writes its output, when there is one, to standard output.
+// hookBatching judges the hook input on the command's standard input through the named engine's batching nudge
+// and writes its output, when there is one, to standard output.
 func hookBatching(cmd *cobra.Command, engine, statePath string) error {
 	nudger, ok := shuttleengines.BatchingNudger(engine)
 	if !ok {

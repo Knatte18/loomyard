@@ -1,5 +1,4 @@
 // server_unix_test.go holds the server checks that rest on directory mode bits, which do not gate traversal on Windows.
-// The function here is a subtest of a verb-family test in verbfamilies_test.go.
 
 package reedengine
 
@@ -12,10 +11,6 @@ import (
 	"github.com/Knatte18/loomyard/internal/testkit/permkit"
 )
 
-// testUnreadableParentIsNotTheSentinel makes the parent directory unreadable,
-// so the stat fails with EACCES rather than fs.ErrNotExist.
-// It asserts the refusal does not match the sentinel: only a path proven gone carries errWorktreeRootGone.
-// Skipped when running as root, since root ignores the permission bit entirely.
 func testUnreadableParentIsNotTheSentinel(t *testing.T) {
 	if os.Geteuid() == 0 {
 		t.Skip("root ignores the permission bit")
@@ -26,6 +21,8 @@ func testUnreadableParentIsNotTheSentinel(t *testing.T) {
 	if err := os.Mkdir(worktreeRoot, 0o755); err != nil {
 		t.Fatalf("Mkdir: %v", err)
 	}
+	// An unreadable parent makes the stat fail with EACCES rather than fs.ErrNotExist,
+	// and only a path proven gone carries errWorktreeRootGone.
 	permkit.Chmod(t, parent, 0o000)
 
 	err := validateToldWorktreeRootLive(Geometry{WorktreeRoot: worktreeRoot})

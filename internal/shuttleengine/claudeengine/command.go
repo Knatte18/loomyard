@@ -21,7 +21,7 @@ import (
 	"github.com/Knatte18/loomyard/internal/shuttleengine"
 )
 
-// maxLaunchPromptBytes is the largest launch argument, in bytes, that a launch accepts without failing.
+// maxLaunchPromptBytes is the largest launch argument, in bytes, that a launch accepts.
 // The Windows command-line limit is 32,767 UTF-16 characters, and this bound keeps the argument under it.
 const maxLaunchPromptBytes = 30000
 
@@ -44,7 +44,7 @@ func isLaunchLine(prompt string) bool {
 }
 
 // validateEffort reports an error unless effort is empty or one of the exact-lowercase values claude accepts.
-// claude ignores invalid efforts rather than failing, so shuttle must reject them here to prevent silent drops.
+// claude ignores invalid efforts rather than failing, so they must be rejected here to prevent silent drops.
 func validateEffort(effort string) error {
 	if effort == "" || slices.Contains(agentconfig.Efforts(), effort) {
 		return nil
@@ -59,11 +59,8 @@ const (
 )
 
 // validatePermissionMode resolves a permission mode into whether launch lines carry --dangerously-skip-permissions.
-// It serves both runs and opened sessions, and an opened session is always interactive.
-// Empty and "bypass" skip in either mode, because every session lym launches into reed needs bypass to work unattended;
+// Empty and "bypass" skip, interactive or not, because every session lym launches needs bypass to work unattended;
 // "prompt" adds nothing and is the per-call opt-out.
-// "prompt" on an autonomous run is an error, since a run that prompts with nobody to answer stalls;
-// any other value is an error that names the legal values.
 func validatePermissionMode(mode string, interactive bool) (skipPermissions bool, err error) {
 	switch mode {
 	case "", permissionModeBypass:
@@ -79,8 +76,6 @@ func validatePermissionMode(mode string, interactive bool) (skipPermissions bool
 
 // resolveModelID translates a bare-word model plus an optional version into the final model id.
 // An empty version returns model unchanged.
-// A version with no model is an error.
-// A dashed model already pins its own version, so a version with it is an error too.
 // Otherwise the id is "claude-<model>-<version>", with the version's dots as dashes.
 // For example, "sonnet" and "4.5" give "claude-sonnet-4-5".
 func resolveModelID(model, version string) (string, error) {
@@ -96,6 +91,7 @@ func resolveModelID(model, version string) (string, error) {
 	return "claude-" + model + "-" + strings.ReplaceAll(version, ".", "-"), nil
 }
 
+// claudeBinary returns the Claude Code executable: claude.Binary, or `claude` when that is empty.
 func claudeBinary(claude Config) string {
 	if claude.Binary != "" {
 		return claude.Binary
@@ -103,9 +99,8 @@ func claudeBinary(claude Config) string {
 	return "claude"
 }
 
-// configuredBinary returns the Claude Code executable a command outside a session runs:
+// configuredBinary returns the Claude Code executable for a command outside a session:
 // claude.binary when the engine is told a hub's directories, and `claude` on PATH otherwise.
-// A claude.yaml that does not load is refused.
 func (c *Claude) configuredBinary() (string, error) {
 	if c.dirs.Board == "" && c.dirs.Anchor == "" {
 		return claudeBinary(Config{}), nil
@@ -118,18 +113,18 @@ func (c *Claude) configuredBinary() (string, error) {
 }
 
 // forkSubagentEnvKey is the staged-rollout flag (Claude Code v2.1.117+) enabling built-in fork subagents.
-// It must ride the pane command because the reed server env is scrubbed of CLAUDE_CODE_* at boot.
+// It must ride the pane command because a pane inherits no CLAUDE_CODE_* variable.
 const forkSubagentEnvKey = "CLAUDE_CODE_FORK_SUBAGENT"
 
 // promptCacheTTLEnvKey is the variable Claude Code reads as the TTL of the main conversation's prompt cache.
-// It rides the pane line because the reed server env is scrubbed of CLAUDE_CODE_* at boot.
+// It rides the pane line because a pane inherits no CLAUDE_CODE_* variable.
 // A settings file's env block outranks the pane line's value.
 const promptCacheTTLEnvKey = "CLAUDE_CODE_PROMPT_CACHE_TTL"
 
 // subagentPromptCacheTTLEnvKey is the variable Claude Code reads as the TTL of requests outside the main conversation.
 // Those are subagents, forks, and background and helper requests such as compaction.
 // Claude Code counts a few of its helper requests, such as the auto-mode classifier's, as the main conversation.
-// It rides the pane line because the reed server env is scrubbed of CLAUDE_CODE_* at boot.
+// It rides the pane line because a pane inherits no CLAUDE_CODE_* variable.
 // Every line sets it to the main conversation's TTL:
 // a request that asks for one hour does not read a cache entry written at five minutes,
 // so a fork on a longer TTL than its parent would write the parent's whole context again.
@@ -182,11 +177,8 @@ func validatePromptCacheTTL(key, value string) error {
 	return fmt.Errorf("claudeengine: invalid %s %q; valid values are 5m, 1h (case-sensitive); fix it in claude.yaml with lym config claude", keyName(key), value)
 }
 
-// resolvePromptCacheTTL returns the prompt-cache TTL for a strand's role.
-// It first validates claude.PromptCacheTTL and every value in claude.PromptCacheTTLRoles.
-// The roles are checked in sorted key order, so the reported entry is deterministic.
-// One bad entry therefore refuses every role until claude.yaml is fixed.
-// It then returns the map's entry for role when one exists, and the default otherwise;
+// resolvePromptCacheTTL returns the prompt-cache TTL for a strand's role:
+// the claude.PromptCacheTTLRoles entry for role when one exists, and the default claude.PromptCacheTTL otherwise;
 // an empty role takes the default.
 func resolvePromptCacheTTL(role string, claude Config) (string, error) {
 	if err := validatePromptCacheTTL("prompt_cache_ttl", claude.PromptCacheTTL); err != nil {
@@ -211,8 +203,7 @@ func resolvePromptCacheTTL(role string, claude Config) (string, error) {
 	return claude.PromptCacheTTL, nil
 }
 
-// PromptCacheLifetime returns the prompt-cache TTL of a session of spec's role, parsed as a duration.
-// It loads claude.yaml first; a load or resolution error is returned with its claude.yaml advice.
+// PromptCacheLifetime returns the prompt-cache TTL of a session of spec's role from claude.yaml, parsed as a duration.
 func (c *Claude) PromptCacheLifetime(spec shuttleengine.Spec, cfg shuttleengine.Config) (time.Duration, error) {
 	claude, err := loadConfigOrRefuse(c.dirs)
 	if err != nil {
@@ -242,7 +233,6 @@ var stampedKeepWarmFloor string
 
 // keepWarmFloor returns the floor of a configured keep-warm cap.
 // It is the stamped floor when the build has one, else minKeepWarmCap.
-// It panics on a stamped floor that is not a positive Go duration, since only a broken test build stamps one.
 func keepWarmFloor() time.Duration {
 	if stampedKeepWarmFloor == "" {
 		return minKeepWarmCap
@@ -254,7 +244,7 @@ func keepWarmFloor() time.Duration {
 	return floor
 }
 
-// checkKeepWarmCap checks value as a keep-warm cap and returns the parsed cap, or an error.
+// checkKeepWarmCap checks value as a keep-warm cap and returns the parsed cap.
 // A cap must parse as a Go duration, lie between the keep-warm floor and longKeepWarmCap and be below lifetime.
 // key names the claude.yaml entry the value came from, so the error points at what to fix.
 func checkKeepWarmCap(key, value string, lifetime time.Duration) (time.Duration, error) {
@@ -284,12 +274,10 @@ func keepWarmCapFor(role string, claude Config) string {
 
 // ValidateKeepWarm reports an error unless every keep-warm cap in claude is usable.
 // A cap must parse as a Go duration that is at least the keep-warm floor and at most longKeepWarmCap.
-// It must also be below its prompt-cache lifetime.
-// The prompt-cache TTLs are resolved first, so a bad TTL is reported before a bad cap.
-// The default cap is checked against the default lifetime first.
-// Each role named in claude.prompt_cache_ttl_roles or claude.keep_warm_cap_roles is then checked.
-// The check is against its own lifetime.
-// Roles are visited in sorted order, so the reported error is deterministic.
+// It must also be below its prompt-cache lifetime:
+// the default cap below the default lifetime,
+// and the cap of each role named in claude.prompt_cache_ttl_roles or claude.keep_warm_cap_roles below its own.
+// An invalid prompt-cache TTL is an error too.
 func ValidateKeepWarm(claude Config) error {
 	defaultTTL, err := resolvePromptCacheTTL("", claude)
 	if err != nil {
@@ -336,7 +324,6 @@ func ValidateKeepWarm(claude Config) error {
 
 // KeepWarmCaps returns the cap on one keep-warm wait of a session of role, and the long cap a long gate wait uses.
 // The cap is role's claude.keep_warm_cap_roles entry, else claude.keep_warm_cap, from claude.yaml.
-// It loads and validates claude.yaml first; a load or validation error is returned with its claude.yaml advice.
 func (c *Claude) KeepWarmCaps(role string) (time.Duration, time.Duration, error) {
 	claude, err := loadConfigOrRefuse(c.dirs)
 	if err != nil {
@@ -364,7 +351,7 @@ const envFileName = "bash-env.sh"
 // so an interpreter left reading the tool's open stdin ends at once instead of hanging the session.
 // Its second statement prepends the parent directory of LYM_BIN to PATH,
 // so the tool's shell resolves `lym` to the spawning binary after the operator's rc has reordered PATH.
-// reed's pane prelude exports LYM_BIN as that binary's absolute path.
+// A pane exports LYM_BIN as that binary's absolute path.
 // It adds nothing when LYM_BIN is unset or empty.
 // The file runs those two statements and nothing else.
 // Every expansion is double-quoted, so a path with spaces holds.
@@ -376,8 +363,7 @@ const envFileContentPosix = "exec </dev/null\n" +
 	"if [ -n \"${" + agentname.LymBinEnv + ":-}\" ]; then PATH=\"${" + agentname.LymBinEnv + "%/*}:$PATH\"; fi\n"
 
 // envFileContentWindows is the env file's content on a Windows host, where LYM_BIN holds a native path.
-// The Bash tool's shell must convert that path first, so the content runs `cygpath -u` on LYM_BIN.
-// The result goes into the scratch variable __lym_bin_dir, which the content unsets afterwards.
+// The Bash tool's shell must convert that path first, with `cygpath -u`.
 // Apart from the conversion, it sets the default stdin to /dev/null.
 // It also prepends the parent directory of that path to PATH.
 // It changes nothing about PATH when `cygpath` is absent or LYM_BIN is unset or empty.
@@ -399,14 +385,12 @@ func envFileContentFor(goos string) string {
 // when resume is true the line takes over the existing session sessionID names with --resume instead,
 // and everything else on the line is identical, so the run's own settings file routes the adopted session's hooks.
 // It passes pointer as the first message when non-empty, and none otherwise.
-// A launch that loads skills passes the skill-load message there and sends the prompt pointer afterwards.
 // It quotes every interpolated value and appends --model and --effort only when non-empty.
 // When appendPromptPath is non-empty it rides the line as --append-system-prompt-file,
-// so the session is told which tools are denied and how to trust and answer creel mail;
+// so the session is told which tools are denied and how to trust and answer its mail;
 // the text rides a file because a quote in it would be dropped by an argument passed through pwsh's Legacy mode.
 // It names the session with --name as a reference to LYM_STRAND_NAME, not a value.
-// Shuttle builds this line before reed forms the strand's name,
-// so the pane shell expands the reference from the export that reed's launch script makes.
+// The strand's name is formed after the line is built, so the pane shell expands the reference at run time.
 // A non-empty remoteControlName adds --remote-control naming it, so the session starts with remote control on.
 // It sets subagentPromptCacheTTLEnvKey to promptCacheTTL too, so a fork reads the cache its parent wrote.
 // It turns the scribe plugin's session-start reminder off.
@@ -455,13 +439,14 @@ func buildLaunchCmd(sh shell.Shell, bin, pointer, settingsPath, sessionID, model
 // A fresh session is named with --session-id;
 // when resume is true the line takes over the session sessionID names with --resume instead.
 // It names the session with --name as a reference to LYM_STRAND_NAME.
-// The pane shell expands that reference from the export that reed's launch script makes.
+// The pane shell expands that reference at run time.
 // It appends --model and --effort only when non-empty.
 // It appends --dangerously-skip-permissions when skipPermissions is true, on the fresh and the resume form alike.
-// Reed replays the resume line verbatim, so a resume without the flag would bring a bypass session back prompting.
+// A session rebuild replays the resume line verbatim,
+// so a resume without the flag would bring a bypass session back prompting.
 // A non-empty settingsPath adds --settings naming it, which Claude Code stacks over the worktree's own settings.
 // A non-empty appendPromptPath adds --append-system-prompt-file naming it.
-// It passes no environment assignment, so the line is one pipeline that OrElse may join;
+// It passes no environment assignment, so the line is one pipeline that a fallback may be joined to;
 // the caller exports the environment once in front of the joined lines.
 func buildOpenCmd(sh shell.Shell, bin, firstTurn, sessionID, model, effort, settingsPath, appendPromptPath string, skipPermissions, resume bool) string {
 	sessionFlag := " --session-id "
@@ -494,9 +479,7 @@ func buildOpenCmd(sh shell.Shell, bin, firstTurn, sessionID, model, effort, sett
 // OpenLaunch returns the launch of a named interactive session with no prompt.
 // A spec naming no effort takes the agents.yaml effort for its model.
 // A full Claude model id resolves to its alias, and a model without an entry gets the default.
-// It validates the effort, the permission mode and the model before it writes anything,
-// and it resolves the prompt-cache TTL before then too.
-// The TTL is spec.Role's from claude.yaml, as for a run, and an invalid TTL anywhere in claude.yaml refuses the open.
+// The prompt-cache TTL is spec.Role's from claude.yaml, as for a run.
 // Both lines open with a statement that exports it as CLAUDE_CODE_PROMPT_CACHE_TTL,
 // so the resume line and its fresh fallback both run under it, in either shell dialect.
 // A second statement exports the same TTL as CLAUDE_CODE_SUBAGENT_PROMPT_CACHE_TTL.
@@ -506,17 +489,16 @@ func buildOpenCmd(sh shell.Shell, bin, firstTurn, sessionID, model, effort, sett
 // so a user settings file that sets either does not override them.
 // A statement that exports or unsets CLAUDE_CONFIG_DIR for the worktree's resolved account follows that export.
 // The account is resolved as a fresh launch resolves it, so an auto setting picks anew;
-// an open takes no reservation, and the status line's launch id is the session id.
-// It runs ahead of both lines.
+// an open takes no reservation.
+// That statement runs ahead of both lines.
 // With a hub board directory, it creates dir and writes two files into it:
-// settings.json holds creel's hook delivery, the session's scope for spec.Skills and the TTL environment alone.
-// The append-system-prompt file holds the creel trust sentence.
+// settings.json holds the hooks that deliver the session's mail, the session's scope for spec.Skills
+// and the TTL environment alone.
+// The append-system-prompt file holds the mail trust sentence, and the gate rule when the TTL is under an hour.
 // The Cmd and ResumeCmd lines both name these files, and the launch is marked CreelHooks,
-// so the session gets its mail through its hooks, as a run session does.
+// so the session gets its mail through its hooks.
 // It also writes account.json there, naming the config directory and the account the session launched under.
 // The settings run lym's account status line, whatever account the session runs under.
-// It names the session's kind from spec.Role, its model key and the session id as its launch, and no activity stamp,
-// so the status line reads the session's activity from its transcripts.
 // Without a hub board directory, it creates dir and writes a settings.json into it, which both lines name.
 // That file holds the TTL environment and the status line, and nothing is marked.
 // When the running lym binary does not resolve, the file leaves the status line out.
@@ -524,10 +506,10 @@ func buildOpenCmd(sh shell.Shell, bin, firstTurn, sessionID, model, effort, sett
 // Bypass is the default, and spec.PermissionMode "prompt" opts out per call.
 // "prompt" adds nothing, so it cannot override a default mode the settings set.
 // The session still loads Claude Code's own settings layers, whose deny rules and hooks apply in bypass too,
-// and it carries no shuttle guard.
+// and it carries no guard of lym's.
 // A non-empty spec.Skills puts their load message on the fresh line as the session's first turn.
-// A message past the launch limit refuses the open before anything is written, and the resume line carries none.
-// The session takes no other turn until the operator or creel sends text to its pane, each bounded by its own rules.
+// The resume line carries no load message.
+// The session takes no other turn until the operator or a mail delivery sends text to its pane.
 // The ResumeCmd line resumes the session and falls back to a fresh start under the same id:
 // Claude Code keeps no transcript for a session that never took a turn, so resuming it fails.
 // The fresh line runs whenever the resume line exits nonzero, even after a working life.
@@ -631,9 +613,9 @@ func (c *Claude) OpenLaunch(dir string, spec shuttleengine.OpenSpec, cfg shuttle
 }
 
 // writeOpenFiles creates dir and writes an opened session's two files into it.
-// settings.json holds creel's hook delivery over the flag directory creelFlagDirPosix and the scope passed in.
+// settings.json holds the mail delivery hooks over the flag directory creelFlagDirPosix and the scope passed in.
 // A non-empty statusLine is the command the settings run as the session's status line.
-// The append-system-prompt file holds the creel trust sentence,
+// The append-system-prompt file holds the mail trust sentence,
 // and the gate rule when promptCacheTTL is under an hour.
 // It returns the two files' absolute paths.
 // A failure after the directory is created removes it, so a failed launch leaves nothing behind.
@@ -718,16 +700,16 @@ var _ shuttleengine.SessionOpener = (*Claude)(nil)
 // The resumed claude is a fresh process that inherits nothing from the launch,
 // so the line carries the same model, effort and permission mode as the launch line.
 // Without them a resumed run comes back on the provider's default model,
-// and an autonomous run stalls at a tool dialog with no operator present, which shuttle can only classify as a timeout.
+// and an autonomous run stalls at a tool dialog with no operator present.
 // It carries the append-system-prompt file too, when its path is non-empty:
 // Claude Code re-renders the system prompt from the current flags after a compaction;
-// where recording is not enabled, a resume line without the file loses the deny notice and the creel trust sentence.
+// where recording is not enabled, a resume line without the file loses the deny notice and the mail trust sentence.
 // It carries --name as a reference to agentname.StrandNameEnv, not a value:
 // the strand's name is formed after the line is built, so the pane shell expands the variable at run time.
 // A session rebuild replays this string verbatim, so a line without --name would bring Claude back unnamed.
 // A non-empty remoteControlName adds --remote-control naming it, as the launch line does,
 // so a rebuilt session comes back with remote control on.
-// When forkSubagents is true, the line is wrapped to keep the fork-subagent capability.
+// When forkSubagents is true, the line keeps the fork-subagent capability.
 // It carries the promptCacheTTLEnvKey assignment too, since the resumed claude inherits nothing from the launch:
 // without it the session falls back to Claude Code's default TTL.
 // It carries the subagentPromptCacheTTLEnvKey and bashMaxTimeoutEnvKey assignments too, for the same reason.

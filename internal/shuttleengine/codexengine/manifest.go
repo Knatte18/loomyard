@@ -20,7 +20,7 @@ import (
 	"github.com/Knatte18/loomyard/internal/shuttleengine"
 )
 
-// The keys of the settings items Codex alone records, and the line prefix its instruction-file pointers use.
+// The keys of the Codex-only settings items, and the line prefix of the instruction-file pointers.
 const (
 	sandboxModeKey      = "sandbox-mode"
 	instructionsSizeKey = "developer-instructions"
@@ -58,7 +58,7 @@ type manifestInputs struct {
 	promptEngine string
 	// shell is the shell the launch line was composed for.
 	shell shell.Shell
-	// launchLine is the launch command buildLaunchCmd returned.
+	// launchLine is the launch command.
 	launchLine string
 	// developerInstructions is the text the developer instructions setting carries.
 	developerInstructions string
@@ -103,8 +103,8 @@ func (in manifestInputs) holds(candidate manifestCandidate) bool {
 }
 
 // lineHolds reports whether the launch line holds fragment as the shell quoting writes it.
-// Both shells quote with single quotes, so the quoted form of a fragment, less its quotes, is what a line holds of it.
 func (in manifestInputs) lineHolds(fragment string) bool {
+	// Both shells quote with single quotes, so the quoted form of a fragment, less its quotes, is what a line holds of it.
 	quoted := in.shell.Quote(fragment)
 	return strings.Contains(in.launchLine, quoted[1:len(quoted)-1])
 }
@@ -115,7 +115,7 @@ func tomlContent(s string) string {
 	return quoted[1 : len(quoted)-1]
 }
 
-// launchFacts is what Prepare composed for a launch, which its manifest is read back against.
+// launchFacts is what was composed for a launch, which its manifest is read back against.
 type launchFacts struct {
 	spec  shuttleengine.Spec
 	codex Config
@@ -148,8 +148,7 @@ type launchFacts struct {
 }
 
 // writeLaunchManifest writes the launch's manifest into launched.runDir.
-// It reads the artifacts back from the launch line and the anchor's override file,
-// so a delivery dropped from Prepare drops its item.
+// An item delivered through the launch line or the anchor's override file is listed only when that artifact holds it.
 func writeLaunchManifest(launched launchFacts) error {
 	overridePath := filepath.Join(launched.workDir, agentsOverrideFile)
 	override, err := os.ReadFile(overridePath)
@@ -172,7 +171,7 @@ func writeLaunchManifest(launched launchFacts) error {
 	return nil
 }
 
-// manifestCandidates lists every item the launch's deliveries may give.
+// manifestCandidates returns every item the launch's deliveries may give.
 func manifestCandidates(launched launchFacts) []manifestCandidate {
 	candidates := []manifestCandidate{promptEngineCandidate(launched.spec)}
 	candidates = append(candidates, standingCandidates(launched.standing)...)
@@ -230,7 +229,7 @@ func standingCandidates(standing shuttleengine.Standing) []manifestCandidate {
 	return candidates
 }
 
-// noticeCandidates returns the fixed sentences the developer instructions carry.
+// noticeCandidates returns one item per fixed sentence the developer instructions carry.
 func noticeCandidates(launched launchFacts) []manifestCandidate {
 	notices := []struct{ key, text string }{
 		{shuttleengine.DenyNoticeKey, launched.denyNotice},
@@ -252,7 +251,6 @@ func noticeCandidates(launched launchFacts) []manifestCandidate {
 }
 
 // guardCandidates returns one item per PreToolUse deny lym may install, keyed by its engine-neutral name.
-// The launch line holds a command only for a deny the launch installs.
 func guardCandidates(launched launchFacts) []manifestCandidate {
 	guard := func(key, command string) manifestCandidate {
 		return manifestCandidate{
@@ -314,9 +312,9 @@ func setupCandidates(launched launchFacts) []manifestCandidate {
 // claudeFileCandidates returns one item per CLAUDE.md on the path from the checkout root to the working directory.
 // A key is the file's slash-separated path relative to the root, outermost first.
 // A file the instruction-file pointers name is delivered when the developer instructions hold its line;
-// one Codex reads itself is native.
-// The working directory's file beside a heddle-rendered override is omitted:
-// Codex reads the override instead, and the render does not carry the file.
+// one the provider reads itself is native.
+// The working directory's file beside a heddle-rendered override is omitted unless the pointers name it:
+// the override is read instead, and it does not carry the file.
 func claudeFileCandidates(launched launchFacts) []manifestCandidate {
 	var candidates []manifestCandidate
 	for dir := launched.workDir; ; dir = filepath.Dir(dir) {

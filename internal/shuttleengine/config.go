@@ -1,9 +1,4 @@
-// config.go — configuration for the shuttle module.
-//
-// Defines the Config type, which mirrors shuttle.yaml's keys, and LoadConfig.
-// LoadConfig resolves the shuttle config file through internal/configengine.LoadOrTemplate with ConfigTemplate(),
-// and it degrades to the embedded template on proven absence.
-// shuttle never reads config files or knows their on-disk layout itself.
+// config.go defines the Config type, which mirrors shuttle.yaml's keys, and loads it.
 
 package shuttleengine
 
@@ -22,44 +17,64 @@ import (
 )
 
 // Config represents the resolved shuttle.yaml configuration.
-// It holds run directories, timeouts, poll knobs, and the python guard switch.
 type Config struct {
-	RunDir         string `yaml:"run_dir"`
-	PollIntervalMS int    `yaml:"poll_interval_ms"` // Wait loop's tick interval; a value below one second is floored to it.
+	RunDir string `yaml:"run_dir"`
+	// PollIntervalMS is the wait's tick interval; a value below one second is floored to it.
+	PollIntervalMS int `yaml:"poll_interval_ms"`
 
 	LivenessEveryNPolls int `yaml:"liveness_every_n_polls"`
-	RunTimeoutMin       int `yaml:"run_timeout_min"` // Fallback run deadline in minutes; 0 means deadline equals start time, not "unlimited".
+	// RunTimeoutMin is the fallback run deadline in minutes;
+	// 0 means deadline equals start time, not "unlimited".
+	RunTimeoutMin int `yaml:"run_timeout_min"`
 
-	StartupTimeoutS int `yaml:"startup_timeout_s"` // Startup probe timeout; 0 fast-fails as died and zeroes orphan sweep's protection window.
+	// StartupTimeoutS is the startup probe timeout;
+	// 0 fast-fails as died and zeroes orphan sweep's protection window.
+	StartupTimeoutS int `yaml:"startup_timeout_s"`
 
 	// StartRetries is how many extra launches a start gets after an attempt that fails this way:
 	// its provider died before taking its first input, and its strand was removed.
-	// 0 turns the retry off; a negative value is rejected when the config loads.
+	// 0 turns the retry off.
 	StartRetries int `yaml:"start_retries"`
 
 	// KeepWarmMaxReruns is how many keep-warm re-runs one long gate wait is worth.
 	// That count is the break-even against a single cache write.
-	// 0 turns the long wait off; a negative value is rejected when the config loads.
+	// 0 turns the long wait off.
 	KeepWarmMaxReruns int `yaml:"keep_warm_max_reruns"`
 
-	BackgroundShellWaitMin int `yaml:"background_shell_wait_min"` // Minutes an outstanding background shell of either signal may run before the wait logs it and shows it in the wait marker; it also expires a waiting turn end whose every outstanding task is a non-awaited shell, an ungated one with an output file missing into a held turn end and a gated one with every output file present into a Done. LoadConfig refuses non-positive.
+	// BackgroundShellWaitMin is how many minutes an outstanding background shell of either signal may run
+	// before the wait logs it and shows it in the wait marker;
+	// it also expires a waiting turn end whose every outstanding task is a non-awaited shell,
+	// an ungated one with an output file missing into a held turn end
+	// and a gated one with every output file present into a Done.
+	BackgroundShellWaitMin int `yaml:"background_shell_wait_min"`
 
-	SubmitSettleMS int `yaml:"submit_settle_ms"` // Interval between the two input-box reads that must agree before a verified send's Enter; 0 reads back to back, LoadConfig refuses negative.
+	// SubmitSettleMS is the interval between the two input-box reads that must agree before a verified send's Enter;
+	// 0 reads back to back.
+	SubmitSettleMS int `yaml:"submit_settle_ms"`
 
-	SubmitRedrawSettleMS int `yaml:"submit_redraw_settle_ms"` // First step of the doubling interval at which the input box is read after an Enter to confirm the send; 0 reads at once, LoadConfig refuses negative.
+	// SubmitRedrawSettleMS is the first step of the doubling interval
+	// at which the input box is read after an Enter to confirm the send;
+	// 0 reads at once.
+	SubmitRedrawSettleMS int `yaml:"submit_redraw_settle_ms"`
 
-	SendReadyTimeoutS int `yaml:"send_ready_timeout_s"` // Seconds a verified send waits for an idle session before it fails busy, ending at the run's deadline for a gate send; binds only an engine with the SessionCycler idle reading. LoadConfig refuses non-positive.
+	// SendReadyTimeoutS is how many seconds a verified send waits for an idle session before it fails busy,
+	// ending at the run's deadline for a gate send;
+	// it binds only an engine that can read whether its session is idle.
+	SendReadyTimeoutS int `yaml:"send_ready_timeout_s"`
 
-	SubmitConfirmTimeoutS int `yaml:"submit_confirm_timeout_s"` // Seconds from the moment a verified send begins typing within which it must be seen to land before it fails, ending at the run's deadline for a gate send; binds only an engine with InputBoxReader. LoadConfig refuses non-positive.
+	// SubmitConfirmTimeoutS is how many seconds from the moment a verified send begins typing
+	// within which it must be seen to land before it fails,
+	// ending at the run's deadline for a gate send;
+	// it binds only an engine that can read its input box.
+	SubmitConfirmTimeoutS int `yaml:"submit_confirm_timeout_s"`
 
 	// Engine names the engine of a spec that names none.
-	// It must be a registered engine name, checked where the registry builds the set.
+	// It must be a registered engine name.
 	Engine string `yaml:"engine"`
 
 	// DenyPython switches the python guard of the shell-guard table for every engine.
-	// Each engine installs the guard's hook in every session,
-	// and the hook reads this key from the hub's config on each matching call,
-	// so a change reaches running sessions; the system-prompt sentence follows the value at launch.
+	// A change reaches running sessions;
+	// the system-prompt sentence follows the value at launch.
 	// Leave it off for a hub whose work needs Python.
 	DenyPython bool `yaml:"deny_python"`
 
@@ -67,31 +82,28 @@ type Config struct {
 	// A repeat is an edit that redoes content an earlier edit of the file in the window undid.
 	// An edit back to content the file held earlier undoes the edits since, and is no repeat itself,
 	// so a break restored after a test check, or edits walked back one by one, never count.
-	// An agent that makes progress leaves new content with each edit, however often it edits the file.
-	// An autonomous run's Wait reports the loop to its parent.
-	// 0 turns the watch off, and an engine then installs no edit hook.
-	// A negative value is rejected when the config loads.
+	// In an autonomous run the loop is reported to the run's parent.
+	// 0 turns the watch off, and no edit hook is then installed.
 	EditLoopEdits int `yaml:"edit_loop_edits"`
 	// EditLoopWindowS is the window, in seconds, the edits of an edit loop fall within.
-	// LoadConfig refuses a non-positive value while EditLoopEdits is above 0.
 	EditLoopWindowS int `yaml:"edit_loop_window_s"`
 
 	// RefuseRaw lists the command prefixes the shell guard refuses to run raw, from the hub's gate config.
-	// No config file sets it: an engine fills it on its own copy of the config, so it has no yaml key.
+	// No config file sets it, so it has no yaml key; it is filled on an engine's own copy of the config.
 	RefuseRaw []string `yaml:"-"`
 
-	// Language is the hub's language row from its gate config, which the shell guard's foreign-script row is built over.
-	// No config file sets it: an engine fills it on its own copy of the config, so it has no yaml key.
+	// Language is the hub's language row from its gate config, for the shell guard's foreign-script row.
+	// No config file sets it, so it has no yaml key; it is filled on an engine's own copy of the config.
 	// A row with no source extension, the zero row included, adds no foreign-script row.
 	Language langtable.Row `yaml:"-"`
 
 	// StrayLymDirs names the worktree root when it is not the anchor.
 	// The shell guard then refuses a write into the lym directories there.
-	// No config file sets it: a hub runner fills it from the geometry it is told, so it has no yaml key.
+	// No config file sets it, so it has no yaml key; it is filled from the geometry a hub runner is told.
 	StrayLymDirs shellguard.StrayLymDirs `yaml:"-"`
 
 	// Agents is the hub's agents.yaml, loaded from the same directories as shuttle.yaml.
-	// It answers the skills of a spec's config role and the efforts an engine gives a launch and its subagents.
+	// It answers the skills of a spec's config role and the efforts of a launch and its subagents.
 	// No shuttle.yaml key sets it.
 	Agents agentconfig.Config `yaml:"-"`
 }
@@ -121,7 +133,7 @@ func (c Config) StartAllowance() time.Duration {
 
 // ConfigSpec returns shuttle's layered-load spec.
 // It carries the template and the per-key classification, which decides which keys a local override may hold.
-// It also carries the retired keys, which a local layer is refused by their category.
+// It also carries the retired keys and their categories.
 func ConfigSpec() configengine.Spec {
 	return configengine.Spec{
 		Name:     "shuttle",
@@ -155,12 +167,10 @@ func ConfigSpec() configengine.Spec {
 	}
 }
 
-// LoadConfig loads and unmarshals shuttle module configuration through the layer stack under dirs.
-// It validates against the template, resolves environment variables, and unmarshals into Config.
-// An absent config file in every layer resolves the embedded template;
-// a layer file that exists but is invalid still errors.
+// LoadConfig returns the shuttle module configuration from the layer stack under dirs,
+// with environment variables resolved and agents.yaml under dirs in Agents.
+// An absent config file in every layer resolves the embedded template.
 // module names the config file to read, so a caller may load a sibling file with shuttle's shape.
-// It also loads agents.yaml under dirs into Agents, and an agents.yaml that fails to load fails the call.
 func LoadConfig(dirs configengine.Dirs, module string) (Config, error) {
 	spec := ConfigSpec()
 	spec.Name = module

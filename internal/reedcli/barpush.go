@@ -31,7 +31,7 @@ const (
 	barPushFloor   = time.Second
 )
 
-// barPushTiming carries the bar push's cadence as data, so a test drives the loop with its own waits.
+// barPushTiming carries the bar push's cadence as data.
 type barPushTiming struct {
 	Base, Ceiling, Floor time.Duration
 }
@@ -85,7 +85,7 @@ func autonomyStateLine(orchDir string) string {
 
 // barRoster is the set of sessions whose fields the bar push computes, each with the directory of its orch.
 // The directory is empty for a session with no orch, a task's.
-// The discovery loop writes it and the bar push reads it; it is safe for concurrent use.
+// It is safe for concurrent use.
 type barRoster struct {
 	mu       sync.Mutex
 	orchDirs map[string]string
@@ -171,7 +171,7 @@ type barPusher struct {
 // So does a write of the hub's bar refresh or discover signal.
 // That run comes no sooner than pusher.timing.Floor after the previous one.
 // A session booted afresh holds none of the options pushed to its name before, so those are forgotten:
-// every field after a discover signal, which a cold boot writes, and one session's after it entered the roster again.
+// every field after a discover signal, the mark of a cold boot, and one session's after it entered the roster again.
 // A signal watch that cannot be opened or closes is logged once at Warn.
 // The push then runs on its cadence and the roster's entries alone.
 func runBarPush(ctx context.Context, hub string, roster *barRoster, pusher barPusher) {

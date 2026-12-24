@@ -1,4 +1,4 @@
-// keynames.go renders the full names of the shuttle.yaml keys the package's help and messages cite.
+// keynames.go renders the full names of shuttle.yaml keys for help and message text.
 
 package shuttlecli
 

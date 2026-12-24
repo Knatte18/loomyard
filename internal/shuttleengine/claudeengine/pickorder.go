@@ -49,7 +49,7 @@ var pickFactors = []pickFactor{
 // roomOnly is the factor a pick weighs alone while pacing is off.
 var roomOnly = pickFactor{name: roomFactor, score: roomScore}
 
-// pickFactorNames returns the name of each factor a weight may name, in pickFactors order.
+// pickFactorNames returns the name of each factor a weight may name, in factor order.
 func pickFactorNames() []string {
 	names := make([]string, 0, len(pickFactors))
 	for _, factor := range pickFactors {
@@ -85,10 +85,9 @@ func weeklySpendScore(forecast accountForecast, _ activeLaunch, pacing pacingSet
 }
 
 // windowRoomScore scores the room the five-hour window's forecast with the session leaves under the five-hour target.
-// The room is taken as a share of the target, over the window's horizon as a share of the pacing horizon.
-// The pacing horizon counts here as at most the window's five hours.
-// So an unused window whose reset lies past that horizon scores 1,
+// An unused window whose reset lies past the pacing horizon scores 1,
 // and a window near its reset scores higher, which spends room the reset would lose first.
+// The pacing horizon counts here as at most the window's five hours.
 // A five-hour window the account's plan lacks never binds: it forecasts 0% used and scores as an unused window.
 func windowRoomScore(forecast accountForecast, session activeLaunch, pacing pacingSettings) (float64, map[string]float64) {
 	five := forecast.window(fiveHourWindow)
@@ -299,7 +298,8 @@ type pickedCandidate struct {
 	Chosen bool `json:"chosen,omitempty"`
 }
 
-// newPickRecord records a pick at now for session over the candidates in order, which took the account numbered chosen.
+// newPickRecord returns the record of a pick at now for session over the candidates in order,
+// which took the account numbered chosen.
 func newPickRecord(order []pickCandidate, chosen int, session activeLaunch, now time.Time) pickRecord {
 	record := pickRecord{At: now, Kind: session.Kind, Model: session.Model, Candidates: make([]pickedCandidate, 0, len(order))}
 	for _, candidate := range order {
@@ -358,7 +358,7 @@ func (c *Claude) judgeStoredAccounts(accounts []numberedAccount) ([]accountForec
 // judgeAccountsOver returns the forecast of each of accounts at now, in their order, over the session ledger ledger.
 // It also returns the pacing settings it applied.
 // It reads the machine-wide usage records and each account's sample log, and never the ledger file.
-// A caller that holds the ledger's lock judges over the ledger it is about to write.
+// It may run under the ledger's lock, over a ledger that is yet to be written.
 func (c *Claude) judgeAccountsOver(accounts []numberedAccount, ledger sessionLedger) ([]accountForecast, pacingSettings, error) {
 	pacing, err := c.pacing()
 	if err != nil {
@@ -384,8 +384,8 @@ func (c *Claude) judgeAccountsOver(accounts []numberedAccount, ledger sessionLed
 	return forecasts, pacing, nil
 }
 
-// recordPick appends record to the session ledger, pruning the picks and reservations older than ledgerPruneAge.
-// A ledger that does not write is logged and the pick stands, since the record only explains it.
+// recordPick appends record to the session ledger, pruning the picks and reservations past the ledger's prune age.
+// A failure is only logged and the pick stands, since the record only explains it.
 func (c *Claude) recordPick(record pickRecord) {
 	dir, err := c.machineDir()
 	if err == nil {

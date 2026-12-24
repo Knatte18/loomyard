@@ -1,4 +1,4 @@
-// testmain_test.go gives the package's test binary an isolated tmux socket directory through testmain.Main.
+// testmain_test.go gives the package's test binary an isolated tmux socket directory.
 
 package bashlookup_test
 
@@ -9,7 +9,7 @@ import (
 	"github.com/Knatte18/loomyard/internal/testkit/testmain"
 )
 
-// TestMain runs the tests under testmain.Main.
+// TestMain runs the package's tests with an isolated tmux socket directory.
 func TestMain(m *testing.M) {
 	os.Exit(testmain.Main(m))
 }

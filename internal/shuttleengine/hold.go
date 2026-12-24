@@ -1,10 +1,6 @@
-// hold.go builds the notice an autonomous run sends its parent when a turn ends held.
-// It also holds the optional UsageLimitReader capability and the checks that suppress that notice.
-// The checks cover a usage limit, background work a session wakes from, and a turn the operator typed.
-// A turn the operator typed sends no notice; the agent instead gets one line per run naming its missing output files.
-// A deferred prompt line whose own turn never started is typed in place of the notice.
-// It is typed when a turn ends held, and when Attach reconstructs a run.
-// A typed line that no turn followed within the submit window is typed once more.
+// hold.go handles a turn that ends held: the notice an autonomous run sends its parent,
+// the checks that suppress that notice, and the lines typed into the agent's pane.
+// It also declares the optional UsageLimitReader and AccountSwitcher capabilities.
 
 package shuttleengine
 
@@ -36,8 +32,8 @@ const (
 	// holdNoticeSettle is how long a Spec.HoldDeferral run waits after a held turn end before it asks the predicate.
 	// It is short enough to notify a real stall within a minute and long enough for creel mail to reach an idle peer.
 	holdNoticeSettle = 45 * time.Second
-	// holdNoticeMaxDeferral is the longest a Spec.HoldDeferral run defers a held turn end's notice.
-	// Whatever the predicate reports, the deferral ends after it.
+	// holdNoticeMaxDeferral is the longest a Spec.HoldDeferral run defers a held turn end's notice,
+	// whatever the predicate reports.
 	// It is long enough for a peer to answer an ordinary batch.
 	// It is short enough that a wedged peer hides a stall well inside a review or discussion table's timeout.
 	holdNoticeMaxDeferral = 10 * time.Minute
@@ -56,7 +52,7 @@ const (
 
 // delimitedAgentText returns text enclosed in the notice delimiters.
 // Every control character and every delimiter character is replaced by a space,
-// and the result is cut to noticePartMaxRunes runes.
+// and the text inside the delimiters is cut to the rune bound of a notice part.
 func delimitedAgentText(text string) string {
 	cleaned := []rune(strings.Map(func(r rune) rune {
 		if unicode.IsControl(r) || strings.ContainsRune(noticeOpen+noticeClose, r) {
@@ -75,7 +71,7 @@ func delimitedAgentText(text string) string {
 // It names the strand and says the agent ended a turn without its output files and is held.
 // It gives the way forward:
 // answer a marked question in the creel mail with lym creel post --reply;
-// otherwise post to the strand name, ending the message with MessageTail.
+// otherwise post to the strand name, ending the message with the message tail.
 // It ends with the start of the agent's last message.
 // Every agent-written part is delimited and bounded, so the line has a bounded length and no newline.
 func holdNotice(strandName string, held *heldTurnEnd) string {
@@ -104,9 +100,9 @@ func HeldNoticeAgent(line string) (strand string, found bool) {
 }
 
 // settleDeferredHold sends the pending held turn end of a Spec.HoldDeferral run once its deferral is over, and clears it.
-// The deferral is over holdNoticeSettle after the turn end was read once the predicate reports no outstanding work.
-// It is over holdNoticeMaxDeferral after the turn end was read whatever the predicate reports.
-// The predicate is not called before holdNoticeSettle has passed.
+// The deferral is over the settle time after the turn end was read once the predicate reports no outstanding work.
+// It is over the maximum deferral after the turn end was read whatever the predicate reports.
+// The predicate is not called before the settle time has passed.
 func (run *Run) settleDeferredHold() {
 	held := run.pendingHold
 	if held == nil {
@@ -121,11 +117,11 @@ func (run *Run) settleDeferredHold() {
 }
 
 // UsageLimitReader is an optional capability reporting whether a usage limit stopped the session a turn end names.
-// Without it, a held turn end is notified as any other, since no usage limit is reported.
+// Without it, a held turn end is notified as any other.
 type UsageLimitReader interface {
 	// TurnEndUsageLimited reports whether the provider's usage limit stopped the session turnEnd names at that turn end.
 	// It also covers a fork of that session that the limit stopped during the turn turnEnd ends.
-	// It reports false on every failure and never errors.
+	// It reports false on every failure.
 	TurnEndUsageLimited(turnEnd Event) bool
 }
 
@@ -135,7 +131,7 @@ type UsageLimitReader interface {
 type AccountSwitcher interface {
 	// SwitchAccount records the usage limit the session turnEnd names hit on the account the run in runDir launched under.
 	// It reports whether the worktree now resolves to another account than the launched one,
-	// so the caller relaunches the session under it.
+	// and the session is then to be relaunched under it.
 	// False means the limit is handled by waiting it out:
 	// a worktree held to one account waits, and so does one no other account can take.
 	// A session whose launched account is not recorded records no block.
@@ -143,7 +139,7 @@ type AccountSwitcher interface {
 }
 
 // holdNoticePending reports whether a held turn end would be notified or queued for notice now.
-// It is false for a run notifyHeld never notifies, and for a deferred-hold run whose next turn already started.
+// It is false for a run that never gets a hold notice, and for a deferred-hold run whose next turn already started.
 // A pause covering the run discards the notice only when no hold is deferred;
 // a deferred hold is sent after the pause lifts.
 func (run *Run) holdNoticePending() bool {
@@ -163,11 +159,11 @@ func (run *Run) usageLimited(held *heldTurnEnd) bool {
 }
 
 // handleHeldTurnEnd acts on a held turn end whose usage limit, if any, no account switch took.
-// It first gives an API-error stall across a machine sleep its one continue line.
-// It then shows the hold, and sends the parent one notice unless a case below skips it:
-// a deferred prompt typed in its place, a usage limit, a turn the operator started, or background work it wakes from.
-// A turn the operator started has the agent reminded of its missing output files instead.
-// A Spec.HoldDeferral run queues the notice instead.
+// It shows the hold and sends the parent one notice, which a Spec.HoldDeferral run queues instead.
+// An API-error stall across a machine sleep gets one continue line in place of the notice.
+// No notice goes out either when a deferred prompt is typed in its place, on a usage limit,
+// on a turn the operator started, or on a turn that left background work the session wakes from.
+// A turn the operator started has the agent reminded of its missing output files.
 func (run *Run) handleHeldTurnEnd(held *heldTurnEnd) {
 	continued := run.continueAPIErrorStall(held)
 	// A turn start read past this turn end in the same batch means the next turn is already under way, so no hold shows.
@@ -200,13 +196,12 @@ func (run *Run) handleHeldTurnEnd(held *heldTurnEnd) {
 // It names the missing paths.
 const missingOutputsLine = "[lym] Your turn ended without these output files: %s. If the operator asked you to wait or is still talking with you, do as they say; otherwise carry on with your task and write them."
 
-// remindOfMissingOutputs types missingOutputsLine into the pane for held, a turn end of a turn the operator started,
-// so the hold does not wait in silence until the run's deadline.
+// remindOfMissingOutputs types the missing-outputs reminder into the pane for held,
+// a turn end of a turn the operator started, so the hold does not wait in silence until the run's deadline.
 // It types nothing under a covering pause or on a usage-limited turn end.
 // Nor does it when a turn start was read past held or the session wakes on background work.
-// Nor when no output file is missing or the run was reminded before.
-// RunState.OperatorHoldReminded is persisted before typing.
-// A failed send is logged at Info and clears it, so the next such turn end tries again.
+// Nor when no output file is missing or the run was reminded before, across a crash too.
+// A failed send is only logged, and the next such turn end tries again.
 // The turn the line starts is no operator's turn, so its own held end is notified as any other.
 func (run *Run) remindOfMissingOutputs(held *heldTurnEnd) {
 	if run.covered || run.turnStartRead || run.state.OperatorHoldReminded || run.usageLimited(held) || run.wakesOnBackground(held) {
@@ -255,8 +250,7 @@ func (run *Run) setOperatorHoldReminded(value bool) bool {
 
 // operatorStartedTurn reports whether the held turn began with an instruction the operator typed into the pane.
 // It is false for a turn that began with the run's prompt, a send into the run, or a turn the provider started itself.
-// The turn began at the newest turn start past the prompt offset whose line lies before held's offset;
-// with none, the turn is not the operator's.
+// It is also false when no turn start past the prompt offset lies before held's offset.
 func (run *Run) operatorStartedTurn(held *heldTurnEnd) bool {
 	instruction := ""
 	for _, start := range runTurnStarts(run.runDir, run.state, run.engine) {
@@ -276,7 +270,7 @@ func (run *Run) wakesOnBackground(held *heldTurnEnd) bool {
 // deliverPromptAtHold types the run's deferred prompt line at held when the prompt's own turn never started.
 // It reports whether the line was typed.
 // It sends only for a run with a deferred prompt line, no pause covering it and no turn start read past held;
-// DeliverPendingPrompt judges the prompt's turn and types the line at most once per handle.
+// it types the line at most once per handle.
 // A failed send is logged at Warn, and the turn end is held as any other, so the next held turn end tries again.
 func (run *Run) deliverPromptAtHold(held *heldTurnEnd) bool {
 	if run.state.PromptLine == "" || run.covered || run.turnStartRead {
@@ -296,7 +290,7 @@ func (run *Run) deliverPromptAtHold(held *heldTurnEnd) bool {
 // deliverPromptOnAttach types an attached run's deferred prompt line when the prompt's own turn never started.
 // It applies when output files are missing, as when the launching driver died before the line went out.
 // It judges the delivery once per handle, at the first call made while no pause covers the run;
-// a call made under a pause does nothing, so Wait's own polling waits out the pause, not the send.
+// a call made under a pause does nothing, so the send never waits out a pause.
 // A failed send is logged at Warn, and the run's next held turn end tries again.
 func (run *Run) deliverPromptOnAttach() {
 	if !run.attached || run.attachPromptTried || run.covered {
@@ -317,17 +311,14 @@ func (run *Run) deliverPromptOnAttach() {
 }
 
 // retypeLostPrompt types the deferred prompt line once more when it was typed through this handle and no turn followed.
-// A provider can drop a submitted line and leave its input box empty, which the send reads as landed;
+// A provider can drop a submitted line and leave its input box empty, which looks like a landed send;
 // the idle session then ends no turn, so no held turn end types the line again.
-// It acts only for an engine that parses session signals.
-// It acts only while no pause covers the run and the run's deadline has not passed.
-// The line must have gone out at least the submit window ago.
-// No turn start of any instruction may lie past the events offset the line was last typed at.
-// A turn start past that offset ends the watch, so later ticks read nothing for it.
-// The send judges the prompt's turn again before it types, and its idle wait and submit window end by the run's deadline.
-// It acts at most once per handle:
-// a send held busy before it typed leaves the retype unused and is tried again at the next tick,
-// and any other failed send is logged at Warn and uses the retype up.
+// It types only for an engine that parses session signals, with no pause covering the run,
+// before the run's deadline, and at least the submit window after the line last went out.
+// A turn start of any instruction since the line was last typed ends the watch for good.
+// The retype, its wait for an idle session and its submit window included, ends by the run's deadline.
+// It happens at most once per handle, and a failed send is only logged and uses it up;
+// a send held back by a busy session before it typed does not count and is tried again at the next tick.
 func (run *Run) retypeLostPrompt() {
 	if run.covered || !run.clock.Now().Before(run.deadline) {
 		return
@@ -362,15 +353,13 @@ func (run *Run) retypeLostPrompt() {
 // apiErrorContinueLine is the line an agent gets to carry on after a turn ends on an API error across a machine sleep.
 const apiErrorContinueLine = "[lym] Your last turn ended on an API error while the machine slept; it is awake again. Carry on with your task where you stopped."
 
-// continueAPIErrorStall types apiErrorContinueLine into the pane for an API-error turn end held across a sleep.
+// continueAPIErrorStall types a continue line into the pane for an API-error turn end held across a sleep.
 // It reports whether the line was typed.
-// It sends only when no pause covers the run and the session state names the newest turn end an API error.
-// A sleep of at least pauserecord.SleepTolerance must lie after the latest turn start Wait read.
-// No continue is recorded for this turn, and no turn start was read past held.
-// RunState.APIContinued is persisted before typing, and the line goes through the guarded paste-submit;
-// a send that fails, ErrSessionBusy included, is logged at Info, and the stall is held and notified as any other.
-// A held turn end that is not an API error clears RunState.APIContinued,
-// so the flag spans exactly the turn the continue resumed.
+// It types only when no pause covers the run, the session state names the newest turn end an API error,
+// and no turn start was read past held.
+// A sleep of at least the sleep tolerance must have ended after the latest turn start the run read.
+// It tries at most once until a held turn end that is not an API error, across a crash too.
+// A failed send, to a busy session too, is only logged, and the stall is held and notified as any other.
 func (run *Run) continueAPIErrorStall(held *heldTurnEnd) bool {
 	reading := readRunSessionState(run.state, run.engine, run.clock.Now())
 	if reading.State.Cause != SessionCauseAPIError {
@@ -391,7 +380,7 @@ func (run *Run) continueAPIErrorStall(held *heldTurnEnd) bool {
 	return true
 }
 
-// sleptSince reports whether the sleep watch saw a sleep of at least pauserecord.SleepTolerance end after since.
+// sleptSince reports whether a sleep the run saw, of at least the sleep tolerance, ended after since.
 func (run *Run) sleptSince(since time.Time) bool {
 	for _, sleep := range run.sleeps.Sleeps() {
 		if sleep.End.After(since) && sleep.End.Sub(sleep.Start) >= pauserecord.SleepTolerance {

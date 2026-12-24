@@ -15,9 +15,7 @@ import (
 	"github.com/Knatte18/loomyard/internal/testkit/tiergate"
 )
 
-// TestSpec_Validate drives Spec.validate through its rejections, its defaults and the fields it must leave alone.
-// Effort, Version and NameOverride are provider or engine vocabulary validated elsewhere:
-// validate must neither default nor reject them.
+// Effort, Version and NameOverride are provider or engine vocabulary, so validate must neither default nor reject them.
 // A later "tidy up the validator" change must not quietly start doing either.
 func TestSpec_Validate(t *testing.T) {
 	tiergate.Require(t, 0)
@@ -125,7 +123,7 @@ func TestSpec_Validate(t *testing.T) {
 			},
 		},
 		{
-			// Reed starts no command for a hidden strand, so the run could only die at startup.
+			// A hidden strand gets no command, so the run could only die at startup.
 			name:      "hidden anchor rejected, naming why and the own-window way forward",
 			spec:      Spec{Prompt: "do the thing", OutputFiles: []string{"out.md"}, Display: render.Display{Anchor: render.AnchorHidden}},
 			wantErr:   true,

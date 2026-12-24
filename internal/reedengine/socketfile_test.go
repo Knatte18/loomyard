@@ -10,7 +10,7 @@ import (
 )
 
 // listenUnixSocket listens on the socket path dir/key and removes the file on close.
-// A unix socket path is limited to about 104 bytes, so callers keep dir short.
+// A unix socket path is limited to about 104 bytes, so dir must be short.
 func listenUnixSocket(t *testing.T, dir, key string) *net.UnixListener {
 	t.Helper()
 	l, err := net.ListenUnix("unix", &net.UnixAddr{Name: filepath.Join(dir, key), Net: "unix"})
@@ -20,10 +20,7 @@ func listenUnixSocket(t *testing.T, dir, key string) *net.UnixListener {
 	return l
 }
 
-// testBootSocketPath pins the socket path rules the boot refusal rests on:
-// the limit per GOOS, the pure length check, and the base's symlinks being resolved before measuring.
-// It sets TMUX_TMPDIR, which is process-global, so it does not run in parallel.
-// It is a subtest of a verb-family test in verbfamilies_test.go.
+// testBootSocketPath sets TMUX_TMPDIR, which is process-global, so it does not run in parallel.
 func testBootSocketPath(t *testing.T) {
 	t.Run("LimitPerGOOS", func(t *testing.T) {
 		for goos, want := range map[string]int{"linux": 107, "darwin": 103, "freebsd": 103} {

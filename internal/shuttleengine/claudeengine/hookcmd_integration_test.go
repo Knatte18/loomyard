@@ -2,7 +2,7 @@
 
 // hookcmd_integration_test.go runs each shell command the engine renders under the shell it is written for:
 // the hook, deny, status line and plugin hook commands under `sh`, and the env file content under `bash`.
-// The deny pattern tables live with the shell guard rows in `internal/shellguard`.
+// The deny pattern tables live with the shell guard rows, not here.
 
 package claudeengine
 
@@ -158,7 +158,7 @@ func requireParsesAsPayload(t *testing.T, file []byte, payload string) {
 	}
 }
 
-// turnHookFixture is the directory tree and stub scripts the turn hook rows run the composed commands against.
+// turnHookFixture is the directory tree and stub scripts that the composed turn hook commands run against.
 // The stub turn hook records its working directory and arguments, and its standard input, then prints and fails as told.
 // The stub `lym` stands in for creel's mail command.
 type turnHookFixture struct {
@@ -216,7 +216,7 @@ func (fx turnHookFixture) env(hookExit, lymExit, lymOut string) []string {
 	}
 }
 
-// commands returns the UserPromptSubmit and Stop commands buildSettings composes for the fixture.
+// commands returns the UserPromptSubmit and Stop commands composed for the fixture.
 // inHub gives the Stop command its creel merge.
 func (fx turnHookFixture) commands(t *testing.T, inHub bool) (prompt, stop string) {
 	t.Helper()
@@ -240,7 +240,6 @@ type hookRow struct {
 
 // recordingHookRows covers the commands that append a stamp line and the payload to the events file.
 // The other hooks exit 0, and the Stop and ask record commands fail, when that file cannot be written.
-// The failing exit status is the shell's own redirection failure: 1 under bash, 2 under dash.
 // It writes the shared stub, so call it before the test goes parallel.
 func recordingHookRows(t *testing.T) []hookRow {
 	t.Helper()
@@ -340,7 +339,8 @@ func recordingHookRows(t *testing.T) []hookRow {
 
 // turnHookRows covers the prompt and Stop commands composed with a turn hook.
 // The hook runs from the project directory with the engine name as its only argument and the payload on standard input.
-// What it prints at a prompt is the command's output, and what it prints at a turn end is discarded.
+// What it prints at a prompt is the command's output,
+// and what it prints at a turn end is discarded.
 // How it exits never reaches the command's exit status.
 // The merged creel Stop command runs it whether mail continues the turn or the turn end is recorded.
 // It writes the shared stubs, so call it before the test goes parallel.
@@ -439,7 +439,7 @@ func creelStopRows(t *testing.T) []hookRow {
 		wantRecord  bool
 		wantStubRun bool
 		wantFailure bool
-		// open runs `creelOpenStopHookCommand` in place of the merged command.
+		// open runs the open Stop command in place of the merged command.
 		open bool
 		// turnHook gives the merged command the turn hook `lym slack hook`.
 		turnHook bool
@@ -714,7 +714,6 @@ func cacheText(text string) func(t *testing.T, dir string) {
 // It writes the shared stub, so call it before the test goes parallel.
 func statusLineRows(t *testing.T) []hookRow {
 	t.Helper()
-	// The stand-in for lym prints its arguments and the payload it reads on standard input.
 	lym := filepath.Join(t.TempDir(), "lym")
 	writeExecutable(t, lym, "#!/bin/sh\nprintf 'lym ran with %s\\n' \"$*\"\ncat\n")
 
@@ -753,10 +752,10 @@ func statusLineRows(t *testing.T) []hookRow {
 	return rows
 }
 
-// pluginHookDeadline is the generous bound a test puts on a call that must return, far past any load.
+// pluginHookDeadline is the bound a test puts on a call that must return, far past any load.
 const pluginHookDeadline = 60 * time.Second
 
-// requireProcessGone reads a pid from pidFile and waits for that process to be gone.
+// requireProcessGone fails unless the process whose pid pidFile holds is gone within pluginHookDeadline.
 func requireProcessGone(t *testing.T, pidFile string) {
 	t.Helper()
 	data, err := os.ReadFile(pidFile)
@@ -807,6 +806,7 @@ func pluginHookRows() []hookRow {
 				Command: tt.command, Dir: t.TempDir(), Stdin: []byte(tt.stdin), Timeout: tt.timeout,
 				Env: []string{"CLAUDE_PLUGIN_ROOT=/plugin", "PIDFILE=" + pidFile},
 			}
+			// result holds what one RunPluginHook call returned.
 			type result struct {
 				stdout []byte
 				err    error
@@ -839,7 +839,7 @@ func pluginHookRows() []hookRow {
 }
 
 // envFileRows covers the env file content, run as `bash -c '<content>eval <command>'`.
-// The shell's stdin is an open pipe that nothing ever writes to or closes.
+// The shell's stdin is an open pipe that nothing writes to or closes while the shell runs.
 // The content closes that default stdin without touching one a command supplies itself.
 // It also puts LYM_BIN's directory ahead of a decoy `lym` on PATH.
 // It writes the shared stubs, so call it before the test goes parallel.
@@ -917,7 +917,6 @@ func envFileRows(t *testing.T) []hookRow {
 	return rows
 }
 
-// TestHookCommands_RunUnderTheirShell runs one rendered command per row, under the shell it is written for.
 func TestHookCommands_RunUnderTheirShell(t *testing.T) {
 	tiergate.Require(t, 1)
 	// Every group is built, its shared stubs written, before the test goes parallel.

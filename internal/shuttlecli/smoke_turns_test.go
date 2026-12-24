@@ -1,6 +1,6 @@
 // smoke_turns_test.go provokes the hard turn-end cases against a real claude in a real tmux pane:
 // background work, forks, mid-turn messages, skill loads and compaction.
-// Scenarios read the events file while Wait runs, so the Stop payload can be checked against the work still running.
+// Scenarios check the Stop payload against the work still running.
 
 package shuttlecli
 
@@ -33,7 +33,7 @@ import (
 // turnScenarioTimeout bounds each scenario's run and every wait on it.
 const turnScenarioTimeout = 8 * time.Minute
 
-// turnHub is a fixture hub with reed up and a runner over it, the substrate every turn scenario starts its run on.
+// turnHub is a fixture hub with reed up and a runner over it.
 type turnHub struct {
 	runner *shuttleengine.Runner
 	engine shuttleengine.Engine
@@ -42,7 +42,7 @@ type turnHub struct {
 	prime  string
 }
 
-// newTurnHub forges a hub, chdirs into its prime worktree, brings reed up and builds a runner.
+// newTurnHub returns a turnHub over a new hub, with reed up and the test's working directory in the prime worktree.
 // It tears reed down at cleanup.
 func newTurnHub(t *testing.T) turnHub {
 	t.Helper()
@@ -76,7 +76,7 @@ type turnWatch struct {
 	events  []byte
 }
 
-// startTurnScenario starts spec on hub's runner and runs Wait in a goroutine.
+// startTurnScenario starts spec on hub's runner and returns a watch on the run, whose Wait is already running.
 // On a failing test it keeps the events and transcript.
 func startTurnScenario(t *testing.T, hub turnHub, spec shuttleengine.Spec) *turnWatch {
 	t.Helper()
@@ -102,7 +102,7 @@ func startTurnScenario(t *testing.T, hub turnHub, spec shuttleengine.Spec) *turn
 }
 
 // poll snapshots the run's events file.
-// The run directory is removed when the run finishes done, so the last snapshot is the record.
+// The last snapshot is the record of a run that finished done, whose run directory is gone.
 func (w *turnWatch) poll() {
 	data, err := os.ReadFile(filepath.Join(w.run.RunDir(), "events.jsonl"))
 	if err != nil {
@@ -113,7 +113,7 @@ func (w *turnWatch) poll() {
 	w.events = data
 }
 
-// turnEnds parses the last snapshot and returns its turn ends, waiting ones included, in file order.
+// turnEnds returns the turn ends in the last snapshot, waiting ones included, in file order.
 func (w *turnWatch) turnEnds() []shuttleengine.Event {
 	w.mu.Lock()
 	data := w.events
@@ -131,8 +131,7 @@ func (w *turnWatch) turnEnds() []shuttleengine.Event {
 	return ends
 }
 
-// awaitTurnEnds polls until the events file holds at least n turn ends and returns them.
-// It fails the scenario if Wait returns or the timeout passes first.
+// awaitTurnEnds waits until the events file holds at least n turn ends and returns them.
 func (w *turnWatch) awaitTurnEnds(n int) []shuttleengine.Event {
 	w.t.Helper()
 	deadline := time.Now().Add(turnScenarioTimeout)
@@ -153,7 +152,7 @@ func (w *turnWatch) awaitTurnEnds(n int) []shuttleengine.Event {
 	}
 }
 
-// signals parses the last snapshot into session signals, in file order.
+// signals returns the session signals in the last snapshot, in file order.
 func (w *turnWatch) signals() []shuttleengine.SessionSignal {
 	w.mu.Lock()
 	data := w.events
@@ -162,9 +161,9 @@ func (w *turnWatch) signals() []shuttleengine.SessionSignal {
 	return signals
 }
 
-// awaitSignal polls until the events file holds a signal of kind, failing if the scenario times out first.
-// A run that ends first fails the scenario unless runMayEnd, since a session that exits ends its run as died;
-// then the file is read once more, because its last line can land just before Wait returns.
+// awaitSignal waits until the events file holds a signal of kind.
+// runMayEnd accepts a run that ends first, if the file then holds the signal,
+// since a session that exits ends its run as died.
 func (w *turnWatch) awaitSignal(kind shuttleengine.SessionSignalKind, runMayEnd bool) {
 	w.t.Helper()
 	has := func() bool {
@@ -184,6 +183,7 @@ func (w *turnWatch) awaitSignal(kind shuttleengine.SessionSignalKind, runMayEnd 
 		select {
 		case res := <-w.waitCh:
 			if runMayEnd {
+				// The file's last line can land just before Wait returns.
 				w.poll()
 				if has() {
 					return
@@ -199,7 +199,7 @@ func (w *turnWatch) awaitSignal(kind shuttleengine.SessionSignalKind, runMayEnd 
 	}
 }
 
-// finishDone polls the events file until Wait returns and fails unless the run ended done.
+// finishDone waits until Wait returns, keeping the events snapshot current, and fails unless the run ended done.
 func (w *turnWatch) finishDone() {
 	w.t.Helper()
 	var res waitOutcome
@@ -222,6 +222,7 @@ func (w *turnWatch) finishDone() {
 	}
 }
 
+// noticeCount returns the number of notices the runner has sent so far.
 func (w *turnWatch) noticeCount() int {
 	w.mu.Lock()
 	defer w.mu.Unlock()
@@ -268,9 +269,6 @@ func requireOutstanding(t *testing.T, turnEnd shuttleengine.Event, kind shuttlee
 	}
 }
 
-// TestSmokeTurnsLongBackgroundShell pins that a turn end reads waiting on a background shell that still runs.
-// The payload lists that shell as outstanding,
-// and the run ends done once the shell finishes and the agent writes its output.
 func TestSmokeTurnsLongBackgroundShell(t *testing.T) {
 	tiergate.Require(t, 3)
 	hub := newTurnHub(t)
@@ -286,8 +284,6 @@ func TestSmokeTurnsLongBackgroundShell(t *testing.T) {
 	w.finishDone()
 }
 
-// TestSmokeTurnsShellFinishesMidTurn pins that a background shell which finishes while the turn still runs:
-// the turn end has nothing outstanding, so the run reads done on the tick that reads it.
 func TestSmokeTurnsShellFinishesMidTurn(t *testing.T) {
 	tiergate.Require(t, 3)
 	hub := newTurnHub(t)
@@ -309,7 +305,6 @@ func TestSmokeTurnsShellFinishesMidTurn(t *testing.T) {
 	}
 }
 
-// TestSmokeTurnsMonitor pins that a running Monitor is listed by the payload as an outstanding shell.
 func TestSmokeTurnsMonitor(t *testing.T) {
 	tiergate.Require(t, 3)
 	hub := newTurnHub(t)
@@ -325,8 +320,6 @@ func TestSmokeTurnsMonitor(t *testing.T) {
 	w.finishDone()
 }
 
-// TestSmokeTurnsFork pins that a working fork is listed by the payload as an outstanding fork,
-// so the turn end reads waiting until the fork returns.
 func TestSmokeTurnsFork(t *testing.T) {
 	tiergate.Require(t, 3)
 	hub := newTurnHub(t)
@@ -343,14 +336,12 @@ func TestSmokeTurnsFork(t *testing.T) {
 	w.finishDone()
 }
 
-// TestSmokeTurnsForkPermissionAsk pins that an ask signal from a permission or input-dialog hook is not an event.
-// The fork runs a Bash command that Claude Code prompts on in bypass mode.
-// The command is a computed-path `rm` through the special parameter `$$`,
-// and the dialog is never answered, so the run is torn down by the scenario's cleanup.
 func TestSmokeTurnsForkPermissionAsk(t *testing.T) {
 	tiergate.Require(t, 3)
 	hub := newTurnHub(t)
 	output := filepath.Join(hub.prime, "turns-fork-permission-ask.txt")
+	// Claude Code prompts, even in bypass mode, on a computed-path `rm` through the special parameter `$$`.
+	// The dialog is never answered, so the scenario's cleanup tears the run down.
 	w := startTurnScenario(t, hub, shuttleengine.Spec{
 		PromptEngine: "claude",
 		Prompt: fmt.Sprintf("Launch one forked subagent with the Agent tool, subagent_type fork, whose whole task is to run the one Bash command `rm -f ./smoke-ask-$$` and reply OK. "+
@@ -367,8 +358,6 @@ func TestSmokeTurnsForkPermissionAsk(t *testing.T) {
 	}
 }
 
-// TestSmokeTurnsMessageMidTurn pins that a message sent with Run.Send while the agent works does not end the run:
-// it still ends done.
 func TestSmokeTurnsMessageMidTurn(t *testing.T) {
 	tiergate.Require(t, 3)
 	hub := newTurnHub(t)
@@ -386,8 +375,6 @@ func TestSmokeTurnsMessageMidTurn(t *testing.T) {
 	w.finishDone()
 }
 
-// TestSmokeTurnsSkillLoad pins that the skill-load turn end is not read as the run's own:
-// the run never holds on it and ends done on the prompt's turn.
 func TestSmokeTurnsSkillLoad(t *testing.T) {
 	tiergate.Require(t, 3)
 	hub := newTurnHub(t)
@@ -405,8 +392,6 @@ func TestSmokeTurnsSkillLoad(t *testing.T) {
 	}
 }
 
-// TestSmokeTurnsCompact pins that compacting a live session that waits on a background shell does not end the run:
-// it still ends done.
 func TestSmokeTurnsCompact(t *testing.T) {
 	tiergate.Require(t, 3)
 	hub := newTurnHub(t)
@@ -425,11 +410,6 @@ func TestSmokeTurnsCompact(t *testing.T) {
 	w.finishDone()
 }
 
-// TestSmokeTurnsSessionHooks pins ParseSessionSignals over the hook payloads Claude Code writes.
-// They come from a prompt, a turn end, an idle notice and a session end.
-// An interactive run that replies without writing its output file holds;
-// it reads asking once the idle notice lands, and it reads dead with the session end's reason after /exit.
-// The last step reads the session fold directly, because the run's record stops reading running once its pane is gone.
 func TestSmokeTurnsSessionHooks(t *testing.T) {
 	tiergate.Require(t, 3)
 	hub := newTurnHub(t)
@@ -508,6 +488,7 @@ func TestSmokeTurnsSessionHooks(t *testing.T) {
 		t.Fatalf("session end = %+v; want a process-ending reason", sessionEnd)
 	}
 
+	// The fold is read directly, because the run's record stops reading running once its pane is gone.
 	var fold shuttleengine.SessionFold
 	fold.Fold([]shuttleengine.SessionSignal{*turnStart, *turnEnd, *idleNotice, *sessionEnd}, shuttleengine.SessionFacts{
 		Interactive: true,
@@ -542,8 +523,8 @@ func hookLines(events []byte, hook, source string) []map[string]any {
 	return lines
 }
 
-// awaitHook polls the run's events file until it holds at least n payload lines of hook (of source, when not empty).
-// It keeps polling after the run has ended: a session that exited ends its run as died,
+// awaitHook waits until the events file holds at least n payload lines of hook (of source, when not empty).
+// It keeps waiting after the run has ended: a session that exited ends its run as died,
 // and the scenario goes on from there.
 func (w *turnWatch) awaitHook(hook, source string, n int) {
 	w.t.Helper()
@@ -645,14 +626,13 @@ func (s *paneSampler) finish() []string {
 	return s.readings
 }
 
-// TestSmokeTurnsHookCapture records the real hook corpus of one run's session.
-// It drives the session through startup, a typed turn, a permission request, /clear, /compact and /exit;
-// then a resumed launch is killed.
+// TestSmokeTurnsHookCapture records the real hook corpus of one run's session,
+// covering startup, a typed turn, a permission request, /clear, /compact, /exit and a resumed launch that is killed.
 // Every hook line lands in the run's one events file.
 // The test keeps the events file, the transcript and the readings in a directory it logs.
-// The readings are the pane readings with their times.
-// Claude's session registry entries are read after startup, after /exit and after the kill.
-// The claudeengine corpus case hook-capture is promoted from that directory by hand.
+// The readings are the pane readings with their times,
+// and Claude's session registry entries after startup, after /exit and after the kill.
+// The Claude engine's corpus case hook-capture is promoted from that directory by hand.
 func TestSmokeTurnsHookCapture(t *testing.T) {
 	tiergate.Require(t, 3)
 	hub := newTurnHub(t)
@@ -704,8 +684,7 @@ func TestSmokeTurnsHookCapture(t *testing.T) {
 	}
 
 	w.awaitHook("Stop", "", 1)
-	// The operator's own settings may start the session in a mode that approves a write unasked;
-	// cycle with shift+tab until the status line shows none.
+	// The operator's own settings may start the session in a mode that approves a write unasked.
 	for range 6 {
 		capture, err := hub.reed.CapturePane(guid)
 		if err != nil || !strings.Contains(capture, " on (shift+tab to cycle)") {
@@ -739,8 +718,7 @@ func TestSmokeTurnsHookCapture(t *testing.T) {
 	time.Sleep(2 * time.Second)
 	evidence = append(evidence, "registry after /exit: "+registryEntries(t, sessionID))
 
-	// The pane is back at its shell after /exit, so reed's own resume sees it alive and relaunches nothing;
-	// type the strand's recorded resume command into it.
+	// A pane back at its shell after /exit still counts as alive, so a resume through reed relaunches nothing.
 	cwd, err := lymcwd.Getwd()
 	if err != nil {
 		t.Fatalf("lymcwd.Getwd: %v", err)

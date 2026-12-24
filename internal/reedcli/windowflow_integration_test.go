@@ -267,7 +267,7 @@ func placementAndRetileReadTheHub(t *testing.T) {
 	})
 
 	// The prime records the task as its parent, so a prime read under its own name would take the task's mode.
-	// A parent's place reads its worktree's own files, so a prime read under its own name finds the mode there.
+	// The mode is therefore set in the parent's own worktree files, where such a read finds it.
 	taskDirs := configengine.Dirs{Board: fabriclayout.BoltDir(h.Location.HubPath), Anchor: h.PairCodeWorktree("task")}
 	if _, err := configengine.Set(taskDirs, dobbyengine.ConfigSpec(), configengine.LayerWorktree,
 		[]yamlengine.KV{{Key: dobbyengine.WindowPlacementKey, Value: "next"}}); err != nil {
@@ -373,7 +373,7 @@ func TestWindowVerbsSerial_OnAHub(t *testing.T) {
 }
 
 // paneOOMNoticeReachesTheParentOrch fakes the strand, kill count and journal reads.
-// It posts through the boundary engineOOMBoundaries builds and reads the mail from a creel daemon run in process.
+// It posts the notice and reads the mail from a creel daemon run in process.
 func paneOOMNoticeReachesTheParentOrch(t *testing.T) {
 	t.Setenv(agentname.StrandNameEnv, "")
 
@@ -530,7 +530,7 @@ func placementChildRunsTheWindowCommand(t *testing.T) {
 		wantRecords int
 		noMarker    bool
 		wantLog     string
-		// handed starts the child through handTerminalWindow, told the window's directory.
+		// handed starts the child as the window hand-off does, told the window's directory.
 		handed bool
 		// signalled sends the child SIGTERM while its window command is held.
 		signalled bool
@@ -706,7 +706,7 @@ func upsertTaskWithWindowPlacement(t *testing.T, h *hubforge.Hub, slug, mode str
 		"run_settings": map[string]any{dobbyengine.ConfigSpec().Name: map[string]any{dobbyengine.WindowPlacementKey: mode}}})
 }
 
-// eventually polls until done reports true, failing the test after a minute.
+// eventually waits until done reports true, failing the test after a minute.
 func eventually(t *testing.T, what string, done func() bool) {
 	t.Helper()
 	if !pollkit.Until(time.Minute, 20*time.Millisecond, done) {

@@ -18,19 +18,18 @@ import (
 type tmuxFloorAnswer struct {
 	// floorErr is nil, or the *toolfloor.FloorError for a tmux below the floor.
 	floorErr error
-	// lacksAllowSetTitle reports whether the version line parsed as a release older than toolfloor.TmuxAllowSetTitle.
+	// lacksAllowSetTitle reports whether the version line parsed as a release older than the allow-set-title pane option.
 	lacksAllowSetTitle bool
 }
 
 // tmuxFloorCache holds the process's probe answer for each resolved tmux path.
-// It runs the version probe once per path.
 // The zero value is ready to use.
 type tmuxFloorCache struct {
 	mu      sync.Mutex
 	answers map[string]tmuxFloorAnswer
 }
 
-// check returns the floor answer for tmuxPath, nil or the *toolfloor.FloorError, or the probe error.
+// check returns the floor answer for tmuxPath, nil or the *toolfloor.FloorError.
 func (c *tmuxFloorCache) check(tmuxPath string, probe func(tmuxPath string) (string, error)) error {
 	answer, err := c.answer(tmuxPath, probe)
 	if err != nil {
@@ -39,12 +38,11 @@ func (c *tmuxFloorCache) check(tmuxPath string, probe func(tmuxPath string) (str
 	return answer.floorErr
 }
 
-// answer returns the cached answer for tmuxPath once one exists; otherwise it runs probe on tmuxPath.
-// tmuxPath is resolved with exec.LookPath, and the raw path is the key when it does not resolve.
-// A probe error is returned wrapped and not cached, so the next call probes again.
-// A version line that toolfloor parses is cached with its answer.
-// An unparseable line is logged once with Warn and cached as admitted.
-// It is not treated as lacking allow-set-title.
+// answer returns the floor answer for tmuxPath, running probe on tmuxPath only until an answer is cached.
+// Answers are cached per path as exec.LookPath resolves it, or per tmuxPath itself when it does not resolve.
+// A failed probe is not cached, so the next call probes again.
+// An unparseable version line is admitted and is not treated as lacking allow-set-title;
+// it is logged once with Warn.
 // A parsed release without allow-set-title is logged once at Info.
 func (c *tmuxFloorCache) answer(tmuxPath string, probe func(tmuxPath string) (string, error)) (tmuxFloorAnswer, error) {
 	key := tmuxPath
@@ -79,10 +77,10 @@ func (c *tmuxFloorCache) answer(tmuxPath string, probe func(tmuxPath string) (st
 // tmuxFloors is the process's tmux floor answers.
 var tmuxFloors tmuxFloorCache
 
-// tmuxVersionProbe reports tmux's version line; it is a variable so a test injects one.
+// tmuxVersionProbe reports tmux's version line.
 var tmuxVersionProbe = probeTmuxVersion
 
-// probeTmuxVersion runs `<tmuxPath> -V` and returns its trimmed stdout, or the exec error when tmux could not run.
+// probeTmuxVersion runs `<tmuxPath> -V` and returns its trimmed stdout.
 func probeTmuxVersion(tmuxPath string) (string, error) {
 	logger.Info("reed: spawn tmux version probe", "tmux", tmuxPath)
 	out, err := exec.Command(tmuxPath, "-V").Output()
@@ -93,11 +91,10 @@ func probeTmuxVersion(tmuxPath string) (string, error) {
 }
 
 // CheckTmuxFloor checks that the tmux at tmuxPath is at or above lym's floor.
-// It probes once per resolved path per process.
-// It returns a *toolfloor.FloorError for a tmux below the floor,
-// and it returns the wrapped exec error, uncached, when tmux could not be run.
-// It admits without probing on Windows, whose psmux has its own version shape and the capability probe's own floor.
-// It is exported so tmux spawns outside the runner check their floor too.
+// It returns a *toolfloor.FloorError for a tmux below the floor.
+// The answer is cached per resolved path for the life of the process;
+// a tmux that could not be run is not cached.
+// It admits without probing on Windows, whose psmux has its own version shape and its own floor.
 func CheckTmuxFloor(tmuxPath string) error {
 	if runtime.GOOS == "windows" {
 		return nil
@@ -124,9 +121,7 @@ func (p TmuxCmd) checkFloor() error {
 }
 
 // lacksAllowSetTitle reports whether this command's tmux is known to predate the allow-set-title pane option.
-// The process's version probe supplies the answer, except for a hook-driven command, which reads its floorLine.
 // A version that did not parse, a probe that could not run, and Windows answer false.
-// A hook-driven command whose floorLine does not parse also answers false, so the caller tries the option.
 func (p TmuxCmd) lacksAllowSetTitle() bool {
 	if runtime.GOOS == "windows" {
 		return false

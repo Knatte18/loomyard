@@ -1,5 +1,5 @@
-// remotecontrol.go implements shuttleengine.RemoteControlReader for Claude.
-// It reads whether a session's remote control connected from the record Claude Code writes into the session's transcript.
+// remotecontrol.go reads whether a Claude session's remote control connected,
+// from the record Claude Code writes into the session's transcript.
 
 package claudeengine
 

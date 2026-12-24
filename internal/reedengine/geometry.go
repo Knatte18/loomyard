@@ -1,6 +1,5 @@
 // geometry.go declares Geometry, the paths and identity strings reed is given at construction.
 // It also declares the button types ButtonContext and ButtonBeam.
-// The package's constructor and methods live in other files, so this file declares types only.
 
 package reedengine
 
@@ -25,11 +24,8 @@ type Geometry struct {
 	// It vis-encodes any ASCII control character, DEL, or invalid-UTF-8 byte into a multi-character escape.
 	// Any of these creates the session under the rewritten name with exit 0,
 	// so every exact-match "=<name>" target this package issues would miss it forever.
-	// Hub mode gets a clean name only when the worktree directory name is clean,
-	// so the constraint is enforced rather than assumed.
-	// `validateToldTmuxIdentity` (server.go) refuses such a name at every op boundary, before any tmux round trip.
 	SessionName string
-	// AnchorPath is the base stateDir joins onto for reed.json/reed.lock.
+	// AnchorPath is the base directory for reed.json and reed.lock.
 	AnchorPath string
 	// PaneCwd is the cwd every tmux pane is spawned with.
 	// It equals AnchorPath in hub mode and the standalone target directory in standalone mode.
@@ -61,12 +57,12 @@ type Geometry struct {
 	// empty when none is recorded.
 	// The value is a session name, not a layout guid.
 	ParentName string
-	// SpawnOrder lists the hub's worktrees in spawn order, for the revival of a restarted server's sessions (revive.go).
-	// It is nil in standalone mode, and called only when a revival is due, so building an engine costs nothing.
+	// SpawnOrder lists the hub's worktrees in spawn order, for the revival of a restarted server's sessions.
+	// It is nil in standalone mode, and called only when a revival is due.
 	SpawnOrder func() ([]ReviveEntry, error)
 	// Buttons supplies the session's status-bar button context.
 	// It is nil in standalone mode, where the row shows follow alone.
-	// It is called only by the status pins, at boot and attach.
+	// It is called only at boot and attach.
 	Buttons func() (ButtonContext, error)
 	// PaneEnv supplies the environment variables every strand pane exports before its launch command, name to value:
 	// the session settings of the hub's language row, with the hub's env config module and this machine's override over them.

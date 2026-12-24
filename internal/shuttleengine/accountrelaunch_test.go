@@ -1,6 +1,5 @@
 // accountrelaunch_test.go covers how a run relaunches its session under another account after a usage limit.
 // The rows drive Wait over a held, usage-limited turn end and a start over a usage-limited skill-load turn.
-// Both run on fakeReed's hold ops and a fake clock.
 
 package shuttleengine
 
@@ -29,7 +28,7 @@ type relaunchSnapshot struct {
 	eventsSize int64
 }
 
-// recordAtRelaunch returns a relaunchReed.beforeRelaunch hook that fills into from the run directory runDir names.
+// recordAtRelaunch returns a before-relaunch hook that fills into from the run directory runDir names.
 func recordAtRelaunch(runDir func() string, into *relaunchSnapshot) func() {
 	return func() {
 		dir := runDir()
@@ -64,7 +63,7 @@ func callsOf(log []string, op string) int {
 	return len(slices.DeleteFunc(slices.Clone(log), func(call string) bool { return call != op }))
 }
 
-// waitRelaunchRow is one case of TestWait_UsageLimitSwitchRelaunchesInTheRun that drives a Wait over a held turn end.
+// waitRelaunchRow is one case that drives a Wait over a held turn end.
 type waitRelaunchRow struct {
 	name string
 	// events is the events file the run starts over; it defaults to a started turn that ended on the usage limit.
@@ -208,7 +207,6 @@ func (h *waitRelaunchHarness) checkRelaunched(t *testing.T) {
 	}
 }
 
-// TestWait_UsageLimitSwitchRelaunchesInTheRun pins the relaunch of a run's session under the switched account.
 func TestWait_UsageLimitSwitchRelaunchesInTheRun(t *testing.T) {
 	tiergate.Require(t, 0)
 	t.Parallel()
@@ -420,8 +418,7 @@ func TestWait_UsageLimitSwitchRelaunchesInTheRun(t *testing.T) {
 	}
 }
 
-// startRelaunchRow is one case of TestStart_UsageLimitedLoadTurnRepeatsTheLaunch.
-// It drives a start over a limited load turn.
+// startRelaunchRow is one case that drives a start over a limited load turn.
 type startRelaunchRow struct {
 	name string
 	// switchAnswers is the account switch's answers, true when nil.
@@ -541,8 +538,6 @@ func startRelaunch(t *testing.T, row startRelaunchRow) *startRelaunchHarness {
 	return h
 }
 
-// TestStart_UsageLimitedLoadTurnRepeatsTheLaunch pins the launch repeat of a start.
-// The start's skill-load turn ended on a usage limit.
 func TestStart_UsageLimitedLoadTurnRepeatsTheLaunch(t *testing.T) {
 	tiergate.Require(t, 0)
 	t.Parallel()
@@ -746,8 +741,6 @@ func TestStart_UsageLimitedLoadTurnRepeatsTheLaunch(t *testing.T) {
 	}
 }
 
-// TestRun_StopForRelaunch_ReturnsAFailedHoldReleaseBesideTheEndFailure pins what a relaunch stop reports.
-// Its process end and its hold release both fail over a live strand.
 func TestRun_StopForRelaunch_ReturnsAFailedHoldReleaseBesideTheEndFailure(t *testing.T) {
 	tiergate.Require(t, 0)
 	t.Parallel()
@@ -767,8 +760,6 @@ func TestRun_StopForRelaunch_ReturnsAFailedHoldReleaseBesideTheEndFailure(t *tes
 	}
 }
 
-// TestRun_SwitchAccountAtLimit_ADeclinedRelaunchHandlesTheLimitAsWithoutASwitch pins a relaunch that never began.
-// Its relaunching mark cannot be written, so nothing is ended and the handled offset is restored.
 func TestRun_SwitchAccountAtLimit_ADeclinedRelaunchHandlesTheLimitAsWithoutASwitch(t *testing.T) {
 	tiergate.Require(t, 0)
 	t.Parallel()

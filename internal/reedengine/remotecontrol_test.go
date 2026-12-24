@@ -1,7 +1,5 @@
-// remotecontrol_test.go covers remotecontrol.go's RC pane mark against answers a real tmux does not give.
-// It covers the clicking client's row read from malformed list-clients output and a named strand's mark read.
-// It also covers the refusal of an unknown strand.
-// Every case is driven through TmuxCmd's execHook seam, with no live server.
+// remotecontrol_test.go covers remotecontrol.go's RC pane mark against answers a real tmux does not give,
+// with no live server: the clicking client's malformed list-clients row, a named strand's mark and an unknown strand.
 // The unexported test functions are subtests of the verb-family tests in verbfamilies_test.go.
 
 package reedengine
@@ -58,8 +56,6 @@ func testClientAgentPaneVia(t *testing.T) {
 	}
 }
 
-// testStrandRemoteControlVia pins the server-wide pane listing a named strand's RC mark is read from.
-// It pins the strand found with and without the mark, a strand no pane runs, a stopped server and a failed listing.
 func testStrandRemoteControlVia(t *testing.T) {
 
 	wantArgv := []string{"list-panes", "-a", "-F", "#{@lym_strand_name}\t#{@lym_rc}"}
@@ -107,7 +103,6 @@ func testStrandRemoteControlVia(t *testing.T) {
 	}
 }
 
-// testMarkRemoteControlOnUnknownGUID pins that an unknown guid sets no mark.
 func testMarkRemoteControlOnUnknownGUID(t *testing.T) {
 	e := newTestEngine(t)
 	fake := installIfAbsentTmux(t, e, "%7 0 0 100 20 4321\n")

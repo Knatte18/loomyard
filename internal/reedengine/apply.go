@@ -1,5 +1,6 @@
-// apply.go holds the pane-id sets the engine's reconcile and resume paths test membership against:
-// the panes present in the window, the panes not dead, and the panes whose strand's engine still runs.
+// apply.go holds the pane-id sets of a window: the panes present in it, the panes not dead,
+// and the panes whose strand's engine still runs.
+// It also names why a strand reads not live.
 
 package reedengine
 
@@ -14,8 +15,8 @@ import (
 // A pane just launched shows the shell until the engine takes the foreground.
 const launchGrace = 30 * time.Second
 
-// liveIDSet builds the set of pane ids in live, whether the pane runs or is dead and kept by remain-on-exit.
-// A pane in this set is present in the window, though it may not be running.
+// liveIDSet returns the set of pane ids in live, whether the pane runs or is dead and kept by remain-on-exit.
+// A pane in this set is present in the window.
 func liveIDSet(live []LivePane) map[string]bool {
 	ids := make(map[string]bool, len(live))
 	for _, p := range live {
@@ -24,8 +25,8 @@ func liveIDSet(live []LivePane) map[string]bool {
 	return ids
 }
 
-// aliveIDSet builds the set of pane ids that are present and not dead.
-// Pane-level checks use it, and a pane that runs only its shell counts as healthy there.
+// aliveIDSet returns the set of pane ids that are present and not dead.
+// A pane that runs only its shell counts as healthy here.
 // Strand liveness is a stricter judgment that discounts shell-only panes past the launch grace.
 func aliveIDSet(live []LivePane) map[string]bool {
 	ids := make(map[string]bool, len(live))
@@ -37,13 +38,11 @@ func aliveIDSet(live []LivePane) map[string]bool {
 	return ids
 }
 
-// engineAliveIDs builds the set of pane ids whose strand's engine still runs.
-// It starts from the panes of present that are not dead and drops every shell-only pane past the launch grace.
-// A pane is shell-only when checkShell is true and both its commands are known and name the same shell.
-// Age must also report its first process at least launchGrace old.
-// An empty command skips that rule.
+// engineAliveIDs returns the set of pane ids in present whose strand's engine still runs.
+// A dead pane is never in it, nor is a shell-only pane past the launch grace.
+// A pane is shell-only when checkShell is true and both its commands are known, not empty, and name the same shell.
+// It is past the grace when age reports its first process at least the launch grace old.
 // An age that cannot be read counts as inside the grace, so a failed read never reads a pane dead.
-// age is called only for a pane whose commands match.
 func engineAliveIDs(present []LivePane, age func(pid int) (time.Duration, bool), checkShell bool) map[string]bool {
 	ids := make(map[string]bool, len(present))
 	for _, p := range present {
@@ -85,8 +84,8 @@ const (
 	DownPaneDead DownCause = "pane-dead"
 	// DownPaneUnlisted is a strand whose pane no listing carries, or that is bound to no pane.
 	DownPaneUnlisted DownCause = "pane-unlisted"
-	// DownPanePlacementUnread is a strand whose own-window pane is missing from the session and could not be looked up.
-	// The lookup across the reed server failed, so the pane may sit in another session or be gone.
+	// DownPanePlacementUnread is a strand whose own-window pane is missing from the session,
+	// and whose lookup across the reed server failed, so the pane may sit in another session or be gone.
 	DownPanePlacementUnread DownCause = "pane-placement-unread"
 	// DownPaneElsewhere is a strand whose pane sits in another session of the reed server.
 	DownPaneElsewhere DownCause = "pane-elsewhere"
@@ -116,7 +115,7 @@ func downCause(paneID string, aliveIDs, runningIDs, presentIDs map[string]bool, 
 	}
 }
 
-// engineAliveIDSet returns the set of pane ids whose strand's engine still runs, using this engine's pane-age probe.
+// engineAliveIDSet returns the set of pane ids whose strand's engine still runs.
 // The shell-only rule is skipped on Windows, where a PowerShell cmdlet runs inside the shell.
 func (e *Engine) engineAliveIDSet(present []LivePane) map[string]bool {
 	return engineAliveIDs(present, e.paneAge, runtime.GOOS != "windows")

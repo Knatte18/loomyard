@@ -11,13 +11,13 @@ import (
 	"github.com/Knatte18/loomyard/internal/testkit/tiergate"
 )
 
-// styledBox draws an input box around the styled caret line, as a pane capture with escapes shows it.
+// styledBox returns an input box around the styled caret line, as a pane capture with escapes shows it.
 func styledBox(caretLine string) string {
 	rule := "────────────────────────────────"
 	return rule + "\n" + caretLine + "\n" + rule + "\n  ? for shortcuts\n"
 }
 
-// plainBox converts a styled pane capture into the plain capture Claude gives for it.
+// plainBox returns the plain capture of a styled pane capture.
 func plainBox(styled string) string {
 	return (&Claude{}).PlainBoxCapture(styled)
 }
@@ -294,8 +294,6 @@ func TestInputBoxText(t *testing.T) {
 	}
 }
 
-// TestPlainBoxCapture pins the plain capture of a styled pane:
-// escapes removed, trailing ASCII spaces trimmed, and only a placeholder-only box blanked.
 func TestPlainBoxCapture(t *testing.T) {
 	tiergate.Require(t, 0)
 	t.Parallel()

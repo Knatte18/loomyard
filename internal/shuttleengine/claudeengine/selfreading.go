@@ -1,7 +1,6 @@
 // selfreading.go takes an account's usage reading itself, from Claude's usage endpoint with the account's own login.
 // Otherwise only a running session's status line reads an account, so one whose sessions all ended keeps an old reading.
 // The endpoint and the credentials file are Claude Code internals.
-// Every failure leaves the stored reading as it stands.
 
 package claudeengine
 
@@ -28,7 +27,7 @@ const (
 	// usageEndpointBeta is the beta flag the endpoint requires of a request that carries an OAuth access token.
 	usageEndpointBeta = "oauth-2025-04-20"
 	// selfReadingAge is the age past which an account's reading is stale for a judgment.
-	// A running session's status line reads its account every sampleSpacing, so an account with one never reaches it.
+	// A running session's status line reads its account more often than that, so an account with one never reaches it.
 	selfReadingAge = 10 * time.Minute
 	// selfReadingTimeout bounds one request to the endpoint.
 	selfReadingTimeout = 5 * time.Second
@@ -43,11 +42,11 @@ const (
 var errNoAccessToken = errors.New("the account's login holds no OAuth access token lym can read")
 
 // refreshStaleReadings takes a usage reading itself for each of accounts whose stored reading is stale.
-// A reading is stale when no window of the account's machine-wide record was read within selfReadingAge,
+// A reading is stale when no window of the account's machine-wide record was read within the staleness age,
 // and no hub of the machine tried a reading of its own within that span either.
-// It sends the accounts' requests at once and returns when all have ended.
-// An account whose login holds no usable access token is skipped, and a failed request is logged.
-// Either way the stored record stands, and nothing here fails the judgment that follows.
+// It returns when all its requests have ended.
+// An account whose login holds no usable access token is skipped.
+// No failure is returned, and an account that gets no new reading keeps its stored record.
 func (c *Claude) refreshStaleReadings(accounts []numberedAccount) {
 	dir, err := c.machineDir()
 	if err != nil {
@@ -62,7 +61,7 @@ func (c *Claude) refreshStaleReadings(accounts []numberedAccount) {
 }
 
 // refreshStaleReading takes account's reading itself when its record in the machine-wide directory dir is stale.
-// It first marks the record as tried, under the record's lock, so no other hub sends the same request within the span.
+// It records the try in that record, so no other hub sends the same request while the try is recent.
 // A record a status line or another hub refreshed in the meantime is left alone.
 func (c *Claude) refreshStaleReading(dir string, account numberedAccount) {
 	path := usageFilePath(dir, account.id())
@@ -109,7 +108,8 @@ func (c *Claude) refreshStaleReading(dir string, account numberedAccount) {
 }
 
 // readingStale reports whether the record's reading is stale at now:
-// none of its windows was read within selfReadingAge, and no reading of its own was tried within it.
+// none of its windows was read within the staleness age,
+// and no reading of its own was tried within it.
 func (r usageRecord) readingStale(now time.Time) bool {
 	cutoff := now.Add(-selfReadingAge).Unix()
 	if r.SelfReadAt > cutoff {
@@ -124,11 +124,11 @@ func (r usageRecord) readingStale(now time.Time) bool {
 }
 
 // accountAccessToken returns the OAuth access token account's login holds on the platform goos names, at now.
-// On darwin the login is in the keychain, which lym does not read, so it returns errNoAccessToken.
-// Elsewhere it reads `claudeAiOauth.accessToken` from the credentials file in the account's config directory.
-// It refuses a token that expires within accessTokenMargin, since only Claude Code renews it:
+// On darwin the login is in the keychain, which lym does not read, so there is no token to return.
+// Elsewhere the login is the credentials file in the account's config directory.
+// A token from a login that records an expiry has more than the expiry margin left at now.
+// Only Claude Code renews a token:
 // a renewal by lym would rotate the login's refresh token under the sessions that hold it.
-// A login that records no expiry gives its token unchecked.
 // No error it returns holds the file's content.
 func accountAccessToken(goos string, account numberedAccount, now time.Time) (string, error) {
 	if goos == "darwin" {
@@ -144,14 +144,14 @@ func accountAccessToken(goos string, account numberedAccount, now time.Time) (st
 	return login.accessToken, nil
 }
 
-// loginToken is the OAuth access token a login holds, with its expiry; a zero expiry is a login that records none.
+// loginToken is the OAuth access token a login holds, with its expiry;
+// a zero expiry is a login that records none.
 type loginToken struct {
 	accessToken string
 	expiresAt   time.Time
 }
 
 // readLoginToken reads `claudeAiOauth.accessToken` and its expiry from the credentials file in configDir.
-// It returns errNoAccessToken for a file that holds no token, and for one that does not decode.
 // No error it returns holds the file's content.
 func readLoginToken(configDir string) (loginToken, error) {
 	data, err := os.ReadFile(filepath.Join(configDir, credentialsFileName))
@@ -175,13 +175,13 @@ func readLoginToken(configDir string) (loginToken, error) {
 	return login, nil
 }
 
-// usableAt reports whether the token still holds accessTokenMargin after now; a login that records no expiry does.
+// usableAt reports whether the token has more than the expiry margin left at now;
+// a login that records no expiry does.
 func (l loginToken) usableAt(now time.Time) bool {
 	return l.expiresAt.IsZero() || now.Add(accessTokenMargin).Before(l.expiresAt)
 }
 
 // requestUsageEndpoint returns the answer the usage endpoint at url gives a request that carries token.
-// It returns an error for a request that fails or times out, and for a status other than 200.
 func requestUsageEndpoint(url, token string) ([]byte, error) {
 	ctx, cancel := context.WithTimeout(context.Background(), selfReadingTimeout)
 	defer cancel()
@@ -210,8 +210,9 @@ func requestUsageEndpoint(url, token string) ([]byte, error) {
 // It takes `five_hour` and `seven_day`, each with its `utilization`, a percentage, and its `resets_at`, an RFC 3339 time.
 // A window's reset is rounded to the nearest second.
 // It drops a window the answer holds as null, as it holds one not yet started, and one that lacks either value.
-// It also drops a window readWindow refuses.
-// It returns an error for an answer that does not decode; an answer with no window left reads as no window.
+// It also drops a window whose percentage is outside 0 to 100,
+// or whose reset is further ahead of now than the window is long.
+// An answer with no window left reads as no window.
 func parseUsageAnswer(answer []byte, now time.Time) (usageRecord, error) {
 	type answerWindow struct {
 		Utilization *float64   `json:"utilization"`

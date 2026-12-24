@@ -8,11 +8,10 @@ import (
 	"os/exec"
 )
 
-// StopServer kills the tmux server whose socket key ServerName(hubPath) derives, and removes its socket file.
-// It works from the path alone, so it reaches the server of a hub whose directory is already gone.
-// It reports whether a live server answered and was stopped, and false when none was live.
+// StopServer kills the tmux server of the hub at hubPath and removes its socket file.
+// The hub's directory need not exist.
+// It reports whether a live server answered and was stopped.
 // A server that outlives its kill past the bounded wait leaves its socket file, with no error.
-// A tmux that cannot be run is an error.
 func StopServer(tmuxPath, hubPath string) (bool, error) {
 	key := ServerName(hubPath)
 	socketDir := socketDirFromEnv()

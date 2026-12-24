@@ -1,8 +1,6 @@
-// rundir_test.go covers the run-dir lifecycle.
-// It checks runDirRoot's default and configured resolution.
-// createRunDir with saveRunState and loadRunState must round-trip.
-// findRunByStrand must hit and miss correctly.
-// sweepOrphans' age guard keeps young orphans and live-guid dirs, and removes old orphans.
+// rundir_test.go covers the run-dir lifecycle: default and configured root resolution, the run-state round-trip,
+// strand lookup hits and misses, and the orphan sweep,
+// which keeps young orphans and live-guid dirs and removes old orphans.
 
 package shuttleengine
 
@@ -202,9 +200,8 @@ func TestFindRunByStrand(t *testing.T) {
 		},
 		{
 			// A truncated run.json is skipped so one damaged dir cannot abort the scan.
-			// The resulting miss must say the scan was incomplete.
-			// Runner.Interrupt and Runner.Send wrap this error as "%q is not a shuttle strand".
-			// That message sends an operator away from an agent that is still live in its pane.
+			// The resulting miss must say the scan was incomplete:
+			// a bare miss reads as "not a shuttle strand", which sends an operator away from an agent that is still live in its pane.
 			name: "miss names unreadable dirs",
 			seed: func(t *testing.T, root string) string {
 				seedRun(t, root, "run-a", "strand-a")
@@ -364,10 +361,9 @@ func TestSweepOrphans_AgeGuardAndLiveGuid(t *testing.T) {
 	}
 }
 
-// TestSweepOrphans_OneUndeletableDirDoesNotAbandonTheRest pins that the sweep continues past a failed removal.
-// Returning on the first os.RemoveAll failure abandoned every later entry.
-// One undeletable directory then stopped every later Start's sweep, so orphan run dirs piled up.
 func TestSweepOrphans_OneUndeletableDirDoesNotAbandonTheRest(t *testing.T) {
+	// The sweep must not return on the first os.RemoveAll failure:
+	// one undeletable directory would then stop every later sweep there, and orphan run dirs would pile up.
 	tiergate.Require(t, 0)
 	if os.Geteuid() == 0 {
 		t.Skip("running as root: a read-only parent directory does not stop RemoveAll")

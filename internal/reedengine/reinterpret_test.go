@@ -1,5 +1,4 @@
 // reinterpret_test.go covers RenameBoardPolicySkill over a hub's base reed.yaml and its worktrees' own files.
-// The function here is a subtest of a verb-family test in verbfamilies_test.go.
 
 package reedengine
 

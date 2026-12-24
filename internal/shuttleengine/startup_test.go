@@ -1,6 +1,6 @@
-// startup_test.go covers the startup step (awaitStartup, abandonStartup) that Start, StartGated and RunGated run.
-// It covers the pending-to-ready path, the not-ready teardown, the retry and tick-count caps, and the probe backoff.
-// Every case runs on a fake clock; none sleeps on the real one.
+// startup_test.go covers the startup step of a run:
+// the pending-to-ready path, the not-ready teardown, the retry and tick-count caps, and the probe backoff.
+// Every case runs on a fake clock.
 
 package shuttleengine
 
@@ -24,8 +24,8 @@ import (
 	"github.com/Knatte18/loomyard/internal/testkit/tiergate"
 )
 
-// frozenClock never advances on its own: Now always returns the same fixed instant and Sleep is a no-op.
-// The tick-count-cap cases need that, so the loop is bounded only by startupTickCap, never by the startup deadline.
+// frozenClock is a clock that stands still: Now always returns the same instant and Sleep is a no-op.
+// Under it the startup deadline never passes, so only the tick-count cap bounds the startup step.
 type frozenClock struct {
 	now time.Time
 }
@@ -46,9 +46,8 @@ func seedStartupFakes(reed *fakeReed, engine *fakeEngine) {
 	}
 }
 
-// soleStartupRunDir returns the one run directory under cfg/anchorPath's run-dir root.
-// It fails the test unless there is exactly one, the way a test recovers the directory a failed Start built.
-// A StartGated error carries no *Run handle to read RunDir() from.
+// soleStartupRunDir returns the one run directory under the run-dir root of cfg and anchorPath,
+// such as the one a failed start built.
 func soleStartupRunDir(t *testing.T, cfg Config, anchorPath string) string {
 	t.Helper()
 	root := runDirRoot(cfg, anchorPath)
@@ -59,7 +58,7 @@ func soleStartupRunDir(t *testing.T, cfg Config, anchorPath string) string {
 	return dirs[0]
 }
 
-// runDirsUnder returns the paths of the directories under root, skipping the files Start keeps beside them.
+// runDirsUnder returns the paths of the directories under root, skipping the files beside them.
 // An absent root holds none.
 func runDirsUnder(t *testing.T, root string) []string {
 	t.Helper()
@@ -261,11 +260,12 @@ func TestStartup_ReadyProbeTiming(t *testing.T) {
 // The run directory is kept, and startup-capture.txt holds the last successful capture.
 //
 // Further variants share that teardown.
-// A removal that fails is tried again on the run clock, and one that succeeds reports the strand removed.
+// A removal that fails is tried again on the run clock,
+// and one that succeeds reports the strand removed.
 // A teardown whose every removal try fails still reports ErrNotStarted and says the strand could not be removed.
 // It carries reed's own error text and persists the Outcome.
-// Spec.KeepPane does not apply to the not-ready teardown: the strand is removed whatever KeepPane says.
-// KeepPane governs a COMPLETED run's pane retention, not a startup failure's.
+// Spec.KeepPane governs a completed run's pane retention,
+// so the not-ready teardown removes the strand whatever KeepPane says.
 func TestStartup_PaneNotLiveMidStartup(t *testing.T) {
 	tiergate.Require(t, 0)
 	const lastCapture = "still booting..."
@@ -371,7 +371,7 @@ func TestStartup_PaneNotLiveMidStartup(t *testing.T) {
 // Its error names the screen and the engine's step.
 // When every launch fails, the returned error is the last attempt's.
 // The waits run on the run clock:
-// startRetryDelay between launches; 1 s then 2 s between the removal tries of a strand that will not go.
+// the retry delay between launches; 1 s then 2 s between the removal tries of a strand that will not go.
 func TestStartup_DiedStartLaunchesAgain(t *testing.T) {
 	tiergate.Require(t, 0)
 	t.Parallel()
@@ -499,7 +499,8 @@ func TestStartup_DiedStartLaunchesAgain(t *testing.T) {
 	}
 }
 
-// TestStartupCaptureExcerpt pins the pane lines a not-ready error ends with: a capture that fits one tail is shown whole as the last lines.
+// TestStartupCaptureExcerpt pins the pane lines a not-ready error ends with:
+// a capture that fits one tail is shown whole as the last lines.
 // A longer one shows its first lines, never one the tail repeats, before its last paneTailLines lines.
 func TestStartupCaptureExcerpt(t *testing.T) {
 	tiergate.Require(t, 0)
@@ -662,10 +663,10 @@ func TestStartup_GateNeverClearsUntilWindowExpires(t *testing.T) {
 // TestStartup_HandleReturned covers the startup paths that return a handle while the pane never reaches ready.
 // A single transient reed.Status failure recovers before the retry cap.
 // The retry cap is exhausted with the file contract already satisfied by then.
-// The file contract wins through classifyStartupWindow while the pane stays pending forever;
+// The file contract wins while the pane stays pending forever;
 // the strand is never torn down.
-// The output file cannot exist before Start, since Spec.validate refuses a pre-existing entry,
-// so a multiStepClock writes it from inside the first Sleep call.
+// The output file cannot exist before Start,
+// so a test clock writes it from inside the first Sleep call.
 func TestStartup_HandleReturned(t *testing.T) {
 	tiergate.Require(t, 0)
 	liveStatusQueue := func() []reedengine.StatusResult {
@@ -944,8 +945,8 @@ func TestRunner_StartSession(t *testing.T) {
 }
 
 // TestStartup_MechanismFailure covers the startup status-cap paths.
-// One is the status retry cap exhausted with no output files; the other is reed never tracking the strand at all.
-// Each returns a non-nil error wrapping both ErrNotStarted and the failure's own sentinel;
+// One is the status retry cap exhausted with no output files; the other is reed never tracking the strand.
+// Each returns an error wrapping both ErrNotStarted and the failure's own sentinel;
 // it removes the strand once and finalizes run.json's Outcome to died.
 func TestStartup_MechanismFailure(t *testing.T) {
 	tiergate.Require(t, 0)
@@ -1093,8 +1094,8 @@ func TestStartup_TickCap(t *testing.T) {
 
 		outputFile := filepath.Join(t.TempDir(), "out.md")
 		// A frozen clock never advances via Sleep, and the run dir cannot be predicted before Start returns.
-		// The file is created by the engine's PrepareHook.
-		// It runs synchronously inside Start, before the startup probe's first tick, not by a clock step.
+		// The engine's PrepareHook creates the file:
+		// it runs synchronously inside Start, before the startup probe's first tick.
 		var createdOnce bool
 		engine.PrepareHook = func(runDir string) {
 			if createdOnce {
@@ -1114,7 +1115,6 @@ func TestStartup_TickCap(t *testing.T) {
 	})
 }
 
-// TestStartupTickCap covers startupTickCap's own boundary arithmetic.
 func TestStartupTickCap(t *testing.T) {
 	tiergate.Require(t, 0)
 	tests := []struct {
@@ -1181,7 +1181,7 @@ func TestStartup_CaptureAlwaysErroringUntilWindowExpires(t *testing.T) {
 // It carries the run's identity and a nil error.
 // The status-cap exit is swallowed the same way;
 // it tears the run down and wraps ErrNotStarted beside its own sentinel.
-// In both cases the gate closure never runs: finalize never evaluates a gate for a non-Done outcome.
+// In both cases the gate closure never runs: a gate is never evaluated for a non-Done outcome.
 func TestStartup_RunGatedMappings(t *testing.T) {
 	tiergate.Require(t, 0)
 	tests := []struct {
@@ -1322,8 +1322,9 @@ func TestStartup_RunDeadlineShorterThanWindow_NeverReady(t *testing.T) {
 			t.Errorf("RunGated() Outcome = %q; want %q -- the run's own deadline expired, not the startup window", result.Outcome, OutcomeTimeout)
 		}
 		elapsed := fc.Now().Sub(start)
-		// The elapsed time lands near Spec.Timeout, not exactly on it: the loop samples the deadline once per probe
-		// interval (1s here), so it can overshoot by up to one interval, but it must not land near the 3600s startup window.
+		// The elapsed time lands near Spec.Timeout, not exactly on it:
+		// the deadline is sampled once per probe interval (1s here), so the run can overshoot by up to one interval,
+		// but it must not land near the 3600s startup window.
 		if elapsed < specTimeout || elapsed > specTimeout+5*time.Second {
 			t.Errorf("virtual elapsed = %s; want it near Spec.Timeout (%s), not the startup window", elapsed, specTimeout)
 		}
@@ -1332,7 +1333,7 @@ func TestStartup_RunDeadlineShorterThanWindow_NeverReady(t *testing.T) {
 
 // TestStartup_RunDeadlineShorterThanWindow_OutputFilePresentAtDeadline covers the shorter deadline shape:
 // the file contract is satisfied by the time the run deadline arrives.
-// StartGated returns a handle, and RunGated classifies OutcomeDone through the same run deadline exit.
+// StartGated returns a handle, and RunGated classifies OutcomeDone at that same run deadline.
 func TestStartup_RunDeadlineShorterThanWindow_OutputFilePresentAtDeadline(t *testing.T) {
 	tiergate.Require(t, 0)
 	newRig := func(t *testing.T, outputFile string) *Runner {
@@ -1413,8 +1414,8 @@ func TestStartup_FailedStartThenAttach_RespawnEligible(t *testing.T) {
 		t.Fatalf("run dir age check invalid: statErr=%v", statErr)
 	}
 
-	// Reed no longer tracks the strand (it was just removed); rescript Status() to reflect that for
-	// Attach's own liveness read, and seed a present reed state file for the first gate.
+	// Reed no longer tracks the strand, which was just removed, so Attach's own liveness read must not find it.
+	// Attach's first gate needs a present reed state file.
 	reed.StatusQueue = []reedengine.StatusResult{{Strands: nil}}
 	dotLymDir := filepath.Join(anchorPath, lymdirs.DotLymDirName)
 	seedPresentReedState(t, dotLymDir)
@@ -1436,7 +1437,7 @@ func TestStartup_FailedStartThenAttach_RespawnEligible(t *testing.T) {
 // The reports script each load turn's classification.
 // Hangs and dies name the load turns, counted from zero, that never end or kill the pane.
 // When configure is set, it lets the test adjust the doubles before the start.
-// It returns the started run (nil with the error on a refused start), the reed double and the virtual time Start took.
+// It returns the started run, the reed double and the virtual time Start took.
 func skillStartFixtureWith(t *testing.T, strand reedengine.Strand, spec Spec, reports []SkillLoadReport, hangs, dies []int, configure func(*skillReed, *skillFakeEngine)) (*Run, *skillReed, time.Duration, error) {
 	t.Helper()
 	base := &fakeReed{
@@ -2127,13 +2128,13 @@ func TestStartup_SkillsRefusedWithoutSkillLoader(t *testing.T) {
 	}
 }
 
-// TestStartup_SendFailuresTearDown pins that a send failing past AddStrand tears the run down as not started:
+// TestStartup_SendFailuresTearDown pins that a send failing after the strand is added tears the run down as not started:
 // the error wraps ErrNotStarted and the send's own sentinel, the strand is removed and the record reads died.
 // A failed prompt delivery saves the pane at the failure as the startup capture.
-// A prompt that fails ErrSubmissionNotLanded landed late when a turn start lands past the pre-send offset;
+// A prompt that fails with ErrSubmissionNotLanded has landed late when a turn start follows the send,
 // and start returns the run.
 // A prompt held busy for one whole send window is sent again, typed once, and start returns the run.
-// A prompt held busy on every send fails the start after startPromptBusyRetries more sends and types nothing.
+// A prompt held busy on every send fails the start after as many more sends as the retry cap allows and types nothing.
 // One whose run deadline ends inside the first wait is not sent again.
 // The saved capture is the styled pane for an engine that reads a styled capture.
 // It is the boot capture when the failure capture itself fails.
@@ -2398,8 +2399,8 @@ func TestStartup_SendFailuresTearDown(t *testing.T) {
 }
 
 // TestStart_RetypesAPromptLineThatStartedNoTurn pins the lost-prompt retype of a fresh start:
-// the prompt line a start typed that no turn start follows within the submit window is typed once more.
-// Wait does so while the run waits.
+// the prompt line a start typed that no turn start follows within the submit window is typed once more,
+// while the run waits.
 // A line whose turn starts is typed once.
 func TestStart_RetypesAPromptLineThatStartedNoTurn(t *testing.T) {
 	tiergate.Require(t, 0)

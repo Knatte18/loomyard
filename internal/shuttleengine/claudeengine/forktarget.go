@@ -1,5 +1,5 @@
 // forktarget.go implements the fork-target hook: the PreToolUse entry that marks a run's target before its forks start.
-// It also holds IsForkSpawn, which tells a fork's spawn in that hook's input.
+// It also tells a fork's spawn in that hook's input.
 
 package claudeengine
 
@@ -21,7 +21,7 @@ const forkTargetHookTimeoutSeconds = 120
 
 // forkTargetHookEntry returns the PreToolUse entry that marks the worktree at targetDir in the run directory runDir.
 // The spawn waits for it, so the mark precedes everything the fork does.
-// Its output is discarded and it ends in `; true`, so a missing or failing lym never stops the spawn.
+// A missing or failing hook command never stops the spawn.
 func forkTargetHookEntry(runDir, targetDir string) hookEntry {
 	command := "lym shuttle " + shuttleengine.ForkTargetHookVerb + " " + engineName + " " + shQuote(runDir) + " " + shQuote(targetDir) + " >/dev/null 2>&1; true"
 	return hookEntry{Matcher: toolAgent, Hooks: []hookCommand{{Type: "command", Command: command, Timeout: forkTargetHookTimeoutSeconds}}}

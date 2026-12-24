@@ -1,4 +1,4 @@
-// accountswitch.go implements shuttleengine.AccountSwitcher for the Claude engine:
+// accountswitch.go implements the account switch of the Claude engine:
 // the record of a usage limit against an account, and the move of an auto run to another account.
 
 package claudeengine
@@ -14,11 +14,10 @@ import (
 // Compile-time proof that Claude can switch a worktree's account at a usage limit.
 var _ shuttleengine.AccountSwitcher = (*Claude)(nil)
 
-// SwitchAccount implements shuttleengine.AccountSwitcher.
-// It reads the account number the run in runDir launched under.
-// It blocks that account in its machine-wide usage record until the reset the turn end's usage limit states,
+// SwitchAccount blocks the account the run in runDir launched under, and moves an `auto` run to another account.
+// The block stands in that account's machine-wide usage record until the reset the turn end's usage limit states,
 // so a pick in every hub of the machine passes it over.
-// A limit that states no reset blocks for shuttleengine.UsageLimitFallback from now.
+// A limit that states no reset blocks for the usage-limit fallback duration from now.
 // A block already stored for a later time stays.
 // A run that recorded no account, or one an older build named otherwise, blocks nothing.
 // A run an older build launched on `default` records no block either, since no usage record is read for `default`.
@@ -27,12 +26,11 @@ var _ shuttleengine.AccountSwitcher = (*Claude)(nil)
 // The setting is read under the pin of the worktree's row.
 // The run then takes the first unblocked logged-in account of the pick's candidate order for a session of no known kind.
 // The candidates are the accounts the hub's letters map to, except the launched one.
-// The launched one is the recorded one, or the row's own account when none is recorded.
+// The launched one is the recorded number, or the row's own account when no number is recorded.
 // A task's run passes over an account kept for the hub's orchs, past their reserve, while another account admits it.
-// The pick's fallback is off.
-// It rewrites the run directory's record to that account, so a resume of the run stays on it.
-// It writes the row's pick record, its letter and account, with `auto` as its value and its pin kept.
-// It then reports true.
+// A switch rewrites the run directory's record to that account, so a resume of the run stays on it.
+// It also writes the row's pick record, its letter and account, with `auto` as its value and its pin kept,
+// adds the pick's record to the session ledger, and reports true.
 // With none eligible it changes nothing and reports false.
 func (c *Claude) SwitchAccount(runDir string, turnEnd shuttleengine.Event) (bool, error) {
 	if _, err := c.loadAccountConfig(); err != nil {

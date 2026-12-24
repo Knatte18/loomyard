@@ -31,7 +31,7 @@ var errSandboxProbeNotRun = errors.New("the sandbox probe did not run to a verdi
 // and an empty dir runs it in the process's working directory.
 // It returns nil when the sandbox starts.
 // When the executable exits non-zero it returns an error carrying the command's output.
-// That output is, for example, bubblewrap's refusal to set up its namespace.
+// That output is, for example, the sandbox's refusal to set up its namespace.
 // When the probe could not run to a verdict, the error wraps the did-not-run sentinel instead.
 // A caller tells the two apart with errors.Is.
 func runSandboxProbe(bin, home, dir string) error {
@@ -65,7 +65,7 @@ func runSandboxProbe(bin, home, dir string) error {
 // Under auto and workspace-write the probe runs once, under the lym home at home, in the engine's anchor;
 // a sandbox that starts gives workspace-write.
 // One that refuses to start gives danger-full-access with a warning naming the cause under auto,
-// so a machine whose bubblewrap may not create a user namespace runs its sessions as a Claude seat runs.
+// so a machine whose sandbox may not create a user namespace still runs its sessions.
 // Under workspace-write it refuses the launch and names the cause.
 // A session started there would fail every shell command.
 // A probe that did not run to a verdict refuses the launch under both modes and names the cause.

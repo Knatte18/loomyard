@@ -1,4 +1,5 @@
-// watchdog_test.go pins the watchdog daemon's pure planners and predicates, table-driven.
+// watchdog_test.go pins the watchdog daemon's planners, predicates, flag validation,
+// discover signal handling and command exit paths.
 // It runs against no tmux server and no filesystem beyond t.TempDir().
 
 package reedcli
@@ -146,7 +147,7 @@ func TestSessionsAreIdle(t *testing.T) {
 // reapCycle is one input to the reap planner and the state it must leave behind.
 // A nil inFlight means no name is in flight,
 // and a nil wantCounters means the counter map ends empty.
-// wantReap and wantRemaining are compared after sorting, since the planner returns them in live order.
+// wantReap and wantRemaining must be in sorted order.
 type reapCycle struct {
 	live          []string
 	hubDown       bool
@@ -403,14 +404,12 @@ func TestWorktreeRootGoneAndHubIsLiveDir(t *testing.T) {
 	}
 }
 
-// validateWatchdogFlags is tested directly rather than through the command's RunE handler.
-// Running the accepting case through RunE would fall through the pre-flight.
-// That path would mutate the global logger and take a lock under a scratch directory the command never creates.
-// It would then reach the discovery loop, whose first tick shells out to tmux through os/exec.
-// An untagged test file may not do that.
 func TestValidateWatchdogFlags(t *testing.T) {
 	tiergate.Require(t, 0)
 	t.Parallel()
+	// The accepting case must not run through the command's RunE handler:
+	// there it would mutate the global logger, take a lock under a scratch directory the command never creates,
+	// and run tmux through os/exec, which an untagged test file may not do.
 	tests := []struct {
 		name     string
 		hubPath  string
@@ -462,20 +461,13 @@ func watchdogDefaultTimingIsProductions(t *testing.T) {
 	}
 }
 
-// TestDiscoveryWake pins the wake planner over scripted cycles and signals.
-// The wait doubles to the ceiling across unchanged listings, order aside.
-// It returns to the base on a changed set or a signal.
-// A signal runs its cycle once the base has passed since the last one, and at once when it already has.
-// A signal carrying a stop request waits only for the stop floor, whichever signal arrives first,
-// and the cycle that serves it restores the base.
-// One subtest pins that the default timing is production's.
-//
 //testtiming:keep a guard that fires when watchdogDefaultTiming diverges from the production cadence constants, which no covering test asserts
 func TestDiscoveryWake(t *testing.T) {
 	tiergate.Require(t, 0)
 	t.Parallel()
 	t.Run("the default timing is production's", watchdogDefaultTimingIsProductions)
 	const base, ceiling, stopFloor = 5 * time.Second, 20 * time.Second, time.Second
+	// step is a signal or a cycle fed to the planner at the offset at, and the wait it must then give.
 	type step struct {
 		at     time.Duration
 		signal bool
@@ -545,10 +537,6 @@ func TestDiscoveryWake(t *testing.T) {
 	}
 }
 
-// TestConsumeDiscoverSignal pins that a present signal file is consumed and removed.
-// It reports a stop only for the stop marker.
-// An absent file answers false, false and leaves nothing.
-// A read or removal failure is an error with both results false.
 func TestConsumeDiscoverSignal(t *testing.T) {
 	tiergate.Require(t, 0)
 	t.Parallel()
@@ -645,9 +633,6 @@ func TestConsumeDiscoverSignal(t *testing.T) {
 	}
 }
 
-// TestExeReplaced pins the comparison over real files.
-// Only a baseline whose file is replaced or rewritten answers true,
-// and a missing baseline or a failed stat never does.
 func TestExeReplaced(t *testing.T) {
 	tiergate.Require(t, 0)
 	t.Parallel()
@@ -750,22 +735,13 @@ type listerEnv struct {
 	cancel    context.CancelFunc
 }
 
-// TestWatchdogCmd_ExitsZeroBeforeOrInsteadOfLooping is the table of watchdogCmd's exit paths.
-// Its one non-zero exit, a hub whose scratch directory cannot be created, is a subtest after the table.
-// Losing the lock race returns nil, respawns nothing and writes no trace file at the default verbosity.
-// A replaced binary with a live hub releases the lock before it respawns.
-// It passes the hub, tmux and shell values and suppress true under go test.
-// A replaced binary, an idle-cycle exit or a stop respawns only if the re-check after the loop finds a session.
-// A cancelled context respawns nothing.
-// A stop is seen with or without a discover signal watch;
-// the rows with neither failWatch nor closedWatch use the real one where it opens.
-// Each row asserts its own trace lines.
-// It points the process-global durable log sink at the hub's logs directory, so it is not parallel.
 func TestWatchdogCmd_ExitsZeroBeforeOrInsteadOfLooping(t *testing.T) {
 	tiergate.Require(t, 0)
+	// Not parallel: the command points the process-global durable log sink at the hub's logs directory.
 	const tmuxPath, shellPath = "/fixed/tmux", "/fixed/shell"
 	const manyCycles = 1000000
 	var idle, live = []string(nil), []string{"ghost"}
+	// respawnCall is what one respawn was given, and whether the watchdog lock was free at that moment.
 	type respawnCall struct {
 		hub, tmux, shell string
 		suppress         bool
@@ -778,11 +754,13 @@ func TestWatchdogCmd_ExitsZeroBeforeOrInsteadOfLooping(t *testing.T) {
 		idleCycles  int
 		// lister answers each session listing; nil answers idle.
 		lister func(env listerEnv) []string
+		// A row with neither failWatch nor closedWatch uses the real discover signal watch, where it opens.
 		// failWatch makes the discover signal watch fail to open, as a full inotify table does.
 		failWatch bool
 		// closedWatch makes the discover signal watch open on a channel that is already closed.
 		closedWatch bool
-		// wantRunning waits out the stop-woken cycle and two lister calls, checks the command runs, then cancels it.
+		// wantRunning expects the command still running two lister calls after the stop-woken cycle,
+		// and the test then cancels it.
 		wantRunning  bool
 		wantRespawns int
 		// wantNoCallsAfterGone asserts the lister is never called after the call that found the marker consumed.
@@ -1013,6 +991,7 @@ func TestWatchdogCmd_ExitsZeroBeforeOrInsteadOfLooping(t *testing.T) {
 				t.Fatalf("respawn calls = %d, want %d", len(respawns), tt.wantRespawns)
 			}
 			if tt.wantRespawns > 0 {
+				// The lock must be released before the respawn, and suppress is true under go test.
 				want := respawnCall{hub: hub, tmux: tmuxPath, shell: shellPath, suppress: true, lockWasFree: true}
 				if respawns[0] != want {
 					t.Errorf("respawn call = %+v, want %+v", respawns[0], want)

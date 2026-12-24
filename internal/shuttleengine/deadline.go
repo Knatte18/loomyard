@@ -1,5 +1,4 @@
-// deadline.go holds the deadline notice of a run's wait loop:
-// once the run deadline is near, the parent gets one notice,
+// deadline.go holds a run's deadline notice: once the run deadline is near, the parent gets one notice,
 // and the session gets one typed line asking it to hand its work over.
 // A deadline that later moves far out is warned about again.
 
@@ -27,7 +26,7 @@ type DeadlineNotice struct {
 	LimitKey string
 }
 
-// deadlineWatch is the in-memory state of a run's deadline notice in one Wait.
+// deadlineWatch is the in-memory state of a run's deadline notice in one wait on the run.
 type deadlineWatch struct {
 	// noticed is true once the parent's notice was sent, or skipped for a runner with no notifier.
 	noticed bool
@@ -39,7 +38,7 @@ type deadlineWatch struct {
 	warnedFor time.Time
 }
 
-// deadlineParentNotice builds the single-line notice for the parent about the agent named strandName.
+// deadlineParentNotice returns the single-line notice for the parent about the agent named strandName.
 // The notice says that the agent is stopped in left, when its limit runs out.
 // A non-empty limitKey is named as the setting that gives the fresh session of a resumed step more time.
 func deadlineParentNotice(strandName string, left, limit time.Duration, limitKey string) string {
@@ -61,10 +60,10 @@ func deadlineSessionLine(stopAt time.Time) string {
 }
 
 // watchDeadline advances the deadline notice one tick.
-// It acts once the run deadline is Spec.DeadlineNotice.Lead away or nearer.
-// The parent gets one notice, and the session gets deadlineSessionLine typed through the gated send.
+// It acts once the run deadline is the spec's notice lead away or nearer.
+// The parent gets one notice, and the session gets one typed line that says when it is stopped.
 // A line the session does not take is tried again on a later tick, until the deadline.
-// Each new attempt comes at least deadlineLineRetry after the last one ended.
+// Each new attempt comes only after a minimum spacing from the end of the last one.
 // It does nothing while a pause covers the run, since the pause moves the deadline out.
 // A deadline moved out by more than the lead since the warnings began starts both warnings over.
 // A runner with no notifier skips the parent's notice, and a notifier error is only logged.

@@ -26,7 +26,7 @@ import (
 )
 
 // fakeClock is a virtual clock: Sleep instantly advances Now() by d instead of blocking.
-// It lets Wait's poll loop run an arbitrarily long scripted sequence at zero real wall-clock cost.
+// It lets an arbitrarily long scripted sequence run at zero real wall-clock cost.
 // It is also an AwakeClock:
 // Sleep advances the awake reading with wall time, and asleep advances wall time alone, as a machine sleep does.
 type fakeClock struct {
@@ -35,6 +35,7 @@ type fakeClock struct {
 	awake time.Duration
 }
 
+// newFakeClock returns a fakeClock whose wall time is start and whose awake reading is zero.
 func newFakeClock(start time.Time) *fakeClock {
 	return &fakeClock{now: start}
 }
@@ -148,7 +149,7 @@ func TestRun_Wait_MechanismFailure_KeepsRunIdentity(t *testing.T) {
 	}
 }
 
-// heldTestTimeout is the short run deadline a held-run test lets expire, in virtual time.
+// heldTestTimeout is a short run deadline, in virtual time, for a test to let expire.
 const heldTestTimeout = 10 * time.Second
 
 // cleanupExpectation says what a Wait that finalized must have done to the strand and run dir.
@@ -169,20 +170,18 @@ const (
 // It also checks what each state leaves behind.
 //
 // The file contract outranks every negative liveness answer:
-// an agent that wrote every output file finished its work, whatever reed still tracks.
+// an agent that wrote every output file finished its work, whatever is still tracked.
 // That holds for an untracked strand, a dead pane, or a cleared pane binding.
-// It also holds past the retry cap of a failing reed.Status or of an unparseable events file.
+// It also holds past the retry cap of a failing status read or of an unparseable events file.
 // The same contract wins over a live ask.
 //
-// Reed clears the pane bindings of a state file whose pane generation is not the current session incarnation,
-// so the strand reports an empty PaneID.
+// A cleared pane binding leaves the strand with an empty PaneID.
 // For an ordinary strand that is a mechanism failure, not a dead pane.
 // An anchor:hidden strand never has a pane, so its empty PaneID is normal and its run is classified died.
 //
 // A mechanism failure must keep the run's identity.
 // The agent may still be live, so the caller needs the handles to reach it.
-// Finalize also logs the teardown through internal/logger.
-// The Info+ trace file therefore records every shuttle run's end as well as its start.
+// Every shuttle run's end is logged, so the Info+ trace file records it as well as its start.
 //
 //testtiming:keep pins the outcome, hold log and cleanup of every pane, events and file state Wait classifies, of which the held-run test reaches only a few
 func TestRun_Wait_Classification(t *testing.T) {
@@ -302,7 +301,6 @@ func TestRun_Wait_Classification(t *testing.T) {
 		},
 		{
 			// An EventAsk with no output files present is held like the turn-end case.
-			// It shows that the one pollEventsTick branch also covers the live-ask signal ParseEvents emits.
 			name: "a live ask with output missing is held to the deadline", status: liveStrands, startup: ready, events: "ASK:which approach?\n",
 			timeout: heldTestTimeout, wantOutcome: OutcomeTimeout, wantCleanup: cleanupSkipped,
 			wantLogged: []string{"turn end held", "which approach?"},
@@ -366,8 +364,7 @@ func TestRun_Wait_Classification(t *testing.T) {
 			wantOutcome: OutcomeDone,
 		},
 		{
-			// ParseEvents fails on every call, so the run reaches maxEventsReadRetries consecutive
-			// parse failures.
+			// ParseEvents fails on every call, so the run reaches maxEventsReadRetries consecutive parse failures.
 			// Every declared output file is on disk, so the run finishes done.
 			// LivenessEveryNPolls is high, so the events cap fires, not a liveness tick.
 			name: "events unreadable cap with output files is done", cfg: sparseProbeConfig, status: boundLivePane(), events: "garbage that never parses\n", output: true,
@@ -500,13 +497,13 @@ func TestRun_Wait_Classification(t *testing.T) {
 	}
 }
 
-// boundLivePane is a reed Status answer for strand-1 with a bound pane that is live.
+// boundLivePane returns a reed Status answer for strand-1 with a bound pane that is live.
 func boundLivePane() []reedengine.StatusResult {
 	return []reedengine.StatusResult{{Strands: []reedengine.StrandStatus{{GUID: "strand-1", PaneID: "%0", Live: true}}}}
 }
 
 // multiStepClock wraps a fakeClock and runs the next entry of steps once per Sleep call, in order.
-// It serves tests that mutate on-disk fixtures between several ticks, not just between two.
+// It lets a test mutate on-disk fixtures between several ticks, not just between two.
 // Once steps is exhausted, further Sleep calls run no step.
 type multiStepClock struct {
 	*fakeClock
@@ -884,8 +881,8 @@ func TestRun_Wait_StartupWindow(t *testing.T) {
 	const gateCapture = "❯ No, exit\n  Yes, I trust this folder"
 	tests := []struct {
 		name string
-		// startupScript drains FIFO and its last entry then repeats forever, so a single-entry
-		// script pins the pane in that state for the whole run.
+		// startupScript drains FIFO and its last entry then repeats forever,
+		// so a single-entry script pins the pane in that state for the whole run.
 		startupScript []StartupState
 		captureErr    error
 		captureQueue  []string
@@ -938,9 +935,9 @@ func TestRun_Wait_StartupWindow(t *testing.T) {
 			wantLogs:    []wantLogLines{{"WARN", "dismiss trust prompt", 1}, {"INFO", "trust prompt dismissal sends again", 1}},
 		},
 		{
-			// The first probe sees the trust prompt (dismissed with Enter); every probe after that
-			// sees a still-booting pane, so the run never becomes ready and fast-fails once the
-			// startup deadline passes.
+			// The first probe sees the trust prompt (dismissed with Enter);
+			// every probe after that sees a still-booting pane,
+			// so the run never becomes ready and fast-fails once the startup deadline passes.
 			name:          "dismissed trust prompt is recorded before the window expires",
 			startupScript: []StartupState{StartupTrustPrompt, StartupPending}, captureQueue: []string{gateCapture},
 			wantOutcome: OutcomeDied, wantTrustDismissed: true,
@@ -976,8 +973,8 @@ func TestRun_Wait_StartupWindow(t *testing.T) {
 			}
 			fx := newFixture(t, reed, runEngine, withConfig(shortStartupConfig))
 			fc := newFakeClock(time.Now())
-			// state.Started is the zero value (false): a persisted run.json whose provider never
-			// reached StartupReady.
+			// state.Started is the zero value (false):
+			// a persisted run.json whose provider never reached StartupReady.
 			run := fx.newRun(Spec{OutputFiles: []string{outputFile}, Timeout: 10 * time.Minute},
 				withRunDir(runDir),
 				withRunState(RunState{StrandGUID: "strand-1", EventsPath: eventsPath, Started: false, RecordsSessionStarts: tt.recordsSessionStarts}),
@@ -990,9 +987,8 @@ func TestRun_Wait_StartupWindow(t *testing.T) {
 			if result.Outcome != tt.wantOutcome {
 				t.Errorf("Outcome = %q; want %q — the 1s startup window, not the 10m run deadline, must be what classified this", result.Outcome, tt.wantOutcome)
 			}
-			// A run that reached the RUN deadline instead would have burned the whole 10 minutes of
-			// virtual time; the startup deadline is 1s, so anything past a few seconds means the
-			// window did not bind.
+			// A run that reached the RUN deadline instead would have burned the whole 10 minutes of virtual time;
+			// the startup deadline is 1s, so anything past a few seconds means the window did not bind.
 			if elapsed := fc.Now().Sub(run.deadline.Add(-10 * time.Minute)); elapsed > time.Minute {
 				t.Errorf("virtual time elapsed = %s; want well under a minute (the 1s startup window), not the 10m run window", elapsed)
 			}
@@ -1103,20 +1099,20 @@ func TestRun_Wait_DeadlineExcludesSleptAndPausedTime(t *testing.T) {
 	}
 }
 
-// TestRun_Wait_RunDeadline_SatisfiedFileContractWinsOverTimeout pins that the file contract wins.
-// The expired run deadline does not decide whether a run finished: a satisfied file contract outranks it.
+// TestRun_Wait_RunDeadline_SatisfiedFileContractWinsOverTimeout pins that a satisfied file contract
+// outranks the expired run deadline, which does not decide whether a run finished.
 //
 // The run here has already reached StartupReady: started is seeded true through the persisted RunState,
 // so the startup probe never runs and cannot be what classifies this.
 // Every declared output file is on disk, and events.jsonl is never created,
 // so the file contract is the only evidence of completion and the run deadline is the only thing that ever fires.
-// A deadline that classifies OutcomeTimeout without consulting the file contract fails this test on the outcome.
 //
 //testtiming:keep pins that a satisfied file contract outranks the run deadline for a started run, with no startup probe run
 func TestRun_Wait_RunDeadline_SatisfiedFileContractWinsOverTimeout(t *testing.T) {
 	tiergate.Require(t, 0)
 	runDir := t.TempDir()
-	eventsPath := filepath.Join(runDir, "events.jsonl") // never created
+	// events.jsonl is never created.
+	eventsPath := filepath.Join(runDir, "events.jsonl")
 	outputFile := filepath.Join(runDir, "out.md")
 	touchOutputFile(t, outputFile)
 
@@ -1146,9 +1142,8 @@ func TestRun_Wait_RunDeadline_SatisfiedFileContractWinsOverTimeout(t *testing.T)
 }
 
 // TestRun_Wait_StartedRun_SkipsStartupProbe pins that Wait over a started handle never re-runs the startup probe.
-// A run from Runner.StartGated over readyStart-scripted fakes has already persisted Started: true.
-// Start's own successful probe set it, so Wait must add no engine.StartupCalls entry;
-// it must add no CapturePane call in reed.CallLog beyond what Start recorded.
+// The successful start has already persisted Started: true,
+// so Wait must add no startup check and no pane capture beyond those of the start.
 //
 //testtiming:keep pins that Wait over a started handle never re-runs the startup probe, with no new engine Startup call and no new capture
 func TestRun_Wait_StartedRun_SkipsStartupProbe(t *testing.T) {
@@ -1202,10 +1197,10 @@ func TestRun_Wait_StartedRun_SkipsStartupProbe(t *testing.T) {
 // TestRun_Wait_EventsHandling drives Wait over an events file whose Stop events arrive in awkward shapes.
 // The output file is never created, so a classified batch is a hold.
 // Two Stops in one read classify as the last of them, with both consumed.
-// A ParseEvents error must not advance run.offset past the bytes it failed to parse,
+// A failed parse must not move the offset past the bytes it failed on,
 // or the batch's Stop would be discarded unread once parsing succeeds on a later tick.
 // The same bytes are retried and classify once the transient failure clears;
-// the test's failures stay under maxEventsReadRetries.
+// the test's parse failures stay under the retry cap.
 // A partial line, with no trailing newline yet, is not consumed until a later tick sees it complete.
 //
 //testtiming:keep pins the offset rules over the events file: the last of several Stops wins, a failed parse's bytes are re-read, and a partial line stays unconsumed
@@ -1216,8 +1211,7 @@ func TestRun_Wait_EventsHandling(t *testing.T) {
 		events string
 		// parseFailCount is the number of leading ParseEvents calls that fail.
 		parseFailCount int
-		// completeLineOnFirstSleep appends the newline that completes a partial line between tick 1
-		// and tick 2.
+		// completeLineOnFirstSleep appends the newline that completes a partial line between tick 1 and tick 2.
 		completeLineOnFirstSleep bool
 		wantMessage              string
 		// wantOffset is the offset once the whole file is consumed.
@@ -1234,7 +1228,8 @@ func TestRun_Wait_EventsHandling(t *testing.T) {
 			if err := os.WriteFile(eventsPath, []byte(tt.events), 0o644); err != nil {
 				t.Fatalf("seed events: %v", err)
 			}
-			outputFile := filepath.Join(runDir, "out.md") // never created -> the last turn end is held until the deadline
+			// out.md is never created, so the last turn end is held until the deadline.
+			outputFile := filepath.Join(runDir, "out.md")
 
 			engine := &fakeEngine{ParseEventsFailCount: tt.parseFailCount}
 			fx := newFixture(t, &fakeReed{}, engine, withConfig(sparseProbeConfig))
@@ -1356,8 +1351,8 @@ func TestRun_Wait_Finalize_PersistsOutcomeForEveryTerminalOutcome(t *testing.T) 
 				t.Errorf("run.state.Outcome = %q, want %q", run.state.Outcome, tt.wantOutcome)
 			}
 
-			// The done outcome without KeepPane cleans the run dir up entirely, so there is no run.json
-			// left to read — the in-memory run.state assertion above is the only observable proof.
+			// The done outcome without KeepPane cleans the run dir up, so there is no run.json left to read;
+			// the in-memory run.state assertion above is the only observable proof.
 			if tt.wantOutcome == OutcomeDone && !tt.keepPane {
 				return
 			}
@@ -1377,7 +1372,6 @@ func TestRun_Wait_Finalize_PersistsOutcomeForEveryTerminalOutcome(t *testing.T) 
 
 // TestRun_Wait_Finalize_OutcomeWriteFailure_StillReturnsClassifiedResult pins a best-effort write.
 // A saveRunState failure inside finalize does not fail the run; the classified Result is returned unchanged.
-// saveRunState is made to fail by replacing run.json's path with a directory before Wait finalizes.
 func TestRun_Wait_Finalize_OutcomeWriteFailure_StillReturnsClassifiedResult(t *testing.T) {
 	tiergate.Require(t, 0)
 	runDir := t.TempDir()
@@ -1386,8 +1380,8 @@ func TestRun_Wait_Finalize_OutcomeWriteFailure_StillReturnsClassifiedResult(t *t
 	if err := os.WriteFile(eventsPath, []byte("STOP:need operator input\n"), 0o644); err != nil {
 		t.Fatalf("seed events: %v", err)
 	}
-	// run.json as a directory makes saveRunState's write fail without disturbing anything else
-	// finalize touches (the outcome is timeout, so no cleanup runs regardless).
+	// run.json as a directory makes saveRunState's write fail without disturbing anything else finalize touches
+	// (the outcome is timeout, so no cleanup runs regardless).
 	if err := os.MkdirAll(filepath.Join(runDir, runStateFileName), 0o755); err != nil {
 		t.Fatalf("plant run.json dir: %v", err)
 	}

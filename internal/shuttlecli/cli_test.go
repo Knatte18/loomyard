@@ -1,7 +1,7 @@
-// cli_test.go covers the shuttlecli cobra tree through clihelp.Execute.
+// cli_test.go covers the shuttlecli cobra tree.
 // It covers run's flag-shape validation and the positional-argument validation of the remaining verbs.
 // No live tmux/claude session is required by any test in this file;
-// the full run round-trip against a live agent lives in smoke tests (batch 6) and
+// the full run round-trip against a live agent lives in smoke tests and
 // the sandbox suite.
 
 package shuttlecli
@@ -38,7 +38,7 @@ import (
 	"github.com/spf13/cobra"
 )
 
-// fakeClock is a shuttleengine.Clock whose Sleep advances it, so a runner's poll sleeps cost no wall-clock time.
+// fakeClock is a shuttleengine.Clock whose Sleep advances it, so a sleep costs no wall-clock time.
 type fakeClock struct {
 	mu  sync.Mutex
 	now time.Time
@@ -56,19 +56,13 @@ func (c *fakeClock) Sleep(d time.Duration) {
 	c.now = c.now.Add(d)
 }
 
-// newFakeClockRunner is shuttleengine.NewRunner with a fake clock installed, at the floor poll interval.
+// newFakeClockRunner returns a runner with a fake clock installed, at the floor poll interval.
 func newFakeClockRunner(reed shuttleengine.ReedOps, engine shuttleengine.Engine, anchorPath, worktreeRoot string) *shuttleengine.Runner {
 	runner := shuttleengine.NewRunner(reed, shuttlefake.EngineSet(engine), anchorPath, worktreeRoot, shuttleengine.Config{RunTimeoutMin: 30, PollIntervalMS: 1000, LivenessEveryNPolls: 1, StartupTimeoutS: 1})
 	runner.SetClock(&fakeClock{now: time.Now()})
 	return runner
 }
 
-// TestCommand_Run_FlagValidation drives runCmd, and openCmd for the rows named Open*.
-// It drives them directly rather than through clihelp.Execute, so no parent PersistentPreRunE runs.
-// No abort is in play, so this is the flag-shape check on its own terms, which is what these cases are about.
-// Its companion below covers what happens when a pre-run abort and a flag error coincide.
-// Each case asserts the whole buffer parses as EXACTLY ONE JSON object: the module's contract is one
-// envelope per invocation, and a substring check cannot see a second one.
 func TestCommand_Run_FlagValidation(t *testing.T) {
 	tiergate.Require(t, 0)
 	t.Parallel()
@@ -153,6 +147,7 @@ func TestCommand_Run_FlagValidation(t *testing.T) {
 			if build == nil {
 				build = (*shuttleCLI).runCmd
 			}
+			// The command runs without its parent, so no PersistentPreRunE runs and no pre-run abort is in play.
 			cmd := build(c)
 			var out bytes.Buffer
 			cmd.SetOut(&out)
@@ -173,19 +168,6 @@ func TestCommand_Run_FlagValidation(t *testing.T) {
 	}
 }
 
-// TestCommand_Run_PreRunAbort_EmitsExactlyOneEnvelope is R2-F1's regression guard.
-//
-// runCmd's flag-shape validation used to sit AHEAD of its clihelp.ShouldAbort check, on the
-// reasoning that a bad flag combination should be reported as its own error rather than swallowed by
-// the abort's already-recorded exit code. But clihelp.Abort only records an exit code — cobra still
-// runs RunE — so when geometry resolution failed AND a flag was bad, one invocation emitted TWO JSON
-// objects. That breaks any caller unmarshalling the output as a single object, this package's own
-// smoke tests included (they do json.Unmarshal over the whole buffer), and it reported the secondary
-// problem after the primary one with nothing saying which to fix first.
-//
-// Running from a non-git temp dir makes lymcwd.Resolve fail, which is the abort this pins. The
-// original intent is untouched and still covered: TestCommand_Run_FlagValidation above proves a flag
-// error is reported on its own whenever the pre-run did NOT abort.
 func TestCommand_Run_PreRunAbort_EmitsExactlyOneEnvelope(t *testing.T) {
 	tiergate.Require(t, 0)
 	tests := []struct {
@@ -199,6 +181,9 @@ func TestCommand_Run_PreRunAbort_EmitsExactlyOneEnvelope(t *testing.T) {
 
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
+			// A non-git directory makes the pre-run abort.
+			// An aborted command still runs its RunE,
+			// so a flag check placed ahead of the abort check would emit a second envelope.
 			t.Chdir(t.TempDir())
 
 			var out bytes.Buffer
@@ -221,11 +206,11 @@ func TestCommand_Run_PreRunAbort_EmitsExactlyOneEnvelope(t *testing.T) {
 
 // parseSingleEnvelope decodes out as exactly one JSON object and fails the test if it holds none,
 // more than one, or trailing junk.
-// json.Unmarshal alone would not do: it rejects a second object with an opaque "invalid character
-// '{' after top-level value", which reads as malformed JSON rather than as the extra envelope it
-// actually is.
 func parseSingleEnvelope(t *testing.T, out []byte) map[string]any {
 	t.Helper()
+	// json.Unmarshal alone would not do: it rejects a second object with an opaque
+	// "invalid character '{' after top-level value",
+	// which reads as malformed JSON rather than as the extra envelope it is.
 	decoder := json.NewDecoder(bytes.NewReader(out))
 	var envelope map[string]any
 	if err := decoder.Decode(&envelope); err != nil {
@@ -240,14 +225,9 @@ func parseSingleEnvelope(t *testing.T, out []byte) map[string]any {
 	return envelope
 }
 
-// TestCommand_PositionalArgValidation verifies that "lym shuttle state" accepts no argument.
-// It also verifies that "lym shuttle await" needs one.
-// Cobra's Args validation runs before PersistentPreRunE.
-// So this fires even against a non-git directory with no config to resolve.
-// It also asserts the command tree registers no `send` or `interrupt` child, so a verb registered again fails.
-// Each subtest that runs the CLI changes the process working directory, so none runs in parallel.
 func TestCommand_PositionalArgValidation(t *testing.T) {
 	tiergate.Require(t, 0)
+	// Neither the test nor a subtest is parallel: the subtests that run the CLI change the process working directory.
 	for _, removed := range []string{"send", "interrupt"} {
 		t.Run("NoChild_"+removed, func(t *testing.T) {
 			for _, child := range Command().Commands() {
@@ -280,6 +260,8 @@ func TestCommand_PositionalArgValidation(t *testing.T) {
 
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
+			// Cobra validates the arguments before PersistentPreRunE,
+			// so a directory with no git repository and no config will do.
 			t.Chdir(t.TempDir())
 
 			var out bytes.Buffer
@@ -295,12 +277,11 @@ func TestCommand_PositionalArgValidation(t *testing.T) {
 	}
 }
 
-// TestAwaitVerb runs await from a temp directory outside any git repository and asserts its answer, exit code and envelope for each way a watched path can exist, be absent or be unreadable, and that the verb writes nothing.
-// A live poll waits out no interval here; the engine's poll test pins it.
 func TestAwaitVerb(t *testing.T) {
 	tiergate.Require(t, 0)
 	t.Parallel()
 
+	// A live poll waits out no interval here; the engine's poll test pins it.
 	tests := []struct {
 		name string
 		// seed names the files that exist before the verb runs.
@@ -339,11 +320,10 @@ func TestAwaitVerb(t *testing.T) {
 			wantWatched: []string{"a"},
 		},
 		{
-			name:    "path under a regular file is a stat error",
-			seed:    []string{"blocker"},
-			args:    []string{filepath.Join("blocker", "a"), "--cap", "50ms"},
-			wantErr: true,
-			// the directory still holds the blocker alone.
+			name:        "path under a regular file is a stat error",
+			seed:        []string{"blocker"},
+			args:        []string{filepath.Join("blocker", "a"), "--cap", "50ms"},
+			wantErr:     true,
 			wantEntries: []string{"blocker"},
 		},
 	}
@@ -426,12 +406,9 @@ func (e *forkListEngine) OutstandingForks(string, string) ([]shuttleengine.Backg
 	return e.forks, nil
 }
 
-// TestAwaitForksVerb pins the await-forks error envelopes for a caller outside a shuttle strand, for a strand reed cannot resolve and for a strand with no run record.
-// It also pins the ok envelope with ready true once no fork runs.
-// It also pins the ok envelope with ready false and the forks still running when the cap elapses.
-// It is not parallel: it sets the strand-name environment variable.
 func TestAwaitForksVerb(t *testing.T) {
 	tiergate.Require(t, 0)
+	// It is not parallel: it sets the strand-name environment variable.
 	fork := shuttleengine.BackgroundTask{Kind: shuttleengine.BackgroundFork, ID: "a1", Label: "lens a"}
 
 	tests := []struct {
@@ -519,18 +496,9 @@ var errSpecCaptured = errors.New("specCapturingEngine: spec captured")
 // startupPending answers every capture as a pane that never becomes ready.
 func startupPending(string) shuttleengine.StartupState { return shuttleengine.StartupPending }
 
-// TestRunCmd_FlagsReachSpec proves --focus and --skill land in the shuttleengine.Spec run builds.
-// It also pins which calling strand's run may push.
-// It is not parallel: it sets the strand-name environment variable.
-// It drives runCmd()'s RunE over a real *shuttleengine.Runner, a spec-capturing Engine fake and an inert reed fake.
-// It reads the Spec the engine's Prepare was called with, so no live tmux/claude session runs.
-// --focus=false leaves a viewer on another agent's window where they are, and the default takes focus.
-// Each --skill reaches Spec.Skills in the order given:
-// under the claude session scope, a session that preloads no skill gets every plugin off.
-// Prepare fails before Runner.Start reaches reed.AddStrand, so the reed fake is never exercised.
-// That failure happens before any strand exists, so the error envelope must carry none of the run-identity fields (guid, sessionId, runDir) rather than three empty strings.
 func TestRunCmd_FlagsReachSpec(t *testing.T) {
 	tiergate.Require(t, 0)
+	// It is not parallel: it sets the strand-name environment variable.
 	promptFile := filepath.Join(t.TempDir(), "task.md")
 	if err := os.WriteFile(promptFile, []byte("do the thing"), 0o644); err != nil {
 		t.Fatalf("write prompt file: %v", err)
@@ -592,8 +560,7 @@ func TestRunCmd_FlagsReachSpec(t *testing.T) {
 		t.Run(tt.name, func(t *testing.T) {
 			t.Setenv(agentname.StrandNameEnv, tt.callerStrand)
 			engine := &shuttlefake.Engine{PrepareErr: errSpecCaptured, StartupFn: startupPending}
-			// Distinct, but in the geometric relation NewRunner validates: the
-			// anchor is always the worktree root or a subdirectory of it.
+			// Distinct, but the anchor must be the worktree root or a subdirectory of it.
 			worktreeRoot := t.TempDir()
 			anchorPath := filepath.Join(worktreeRoot, "sub", "dir")
 			if err := os.MkdirAll(anchorPath, 0o755); err != nil {
@@ -607,9 +574,8 @@ func TestRunCmd_FlagsReachSpec(t *testing.T) {
 			cmd.SetOut(&out)
 			cmd.SetArgs(tt.args)
 
-			// The command's own RunE always returns nil (errors go through
-			// output.Err), so Execute()'s error is only ever a flag-parse
-			// failure — not a signal about the spec-capture path below.
+			// The command's own RunE always returns nil,
+			// so Execute()'s error is only ever a flag-parse failure — not a signal about the spec-capture path below.
 			if err := cmd.Execute(); err != nil {
 				t.Fatalf("cmd.Execute() error: %v; output: %s", err, out.String())
 			}
@@ -623,14 +589,18 @@ func TestRunCmd_FlagsReachSpec(t *testing.T) {
 			if got := engine.LastSpec.AllowPush; got == tt.wantNoPush {
 				t.Errorf("Spec.AllowPush = %v for caller %q; want %v", got, tt.callerStrand, !tt.wantNoPush)
 			}
+			// --focus=false leaves a viewer on another agent's window where they are, and the default takes focus.
 			if display := engine.LastSpec.Display; display.Focus != tt.wantFocus || display.KeepViewer != tt.wantKeepViewer {
 				t.Errorf("Spec.Display = %+v; want Focus %v and KeepViewer %v", display, tt.wantFocus, tt.wantKeepViewer)
 			}
+			// Under the claude session scope, a session that preloads no skill gets every plugin off.
 			if got := engine.LastSpec.Skills; !slices.Equal(got, tt.wantSkills) {
 				t.Errorf("Spec.Skills = %v; want %v", got, tt.wantSkills)
 			}
 
 			envelope := parseSingleEnvelope(t, out.Bytes())
+			// Prepare fails before any strand exists,
+			// so the envelope must leave the run-identity fields out rather than send them as empty strings.
 			for _, key := range []string{"guid", "sessionId", "runDir"} {
 				if _, present := envelope[key]; present {
 					t.Errorf("envelope carries %q before any strand existed; output: %s", key, out.String())
@@ -640,11 +610,6 @@ func TestRunCmd_FlagsReachSpec(t *testing.T) {
 	}
 }
 
-// TestRunCmd_ModelSpec pins that run's --model takes a model spec.
-// An alias or an escape-form spec picks the engine whose Prepare sees the run's spec, with the resolved model and effort.
-// No --model leaves the set's default engine.
-// --advisor reaches that spec unchanged, and its absence leaves the spec's advisor empty.
-// A spec the registry cannot resolve is refused before any engine prepares.
 func TestRunCmd_ModelSpec(t *testing.T) {
 	tiergate.Require(t, 0)
 	t.Parallel()
@@ -717,19 +682,13 @@ func TestRunCmd_ModelSpec(t *testing.T) {
 	}
 }
 
-// TestRunCmd_MechanismFailure_EnvelopeCarriesRunIdentity pins that a run which fails after its
-// strand registered still names the strand, session, and run directory in its envelope.
-// The failing status checks tear the run down as not started, so the envelope reports a died outcome with the run's identity.
-// Reproduced live before this: tearing the reed session down under an in-flight run answered with
-// the bare error and no handle at all, while the run directory was still on disk and the strand
-// possibly still live — nothing left for the operator to attach to or tear down.
 func TestRunCmd_MechanismFailure_EnvelopeCarriesRunIdentity(t *testing.T) {
 	tiergate.Require(t, 0)
 	t.Parallel()
 	anchorPath := t.TempDir()
 	worktreeRoot := filepath.Dir(anchorPath)
 	// The engine Prepares successfully and never becomes ready,
-	// so the Runner surfaces the mechanism failure from inside its startup step.
+	// so the mechanism failure comes during startup.
 	// The reed registers a strand, then fails every Status the way a torn-down reed session does.
 	engine := &shuttlefake.Engine{
 		PrepareLaunch: &shuttleengine.Launch{Cmd: "launch", ResumeCmd: "resume", SessionID: "session-1"},
@@ -757,6 +716,9 @@ func TestRunCmd_MechanismFailure_EnvelopeCarriesRunIdentity(t *testing.T) {
 	if err := json.Unmarshal(out.Bytes(), &envelope); err != nil {
 		t.Fatalf("parse envelope: %v; output: %s", err, out.String())
 	}
+	// The failing status checks tear the run down as not started, hence the died outcome.
+	// The envelope must still name the run:
+	// its directory is on disk and its strand possibly live, and the operator needs a handle to attach to or tear down.
 	if got, _ := envelope["outcome"].(string); got != string(shuttleengine.OutcomeDied) {
 		t.Errorf("envelope outcome = %q; want %q; output: %s", got, shuttleengine.OutcomeDied, out.String())
 	}
@@ -795,7 +757,6 @@ func (apiErrorEngine) TurnStartInterrupt(shuttleengine.SessionSignal) (time.Time
 	return time.Time{}, false
 }
 
-// TestRunCmd_APIErrorEnvelope pins that run's envelope carries apiError when the run ends api-error, and omits it on a done outcome.
 func TestRunCmd_APIErrorEnvelope(t *testing.T) {
 	tiergate.Require(t, 0)
 	t.Parallel()
@@ -886,10 +847,6 @@ func (stateEngine) TurnStartInterrupt(shuttleengine.SessionSignal) (time.Time, b
 	return time.Time{}, false
 }
 
-// TestStateCmd_ListsRunningRunsAndNarrowsByStrand drives stateCmd over a run-directory root.
-// The root holds one running record with a stamped turn end and its output file, and one relaunching record.
-// It asserts the envelope's run, state, cause, history and relaunching flag.
-// It also asserts that --strand with a name matching no running run prints an empty list.
 func TestStateCmd_ListsRunningRunsAndNarrowsByStrand(t *testing.T) {
 	tiergate.Require(t, 0)
 	t.Parallel()
@@ -984,7 +941,7 @@ func TestStateCmd_ListsRunningRunsAndNarrowsByStrand(t *testing.T) {
 }
 
 // openRecorderEngine is a fake engine that also opens sessions.
-// Its OpenLaunch appends the spec it is given to specs and returns a fixed launch with the err field as its error.
+// Its OpenLaunch records every spec it is given and returns a fixed launch with a scripted error.
 type openRecorderEngine struct {
 	shuttlefake.Engine
 
@@ -997,9 +954,6 @@ func (e *openRecorderEngine) OpenLaunch(dir string, spec shuttleengine.OpenSpec,
 	return shuttleengine.Launch{Cmd: "open-cmd", ResumeCmd: "resume-cmd", SessionID: "session-1"}, e.err
 }
 
-// TestOpenCmd_ModelAliasEngine pins the engine and permission mode `open` hands Runner.Open.
-// It also pins the engine, model and effort its envelope reports.
-// It also pins that a refusal from Open reaches the error envelope.
 func TestOpenCmd_ModelAliasEngine(t *testing.T) {
 	tiergate.Require(t, 0)
 	t.Parallel()
@@ -1089,10 +1043,6 @@ func TestOpenCmd_ModelAliasEngine(t *testing.T) {
 	}
 }
 
-// TestAgentCmd_StartsSessionFromGeometry drives agentCmd over a task worktree's reed geometry.
-// It pins the spec the engine prepares.
-// That spec carries the normalized name, the agent role, the language skills and a prompt naming the worktree's places.
-// It also pins the --name and --model refusals, which prepare nothing.
 func TestAgentCmd_StartsSessionFromGeometry(t *testing.T) {
 	tiergate.Require(t, 0)
 	t.Parallel()
@@ -1169,8 +1119,6 @@ func TestAgentCmd_StartsSessionFromGeometry(t *testing.T) {
 	}
 }
 
-// TestOpenCmd_ListModels pins that --list-models, with no --role, prints the loaded registry.
-// Each alias is listed in sorted order with its engine, model and default effort, and nothing is opened.
 func TestOpenCmd_ListModels(t *testing.T) {
 	tiergate.Require(t, 0)
 	t.Parallel()
@@ -1225,8 +1173,6 @@ func TestOpenCmd_ListModels(t *testing.T) {
 	}
 }
 
-// TestOpenCmd_ListModelsRegistryLoadFailure pins a load failure: an unparsable models config under --list-models.
-// The command returns an error envelope naming the flag and opens nothing.
 func TestOpenCmd_ListModelsRegistryLoadFailure(t *testing.T) {
 	tiergate.Require(t, 0)
 	t.Parallel()
@@ -1262,9 +1208,6 @@ func TestOpenCmd_ListModelsRegistryLoadFailure(t *testing.T) {
 	}
 }
 
-// TestAwaitCap pins where a call's cap comes from: a given --cap wins and calls neither function;
-// a found worktree answers the resolver's cap;
-// no worktree answers the default without asking the resolver.
 func TestAwaitCap(t *testing.T) {
 	tiergate.Require(t, 0)
 	t.Parallel()

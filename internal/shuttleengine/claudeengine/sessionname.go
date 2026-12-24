@@ -1,15 +1,10 @@
-// sessionname.go gives Claude the three reedengine.SessionNamer methods.
-// The per-hub watchdog uses them to repair a session's own name.
+// sessionname.go gives Claude the three reedengine.SessionNamer methods, which repair a session's own name.
 // All Claude shape knowledge stays here, per the Shuttle Provider-Seam Invariant.
 //
 // The session name is read from the transcript's latest `custom-title` line.
 // Claude Code writes that line on `--name` and on `/rename`.
-// `custom-title` is a Claude Code internal, not a documented interface.
-// If its shape changes, every read finds no entry,
-// so the watchdog retypes `/rename` on each idle tick and logs each one.
-//
-// A transcript grows without bound and the watchdog asks again every few seconds,
-// so each check decodes only what follows the whole lines already read.
+// `custom-title` is a Claude Code internal, not a documented interface:
+// if its shape changes, no transcript reads as recording a name.
 
 package claudeengine
 
@@ -33,10 +28,7 @@ const customTitleType = "custom-title"
 
 // SessionNameDrift reports whether the session's latest recorded name differs from want.
 // A transcript with no name line at all counts as drift, since Claude never got the name or a compact dropped it.
-// A missing transcript reports no drift and logs at Debug,
-// so a session whose transcript is not yet written is never retyped.
-// Any other read failure also reports no drift.
-// It logs at Warn once per session id, for as long as c lives, and at Debug after that.
+// A transcript that cannot be read, such as one not yet written, reports no drift, and the failure is only logged.
 func (c *Claude) SessionNameDrift(sessionID, workdir, want string) bool {
 	projectDir, err := c.sessionProjectDir(sessionID, workdir)
 	if err != nil {
@@ -75,7 +67,7 @@ type nameReadWarnings struct {
 }
 
 // first records sessionID and reports whether this is the first time it was seen.
-// A nil receiver reports true every time, so a Claude built without a constructor warns on each failure.
+// A nil receiver reports true every time.
 func (s *nameReadWarnings) first(sessionID string) bool {
 	if s == nil {
 		return true
@@ -99,8 +91,7 @@ const transcriptHeadBytes = 256
 
 // transcriptNameScan is how far one transcript has been read for its session name, and what that part holds.
 type transcriptNameScan struct {
-	// file and head identify the transcript the scan read: its file, and up to transcriptHeadBytes of its read part.
-	// A file at the same path that differs in either is read from its start.
+	// file and head identify the transcript the scan read: its file, and a bounded prefix of its read part.
 	file os.FileInfo
 	head []byte
 	// offset is the byte just past the last newline-terminated line read.
@@ -110,7 +101,7 @@ type transcriptNameScan struct {
 	found bool
 }
 
-// transcriptNameScans keeps a scan per transcript path, so a later name check reads only what was appended since.
+// transcriptNameScans keeps a scan per transcript path.
 // The zero value is ready and safe for concurrent use.
 type transcriptNameScans struct {
 	mu     sync.Mutex

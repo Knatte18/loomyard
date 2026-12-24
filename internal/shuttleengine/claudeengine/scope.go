@@ -1,7 +1,6 @@
-// scope.go decides a Claude session's scope:
-// the plugins, skills, agent types, memory and git status block the session gets.
-// It reads the claude.session_scope block, the skills the session preloads and the plugins Claude Code has installed.
-// It also declares the settings fields that carry the scope.
+// scope.go decides a Claude session's scope: the plugins, skills, agent types, memory and git status block it gets.
+// The scope follows the claude.session_scope block, the skills the session preloads and the installed plugins.
+// It also declares that block and the settings fields that carry the scope.
 
 package claudeengine
 
@@ -44,7 +43,7 @@ const skillOff = "off"
 const agentTypeDenyFormat = "Agent(%s)"
 
 // claudeConfigDirEnv names the variable that moves Claude Code's config directory away from the default.
-// The default is claudeConfigDirName under the home directory.
+// The default is .claude under the home directory.
 const claudeConfigDirEnv = "CLAUDE_CONFIG_DIR"
 
 // claudeConfigDirName is Claude Code's config directory under the home directory.
@@ -59,16 +58,18 @@ var installedPluginsPath = filepath.Join("plugins", "installed_plugins.json")
 type sessionScope struct {
 	// EnabledPlugins switches each installed plugin on or off by its id.
 	EnabledPlugins map[string]bool `json:"enabledPlugins,omitempty"`
-	// SkillOverrides maps a skill's listed name to skillOff.
+	// SkillOverrides maps a skill's listed name to "off".
 	SkillOverrides map[string]string `json:"skillOverrides,omitempty"`
-	// AutoMemoryEnabled, when set, switches the session's auto-memory; nil leaves it to the other layers.
+	// AutoMemoryEnabled, when set, switches the session's auto-memory;
+	// nil leaves it to the other layers.
 	AutoMemoryEnabled *bool `json:"autoMemoryEnabled,omitempty"`
 	// Env holds the environment variables the session sets, such as the effort its subagents fall back to.
 	Env map[string]string `json:"env,omitempty"`
 	// IncludeGitInstructions, when set, switches the git status block of the session's system prompt;
 	// nil leaves it to the other layers.
 	IncludeGitInstructions *bool `json:"includeGitInstructions,omitempty"`
-	// Permissions holds the permission rules the scope adds; Claude Code joins them with every other layer's.
+	// Permissions holds the permission rules the scope adds;
+	// Claude Code joins them with every other layer's.
 	Permissions *scopePermissions `json:"permissions,omitempty"`
 }
 
@@ -80,11 +81,10 @@ type scopePermissions struct {
 
 // resolveSessionScope returns the scope of a session from its preloaded skills and the installed plugin ids.
 // A disabled cfg returns the zero scope.
-// Otherwise an installed plugin is on exactly when the session preloads a skill listed under the plugin's name;
-// it is off.
+// Otherwise an installed plugin is on exactly when the session preloads a skill listed under the plugin's name.
 // Every skill of cfg.SkillsOff the session does not preload is off.
 // The board policy's project skill is off in a session that does not preload it.
-// It is rendered into every worktree, so nothing else hides it.
+// It is in every worktree, so nothing else hides it.
 // A plugin that is on lists all of its skills: no setting hides one skill of it.
 // The orch session alone keeps its auto-memory, its git status block and every agent type;
 // every other session has the first two off and is denied each agent type of cfg.AgentsOff.
@@ -170,7 +170,7 @@ func (c *Claude) effectiveConfigDir(launchedDir string) string {
 }
 
 // claudeConfigDir returns Claude Code's config directory:
-// the directory claudeConfigDirEnv names, else claudeConfigDirName under the home directory.
+// the directory the CLAUDE_CONFIG_DIR environment variable names, else .claude under the home directory.
 func claudeConfigDir() (string, error) {
 	if dir := os.Getenv(claudeConfigDirEnv); dir != "" {
 		return dir, nil

@@ -55,12 +55,12 @@ type statusLineLaunch struct {
 	beat string
 }
 
-// statusLineCommand returns the command Claude Code runs as a session's status line on account, a number or `default`.
-// It runs the lym binary at lymPath as `claude statusline` for the account with the launch's kind, model and id,
+// statusLineCommand returns the shell command of a session's status line on account, a number or `default`.
+// The command runs the lym binary at lymPath as `claude statusline` for the account with the launch's kind, model and id,
 // and its activity stamp when it has one, each value single-quoted.
-// It first touches the launch's session beat when it has one, and a failed touch changes nothing else.
-// It then reads the launch's cached status line in the machine-wide Claude account directory machineDir.
-// While that line stands it prints the line instead of running lym.
+// Every run of the command touches the launch's session beat when it has one, and a failed touch changes nothing else.
+// While the launch's cached status line in the machine-wide Claude account directory machineDir stands,
+// the command prints that line instead of running lym.
 func statusLineCommand(lymPath, account, machineDir string, launch statusLineLaunch) string {
 	command := shQuote(lymPath) + " claude statusline " + shQuote(account) +
 		" --kind " + shQuote(launch.kind) + " --model " + shQuote(launch.model) + " --launch " + shQuote(launch.id)
@@ -75,7 +75,6 @@ func statusLineCommand(lymPath, account, machineDir string, launch statusLineLau
 }
 
 // cachedStatusLineCommand returns a POSIX shell command that prints the cached status line at cachePath while it stands.
-// Otherwise the shell command runs command in its place.
 // The cache file holds the Unix second its line falls due, then the line.
 // While the line stands, the command reads the payload on standard input to its end and prints the line.
 // Doing so it starts no process but `date`.
@@ -102,15 +101,15 @@ func writeStatusLineCache(dir, launch, line string, due time.Time) error {
 	return fsx.AtomicWriteBytes(path, fmt.Appendf(nil, "%d\n%s\n", due.Unix(), line))
 }
 
-// removeStatusLineCache removes the cached status line of launch in dir, which a launch without one lacks.
-// A removal that fails is logged and leaves the file.
+// removeStatusLineCache removes the cached status line of launch in dir, if the launch has one.
+// A removal that fails is logged.
 func removeStatusLineCache(dir, launch string) {
 	if err := os.Remove(statusLineCachePath(dir, launch)); err != nil && !errors.Is(err, fs.ErrNotExist) {
 		logger.Warn("claudeengine: a pruned launch's cached status line was not removed", "launch", launch, "error", err)
 	}
 }
 
-// sweepStatusLineCaches removes each file of dir's status line cache directory older than ledgerPruneAge at now,
+// sweepStatusLineCaches removes each file of dir's status line cache directory older at now than the ledger's prune age,
 // so a file no launch's pruning reaches, such as an interrupted write's temporary file, does not stay.
 // A listing or removal that fails is logged.
 func sweepStatusLineCaches(dir string, now time.Time) {
@@ -134,7 +133,7 @@ func sweepStatusLineCaches(dir string, now time.Time) {
 // sessionKind returns the kind of session a launch records.
 // It reads the launch's row name rowName, its role and its agents.yaml role configRole.
 // A run's producer, perch or fixer records its row name; any other launch records its role, which is `orch` for an orch.
-// A launch with neither takes its config role, and with none of the three it is unnamedKind.
+// A launch with neither takes its config role, and with none of the three it is `session`.
 func sessionKind(rowName, role string, configRole agentconfig.Role) string {
 	switch {
 	case rowName != "":
@@ -147,7 +146,7 @@ func sessionKind(rowName, role string, configRole agentconfig.Role) string {
 	return unnamedKind
 }
 
-// modelKey returns the model key a launch on model records, unnamedModelKey for a launch that names none.
+// modelKey returns the model key a launch on model records, `default` for a launch that names none.
 func modelKey(model string) string {
 	if model == "" {
 		return unnamedModelKey
@@ -156,7 +155,7 @@ func modelKey(model string) string {
 }
 
 // operatorModel returns the model key the operator's own session runs on: the value of the last `--model` in args.
-// Args with none run on the provider's default model, unnamedModelKey.
+// Args with none run on the provider's default model, whose key is `default`.
 func operatorModel(args []string) string {
 	model := ""
 	for i, arg := range args {

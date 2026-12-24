@@ -1,6 +1,5 @@
 // switch_test.go pins the session ordering SwitchClient uses and the exact tmux commands it issues.
 // It drives them through the execHook seam of TmuxCmd.
-// testSwitchClientVia is a subtest of a verb-family test in verbfamilies_test.go.
 
 package reedengine
 
@@ -56,7 +55,6 @@ func TestNextSessionID(t *testing.T) {
 
 func testSwitchClientVia(t *testing.T) {
 	// The listing is filtered to the sessions that count as reed's everywhere but Windows.
-	// It is spelled out here rather than built through listSessionsArgv.
 	wantList := []string{"list-sessions", "-f", "#{||:#{!=:#{@lym_tmux_conf_claimed},sourced},#{@lym_reed_session}}", "-F", "#{session_id} #{session_name}"}
 	if runtime.GOOS == "windows" {
 		wantList = []string{"list-sessions", "-F", "#{session_id} #{session_name}"}

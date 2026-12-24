@@ -1,12 +1,6 @@
-// attach.go builds the attach argv that internal/reedcli and internal/loomcli hand over to the terminal.
-// AttachArgv runs the attach pre-flight behind a single withOpLock acquisition.
-// It returns the bare attach-session argv with the window selection appended.
-// The builder never refuses: attach is the operator's escape hatch into a session, including a broken one,
-// so no engine-side failure here may block the handover.
-// The attach pre-flight in internal/reedcli boots the session before this builder runs,
-// so the session check in AttachArgv ordinarily finds it up.
-// This builder boots nothing itself, returns no error by contract, and stays read-only with respect to .lym/reed.json.
-// DetachClients detaches every client of the session and ends nothing.
+// attach.go builds the attach argv of the reed session, and reads and detaches the session's clients.
+// Building the argv boots no session and is read-only with respect to .lym/reed.json, and detaching ends nothing.
+// The builder never refuses or returns an error: attach is the operator's escape hatch into a session, even a broken one.
 
 package reedengine
 
@@ -19,9 +13,8 @@ import (
 	"github.com/Knatte18/loomyard/internal/logger"
 )
 
-// bareAttachArgv returns the five-element tmux argv for an in-place attach:
-// "-L", socket, "attach-session", "-t", and the exact session target.
-// It returns a fresh slice on every call, since a caller may append to it.
+// bareAttachArgv returns the tmux argv for an in-place attach to exactly the named session on socket.
+// Each call returns a fresh slice, so appending to it is safe.
 func bareAttachArgv(socket, session string) []string {
 	return []string{"-L", socket, "attach-session", "-t", exactSessionTarget(session)}
 }
@@ -61,7 +54,7 @@ func (e *Engine) AttachArgv(cols, rows int) []string {
 
 		anotherClient := e.warnMismatchedClientsLocked(cols, rows)
 
-		// Read-only with respect to reed.json: this builder never calls SaveState.
+		// Attach stays read-only with respect to reed.json.
 		st, err := e.loadOrInitStateLocked()
 		if err != nil {
 			return err
@@ -72,7 +65,9 @@ func (e *Engine) AttachArgv(cols, rows int) []string {
 		e.ensureShellWindowLocked(st)
 
 		// The window the attaching client lands on is resolved ahead of the steps below, so every argv past this point carries it.
-		// Beside another attached client the selection is kept only while follow reads on; the follow state is read only then, and attach never writes it.
+		// Beside another attached client the selection is kept only while follow reads on;
+		// the follow state is read only then,
+		// and attach never writes it.
 		if !anotherClient || e.followingLocked() {
 			selection = e.attachWindowSelectionLocked(st)
 		}
@@ -82,7 +77,6 @@ func (e *Engine) AttachArgv(cols, rows int) []string {
 			return err
 		}
 
-		// Display options are re-asserted on attach.
 		e.markStrandWindowLocked(windowTarget)
 		if windowPanes, err := e.tmux.listPanes(windowTarget); err != nil {
 			logger.Warn("reed: could not list the strand window's panes to re-assert strand options", "window", windowTarget, "err", err)
@@ -121,9 +115,8 @@ type attachedClient struct {
 // A line yields a client only when it has exactly three whitespace-separated fields.
 // Its two size fields must parse as strictly positive integers.
 // Every other line is skipped rather than reported, so one malformed line never discards the well-formed ones.
-// The whole answer is trimmed before splitting on lines, so a trailing newline yields no phantom entry.
 //
-// The returned slice is empty, never nil, when no line parses, so callers need no nil check.
+// The returned slice is empty, never nil, when no line parses.
 func parseClientList(out string) []attachedClient {
 	clients := []attachedClient{}
 	for _, line := range strings.Split(strings.TrimSpace(out), "\n") {
@@ -156,17 +149,14 @@ func clientsAtAnotherSize(clients []attachedClient, cols, rows int) []attachedCl
 	return differing
 }
 
-// warnMismatchedClientsLocked logs one logger.Warn per attached client whose size differs from cols and rows.
+// warnMismatchedClientsLocked logs one warning per attached client whose size differs from cols and rows.
 // Those are the size this attach was told.
 // With no client size known it warns about no mismatch.
 // It reports whether another client is attached, a failed listing counting as one.
-// It never blocks the attach: tmux paints the real estate no other client's window can cover.
+// It never blocks the attach.
 // The warning names the other terminal an operator should look at and repairs nothing.
 //
-// It runs before the state read in AttachArgv, so the warning still fires on an attach whose pre-flight later fails.
-//
-// A round-trip error is logged via logger.Warn with the socket, session and error; no per-client line follows.
-// It never returns an error and never adds a degrade path, since tmux failures are non-fatal throughout this package.
+// A failed listing is only logged at Warn, with the socket, session and error; no per-client line follows.
 func (e *Engine) warnMismatchedClientsLocked(cols, rows int) (anotherClient bool) {
 	out, err := e.tmux.output("list-clients", "-t", exactSessionTarget(e.SessionName()), "-F", "#{client_name} #{client_width} #{client_height}")
 	if err != nil {
@@ -181,8 +171,8 @@ func (e *Engine) warnMismatchedClientsLocked(cols, rows int) (anotherClient bool
 }
 
 // ClientPIDs returns the process ids of the tmux clients attached to this worktree's reed session, in tmux's order.
-// A missing session has none, with no error, and any other multiplexer failure is returned.
-// A line that does not read as a process id is skipped.
+// A missing session has none, with no error.
+// A client whose process id does not read as one is left out.
 func (e *Engine) ClientPIDs() ([]int, error) {
 	up, err := e.tmux.hasSession(e.SessionName())
 	if err != nil {
@@ -205,7 +195,7 @@ func (e *Engine) ClientPIDs() ([]int, error) {
 }
 
 // ClientAttached reports whether any client is attached to this worktree's reed session.
-// A missing session reads false with no error, and any other multiplexer failure is returned.
+// A missing session reads false, with no error.
 func (e *Engine) ClientAttached() (bool, error) {
 	up, err := e.tmux.hasSession(e.SessionName())
 	if err != nil {
@@ -224,7 +214,6 @@ func (e *Engine) ClientAttached() (bool, error) {
 // DetachClients detaches every client attached to this worktree's reed session and returns how many it detached.
 // A missing session or one with no client detaches none, with no error.
 // It takes no lock, and it ends no session, pane or server and types nothing into a pane.
-// A multiplexer lacking detach-client returns the failed call's error.
 func (e *Engine) DetachClients() (int, error) {
 	up, err := e.tmux.hasSession(e.SessionName())
 	if err != nil {

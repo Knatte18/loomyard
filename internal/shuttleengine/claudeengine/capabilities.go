@@ -1,5 +1,6 @@
 // capabilities.go implements Claude's optional engine capabilities.
-// They are requirement support, project instruction files, resume-context rendering and creel's hook delivery: the hook-input parse, the hook output and the wake output.
+// They are requirement support, project instruction files, resume-context rendering and creel's hook delivery:
+// the hook-input parse, the hook output and the wake output.
 
 package claudeengine
 
@@ -22,7 +23,7 @@ var (
 	_ shuttleengine.InstructionFileLister       = (*Claude)(nil)
 )
 
-// Supports reports whether Claude Code meets req; it meets each requirement the seam names.
+// Supports reports whether Claude Code meets req; it meets every defined requirement.
 func (c *Claude) Supports(req shuttleengine.Requirement) bool {
 	switch req {
 	case shuttleengine.RequirementForks, shuttleengine.RequirementBackgroundWake, shuttleengine.RequirementReadOnly:
@@ -46,7 +47,8 @@ func (c *Claude) ResumeContext(text string) ([]byte, error) {
 // any other event leaves Event empty.
 // A prompt event carries its trimmed prompt, empty for a slash command, a task notification and a line of the launch.
 // A stop event carries the trimmed `last_assistant_message` as its reply.
-// A non-empty agent_id marks a subagent or fork; agent_type does not, since the --agent flag sets it for the main thread too.
+// A non-empty agent_id marks a subagent or fork;
+// agent_type does not, since the --agent flag sets it for the main thread too.
 func (c *Claude) HookInput(payload []byte) (shuttleengine.HookInput, error) {
 	if !bytes.HasPrefix(bytes.TrimSpace(payload), []byte("{")) {
 		return shuttleengine.HookInput{}, fmt.Errorf("parse hook input: the payload is not a JSON object")

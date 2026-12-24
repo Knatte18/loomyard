@@ -1,5 +1,5 @@
 // retile.go implements the `retile` reed verb.
-// It puts a hub's open terminal windows back into tiles of their home desktops through internal/kwinplace.
+// It puts a hub's open terminal windows back into tiles of their home desktops.
 // The hub is the one holding the cwd.
 
 package reedcli

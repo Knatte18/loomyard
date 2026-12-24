@@ -1,6 +1,5 @@
-// window.go implements the reed op that opens a detached, named tmux window running a `lym` command.
-// The window lives in this worktree's reed session.
-// The op only chooses where a command runs.
+// window.go implements the reed op that opens a detached, named tmux window running a `lym` command
+// in this worktree's reed session; the op only chooses where a command runs.
 // The window is not a strand, holds no reed state, and is never read as the strands' window.
 
 package reedengine
@@ -20,8 +19,7 @@ import (
 var ErrNewWindowFailed = errors.New("reed: could not open the window")
 
 // ErrWindowReadBack marks a new window whose remain-on-exit option does not read back as off.
-// The option is set through a chained command on a name no other window holds.
-// A read-back mismatch therefore means the multiplexer did not apply it; the new window is killed.
+// A read-back mismatch means the multiplexer did not apply it; the new window is killed.
 var ErrWindowReadBack = errors.New("reed: the opened window did not read remain-on-exit off")
 
 // WindowResult describes the window that a window-open call answers with.
@@ -51,17 +49,13 @@ const windowReadBackFormat = "#{window_id} #{remain-on-exit}"
 
 // OpenWindow opens a detached window named name in this worktree's reed session and runs `lym` with lymArgs in it.
 // The window is never selected, so it takes no focus.
-// It carries @lym_hidden, so the status bar gives it no button, and it closes when its command exits.
+// It is hidden, so the status bar gives it no button, and it closes when its command exits.
 // It opens after the highest-index window, so every hidden window sits behind the shell window.
-// The shell window is first renamed and moved into place when it is not.
+// Opening it also renames the shell window and moves it into place where that is not already so.
 //
 // A hidden window of that exact name whose pane is live is returned as existing and nothing is started;
 // one whose pane is dead is killed and replaced.
-// A window of that name without the hidden marker, such as one the operator opened by hand, is left as it is.
-// It returns an error wrapping ErrNoSession when the worktree has no reed session, and creates nothing;
-// a *CapabilityError when the multiplexer lacks new-window;
-// ErrNewWindowFailed wrapping the multiplexer's error when it refuses the window;
-// and ErrWindowReadBack when the new window does not read remain-on-exit off, after killing it.
+// A window of that name that is not hidden, such as one the operator opened by hand, is left as it is.
 func (e *Engine) OpenWindow(name string, lymArgs []string) (WindowResult, error) {
 	return e.OpenWindowIn(name, "", lymArgs)
 }
@@ -136,8 +130,6 @@ type commandWindow struct {
 }
 
 // createCommandWindowLocked opens w detached and unselected, and returns its window id.
-// The error wraps ErrNewWindowFailed when the multiplexer refuses the window.
-// It wraps ErrWindowReadBack when the window would outlive its command; that window is killed.
 func (e *Engine) createCommandWindowLocked(w commandWindow) (string, error) {
 	session := e.SessionName()
 	command := composeWindowCommand(shell.ForGOOS(), e.executablePath, w.lymArgs)
@@ -185,10 +177,11 @@ type namedWindow struct {
 }
 
 // findWindowLocked returns the hidden window of this session named exactly name, or nil when there is none.
-// It reads the session-wide pane listing and compares names itself, since a window-name target that matches nothing falls back to the current window.
 // Only a window carrying @lym_hidden, the marker every window this op opens carries, is considered.
 // An own window or a window the operator opened by hand is therefore never adopted, killed or replaced.
 func (e *Engine) findWindowLocked(name string) (*namedWindow, error) {
+	// A window-name target that matches nothing falls back to the current window,
+	// so list the whole session and compare the names here.
 	out, err := e.tmux.output("list-panes", "-s", "-t", exactSessionTarget(e.SessionName()), "-F", windowListFormat)
 	if err != nil {
 		return nil, fmt.Errorf("list windows: %w", err)

@@ -1,8 +1,5 @@
-// spawn.go holds the pane-launch helper that every path realizing a strand shares.
-// launchStrandLocked creates a fresh tmux pane for the strand and runs its command in it.
-// It also holds two bootstrap helpers that strand.go and lifecycle.go both need.
-// loadOrInitStateLocked initializes state for a fresh worktree.
-// reconcileApplyPersistLocked runs the reconcile, apply and persist tail that every public operation ends with.
+// spawn.go launches a strand's command in a fresh pane.
+// It also initializes state for a fresh worktree, and holds the reconcile, apply and persist step.
 
 package reedengine
 
@@ -18,7 +15,7 @@ import (
 )
 
 // validateSplitCreatedNewPane returns an error unless paneID is new, absent from preSplitLive.
-// psmux's split-window fails silently on a pane too small to split and prints an existing pane's id.
+// A split-window on Windows fails silently on a pane too small to split and prints an existing pane's id.
 // Accepting that id would bind two owners to one pane.
 func validateSplitCreatedNewPane(paneID string, preSplitLive []LivePane, target string) error {
 	if paneID == "" || liveIDSet(preSplitLive)[paneID] {
@@ -28,7 +25,7 @@ func validateSplitCreatedNewPane(paneID string, preSplitLive []LivePane, target 
 }
 
 // sendKeysLiteralArg returns the argument that tmux send-keys -l must receive so that text types verbatim.
-// tmux parses a dash-leading argument as a flag and silently drops it, so a dash-leading cmd gets a leading space.
+// tmux parses a dash-leading argument as a flag and silently drops it, so a dash-leading text gets a leading space.
 func sendKeysLiteralArg(text string) string {
 	if strings.HasPrefix(text, "-") {
 		return " " + text
@@ -39,51 +36,18 @@ func sendKeysLiteralArg(text string) string {
 // launchStrandLocked reconciles the session's panes, creates a fresh pane for s, and runs launchCmd in it.
 // The pane goes in a window of its own, or in its group's shared window.
 // It moves the pane's shell into its memory-capped scope before anything is typed.
-// The launch then sets the title lock and the pane options.
-// It then types the prelude, the launch script and the send-keys into the pane.
+// It sets the title lock and the pane options.
 // It sets only s.PaneID; Live is derived from pane binding downstream.
 // It also binds the strand's identity record, when this engine owns one, to the new pane and its shell's pid.
-// Every add, resume, replay and relaunch therefore binds it.
 //
-// Reconciling here, rather than trusting the caller's last reconcile, makes "reap before allocate" hold on every
-// strand-realizing path by construction.
-// Reconcile is safe for the strand being launched, though each path reaches it in a different state.
-//   - On AddStrand and UpdateStrand, s has PaneID == "": addStrandLocked builds a fresh record, and updateStrandLocked
-//     launches a strand that has never held a pane. Reconcile can neither clear nor kill anything belonging to it.
-//   - On Resume, s may still be bound to a pane absent from engineAliveIDSet, such as a dead pane that is still present
-//     or a shell-only pane past the launch grace. That binding names a dead pane, so reconcile kills it as a dead pane,
-//     spares it as the kept dead pane, or leaves the shell-only pane for the own-window kill. Either way this function
-//     overwrites s.PaneID with the new pane.
-//     Strands that Resume already relaunched earlier in the same pass hold alive panes by then.
-//     So the untracked reap exempts them.
-//
-// This does not call SaveState. AddStrand and UpdateStrand persist only after this function returns nil.
-// A split-window or send-keys failure here therefore leaves panes killed in tmux.
-// The cleared binding exists only in memory, and reed.json is untouched.
-// That window is accepted rather than closed, because it self-heals.
-// Status derives liveness from the live pane set, never from the persisted binding.
-// The next mutating verb's reconcile then clears the stale bindings for real.
-// Closing it here would be worse.
-// Persisting inside this helper would write the half-added strand record on the add path.
-// That turns a clean failure into a phantom strand that Resume would later try to launch.
-// If the window ever needs closing, reap before the strand record is appended to st.Strands.
-// Do not persist a partial record from inside this helper.
-//
-// The prelude that resolves this strand pane's `lym` to the spawning binary is owned by panebin.go.
-// composePaneLaunchLine composes it here, at the one launch every strand-realizing path funnels through.
-// The same composition exports LYM_STRAND_NAME and LYM_PARENT beside LYM_BIN.
-// The name is the strand's stored birth attribute, and the parent is re-told from the geometry.
-// Every launch and resume path therefore sees the same values.
+// In the pane, `lym` resolves to the spawning binary, and LYM_BIN, LYM_STRAND_NAME and LYM_PARENT are exported.
+// LYM_STRAND_NAME is the strand's stored name, and LYM_PARENT comes from the geometry.
 // The variables that the geometry's PaneEnv supplies are exported ahead of launchCmd, read afresh at each launch.
-// The window created here carries no trailing shell-command argument,
-// so the pane runs tmux's default shell, started as a login shell.
-// The prelude and launchCmd reach that shell through the strand's launch script.
-// The send-keys line types the script's source statement into the pane.
-// The shell sources that statement in its own scope, rather than the pane's shell starting differently.
-// A script write failure degrades to typing the composed line itself.
-// A payload holding a control character is never typed, and fails the launch.
-// The script is written on every launch.
-// A relaunch with a different command or a different spawning executable therefore always regenerates it.
+// The strand's launch script is written anew on every launch.
+//
+// It does not save st.
+// Do not call SaveState here: on the add path st holds a half-added strand record,
+// and saving it turns a clean failure into a phantom strand that a later resume would try to launch.
 func (e *Engine) launchStrandLocked(st *ReedState, s *Strand, launchCmd string) error {
 	live, windows, err := e.listReconcilePanesLocked(st)
 	if err != nil {
@@ -120,16 +84,12 @@ func (e *Engine) launchStrandLocked(st *ReedState, s *Strand, launchCmd string) 
 		logger.Warn("reed: could not set the pane title", "strand", s.GUID, "pane", paneID, "name", s.Name, "err", err)
 	}
 	e.setStrandPaneOptionsLocked(paneID, *s)
-	// composePaneLaunchLine joins the pane-binary prelude (panebin.go) onto launchCmd in the shell.ForGOOS() dialect.
-	// The launch command was built in that same dialect, so the two never disagree about which shell is typed into.
-	// stageLaunchScript writes the composed line to the strand's launch script.
-	// It returns the dialect's source statement for that script, which is what the pane shows.
-	// A write failure, or a launch script directory that cannot be resolved, sends the composed line itself,
-	// so the pane still launches.
+	// launchCmd is built in the shell.ForGOOS() dialect, so the composed line must use that dialect too.
+	// A launch script that cannot be written, or whose directory cannot be resolved,
+	// leaves the composed line itself as the payload, so the pane still launches.
 	// The payload goes as a literal string (-l), so tmux reads no part of it as a key name such as "Enter" or "C-c".
 	// It also never splits the payload on an embedded ';'.
-	// The launch command is opaque to tmux: shuttle builds arbitrary PowerShell command chains.
-	// A separate Enter then submits it.
+	// The launch command is opaque to tmux: it may be an arbitrary PowerShell command chain.
 	// The dialect's discard-line key goes first.
 	// Input that reaches the booting pane before the payload would otherwise prefix the launch line and break it.
 	// Such input includes a viewer's keystrokes or a terminal reply that arrives while a window switch lands on the pane.
@@ -174,8 +134,8 @@ func (e *Engine) launchStrandLocked(st *ReedState, s *Strand, launchCmd string) 
 
 // killReplacedOwnWindowPaneLocked kills the pane that a relaunched own-window strand held before newPaneID replaced it.
 // It kills only when the session still lists that pane in an own window.
-// It runs after the new pane exists, so a shared window that held only the old pane is never ended mid-launch.
-// An empty or unchanged previous pane, or one no longer listed, is left alone.
+// Call it only after the new pane exists, so that a shared window holding only the old pane is never ended mid-launch.
+// An empty or unchanged previous pane is left alone.
 // A failure is logged and never fails the launch.
 func (e *Engine) killReplacedOwnWindowPaneLocked(previousPaneID, newPaneID string) {
 	if previousPaneID == "" || previousPaneID == newPaneID {
@@ -200,8 +160,7 @@ func (e *Engine) killReplacedOwnWindowPaneLocked(previousPaneID, newPaneID strin
 // createOwnWindowPaneLocked creates the pane of an own-window strand and returns its id.
 // A strand with no window group gets a window of its own named by its role.
 // A grouped strand's placement opens the group's shared window, joins it, or gives it a window of its own.
-// The group record the placement returns is stored in st, which the caller persists with the strand.
-// A refusal returns before anything is created.
+// It stores the group's record in st, which the caller persists with the strand.
 // A shared window is laid out evenly in the reed.window_split direction after a new pane joins or opens it,
 // and its resize hook is pinned to lay it out evenly again whenever the window resizes.
 func (e *Engine) createOwnWindowPaneLocked(st *ReedState, s *Strand) (string, error) {
@@ -252,9 +211,8 @@ func (e *Engine) createOwnWindowPaneLocked(st *ReedState, s *Strand) (string, er
 
 // joinGroupWindowLocked splits the first listed pane of the group window groupWindow in the direction splitFlag.
 // It returns the new pane's id.
-// The split is detached, so the group window's active pane stays where it is,
+// The group window's active pane stays where it is,
 // and a joiner never takes focus from an operator viewing the window.
-// A split that reuses an existing pane is refused.
 func (e *Engine) joinGroupWindowLocked(groupWindow string, windows []windowPane, splitFlag string) (string, error) {
 	var members []LivePane
 	for _, w := range windows {
@@ -278,12 +236,9 @@ func (e *Engine) joinGroupWindowLocked(groupWindow string, windows []windowPane,
 }
 
 // newWindowLocked creates a detached window and returns new-window's output.
-// The command is new-window -d, then the placement arguments, then argv, which carries no -t of its own.
-// With an empty placement it adds -t on the exact session target, so every new-window carries exactly one -t.
-// A placed new-window the multiplexer refuses on Windows logs at Debug and is retried once in the plain form,
-// so the order is best-effort there;
-// on every other platform the error is returned.
-// It is the one place a window is created.
+// placement holds the arguments that place the window, and argv the remaining new-window arguments, with no -t.
+// With an empty placement the window opens in this engine's session.
+// On Windows the placement is best-effort: the window may open without it.
 func (e *Engine) newWindowLocked(placement []string, argv []string) (string, error) {
 	plain := append([]string{"new-window", "-d", "-t", exactSessionWindowTarget(e.SessionName())}, argv...)
 	if len(placement) == 0 {
@@ -299,7 +254,7 @@ func (e *Engine) newWindowLocked(placement []string, argv []string) (string, err
 }
 
 // openOwnWindowLocked opens a detached window for s named name and returns the id of its pane.
-// The window is created with -d, so the client's current window and active pane stay where they are.
+// Opening the window leaves the client's current window and active pane where they are.
 // An own-window strand's window is selected only when it takes the viewer:
 // a Focus display, or, unless it sets KeepViewer, a session whose follow state reads on.
 // Any own-window strand's window also takes a viewer who stands on the paused window.
@@ -309,12 +264,12 @@ func (e *Engine) newWindowLocked(placement []string, argv []string) (string, err
 // An overview window is never selected here.
 // It is placed behind every earlier agent window and before the shell window,
 // and a relaunch keeps the place of the window its old pane was in.
-// It carries no command, so the pane is the default login shell like every strand pane.
+// Its pane runs the default login shell.
 // An overview strand's window is named by its display's Title, or by the name "overview" when that is empty.
 // It opens after the last overview window whose order key is not higher than its own.
 // Failing that, it opens before the lowest-index window, hidden ones included.
 // It carries the own marker and the overview marker, but neither @strand_color nor @lym_unseen.
-// A non-empty group is recorded on the window, which is how a group's shared window is found later.
+// A non-empty group is recorded on the window, which identifies it as that group's shared window.
 // A window option that fails to set is logged and never fails the open.
 // Reconcile never ends a window that lacks the own marker.
 func (e *Engine) openOwnWindowLocked(st *ReedState, s *Strand, name, group string) (string, error) {
@@ -398,10 +353,9 @@ func (e *Engine) markOwnWindowLocked(s *Strand, windowID string, overview, unsee
 // loadOrInitStateLocked loads or initializes a ReedState stamped with
 // the engine's server/socket/session identity for a fresh worktree.
 // The two identity fields are re-stamped on every load, not only at init.
-// Nothing in production reads them back, so they exist only as an on-disk forensic diagnostic.
-// A diagnostic that records an identity reed no longer drives is worse than none:
+// They are only an on-disk forensic diagnostic, which must record the identity reed drives now:
 // a renamed worktree carries its .lym state along, but its session name changes with the directory.
-// The caller persists the state through its normal save, so no extra write happens here.
+// It does not save the state; the caller does.
 func (e *Engine) loadOrInitStateLocked() (*ReedState, error) {
 	st, err := LoadState(e.stateDir())
 	if err != nil {
@@ -415,15 +369,13 @@ func (e *Engine) loadOrInitStateLocked() (*ReedState, error) {
 	st.Socket = e.Socket()
 	st.Session = e.SessionName()
 
-	// Discard bindings minted against a session incarnation other than the running one.
-	// Refuse outright when the session they were minted against is still alive on this socket under another name.
-	// Callers reach here with the told session already up, so the generation probe always has a session to ask about.
+	// The told session is already up here, so the generation probe always has a session to ask about.
 	if err := e.adoptPaneGenerationLocked(st); err != nil {
 		return nil, err
 	}
 
-	// Repair a table whose pane bindings contradict each other before any caller reads it.
-	// This runs on every load, not only after a rebirth.
+	// A table whose pane bindings contradict each other must be repaired before it is read,
+	// on every load and not only after a rebirth.
 	// Corrupt tables arrive between boots, from a restored backup or a hand-edited file.
 	// Unrepaired, they would reach select-layout, where tmux answers the contradiction by destroying panes.
 	// See clearConflictingPaneBindings for the shapes it repairs.
@@ -441,8 +393,7 @@ func (e *Engine) loadOrInitStateLocked() (*ReedState, error) {
 	return st, nil
 }
 
-// reconcileApplyPersistLocked fetches current panes, reconciles dead pane bindings, and persists the state.
-// It is the shared tail every public op composes after mutation.
+// reconcileApplyPersistLocked reconciles dead pane bindings, persists the state, and returns the current panes.
 func (e *Engine) reconcileApplyPersistLocked(st *ReedState) ([]LivePane, error) {
 	live, windows, err := e.listReconcilePanesLocked(st)
 	if err != nil {
@@ -454,8 +405,8 @@ func (e *Engine) reconcileApplyPersistLocked(st *ReedState) ([]LivePane, error) 
 		return nil, fmt.Errorf("reconcile: %w", err)
 	}
 	if len(killed) > 0 {
-		// The kill-pane calls above changed the pane set.
-		// Callers read the returned panes, so enumeration must follow them.
+		// The kill-pane calls above changed the pane set,
+		// so the returned panes must be enumerated after them.
 		live, err = e.listStrandPanes(st)
 		if err != nil {
 			return nil, fmt.Errorf("list panes after reconcile: %w", err)

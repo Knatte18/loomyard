@@ -1,8 +1,6 @@
-// prober.go implements shuttleengine.SessionProber for Claude:
-// process liveness from Claude's session registry, and the interrupt marker in the transcript a turn start names.
-// It also implements shuttleengine.TurnProgressReader, reading whether that turn is in flight from the same transcript.
-// Both layouts are Claude Code internals,
-// so every failure degrades to the unproven, not-interrupted or unknown answer and never errors.
+// prober.go reads a Claude session's process liveness from Claude's session registry,
+// and a turn's interrupt and progress from the transcript its turn start names.
+// Both layouts are Claude Code internals, and no failure to read them is an error.
 
 package claudeengine
 
@@ -82,7 +80,7 @@ func writtenInOtherPIDNamespace(entry registryEntry, ownNamespace string) bool {
 }
 
 // TurnStartInterrupt reports whether the user interrupted the turn that turnStart began, and the interrupt's time.
-// It reads the transcript that turnStart's UserPromptSubmit payload names through transcript_path.
+// turnStart's UserPromptSubmit payload names the turn's transcript in transcript_path.
 func (c *Claude) TurnStartInterrupt(turnStart shuttleengine.SessionSignal) (time.Time, bool) {
 	var at time.Time
 	var interrupted bool
@@ -94,9 +92,9 @@ func (c *Claude) TurnStartInterrupt(turnStart shuttleengine.SessionSignal) (time
 	return at, interrupted
 }
 
-// TurnStartProgress reports the progress of the turn that turnStart began.
-// It reads the newest main-chain entry of the transcript that turnStart names,
-// and any failure to read it reads unknown.
+// TurnStartProgress reports the progress of the turn that turnStart began,
+// as the newest main-chain entry of its transcript shows it.
+// turnStart's UserPromptSubmit payload names that transcript in transcript_path.
 func (c *Claude) TurnStartProgress(turnStart shuttleengine.SessionSignal) shuttleengine.TurnProgress {
 	progress := shuttleengine.TurnProgressUnknown
 	scanTurnStartTranscript(turnStart, func(data []byte) bool {
@@ -130,7 +128,6 @@ func scanTurnStartTranscript(turnStart shuttleengine.SessionSignal, scan func(da
 }
 
 // newestTurnProgress reads the turn's progress from the newest main-chain user or assistant entry in data.
-// It scans from the last line to the first.
 // Bytes after the last newline are a line still being written and are never read;
 // blank and unparsable lines, sidechain entries and entries of any other type are skipped.
 // A user entry reads in flight (a prompt, a task notification or a tool result).

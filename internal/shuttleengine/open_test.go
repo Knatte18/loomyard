@@ -20,7 +20,6 @@ import (
 	"github.com/Knatte18/loomyard/internal/testkit/tiergate"
 )
 
-// TestRunner_Open pins the strand Open adds and what it refuses before creating one.
 func TestRunner_Open(t *testing.T) {
 	tiergate.Require(t, 0)
 	// One subtest captures the process-global logger, so the test runs serially:

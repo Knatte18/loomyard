@@ -19,9 +19,10 @@ func ConfigTemplate() string {
 	return configTemplate
 }
 
-// Config is the resolved claude.yaml: the settings the claude engine reads to launch and run a session.
+// Config is the resolved claude.yaml: the settings for launching and running a session.
 type Config struct {
-	// Binary is the path to the claude executable; empty falls back to "claude" on PATH.
+	// Binary is the path to the claude executable;
+	// empty falls back to "claude" on PATH.
 	Binary string `yaml:"binary"`
 	// DenyAskUserQuestion switches the PreToolUse deny for the AskUserQuestion tool.
 	DenyAskUserQuestion bool `yaml:"deny_ask_user_question"`
@@ -46,14 +47,16 @@ type Config struct {
 	// Only the hub's default layer sets it.
 	AccountLetters []string `yaml:"account_letters"`
 	// AccountNumbers maps an account letter to the account number it names on this machine.
-	// A letter it leaves out maps to its position in the alphabet; only the machine layer sets it.
+	// A letter it leaves out maps to its position in the alphabet;
+	// only the machine layer sets it.
 	AccountNumbers map[string]int `yaml:"account_numbers"`
-	// Pacing is the forecast that orders an auto pick and admits a session to an account; only the machine layer sets it.
+	// Pacing is the forecast that orders an auto pick and admits a session to an account;
+	// only the machine layer sets it.
 	Pacing PacingConfig `yaml:"pacing"`
 }
 
 // ConfigOpenMaps returns the claude.yaml keys whose entries are the operator's own.
-// configengine carries those entries whole through reconcile and --set.
+// Those entries are carried whole through reconcile and --set.
 func ConfigOpenMaps() []string {
 	return []string{"prompt_cache_ttl_roles", "keep_warm_cap_roles", accountNumbersKey}
 }
@@ -66,9 +69,10 @@ const retiredAgentDenyWayForward = "delete the key: no run denies the Agent tool
 
 // ConfigSpec returns claude.yaml's layered-load spec:
 // a per-worktree module whose binary and tool denies a local override may not set.
-// The hub's account letters reach across every pair of the hub, and the letter map is a machine key.
-// The machine layer is never reconciled, so it still admits the retired account keys and the retired pacing target.
-// They read as absent.
+// The hub's account letters reach across every pair of the hub,
+// and the letter map is a machine key.
+// The machine layer still admits the retired account keys and the retired pacing target,
+// which read as absent.
 func ConfigSpec() configengine.Spec {
 	return configengine.Spec{
 		Name:     configModule,
@@ -99,12 +103,9 @@ func ConfigSpec() configengine.Spec {
 }
 
 // LoadConfig resolves claude.yaml from the layer stack under dirs.
-// An absent file in every layer resolves the template; a layer file that exists but is invalid is an error.
+// An absent file in every layer resolves the template.
 // A machine file still holding a retired account key or the retired pacing target loads as if it did not,
 // and the load warns of it.
-// A hub worktree's own file that sets the account letters is refused.
-// So is an account letter or a letter map entry of no valid form.
-// So is a pacing block of no valid values, among them a rate span longer than the samples are kept.
 func LoadConfig(dirs configengine.Dirs) (Config, error) {
 	resolved, err := configengine.LoadOrTemplate(dirs, ConfigSpec())
 	if err != nil {

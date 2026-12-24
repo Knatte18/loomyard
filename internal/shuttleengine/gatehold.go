@@ -1,8 +1,6 @@
 // gatehold.go keeps a gated run's writer from taking a line typed from outside while one of its gate entries runs.
-// An entry may hand its failure to a cold fixer working in the writer's worktree,
-// and a line typed into the writer then would start a turn beside the fixer's.
-// The gate hold file in the run directory names the process evaluating the entry;
-// the runner's idle probe and Send read a file whose process is alive as a busy session.
+// Such a line could start a turn beside that of a cold fixer the entry hands its failure to, in the writer's worktree.
+// The gate hold file in the run directory names the evaluating process; while that process is alive, the session is busy.
 
 package shuttleengine
 
@@ -19,7 +17,7 @@ import (
 // gateHoldFileName is the gate hold file's name inside a per-run directory.
 const gateHoldFileName = "gate-hold"
 
-// gateHoldReason is the reason the idle probe and Send give for a session the gate hold covers.
+// gateHoldReason is the reason given for a session the gate hold covers.
 const gateHoldReason = "the run's gate is evaluating the writer's output, a gate fixer included"
 
 // gateHoldPath returns the gate hold file's path inside the run directory.
@@ -35,7 +33,7 @@ func (run *Run) beginGateHold() {
 }
 
 // endGateHold removes the gate hold file, logging a failure.
-// Wait also calls it on entry, so a hold a crashed step left behind is gone at the next touch.
+// It also clears a hold a crashed step left behind.
 func (run *Run) endGateHold() {
 	if err := os.Remove(run.gateHoldPath()); err != nil && !os.IsNotExist(err) {
 		logger.Warn("shuttle: could not remove the gate hold", "path", run.gateHoldPath(), "cause", err)

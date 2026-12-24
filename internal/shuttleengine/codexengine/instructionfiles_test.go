@@ -17,12 +17,6 @@ import (
 	"github.com/Knatte18/loomyard/internal/testkit/tiergate"
 )
 
-// TestPrepare_InstructionFiles pins the project instruction cap and the pointers to CLAUDE.md files Codex does not read.
-// The engine is anchored in src/app of the worktree.
-// The cap is the size of the files Codex reads from the root down to the anchor, and at least Codex's default.
-// A CLAUDE.md is named when Codex does not read it itself.
-// A directory the walk cannot read is skipped with a warning.
-// The pointers sit between the user's instruction files and the skill listing.
 func TestPrepare_InstructionFiles(t *testing.T) {
 	tiergate.Require(t, 0)
 	t.Parallel()

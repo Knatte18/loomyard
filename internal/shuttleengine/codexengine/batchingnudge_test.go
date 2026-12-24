@@ -18,11 +18,6 @@ import (
 	"github.com/Knatte18/loomyard/internal/testkit/tiergate"
 )
 
-// TestBatchingNudge pins which breach a nested call fires, from the call's own hook input and its thread's rollout.
-// It also pins what holds a nudge back.
-// A fired nudge counts in the state file under its thread's rollout path and records its cell.
-// A silent call leaves the state file as it was.
-// Only a line-range read waits for its own item, up to the bound.
 func TestBatchingNudge(t *testing.T) {
 	tiergate.Require(t, 0)
 	t.Parallel()
@@ -264,7 +259,6 @@ func TestBatchingNudge(t *testing.T) {
 	}
 }
 
-// TestNewFromConfig_SetsTheRolloutWait pins that the constructor gives the nudge the production wait for a call's item.
 func TestNewFromConfig_SetsTheRolloutWait(t *testing.T) {
 	tiergate.Require(t, 0)
 	t.Parallel()

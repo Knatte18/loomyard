@@ -16,9 +16,6 @@ import (
 	"github.com/Knatte18/loomyard/internal/testkit/tiergate"
 )
 
-// TestClaude_HeldAccount_NamesTheHubLettersOfItsNumberNow pins the letters a held row's account number maps to.
-// They are the hub's letters as the hub and the machine map them now, whatever letter the row recorded at its pick.
-// Without a hub list the hub's letters are those whose number the machine registers.
 func TestClaude_HeldAccount_NamesTheHubLettersOfItsNumberNow(t *testing.T) {
 	tiergate.Require(t, 0)
 	t.Parallel()
@@ -59,7 +56,6 @@ func TestClaude_HeldAccount_NamesTheHubLettersOfItsNumberNow(t *testing.T) {
 	}
 }
 
-// TestClaude_CheckAccount pins which settings the check refuses, and that it never writes a row.
 func TestClaude_CheckAccount(t *testing.T) {
 	tiergate.Require(t, 0)
 	t.Parallel()
@@ -133,8 +129,6 @@ func TestClaude_CheckAccount(t *testing.T) {
 	}
 }
 
-// TestClaude_DropAccount pins that dropping removes the told worktree's row alone.
-// It also pins that dropping writes nothing for an unnamed worktree.
 func TestClaude_DropAccount(t *testing.T) {
 	tiergate.Require(t, 0)
 	t.Parallel()

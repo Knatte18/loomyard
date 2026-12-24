@@ -28,15 +28,14 @@ func downEngine(t *testing.T, sessionListing string) (*Engine, *fakeTmux) {
 	return e, fake
 }
 
-// testDownWritesDiscoverStop pins that Down asks the hub's watchdog to stop.
-// The stop goes through the discover signal file, and only on Down's server-teardown branch.
-// Down takes that branch on an empty session listing, one no server answers, or one that fails with the socket free.
-// It never takes it on a listing that fails while a process holds the socket or the socket scan fails.
-// It also pins that a write failure or an unconfirmed server death never hides the stop or swallows the error.
+// testDownWritesDiscoverStop pins that Down asks the hub's watchdog to stop through the discover signal file,
+// and only when it tears the server down:
+// on a session listing that is empty, that no server answers, or that fails with the socket free,
+// never on one that fails while a process holds the socket or the socket scan fails.
+// A write failure or an unconfirmed server death never hides the stop or swallows the error.
 // Down holds the hub-wide server lock across its kill-session, its session listing and its kill-server.
-// A cold boot's touch turns a stop back into an ordinary discover.
-// A Down over a corrupt reed.json that leaves a sibling live lists the session's panes in every window to reap them.
-// It then kills its own session by its exact name, and deletes the state.
+// A Down over a corrupt reed.json that leaves a sibling live lists the session's panes in every window to reap them,
+// then kills its own session by its exact name, and deletes the state.
 // It is not parallel: logcapture redirects the process-global logger.
 func testDownWritesDiscoverStop(t *testing.T) {
 	notGone := errors.New("server still holds the socket")

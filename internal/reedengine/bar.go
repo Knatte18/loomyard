@@ -1,34 +1,16 @@
 // bar.go declares the tmux format strings of reed's status bar, one per line.
 // The strings follow the default status-format shape of tmux 3.6:
 // list mode, the #{W:}, #{P:} and #{S:} loops, and the < and > markers.
-// They read strands through the pane user options @strand and @strand_color and the window user option @lym_strands.
 // They never read through the current window.
-// They read own windows through the window user options @lym_own, @strand_color and @lym_unseen.
-// The overview windows are among them.
 // Line 1 follows window index order:
 // the overview windows first, then the agents in start order, then the shell button.
-// A window carrying @lym_hidden gets no window or own-window button.
-// Line 2 lists the session carrying @lym_prime_session first, then every other session in the #{S:} loop's own order.
-// Line 2 ends with the hub's farm field and sync field, then the current session's check mark, before the clock.
-// The farm field is the server-global @lym_farm_status, and the sync field the server-global @lym_sync_status.
-// A click on the farm field turns the throttle of the hub's farm machine on, or off while the field shows it.
-// The check mark is read from the session user options @lym_check, @lym_check_state and @lym_check_start.
-// Line 3 is the follow button and the toggles RC, slack, auto and away.
 // Line 4 is the action row alone, so a long row never crowds the toggles off the bar.
 // The slack, auto and away toggles are those of the orch whose session it is.
 // They are drawn only in a prime's or a beam's session, since a task's session has no orch and empty state lines.
-// The slack and away toggles read the session option @lym_slack_state.
-// The auto toggle reads the session option @lym_autonomy_state, and is lit while the orch's level is full.
-// The hub's watchdog computes the sync field and every state line and pushes each when it changes or may be missing,
-// so the bar runs no `#()` job and a redraw starts no process.
-// The RC button belongs to the agent of the window's active pane.
-// It is drawn only while that pane carries @lym_strand_name and the session carries @lym_button_dir.
-// It is lit while that pane carries @lym_rc, the mark set once the pane's session records its remote control connecting.
-// The action row is read from the session user options @lym_buttons_plain and @lym_buttons_agent.
-// No Go decision reads @strand_color, @lym_unseen or @lym_prime_session.
-// Neither does one read a check mark's options or the action row's options.
-// @lym_follow is the exception: the follow button shows it, and followingLocked reads it.
-// So is @lym_rc: a click on RC reads it to refuse a pane already marked.
+// The bar runs no `#()` job, so a redraw starts no process.
+// @lym_rc is the mark set once the pane's session records its remote control connecting.
+// @strand_color and @lym_unseen are display only.
+// @lym_follow and @lym_rc are not: decisions read them, and a click on RC refuses a pane already carrying @lym_rc.
 // The decision-bearing @lym_button_spec, @lym_button_dir and @lym_button_answer are not read here.
 // A button click reads them to decide what to run and where.
 
@@ -38,7 +20,7 @@ package reedengine
 // SlackToggleLit draws the slack toggle lit and SlackToggleUnlit draws it unlit.
 // A line with neither draws no slack toggle.
 // AwayToggleLit and AwayToggleUnlit do the same for the away toggle.
-// The state line is what the hub's watchdog pushes into @lym_slack_state.
+// The state line is pushed into @lym_slack_state.
 const (
 	SlackToggleLit   = "slack-on"
 	SlackToggleUnlit = "slack-off"
@@ -55,7 +37,7 @@ const (
 // The words of the autonomy state line the auto toggle reads, one per beam.autonomy level.
 // AutonomyFullWord draws the toggle lit and AutonomyHaltsWord draws it unlit.
 // A line with neither draws no auto toggle.
-// The state line is what the hub's watchdog pushes into @lym_autonomy_state.
+// The state line is pushed into @lym_autonomy_state.
 const (
 	AutonomyHaltsWord = "autonomy-" + autonomyHaltsLevel
 	AutonomyFullWord  = "autonomy-" + autonomyFullLevel
@@ -77,7 +59,7 @@ const (
 )
 
 // FarmThrottledWord is the word of the farm field that says the hub's farm machine is throttled.
-// The field is what the hub's watchdog pushes into @lym_farm_status.
+// The field is pushed into @lym_farm_status.
 const FarmThrottledWord = "throttled"
 
 const (
@@ -85,8 +67,7 @@ const (
 	strandColorFormat = "#{?#{@strand_color},#{@strand_color},white}"
 
 	// strandWaitFormat expands to " ⏳<label> <minutes>m" while the pane's @lym_wait is set, and to nothing otherwise.
-	// The minutes are the status refresh's own strftime epoch (%s) minus @lym_wait_start;
-	// tmux computes them at each refresh.
+	// The minutes are those from @lym_wait_start to the strftime epoch (%s) of each status refresh.
 	strandWaitFormat = "#{?#{@lym_wait}, ⏳#{@lym_wait} #{e|/:#{e|-:%s,#{@lym_wait_start}},60}m,}"
 
 	// listPrologueFormat opens a left-aligned scrolling list with the < and > markers.
@@ -105,7 +86,7 @@ const (
 	// windowButtonFormat is one window button, a window range labelled with the window name and lit while that window is current.
 	windowButtonFormat = "#[range=window|#{window_index} #{?window_active,list=focus bg=white fg=black bold," + unlitButtonStyle + "}] #{window_name} #[norange list=on default] "
 
-	// windowWaitFormat expands each pane's strandWaitFormat for the window the #{W:} loop is on.
+	// windowWaitFormat expands each pane's wait mark for the window the #{W:} loop is on.
 	// Every waiting strand of an own window shows on its button.
 	windowWaitFormat = "#{P:" + strandWaitFormat + "}"
 
@@ -130,12 +111,12 @@ const (
 	unseenClearHookCommand = "set-option -w -u @lym_unseen"
 
 	// primeSessionOption is the session user option that marks the prime's session, which line 2 lists first.
-	// Like the bar's other options it is display only, and no Go decision reads it.
+	// It is display only.
 	primeSessionOption = "@lym_prime_session"
 
 	// checkMarkOption, checkMarkStateOption and checkMarkStartOption are the session user options of a check mark:
 	// its text, its state (running, green or failed), and the epoch seconds the step in flight started.
-	// Like the bar's other options they are display only, and no Go decision reads them.
+	// They are display only.
 	checkMarkOption      = "@lym_check"
 	checkMarkStateOption = "@lym_check_state"
 	checkMarkStartOption = "@lym_check_start"
@@ -143,7 +124,7 @@ const (
 	// buttonRowPlainOption and buttonRowAgentOption are the session user options holding the rendered action row.
 	// The plain one serves a window whose active pane is no strand pane;
 	// the agent one serves a window whose active pane carries @strand.
-	// Like the bar's other options they are display only, and no Go decision reads them.
+	// They are display only.
 	buttonRowPlainOption = "@lym_buttons_plain"
 	buttonRowAgentOption = "@lym_buttons_agent"
 
@@ -153,7 +134,7 @@ const (
 
 	// checkMarkFormat expands to the current session's check mark:
 	// its text, then, while a start is set, the seconds since it, and to nothing when no mark is set.
-	// The seconds are the status refresh's own strftime epoch (%s) minus the start, computed by tmux at each refresh.
+	// The seconds are those from the start to the strftime epoch (%s) of each status refresh.
 	checkMarkFormat = "#{?#{" + checkMarkOption + "},#[" + checkMarkStyleFormat + "] #{" + checkMarkOption + "}#{?#{" + checkMarkStartOption + "}, #{e|-:%s,#{" + checkMarkStartOption + "}}s,} #[default] ,}"
 
 	// sessionButtonFormat is one session button, a session range.
@@ -164,15 +145,15 @@ const (
 	// a user range labelled follow, lit green while the current session's @lym_follow is not off, and unlit while it is.
 	followButtonFormat = "#[range=user|follow #{?#{!=:#{@lym_follow},off},bg=green fg=black bold," + unlitButtonStyle + "}] follow #[norange list=on default] "
 
-	// syncStatusOption is the server-global user option holding the hub's sync field, which the hub's watchdog pushes.
-	// Like the bar's other options it is display only, and no Go decision reads it.
+	// syncStatusOption is the server-global user option holding the hub's pushed sync field.
+	// It is display only.
 	syncStatusOption = "@lym_sync_status"
 
-	// syncFieldFormat is the sync field and the space after it, drawing nothing while syncStatusOption is unset or empty.
+	// syncFieldFormat is the sync field and the space after it, drawing nothing while the field is unset or empty.
 	syncFieldFormat = "#{?#{" + syncStatusOption + "},#{" + syncStatusOption + "} ,}"
 
-	// farmStatusOption is the server-global user option holding the hub's farm field, which the hub's watchdog pushes.
-	// Like the bar's other options it is display only, and no Go decision reads it.
+	// farmStatusOption is the server-global user option holding the hub's pushed farm field.
+	// It is display only.
 	farmStatusOption = "@lym_farm_status"
 
 	// farmFieldRange names the user range of the farm field, which a click dispatches on.
@@ -183,24 +164,21 @@ const (
 	farmThrottledCondition = "#{m:*" + FarmThrottledWord + "*,#{" + farmStatusOption + "}}"
 
 	// farmFieldFormat is the farm field, a user range, and the space after it.
-	// It draws nothing while farmStatusOption is unset or empty, and is lit yellow while the farm machine is throttled.
+	// It draws nothing while the field is unset or empty, and is lit yellow while the farm machine is throttled.
 	farmFieldFormat = "#{?#{" + farmStatusOption + "},#[range=user|" + farmFieldRange + " #{?" + farmThrottledCondition + ",bg=yellow fg=black bold," + unlitButtonStyle + "}] #{" + farmStatusOption + "} #[norange default] ,}"
 
 	// statusFormatSessions is status-format[1]: the prime's session button, then one button per other session.
 	// The hub's farm field and sync field, the current session's check mark and the time follow, right-aligned.
-	// The first loop draws only a session matching both reedSessionFilter and the prime mark;
-	// it draws nothing when no session is marked.
-	// The second draws every other session matching reedSessionFilter, in the #{S:} loop's own order:
-	// session name on tmux 3.4 and session id on newer tmux.
-	// Each loop takes one format, the only shape tmux 3.4 accepts.
+	// Only a session that counts as reed's gets a button, and no prime button is drawn when no session is marked.
+	// The other sessions stand in the #{S:} loop's own order: session name on tmux 3.4 and session id on newer tmux.
+	// Each #{S:} loop must take one format only, the only shape tmux 3.4 accepts.
 	statusFormatSessions = listPrologueFormat +
 		"#{S:#{?#{&&:" + reedSessionFilter + ",#{==:#{" + primeSessionOption + "},1}}," + sessionButtonFormat + ",}}" +
 		"#{S:#{?#{&&:" + reedSessionFilter + ",#{!=:#{" + primeSessionOption + "},1}}," + sessionButtonFormat + ",}}" +
 		"#[nolist align=right]" + farmFieldFormat + syncFieldFormat + checkMarkFormat + "%H:%M "
 
-	// slackStateOption is the session user option holding the Slack state line the toggles read.
-	// The hub's watchdog pushes it.
-	// Like the bar's other options it is display only, and no Go decision reads it.
+	// slackStateOption is the session user option holding the pushed Slack state line the toggles read.
+	// It is display only.
 	slackStateOption = "@lym_slack_state"
 
 	// slackToggleRange and awayToggleRange name the user ranges of the two Slack toggles, which a click dispatches on.
@@ -220,7 +198,7 @@ const (
 	slackButtonFormat = "#[range=user|" + slackToggleRange + " #{?#{m:*" + SlackToggleLit + "*," + slackState + "},bg=green fg=black bold," + unlitButtonStyle + "}] " + slackToggleRange + " #[norange list=on default] "
 
 	// slackToggleFormat is the slack toggle, the button of the session's orch.
-	// It is drawn only while slackToggleShownCondition holds.
+	// It is drawn only while the state line holds SlackToggleLit or SlackToggleUnlit.
 	slackToggleFormat = "#{?" + slackToggleShownCondition + "," + slackButtonFormat + ",}"
 
 	// awayToggleShownCondition is true while the state line holds AwayToggleLit or AwayToggleUnlit:
@@ -232,16 +210,15 @@ const (
 	awayButtonFormat = "#[range=user|" + awayToggleRange + " #{?#{m:*" + AwayToggleLit + "*," + slackState + "},bg=green fg=black bold," + unlitButtonStyle + "}] " + awayToggleRange + " #[norange list=on default] "
 
 	// awayToggleFormat is the away toggle of the session's orch.
-	// It is drawn only while awayToggleShownCondition holds.
+	// It is drawn only while the state line holds AwayToggleLit or AwayToggleUnlit.
 	awayToggleFormat = "#{?" + awayToggleShownCondition + "," + awayButtonFormat + ",}"
 
-	// autonomyStateOption is the session user option holding the autonomy state line the auto toggle reads.
-	// The hub's watchdog pushes it.
-	// Like the bar's other options it is display only, and no Go decision reads it.
+	// autonomyStateOption is the session user option holding the pushed autonomy state line the auto toggle reads.
+	// It is display only.
 	autonomyStateOption = "@lym_autonomy_state"
 
 	// autonomyState expands to the session's autonomy state line.
-	// Like slackState it is only matched, never drawn.
+	// It is only matched, never drawn.
 	autonomyState = "#{" + autonomyStateOption + "}"
 
 	// autonomyToggleRange names the user range of the auto toggle, which a click dispatches on, and is its label.
@@ -255,11 +232,11 @@ const (
 	autonomyShownCondition = "#{||:#{m:*" + AutonomyHaltsWord + "*," + autonomyState + "}," + autonomyFullCondition + "}"
 
 	// autonomyButtonFormat is the drawn auto toggle: a user range labelled auto.
-	// It is lit red while autonomyFullCondition holds, so an orch left at full stands out.
+	// It is lit red while the state line holds AutonomyFullWord, so an orch left at full stands out.
 	autonomyButtonFormat = "#[range=user|" + autonomyToggleRange + " #{?" + autonomyFullCondition + ",bg=red fg=white bold," + unlitButtonStyle + "}] " + autonomyToggleRange + " #[norange list=on default] "
 
 	// autonomyToggleFormat is the auto toggle of the session's orch.
-	// It is drawn only while autonomyShownCondition holds.
+	// It is drawn only while the state line holds AutonomyHaltsWord or AutonomyFullWord.
 	autonomyToggleFormat = "#{?" + autonomyShownCondition + "," + autonomyButtonFormat + ",}"
 
 	// remoteControlRange names the user range of the RC button, which a click dispatches on.
@@ -269,18 +246,19 @@ const (
 	remoteControlLabel = "RC"
 
 	// remoteControlShownCondition is true while three things hold.
-	// The window's active pane carries strandNamePaneOption, so it is an agent's pane.
+	// The window's active pane carries @lym_strand_name, so it is an agent's pane.
 	// The RC click line is pinned.
-	// The session carries buttonDirOption, the directory the click runs from.
+	// The session carries @lym_button_dir, the directory the click runs from.
 	// So a button that no click could serve is never drawn.
 	remoteControlShownCondition = "#{&&:#{" + strandNamePaneOption + "},#{&&:#{" + remoteControlClickCommandOption + "},#{" + buttonDirOption + "}}}"
 
 	// remoteControlButtonFormat is the drawn RC button: a user range labelled RC.
-	// It is lit green while the window's active pane carries remoteControlPaneOption.
+	// It is lit green while the window's active pane carries @lym_rc.
 	remoteControlButtonFormat = "#[range=user|" + remoteControlRange + " #{?#{" + remoteControlPaneOption + "},bg=green fg=black bold," + unlitButtonStyle + "}] " + remoteControlLabel + " #[norange list=on default] "
 
 	// remoteControlToggleFormat is the RC button of the agent in the window's active pane.
-	// It is drawn only while remoteControlShownCondition holds.
+	// It is drawn only while that pane carries @lym_strand_name, the RC click line is pinned
+	// and the session carries @lym_button_dir.
 	remoteControlToggleFormat = "#{?" + remoteControlShownCondition + "," + remoteControlButtonFormat + ",}"
 
 	// statusFormatToggles is status-format[2].
@@ -288,9 +266,9 @@ const (
 	statusFormatToggles = listPrologueFormat + followButtonFormat + remoteControlToggleFormat + slackToggleFormat + autonomyToggleFormat + awayToggleFormat
 
 	// statusFormatActions is status-format[3], the action row.
-	// A window whose active pane carries @strand draws the row in buttonRowAgentOption;
-	// every other window draws the row in buttonRowPlainOption.
-	// Both options are unset until the render sets them, so the row is empty until then.
+	// A window whose active pane carries @strand draws the row in @lym_buttons_agent;
+	// every other window draws the row in @lym_buttons_plain.
+	// Both options start unset, so the row is empty until they are set.
 	statusFormatActions = listPrologueFormat + "#{?#{@strand},#{E:" + buttonRowAgentOption + "},#{E:" + buttonRowPlainOption + "}}"
 
 	// statusIntervalSeconds is the bar's redraw interval in seconds.

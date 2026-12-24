@@ -1,5 +1,4 @@
-// realtmux_helper_test.go holds the fixtures that bind an Engine to a session on a real tmux server.
-// The tier2 tests that read what tmux answers use them.
+// realtmux_helper_test.go holds the tier2 fixtures that bind an Engine to a session on a real tmux server.
 // It also holds the server starts, the pane and window probes and the recorder of the calls such an engine makes.
 
 package reedengine
@@ -30,11 +29,11 @@ var ownWindow = render.Display{Anchor: render.AnchorOwnWindow}
 // foregroundPaneCommand keeps a pane running a process that is not its shell.
 const foregroundPaneCommand = "exec sleep 300"
 
-// scrubProbeEnv is set by the cold-boot test and named in its engine's scrub.
-// That makes the scrub's stripping of it observable.
+// scrubProbeEnv names a variable that a test sets and an engine's scrub lists,
+// which makes the scrub's stripping of it observable.
 const scrubProbeEnv = "LYM_REED_SCRUB_PROBE"
 
-// seedReedConfig writes the minimal on-disk config structure for LoadConfig.
+// seedReedConfig writes the minimal on-disk reed config structure under tmpDir.
 func seedReedConfig(t *testing.T, tmpDir string) {
 	t.Helper()
 	lymDir := filepath.Join(tmpDir, lymdirs.LymDirName)
@@ -51,7 +50,7 @@ func seedReedConfig(t *testing.T, tmpDir string) {
 	}
 }
 
-// waitUntil polls cond every 20ms until it reports true or timeout elapses.
+// waitUntil waits until cond reports true or timeout elapses.
 func waitUntil(t *testing.T, timeout time.Duration, msg string, cond func() bool) {
 	t.Helper()
 	deadline := time.Now().Add(timeout)
@@ -67,8 +66,7 @@ func waitUntil(t *testing.T, timeout time.Duration, msg string, cond func() bool
 }
 
 // newSharedServerEngine builds an Engine bound to a fresh session it opens on the package's shared tmux server.
-// The session is named after the engine's own temp worktree, whose base name is unique,
-// so no other test reaches it, and cleanup kills it.
+// No other test reaches the session, and cleanup kills it.
 // The session is 100 by 21 and runs the configured shell.
 // Sharing the server keeps the tier fast.
 // A test on it kills no server and asserts nothing about the server's whole session set.
@@ -117,7 +115,6 @@ func newSharedServerEngine(t *testing.T) *Engine {
 // newIntegrationEngine builds an Engine rooted at a fresh t.TempDir() hub, with Config.Mouse overridden to mouse.
 // It registers a t.Cleanup that always kills the scratch server, so no server leaks across test runs.
 // It skips the test when the configured multiplexer binary is absent.
-// The test validates whatever binary is configured, so an absent one leaves nothing to validate.
 func newIntegrationEngine(t *testing.T, mouse string) *Engine {
 	t.Helper()
 
@@ -135,8 +132,7 @@ func newIntegrationEngine(t *testing.T, mouse string) *Engine {
 	if _, err := exec.LookPath(cfg.Tmux); err != nil {
 		t.Skipf("configured multiplexer binary %q not found: %v", cfg.Tmux, err)
 	}
-	// Override the template-resolved default with this case's value.
-	// It does not rely on the LYM_REED_MOUSE environment variable.
+	// Set on cfg, so the value does not rely on the LYM_REED_MOUSE environment variable.
 	cfg.Mouse = mouse
 
 	geom := Geometry{
@@ -153,7 +149,7 @@ func newIntegrationEngine(t *testing.T, mouse string) *Engine {
 	}
 	e := New(cfg, geom, testScrub)
 
-	// Always torn down, on success or failure: a scratch server that leaks leaves a stray process behind.
+	// A scratch server that leaks leaves a stray process behind.
 	tmuxkit.KillOnCleanup(t, cfg.Tmux, geom.SocketKey)
 	return e
 }
@@ -418,7 +414,7 @@ func sessionPaneIDs(t *testing.T, e *Engine) []string {
 	return strings.Fields(mustTmuxOutput(t, e, "list-panes", "-s", "-t", exactSessionTarget(e.SessionName()), "-F", "#{pane_id}"))
 }
 
-// readSessionGeneration reads session's stamp from tmux through the generation probe's format.
+// readSessionGeneration reads session's stamp from tmux.
 func readSessionGeneration(t *testing.T, e *Engine, session string) PaneGeneration {
 	t.Helper()
 	fields := strings.Split(paneField(t, e, exactSessionWindowTarget(session), paneGenerationFormat), "|")
@@ -447,7 +443,7 @@ func readOrEmpty(path string) string {
 	return string(b)
 }
 
-// ownWindowDisplay prints format for target through display-message on e's server.
+// ownWindowDisplay reads one tmux format from target on e's server.
 func ownWindowDisplay(t *testing.T, e *Engine, target, format string) string {
 	t.Helper()
 	out, err := e.tmux.output("display-message", "-p", "-t", target, format)

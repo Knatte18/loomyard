@@ -1,6 +1,6 @@
 // launchscript_cleanup_test.go tests that every path that forgets a strand deletes its launch script.
 // It also tests that no path deletes the script of a strand that survives.
-// The unexported test functions are subtests of the verb-family tests in verbfamilies_test.go.
+// The unexported test functions run as subtests.
 
 package reedengine
 
@@ -56,14 +56,11 @@ func newCleanupEngine(t *testing.T, st *ReedState) *Engine {
 	return e
 }
 
+// hiddenStrand returns a hidden strand with guid as its GUID and name, and parent as its parent.
 func hiddenStrand(guid, parent string) Strand {
 	return Strand{GUID: guid, Name: guid, Parent: parent, Display: render.Display{Anchor: render.AnchorHidden}}
 }
 
-// testLaunchScriptCleanup pins that every path forgetting a strand deletes exactly that strand's launch script.
-// A recursive remove deletes the whole subtree's scripts.
-// Surviving strands keep their scripts.
-// A remove of a strand with no script succeeds without a launch-script warning.
 func testLaunchScriptCleanup(t *testing.T) {
 	tests := []struct {
 		name        string

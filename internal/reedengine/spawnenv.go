@@ -10,13 +10,13 @@ import (
 	"github.com/Knatte18/loomyard/internal/pauserecord"
 )
 
-// StripSpawnIdentity removes the trace identity and the strand identity from env before a tmux server inherits it.
-// It applies the trace strip, then the identity strip.
+// StripSpawnIdentity returns env without the trace identity, the strand identity and the run-process mark,
+// for a tmux server to inherit.
 func StripSpawnIdentity(env []string) []string {
 	return stripIdentityEnv(stripTraceID(env))
 }
 
-// stripTraceID removes LYM_TRACE_ID from env before the tmux server inherits it.
+// stripTraceID returns env without LYM_TRACE_ID, for the tmux server to inherit.
 // The server is a long-lived singleton reattached by unrelated invocations.
 func stripTraceID(env []string) []string {
 	out := make([]string, 0, len(env))
@@ -29,8 +29,8 @@ func stripTraceID(env []string) []string {
 	return out
 }
 
-// stripIdentityEnv removes LYM_STRAND_NAME, LYM_PARENT and the run-process mark from env.
-// It runs before the tmux server inherits them.
+// stripIdentityEnv returns env without LYM_STRAND_NAME, LYM_PARENT and the run-process mark,
+// for the tmux server to inherit.
 // A server booted from inside a strand would otherwise hand that strand's name and parent to every pane it later creates,
 // and a pane told no parent exports none of its own, so it would escalate to the booting strand's parent.
 // A server booted by a run's own process would otherwise mark every pane's processes as a run's own,

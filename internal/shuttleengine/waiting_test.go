@@ -1,3 +1,6 @@
+// waiting_test.go tests how a run treats a turn end that waits on background work:
+// the wait and its bound, the ended-shell record, the shell nudge and the wait mark.
+
 package shuttleengine
 
 import (
@@ -15,10 +18,10 @@ import (
 	"github.com/Knatte18/loomyard/internal/testkit/tiergate"
 )
 
-// TestPollEventsTick_Waiting drives pollEventsTick over an events file holding one waiting turn end
-// ("WAIT:background work"):
-// with no output files the run is still running and the offset advances past the parsed bytes,
-// and a Stop after it is a held turn end carrying its message and the offset past its line.
+// TestPollEventsTick_Waiting pins that an events file holding one waiting turn end ("WAIT:background work"),
+// with no output files,
+// leaves the run still running and advances the offset past the parsed bytes,
+// and that a Stop after it is a held turn end carrying its message and the offset past its line.
 //
 //testtiming:keep pins that a waiting turn end is still running and advances the offset, and becomes a held turn end on a later Stop
 func TestPollEventsTick_Waiting(t *testing.T) {
@@ -101,11 +104,14 @@ func TestPollEventsTick_Waiting(t *testing.T) {
 	}
 }
 
-// isZeroResult reports whether r is the zero Result; Result holds a slice, so it cannot be compared with ==.
+// isZeroResult reports whether r is the zero Result;
+// Result holds a slice, so it cannot be compared with ==.
 func isZeroResult(r Result) bool { return reflect.DeepEqual(r, Result{}) }
 
 // shellWaitFixture returns a Run over a waiting turn end whose outstanding list is tasks;
-// the run has a fake clock and a one-hour run timeout, and the first tick has not run yet.
+// the run has a fake clock and a one-hour run timeout,
+// and the first tick has not run yet.
+// The run takes spec, with outputFile as its only output file and that timeout.
 func shellWaitFixture(t *testing.T, outputFile string, tasks []BackgroundTask, spec Spec) (*Run, *fakeClock) {
 	t.Helper()
 	fx := newFixture(t, &fakeReed{StatusQueue: liveStrandStatus(true)}, &waitingEngine{outstanding: tasks}, withConfig(gateConfig))
@@ -136,10 +142,9 @@ var (
 // and it becomes the held turn end once every shell has been outstanding for the bound.
 // With an output file missing, a gated run holds the turn end at once.
 // With every output file present, an ungated run finishes done at once whatever is outstanding.
-// With every output file present, a gated run waiting on non-awaited shells alone;
-// it finishes done only once every shell has been outstanding for the bound.
-// With every output file present, a gated run waiting on a fork or an awaited shell;
-// it waits until the next real turn end.
+// With every output file present, a gated run waiting on non-awaited shells alone
+// finishes done only once every shell has been outstanding for the bound.
+// With every output file present, a gated run waiting on a fork or an awaited shell waits until the next real turn end.
 //
 //testtiming:keep pins that a fork or an awaited shell never expires at a waiting turn end, that a non-awaited shell alone expires the ungated wait at the bound, and that a gated run is not done while a non-awaited shell is inside the bound
 func TestPollEventsTick_OutstandingBackgroundWork(t *testing.T) {
@@ -250,9 +255,11 @@ func TestPollEventsTick_OutstandingBackgroundWork(t *testing.T) {
 	}
 }
 
-// TestPollEventsTick_TurnStartEndsTheGatedShellWait pins that a gated run's waiting turn end lists an unawaited shell;
+// TestPollEventsTick_TurnStartEndsTheGatedShellWait pins that when a gated run's waiting turn end
+// lists an unawaited shell,
 // the run does not count Done once the bound passes in a turn already under way:
-// a turn start read after the waiting turn end clears the wait, and the next turn end finishes done.
+// a turn start read after the waiting turn end clears the wait,
+// and the next turn end finishes done.
 //
 //testtiming:keep pins that a turn start past a gated shell wait clears it before the bound can count the run done
 func TestPollEventsTick_TurnStartEndsTheGatedShellWait(t *testing.T) {
@@ -285,12 +292,13 @@ func TestPollEventsTick_TurnStartEndsTheGatedShellWait(t *testing.T) {
 	}
 }
 
-// jumpClock is a fake clock whose Sleep advances a fixed jump, so Wait reaches a deadline in a few ticks.
+// jumpClock is a fake clock whose Sleep advances a fixed jump, so a deadline is reached in a few ticks.
 type jumpClock struct {
 	*fakeClock
 	jump time.Duration
 }
 
+// Sleep advances the clock by jump, whatever duration it is given.
 func (c *jumpClock) Sleep(time.Duration) { c.fakeClock.Sleep(c.jump) }
 
 // TestWait_RecordsEndedShells pins that every end of a run with a shell outstanding records it in Result.EndedShells.
@@ -321,7 +329,8 @@ func TestWait_RecordsEndedShells(t *testing.T) {
 		started     bool
 		// tasks is what the waiting turn end reports outstanding, the transcript-reported shell when nil.
 		tasks []BackgroundTask
-		// gated runs under a passing gate; wantGateCalls is its evaluation count; awaitedPrefixes are the awaited prefixes.
+		// gated runs under a passing gate;
+		// wantGateCalls is its evaluation count.
 		gated           bool
 		wantGateCalls   int
 		awaitedPrefixes []string
@@ -462,6 +471,7 @@ func TestWait_RecordsEndedShells(t *testing.T) {
 // It stubs the package-level input sleep, so it does not run in parallel.
 func TestWait_GatedShellNudge(t *testing.T) {
 	tiergate.Require(t, 0)
+	// step is one scripted action of a row, given the events path and the function that lifts the pause.
 	type step = func(t *testing.T, eventsPath string, resume func())
 	appendLine := func(line string) step {
 		return func(t *testing.T, eventsPath string, _ func()) { appendEventsLine(t, eventsPath, line) }
@@ -597,20 +607,21 @@ type jumpStepClock struct {
 	jump time.Duration
 }
 
+// Sleep advances the clock by jump, whatever duration it is given, and runs the next scripted step.
 func (c *jumpStepClock) Sleep(time.Duration) { c.multiStepClock.Sleep(c.jump) }
 
 // TestShellWaitMark pins the background-shell wait's mark and marker.
 // It shows only while non-awaited shells of either signal are outstanding, first seen at staggered times:
 // one past the bound and another not.
-// A lone shell crossing the bound expires the ungated wait in that tick,
-// and it clears the waiting list before the mark is read.
-// It turns off when a new event replaces the waiting turn end,
+// A lone shell crossing the bound expires the ungated wait in that tick, so the mark never shows for it.
+// The mark turns off when a new event replaces the waiting turn end,
 // and it never shows with a fork or an awaited shell outstanding.
 func TestShellWaitMark(t *testing.T) {
 	tiergate.Require(t, 0)
 	t.Parallel()
 
 	const bound = 10 * time.Minute
+	// step is one tick of a row and the marker state expected after it.
 	type step struct {
 		// advance moves the clock before the tick.
 		advance time.Duration

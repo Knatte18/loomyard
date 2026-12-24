@@ -111,8 +111,6 @@ func seedUsage(t testing.TB, engine *Claude, usage map[string]usageRecord) {
 	}
 }
 
-// TestPrepare_SettlesTheRowAtLaunch pins what a launch resolves into the worktree's row, and what it refuses.
-// Every account file starts with the worktrees map an older build wrote, which a launch never reads and never drops.
 func TestPrepare_SettlesTheRowAtLaunch(t *testing.T) {
 	tiergate.Require(t, 0)
 	t.Parallel()
@@ -254,6 +252,7 @@ func TestPrepare_SettlesTheRowAtLaunch(t *testing.T) {
 					loginAccounts(t, engine.home, number)
 				}
 			}
+			// Every account file starts with the old worktrees map, which a launch never reads and never drops.
 			if err := os.WriteFile(accountFilePath(accountDir), []byte(oldWorktreesDocument), 0o644); err != nil {
 				t.Fatalf("write the old account file: %v", err)
 			}
@@ -316,10 +315,6 @@ func containsNumber(numbers []int, number int) bool {
 	return false
 }
 
-// TestClaude_ReadersOfTheRowWriteNothing pins that the row's readers never write the account file.
-// The transcript reads read a worktree with no row as the default directory.
-// The resume probe reads the account the next launch settles to, which for a worktree with no row is its setting's.
-// A launch that would refuse, as account 2 holds no login here, reads as the row as it stands.
 func TestClaude_ReadersOfTheRowWriteNothing(t *testing.T) {
 	tiergate.Require(t, 0)
 	t.Parallel()
@@ -353,6 +348,7 @@ func TestClaude_ReadersOfTheRowWriteNothing(t *testing.T) {
 				t.Fatalf("read the seeded account file: %v", readErr)
 			}
 
+			// The transcript reads read a worktree with no row as the default directory.
 			wantDir := filepath.Join(engine.home, claudeConfigDirName)
 			if tt.wantAccountDir != 0 {
 				wantDir = numberedConfigDir(engine.home, tt.wantAccountDir)
@@ -360,6 +356,9 @@ func TestClaude_ReadersOfTheRowWriteNothing(t *testing.T) {
 			if got, ok := engine.resolvedConfigDir(); !ok || got != wantDir {
 				t.Errorf("resolvedConfigDir() = %q, %v; want %q, true", got, ok, wantDir)
 			}
+			// The resume probe reads the account the next launch settles to,
+			// which for a worktree with no row is its setting's.
+			// A launch that would refuse, as account 2 holds no login here, reads as the row as it stands.
 			wantResume := numberedConfigDir(engine.home, tt.wantResumeDir)
 			if got, err := engine.resumeConfigDir(""); err != nil || got != wantResume {
 				t.Errorf("resumeConfigDir() = %q, %v; want %q, nil", got, err, wantResume)

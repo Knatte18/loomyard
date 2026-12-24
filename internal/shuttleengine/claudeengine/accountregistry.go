@@ -24,7 +24,6 @@ import (
 
 // accountRegistry is the machine-wide record of the Claude account numbers registered on this machine.
 type accountRegistry struct {
-	// Numbers holds each registered account number.
 	Numbers []int `json:"numbers"`
 }
 
@@ -73,7 +72,7 @@ func (c *Claude) registryPath() (string, error) {
 }
 
 // registeredNumbers returns the account numbers registered on this machine, in ascending order.
-// A machine with no registry record seeds it once, under the registry's lock, from the account directories present.
+// A machine with no registry record seeds it once from the account directories present.
 // A record that holds no number is present and seeds nothing.
 func (c *Claude) registeredNumbers() ([]int, error) {
 	path, err := c.registryPath()
@@ -95,7 +94,7 @@ func (c *Claude) registeredNumbers() ([]int, error) {
 	return seeded, err
 }
 
-// updateRegistry replaces the registered numbers by what mutate returns for them, under one hold of the registry's lock.
+// updateRegistry atomically replaces the registered numbers by what mutate returns for them.
 // An absent record is seeded first, so mutate always sees the numbers a reader would.
 func (c *Claude) updateRegistry(mutate func(numbers []int) []int) error {
 	path, err := c.registryPath()
@@ -128,7 +127,7 @@ func sortedNumbers(numbers []int) []int {
 }
 
 // seedNumbers returns the number of each `.claude-account<n>` directory in the home directory.
-// A directory that resolves to the default config directory is skipped, as register refuses it.
+// A directory that resolves to the default config directory is skipped, as it is no account of its own.
 // A home directory that does not exist holds none.
 func (c *Claude) seedNumbers() ([]int, error) {
 	home, err := c.homeDir()
@@ -178,14 +177,10 @@ func (c *Claude) registeredAccounts() ([]numberedAccount, error) {
 }
 
 // RegisterAccount implements shuttleengine.AccountKeeper.
-// It refuses a number below 1 and one whose `~/.claude-account<n>` resolves to the default config directory.
-// It refuses a number whose `~/.claude-account<n>` exists and is no directory.
 // When `~/.claude-account<n>` is absent it creates it.
 // In a new directory and an existing one alike it links each shared entry of `~/.claude` that the directory lacks.
 // An entry the directory already holds is never replaced, and an entry `~/.claude` lacks is skipped.
-// A link that fails removes a directory this call created and registers nothing.
-// On Windows a file cannot be linked, so it refuses while the directory lacks a shared file `~/.claude` holds;
-// copying that file into the directory by hand and registering again passes.
+// On Windows a file cannot be linked, so a shared file `~/.claude` holds is copied into the directory by hand.
 // A number already registered stays registered.
 func (c *Claude) RegisterAccount(number int) error {
 	if number < 1 {
@@ -286,7 +281,6 @@ func (c *Claude) RegisteredAccounts() ([]shuttleengine.RegisteredAccount, error)
 }
 
 // OperatorLaunch implements shuttleengine.AccountKeeper.
-// It refuses a number this machine does not register, naming the verb that registers it.
 // The session exports the account's directory as CLAUDE_CONFIG_DIR.
 // Its arguments open with the settings that run lym's status line as an `operator` session, ahead of args.
 // The executable is claude.binary when the engine is told a hub's directories, and `claude` on PATH otherwise.

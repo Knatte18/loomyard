@@ -37,7 +37,7 @@ type numberedAccount struct {
 	configDir string
 }
 
-// id returns the text the account file, the usage records and the status line name the account by: its number.
+// id returns the text that names the account: its number.
 func (a numberedAccount) id() string {
 	return strconv.Itoa(a.number)
 }
@@ -57,7 +57,7 @@ func parseAccountNumber(text string) (int, bool) {
 	return number, true
 }
 
-// registeredNumbersText names the registered numbers a refusal offers in place of the one asked for.
+// registeredNumbersText names the registered numbers of accounts.
 func registeredNumbersText(accounts []numberedAccount) string {
 	if len(accounts) == 0 {
 		return "no account number is registered on this machine"
@@ -131,7 +131,7 @@ func checkAccountLayers(dirs configengine.Dirs) error {
 }
 
 // retiredPacingTargetWarnings holds each machine file already warned of its retired pacing target,
-// so a loader in a poll loop warns once per process.
+// so that repeated loads warn once per process.
 var retiredPacingTargetWarnings sync.Map
 
 // warnRetiredPacingTarget logs, once per path, that the machine file at path holds the retired pacing target.
@@ -200,7 +200,7 @@ func retiredAccountConfigDirs(dirs configengine.Dirs, home string) ([]string, er
 }
 
 // retiredAccountKeyWarnings holds each machine file and retired key set already warned of,
-// so a loader in a poll loop warns once per process.
+// so that repeated loads warn once per process.
 var retiredAccountKeyWarnings sync.Map
 
 // warnRetiredAccountKeys logs, once per path and held, that the machine file at path holds the retired keys held.

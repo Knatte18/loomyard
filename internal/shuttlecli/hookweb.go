@@ -1,5 +1,5 @@
-// hookweb.go implements the hidden hook-web verb.
-// A session's before-tool hook runs it on each web search and page fetch, to log the lookup in the hub's web log.
+// hookweb.go implements the hidden hook-web verb for a session's before-tool hook on a web search or page fetch:
+// it logs the lookup in the hub's web log.
 
 package shuttlecli
 
@@ -21,7 +21,7 @@ import (
 	"github.com/Knatte18/loomyard/internal/shuttleengines"
 )
 
-// hookWebCmd builds the hidden hook-web verb, run only by a session's before-tool hook on a web search or page fetch.
+// hookWebCmd builds the hidden hook-web verb for a session's before-tool hook on a web search or page fetch.
 // It prints nothing on success;
 // a failure goes to standard error and the exit code is 0 either way, so the hook never disturbs the session.
 func hookWebCmd() *cobra.Command {
@@ -82,7 +82,8 @@ func hookWeb(cmd *cobra.Command, engine string) error {
 }
 
 // webLookupDraft words lookup as a web log line of the session whose strand name is strand.
-// The actor is the strand, or the operator for a session with none, and the entry is the task the strand serves.
+// The actor is the strand, or the operator for a session with none,
+// and the entry is the task the strand serves.
 func webLookupDraft(lookup shuttleengine.WebLookup, strand string) hubevents.Draft {
 	kind := hubevents.KindWebSearch
 	if lookup.Fetch {

@@ -1,7 +1,6 @@
-// switch.go implements the `switch` reed verb.
-// It moves a tmux client to the next or previous session of a tmux server, in session-id order.
-// The key bindings call it through `run-shell`; it prints nothing on success, so `run-shell` opens no output view.
-// It carries `clihelp.SkipStencilSeedAnnotation`: a key press must never run the root pre-run's stencil-seed pass.
+// switch.go implements the `switch` reed verb: a tmux client moves to the next or previous session of its server.
+// Sessions go in session-id order, and success prints nothing, so a key binding's `run-shell` opens no output view.
+// A key press must never run the stencil-seed pass, so the verb skips it.
 
 package reedcli
 

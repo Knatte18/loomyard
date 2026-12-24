@@ -1,3 +1,5 @@
+// background_test.go tests which background tasks count as outstanding, from a Stop payload or a session transcript.
+
 package claudeengine
 
 import (
@@ -18,6 +20,7 @@ const monitorLaunchTranscript = `{"type":"assistant","message":{"content":[{"typ
 const taskNotification = `{"type":"user","message":{"content":"<task-notification><task-id>mon12345</task-id><status>completed</status></task-notification>"}}
 `
 
+// parseOneKind returns the event of line, which must parse into exactly one.
 func parseOneKind(t *testing.T, line []byte) shuttleengine.Event {
 	t.Helper()
 	events, err := (&Claude{}).ParseEvents(line)
@@ -48,9 +51,6 @@ const (
 `
 )
 
-// TestParseEvents_BackgroundTasksKeyIsAuthoritativeOverTranscript pins how a Stop payload reads its outstanding work.
-// A background_tasks list is the whole answer, and without one the transcript's unmatched launches are read.
-// A turn end with outstanding work is waiting and names it, and one without is a stop carrying no list.
 func TestParseEvents_BackgroundTasksKeyIsAuthoritativeOverTranscript(t *testing.T) {
 	tiergate.Require(t, 0)
 	unmatched := writeTranscript(t, monitorLaunchTranscript)
@@ -185,10 +185,9 @@ const forkLaunchTranscript = `{"type":"assistant","message":{"content":[{"type":
 {"type":"user","message":{"content":[{"type":"tool_result","tool_use_id":"toolu_f","content":"Async agent launched"}]},"toolUseResult":{"agentId":"a5e3629456cc7489a"}}
 `
 
-// TestOutstandingForks pins which forks the session transcript reports as still running.
-// It reads the transcript from the project directory under HOME, which the test sets, so it is not parallel.
 func TestOutstandingForks(t *testing.T) {
 	tiergate.Require(t, 0)
+	// Not parallel: the transcript is read from the project directory under HOME, which each row sets.
 	forkNotification := `{"type":"queue-operation","operation":"enqueue","content":"<task-notification>\n<task-id>a5e3629456cc7489a</task-id>\n</task-notification>"}` + "\n"
 	wantFork := []shuttleengine.BackgroundTask{{Kind: shuttleengine.BackgroundFork, ID: "a5e3629456cc7489a", Signal: shuttleengine.SignalTranscript}}
 

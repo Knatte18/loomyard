@@ -1,8 +1,6 @@
 // window_test.go covers OpenWindow's outcomes and its command line against the scripted multiplexer fake.
 // It covers the failures, the reuse and replacement of a window of the same name, and the told directory.
 // What a real tmux does with the opened window is proven by windowflow_integration_test.go.
-// testOpenWindow is a subtest of a verb-family test in verbfamilies_test.go.
-
 package reedengine
 
 import (
@@ -14,9 +12,6 @@ import (
 	"github.com/Knatte18/loomyard/internal/shell"
 )
 
-// testOpenWindow drives the outcomes of OpenWindow from scripted answers.
-// A hidden window of the requested name with a live pane is returned and nothing starts.
-// A dead hidden one is killed by pane id and replaced, and a window without the hidden marker is left alone.
 func testOpenWindow(t *testing.T) {
 	const name = "batten:slug"
 	sh := shell.ForGOOS()

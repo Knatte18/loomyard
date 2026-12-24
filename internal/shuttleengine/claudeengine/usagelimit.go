@@ -20,8 +20,7 @@ var resetClause = regexp.MustCompile(`resets?(?: at)? (?:([A-Z][a-z]{2}) (\d{1,2
 // usageLimitResetsAt returns when the usage limit that text names resets:
 // the first instant after timestamp, an RFC 3339 time, at which the clock in the clause's zone shows the clause's time.
 // A clause with a month and day resolves to that date, in the timestamp's year or the next.
-// It returns the zero time when text has no reset clause or timestamp does not parse.
-// It also does when the zone, hour, minute, month or day of the month is not valid.
+// It returns the zero time when text has no reset clause.
 func usageLimitResetsAt(text, timestamp string) time.Time {
 	match := resetClause.FindStringSubmatch(text)
 	if match == nil {

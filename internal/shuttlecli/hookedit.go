@@ -1,5 +1,5 @@
-// hookedit.go implements the hidden hook-edit verb.
-// A session's after-edit hook runs it to record the edited file in the run's edit records file.
+// hookedit.go implements the hidden hook-edit verb for a session's after-edit hook:
+// it records the edited file in the run's edit records file.
 
 package shuttlecli
 
@@ -15,7 +15,7 @@ import (
 	"github.com/Knatte18/loomyard/internal/shuttleengines"
 )
 
-// hookEditCmd builds the hidden hook-edit verb, run only by a session's after-edit hook.
+// hookEditCmd builds the hidden hook-edit verb for a session's after-edit hook.
 // It prints nothing on success;
 // a failure goes to standard error and the exit code is 0 either way, so the hook never disturbs the session.
 func hookEditCmd() *cobra.Command {

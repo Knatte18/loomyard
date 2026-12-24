@@ -34,8 +34,8 @@ import (
 // A known parent is accepted.
 // An unknown parent, an own-window display with a negative window size, or a mistyped or empty anchor is rejected.
 // The rejection happens before any pane is launched or record registered.
-// Without that guard, an in-process caller such as shuttle would persist the strand and launch its pane;
-// every later apply in render would then fail until the strand was removed.
+// Without that guard, the strand would be persisted and its pane launched;
+// every later apply would then fail until the strand was removed.
 func testAddStrandLocked(t *testing.T) {
 	e := newTestEngine(t)
 	st := &ReedState{}
@@ -297,10 +297,6 @@ func testUpdateStrandLocked(t *testing.T) {
 	}
 }
 
-// testRemoveStrandLocked pins the non-leaf guard and the cascade on one table:
-// a non-leaf removed without recursive is refused with the table unchanged;
-// the recursive remove cascades to every descendant and lists each removed strand with its name.
-// Unrelated strands are left alone.
 func testRemoveStrandLocked(t *testing.T) {
 	e := newTestEngine(t)
 	st := &ReedState{Strands: []Strand{
@@ -354,9 +350,6 @@ func testRemoveStrandLocked(t *testing.T) {
 	}
 }
 
-// TestRemovalEmptiedSession pins the four-way classification removalEmptiedSession makes.
-// The success-swallow in RemoveStrand may fire only when the session is confirmed gone;
-// and no remaining strand that is not hidden is expected to own a live pane.
 func TestRemovalEmptiedSession(t *testing.T) {
 	tiergate.Require(t, 0)
 	tests := []struct {
@@ -371,6 +364,7 @@ func TestRemovalEmptiedSession(t *testing.T) {
 			sessionGone: true,
 			want:        true,
 		},
+		// A hidden strand is not expected to own a live pane.
 		{
 			name: "SessionGone_AllRemainingHidden_True",
 			remaining: []Strand{
@@ -407,10 +401,6 @@ func TestRemovalEmptiedSession(t *testing.T) {
 	}
 }
 
-// TestClassifyIfAbsent drives every branch of classifyIfAbsent and the edge cases around it.
-// An empty-PaneID candidate is one edge case.
-// A candidate bound to a pane that is present but not alive is another.
-// A hidden strand sharing a name with a visible strand that is not alive is the last.
 func TestClassifyIfAbsent(t *testing.T) {
 	tiergate.Require(t, 0)
 	visible := render.Display{Anchor: render.AnchorOwnWindow}
@@ -515,10 +505,6 @@ func TestClassifyIfAbsent(t *testing.T) {
 	}
 }
 
-// TestValidateIfAbsent pins the one requirement --if-absent adds.
-// A spec with IfAbsent set and no NameOverride is rejected, with an error naming --name.
-// Every other spec is accepted, including an IfAbsent-false spec with no name at all.
-//
 //testtiming:keep pins --if-absent requiring a name: rejected naming --name when IfAbsent is set without one, accepted otherwise; its covering tests run this code without asserting it
 func TestValidateIfAbsent(t *testing.T) {
 	tiergate.Require(t, 0)
@@ -548,11 +534,8 @@ func TestValidateIfAbsent(t *testing.T) {
 // installIfAbsentTmux installs a fakeTmux that answers the round trips AddStrand's --if-absent path makes.
 // Those run before the path reaches a no-op return.
 // has-session reports that the session is up.
-// display-message reports a stable pane generation, so adoptPaneGenerationLocked never clears the fixture's bindings.
-// list-panes answers with paneLines for two reads at once.
-// One is the substrate snapshot that sessionSubstrateLocked reads to decide the session is already usable.
-// The other is the alive-pane snapshot that classifyIfAbsent decides against.
-// Both run against the identical fixture session.
+// display-message reports a stable pane generation, so the fixture's pane bindings are never cleared.
+// list-panes answers with paneLines, both when the session is checked as usable and when the alive panes are read.
 // A case where AddStrand should skip the boot path needs at least one pane line in paneLines.
 // That pane need not be any strand's own PaneID.
 func installIfAbsentTmux(t *testing.T, e *Engine, paneLines string) *fakeTmux {
@@ -563,8 +546,6 @@ func installIfAbsentTmux(t *testing.T, e *Engine, paneLines string) *fakeTmux {
 	return fake
 }
 
-// testAddStrandUnlessSkips pins that a named strand skips the add whether it is live or hidden.
-// A skip saves, launches and moves nothing.
 func testAddStrandUnlessSkips(t *testing.T) {
 
 	tests := []struct {
@@ -618,8 +599,6 @@ func testAddStrandUnlessSkips(t *testing.T) {
 	}
 }
 
-// testAddStrandUnlessAdds pins the add going ahead when no strand carries the named name.
-// The new strand is named from the told geometry and persisted after the existing ones.
 func testAddStrandUnlessAdds(t *testing.T) {
 
 	tests := []struct {
@@ -666,11 +645,10 @@ func testAddStrandUnlessAdds(t *testing.T) {
 	}
 }
 
-// testAddStrandFailedHolderListing pins that a failed pane listing fails the add.
-// The listing is read to decide whether a name's holder is dead, and the holder stays in place.
 func testAddStrandFailedHolderListing(t *testing.T) {
 	e := newTestEngine(t)
 	fake := installIfAbsentTmux(t, e, "%1 0 0 100 20 4321\n")
+	// The pane listing decides whether a name's holder is dead.
 	fake.answerWindowPanes("", errors.New("list-panes failed"))
 	holder := Strand{GUID: "holder-guid", Name: "tc:tslug:fix", PaneID: "%9", Display: render.Display{Anchor: render.AnchorOwnWindow}}
 	if err := SaveState(e.stateDir(), &ReedState{Strands: []Strand{holder}}); err != nil {
@@ -706,13 +684,11 @@ func testAddStrandUnlessUnformableName(t *testing.T) {
 	}
 }
 
-// testAddStrandIfAbsentWithoutName pins that validateIfAbsent runs before any tmux contact.
-// AddStrand's pre-flight is ensureSessionLocked.
-// A --if-absent call with no name override must fail with validateIfAbsent's own error.
-// It must not fail with the error of the nonexistent multiplexer binary.
 func testAddStrandIfAbsentWithoutName(t *testing.T) {
 	e := newTestEngine(t)
 
+	// The fixture's multiplexer binary does not exist,
+	// so any tmux contact ahead of validateIfAbsent would fail with that binary's error instead.
 	_, err := e.AddStrand(AddSpec{IfAbsent: true, Display: render.Display{Anchor: render.AnchorHidden}})
 	if err == nil {
 		t.Fatal("AddStrand(--if-absent, no name) = nil error, want validateIfAbsent's rejection")
@@ -724,10 +700,8 @@ func testAddStrandIfAbsentWithoutName(t *testing.T) {
 
 // testAddStrandColdEngine pins that AddStrand self-heals a cold engine.
 // A cold engine has no live session and has booted nothing.
-// The returned error is still non-nil.
-// The fixture's tmux and shell binaries do not exist on disk.
-// So ensureSessionLocked's sessionSubstrateLocked probe fails with that exec error before anything else runs.
-// Asserting the exact text of that error would pin an OS-specific string.
+// The returned error is still non-nil: the fixture's tmux and shell binaries do not exist on disk.
+// Asserting the exact text of that exec error would pin an OS-specific string.
 // So the test asserts only that the error lacks the no-session phrase and the `lym reed up` remedy.
 func testAddStrandColdEngine(t *testing.T) {
 	e := newTestEngine(t)
@@ -753,14 +727,11 @@ func testAddStrandColdEngine(t *testing.T) {
 // A warm AddStrand adds only probe round trips and performs no config validation it did not already perform.
 // Cold-path validation ordering for AddStrand is covered by the smoke tier.
 
-// hiddenSpec is a hidden add, which never launches a pane, so addStrandLocked reaches no tmux.
+// hiddenSpec returns the spec of a hidden add, which never launches a pane.
 func hiddenSpec(role, nameOverride string) AddSpec {
 	return AddSpec{Role: role, NameOverride: nameOverride, Display: render.Display{Anchor: render.AnchorHidden}}
 }
 
-// testStrandNames pins how an add forms its strand name.
-// The role is numbered by how many strands already hold it, and a dormant strand still holds its role.
-// A legacy-shaped name holds nothing, an empty slug gives two segments, and an empty role defaults to "strand".
 func testStrandNames(t *testing.T) {
 	tests := []struct {
 		name      string
@@ -859,8 +830,6 @@ func testStrandNameForeignPrefix(t *testing.T) {
 	}
 }
 
-// testAddStrandUnformableName pins every up-front refusal of add and replace:
-// the exact way-forward text or the named config key, and no tmux command issued.
 func testAddStrandUnformableName(t *testing.T) {
 	tests := []struct {
 		name      string
@@ -899,13 +868,11 @@ func testAddStrandUnformableName(t *testing.T) {
 	}
 }
 
-// TestAlivePanePIDs pins the reap-root selection: only a requested, present, alive pane contributes its pid.
-// A dead pane's recorded pid may already have been reused by an unrelated process,
-// so it must never seed the descendant closure that the reap force-kills.
-//
 //testtiming:keep pins the reap-root selection: only a pane that is requested, present and alive contributes its pid, a dead, pid-less or absent one never does since a dead pane's recorded pid may have been reused; its covering tests run this code without asserting it
 func TestAlivePanePIDs(t *testing.T) {
 	tiergate.Require(t, 0)
+	// A dead pane's recorded pid may already have been reused by an unrelated process,
+	// so it must never seed the descendant closure that the reap force-kills.
 	live := []LivePane{
 		{ID: "%1", Dead: false, PID: 100},
 		{ID: "%2", Dead: true, PID: 200},
@@ -925,11 +892,10 @@ func TestAlivePanePIDs(t *testing.T) {
 
 // TestSessionReapRoots pins that Down's reap roots exclude a dead pane's recorded pid.
 // tmux keeps reporting a dead pane's #{pane_pid} indefinitely:
-// remain-on-exit is on for every reed session, and reconcile keeps the last dead pane and any dead Selvage corpse.
+// remain-on-exit is on for every reed session, and the last dead pane and any dead Selvage corpse are kept.
 // Once the OS recycles that pid, the root from the dead pane would expand an unrelated process's subtree:
-// Down would block on it for the full reapExitTimeout, and then SIGKILL it.
-// The dead-pane row is the assertion that matters;
-// the pid-less row pins that the two forms share one predicate rather than each re-deriving it.
+// Down would block on it for the full reap timeout, and then SIGKILL it.
+// The dead-pane row is the assertion that matters.
 //
 //testtiming:keep pins that Down's reap roots exclude a dead pane's recorded pid, a pid-less pane and a corpse-only session; its covering tests run this code without asserting it
 func TestSessionReapRoots(t *testing.T) {
@@ -1032,10 +998,6 @@ func TestPaneIDsInSession(t *testing.T) {
 	}
 }
 
-// testWriteOpsRefuseRetiredAnchor pins that each write op refuses a Go-built display naming a retired anchor.
-// The refusal comes before any pane or state changes.
-// ReplaceStrand removes the old strand and kills its pane before it adds,
-// so its refusal has to come at its head, which the replace rows pin.
 func testWriteOpsRefuseRetiredAnchor(t *testing.T) {
 
 	const persistedGUID = "persisted-guid"
@@ -1055,6 +1017,8 @@ func testWriteOpsRefuseRetiredAnchor(t *testing.T) {
 			_, err := e.UpdateStrand(persistedGUID, display)
 			return err
 		}},
+		// ReplaceStrand removes the old strand and kills its pane before it adds,
+		// so its refusal has to come at its head.
 		{"ReplaceStrand", func(e *Engine, display render.Display) error {
 			_, err := e.ReplaceStrand(persistedGUID, AddSpec{NameOverride: "fresh", Cmd: "x", Display: display})
 			return err

@@ -13,8 +13,7 @@ import (
 )
 
 // engineLedgerFileName is the engine ledger's file name at the run directory root.
-// It is a file beside the per-run directories.
-// `sweepOrphansOpportunistic` removes directories only, so it never removes this file.
+// It is a file beside the per-run directories, so the orphan sweep, which removes directories only, never removes it.
 const engineLedgerFileName = "engines-run.json"
 
 // engineLedger is the set of engine names that the runs under one run directory root started with.
@@ -23,8 +22,8 @@ type engineLedger struct {
 }
 
 // recordEngineRun adds engineName to the engine ledger at root, keeping the names sorted and each once.
-// The ledger records start attempts that passed `Engine.Prepare`,
-// so an attempt that later fails, such as when `AddStrand` fails, still counts.
+// The ledger records start attempts that passed the engine's preparation,
+// so an attempt that later fails still counts.
 func recordEngineRun(root, engineName string) error {
 	path := filepath.Join(root, engineLedgerFileName)
 	return state.UpdateJSON(path, path+".lock", func(cur engineLedger, _ bool) (engineLedger, error) {
@@ -37,10 +36,9 @@ func recordEngineRun(root, engineName string) error {
 }
 
 // EnginesRun returns the sorted names of the engines this runner's run directory root holds a run of, each once.
-// It reads the root's engine ledger and the engine of every run record still under the root,
-// so a run whose directory was swept still counts,
-// and a run started before the ledger existed counts while its record lasts.
-// A run record with no engine counts as the engine set's default, and an unreadable run record is skipped.
+// A run in the root's engine ledger still counts after its directory was swept,
+// and a run the ledger lacks counts while its run record lasts.
+// A run record with no engine counts as the default engine, and an unreadable run record is skipped.
 // An absent root returns no names.
 func (r *Runner) EnginesRun() ([]string, error) {
 	if r.toldErr != nil {

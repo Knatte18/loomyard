@@ -1,7 +1,6 @@
 // batchingnudge_test.go pins the batching nudge: which breach a transcript tail fires, and what holds it back.
-// It covers the main session and subagents' transcripts, the state file's counts, and the transcript tail read.
-// It also covers the wait for a call to reach the transcript.
-// It also covers the bounds of the claude.batching_nudge block and the hook and state file Prepare installs from it.
+// It covers the main session and subagents' transcripts, the state file's counts, the transcript tail read,
+// the wait for a call to reach it, the claude.batching_nudge bounds, and the hook and state file Prepare installs from it.
 
 package claudeengine
 
@@ -41,7 +40,7 @@ const (
 	nudgeMainChain = "!mainchain"
 )
 
-// nudgeCallID returns the ID of call j of fixture message i, counting only the calls and not the non-call entries.
+// nudgeCallID returns the ID of call j of fixture message i, counting only the calls.
 func nudgeCallID(message, call int) string {
 	return fmt.Sprintf("call-%d-%d", message, call)
 }
@@ -94,11 +93,6 @@ func writeNudgeFile(t *testing.T, dir, name string, lines int, modified time.Tim
 	}
 }
 
-// TestBatchingNudge pins which breach a call fires, from the call's own input and its chain's transcript tail.
-// It also pins what holds a nudge back.
-// A fired nudge counts in the state file under its chain, the main session's or the subagent's.
-// It records its message there; a silent call leaves the state file as it was.
-// A call its transcript does not hold yet is waited for, up to the bound, unless the chain would be silent anyway.
 func TestBatchingNudge(t *testing.T) {
 	tiergate.Require(t, 0)
 	t.Parallel()
@@ -375,9 +369,6 @@ func TestBatchingNudge(t *testing.T) {
 	}
 }
 
-// TestPrepare_BatchingNudgeHook pins that the template's claude.batching_nudge installs the hook.
-// The hook names the run's state file, and that file is seeded with the block.
-// An off switch installs neither, and a threshold below its least value refuses the run before any artifact.
 func TestPrepare_BatchingNudgeHook(t *testing.T) {
 	tiergate.Require(t, 0)
 	t.Parallel()

@@ -41,7 +41,7 @@ func boundTo(platform bool, run func(t *testing.T)) func(t *testing.T) {
 	return run
 }
 
-// runBound runs run as the named subtest where platform is true; elsewhere it generates no subtest.
+// runBound runs run as the named subtest where platform is true.
 func runBound(t *testing.T, platform bool, name string, run func(t *testing.T)) {
 	t.Helper()
 	if platform {
@@ -60,9 +60,6 @@ func runFamilySubtests(t *testing.T, subtests []familySubtest) {
 	}
 }
 
-// TestStrandVerbs_TmuxCalls pins the tmux calls of the strand verbs and what those verbs do to the strand table.
-// A write is one tmux invocation with no send-keys -l, an unresolvable strand fails before any invocation,
-// and a failed invocation deletes its named buffer.
 // Some of its subtests capture the process-global logger, so it does not run in parallel.
 func TestStrandVerbs_TmuxCalls(t *testing.T) {
 	tiergate.Require(t, 0)
@@ -217,9 +214,6 @@ func shellWindowCalls(calls [][]string) []string {
 	return names
 }
 
-// TestWindowVerbs_TmuxCalls pins the tmux calls of the window verbs.
-// They are the shell window check, the geometry pins and the choice of the window that holds the strands.
-// Its other subtests cover the own windows, the follow verbs, the console pane and the session reap.
 // It captures the process-global logger, so it does not run in parallel.
 //
 //testtiming:keep pins the set-option calls issued to pin the geometry: the global status formats, the status line count and the position on the session, the prime mark on the prime's session alone, window-size and no pane-border pin, no failure stopping the calls after it, and no window-resized hook call on every watchdog value; its covering tests run this code without asserting it
@@ -242,10 +236,7 @@ func TestWindowVerbs_TmuxCalls(t *testing.T) {
 		{"ReapSessionKill", testReapSessionKill},
 	})
 
-	// The check acts only on the window of the recorded console pane, through its callers OpenWindow and AttachArgv.
-	// It acts only when that window is misnamed or sits before a visible window.
-	// A failed repair warns once and sets the episode option,
-	// and a repair that succeeds with the episode open logs the recovery and unsets the option.
+	// The check acts only on the window of the recorded console pane.
 	// The fake derives its session pane listing from list-panes, placing every pane in window @0.
 	const selvageInSession = "%1"
 	tests := []struct {
@@ -325,7 +316,8 @@ func TestWindowVerbs_TmuxCalls(t *testing.T) {
 					e.AttachArgv(80, 24)
 				}
 
-				// Both callers list the session's windows right after the check, to place or to select a window.
+				// OpenWindow and AttachArgv each list the session's windows right after the check,
+				// to place or to select a window.
 				wantCalls := append(slices.Clone(tt.wantCalls), "list-windows")
 				got := shellWindowCalls(fake.Calls())
 				if via == "AttachArgv" && len(got) > len(wantCalls) {
@@ -380,10 +372,6 @@ func TestWindowVerbs_TmuxCalls(t *testing.T) {
 		}
 	}
 
-	// The bar's pins and the window-size pin are all issued with the expected target and value.
-	// Every status format is global, the status line count, one per format, and status-position are on the session.
-	// No pane-border pin is issued, no call's failure stops the calls after it,
-	// and no window-resized hook is set or unset, whatever the watchdog value.
 	t.Run("Geometry", func(t *testing.T) {
 		t.Run("AllOptionsIssued", func(t *testing.T) {
 			e := newTestEngine(t)
@@ -400,6 +388,7 @@ func TestWindowVerbs_TmuxCalls(t *testing.T) {
 				{"set-option", "-g", "status-format[3]", statusFormatActions},
 				{"set-option", "-g", "status-style", statusBarStyle},
 				{"set-option", "-g", "status-interval", "5"},
+				// The status line count is one per status format.
 				{"set-option", "-t", target, "status", "4"},
 				{"set-option", "-t", target, "status-position", "bottom"},
 				// The fixture's geometry tells no button context, so the row renders empty.
@@ -696,11 +685,7 @@ func TestWindowVerbs_TmuxCalls(t *testing.T) {
 	})
 }
 
-// TestClientVerbs_TmuxCalls pins the tmux calls of the client verbs.
-// A server stamped by an older build has its navigation bindings re-pinned before the op's step;
-// the running build's own stamp and a binary with no VCS stamp leave the bindings alone.
-// Its other subtests cover attach, the bar, the buttons and the remote-control marks.
-// Some of them capture the process-global logger, so it does not run in parallel.
+// Some of its subtests capture the process-global logger, so it does not run in parallel.
 func TestClientVerbs_TmuxCalls(t *testing.T) {
 	tiergate.Require(t, 0)
 
@@ -806,14 +791,11 @@ func TestClientVerbs_TmuxCalls(t *testing.T) {
 	}
 }
 
-// TestServerVerbs_TmuxCalls pins the tmux calls of the server verbs.
 // A recorded session that is listed but does not answer the identity probe refuses rather than being assumed gone:
 // reading that as gone would fail open, and one transient round trip could re-open a double launch.
-// The pre-boot and post-boot call sites run this same check,
-// so a misread would leave a bare session on the shared per-hub server as a refusal's residue.
-// Its other subtests cover the server, its lock and socket, the reconcile, and reed's config.
-// It does not run in parallel, since it sets process-global state.
-// That state is the logger and its output, two LYM_REED_TMUX* variables, and the tmux version probe.
+// A misread before or after the boot would leave a bare session on the shared per-hub server as a refusal's residue.
+// The test does not run in parallel, since it sets process-global state.
+// That state is the logger and its output, the LYM_REED_TMUX* variables, and the tmux version probe.
 func TestServerVerbs_TmuxCalls(t *testing.T) {
 	tiergate.Require(t, 0)
 

@@ -1,5 +1,6 @@
 // carryover.go carries the instructions an operator typed into an unfinished run over into the next run of the same role:
-// the sent-texts record that tells shuttle's own sends from typed instructions, the reading of a run's operator instructions, and the predecessor lookup a run start makes.
+// the sent-texts record that tells shuttle's own sends from typed instructions,
+// the reading of a run's operator instructions, and the predecessor lookup a run start makes.
 
 package shuttleengine
 
@@ -19,7 +20,8 @@ import (
 const noticeInstructionMax = 200
 
 // recordSentText appends text as one JSON string line to the sent-texts file in runDir.
-// A failed write is logged and never fails the send: a missing line can only make that text read as an operator instruction later.
+// A failed write is only logged:
+// a missing line can only make that text read as an operator instruction later.
 func recordSentText(runDir, text string) {
 	line, _ := json.Marshal(text)
 	f, err := os.OpenFile(filepath.Join(runDir, sentTextsFileName), os.O_APPEND|os.O_CREATE|os.O_WRONLY, 0o644)
@@ -57,14 +59,18 @@ func sentTexts(runDir string) map[string]bool {
 type runTurnStart struct {
 	// end is the events-file offset just past the turn start's line.
 	end int64
-	// operatorInstruction is the instruction an operator typed to start the turn, empty when the run's prompt, a send into the run or the provider itself started it.
+	// operatorInstruction is the instruction an operator typed to start the turn,
+	// empty when the run's prompt, a send into the run or the provider itself started it.
 	operatorInstruction string
 }
 
 // runTurnStarts returns, in file order, the turn starts of the run rs in runDir past its prompt offset.
-// A turn start's instruction is the operator's unless it is the turn start of the run's prompt or a send into the run typed its text.
-// The prompt's turn start is the first one when the record holds no deferred prompt line, else the one whose instruction is that line, so a run that died before its prompt landed keeps its first instruction.
-// A turn start the events file holds no Raw line for is not read.
+// A turn start's instruction is the operator's unless it is the turn start of the run's prompt
+// or a send into the run typed its text.
+// The prompt's turn start is the first one when the record holds no deferred prompt line,
+// else the one whose instruction is that line,
+// so a run that died before its prompt landed keeps its first instruction.
+// A turn start whose line the events file does not hold is not read.
 // An engine without a SessionSignalParser and an unreadable events file yield none.
 func runTurnStarts(runDir string, rs RunState, engine Engine) []runTurnStart {
 	if _, ok := engine.(SessionSignalParser); !ok {
@@ -94,7 +100,8 @@ func runTurnStarts(runDir string, rs RunState, engine Engine) []runTurnStart {
 }
 
 // operatorInstructions returns, in order, the instructions an operator typed into the run rs in runDir:
-// the instructions of its turn starts past its prompt offset, without the turn start of the run's prompt and without any text a send into the run typed.
+// the instructions of its turn starts past its prompt offset,
+// without the turn start of the run's prompt and without any text a send into the run typed.
 // A turn start the events file holds no Raw line for is not read.
 // An engine without a SessionSignalParser and an unreadable events file yield none.
 func operatorInstructions(runDir string, rs RunState, engine Engine) []string {
@@ -107,7 +114,7 @@ func operatorInstructions(runDir string, rs RunState, engine Engine) []string {
 	return instructions
 }
 
-// roleKey returns the key a run start matches its predecessor by: the spec's name override, else its role.
+// roleKey returns the key that matches a run to its predecessor: the spec's name override, else its role.
 // A spec with NoCarryOver set has the empty key, which matches no run.
 func roleKey(spec Spec) string {
 	if spec.NoCarryOver {
@@ -139,7 +146,7 @@ type predecessor struct {
 }
 
 // newestPredecessor returns the newest run of the role key under the runner's run-directory root, and whether one exists.
-// An empty key, an unreadable root and a root with no run of key find none.
+// An empty key and an unreadable root find none.
 func (r *Runner) newestPredecessor(key string) (predecessor, bool) {
 	if key == "" {
 		return predecessor{}, false
@@ -170,7 +177,7 @@ func (r *Runner) newestPredecessor(key string) (predecessor, bool) {
 // carriedInstructions returns the instructions a new run carries over from pred.
 // pred is the newest run of its role, and found reports whether there is one.
 // They are pred's carried and operator instructions, without repeats, when pred is unfinished.
-// No predecessor, one that is not unfinished and one whose engine is not registered carry none.
+// No predecessor and one whose engine is not registered carry none.
 func (r *Runner) carriedInstructions(pred predecessor, found bool) []string {
 	if !found || !unfinished(pred.state, r.clock.Now(), relaunchBound(r.cfg)) {
 		return nil
@@ -202,7 +209,8 @@ func carryOverBlock(instructions []string) string {
 	return block.String()
 }
 
-// noticeCarriedInstructions logs the carry-over into the run started on strandName and sends the runner's notifier one line naming it, when one is set.
+// noticeCarriedInstructions logs the carry-over into the run started on strandName
+// and sends the runner's notifier one line naming it, when one is set.
 // A notifier error is only logged.
 func (r *Runner) noticeCarriedInstructions(strandName, key string, instructions []string) {
 	quoted := make([]string, len(instructions))

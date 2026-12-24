@@ -15,13 +15,9 @@ import (
 	"github.com/Knatte18/loomyard/internal/testkit/tiergate"
 )
 
-// TestRunSandboxProbe pins the probe's command and how a process's end reaches its error.
-// It runs `<bin> sandbox` with the workspace-write policy over the probe command, in the dir and under the home given.
-// A non-zero exit reads as a sandbox that cannot start, with the executable's output as the cause.
-// An executable that cannot be run, or that a signal ends, gives an error wrapping errSandboxProbeNotRun.
-// It writes an executable and runs it, so it does not run in parallel:
-// a fork in a concurrent test could hold the file open for writing and fail the run with "text file busy".
 func TestRunSandboxProbe(t *testing.T) {
+	// The test writes an executable and runs it, so it does not run in parallel:
+	// a fork in a concurrent test could hold the file open for writing and fail the run with "text file busy".
 	tiergate.Require(t, 1)
 
 	const cause = "bwrap: setting up uid map: Permission denied"

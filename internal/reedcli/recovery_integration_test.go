@@ -1,6 +1,6 @@
 // recovery_integration_test.go drives state loss and recovery through the CLI, against a real tmux server.
 // It covers a stale or removed reed.json, a session orphaned by a renamed or copied worktree, and a killed server.
-// These are ordinary operator and environment events, and the flow pins the outcome an operator sees.
+// It pins the outcome an operator sees after each, as these are ordinary operator and environment events.
 
 package reedcli
 
@@ -19,13 +19,12 @@ import (
 	"github.com/Knatte18/loomyard/internal/testkit/tiergate"
 )
 
-// TestRecovery_RealTmux runs each way reed.json and its session fall out of step, and the way back from it.
-// Every subtest takes a hub and tmux server of its own, because each takes down, kills or orphans a session.
 func TestRecovery_RealTmux(t *testing.T) {
 	tiergate.Require(t, 2)
 	t.Parallel()
 	tmuxPath := tmuxBinaryPath(t)
 
+	// Every subtest takes a hub and tmux server of its own, because each takes down, kills or orphans a session.
 	t.Run("StaleStateFileStrandIsRestored", func(t *testing.T) {
 		t.Parallel()
 		testStaleStateFileStrandIsRestored(t)
@@ -47,7 +46,7 @@ func TestRecovery_RealTmux(t *testing.T) {
 // testStaleStateFileStrandIsRestored restores an earlier reed.json over a later session.
 // Tmux pane ids are server-global and restart at %0 on every server rebirth,
 // so the restored file names panes that exist and belong to something else.
-// status must report the strand dead, and resume must rebuild it rather than answer resumed:0.
+// status must report the strand dead, and resume must rebuild it.
 // Asserting only the first would pass for a fix that stops trusting the binding and leaves the strand unrestored.
 func testStaleStateFileStrandIsRestored(t *testing.T) {
 	h := newRigHubAndServer(t)
@@ -141,8 +140,8 @@ func testOrphanSessionIsRefusedUntilTheNamedRemedy(t *testing.T, tmuxPath string
 		t.Fatalf("rename %s -> %s: %v", original, renamed, err)
 	}
 
-	// status refuses on its own read, and attach and add refuse on their self-healing boot paths.
-	// Resume refuses too, and no refusal may deposit a second session on the shared per-hub server.
+	// status, attach, add and resume each refuse,
+	// and no refusal may deposit a second session on the shared per-hub server.
 	if !t.Run("DiagnosticVerbsNameTheOrphanSessionRatherThanPointingAtResume", func(t *testing.T) {
 		assertDiagnosticVerbsRefuseAndDepositNothing(t, tmuxPath, renamed, socket, originalSession)
 		assertDiagnosticVerbsRefuseAndDepositNothing(t, tmuxPath, copied, socket, originalSession)
@@ -166,7 +165,8 @@ func testOrphanSessionIsRefusedUntilTheNamedRemedy(t *testing.T, tmuxPath string
 
 	// The tmux socket is per hub and pane ids are server-global,
 	// so a reed.json carrying another worktree's pane ids addresses that worktree's live panes.
-	// remove may succeed or be refused here; destroying the sibling's pane is the one unacceptable outcome.
+	// remove may succeed or be refused here;
+	// destroying the sibling's pane is the one unacceptable outcome.
 	if !t.Run("RemoveNeverKillsASiblingWorktreesPane", func(t *testing.T) {
 		mustRunReed(t, prime, "up")
 		if err := os.WriteFile(filepath.Join(prime, ".lym", "reed.json"), originalState, 0o600); err != nil {
@@ -186,7 +186,8 @@ func testOrphanSessionIsRefusedUntilTheNamedRemedy(t *testing.T, tmuxPath string
 	}
 
 	// down loads no state, so it is the one lym-only escape from the refusal and must succeed.
-	// It deletes reed.json, so it must name the session it leaves running, and it must not kill it.
+	// It deletes reed.json, so it must name the session it leaves running,
+	// and it must not kill it.
 	if !t.Run("DownReportsTheSessionItAbandons", func(t *testing.T) {
 		var downResult map[string]any
 		if err := json.Unmarshal(mustRunReed(t, copied, "down"), &downResult); err != nil {
@@ -213,7 +214,7 @@ func testOrphanSessionIsRefusedUntilTheNamedRemedy(t *testing.T, tmuxPath string
 // testUpSurvivesAScrubbedStateFile removes reed.json, as `git clean -xdf` does, while the session is up.
 // The failure it guards is a wedged worktree, where up and resume fail on every later call for want of pane space.
 // The recovering up rebuilds Selvage under a new pane id and reaps the old one.
-// Each strand pane survives, still bound by the identity record kept outside the worktree.
+// Each strand pane survives.
 func testUpSurvivesAScrubbedStateFile(t *testing.T, tmuxPath string) {
 	h := newRigHubAndServer(t)
 	prime := h.PrimeWorktree()
@@ -306,7 +307,6 @@ func testResumeRebuildsTheStrandAfterAServerKill(t *testing.T, tmuxPath string) 
 }
 
 // statusStrandLive reports whether guid is live in the output of `status` run in cwd, and names its pane.
-// It fails the test when the strand is missing from that report.
 func statusStrandLive(t *testing.T, cwd, guid string) (live bool, paneID string) {
 	t.Helper()
 	out := mustRunReed(t, cwd, "status")
@@ -320,7 +320,7 @@ func statusStrandLive(t *testing.T, cwd, guid string) (live bool, paneID string)
 }
 
 // sessionNamesOnSocket returns the names of every session tmux lists on socket.
-// A failed list-sessions means no server, which yields no sessions.
+// With no server on socket, it returns none.
 func sessionNamesOnSocket(t *testing.T, tmuxPath, socket string) []string {
 	t.Helper()
 	out, err := execkit.Command(tmuxPath, "-L", socket, "list-sessions", "-F", "#{session_name}").Output()

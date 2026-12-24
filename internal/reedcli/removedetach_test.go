@@ -15,6 +15,8 @@ import (
 	"github.com/Knatte18/loomyard/internal/testkit/tiergate"
 )
 
+// newFakeCLI returns a CLI served by f, and the log that f and the detached removal spawn record their calls in.
+// The spawn succeeds and starts nothing.
 func newFakeCLI(t *testing.T, f *fakeStrandOps) (*reedCLI, *[]string) {
 	t.Helper()
 	calls := &[]string{}

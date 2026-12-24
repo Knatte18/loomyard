@@ -28,18 +28,14 @@ type TmuxCmd struct {
 	// A server this command starts reads that config, not the operator's; a running server ignores the flag.
 	configFile string
 	// execHook, when non-nil, replaces the subprocess exec in both run and output.
-	// Tests set it to drive a composed engine call site against a scripted tmux response.
-	// No live server is needed.
+	// It is a test-only override that scripts tmux's response, so no live server is needed.
 	// It is the only way to reproduce the psmux-only failure shape:
 	// tmux exits 0 and prints the id of an existing pane, which native tmux cannot produce.
-	// Each split site guards against that shape.
 	// capture is true for a call that captures stdout and false for one that discards it.
 	// args is the tmux subcommand argv without the leading -L socket.
 	// A hook therefore matches on args[0].
 	// stdin is the bytes written to the command's standard input, passed beside args rather than inside them.
 	// It is nil except for a call that writes stdin.
-	// Production never sets the hook.
-	// A set hook is a test-only override.
 	execHook func(capture bool, stdin []byte, args ...string) (string, error)
 	// floorLine is the `tmux -V` line that the floor check reads for a hook-driven command.
 	// It is read only when execHook is set; empty admits any version.
@@ -55,11 +51,9 @@ const (
 	execAgainFirstDelay = 250 * time.Millisecond
 )
 
-// retryExecAgain calls attempt again after a doubling wait while it fails with EAGAIN.
-// It makes at most execAgainAttempts calls.
-// It returns the first result that is not an EAGAIN failure, or the last attempt's.
-// Each EAGAIN failure is noted in the process's spawn-refusal record.
-// Each retry is logged at Warn with the tmux argv.
+// retryExecAgain returns the result of attempt, retrying after a doubling wait while it fails with EAGAIN.
+// The number of tries is limited, and the last one's result is returned when the limit is reached.
+// Each EAGAIN failure is noted in the process's spawn-refusal record, and each retry is logged at Warn with args.
 // A tmux that started and exited nonzero is never retried, so a retry never repeats a tmux command that ran.
 func retryExecAgain[T any](p TmuxCmd, args []string, attempt func() (T, error)) (T, error) {
 	delay := execAgainFirstDelay
@@ -101,7 +95,7 @@ func (p TmuxCmd) serverArgs() []string {
 }
 
 // run runs a command with the server flags prepended and folds stderr into the returned error.
-// A tmux that could not be started for EAGAIN is retried by retryExecAgain.
+// A tmux that could not be started for EAGAIN is retried.
 func (p TmuxCmd) run(args ...string) error {
 	return p.runStdin(nil, args...)
 }
@@ -134,7 +128,7 @@ func (p TmuxCmd) runStdin(stdin []byte, args ...string) error {
 }
 
 // output runs a command with the server flags prepended and captures its stdout, folding stderr into the error.
-// A tmux that could not be started for EAGAIN is retried by retryExecAgain.
+// A tmux that could not be started for EAGAIN is retried.
 func (p TmuxCmd) output(args ...string) (string, error) {
 	if err := p.checkFloor(); err != nil {
 		return "", err
@@ -179,20 +173,14 @@ func exactSessionWindowTarget(session string) string {
 	return "=" + session + ":"
 }
 
-// ListSessions returns the name of every session live on the -L socket socketKey, using the binary tmuxPath.
-// It takes no Engine, because enumerating a hub socket's sessions happens before any Engine exists for them.
+// ListSessions returns the name of every session live on the -L socket socketKey, using the binary tmuxPath,
+// which every session on one hub socket shares.
 // Off Windows it lists only reed's sessions.
 // When the server's starter sourced an operator tmux config, a session that config creates is not listed.
 //
-// The binary is passed explicitly, not loaded from a config.
-// Every session on one hub socket shares one tmux binary.
-// Naming it is the only coherent answer for an enumeration that spans sessions.
-//
-// The three outcomes are distinct.
-// A non-empty slice means sessions are live.
 // An empty slice with a nil error means tmux exited 0 with no sessions, a normal empty hub.
-// A non-nil error means the round trip itself failed: no server, an unreachable socket, or another tmux failure.
-// The error carries tmux's stderr, as output attaches it, and nothing more.
+// A non-nil error means the round trip itself failed.
+// The error carries tmux's stderr, and nothing more.
 func ListSessions(tmuxPath, socketKey string) ([]string, error) {
 	return listSessionsVia(NewTmuxCmd(tmuxPath, socketKey))
 }
@@ -213,7 +201,6 @@ func IsNoServer(err error) bool {
 }
 
 // listSessionsVia lists the sessions of the server that cmd addresses, and returns their names.
-// It takes an already-built TmuxCmd, so a test can drive the parsing through the execHook seam without a live server.
 func listSessionsVia(cmd TmuxCmd) ([]string, error) {
 	out, err := cmd.output(listSessionsArgv(runtime.GOOS, "#{session_name}")...)
 	if err != nil {
@@ -232,13 +219,12 @@ func listSessionsVia(cmd TmuxCmd) ([]string, error) {
 
 // reapSessionPanes lists the panes of every window of session.
 // A kill-session ends all of those panes, so a session reap covers the process trees of every window.
-// It is split out so a test can drive the pane-listing half through TmuxCmd's execHook seam directly.
 func reapSessionPanes(cmd TmuxCmd, session string) ([]LivePane, error) {
 	return cmd.listSessionPanes(session)
 }
 
 // reapSessionKill kills session by exact-match target.
-// The exactSessionTarget wrapper is mandatory: a bare "-t session" prefix-matches a sibling worktree's session.
+// Never pass a bare "-t session": it prefix-matches a sibling worktree's session.
 func reapSessionKill(cmd TmuxCmd, session string) error {
 	return cmd.run("kill-session", "-t", exactSessionTarget(session))
 }
@@ -248,13 +234,13 @@ func reapSessionKill(cmd TmuxCmd, session string) error {
 // It acquires no lock and touches no state directory, which is what makes it legal for a gone worktree.
 // It reads no geometry beyond socketKey and sessionName, both passed as plain strings.
 //
-// It runs four steps in this exact order, and the order is load-bearing.
-// The pane-derived descendant closure is computed in step 2, before the kill in step 3.
-// kill-session reparents the pane children, so a closure computed after the kill collapses to the root pids alone;
+// The pane-derived descendant closure must never be computed after the kill:
+// kill-session reparents the pane children, so a closure computed then collapses to the root pids alone;
 // it silently loses the detached agent descendants the reap exists to kill.
 //
-// timeout bounds how long step 4 waits for the pane children to exit before force-killing them.
-// Zero selects reapExitTimeout.
+// timeout bounds the wait for the pane children to exit before they are force-killed.
+// Zero selects a default.
+// It returns the error of the session kill.
 func ReapSession(tmuxPath, shellPath, socketKey, sessionName string, timeout time.Duration) error {
 	if timeout == 0 {
 		timeout = reapExitTimeout
@@ -276,8 +262,8 @@ func killSessionForReap(cmd TmuxCmd, shellPath, socketKey, sessionName string) (
 	}
 
 	// eng carries only the one field that descendantClosurePIDs' Windows body reads (it spawns e.cfg.Shell);
-	// its Linux body reads no Engine field at all, and neither body reads geometry.
-	// No Geometry value is built here, not even a zero one: this Engine is a throwaway that exists only to reach one method.
+	// its Linux body reads no Engine field, and neither body reads geometry.
+	// This Engine is a throwaway that exists only to reach one method.
 	eng := &Engine{cfg: Config{Shell: shellPath}}
 	pids = eng.descendantClosurePIDs(sessionReapRoots(live))
 
@@ -298,13 +284,12 @@ func waitForReapedPanes(pids []int, killErr error, socketKey, sessionName string
 // It holds that lock from its session check through the server teardown,
 // so a sibling worktree's session boot never lands between them.
 // It waits for the ended session's pane processes only after releasing the lock, so no boot waits on them.
-// It reads no geometry: it is given only plain strings.
+// It reads no geometry.
 // It reaches only the exact-match session it is named, on the socket it is given.
 // It kills that socket's server only on an empty session listing, one no server answers, or one that fails.
 // A failed listing leaves the server up while a process holds the socket or the process table cannot be read.
-// After that kill it removes the server's socket file as a best effort.
-// It waits a bounded time for the server to stop answering.
-// A socket file that still answers after that stays, with no error.
+// After that kill it removes the server's socket file as a best effort:
+// a socket file that still answers after a bounded wait stays, with no error.
 // It must never be called for a session whose worktree is still present.
 //
 // It reports whether a session existed and was reaped.
@@ -315,8 +300,7 @@ func EndSessionByName(tmuxPath, shellPath, socketKey, sessionName, serverLockDir
 	return endSessionByNameVia(NewTmuxCmd(tmuxPath, socketKey), scanner.socketProcesses, shellPath, socketKey, sessionName, serverLockDir)
 }
 
-// endSessionByNameVia ends a session over an already-built TmuxCmd and socket scan,
-// so a test can drive it through the exec seam.
+// endSessionByNameVia ends a session over an already-built TmuxCmd and socket scan.
 func endSessionByNameVia(cmd TmuxCmd, scanSocket func() ([]int, error), shellPath, socketKey, sessionName, serverLockDir string) (bool, error) {
 	serverLock, err := acquireServerLockIn(serverLockDir)
 	if err != nil {
@@ -364,8 +348,8 @@ func (p TmuxCmd) hasSession(name string) (bool, error) {
 	return false, err
 }
 
-// paneListFormat is the list-panes format that the pane parser reads.
-// The last field joins the title, the current command and the start command with paneTailSeparator.
+// paneListFormat is the list-panes format of one pane.
+// The last field joins the title, the current command and the start command with tabs.
 const paneListFormat = "#{pane_id} #{pane_dead} #{pane_top} #{pane_width} #{pane_height} #{pane_pid} #{pane_title}\t#{pane_current_command}\t#{pane_start_command}"
 
 // listPanes returns the panes of the window that windowTarget names.

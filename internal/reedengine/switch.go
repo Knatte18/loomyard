@@ -17,13 +17,12 @@ import (
 // the order matches the status bar's session loop, not tmux's name order.
 // A server with one session is a no-op success.
 // The step starts from the client's own session, whichever client was active last.
-// It issues list-sessions, list-clients and switch-client on that socket, and nothing else.
-// The error names an unreachable socket, a client that is not attached, or a current session missing from the listing.
+// It changes nothing but the client's session.
 func SwitchClient(tmuxPath, socketPath, client string, next bool) error {
 	return switchClientVia(newTmuxCmdForSocketPath(tmuxPath, socketPath), client, next)
 }
 
-// switchClientVia moves the client over an already-built TmuxCmd, so a test can drive it through the execHook seam.
+// switchClientVia moves the client over an already-built TmuxCmd.
 func switchClientVia(cmd TmuxCmd, client string, next bool) error {
 	listing, err := cmd.output(listSessionsArgv(runtime.GOOS, "#{session_id} #{session_name}")...)
 	if err != nil {
@@ -53,8 +52,9 @@ func switchClientVia(cmd TmuxCmd, client string, next bool) error {
 	return nil
 }
 
-// nextSessionID returns the session id after current (or before it, when next is false) in numeric id order, wrapping at either end.
-// An id is "$" followed by a number; an error names the current session when the listing does not hold it.
+// nextSessionID returns the session id after current (or before it, when next is false) in numeric id order,
+// wrapping at either end.
+// An id is "$" followed by a number.
 func nextSessionID(ids []string, current string, next bool) (string, error) {
 	sorted := slices.Clone(ids)
 	slices.SortFunc(sorted, func(a, b string) int { return sessionNumber(a) - sessionNumber(b) })

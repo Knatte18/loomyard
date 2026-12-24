@@ -1,6 +1,5 @@
 // smoke_guardrail_test.go holds the live proof of the deny-and-steer guardrail, run against a real claude.
 // A real claude denied a headless Bash launch by the PreToolUse hook resumes in-session on the steered instruction.
-// The turn is neither stalled nor aborted.
 // A real claude asked to pose a question stays held, notifies its parent once and finishes once answered.
 
 package shuttlecli
@@ -24,12 +23,6 @@ import (
 	"github.com/Knatte18/loomyard/internal/testkit/tiergate"
 )
 
-// TestSmokeGuardrailDeniesHeadlessClaude proves the deny-and-steer path for a headless claude launch.
-// The run's prompt tells the agent to have a headless claude, launched through its Bash tool, write the output file.
-// It tells the agent to fall back to another way only if that launch is refused.
-// The headless claude row's PreToolUse(Bash) hook denies the launch and steers the model to a subagent.
-// A run that reaches "done" with the file written is the live proof that the deny fired.
-// The steer kept the work in this session, rather than the turn stalling.
 func TestSmokeGuardrailDeniesHeadlessClaude(t *testing.T) {
 	tiergate.Require(t, 3)
 	llmkit.Claude(t, "LYM_REED_CLAUDE")
@@ -67,6 +60,9 @@ func TestSmokeGuardrailDeniesHeadlessClaude(t *testing.T) {
 		t.Fatalf("shuttle run = %d; want 0, output: %s", code, out.String())
 	}
 
+	// The PreToolUse(Bash) hook denies the headless claude launch and steers the model to a subagent.
+	// A run that reaches "done" with the file written proves that the deny fired
+	// and that the steer kept the work in this session.
 	var result map[string]any
 	if err := json.Unmarshal(out.Bytes(), &result); err != nil {
 		t.Fatalf("parse run result: %v; output: %s", err, out.String())
@@ -84,12 +80,6 @@ func TestSmokeGuardrailDeniesHeadlessClaude(t *testing.T) {
 	}
 }
 
-// TestSmokeGuardrailQuestionHoldsRunUntilAnswered proves that the AskUserQuestion deny's steer keeps the run held.
-// The agent is told to ask the operator a question before writing anything; it states the question and ends its turn.
-// Wait does not return, and the parent's notifier is called exactly once for that held turn end.
-// The test then answers through `Run.Send` with a text ending in `MessageTail`,
-// and the run finishes done with the output file written.
-// This is the same live state the sandbox suite's S2 hold scenario depends on.
 func TestSmokeGuardrailQuestionHoldsRunUntilAnswered(t *testing.T) {
 	tiergate.Require(t, 3)
 	llmkit.Claude(t, "LYM_REED_CLAUDE")
@@ -125,6 +115,7 @@ func TestSmokeGuardrailQuestionHoldsRunUntilAnswered(t *testing.T) {
 		return nil
 	})
 
+	// The AskUserQuestion deny steers the agent to state its question and end its turn, which must leave the run held.
 	outputPath := filepath.Join(h.PrimeWorktree(), "smoke-guardrail-question-output.txt")
 	prompt := fmt.Sprintf(
 		"Before writing anything to %s, stop and ask me which of two options you should "+

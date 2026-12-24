@@ -15,15 +15,6 @@ import (
 	"github.com/Knatte18/loomyard/internal/testkit/tiergate"
 )
 
-// TestSmokeRoleCacheLifetimeBeatsLowerSettingsLayers proves that every request of an orch run asks for one hour.
-// That is the lifetime the shipped template gives the role.
-// The worktree's project settings meanwhile set both prompt-cache lifetime variables to five minutes in their env block.
-// Claude Code ranks the project settings above the user settings,
-// so a launch whose lifetime beats them also beats a user settings file that sets five minutes.
-// The lifetime each request asked for is read from the session's transcript.
-// A probe variable in the same env block shows the project settings were in effect.
-// The session echoes it into its output file.
-// Without it, the test would also pass when Claude Code skipped that file.
 func TestSmokeRoleCacheLifetimeBeatsLowerSettingsLayers(t *testing.T) {
 	tiergate.Require(t, 3)
 	hub := newTurnHub(t)
@@ -31,6 +22,10 @@ func TestSmokeRoleCacheLifetimeBeatsLowerSettingsLayers(t *testing.T) {
 	if err := os.MkdirAll(filepath.Dir(projectSettings), 0o755); err != nil {
 		t.Fatalf("create the project settings directory: %v", err)
 	}
+	// Claude Code ranks the project settings above the user settings,
+	// so a launch whose lifetime beats them also beats a user settings file that sets five minutes.
+	// The session echoes a probe variable from the same env block, which shows the project settings were in effect.
+	// Without it, the test would also pass when Claude Code skipped that file.
 	const probeValue = "project-layer-read"
 	shortLifetime := `{"env":{"CLAUDE_CODE_PROMPT_CACHE_TTL":"5m","CLAUDE_CODE_SUBAGENT_PROMPT_CACHE_TTL":"5m",` +
 		`"CACHETTL_PROJECT_PROBE":"` + probeValue + `"}}`
@@ -77,6 +72,7 @@ func TestSmokeRoleCacheLifetimeBeatsLowerSettingsLayers(t *testing.T) {
 			asked[entry.PromptCacheRequested]++
 		}
 	}
+	// One hour is the lifetime the shipped template gives the orch role.
 	if len(asked) != 1 || asked["1h"] == 0 {
 		t.Errorf("requests by the lifetime they asked for = %v; want every request to ask for 1h", asked)
 	}

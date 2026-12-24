@@ -1,3 +1,5 @@
+// await_test.go tests the capped waits over files and over a run's outstanding forks.
+
 package shuttleengine
 
 import (
@@ -21,6 +23,7 @@ type awaitClock struct {
 	onSleep func(call int)
 }
 
+// Sleep advances the time by d, records d and runs onSleep, when set, with the call number.
 func (c *awaitClock) Sleep(d time.Duration) {
 	c.fakeClock.Sleep(d)
 	c.sleeps = append(c.sleeps, d)
@@ -29,10 +32,6 @@ func (c *awaitClock) Sleep(d time.Duration) {
 	}
 }
 
-// TestAwaitForks pins the capped poll over a run's outstanding forks on a fake clock.
-// It checks when the poll answers ready and what it answers at the cap.
-// On a read error or a cancelled context, it checks what the poll returns.
-// It also checks that no sleep passes one second or the remaining cap.
 func TestAwaitForks(t *testing.T) {
 	tiergate.Require(t, 0)
 	t.Parallel()
@@ -108,9 +107,6 @@ func TestAwaitForks(t *testing.T) {
 	}
 }
 
-// TestRunnerAwaitForks pins the wrapper around the poll.
-// It checks the refusals for an unknown guid and for an engine without the OutstandingForkReader capability.
-// It also checks that the reader is handed the run's session id and the pane's cwd.
 func TestRunnerAwaitForks(t *testing.T) {
 	tiergate.Require(t, 0)
 	t.Parallel()
@@ -171,10 +167,6 @@ func TestRunnerAwaitForks(t *testing.T) {
 	}
 }
 
-// TestAwaitAny pins the capped poll over a fake clock.
-// It checks which path it names and when it answers not ready.
-// On a stat error or a cancelled context, it checks what the poll returns.
-// It also checks that no sleep passes one second or the remaining cap.
 func TestAwaitAny(t *testing.T) {
 	tiergate.Require(t, 0)
 	t.Parallel()

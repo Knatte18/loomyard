@@ -1,6 +1,7 @@
-// skillload.go implements the one-turn skill load: a typed message asks the model to load skills.
-// The check reads the transcript that the Stop payload names, whose format is a Claude Code internal.
+// skillload.go implements the one-turn skill load: a typed message asks the model to load skills,
+// and the turn's transcript, whose format is a Claude Code internal, shows which of them loaded.
 // All message text and transcript shape knowledge stays in this file, per the Shuttle Provider-Seam Invariant.
+
 package claudeengine
 
 import (
@@ -17,7 +18,7 @@ const skillLoadLead = "Load these skills now, all in this one turn, with one Ski
 
 // SkillLoadMessage returns the single line, with no leading slash, that asks the model to load skills.
 // The model makes one Skill tool call per skill, in order, all in one turn.
-// The line is engine wording, not a stencil, and the transcript check finds the turn by matching it exactly.
+// Only a turn opened by exactly this line counts as the skill load.
 func (c *Claude) SkillLoadMessage(skills []string) string {
 	return skillLoadLead +
 		strings.Join(skills, ", ") +
@@ -117,8 +118,7 @@ func (e loadEntry) resultSucceeded() bool {
 }
 
 // classifyWindow classifies the load of skills in the complete lines of data, which end at the transcript end.
-// It reports whether the window holds the load message and a skill listing;
-// when it does not, the caller widens the window.
+// It reports whether the window holds the load message and a skill listing.
 func classifyWindow(data []byte, message string, skills []string) (shuttleengine.SkillLoadReport, bool) {
 	var entries []loadEntry
 	for _, line := range bytes.Split(data, []byte{'\n'}) {
@@ -145,7 +145,7 @@ func classifyWindow(data []byte, message string, skills []string) (shuttleengine
 		return shuttleengine.SkillLoadReport{}, false
 	}
 
-	// calls maps a Skill call's tool_use id to its skill and, once answered, whether the result succeeded.
+	// call is one Skill call: its skill and, once answered, whether its result succeeded.
 	type call struct {
 		skill     string
 		answered  bool

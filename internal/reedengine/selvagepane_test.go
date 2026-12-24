@@ -1,7 +1,5 @@
 // selvagepane_test.go tests the seam helpers that selvagepane.go owns.
-// They cover bottommostPaneID and the choice of panes to move out of the shell window.
-// They also cover the heal path of ensureSelvagePaneLocked.
-// Each test is pure or drives the e.tmux.execHook fake, so none needs a live tmux.
+// None of its tests needs a live tmux.
 
 package reedengine
 
@@ -13,10 +11,6 @@ import (
 	"github.com/Knatte18/loomyard/internal/testkit/tiergate"
 )
 
-// TestPlanShellWindowMoves pins which panes of the shell window move out of it.
-// A pane a strand is bound to moves, alive or dead.
-// The recorded Selvage pane and an unbound pane stay.
-// So does the last bound pane of a window without the Selvage pane.
 func TestPlanShellWindowMoves(t *testing.T) {
 	tiergate.Require(t, 0)
 	t.Parallel()
@@ -53,10 +47,6 @@ func TestPlanShellWindowMoves(t *testing.T) {
 	}
 }
 
-// TestNewReapPolicy_ThreeQuestionsAssertedIndependently asserts each of newReapPolicy's three questions on its own.
-// A fold of them into one combined predicate fails here.
-// The corpse case pins the distinction: it is exempt from both kills and authorizes neither reap.
-//
 //testtiming:keep pins the reap policy's three questions apart: an alive Selvage is exempt from both kills and authorizes the reap, a present corpse is exempt from both but authorizes none, and an unrelated pane is never exempt; its covering tests run this code without asserting it
 func TestNewReapPolicy_ThreeQuestionsAssertedIndependently(t *testing.T) {
 	tiergate.Require(t, 0)
@@ -128,8 +118,6 @@ func TestNewReapPolicy_ThreeQuestionsAssertedIndependently(t *testing.T) {
 	}
 }
 
-// TestSeedSelvageClaim asserts it adds the id when non-empty and leaves the map untouched when empty.
-//
 //testtiming:keep pins the seeded claim: the Selvage pane id is added to the claimed set when set and an absent Selvage claims nothing; its covering tests run this code without asserting it
 func TestSeedSelvageClaim(t *testing.T) {
 	tiergate.Require(t, 0)
@@ -152,8 +140,6 @@ func TestSeedSelvageClaim(t *testing.T) {
 	})
 }
 
-// TestClearSelvagePaneBinding asserts it empties a set id and is a no-op on an already-empty one.
-//
 //testtiming:keep pins the Selvage binding being emptied when set and left empty when already empty; its covering tests run this code without asserting it
 func TestClearSelvagePaneBinding(t *testing.T) {
 	tiergate.Require(t, 0)
@@ -174,9 +160,6 @@ func TestClearSelvagePaneBinding(t *testing.T) {
 	})
 }
 
-// TestBottommostPaneID asserts the Selvage split target is chosen by pane_top, not by list-panes order.
-// tmux does not guarantee that list-panes order is top-to-bottom.
-//
 //testtiming:keep pins the split target being chosen by pane_top rather than list-panes order, which tmux does not guarantee is top to bottom; its covering tests run this code without asserting it
 func TestBottommostPaneID(t *testing.T) {
 	tiergate.Require(t, 0)
@@ -199,8 +182,6 @@ func TestBottommostPaneID(t *testing.T) {
 	}
 }
 
-// testEnsureSelvagePaneRejectsSilentSplit checks the validateSplitCreatedNewPane guard.
-// It is a subtest of a verb-family test in verbfamilies_test.go.
 func testEnsureSelvagePaneRejectsSilentSplit(t *testing.T) {
 	e := newTestEngine(t)
 

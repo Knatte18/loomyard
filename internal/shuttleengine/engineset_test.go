@@ -11,7 +11,7 @@ import (
 	"github.com/Knatte18/loomyard/internal/testkit/tiergate"
 )
 
-// singleEngineSet wraps one engine as the default of a one-engine set, for tests that exercise a consumer of the set.
+// singleEngineSet wraps one engine as the default of a one-engine set.
 func singleEngineSet(engine Engine) EngineSet {
 	return NewEngineSet("fake", map[string]Engine{"fake": engine})
 }
@@ -26,9 +26,6 @@ func requireEngineSkipEpisode(t *testing.T, log, runDir string) {
 	}
 }
 
-// TestEngineSet_Lookup pins how a name resolves.
-// The empty name resolves to the default; a registered name resolves to its own engine.
-// An unknown name, or an unregistered default, yields ErrEngineNotRegistered, which names the sorted registered names.
 func TestEngineSet_Lookup(t *testing.T) {
 	tiergate.Require(t, 0)
 	t.Parallel()

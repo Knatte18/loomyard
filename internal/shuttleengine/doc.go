@@ -1,11 +1,10 @@
 // Package shuttleengine runs one LLM agent as an interactive session and returns its result.
-// Callers invoke it once per spawn to run a producer, handler or progress-judge and get its output files back.
+// A run serves one spawn, such as of a producer, handler or progress-judge, and yields its output files.
 // shuttle owns which provider (via an engine), the prompt envelope, and what "done" means.
-// It does not own panes, layout, or tmux mechanics: it asks reed for a strand and drives the LLM in it.
+// It does not own panes, layout, or tmux mechanics: reed does.
 //
 // Every agent runs as an interactive tmux session, never headless `claude -p`;
 // the constraint is economic (subscription coverage), not technical.
-// This is why the whole proc -> reed -> shuttle stack exists instead of a plain headless exec.
 //
 // The only channel in and out of a run is files:
 // the prompt is handed to the provider as the launch argument (never typed into a live pane),
@@ -26,40 +25,29 @@
 // # Engines
 //
 // An engine is a per-LLM adapter that launches and drives its provider as a tmux session.
-// A Runner takes an EngineSet, which internal/shuttleengines builds from the `shuttle.engine` key.
-// Start and Open resolve the choice's Engine, an empty one meaning the set's default, and record the name in run.json.
-// Every other engine-consulting operation resolves the engine its run's record names;
-// an unregistered name is refused, except in stop and teardown, which resolve no engine.
-// Every engine's Prepare runs CheckPromptEngine, which refuses a spec whose prompt engine is another engine's or unset.
-// A spec marked HandWrittenPrompt, which only `lym shuttle run` sets, passes.
+// A Runner takes an EngineSet, configured by the `shuttle.engine` key.
+// An empty engine choice means the set's default, and a started run's run.json records the engine's name.
+// Every other operation on a run uses the engine its record names; stop and teardown use none.
+// Every engine's Prepare runs CheckPromptEngine, which holds a spec to a prompt engine of that engine's own.
+// A spec marked HandWrittenPrompt is exempt from that check.
 // Optional engine capabilities extend the Engine interface, and Spec.Requires lists what a run requires of its engine.
 // A refusal wraps ErrRequirementsUnmet; ModelKey.Wrap makes the message name the config key the model came from.
+// shuttle.yaml carries no provider key but the neutral `shuttle.deny_python`;
+// each engine's own config module holds the rest.
 //
 // # Geometry
 //
 // shuttle is told its anchor path and worktree root as plain strings at Runner construction, and derives neither.
 // NewRunner serves hub geometry, where the anchor is the worktree root or a subdirectory of it.
 // NewDetachedRunner serves standalone geometry, where the anchor is outside the worktree root it names.
-// Construction validates the pair, and every public method refuses on an unusable one,
-// so a swapped or relative pair fails loudly instead of succeeding against the wrong tree.
-//
-// # Structure
-//
-// The pure, hermetic half derives nothing and spawns nothing:
-// the config module (shuttle.yaml), the run Spec and its validation;
-// the run directory and run.json state, and the age-guarded orphan sweep.
-// shuttle.yaml carries no provider key but the neutral `shuttle.deny_python`;
-// each engine's own config module holds the rest.
-// The run-loop half drives a live agent through the ReedOps seam.
-// It is Runner/Run in run.go, Wait in wait.go, and Attach in attach.go.
 //
 // # Run outcomes
 //
-// A turn end without every output file never ends a run: Wait holds it and keeps polling the same agent.
+// A turn end without every output file never ends a run: Wait holds it on the same agent.
 // Runner.SetReplyProbe tells a Runner how to ask whether a strand awaits the reply to a question it asked.
 // While the run's strand awaits one, a turn end that would end the run or start its gate's evaluation is held,
 // so the reply starts a turn in a live session; the hold sends no notice.
-// The hold ends once no reply is awaited on two probes in a row and the agent's pane reads idle.
+// The hold ends once no reply is awaited and the agent's pane reads idle.
 // A run ends only as done, died, timeout, api-error or a mechanism failure.
 // A died run whose session stood stalled on an API error when it died says so on Result.DeathCause.
 // Result.APIError carries that error's text.
@@ -71,7 +59,6 @@
 // Nor does it count the time its session waits on a gate call of its own.
 // Runner.SetGateWaits tells a Runner how to read those gate waits; a runner never told reads none.
 // A timed-out run keeps its strand, since its agent may still be live.
-// A spec naming the hidden anchor is refused before any strand exists, since reed starts no command for it.
 //
 // # Notices
 //
@@ -87,8 +74,8 @@
 // once the deadline is its Lead away, the parent gets one notice naming the limit's setting,
 // and the session gets one typed line asking it to commit and write down its state.
 // A deadline that then moves out by more than the Lead is warned about again once it is the Lead away.
-// A notice changes no outcome, and a notifier error is logged and never ends the run.
-// RunState.NotifiedOffset and the other persisted offsets keep a reattach from repeating a notice.
+// A notice changes no outcome, and a failure to send one is only logged.
+// A reattach repeats no notice.
 // A turn end is not notified when the parent has nothing to answer:
 // a usage-limited one; one built from a waiting turn end with RequirementBackgroundWake;
 // and one an operator instruction began.
@@ -114,16 +101,14 @@
 // # Account room
 //
 // An engine with the LaunchRoomKeeper capability holds a fresh start until an account has room for its session.
-// The start asks before its run directory exists, again after 15 seconds, the wait doubling to a minute,
-// and the engine holds the room that admits it for the launch's Prepare to take.
-// A launch estimate set on the runner tells each ask how long the session is expected to run,
+// A launch estimate set on the runner tells the engine how long the session is expected to run,
 // so the engine can admit it only where the account's windows hold it to its end.
 // A resume never waits.
 //
 // # Relaunch under another account
 //
 // An engine whose AccountSwitcher takes another account relaunches the run's session under it instead of holding.
-// A worktree held to one account gets a false answer, and so does one no other account can take: the run waits.
+// A run whose worktree is held to one account waits, and so does one no other account can take.
 // Its usage-limited turn end, or skill-load turn, is held uncounted until the limit's stated reset.
 // A limit that states none holds until UsageLimitFallback after it, and no wait lasts longer than seven days.
 // The turn is then sent again once, and another limit starts another wait.
@@ -131,7 +116,6 @@
 // RunState.UsageLimitWaits keeps each wait, and Runner.UsageLimitWaitWithin reads them inside a window,
 // so a caller that bounds the run by a deadline of its own extends that deadline as it does by the paused time.
 // Runner.HoldAtUsageLimit gives a run that no Wait awaits the same wait, one call per poll of its caller.
-// The engine is told the worktree's account setting through Worktree.Account, so it reads no hub setting itself.
 // A relaunch keeps the run's run directory, strand and GUID, and changes only the process behind the strand.
 // The record carries RunState.RelaunchingAt while it happens, and an attach reads such a record as live within its bound.
 // A failure of any relaunch step ends the run as a strand that died.
@@ -147,7 +131,7 @@
 // as an opened session does, its strand removes itself when the provider exits, and a resume drops it.
 // A Spec with ResumeSessionID resumes that session through the engine's resume capability.
 // Its ResumeRunDir names the run directory whose record holds the account the session ran under.
-// The resume stays on that account, and the start's orphan sweep keeps that directory.
+// The resume stays on that account.
 // Once the resumed session is up, the run that directory holds is set aside.
 // The new run's record keeps the session's first start, so the session's end reports its whole span.
 // That span includes the time between the interruption and the resume.
@@ -178,7 +162,7 @@
 // A resume check that refuses, as for a missing transcript, starts fresh.
 // The resumed session takes no skill-load turn, and its prompt opens with a line telling it to continue its work.
 // Once a start of those output files is up, the earlier run is set aside and never resumed again.
-// Runner.RetireInterruptedRuns sets aside every interrupted run, for a deliberate restart such as a goto.
+// Runner.RetireInterruptedRuns sets aside every interrupted run, for a deliberate restart.
 // A run that timed out, ended on API errors or was stopped on purpose is never resumed.
 //
 // # Attach
@@ -186,11 +170,10 @@
 // Runner.Attach answers one question:
 // is there a still-live-or-already-finished, never-terminated run for this exact output-file set?
 // If so, it waits on that run instead of starting a second agent; a not-found answer is the caller's cue to start one.
-// The answer rests on the persisted RunState.Outcome, then the run's file contract, then reed's live-agent evidence.
 // Output-file existence alone is not evidence:
 // a bounce that re-runs a producer over present files looks like a finished run.
 // An absent or unreadable reed state file and a Status() failure are errors, never found == false.
-// Attach reconstructs its *Run without calling Start, so no orphan sweep runs there;
+// Attach runs no orphan sweep;
 // a caller must probe Attach before anything else that could sweep the directory it is looking for.
 // Attach and AttachGated first remove the live strand of an earlier run with the same output-file set.
 // Only a strand the probe judged respawn-eligible is removed; no other strand is touched.
@@ -198,8 +181,8 @@
 //
 // # Provider-neutral done-when list
 //
-// An ungated run's strand is registered with its output files as reed's done-when list,
-// so reed's resume drops a finished agent strand instead of reviving it.
+// An ungated run's strand carries its output files as its done-when list,
+// so a resume drops a finished agent strand instead of reviving it.
 // A gated run's strand carries none, since its outputs existing does not mean its gate passed.
 // An opened session and a run whose Spec sets EndsWithSession carry the exit marker their pane line writes.
 //
@@ -209,20 +192,16 @@
 // A spec with a ConfigRole has that role's agents.yaml list put ahead of them.
 // shuttle loads them into a fresh session in one turn before the prompt, which needs the SkillLoader capability.
 // A skipped skill never fails the launch; only a load turn still open at the run's deadline does.
-// A load turn that ends on an API error skips nothing: the launch holds with a back-off and types the load message again.
-// The hold's loadHoldMaxAPIErrors-th API error ends the start as api-error, with Result.APIError naming the error.
-// That typed turn is the only probe of the API a session has,
-// so the prompt line is never typed into a session the API failed.
+// A load turn that ends on an API error skips nothing: the launch holds with a back-off and loads the skills again.
+// Repeated API errors end the start as api-error, with Result.APIError naming the error.
+// The prompt line is never typed into a session the API failed.
 //
 // # Pending prompt
 //
 // A launch that defers its prompt to a typed line (Launch.PromptLine) records the line in run.json as `promptLine`.
-// Run.DeliverPendingPrompt types it through the guarded paste-submit.
-// It does so when no turn start carries it past RunState.PromptOffset,
+// Run.DeliverPendingPrompt types it when no turn has started on it,
 // so a step that died between its skill-load turns and its prompt delivery still gets its task.
-// Runner.PromptTaken reads the same turn start for a caller that does not wait on the run.
-// The run's events offset is the events file's size just before the prompt is sent;
-// readers that replay the events file without Waiting, such as Attach, start there.
+// Runner.PromptTaken tells a caller that does not wait on the run whether such a turn has started.
 //
 // # Sending
 //
@@ -232,7 +211,7 @@
 // A send that does not land fails with ErrSubmissionNotLanded.
 // A draft the send cannot clear fails with ErrSentTextInDraft.
 // An operator active in the pane holds the write, so the operator's own typing is never overwritten.
-// Run.Send and the gated wait loop's own send share the run's send lock, so two sends on one run never type at once.
+// Two sends on one run never type at once.
 // Runner.SendConditioned gives one line to a session only while it is in a named state, and refuses at once otherwise.
 // Runner.ClearSession and Runner.CompactSession use the same guarded path.
 // So do Runner.ReloadPlugins and Runner.TurnOnRemoteControl.
@@ -242,7 +221,7 @@
 // A command the pane shows queued behind a running turn is not taken as a prompt;
 // the provider runs it once that turn ends.
 // A retried clear or compact types nothing when the session has restarted for it since the earlier paste.
-// Every interrupt goes through a pane guard that sends the key only to a running turn;
+// Every interrupt sends its key only to a running turn;
 // a pane with no running turn gets no key and ErrNoRunningTurn, and an open rewind picker fails with ErrRewindPickerOpen.
 //
 // # Gates
@@ -267,15 +246,15 @@
 // An ungated run with every output file present finishes done.
 // A turn end with a fork or an awaited shell outstanding keeps waiting.
 // The wait is bounded by the run's Timeout and the liveness check.
-// Spec.AwaitedShellPrefixes names the shells the session awaits; Spec.validate does not inspect them.
+// Spec.AwaitedShellPrefixes names the shells the session awaits.
 // lym kills no shell, since the provider reports no pid: strand removal ends the shells it can.
-// AwaitAny and Runner.AwaitForks are the shared capped poll over told paths and over a run's forks.
-// AwaitAnyEvery is the poll over paths at a caller's own period, for a caller whose period a test shortens.
+// AwaitAny waits on told paths and Runner.AwaitForks on a run's forks, each for a capped time.
+// AwaitAnyEvery waits on paths at a caller's own period.
 //
 // # The forks' target
 //
 // Spec.ForkTargetDir names a git worktree the run's forks must leave unchanged.
-// An engine's before-tool hook calls MarkForkStart ahead of a fork, and Runner.AwaitForks marks the end.
+// MarkForkStart marks the start of a span ahead of a fork, and Runner.AwaitForks marks its end.
 // Forks spawned after such an end open a new span, so what the session does between two waits is in none.
 // The audit of a done run compares each span and sets ForkAudit.Target; the policy over it is the caller's.
 // A span whose end was not marked is compared with the end of the run, and reported apart.
@@ -288,7 +267,6 @@
 //
 // # Session state
 //
-// Session state has two consumers: Runner.SessionIdle and the verified send's idle wait.
 // The optional SessionSignalParser capability reads the events file's hook lines as provider-neutral signals.
 // An engine without it reads unknown, and the idle gate falls back to the pane probe.
 // The session state is a shadow reading the wait loop never acts on.
@@ -301,8 +279,8 @@
 //
 // # Startup
 //
-// Start, StartGated, Run and RunGated run the startup probe before issuing a handle:
-// readiness plus dismissal of any one-time startup gate, through the Engine seam.
+// Start, StartGated, Run and RunGated issue a handle only once the provider is ready,
+// with any one-time startup gate dismissed.
 // No caller outside this package probes readiness or plays gate keys.
 // A not-ready provider is torn down and reported as ErrNotStarted from StartGated.
 // A provider on its first-run setup or login screen is torn down at once and never launched again;
@@ -317,7 +295,7 @@
 //
 // # Carried operator instructions
 //
-// Before its orphan sweep, a start finds the newest unfinished run with the same role key.
+// A start finds the newest unfinished run with the same role key.
 // It appends that run's carried and operator instructions to the new prompt as one block.
 // A start that resumes a session appends no block, since the session already holds those instructions.
 // That holds whether its Spec names the session or the start resumes an interrupted one.

@@ -1,7 +1,6 @@
 // windowsize.go pins the geometry options of a reed session: the status bar's lines, window-size latest,
 // and the session shell options.
-// Every tmux call here is non-fatal.
-// A failure is logged with logger.Warn and answered with a safe fallback, never returned as an error.
+// A failed tmux call here is only logged as a warning.
 
 package reedengine
 
@@ -14,9 +13,7 @@ import (
 	"github.com/Knatte18/loomyard/internal/logger"
 )
 
-// ResolveShellPath is the absolute path of the configured shell, found through the executable search path.
-// An unresolvable shell is an error naming the `reed.shell` key and its value,
-// so the operator can set a shell that exists.
+// ResolveShellPath returns the absolute path of the configured shell, found through the executable search path.
 func ResolveShellPath(shell string) (string, error) {
 	path, err := exec.LookPath(shell)
 	if err != nil {
@@ -40,10 +37,9 @@ func shellOptionArgvs(target, shellPath string) [][]string {
 }
 
 // primeGeometry reports whether this engine's geometry is the hub's prime session.
-// A hub geometry has a non-empty DiscoverSignalPath, which a standalone geometry leaves empty.
-// The prime session also has an empty NameSlug.
 // A pair's session and a standalone session are never the prime.
 func (e *Engine) primeGeometry() bool {
+	// A standalone geometry leaves DiscoverSignalPath empty, unlike a hub geometry.
 	return e.geom.DiscoverSignalPath != "" && e.geom.NameSlug == ""
 }
 
@@ -73,12 +69,10 @@ func statusFormatPinArgvs() [][]string {
 // It also pins the navigation bindings, so a running server picks up a change to them at the next attach.
 // On every platform but Windows it pins the unseen-clear hook on the session.
 //
-// Every step runs even when an earlier one fails: each failure is logged via logger.Warn and ignored.
-// Windows skips the hook steps, because psmux lacks set-hook.
-// The option pins still run there, and psmux may refuse some of them.
-// target is the strands' window, as resolved by the window seam;
+// Every step runs even when an earlier one fails: a failure is only logged, as a warning.
+// On Windows the option pins still run, and some of them may be refused there.
+// target is the strands' window;
 // the session-wide options ride the window's session.
-// It runs at boot and in the attach pre-flight.
 // Assumes the op lock is already held.
 func (e *Engine) pinGeometryOptionsLocked(target, shellPath string) {
 	for _, argv := range statusFormatPinArgvs() {

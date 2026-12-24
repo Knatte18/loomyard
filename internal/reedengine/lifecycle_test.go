@@ -1,10 +1,5 @@
 // lifecycle_test.go tests the lifecycle ops' planning seams: the parts that decide what would run.
-// It needs no live tmux server.
-// planResumeLaunches covers three states:
-// server dead, server up after a CLI restart, and a single strand's pane died.
-// Any real-tmux round trip (ensureServerAndSessionLocked, and Up/Resume/Down/Status themselves) is
-// out of hermetic reach and is not exercised here.
-// The unexported test functions are subtests of the verb-family tests in verbfamilies_test.go.
+// It needs no live tmux server, so no real-tmux round trip is exercised here.
 
 package reedengine
 
@@ -26,6 +21,7 @@ import (
 	"gopkg.in/yaml.v3"
 )
 
+// guids returns the GUIDs of strands, in their order.
 func guids(strands []Strand) []string {
 	out := make([]string, len(strands))
 	for i, s := range strands {
@@ -34,24 +30,23 @@ func guids(strands []Strand) []string {
 	return out
 }
 
-// testUpBootValidation pins the eager boot validation of Up.
-// An over-long socket path and an unresolvable shell each fail with an error naming it before any tmux round trip.
-// So do a segment color outside the palette and an invalid reed.watchdog value.
-// So do an invalid reed.window_split and a negative reed.window_share_max.
-// The error comes before any tmux round trip, so the test pins validation order, not only existence.
-// "on" and "off" do not trip the watchdog check.
-// The fixture's tmux binary does not exist, so Up fails past that point;
-// the assertion is only that the error is not the watchdog validation error.
-// Each refusal is asserted at three boot entries: Up, Resume, and ensureServerAndSessionLocked.
-// Up and Resume refuse at their boot op lock, before any tmux round trip.
-// The other boot paths reach ensureServerAndSessionLocked without that lock.
+// testUpBootValidation pins the eager boot validation of Up:
+// a refused value fails with an error naming it before any tmux round trip,
+// so the test pins validation order, not only existence.
+// Each refusal is asserted at Up, Resume and ensureServerAndSessionLocked,
+// because the boot paths other than Up and Resume reach the last one without their boot op lock.
+// A value that must pass is asserted only not to fail with its check's error:
+// the fixture's tmux binary does not exist, so Up fails past that point.
 func testUpBootValidation(t *testing.T) {
 	tests := []struct {
 		name      string
 		configure func(cfg *Config)
-		wantErr   string // the validation error Up must fail with before any tmux contact; empty when the value must pass the check
-		notErr    string // an error text Up must not fail with
-		setup     func(t *testing.T)
+		// the validation error Up must fail with before any tmux contact;
+		// empty when the value must pass the check
+		wantErr string
+		// an error text Up must not fail with
+		notErr string
+		setup  func(t *testing.T)
 		// posixOnly and windowsOnly mark a row whose check runs on one platform only,
 		// so the other platform generates no subtest for it.
 		posixOnly   bool
@@ -157,10 +152,6 @@ func testUpBootValidation(t *testing.T) {
 	}
 }
 
-// TestServerSpawnArgv pins the argv of the server-starting invocation.
-// The debug flags come first, then `-f /dev/null` ahead of `-L` everywhere but Windows.
-// new-session with the configured shell follows.
-// Off Windows, the chained session pins come last.
 func TestServerSpawnArgv(t *testing.T) {
 	tiergate.Require(t, 0)
 	e := newTestEngine(t)
@@ -197,10 +188,6 @@ func TestServerSpawnArgv(t *testing.T) {
 	}
 }
 
-// testStatusPlacementUnread pins how Status reads a failed server-wide pane lookup.
-// A pane the session lacks names no placement and reads its placement as unread,
-// and the failure logs one Warn however often it repeats.
-// A pane the session lists keeps its own down cause.
 func testStatusPlacementUnread(t *testing.T) {
 	logs := logcapture.Capture(t)
 	e := newTestEngine(t)
@@ -249,9 +236,8 @@ func testStatusPlacementUnread(t *testing.T) {
 	}
 }
 
-// testServerBootEnvExcludesTraceID pins that LYM_TRACE_ID is stripped before the tmux server inherits the boot env.
-// The tmux server is a long-lived singleton.
 func testServerBootEnvExcludesTraceID(t *testing.T) {
+	// The tmux server is a long-lived singleton, so LYM_TRACE_ID is stripped before it inherits the boot env.
 	t.Setenv(logger.TraceIDEnv, "somevalue")
 
 	clean, _ := testScrub.Apply(os.Environ())
@@ -338,14 +324,11 @@ func TestNoSessionMessage_StrandCountVariants(t *testing.T) {
 	}
 }
 
-// testPruneServerLogsByPrefix pins the pruning of log prefixes:
-// the server-prefixed and client-prefixed files are each pruned on their own.
-// A debug-armed boot's -v/-vv flag makes tmux log the forked server to tmux-server-<pid>.log;
-// the client half of the same invocation also logs to tmux-client-<pid>.log.
-// Without pruning, the client-prefixed files grow without bound across repeated debug-armed boots and crashes;
-// the server-prefixed files stay capped.
-// The test seeds both shapes and an unrelated file the pruner must never touch;
-// it asserts that each prefix is pruned on its own.
+// testPruneServerLogsByPrefix pins that the server-prefixed and client-prefixed log files are each pruned on their own.
+// A debug-armed boot's -v/-vv flag makes tmux log the forked server to tmux-server-<pid>.log,
+// and the client half of the same invocation also logs to tmux-client-<pid>.log,
+// so a cap on the server-prefixed files alone would let the client-prefixed files grow without bound
+// across repeated debug-armed boots and crashes.
 func testPruneServerLogsByPrefix(t *testing.T) {
 	dir := t.TempDir()
 	now := time.Now()
@@ -362,8 +345,8 @@ func testPruneServerLogsByPrefix(t *testing.T) {
 		}
 	}
 
-	// Three server logs and three client logs, oldest to newest, are interleaved in age.
-	// That way a prefix-blind prune does not accidentally match the result of a correct per-prefix prune.
+	// The server and client logs are interleaved in age,
+	// so a prefix-blind prune does not accidentally match the result of a correct per-prefix prune.
 	write("tmux-server-1.log", 6*time.Minute)
 	write("tmux-client-1.log", 5*time.Minute)
 	write("tmux-server-2.log", 4*time.Minute)
@@ -371,7 +354,7 @@ func testPruneServerLogsByPrefix(t *testing.T) {
 	write("tmux-server-3.log", 2*time.Minute)
 	write("tmux-client-3.log", time.Minute)
 	// The unrelated file must survive untouched.
-	// The pruner matches only its given prefix, never a bare glob over every file in the directory.
+	// The pruner matches only its given prefix.
 	write("unrelated.log", 10*time.Minute)
 
 	if err := pruneServerLogsLocked(dir, serverLogNamePrefix, 2); err != nil {
@@ -438,7 +421,8 @@ func TestPlanResumeLaunches_ThreeLifecycleStates(t *testing.T) {
 		wantHeld   []string
 	}{
 		{
-			// A pause leaves the not-live strand down; the live and the hidden one are untouched.
+			// A pause leaves the not-live strand down;
+			// the live and the hidden one are untouched.
 			name:     "PausedPlanHoldsTheNotLiveStrandAndLaunchesNothing",
 			strands:  []Strand{notLive, stillLive, hidden},
 			liveIDs:  map[string]bool{"%2": true},
@@ -453,25 +437,23 @@ func TestPlanResumeLaunches_ThreeLifecycleStates(t *testing.T) {
 			wantDrop: []string{"a"},
 		},
 		{
-			// Server dead (reboot): list-panes reports nothing live at all,
-			// so every not-hidden strand — even ones with a stale PaneID —
-			// must be relaunched.
+			// Server dead (reboot): list-panes reports nothing live,
+			// so every not-hidden strand — even ones with a stale PaneID — must be relaunched.
 			name:       "ServerDead_EveryNonHiddenStrandRelaunched",
 			strands:    []Strand{notLive, stillLive, hidden},
 			liveIDs:    map[string]bool{},
 			wantLaunch: []string{"a", "b"},
 		},
 		{
-			// Server up, CLI restarted (the normal one-shot case): every
-			// strand's pane is still alive, so nothing needs relaunching.
+			// Server up, CLI restarted (the normal one-shot case):
+			// every strand's pane is still alive, so nothing needs relaunching.
 			name:    "ServerUpCLIRestarted_NothingRelaunched",
 			strands: []Strand{notLive, stillLive, hidden},
 			liveIDs: map[string]bool{"%1": true, "%2": true},
 		},
 		{
-			// A single strand's pane died: only that strand's pane id is
-			// missing from liveIDs, so only it gets relaunched;
-			// already-live strands are left untouched.
+			// A single strand's pane died: only that strand's pane id is missing from liveIDs,
+			// so only it gets relaunched.
 			name:       "SingleStrandPaneDied_OnlyThatStrandRelaunched",
 			strands:    []Strand{notLive, stillLive, hidden},
 			liveIDs:    map[string]bool{"%2": true},
@@ -542,10 +524,6 @@ func TestPlanResumeLaunches_ThreeLifecycleStates(t *testing.T) {
 	}
 }
 
-// testWithRevivalFirst pins the revival helper's sequence.
-// Given a list of fake revive functions, the predecessors run in list order.
-// The booter's own entry and later entries are never called, and a failing predecessor is skipped.
-// The step runs again once, with the skip set.
 func testWithRevivalFirst(t *testing.T) {
 	e := newTestEngine(t)
 	e.geom.WorktreeName = "booter"

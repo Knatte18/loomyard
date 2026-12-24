@@ -1,6 +1,5 @@
 // calleefailures_test.go pins that a failure repeating on every tick of the name-repair loop logs once per episode:
 // Warn at the first failure, Debug while it goes on, Info at recovery.
-// The unexported test function is a subtest of a verb-family test in verbfamilies_test.go.
 
 package reedengine
 
@@ -15,12 +14,8 @@ import (
 	"github.com/Knatte18/loomyard/internal/testkit/logcapture"
 )
 
-// testCalleeFailuresLogOncePerEpisode drives each guarded site on one engine:
-// three calls while its tmux call fails, then one after it is healed.
-// Each site logs its failure message at one level=WARN line and two level=DEBUG lines carrying failed_ticks;
-// its recovery message logs at one level=INFO line.
-// It captures the process-global logger at Debug, so it stays serial.
 func testCalleeFailuresLogOncePerEpisode(t *testing.T) {
+	// Not parallel: the test captures the process-global logger at Debug.
 	const failedCalls = 3
 	healVerb := func(verb, out string) func(e *Engine, f *fakeTmux) {
 		return func(_ *Engine, f *fakeTmux) { f.answer(verb, out, nil) }

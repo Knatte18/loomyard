@@ -17,17 +17,6 @@ import (
 	"github.com/Knatte18/loomyard/internal/testkit/tiergate"
 )
 
-// TestOpenLaunch pins the launch an opened session gets and what it refuses.
-// A valid spec gets the Codex command with the told records and the worktree's git dirs as its writable roots.
-// The command carries the model and the effort.
-// It runs workspace-write when the sandbox probe reports a sandbox that starts.
-// It runs danger-full-access when a layer sets it, or when auto's probe reports one that cannot start.
-// It has no hooks, no first turn, an empty resume line, no creel hooks and no session id.
-// The lym home trusts the checkout's roots while the session directory stays unmade.
-// The launch refuses a permission mode other than bypass and an effort codex.yaml does not list.
-// It also refuses Codex rules in the worktree, and each of these refusals comes before the lym home is made.
-// It refuses a sandbox that cannot start under workspace-write, naming the cause and the way forward;
-// the probe runs under the lym home, so that refusal comes after the home is made.
 func TestOpenLaunch(t *testing.T) {
 	tiergate.Require(t, 0)
 	t.Parallel()
@@ -37,14 +26,17 @@ func TestOpenLaunch(t *testing.T) {
 		spec shuttleengine.OpenSpec
 		// setup changes the worktree before OpenLaunch.
 		setup func(t *testing.T, anchor string)
-		// probeErr is the sandbox probe's answer; nil means the sandbox starts.
+		// probeErr is the sandbox probe's answer;
+		// nil means the sandbox starts.
 		probeErr error
-		// wantSandboxMode is the sandbox the launch line carries; empty means sandboxWorkspaceWrite.
+		// wantSandboxMode is the sandbox the launch line carries;
+		// empty means sandboxWorkspaceWrite.
 		wantSandboxMode string
-		// wantErr holds the texts a refusal must carry; empty means the launch goes ahead.
+		// wantErr holds the texts a refusal must carry;
+		// empty means the launch goes ahead.
 		wantErr []string
 		// wantProbe reports whether the launch probes the sandbox, with the Codex executable, under the lym home, in the anchor.
-		// The probe runs under the home, so a refusal from it leaves the home made and skips the unmade-home check.
+		// So a refusal from the probe leaves the home made and skips the unmade-home check.
 		wantProbe bool
 	}{
 		{name: "BypassDefault", spec: shuttleengine.OpenSpec{Role: "explore", ModelChoice: shuttleengine.ModelChoice{Engine: "codex", Model: "gpt-6-luna", Effort: "high"}}},

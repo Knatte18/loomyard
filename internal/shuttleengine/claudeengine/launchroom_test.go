@@ -12,8 +12,6 @@ import (
 	"github.com/Knatte18/loomyard/internal/testkit/tiergate"
 )
 
-// TestClaude_ReserveLaunchRoom pins which launches wait for account room, the wait the ledger keeps,
-// and the reservation an admitted launch gets.
 func TestClaude_ReserveLaunchRoom(t *testing.T) {
 	tiergate.Require(t, 0)
 	t.Parallel()

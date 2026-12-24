@@ -1,5 +1,4 @@
 // replyhold.go holds a run's finishing turn end while its agent awaits the reply to a question it asked.
-// The runner's reply probe answers whether the run's strand awaits one.
 // The reply starts the agent's next turn, and that turn's end decides afresh.
 
 package shuttleengine
@@ -10,7 +9,7 @@ import (
 	"github.com/Knatte18/loomyard/internal/logger"
 )
 
-// replyQuietProbes is how many probes in a row, gateRecheckEvery apart, must find no reply awaited before a hold may end.
+// replyQuietProbes is how many probes in a row, one recheck interval apart, must find no reply awaited before a hold may end.
 // A reply read between two probes starts the agent's turn, which ends the hold first when it writes a turn start.
 // A turn the reply wakes may write none, so the release also needs the agent's pane idle.
 const replyQuietProbes = 2
@@ -23,9 +22,9 @@ type replyHold struct {
 	quietProbes int
 }
 
-// awaitsReply asks the runner's reply probe whether the run's strand awaits a reply.
+// awaitsReply reports whether the run's strand awaits a reply.
 // A runner told no probe and a run whose record names no strand answer false.
-// A probe error answers false too, so the run ends as it would with no probe; it warns once per episode.
+// A probe failure is only logged, and answers false too.
 func (run *Run) awaitsReply() bool {
 	probe, strand := run.runner.replyProbe, run.state.StrandName
 	if probe == nil || strand == "" {
@@ -42,7 +41,8 @@ func (run *Run) awaitsReply() bool {
 
 // holdForReply reports whether a turn end that would end the run, or start its gate's evaluation, is held for a reply.
 // It starts the hold when the run's strand awaits one.
-// The hold sends no notice, since the parent already holds the question, and it never extends the run deadline.
+// The hold sends no notice, since the parent already holds the question,
+// and it never extends the run deadline.
 func (run *Run) holdForReply() bool {
 	if !run.awaitsReply() {
 		return false
@@ -67,10 +67,9 @@ func (run *Run) agentBusy() bool {
 	return run.engine.Startup(capture) != StartupReady || !cycler.IdleSession(capture)
 }
 
-// releaseReplyHold ends the held turn end once replyQuietProbes probes in a row find no reply awaited.
-// The pane must also read idle.
-// A busy pane keeps the hold, and the next probe interval reads it again.
-// It reports whether Wait finishes with the returned Result and error.
+// releaseReplyHold ends the held turn end once consecutive probes find no reply awaited.
+// The pane must also read idle: a busy pane keeps the hold.
+// It reports whether the run is finished with the returned Result and error.
 // An ungated run then finalizes done.
 // A gated one evaluates its gate at the boundary, as at the turn end it held;
 // under a pause the boundary waits for the first uncovered tick.

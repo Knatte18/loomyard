@@ -25,11 +25,6 @@ import (
 	"github.com/Knatte18/loomyard/internal/testkit/tmuxkit"
 )
 
-// TestServer_RealTmux drives the tmux server against real sessions, one subtest per scenario:
-// the shell pins the test kit's config shares with reed, the boot guard and the reed.tmux_conf boot;
-// stop server, down's force kill of hangup-immune pane children, and down ending the server only with no session left;
-// the generation stamps of real sessions, the server-wide pane listing and a server that is not running;
-// the list reconcile, the reconcile across sessions and a boot by a test binary.
 func TestServer_RealTmux(t *testing.T) {
 	tiergate.Require(t, 2)
 	t.Parallel()
@@ -98,7 +93,7 @@ func tmuxConfEngine(t *testing.T, hubDir, worktree, confPath string) (*Engine, *
 	return e, &warnings
 }
 
-// optionValue reads one option of e's server through show-options, with the scope flags given.
+// optionValue reads one option of e's server, with the scope flags given.
 func optionValue(t *testing.T, e *Engine, args ...string) string {
 	t.Helper()
 	out, err := e.tmux.output(append([]string{"show-options"}, args...)...)
@@ -132,7 +127,8 @@ func bootConcurrently(t *testing.T, engines ...*Engine) []error {
 }
 
 // bootGuardSourcesOnlyOnACandidate pins on one real server that only a candidate boot sources the operator file.
-// A boot that joined the server it saw before its spawn sources nothing; a boot that did not see it sources the file.
+// A boot that joined the server it saw before its spawn sources nothing;
+// a boot that did not see it sources the file.
 func bootGuardSourcesOnlyOnACandidate(t *testing.T) {
 	t.Parallel()
 	conf := writeTmuxConf(t, "set -g @operator_marker yes")
@@ -158,7 +154,6 @@ func bootGuardSourcesOnlyOnACandidate(t *testing.T) {
 
 // bootSourcesTheTmuxConf boots reed with an operator file named by reed.tmux_conf.
 // Every boot goes into a server reed starts itself.
-// Each subtest builds its own hub, and so its own socket and server, which lets them run side by side.
 // It runs on Linux only, since the status bar's session row is expanded for a client attached through the pty harness.
 func bootSourcesTheTmuxConf(t *testing.T) {
 	t.Parallel()
@@ -302,7 +297,8 @@ func bootSourcesTheTmuxConf(t *testing.T) {
 	})
 }
 
-// stopServerReachesTheServerByTheHubPath stops a live server through StopServer, then asks again with none live.
+// stopServerReachesTheServerByTheHubPath pins that StopServer stops a live server by its hub's path,
+// and reports nothing stopped with no live server.
 func stopServerReachesTheServerByTheHubPath(t *testing.T) {
 	t.Parallel()
 	tmux, err := exec.LookPath("tmux")
@@ -333,13 +329,10 @@ func stopServerReachesTheServerByTheHubPath(t *testing.T) {
 // The payload forks its late child as the hangup lands, well inside this window.
 const forceKillReapTimeout = 1500 * time.Millisecond
 
-// downForceKillsHangupImmuneChildren pins that Down force-kills a pane child that survives the hangup.
-// The payload runs a descendant that catches SIGHUP, so only Down's force-kill can reap it;
-// Down must block until it is gone.
-// On the hangup that descendant forks a late child that ignores SIGHUP.
-// A pane shell does the same when down lands just after a strand's command was typed.
-// The late child starts after Down's snapshot of the pane subtrees.
-// Only the reap of the pane session's remaining members reaches it.
+// downForceKillsHangupImmuneChildren pins that Down force-kills a pane child that survives the hangup,
+// and blocks until it is gone.
+// The same holds for a late child that this survivor forks on the hangup and that ignores SIGHUP.
+// A pane shell forks such a child when down lands just after a strand's command was typed.
 func downForceKillsHangupImmuneChildren(t *testing.T) {
 	t.Parallel()
 	e := newColdScratchEngine(t)
@@ -351,7 +344,8 @@ func downForceKillsHangupImmuneChildren(t *testing.T) {
 	lateFile := filepath.Join(dir, "late.pid")
 	script := filepath.Join(dir, "immune.sh")
 	// The handler ignores SIGHUP from then on, so the late child it forks inherits the ignore.
-	// The first sleep keeps wait blocked until the hangup; the late child keeps it blocked after.
+	// The first sleep keeps wait blocked until the hangup;
+	// the late child keeps it blocked after.
 	// The immune shell records its own pid, so the test names it without asking the code under test.
 	body := fmt.Sprintf("trap 'trap \"\" HUP; sleep 300 & echo $! > %s' HUP\necho $$ > %s\nsleep 300 &\nwhile :; do wait; done\n", lateFile, readyFile)
 	if err := os.WriteFile(script, []byte(body), 0o644); err != nil {
@@ -459,8 +453,7 @@ func downEndsTheServerOnlyWithNoSessionLeft(t *testing.T) {
 
 // adoptionReadsTheStampsOfRealSessions guards adoption of a recorded pane generation.
 // It uses the stamps of real sessions to keep wrong bindings out.
-// A binding from a previous session incarnation would report live:true and block resume.
-// A renamed worktree or a hand-copied .lym would double-launch every strand or target another worktree's live panes.
+// Wrong bindings come from a previous session incarnation, a renamed worktree or a hand-copied .lym.
 // The steps run in order on one session beside a second one, and the last ends the engine's own session,
 // so the subtests do not run in parallel.
 func adoptionReadsTheStampsOfRealSessions(t *testing.T) {
@@ -483,7 +476,8 @@ func adoptionReadsTheStampsOfRealSessions(t *testing.T) {
 		killOwnSession bool
 		wantErr        bool
 		wantCleared    bool
-		// wantStampKept says the state still carries its recorded stamp; otherwise it carries the engine's live one.
+		// wantStampKept says the state still carries its recorded stamp;
+		// otherwise it carries the engine's live one.
 		wantStampKept bool
 	}{
 		{name: "AnUnstampedStateAdoptsTheLiveGenerationWithoutClearing"},
@@ -563,7 +557,8 @@ func serverListingReadsEachStrandsLiveness(t *testing.T) {
 	t.Parallel()
 	e := newSharedServerEngine(t)
 	fake := recordTmuxCalls(t, e)
-	// tmux reports a pane's age in real time; the stub puts every pane past the launch grace.
+	// tmux reports a pane's age in real time;
+	// the stub puts every pane past the launch grace.
 	e.paneAge = func(int) (time.Duration, bool) { return 31 * time.Second, true }
 
 	selvage := firstPaneOf(t, e)
@@ -625,7 +620,8 @@ func serverListingReadsEachStrandsLiveness(t *testing.T) {
 	if got := listing.SessionStrands(e.SessionName(), nil); got != nil {
 		t.Errorf("SessionStrands(nil state) = %+v; want nil", got)
 	}
-	// The stamp a probe reads from the session names the listing's incarnation, and any other stamp clears every binding.
+	// The stamp a probe reads from the session names the listing's incarnation,
+	// and any other stamp clears every binding.
 	st.PaneGeneration = readSessionGeneration(t, e, e.SessionName())
 	if diff := cmp.Diff(want, listing.SessionStrands(e.SessionName(), st)); diff != "" {
 		t.Errorf("SessionStrands(stamped state) mismatch (-want +got):\n%s", diff)
@@ -675,7 +671,8 @@ func serverListingReadsNoServerAsNoPane(t *testing.T) {
 	if err := engineOnSocket(base, killedKey).tmux.run("kill-server"); err != nil {
 		t.Fatalf("kill-server: %v", err)
 	}
-	// kill-server returns before the server exits, and a listing that reaches the dying server fails otherwise.
+	// kill-server returns before the server exits,
+	// and a listing that reaches the dying server fails otherwise.
 	waitUntil(t, 10*time.Second, "the killed server never read as no server", func() bool {
 		_, err := ListSessions(base.cfg.Tmux, killedKey)
 		return err != nil && IsNoServer(err)
@@ -697,14 +694,16 @@ func serverListingReadsNoServerAsNoPane(t *testing.T) {
 // It runs against a real session: with no shell pane recorded and no window marked nothing moves.
 // With the shell pane recorded, the strand pane left in the shell window moves out into a window of its own,
 // and the listings returned are the ones tmux gives after the move.
-// A listing that fails because the session ended is returned as an error, and nothing further is asked of tmux.
+// A listing that fails because the session ended is returned as an error,
+// and nothing further is asked of tmux.
 func listReconcileBreaksAStrandOutOfTheShellWindow(t *testing.T) {
 	t.Parallel()
 	e := newSharedServerEngine(t)
 	first := strings.Fields(mustTmuxOutput(t, e, "display-message", "-p", "-t", exactSessionWindowTarget(e.SessionName()), "#{pane_id} #{window_id}"))
 	selvage, shellWindow := first[0], first[1]
 	strandPane := strings.TrimSpace(mustTmuxOutput(t, e, "split-window", "-d", "-P", "-F", "#{pane_id}", "-t", shellWindow))
-	// The anchor and group an older binary left; a moved strand reads own-window with no group afterwards.
+	// The anchor and group an older binary writes;
+	// a moved strand reads own-window with no group afterwards.
 	st := &ReedState{
 		SelvagePaneID: selvage,
 		Strands:       []Strand{{GUID: "s1", Name: "s1", PaneID: strandPane, Display: render.Display{Anchor: render.Anchor("legacy"), Window: "g"}}},
@@ -871,10 +870,9 @@ func bootByATestBinaryPinsNoLine(t *testing.T) {
 
 // bootReadsNoOperatorConfig boots reed under a HOME that holds its own `.tmux.conf`.
 // That file sets a marker option and creates a session.
-// The key is registered with the kit only after the boot, so reed starts the server itself;
-// a probe or spawn that read the config would leave the marker set or the config's session alive.
+// The key is registered with the kit only after the boot, so reed starts the server itself.
 // It reads no operator config, pins the resolved shell on the session,
-// and a pane split into the session starts that shell, which a login-shell pane would not report.
+// and a pane split into the session starts that shell, not a login shell.
 // It sets HOME, which is process-global state the tmux server inherits and no injection replaces.
 func bootReadsNoOperatorConfig(t *testing.T) {
 	home := t.TempDir()
@@ -954,7 +952,6 @@ func capabilityProbeLeavesNoSocket(t *testing.T) {
 
 // recordingTmux writes a stand-in tmux that records every invocation.
 // It returns the stand-in's path and a reader of the recorded calls.
-// The stand-in appends one argument per line to a log, then a "--" line.
 func recordingTmux(t *testing.T) (tmuxPath string, calls func() [][]string) {
 	t.Helper()
 	dir := t.TempDir()
@@ -986,7 +983,7 @@ func recordingTmux(t *testing.T) (tmuxPath string, calls func() [][]string) {
 // toggleOutcomeShowsOnTheClickingClient pins the tmux calls that show a toggle's outcome on the clicking client's bar.
 // A message is shown on the clicking client first for ten seconds, with every # and % doubled,
 // and the bar redraw follows in every case.
-// The outcome is shown through a tmux command built on the spot, so only a spawned stand-in shows the calls.
+// Only a spawned stand-in shows these calls.
 // It sets the process-global version probe.
 func toggleOutcomeShowsOnTheClickingClient(t *testing.T) {
 	setTmuxVersionProbeForTest(t, func(string) (string, error) { return "tmux 3.6", nil })

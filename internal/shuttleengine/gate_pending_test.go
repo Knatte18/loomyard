@@ -21,7 +21,7 @@ import (
 
 const pendingSendText = "A reviewer notice is waiting — read it and end your turn."
 
-// sendCaptures returns the captures one successful Send of text consumes: a probe, a clean baseline, and the delivery.
+// sendCaptures returns the captures one successful send of text consumes: a probe, a clean baseline, and the delivery.
 func sendCaptures(text string) []string {
 	return []string{"idle pane", "idle pane", text}
 }
@@ -64,20 +64,24 @@ func newPendingFixture(t *testing.T, spec GateSpec, captures []string, steps ...
 	return f
 }
 
+// noStep leaves the fixture as it is.
 func noStep(*pendingFixture) {}
 
+// appendArrival returns a step that appends line to the fixture's events file.
 func appendArrival(line string) func(*pendingFixture) {
 	return func(f *pendingFixture) {
 		os.WriteFile(f.eventsPath, append(mustRead(f.eventsPath), []byte(line+"\n")...), 0o644)
 	}
 }
 
+// mustRead returns the contents of the file at path.
 func mustRead(path string) []byte {
 	data, _ := os.ReadFile(path)
 	return data
 }
 
-// scriptedPending answers from script, one element per call, repeating the last once spent, and counts calls.
+// scriptedPending returns a gate that answers from script, one element per call,
+// repeating the last once spent, and counts calls.
 func scriptedPending(calls *int, script ...GateResult) Gate {
 	return func() (GateResult, error) {
 		i := *calls
@@ -138,7 +142,6 @@ func TestGatePending_HoldsSendsOnceAndPasses(t *testing.T) {
 
 // TestGatePending_FailedSendWarnsAndStaysPending asserts that a pending send failing on two evaluations warns once;
 // it logs Debug while it keeps failing, and it logs one Info when it is delivered.
-// The failing evaluations leave the entry pending at the boundary, so the next tick evaluates again.
 func TestGatePending_FailedSendWarnsAndStaysPending(t *testing.T) {
 	tiergate.Require(t, 0)
 	buf := logcapture.CaptureVerbose(t)
@@ -147,7 +150,6 @@ func TestGatePending_FailedSendWarnsAndStaysPending(t *testing.T) {
 	var delivered bool
 	pending := GateResult{Pending: true, Send: pendingSendText, SendFailedWayForward: "tell the parent by hand", Delivered: &delivered}
 	gate := scriptedPending(&calls, pending, pending, pending, pending, GateResult{Passed: true})
-	// The send heals once two pending sends have failed.
 	healAfterTwoFailures := func(f *pendingFixture) {
 		if len(f.reed.SendTextCalls) >= 2 {
 			f.reed.SendTextErr = nil
@@ -307,11 +309,11 @@ func TestGatePending_VerdictBetweenTicksIsNotMasked(t *testing.T) {
 	wantStates(t, result.Gate, GateEntryPassed)
 }
 
-// TestAttachGated_Pending covers a pending gate over a resumed run whose events file already holds a Done.
-// The replayed Done is the first gated arrival.
-// With a carried Send text, the gate sends once and is then released by the deadline, whose finalize reads Final.
-// Without one, the gate re-evaluates on the throttled cadence:
-// no sooner than gateRecheckEvery apart, until a verdict arrives.
+// TestAttachGated_Pending covers a pending gate over a resumed run whose events file already holds a Done,
+// which is replayed as the first gated arrival.
+// With a Send text, the gate sends it once, and the deadline then releases the run on the Final verdict.
+// Without one, the gate re-evaluates on a throttled cadence, at least one recheck interval apart,
+// until a verdict arrives.
 //
 //testtiming:keep pins a pending gate over a resumed run: the replayed Done evaluates once and sends the carried text, and a bare pending re-evaluates on the throttled cadence rather than every poll tick
 func TestAttachGated_Pending(t *testing.T) {

@@ -1,6 +1,6 @@
 // selvagepane.go holds the Selvage-specific code of this package:
 // the pane's create and heal lifecycle, the reconcile exemption policy and the strand-claim seed.
-// Other files in the package call into these seams rather than carrying Selvage logic of their own.
+// Other files in the package carry no Selvage logic of their own.
 
 package reedengine
 
@@ -20,8 +20,8 @@ type reapPolicy struct {
 	alive  bool
 }
 
-// newReapPolicy builds the reap policy for a reconcile pass.
-// It reads st's recorded Selvage pane id and checks it against the current live pane set.
+// newReapPolicy returns the reap policy for a reconcile pass,
+// built from st's recorded Selvage pane id and the current live panes in live.
 func newReapPolicy(st *ReedState, live []LivePane) reapPolicy {
 	policy := reapPolicy{paneID: st.SelvagePaneID}
 	if policy.paneID == "" {
@@ -36,13 +36,11 @@ func newReapPolicy(st *ReedState, live []LivePane) reapPolicy {
 	return policy
 }
 
-// exemptFromDeadKill reports whether paneID is Selvage's own pane, which the dead-pane kill loop must never schedule.
+// exemptFromDeadKill reports whether paneID is Selvage's own pane, which the dead-pane kill must never take.
 // Nothing outside up/resume rebuilds Selvage.
 // Killing a pane_dead=1 Selvage here would leave the session without its always-on operator console.
 // It would leave a stale SelvagePaneID in place until the next up/resume.
-// A kept Selvage corpse stays enumerable.
-// ensureSelvagePaneLocked heals it on the next up/resume by killing and re-splitting it.
-// The non-empty guard is explicit rather than relying on a live pane id never being the empty string.
+// A kept Selvage corpse stays enumerable, so the next up/resume can heal it.
 func (p reapPolicy) exemptFromDeadKill(paneID string) bool {
 	return p.paneID != "" && p.paneID == paneID
 }
@@ -51,33 +49,32 @@ func (p reapPolicy) exemptFromDeadKill(paneID string) bool {
 // This holds whether or not Selvage is alive: presence alone exempts it, a corpse included.
 // Whether killing anything else is allowed is a separate question, answered by the aliveness of the Selvage pane.
 // The two must not be folded together.
-// The non-empty guard is explicit rather than relying on a live pane id never being the empty string.
 func (p reapPolicy) exemptFromUntrackedReap(paneID string) bool {
+	// The non-empty guard is explicit rather than relying on a live pane id never being the empty string.
 	return p.paneID != "" && p.paneID == paneID
 }
 
 // authorizesReap reports whether an alive Selvage pane authorizes the untracked-pane reap to run.
 // Killing an alive pane at worst corpses it under remain-on-exit,
 // so the surviving Selvage always keeps the session alive.
-// The reap fires from the strand add and update paths, and neither of those ever calls ensureSelvagePaneLocked.
+// The reap also runs on paths that never heal Selvage.
 // A dead-but-present Selvage must therefore not authorize reaping the session's only alive pane.
 func (p reapPolicy) authorizesReap() bool {
 	return p.paneID != "" && p.alive
 }
 
 // seedSelvageClaim adds st's Selvage pane id to claimed when it is non-empty.
-// It encodes the rule that a strand may never own Selvage's pane: Selvage's own binding always seeds
-// the claimed set before any strand's pane id is considered.
+// A strand may never own Selvage's pane,
+// so claimed must be seeded with Selvage's own binding before any strand's pane id is considered.
 func seedSelvageClaim(st *ReedState, claimed map[string]bool) {
 	if st.SelvagePaneID != "" {
 		claimed[st.SelvagePaneID] = true
 	}
 }
 
-// clearSelvagePaneBinding clears st's Selvage pane binding.
+// clearSelvagePaneBinding clears st's Selvage pane binding,
+// so that a reborn or foreign session incarnation's reused pane id is never mistaken for the still-live Selvage pane.
 // It is the single writer of that clear.
-// Every caller clears it for the same reason:
-// a reborn or foreign session incarnation's reused pane id must never be mistaken for the still-live Selvage pane.
 func clearSelvagePaneBinding(st *ReedState) {
 	st.SelvagePaneID = ""
 }
@@ -85,7 +82,6 @@ func clearSelvagePaneBinding(st *ReedState) {
 // ensureSelvagePaneLocked ensures Selvage exists and is alive.
 // It (re)creates Selvage when it is missing, dead, or gone.
 // Selvage is separate from strands and must land physically bottom-most.
-// The (re)creation itself is done by splitSelvagePaneAtBottomLocked.
 func (e *Engine) ensureSelvagePaneLocked(st *ReedState) error {
 	session := e.SessionName()
 	live, err := e.listStrandPanes(st)
@@ -94,14 +90,13 @@ func (e *Engine) ensureSelvagePaneLocked(st *ReedState) error {
 	}
 
 	if len(live) == 0 {
-		// A zero-pane husk cannot host a split: report it as an error, not a panic on the empty slice below.
-		// ensureServerAndSessionLocked kills husks before this runs.
-		// Reaching this means the session emptied between the two probes: an error, not an invariant.
+		// A zero-pane husk cannot host a split, and an empty slice would panic below.
+		// Husks are killed before this step,
+		// so reaching this means the session emptied between the two probes: an error, not an invariant.
 		return fmt.Errorf("session %s has no panes to split Selvage from", session)
 	}
 
 	if st.SelvagePaneID != "" && aliveIDSet(live)[st.SelvagePaneID] {
-		// Present and alive: an idempotent no-op across up and resume.
 		// Aliveness, not mere presence, is the check.
 		// A dead-but-present Selvage corpse must be healed here, not mistaken for a working Selvage.
 		return nil
@@ -154,9 +149,9 @@ func (e *Engine) ensureSelvagePaneLocked(st *ReedState) error {
 	return nil
 }
 
-// markSelvagePaneLocked sets the display-only console marker (consolePaneOption) on the recorded Selvage pane.
+// markSelvagePaneLocked sets the display-only console marker on the recorded Selvage pane.
 // It does nothing when no Selvage pane is recorded.
-// A failure is logged and never fails the step.
+// A failure is only logged.
 func (e *Engine) markSelvagePaneLocked(st *ReedState) {
 	if st.SelvagePaneID == "" {
 		return
@@ -180,26 +175,18 @@ func bottommostPaneID(live []LivePane) string {
 }
 
 // splitSelvagePaneAtBottomLocked splits a new pane in below the physically bottom-most pane of live and returns its id.
-//
-// Selvage must land physically bottom-most, so the split targets the bottom-most pane.
-// A lost or stale ReedState.SelvagePaneID can leave that pane an untracked one-row pane.
-// The split is full-width and takes its rows from the whole window, so such a short pane cannot refuse it.
-// A split that still fails returns its error, which the next up or resume retries.
+// Selvage must land physically bottom-most.
+// live must be non-empty.
 func (e *Engine) splitSelvagePaneAtBottomLocked(live []LivePane, launchCmd string) (string, error) {
 	return e.splitPaneBelowLocked(bottommostPaneID(live), live, launchCmd)
 }
 
 // splitPaneBelowLocked splits a new pane below target and returns its id.
-// It refuses an id that was already present in preSplitLive.
-//
-// The split carries -f, a full-width split taking its rows from the whole window.
-// A short target pane therefore cannot make it fail.
-// tmux's default split direction is vertical with the new pane below, which is where Selvage must land.
-//
-// The check that the new pane is genuinely new guards against psmux's silent too-small-to-split failure.
-// That failure prints an existing pane's id with exit 0.
-// Recording that id as Selvage would bind Selvage to a strand's pane.
+// The returned id is never one that was already present in preSplitLive.
 func (e *Engine) splitPaneBelowLocked(target string, preSplitLive []LivePane, launchCmd string) (string, error) {
+	// -f makes a full-width split that takes its rows from the whole window,
+	// so a short target pane, such as an untracked one-row pane, cannot make it fail.
+	// tmux's default split direction is vertical with the new pane below, which is where Selvage must land.
 	argv := []string{"split-window", "-f", "-t", target, "-c", e.geom.PaneCwd, "-P", "-F", "#{pane_id}"}
 	if launchCmd != "" {
 		// The launch command is one trailing argument, as in an interactive `tmux split-window`.
@@ -212,6 +199,8 @@ func (e *Engine) splitPaneBelowLocked(target string, preSplitLive []LivePane, la
 		return "", err
 	}
 	paneID := strings.TrimSpace(out)
+	// psmux's silent too-small-to-split failure prints an existing pane's id with exit 0.
+	// Recording that id as Selvage would bind Selvage to a strand's pane.
 	if err := validateSplitCreatedNewPane(paneID, preSplitLive, target); err != nil {
 		return "", err
 	}
@@ -219,7 +208,7 @@ func (e *Engine) splitPaneBelowLocked(target string, preSplitLive []LivePane, la
 }
 
 // shellWindowOf returns the id of the window that holds the recorded console pane, alive or dead.
-// It reads the window from windowByPane, a pane-to-window listing of the session.
+// windowByPane is a pane-to-window listing of the session.
 // It reports false when st records no console pane or the listing does not carry it.
 // It never falls back to another window: a session with no recorded console pane has no shell window.
 func shellWindowOf(st *ReedState, windowByPane map[string]string) (string, bool) {

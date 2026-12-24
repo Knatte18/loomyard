@@ -29,11 +29,6 @@ import (
 	"github.com/Knatte18/loomyard/internal/testkit/tmuxkit"
 )
 
-// TestStrandLifecycle_RealTmux drives the strand verbs against real sessions, one subtest per scenario:
-// an add under --if-absent or --unless, the reclaim of a dead holder's name, pane resolution and removal;
-// the launch's reap, the launch script, naming, the pane's memory scope and paste-submit;
-// ending a session by name, switching clients and the strand ops;
-// status, retiring marks, segment colors, name repair, the revival trigger and revival after a server restart.
 func TestStrandLifecycle_RealTmux(t *testing.T) {
 	tiergate.Require(t, 2)
 	t.Parallel()
@@ -64,8 +59,8 @@ func TestStrandLifecycle_RealTmux(t *testing.T) {
 	t.Run("ReviveKeepsSpawnOrder", revivalKeepsSpawnOrder)
 }
 
-// TestStrandLifecycleSerial_RealTmux holds the lifecycle scenario that sets process-global state.
-// It sets LYM_REED_SCRUB_PROBE in the process environment, so it does not run in parallel:
+// TestStrandLifecycleSerial_RealTmux sets LYM_REED_SCRUB_PROBE in the process environment,
+// so it does not run in parallel:
 // the engine's scrub reads that environment, and no injection replaces the read.
 func TestStrandLifecycleSerial_RealTmux(t *testing.T) {
 	tiergate.Require(t, 2)
@@ -131,8 +126,8 @@ func openSecondSessionPane(t *testing.T, e *Engine) string {
 }
 
 // ifAbsentAddNoOps pins the no-op branches of an --if-absent add.
-// AddStrand must return the matched strand unchanged and persist nothing.
-// The incoming spec carries a Focus:true Display and different Cmd, ResumeCmd and Parent values.
+// The add must return the matched strand unchanged and persist nothing,
+// even when the incoming spec carries a Focus:true Display and different Cmd, ResumeCmd and Parent values.
 // An alive match is a no-op.
 // A hidden-only match is a no-op regardless of any pane being alive.
 // A role-segment --name matches on the full name it resolves to.
@@ -406,7 +401,6 @@ func addReclaimsADeadHoldersName(t *testing.T) {
 }
 
 // paneResolutionAdmitsOnlyThisSession pins that pane resolution admits only panes of this worktree's session.
-// Sends and captures share that resolution.
 // A pane id from another session on the shared server is a target send-keys accepts:
 // without the check, one agent's input is typed into another agent's pane.
 func paneResolutionAdmitsOnlyThisSession(t *testing.T) {
@@ -464,9 +458,8 @@ func paneResolutionAdmitsOnlyThisSession(t *testing.T) {
 	}
 }
 
-// removeSparesAPaneOutsideThisSession pins that the remove's kill-pane loop applies the session filter.
-// A stale or hand-copied reed.json can record the pane of another session on the server.
-// Without the filter, the remove kills that pane.
+// removeSparesAPaneOutsideThisSession pins that the remove kills no pane of another session on the server.
+// A stale or hand-copied reed.json can record such a pane.
 func removeSparesAPaneOutsideThisSession(t *testing.T) {
 	t.Parallel()
 	e := newSharedServerEngine(t)
@@ -490,11 +483,11 @@ func removeSparesAPaneOutsideThisSession(t *testing.T) {
 	}
 }
 
-// removeSoleStrandThenAdd removes a session's sole non-hidden strand and adds another.
-// The removal succeeds, persists zero strands and leaves both the session and the Selvage pane alive.
+// removeSoleStrandThenAdd pins that removing a session's sole non-hidden strand succeeds, persists zero strands
+// and leaves both the session and the Selvage pane alive.
+// A strand added afterwards stays live across a reconciling Status.
 // Selvage is a permanent second pane, so killing the strand's pane is never the last pane destroyed on any backend.
-// The empty-session branch of RemoveStrand is therefore not reached here.
-// The strand added afterwards stays live across a reconciling Status.
+// The removal of a session's last pane is therefore not covered here.
 func removeSoleStrandThenAdd(t *testing.T) {
 	t.Parallel()
 	e := newColdScratchEngine(t)
@@ -517,7 +510,7 @@ func removeSoleStrandThenAdd(t *testing.T) {
 	}
 
 	// Selvage is booted as part of Up, before any strand exists.
-	// Its id is captured so the post-remove assertions can confirm that this pane, not merely some pane, survived.
+	// Its id lets the post-remove assertions confirm that this pane, not merely some pane, survived.
 	upSt, err := LoadState(e.stateDir())
 	if err != nil || upSt == nil || upSt.SelvagePaneID == "" {
 		t.Fatalf("LoadState after Up = (%+v, %v), want a persisted SelvagePaneID", upSt, err)
@@ -550,7 +543,6 @@ func removeSoleStrandThenAdd(t *testing.T) {
 		return err == nil && st != nil && len(st.Strands) == 0
 	})
 
-	// The session, and Selvage specifically, must still be alive with zero strands tracked.
 	up, err := e.tmux.hasSession(e.SessionName())
 	if err != nil || !up {
 		t.Fatalf("hasSession after removing the sole strand = (%v, %v), want (true, nil) — Selvage must keep the session alive", up, err)
@@ -670,10 +662,7 @@ func launchWithNothingToReapKillsNothing(t *testing.T) {
 }
 
 // statusReportsOnePaneLiveForOneOwner pins that no strand reads live on another owner's pane.
-// Status reads the loaded table and cross-references it against the session's real panes.
-// It does not touch the render path.
 // The load repairs such a binding by clearing it, which reports the strand not live.
-// Without the repair, status reports live against someone else's pane, a false-healthy result.
 // The recorded generation is the live session's.
 // So the generation guard adopts the bindings, and only the repair can clear one.
 func statusReportsOnePaneLiveForOneOwner(t *testing.T) {
@@ -732,9 +721,8 @@ func statusReportsOnePaneLiveForOneOwner(t *testing.T) {
 	}
 }
 
-// launchScriptRunsInThePaneShellScope adds a strand whose command writes a marker file.
-// It checks the script's content and the command's effect, never pane text.
-// It also checks that LYM_BIN and PATH still carry the prelude's values in the pane shell after the command returned.
+// launchScriptRunsInThePaneShellScope pins the launch script's content and its command's effect,
+// and that LYM_BIN and PATH still carry the prelude's values in the pane shell after the command returned.
 func launchScriptRunsInThePaneShellScope(t *testing.T) {
 	t.Parallel()
 	e := newColdScratchEngine(t)
@@ -832,10 +820,10 @@ func paneTitle(t *testing.T, e *Engine, paneID string) string {
 	return ""
 }
 
-// strandNameReachesTitleAndEnv adds a task-worktree role strand to one cold session.
-// It checks that the pane title carries the name with the title reset by the pane's program switched off,
+// strandNameReachesTitleAndEnv pins that a task-worktree role strand's pane title carries its name,
+// with the title reset by the pane's program switched off,
 // and that the pane's shell sees the name and its parent's name in its environment.
-// The title is a display mirror, so it is read back through list-panes and resolves nothing.
+// The title is a display mirror and resolves nothing.
 func strandNameReachesTitleAndEnv(t *testing.T) {
 	t.Parallel()
 	e := newColdScratchEngine(t)
@@ -919,7 +907,7 @@ func strandPaneRunsInACappedScope(t *testing.T) {
 	}
 }
 
-// waitForCapture polls guid's pane until pred accepts its screen, and returns that screen.
+// waitForCapture waits until pred accepts the screen of guid's pane, and returns that screen.
 func waitForCapture(t *testing.T, e *Engine, guid string, pred func(screen string) bool) string {
 	t.Helper()
 	deadline := time.Now().Add(10 * time.Second)
@@ -938,9 +926,8 @@ func waitForCapture(t *testing.T, e *Engine, guid string, pred func(screen strin
 	}
 }
 
-// pasteSubmitDeliversText drives PasteSubmit against a pane running cat.
-// The text and the Enter arrive, a long line pastes whole, no lym-inject buffer outlives the paste,
-// and the operator's own paste buffer stays on top of the default stack.
+// pasteSubmitDeliversText pins that PasteSubmit's text and Enter arrive, a long line pastes whole,
+// no lym-inject buffer outlives the paste, and the operator's own paste buffer stays on top of the default stack.
 func pasteSubmitDeliversText(t *testing.T) {
 	t.Parallel()
 	e := newIntegrationEngine(t, "off")
@@ -1019,7 +1006,7 @@ func pasteSubmitDeliversText(t *testing.T) {
 	}
 }
 
-// endSessionByNameKills pins which kills endSessionByNameVia issues.
+// endSessionByNameKills pins which kills ending a session by name issues.
 // The steps run in order on one server holding two sessions, so they do not run in parallel.
 // An absent session gets no kill.
 // An exact-match kill-session runs alone while sibling sessions remain.
@@ -1144,7 +1131,7 @@ func switchClientStepsInIDOrder(t *testing.T) {
 	}
 }
 
-// strandStatusOf returns the Status entry of guid, failing the test when it has none.
+// strandStatusOf returns the Status entry of guid.
 func strandStatusOf(t *testing.T, e *Engine, guid string) StrandStatus {
 	t.Helper()
 	status, err := e.Status()
@@ -1844,7 +1831,7 @@ func ensureSessionReportsBooted(t *testing.T) {
 	t.Setenv(scrubProbeEnv, "1")
 	e := newColdScratchEngine(t)
 
-	// The test kit pre-starts a session-less hermetic server on this key;
+	// A session-less hermetic server already runs on this key;
 	// the cold boot must reuse it, not wait out the stale-holder grace and replace it.
 	// A boot that waited out the grace would find the holder still there and replace it,
 	// so an unchanged server pid proves the reuse however loaded the machine.
@@ -1900,7 +1887,6 @@ func ensureSessionReportsBooted(t *testing.T) {
 		t.Errorf("discover signal after a warm ensure: stat error = %v, want it absent — an attach touches nothing", err)
 	}
 
-	// A cold AddStrand logs the attribution line, and a warm one on the same session logs none.
 	const attributionLine = "reed: add self-healed a cold worktree's session"
 	coldEngine := newColdScratchEngine(t)
 	logs := logcapture.CaptureVerbose(t)

@@ -10,9 +10,6 @@ import (
 	"github.com/Knatte18/loomyard/internal/testkit/tiergate"
 )
 
-// TestBarStatePushes_SetOnlyTheFieldsThatChanged pins the invocations of a push from one state to the next.
-// A push that knows no state sets every field, and one session's lines go in one invocation.
-// An unchanged field is not set again, and a session that left gets no invocation.
 func TestBarStatePushes_SetOnlyTheFieldsThatChanged(t *testing.T) {
 	tiergate.Require(t, 0)
 	t.Parallel()

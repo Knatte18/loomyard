@@ -1,11 +1,6 @@
-// namerepair.go holds the per-hub watchdog's name repair.
-// It keeps the two display mirrors of a strand's full name equal to the strand record's name:
-// the tmux pane title and the provider session's own name.
-// The strand record is the only key that delivery and lookup resolve through,
-// so a repair here changes only the display.
-//
-// The session-name half goes through the SessionNamer seam, declared here and implemented by the provider package.
-// Reed therefore stays free of provider specifics.
+// namerepair.go holds the per-hub watchdog's name repair, which keeps two display mirrors of a strand's full name,
+// the tmux pane title and the provider session's own name, equal to the strand record's name.
+// Delivery and lookup resolve only through the strand record, so a repair here changes only the display.
 
 package reedengine
 
@@ -33,12 +28,12 @@ type nameRepairTiming struct {
 	After func(time.Duration) <-chan time.Time
 }
 
-// nameRepairDefaultTiming is the production timing: the base and ceiling constants over the wall clock.
+// nameRepairDefaultTiming returns the production timing: the base and ceiling constants over the wall clock.
 func nameRepairDefaultTiming() nameRepairTiming {
 	return nameRepairTiming{Base: nameRepairCycle, Ceiling: nameRepairCeiling, After: time.After}
 }
 
-// SessionNamer is the provider seam through which the watchdog reads and repairs a provider session's own name.
+// SessionNamer is the provider seam for reading and repairing a provider session's own name.
 // reedengine declares SessionNamer and never implements it.
 // Implementations are keyed by the opaque provider tag that each strand carries.
 // The session ID is opaque to reed and is handed to the implementation unread.
@@ -112,13 +107,13 @@ func planSessionNameChecks(strands []Strand, live []LivePane, namers map[string]
 	return checks
 }
 
-// WatchNames runs the name-repair loop until ctx ends, one repairNames pass per wake.
-// The wait starts at nameRepairCycle and doubles up to nameRepairCeiling across passes that repair nothing.
-// A pass that repairs something resets the wait to nameRepairCycle.
-// A held op lock defers a tick rather than queueing behind it.
+// WatchNames repairs drifted pane titles and session names in repeated passes until ctx ends.
+// The wait between passes starts at a base interval and doubles up to a ceiling across passes that repair nothing.
+// A pass that repairs something resets the wait to the base interval.
+// A held op lock defers a pass rather than queueing behind it.
 // namers maps a strand's provider tag to the namer that repairs its session name;
 // a strand whose tag has no namer, or a nil map, gets no session-name repair.
-// It never writes to stdout or stderr, and a failure inside a pass is logged, never returned.
+// It never writes to stdout or stderr, and a failure inside a pass is only logged.
 func (e *Engine) WatchNames(ctx context.Context, namers map[string]SessionNamer) error {
 	return e.watchNames(ctx, namers, nameRepairDefaultTiming())
 }
@@ -143,7 +138,7 @@ func (e *Engine) watchNames(ctx context.Context, namers map[string]SessionNamer,
 	}
 }
 
-// repairNames runs one repair pass under the try-lock and reports whether it repaired any pane title or session name.
+// repairNames runs one repair pass and reports whether it repaired any pane title or session name.
 // A session that is not up, or a held op lock, makes the pass do nothing.
 func (e *Engine) repairNames(namers map[string]SessionNamer) (repaired bool, err error) {
 	acquired, err := e.withTryOpLock(func() error {
@@ -190,7 +185,6 @@ func (e *Engine) repairNames(namers map[string]SessionNamer) (repaired bool, err
 // repairSessionName renames s's provider session by typing the namer's rename text into its pane.
 // It acts only when the session name has drifted and the pane is idle, and the operator is not active.
 // It reports whether it typed the rename.
-// A busy pane is left alone and retried on the next tick.
 func (e *Engine) repairSessionName(namer SessionNamer, s Strand) bool {
 	if !namer.SessionNameDrift(s.SessionID, e.geom.PaneCwd, s.Name) {
 		return false

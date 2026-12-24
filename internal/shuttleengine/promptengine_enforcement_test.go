@@ -99,11 +99,6 @@ func literalKeys(literal *ast.CompositeLit) map[string]bool {
 	return keys
 }
 
-// TestPromptEngineRule scans the module's production files for launch-spec literals that set a prompt.
-// It verifies that each names its prompt engine or marks the prompt hand-written.
-// It also verifies that only internal/shuttlecli marks one hand-written.
-// It also verifies the scan flags each break of the rule and passes a literal that keeps it.
-//
 //testtiming:keep scans every production launch-spec literal for its prompt engine, which no other test reads
 //lym:guard
 func TestPromptEngineRule(t *testing.T) {

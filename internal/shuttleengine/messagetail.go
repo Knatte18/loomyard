@@ -3,6 +3,6 @@
 package shuttleengine
 
 // MessageTail is the tail a sender writes to end a message typed into a run's pane.
-// No creel post appends it unless the sender writes it.
+// Nothing appends it for the sender.
 // It tells the receiving agent the message is an interjection to answer, not a new task.
 const MessageTail = "Answer briefly, then continue your task."

@@ -1,6 +1,5 @@
 // engine.go defines the provider seam: the Engine interface LLM adapters implement, and the value types that cross it.
-// shuttleengine never imports a concrete engine; seam_enforcement_test.go enforces that.
-// A further provider implements Engine and registers in internal/shuttleengines, without touching the run loop or CLI.
+// shuttleengine never imports a concrete engine.
 
 package shuttleengine
 
@@ -18,13 +17,13 @@ type Outcome string
 const (
 	// OutcomeDone: the agent wrote every output file the spec lists, and the file contract is satisfied.
 	OutcomeDone Outcome = "done"
-	// OutcomeDied: before output files were written, a strand that reed still tracks has a pane that is not alive.
+	// OutcomeDied: before output files were written, a strand that is still tracked has a pane that is not alive.
 	// It also covers a provider that never became ready inside the startup window.
 	// A provider process gone behind a live pane shell also ends here;
 	// the registry or a process-ending session end is what proves it gone.
 	// Reaching it that way needs an engine that parses session signals and probes liveness.
-	// A strand that reed no longer tracks at all is not this outcome;
-	// reed's bookkeeping going away says nothing about the agent, so the wait reports it as a mechanism failure.
+	// A strand that is no longer tracked at all is not this outcome;
+	// losing track of it says nothing about the agent, so it is reported as a mechanism failure.
 	// The exception is a handle whose own Stop removed its strand;
 	// that handle also ends here, and the run is recorded as stopped.
 	OutcomeDied Outcome = "died"
@@ -50,28 +49,27 @@ func EndedOnAPIErrorStall(outcome Outcome, deathCause string) bool {
 // Launch carries the opaque, provider-specific command strings that a provider's preparation step produces.
 // Cmd is typed into a fresh pane to start the session, and ResumeCmd reattaches an existing one;
 // both name the session via SessionID.
-// shuttle sends Cmd/ResumeCmd verbatim;
-// it never parses or modifies them.
+// Cmd/ResumeCmd are sent verbatim, never parsed or modified.
 type Launch struct {
 	Cmd       string
 	ResumeCmd string
 	SessionID string
 	// PromptLine, when set, means the engine left the prompt pointer off Cmd.
 	// The engine carried the skill-load message there as the first turn.
-	// shuttle awaits that turn and then delivers this text as a turn once the spec's skills are loaded.
+	// This text is to be delivered as a turn after that one, once the spec's skills are loaded.
 	PromptLine string
 	// RecordsSessionStarts declares that the launch writes a session-start line into the run's events file.
-	// The line is written when the provider's session begins, so startup waits for it beside the ready pane.
+	// The line is written when the provider's session begins,
+	// so a start with this set needs that line as well as the ready pane.
 	RecordsSessionStarts bool
 	// CreelHooks declares that the launch's settings carry creel's hook delivery:
 	// the tool-boundary claim, the turn-end Stop delivery and the idle waiter.
-	// That allows creel to ring the strand's bell.
+	// That allows the strand's bell to be rung.
 	CreelHooks bool
 }
 
-// PaneInput is one step of provider-specific key choreography sent to a pane via reed's send-keys.
-// Exactly one of Key or Text is set;
-// when Submit is true and Text is set, an Enter key follows Text.
+// PaneInput is one step of provider-specific key choreography sent to a pane.
+// Exactly one of Key or Text is set.
 type PaneInput struct {
 	Key      string // Tmux named key (e.g. "Escape"); empty if this step types Text instead.
 	Text     string // Literal text typed into the pane; empty if this step sends a Key.
@@ -81,8 +79,6 @@ type PaneInput struct {
 
 // EventKind discriminates the signals parsed from events.jsonl:
 // a turn-end, a live question, and a turn-end with background work still outstanding.
-// It only selects, at parse time, which payload field the event's message comes from.
-// The wait loop reads it in one place, to treat a turn end with background work as still running.
 type EventKind int
 
 // Kinds a parsed Event can carry.
@@ -94,14 +90,12 @@ const (
 	EventAsk
 	// EventWaiting: the provider's turn ended, but background work the session launched is still outstanding;
 	// the agent is not asking anything and will resume on its own.
-	// The wait loop treats it as still running; a later turn end or question classifies as usual.
+	// The run counts as still running; a later turn end or question classifies as usual.
 	EventWaiting
 )
 
 // Event is one parsed line from events.jsonl:
 // a turn-end signal, a live ask, or a turn end with background work outstanding.
-// Message carries the agent's final message for a turn end, or the question text for a live ask;
-// Raw is the exact JSON line.
 type Event struct {
 	Kind        EventKind        // Discriminates which signal this Event carries.
 	Message     string           // Agent's final message (EventStop, EventWaiting) or question text (EventAsk); "" if event carried none.
@@ -144,7 +138,7 @@ type StartupState int
 const (
 	// StartupPending: provider not yet at input-ready or trust-prompt state, still booting.
 	StartupPending StartupState = iota
-	// StartupReady: the provider's input prompt is visible; the run loop may proceed to send a new turn.
+	// StartupReady: the provider's input prompt is visible; a new turn may be sent.
 	StartupReady
 	// StartupTrustPrompt: the provider shows its one-time trust-this-folder gate;
 	// the gate must be dismissed before the provider becomes ready.
@@ -160,22 +154,19 @@ type SetupScreenGuide interface {
 	SetupWayForward(runDir string) string
 }
 
-// Engine is the interface every LLM adapter implements, so the run loop can drive any provider identically.
-// Only internal/shuttleengines constructs or imports implementations of it.
+// Engine is the interface every LLM adapter implements, so that any provider can be driven identically.
 type Engine interface {
 	// Prepare writes provider-specific artifacts (prompt file, settings/hooks) and returns opaque Launch command strings.
 	Prepare(runDir string, spec Spec, cfg Config) (Launch, error)
 	// PromptCacheLifetime returns how long the provider keeps a session's prompt cache warm while idle.
 	// The lifetime is for a session started from spec under cfg.
-	// Zero means the provider knows no warm lifetime, so a caller keeps nothing warm.
-	// An error means cfg cannot be resolved for spec.
+	// Zero means the provider knows no warm lifetime, so nothing is kept warm.
 	PromptCacheLifetime(spec Spec, cfg Config) (time.Duration, error)
 	// KeepWarmCaps returns two caps for a role:
 	// capWait, the longest keep-warm wait a session of that role blocks;
 	// longCap, the long cap a long gate wait uses.
 	// role is a base role, with any numbered suffix already dropped.
 	// A zero cap means the engine keeps nothing warm, so a caller blocks to its end.
-	// An error means the engine's config cannot be resolved.
 	KeepWarmCaps(role string) (capWait, longCap time.Duration, err error)
 	// ParseEvents parses events.jsonl into Events (turn-end signal, waiting turn end, and live ask).
 	// It is lenient: malformed or unrecognized lines are skipped.
@@ -191,8 +182,6 @@ type Engine interface {
 	// Confirming whatever is selected turns a dismissal into a refusal that quits the provider outright.
 	// An implementation that cannot locate the accepting option in capture returns no inputs at all.
 	// It never sends a blind confirmation; the startup window then expires as the died outcome.
-	// That is the end state a wrong keypress reaches, without lym itself having pressed the button.
-	// The keys that move and confirm a provider's gate are pane key choreography, so the method lives on the seam.
 	TrustDismissSequence(capture string) []PaneInput
 	// ComposeSend returns the key choreography that submits text as a new turn (e.g. clearing auto-suggest before typing).
 	ComposeSend(text string) []PaneInput
@@ -279,13 +268,13 @@ type HookInput struct {
 }
 
 // ToolBoundaryContextRenderer is an optional capability of an engine:
-// the provider's side of creel's hook delivery.
+// the provider's side of delivering mail by hook.
 // It parses a hook's input.
 // It renders the hook output that hands mail to the session and shows the operator the echo.
 // It also renders what an idle waiter hook writes to wake the session.
-// An engine without it delivers creel mail by no hook.
+// An engine without it delivers no mail by hook.
 type ToolBoundaryContextRenderer interface {
-	// HookInput parses the provider's hook input payload, refusing a payload that is not a hook input.
+	// HookInput parses the provider's hook input payload.
 	HookInput(payload []byte) (HookInput, error)
 	// HookOutput renders the provider's hook output for event.
 	// The mail is the text handed to the session once: claimed lines joined by newlines, or a line about its state.
@@ -356,7 +345,7 @@ type WebLookupParser interface {
 // the after-edit hook that records each file edit in the run's edit records file.
 // It records the edits of the session's subagents and forks too.
 // Each record carries a hash of the edited file's content right after the edit.
-// The engine's SessionSignalParser reads each such record back as a SessionSignalFileEdit with that hash.
+// Each such record is read back as a SessionSignalFileEdit with that hash.
 // An edit recorded with no hash never counts toward an edit loop.
 // An engine without it installs no such hook, so its runs get no edit-loop notice.
 type EditRecorder interface {
@@ -387,7 +376,6 @@ type StartupChecker interface {
 // SessionResumer is an optional capability of an engine:
 // the provider's check that an existing session may be resumed by a new run.
 // A run that resumes a session requires it of the engine, so no run resumes a session unchecked.
-// Most implementers and test fakes never resume a session, so it is not required of every engine.
 type SessionResumer interface {
 	// CheckResume answers whether a new run may resume the provider session sessionID.
 	// The session is recorded under the pane cwd workdir.
@@ -403,7 +391,7 @@ type SessionResumer interface {
 
 // TranscriptCarrier is an optional capability of an engine:
 // bringing a session's newest transcript into the provider account a resume runs under.
-// A run that resumes a session calls it before the SessionResumer check.
+// On a resume it comes before the SessionResumer check.
 // An engine without it leaves the transcript where the provider wrote it.
 type TranscriptCarrier interface {
 	// CarryTranscript copies the newest transcript of provider session sessionID into the resume's account.
@@ -443,8 +431,6 @@ func (e *SessionHeldError) Unwrap() error { return e.Err }
 
 // SessionHolderFinder is an optional capability of an engine:
 // the live process on this machine that holds a provider session.
-// A caller reads it to register the provider process of a session it launched,
-// so a later start knows that process as its own.
 // An engine without it names no holder.
 type SessionHolderFinder interface {
 	// SessionHolder returns the pid of the live process holding sessionID, and whether one was found.
@@ -455,37 +441,35 @@ type SessionHolderFinder interface {
 // the caller's strand role, the resolved model choice, and the segment its window is colored by.
 // It also carries the permission mode and the skills its first turn loads.
 type OpenSpec struct {
-	// Role is the strand role, from the caller's flag.
+	// Role is the strand role.
 	Role string
 	// ModelChoice is the resolved engine and model choice, each field empty for the default.
-	// Opening the session refuses an engine name the engine set does not hold.
 	ModelChoice
 	// Segment is the loom segment the session's window is colored by.
 	Segment segmentcolor.Segment
 	// PermissionMode is the caller-owned engine vocabulary for the session's permission mode.
 	// Empty selects the engine's bypass mode.
-	// Callers pass it uninspected; the engine is the sole validator and realizer.
+	// It is passed on uninspected; the engine is the sole validator and realizer.
 	PermissionMode string
 	// Skills names the provider-neutral skills the session loads, all in its first turn and in list order.
-	// Empty leaves the session with no turn; opening refuses a non-empty list for an engine that cannot load skills.
+	// Empty leaves the session with no turn.
 	Skills []string
 }
 
 // SessionOpener is an optional capability of an engine:
 // the provider's way of opening a named interactive session with no prompt.
-// OpenLaunch returns the launch and resume lines and the session id.
-// The session runs with no prompt, no run directory and no run record.
-// dir is a directory of the session's own that does not yet exist.
-// The engine creates it only to write files its launch lines read, such as settings that carry creel's hook delivery.
-// It then marks the launch CreelHooks.
-// The session runs under the caller's own worktree settings and any the engine adds.
-// It takes no turn but the load of spec.Skills, and the runner opens it.
-// For a non-empty spec.Skills, the engine puts their load message on the fresh launch line.
-// That line is the session's first turn; a resume line carries none.
-// An implementing engine honours spec.PermissionMode or refuses it from OpenLaunch before it writes anything,
-// so the refusal lands before the marker directory is created or a strand is added.
-// Most implementers and test fakes never open a session, so it is not required of every engine.
 type SessionOpener interface {
+	// OpenLaunch returns the launch and resume lines and the session id.
+	// The session has no run directory and no run record.
+	// dir is a directory of the session's own that does not yet exist.
+	// The engine creates it only to write files its launch lines read, such as settings that deliver mail by hook.
+	// It then marks the launch CreelHooks.
+	// The session runs under the caller's own worktree settings and any the engine adds.
+	// It takes no turn but the load of spec.Skills.
+	// For a non-empty spec.Skills, the engine puts their load message on the fresh launch line.
+	// That line is the session's first turn; a resume line carries none.
+	// An implementing engine honours spec.PermissionMode or refuses it before it writes anything,
+	// so the refusal lands before any directory is created or strand added.
 	OpenLaunch(dir string, spec OpenSpec, cfg Config) (Launch, error)
 }
 
@@ -494,7 +478,6 @@ type SessionOpener interface {
 // It also checks that turn afterwards.
 // Starting a session whose spec names skills requires the engine to implement it.
 // The engine then carries the `SkillLoadMessage` text on its launch line as the session's first turn.
-// Most implementers and test fakes never load a skill, so it is kept out of the engine interface.
 type SkillLoader interface {
 	// SkillLoadMessage returns the one line that asks the model to load every skill of skills in a single turn.
 	SkillLoadMessage(skills []string) string
@@ -510,7 +493,7 @@ type SkillLoader interface {
 // Missing names the skills the provider knows but the model did not load.
 // Each list keeps the request order.
 // Verified false means the evidence was unreadable:
-// the three lists are then empty, and the caller treats every requested skill as confirmed but unverified.
+// the three lists are then empty, and every requested skill counts as confirmed but unverified.
 type SkillLoadReport struct {
 	Verified bool
 	Loaded   []string
@@ -561,7 +544,6 @@ type RestoredPromptClearer interface {
 
 // StrayInputReader is an optional capability an engine may implement:
 // the provider's judgment of whether its input box holds a lone stray character.
-// The judgment is the provider's, since what a stray character looks like on screen is provider knowledge.
 type StrayInputReader interface {
 	// StrayInput reports whether capture shows the provider idle, apart from its input box.
 	// That box holds exactly one stray-character candidate, and StrayInput returns that character.
@@ -615,7 +597,6 @@ type StyledBoxReader interface {
 
 // TextPaster is an optional capability an engine may implement: a provider that takes text as one bracketed paste.
 // An engine that also implements `InputBoxReader` and `SessionCycler` is written to through a paste-submit.
-// Typed keys are not used for that text.
 type TextPaster interface {
 	// PasteSubmits reports whether an Enter right after the paste end submits the pasted text,
 	// so the paste goes out with its trailing Enter (true) or without it (false).
@@ -630,8 +611,7 @@ type TextPaster interface {
 type ContextReading struct {
 	// Tokens is the context size; meaningful only when Known is true.
 	Tokens int
-	// Known is false when the usage could not be read.
-	Known bool
+	Known  bool
 	// Compacted is true when the reading came from a compaction boundary rather than a turn's usage.
 	Compacted bool
 	// BoundaryAt is the compaction boundary's timestamp; zero unless Compacted is true.
@@ -684,10 +664,7 @@ type IdleProbe struct {
 }
 
 // SessionCycler is an optional engine capability: the provider operations that cycle a live session's context.
-// They read the context's usage, probe whether the session is idle, clear the context and compact it.
-// An engine that implements it lets the runner's session methods work;
-// one that does not makes them return an error naming the missing capability.
-// SessionCycler is a separate interface, so engines whose callers never cycle a session need not implement it.
+// An engine without it supports no session methods.
 type SessionCycler interface {
 	// ContextTokens returns the provider's context reading as of the turn end turnEnd records.
 	ContextTokens(turnEnd Event) ContextReading

@@ -1,5 +1,4 @@
 // endsession_test.go drives endSessionByNameVia through the fake tmux seam.
-// The unexported test functions are subtests of the verb-family tests in verbfamilies_test.go.
 
 package reedengine
 
@@ -25,11 +24,6 @@ func testEndSessionByNameHasSessionFailure(t *testing.T) {
 	}
 }
 
-// testEndSessionByNameServerTeardown pins the server teardown after a session ended by name.
-// The server ends on an empty session listing, one no server answers, or one that fails with the socket free.
-// It stays up on a listing that names a session.
-// It also stays up on a failed listing while a process holds the socket or the socket scan fails.
-// Every tmux call from the session check through the teardown holds the hub-wide server lock.
 func testEndSessionByNameServerTeardown(t *testing.T) {
 	lostServer := errors.New("lost server")
 	tests := []struct {

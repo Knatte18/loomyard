@@ -16,12 +16,11 @@ import (
 	"github.com/Knatte18/loomyard/internal/testkit/tiergate"
 )
 
-// TestValidateVerbFlags pins which flag sets the button, switch and follow verbs refuse.
-// A button prompt's re-entry call needs the hash it was raised for.
 func TestValidateVerbFlags(t *testing.T) {
 	tiergate.Require(t, 0)
 	t.Parallel()
 	told := reedengine.ButtonRequest{TmuxPath: "/usr/bin/tmux", SocketPath: "/sock", Session: "s", Range: "lymbtn0", Client: "/dev/pts/1"}
+	// A button prompt's re-entry call needs the hash it was raised for.
 	confirmedNoHash, answeredNoHash, answeredWithHash := told, told, told
 	confirmedNoHash.Confirmed = true
 	answeredNoHash.Answered = true
@@ -56,13 +55,13 @@ func TestValidateVerbFlags(t *testing.T) {
 	}
 }
 
-// TestButtonRunDirectory renders a run directory, records an anchor marker after it, and asks where the click runs.
 func TestButtonRunDirectory(t *testing.T) {
 	tiergate.Require(t, 0)
 	t.Parallel()
 	tests := []struct {
 		name string
-		// marker is the anchor recorded after the render; empty records none.
+		// marker is the anchor recorded after the render;
+		// empty records none.
 		marker string
 		// rendered is the run directory relative to the worktree root, "" for a directory in no worktree.
 		rendered string

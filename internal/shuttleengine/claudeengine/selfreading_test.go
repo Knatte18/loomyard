@@ -25,7 +25,6 @@ const usageAnswersDir = "testdata/usageendpoint"
 // selfReadingNow is a time within the window of every reset the recorded answers name.
 var selfReadingNow = time.Date(2026, 12, 6, 15, 0, 0, 0, time.UTC)
 
-// TestParseUsageAnswer_RecordedAnswers pins the windows the reader takes from every recorded answer.
 func TestParseUsageAnswer_RecordedAnswers(t *testing.T) {
 	tiergate.Require(t, 0)
 	t.Parallel()
@@ -104,15 +103,13 @@ func (e *usageEndpoint) sent() []http.Header {
 }
 
 // loginWithToken gives account number under home a credentials file holding token, which expires at expiresAt.
-// The file takes the shape TestUsageEndpoint_Contract checks on the machine's real logins.
+// The file takes the shape the contract test checks on the machine's real logins.
 func loginWithToken(t *testing.T, home string, number int, token string, expiresAt time.Time) {
 	t.Helper()
 	writeClaudeLayer(t, filepath.Join(numberedConfigDir(home, number), credentialsFileName),
 		fmt.Sprintf(`{"claudeAiOauth":{"accessToken":%q,"refreshToken":"refresh","expiresAt":%d}}`, token, expiresAt.UnixMilli()))
 }
 
-// TestClaude_SelfTakenReading pins when a judgment takes account 1's reading itself, and what it writes.
-// Account 2's login holds no token, so it never sends a request.
 func TestClaude_SelfTakenReading(t *testing.T) {
 	tiergate.Require(t, 0)
 	t.Parallel()
@@ -151,10 +148,9 @@ func TestClaude_SelfTakenReading(t *testing.T) {
 		// tokenExpiresIn is how long after now account 1's token expires; 0 gives its login no token.
 		tokenExpiresIn time.Duration
 		// unreachable points the engine at an endpoint that refuses every connection.
-		unreachable bool
-		judge       func(*Claude) error
-		want        usageRecord
-		// wantRequests is how many requests the endpoint is sent.
+		unreachable  bool
+		judge        func(*Claude) error
+		want         usageRecord
 		wantRequests int
 	}{
 		{name: "AReservationTakesAStaleReadingAfresh", stored: stale, tokenExpiresIn: time.Hour, judge: reserve, want: taken, wantRequests: 1},
@@ -169,6 +165,7 @@ func TestClaude_SelfTakenReading(t *testing.T) {
 		t.Run(tt.name, func(t *testing.T) {
 			t.Parallel()
 
+			// Account 2's login holds no token, so it never sends a request.
 			engine := reservingEngine(t, "", "t")
 			engine.now = func() time.Time { return now }
 			if tt.tokenExpiresIn != 0 {

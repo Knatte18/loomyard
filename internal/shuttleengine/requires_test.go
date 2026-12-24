@@ -24,6 +24,7 @@ type requiresRig struct {
 	reed *fakeReed
 }
 
+// newRequiresRig returns a rig on which each of the three engines is ready to start a run.
 func newRequiresRig(t *testing.T) *requiresRig {
 	t.Helper()
 	full := supportingEngine{fakeEngine: &fakeEngine{}, supported: []Requirement{RequirementForks, RequirementBackgroundWake}}
@@ -63,6 +64,7 @@ func (r *requiresRig) startRecord(forkSubagents bool) (runDir string) {
 	return runDir
 }
 
+// outputFile returns the worktree path of the output file the rig's runs declare.
 func (r *requiresRig) outputFile() string { return filepath.Join(r.fx.Worktree, "out.md") }
 
 func TestRunner_Requires(t *testing.T) {

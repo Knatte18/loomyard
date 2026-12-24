@@ -1,6 +1,4 @@
 // readiness.go builds the readiness reading: whether a session can take typed input now, from its hook-derived state.
-// The runner's idle check and the verified send's idle wait gate on it.
-// When the state is unknown, both fall back to the pane alone.
 
 package shuttleengine
 
@@ -63,14 +61,13 @@ type boxReading struct {
 	reader bool
 }
 
-// boxCapture takes the one pane capture a box reading decides on.
-// An engine with StyledBoxReader gets a styled capture turned plain with its placeholder blanked, and any other engine gets the plain capture.
-// When the styled capture turned plain shows no input box, the plain capture is taken too,
-// and it is read instead when it shows a box:
+// boxCapture returns the pane capture of strand guid that a box reading decides on.
+// An engine that reads styled captures gets one turned plain with its placeholder blanked, and any other the plain capture.
+// The plain capture is read instead when only it shows an input box:
 // a styled capture whose parse loses a rule line would otherwise read a session as having no box for as long as it lasts.
 // The plain capture blanks no placeholder, so a placeholder then reads as a draft and holds the send.
-// The disagreement is logged with the styled capture's last lines, as a warning the first time for each strand.
-// An error is the styled capture's, unchanged; a failed plain capture keeps the styled reading.
+// That disagreement is logged with the styled capture's last lines, as a warning the first time for each strand.
+// A failed plain capture keeps the styled reading.
 func boxCapture(reed ReedOps, engine Engine, guid string) (string, error) {
 	styledReader, ok := engine.(StyledBoxReader)
 	if !ok {
@@ -106,7 +103,7 @@ func boxCapture(reed ReedOps, engine Engine, guid string) (string, error) {
 }
 
 // readBox reads the input box out of capture.
-// An engine without an InputBoxReader reads no box and is never too short.
+// An engine that cannot read an input box reads none and is never too short.
 func readBox(engine Engine, capture string) boxReading {
 	reader, ok := engine.(InputBoxReader)
 	if !ok {
@@ -127,9 +124,9 @@ func readBox(engine Engine, capture string) boxReading {
 // A running turn, a question awaiting an answer and a dead process are held.
 // So are a pane too short, a pane with no input box for an engine that reads one, and a draft in the box.
 // An unmatched turn start is held as well.
-// An unknown state is neither: the caller falls back to the pane.
-// A reading that passes the state switch with no unmatched turn start sets noTurn and turnEndedAt, held or not.
-// A too-short pane, a missing box or a draft says nothing about a turn.
+// An unknown state is neither ready nor held.
+// Each state that can be ready sets noTurn and turnEndedAt when no turn start is unmatched, even in a held reading:
+// a too-short pane, a missing box or a draft says nothing about a turn.
 func judgeReadiness(state SessionState, unmatched bool, box boxReading) readiness {
 	switch state.Name {
 	case SessionUnknown:
@@ -169,8 +166,7 @@ func judgeReadiness(state SessionState, unmatched bool, box boxReading) readines
 
 // readinessState returns the session state a readiness reading judges at now: the fold of the run's signals past its prompt offset.
 // When no signal lies past a non-zero offset, the session has done nothing since the offset was set, so the state is the fold of the whole events file.
-// Starting moves the offset past the skill-load turns.
-// A send right after them reads the last load turn's end instead of an unknown state.
+// So a session whose offset lies just past its skill-load turns reads the last load turn's end instead of an unknown state.
 func readinessState(rs RunState, engine Engine, now time.Time) SessionState {
 	state := readRunSessionState(rs, engine, now).State
 	if state.Name != SessionUnknown || state.Cause != SessionCauseNoSignal || rs.PromptOffset == 0 {
@@ -180,11 +176,10 @@ func readinessState(rs RunState, engine Engine, now time.Time) SessionState {
 	return readRunSessionState(rs, engine, now).State
 }
 
-// sessionReadiness reads the readiness of the strand sc names from capture, its pane just captured.
-// A recordless context reads unknown with cause no-run-record, so the caller takes the pane-only reading.
-// It folds the run's session state at the context's clock.
-// An unknown state settles nothing, so the reading is unknown without a look at the box.
-// Otherwise it decides through hold whether an unmatched turn start still holds, and reads the box.
+// sessionReadiness returns the readiness of the strand sc names, judged with capture, its pane just captured.
+// A recordless context reads unknown with cause no-run-record.
+// An unknown session state reads unknown, whatever the box holds.
+// hold decides whether an unmatched turn start still holds.
 // A later turn end, a reported interrupt or a later session start releases a turn start's hold.
 // So does the pane reading idle for turnStartIdleOverride.
 // A released turn start does not count as a running turn.

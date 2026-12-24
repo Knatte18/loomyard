@@ -1,9 +1,6 @@
 // paneoptions.go sets the tmux user options that identify strands:
 // @strand, @strand_color and @lym_strand_name on each strand pane, and @lym_strands on the strand window.
-// It also names @lym_console, the marker of the operator console pane that the key bindings read.
-// No Go decision reads them back but two clicks read @lym_strand_name.
-// The button click reads it for {strand}, and the RC click reads it to name the agent it acts on.
-// The status bar and the key bindings read the rest.
+// It also names @lym_console, the marker of the operator console pane.
 
 package reedengine
 
@@ -13,8 +10,9 @@ import (
 	"github.com/Knatte18/loomyard/internal/segmentcolor"
 )
 
-// consolePaneOption is the pane option marking the operator console pane, set to 1 by markSelvagePaneLocked.
-// The key bindings read it so the console joins the Alt+Up/Alt+Down cycle; no Go decision reads it.
+// consolePaneOption is the pane option marking the operator console pane with the value 1.
+// The key bindings read it so the console joins the Alt+Up/Alt+Down cycle;
+// no Go decision reads it.
 const consolePaneOption = "@lym_console"
 
 // strandLabel returns the role segment of a strand name, or the full name when it does not parse.
@@ -34,7 +32,7 @@ const strandNamePaneOption = "@lym_strand_name"
 // setStrandPaneOptionsLocked sets @strand and @lym_strand_name on a strand's pane.
 // It sets @strand_color when the strand's segment resolves to a color, and unsets it otherwise.
 // An empty strand name unsets @lym_strand_name, so a stale name never outlives a relaunch under no name.
-// A failure is logged and never fails the step.
+// A failure is only logged.
 func (e *Engine) setStrandPaneOptionsLocked(paneID string, s Strand) {
 	if err := e.tmux.run("set-option", "-p", "-t", paneID, "@strand", strandLabel(s.Name)); err != nil {
 		logger.Warn("reed: could not set @strand", "strand", s.GUID, "pane", paneID, "err", err)
@@ -70,7 +68,7 @@ func (e *Engine) reassertStrandPaneOptionsLocked(st *ReedState, live []LivePane)
 }
 
 // markStrandWindowLocked sets @lym_strands on the strand window.
-// A failure is logged and never fails the step.
+// A failure is only logged.
 func (e *Engine) markStrandWindowLocked(windowTarget string) {
 	if err := e.tmux.run("set-option", "-w", "-t", windowTarget, "@lym_strands", "1"); err != nil {
 		logger.Warn("reed: could not set @lym_strands", "window", windowTarget, "err", err)

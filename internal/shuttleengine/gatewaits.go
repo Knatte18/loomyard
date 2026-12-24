@@ -13,7 +13,7 @@ import (
 type gateWaitReader func(strand string, from, to time.Time) []pauserecord.Interval
 
 // SetGateWaits sets how a run reads the spans in which its session waited on a gate call of its own.
-// Wait leaves those spans out of the run deadline as it leaves out paused time,
+// The run deadline leaves those spans out as it leaves out paused time,
 // so a session whose turns go to waiting on long gate runs is not stopped for the wait.
 // read gets the run's strand name and the window from the run's creation to now.
 // A nil read, the default, leaves no span out.

@@ -1,21 +1,6 @@
-// smoke_interrupt_test.go proves the run loop's interrupt use case against a real claude in a real tmux pane.
-// The *Run that Runner.Start returns stays usable while its Wait call blocks in a goroutine,
-// so an operator or another caller can stop the agent's turn and send it a one-line replacement instruction
+// smoke_interrupt_test.go proves the run loop's interrupt use case against a real claude in a real tmux pane:
+// while a run's Wait blocks, its agent's turn can be stopped and sent a one-line replacement instruction
 // without killing the pane or the session.
-// The test drives shuttleengine.NewRunner directly rather than the shuttle command tree.
-// It needs the *Run handle while Wait blocks elsewhere;
-// the CLI's `run` verb blocks on Runner.Run, which returns no handle to interrupt.
-//
-// The real provider shapes the test in these ways.
-// A counting prompt meant to run without end still bounds its own output and ends its turn,
-// so the run can finish before the mid-turn check sees it; the attempt is retried (see maxMidTurnAttempts).
-// The provider's Stop hook fires on any turn end, including one that Interrupt ends;
-// so Wait holds that Stop and keeps polling the same agent while the output file is unwritten,
-// and the redirect turn that Send starts is the one that finishes the run.
-//
-// The provider TUI shows no streamed response text during a turn; the whole response appears in one frame at turn end.
-// Mid-turn detection therefore keys on the pane capture changing between polls, not on its visible content.
-// The in-turn spinner repaints at least once per second; see midTurnActivityThreshold for the calibration.
 
 package shuttlecli
 
@@ -45,33 +30,31 @@ import (
 	"github.com/Knatte18/loomyard/internal/testkit/tmuxkit"
 )
 
-// midTurnActivityThreshold is how many pane-capture changes an input-ready pane must show across polls;
-// the check requires that many before it declares the agent mid-turn.
+// midTurnActivityThreshold is how many pane-capture changes an input-ready pane must show across polls
+// before the agent counts as mid-turn.
 // A changing capture is the only mid-turn signal the pane gives.
-// content could only match after the turn ended, so it cannot signal a turn in progress.
+// The provider TUI renders no streamed text mid-turn,
+// so content could only match after the turn ended, and it cannot signal a turn in progress.
 // Three changes at the one-second poll cadence mean about three seconds of sustained turn activity.
 // That is shorter than a counting turn.
 // An idle pane makes no changes, so it never reaches the threshold.
-// Only captures the engine classifies StartupReady take part, so launch noise cannot count.
-// That state means the provider TUI is on screen.
+// Only input-ready captures take part, so launch noise cannot count.
+// An input-ready pane has the provider TUI on screen.
 const midTurnActivityThreshold = 3
 
-// waitOutcome carries the result of a completed run.Wait() call from the goroutine that made it.
-// Passing it over a channel lets the caller select on the outcome without blocking.
+// waitOutcome holds the result and error of a completed run.Wait() call.
 type waitOutcome struct {
 	result shuttleengine.Result
 	err    error
 }
 
-// maxMidTurnAttempts bounds how many fresh runs the interrupt smoke test starts while it tries to catch one mid-turn.
-// The real claude process sometimes ends the counting turn on its own before the poll observes it.
-// A retry is cheap, and it keeps one missed window from failing the whole test.
+// maxMidTurnAttempts bounds how many fresh runs are started to catch one mid-turn.
+// The real claude process sometimes ends the counting turn on its own before that turn is observed.
+// A retry is cheap,
+// and it keeps one missed window from failing the test.
 const maxMidTurnAttempts = 4
 
 // startMidTurnCountingRun starts one shuttle run with a prompt that directs an open-ended counting task.
-// It polls the pane's captured content until the capture keeps changing while the provider TUI is on screen.
-// That change shows the turn is underway.
-// Matching the counting content cannot show it, because the provider TUI renders no streamed text mid-turn.
 // It returns the run handle, the wait channel, and true once mid-turn is observed.
 // It returns false when the run reaches a terminal outcome first.
 // It also returns false when the window elapses without a terminal outcome or turn activity.
@@ -106,12 +89,10 @@ func startMidTurnCountingRun(t *testing.T, runner *shuttleengine.Runner, engine 
 
 	guid := run.StrandGUID()
 
-	// abandonAttempt tears this run's strand down and signals the caller to retry with a fresh one.
-	// Both non-success exits funnel through it.
 	// An attempt that ends before a usable mid-turn window is a transient miss against a live model, not a test failure,
 	// so it is retried rather than hard-failed.
 	// The strand is removed so a run that died, timed out, or was still mid-turn does not leak into the next attempt.
-	// A RemoveStrand error is logged and does not fail the test.
+	// A failed removal is only logged.
 	abandonAttempt := func(reason string) (*shuttleengine.Run, chan waitOutcome, bool) {
 		t.Logf("%s; retrying with a fresh run", reason)
 		if _, rerr := reedEngine.RemoveStrand(guid, false); rerr != nil {
@@ -121,30 +102,25 @@ func startMidTurnCountingRun(t *testing.T, runner *shuttleengine.Runner, engine 
 	}
 
 	// The activity window is generous relative to startup, so a slow launch alone is not mistaken for a hang.
-	// If the window elapses with neither a terminal outcome nor turn activity, the attempt is abandoned and retried.
 	deadline := time.Now().Add(time.Duration(shuttleCfg.StartupTimeoutS)*time.Second + 120*time.Second)
 
-	// previousCapture holds the last capture the engine classified StartupReady.
-	// observedChanges counts the later ready captures that differed from their predecessor.
-	// Boot frames, where the provider TUI is not on screen yet, neither set the baseline nor count.
-	// The shell echoing the launch line changes the pane too, but that is not turn activity.
+	// Boot frames, where the provider TUI is not on screen yet, neither set the baseline nor count:
+	// the shell echoing the launch line changes the pane too, but that is not turn activity.
 	previousCapture := ""
 	haveBaseline := false
 	observedChanges := 0
 	for {
 		select {
 		case res := <-waitCh:
-			// The run reached a terminal outcome before mid-turn was observed.
-			// The model sometimes ends the counting turn on its own; that is not a test failure, only a missed window.
+			// The model sometimes ends the counting turn on its own;
+			// that is not a test failure, only a missed window.
 			return abandonAttempt(fmt.Sprintf("attempt reached a terminal outcome (%s, err=%v) before mid-turn was observed", res.result.Outcome, res.err))
 		default:
 		}
 		if time.Now().After(deadline) {
-			// The window elapsed with neither a terminal outcome nor turn activity.
 			// A live turn repaints its spinner every second, so a silent pane means the provider TUI never came up or froze.
-			// The attempt is abandoned and retried.
-			// instead of hard-failing on the first miss; a genuine persistent hang exhausts maxMidTurnAttempts,
-			// and the caller then fails the test.
+			// One miss does not fail the test:
+			// a persistent hang exhausts maxMidTurnAttempts, and the test then fails.
 			return abandonAttempt(fmt.Sprintf("timed out waiting for the pane to show turn activity (guid %s)", guid))
 		}
 
@@ -154,8 +130,8 @@ func startMidTurnCountingRun(t *testing.T, runner *shuttleengine.Runner, engine 
 			time.Sleep(time.Second)
 			continue
 		}
-		// Only input-ready frames participate, the same StartupReady gate Interrupt/Send enforce.
-		// A detection here implies the interrupt that follows will find the pane state it requires.
+		// Interrupt and Send require the input-ready StartupReady state,
+		// so a detection here means the interrupt that follows finds the pane in it.
 		if engine.Startup(capture) == shuttleengine.StartupReady {
 			if haveBaseline && capture != previousCapture {
 				observedChanges++
@@ -169,10 +145,9 @@ func startMidTurnCountingRun(t *testing.T, runner *shuttleengine.Runner, engine 
 	}
 }
 
-// pollFileContentEquals polls path until its trimmed content equals want or deadline passes.
+// pollFileContentEquals waits until the trimmed content of path equals want or deadline passes.
 // It returns the last content read and whether that content matched want.
-// The test observes the file rather than the run's wait outcome.
-// A redirected agent keeps writing after the wait has already returned,
+// A redirected agent keeps writing after the run's wait has already returned,
 // so the file itself is the property to observe.
 func pollFileContentEquals(path, want string, deadline time.Time) (last string, matched bool) {
 	for {
@@ -189,12 +164,6 @@ func pollFileContentEquals(path, want string, deadline time.Time) (last string, 
 	}
 }
 
-// TestSmokeInterruptSendContinues starts a run whose prompt directs an open-ended counting task.
-// It retries with a fresh run if real claude self-ends the turn before a mid-turn window is observed.
-// It then calls run.Interrupt() followed by run.Send() with a one-line replacement instruction.
-// It asserts that the output file eventually carries the REDIRECTED content, proven by polling the file directly.
-// It also asserts that Wait then drains with the done outcome.
-// The interrupted turn's own Stop is a hold, so only the redirect turn's completion ends the run.
 func TestSmokeInterruptSendContinues(t *testing.T) {
 	tiergate.Require(t, 3)
 	llmkit.Claude(t, "LYM_REED_CLAUDE")
@@ -208,7 +177,7 @@ func TestSmokeInterruptSendContinues(t *testing.T) {
 		clihelp.Execute(reedcli.Command(), &buf, []string{"down"})
 	})
 
-	// A strand must exist in an up'd session before shuttle's AddStrand can bind it to a pane.
+	// A strand can be bound to a pane only in a session that is up.
 	var reedOut bytes.Buffer
 	if code := clihelp.Execute(reedcli.Command(), &reedOut, []string{"up"}); code != 0 {
 		t.Fatalf("reed up = %d; want 0, output: %s", code, reedOut.String())
@@ -249,7 +218,7 @@ func TestSmokeInterruptSendContinues(t *testing.T) {
 
 	// Drain Wait so the goroutine and reed/run-dir state settle before teardown.
 	// The interrupted turn's Stop is a hold, so only the redirect turn's completion ends the run:
-	// any error or outcome but OutcomeDone indicates a genuine mechanism failure.
+	// any error or outcome but OutcomeDone indicates a mechanism failure.
 	select {
 	case res := <-waitCh:
 		t.Logf("run.Wait outcome=%s err=%v", res.result.Outcome, res.err)
@@ -264,10 +233,9 @@ func TestSmokeInterruptSendContinues(t *testing.T) {
 	}
 }
 
-// newSmokeRunner builds a shuttleengine.Runner against the hub the test is chdir'd into.
-// It wires the runner the way a real CLI run does, so the smoke test exercises the same setup.
-// It returns the runner with the engine, reed engine and config it was built from.
-// Tests that need the *Run handle Start returns use this runner, because a blocking run never hands that handle back.
+// newSmokeRunner returns a shuttleengine.Runner for the hub the test is chdir'd into, set up as in a real CLI run,
+// with the engine, reed engine and config it was built from.
+// Use it when a test needs the *Run handle Start returns, because a blocking run never hands that handle back.
 func newSmokeRunner(t *testing.T) (*shuttleengine.Runner, shuttleengine.Engine, *reedengine.Engine, shuttleengine.Config) {
 	t.Helper()
 
@@ -297,8 +265,8 @@ func newSmokeRunner(t *testing.T) (*shuttleengine.Runner, shuttleengine.Engine, 
 	return runner, engine, reedEngine, shuttleCfg
 }
 
-// registerReedServer registers the hub's reed socket key with tmuxkit before the test's first reed boot.
-// This lets the boot find tmuxkit's hermetic server.
+// registerReedServer registers the hub's reed socket key, so that the reed boot finds the hermetic tmux server.
+// Call it before the test's first reed boot.
 func registerReedServer(t *testing.T, h *hubforge.Hub) {
 	t.Helper()
 	reedCfg, err := reedengine.LoadConfig(configengine.Dirs{Anchor: h.Location.AnchorPath()}, "reed")

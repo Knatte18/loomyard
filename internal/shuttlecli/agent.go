@@ -1,7 +1,7 @@
 // agent.go implements the `agent` shuttle verb, which starts the operator's agent session in this worktree.
 // The session opens on a prompt that names its hub, worktree and board entry.
 // It runs under every setting a run session gets.
-// The file also holds the role-name check `agent` and `open` share.
+// The file also holds the role-name check.
 
 package shuttlecli
 
@@ -67,7 +67,7 @@ Example:
 					return nil
 				}
 			}
-			// The error already names the failing key and its own way forward.
+			// Add no prefix to this error: it already names the failing key and its own way forward.
 			language, err := languageconfig.Load(c.configDirs)
 			if err != nil {
 				clihelp.SetExit(cmd.Context(), output.Err(out, err.Error()))
@@ -92,7 +92,7 @@ Example:
 				return nil
 			}
 
-			// A start waits out a pause, and a button click would show nothing while it did.
+			// Never let the start wait out a pause: a button click would show nothing during the wait.
 			if err := c.runner.RefuseCovered("re-run lym shuttle agent"); err != nil {
 				clihelp.SetExit(cmd.Context(), output.Err(out, err.Error()))
 				return nil
@@ -119,7 +119,6 @@ Example:
 }
 
 // roleFromFlag returns the strand role a person typed as flag's value, its words joined with dashes and lowered.
-// It refuses a value that is still no role, naming the flag, the value and the rule a role follows.
 func roleFromFlag(flag, value string) (string, error) {
 	role := agentname.RoleFromText(value)
 	if err := agentname.ValidateRole(role); err != nil {

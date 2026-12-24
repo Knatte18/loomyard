@@ -1,4 +1,5 @@
-// usersetup_test.go covers the user-setup source: the CLAUDE.md files it returns and the skill listing it builds.
+// usersetup_test.go covers the user-setup source:
+// the CLAUDE.md files, the skill listing and the plugin SessionStart contexts it returns.
 
 package claudeengine
 
@@ -19,7 +20,7 @@ import (
 	"github.com/Knatte18/loomyard/internal/testkit/tiergate"
 )
 
-// pluginInstall is one install of a plugin that writePluginInstalls records.
+// pluginInstall is one install of a plugin.
 type pluginInstall struct {
 	// ID is the plugin's `<name>@<marketplace>` id.
 	ID string
@@ -189,14 +190,10 @@ func TestUserSetup_InstructionFiles(t *testing.T) {
 	}
 }
 
-// TestUserSetup_UnresolvableConfigDir pins a Claude config directory that cannot be resolved.
-// The parts that need it are left out: the global file and every plugin skill and context.
-// The project's skills and a CLAUDE.md above the repository root are kept.
-// It returns no error and one warning naming the environment variable.
-// It clears CLAUDE_CONFIG_DIR, HOME and USERPROFILE, so it does not run in parallel.
 func TestUserSetup_UnresolvableConfigDir(t *testing.T) {
 	tiergate.Require(t, 0)
 
+	// Not parallel: it clears CLAUDE_CONFIG_DIR, HOME and USERPROFILE.
 	t.Setenv(claudeConfigDirEnv, "")
 	t.Setenv("HOME", "")
 	t.Setenv("USERPROFILE", "")
@@ -229,14 +226,6 @@ func TestUserSetup_UnresolvableConfigDir(t *testing.T) {
 	}
 }
 
-// TestUserSetup_SkillListing pins the skill listing of a session.
-// A scope that preloads one plugin skill lists that plugin's skills and no other plugin's.
-// A user skill the scope turns off is left out, and a project skill under the repository root is listed.
-// A disabled scope lists every installed plugin's skills.
-// A project-scope install for another repository is not listed.
-// A skill with no description is listed with an empty one.
-// A malformed or unreadable plugins file lists no plugin skill, returns no error and warns naming the file.
-// A plugin with no install path and an unreadable SKILL.md are left out with a warning naming them.
 func TestUserSetup_SkillListing(t *testing.T) {
 	tiergate.Require(t, 0)
 	t.Parallel()
@@ -414,11 +403,6 @@ func sessionStartHooksJSON(matcher string, timeoutSeconds int, command string) s
 	return fmt.Sprintf(`{"hooks":{"SessionStart":[{"matcher":%q,"hooks":[{"type":"command","command":%q%s}]}]}}`, matcher, command, timeout)
 }
 
-// TestUserSetup_PluginSessionStartContexts pins the context a session gets from its plugins' SessionStart hooks.
-// A plugin the scope turns off runs no hook, and a hook whose matcher misses startup is not run.
-// A hook that fails, or that no runner exists for, is left out and listed as omitted.
-// So is a hooks file holding a matcher that is no pattern, and a hook whose type is not command is not run.
-// The recorded run carries Claude Code's stdin, the two plugin variables and the hook's timeout.
 func TestUserSetup_PluginSessionStartContexts(t *testing.T) {
 	tiergate.Require(t, 0)
 	t.Parallel()

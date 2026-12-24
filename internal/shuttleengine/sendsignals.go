@@ -24,7 +24,7 @@ func promptTurnStartedSince(engine Engine, eventsPath string, offset int64, prom
 	return turnStartMatchedSince(engine, eventsPath, offset, promptTurnMatch(promptLine))
 }
 
-// promptTurnMatch accepts the turn start whose instruction is promptLine, trimmed.
+// promptTurnMatch returns a match that accepts the turn start whose instruction is promptLine, trimmed.
 func promptTurnMatch(promptLine string) func(SessionSignal) bool {
 	instruction := strings.TrimSpace(promptLine)
 	return func(signal SessionSignal) bool { return signal.Instruction == instruction }
@@ -87,7 +87,6 @@ func sessionStartedSince(engine Engine, eventsPath string, offset int64, source 
 }
 
 // commandQueued reports whether sc's pane shows command queued by the provider behind a running turn.
-// Only an engine with QueuedInputReader reads it.
 // A pasted command read so has not failed: the provider runs it once that turn ends.
 // An engine without the reading, and a pane that cannot be captured, read as nothing queued.
 func commandQueued(sc sendContext, command string) bool {

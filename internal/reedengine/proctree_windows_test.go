@@ -8,10 +8,10 @@ import (
 	"github.com/Knatte18/loomyard/internal/testkit/tiergate"
 )
 
-// TestTmuxProcessName checks that the Windows process-table Name derivation follows the configured tmux binary.
-// A hardcoded filter matches nothing where reed resolves tmux to tmux.exe, so Down would leak every server.
 func TestTmuxProcessName(t *testing.T) {
 	tiergate.Require(t, 0)
+	// The process-table Name must follow the configured tmux binary.
+	// A hardcoded filter matches nothing where reed resolves tmux to tmux.exe, so Down would leak every server.
 	tests := []struct {
 		name   string
 		binary string

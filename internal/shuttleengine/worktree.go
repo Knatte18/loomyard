@@ -15,8 +15,8 @@ const (
 )
 
 // Worktree is what a launching engine is told about the worktree its sessions run in.
-// It is told geometry: the engine derives none of it and never imports the package that resolves a worktree.
-// The zero value is "told no worktree", which an engine reads as a launch outside any hub worktree.
+// It is told geometry: an engine must derive none of it, and must not import the package that resolves a worktree.
+// The zero value is "told no worktree": a launch outside any hub worktree.
 type Worktree struct {
 	// Name is the worktree's name in its hub.
 	Name string
@@ -29,7 +29,6 @@ type Worktree struct {
 	// pin is the account a task worktree is pinned to on this machine, in the engine's own terms, "" for none;
 	// a pin decides a task's setting over every place of the hub.
 	// It is nil when the worktree is told none.
-	// A non-nil error names the setting that does not resolve.
 	Account func(pin string) (WorktreeAccount, error)
 }
 

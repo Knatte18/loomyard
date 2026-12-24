@@ -1,5 +1,4 @@
 // developerinstructions.go assembles the standing items a Codex launch passes as `developer_instructions`.
-// It joins the items into one text and refuses a text whose setting Codex cannot receive as one argument.
 
 package codexengine
 
@@ -61,9 +60,7 @@ func developerInstructionsSetting(text string) string {
 }
 
 // developerInstructions joins the non-empty items' texts with blank lines.
-// It returns "" for no text, which the launch line then omits since Codex refuses a blank value.
-// It refuses a text whose setting reaches maxArgumentBytes, since the setting is one argument of the `codex` command.
-// The refusal names the setting's size, the cap, the largest item with its size and that item's way forward.
+// It returns "" for no text; Codex refuses a blank value.
 func developerInstructions(items []instructionItem) (string, error) {
 	var texts []string
 	var largest instructionItem

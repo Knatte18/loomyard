@@ -1,8 +1,6 @@
-// loadturn.go runs one skill-load turn of a starting run and holds it through an API error.
+// loadturn.go runs one skill-load turn of a starting run and holds the prompt through its API errors, up to a cap.
 // An API error says nothing about the skills, so such a turn is no skipped skill.
-// The load runs again once a back-off has passed, and the prompt waits behind it.
-// The wait ends at a cap on the API errors of one hold.
-// The typed load line is the probe, since a session has no other way of asking whether its API answers.
+// The load is typed again after a back-off, since a session has no other way of asking whether its API answers.
 
 package shuttleengine
 
@@ -74,7 +72,7 @@ func (e *loadRefusedResumeError) Error() string {
 	return "shuttle: the provider ended the first skill-load turn of a copied resume on an API error, so the session starts fresh"
 }
 
-// loadTurnWatch is what one load turn keeps across its polls.
+// loadTurnWatch is the state of one load turn.
 type loadTurnWatch struct {
 	// refused is true once the first load turn of a copied resume ended on an API error no usage limit caused.
 	refused bool
@@ -84,7 +82,7 @@ type loadTurnWatch struct {
 	began time.Time
 	// open is true while a turn start read has no turn end after it.
 	open bool
-	// turnStart is the newest turn start signal read, which the engine checks for an interrupt.
+	// turnStart is the newest turn start signal read.
 	turnStart SessionSignal
 	// errors counts the API-error turn ends read, and since is when the first was read.
 	errors int
@@ -143,39 +141,18 @@ func (w *loadTurnWatch) turnStartRead(signal SessionSignal, now time.Time) {
 	}
 }
 
-// loadSkillTurn is one load turn.
-// When typed, it sends the engine's load message for skills through the verified send path;
-// otherwise the launch line already carried the message.
-// It then polls the events file for the first turn end past the run's offset, and returns it.
-// The poll also ends when the pane dies or the wait ends, as described below.
+// loadSkillTurn runs one load turn for skills and returns the first turn end past the run's offset.
+// typed says the load message is still to be sent; otherwise the launch line already carried it.
 // timeout is measured from the call's entry.
 // It ends only a turn no turn start was read for, such as every turn of an engine that reads no turn starts.
-// A provider retries a failing API inside a turn for minutes before it ends the turn on the error.
-// So a turn start read with no turn end after it is awaited.
-// The wait ends at that turn's end, the pane's death, the run's deadline, or the engine's reading of it as interrupted.
-// The deadline ends the call with a *loadDeadlineError.
-// ended is false on a timeout and on an interrupted turn.
-// died is true when the strand's pane is no longer live.
-// The run's offset moves past every event read.
-//
-// A turn that ends on an API error, by the engine's signal or by the transcript's marker on a turn end, returns nothing.
-// The poll sleeps out a back-off from apiErrorRetryBackoff, doubling to loadHoldBackoffCeiling.
-// The load message goes out again through the verified send path after each API error.
-// That repeats until a turn ends, the pane dies, a send fails or the hold reads its loadHoldMaxAPIErrors-th API error.
-// That last error fails the call with a *loadAPIErrorCapError, with no load typed after it.
-// A turn start read meanwhile takes the place of that line: the operator or a revive may have carried the session on.
-// A busy session only moves the line to the next back-off.
-// A turn end the engine marks ModelRejected fails with a *loadModelRejectedError.
-// No further turn changes the model.
-// A turn a usage limit ended, on an engine that switches accounts, is first given to the switch.
-// That happens before the hold counts it.
-// A switch that moves the worktree to another account ends the hold uncounted with a *loadAccountSwitchedError.
-// A switch that answers false holds the load, uncounted, until the limit's capped reset, and then types the load again;
-// the pane's liveness is read every poll interval meanwhile, so a stop ends the wait.
-// A failed switch leaves the turn to the hold as above.
-// The first turn end of a copied resume, when it is an API error no usage limit caused, is a refused resume.
-// It ends the hold uncounted with a *loadRefusedResumeError, and the start relaunches the session fresh.
-// The hold moves the run's deadline later by its length.
+// A turn start read with no turn end after it is awaited,
+// since a provider retries a failing API inside a turn for minutes before it ends the turn on the error.
+// That wait ends at the turn's end, the pane's death, the run's deadline, or the engine's reading of it as interrupted.
+// ended is false on a timeout and on an interrupted turn, and died is true when the strand's pane is no longer live.
+// A turn that ends on an API error is not returned:
+// unless the error ends the hold, the load is held and sent again after a back-off, up to a cap.
+// A usage limit the engine's account switch takes is not counted against that cap.
+// The hold moves the run's deadline later by its length, and the run's offset moves past every event read.
 func (run *Run) loadSkillTurn(loader SkillLoader, skills []string, timeout time.Duration, typed bool) (turnEnd Event, ended, died bool, err error) {
 	reed := run.runner.reed
 	guid := run.state.StrandGUID
@@ -264,7 +241,6 @@ func (run *Run) loadSkillTurn(loader SkillLoader, skills []string, timeout time.
 // That holds for an API-error signal with no turn-end event after it in the read, and for an event the transcript marks.
 // A switch that moves the worktree sets watch.switched and the read returns nothing more.
 // A switch that answers false holds the load until the limit's capped reset, and the turn end counts as nothing.
-// An unreadable file and a failed parse read nothing and leave the offset where it was.
 func (run *Run) readLoadTurn(watch *loadTurnWatch, skills []string) (Event, bool) {
 	data, newOffset, err := readEventsFrom(run.state.EventsPath, run.offset)
 	if err != nil || len(data) == 0 {
@@ -395,8 +371,7 @@ func (run *Run) noticeLoadHold(watch *loadTurnWatch) {
 }
 
 // endLoadLimitWait ends the load's wait at a usage limit and moves the run's deadline later by its length.
-// The length also counts as excluded time.
-// Wait, which reads the wait from the record, therefore does not move the deadline again.
+// The length also counts as excluded time, so the deadline does not move for this wait again.
 func (run *Run) endLoadLimitWait(watch *loadTurnWatch) {
 	waited := run.finishUsageLimitWait()
 	watch.limitWait = false

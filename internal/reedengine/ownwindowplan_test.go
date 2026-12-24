@@ -1,7 +1,6 @@
 // ownwindowplan_test.go pins the own-window decisions that read the session's pane listing.
 // It pins which own windows end with a removal and how many members of a group hold a pane.
 // It also pins which panes read present to a liveness check and which window of a name an open window adopts.
-// The unexported test function is a subtest of a verb-family test in verbfamilies_test.go.
 
 package reedengine
 
@@ -13,7 +12,6 @@ import (
 	"github.com/Knatte18/loomyard/internal/testkit/tiergate"
 )
 
-// TestOwnWindowsLosingPanes pins which own windows end with a kill and which only lose panes.
 func TestOwnWindowsLosingPanes(t *testing.T) {
 	tiergate.Require(t, 0)
 	t.Parallel()
@@ -58,7 +56,6 @@ func TestOwnWindowsLosingPanes(t *testing.T) {
 	}
 }
 
-// TestGroupLiveCount pins which strands count toward a group's size and which window holds the group.
 func TestGroupLiveCount(t *testing.T) {
 	tiergate.Require(t, 0)
 	t.Parallel()
@@ -108,8 +105,6 @@ func TestGroupLiveCount(t *testing.T) {
 	}
 }
 
-// TestPresentPanes pins which panes a liveness read sees.
-// An own-window pane is present alive or dead, and a pane the operator killed by hand reads absent.
 func TestPresentPanes(t *testing.T) {
 	tiergate.Require(t, 0)
 	t.Parallel()
@@ -172,9 +167,8 @@ func TestPresentPanes(t *testing.T) {
 	}
 }
 
-// testFindWindowAdoptsOnlyHidden pins which window of a name an open adopts.
-// An own window or a hand-made window of the same name is never the one it adopts, kills or replaces.
 func testFindWindowAdoptsOnlyHidden(t *testing.T) {
+	// An open never adopts, kills or replaces an own window or a hand-made window of the same name.
 	tests := []struct {
 		name    string
 		listing string

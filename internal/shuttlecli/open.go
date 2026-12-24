@@ -1,4 +1,5 @@
-// open.go implements the `open` shuttle verb: it opens a named LLM session with no prompt in a window of its own through c.runner.Open, or lists the model registry a --model spec resolves against.
+// open.go implements the `open` shuttle verb: it opens a named LLM session with no prompt in a window of its own,
+// or lists the model registry a --model spec resolves against.
 // It also holds the --model resolution `open` and `run` share.
 
 package shuttlecli
@@ -16,7 +17,8 @@ import (
 	"github.com/spf13/cobra"
 )
 
-// openCmd builds the `open` subcommand, which opens a named session that takes no turn but the load of its --skill list, and returns at once.
+// openCmd builds the `open` subcommand,
+// which opens a named session that takes no turn but the load of its --skill list, and returns at once.
 func (c *shuttleCLI) openCmd() *cobra.Command {
 	var (
 		role           string
@@ -124,8 +126,9 @@ Example:
 	return cmd
 }
 
-// resolveModelSpec resolves a --model value, `<alias>[<effort>]` or `<engine>:<model-id>[<effort>]`, against the model registry c's config dirs locate.
-// It returns the engine, model, effort and version the spec names, the alias's engine for an alias, and refuses a malformed spec or an unknown alias.
+// resolveModelSpec resolves a --model value, `<alias>[<effort>]` or `<engine>:<model-id>[<effort>]`,
+// against the configured model registry.
+// It returns the engine, model, effort and version the spec names, the alias's engine for an alias.
 func (c *shuttleCLI) resolveModelSpec(model string) (shuttleengine.ModelChoice, error) {
 	parsed, err := modelspec.Parse(model)
 	if err != nil {
@@ -142,7 +145,8 @@ func (c *shuttleCLI) resolveModelSpec(model string) (shuttleengine.ModelChoice, 
 	return shuttleengine.NewModelChoice(resolved), nil
 }
 
-// registryRows returns one row per alias of registry, sorted by alias, each naming the alias's engine, model and default effort.
+// registryRows returns one row per alias of registry, sorted by alias,
+// each naming the alias's engine, model and default effort.
 func registryRows(registry modelspec.Registry) []map[string]string {
 	aliases := make([]string, 0, len(registry))
 	for alias := range registry {

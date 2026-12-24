@@ -10,8 +10,6 @@ import (
 	"github.com/Knatte18/loomyard/internal/testkit/tiergate"
 )
 
-// TestFlagRescaledPacingWeights pins that a file setting claude.pacing.weights is flagged with the step that unsets it,
-// and that one setting none is not, both left unchanged.
 func TestFlagRescaledPacingWeights(t *testing.T) {
 	tiergate.Require(t, 0)
 	t.Parallel()

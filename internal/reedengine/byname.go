@@ -1,5 +1,5 @@
 // byname.go resolves a strand's name to its guid, and waits out a parent process, for `lym reed remove --name`.
-// A strand that removes itself (the loom driver) cannot know its own guid when its prompt is composed,
+// A strand that removes itself cannot know its own guid when its prompt is composed,
 // but it does know its role segment.
 
 package reedengine
@@ -11,7 +11,7 @@ import (
 	"github.com/Knatte18/loomyard/internal/agentname"
 )
 
-// Parent-exit wait tuning for WaitPIDGone.
+// Parent-exit wait tuning.
 // The cap counts attempts, not only elapsed time.
 // It follows the Live-Substrate Spawn Observability invariant's retry-loop clause.
 const (
@@ -22,8 +22,7 @@ const (
 )
 
 // ResolveStrandGUID returns the guid of the one strand of this worktree's session that name addresses:
-// its full name or its role segment (agentname.Matches).
-// An unknown name and an ambiguous one (two strands carrying it) are both refused, so a removal never lands on a guess.
+// its full name or its role segment.
 func (e *Engine) ResolveStrandGUID(name string) (string, error) {
 	res, err := e.Status()
 	if err != nil {
@@ -33,7 +32,6 @@ func (e *Engine) ResolveStrandGUID(name string) (string, error) {
 }
 
 // guidByName returns the guid of the one strand in strands that name addresses.
-// It refuses an unknown name and an ambiguous one.
 func guidByName(strands []StrandStatus, name string) (string, error) {
 	var matches []StrandStatus
 	for _, s := range strands {

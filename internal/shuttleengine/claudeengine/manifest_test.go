@@ -30,8 +30,10 @@ type manifestFixture struct {
 	hooksFile string
 }
 
-// newManifestFixture builds the fixture; claudeYAML, when set, is the claude.yaml layer of the anchor.
-// markedLocal chooses whether the anchor's CLAUDE.local.md opens with heddle's marker, and localText is what it holds.
+// newManifestFixture builds the fixture;
+// claudeYAML, when set, is the claude.yaml layer of the anchor.
+// markedLocal chooses whether the anchor's CLAUDE.local.md opens with heddle's marker,
+// and localText is what it holds.
 func newManifestFixture(t *testing.T, claudeYAML string, markedLocal bool, localText string) manifestFixture {
 	t.Helper()
 	engine, anchor := engineWithAnchor(t)
@@ -73,7 +75,7 @@ func shellRowNames(sw shellguard.Switch) []string {
 	return names
 }
 
-// manifestItems returns a record's items of the given channel and key, matched on channel and key alone.
+// manifestItems returns a record's items that match on channel and key alone.
 func manifestItems(m shuttleengine.Manifest, channel shuttleengine.ManifestChannel, key string) []shuttleengine.ManifestItem {
 	var found []shuttleengine.ManifestItem
 	for _, item := range m.Items {
@@ -84,9 +86,7 @@ func manifestItems(m shuttleengine.Manifest, channel shuttleengine.ManifestChann
 	return found
 }
 
-// TestPrepare_WritesTheManifest reads back the manifest Prepare writes for each kind of spec.
-// Every row holds the items its spec and config deliver and none of the items they do not.
-// It installs the process-wide passage reader, so it does not run in parallel.
+// The test installs the process-wide passage reader, so it does not run in parallel.
 func TestPrepare_WritesTheManifest(t *testing.T) {
 	tiergate.Require(t, 0)
 
@@ -116,7 +116,8 @@ func TestPrepare_WritesTheManifest(t *testing.T) {
 		// denyPython is the shuttle config's python switch.
 		denyPython bool
 		claudeYAML string
-		// standing is the passages the installed reader returns; nil installs no reader.
+		// standing is the passages the installed reader returns;
+		// nil installs no reader.
 		standing *shuttleengine.Standing
 		unmarked bool
 		// brokenHooksFile makes the plugin's hooks file unparseable.
@@ -198,7 +199,7 @@ func TestPrepare_WritesTheManifest(t *testing.T) {
 			want:       switched,
 		},
 		{
-			// The edit deny is keyed to this engine, so a Codex launch is never compared on it.
+			// The edit deny is keyed to this engine, for comparison on this engine's launches alone.
 			name: "ReadOnlySpecHoldsTheReadOnlyRowsAndTheEditDeny", spec: func() shuttleengine.Spec {
 				spec := base
 				spec.ReadOnly = true

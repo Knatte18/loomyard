@@ -29,9 +29,9 @@ type SessionUsage struct {
 }
 
 // UsageReader is an optional capability an engine may implement: the provider's token reading of a session.
-// The run reads it at every terminal outcome, and an engine without it leaves the usage unknown.
+// An engine without it leaves the usage unknown.
 type UsageReader interface {
 	// SessionUsage returns the token reading of session sessionID, recorded under the pane cwd workdir, forks included.
-	// It never errors: a session it cannot read yields the unknown reading.
+	// A session it cannot read yields the unknown reading.
 	SessionUsage(sessionID, workdir string) SessionUsage
 }

@@ -16,10 +16,8 @@ import (
 	"github.com/Knatte18/loomyard/internal/testkit/tiergate"
 )
 
-// TestPrepare_WritesTheManifest reads back the manifest Prepare writes for each kind of spec and checkout.
-// Every row holds the items its spec and config deliver and none of the items they do not.
-// It installs the process-wide passage reader, so it does not run in parallel.
 func TestPrepare_WritesTheManifest(t *testing.T) {
+	// This test installs the process-wide passage reader, so it does not run in parallel.
 	tiergate.Require(t, 0)
 
 	const (

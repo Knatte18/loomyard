@@ -1,7 +1,6 @@
-// accountstore.go reads and rewrites the machine-local Claude account file and the per-account usage records.
-// The account file is a cache under the hub's `.lym`.
-// The usage records sit in the machine-wide Claude account directory.
-// Both are caches, so an absent or undecodable file reads as the zero record.
+// accountstore.go reads and rewrites these caches: the machine-local Claude account file under the hub's `.lym`,
+// and the per-account usage records in the machine-wide Claude account directory.
+// An absent or undecodable file reads as the zero record.
 
 package claudeengine
 
@@ -36,9 +35,10 @@ type usageWindow struct {
 type usageRecord struct {
 	// Windows maps a window name, `five_hour` or `seven_day`, to its latest reading.
 	Windows map[string]usageWindow `json:"windows"`
-	// BlockedUntil is the time before which a usage limit blocks the account; the zero time means no block.
+	// BlockedUntil is the time before which a usage limit blocks the account;
+	// the zero time means no block.
 	BlockedUntil time.Time `json:"blocked_until,omitzero"`
-	// HubReadingTaken marks a machine-wide record that has taken the newest reading of the per-hub records once.
+	// HubReadingTaken marks a machine-wide record that has taken the newest reading of the per-hub records.
 	// A record holding it never takes one again.
 	HubReadingTaken bool `json:"hub_reading_taken,omitempty"`
 	// SelfReadAt is the Unix time in seconds at which a hub last tried its own reading from the usage endpoint.
@@ -64,7 +64,6 @@ func lockPathOf(path string) string {
 // readCacheRecord reads the JSON record at path under its shared lock.
 // A missing file, an empty file and an undecodable one read as the zero record,
 // and the undecodable one is logged at Warn, since a cache file is safe to remove.
-// Any other read error is returned.
 func readCacheRecord[T any](path string) (T, error) {
 	record, _, err := state.ReadJSON[T](path, lockPathOf(path))
 	if err == nil {
@@ -113,8 +112,7 @@ func updateAccountFile(dir string, mutate func(accountFile) (accountFile, error)
 // and an earlier reset is dropped.
 // A same-reset reading that does not replace the stored window still moves its ReadAt to the later of the two.
 // A window only the reading holds is kept.
-// A window only stored holds is kept while its reset lies after the reading's latest ReadAt;
-// once it does not, the window is dropped:
+// A window only stored holds is kept only while its reset lies after the reading's latest ReadAt:
 // a reading taken after that reset that lacks the window shows the account's plan no longer has it,
 // or that its next window has not started, and either way the stored figure no longer counts.
 // Every other field of stored, its BlockedUntil among them, is always kept.

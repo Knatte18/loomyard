@@ -1,18 +1,6 @@
-// background.go lists the background tasks a Stop payload describes as still outstanding, so
-// ParseEvents can surface a non-empty list as EventWaiting instead of EventStop.
-// The Stop payload's background_tasks key is authoritative:
-// when it carries a list, even an empty one, its entries whose status is "running" are the whole outstanding list, and the transcript is not read.
-// A payload entry of type "subagent" is a fork, any other type, such as a shell, is a shell.
-// A payload that omits a running task, lists it under another status, or changes an entry's shape under the same key counts as no outstanding work, and the transcript does not correct it.
-// Only when the key is absent or its value is not a list does the transcript at transcript_path decide:
-// a background launch that no later completion notification names by the task id the launch's tool result returned is outstanding.
-// Agent and Task launches are forks, Bash and Monitor launches are shells.
-// The same transcript reading answers which forks a session launched are still running, for a session that waits on its own forks;
-// there a fork launch whose tool result is not yet recorded also counts, with an empty ID.
-// A completion notification is a <task-notification> user message, a queue-operation line whose content names the task id, or a queued_command attachment whose prompt names it.
-// An unreadable or missing transcript counts as nothing outstanding:
-// it must never keep a run waiting on a fault.
+// background.go lists a Claude session's outstanding background tasks, from its Stop payload or its transcript.
 // All Claude payload-shape knowledge stays in this package, per the provider-seam containment decision.
+
 package claudeengine
 
 import (
@@ -34,12 +22,10 @@ const taskNotificationMarker = "<task-notification>"
 // Claude Code runs every fork in the background, so its input carries no run_in_background flag.
 const forkSubagentType = "fork"
 
-// OutstandingForks implements shuttleengine.OutstandingForkReader for Claude:
-// the forks the session's transcript launched that no later completion notification names.
+// OutstandingForks returns the forks the session's transcript launched that no later completion notification names.
 // Claude Code records a notification that arrives during a tool call as a queue-operation line at once,
 // so the answer turns empty while the session is still inside the call that waits.
 // A fork launch whose tool result never reached the transcript stays outstanding, since no notification can name it.
-// A missing or unreadable transcript is an error, since an empty answer would end the wait.
 func (c *Claude) OutstandingForks(sessionID, workdir string) ([]shuttleengine.BackgroundTask, error) {
 	projectDir, err := c.sessionProjectDir(sessionID, workdir)
 	if err != nil {
@@ -72,7 +58,12 @@ var resultTextID = regexp.MustCompile(`(?i)\b(?:id|task)[:\s]+([A-Za-z0-9_-]{6,}
 
 // outstandingBackgroundTasks lists the background tasks the Stop payload fields describe as still
 // running at the turn end.
-// A background_tasks list is the whole answer; the transcript is the fallback for a payload without one.
+// A background_tasks list, even an empty one, is the whole answer: its entries whose status is "running".
+// A running task the list omits, holds under another status, or reshapes under the same key is not outstanding,
+// and the transcript does not correct it.
+// Only when the key is absent or its value is not a list does the transcript at transcript_path decide.
+// An unreadable or missing transcript then counts as nothing outstanding:
+// it must never keep a run waiting on a fault.
 func outstandingBackgroundTasks(fields map[string]any) []shuttleengine.BackgroundTask {
 	if entries, ok := fields["background_tasks"].([]any); ok {
 		var tasks []shuttleengine.BackgroundTask
@@ -130,20 +121,25 @@ type transcriptLaunch struct {
 	toolUseID string
 	kind      shuttleengine.BackgroundKind
 	label     string
-	ids       []string // Task ids the launch's tool result returned.
-	resultAt  int      // Line index of the tool result; notifications must come after it.
+	// Task ids the launch's tool result returned.
+	ids []string
+	// Line index of the tool result; notifications must come after it.
+	resultAt int
 }
 
-// transcriptHasUnmatchedLaunch scans transcript JSONL for background launches whose returned task
-// id is never named by a later completion notification, and returns them as tasks.
-// A notification is a task-notification user message, a queue-operation line whose content names the id, or a queued_command attachment whose prompt names it.
-// A launch whose result carries no recoverable id cannot be matched and is not counted.
+// transcriptHasUnmatchedLaunch returns, as tasks, the background launches in transcript JSONL
+// whose returned task id is never named by a later completion notification.
+// A notification is a task-notification user message, a queue-operation line whose content names the id,
+// or a queued_command attachment whose prompt names it.
+// A launch whose result carries no recoverable id is not counted.
 func transcriptHasUnmatchedLaunch(data []byte) []shuttleengine.BackgroundTask {
 	return unmatchedLaunches(data, false)
 }
 
-// unmatchedLaunches is transcriptHasUnmatchedLaunch with a choice for a launch whose tool result is not yet in the transcript:
-// countPending true reports it with an empty ID, false skips it like any launch without an id.
+// unmatchedLaunches returns, as tasks, the background launches in transcript JSONL
+// whose returned task id is never named by a later completion notification.
+// For a launch whose tool result is not yet in the transcript,
+// countPending true reports it with an empty ID, and false skips it like any launch without an id.
 // A launch whose result is present but carries no id is skipped either way, since nothing would ever name it.
 func unmatchedLaunches(data []byte, countPending bool) []shuttleengine.BackgroundTask {
 	lines := strings.Split(string(data), "\n")

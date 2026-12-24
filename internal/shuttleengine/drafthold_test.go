@@ -1,4 +1,4 @@
-// drafthold_test.go holds IsDraftHold, the oracle the send tests classify a send's error against.
+// drafthold_test.go holds IsDraftHold, the test oracle that classifies a send's error.
 
 package shuttleengine
 

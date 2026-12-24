@@ -1,5 +1,5 @@
 // signals.go implements ParseSessionSignals, which reads a run's events.jsonl into provider-neutral session signals.
-// Together with events.go, it holds all Claude payload-shape knowledge the signals need.
+// It holds Claude payload-shape knowledge the signals need.
 
 package claudeengine
 
@@ -33,15 +33,15 @@ const (
 	hookEventPermissionRequest = "PermissionRequest"
 )
 
-// SessionStartupPayloadFixture is the payload line Claude's SessionStart hook records when a fresh session starts.
-// A stubbed provider standing in for claude appends it to the run's events file,
-// so the run reads the session start a real launch records.
+// SessionStartupPayloadFixture is the payload line Claude's SessionStart hook records when a fresh session starts,
+// for a stubbed provider standing in for claude.
+// Appended to a run's events file, it reads as the session start a real launch records.
 const SessionStartupPayloadFixture = `{"hook_event_name":"` + hookEventSessionStart + `","source":"startup"}`
 
 // askUserQuestionToolName is the tool whose PreToolUse payload is an ask.
 const askUserQuestionToolName = "AskUserQuestion"
 
-// Notification types the parser reads: the three that wait on an answer, and the idle notice.
+// Notification types the parser reads: those that wait on an answer, and the idle notice.
 const (
 	notificationPermissionPrompt     = "permission_prompt"
 	notificationElicitationDialog    = "elicitation_dialog"
@@ -81,7 +81,7 @@ type pendingStamp struct {
 // it reads a zero time when no such stamp precedes it, or when the stamp's time is empty or malformed.
 // The second result is the number of bytes consumed, up to the last newline-terminated line.
 // A trailing run of stamp lines stays unconsumed, since no payload line follows them yet.
-// It is lenient: malformed lines, stamp lines and unknown hooks yield no signal.
+// Malformed lines, stamp lines and unknown hooks yield no signal.
 func (c *Claude) ParseSessionSignals(data []byte) ([]shuttleengine.SessionSignal, int) {
 	var signals []shuttleengine.SessionSignal
 	var pending []pendingStamp

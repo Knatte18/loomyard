@@ -1,6 +1,5 @@
 // editrecord.go implements the Codex edit hook: the PostToolUse hook command that runs on each apply_patch call.
 // It also holds RecordEdit, which appends one slim record per file a patch touched to the run's edit records file.
-// Shuttle's edit-loop watch reads those records.
 
 package codexengine
 
@@ -22,7 +21,7 @@ var _ shuttleengine.EditRecorder = (*Codex)(nil)
 
 // editRecordHookCommand returns the PostToolUse command of the edit hook over the run's edit records file at recordsPath:
 // the shuttle verb, told this engine's registry name.
-// The verb prints nothing, so the command prints the empty hook output after it,
+// The command prints the empty hook output,
 // and a missing or failing lym never shows the session a hook error.
 func editRecordHookCommand(recordsPath string) string {
 	return "lym shuttle " + shuttleengine.EditHookVerb + " " + engineName + " " + shell.Posix().Quote(recordsPath) + "; " + emptyHookOutput
@@ -71,7 +70,7 @@ func patchFailed(toolResponse json.RawMessage) bool {
 
 // editRecord is the PostToolUse line the edit hook appends for one file a patch touched.
 // It holds only the fields a file edit reads, and the hash of the file's content after the patch.
-// It never holds the patch text, since every watch of the run rereads the edit records file.
+// It never holds the patch text, since the edit records file is reread throughout the run.
 type editRecord struct {
 	HookEventName string `json:"hook_event_name"`
 	SessionID     string `json:"session_id,omitempty"`
@@ -97,15 +96,14 @@ const threadIDLength = 36
 
 // RecordEdit appends the files that the apply_patch call of a Codex PostToolUse payload touched.
 // They go to the edit records file at recordsPath.
-// Each file gets a stamp line with the hook-side time, then an editRecord; all of them go in one write.
+// Each file gets a stamp line with the hook-side time, then its record; all of them go in one write.
 // A file is the one an add, update or delete header names, or the file a move header moves an update to.
 // A relative path is resolved against the payload's cwd, and one with no cwd is skipped.
 // A file the patch names twice is recorded once.
 // The record carries the SHA-256 of the file's content as the hook reads it,
 // or no hash when the file cannot be read, such as after a delete.
 // It names the child thread that made the patch, by the thread id its rollout's name ends in.
-// A payload naming another tool or no file, or whose tool_response reports a failed patch, appends nothing;
-// a malformed payload or a failed write is an error.
+// A payload naming another tool or no file, or whose tool_response reports a failed patch, appends nothing.
 func (c *Codex) RecordEdit(recordsPath string, payload []byte) error {
 	var input editHookInput
 	if err := json.Unmarshal(payload, &input); err != nil {

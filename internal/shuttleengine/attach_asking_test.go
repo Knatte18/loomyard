@@ -1,5 +1,6 @@
 // attach_asking_test.go covers how Attach treats a run that halted at a turn end:
 // a held run, whose record stays running, is attached without a second notice for a turn end the parent already saw.
+// It also covers the verdict on a record carrying a relaunching mark.
 
 package shuttleengine
 
@@ -14,18 +15,13 @@ import (
 	"github.com/Knatte18/loomyard/internal/testkit/tiergate"
 )
 
-// TestDispositionCandidate_RelaunchingRecord pins that a relaunching mark attaches over a tracked strand.
-// It does so inside its bound and past it.
-// An untracked strand is left to the age rule.
-// The strand is tracked unless a row says otherwise.
-// The output files are absent, so no file contract decides the verdict.
-//
 //testtiming:keep pins the verdictError of a relaunching mark over an untracked strand, which no covering test reaches
 func TestDispositionCandidate_RelaunchingRecord(t *testing.T) {
 	tiergate.Require(t, 0)
 	t.Parallel()
 	now := time.Date(2026, 11, 18, 12, 0, 0, 0, time.UTC)
 	bound := 10 * time.Minute
+	// The output files are absent, so no file contract decides the verdict.
 	spec := Spec{OutputFiles: []string{filepath.Join(t.TempDir(), "out.md")}}
 	heldPaneless := []reedengine.StrandStatus{{GUID: "strand-1", Held: true}}
 	tests := []struct {
@@ -52,8 +48,6 @@ func TestDispositionCandidate_RelaunchingRecord(t *testing.T) {
 	}
 }
 
-// TestAttach_HeldRuns drives Attach over a run.json with a recording notifier.
-// It asserts the run's final outcome and which held turn ends reach the parent.
 func TestAttach_HeldRuns(t *testing.T) {
 	tiergate.Require(t, 0)
 	t.Parallel()

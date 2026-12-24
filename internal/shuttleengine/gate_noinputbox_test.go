@@ -1,7 +1,4 @@
 // gate_noinputbox_test.go covers how the gated wait loop counts re-prompt sends held by a pane with no input box.
-// Only holds in a row count.
-// A hold of another kind, a new arrival, or a turn start after the boundary restarts the count;
-// a delivered re-prompt followed by an arrival does too.
 
 package shuttleengine
 
@@ -13,13 +10,8 @@ import (
 	"github.com/Knatte18/loomyard/internal/testkit/tiergate"
 )
 
-// TestGate_NoInputBoxBoundCountsHoldsInARow pins that maxNoInputBoxReprompts counts consecutive holds.
-// A hold is a re-prompt send held by a pane with no input box.
-// A hold of another kind, a new arrival, and a turn start after the boundary each restart the count.
-// A delivered re-prompt followed by an arrival counts as one row:
-// the two resets cover for each other, so the row pins them together.
-// It is not parallel: it captures the process-wide logger.
 func TestGate_NoInputBoxBoundCountsHoldsInARow(t *testing.T) {
+	// Not parallel: it captures the process-wide logger.
 	tiergate.Require(t, 0)
 	const (
 		menu      = "some menu"
@@ -59,6 +51,7 @@ func TestGate_NoInputBoxBoundCountsHoldsInARow(t *testing.T) {
 			// Four holds precede the arrival at 8 s; five fresh ones end the loop at 17 s.
 			wantEndAtLeast: 14 * time.Second, wantEndBefore: 30 * time.Second, wantBoundWarn: true,
 		},
+		// The delivery's reset and the arrival's reset cover for each other, so this row pins them together.
 		{
 			name:  "a delivered re-prompt followed by a new arrival restarts the count",
 			steps: []noInputBoxStep{{at: 8 * time.Second}, {at: 10 * time.Second, picker: menu, line: "STOP:turn2"}},

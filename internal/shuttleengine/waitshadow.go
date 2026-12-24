@@ -102,12 +102,9 @@ func (run *Run) loopClassification(outcome Outcome) string {
 // loopAgreesWithState reports whether the fixed mapping allows the loop classification beside the session state:
 // waiting and running read busy, held reads idle-stalled, idle-fresh or asking;
 // done reads idle-done, died reads dead, api-error reads idle-stalled.
-// Three further pairings are expected:
-// a pending gate entry waiting beside idle-done once every output exists;
-// a done run beside busy on background work;
-// and a held run beside busy on background work.
-// A turn end counted done or held leaves the session running tasks the loop no longer waits on.
-// That holds at once or once its shells pass the wait bound.
+// Further pairings are expected:
+// a pending gate entry waiting beside idle-done once every output exists,
+// and a done or held run beside busy on background work that the loop no longer waits on.
 func loopAgreesWithState(loop string, state SessionState, gatePending bool) bool {
 	busyOnBackground := state.Name == SessionBusy && state.Cause == SessionCauseBackground
 	switch loop {
@@ -127,16 +124,13 @@ func loopAgreesWithState(loop string, state SessionState, gatePending bool) bool
 	return false
 }
 
-// logSessionState reads the signals appended since the shadow cursor and folds them with this tick's facts.
-// It logs a changed state and a new disagreement with the loop's classification.
-// outcome is the outcome Wait is about to finalize, empty on an ordinary tick;
+// logSessionState logs a changed session state and a new disagreement with the loop's classification.
+// outcome is the outcome about to be finalized, empty on an ordinary tick;
 // refreshFacts re-reads the liveness and the transcript markers of the newest turn start and turn end folded so far;
 // otherwise they are reused until new signals arrive.
 // A disagreement logs `stands=loop`: the loop's classification is the one every decision follows,
 // and no action follows a disagreement.
-// It returns nothing Wait reads.
-// An engine without a SessionSignalParser, an unreadable events file or a missing fact changes nothing.
-// Such a case logs once per Wait at Debug.
+// A failure to read the session state changes nothing and is only logged, once per Wait at Debug.
 func (run *Run) logSessionState(outcome Outcome, refreshFacts bool) {
 	shadow := &run.shadow
 	if !shadow.active {

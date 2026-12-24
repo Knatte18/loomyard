@@ -1,6 +1,5 @@
 // button.go implements the `button` reed verb: it runs one clicked status-bar button in the tmux session its flags name.
-// The status bar's click binding and a button's ask and confirm prompts call it through run-shell;
-// it prints nothing and exits 0 once its flags are valid, since a failed button is shown on the clicking client.
+// It prints nothing and exits 0 once its flags are valid, since a failed button is shown on the clicking client.
 // It carries clihelp.SkipStencilSeedAnnotation, since a click must never run the root pre-run's stencil-seed pass.
 
 package reedcli
@@ -37,7 +36,6 @@ func validateButtonFlags(req reedengine.ButtonRequest) error {
 }
 
 // buttonRunDirectory returns the anchor path of the worktree holding dir, the directory a click runs its entry in.
-// It applies no cwd gate and spawns no git.
 func buttonRunDirectory(dir string) (string, error) {
 	location, err := lymcwd.ResolveWorktree(dir)
 	if err != nil {
@@ -46,6 +44,7 @@ func buttonRunDirectory(dir string) (string, error) {
 	return location.AnchorPath(), nil
 }
 
+// buttonCmd builds the `button` subcommand.
 func (c *reedCLI) buttonCmd() *cobra.Command {
 	var req reedengine.ButtonRequest
 

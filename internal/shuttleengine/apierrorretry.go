@@ -1,8 +1,6 @@
-// apierrorretry.go re-sends the turn of a run whose provider's API ended a turn on an error.
-// A spec that sets APIErrorRetries re-sends after a back-off; any other re-sends once a stall has stood for a bound.
-// Any other also hands a stall the provider's usage limit caused to the engine's account switch.
+// apierrorretry.go re-sends a turn the provider's API ended on an error, after a back-off if APIErrorRetries is set.
+// Any other spec re-sends once a stall has stood for a bound, and hands a usage-limit stall to the engine's account switch.
 // It ends the run OutcomeAPIError once the re-sends are spent, or at once when the provider rejected the session's model.
-// It reads the session signals itself, since an API-error turn end is no event the run loop classifies.
 
 package shuttleengine
 
@@ -14,15 +12,18 @@ import (
 	"github.com/Knatte18/loomyard/internal/logger"
 )
 
-// apiErrorRetryBackoff is how long after the first API-error turn end is read its turn is re-sent; the wait doubles with each later API-error turn end.
-// It is long enough for a provider's passing server error to clear and short enough to leave a settler most of its deadline.
+// apiErrorRetryBackoff is how long after the first API-error turn end is read its turn is re-sent;
+// the wait doubles with each later API-error turn end.
+// It is long enough for a provider's passing server error to clear,
+// and short enough to leave a run with a short deadline most of that deadline.
 // It is also how long an API-error turn end stands before a run with no APIErrorRetries first reads its usage limit.
 // Such a run also waits that long on a re-sent turn's new failure before it acts on it.
 const apiErrorRetryBackoff = 30 * time.Second
 
 // apiErrorStallBound is how long a session may stand stalled on an API-error turn end before the run acts.
 // It applies to a run with no APIErrorRetries.
-// Once it has passed, the turn is re-sent once; once it passes again with the stall still standing, the run ends.
+// Once it has passed, the turn is re-sent once;
+// once it passes again with the stall still standing, the run ends.
 // It leaves a watcher outside the run several minutes to revive the session first.
 const apiErrorStallBound = 10 * time.Minute
 
@@ -32,11 +33,13 @@ const apiErrorRetryLine = "[lym] Your last turn ended on an API error. Carry on 
 // apiErrorUnknownText is the error text a run ends on when the API-error turn end read carried none.
 const apiErrorUnknownText = "unknown error"
 
-// apiErrorWatch is what one Wait keeps to re-send a turn the provider's API ended.
+// apiErrorWatch is what one wait on a run keeps to re-send a turn the provider's API ended.
 type apiErrorWatch struct {
-	// cursor is the events-file offset the next signal read starts from; it starts at the prompt offset, so an attach counts the run's earlier API errors.
+	// cursor is the events-file offset the next signal read starts from;
+	// it starts at the prompt offset, so an attach counts the run's earlier API errors.
 	cursor int64
-	// handledOffset is the events-file offset past the last turn end an account switch handled; no read starts before it.
+	// handledOffset is the events-file offset past the last turn end an account switch handled;
+	// no read starts before it.
 	// Such a turn end is neither counted nor re-sent.
 	handledOffset int64
 	// turnEnds counts the turn ends, API-error ones included, past the record's launch offset.
@@ -58,7 +61,7 @@ type apiErrorWatch struct {
 	limitRead bool
 	// offset is the events-file offset past the pending turn end's line.
 	offset int64
-	// text is the pending turn end's error text, and readAt when Wait read it.
+	// text is the pending turn end's error text, and readAt when the wait read it.
 	// readExcluded is the time the run's deadline had excluded by then.
 	text         string
 	readAt       time.Time
@@ -75,27 +78,29 @@ type apiErrorWatch struct {
 	resentExcluded time.Duration
 }
 
-// retryAPIError acts on an API-error turn end of a run, and reports whether Wait finishes with the returned Result and error.
-// A turn end on an API error stays pending until a turn start, a turn end or a session start is read after it.
-// While one the engine marks ModelRejected is pending and no pause covers the run, the run ends at once through classifyDeadlineExpiry, whatever the spec's APIErrorRetries, since no re-send changes the model.
-// For any other, a spec that sets no APIErrorRetries has its stall bounded by boundAPIErrorStall.
+// retryAPIError acts on an API-error turn end of a run,
+// and reports whether the run is finished, returning the Result and error it finished with.
+// Such a turn end is acted on only while no pause covers the run,
+// and no turn start, turn end or session start has been read after it.
+// One whose model the provider rejected ends the run at once, whatever the spec's APIErrorRetries,
+// since no re-send changes the model.
+// For any other, a spec that sets no APIErrorRetries has its stall bounded.
 // The exception is an ungated run with every output file on disk, which ends done at once.
 // A gated one stays under the bound, since its files may be left from an earlier arrival while the writer reworks.
-// For a spec that sets them, the n-th such turn end is re-sent while it is pending and no pause covers the run.
-// It is re-sent with apiErrorRetryLine once apiErrorRetryBackoff times 2^(n-1) has passed since it was read.
-// The turn end past the last re-send, or one that leaves every output file on disk, ends the run through classifyDeadlineExpiry: done when the files exist, else OutcomeAPIError with Result.APIError naming the error.
-// A send that fails is logged once per episode and tried again on a later tick, bounded by the run deadline.
-// Under a spec that sets APIErrorRetries, a usage-limited session is handled like any other API error:
-// it is re-sent and handed on.
+// For a spec that sets them, the n-th such turn end has its turn re-sent
+// once the back-off, doubled for each earlier API-error turn end, has passed since it was read.
+// The turn end past the last re-send, or one that leaves every output file on disk, ends the run.
+// A failed re-send is logged once per episode and tried again on a later tick, until the run's deadline.
+// Under such a spec, a usage-limited session is re-sent and handed on like any other API error.
 // The exception is a turn end the engine's account switch took, by a relaunch or by a wait until the limit's reset:
-// that turn end is neither counted nor re-sent here.
-// A refused resume is the other exception.
-// It is the first turn end past the record's launch offset.
-// It must be an API error no usage limit caused.
-// The launch must have resumed a session whose transcript it copied.
-// Such a turn end is neither counted nor re-sent, whatever the spec's APIErrorRetries.
-// The session starts fresh in the same run, and a finished relaunch ends Wait with its result.
-// An engine without SessionSignalParser and an unreadable events file change nothing.
+// that turn end is neither counted nor re-sent.
+// A run ended on an API error is done when its output files exist,
+// else OutcomeAPIError with Result.APIError naming the error.
+// A refused resume is neither counted nor re-sent, whatever the spec's APIErrorRetries.
+// It is the first turn end past the record's launch offset,
+// an API error no usage limit caused, after a launch that resumed a session whose transcript it copied.
+// The session starts fresh in the same run, and a finished relaunch finishes the run with its result.
+// An engine that reports no session signals and an unreadable events file change nothing.
 func (run *Run) retryAPIError() (Result, bool, error) {
 	parser, ok := run.engine.(SessionSignalParser)
 	if !ok {
@@ -185,19 +190,20 @@ func (run *Run) retryAPIError() (Result, bool, error) {
 }
 
 // boundAPIErrorStall acts on the pending API-error turn end of a run whose spec sets no APIErrorRetries,
-// so a session stalled on an API error does not stand until the run's deadline.
-// A turn end the provider's usage limit caused goes to takeAPIErrorLimit.
+// so a session stalled on an API error does not stand until the run's deadline,
+// and reports whether the run is finished, returning the Result and error it finished with.
+// A turn end the provider's usage limit caused goes to the engine's account switch.
 // No re-send gets past such a limit before its reset.
 // The limit's transcript entry may land after the turn end's own line,
-// so the limit is read once the turn end has stood for apiErrorRetryBackoff, and again before the run acts on the stall.
-// Once any other turn end has stood for apiErrorStallBound, its turn is re-sent once with apiErrorRetryLine.
-// A re-sent turn that fails within apiErrorStallBound of the re-send ends the run through classifyDeadlineExpiry.
-// The run ends once that failure has stood for apiErrorRetryBackoff.
+// so the limit is looked for once the turn end has stood for the back-off, and again before the run acts on the stall.
+// Once any other turn end has stood for the stall bound, its turn is re-sent once.
+// A re-sent turn that fails within the stall bound of the re-send ends the run.
+// The run ends once that failure has stood for the back-off.
 // A turn that fails later opens a new stall with its own bound and re-send.
-// It also ends once the stall still stands apiErrorStallBound after the re-send with no turn started.
-// A send that fails is logged once per episode and tried again on a later tick,
+// It also ends once the stall still stands the stall bound after the re-send with no turn started.
+// A failed re-send is logged once per episode and tried again on a later tick,
 // and the run ends once the stall has stood twice the bound with no re-send delivered.
-// Both bounds count awake, unpaused time.
+// All these waits count awake, unpaused time.
 func (run *Run) boundAPIErrorStall(outcome Outcome) (Result, bool, error) {
 	watch := &run.apiErrors
 	resent := !watch.stallResentAt.IsZero()
@@ -235,7 +241,8 @@ func (run *Run) boundAPIErrorStall(outcome Outcome) (Result, bool, error) {
 	return Result{}, false, nil
 }
 
-// readStallLimit reads whether the provider's usage limit caused the pending API-error turn end, and keeps a limit found.
+// readStallLimit reports whether the provider's usage limit caused the pending API-error turn end,
+// and keeps a limit found.
 func (run *Run) readStallLimit() bool {
 	watch := &run.apiErrors
 	watch.limitRead = true
@@ -243,14 +250,13 @@ func (run *Run) readStallLimit() bool {
 	return watch.limited
 }
 
-// takeAPIErrorLimit gives the usage limit that caused the pending API-error turn end to the engine's account switch.
-// It is given as the limit of a held turn end is.
+// takeAPIErrorLimit gives the usage limit that caused the pending API-error turn end to the engine's account switch,
+// and reports whether the relaunch finished the run, returning the Result and error it finished with.
 // The switch relaunches the session under another account,
 // or the turn end is held uncounted until the limit's capped reset, when its turn is sent again once.
 // The hold shows while that wait lasts.
 // Either way the stall is over, and a re-send it had is forgotten.
 // A limit no switch takes leaves the stall standing.
-// finished is true when the relaunch ended the run, and the Result and error are Wait's own.
 func (run *Run) takeAPIErrorLimit() (Result, bool, error) {
 	watch := &run.apiErrors
 	result, finished, action, err := run.switchAccountAtLimit(&heldTurnEnd{raw: watch.raw, offset: watch.offset})
@@ -312,12 +318,12 @@ func (run *Run) turnEndsBetween(parser SessionSignalParser, start, end int64) in
 	return count
 }
 
-// refusedResume reports whether signal is a refused resume's.
-// The provider then ended the first turn of a resumed session on an API error.
-// It holds when rs records that its latest launch copied the session's transcript.
-// It also needs signal to be an API-error turn end that is the first past the record's launch offset,
-// and no usage limit to have caused it.
-// firstTurnEnd and usageLimited are the caller's readings of those two facts.
+// refusedResume reports whether signal is a refused resume's:
+// the provider ended the first turn of a resumed session on an API error.
+// It holds when rs records that its latest launch copied the session's transcript,
+// signal is an API-error turn end, firstTurnEnd is true and usageLimited is false.
+// firstTurnEnd says that signal is the first turn end past the record's launch offset,
+// and usageLimited that a usage limit caused it.
 func refusedResume(rs RunState, signal SessionSignal, firstTurnEnd, usageLimited bool) bool {
 	return rs.TranscriptCopied && signal.Kind == SessionSignalAPIErrorTurnEnd && firstTurnEnd && !usageLimited
 }
@@ -344,8 +350,10 @@ func signalEndOffsets(data []byte, startOffset int64, signals []SessionSignal) [
 	return ends
 }
 
-// endOnAPIError finalizes the run with outcome and, for OutcomeAPIError, logs warning at Warn and names the pending error on the Result, or apiErrorUnknownText when the turn end carried none.
-// An OutcomeAPIError end also removes the run's own-window strand, since its pane is still live and no caller is guaranteed to stop it.
+// endOnAPIError finalizes the run with outcome and, for OutcomeAPIError, logs warning at Warn
+// and names the pending error on the Result, or "unknown error" when the turn end carried none.
+// An OutcomeAPIError end also removes the run's own-window strand,
+// since its pane is still live and nothing else is guaranteed to stop it.
 func (run *Run) endOnAPIError(outcome Outcome, warning string) (Result, bool, error) {
 	text := cmp.Or(run.apiErrors.text, apiErrorUnknownText)
 	if outcome == OutcomeAPIError {

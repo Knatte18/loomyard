@@ -1,7 +1,6 @@
 // activity_test.go covers the files-only readings of run directories written by the test.
-// The ReadAgentActivity test replaces the liveness seam, so no process is spawned,
-// and it runs an engine double that answers the transcript reading.
-// The seam is process-global state, so that test does not run in parallel.
+// The ReadAgentActivity test replaces the process-global liveness seam,
+// so it spawns no process and does not run in parallel.
 
 package shuttleengine
 
@@ -434,8 +433,6 @@ func TestReadAgentActivity(t *testing.T) {
 	})
 }
 
-// TestReadNewestRunEnd covers the end-time reading over run directories written by the test.
-// It reads no liveness seam, so it runs in parallel.
 func TestReadNewestRunEnd(t *testing.T) {
 	tiergate.Require(t, 0)
 	t.Parallel()
@@ -549,8 +546,6 @@ func TestReadNewestRunEnd(t *testing.T) {
 	})
 }
 
-// TestReadStrandSessionWrites covers the reading of one strand's session writes over run directories written by the test.
-// It reads no liveness seam, so it runs in parallel.
 func TestReadStrandSessionWrites(t *testing.T) {
 	tiergate.Require(t, 0)
 	t.Parallel()

@@ -290,7 +290,8 @@ func (f *SessionFold) derivedIsAskReleasedBy(interruptAt time.Time) bool {
 }
 
 // settle sets the current state from the first of these that applies:
-// a process-ending session end, a dead process, an unreadable events file, or an empty signal history;
+// a process-ending session end, a dead process, an unreadable events file, an empty signal history,
+// or signals that give no state;
 // otherwise the signal-derived state.
 // An unproven liveness settles nothing;
 // an engine that cannot prove its process alive still reads the turn state its signals give.

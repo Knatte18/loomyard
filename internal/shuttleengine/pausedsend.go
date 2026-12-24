@@ -38,12 +38,11 @@ func (e *PausedError) Unwrap() error {
 	return e.Err
 }
 
-// targetSlug returns the slug of the target strand's own name as reed reports it.
+// targetSlug returns the slug of the target strand's own name.
 // For a prime name it returns the empty slug, which only a hub entry covers.
-// name is the strand name the caller already holds.
-// Only when it is empty does targetSlug ask reed for the strand's name by guid.
-// A name that does not parse, and a strand reed does not list, falls back to the runner's geometry slug.
-// A failed reed status does the same, and warns once per change of error.
+// name is the strand name the caller already holds; when it is empty, the name is the one the status lists for guid.
+// It returns the runner's geometry slug for a name that does not parse, an unlisted strand or an unreadable status.
+// An unreadable status is warned about once per change of error.
 func (r *Runner) targetSlug(guid, name string) string {
 	slug, _ := r.resolveTargetSlug(guid, name)
 	return slug
@@ -73,10 +72,10 @@ func (r *Runner) resolveTargetSlug(guid, name string) (slug string, resolved boo
 }
 
 // pausedTarget returns a *PausedError when a live pause entry covers the strand that guid names.
-// It judges the strand's own slug at the runner's clock.
+// It judges the strand's own slug.
 // A runner with no pause geometry reads uncovered.
-// An unreadable record also reads uncovered.
-// It warns once per change of error, so a corrupt file never freezes sends.
+// An unreadable record also reads uncovered, so a corrupt file never freezes sends.
+// The unreadable record is warned about once per change of error.
 // It only reads: it types nothing, records nothing and never waits.
 func (r *Runner) pausedTarget(guid, name string) error {
 	if r.pause.RecordPath == "" {

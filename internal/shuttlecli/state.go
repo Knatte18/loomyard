@@ -1,5 +1,5 @@
-// state.go implements the read-only `state` shuttle verb: it lists the session state of every running run in the current worktree, read from files.
-// It writes no file and changes no run or session.
+// state.go implements the read-only `state` shuttle verb:
+// it lists the session state of every running run in the current worktree, read from files.
 
 package shuttlecli
 
@@ -74,7 +74,7 @@ Example:
 	return cmd
 }
 
-// stateFields renders one session state as the envelope fields the verb prints for the current state and for each history entry.
+// stateFields renders one session state as the envelope's fields.
 func stateFields(state shuttleengine.SessionState) map[string]any {
 	since := ""
 	if !state.Since.IsZero() {

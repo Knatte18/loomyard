@@ -1,4 +1,4 @@
-// windowsize_test.go tables windowsize.go's two pin argv choices.
+// windowsize_test.go tables windowsize.go's pin argv choices.
 // It also holds the expectations of the geometry pins that more than one test file asserts.
 
 package reedengine
@@ -11,8 +11,6 @@ import (
 	"github.com/Knatte18/loomyard/internal/testkit/tiergate"
 )
 
-// TestPinArgvs pins the session shell pins and the global status pins.
-// No pinned status value runs a #() job: tmux would start its process at each redraw of each client.
 func TestPinArgvs(t *testing.T) {
 	tiergate.Require(t, 0)
 	t.Parallel()
@@ -51,6 +49,7 @@ func TestPinArgvs(t *testing.T) {
 		})
 	}
 
+	// No pinned status value runs a #() job: tmux would start its process at each redraw of each client.
 	for _, argv := range statusFormatPinArgvs() {
 		if option, value := argv[2], argv[3]; strings.Contains(value, "#(") {
 			t.Errorf("%s = %q; want no #() job in it", option, value)
@@ -58,8 +57,8 @@ func TestPinArgvs(t *testing.T) {
 	}
 }
 
-// bindKeyArgvCount counts the bind-key calls one pinBindingsLocked run issues.
-// With no session-switch command and no follow jump, that is every binding argv.
+// bindKeyArgvCount counts the bind-key calls one pin of the key bindings issues
+// with no session-switch command and no follow jump.
 func bindKeyArgvCount() int {
 	count := 0
 	for _, argv := range bindingArgvs("", "", false, false, false, false, false, false) {
@@ -70,8 +69,8 @@ func bindKeyArgvCount() int {
 	return count
 }
 
-// wantButtonRowArgv is the single invocation pinButtonRowLocked issues for target:
-// five set-option commands joined by ";" separators.
+// wantButtonRowArgv returns the single invocation that pins the button row for target:
+// set-option commands joined by ";" separators.
 func wantButtonRowArgv(target, plain, agent, specJSON, dirWord, orchDirWord string) []string {
 	return []string{
 		"set-option", "-t", target, buttonRowPlainOption, plain, ";",

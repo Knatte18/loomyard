@@ -7,5 +7,5 @@ package claudeengine
 import "os/exec"
 
 // setHookProcessGroup leaves cmd as it is.
-// Windows has no process group to kill, so only hookWaitDelay bounds the wait for a forked child's pipes.
+// Windows has no process group to kill, so only the command's wait delay bounds the wait for a forked child's pipes.
 func setHookProcessGroup(cmd *exec.Cmd) {}

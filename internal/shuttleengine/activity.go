@@ -1,7 +1,6 @@
 // activity.go declares the provider-neutral reading of what a worktree's running shuttle runs have been doing:
-// when each last showed activity, and whether its newest turn end is an API error.
-// A caller that judges a run quiet, or stalled on an API error, reads it through ReadAgentActivity, and when the newest ended run ended through ReadNewestRunEnd.
-// Like ReadWaitMarker it reads files only, so any process may call it.
+// when each last showed activity, whether its newest turn end is an API error, and when the newest ended run ended.
+// It reads files only, so any process may call it.
 
 package shuttleengine
 
@@ -20,16 +19,19 @@ import (
 // An engine whose provider runs nothing on a timer leaves none.
 const SessionBeatFileName = "session-beat"
 
-// ActivityReader is an optional capability beside Engine: the provider's reading of the session a turn end names, its last activity with its forks included.
+// ActivityReader is an optional capability beside Engine: the provider's reading of the session a turn end names,
+// its last activity with its forks included.
 // An Engine without it yields activity readings with no transcript part.
 type ActivityReader interface {
-	// TurnEndActivity returns the session's last activity, its forks included, and the API-error reading of the transcript turnEnd names.
+	// TurnEndActivity returns the session's last activity, its forks included,
+	// and the API-error reading of the transcript turnEnd names.
 	// A fork's pending tool call reads active up to a provider-defined ceiling past its last write.
 	// It degrades to the zero value on every failure and never errors.
 	TurnEndActivity(turnEnd Event) TurnEndActivity
 }
 
-// TurnEndActivity is a provider-neutral reading of a session at a turn end: its last activity, its forks included, and the API-error part, which reads the session's own transcript only.
+// TurnEndActivity is a provider-neutral reading of a session at a turn end: its last activity, its forks included,
+// and the API-error part, which reads the session's own transcript only.
 type TurnEndActivity struct {
 	// TranscriptModTime is the session's last activity, its forks included; zero when the transcript cannot be read.
 	TranscriptModTime time.Time
@@ -41,12 +43,14 @@ type TurnEndActivity struct {
 	UsageLimit UsageLimit
 }
 
-// UsageLimit is the provider's reading of whether its usage limit refused a session's newest turn end, and when that limit resets.
+// UsageLimit is the provider's reading of whether its usage limit refused a session's newest turn end,
+// and when that limit resets.
 // The zero value is no usage limit.
 type UsageLimit struct {
 	// Limited is true when the newest main-chain turn end is an API error the provider classifies as its usage limit.
 	Limited bool
-	// ResetsAt is when the limit resets, as the provider's limit message states it; zero when the message states no readable time.
+	// ResetsAt is when the limit resets, as the provider's limit message states it;
+	// zero when the message states no readable time.
 	ResetsAt time.Time
 }
 
@@ -54,8 +58,11 @@ type UsageLimit struct {
 type AgentActivity struct {
 	// StrandName is the run's strand name, the strand guid for a record that predates the name.
 	StrandName string
-	// LastActivity is the newest of the session's last activity, its forks included, the time of the events file's newest Stop or ask line, and the modification time of the run's activity stamp.
-	// A Stop or ask line with no time, an engine without a SessionSignalParser and a file yielding no signals count the events file's last write instead.
+	// LastActivity is the newest of the session's last activity, its forks included,
+	// the time of the events file's newest Stop or ask line,
+	// and the modification time of the run's activity stamp.
+	// A Stop or ask line with no time, an engine that parses no session signals and a file yielding no signals
+	// count the events file's last write instead.
 	// It is the run's creation time when none of these can be read.
 	LastActivity time.Time
 	// APIError is true when the run's newest turn end is an API error.
@@ -64,8 +71,10 @@ type AgentActivity struct {
 	APIErrorText string
 	// UsageLimit is the usage-limit reading of the run's newest turn end.
 	UsageLimit UsageLimit
-	// WaiterGone is true when the run's record reads running but no process is known to wait on it: the recorded waiting process is gone, or the record names none.
-	// Such a reading carries its last activity only, and does not show the agent live: a caller that acts on a live run skips it.
+	// WaiterGone is true when the run's record reads running but no process is known to wait on it:
+	// the recorded waiting process is gone, or the record names none.
+	// Such a reading carries its last activity only, and does not show the agent live:
+	// a caller that acts on a live run skips it.
 	WaiterGone bool
 	// Relaunching is true when the run's record carries a relaunching mark within its bound.
 	// Such a reading carries its last activity only, with no API error or usage limit and WaiterGone unset.
@@ -73,19 +82,26 @@ type AgentActivity struct {
 }
 
 // unreadableFiles keeps one failure episode per file the files-only readers skip, keyed by the path their log line names.
-// It is package-level because the readers are free functions that loops in several processes poll: a file that stays unreadable warns once, and readers that skip the same path share its episode.
+// It is package-level because the readers are free functions:
+// a file that stays unreadable warns once, and readers that skip the same path share its episode.
 var unreadableFiles logger.EpisodeSet
 
-// ReadAgentActivity returns one reading per running run under the run-directory root of anchorPath, a run whose record reads running.
-// A directory that is not a run directory, a run with no record, an undecodable record and a run whose record reads anything else are skipped,
+// ReadAgentActivity returns one reading per running run under the run-directory root of anchorPath,
+// a run whose record reads running.
+// A directory that is not a run directory, a run with no record, an undecodable record
+// and a run whose record reads anything else are skipped,
 // and an undecodable record is logged once per episode so one torn file cannot hide another run.
-// A running record whose recorded waiting process is gone is read too, so an agent that lost its waiter still reads as working;
-// it is logged once per episode, and its reading carries its last activity only, with no API error or usage limit and WaiterGone set, since no process waits on its turn ends.
-// Each run is read through the engine its record names, the set's default for a record naming none:
-// its events past its prompt offset are parsed through that engine, and the newest turn end among them is handed to the engine's ActivityReader;
-// a run with no turn end past the offset hands over the newest one before it, a skill-load turn end of the same session, for its last activity only, so a first turn spent in a fork still reads active.
-// An engine that parses session signals also reads an API-error turn end, which yields no event.
-// So an API error that ends the run's first turn is the run's own.
+// A running record whose recorded waiting process is gone is read too,
+// so an agent that lost its waiter still reads as working;
+// it is logged once per episode,
+// and its reading carries its last activity only, with no API error or usage limit and WaiterGone set,
+// since no process waits on its turn ends.
+// Each run is read through the engine its record names, the set's default for a record naming none,
+// and through that engine's optional activity-reading capability.
+// A reading's API error and usage limit come only from a turn end past the run's prompt offset.
+// A run with no turn end past the offset takes only its last activity from the newest one before it,
+// a skill-load turn end of the same session, so a first turn spent in a fork still reads active.
+// With an engine that parses session signals, an API error that ends the run's first turn is the run's own.
 // A run with no turn end at all, or an engine without the capability, is judged by its events file alone.
 // A run whose record names an engine the set does not hold is skipped and logged once per episode.
 // A run whose record carries a relaunching mark within its bound is read as live.
@@ -140,9 +156,10 @@ func ReadAgentActivity(cfg Config, anchorPath string, engines EngineSet) ([]Agen
 }
 
 // ReadNewestRunEnd returns when the newest ended run under the run-directory root of anchorPath ended:
-// the later of the root's run-end stamp, which every finalize sets before a done run's cleanup removes its directory, and the latest modification time of a run record whose outcome reads anything but running.
-// It lets a caller that finds no running run tell a session that has just ended, before its caller records the end, from a worktree whose agents have long been idle.
-// A directory that is not a run directory and a run with no record are skipped, and an undecodable record is skipped and logged once per episode.
+// the later of the root's run-end stamp, which still counts a done run whose directory is removed,
+// and the latest modification time of a run record whose outcome reads anything but running.
+// A directory that is not a run directory and a run with no record are skipped,
+// and an undecodable record is skipped and logged once per episode.
 // It returns the zero time when no ended run is found, and no error for an absent root.
 func ReadNewestRunEnd(cfg Config, anchorPath string) (time.Time, error) {
 	root := runDirRoot(cfg, anchorPath)
@@ -242,14 +259,17 @@ func runIsLive(rs RunState, now time.Time, bound time.Duration) bool {
 	return rs.PID > 0 && isAlive(rs.PID)
 }
 
-// waiterlessRuns keeps one episode per run directory whose record reads running while the process recorded as waiting on it is gone.
-// Its key space is its own because the unreadable-record episode of the same run directory recovers on every readable read.
+// waiterlessRuns keeps one episode per run directory whose record reads running
+// while the process recorded as waiting on it is gone.
+// Its key space is its own because the unreadable-record episode of the same run directory
+// recovers on every readable read.
 var waiterlessRuns logger.EpisodeSet
 
 // waiterlessRecovered is the recovery line of a waiterless-run episode.
 const waiterlessRecovered = "shuttle: run no longer has a gone waiting process"
 
-// noteWaiterlessRun logs the run at runDir once per episode when its record rs reads running with a recorded waiter that is gone.
+// noteWaiterlessRun logs the run at runDir once per episode when its record rs reads running
+// with a recorded waiter that is gone.
 // Such a run's agent may still be working with no process acting on its turn ends.
 // It ends the episode when rs reads anything else, or carries a relaunching mark within bound of now.
 // A record with no pid predates the field and is not counted.
@@ -262,7 +282,8 @@ func noteWaiterlessRun(runDir string, rs RunState, now time.Time, bound time.Dur
 	waiterlessRuns.Recover(runDir, waiterlessRecovered, "runDir", runDir)
 }
 
-// readRunActivity builds the reading of the running run rs in runDir; reader is nil when the engine has no ActivityReader.
+// readRunActivity builds the reading of the running run rs in runDir;
+// reader is nil when the engine has no ActivityReader.
 func readRunActivity(runDir string, rs RunState, engine Engine, reader ActivityReader) AgentActivity {
 	reading := AgentActivity{StrandName: rs.StrandName}
 	if reading.StrandName == "" {
@@ -308,11 +329,11 @@ func readRunActivity(runDir string, rs RunState, engine Engine, reader ActivityR
 }
 
 // eventsFileActivity returns the events file's part of a run's last activity.
-// An engine with a SessionSignalParser reads the time of the newest Stop or ask line, so an idle notice, a prompt submission or a stamp line never moves it;
+// For an engine that parses session signals, it is the time of the newest Stop or ask line,
+// so an idle notice, a prompt submission or a stamp line never moves it;
 // the line's own time stands in as mtime only when the line carries none.
-// The lines past the prompt offset are read first, and the whole file when none of them is a Stop or ask line.
 // A file whose lines yield signals but no Stop or ask line reads as no activity.
-// An engine without the parser, or a file that yields no signals at all, reads modTime.
+// An engine that parses no session signals, or a file that yields no signals at all, reads modTime.
 func eventsFileActivity(rs RunState, engine Engine, modTime time.Time) time.Time {
 	parser, ok := engine.(SessionSignalParser)
 	if !ok {
@@ -343,10 +364,10 @@ func eventsFileActivity(rs RunState, engine Engine, modTime time.Time) time.Time
 }
 
 // newestTurnEnd returns the newest turn end in the run's events file past its prompt offset, with own true.
-// The event parser yields no event from an API-error turn end, so the session signals are read first.
-// A newest turn end past the offset that is an API-error one is returned as an event built from its line.
-// apiError is then its signal.
-// When none follows the offset it returns the newest turn end before it, with own false: that one names the same session, so its transcript and forks can be read before the run's first own turn ends.
+// When the newest turn end past the offset is an API-error one, turnEnd is a Stop event carrying its line,
+// and apiError is its signal.
+// When none follows the offset it returns the newest turn end before it, with own false:
+// that one names the same session, so its transcript and forks can be read before the run's first own turn ends.
 // It returns nil when the file holds no turn end or cannot be parsed.
 func newestTurnEnd(rs RunState, engine Engine) (turnEnd *Event, own bool, apiError *SessionSignal) {
 	data, err := os.ReadFile(rs.EventsPath)

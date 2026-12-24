@@ -1,4 +1,4 @@
-// sessionreads.go builds the reads a caller that keeps sessions makes of the strand table:
+// sessionreads.go builds the session-keeping reads of the strand table:
 // whether one strand is live, the registration of its pane process, and the names of the live strands.
 
 package reedengine
@@ -40,9 +40,9 @@ func SessionLiveness(status func() (StatusResult, error)) func(guid string) (boo
 	}
 }
 
-// SessionRegistrar returns a function that hands register the pane process of the strand guid names.
-// It reads that process from the strand table status reads at each call.
-// A strand absent from the table, or with no live pane process, has nothing to register and is an error.
+// SessionRegistrar returns a function that hands register the pane process of the strand guid names,
+// built over the strand table status reads.
+// The table is read at each call.
 func SessionRegistrar(status func() (StatusResult, error), register func(pid int) error) func(guid string) error {
 	return func(guid string) error {
 		result, err := status()

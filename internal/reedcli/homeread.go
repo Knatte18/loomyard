@@ -1,4 +1,4 @@
-// homeread.go reads, on a timer, where the hub's terminal windows stand, through internal/kwinplace.
+// homeread.go reads, on a timer, where the hub's terminal windows stand.
 // A window moved by hand into a tile of another desktop is recorded as homed there.
 
 package reedcli
@@ -19,14 +19,14 @@ const windowHomeReadInterval = 3 * time.Minute
 // WindowHomeReader keeps the home of each terminal window of a hub on the desktop the operator moved it to.
 // The next machine start or retile then puts the window back where the operator left it.
 // A window counts once it stands in a tile of that desktop.
-// It reads on a timer alone: Tick starts a read once the interval has passed since the last one started.
-// Each read runs on a goroutine of its own and never two at once, so a slow KWin holds up no caller.
+// It reads on a timer alone, never runs two reads at once, and a slow read holds up no caller.
 // Tick is not safe for concurrent use.
 type WindowHomeReader struct {
 	prime *lymcwd.Location
 	// last is when the last read started, zero before the first.
 	last time.Time
-	// reading reports that a read runs; only that read touches failures.
+	// reading reports that a read runs;
+	// only that read touches failures.
 	reading  atomic.Bool
 	failures logger.Episode
 }
@@ -37,7 +37,7 @@ func NewWindowHomeReader(prime *lymcwd.Location) *WindowHomeReader {
 }
 
 // Tick starts a read at now when none runs and the interval has passed since the last one started.
-// The read follows the prime's desktop config and each worktree's placement mode, as retile does,
+// The read follows the prime's desktop config and each worktree's placement mode,
 // and it ends when ctx does.
 // A read that fails is logged once per episode, and every window keeps its home.
 // A read cut short because ctx ended counts as no failure.
@@ -72,8 +72,8 @@ func (r *WindowHomeReader) read(ctx context.Context) {
 	}
 }
 
-// recordMovedWindowHomes records the windows of the hub of prime that were moved into a tile of another desktop.
-// Each is recorded as homed there, and the ones homed anew are returned.
+// recordMovedWindowHomes records the windows of the hub of prime that were moved into a tile of another desktop
+// as homed there, and returns the ones homed anew.
 // queried reports whether KWin was asked where the windows stand.
 func recordMovedWindowHomes(ctx context.Context, prime *lymcwd.Location) (rehomed []kwinplace.RehomedWindow, queried bool, err error) {
 	flow, retile, err := retileFlow(prime)

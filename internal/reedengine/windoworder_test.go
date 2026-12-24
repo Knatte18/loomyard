@@ -13,9 +13,6 @@ import (
 	"github.com/Knatte18/loomyard/internal/testkit/tiergate"
 )
 
-// TestWindowOrder pins the placement of an own window, an overview window and a hidden window.
-// An own window goes after its previous window, else before the shell window, else after the highest visible window.
-// An overview goes by its order key, and a hidden window goes after the highest window.
 func TestWindowOrder(t *testing.T) {
 	tiergate.Require(t, 0)
 	t.Parallel()
@@ -157,7 +154,6 @@ func TestWindowOrder(t *testing.T) {
 	})
 }
 
-// TestPlanShellWindowFix pins how the shell window is repaired and what a repair's outcome does to the failure episode.
 func TestPlanShellWindowFix(t *testing.T) {
 	tiergate.Require(t, 0)
 	t.Parallel()
@@ -209,8 +205,6 @@ func TestPlanShellWindowFix(t *testing.T) {
 	}
 }
 
-// TestStrandsWindowChoice pins both stages of the choice:
-// the window of the recorded Selvage pane, then the first window carrying the strands marker.
 func TestStrandsWindowChoice(t *testing.T) {
 	tiergate.Require(t, 0)
 	t.Parallel()

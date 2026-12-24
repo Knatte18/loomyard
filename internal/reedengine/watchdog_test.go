@@ -1,8 +1,6 @@
-// watchdog_test.go pins the pure surface of watchdog.go.
+// watchdog_test.go pins the pure surface of watchdog.go and the watchdog default in both embedded templates.
 // It covers the watchdogOption validate and normalize contract and the wake cadence rule.
-// It also pins the watchdog default in both embedded templates.
 // Untagged: nothing here spawns a process or sleeps (Test Tier Purity Invariant).
-// testWatchdogTemplateDefault is a subtest of a verb-family test in verbfamilies_test.go.
 
 package reedengine
 
@@ -15,8 +13,6 @@ import (
 	"github.com/Knatte18/loomyard/internal/testkit/tiergate"
 )
 
-// TestNextWakeCadence pins the shared backoff rule:
-// base on a changed cycle, otherwise double the current wait up to the ceiling.
 func TestNextWakeCadence(t *testing.T) {
 	tiergate.Require(t, 0)
 	const base, ceiling = time.Second, 8 * time.Second
@@ -84,10 +80,8 @@ func TestWatchdogOption(t *testing.T) {
 	}
 }
 
-// testWatchdogTemplateDefault reads both embedded template YAML files directly by relative path.
-// ConfigTemplate() exposes only the GOOS this build embedded.
-// template_posix.go carries !windows, and template_windows.go carries windows.
 func testWatchdogTemplateDefault(t *testing.T) {
+	// Both YAML files are read by path, because ConfigTemplate() exposes only the GOOS this build embedded.
 	for _, path := range []string{"template_posix.yaml", "template_windows.yaml"} {
 		t.Run(path, func(t *testing.T) {
 			raw, err := os.ReadFile(path)

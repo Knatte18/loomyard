@@ -10,15 +10,14 @@ import (
 	"github.com/Knatte18/loomyard/internal/pauserecord"
 )
 
-// defaultConfig is the Config most tests that never poll use.
+// defaultConfig is the Config for a test that never polls.
 var defaultConfig = Config{StartupTimeoutS: 30, RunTimeoutMin: 5}
 
 // fastConfig has a one-second poll interval and a liveness probe on every poll;
 // the fake clock makes a scripted probe sequence cost no real wall-clock time.
-// RunTimeoutMin is generous enough that Spec.validate's zero-Timeout default never binds the run deadline;
-// so a test's own scripted startup outcome decides before the deadline does.
-// A zero result would put run.deadline at start time;
-// the startup step's own run-deadline check would hit it after the very first pending probe.
+// RunTimeoutMin is generous, so that a test's own scripted startup outcome decides before the run deadline does.
+// It sets the deadline of a Spec with a zero Timeout; never set it to zero:
+// the deadline would then be the start time, and the run would hit it after the very first pending probe.
 var fastConfig = Config{StartupTimeoutS: 30, RunTimeoutMin: 5, PollIntervalMS: 1000, LivenessEveryNPolls: 1}
 
 // shortStartupConfig has a one-second startup deadline, which a single fake-clock sleep of the poll interval reaches.
@@ -32,7 +31,7 @@ var sparseProbeConfig = Config{StartupTimeoutS: 30, RunTimeoutMin: 5, PollInterv
 var gateConfig = Config{StartupTimeoutS: 30, RunTimeoutMin: 5, PollIntervalMS: 1000, LivenessEveryNPolls: 1_000_000}
 
 // fixture is a Runner over a fresh temp worktree.
-// The Runner is built through NewRunner, so its paneCwd is Anchor by construction.
+// The Runner's pane runs in Anchor.
 // Anchor is also a real subpath of Worktree, so a swapped argument pair fails a test rather than passing.
 // Neither holds for a fixture given withDetachedPane.
 type fixture struct {
@@ -40,7 +39,7 @@ type fixture struct {
 	Runner   *Runner
 	Anchor   string
 	Worktree string
-	// DotLym is where reed's own state file lives, derived the way Attach derives it.
+	// DotLym is where reed's own state file lives.
 	DotLym string
 	// RunRoot is the run-directory root the Runner resolves.
 	RunRoot string
@@ -48,6 +47,7 @@ type fixture struct {
 	EventsPath string
 }
 
+// fixtureSettings holds the choices a fixture is built from.
 type fixtureSettings struct {
 	cfg            Config
 	clk            Clock
@@ -57,9 +57,10 @@ type fixtureSettings struct {
 	paneDir        string
 }
 
+// fixtureOpt changes the choices a fixture is built from.
 type fixtureOpt func(*fixtureSettings)
 
-// withDetachedPane builds the Runner through NewDetachedRunner:
+// withDetachedPane builds a detached Runner:
 // its worktree root is disjoint from its anchor, and its pane runs in paneDir.
 func withDetachedPane(paneDir string) fixtureOpt {
 	return func(s *fixtureSettings) { s.paneDir = paneDir }
@@ -82,7 +83,7 @@ func withClock(clk Clock) fixtureOpt {
 }
 
 // withStrand seeds run-1 under the run-dir root with guid as its strand and an events path inside it.
-// That lets FindRun resolve guid for Runner.Inject and ReadEvents, which have no Run handle to draw StrandGUID from.
+// That lets a call that has no Run handle resolve guid.
 func withStrand(guid string) fixtureOpt {
 	return func(s *fixtureSettings) { s.guid = guid }
 }
@@ -93,6 +94,7 @@ func withSeparateRunDir() fixtureOpt {
 	return func(s *fixtureSettings) { s.separateRunDir = true }
 }
 
+// newFixture returns a fixture whose Runner is built over reed and engine, with opts applied in order.
 func newFixture(t *testing.T, reed ReedOps, engine Engine, opts ...fixtureOpt) *fixture {
 	t.Helper()
 	s := fixtureSettings{cfg: defaultConfig, clk: newFakeClock(time.Now())}
@@ -133,6 +135,7 @@ func newFixture(t *testing.T, reed ReedOps, engine Engine, opts ...fixtureOpt) *
 	return fx
 }
 
+// runSettings holds the choices a Run handle is built from.
 type runSettings struct {
 	runDir   string
 	state    RunState
@@ -142,6 +145,7 @@ type runSettings struct {
 	offset   int64
 }
 
+// runOpt changes the choices a Run handle is built from.
 type runOpt func(*testing.T, *runSettings)
 
 // withRunState replaces the Run's state, which otherwise names strand-1 alone.
@@ -184,7 +188,7 @@ func withRunClock(clk Clock, deadline time.Time) runOpt {
 	}
 }
 
-// newRun returns a Run handle over the fixture's Runner with no Start/Wait machinery involved.
+// newRun returns a Run handle over the fixture's Runner without starting or waiting on a run.
 func (fx *fixture) newRun(spec Spec, opts ...runOpt) *Run {
 	fx.t.Helper()
 	s := runSettings{state: RunState{StrandGUID: "strand-1"}}
@@ -272,6 +276,7 @@ type liftClock struct {
 
 func (c *liftClock) Awake() time.Duration { return c.Clock.(AwakeClock).Awake() }
 
+// Sleep sleeps on the wrapped clock and runs lift after the liftAfter-th call.
 func (c *liftClock) Sleep(d time.Duration) {
 	c.Clock.Sleep(d)
 	c.sleeps++

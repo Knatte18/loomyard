@@ -1,13 +1,5 @@
-// run.go implements the `run` shuttle verb: the flag-to-Spec mapper that turns a "lym shuttle run"
-// invocation into a blocking shuttleengine.Runner.Run call and prints its classified outcome as a
-// single JSON envelope.
-// A run's repeatable --skill is loaded in the session's first turn, in the order given, before the prompt.
-// The claude engine's session scope turns a plugin on only for a session that preloads one of its skills.
-// A skill the session reports missing is asked for once more;
-// any skill still unloaded, unknown to the provider, or not confirmed in time is skipped with a logged warning.
-// An engine that cannot load skills refuses the run.
-// A --anchor hidden run is refused because reed starts no command for a hidden strand.
-// A session that died stalled on an API error ends with outcome died and deathCause api-error.
+// run.go implements the `run` shuttle verb: it turns a "lym shuttle run" invocation into one blocking agent run
+// and prints its classified outcome as a single JSON envelope.
 
 package shuttlecli
 
@@ -24,9 +16,8 @@ import (
 	"github.com/spf13/cobra"
 )
 
-// identityFields returns the error-envelope fields naming the run a failed Run call had already
-// started, or nil when it failed before any strand existed (a flag, config, or validation error,
-// where every field would be empty and an all-empty-string envelope only adds noise).
+// identityFields returns the error-envelope fields naming the run a failed call had already started,
+// or nil when it failed before any strand existed.
 func identityFields(result shuttleengine.Result) map[string]any {
 	if result.StrandGUID == "" && result.SessionID == "" && result.RunDir == "" {
 		return nil
@@ -113,21 +104,17 @@ advisor tool; codex refuses it.`,
 		RunE: func(cmd *cobra.Command, args []string) error {
 			out := cmd.OutOrStdout()
 
-			// PersistentPreRunE has already emitted its own error envelope and recorded an exit
-			// code when it aborted, and clihelp.Abort does not stop cobra from running this RunE.
-			// Emitting a second envelope after it produced TWO JSON objects on one invocation,
-			// which breaks every caller that unmarshals the output as one object — this package's
-			// own smoke tests included — and reported the SECONDARY problem after the primary one
-			// with nothing saying which to fix first.
-			// This guard costs nothing the flag checks below were written for: when the pre-run
-			// succeeded, ShouldAbort is false and a bad flag combination is still reported as its
-			// own flag error rather than being swallowed by an already-recorded exit code.
+			// An aborted PersistentPreRunE has already emitted its error envelope and recorded an exit code,
+			// but cobra still runs this RunE.
+			// A second envelope would put two JSON objects on one invocation,
+			// which breaks a caller that unmarshals the output as one object,
+			// and nothing would say which problem to fix first.
 			if clihelp.ShouldAbort(cmd.Context()) {
 				return nil
 			}
 
-			// Validate flag shape before ever touching c.runner, so a bad flag combination is
-			// reported as its own flag error.
+			// Validate flag shape before touching c.runner,
+			// so a bad flag combination is reported as its own flag error.
 			havePrompt := prompt != ""
 			havePromptFile := promptFile != ""
 			if havePrompt == havePromptFile {
@@ -186,7 +173,10 @@ advisor tool; codex refuses it.`,
 				Role:              role,
 				Round:             round,
 				Parent:            parent,
-				Skills:            skills,
+				// On the claude engine, a plugin is on only for a session that preloads one of its skills.
+				// A skill still unloaded after a second request, unknown to the provider, or not confirmed in time
+				// is skipped with a logged warning.
+				Skills: skills,
 				Display: render.Display{
 					Anchor:     render.Anchor(anchor),
 					Focus:      focus,
@@ -198,11 +188,9 @@ advisor tool; codex refuses it.`,
 
 			result, err := c.runner.Run(spec)
 			if err != nil {
-				// A mechanism failure after the strand registered still carries the run's
-				// identity (see Run.Wait), and that is exactly when the operator needs it: no
-				// cleanup ran, so the run dir is still on disk and the strand may still be
-				// live. Emit those three whenever they exist rather than the bare message,
-				// which left an operator with nothing to attach to or tear down.
+				// After a mechanism failure past strand registration, the run dir is still on disk,
+				// and the strand may still be live, since no cleanup ran.
+				// The result still carries the run's identity, which gives the operator something to attach to or tear down.
 				clihelp.SetExit(cmd.Context(), output.ErrFields(out, err.Error(), identityFields(result)))
 				return nil
 			}
@@ -217,6 +205,7 @@ advisor tool; codex refuses it.`,
 			if result.APIError != "" {
 				fields["apiError"] = result.APIError
 			}
+			// A session that died stalled on an API error ends with outcome died and deathCause api-error.
 			if result.DeathCause != "" {
 				fields["deathCause"] = result.DeathCause
 			}

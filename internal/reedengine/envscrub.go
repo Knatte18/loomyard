@@ -1,16 +1,17 @@
-// envscrub.go defines EnvScrub, the filter that removes environment keys before a tmux server spawns.
-// It strips the keys the registered engines declare, so no child inherits a stale session identity from its launcher.
+// envscrub.go defines EnvScrub, the filter that removes environment keys before a tmux server spawns,
+// so no child inherits a stale session identity from its launcher.
 
 package reedengine
 
 import "strings"
 
 // EnvScrub is the set of environment keys a spawned process must not inherit.
-// The zero value strips nothing, and reed refuses to build an engine over it.
+// The zero value strips nothing.
 type EnvScrub struct {
 	// Names lists keys stripped only on an exact match.
 	Names []string
-	// Prefixes lists key prefixes; every key starting with one of them is stripped.
+	// Prefixes lists key prefixes;
+	// every key starting with one of them is stripped.
 	Prefixes []string
 }
 

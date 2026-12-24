@@ -45,7 +45,8 @@ type handedWindow struct {
 }
 
 // placeWindowCmd builds the hidden `place-window` subcommand.
-// It always exits zero: whatever keeps a window from being placed is logged, and the window stays open.
+// It always exits zero: whatever keeps a window from being placed is logged,
+// and the window stays open.
 func (c *reedCLI) placeWindowCmd() *cobra.Command {
 	var window handedWindow
 
@@ -150,7 +151,8 @@ func placementRequest(location *lymcwd.Location, dirs configengine.Dirs, window 
 		return kwinplace.Request{}, fmt.Errorf("resolve the prime's worktree; way forward: repair it, then open the window again: %w", err)
 	}
 
-	// The prime's own window has no parent, and an empty slug names the prime to the settings chain.
+	// The prime's own window has no parent,
+	// and an empty slug names the prime to the settings chain.
 	slug, parent := "", ""
 	var parentClients func() ([]int, error)
 	if !window.prime {
@@ -165,7 +167,6 @@ func placementRequest(location *lymcwd.Location, dirs configengine.Dirs, window 
 		parentClients = func() ([]int, error) { return sessionClientPIDs(window.hubPath, parent) }
 	}
 
-	// The load's refusals of a desktop key name the command that sets it.
 	desktop, err := desktophook.LoadConfig(dirs)
 	if err != nil {
 		return kwinplace.Request{}, fmt.Errorf("load the desktop config: %w", err)
@@ -209,7 +210,8 @@ func sessionClientPIDs(hubPath, worktree string) ([]int, error) {
 
 // windowPlacementMode returns the window placement mode in force for the window of the worktree slug names,
 // and, for the placement's log, the key and the place that set it.
-// An empty slug names the prime, and machineMode is the machine's own mode.
+// An empty slug names the prime,
+// and machineMode is the machine's own mode.
 func windowPlacementMode(prime *lymcwd.Location, slug, machineMode string) (mode, modeFrom string, err error) {
 	perTaskKey := configengine.KeyName(dobbyengine.ConfigSpec().Name, dobbyengine.WindowPlacementKey)
 	chain, err := hubgeom.TaskSettingChain(prime, slug)
@@ -238,7 +240,7 @@ func placementModeFrom(perTask, placeName, machineMode string) (mode, modeFrom s
 	// The inheriting value is tested first, since the template gives it with no place name.
 	switch {
 	case perTask == beamsetting.WindowPlacementInherit:
-		// The desktop module's machine layer lives in each hub's Bolt checkout, so another hub's value never reaches here.
+		// The machine's mode is kept for each hub, so another hub's value never reaches here.
 		modeFrom = configengine.KeyName(desktophook.ConfigSpec().Name, desktophook.WindowPlacementKey) + " of this hub on this machine"
 	case placeName == "":
 		modeFrom = perTaskKey + " of the prime"

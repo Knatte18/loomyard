@@ -32,10 +32,8 @@ var (
 	sessionOtherSpawn = nestedToolUse("toolu_SessionOtherSpawn", "Agent", `{"subagent_type":"fork","prompt":"other"}`)
 )
 
-// TestAuditForks_SubagentForkCountsOnlyItsOwnCalls checks each subagent's report.
-// A fork's inherited spawn calls and Bash command are its spawner's, so only its own calls count.
-// It runs sequentially because it sets HOME.
 func TestAuditForks_SubagentForkCountsOnlyItsOwnCalls(t *testing.T) {
+	// It runs sequentially because it sets HOME.
 	tiergate.Require(t, 0)
 	sessionID, workdir := writeNestedLayout(t)
 
@@ -88,10 +86,9 @@ func TestAuditForks_SubagentForkCountsOnlyItsOwnCalls(t *testing.T) {
 	}
 }
 
-// TestAuditForks_MissingSpawningSubagentTranscriptErrors checks that an absent spawner transcript fails the audit.
-// Without the spawning subagent's transcript, a fork's inherited history cannot be told from its own calls.
-// It runs sequentially because it sets HOME.
 func TestAuditForks_MissingSpawningSubagentTranscriptErrors(t *testing.T) {
+	// Without the spawning subagent's transcript, a fork's inherited history cannot be told from its own calls.
+	// It runs sequentially because it sets HOME.
 	tiergate.Require(t, 0)
 	sessionID, workdir := writeNestedLayout(t)
 	projectDir := filepath.Join(os.Getenv("HOME"), ".claude", "projects", encodeForTest(workdir))

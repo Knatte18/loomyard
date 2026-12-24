@@ -10,7 +10,7 @@ import (
 
 const (
 	// remoteControlConnectWait bounds how long a check waits for a session to record its remote control connecting.
-	// A connection lands about a second after the request; a refused one never lands.
+	// A refused connection never lands.
 	remoteControlConnectWait = 20 * time.Second
 	// remoteControlPollTick is the interval between two reads of the provider's record during that wait.
 	remoteControlPollTick = 500 * time.Millisecond
@@ -58,8 +58,9 @@ func (r *Runner) remoteControlCheckpoint(engine Engine, sessionID string) (int64
 	return checkpoint, nil
 }
 
-// awaitRemoteControl polls engine's record of the session sessionID for a remote-control connection past checkpoint.
-// It reports false once remoteControlConnectWait has passed on the runner's clock with none recorded.
+// awaitRemoteControl reports whether engine's record of the session sessionID shows a connection past checkpoint.
+// It waits a bounded time for the record.
+// It reports false when none comes.
 func (r *Runner) awaitRemoteControl(engine Engine, sessionID string, checkpoint int64) (bool, error) {
 	reader, ok := engine.(RemoteControlReader)
 	if !ok || sessionID == "" {

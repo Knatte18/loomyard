@@ -1,4 +1,4 @@
-// template.go provides the default shuttle.yaml template, embedded from template.yaml at build time.
+// template.go provides the default shuttle.yaml template.
 
 package shuttleengine
 

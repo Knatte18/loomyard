@@ -9,7 +9,6 @@ import (
 	"github.com/Knatte18/loomyard/internal/testkit/tiergate"
 )
 
-// TestIsReadOnlyLookup pins which commands, chains and shell constructs make a read-only lookup and which do not.
 func TestIsReadOnlyLookup(t *testing.T) {
 	tiergate.Require(t, 0)
 	t.Parallel()
@@ -104,7 +103,6 @@ func TestIsReadOnlyLookup(t *testing.T) {
 	}
 }
 
-// TestLineRangeFile pins which commands print a line range of one file, and the file each names as written.
 func TestLineRangeFile(t *testing.T) {
 	tiergate.Require(t, 0)
 	t.Parallel()

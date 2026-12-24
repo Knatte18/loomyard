@@ -1,7 +1,6 @@
-// editloop.go holds the edit-loop watch of an autonomous run's wait loop.
-// From the run's file-edit signals it counts each agent's edits that redo content an earlier edit of a file undid,
-// and it notifies the parent when one file's such edits reach the configured count within the configured window.
-// It also holds the content hash an engine's edit hook records with each edit.
+// editloop.go holds the content hash recorded with each file edit and the edit-loop watch of an autonomous run's wait loop,
+// which notifies the parent when an agent's edits of one file that redo undone content
+// reach the configured count within the configured window.
 
 package shuttleengine
 
@@ -20,8 +19,8 @@ import (
 )
 
 // FileContentHash returns the hex SHA-256 of the content of the file at filePath, or "" when it cannot be read.
-// An engine's edit hook records it with each edit, so the edit-loop watch can tell an edit that restores earlier content.
-// An unreadable file only costs the watch that one edit, so the hook records the edit without a hash.
+// The hash lets the edit-loop watch tell an edit that restores earlier content.
+// An unreadable file only costs the watch that one edit.
 func FileContentHash(filePath string) string {
 	file, err := os.Open(filePath)
 	if err != nil {
@@ -89,13 +88,13 @@ func (w editLoopWatch) clone() editLoopWatch {
 // An edit takes its signal's time, or now when the signal has none.
 // An edit back to content on the path of the same agent's edits of the file undoes the edits since, and never counts:
 // a break restored after a test check, or a run of edits walked back one by one, is no loop.
-// An edit is a repeat when it leaves the file with undone content, redoing it,
+// An edit is a repeat when it leaves the file with undone content,
 // so an agent that keeps undoing and redoing one change counts once per redo.
 // An edit that makes progress leaves new content each time, so it never counts;
 // nor does an edit whose signal carries no content hash.
 // A content or a repeat more than window older than a later edit of the same file by the same agent drops out.
-// A loop is complete once the repeats reach repeats; the file's history then restarts,
-// so a further loop takes as many repeats again.
+// A loop is complete once the repeats reach repeats;
+// a further loop of that file by that agent takes as many repeats again.
 func (w *editLoopWatch) fold(signals []SessionSignal, repeats int, window time.Duration, now time.Time) []editLoop {
 	var loops []editLoop
 	for _, signal := range signals {
@@ -149,16 +148,15 @@ func editLoopNotice(strandName string, loop editLoop, window time.Duration) stri
 		editor, delimitedAgentText(loop.key.filePath), loop.repeats, window, noticeOpen, noticeClose)
 }
 
-// watchEditLoops advances the edit-loop watch one tick.
-// It reads the file edits past the watch's cursor in the run's edit records file,
-// and it counts the edits that redo content an earlier edit of a file undid against EditLoopEdits.
-// It sends the parent one notice per edit loop they complete.
+// watchEditLoops advances the edit-loop watch one tick
+// and sends the parent one notice per edit loop that the newly recorded file edits complete.
+// A loop takes EditLoopEdits repeats within EditLoopWindowS seconds.
 // It does nothing for an interactive run, a runner with no notifier, an engine that parses no session signals,
 // or a config whose EditLoopEdits is 0.
-// While a pause covers the run it reads nothing, so the edits made then count once the pause lifts.
-// The cursor past the batch is persisted as RunState.EditLoopNotifiedOffset before the notifier is called;
-// a write that fails restores the watch as it was before the read, so the next tick reads the batch again and retries,
-// and a notifier error is only logged.
+// While a pause covers the run it does nothing, and the edits made then count once the pause lifts.
+// RunState.EditLoopNotifiedOffset records how far the notices reach before they are sent,
+// so a reattach repeats none.
+// A failure to record or send is only logged, and notices that could not be recorded are tried again on the next tick.
 // It never types into the pane, never stops the session and never changes the run's outcome.
 func (run *Run) watchEditLoops() {
 	cfg := run.runner.cfg
@@ -196,7 +194,6 @@ func (run *Run) watchEditLoops() {
 }
 
 // persistEditLoopNotifiedOffset writes offset as RunState.EditLoopNotifiedOffset.
-// A failed write leaves the previous value.
 func (run *Run) persistEditLoopNotifiedOffset(offset int64) error {
 	run.recordMu.Lock()
 	defer run.recordMu.Unlock()

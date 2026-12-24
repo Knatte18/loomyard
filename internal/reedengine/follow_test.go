@@ -1,6 +1,5 @@
-// follow_test.go pins the window a follow jump chooses from a session's panes.
-// It also pins FollowRun's writes and logs, and the told-geometry jump against answers a real tmux does not give:
-// the exact commands it issues and the errors its failing commands return, through TmuxCmd's execHook seam.
+// follow_test.go pins the window a follow jump chooses from a session's panes, the writes and logs of a follow run,
+// and the told-geometry jump's exact commands and failing commands' errors, on scripted answers real tmux does not give.
 // The unexported test functions are subtests of the verb-family tests in verbfamilies_test.go.
 
 package reedengine
@@ -15,8 +14,6 @@ import (
 	"github.com/Knatte18/loomyard/internal/testkit/tiergate"
 )
 
-// TestFollowTargetWindow pins the window a follow jump lands on.
-// That is the newest live agent, else the lowest-index overview, else none.
 func TestFollowTargetWindow(t *testing.T) {
 	tiergate.Require(t, 0)
 	t.Parallel()
@@ -59,11 +56,7 @@ func TestFollowTargetWindow(t *testing.T) {
 	}
 }
 
-// testFollowRun pins what FollowRun writes and selects, and what it logs when a step fails.
-// It turns follow on and selects the relevant window;
-// a failed option write is warned and the select still runs, and a failed window listing selects nothing.
-// A session that is gone is an error that writes and selects nothing.
-// It captures the process-global logger, so it does not run in parallel.
+// testFollowRun captures the process-global logger, so it does not run in parallel.
 func testFollowRun(t *testing.T) {
 	tests := []struct {
 		name       string
@@ -129,9 +122,6 @@ func testFollowRun(t *testing.T) {
 	}
 }
 
-// testFollowSessionVia pins the commands followSessionVia issues for an unparsable listing and for each failing command.
-// It also pins the error each failed command returns.
-// The listing lines are followTargetFormat lines: window id, window index, own flag, overview flag, pane dead flag.
 func testFollowSessionVia(t *testing.T) {
 	const session = "tc-session"
 	list := func(session string) []string {
@@ -142,8 +132,9 @@ func testFollowSessionVia(t *testing.T) {
 	}
 	selectWindow := func(window string) []string { return []string{"select-window", "-t", window} }
 	tests := []struct {
-		name      string
-		session   string
+		name    string
+		session string
+		// listing has one pane per line: window id, window index, own flag, overview flag, pane dead flag.
 		listing   string
 		listErr   error
 		setErr    error

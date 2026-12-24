@@ -26,7 +26,7 @@ func (e *requirementsError) Unwrap() error { return ErrRequirementsUnmet }
 
 // startRequirementsError is the refusal of an unmet requirement at Start.
 // It holds the refusal without its way forward;
-// Error appends the way forward, so a refusal no caller wraps still names one.
+// Error appends the way forward, so a refusal left as it is still names one.
 type startRequirementsError struct{ refusal error }
 
 func (e *startRequirementsError) Error() string {
@@ -36,7 +36,7 @@ func (e *startRequirementsError) Error() string {
 func (e *startRequirementsError) Unwrap() error { return e.refusal }
 
 // ModelKey names where a role's model came from, so a Start requirements refusal can name the key to change.
-// The zero ModelKey stands for a seat whose key no caller names.
+// The zero ModelKey stands for a seat whose key is not named.
 type ModelKey struct {
 	// Module is the config module whose YAML file holds the key.
 	Module string
@@ -92,7 +92,8 @@ func requiredOf(listed []Requirement, forks bool) []Requirement {
 	return required
 }
 
-// meetsAll reports whether engine meets every requirement in required through RequirementSupporter.
+// meetsAll reports whether engine meets every requirement in required.
+// An engine that declares no support meets only an empty list.
 func meetsAll(engine Engine, required []Requirement) bool {
 	supporter, ok := engine.(RequirementSupporter)
 	for _, req := range required {
@@ -167,7 +168,8 @@ func (r *Runner) checkRequirementsAtStart(spec Spec, engine Engine, engineName s
 
 // checkRequirementsAtAttach refuses an attach when spec lists an unknown requirement.
 // It also refuses one when the engine the run candidate's record names does not meet a required one.
-// The record's ForkSubagents joins the spec's list; a ForkSubagents on the spec alone adds nothing, since the live run keeps its recorded engine.
+// The record's ForkSubagents joins the spec's list;
+// a ForkSubagents on the spec alone adds nothing, since the live run keeps its recorded engine.
 func (r *Runner) checkRequirementsAtAttach(spec Spec, candidate attachCandidate, minAge time.Duration) error {
 	if err := refuseUnknownRequirement("attach", spec.Requires); err != nil {
 		return err

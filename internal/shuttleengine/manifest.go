@@ -1,5 +1,5 @@
 // manifest.go holds the launch manifest: the record of what a launched session receives, its file and its kept copy.
-// Every engine's Prepare writes one into the run directory, and a launch keeps a copy at the run-directory root.
+// The run directory holds the file, and the run-directory root holds the copy.
 
 package shuttleengine
 
@@ -55,7 +55,7 @@ const (
 )
 
 // The keys of the compared manifest items that are no skill, passage, file or shell-guard row.
-// Every engine keys its items with these, since the comparison matches items by channel and key.
+// The keys are the same for every engine, since the comparison matches items by channel and key.
 const (
 	// PromptEngineKey is the prompt-engine item of a prompt rendered for the launch's engine.
 	PromptEngineKey = "prompt-engine"
@@ -129,7 +129,7 @@ func WriteManifest(runDir string, m Manifest) error {
 }
 
 // ReadManifest reads the manifest at path.
-// found is false for an absent file; a file that does not decode is an error.
+// found is false for an absent file.
 // A key the record holds that Manifest does not know is ignored.
 func ReadManifest(path string) (Manifest, bool, error) {
 	return state.ReadJSON[Manifest](path, path+".lock")
@@ -137,7 +137,7 @@ func ReadManifest(path string) (Manifest, bool, error) {
 
 // MissingItems returns each item of from that in holds no counterpart of.
 // Only a compared item counts: one with an empty Engine and a channel other than settings.
-// An item matches by channel and key whatever its delivery, so each engine words its copy its own way.
+// An item matches by channel and key, whatever its delivery and the wording of its other fields.
 func MissingItems(from, in Manifest) []ManifestItem {
 	type identity struct {
 		channel ManifestChannel
@@ -160,8 +160,8 @@ func MissingItems(from, in Manifest) []ManifestItem {
 }
 
 // copyManifest keeps the manifest of the run in runDir as <root>/manifests/<runID>.json.
-// An absent record writes nothing, so an engine that writes no manifest launches as before.
-// Its errors name the way forward, since the launch only logs them.
+// An absent record writes nothing and is no error, since an engine may write no manifest.
+// A failure is only logged, so each error names the way forward.
 func copyManifest(root, runID, runDir string) error {
 	recordPath := filepath.Join(runDir, ManifestFileName)
 	m, found, err := ReadManifest(recordPath)

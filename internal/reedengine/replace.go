@@ -1,3 +1,5 @@
+// replace.go implements the engine op that replaces a leaf strand with a new one in the same slot.
+
 package reedengine
 
 import (
@@ -8,7 +10,7 @@ import (
 
 // moveStrandTo returns strands with the strand guid moved to index idx, the others keeping their relative order.
 // An unknown guid or an out-of-range idx returns strands unchanged.
-// It is pure, so tests can pin the first, middle and last slot without a tmux session.
+// It is pure.
 func moveStrandTo(strands []Strand, guid string, idx int) []Strand {
 	from := strandIndex(strands, guid)
 	if from == -1 || idx < 0 || idx >= len(strands) || from == idx {
@@ -26,12 +28,13 @@ func moveStrandTo(strands []Strand, guid string, idx int) []Strand {
 	return out
 }
 
-// ReplaceStrand replaces the leaf strand guid with a new strand built from spec, under one op lock.
+// ReplaceStrand replaces the leaf strand guid with a new strand built from spec, as one locked operation,
+// and returns the new strand.
 // The new strand takes the replaced strand's slot in the strand table, so it keeps its place in the stack.
-// It requires the session, and it refuses a strand with children.
+// It requires the session.
 // The old pane is killed and reaped before the new one launches.
 // Launching reconciles away any untracked pane, which would kill the old one without reaping it.
-// Once the new pane launches, the layout is reconciled and reapplied once.
+// It reapplies the layout.
 // An overview replacement that ends the window the operator is viewing selects the new overview window.
 // It does so only once the launch succeeds.
 // Any other replacement that ends that window moves the operator's view to the strands window.
@@ -73,8 +76,8 @@ func (e *Engine) ReplaceStrand(guid string, spec AddSpec) (Strand, error) {
 		logger.Info("reed: replacing strand", "socket", e.Socket(), "session", e.SessionName(),
 			"guid", guid, "removed", removed.Strands)
 
-		// A failed add can leave its unlaunched strand appended to the table; cut it back off so the
-		// reconcile tail below persists the removal alone.
+		// A failed add can leave its unlaunched strand appended to the table;
+		// cut it back off so the reconcile tail below persists the removal alone.
 		beforeAdd := len(st.Strands)
 		strand, addErr := e.addStrandLocked(st, spec)
 		if addErr != nil {
@@ -97,8 +100,8 @@ func (e *Engine) ReplaceStrand(guid string, spec AddSpec) (Strand, error) {
 			}
 		}
 
-		// The old pane is already killed: repair the layout and reap even when the add failed, so
-		// the removal is persisted and the dying subtree is never left holding the worktree.
+		// The old pane is already killed: repair the layout and reap even when the add failed,
+		// so the removal is persisted and the dying subtree is never left holding the worktree.
 		_, applyErr := e.reconcileApplyPersistLocked(st)
 		reapPaneChildren(reapPIDs, e.reapTimeout)
 		// reconcileApplyPersistLocked ends in SaveState.

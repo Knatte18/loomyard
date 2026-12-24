@@ -52,8 +52,6 @@ func envAssignment(name, value string) string {
 	return strings.TrimSuffix(shell.ForGOOS().WithEnv(name, value, marker), marker)
 }
 
-// TestPrepare_ExportsTheResolvedAccount pins what a launch does with CLAUDE_CONFIG_DIR for the account its row names.
-// It also pins what the launch's two lines, account.json and the status line say of it.
 func TestPrepare_ExportsTheResolvedAccount(t *testing.T) {
 	tiergate.Require(t, 0)
 	t.Parallel()
@@ -280,8 +278,6 @@ func TestPrepare_ExportsTheResolvedAccount(t *testing.T) {
 	}
 }
 
-// TestSetupWayForward pins the step a setup screen's error names:
-// the login verb for the account the run launched under, and a placeholder for a run with no record.
 func TestSetupWayForward(t *testing.T) {
 	tiergate.Require(t, 0)
 	t.Parallel()

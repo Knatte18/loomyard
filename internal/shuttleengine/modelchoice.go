@@ -8,20 +8,17 @@ import "github.com/Knatte18/loomyard/internal/modelspec"
 // An empty field means the provider default.
 type ModelChoice struct {
 	// Engine is the registered engine name the run uses, empty for the engine set's default.
-	// Start and Open refuse a name the set does not hold, and no validation step checks it.
+	// No validation step checks the name.
 	Engine string
 	// Model, when non-empty, selects a specific provider model; empty defers to the engine/provider default.
 	Model string
 	// Effort, when non-empty, selects a reasoning-effort override; empty defers to the engine/provider default.
-	// Effort values are provider vocabulary, so this package does not check them:
-	// the engine validates them, since only it knows which values its provider realizes.
-	// A non-empty value the engine cannot realize is a hard error from the engine.
+	// Effort values are provider vocabulary, and only the engine knows which values its provider realizes,
+	// so this package does not check them.
 	Effort string
-	// Version, when non-empty, pins a model version.
-	// The provider engine translates (Model, Version) into a provider-specific model id; empty means no pin.
-	// Version values are provider vocabulary, so this package does not check them:
-	// the engine validates them, since only it knows which pairs its provider realizes.
-	// A (Model, Version) pair the engine cannot realize is a hard error from that engine.
+	// Version, when non-empty, pins a model version; empty means no pin.
+	// Version values are provider vocabulary, and only the engine knows which (Model, Version) pairs its provider realizes,
+	// so this package does not check them.
 	Version string
 }
 

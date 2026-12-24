@@ -1,8 +1,5 @@
 // Package bashlookup classes a shell command for an engine's batching nudge:
 // whether it is a read-only lookup, and which file it prints a line range of.
-// A quote-aware scan splits the command into its pipe and chain segments,
-// and a table keyed by command name judges each segment.
-// Every engine whose nudge judges shell calls imports it, so the engines class a command alike.
 package bashlookup
 
 import (
@@ -35,9 +32,13 @@ var gitReadSubcommands = []string{"log", "show", "diff", "status", "blame", "gre
 const discardTarget = "/dev/null"
 
 // IsReadOnlyLookup reports whether command is a read-only lookup:
-// one or more segments joined by a pipe, `;`, `&&`, `||` or a newline, each running a command of lookupCommands with arguments its check accepts.
-// A command substitution, a process substitution, a subshell, a heredoc, a background `&`, an output redirect to any file but /dev/null, an unterminated quote and an empty command are no lookup.
-// The scan reads static text and is a heuristic: an argument a listed command treats as a program, such as rg's --pre, passes, while a git read with an option that writes a file or runs a program is no lookup.
+// one or more segments joined by a pipe, `;`, `&&`, `||` or a newline,
+// each running one of the reading commands, such as grep, ls, sed or git, with arguments that keep it reading.
+// A command substitution, a process substitution, a subshell, a heredoc, a background `&`,
+// an output redirect to any file but /dev/null, an unterminated quote and an empty command are no lookup.
+// The answer is a heuristic over the static text:
+// an argument such a command treats as a program, such as rg's --pre, passes,
+// while a git read with an option that writes a file or runs a program is no lookup.
 func IsReadOnlyLookup(command string) bool {
 	segments, ok := splitShellSegments(command)
 	if !ok {
@@ -58,7 +59,8 @@ func IsReadOnlyLookup(command string) bool {
 }
 
 // LineRangeFile returns the file command prints a line range of, and reports whether command is such a read.
-// The command is one segment over exactly one file, and the file is returned as the command wrote it.
+// The command is one segment over exactly one file,
+// and the file is returned as the command wrote it.
 // A sed call qualifies with automatic printing off and one print script of a line or a line range.
 // An example is `sed -n '10,20p' a.go`.
 // A head or tail call qualifies with a line count, such as `head -50 a.go` or `tail -n 20 a.go`.
@@ -156,7 +158,7 @@ func countedLinesFile(args []string) (string, bool) {
 // anyArgs accepts every argument list.
 func anyArgs([]string) bool { return true }
 
-// findReadsOnly reports whether a find call's args hold none of findWritingActions.
+// findReadsOnly reports whether a find call's args hold no action that runs a command, deletes a file or writes one.
 func findReadsOnly(args []string) bool {
 	return !slices.ContainsFunc(args, func(arg string) bool { return slices.Contains(findWritingActions, arg) })
 }
@@ -176,9 +178,10 @@ func sedPrintsOnly(args []string) bool {
 	return quiet
 }
 
-// gitReads reports whether a git call's args, past the global options -C <dir> and --no-pager, name one of gitReadSubcommands.
+// gitReads reports whether a git call's args, past the global options -C <dir> and --no-pager,
+// name a subcommand that only reads the repository.
 // Any other global option is no read, since -c can set a program git runs.
-// A subcommand argument that writes a file or runs a program, as gitWritingOption names, is no read either.
+// A subcommand argument that writes a file or runs a program is no read either.
 func gitReads(args []string) bool {
 	for len(args) > 0 {
 		switch args[0] {
@@ -200,7 +203,9 @@ func gitReads(args []string) bool {
 var gitWritingLongOptions = []string{"--output", "--ext-diff", "--open-files-in-pager"}
 
 // gitWritingOption reports whether a git subcommand argument writes a file or runs a program:
-// a long option of gitWritingLongOptions, written in full or as the abbreviation of four or more characters that git also accepts, or any option naming -O.
+// a long option that names an output file, an external diff or a pager,
+// written in full or as the abbreviation of four or more characters that git also accepts,
+// or any option naming -O.
 // A short-option bundle holding an O counts, since -O takes the rest of its argument as the pager command.
 func gitWritingOption(arg string) bool {
 	if !strings.HasPrefix(arg, "-") {
@@ -216,8 +221,10 @@ func gitWritingOption(arg string) bool {
 	return len(name) >= 4 && slices.ContainsFunc(gitWritingLongOptions, func(long string) bool { return strings.HasPrefix(long, name) })
 }
 
-// splitShellSegments splits command into its segments, each its list of words with quotes removed and redirects to /dev/null dropped.
-// It reports false for a construct IsReadOnlyLookup refuses outright.
+// splitShellSegments splits command into its segments,
+// each its list of words with quotes removed and redirects to /dev/null dropped.
+// It reports false for a command substitution, a process substitution, a subshell, a heredoc, a background `&`,
+// an output redirect to any file but /dev/null or an unterminated quote.
 func splitShellSegments(command string) ([][]string, bool) {
 	runes := []rune(command)
 	var segments [][]string
@@ -319,7 +326,8 @@ func splitShellSegments(command string) ([][]string, bool) {
 	return segments, true
 }
 
-// scanDoubleQuoted appends to word the text of the double-quoted string that starts at runes[start], and returns the index of its closing quote.
+// scanDoubleQuoted appends to word the text of the double-quoted string that starts at runes[start],
+// and returns the index of its closing quote.
 // It reports false for an unterminated string or one holding a command substitution.
 func scanDoubleQuoted(runes []rune, start int, word *strings.Builder) (int, bool) {
 	for i := start; i < len(runes); i++ {
@@ -337,7 +345,7 @@ func scanDoubleQuoted(runes []rune, start int, word *strings.Builder) (int, bool
 }
 
 // skipDiscardRedirect reads the output redirect whose first '>' is runes[at] and returns the index of its last rune.
-// It reports false unless the redirect duplicates a descriptor, as in >&2, or names discardTarget.
+// It reports false unless the redirect duplicates a descriptor, as in >&2, or names /dev/null.
 func skipDiscardRedirect(runes []rune, at int) (int, bool) {
 	i := at + 1
 	if i < len(runes) && runes[i] == '>' {

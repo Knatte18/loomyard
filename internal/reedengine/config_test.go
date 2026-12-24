@@ -1,6 +1,6 @@
 // config_test.go verifies that reed.yaml's template parses, that defaults resolve through LoadConfig,
 // and that environment overrides and the template fallback take effect.
-// The unexported test functions are subtests of the verb-family tests in verbfamilies_test.go.
+// The unexported test functions run as subtests.
 
 package reedengine
 
@@ -19,7 +19,7 @@ import (
 	"gopkg.in/yaml.v3"
 )
 
-// seedLymConfig creates the minimal on-disk config structure for LoadConfig.
+// seedLymConfig creates the minimal on-disk config structure for loading.
 func seedLymConfig(t *testing.T, tmpDir, module, content string) {
 	t.Helper()
 	lymDir := filepath.Join(tmpDir, lymdirs.LymDirName)
@@ -36,7 +36,6 @@ func seedLymConfig(t *testing.T, tmpDir, module, content string) {
 	}
 }
 
-// testLoadConfigTemplateDefaultsResolve pins every shipped template default through a seeded reed.yaml.
 func testLoadConfigTemplateDefaultsResolve(t *testing.T) {
 	tmpDir := t.TempDir()
 	seedLymConfig(t, tmpDir, "reed", ConfigTemplate())
@@ -83,7 +82,7 @@ func testLoadConfigTemplateDefaultsResolve(t *testing.T) {
 	if cfg.Mouse != "on" {
 		t.Errorf("Mouse = %q, want %q", cfg.Mouse, "on")
 	}
-	// The package runs under testmain.Main, which unsets LYM_REED_TMUX_CONF,
+	// The test run unsets LYM_REED_TMUX_CONF,
 	// so an operator's own value cannot reach this.
 	if cfg.TmuxConf != "" {
 		t.Errorf("TmuxConf = %q, want empty", cfg.TmuxConf)
@@ -248,8 +247,6 @@ var wantSegmentColors = map[string]string{
 	"merge":       "red",
 }
 
-// testLoadConfigMissingSegmentColors pins the template defaults:
-// a reed.yaml that lacks the whole block, or a single key of it, loads with them.
 func testLoadConfigMissingSegmentColors(t *testing.T) {
 	tests := []struct {
 		name    string
@@ -304,8 +301,8 @@ func testLoadConfigEnvOverride(t *testing.T) {
 
 func testLoadConfigModuleArgIsThreadedThrough(t *testing.T) {
 	tmpDir := t.TempDir()
-	// Seed under a non-"reed" module name with a config whose width differs from the template default,
-	// so a hardcoded module name would be caught either way:
+	// The non-"reed" module name and the width that differs from the template default
+	// catch a hardcoded module name either way:
 	// this module reads back its seeded value,
 	// and the never-seeded "reed" module reads back the template default instead.
 	seeded := strings.Replace(ConfigTemplate(), "width: 220", "width: 300", 1)
@@ -319,8 +316,6 @@ func testLoadConfigModuleArgIsThreadedThrough(t *testing.T) {
 		t.Errorf("Width = %d, want 300 (seeded value)", cfg.Width)
 	}
 
-	// The never-seeded "reed" module must fall back to the template default,
-	// not the "otherreed" module's seeded value.
 	defaultCfg, err := LoadConfig(configengine.Dirs{Anchor: tmpDir}, "reed")
 	if err != nil {
 		t.Fatalf("unexpected error: %v", err)
@@ -346,11 +341,9 @@ func testLoadConfigUninitializedFallsBack(t *testing.T) {
 	}
 }
 
-// testLoadConfigUnknownKeysAreIgnored pins that stale keys are ignored:
-// the loader does not remove them from the file.
-// An un-reconciled reed.yaml may still hold a stale header: block, a strand_name key or a status_line block.
-// Such a file must load, and nothing unmarshals those keys into Config, so they are ignored.
 func testLoadConfigUnknownKeysAreIgnored(t *testing.T) {
+	// An un-reconciled reed.yaml may still hold stale keys.
+	// Such a file must load, and those keys are ignored.
 	tests := []struct {
 		name  string
 		extra string

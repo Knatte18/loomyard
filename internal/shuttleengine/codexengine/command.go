@@ -1,6 +1,4 @@
 // command.go composes the pane-shell lines that start, open and resume a Codex session, and the hook commands.
-// A launch line appends the exit record to the run's events file and exits the pane's shell,
-// so a Codex exit reads as a process-ending session end and leaves a dead pane.
 
 package codexengine
 
@@ -15,7 +13,7 @@ import (
 )
 
 // codexHomeEnvKey is the variable Codex reads its home directory from.
-// It rides the pane line because reed's server environment is scrubbed of every CODEX_ key.
+// It is set on the pane line because the pane server's environment is scrubbed of every CODEX_ key.
 const codexHomeEnvKey = "CODEX_HOME"
 
 // instructionFallbackFile is the file Codex loads as project instructions in a directory with no AGENTS.md.
@@ -28,7 +26,7 @@ const sandboxNetworkAccess = "sandbox_workspace_write.network_access=true"
 
 // The exit record is the line the launch line appends to the events file once Codex exits.
 // It reads as a process-ending session end with reason exitRecordReason; it has no stamp line, so it carries no time.
-// Codex fires no hook on its own exit, which is why the launch line appends this record.
+// Codex fires no hook on its own exit, which is why this record exists.
 const (
 	exitRecordEvent  = "LymExit"
 	exitRecordReason = "codex-exit"
@@ -66,7 +64,7 @@ type launchLine struct {
 	autoCompactTokens int
 	// hooks are the `-c` hook settings, each one `hooks.<Event>=[…]` value; none for an opened session.
 	hooks []string
-	// firstTurn is the session's first turn, typed as the positional prompt;
+	// firstTurn is the session's first turn;
 	// empty for an opened session, which waits at its composer.
 	firstTurn string
 	// eventsPath is the run's events file, which the launch line appends the exit record to;
@@ -75,7 +73,8 @@ type launchLine struct {
 }
 
 // buildLaunchCmd composes the pane-shell line that starts a Codex session.
-// When Codex exits, the line appends the exit record to the events file and exits the pane's shell.
+// When Codex exits, the line appends the exit record to the events file and exits the pane's shell,
+// which leaves a dead pane.
 func buildLaunchCmd(sh shell.Shell, line launchLine) string {
 	return sh.Chain(codexCommand(sh, line), sh.AppendLine(line.eventsPath, exitRecordLine), sh.Exit())
 }
@@ -88,15 +87,10 @@ func buildLaunchCmd(sh shell.Shell, line launchLine) string {
 // The danger-full-access mode has no sandbox, so the command sets neither the network access nor the writable roots.
 // A hook given by `-c` otherwise waits on a review prompt,
 // so the command passes `--dangerously-bypass-hook-trust` with the hook settings.
-// It passes the developer instructions as a single-line TOML string setting when there are any.
-// It passes the subagent effort and the thread cap as `agents` settings when they are set.
-// It passes the first turn as the positional prompt when there is one,
-// and it loads CLAUDE.md as the project instructions of a directory with no AGENTS.md.
-// It passes the cap on the project instructions it reads when the line carries one,
-// and the context size at which Codex compacts the session when the line carries one.
+// It loads CLAUDE.md as the project instructions of a directory with no AGENTS.md.
 // CODEX_HOME names the lym home as a command-scoped assignment.
 func codexCommand(sh shell.Shell, line launchLine) string {
-	// The mode is one of two fixed words the config load admits, so it needs no quoting.
+	// The mode is one of two fixed words, so it needs no quoting.
 	cmd := sh.Invoke(line.bin) + " --no-alt-screen -a never -s " + line.sandboxMode
 	if line.sandboxMode == sandboxWorkspaceWrite {
 		cmd += " -c " + sh.Quote(sandboxNetworkAccess)
@@ -138,7 +132,7 @@ func codexCommand(sh shell.Shell, line launchLine) string {
 	return sh.WithEnv(codexHomeEnvKey, line.home, cmd)
 }
 
-// buildResumeCmd composes the line reed replays to revive the strand: an exit of the pane's shell and no Codex.
+// buildResumeCmd composes the line replayed to revive the strand: an exit of the pane's shell and no Codex.
 // Codex mints its session id at the first turn, which a line written before the launch cannot name,
 // so a revive ends the run as died instead of starting a second session.
 func buildResumeCmd(sh shell.Shell) string {
@@ -146,7 +140,7 @@ func buildResumeCmd(sh shell.Shell) string {
 }
 
 // Stamp line keys: a stamp line is {"lym_stamp":"<hook event name>","lym_at":"<RFC 3339 UTC>"}.
-// A recording hook writes it before the hook's payload.
+// It precedes the hook's payload.
 const (
 	stampHookKey = "lym_stamp"
 	stampAtKey   = "lym_at"
@@ -178,7 +172,7 @@ func recordingCommand(hookEventName, eventsPath string) string {
 // appendRecord returns the command that appends one hook event to the events file at eventsPath and prints nothing:
 // a stamp line naming hookEventName with the hook-side time, then the payload on standard input and a newline.
 // Its exit status is the payload append's,
-// and a failed `date` leaves the stamp's time empty, which the parser reads as no time.
+// and an empty time in the stamp stands for no time.
 func appendRecord(hookEventName, eventsPath string) string {
 	quoted := shell.Posix().Quote(eventsPath)
 	stamp := `printf '{"` + stampHookKey + `":"` + hookEventName + `","` + stampAtKey + `":"%s"}\n' "$(date -u +%Y-%m-%dT%H:%M:%SZ)" >> ` + quoted
@@ -206,7 +200,7 @@ type creelDelivery struct {
 	bin string
 }
 
-// Creel's hook verbs, told this engine's registry name so they render its hook output and its wake.
+// Creel's hook verbs, told this engine's registry name.
 const (
 	creelMailCommand = "lym creel hook-read " + engineName
 	creelWaitCommand = "lym creel hook-wait " + engineName
@@ -216,7 +210,6 @@ const (
 const creelWaitTimeoutSeconds = 86400
 
 // codexBinaryEnvKey names the variable the idle waiter's command sets to the Codex executable.
-// The idle waiter runs that executable to queue a woken turn.
 // It is not a CODEX_ key, since Codex may read every one of those as its own.
 const codexBinaryEnvKey = "LYM_CODEX_BINARY"
 
@@ -234,8 +227,7 @@ func creelMailHookCommand(flagDir string) string {
 }
 
 // creelStopHookCommand returns the Stop hook command that records the turn end in the events file at eventsPath.
-// It reads the hook input once.
-// When the strand's mail flag stands in flagDir, it pipes the input to creel's mail verb,
+// When the strand's mail flag stands in flagDir, it pipes the hook input to creel's mail verb,
 // and a zero exit from that verb ends the hook without recording the turn end, since the mail continues the turn.
 // Otherwise it appends the Stop record,
 // and it prints the empty hook output only when the flag is absent,
@@ -246,9 +238,8 @@ func creelStopHookCommand(flagDir, eventsPath string) string {
 }
 
 // creelWaitHookCommand returns the idle waiter's command, with the Codex home and executable set in its environment.
-// The waiter queues the woken turn through that executable.
 // The home is set on the command as well as inherited,
-// so the queued turn reaches this session's home even when Codex hands its hooks a trimmed environment.
+// so a queued woken turn reaches this session's home even when Codex hands its hooks a trimmed environment.
 func creelWaitHookCommand(creel creelDelivery) string {
 	posix := shell.Posix()
 	return codexHomeEnvKey + "=" + posix.Quote(creel.home) + " " + codexBinaryEnvKey + "=" + posix.Quote(creel.bin) + " " + creelWaitCommand
@@ -307,6 +298,7 @@ func hookSettings(eventsPath string, tools toolHooks, creel creelDelivery) []str
 	return append(settings, hookSetting(hookEventPostToolUse, postToolUse...))
 }
 
+// hookEntry returns a hook entry that runs command on what matcher selects; an empty matcher leaves the entry with none.
 func hookEntry(matcher, command string) string {
 	entry := "{"
 	if matcher != "" {
@@ -321,6 +313,7 @@ func asyncHookEntry(command string, timeoutSeconds int) string {
 	return `{hooks=[{type="command",command=` + tomlString(command) + `,async=true,timeout=` + strconv.Itoa(timeoutSeconds) + "}]}"
 }
 
+// hookSetting returns the hook setting that holds entries under event.
 func hookSetting(event string, entries ...string) string {
 	return "hooks." + event + "=[" + strings.Join(entries, ",") + "]"
 }
@@ -349,11 +342,13 @@ func tomlString(s string) string {
 	return b.String()
 }
 
+// hexByte returns b as two uppercase hexadecimal digits.
 func hexByte(b byte) string {
 	const digits = "0123456789ABCDEF"
 	return string([]byte{digits[b>>4], digits[b&0x0f]})
 }
 
+// tomlArray returns values as a TOML array of basic strings.
 func tomlArray(values []string) string {
 	quoted := make([]string, len(values))
 	for i, value := range values {

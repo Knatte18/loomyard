@@ -1,5 +1,4 @@
 // proctree_linux.go implements the process-tree probes for Linux by reading the kernel's process table under /proc.
-// Each probe reads the per-pid files it needs and hands the decision to the pure helpers in proctree.go.
 
 package reedengine
 
@@ -14,9 +13,8 @@ import (
 	"golang.org/x/sys/unix"
 )
 
-// PaneProcessAge returns the elapsed time of the process pid, read from /proc/uptime and /proc/<pid>/stat.
-// It answers false for a pid of 0 or below and for anything unreadable,
-// so an age that cannot be read counts as inside the launch grace and never makes a removal kill a pane.
+// PaneProcessAge returns the elapsed time of the process pid.
+// It answers false for a pid of 0 or below and for anything unreadable.
 func PaneProcessAge(pid int) (time.Duration, bool) {
 	if pid <= 0 {
 		return 0, false
@@ -38,8 +36,8 @@ func PaneProcessAge(pid int) (time.Duration, bool) {
 	return age, true
 }
 
-// descendantClosurePIDs expands roots to transitive descendants by reading
-// /proc/<pid>/stat entries. Degrades to bare roots on read failure.
+// descendantClosurePIDs expands roots to transitive descendants.
+// Degrades to bare roots on read failure.
 func (e *Engine) descendantClosurePIDs(roots []int) []int {
 	if len(roots) == 0 {
 		return nil
@@ -74,7 +72,7 @@ func (e *Engine) descendantClosurePIDs(roots []int) []int {
 	return descendantClosure(pidToPPID, roots)
 }
 
-// sessionMemberPIDs returns every process whose session id is one of sessions, read from /proc/<pid>/stat.
+// sessionMemberPIDs returns every process whose session id is one of sessions.
 // Returns nil on read failure.
 func sessionMemberPIDs(sessions []int) []int {
 	if len(sessions) == 0 {
@@ -105,14 +103,14 @@ func sessionMemberPIDs(sessions []int) []int {
 	return members
 }
 
-// serverProcessesOnSocket returns OS pids of processes on this engine's socket,
-// scanned from /proc/*/cmdline. Returns nil on read failure.
+// serverProcessesOnSocket returns OS pids of processes on this engine's socket.
+// Returns nil on read failure.
 func (e *Engine) serverProcessesOnSocket() []int {
 	pids, _ := e.socketProcesses()
 	return pids
 }
 
-// socketProcesses returns OS pids of processes on this engine's socket, scanned from /proc/*/cmdline,
+// socketProcesses returns OS pids of processes on this engine's socket,
 // and an error when /proc cannot be listed, so a caller can tell a failed scan from a free socket.
 // A process that exits mid-scan is skipped.
 func (e *Engine) socketProcesses() ([]int, error) {

@@ -16,11 +16,8 @@ import (
 	"github.com/Knatte18/loomyard/internal/testkit/tiergate"
 )
 
-// TestSend_RefusesACoveredTarget pins the send refusal with a *PausedError wrapping ErrPaused.
-// The target's own slug judges coverage, and nothing is typed.
-//
-// It is not parallel: logcapture redirects the process-global logger.
 func TestSend_RefusesACoveredTarget(t *testing.T) {
+	// It is not parallel: logcapture redirects the process-global logger.
 	tiergate.Require(t, 0)
 	start := time.Date(2026, 10, 8, 8, 0, 0, 0, time.UTC)
 	tests := []struct {

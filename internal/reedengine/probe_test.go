@@ -15,7 +15,7 @@ import (
 	"github.com/Knatte18/loomyard/internal/testkit/logcapture"
 )
 
-// fakeVersionOutput reports a version comfortably above both minTmuxVersionWindows and minTmuxVersion.
+// fakeVersionOutput reports a version above both minTmuxVersionWindows and minTmuxVersion.
 // It holds in both binaries' own -V shapes.
 // So the version check passes regardless of the GOOS branch minMultiplexerVersion selects on this host.
 const fakeVersionOutput = "psmux 99.0.0 / tmux 99.0\n"
@@ -50,9 +50,6 @@ func commandsWithout(missing string) func(args ...string) (string, error) {
 	}
 }
 
-// testProbeCapabilityRunsThroughTmuxCmd pins that the probe runs tmux through TmuxCmd.
-// TmuxCmd carries the -L socket, so the probe stays off the operator's global default socket.
-// A probe that shelled out to the configured binary directly would make no call the recorder sees.
 func testProbeCapabilityRunsThroughTmuxCmd(t *testing.T) {
 	e := newTestEngine(t)
 	fake := installFakeTmux(t, e)
@@ -63,6 +60,8 @@ func testProbeCapabilityRunsThroughTmuxCmd(t *testing.T) {
 		t.Fatalf("probeCapabilityLocked() = %v, want nil", err)
 	}
 
+	// TmuxCmd carries the -L socket, so the probe stays off the operator's global default socket.
+	// A probe that shelled out to the configured binary directly would make no call the recorder sees.
 	if got, want := fake.Sequence(), []string{"-V", "list-commands"}; !slices.Equal(got, want) {
 		t.Errorf("probe tmux calls = %q, want %q", got, want)
 	}

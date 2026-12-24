@@ -1,5 +1,5 @@
-// hookforktarget.go implements the hidden hook-fork-target verb.
-// A session's before-tool hook runs it on each subagent spawn, to mark the forks' target before the first of them starts.
+// hookforktarget.go implements the hidden hook-fork-target verb for a session's before-tool hook on a subagent spawn:
+// it marks the forks' target before the first of the forks starts.
 
 package shuttlecli
 
@@ -15,7 +15,7 @@ import (
 	"github.com/Knatte18/loomyard/internal/shuttleengines"
 )
 
-// hookForkTargetCmd builds the hidden hook-fork-target verb.
+// hookForkTargetCmd builds the hidden hook-fork-target verb for a session's before-tool hook on a subagent spawn.
 // It prints nothing on success;
 // a failure goes to standard error and the exit code is 0 either way, so the hook never stops the spawn.
 func hookForkTargetCmd() *cobra.Command {

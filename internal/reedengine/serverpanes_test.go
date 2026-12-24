@@ -1,6 +1,5 @@
 // serverpanes_test.go pins the server-wide pane listing on an unparsable line, an empty server and a failed listing.
 // It also pins how a parsed listing judges strands: their window and the bindings a session incarnation keeps.
-// The unexported test function is a subtest of a verb-family test in verbfamilies_test.go.
 
 package reedengine
 
@@ -14,7 +13,7 @@ import (
 	"github.com/Knatte18/loomyard/internal/testkit/tiergate"
 )
 
-// listedSession is the session whose panes listedPane builds.
+// listedSession is the name of the session the listed panes belong to.
 const listedSession = "worktree"
 
 // listedPane builds a live pane of listedSession running as process pid.
@@ -74,13 +73,6 @@ func testListServerPanesEmptyServer(t *testing.T) {
 		})
 	}
 }
-
-// TestServerPanes_SessionStrandsJudgesStrandsInTheirWindowAndIncarnation pins where a session's strands are judged.
-// The strands window is the window of the recorded shell pane, else the marked window, else the current window,
-// and a strand outside it is not live.
-// Pane ids recorded against another incarnation of the session bind no strand.
-// An id the shell pane or an earlier strand claims binds none either.
-// The caller's state is left unchanged.
 func TestServerPanes_SessionStrandsJudgesStrandsInTheirWindowAndIncarnation(t *testing.T) {
 	tiergate.Require(t, 0)
 	t.Parallel()

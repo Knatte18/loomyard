@@ -36,7 +36,7 @@ const shellCheckFailedOption = "@lym_shell_check_failed"
 type sessionWindow struct {
 	ID    string
 	Index int
-	// Hidden reports that the window carries @lym_hidden.
+	// Hidden reports whether the window carries @lym_hidden.
 	Hidden bool
 	// ShellCheckFailed reports whether the session's shell-check episode option is set, shared by every window.
 	ShellCheckFailed bool
@@ -72,7 +72,7 @@ func parseSessionWindows(out string) []sessionWindow {
 }
 
 // listSessionWindows returns every window of session in index order.
-// The target matches the session name exactly, so sibling sessions stay out.
+// It matches the session name exactly, so sibling sessions stay out.
 func (p TmuxCmd) listSessionWindows(session string) ([]sessionWindow, error) {
 	out, err := p.output("list-windows", "-t", exactSessionTarget(session), "-F", sessionWindowFormat)
 	if err != nil {
@@ -100,7 +100,8 @@ func findSessionWindow(windows []sessionWindow, id string) (sessionWindow, bool)
 	return sessionWindow{}, false
 }
 
-// highestWindow returns the window with the highest index, among the non-hidden ones when visibleOnly is set.
+// highestWindow returns the window with the highest index, among the non-hidden ones when visibleOnly is set,
+// and reports whether one was found.
 func highestWindow(windows []sessionWindow, visibleOnly bool) (sessionWindow, bool) {
 	var highest sessionWindow
 	found := false
@@ -176,7 +177,8 @@ func overviewWindowInsertArgs(windows []sessionWindow, keys map[string]int, orde
 	}
 }
 
-// hiddenWindowInsertArgs returns the placement arguments for a new hidden window: after the highest-index window, hidden ones included.
+// hiddenWindowInsertArgs returns the placement arguments for a new hidden window:
+// after the highest-index window, hidden ones included.
 // With no window listed it returns nothing, which opens the plain form.
 func hiddenWindowInsertArgs(windows []sessionWindow) []string {
 	if last, ok := highestWindow(windows, false); ok {
@@ -229,11 +231,9 @@ func planShellEpisode(failed, episodeOpen, windows bool) shellEpisode {
 
 // ensureShellWindowLocked brings the window that holds the recorded console pane into its place.
 // That window is named shell and sits behind every non-hidden window.
-// It runs wherever a window opens and on attach, which is how a fresh boot names its one window shell.
-// A check that cannot read what it needs does nothing and logs at Debug,
-// and a failed repair never fails the caller; the next open or attach retries.
+// A failure is only logged, and a later call retries.
 // A failed repair logs at Warn once per failure episode, and at Debug while the episode stays open or on Windows.
-// An episode stays open while the session option shellCheckFailedOption is set.
+// A session option records that an episode is open.
 // A repair that succeeds with the episode open logs at Info and closes it.
 // Only the window of the recorded pane is renamed and moved; strands already placed stay where they are.
 // Assumes the op lock is already held.

@@ -5,8 +5,6 @@ package reedengine
 
 import "testing"
 
-// testPinBootOptionsLeavesResizedHook pins the fresh boot's hooks.
-// It issues no set-hook naming window-resized, whatever the watchdog value.
 func testPinBootOptionsLeavesResizedHook(t *testing.T) {
 	for _, watchdog := range []string{"on", "off"} {
 		t.Run("Watchdog_"+watchdog, func(t *testing.T) {

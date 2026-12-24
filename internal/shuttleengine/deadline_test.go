@@ -1,4 +1,4 @@
-// deadline_test.go covers the warnings Wait gives once a run's deadline is near:
+// deadline_test.go covers the warnings a wait on a run gives once the run's deadline is near:
 // the parent's notice and the line typed into the session.
 
 package shuttleengine
@@ -14,10 +14,8 @@ import (
 	"github.com/Knatte18/loomyard/internal/testkit/tiergate"
 )
 
-// TestWait_DeadlineNotice pins when the deadline warnings go out and what they name.
-// The run starts at 12:00:00 UTC with its deadline five minutes out, and the run clock moves dialogTick per sleep.
-// stubInputSleep swaps a package variable, so neither the test nor its rows run in parallel.
 func TestWait_DeadlineNotice(t *testing.T) {
+	// stubInputSleep swaps a package variable, so neither the test nor its rows run in parallel.
 	tiergate.Require(t, 0)
 	const strandName = "lym:slug:writer"
 	const limitKey = "step.timeout_min"

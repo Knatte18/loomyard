@@ -1,9 +1,6 @@
-// contract_integration_test.go pins the psmux/tmux wire contract against the real binary that LoadConfig resolves.
-// It catches drift in that binary, and the same assertions run unchanged against whichever binary is configured.
-// The test skips when that binary is absent.
-// It is separate from the agent-driven SANDBOX-REED-SUITE, which drives a real hub through the CLI.
-// This test pins the narrower wire contract in isolation.
-// It uses its own scratch socket, so it never collides with a real hub server.
+// contract_integration_test.go pins the psmux/tmux wire contract in isolation, to catch drift in the real binary.
+// The same assertions run unchanged against whichever binary is configured, and the tests skip when it is absent.
+// They use scratch sockets rather than a real hub through the CLI, so they never collide with a real hub server.
 
 package reedengine
 
@@ -21,7 +18,6 @@ import (
 	"github.com/Knatte18/loomyard/internal/testkit/tmuxkit"
 )
 
-// TestMultiplexerContract validates the multiplexer wire contract against a real binary.
 func TestMultiplexerContract(t *testing.T) {
 	tiergate.Require(t, 2)
 	t.Parallel()
@@ -33,7 +29,7 @@ func TestMultiplexerContract(t *testing.T) {
 		t.Fatalf("LoadConfig: %v", err)
 	}
 
-	// The test validates whatever binary is configured, so an absent binary means nothing to validate, not a failure.
+	// The test validates whatever binary is configured, so an absent binary means nothing to validate.
 	if _, err := exec.LookPath(cfg.Tmux); err != nil {
 		t.Skipf("configured multiplexer binary %q not found: %v", cfg.Tmux, err)
 	}
@@ -44,7 +40,6 @@ func TestMultiplexerContract(t *testing.T) {
 	reed := NewTmuxCmd(cfg.Tmux, socket)
 
 	// new-session matches the shape ensureServerAndSessionLocked spawns: -x/-y sizing and a real shell command.
-	// The session and socket are scratch ones this test owns exclusively.
 	if err := reed.run("new-session", "-d", "-s", session, "-x", "80", "-y", "24", cfg.Shell); err != nil {
 		t.Fatalf("new-session: %v", err)
 	}
@@ -56,7 +51,6 @@ func TestMultiplexerContract(t *testing.T) {
 		t.Fatalf("set-option remain-on-exit: %v", err)
 	}
 
-	// has-session: the subcommand hasSession wraps.
 	up, err := reed.hasSession(session)
 	if err != nil {
 		t.Fatalf("has-session: %v", err)
@@ -65,7 +59,7 @@ func TestMultiplexerContract(t *testing.T) {
 		t.Fatal("has-session reported the freshly created session absent")
 	}
 
-	// (a) pins the exact list-panes -F output shape and its parsePaneList parse.
+	// This section pins the exact list-panes -F output shape and its parsePaneList parse.
 	// The raw format string is called directly, not through listPanes.
 	// Drift in the literal itself fails here, not only in parsePaneList's tolerance of the output.
 	const paneFormat = "#{pane_id} #{pane_dead} #{pane_top} #{pane_width} #{pane_height} #{pane_pid}"
@@ -109,13 +103,12 @@ func TestMultiplexerContract(t *testing.T) {
 	}
 
 	// pwsh takes a moment to print its first prompt, and keys sent before then reach a shell that is not yet listening.
-	// Poll until the pane has output before driving it, rather than sleep for a fixed time.
 	waitUntil(t, 15*time.Second, "initial pane never produced a prompt", func() bool {
 		out, err := reed.output("capture-pane", "-p", "-t", initialPane.ID)
 		return err == nil && strings.TrimSpace(out) != ""
 	})
 
-	// (c) send-keys -l with a leading-dash payload: psmux/tmux parses a bare '-'-prefixed literal as flags and drops it.
+	// send-keys -l with a leading-dash payload: psmux/tmux parses a bare '-'-prefixed literal as flags and drops it.
 	// sendKeysLiteralArg's one-space prefix must carry the payload through to the pane verbatim.
 	// The payload is typed without a trailing Enter, so this checks delivery, not shell execution.
 	const dashPayload = "-contract-dash-marker"
@@ -124,8 +117,6 @@ func TestMultiplexerContract(t *testing.T) {
 	}
 	// capture-pane wraps output at the 80-column pane width, which can split the payload word across a line break.
 	// A long cwd in the prompt can push the wrap point mid-word.
-	// Stripping embedded newlines before matching rejoins any such wrap.
-	// The assertion checks delivery, not terminal line-wrapping.
 	var lastCapture string
 	waitUntil(t, 10*time.Second, fmt.Sprintf("capture-pane never showed the literal payload %q", dashPayload), func() bool {
 		out, err := reed.output("capture-pane", "-p", "-t", initialPane.ID)
@@ -143,8 +134,7 @@ func TestMultiplexerContract(t *testing.T) {
 		t.Fatalf("send-keys C-c: %v", err)
 	}
 
-	// (b) split-window: the raw split the wire contract must honour.
-	// launchStrandLocked creates every pane through new-window.
+	// split-window: the raw split the wire contract must honour.
 	splitOut, err := reed.output("split-window", "-t", initialPane.ID, "-P", "-F", "#{pane_id}")
 	if err != nil {
 		t.Fatalf("split-window: %v", err)
@@ -154,9 +144,7 @@ func TestMultiplexerContract(t *testing.T) {
 		t.Fatalf("split-window -P -F #{pane_id} = %q, want a new, distinct pane id (target %s)", splitOut, initialPane.ID)
 	}
 
-	// (c) select-layout succeeds against the live pane set.
-	// A built-in tmux/psmux layout keyword is enough:
-	// the check only needs to show the subcommand works against a live two-pane session.
+	// A built-in tmux/psmux layout keyword is enough to show that select-layout works against a live two-pane session.
 	if err := reed.run("select-layout", "-t", session, "even-vertical"); err != nil {
 		t.Fatalf("select-layout: %v", err)
 	}
@@ -185,8 +173,7 @@ func TestMultiplexerContract(t *testing.T) {
 		t.Fatalf("set-hook -a -w -t %q window-resized (entry [1]): %v", windowTarget, err)
 	}
 
-	// Read the array back: one line per entry, each naming its own pane id.
-	// The readback shape is the one tmux 3.6 prints.
+	// The readback shape, one line per entry and each naming its own pane id, is the one tmux 3.6 prints.
 	hooksOut, err := reed.output("show-hooks", "-w", "-t", windowTarget)
 	if err != nil {
 		t.Fatalf("show-hooks -w -t %q: %v", windowTarget, err)
@@ -201,7 +188,7 @@ func TestMultiplexerContract(t *testing.T) {
 	// A window-resized hook fires after tmux has resized the layout,
 	// so a resize-pane -y inside it survives the resize that triggered it,
 	// and the dead entry [0] does not take entry [1] down with it.
-	// window-size manual is required to make a detached session resizable at all.
+	// window-size manual is required to make a detached session resizable.
 	if err := reed.run("set-option", "-w", "-t", windowTarget, "window-size", "manual"); err != nil {
 		t.Fatalf("set-option -w -t %q window-size manual: %v", windowTarget, err)
 	}
@@ -241,8 +228,6 @@ func TestMultiplexerContract(t *testing.T) {
 	}
 
 	// Leave the window as the later steps expect it.
-	// Clear the hook array, and drop the window-size override with the -u unset form.
-	// Reading the prior value back and re-setting it would be the ad-hoc alternative.
 	if err := reed.run("set-hook", "-u", "-w", "-t", windowTarget, "window-resized"); err != nil {
 		t.Fatalf("set-hook -u -w -t %q window-resized (final clear): %v", windowTarget, err)
 	}
@@ -250,7 +235,7 @@ func TestMultiplexerContract(t *testing.T) {
 		t.Fatalf("set-option -uw -t %q window-size (unset): %v", windowTarget, err)
 	}
 
-	// (b) list-sessions: distinguishes "no server" from "server up".
+	// list-sessions: distinguishes "no server" from "server up".
 	sessionsOut, err := reed.output("list-sessions", "-F", "#{session_name}")
 	if err != nil {
 		t.Fatalf("list-sessions: %v", err)
@@ -259,7 +244,7 @@ func TestMultiplexerContract(t *testing.T) {
 		t.Errorf("list-sessions -F #{session_name} = %q, want %q", strings.TrimSpace(sessionsOut), session)
 	}
 
-	// (b) display-message: the #{pid} format variable names the server's OS pid that Down's process-exit wait needs.
+	// display-message: the #{pid} format variable names the server's OS pid that Down's process-exit wait needs.
 	pidOut, err := reed.output("display-message", "-p", "-t", session, "#{pid}")
 	if err != nil {
 		t.Fatalf("display-message: %v", err)
@@ -268,8 +253,7 @@ func TestMultiplexerContract(t *testing.T) {
 		t.Errorf("display-message -p #{pid} = %q, want a positive integer pid", pidOut)
 	}
 
-	// (c) remain-on-exit keeps a dead pane visible with pane_dead=1:
-	// make the second pane's shell exit, then poll until list-panes reports it dead rather than absent.
+	// remain-on-exit keeps a dead pane visible with pane_dead=1, so list-panes must report it dead rather than absent.
 	if err := reed.run("send-keys", "-t", secondPaneID, "-l", "exit"); err != nil {
 		t.Fatalf("send-keys exit: %v", err)
 	}
@@ -286,8 +270,7 @@ func TestMultiplexerContract(t *testing.T) {
 				return p.Dead
 			}
 		}
-		// An absent pane, not merely a dead one, means remain-on-exit failed to keep the corpse visible,
-		// so the poll treats it as not yet satisfied, and the deadline message covers both failure shapes.
+		// An absent pane means remain-on-exit failed to keep the corpse visible.
 		return false
 	})
 
@@ -304,7 +287,7 @@ func TestMultiplexerContract(t *testing.T) {
 		}
 	}
 
-	// (b) kill-session: the scratch server is left running for t.Cleanup's kill-server to reap.
+	// kill-session: the scratch server is left running for t.Cleanup's kill-server to reap.
 	if err := reed.run("kill-session", "-t", session); err != nil {
 		t.Fatalf("kill-session: %v", err)
 	}
@@ -313,16 +296,12 @@ func TestMultiplexerContract(t *testing.T) {
 	}
 }
 
-// TestExactSessionTargetsNeverPrefixMatchSiblings checks the exact-match target forms.
-// They are "=<name>" for a session and "=<name>:" for its window.
-// Each resolves only the named session on a real multiplexer.
-// A bare -t name falls back to prefix matching when no session matches exactly.
-// With sessions "repo" and "repo2" on one server, a bare kill-session -t repo after "repo" is gone kills "repo2",
-// and a bare has-session -t repo reports "repo2" present.
-// The test asserts that the exact forms resolve the named session while it exists,
-// and that they error once it is gone without touching the sibling.
-// It is the canary for a configured binary, such as psmux, that lacks the "=" target syntax.
 func TestExactSessionTargetsNeverPrefixMatchSiblings(t *testing.T) {
+	// The exact-match targets are "=<name>" for a session and "=<name>:" for its window.
+	// A bare -t name falls back to prefix matching when no session matches exactly:
+	// with sessions "repo" and "repo2" on one server, a bare kill-session -t repo after "repo" is gone kills "repo2",
+	// and a bare has-session -t repo reports "repo2" present.
+	// This test is the canary for a configured binary, such as psmux, that lacks the "=" target syntax.
 	tiergate.Require(t, 2)
 	t.Parallel()
 	tmpDir := t.TempDir()
@@ -362,7 +341,6 @@ func TestExactSessionTargetsNeverPrefixMatchSiblings(t *testing.T) {
 		t.Fatalf("select-layout -t %q: %v", exactSessionWindowTarget(session), err)
 	}
 
-	// Kill the exact-named session, leaving only the prefix-sharing sibling.
 	if err := reed.run("kill-session", "-t", exactSessionTarget(session)); err != nil {
 		t.Fatalf("kill-session -t %q: %v", exactSessionTarget(session), err)
 	}
@@ -376,7 +354,7 @@ func TestExactSessionTargetsNeverPrefixMatchSiblings(t *testing.T) {
 		t.Fatalf("listPanes(%q) succeeded with only %q present, want an error — success means the window target prefix-matched the sibling", session, sibling)
 	}
 	// The idempotent-down shape: a second kill-session against the gone
-	// session must error, and above all must NOT kill the sibling.
+	// session must error, and must NOT kill the sibling.
 	if err := reed.run("kill-session", "-t", exactSessionTarget(session)); err == nil {
 		t.Errorf("kill-session -t %q succeeded with only %q present, want an error — success means it prefix-matched (and killed) the sibling", exactSessionTarget(session), sibling)
 	}
@@ -385,19 +363,13 @@ func TestExactSessionTargetsNeverPrefixMatchSiblings(t *testing.T) {
 	}
 }
 
-// TestDisplayMessageDoesNotErrorForAnAbsentSession pins the wire-contract fact that the pane-generation
-// guards rely on: display-message does not report an absent session as an error.
-//
-// Unlike has-session and list-panes, which exit 1 for a -t target naming no session, display-message
-// exits 0 and expands every session-scoped format to empty while the server-global #{pid} still fills.
-// It does not fall back to a current session when other sessions exist on the socket.
-// The generation probe's absent-session case therefore surfaces as parsePaneGeneration's empty-field rejection.
-// That rejection is load-bearing.
-// Relaxing it would stop the still-running-orphan check from ever refusing.
-// It would also let adoptPaneGenerationLocked clear every worktree's bindings on every op.
-// The assertions below pair the raw wire answer with what parsePaneGeneration makes of it,
-// so the connection cannot be broken from either end without a failure.
 func TestDisplayMessageDoesNotErrorForAnAbsentSession(t *testing.T) {
+	// Unlike has-session and list-panes, which exit 1 for a -t target naming no session, display-message exits 0.
+	// It expands every session-scoped format to empty while the server-global #{pid} still fills,
+	// and does not fall back to a current session when other sessions exist on the socket.
+	// Do not relax the rejection of those empty fields in parsePaneGeneration:
+	// the still-running-orphan check would then never refuse,
+	// and adoptPaneGenerationLocked would clear every worktree's bindings on every op.
 	tiergate.Require(t, 2)
 	t.Parallel()
 	tmpDir := t.TempDir()
@@ -420,7 +392,6 @@ func TestDisplayMessageDoesNotErrorForAnAbsentSession(t *testing.T) {
 		t.Fatalf("new-session %s: %v", present, err)
 	}
 
-	// The present session answers a complete, parseable stamp.
 	out, err := reed.output("display-message", "-p", "-t", exactSessionWindowTarget(present), paneGenerationFormat)
 	if err != nil {
 		t.Fatalf("display-message for the present session %q: %v", present, err)
@@ -455,17 +426,14 @@ func TestDisplayMessageDoesNotErrorForAnAbsentSession(t *testing.T) {
 	}
 }
 
-// TestSessionNameRewriteIsSilentAndExactTargetsMissIt pins the wire-contract fact behind
-// validateToldTmuxIdentity (server.go): tmux does not reject a session name containing '.' or ':'.
-// It rewrites each to '_', creates the session under the rewritten name, and exits 0.
-// That silence is the hazard.
-// Every session target this package issues is the exact-match "=<name>" form,
-// so the created session cannot be reached by the name that created it.
-// The boot loop polls forever, the operator sees a timeout naming no cause,
-// and the rewritten session is left on a shared per-hub server with no reed verb able to address it.
-// A future tmux change would then fail a test rather than silently weakening the guard.
-// It might be a hard rejection, a different substitute character, or a wider rewrite set.
 func TestSessionNameRewriteIsSilentAndExactTargetsMissIt(t *testing.T) {
+	// validateToldTmuxIdentity bans '.' and ':' in a session name because tmux rewrites each to '_' and still exits 0.
+	// Every session target this package issues is the exact-match "=<name>" form,
+	// so the created session cannot be reached by the name that created it:
+	// the boot then ends in a timeout naming no cause,
+	// and the rewritten session is left on a shared per-hub server with no reed verb able to address it.
+	// A future tmux change, such as a hard rejection, a different substitute character or a wider rewrite set,
+	// fails this test rather than silently weakening that ban.
 	tiergate.Require(t, 2)
 	t.Parallel()
 	tmpDir := t.TempDir()

@@ -23,8 +23,6 @@ import (
 	"github.com/Knatte18/loomyard/internal/yamlengine"
 )
 
-// TestManifestReportOf_RefusesAHubWithNoShortname checks the refusal of a hub that records no shortname.
-// The refusal names the way forward.
 func TestManifestReportOf_RefusesAHubWithNoShortname(t *testing.T) {
 	tiergate.Require(t, 0)
 	t.Parallel()
@@ -36,11 +34,8 @@ func TestManifestReportOf_RefusesAHubWithNoShortname(t *testing.T) {
 	}
 }
 
-// TestManifestEngines_CodexPrepareRunsNoHook prepares a launch on the Codex engine of the verb's engine set.
-// The fixture machine has a plugin with a session-start hook and sets codex.sandbox_mode auto.
-// The manifest lists the hook unrun, so the hook did not run, and the configured workspace-write sandbox.
-// It sets CLAUDE_CONFIG_DIR and HOME, so it does not run in parallel.
 func TestManifestEngines_CodexPrepareRunsNoHook(t *testing.T) {
+	// It is not parallel: it sets CLAUDE_CONFIG_DIR and HOME.
 	tiergate.Require(t, 0)
 
 	base, err := filepath.EvalSymlinks(t.TempDir())
@@ -103,6 +98,7 @@ func TestManifestEngines_CodexPrepareRunsNoHook(t *testing.T) {
 		t.Fatalf("ReadManifest() = found %v, error %v; want the manifest Prepare wrote", found, err)
 	}
 
+	// A hook listed unrun did not run.
 	want := []shuttleengine.ManifestItem{
 		{Channel: shuttleengine.ChannelPluginContext, Key: "p@m/emit", Delivery: shuttleengine.DeliveryOmitted, Reason: shuttleengine.ErrHookUnrun.Error()},
 		{Channel: shuttleengine.ChannelSettings, Key: "sandbox-mode", Engine: shuttleparity.ComparedEngine, Delivery: shuttleengine.DeliveryDelivered, Detail: "workspace-write"},
@@ -114,8 +110,6 @@ func TestManifestEngines_CodexPrepareRunsNoHook(t *testing.T) {
 	}
 }
 
-// TestManifestCmd runs the verb over a manifestReport stub that answers each seat name its own report or error.
-// It builds shuttleCLI by hand, so the verb runs no resolution of its own.
 func TestManifestCmd(t *testing.T) {
 	tiergate.Require(t, 0)
 	t.Parallel()
@@ -172,6 +166,7 @@ func TestManifestCmd(t *testing.T) {
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			t.Parallel()
+			// shuttleCLI is built by hand, so the verb runs no resolution of its own.
 			c := &shuttleCLI{manifestReport: func(name string) (shuttleparity.ManifestReport, error) { return reports[name]() }}
 			var out bytes.Buffer
 			exit := clihelp.Execute(c.manifestCmd(), &out, []string{tt.seat})

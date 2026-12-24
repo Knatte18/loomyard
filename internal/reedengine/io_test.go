@@ -17,7 +17,6 @@ import (
 	"github.com/Knatte18/loomyard/internal/testkit/tiergate"
 )
 
-// TestResolveLivePaneID pins the lookup all pane-transport ops share.
 func TestResolveLivePaneID(t *testing.T) {
 	tiergate.Require(t, 0)
 	st := &ReedState{Strands: []Strand{
@@ -56,8 +55,6 @@ func TestResolveLivePaneID(t *testing.T) {
 	}
 }
 
-// testCapturePaneArgv pins each capture read's tmux argv.
-// It also pins that a capture comes back unchanged, and that a failed capture reaches the caller wrapped.
 func testCapturePaneArgv(t *testing.T) {
 
 	const styledScreen = "\x1b[2mTry something\x1b[0m\n"
@@ -132,7 +129,6 @@ func testCapturePaneArgv(t *testing.T) {
 	}
 }
 
-// TestPasteSubmitArgv pins the exact command list of a paste with and without the trailing Enter.
 func TestPasteSubmitArgv(t *testing.T) {
 	tiergate.Require(t, 0)
 	t.Parallel()
@@ -167,9 +163,6 @@ func TestPasteSubmitArgv(t *testing.T) {
 	}
 }
 
-// TestActiveClientOnPane pins which client lines count as an active operator.
-// It also pins the quiet-window floor of a hand-built Config.
-// The floor is tested here, not in config_test.go, which is an external test package and cannot reach operatorQuiet.
 func TestActiveClientOnPane(t *testing.T) {
 	tiergate.Require(t, 0)
 	t.Parallel()
@@ -206,7 +199,6 @@ func TestActiveClientOnPane(t *testing.T) {
 	}
 }
 
-// testSetWaitMark pins the exact tmux argument lists of a set and a clear, and the unknown-guid refusal.
 func testSetWaitMark(t *testing.T) {
 
 	start := time.Unix(1787000000, 0)

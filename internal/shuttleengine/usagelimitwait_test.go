@@ -14,11 +14,11 @@ import (
 	"github.com/Knatte18/loomyard/internal/testkit/tiergate"
 )
 
-// usageLimitLine is the events line limitWaitEngine reads as the provider's usage limit.
+// usageLimitLine is the events line that stands for the provider's usage limit.
 const usageLimitLine = "APIERR:usage_limit"
 
 // skipClock is a fakeClock whose sleeps each move it by skip until it reaches skipUntil, and by their own length after.
-// It lets a Wait cross a wait of days in a few ticks and then tick by its poll interval.
+// It crosses a wait of days in a few sleeps.
 // steps maps a sleep's number, counted from one, to what runs once that sleep has passed.
 type skipClock struct {
 	*fakeClock
@@ -29,6 +29,8 @@ type skipClock struct {
 	sleeps    int
 }
 
+// Sleep moves the clock by d, or before skipUntil by skip and no further than skipUntil,
+// and then runs the step of this sleep's number, if any.
 func (c *skipClock) Sleep(d time.Duration) {
 	if now := c.Now(); now.Before(c.skipUntil) {
 		d = min(c.skip, c.skipUntil.Sub(now))
@@ -42,7 +44,7 @@ func (c *skipClock) Sleep(d time.Duration) {
 
 var _ AwakeClock = (*skipClock)(nil)
 
-// limitWaitRow is one case of TestWait_UsageLimitTheSwitchDoesNotTakeIsWaitedOut.
+// limitWaitRow is one case of a run at a usage limit that the account switch did not move it past.
 type limitWaitRow struct {
 	name string
 	// resetsIn is how long after the limit's reading its stated reset lies; zero states none.
@@ -116,6 +118,7 @@ func (h *limitWaitHarness) waitsRecorded(t *testing.T, n int) {
 	}
 }
 
+// runLimitWait runs Wait on the run row describes and returns the harness holding what Wait left.
 func runLimitWait(t *testing.T, row limitWaitRow) *limitWaitHarness {
 	t.Helper()
 	fc := newFakeClock(time.Now())
@@ -149,6 +152,7 @@ func runLimitWait(t *testing.T, row limitWaitRow) *limitWaitHarness {
 		offset = int64(len(events))
 		state.UsageLimitWaits = []UsageLimitWait{{Start: h.start.Add(-10 * time.Minute), End: h.start.Add(row.seedWaitEnd), Offset: offset}}
 	}
+	// The run's own deadline is shorter than any wait.
 	const timeout = 2 * time.Minute
 	retries := 2
 	if row.signalOnly {
@@ -216,6 +220,7 @@ func liftPause(t *testing.T, path string, at time.Time) {
 	}
 }
 
+// writeOutputFile writes a run's output file at path.
 func writeOutputFile(t *testing.T, path string) {
 	t.Helper()
 	if err := os.WriteFile(path, []byte("done"), 0o644); err != nil {
@@ -223,9 +228,6 @@ func writeOutputFile(t *testing.T, path string) {
 	}
 }
 
-// TestWait_UsageLimitTheSwitchDoesNotTakeIsWaitedOut pins Wait's hold of a turn end.
-// The usage limit ended that turn end on a fixed account.
-// Every run's own deadline is two minutes, shorter than any wait.
 func TestWait_UsageLimitTheSwitchDoesNotTakeIsWaitedOut(t *testing.T) {
 	tiergate.Require(t, 0)
 	t.Parallel()
@@ -531,8 +533,6 @@ func TestWait_UsageLimitTheSwitchDoesNotTakeIsWaitedOut(t *testing.T) {
 	}
 }
 
-// TestRun_ObservePause_CountsAnEndedUsageLimitWaitTheRecordNeverTook pins that a wait kept apart from the record counts.
-// A write that reloads the run's copy of the record, such as a relaunch mark, leaves the copy without the wait.
 func TestRun_ObservePause_CountsAnEndedUsageLimitWaitTheRecordNeverTook(t *testing.T) {
 	tiergate.Require(t, 0)
 	t.Parallel()
@@ -542,6 +542,7 @@ func TestRun_ObservePause_CountsAnEndedUsageLimitWaitTheRecordNeverTook(t *testi
 	const timeout = 2 * time.Minute
 	fx := newFixture(t, &fakeReed{}, newLimitWaitEngine(nil))
 	run := fx.newRun(Spec{Timeout: timeout}, withRunClock(clock, start.Add(timeout)))
+	// A record write that reloads the run's copy of the record, such as a relaunch mark, leaves the copy without the wait.
 	run.unrecordedUsageWaits = []UsageLimitWait{{Start: start, End: start.Add(5 * time.Minute), Offset: 25, Ended: true}}
 	clock.Sleep(10 * time.Minute)
 
@@ -552,8 +553,6 @@ func TestRun_ObservePause_CountsAnEndedUsageLimitWaitTheRecordNeverTook(t *testi
 	}
 }
 
-// TestRun_UpdateRelaunchRecord_CarriesAnEndedWaitTwoFailedWritesLeftOut pins that an ended wait reaches the record.
-// The writes that begin and end the wait both fail, and the next record write that succeeds carries the wait.
 func TestRun_UpdateRelaunchRecord_CarriesAnEndedWaitTwoFailedWritesLeftOut(t *testing.T) {
 	tiergate.Require(t, 0)
 	t.Parallel()
@@ -602,7 +601,6 @@ func TestRun_UpdateRelaunchRecord_CarriesAnEndedWaitTwoFailedWritesLeftOut(t *te
 	}
 }
 
-// TestRunner_HoldAtUsageLimit pins the hold of a run no Wait awaits at a usage limit, and the read of its recorded wait.
 func TestRunner_HoldAtUsageLimit(t *testing.T) {
 	tiergate.Require(t, 0)
 	t.Parallel()
@@ -671,8 +669,6 @@ func TestRunner_HoldAtUsageLimit(t *testing.T) {
 	}
 }
 
-// TestRunner_HoldAtUsageLimit_ReSendsOnceAtTheCappedReset pins the re-send of a held run's turn.
-// Its limit states a reset a year out, so the turn goes out seven days after the limit, once, with no second ask.
 func TestRunner_HoldAtUsageLimit_ReSendsOnceAtTheCappedReset(t *testing.T) {
 	tiergate.Require(t, 0)
 	t.Parallel()
@@ -687,7 +683,7 @@ func TestRunner_HoldAtUsageLimit_ReSendsOnceAtTheCappedReset(t *testing.T) {
 	}
 	limited := Event{Kind: EventStop, Raw: []byte(usageLimitLine)}
 
-	// hold is one poll of the run's caller after the clock moved by advance.
+	// hold moves the clock by advance and fails unless the run is then held at the limit.
 	hold := func(advance time.Duration) {
 		t.Helper()
 		fc.Sleep(advance)
@@ -716,8 +712,6 @@ func TestRunner_HoldAtUsageLimit_ReSendsOnceAtTheCappedReset(t *testing.T) {
 	}
 }
 
-// TestRunner_HoldAtUsageLimit_ASendThatFailsIsTriedAgainOnTheNextCall pins a hold whose re-send fails at the reset.
-// The run stays held, its wait counts up to the window's end, and the next call sends once and ends the wait.
 func TestRunner_HoldAtUsageLimit_ASendThatFailsIsTriedAgainOnTheNextCall(t *testing.T) {
 	tiergate.Require(t, 0)
 	t.Parallel()

@@ -1,4 +1,4 @@
-// paneinputs.go holds the two runner entry points that play keys into a live strand's pane outside a verified send:
+// paneinputs.go holds the runner entry points that play keys into a live strand's pane outside a verified send:
 // Inject, which plays a caller's inputs, and AcceptStartupGate, which plays an engine's gate-accept sequence.
 
 package shuttleengine
@@ -10,11 +10,8 @@ import (
 )
 
 // Inject plays inputs into the live pane of the run identified by guid.
-// It delivers keys whatever state the provider is in, including while it is busy.
-// It skips the ready-pane check that guards sends and interrupts.
-// It refuses any input list that holds the engine's interrupt key or a control character in a text.
-// The guarded way to send the interrupt key is "lym creel interrupt", which the refusal names.
-// An empty inputs list is rejected.
+// It delivers keys whatever state the provider is in, including while it is busy, with no ready-pane check.
+// The guarded way to send the interrupt key is "lym creel interrupt".
 func (r *Runner) Inject(guid string, inputs []PaneInput) error {
 	if r.toldErr != nil {
 		return r.toldErr
@@ -40,11 +37,9 @@ func (r *Runner) Inject(guid string, inputs []PaneInput) error {
 }
 
 // AcceptStartupGate accepts the startup gate shown in the pane of the live strand guid identifies, through its engine.
-// It captures the pane once.
-// It plays the engine's gate-accept sequence only when the engine reads that capture as a gate.
+// It sends the engine's gate-accept sequence only when the engine reads the pane, as it is at the call, as a gate.
 // A ready or pending pane sends nothing, and neither does a gate whose accepting option the engine cannot locate.
 // It reports whether it sent any input.
-// It fails when the strand is not live, its run record cannot be read, the capture fails or a send fails.
 // The engine is the one the run's record names, or for a strand with no run record the live strand's provider.
 // Accepting a gate is the engine's own choreography, so the call grants no permission the strand did not already ask for.
 func (r *Runner) AcceptStartupGate(guid string) (bool, error) {

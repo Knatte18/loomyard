@@ -1,5 +1,5 @@
-// session_test.go covers Runner's session surface: ReadEvents' offset rules and the SessionCycler-backed methods.
-// It also covers the plain-engine refusals of ContextTokens, SessionIdle, ClearSession and CompactSession.
+// session_test.go covers Runner's session surface: event reads, state reads, session commands and skill loading.
+// It also covers their refusals on an engine that lacks the capability.
 
 package shuttleengine
 
@@ -17,13 +17,6 @@ import (
 	"github.com/Knatte18/loomyard/internal/testkit/tiergate"
 )
 
-// TestRunner_ReadEvents covers ReadEvents' offset rules.
-// It advances past complete lines only, so a partial trailing line is left for the next read.
-// An absent events file keeps the caller's offset, and an unknown strand guid is an error.
-// Over an engine that reads session signals it also covers the event times.
-// Each event takes its stamp's time, and a stamp ahead of its payload stays unconsumed.
-// A read whose marked signals do not pair with its events gives every event the zero time.
-// An engine without a signal reading gives the zero time.
 func TestRunner_ReadEvents(t *testing.T) {
 	tiergate.Require(t, 0)
 	const complete = "STOP:one\nSTOP:two\n"
@@ -31,16 +24,19 @@ func TestRunner_ReadEvents(t *testing.T) {
 	stampTwo := stampOne.Add(time.Minute)
 	tests := []struct {
 		name string
-		// events is the events file's seed; nil leaves it absent.
+		// events is the events file's seed;
+		// nil leaves it absent.
 		events *string
-		// signals runs the row over a sessionFakeEngine that marks event lines; false runs it over a fakeEngine.
+		// signals runs the row over an engine that reads session signals and marks event lines;
+		// false runs it over one that reads none.
 		signals     bool
 		guid        string
 		fromOffset  int64
 		wantMessage []string
 		wantAt      []time.Time
 		wantOffset  int64
-		// appended is written to the events file after the first read, and the file is read again from the returned offset.
+		// appended is written to the events file after the first read,
+		// and the file is read again from the returned offset.
 		appended         string
 		wantMessageAfter []string
 		wantAtAfter      []time.Time
@@ -123,7 +119,6 @@ func TestRunner_ReadEvents(t *testing.T) {
 				checkReadEvents(t, events, off, tt.wantMessageAfter, tt.wantAtAfter, tt.wantOffsetAfter)
 			}
 
-			// A re-read from the returned offset finds nothing new and leaves the offset where it is.
 			again, off2, err := runner.ReadEvents(tt.guid, off)
 			if err != nil || len(again) != 0 || off2 != off {
 				t.Errorf("re-read = %+v, %d, %v; want no events and offset %d", again, off2, err, off)
@@ -152,7 +147,7 @@ func checkReadEvents(t *testing.T, events []Event, offset int64, wantMessage []s
 	}
 }
 
-// ptrTo returns a pointer to value, for table rows that distinguish an absent string from an empty one.
+// ptrTo returns a pointer to value.
 func ptrTo[T any](value T) *T { return &value }
 
 func TestRunner_SessionMethods_ErrorOnPlainEngine(t *testing.T) {
@@ -196,8 +191,6 @@ func TestRunner_SessionIdle_DeadStrandErrors(t *testing.T) {
 	}
 }
 
-// TestRunner_SessionIdle_RecordlessStrandReadsThroughProvider pins which engine probes a strand with no run record.
-// The probe goes through the engine its live provider names, never the set's default.
 func TestRunner_SessionIdle_RecordlessStrandReadsThroughProvider(t *testing.T) {
 	tiergate.Require(t, 0)
 	t.Parallel()
@@ -219,17 +212,10 @@ func TestRunner_SessionIdle_RecordlessStrandReadsThroughProvider(t *testing.T) {
 	}
 }
 
-// TestRunner_SessionIdle_ReturnsScriptedClassification drives Runner.SessionIdle over a fake reed and an engine.
-// The engine has the signal parser, the cycler and the box reader.
-// A guarded row has the box reader and the running-turn check instead.
-// Each row is a series of probes of one strand on one runner.
-// Each probe appends events and moves the clock before it reads one pane capture.
-// An engine without the signal parser falls back to the pane probe.
-// That probe reports TooShort only for a pane that is not idle.
-//
 // It is not parallel: logcapture redirects the process-global logger.
 func TestRunner_SessionIdle_ReturnsScriptedClassification(t *testing.T) {
 	tiergate.Require(t, 0)
+	// probe is one idle reading in a row: what changes before it and the answer it must give.
 	type probe struct {
 		// events is appended to the run's events file before the probe.
 		events string
@@ -262,12 +248,14 @@ func TestRunner_SessionIdle_ReturnsScriptedClassification(t *testing.T) {
 	}
 	tests := []struct {
 		name string
-		// engine settings; the zero value is a live process.
+		// engine settings;
+		// the zero value is a live process.
 		dead, interrupted, tooShort bool
 		interactive, outputsExist   bool
 		// unreadable points the run record at an unreadable events file, so the state is unknown and the pane decides.
 		unreadable bool
-		// seeded is written to the events file before the first probe, and its length is the run's prompt offset.
+		// seeded is written to the events file before the first probe,
+		// and its length is the run's prompt offset.
 		seeded string
 		// styled gives the engine the styled box read, which blanks a capture's ~…~ spans.
 		styled bool
@@ -275,7 +263,7 @@ func TestRunner_SessionIdle_ReturnsScriptedClassification(t *testing.T) {
 		styledLosesBox bool
 		// plainFails fails every capture after the first, which for a box-losing styled read is the plain one.
 		plainFails bool
-		// guarded runs the row on guardedReadinessEngine, which adds the running-turn check Claude's pane probe uses.
+		// guarded runs the row on an engine that adds the running-turn check.
 		guarded     bool
 		outstanding []BackgroundTask
 		// progress is what the engine reads of any turn start.
@@ -504,8 +492,9 @@ const (
 )
 
 // newSlashPasteRunner returns a runner over a live strand "strand-1" on a paste-path engine.
-// Its input box reads box, and its pane shows an operator when active is set.
-// The returned reed is the one the runner drives.
+// Its input box reads box,
+// and its pane shows an operator when active is set.
+// The returned reed is the one the runner drives, and the returned string is the run's directory.
 func newSlashPasteRunner(t *testing.T, box string, active bool) (*Runner, *fakeReed, string) {
 	t.Helper()
 	runner, reed, runDir, _ := newSlashPasteRunnerAppending(t, box, active, "", fullPasteEngine, nil)
@@ -635,20 +624,8 @@ func checkLandingStartConfirmation(t *testing.T, landing, other SessionStartSour
 	}
 }
 
-// checkPastedSessionCommand drives call, one of Runner's session commands, over a paste-path engine.
-// Each row is a state of the pane that the caller's own idle probe would have passed.
-// An empty box gets the clear key and then the command as one paste-submit of wantText, and no typed text.
-// A box holding a draft and an operator active in the pane each hold the command:
-// it fails wrapping ErrSessionBusy and writes nothing.
-// So do a draft or an operator that shows only after the idle reading, when the clear is about to go.
-// A failed clear key fails the send and pastes nothing.
-// An engine with no input-box clear pastes the command once and sends no key.
-// A pending record of the command with a turn started since is another turn, so the command is still pasted.
-// A turn start the paste writes with no instruction fails the send with ErrCommandTakenAsPrompt.
-// That is how a slash command read as a prompt is recorded, and the failure leaves a pending record of the command.
-// A turn start with another instruction is no signal, and the empty box confirms the command.
-// Nor is a turn start with no instruction while the pane shows the command queued behind a running turn.
-// A command seen queued stays confirmed when the box then holds other text.
+// checkPastedSessionCommand asserts when call, one of Runner's session commands, pastes wantText, holds it or fails,
+// over a paste-path engine.
 func checkPastedSessionCommand(t *testing.T, wantText string, call func(*Runner) error) {
 	t.Helper()
 	otherTurn := "START:an unrelated prompt"
@@ -678,6 +655,7 @@ func checkPastedSessionCommand(t *testing.T, wantText string, call func(*Runner)
 		{name: "a failed clear key pastes nothing", keyErr: keyErr, wantErr: keyErr},
 		{name: "an engine with no input-box clear pastes the command once with no key", shape: clearlessPasteShape},
 		{name: "a pending record of the command with a turn started since pastes it afresh", pending: true},
+		// A slash command read as a prompt is recorded as a turn start with no instruction.
 		{name: "a turn the paste started with no instruction fails the command as taken for a prompt", pasteLine: "START", wantErr: ErrCommandTakenAsPrompt, wantPending: true},
 		{name: "a turn the paste started with another instruction leaves the command confirmed", pasteLine: otherTurn},
 		{name: "a turn start with no instruction beside the command shown queued leaves the command confirmed", pasteLine: "START", pane: "IDLE QUEUED"},
@@ -821,12 +799,6 @@ func TestRunner_ReloadPlugins_PlaysSequenceOnALiveShuttleStrand(t *testing.T) {
 	}
 }
 
-// TestRunner_TurnOnRemoteControl_PastesTheNamedCommandThroughTheGuardedSend sends the remote-control command.
-// It goes into a live strand.
-// A pasted `/remote-control <name>` goes through the guarded send path.
-// A name spanning several lines is refused with nothing typed.
-// An engine without the capability types nothing and returns nil.
-// A runner with unusable told paths returns that error before reed is touched.
 func TestRunner_TurnOnRemoteControl_PastesTheNamedCommandThroughTheGuardedSend(t *testing.T) {
 	tiergate.Require(t, 0)
 	t.Parallel()
@@ -965,8 +937,6 @@ func TestRunner_LoadSkillsAndClassifySkillLoad_ErrorOnPlainEngine(t *testing.T) 
 	}
 }
 
-// TestRunner_SessionState covers the state read of one run by guid:
-// the found run reads at the runner's clock, and an unknown guid is an error.
 func TestRunner_SessionState(t *testing.T) {
 	tiergate.Require(t, 0)
 	t.Parallel()

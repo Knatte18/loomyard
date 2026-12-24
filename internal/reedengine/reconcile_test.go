@@ -1,9 +1,5 @@
-// reconcile_test.go table-tests planReconcile's pure decision logic.
-// The cases run against saved strand tables and fake list-panes results.
-// The cases cover pane_dead=1 rows and the Selvage exemption.
-// It also exercises reconcileLocked's real-record mutation on the no-dead-panes path.
-// That path never touches tmux, so it stays hermetic.
-// It pins reconcileLocked's reap log line via logcapture.CaptureVerbose.
+// reconcile_test.go tests planReconcile, reconcileLocked and clearConflictingPaneBindings with no live tmux server,
+// including dead panes (pane_dead=1), the Selvage exemption and the reap log line.
 
 package reedengine
 
@@ -106,7 +102,7 @@ func TestPlanReconcile(t *testing.T) {
 		{
 			// No strand is bound to a present pane, and no Selvage is alive.
 			// selvagePaneID is unset, so policy.authorizesReap() is false.
-			// reed has nothing to lay out and leaves foreign panes alone; the apply is skipped too (anyPlacedStrand).
+			// reed has nothing to lay out and leaves foreign panes alone.
 			name:        "UntrackedPanesUntouchedWhenNoSelvageAndNothingBound",
 			strands:     []Strand{{GUID: "cleared", PaneID: ""}},
 			live:        []LivePane{{ID: "%7", Dead: false}, {ID: "%8", Dead: false}},
@@ -114,16 +110,14 @@ func TestPlanReconcile(t *testing.T) {
 		},
 		{
 			// Selvage is never reaped as an untracked pane, even while a strand is bound and anyBoundPresent is true.
-			// exemptPaneIDs (boundPaneIDs plus Selvage) protects it.
-			// boundPaneIDs itself stays strand-only, so a merely live Selvage never inflates anyBoundPresent.
+			// A merely live Selvage never inflates anyBoundPresent.
 			// The reap already fires via anyBoundPresent in this case, so policy.authorizesReap() adds nothing here.
 			name:          "SelvageNeverReapedAsUntrackedWhileStrandBound",
 			strands:       []Strand{{GUID: "g1", PaneID: "%1"}},
 			live:          []LivePane{{ID: "%1", Dead: false}, {ID: "%selvage", Dead: false}, {ID: "%7", Dead: false}},
 			selvagePaneID: "%selvage",
 			wantCleared:   nil,
-			// %7 is a genuine foreign pane and is still reaped; %selvage is
-			// exempt and must not appear here.
+			// %7 is a foreign pane and is still reaped.
 			wantUntrackedPanesToKill: []string{"%7"},
 		},
 		{
@@ -140,7 +134,7 @@ func TestPlanReconcile(t *testing.T) {
 		},
 		{
 			// An alive Selvage with zero strands and one untracked alive pane: that pane is killed as an untracked kill.
-			// It is not a dead-pane kill, and Selvage itself is spared.
+			// Selvage itself is spared.
 			name:                     "AliveSelvageNoStrandsReapsOneUntrackedPane",
 			strands:                  nil,
 			live:                     []LivePane{{ID: "%selvage", Dead: false}, {ID: "%orphan", Dead: false}},
@@ -165,7 +159,7 @@ func TestPlanReconcile(t *testing.T) {
 		},
 		{
 			// Selvage is present but Dead: true, with no strand bound and one alive untracked pane.
-			// policy.authorizesReap() is false, because the Selvage entry is present but dead, so nothing is reaped.
+			// policy.authorizesReap() is false for it, so nothing is reaped.
 			name:          "PresentButDeadSelvageDoesNotAuthorizeReap",
 			strands:       nil,
 			live:          []LivePane{{ID: "%selvage", Dead: true}, {ID: "%orphan", Dead: false}},
@@ -173,9 +167,9 @@ func TestPlanReconcile(t *testing.T) {
 			wantCleared:   nil,
 		},
 		{
-			// A non-empty selvagePaneID naming no entry in live at all, with no strand bound and one alive untracked pane:
+			// A non-empty selvagePaneID naming no entry in live, with no strand bound and one alive untracked pane:
 			// policy.authorizesReap() is false, a third way distinct from the empty id and the present-but-dead case.
-			// The add path reaches this state once an operator kills Selvage outright: no verb but up/resume rebuilds it.
+			// This state arises once an operator kills Selvage: no verb but up/resume rebuilds it.
 			name:          "SelvageIDNamingNoLivePaneDoesNotAuthorizeReap",
 			strands:       nil,
 			live:          []LivePane{{ID: "%orphan", Dead: false}},
@@ -193,11 +187,10 @@ func TestPlanReconcile(t *testing.T) {
 			wantUntrackedPanesToKill: []string{"%7"},
 		},
 		{
-			// A dead Selvage pane must not be scheduled for killing either:
-			// the dead-pane kill loop, not only the untracked reap, spares it.
+			// A dead Selvage pane must not be scheduled for a dead-pane kill either.
 			// Nothing outside up/resume rebuilds Selvage.
 			// Killing the corpse would leave every intermediate add/remove without a Selvage, holding a stale SelvagePaneID.
-			// The kept corpse stays enumerable; ensureSelvagePaneLocked heals it at the next boot.
+			// The kept corpse stays enumerable, and is healed at the next boot.
 			name:          "DeadSelvagePaneKeptNotKilled",
 			strands:       []Strand{{GUID: "g1", PaneID: "%1"}},
 			live:          []LivePane{{ID: "%selvage", Dead: true}, {ID: "%1", Dead: false}},
@@ -206,7 +199,7 @@ func TestPlanReconcile(t *testing.T) {
 		},
 		{
 			// A dead Selvage alongside a dead strand pane:
-			// the strand corpse is still killable business-as-usual (an alive pane remains),
+			// the strand corpse is still killable (an alive pane remains),
 			// while the Selvage corpse stays exempt.
 			name:                "DeadSelvageExemptWhileDeadStrandPaneStillKilled",
 			strands:             []Strand{{GUID: "g1", PaneID: "%1"}, {GUID: "g2", PaneID: "%2"}},
@@ -347,7 +340,6 @@ func testReconcileNoDeadPanes(t *testing.T) {
 // The line is one Info line naming the panes that were destroyed,
 // never the planned plan.deadPanesToKill or plan.untrackedPanesToKill.
 // It is written on both the success path and the partial-kill error path, and never when nothing was killed.
-// It is a subtest of a verb-family test in verbfamilies_test.go.
 func testReconcileLogsReapedPanes(t *testing.T) {
 	t.Run("KillsUntrackedPanes_LogsTheirIDs", func(t *testing.T) {
 		e := newTestEngine(t)
@@ -425,15 +417,13 @@ func testReconcileLogsReapedPanes(t *testing.T) {
 	})
 }
 
-// TestClearConflictingPaneBindings pins the repair of contradicting strand pane bindings in a corrupt reed.json:
-// a strand naming Selvage's pane, or two strands naming one pane.
-// Left in place, such bindings make `up` destroy unrelated live panes and their processes while reporting ok:true,
-// and they report the strand live against a pane it does not own.
-// The repair is first-writer-wins, so the table order of the cleared GUIDs is part of the contract.
-//
 //testtiming:keep pins the first-writer-wins repair of contradicting bindings: a strand naming Selvage's pane or sharing another strand's pane is cleared in table order, unbound strands never conflict and Selvage's own binding is never cleared; its covering tests run this code without asserting it
 func TestClearConflictingPaneBindings(t *testing.T) {
 	tiergate.Require(t, 0)
+	// Contradicting bindings come from a corrupt reed.json.
+	// Left in place, they make `up` destroy unrelated live panes and their processes while reporting ok:true,
+	// and they report the strand live against a pane it does not own.
+	// The repair is first-writer-wins, so the table order of the cleared GUIDs is part of the contract.
 	tests := []struct {
 		name         string
 		state        ReedState

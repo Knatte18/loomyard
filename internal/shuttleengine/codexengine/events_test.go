@@ -20,8 +20,6 @@ const (
 	preToolUsePayload        = `{"session_id":"01a16d5e","turn_id":"t3","transcript_path":"/s/rollout.jsonl","cwd":"/w","hook_event_name":"PreToolUse","tool_name":"Bash","tool_input":{"command":"echo hi"}}`
 )
 
-// TestParseEvents pins that each Stop payload becomes a turn end carrying its message.
-// Stamp lines, other hooks and malformed lines yield nothing.
 func TestParseEvents(t *testing.T) {
 	tiergate.Require(t, 0)
 	t.Parallel()
@@ -37,10 +35,6 @@ func TestParseEvents(t *testing.T) {
 	}
 }
 
-// TestParseSessionSignals pins the four hooks' signals, each with its payload's stamp time and session id.
-// The exit record reads as a process-ending session end with no time.
-// It also pins that a slash command reads as no instruction and a fork's source reads as none.
-// It pins consumed stopping before a trailing stamp with no payload yet.
 func TestParseSessionSignals(t *testing.T) {
 	tiergate.Require(t, 0)
 	t.Parallel()

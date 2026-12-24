@@ -10,7 +10,6 @@ import (
 	"github.com/Knatte18/loomyard/internal/testkit/tiergate"
 )
 
-// TestRunner_PromptTaken pins when a run the caller does not wait on reads as having taken its deferred prompt line.
 func TestRunner_PromptTaken(t *testing.T) {
 	tiergate.Require(t, 0)
 	t.Parallel()

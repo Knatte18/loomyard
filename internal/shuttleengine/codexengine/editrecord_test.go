@@ -21,10 +21,6 @@ import (
 	"github.com/Knatte18/loomyard/internal/testkit/tiergate"
 )
 
-// TestRecordEdit pins the records an apply_patch hook input appends and the file-edit signals ParseSessionSignals reads.
-// Each file a patch touches is recorded once, resolved against the payload's cwd, with its content hash when readable.
-// A move records the file it moves to, and a child thread's records name its thread id.
-// The records leave out the patch text.
 func TestRecordEdit(t *testing.T) {
 	tiergate.Require(t, 0)
 	t.Parallel()

@@ -14,8 +14,6 @@ import (
 	"github.com/Knatte18/loomyard/internal/testkit/tiergate"
 )
 
-// TestCheckResumable_UnstattableTranscriptRefusesNamingTheStatFailure pins refusal on a stat error other than not-exist.
-// It words the refusal as a stat failure, not a missing transcript.
 func TestCheckResumable_UnstattableTranscriptRefusesNamingTheStatFailure(t *testing.T) {
 	tiergate.Require(t, 0)
 	_, registryDir := resumeFixture(t, false)

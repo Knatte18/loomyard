@@ -41,7 +41,6 @@ Example:
 				return nil
 			}
 
-			// The spawn is attempted after Resume returns without error, before the envelope write.
 			// The daemon needs a live session to discover, and resume recreates the panes that provide one.
 			c.ensureWatchdogSpawned()
 

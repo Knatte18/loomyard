@@ -1,7 +1,6 @@
-// server_test.go tests the names reed hands tmux.
-// It covers the -L socket key from ServerName, the session name from SessionName,
-// and the refusal by validateToldTmuxIdentity of a told identity that tmux could not use verbatim.
-// ServerName is the only derivation of the socket key, so these tests do not re-derive it.
+// server_test.go tests the names reed hands tmux: the -L socket key from ServerName and the session name from SessionName.
+// It also tests the refusal by validateToldTmuxIdentity of a told identity that tmux could not use verbatim,
+// and the refusal of an unusable anchor path or worktree root.
 
 package reedengine
 
@@ -18,16 +17,12 @@ import (
 	"github.com/Knatte18/loomyard/internal/testkit/tiergate"
 )
 
-// socketUnsafeChars matches the characters ServerName must never produce: ':', '/', '\', and space.
+// socketUnsafeChars matches the characters ServerName must never produce.
 // All of them are unsafe in a tmux -L socket argument.
-// '/' is in the set because tmux resolves -L as a filename under its per-user socket directory,
+// '/' is unsafe because tmux resolves -L as a filename under its per-user socket directory,
 // so a separator in the key names a path whose parent does not exist.
-// tmux answers that with a stderr line and exit 0, which no reed probe can tell apart from a slow boot.
 var socketUnsafeChars = regexp.MustCompile(`[:/\\ ]`)
 
-// TestServerName runs the properties ServerName promises, each a named step below:
-// determinism; socket-safe characters, a hub at the filesystem root included; a bounded length for a long hub basename;
-// distinct keys for distinct hubs; and the readable prefix plus 8-hex hash shape.
 func TestServerName(t *testing.T) {
 	tiergate.Require(t, 0)
 	steps := []struct {
@@ -63,12 +58,8 @@ func serverNameSocketSafe(t *testing.T) {
 	}
 }
 
-// serverNameSocketSafeForAHubAtTheFilesystemRoot guards a hub whose basename is the filesystem root.
-// A git worktree one level under the filesystem root (a container's /workspace or /app) resolves its hub to "/".
-// ServerName must not emit a key with a path separator:
-// tmux cannot create a socket for it, and it does not report the failure.
-// The hash half is asserted intact too, since substitution must not change hub identity.
 func serverNameSocketSafeForAHubAtTheFilesystemRoot(t *testing.T) {
+	// A git worktree one level under the filesystem root (a container's /workspace or /app) resolves its hub to "/".
 	root := string(filepath.Separator)
 
 	got := ServerName(root)
@@ -80,19 +71,13 @@ func serverNameSocketSafeForAHubAtTheFilesystemRoot(t *testing.T) {
 	}
 }
 
-// serverNameBoundedForALongHubBasename guards the length of the readable half of the key.
-// An unbounded half let a long hub name make a -L key whose socket path overflows sockaddr_un's 108-byte sun_path.
-// Measured on tmux 3.6 with the default "/tmp/tmux-<uid>/" directory, a 92-byte key works,
-// and a 93-byte key fails with "(File name too long)" on every invocation, so the hub cannot boot.
-// Two distinct long-named hubs are asserted apart too, since truncation must not change hub identity.
 func serverNameBoundedForALongHubBasename(t *testing.T) {
 	longBase := strings.Repeat("h", 200) + "-LYMHUB"
 	parent := t.TempDir()
 
 	got := ServerName(filepath.Join(parent, longBase))
-	// The bound asserted here is the one maxSocketSafeBaseBytes promises, with headroom for a longer TMUX_TMPDIR.
-	// The cap applies whatever the suffix's length.
-	// This basename is already far past the cap before the suffix is considered.
+	// A -L key's socket path must fit sockaddr_un's 108-byte sun_path.
+	// The bound maxSocketSafeBaseBytes promises leaves headroom for a longer TMUX_TMPDIR.
 	const wantAtMost = maxSocketSafeBaseBytes + len("lym-") + len("-") + 8
 	if len(got) > wantAtMost {
 		t.Errorf("ServerName(<200-char hub basename>) = %q (%d bytes); want at most %d — tmux cannot open a socket for an over-long key", got, len(got), wantAtMost)
@@ -153,7 +138,6 @@ func serverNameHasHubBasenameAndPrefix(t *testing.T) {
 	if len(got) < len(want) || got[:len(want)] != want {
 		t.Errorf("ServerName(%q) = %q, want prefix %q", hub, got, want)
 	}
-	// Everything after the prefix must be exactly 8 lowercase hex chars.
 	hash := got[len(want):]
 	if len(hash) != 8 {
 		t.Errorf("ServerName(%q) hash suffix = %q, want length 8", hub, hash)
@@ -176,17 +160,9 @@ func TestSessionName_IsWorktreeBasename(t *testing.T) {
 	}
 }
 
-// TestValidateToldTmuxIdentity_SessionName covers the three ways tmux silently rewrites a session name.
-// A '.' or ':' in the worktree name is rewritten to '_'.
-// A '\' is doubled, so "bs\slash" becomes "bs\\slash".
-// An ASCII control character, DEL, or an invalid UTF-8 byte is vis-encoded into a multi-character escape;
-// TAB becomes the two literal characters `\t`, verified on tmux 3.6.
-// Each rewrite makes the boot loop poll an exact "=<name>" target that never matches,
-// so the boot times out after 20s with a message that names no cause,
-// and the rewritten session keeps running on the shared per-hub server where no reed verb can address it.
-// Each rewritten character class is asserted on its own, so a fix that catches only some of them fails here.
 func TestValidateToldTmuxIdentity_SessionName(t *testing.T) {
 	tiergate.Require(t, 0)
+	// Each rewritten character class is asserted on its own, so a fix that catches only some of them fails here.
 	tests := []struct {
 		name        string
 		sessionName string
@@ -230,11 +206,6 @@ func TestValidateToldTmuxIdentity_SessionName(t *testing.T) {
 	}
 }
 
-// TestSanitizeSessionName pins the exact substitution SanitizeSessionName makes, row by row.
-// Standalone mode derives its session name from the checkout directory name,
-// so a plain checkout named "my.repo" must be sanitized before validateToldTmuxIdentity sees it.
-// Hub mode never needs this, because hub worktree names are lym-created and slug-shaped.
-// Pinning each row exactly also catches a sanitizer that mangles a name it should pass through.
 func TestSanitizeSessionName(t *testing.T) {
 	tiergate.Require(t, 0)
 	tests := []struct {
@@ -264,8 +235,7 @@ func TestSanitizeSessionName(t *testing.T) {
 				t.Errorf("SanitizeSessionName(%q) = %q; want %q", tt.input, got, tt.want)
 			}
 			// Any character class validateToldTmuxIdentity refuses must be one SanitizeSessionName substitutes.
-			// The "-<hash8>" suffix matches what standalonegeom.ReedGeometry appends.
-			// So the assertion checks the string reed is actually told.
+			// The "-<hash8>" suffix gives the shape of string reed is told in standalone mode.
 			geom := Geometry{
 				SocketKey:    "lym-deadbeef",
 				SessionName:  got + "-deadbeef",
@@ -279,10 +249,6 @@ func TestSanitizeSessionName(t *testing.T) {
 	}
 }
 
-// TestValidateToldTmuxIdentity_SocketKey pins the refusal of a socket key that carries a path separator.
-// Tmux answers such a key with a stderr line and exit 0, so the key is refused rather than handed to tmux.
-// Hub mode cannot reach these cases, because ServerName substitutes separators out at derivation,
-// so they need their own coverage here.
 func TestValidateToldTmuxIdentity_SocketKey(t *testing.T) {
 	tiergate.Require(t, 0)
 	tests := []struct {
@@ -312,11 +278,6 @@ func TestValidateToldTmuxIdentity_SocketKey(t *testing.T) {
 	}
 }
 
-// TestValidateToldAnchorPath covers the refusal of an AnchorPath that is empty or relative.
-// A bad AnchorPath fails silently rather than loudly: stateDir joins onto it, and every pane's tmux -c uses it,
-// so an empty or relative value resolves both against the caller's working directory,
-// and the op then succeeds against the wrong tree.
-// Hub mode cannot reach these cases, because ReedGeometry always passes the absolute Location.AnchorPath().
 func TestValidateToldAnchorPath(t *testing.T) {
 	tiergate.Require(t, 0)
 	tests := []struct {
@@ -347,11 +308,6 @@ func TestValidateToldAnchorPath(t *testing.T) {
 	}
 }
 
-// testValidateToldWorktreeRootLive is the table test for the worktree-root liveness validator.
-// Each row stats a real filesystem entry rather than only checking shape.
-// The relative-value row points at server_test.go, which is always present in this package's source directory,
-// so the assertion holds whatever the test process's working directory is.
-// It proves the refusal fires on shape alone, not on the target's existence.
 func testValidateToldWorktreeRootLive(t *testing.T) {
 	dir := t.TempDir()
 	existingDir := filepath.Join(dir, "worktree")
@@ -372,6 +328,8 @@ func testValidateToldWorktreeRootLive(t *testing.T) {
 	}{
 		{"existing directory", existingDir, false, false},
 		{"empty value", "", true, false},
+		// server_test.go is present in this package's source directory,
+		// so the next row shows that the refusal fires on shape alone, not on the target's existence.
 		{"relative value", "server_test.go", true, false},
 		{"path that does not exist", vanished, true, true},
 		{"existing regular file", regularFile, true, true},
@@ -415,20 +373,6 @@ func testValidateToldWorktreeRootLive(t *testing.T) {
 	})
 }
 
-// testWithOpLockRefusesUnusableAnchorPath asserts the anchor refusal.
-// The refusal lands at the same op boundary as the identity refusal: before the .lym directory is created.
-// Creating that directory would litter the caller's working directory with reed state.
-//
-// The empty told anchor is what makes this assertion possible AND what makes it fragile: stateDir()
-// then joins onto "", so the subject path is a bare ".lym" relative to the TEST PROCESS's working
-// directory, i.e. this package's own source directory. Any earlier run of a binary predating
-// validateToldAnchorPath — precisely the bug this guards — leaves .lym/reed.lock sitting there
-// permanently, and the guard is then red forever in that checkout, with a message that reads as a
-// live production regression rather than as stale scratch. That is not hypothetical: it was the
-// state of this branch when the R5 review began (R5 review finding R5-F7).
-// Clearing the directory before asserting, and again on cleanup, makes the assertion mean "this
-// call created the file" — which is what it was always trying to measure — and keeps the test from
-// leaving the source tree dirtier than it found it.
 func testWithOpLockRefusesUnusableAnchorPath(t *testing.T) {
 	e := newTestEngine(t)
 	e.geom.AnchorPath = ""
@@ -438,6 +382,10 @@ func testWithOpLockRefusesUnusableAnchorPath(t *testing.T) {
 		t.Fatalf("stateDir() with an empty anchor = %q; want the bare %q this test's cleanup is written for",
 			cwdRelativeStateDir, lymdirs.DotLymDirName)
 	}
+	// With an empty anchor the state directory is a bare ".lym" in the test process's working directory,
+	// which is this package's source directory.
+	// Clearing it before asserting, and again on cleanup, makes the assertion mean "this call created the file",
+	// so a leftover from an earlier run cannot keep the test red.
 	removeCwdRelativeStateDir := func() {
 		if err := os.RemoveAll(cwdRelativeStateDir); err != nil {
 			t.Fatalf("clear %q in the test process's working directory: %v", cwdRelativeStateDir, err)
@@ -462,21 +410,10 @@ func testWithOpLockRefusesUnusableAnchorPath(t *testing.T) {
 	}
 }
 
-// testWithOpLockToldGeometry pins that withOpLock and withTryOpLock judge the told geometry at the op boundary.
-// The check runs before every tmux round trip and every directory creation,
-// so a bad identity creates no substrate reed cannot address.
-// The test engine's tmux and shell paths do not exist.
-// An op that reached tmux would fail with an exec error naming that path.
-// Asserting the told-geometry refusal instead pins the ordering.
-// A rewritten session name is refused, and the error names it.
-// A worktree root that vanished, is a regular file, or names a non-existent standalone target is refused.
-// The refusal is errWorktreeRootGone, and nothing is created.
-// The test covers withOpLock and withTryOpLock as separate rows, so a fix to only one of the two helpers fails.
-// The vanished-path message mentions --target-dir.
-// The not-a-directory message carries no rename remedy, since nothing was renamed.
-// The standalone and hub first-run shapes succeed and create the anchor's .lym directory.
-// The standalone row fails if a later change gates the predicate on AnchorPath.
 func testWithOpLockToldGeometry(t *testing.T) {
+	// The test engine's tmux and shell paths do not exist, so an op that reached tmux would fail with an exec error.
+	// Asserting the told-geometry refusal instead pins that the check runs first.
+	// withOpLock and withTryOpLock have separate rows, so a fix to only one of the two helpers fails.
 	tests := []struct {
 		name         string
 		try          bool
@@ -542,6 +479,7 @@ func testWithOpLockToldGeometry(t *testing.T) {
 			wantSentinel: true,
 			wantText:     []string{"--target-dir"},
 		},
+		// This row fails if a later change gates the worktree-root check on AnchorPath.
 		{
 			name: "SucceedsForTheStandaloneFirstRunShape",
 			setup: func(t *testing.T, e *Engine) []string {

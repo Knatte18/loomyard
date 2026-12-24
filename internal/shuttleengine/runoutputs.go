@@ -26,13 +26,14 @@ type RunOutputs struct {
 
 // ReadRunOutputs returns the output files of the run that strandName names, under the run-directory root of anchorPath.
 // The newest record of that strand answers, whatever its outcome, since its agent may still write.
-// When no record names the strand, it returns every running run of the newest shed step, ordered by strand name.
+// When strandName is empty, or every record is readable and none names it,
+// it returns every running run of the newest shed step, ordered by strand name.
 // So a caller outside every run still reads the outputs of the row in progress.
 // A run that no shed step started is returned to its own strand alone.
 // A directory that is not a run directory and a run with no record are skipped.
 // An undecodable record is logged once per episode and skipped.
-// It may be the caller's own, so a named strand that no readable record names then gets an error, not other runs' files.
-// It returns no outputs and no error for an absent root, and when neither rule finds a run and no such error applies.
+// It returns no outputs and no error for an absent root,
+// and when strandName is empty or every record is readable, and neither rule finds a run.
 func ReadRunOutputs(cfg Config, anchorPath, strandName string) ([]RunOutputs, error) {
 	root := runDirRoot(cfg, anchorPath)
 	entries, err := os.ReadDir(root)

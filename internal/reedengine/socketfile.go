@@ -1,3 +1,6 @@
+// socketfile.go locates the socket of the reed tmux server, checks the length of its path
+// and removes the socket file a gone server leaves behind.
+
 package reedengine
 
 import (
@@ -24,7 +27,7 @@ func socketBaseFromEnv() string {
 	return defaultSocketBase
 }
 
-// socketDirUnder is the per-user socket directory `tmux-<uid>` under base.
+// socketDirUnder returns the per-user socket directory `tmux-<uid>` under base.
 func socketDirUnder(base string) string {
 	return filepath.Join(base, "tmux-"+strconv.Itoa(os.Getuid()))
 }
@@ -32,14 +35,14 @@ func socketDirUnder(base string) string {
 // defaultSocketBase is the directory tmux puts its per-user socket directory in when `$TMUX_TMPDIR` is unset.
 const defaultSocketBase = "/tmp"
 
-// ServerSocketPath answers the socket path of the reed tmux server whose `-L` key is socketKey.
+// ServerSocketPath returns the socket path of the reed tmux server whose `-L` key is socketKey.
 // The socket lies in the per-user socket directory under `$TMUX_TMPDIR` as this process sees it.
 func ServerSocketPath(socketKey string) string {
 	return filepath.Join(socketDirFromEnv(), socketKey)
 }
 
-// resolvedSocketDir returns the per-user socket directory under the socket base, with its symlinks resolved.
-// It resolves symlinks so that the path is measured at the length tmux sees.
+// resolvedSocketDir returns the per-user socket directory under the socket base, with its symlinks resolved,
+// so that the path is measured at the length tmux sees.
 // A base that cannot be resolved is used as it is.
 func resolvedSocketDir() string {
 	base := socketBaseFromEnv()
@@ -72,15 +75,14 @@ func checkSocketPathLength(dir, key string, limit int) error {
 const socketGoneWait = 2 * time.Second
 
 // removeSocketFileOnceGone removes the socket file of the `-L` key under dir once its server is gone.
-// It runs after a `kill-server` that a process scan did not confirm.
-// `kill-server` is asynchronous, so it retries the removal until the file is gone or wait has passed.
+// `kill-server` is asynchronous, so it waits up to wait for the server to go.
 // A file still there after wait stays, with no error.
 func removeSocketFileOnceGone(dir, key string, wait time.Duration) error {
 	return removeSocketFileOnceGonePolling(dir, key, wait, processExitPoll)
 }
 
 // removeSocketFileOnceGonePolling removes the socket file of the `-L` key under dir once its server is gone.
-// It retries the removal until the file is gone or wait has passed, sleeping poll between attempts.
+// It waits up to wait for the server to go, trying the removal once every poll.
 // A file still there after wait stays, with no error.
 func removeSocketFileOnceGonePolling(dir, key string, wait, poll time.Duration) error {
 	path := filepath.Join(dir, key)
@@ -95,11 +97,10 @@ func removeSocketFileOnceGonePolling(dir, key string, wait, poll time.Duration) 
 }
 
 // removeStaleSocket removes the socket file of the `-L` key under dir, once the server that owned it is gone.
-// It removes the file only when the path is a socket that nothing answers a connection on,
-// and a second `os.Lstat` reports the same file as the first.
-// A live listener, a non-socket path or a changed file identity leaves the path alone, and a missing path is no error.
-// It is a no-op on Windows, where psmux keeps no socket file.
-// It removes the one path for key and never globs the directory.
+// It removes only a socket that nothing answers a connection on and whose file identity has not changed meanwhile,
+// and no other file in dir.
+// A missing path is no error.
+// It is a no-op on Windows, where the multiplexer keeps no socket file.
 func removeStaleSocket(dir, key string) error {
 	if runtime.GOOS == "windows" {
 		return nil

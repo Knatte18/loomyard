@@ -1,3 +1,6 @@
+// transcriptread_test.go tests locating and reading session transcripts,
+// and which config directory the live-transcript readers read.
+
 package claudeengine
 
 import (
@@ -20,8 +23,8 @@ import (
 	"github.com/Knatte18/loomyard/internal/testkit/tiergate"
 )
 
-// writtenSessions returns a setup that writes a session named main.jsonl with the given lines and fork transcripts.
-// The setup writes them into a temporary projects root and returns the sessions it locates there.
+// writtenSessions returns a setup that writes a session named main.jsonl with the given lines and fork transcripts
+// into a temporary projects root and returns the sessions located there.
 func writtenSessions(mainLines []string, forks map[string][]string) func(t *testing.T) []shuttleengine.LocatedSession {
 	return func(t *testing.T) []shuttleengine.LocatedSession {
 		t.Helper()
@@ -54,7 +57,7 @@ func onlyRead(check func(t *testing.T, read shuttleengine.SessionRead)) func(t *
 	}
 }
 
-// usageOf returns the usage the entry carries, failing the test when it carries none.
+// usageOf returns the usage the entry carries.
 func usageOf(t *testing.T, entry shuttleengine.TranscriptEntry) shuttleengine.MessageUsage {
 	t.Helper()
 	if entry.Usage == nil {
@@ -206,8 +209,10 @@ func TestReadSession(t *testing.T) {
 			}, nil),
 			check: onlyRead(func(t *testing.T, read shuttleengine.SessionRead) {
 				// Each pair is {StartsTurn, EndsTurn}, one per line in order:
-				// A user text starts a turn, and a tool result neither starts nor ends one.
-				// The interrupt marker and a local command's output end one, and a compaction summary starts none.
+				// A user text starts a turn,
+				// and a tool result neither starts nor ends one.
+				// The interrupt marker and a local command's output end one,
+				// and a compaction summary starts none.
 				// An end_turn assistant line ends one, while tool_use and no stop reason do not.
 				want := [][2]bool{{true, false}, {false, false}, {false, true}, {false, true}, {false, false}, {false, true}, {false, false}, {false, false}}
 				var got [][2]bool
@@ -538,8 +543,10 @@ func TestLocateSessions(t *testing.T) {
 		})
 	}
 
-	// The engine rows read the known config directories; each sets its own HOME, so they do not run in parallel.
-	// homedEngine returns an engine over a hub whose machine file holds machine, told worktree, whose home is home.
+	// The engine rows read the known config directories;
+	// each sets its own HOME, so they do not run in parallel.
+	// homedEngine returns an engine over a hub whose machine file holds machine, told worktree, whose home is home,
+	// and that hub's board directory.
 	// Its registry holds exactly numbers.
 	homedEngine := func(t *testing.T, machine string, worktree shuttleengine.Worktree, home string, numbers ...int) (*Claude, string) {
 		t.Helper()
@@ -706,7 +713,8 @@ func TestClaude_LiveReadersReadTheLaunchedDirectory(t *testing.T) {
 		live bool
 		// noResolvedCopy leaves B, the worktree's resolution, without any copy of the session.
 		noResolvedCopy bool
-		// want is the count of outstanding forks and of spawn calls the readers report; only the copy under A has the launch.
+		// want is the count of outstanding forks and of spawn calls the readers report;
+		// only the copy under A has the launch.
 		want int
 	}{
 		{name: "a live entry names the launched directory", live: true, want: 1},

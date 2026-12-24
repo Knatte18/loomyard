@@ -1,10 +1,4 @@
-// proctree_test.go table-tests the pure /proc process-tree helpers in proctree.go.
-// It covers parseStat's stat-line parsing, including the space-and-paren comm edge case.
-// It covers descendantClosure's fixed-point walk, including a missing parent, a reparent to init, and a cycle.
-// It covers matchSocketCmdlines' argv matcher, including both near-miss shapes.
-// The OS-suffixed seams that call them (proctree_linux.go, proctree_windows.go) are compile-checked only;
-// they never run on this host.
-// testProcessAge is a subtest of a verb-family test in verbfamilies_test.go.
+// proctree_test.go table-tests the pure /proc process-tree helpers in proctree.go, and tests `PaneProcessAge`.
 
 package reedengine
 

@@ -1,4 +1,4 @@
-// serverlog_test.go tests the pure reed.debug_log parsing helper.
+// serverlog_test.go tests the pure reed.debug_log parsing and log-prune planning helpers.
 // It is untagged because it does no filesystem or process I/O, per Test Tier Purity.
 
 package reedengine
@@ -55,9 +55,10 @@ func TestPlanLogPrune(t *testing.T) {
 	base := time.Date(2026, 7, 14, 12, 0, 0, 0, time.UTC)
 
 	tests := []struct {
-		name   string
-		names  []string
-		ages   []time.Duration // subtracted from base to build mtimes; 0 = newest
+		name  string
+		names []string
+		// subtracted from base to build mtimes; 0 = newest
+		ages   []time.Duration
 		keep   int
 		wantDe []string
 	}{

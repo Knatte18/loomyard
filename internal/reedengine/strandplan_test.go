@@ -1,6 +1,5 @@
 // strandplan_test.go pins at tier0 what the strand ops decide from the strand table over a scripted tmux.
-// It covers the hold ops' refusals and the add's attribution log line, which no live server is needed to show.
-// The unexported test functions are subtests of the verb-family tests in verbfamilies_test.go.
+// It covers the hold ops' refusals and the add's attribution log line.
 
 package reedengine
 
@@ -13,11 +12,9 @@ import (
 	"github.com/Knatte18/loomyard/internal/testkit/logcapture"
 )
 
-// testHoldOpsRefusals pins how the hold ops read the strand table.
-// A release clears the held mark and nothing else.
-// An end, a release or a relaunch naming a strand the table lacks wraps ErrUnknownStrand, so a removal in between wins.
-// A relaunch of a strand that is not held is refused and leaves its commands as they were.
 func testHoldOpsRefusals(t *testing.T) {
+	// An end, a release or a relaunch naming a strand the table lacks wraps ErrUnknownStrand,
+	// so a removal in between wins.
 	spec := RelaunchSpec{Cmd: "sleep 601", ResumeCmd: "sleep 602", SessionID: "session-2"}
 	tests := []struct {
 		name        string
@@ -72,11 +69,8 @@ func testHoldOpsRefusals(t *testing.T) {
 	}
 }
 
-// testLogColdAddAttribution pins the attribution line of an add.
-// A cold add booted a session and logs the line with the engine's socket and session.
-// A warm add booted nothing and logs none.
-// It captures the process-global logger, so it does not run in parallel.
 func testLogColdAddAttribution(t *testing.T) {
+	// Not parallel: it captures the process-global logger.
 	const attributionLine = "reed: add self-healed a cold worktree's session"
 	tests := []struct {
 		name   string

@@ -54,9 +54,6 @@ func (r *remoteControlRecord) RemoteControlConnected(_, _ string, checkpoint int
 	return r.connectAtRead > 0 && len(r.readFrom) >= r.connectAtRead, nil
 }
 
-// TestRunner_AwaitRemoteControl pins the bounded wait for a session to record its remote control connecting.
-// It also pins the checkpoint the wait starts from:
-// the engine's answer, and zero for an engine that cannot read remote control or a session with no ID.
 func TestRunner_AwaitRemoteControl(t *testing.T) {
 	tiergate.Require(t, 0)
 	t.Parallel()
@@ -126,11 +123,6 @@ func TestRunner_AwaitRemoteControl(t *testing.T) {
 	}
 }
 
-// TestRunner_TurnOnRemoteControl_ReportsTheRecordedConnection pins when a typed command reports a connection.
-// It reports one only once the session's record shows one past the point it reached before the paste.
-// A failed read of the record after the paste is no error, a paste not seen to land still waits for the connection,
-// and a failed checkpoint read types nothing.
-//
 //testtiming:keep pins the connected result TurnOnRemoteControl returns and the checkpoint its read starts from
 func TestRunner_TurnOnRemoteControl_ReportsTheRecordedConnection(t *testing.T) {
 	tiergate.Require(t, 0)

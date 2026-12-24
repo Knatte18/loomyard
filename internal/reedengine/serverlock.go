@@ -1,7 +1,6 @@
-// serverlock.go holds the hub-wide server lock and the rule that decides whether to end the hub's shared tmux server.
-// It also holds Down's session teardown, which applies that rule.
-// Every worktree of a hub shares one server while each holds an op lock of its own,
-// so the server lock is what orders one worktree's check that no session is left against another's session boot.
+// serverlock.go holds the hub-wide server lock, the session teardown and the rule for ending the shared tmux server.
+// Every worktree of a hub shares that server while each holds an op lock of its own,
+// so the server lock orders one worktree's check that no session is left against another's session boot.
 
 package reedengine
 
@@ -16,13 +15,13 @@ import (
 	"github.com/Knatte18/loomyard/internal/logger"
 )
 
-// serverLockFileName names the server lock file, in the hub-wide directory Geometry.LogsDir names.
+// serverLockFileName names the server lock file, which lies in the hub-wide logs directory.
 const serverLockFileName = "reed-server.lock"
 
 // acquireServerLock takes the hub-wide server lock, blocking until it is free.
-// A session boot holds it from its check that the session is absent through its spawn.
-// A teardown that ends the server only when no session is left holds it from its session check through its kill-server,
-// so no boot lands between them.
+// A session boot must hold it from its check that the session is absent through its spawn.
+// A teardown that ends the server only when no session is left must hold it from its session check
+// through its kill-server, so no boot lands between them.
 // A caller holding an op lock takes it inside that lock, never the other way round, and it is non-reentrant.
 func (e *Engine) acquireServerLock() (*lock.FileLock, error) {
 	return acquireServerLockIn(e.geom.LogsDir)
@@ -42,7 +41,6 @@ func acquireServerLockIn(dir string) (*lock.FileLock, error) {
 }
 
 // socketScan returns the scan of the processes on this engine's socket.
-// It is the test seam when one is set, else a read of the OS process table.
 func (e *Engine) socketScan() func() ([]int, error) {
 	if e.serverProcesses != nil {
 		return e.serverProcesses
@@ -55,8 +53,8 @@ func (e *Engine) socketScan() func() ([]int, error) {
 // An empty listing means none is left, and so does a listing no server answers.
 // Any other failed listing leaves the server up while a process holds the socket or scanSocket fails:
 // the failure may be transient, and the server may still host sibling worktrees' sessions.
-// The OS process table decides a failed listing rather than its error text.
-// A listing that races a server's own exit after its last session fails with varied text.
+// Do not judge a failed listing by its error text:
+// one that races a server's own exit after its last session fails with varied text.
 // scanSocket returns the pids of the processes on the socket.
 // The caller holds the server lock across the call and the kill-server it decides.
 func noReedSessionLeftLocked(cmd TmuxCmd, scanSocket func() ([]int, error), socketKey, sessionName string) bool {

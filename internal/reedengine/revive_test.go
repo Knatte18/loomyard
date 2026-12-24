@@ -1,5 +1,4 @@
 // revive_test.go pins the revival trigger inside the boot and the Revive predicate against the fake tmux.
-// The unexported test functions are subtests of the verb-family tests in verbfamilies_test.go.
 
 package reedengine
 
@@ -27,6 +26,7 @@ func reviveTestEngine(t *testing.T) (*Engine, *fakeTmux) {
 	return e, fake
 }
 
+// recordSession saves a state that records e's session.
 func recordSession(t *testing.T, e *Engine) {
 	t.Helper()
 	if err := SaveState(e.stateDir(), &ReedState{Session: e.SessionName()}); err != nil {
@@ -34,13 +34,11 @@ func recordSession(t *testing.T, e *Engine) {
 	}
 }
 
+// toldSpawnOrder returns a spawn order that succeeds with no entries.
 func toldSpawnOrder() func() ([]ReviveEntry, error) {
 	return func() ([]ReviveEntry, error) { return nil, nil }
 }
 
-// testBootWithNoRevivalDueCreatesSession pins that the boot creates the session.
-// It does so when no revival is due: a first boot, a nil spawn order and the skip each do.
-// The nonexistent multiplexer binary refuses that creation as "start tmux".
 func testBootWithNoRevivalDueCreatesSession(t *testing.T) {
 	tests := []struct {
 		name     string
@@ -63,6 +61,7 @@ func testBootWithNoRevivalDueCreatesSession(t *testing.T) {
 
 			_, _, err := e.ensureServerAndSessionLocked()
 
+			// The nonexistent multiplexer binary refuses the session creation as "start tmux".
 			if err == nil || !strings.Contains(err.Error(), "start tmux") {
 				t.Errorf("ensureServerAndSessionLocked() error = %v, want it to reach the session spawn", err)
 			}
@@ -70,8 +69,6 @@ func testBootWithNoRevivalDueCreatesSession(t *testing.T) {
 	}
 }
 
-// testReviveCreatesNothingWithoutPredicate pins that Revive reports false and spawns nothing.
-// It covers a worktree that records no session and one whose recorded session is live.
 func testReviveCreatesNothingWithoutPredicate(t *testing.T) {
 	tests := []struct {
 		name      string

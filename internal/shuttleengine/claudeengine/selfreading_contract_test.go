@@ -1,6 +1,5 @@
 // selfreading_contract_test.go drives Claude's real account usage endpoint with a logged-in account of this machine.
-// It compares the fields lym reads from its answer with the recorded answers'.
-// It also checks that each registered login's credentials file holds the shape lym reads its access token from.
+// It compares the fields lym reads with the recorded answers' and checks each registered login's credentials file shape.
 // It needs a registered account whose login holds an unexpired access token, and is run by hand.
 
 package claudeengine
@@ -47,14 +46,9 @@ func readWindowFields(t *testing.T, source string, answer []byte) map[string][]s
 	return windows
 }
 
-// TestUsageEndpoint_Contract pins that each window of the live answer holds the fields lym reads.
-// They must be the fields the same window of every recorded answer holds, and the reader must take the live answer.
-// It fails when a registered login's credentials file lacks a string claudeAiOauth.accessToken.
-// It also fails when the file's claudeAiOauth.expiresAt is not an integer.
-// It skips when no registered account holds a credentials file.
-// It takes tier3 and is run by hand only, since it spends a real Claude login.
-// Running it is the operator's call, as a desktop session's is.
 func TestUsageEndpoint_Contract(t *testing.T) {
+	// This test is run by hand only, since it spends a real Claude login.
+	// Running it is the operator's call, as a desktop session's is.
 	tiergate.Require(t, 3)
 	t.Parallel()
 

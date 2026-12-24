@@ -56,8 +56,7 @@ standard error as a JSON error object.`,
 }
 
 // pythonAllowed reports whether the shuttle config that the session's launch read allows Python.
-// The session's cwd in ctx decides which config that is, as shuttleConfigDirs describes.
-// A cwd with no config to find, or a config that does not load, returns the error.
+// The session's cwd in ctx decides which config that is.
 func pythonAllowed(ctx context.Context) (bool, error) {
 	cwd, err := lymcwd.CwdFrom(ctx)
 	if err != nil {
@@ -75,9 +74,9 @@ func pythonAllowed(ctx context.Context) (bool, error) {
 }
 
 // shuttleConfigDirs returns the config directories the launch of a session running at cwd loaded its shuttle config from.
-// A cwd under a worktree of a hub whose Bolt checkout holds `_lym` gets the hub's layers, as a launch's hub mode does.
+// A cwd under a worktree of a hub whose Bolt checkout holds `_lym` gets the hub's layers.
 // Otherwise a standalone run's state directory, derived for the repository root above cwd, is used when it exists.
-// With neither, the resolution error is returned, or the worktree's own layers when it resolved.
+// With neither, a cwd in a worktree gets that worktree's own layers.
 func shuttleConfigDirs(cwd string) (configengine.Dirs, error) {
 	layout, resolveErr := lymcwd.ResolveWithin(cwd)
 	var hubDirs configengine.Dirs

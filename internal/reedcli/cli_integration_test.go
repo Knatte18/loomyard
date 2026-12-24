@@ -30,19 +30,7 @@ import (
 	"github.com/Knatte18/loomyard/internal/testkit/tmuxkit"
 )
 
-// TestCLILifecycle_RealTmux runs the reed CLI from a cold hub to teardown.
-// Its scenarios are:
-//   - the refusals of a cold hub, a persisted or unreadable state file, a self-healing add, follow and --unless-name;
-//   - strand names, parents, the hub-wide list with its title drift, resume, and removal by name and recursively;
-//   - attach and add on a worktree never brought up, including the --if-absent reopen and an unreadable state file;
-//   - the prune of tmux's debug logs at boot;
-//   - attach on a live session, inside a harness pane and under an invalid config;
-//   - the status bar, and the Selvage pane keeping the session alive across adds, removes and killed panes;
-//   - the reap of a foreign pane, the idempotent --if-absent add, the pane's told anchor and a detached self-remove;
-//   - the refusal of a worktree name tmux would rewrite;
-//   - remove and down reaping every process, and down sparing a sibling worktree.
-//
-// Every scenario takes a hub and tmux server of its own, so they run in parallel.
+// TestCLILifecycle_RealTmux gives every scenario a hub and tmux server of its own, so they run in parallel.
 func TestCLILifecycle_RealTmux(t *testing.T) {
 	tiergate.Require(t, 2)
 	t.Parallel()
@@ -85,9 +73,8 @@ func downOnCleanup(t *testing.T, worktree string) {
 	})
 }
 
-// coldAddLaunchCmd returns an OS-appropriate long-running --cmd for the cold-add scenario.
-// The command keeps the strand's pane alive long enough for the follow-up `status` to report it live,
-// so the scenario does not race a command that exits at once.
+// coldAddLaunchCmd returns an OS-appropriate long-running --cmd.
+// The command keeps the strand's pane alive long enough for a follow-up `status` to report it live.
 func coldAddLaunchCmd() string {
 	if runtime.GOOS == "windows" {
 		return "pwsh -NoExit -Command Write-Host ready"
@@ -96,7 +83,7 @@ func coldAddLaunchCmd() string {
 }
 
 // skipWithoutMultiplexer skips the calling test when the configured multiplexer binary is absent.
-// It keeps an integration run on a machine without the tool from hard-failing on a scenario that boots a real session.
+// Otherwise it registers a cleanup that kills the server the test boots for h and removes its socket file.
 func skipWithoutMultiplexer(t *testing.T, h *hubforge.Hub) {
 	t.Helper()
 	cfg, err := reedengine.LoadConfig(configengine.Dirs{Anchor: h.Location.AnchorPath()}, "reed")
@@ -228,8 +215,7 @@ func testColdHubRefusesUntilAddBootsTheSession(t *testing.T) {
 		return
 	}
 
-	// StatusUnreadableState_SaysItCouldNotBeRead pins the readable/unreadable split at the call site.
-	// It checks that requireSessionLocked passes the real load outcome to noSessionMessage, not a constant.
+	// StatusUnreadableState_SaysItCouldNotBeRead pins the readable/unreadable split.
 	// An unreadable file must not be reported as an empty worktree:
 	// that sends the operator to `up`, which fails again with the corrupt-file error.
 	// An absent file must still get the plain "run lym reed up" text;
@@ -263,8 +249,8 @@ func testColdHubRefusesUntilAddBootsTheSession(t *testing.T) {
 		return
 	}
 
-	// AddNotUp_SelfHealsAndSucceeds verifies that `add` before `up` boots the session itself and succeeds.
-	// The add exits zero with the ordinary guid-and-name envelope.
+	// AddNotUp_SelfHealsAndSucceeds verifies that `add` before `up` boots the session itself
+	// and succeeds with the ordinary guid-and-name envelope.
 	// The `status` verb still refuses on a cold worktree, then succeeds against the session add deposited.
 	// That status names this worktree's own socket and session and lists the new strand as live.
 	// The session also holds the Selvage pane the boot splits.
@@ -357,9 +343,7 @@ func testColdHubRefusesUntilAddBootsTheSession(t *testing.T) {
 	runUnlessNameSteps(t, h, worktree)
 }
 
-// writeTruncatedState leaves a state file at path that cannot be parsed.
-// A truncated write is the ordinary way the file becomes unreadable:
-// a crash, a kill -9, a full disk, or a power loss partway through a save.
+// writeTruncatedState leaves a truncated state file at path, one that cannot be parsed.
 func writeTruncatedState(t *testing.T, path string) {
 	t.Helper()
 	if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
@@ -415,10 +399,9 @@ func unlessPanes(t *testing.T, tmux, socket, session string) string {
 }
 
 // runUnlessNameSteps runs the --unless-name claims in worktree of hub h, whose session is already up.
-// The worktree accumulates strands across the steps.
+// The worktree accumulates strands.
 // Without an orch, the add proceeds.
 // A live orch makes the add a no-op, and so does a dormant orch whose pane is gone.
-// The steps run serially in a fixed order, and each later step relies on the earlier step's session.
 // The caller owns the session's teardown and its tmux server's cleanup.
 func runUnlessNameSteps(t *testing.T, h *hubforge.Hub, worktree string) {
 	t.Helper()
@@ -507,7 +490,7 @@ func runUnlessNameSteps(t *testing.T, h *hubforge.Hub, worktree string) {
 	})
 }
 
-// runVerb runs one reed verb in worktree and returns the decoded envelope; it fails the test on a non-zero exit.
+// runVerb runs one reed verb in worktree and returns the decoded envelope.
 func runVerb(t *testing.T, worktree string, args ...string) map[string]any {
 	t.Helper()
 	out := mustRunReed(t, worktree, args...)
@@ -537,7 +520,7 @@ func envProbeCmd(file string) string {
 	return "printf '%s|%s' \"$LYM_STRAND_NAME\" \"$LYM_PARENT\" > '" + file + "'; sleep 300"
 }
 
-// waitForProbe polls file until it holds content and returns it.
+// waitForProbe waits for file to hold content and returns it.
 func waitForProbe(t *testing.T, file string) string {
 	t.Helper()
 	deadline := time.Now().Add(15 * time.Second)
@@ -673,7 +656,7 @@ func testStrandsAreNamedListedAndRemoved(t *testing.T) {
 	}
 
 	t.Run("ResumeRemoveAndOwnWindowAnchors", func(t *testing.T) {
-		// Kill the server, then resume: the replayed process must see the same name and parent.
+		// The replayed process must see the same name and parent.
 		if err := execkit.Command(cfg.Tmux, "-L", reedengine.ServerName(h.Path), "kill-server").Run(); err != nil {
 			t.Fatalf("tmux kill-server: %v", err)
 		}
@@ -735,8 +718,6 @@ func testStrandsAreNamedListedAndRemoved(t *testing.T) {
 // testColdAttachAndAddBootTheSubstrate runs the cold-start claims of `attach` and `add` against one hub.
 // Each step runs on its own fresh sibling worktree.
 // That worktree is never brought up and carries no state file when the step begins.
-// A freshly forged worktree refuses the status verb before anything boots,
-// so a step derives the socket and session name from the hub and worktree paths.
 // The steps share the hub's one tmux server, so they run serially.
 func testColdAttachAndAddBootTheSubstrate(t *testing.T) {
 	tmuxPath := tmuxBinaryPath(t)
@@ -761,9 +742,8 @@ func testColdAttachAndAddBootTheSubstrate(t *testing.T) {
 	// run without a controlling terminal, it must fail with the multiplexer's own terminal error.
 	// It must never fail with the no-session JSON envelope.
 	// The session must exist on the socket afterwards either way.
-	// The distinction between those two failure modes is the assertion.
 	// A no-session refusal would mean attach never reached the boot at all.
-	// The terminal error is reachable only once the boot has succeeded and the handover tail took over stdio.
+	// The terminal error is reachable only once the boot has succeeded.
 	if !t.Run("ColdAttachBootsThenFailsOnTheTerminalHandoverNotOnNoSession", func(t *testing.T) {
 		worktree := coldWorktree(t, "cold-attach")
 
@@ -840,12 +820,9 @@ func testColdAttachAndAddBootTheSubstrate(t *testing.T) {
 	}
 
 	// ColdAddOnAnUnreadableStateFileBootsThenFailsWithTheResidueAccepted pins the corrupt-state case.
-	// A corrupt `reed.json` boots the session first and then fails with the state loader's corrupt-file diagnosis.
-	// The failure leaves a bare session behind.
-	// On a worktree never brought up whose .lym/reed.json holds truncated bytes, `add` exits non-zero.
-	// The error names the file and the teardown verb.
-	// Both the non-zero exit and the surviving session are the assertion.
-	// The residue is an accepted cost of matching `up`'s behaviour.
+	// On a worktree never brought up whose .lym/reed.json holds truncated bytes, `add` boots the session first
+	// and then exits non-zero with the state loader's corrupt-file diagnosis, naming the file and the teardown verb.
+	// The bare session left behind is an accepted cost of matching `up`'s behaviour.
 	// A later change to that posture must fail this step loudly instead of passing silently.
 	t.Run("ColdAddOnAnUnreadableStateFileBootsThenFailsWithTheResidueAccepted", func(t *testing.T) {
 		worktree := coldWorktree(t, "cold-unreadable")
@@ -871,15 +848,14 @@ func testColdAttachAndAddBootTheSubstrate(t *testing.T) {
 	})
 }
 
-// debugLogPrefixes are the prefixes of the three log shapes a boot at LYM_REED_DEBUG=2 leaves in the hub's logs dir.
-// At -v and above the spawn invocation is both the client and the server it starts.
-// A boot therefore leaves a client log as well as a server log, and at -vv the server also writes a protocol-output log.
+// debugLogPrefixes are the prefixes of the server, client and protocol-output logs
+// that a boot at LYM_REED_DEBUG=2 leaves in the hub's logs dir.
 var debugLogPrefixes = []string{"tmux-server-", "tmux-client-", "tmux-out-"}
 
 // testBootPrunesDebugLogs arms reed.debug_log through LYM_REED_DEBUG on one boot of one hub's prime worktree.
 // Three fake logs of each shape sit in the logs dir before the boot.
 // The boot must prune the oldest fake of each shape, keep the other two, and write a fresh log of each shape.
-// That bounds every shape across repeated boots, since each boot prunes before it adds one.
+// That bounds every shape across repeated boots.
 // The variable is set on the child lym alone.
 func testBootPrunesDebugLogs(t *testing.T) {
 	tmuxPath := tmuxBinaryPath(t)
@@ -919,8 +895,7 @@ func testBootPrunesDebugLogs(t *testing.T) {
 				t.Errorf("%s%s missing after the boot prune: %v", prefix, kept, err)
 			}
 		}
-		// The server writes these logs asynchronously after `up` returns, so the test polls until a deadline;
-		// a fixed sleep would be either flaky or slow.
+		// The server writes these logs asynchronously after `up` returns.
 		if !waitForFreshLog(logsDir, prefix) {
 			t.Errorf("no fresh %s*.log appeared in %s within the deadline", prefix, logsDir)
 		}
@@ -938,8 +913,7 @@ func writeFakeLog(t *testing.T, path string, mtime time.Time) {
 	}
 }
 
-// waitForFreshLog polls logsDir until a file with the given prefix that is no fake appears.
-// It reports false if none appears before the deadline.
+// waitForFreshLog reports whether a file with the given prefix that is no fake appears in logsDir before the deadline.
 func waitForFreshLog(logsDir, prefix string) bool {
 	const timeout = 30 * time.Second
 	deadline := time.Now().Add(timeout)
@@ -962,7 +936,7 @@ func waitForFreshLog(logsDir, prefix string) bool {
 
 // writeReedConfigWithOverride writes the reed config of h's prime from the full config template.
 // Exactly one key's value is replaced, and the file lands in h's Bolt checkout, the tracked config layer the prime loads.
-// A single-key fragment would fail LoadOrTemplate's key-completeness check, so the whole template is written.
+// A single-key fragment would fail the config's key-completeness check.
 func writeReedConfigWithOverride(t *testing.T, h *hubforge.Hub, key, value string) {
 	t.Helper()
 	lines := strings.Split(reedengine.ConfigTemplate(), "\n")
@@ -985,7 +959,7 @@ func writeReedConfigWithOverride(t *testing.T, h *hubforge.Hub, key, value strin
 
 // testWarmAttachLeavesTheSessionAlone runs the warm-path and terminal-handover claims of `attach` against one hub.
 // Its prime worktree is brought up once with two strands, the last of which prints a marker,
-// so each step reuses that live session instead of building its own hub and server.
+// so each step reuses that live session.
 // The steps run serially in a fixed order:
 // each leaves the session up with the strands' state intact for the next step, except the last, which tears it down.
 func testWarmAttachLeavesTheSessionAlone(t *testing.T) {
@@ -1008,9 +982,8 @@ func testWarmAttachLeavesTheSessionAlone(t *testing.T) {
 
 	// WarmAttachWritesNoStateAndReapsNoPane pins that a warm attach leaves .lym/reed.json untouched.
 	// Its modification time and bytes are identical afterward, and an untracked pane stays alive.
-	// The pane is created directly through the multiplexer, as an operator's hand-split does, while the session is up.
-	// This step fails if the pre-flight is ever routed back through the boot path:
-	// upLocked's tail reaches planReconcile, which adds every live non-exempt pane to its kill list once Selvage is alive.
+	// The untracked pane stands for an operator's hand-split, made while the session is up.
+	// This step fails if the pre-flight ever reconciles the session's panes, as a boot does.
 	// It leaves the foreign pane in the session for the steps after it.
 	if !t.Run("WarmAttachWritesNoStateAndReapsNoPane", func(t *testing.T) {
 		foreign := splitForeignPane(t, tmuxPath, socket, session)
@@ -1047,10 +1020,8 @@ func testWarmAttachLeavesTheSessionAlone(t *testing.T) {
 	}
 
 	// WarmAttachStillRefusesOnAnUnreadableStateFile pins that a warm attach aborts on an unparseable .lym/reed.json.
-	// The state file is made unparseable under a live session,
-	// and the abort is the JSON envelope with the state loader's diagnosis.
-	// This step fails if the Status call is ever dropped from attach's pre-flight:
-	// EnsureSession's own early return reads no state at all.
+	// Under a live session, the abort is the JSON envelope with the state loader's diagnosis.
+	// This step fails if attach's pre-flight ever stops reading the state: finding the session live reads none.
 	// It restores the state file afterwards, so the steps after it find the strands' state intact.
 	if !t.Run("WarmAttachStillRefusesOnAnUnreadableStateFile", func(t *testing.T) {
 		original, err := os.ReadFile(statePath)
@@ -1150,7 +1121,7 @@ func testWarmAttachLeavesTheSessionAlone(t *testing.T) {
 
 // testSelvageKeepsTheSessionAlive runs the Selvage claims against one session of one hub's prime worktree:
 // a session with Selvage in it never dies just because every strand died.
-// The guarantee is pinned against the real mechanism: an ordinary shell must survive a killed sibling pane.
+// An ordinary shell must survive a killed sibling pane.
 // It must also survive Ctrl-C at its own idle prompt, and Ctrl-C to a foreground job running inside it.
 // The steps run serially on the session that the one up boots, and none depends on another's results.
 func testSelvageKeepsTheSessionAlive(t *testing.T) {
@@ -1178,16 +1149,15 @@ func testSelvageKeepsTheSessionAlive(t *testing.T) {
 		}
 	}
 
-	// StatusLinePinsIdentityAndPosition checks the status-bar pins that pinGeometryOptionsLocked sets after `up`.
+	// StatusLinePinsIdentityAndPosition checks the status-bar pins set after `up`.
 	// `#{status}` reads "4" (one per line of the bar) and `#{status-position}` reads "bottom".
 	// The bar's content is not a pane, so the assertion is a `display-message -p` readback rather than a pane-content poll.
 	//
 	// On Windows the identity values are not asserted directly:
 	// psmux may refuse some or all of the status-bar set-option calls.
-	// reed does not branch to compensate.
 	// What is asserted there instead is the self-correcting half: whatever `#{status}` reads back is checked.
 	// The reserved-row count it implies must match the window the layout was planned against,
-	// so a psmux that refuses the options fails the identity assertion loudly, not silently corrupting the layout.
+	// so a refused option fails the test loudly, not silently corrupting the layout.
 	if !t.Run("StatusLinePinsIdentityAndPosition", func(t *testing.T) {
 		target := "=" + session + ":"
 
@@ -1289,7 +1259,6 @@ func testSelvageKeepsTheSessionAlive(t *testing.T) {
 		requireSelvageAlive(t, "after Ctrl-C at Selvage's idle prompt")
 
 		// Baseline: Selvage's own shell and whatever it has spawned before the foreground job starts.
-		// panePaneSubtree returns the descendant closure of the pane, read from /proc on linux and from WMI on windows.
 		before := map[int]bool{}
 		for _, pid := range panePaneSubtree(t, tmuxPath, socket, session, selvage) {
 			before[pid] = true
@@ -1363,8 +1332,8 @@ func testSelvageKeepsTheSessionAlive(t *testing.T) {
 				t.Errorf("%s: shell window panes = %q; want only Selvage %s", when, got, selvage)
 			}
 		}
-		// requireLiveStrandApart reads the strand's status row.
-		// The row must be live on a pane other than Selvage, and not marked as retiring.
+		// requireLiveStrandApart checks that the strand's status row is live on a pane other than Selvage,
+		// and not marked as retiring.
 		requireLiveStrandApart := func(guid string) {
 			t.Helper()
 			strand, found := statusStrand(t, mustRunReed(t, prime, "status"), guid)
@@ -1435,9 +1404,8 @@ func statusStrandCount(t *testing.T, statusJSON []byte) int {
 
 // testUpReapsForeignPanesAndAddStaysIdempotent runs the reconcile and idempotent-add claims on one session of one hub.
 // The steps run serially on the session that the one up boots, and each leaves it usable for the next.
-// Every step drives reed through clihelp.ExecuteIn.
-// That seeds the worktree into the execution context without moving the process.
-// So the anchor reed is told to use and the test process's own working directory are two different directories.
+// Every step tells reed its worktree without moving the test process,
+// so the anchor reed is told to use and the test process's own working directory are two different directories.
 func testUpReapsForeignPanesAndAddStaysIdempotent(t *testing.T) {
 	tmuxPath := tmuxBinaryPath(t)
 	lymExe := lymbin.Build(t)
@@ -1449,8 +1417,7 @@ func testUpReapsForeignPanesAndAddStaysIdempotent(t *testing.T) {
 	downOnCleanup(t, prime)
 
 	// Up boots the always-present Selvage pane before any strand exists.
-	// With zero strands tracked, the newly alive Selvage authorizes reconcile's untracked-pane reap (reconcile.go),
-	// so the session's pre-Selvage pane does not survive this first up.
+	// With zero strands tracked, the session's pre-Selvage pane does not survive this first up.
 	mustRunReed(t, prime, "up")
 	selvage := selvagePaneID(t, prime)
 	socket, session := socketAndSessionIn(t, prime)
@@ -1459,7 +1426,7 @@ func testUpReapsForeignPanesAndAddStaysIdempotent(t *testing.T) {
 	// An up reaps it with zero strands tracked, leaving exactly Selvage and no zero-pane wedge.
 	// An add reaps it too, and binds its strand to a pane of its own instead.
 	// The adoption bug fires only when the sole alive non-Selvage pane is the foreign one, which is this state.
-	// The foreign pane's #{pane_pid} is captured before the add and polled gone afterward.
+	// The foreign pane's process must be gone after the add too.
 	// kill-pane terminates a pane's process asynchronously.
 	// The pid check is the load-bearing assertion:
 	// a pane-id check alone would pass under the adoption bug if ids were recycled.
@@ -1496,7 +1463,6 @@ func testUpReapsForeignPanesAndAddStaysIdempotent(t *testing.T) {
 
 	// IfAbsentReopenIsIdempotent smokes the repeated reopen sequence that --if-absent exists for.
 	// A live match no-ops, a dead match relaunches under the same guid, and status never grows a second strand.
-	// It runs add --if-absent twice while the strand is alive, kills the strand's pane, and runs it a third time.
 	// Liveness is asserted rather than pane presence:
 	// tmux keeps a session's sole pane on screen after its process dies, so presence would pass without the relaunch.
 	if !t.Run("IfAbsentReopenIsIdempotent", func(t *testing.T) {
@@ -1530,10 +1496,9 @@ func testUpReapsForeignPanesAndAddStaysIdempotent(t *testing.T) {
 	}
 
 	// StrandPaneSpawnsAtToldAnchorNotProcessCwd guards against a strand pane opening in the wrong directory.
-	// launchStrandLocked must pass -c with the anchor when it creates the pane.
-	// Without -c, tmux takes the new pane's cwd from the calling process, not from the anchor.
-	// Running through clihelp.ExecuteIn seeds the cwd into the execution context without moving the process,
-	// so a process that stands in the anchor would hide this defect.
+	// The new pane must be given the anchor with -c:
+	// without it, tmux takes the new pane's cwd from the calling process, not from the anchor.
+	// The test process must not stand in the anchor, or this defect stays hidden.
 	// Both strands open a window of their own: the first beside the strands of earlier steps, the second beside the first.
 	if !t.Run("StrandPaneSpawnsAtToldAnchorNotProcessCwd", func(t *testing.T) {
 		anchor := h.Location.AnchorPath()
@@ -1592,7 +1557,6 @@ func testUpReapsForeignPanesAndAddStaysIdempotent(t *testing.T) {
 }
 
 // testUpRefusesAWorktreeNameTmuxWouldRewrite guards against booting a worktree whose name tmux would rewrite.
-// It drives the CLI seam an operator uses.
 //
 // Without the refusal, in a hub with a sibling worktree named "svc.v2", `lym reed up` hangs until the boot timeout.
 // It then leaves a session named "svc_v2" on the hub's shared per-hub server, where `lym reed status` cannot see it,
@@ -1603,8 +1567,7 @@ func testUpReapsForeignPanesAndAddStaysIdempotent(t *testing.T) {
 // A fix that merely produced a nicer error message fails there, rather than reporting a false green.
 // So does a fix that sanitized the name instead of refusing it.
 //
-// The prime worktree is brought up first; the hub's shared tmux server is then live when the bad worktree boots.
-// Each row gets its own sibling worktree, and the rows run serially because they share the hub and its server.
+// The rows run serially because they share the hub and its server.
 func testUpRefusesAWorktreeNameTmuxWouldRewrite(t *testing.T) {
 	tmuxPath := tmuxBinaryPath(t)
 
@@ -1623,7 +1586,7 @@ func testUpRefusesAWorktreeNameTmuxWouldRewrite(t *testing.T) {
 		worktreeName string
 		// rewrittenSession is the name tmux would silently create the session under instead.
 		rewrittenSession string
-		// posixOnly marks a name Windows cannot hold as a directory name at all, so Windows generates no subtest for it.
+		// posixOnly marks a name Windows cannot hold as a directory name, so Windows generates no subtest for it.
 		posixOnly bool
 	}{
 		{"dot is substituted", "rewritable.v2", "rewritable_v2", false},
@@ -1648,7 +1611,6 @@ func testUpRefusesAWorktreeNameTmuxWouldRewrite(t *testing.T) {
 			}
 
 			// Reed's own targets cannot see the stray session, so read the socket's whole session list.
-			// Probing the rewritten name through reed would miss it.
 			sessions, err := execkit.Command(tmuxPath, "-L", socket, "list-sessions", "-F", "#{session_name}").Output()
 			if err != nil {
 				t.Fatalf("list-sessions on socket %s: %v", socket, err)
@@ -1664,12 +1626,10 @@ func testUpRefusesAWorktreeNameTmuxWouldRewrite(t *testing.T) {
 	}
 }
 
-// testRemoveAndDownReapEveryProcess pins what is true the moment remove and down return, over three cycles.
-// Each cycle is up, add, remove and down.
+// testRemoveAndDownReapEveryProcess pins what is true the moment remove and down return, over several cycles.
 // kill-pane terminates a pane's children asynchronously.
 // On Windows the process holding the worktree directory is a deep descendant of #{pane_pid},
 // so a remove that returned early could leave it alive and keep the directory busy.
-// remove snapshots the removed pane's process subtree before kill-pane and waits for it to exit.
 // So once remove returns, every descendant of the removed pane must be gone, while the sibling strand stays live.
 // Once down returns, the tmux server is gone, every pane descendant is gone,
 // and no tmux process, the main server and its __warm__ helper included, names this worktree's socket.
@@ -1795,7 +1755,6 @@ func testDownLeavesSiblingSessionAlive(t *testing.T) {
 	waitSessionUp(t, tmuxPath, socket, sessionB)
 
 	// Exactly one backing server process per session on the shared socket.
-	// No duplicate is spawned for either session.
 	waitServerProcCountForSession(t, tmuxPath, socket, sessionA, 1)
 	waitServerProcCountForSession(t, tmuxPath, socket, sessionB, 1)
 
@@ -1814,7 +1773,6 @@ func testDownLeavesSiblingSessionAlive(t *testing.T) {
 	}
 	bPanePID := paneRootPID(t, tmuxPath, socket, sessionB, bPane)
 
-	// --- down in worktree A ---
 	mustRunReed(t, prime, "down")
 
 	// A's own session is gone and its pane subtree reaped.
@@ -1830,16 +1788,14 @@ func testDownLeavesSiblingSessionAlive(t *testing.T) {
 
 	// Worktree B must keep its session, pane, backing-server pid, and agent root process live.
 	// A down that tore down the shared socket's server set would trip this check.
-	// Otherwise the test would report a false green.
 	assertSiblingStaysLive(t, tmuxPath, socket, sessionB, bPane, bServerPID, bPanePID, 2*time.Second)
 
 	// And still exactly one backing server for B: no duplicate was spawned during the A up/down churn.
-	// The process-table check runs once here, rather than inside the stability loop.
 	if got := serverProcCountForSession(t, tmuxPath, socket, sessionB); got != 1 {
 		t.Fatalf("worktree B backing-server count = %d after A down; want exactly 1 (0 = killed, 2 = duplicate)", got)
 	}
 
-	// --- down in worktree B (the last session): server torn down, socket clear ---
+	// B is the last session: its down leaves the server torn down and the socket clear.
 	mustRunReed(t, sibling, "down")
 	waitSocketFreeOfTmux(t, tmuxPath, socket)
 }

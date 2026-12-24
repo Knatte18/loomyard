@@ -1,8 +1,6 @@
 // corpus_test.go replays the corpus of real turn ends under testdata/corpus.
-// It feeds each case through ParseEvents, shuttle's wait loop and the session-state fold.
-// Each case directory holds a trimmed transcript, the run's events file and a case.yaml.
-// The case.yaml names the reading each turn end must get and the session state each signal-bearing line reaches.
-// A case of a turn the usage limit ended also names that turn end's line and the limit its readers read.
+// Each case directory holds a trimmed transcript, the run's events file and a case.yaml,
+// which names each turn end's expected reading, each signal-bearing line's session state and any usage limit.
 
 package claudeengine_test
 
@@ -77,7 +75,7 @@ type corpusTask struct {
 
 // corpusReplay feeds a case's events to a running Run, one line per poll tick.
 // It checks each read turn end's effect on the next tick's sleep.
-// Wait calls Sleep from its own goroutine, the test's, so the replay needs no locking.
+// Sleep runs on the test's goroutine, so the replay needs no locking.
 type corpusReplay struct {
 	t        *testing.T
 	name     string
@@ -171,8 +169,7 @@ func TestCorpus_ReplaysEachTurnEnd(t *testing.T) {
 	}
 }
 
-// replayCorpusCase starts a run over the case's events through a fake engine and a fake reed.
-// The fake engine parses events with the real Claude parser.
+// replayCorpusCase starts a run over the case's events.
 // It checks each turn end's parse and each signal-bearing line's session state.
 // It also checks that Wait ends Done on a closing done turn end and times out otherwise.
 func replayCorpusCase(t *testing.T, name string) {
@@ -302,7 +299,6 @@ func replayCorpusCase(t *testing.T, name string) {
 }
 
 // corpusEngine is the replay's fake engine with the real Claude session-signal parser.
-// The run uses that parser to tell whether its deferred prompt's own turn started.
 type corpusEngine struct {
 	*shuttlefake.Engine
 	claude *claudeengine.Claude
@@ -343,9 +339,8 @@ func promptTurnStartLine(t *testing.T, name, sample, prompt string) string {
 	return string(line)
 }
 
-// checkCorpusStates folds the case's lines after the ones Start consumes into one SessionFold.
-// It feeds them a line at a time through the real ParseSessionSignals.
-// It checks the state after each line that yields a signal against the case's states in order.
+// checkCorpusStates checks the session state after each line that yields a signal against the case's states in order.
+// It reads the case's lines after the ones the run's start consumes, with the real Claude parser.
 // Throughout the replay, liveness is alive, the run is autonomous, and the reading time is fixed.
 // Outputs are present exactly when the newest turn end at or before the line says so.
 // The transcript marker is left out, because the case's transcript is the whole session's final file.
@@ -430,7 +425,7 @@ func checkCorpusParse(t *testing.T, claude *claudeengine.Claude, name string, nu
 	}
 }
 
-// loadCorpusCase reads dir's case.yaml.
+// loadCorpusCase returns dir's case.yaml.
 func loadCorpusCase(t *testing.T, dir string) corpusCase {
 	t.Helper()
 	data, err := os.ReadFile(filepath.Join(dir, "case.yaml"))

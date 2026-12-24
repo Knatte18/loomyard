@@ -1,13 +1,11 @@
-// types.go defines the closed display vocabulary render exposes to its caller.
-// It holds the Anchor kinds a strand may declare.
-// It also holds the per-strand Display settings: anchor, focus, viewer and window group.
-// The only logic is the decode remap of the retired anchor spellings.
+// types.go defines render's closed display vocabulary: the Anchor kinds a strand may declare and its Display settings.
+// It also holds the decode remap of the retired anchor spellings.
 
 // Package render owns the closed display vocabulary a spawner names when it places a strand.
-// It is a pure leaf: no I/O, no tmux, no engine import.
+// It is a pure leaf: it does no I/O and depends on no other part of reed.
 //
 // The vocabulary is own-window, overview and hidden.
-// ValidateDisplay is the one check a display passes before reed stores it.
+// The package also offers the one check a display passes before reed stores it.
 package render
 
 import (
@@ -30,9 +28,9 @@ const (
 )
 
 // UnmarshalJSON decodes a JSON string into the anchor.
-// It reads the retired pane-era spellings "below-parent" and "top" as AnchorOwnWindow,
+// It reads the retired spellings "below-parent" and "top" as AnchorOwnWindow,
 // so a strand an older binary recorded loads as the window it now gets.
-// Every other string is kept as written, and a non-string value is a decode error.
+// Every other string is kept as written.
 func (a *Anchor) UnmarshalJSON(data []byte) error {
 	var spelling string
 	if err := json.Unmarshal(data, &spelling); err != nil {
@@ -48,7 +46,7 @@ func (a *Anchor) UnmarshalJSON(data []byte) error {
 }
 
 // Display carries the per-strand settings render validates.
-// Its JSON tags are load-bearing: the engine persists Display verbatim inside the reed.json strand record,
+// Its JSON tags are load-bearing: Display is persisted verbatim inside the reed.json strand record,
 // so these lowerCamel keys are the on-disk contract that callers read and write.
 type Display struct {
 	// Anchor selects which placement strategy governs this strand.

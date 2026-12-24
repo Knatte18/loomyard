@@ -1,8 +1,4 @@
 // run.go implements the run loop's provider-invariant core: Runner, the per-run Run handle, and Start.
-// Start prepares a run's artifacts, registers its strand with reed, and persists run.json.
-// It then blocks through awaitStartup in wait.go before returning,
-// so the CLI's interrupt and send verbs and a later diagnosis pass find a run.json already past its startup gates.
-// Wait (wait.go), Interrupt, and Send round out the Run handle's public surface.
 
 package shuttleengine
 
@@ -30,23 +26,21 @@ import (
 // populating all three with usable absolute paths is the caller's obligation.
 type Runner struct {
 	reed ReedOps
-	// engines is the set of engines the runner can drive, resolved per run and again from each run's record.
+	// engines is the set of engines the runner can drive.
 	engines      EngineSet
 	anchorPath   string
 	worktreeRoot string
 	// paneCwd is the pane's own process cwd.
-	// The fork audit derives the provider's transcript directory from it.
+	// The provider's transcript directory is derived from it.
 	// A hub runner's pane runs at the anchor, so its paneCwd is a copy of anchorPath.
 	// A standalone runner's pane runs at the worktree root, outside its anchor, so its paneCwd is told explicitly.
 	paneCwd string
 	cfg     Config
-	// toldErr is the verdict on the told paths and the default engine, computed once at construction.
-	// Every public entry point returns it.
-	// It is held rather than returned from the constructors, which every caller already writes as calls that cannot fail.
+	// toldErr is the verdict on the told paths and the default engine.
+	// Every public entry point returns it, since the constructors cannot fail.
 	toldErr error
 	// clock is the time source of the runs this Runner starts or attaches.
 	// A test controls an attached run's reconstructed deadline only through this field.
-	// The attach call returns a Result, not a *Run a test could patch.
 	clock Clock
 	// notifier receives the notice line of each held turn end of an autonomous run.
 	// It also receives the notice of a start held at its skill-load turn.
@@ -63,7 +57,7 @@ type Runner struct {
 	pause pauserecord.Geometry
 	// gateWaits reads the spans in which a run's session waited on a gate call of its own; nil, the default, reads none.
 	gateWaits gateWaitReader
-	// step is the shed step the runner's process runs, nil when it was told none; start copies it into each run's record.
+	// step is the shed step the runner's process runs, nil when it was told none; each run's record holds a copy.
 	step *StepTie
 	// holdsMu guards holds.
 	holdsMu sync.Mutex
@@ -94,15 +88,15 @@ func (r *Runner) holdFor(guid string) *turnStartHold {
 	return hold
 }
 
-// SetNotifier sets the function Wait calls once with a notice line for each held turn end of an autonomous run,
-// and a start calls once when its skill-load turn is held on a lasting API error.
-// A start also calls it once when its prompt is still held busy after its last send.
+// SetNotifier sets the function that receives one notice line for each held turn end of an autonomous run,
+// and one when a start's skill-load turn is held on a lasting API error.
+// It also receives one when a start's prompt is still held busy after its last send.
 // A nil notify, the default, holds silently; a notify error is logged and never ends the run.
 func (r *Runner) SetNotifier(notify func(line string) error) {
 	r.notifier = notify
 }
 
-// SetReplyProbe sets the probe Wait asks whether a run's strand awaits the reply to a question it asked.
+// SetReplyProbe sets the probe that reports whether a run's strand awaits the reply to a question it asked.
 // A turn end that would end the run, or start its gate's evaluation, is held while the probe answers true,
 // so the reply reaches a live session instead of a finished run.
 // A nil probe, the default, holds no turn end.
@@ -116,9 +110,8 @@ func (r *Runner) HasReplyProbe() bool {
 }
 
 // SetPause tells the runner the pause geometry it reads, so a run start waits while a pause covers the geometry's slug,
-// and a run's Wait skips its deadline and notices while covered.
-// The geometry is also what every send judges its target's coverage by:
-// a send into a covered session is refused with ErrPaused.
+// and a run skips its deadline and notices while covered.
+// A send into a session the geometry shows as covered is refused with ErrPaused.
 // A runner never told one reads no record.
 func (r *Runner) SetPause(geom pauserecord.Geometry) {
 	r.pause = geom
@@ -130,24 +123,19 @@ func (r *Runner) PauseGeometry() pauserecord.Geometry {
 }
 
 // SetClock sets the time source of the runs this Runner starts or attaches.
-// It is the time seam for a caller that replays a run.
-// The clock's Now sets every deadline and its Sleep paces every poll, so a replaying clock skips real sleeping.
-// A run takes the clock when Start or Attach builds it, so a later call never changes a run in flight;
-// the constructors default to the real clock.
+// It is the time seam for replaying a run.
+// Every deadline and every sleep of those runs comes from c, so a replaying clock skips real sleeping.
+// A run takes the clock when it is started or attached, so a later call never changes a run in flight;
+// a new Runner has the real clock.
 func (r *Runner) SetClock(c Clock) {
 	r.clock = c
 }
 
 // NewRunner returns a Runner that starts runs against reed and the engines of the set.
 // It is scoped to anchorPath, worktreeRoot, and the tuning knobs of cfg.
-// A set whose default engine does not resolve is held on the same verdict as an unusable told path.
-// NewRunner is told anchorPath and worktreeRoot as plain strings and derives neither;
-// populating both with usable absolute paths is the caller's obligation.
-// paneCwd is derived here rather than told, as a copy of anchorPath: in the hub geometry the pane runs at the anchor.
-// The standalone shape has its pane at the worktree root and its anchor outside it.
-// That shape needs paneCwd told explicitly, so this constructor does not serve it.
-// The pair is validated when the Runner is built.
-// An unusable one is reported by every public method rather than by this constructor, which stays total.
+// The caller must populate anchorPath and worktreeRoot with usable absolute paths; neither is derived.
+// The pane's process cwd is anchorPath: in the hub geometry the pane runs at the anchor.
+// This constructor does not serve the standalone shape, which has its pane at the worktree root and its anchor outside it.
 // An anchor below the worktree root makes every session started refuse a shell write into the root's lym directories.
 func NewRunner(reed ReedOps, engines EngineSet, anchorPath, worktreeRoot string, cfg Config) *Runner {
 	_, engineErr := engines.Lookup("")
@@ -165,14 +153,11 @@ func NewRunner(reed ReedOps, engines EngineSet, anchorPath, worktreeRoot string,
 
 // NewDetachedRunner returns a Runner for the standalone geometry.
 // Its anchor sits deliberately outside its worktree root, the geometry's real shape.
-// Its only sanctioned callers are a standalone CLI's own wiring.
-// Any other caller building a Runner over a genuinely detached pair violates the plan; do not copy it.
+// It is only for a standalone CLI's own wiring:
+// building a Runner over any other detached pair violates the plan, so do not copy that wiring.
 // paneCwd is told explicitly, since the pane runs at the worktree root rather than at the anchor.
 // The anchor and the worktree root must be disjoint.
-// A hub geometry handed here by mistake is refused, whether its anchor equals the worktree root or lies inside it.
-// What disjointness cannot catch is a pure swap of two disjoint directories;
-// the two call sites are pinned by wiring tests instead.
-// The verdict is held on toldErr and surfaced by every public method, never returned from the constructor.
+// Do not swap anchorPath and worktreeRoot: a swap of two disjoint directories goes undetected.
 func NewDetachedRunner(reed ReedOps, engines EngineSet, anchorPath, worktreeRoot, paneCwd string, cfg Config) *Runner {
 	_, engineErr := engines.Lookup("")
 	return &Runner{
@@ -190,13 +175,10 @@ func NewDetachedRunner(reed ReedOps, engines EngineSet, anchorPath, worktreeRoot
 // validateDetachedToldPaths reports an error unless the told triple can be used by a detached runner.
 //
 // Every path must be non-empty and absolute.
-// The anchor and the worktree root must be disjoint, in both directions.
-// The pair is refused when one equals the other or lies beneath it, checked with filepath.Rel.
-// paneCwd has no relational check against the other two paths.
+// The anchor and the worktree root must be disjoint: neither may equal the other or lie beneath it.
+// paneCwd has no relational requirement against the other two paths.
 // It equals the anchor under hub geometry and the worktree root under standalone geometry,
 // so any relation worth asserting would fail in one of the two modes.
-//
-// Every error names the detached constructor, so an operator reading a live error can tell which constructor refused.
 func validateDetachedToldPaths(anchorPath, worktreeRoot, paneCwd string) error {
 	if anchorPath == "" || worktreeRoot == "" || paneCwd == "" {
 		return fmt.Errorf("shuttle: NewDetachedRunner was told an empty path (anchorPath %q, worktreeRoot %q, paneCwd %q); all three are required and none is derived", anchorPath, worktreeRoot, paneCwd)
@@ -218,17 +200,14 @@ func validateDetachedToldPaths(anchorPath, worktreeRoot, paneCwd string) error {
 
 // validateToldPaths reports an error unless the told pair is one this package can spend.
 //
-// The two parameters share a type with no structural distinction, while their consumers are distinct.
-// anchorPath sites the run-dir root (.lym is the anchor-side sibling of _lym) and the reed.json the orphan sweep reads.
-// worktreeRoot is what a relative OutputFiles entry resolves against, as the run verb's own help promises.
-// A caller that swaps the two compiles cleanly.
-// In a subpath-anchored worktree it silently puts both somewhere real but wrong.
-// An empty or relative value does not fail either; it succeeds against the wrong tree.
-//
-// The containment clause is the swap detector rather than a geometric preference.
-// Hub geometry always satisfies AnchorPath == WorktreeRoot/AnchorRel.
-// hubgeom.ReedGeometry reads both off one resolved Location, so a swap is exactly the case that violates it.
-// Equality is allowed, since a worktree anchored at its own root has AnchorRel ".".
+// Both paths must be non-empty and absolute, since an empty or relative value succeeds against the wrong tree.
+// anchorPath must be worktreeRoot or a directory beneath it.
+// Hub geometry always satisfies that, and equality covers a worktree anchored at its own root.
+// The requirement is the swap detector rather than a geometric preference:
+// the two parameters share a type, so a swap compiles,
+// and in a subpath-anchored worktree it silently puts both somewhere real but wrong.
+// anchorPath sites the run-dir root (.lym is the anchor-side sibling of _lym) and reed.json,
+// while worktreeRoot is what a relative OutputFiles entry resolves against.
 func validateToldPaths(anchorPath, worktreeRoot string) error {
 	if anchorPath == "" || worktreeRoot == "" {
 		return fmt.Errorf("shuttle: NewRunner was told an empty path (anchorPath %q, worktreeRoot %q); both are required and neither is derived", anchorPath, worktreeRoot)
@@ -246,7 +225,7 @@ func validateToldPaths(anchorPath, worktreeRoot string) error {
 // Result is a completed run's terminal report: its outcome, the agent's last message, and the run directory.
 // A caller acts on it through SessionID, for a resume, or StrandGUID, for interrupt, send and diagnosis.
 // The run directory is removed for a cleaned-up OutcomeDone and present otherwise.
-// LastAssistantMessage is empty, since Wait holds a turn end without output instead of ending on it.
+// LastAssistantMessage is empty, since a turn end without output never ends a run.
 type Result struct {
 	Outcome              Outcome
 	SessionID            string
@@ -268,7 +247,7 @@ type Result struct {
 	Gate *GateOutcome
 	// NotStarted is true only when the provider never became ready and the error matches ErrNotStarted;
 	// it is false on every other return, including a died or timeout outcome reached in Wait.
-	// RunGated folds that branch into (result, nil), so this field tells a never-ready start from a run that died.
+	// RunGated returns such a start with a nil error, so this field tells a never-ready start from a run that died.
 	NotStarted bool
 	// SetupScreen is true only on a NotStarted result whose start error matched ErrSetupScreen.
 	// Such a start ended on the provider's first-run setup or login screen.
@@ -292,7 +271,7 @@ type Result struct {
 	// Usage is the session's token reading, forks included.
 	// It is read at every terminal outcome, and is known only when the engine implements UsageReader and reads the session.
 	Usage SessionUsage
-	// SessionStates is the states the wait's session fold recorded for the run, in order, one per change of state or cause.
+	// SessionStates is the states recorded for the run during its wait, in order, one per change of state or cause.
 	// It is nil when the wait read none, as an engine that cannot parse session signals gives.
 	// It is a report only: no classification reads it.
 	SessionStates []SessionState
@@ -311,10 +290,10 @@ type EndedShell struct {
 }
 
 // Run is the handle to one in-progress or completed shuttle run.
-// A Run is returned once the provider has passed the startup probe.
+// A Run is returned once the provider is past startup.
 // Wait blocks until the run reaches a terminal outcome.
 // Interrupt and Send drive the live pane while Wait is blocked.
-// Another process can drive it too, through the CLI verbs that resolve a Run from run.json.
+// Another process can drive it too, through the CLI.
 type Run struct {
 	runner *Runner
 	spec   Spec
@@ -325,9 +304,9 @@ type Run struct {
 	engineName string
 	// recordMu guards stopMarked, state.Outcome and every state save, so Stop and Wait never interleave their record writes.
 	recordMu sync.Mutex
-	// stopMarked reports a recorded stop on this handle, so finalize stores the stop outcome over the classified one.
+	// stopMarked reports a recorded stop on this handle, so the stop outcome is stored over the classified one.
 	stopMarked bool
-	// sendMu orders in-process sends on this run; Send and sendWithin hold it through the idle wait and the delivery check.
+	// sendMu orders in-process sends on this run; a send holds it through the idle wait and the delivery check.
 	sendMu sync.Mutex
 	// promptDelivered reports the deferred prompt typed through this handle.
 	// No later DeliverPendingPrompt call retypes it.
@@ -373,7 +352,7 @@ type Run struct {
 	pauseReadError string
 	// clock is the time seam for tests.
 	clock Clock
-	// lastStartupCapture is the last successful pane capture checkLivenessTick took at startup, empty until the first one.
+	// lastStartupCapture is the last successful pane capture taken at startup, empty until the first one.
 	// A prompt delivery that fails after the skills replaces it with the pane at the failure.
 	// A not-ready teardown saves it to startupCaptureFileName in the run directory, for a later operator or attach to read.
 	lastStartupCapture string
@@ -514,9 +493,7 @@ type Run struct {
 }
 
 // The run directory's fixed artifact file names.
-// Every Engine.Prepare implementation writes to these same names,
-// and the start path derives the same paths independently to populate RunState.
-// The CLI's interrupt and send verbs and diagnosis rely on this run-directory layout.
+// Every Engine.Prepare implementation must write to these same names.
 const (
 	promptFileName   = "prompt.md"
 	settingsFileName = "settings.json"
@@ -524,7 +501,7 @@ const (
 	// sentTextsFileName is where every verified send appends the text it types, one JSON string per line,
 	// so the run's turn starts can be told apart from instructions an operator typed.
 	sentTextsFileName = "sent-texts.jsonl"
-	// startupCaptureFileName is where abandonStartup saves the last successful pane capture on a not-ready teardown.
+	// startupCaptureFileName is where a not-ready teardown saves the last successful pane capture.
 	// It shows an operator what the provider's pane last showed.
 	// A re-run of the recipe in docs/reference/claude-trust-dialog-repro.md shows it too.
 	startupCaptureFileName = "startup-capture.txt"
@@ -543,9 +520,6 @@ const EditRecordsFileName = "edit-records.jsonl"
 
 // Start prepares one run described by spec, registers it with reed, and returns a handle only once
 // the run's provider is past its startup gates.
-// On AddStrand failure the run directory is removed.
-// On a run.json persistence failure after AddStrand, both the directory and strand are cleaned up
-// to avoid leaking an untracked agent pane.
 // A provider that never becomes ready is torn down: its strand is removed, and its run directory and last pane
 // capture are kept.
 // The error wraps ErrNotStarted.
@@ -559,13 +533,9 @@ func (r *Runner) Start(spec Spec) (*Run, error) {
 }
 
 // StartGated is Start with a gate: the returned handle carries gate,
-// so the Wait the caller performs later validates the run through the gate's entries, if any, in finalize.
-// Finalize holds the gate's single verdict site.
-// StartGated is the seam for a caller that must act between the start and the block.
-// Such a caller persists the strand guid to state.json before blocking,
-// and the next run's entry-time reclaim reads that record, so it cannot use the blocking form of the gate.
-// It is a separate form beside Start, not a gate parameter on it:
-// Start's seam is shared by callers that take no gate.
+// so the Wait the caller performs later validates the run through the gate's entries, if any.
+// It is the seam for a caller that must act between the start and the block,
+// such as persisting the strand guid to state.json, which the blocking form of the gate does not allow.
 func (r *Runner) StartGated(spec Spec, gate GateSpec) (*Run, error) {
 	run, _, err := r.start(spec, gate)
 	if err != nil {
@@ -574,15 +544,13 @@ func (r *Runner) StartGated(spec Spec, gate GateSpec) (*Run, error) {
 	return run, nil
 }
 
-// StartSession starts one unawaited session carrying spec.Prompt and returns once its provider is past startup.
-// It never calls Wait.
+// StartSession starts one unawaited session in the caller's worktree, carrying spec.Prompt,
+// and returns once its provider is past startup.
 // The session gets a run directory and a run record reading running.
 // It also gets settings, shell guards, its skills, and its startup gates.
 // The caller owns stopping it, through StopStrand, which records the stop.
 // A spec that sets EndsWithSession needs no such stop: its strand removes itself when the provider exits.
-// A spec with ResumeSessionID set resumes that session through the engine's resume capability.
-// A spec without Unawaited is refused before anything is created.
-// Each call starts one session in the caller's worktree.
+// A spec with ResumeSessionID set resumes that session.
 // There is no timeout classification, since nothing waits on the session.
 func (r *Runner) StartSession(spec Spec) (OpenResult, error) {
 	if !spec.Unawaited {
@@ -595,17 +563,15 @@ func (r *Runner) StartSession(spec Spec) (OpenResult, error) {
 	return OpenResult{StrandGUID: run.state.StrandGUID, StrandName: run.state.StrandName, SessionID: run.state.SessionID, Engine: run.engineName, RunDir: run.runDir}, nil
 }
 
-// start prepares one run, registers it with reed, and persists run.json.
-// It then blocks on the new *Run's awaitStartup before returning it.
+// start prepares one run, registers it with reed, persists run.json,
+// and returns its handle once the provider is confirmed past its startup gates.
 // Every fresh attempt first waits until its engine, when it keeps launch room, admits it.
-// A failure before a run exists returns (nil, Result{}, err).
-// When awaitStartup does not resolve ready, start returns (nil, result, err) with what awaitStartup returned.
-// errors.Is(err, ErrNotStarted) holds for a genuine not-ready teardown.
-// Otherwise it returns (run, Result{}, nil) once the provider is confirmed past its startup gates.
-// An attempt is launched again after startRetryDelay, in a fresh run directory, up to Config.StartRetries extra times.
-// It applies only to an attempt whose provider died before its first input and whose strand the teardown removed.
-// Every other failure, and the last attempt's, returns as above.
+// An attempt whose provider died before its first input, and whose strand the teardown removed,
+// is launched again after a delay, in a fresh run directory, up to Config.StartRetries extra times.
 // Each failed attempt keeps its own run directory and capture.
+// The handle is nil beside a non-nil error.
+// The result is zero on success and on a failure before a run exists, and otherwise reports how the startup ended.
+// errors.Is(err, ErrNotStarted) holds for a genuine not-ready teardown.
 func (r *Runner) start(spec Spec, gate GateSpec) (*Run, Result, error) {
 	if r.toldErr != nil {
 		return nil, Result{}, r.toldErr
@@ -699,15 +665,12 @@ func (r *Runner) start(spec Spec, gate GateSpec) (*Run, Result, error) {
 // It gives a transient host condition a moment to clear.
 const startRetryDelay = 5 * time.Second
 
-// launch makes one attempt to start a run.
-// It creates a run directory, prepares the engine's launch, registers the strand with reed and persists run.json.
-// It then blocks on the new *Run's awaitStartup and, for a deferred prompt, its skill loading and prompt delivery.
+// launch makes one attempt to start a run, in its own run directory and reed strand.
 // carried holds the operator instructions the run carries over from a predecessor; run.json records them.
 // transcriptCopied is whether the resume check copied the resumed session's transcript; run.json records it.
-// It returns (run, Result{}, nil) once the provider is past its startup gates.
+// It returns (run, Result{}, nil) once the provider is past its startup gates and any deferred prompt is delivered.
 // A failure before the strand registered returns (nil, Result{}, err).
-// A failure after it returns the torn-down run beside the result and the error abandonStartup gave.
-// So start can judge whether to launch again.
+// A failure after it returns the torn-down run beside the result and the error.
 func (r *Runner) launch(spec Spec, gate GateSpec, engine Engine, engineName, resumeWarning string, carried []string, transcriptCopied bool) (*Run, Result, error) {
 	root := runDirRoot(r.cfg, r.anchorPath)
 	runID, runDir, err := createRunDir(root)
@@ -726,7 +689,7 @@ func (r *Runner) launch(spec Spec, gate GateSpec, engine Engine, engineName, res
 		return nil, Result{}, fmt.Errorf("shuttle: record engine run: %w", err)
 	}
 
-	// An ungated run's output files are its finished signal, so reed's resume drops a finished strand;
+	// An ungated run's output files are its finished signal, so a resume of the strand table drops a finished strand;
 	// a gated run's outputs existing does not mean the gate passed,
 	// so it carries no list and is relaunched.
 	// A session that ends its own strand has no output files: its exit marker says it finished.
@@ -747,19 +710,13 @@ func (r *Runner) launch(spec Spec, gate GateSpec, engine Engine, engineName, res
 		return nil, Result{}, fmt.Errorf("shuttle: add strand: %w", err)
 	}
 
-	// AddStrand just above is the point of no return.
-	// reed has already created the pane and started the launch command in it, but run.json is not yet persisted.
-	// A process killed between AddStrand returning and saveRunState completing leaves a live pane in reed's strand table.
-	// No run.json names its StrandGUID.
-	// collectAttachCandidates scans run.json files, not reed's strand table, so Attach cannot find that pane.
-	// The orphan sweep removes run directories of dead strands and never looks for a live strand with no owning directory.
-	// The next start for the same step therefore launches a second pane beside the orphan.
-	// That is the duplicate-agent hazard the package otherwise guards against.
-	// Reordering the two writes does not close the window;
-	// it only moves the window between reed's persisted state and run.json.
-	// It is a two-phase-commit problem, not a bug in either store on its own.
-	// A caller that persists the strand guid only after Start returns has a crash window as wide as the startup probe.
-	// That is wider than the window between AddStrand and saveRunState.
+	// AddStrand just above is the point of no return: the pane is live, but run.json is not yet persisted.
+	// A process killed before saveRunState completes leaves a live pane that no run.json names,
+	// so neither Attach nor the orphan sweep finds it,
+	// and the next start for the same step launches a duplicate agent beside it.
+	// Reordering the two writes only moves the window between reed's persisted state and run.json:
+	// it is a two-phase-commit problem, not a bug in either store on its own.
+	// A strand guid persisted only after Start returns has a wider crash window, as wide as the startup probe.
 	state := RunState{
 		RunID:                runID,
 		StrandGUID:           strand.GUID,
@@ -838,37 +795,40 @@ func (r *Runner) launch(spec Spec, gate GateSpec, engine Engine, engineName, res
 	return run, Result{}, nil
 }
 
-// loadSkillsThenPrompt runs the skill-loading step of a launch that deferred its prompt, once the provider is ready.
-// The launch line carries the first load turn of spec.Skills: this step awaits that turn and types nothing for it.
-// It retries the skills the model did not load once, with a typed load message.
-// Then it delivers promptLine through the verified send path.
+// loadSkillsThenPrompt loads spec.Skills for a launch that deferred its prompt, once the provider is ready,
+// and then delivers promptLine through the verified send path.
+// The launch line carries the first load turn, so nothing is typed for it.
+// Skills the model did not load are retried once, with a typed load message.
 // A spec with no skills types the prompt alone.
+//
 // A skill the provider does not know is skipped with a logged warning.
 // So is one still missing after the retry, one with no turn start read in time, or one whose open turn was interrupted.
 // An unreadable turn is confirmed unverified.
 // None of these fails or hangs the launch.
 // A turn still open when the run's deadline passes fails the start as OutcomeTimeout with no prompt typed.
-// A load turn whose provider API fails skips nothing:
-// loadSkillTurn holds it, and the prompt waits until a load turn ends.
+// A load turn whose provider API fails skips nothing: it is held, and the prompt waits until a load turn ends.
 // A load turn a usage limit ended may move the worktree to another account through the engine's switch.
 // The hold then ends uncounted and repeats the launch under the new account.
 // The first load turn of a copied resume ends the hold the same way when it ends on an API error no usage limit caused.
 // That is a refused resume, and the session starts fresh in the same run.
-// A relaunch that ends the run returns as abandonLoad does, and one whose pane starts returns the run to be handed back.
+// A relaunch that ends the run returns as a failed load does,
+// and one whose pane starts returns the run to be handed back.
+//
 // The prompt offset is the events file's size just before the prompt is sent.
-// That offset lies past every load turn end, the retry's included, and past any line appended after them.
-// So Wait never reads one as a held turn end of the run's own.
+// That offset lies past every load turn end, the retry's included, and past any line appended after them,
+// so none is read as a held turn end of the run's own.
 // A pane that dies meanwhile is a died startup.
-// Every other failure tears the run down through abandonStartup.
+// Every other failure tears the run down.
 // A failed skill-load send, prompt-offset persist, or prompt delivery returns ErrNotStarted wrapped beside the cause.
-// A prompt send whose idle wait held the session busy typed nothing, so it is sent again, as sendStartPrompt says.
+// A prompt send whose idle wait held the session busy typed nothing,
+// so it is sent again while the retries and the run's deadline allow.
 // A prompt delivery that still fails keeps the pane at the failure as the capture the teardown saves.
 // A prompt delivery reporting ErrSubmissionNotLanded counts as landed late if a turn start follows the pre-send offset.
 // The run is then returned.
 // That turn start may be the operator's, so Wait checks the prompt's own turn at each held turn end.
 // It types the line again when that turn never started.
-// Residual: a prompt consumed between that signal read and the strand removal is killed with its agent;
-// if it wrote an output file, the re-step's Spec.validate refuses on that file.
+// Residual: a prompt consumed between that turn-start read and the strand removal is killed with its agent;
+// if it wrote an output file, the re-step refuses on that file.
 func (run *Run) loadSkillsThenPrompt(promptLine string) (Result, error) {
 	if len(run.spec.Skills) > 0 {
 		loader, err := run.runner.skillLoader(run.engine)
@@ -931,8 +891,8 @@ func (run *Run) loadSkillsThenPrompt(promptLine string) (Result, error) {
 const startPromptBusyRetries = 2
 
 // sendStartPrompt sends promptLine through the verified send path for a start.
-// A send whose idle wait held the session busy, a *SessionBusyError, is sent again with a fresh idle wait.
-// It is sent again up to startPromptBusyRetries times, and only while the run's deadline has not passed.
+// A send whose idle wait held the session busy, a *SessionBusyError, is sent again with a fresh idle wait,
+// a bounded number of times, and only while the run's deadline has not passed.
 // Each send's idle wait and submit window end by that deadline.
 // sentOffset receives the events file's size just before the line went out, and keeps its value when no send typed.
 // Every other result returns as the send gave it.
@@ -993,10 +953,10 @@ func (run *Run) keepFailureCapture() {
 // sendThroughPause sends text over sc through the verified send path.
 // When a pause refuses the send with ErrPaused, it waits out the pause and sends again.
 // The wait judges the slug the refusal judged.
-// Each resend builds a fresh context that keeps sc's sent-offset target.
+// Each resend keeps sc's sent-offset target.
 // It also keeps sc's deadline, moved later by the wait, since a pause is not run time.
 // A second pause landing before the resend holds it again.
-// Any other result returns as the send gave it, and a failed wait returns wrapped.
+// Any other result returns as the send gave it.
 func (run *Run) sendThroughPause(sc sendContext, text string) error {
 	deadline, sentOffset := sc.deadline, sc.sentOffset
 	for {
@@ -1019,16 +979,14 @@ func (run *Run) sendThroughPause(sc sendContext, text string) error {
 }
 
 // DeliverPendingPrompt types the deferred prompt line when the prompt's turn never started, and reports whether it did.
-// It reads the persisted record: when the record has no prompt line, it reports false and sends nothing.
+// When the run record has no prompt line, it reports false and sends nothing.
 // It also reports false and sends nothing when a turn start past the prompt offset has that line as its instruction.
 // A turn start with any other instruction, such as an operator's typed line, leaves the prompt pending.
 // So does the skill-load turn before a zero prompt offset.
-// Otherwise it persists the events file's current size as the prompt offset when none was recorded.
-// It then sends the line through the guarded paste-submit and reports true.
-// A pending-send record left by an earlier failed send is cleared first.
+// Before typing, it persists the events file's current size as the prompt offset when none was recorded,
+// and clears a pending-send record left by an earlier failed send.
 // Otherwise the send would read an operator's turn start as the line having gone out.
 // A handle types the line at most once: every call after a delivery through it reports false.
-// A failure is returned and nothing else changes.
 func (run *Run) DeliverPendingPrompt() (bool, error) {
 	run.sendMu.Lock()
 	defer run.sendMu.Unlock()
@@ -1042,11 +1000,9 @@ func (run *Run) DeliverPendingPrompt() (bool, error) {
 	return sent, err
 }
 
-// typePendingPrompt reads the run record and types its deferred prompt line.
-// It types only when no turn start past the prompt offset carries the line.
-// It reports whether it typed the line.
-// It persists the events file's size as the prompt offset when none was recorded.
-// It clears any pending-send record first.
+// typePendingPrompt types the run record's deferred prompt line
+// when no turn start past the prompt offset carries it, and reports whether it did.
+// It persists the events file's size as the prompt offset when none was recorded, and clears any pending-send record.
 // It keeps the typing's time as promptSentAt, and the events file's size just before it as promptSendOffset.
 // A non-zero deadline cuts the send's idle wait and submit window.
 // The caller holds sendMu.
@@ -1083,7 +1039,7 @@ func (run *Run) typePendingPrompt(deadline time.Time) (bool, error) {
 }
 
 // settleLoadTurn runs one load turn for skills and logs a skipped warning for every skill it leaves unloaded.
-// It returns the skills a first turn found missing, which the caller retries once.
+// It returns the skills a first turn found missing, to be retried once.
 // The first turn is the one the launch line carried, so it is only awaited;
 // the retry (final) is the only typed turn.
 // After the retry, still-missing skills are skipped with cause "not loaded" and none is returned.
@@ -1139,16 +1095,12 @@ func (run *Run) CarriedInstructions() []string {
 }
 
 // RunDir returns the directory holding this run's artifacts (prompt.md, settings.json, the events file).
-// A caller that starts a run and never Waits on it has no other way to name that directory.
-// A caller that reports a not-ready start names this directory so an operator can look in it.
 func (run *Run) RunDir() string {
 	return run.runDir
 }
 
 // StrandGUID returns the reed strand guid bound to this run.
 // It is available as soon as Start returns, before Wait completes.
-// An in-process caller holding the handle can use it to capture the run's pane or log its identity.
-// It can also be resolved for diagnosis while the run is in flight.
 // It is the same guid the Result carries once Wait finishes.
 func (run *Run) StrandGUID() string {
 	return run.state.StrandGUID
@@ -1170,17 +1122,13 @@ func (r *Runner) Run(spec Spec) (Result, error) {
 }
 
 // RunGated starts spec and blocks until it reaches a terminal outcome, validating the run against gate's entries.
-// The entries are checked at the run's single verdict site in finalize.
 // A failed verdict re-prompts the agent, up to the failing entry's own Attempts times, before the run gives up.
-// Callers with no gate use Run, which takes no GateSpec.
 //
 // A not-ready start is returned as a result, not an error: errors.Is(err, ErrNotStarted) yields (result, nil).
 // The result carries the died or timed-out Outcome that the startup teardown classified.
 // It also carries the run's identity fields and a zero Gate.
 // StartError holds the start error's text, so the cause is not lost.
-// A caller that branches on Result.Outcome sees the same shape whether the run died at startup or later in Wait.
-// Any other non-nil err is a pre-strand failure from start itself.
-// It is returned unchanged, with the identity fields the result carries.
+// So Result.Outcome has the same shape whether the run died at startup or later in Wait.
 func (r *Runner) RunGated(spec Spec, gate GateSpec) (Result, error) {
 	run, result, err := r.start(spec, gate)
 	if errors.Is(err, ErrNotStarted) {
@@ -1196,25 +1144,18 @@ func (r *Runner) RunGated(spec Spec, gate GateSpec) (Result, error) {
 }
 
 // sweepOrphansOpportunistic removes run directories whose strand is no longer tracked in reed state.
-// It keeps resumeRunDir, whose record names the account a resumed session ran under:
-// the launch reads that record after the sweep.
-// Failures never block Start.
+// It keeps resumeRunDir, whose record names the account a resumed session ran under and is read after the sweep.
+// A failure is only logged.
 //
-// It sweeps only when LoadState returns a state file it read.
-// An unreadable file, such as a truncated or partial reed.json, skips the sweep.
-// A read failure is no evidence that any run is an orphan.
-// Sweeping over it would delete kept diagnosis directories for an unrelated I/O problem.
-//
-// An absent file also skips the sweep.
-// An empty live-guid set would make every run directory past the age guard look orphaned.
-// A `git clean -xdf`, a sanctioned operator action, leaves the file absent.
+// Never sweep without a reed.json that was read.
+// An unreadable file, such as a truncated or partial one, is no evidence that any run is an orphan:
+// sweeping over it would delete kept diagnosis directories for an unrelated I/O problem.
+// An absent file, as `git clean -xdf`, a sanctioned operator action, leaves it,
+// would make every run directory past the age guard look orphaned.
 // Sweeping then would destroy events.jsonl, which the provider's Stop hook still appends to.
 // It would also destroy run.json, the only map from a strand guid back to its run.
 // Without it, `lym creel post` and `lym creel interrupt` report that a live agent is not a shuttle strand.
-//
-// Skipping the absent case costs no cleanup.
-// Start runs this sweep before AddStrand, which needs a live reed session.
-// A live session has already written reed.json.
+// Skipping the absent case costs no cleanup, since a live reed session has already written reed.json.
 // After the next `lym reed up` the file is present again, and ordinary sweeping resumes.
 func (r *Runner) sweepOrphansOpportunistic(resumeRunDir string) {
 	st, err := reedengine.LoadState(filepath.Join(r.anchorPath, lymdirs.DotLymDirName))
@@ -1253,7 +1194,7 @@ func (run *Run) Interrupt() error {
 
 // Send types text as run's next turn.
 // Text must be a single, non-empty line.
-// Verifies delivery by observing the text in the pane capture, replaying once if it never appears.
+// Verifies delivery.
 // Waits for an idle session first and fails with ErrSessionBusy if it stays busy.
 // It is safe to call concurrently with a wait on the run and with other calls to it, which type one after the other.
 func (run *Run) Send(text string) error {
@@ -1271,7 +1212,7 @@ func (run *Run) StrandName() string {
 }
 
 // Interrupt stops the in-progress turn of the run identified by guid.
-// It needs no handle on the run from this process, so the CLI's interrupt verb can reach a run another process started.
+// It needs no handle on the run from this process, so it can reach a run another process started.
 // The interrupt goes only into a pane showing a running turn: a pane with none gets no key and ErrNoRunningTurn.
 // An open rewind picker is closed with one key and the call fails with ErrRewindPickerOpen.
 func (r *Runner) Interrupt(guid string) error {
@@ -1284,7 +1225,7 @@ func (r *Runner) Interrupt(guid string) error {
 
 // InterruptRestoring interrupts the run identified by guid and leaves its input box empty.
 // The provider restores a prompt into the box after the interrupt key, and this call clears it.
-// The key goes only through the guarded interrupt, whose errors return unchanged with no clear.
+// The key is guarded as for Interrupt, and a refused key clears nothing.
 // The clear runs only when the box read empty before the key.
 // It runs at most once per call, and only for an engine that can clear a restored prompt and read the box.
 // It never runs without a passing guard reading.
@@ -1315,7 +1256,6 @@ func (r *Runner) InterruptRestoring(guid string) error {
 
 // interruptEngine resolves the engine of the strand guid names:
 // its run record's engine, or for a strand with no run record, the live strand's provider.
-// A guid that is neither a shuttle strand nor a live reed strand is refused.
 func (r *Runner) interruptEngine(guid string) (Engine, error) {
 	if r.toldErr != nil {
 		return nil, r.toldErr
@@ -1337,7 +1277,6 @@ func (r *Runner) interruptEngine(guid string) (Engine, error) {
 // InterruptSettle returns how long the pane of the run identified by guid needs after an interrupt key.
 // It returns 0 for an engine that does not say.
 // A caller that retries an interrupt waits at least this long after its first key.
-// It fails when guid is not a shuttle strand or its record names an engine the set does not hold.
 func (r *Runner) InterruptSettle(guid string) (time.Duration, error) {
 	if r.toldErr != nil {
 		return 0, r.toldErr
@@ -1357,7 +1296,6 @@ func (r *Runner) InterruptSettle(guid string) (time.Duration, error) {
 }
 
 // PaneRunningTurn reports whether the pane of the run identified by guid shows a running turn, from one fresh capture.
-// It fails when guid is not a live shuttle strand, when the capture fails, and for an engine with no running-turn reading.
 func (r *Runner) PaneRunningTurn(guid string) (bool, error) {
 	if r.toldErr != nil {
 		return false, r.toldErr
@@ -1385,7 +1323,7 @@ func (r *Runner) PaneRunningTurn(guid string) (bool, error) {
 }
 
 // Send types text as the next turn of the run identified by guid.
-// It needs no handle on the run from this process, so the CLI's send verb can reach a run another process started.
+// It needs no handle on the run from this process, so it can reach a run another process started.
 func (r *Runner) Send(guid, text string) error {
 	if r.toldErr != nil {
 		return r.toldErr
@@ -1586,9 +1524,7 @@ type paneNeedleScan struct {
 // The count is computed over exactly the string strings.Count would see:
 // the whole capture, lowercased with whitespace stripped.
 // A needle straddling a line-wrap boundary therefore still matches.
-// The position is recovered by carrying a line index alongside every byte of that normalized string,
-// which is why this cannot simply be strings.Count plus a per-line search:
-// a per-line search would silently stop matching wrapped text.
+// Do not replace this with a per-line search, which would silently stop matching wrapped text.
 func scanPaneForNeedle(capture, needle string) paneNeedleScan {
 	lines := strings.Split(capture, "\n")
 
@@ -1637,9 +1573,6 @@ func scanPaneForNeedle(capture, needle string) paneNeedleScan {
 //
 // The reasoning it rests on is that a pane only ever appends at its bottom, so an occurrence already
 // on screen can move UP as content arrives beneath it, or scroll off, but never down.
-// Measured against 1195 recorded frames of a live Claude TUI (round 4's R2-F11 reproduction), the
-// last occurrence's distance from the bottom never once decreased while the count stayed equal,
-// except in the three frames where a new copy had genuinely just been delivered.
 func deliveredBelowBaseline(current, baseline paneNeedleScan) bool {
 	if current.count == 0 || baseline.count == 0 {
 		return false
@@ -1648,10 +1581,9 @@ func deliveredBelowBaseline(current, baseline paneNeedleScan) bool {
 }
 
 // sendVerified waits for an idle session, then types text and verifies delivery.
-// A busy session fails the send with ErrSessionBusy before anything is typed.
-// A gate hold in the run's directory, read after the idle wait, fails it the same way.
-// That honours a gate entry that began during the wait.
-// A target a pause covers, read after the idle wait, fails it with a *PausedError before anything is typed.
+// ErrSessionBusy, for a busy session or a gate hold in the run's directory,
+// and *PausedError, for a target a pause covers, each mean nothing was typed.
+// A gate entry or pause that began during the idle wait counts too.
 // On the paste path a retry of a text whose pending-send record shows it went out types nothing; a strand with no run record keeps no such record.
 func sendVerified(sc sendContext, text string) error {
 	if err := awaitIdleSession(sc); err != nil {
@@ -1673,50 +1605,32 @@ func sendVerified(sc sendContext, text string) error {
 	return typeVerified(sc, text)
 }
 
-// typeVerified plays engine.ComposeSend(text) and verifies delivery by polling the pane for evidence
-// that a copy of the sent text which was NOT there before now is.
+// typeVerified types text into the pane and verifies that a copy of it which was NOT there before now is.
 //
-// Two independent pieces of evidence answer that, because CapturePane returns the pane's visible
-// VIEWPORT with no scrollback (reed's capture-pane carries no -S), so neither alone is sound:
+// The pane capture is the visible VIEWPORT with no scrollback,
+// so either a higher count of the text or an occurrence closer to the bottom is evidence of a new copy.
+// Do not drop the position evidence: the count stays level when one copy scrolls off as another arrives,
+// and the text would then be typed again into a pane that had received it, and reported as NOT delivered.
+// A count that has fallen is evidence of scrolling, never of non-delivery.
+// Residual: a delivered copy that pane churn evicts between two captures is never seen,
+// and that cannot be closed without scrollback.
 //
-//   - The COUNT rising above the baseline. This is the original, live-proven signal, unchanged, and
-//     it is what still detects a provider TUI that swallowed the input: when nothing is delivered
-//     nothing new appears, so the count does not move and the send is reported as NOT delivered.
-//     The baseline is RE-LOWERED whenever the count drops below it, because an occurrence counted at
-//     baseline time can scroll off while the agent works — a count that has fallen is evidence of
-//     scrolling, never of non-delivery.
-//   - The POSITION of the last occurrence moving closer to the bottom than every occurrence the
-//     baseline counted (deliveredBelowBaseline). This exists because a count alone cannot separate
-//     "one copy left as one arrived" from "nothing arrived": both leave the count unchanged, which
-//     is neither > nor < the baseline, so every poll failed, the whole choreography was REPLAYED
-//     into a pane that had already received it, and Send then reported ok:false "the send was NOT
-//     delivered" for a message the agent had in fact received twice. Reproduced live end to end in
-//     round 4 (R4-F1, closing R2-F11): with the viewport full and the earlier copy at its top, the
-//     delivered copy's arrival evicted that earlier copy in the same redraw.
-//
-// The position check only ever ADDS an acceptance, in exactly the branch that could not decide
-// before. It cannot turn a success into a failure, and it cannot accept a send that was never
-// delivered, because a copy that is not there cannot sit below anything.
-//
-// Residual, stated rather than papered over: if the pane churns hard enough that the delivered copy
-// is itself evicted between two polls, no viewport-only check can see it at all. That window is far
-// narrower than the one closed here and cannot be closed without scrollback.
-//
-// An engine that implements InputBoxReader types without submitting and then submits itself, inside a window of submitConfirmTimeout from the moment typing begins (cut to the send's deadline):
-// once the text has appeared, awaitSettledBox waits for the input box to stop changing,
-// and confirmSubmitted sends the Enter, then reads the box at a growing interval and sends one more Enter while the box still holds the sent text.
-// An Enter goes only into a box holding exactly the sent text, so it never lands on an empty box, a running turn or any draft.
-// A send that does not land fails with ErrSubmissionNotLanded, after clearUnlandedText has emptied a box holding exactly this send's own text where the engine can.
-// An engine that also implements TextPaster and SessionCycler is written to through pasteVerified instead: one paste through reed, then confirmPasted, with no Escape and no typed keys.
-// A send into a run with a record first appends text to the run's sent-texts file, so the run's turn starts that no send typed read as operator instructions.
+// For an engine that implements InputBoxReader, the text is typed and then submitted,
+// inside a window of the submit-confirm timeout from the moment typing begins (cut to the send's deadline).
+// An Enter goes only into a box holding exactly the sent text,
+// so it never lands on an empty box, a running turn or any draft.
+// A send that does not land fails with ErrSubmissionNotLanded,
+// after emptying a box holding exactly this send's own text where the engine can.
+// An engine that also implements TextPaster and SessionCycler gets one paste, with no Escape and no typed keys.
 // A send left in the box or taken as a prompt is recorded as pending; its retry types nothing once seen to take effect.
-// An engine without the capability plays ComposeSend and keeps the appearance-only check with no window,
+// An engine without InputBoxReader keeps the appearance-only check with no window,
 // so a text that collapses into a paste placeholder is never confirmed there and relies on the engine's own pacing.
 //
-// A pause that covers the target before a replay of the choreography (try > 0) fails the send with a *PausedError, leaving that replay untyped.
-// The conditioned send reaches this function directly, so its replays read coverage too.
-//
-// It assumes the caller has already judged the session ready to take the text.
+// A send into a run with a record first appends text to the run's sent-texts file,
+// so the run's turn starts that no send typed read as operator instructions.
+// A pause that covers the target before the text is typed again fails the send with a *PausedError,
+// leaving that replay untyped.
+// The caller must have judged the session ready to take the text.
 func typeVerified(sc sendContext, text string) error {
 	if sc.runDir != "" {
 		recordSentText(sc.runDir, text)

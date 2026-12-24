@@ -125,8 +125,6 @@ func TestPaneGeneration_RecordedAndSameIncarnation(t *testing.T) {
 	}
 }
 
-// TestClassifyRecordedSession pins the three stages that classify a recorded session:
-// whether it needs a look, whether the listing holds it, and what its identity probe answered.
 func TestClassifyRecordedSession(t *testing.T) {
 	tiergate.Require(t, 0)
 	t.Parallel()

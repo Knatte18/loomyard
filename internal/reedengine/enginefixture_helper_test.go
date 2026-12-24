@@ -12,10 +12,10 @@ import (
 // testScrub is Claude's declared scrub, spelled out because this package's tests cannot import the registry that owns it.
 var testScrub = EnvScrub{Names: []string{"CLAUDECODE"}, Prefixes: []string{"CLAUDE_CODE_"}}
 
-// newTestEngine builds an Engine rooted at a fresh t.TempDir().
-// It suits a test that needs an *Engine but must never shell out to tmux.
-// The Geometry is a struct literal because hubgeom imports reedengine,
-// so an in-package test importing it would close an import cycle.
+// newTestEngine returns an Engine rooted at a fresh t.TempDir(),
+// for a test that needs an *Engine but must never shell out to tmux.
+// Its Geometry must stay a struct literal:
+// hubgeom imports reedengine, so an in-package test importing it would close an import cycle.
 // cfg.Tmux and cfg.Shell point at paths that do not exist.
 // A stray real invocation therefore fails fast with "file not found".
 // It never hangs or silently succeeds against an unrelated running server.
@@ -52,10 +52,10 @@ func newTestEngine(t *testing.T) *Engine {
 		Shell:  filepath.Join(hub, "does-not-exist-shell.exe"),
 		Width:  100,
 		Height: 21,
-		// A valid value: a caller reaching ensureServerAndSessionLocked then passes watchdogOption's boot-path validation.
+		// A valid value, so the boot path's watchdog validation passes.
 		// A test that wants an invalid value overrides e.cfg.Watchdog itself.
 		Watchdog: "on",
-		// Only the segment keys set here get a color; any other segment key resolves to no color.
+		// Only the segment keys set here get a color.
 		SegmentColors: map[string]string{"review": "orange", "plan": "cyan"},
 	}
 	return New(cfg, geom, testScrub)

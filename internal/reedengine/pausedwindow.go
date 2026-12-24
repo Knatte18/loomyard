@@ -95,7 +95,7 @@ func (e *Engine) pausedWindowNeededLocked(st *ReedState) (bool, error) {
 }
 
 // viewerOnPausedWindowLocked reports whether the session's current window is a paused window.
-// A failed read is logged and reports false, so the viewer stays.
+// A failed read is logged and reports false.
 func (e *Engine) viewerOnPausedWindowLocked() bool {
 	marked, err := e.tmux.output("display-message", "-p", "-t", exactSessionWindowTarget(e.SessionName()), "#{"+pausedWindowOption+"}")
 	if err != nil {
@@ -107,7 +107,6 @@ func (e *Engine) viewerOnPausedWindowLocked() bool {
 
 // createPausedWindowLocked opens the paused window just before the shell window.
 // It selects the window when takeViewer is set or the viewer stands on the untouched shell window.
-// takeViewer is set for a booted session and for one with no client attached.
 // A failed select is logged and never fails the open.
 func (e *Engine) createPausedWindowLocked(st *ReedState, lymArgs []string, takeViewer bool) error {
 	session := e.SessionName()

@@ -35,7 +35,6 @@ func stateChanges(log string) []string {
 	return changes
 }
 
-// TestAPIErrorStallBeforeDeath pins which session histories read as a death in an API-error stall.
 func TestAPIErrorStallBeforeDeath(t *testing.T) {
 	tiergate.Require(t, 0)
 	t.Parallel()
@@ -94,7 +93,9 @@ func TestWait_LogsSessionStateBesideItsClassification(t *testing.T) {
 		wantChanges       []string
 		wantDisagreements int
 		// promptOffset is the run's persisted prompt offset, also where it starts reading;
-		// wantLog are substrings the shadowed drive must log, and a nonzero promptOffset makes the two drives' notices differ, since only the parser's engine skips a turn end before the prompt's turn start.
+		// wantLog are substrings the shadowed drive must log,
+		// and a nonzero promptOffset makes the two drives' notices differ,
+		// since only the parser's engine skips a turn end before the prompt's turn start.
 		promptOffset int64
 		wantLog      []string
 	}{

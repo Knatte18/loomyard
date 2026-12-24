@@ -1,5 +1,5 @@
 // resume_linux_test.go pins the resume check and the holder lookup against a process in a real PID namespace.
-// The process is started in a namespace of its own, and registers the pid it has there.
+// The process registers the pid it has there.
 
 package claudeengine
 

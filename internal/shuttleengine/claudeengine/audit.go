@@ -1,13 +1,6 @@
-// audit.go implements Claude's AuditForks.
-// It reads the on-disk session transcript layout Claude Code itself maintains under ~/.claude/projects/<encoded-cwd>/.
-// From it, it recovers mechanical facts about a fork-authorized run's subagents.
-// A transcript's sibling .meta.json tells a fork from a subagent started with a fresh context.
-// It also names the subagent that spawned it, whose tool calls the transcript replays as inherited history.
-// All of this file's knowledge — the project directory's cwd-encoding scheme, the parent/fork
-// transcript paths, and the JSONL message shape — is Claude-specific and stays contained here, per
-// the Shuttle Provider-Seam Invariant;
-// shuttleengine itself only ever sees the provider-invariant ForkAudit/ForkReport value types this
-// file populates.
+// audit.go implements Claude's AuditForks: the mechanical facts about a fork-authorized run's subagents,
+// read from the session transcripts Claude Code keeps under ~/.claude/projects/<encoded-cwd>/.
+// All knowledge of that layout and its JSONL shape is Claude's and stays here, per the Shuttle Provider-Seam Invariant.
 
 package claudeengine
 
@@ -25,13 +18,11 @@ import (
 	"github.com/Knatte18/loomyard/internal/shuttleengine"
 )
 
-// AuditForks reports every subagent transcript of the session.
-// It reads transcripts under the project directory of workdir, in the config directory the session was launched with.
-// A missing subagents/ is not an error and gives zero forks.
-// A missing parent transcript or unreadable subagent transcript is an error (audit incomplete).
+// AuditForks reports every subagent transcript of the session,
+// from the project directory of workdir in the config directory the session was launched with.
+// A session with no subagents/ directory has zero forks.
 // A subagent another subagent spawned carries that subagent's earlier tool calls as inherited history,
-// so its report leaves out every tool call whose id its spawning transcript also holds;
-// that spawning subagent's transcript missing or unreadable is an error too.
+// so its report leaves out every tool call whose id its spawning transcript also holds.
 func (c *Claude) AuditForks(sessionID, workdir string) (shuttleengine.ForkAudit, error) {
 	projectDir, err := c.sessionProjectDir(sessionID, workdir)
 	if err != nil {
@@ -56,9 +47,8 @@ func (c *Claude) AuditForks(sessionID, workdir string) (shuttleengine.ForkAudit,
 	entries, err := os.ReadDir(subagentsDir)
 	if err != nil {
 		if errors.Is(err, fs.ErrNotExist) {
-			// The run never actually spawned a fork (or Claude has not yet
-			// created the subagents/ directory) — a legitimate, zero-fork
-			// finding, not a failure to complete the audit.
+			// The run never spawned a fork (or Claude has not yet created the subagents/ directory) —
+			// a legitimate, zero-fork finding.
 			return audit, nil
 		}
 		return shuttleengine.ForkAudit{}, fmt.Errorf("claudeengine: read subagents dir %q: %w", subagentsDir, err)
@@ -91,7 +81,7 @@ func (c *Claude) AuditForks(sessionID, workdir string) (shuttleengine.ForkAudit,
 }
 
 // subagentToolUseIDs returns the tool_use ids in the subagent transcript at path.
-// It reads each transcript once, keeping its ids in cache by path.
+// cache holds ids by transcript path, and path's ids are added to it.
 // Its error never matches fs.ErrNotExist.
 func subagentToolUseIDs(path string, cache map[string]map[string]bool) (map[string]bool, error) {
 	if ids, ok := cache[path]; ok {
@@ -104,7 +94,7 @@ func subagentToolUseIDs(path string, cache map[string]map[string]bool) (map[stri
 		}
 	})
 	if err != nil {
-		// %v, not %w: a caller reads fs.ErrNotExist as the session's own transcript being absent from this machine,
+		// %v, not %w: fs.ErrNotExist means the session's own transcript is absent from this machine,
 		// and a missing spawner transcript is an incomplete audit instead.
 		return nil, fmt.Errorf("claudeengine: read spawning subagent transcript %q: %v", path, err)
 	}
@@ -121,8 +111,8 @@ func collectToolUseIDs(line transcriptLine, ids map[string]bool) {
 	}
 }
 
-// claudeHomeDir resolves the home directory Claude Code uses for ~/.claude/projects/,
-// honoring HOME before falling back to os.UserHomeDir() for platform-specific resolution.
+// claudeHomeDir resolves the home directory that holds ~/.claude/projects/:
+// HOME when it is set and not empty, otherwise os.UserHomeDir().
 func claudeHomeDir() (string, error) {
 	if home := os.Getenv("HOME"); home != "" {
 		return home, nil
@@ -157,9 +147,8 @@ type transcriptLine struct {
 
 // forEachTranscriptLine leniently decodes the transcript at path one JSONL line at a time.
 // It calls visit with each decoded line, skipping blank lines and JSON errors.
-// File open and read errors are not tolerated (the caller's job to classify).
 //
-// The file is streamed, never held whole, since a session transcript has no size limit.
+// The file is never held whole, since a session transcript has no size limit.
 func forEachTranscriptLine(path string, visit func(transcriptLine)) error {
 	file, err := os.Open(path)
 	if err != nil {
@@ -171,16 +160,15 @@ func forEachTranscriptLine(path string, visit func(transcriptLine)) error {
 	return err
 }
 
-// decodeTranscriptLines leniently decodes source to EOF one JSONL line at a time.
-// It skips blank lines and JSON errors.
+// decodeTranscriptLines leniently decodes the JSONL transcript in source to EOF, skipping blank lines and JSON errors.
 // It calls visit with each decoded line and whether that line ended in a newline:
 // only the last line can lack one, as when its session ended abnormally or its writer is mid-line.
 // It returns the number of bytes up to and including the last newline it read,
-// so a caller that resumes there reads an unterminated last line again once it is whole.
+// so resuming there reads an unterminated last line again once it is whole.
 //
-// bufio.Reader.ReadString is deliberate, and bufio.Scanner is deliberately NOT used: Scanner's
-// 64 KiB default token cap would turn a single long transcript line (a large tool result, which is
-// ordinary here) from "handled" into an error.
+// Do not read the lines with bufio.Scanner:
+// its 64 KiB default token cap turns a long transcript line into an error,
+// and such a line, as a large tool result makes, is ordinary in a transcript.
 func decodeTranscriptLines(source io.Reader, visit func(line transcriptLine, terminated bool)) (int64, error) {
 	reader := bufio.NewReader(source)
 	var consumed int64
@@ -253,7 +241,6 @@ func auditParentTranscript(path string) (parentTranscriptFacts, error) {
 				}
 			case "Write", "Edit", "NotebookEdit":
 				facts.writeCalls++
-				// NotebookEdit carries its path under notebook_path, not file_path.
 				if filePath := writePath(block); filePath != "" {
 					facts.writes = append(facts.writes, filePath)
 				}
@@ -304,19 +291,13 @@ func isFreshSubagent(meta subagentMeta, metaFound bool) bool {
 	return metaFound && !meta.IsFork && meta.AgentType != "" && meta.AgentType != forkSubagentType
 }
 
-// auditForkTranscript reads one subagent's transcript into a ForkReport,
-// extracting ToolCalls, AgentCalls, WriteCalls, BashCommands, and ReportReturned
-// (whether the final assistant message carried a text block).
-// meta and metaFound are what readSubagentMeta read beside the transcript.
+// auditForkTranscript reads the subagent transcript at path into a ForkReport,
+// whose ReportReturned says whether the final assistant message carried a text block.
+// meta is what the .meta.json beside the transcript holds, and metaFound reports whether it was read and parsed.
 // A tool call whose id is in inherited, the ids its spawning transcript holds, is inherited history and is left out.
-// A transcript reads as a fresh subagent only on positive evidence:
-// a parsed .meta.json that names a subagent type other than the fork type and does not flag a fork.
-// A transcript whose .meta.json is missing, unparseable or records no kind reads as a fork.
 func auditForkTranscript(path string, meta subagentMeta, metaFound bool, inherited map[string]bool) (shuttleengine.ForkReport, error) {
-	// The parent's own spawning Agent call is replayed as the fork
-	// transcript's inherited-context boundary entry; counting it would flag
-	// every legitimate fork as a nested-Agent violation, so it is excluded by
-	// its tool_use id (from the sibling .meta.json).
+	// The parent's own spawning Agent call is replayed as the fork transcript's inherited-context boundary entry;
+	// counting it would flag every legitimate fork as a nested-Agent violation.
 	spawnToolUseID := meta.ToolUseID
 
 	report := shuttleengine.ForkReport{
@@ -329,10 +310,8 @@ func auditForkTranscript(path string, meta subagentMeta, metaFound bool, inherit
 		if line.Type != "assistant" {
 			return
 		}
-		// Overwritten (not OR-ed) on every assistant-type line, so this ends
-		// up holding the LAST such message's hasText value — the "final
-		// assistant message" ReportReturned actually means, not "any
-		// assistant message ever had text".
+		// ReportReturned means the final assistant message carried text,
+		// so never OR reportReturned across assistant lines: text in an earlier message is no returned report.
 		hasText := false
 		for _, block := range line.Message.Content {
 			switch block.Type {
@@ -347,9 +326,7 @@ func auditForkTranscript(path string, meta subagentMeta, metaFound bool, inherit
 					report.AgentCalls++
 				case "Write", "Edit", "NotebookEdit":
 					report.WriteCalls++
-					// Mirror auditParentTranscript's path extraction: file_path
-					// first, notebook_path fallback, and a pathless block still
-					// counts above without contributing an entry.
+					// A write block with no path counts in WriteCalls and adds nothing to WritePaths.
 					if filePath := writePath(block); filePath != "" {
 						report.WritePaths = append(report.WritePaths, filePath)
 					}

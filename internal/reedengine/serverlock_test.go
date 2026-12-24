@@ -1,5 +1,4 @@
 // serverlock_test.go pins at tier0 that a boot holds the hub-wide server lock from its session check through its spawn.
-// The unexported test function is a subtest of a verb-family test in verbfamilies_test.go.
 
 package reedengine
 
@@ -13,7 +12,6 @@ import (
 )
 
 // serverLockHeld reports whether something holds the server lock filed in dir.
-// It tries to take the lock and releases it at once.
 func serverLockHeld(t *testing.T, dir string) bool {
 	t.Helper()
 	l, locked, err := lock.TryAcquireWriteLock(filepath.Join(dir, serverLockFileName))
@@ -27,9 +25,6 @@ func serverLockHeld(t *testing.T, dir string) bool {
 	return !locked
 }
 
-// testBootHoldsServerLock pins the boot's lock discipline.
-// A boot holds the server lock on every session check it makes and on the spawn that follows them.
-// A sibling worktree's Down then cannot find the server empty and end it between that check and the spawn.
 func testBootHoldsServerLock(t *testing.T) {
 	e, fake := reviveTestEngine(t)
 	// A told tmux runs the spawn's new-session through the fake, so the fake sees whether the spawn holds the lock.
@@ -55,6 +50,8 @@ func testBootHoldsServerLock(t *testing.T) {
 	if !errors.Is(err, spawnRefused) {
 		t.Fatalf("ensureServerAndSessionLocked() error = %v; want the scripted spawn refusal", err)
 	}
+	// A boot holds the server lock on every session check it makes and on the spawn that follows them.
+	// A sibling worktree's Down then cannot find the server empty and end it between that check and the spawn.
 	if len(unlocked) != 0 {
 		t.Errorf("boot calls made without the server lock = %v; want none", unlocked)
 	}

@@ -36,7 +36,6 @@ func listHubLetters(t *testing.T, engine *Claude, list string) {
 	writeClaudeLayer(t, configengine.ConfigFile(engine.dirs.Board, "claude"), strings.Replace(ConfigTemplate(), "account_letters: []", "account_letters: "+list, 1))
 }
 
-// TestClaude_RecordStatusLine pins the status bar's line and the usage reading it records.
 func TestClaude_RecordStatusLine(t *testing.T) {
 	tiergate.Require(t, 0)
 	t.Parallel()
@@ -64,7 +63,8 @@ func TestClaude_RecordStatusLine(t *testing.T) {
 		// blocked seeds the account's record with a block until an hour after now.
 		blocked bool
 		wantErr bool
-		// wantWindows is the stored record's windows; nil means no record is written.
+		// wantWindows is the stored record's windows;
+		// nil means no record is written.
 		wantWindows map[string]usageWindow
 		wantLine    string
 	}{
@@ -162,8 +162,6 @@ func TestClaude_RecordStatusLine(t *testing.T) {
 	}
 }
 
-// TestClaude_SetAccount pins what a set writes into a worktree's row and what it refuses.
-// Every worktree holds the row of account A beforehand, which a refusal leaves as it was.
 func TestClaude_SetAccount(t *testing.T) {
 	tiergate.Require(t, 0)
 	t.Parallel()
@@ -182,7 +180,8 @@ func TestClaude_SetAccount(t *testing.T) {
 		usage   map[string]usageRecord
 		// withoutLogin lists the numbers whose account directory holds no login.
 		withoutLogin []int
-		// wantErr lists the texts the refusal holds, {dir2} standing for account 2's directory; empty means the set succeeds.
+		// wantErr lists the texts the refusal holds, {dir2} standing for account 2's directory;
+		// empty means the set succeeds.
 		wantErr []string
 		// wantRow is the row the worktree holds after a set that succeeds.
 		wantRow accountRow
@@ -249,11 +248,6 @@ func TestClaude_SetAccount(t *testing.T) {
 	}
 }
 
-// TestClaude_AccountOverview pins the accounts a view outside the engine shows.
-// Each registered account shows by letter and number with its windows and their forecasts.
-// It covers an absent window and a stale reading.
-// It also covers the next pick with its reason, and the warnings.
-// While the hub lists its letters, an account none of them maps to is left out.
 func TestClaude_AccountOverview(t *testing.T) {
 	tiergate.Require(t, 0)
 	t.Parallel()
@@ -271,7 +265,8 @@ func TestClaude_AccountOverview(t *testing.T) {
 	tests := []struct {
 		name    string
 		machine string
-		// list is the hub's account_letters as a YAML flow sequence; empty sets none.
+		// list is the hub's account_letters as a YAML flow sequence;
+		// empty sets none.
 		list string
 		// registered is the registry's numbers.
 		registered []int
@@ -329,7 +324,8 @@ func TestClaude_AccountOverview(t *testing.T) {
 
 			engine, _ := verbsEngine(t, tt.machine, shuttleengine.Worktree{Name: "t", Kind: shuttleengine.WorktreeTask}, now, tt.registered...)
 			loginAccounts(t, engine.home, 1, 2)
-			// Account 1's credentials name when its login runs out; account 2's lack the field, so its end is not known.
+			// Account 1's credentials name when its login runs out;
+			// account 2's lack the field, so its end is not known.
 			writeClaudeLayer(t, filepath.Join(numberedConfigDir(engine.home, 1), credentialsFileName),
 				fmt.Sprintf(`{"claudeAiOauth":{"refreshTokenExpiresAt":%d}}`, loginEnds.UnixMilli()))
 			if tt.list != "" {
@@ -356,9 +352,6 @@ func TestClaude_AccountOverview(t *testing.T) {
 	}
 }
 
-// TestClaude_ShowAccounts pins the report's first facts and each account's line.
-// The first facts are the worktree's row, its beam.account and the number each hub letter maps to.
-// An account no hub letter maps to is still shown, marked as one no session of the hub runs on.
 func TestClaude_ShowAccounts(t *testing.T) {
 	tiergate.Require(t, 0)
 	t.Parallel()
@@ -373,7 +366,8 @@ func TestClaude_ShowAccounts(t *testing.T) {
 		worktree.Account = toldAccountSetting("auto")
 		engine, _ := verbsEngine(t, "", worktree, now, registeredOneTwo...)
 		loginAccounts(t, engine.home, 1, 2)
-		// Account 2's login runs out in 50 hours; account 1's credentials lack the field.
+		// Account 2's login runs out in 50 hours;
+		// account 1's credentials lack the field.
 		loginEnds := now.Add(50 * time.Hour)
 		writeClaudeLayer(t, filepath.Join(numberedConfigDir(engine.home, 2), credentialsFileName),
 			fmt.Sprintf(`{"claudeAiOauth":{"refreshTokenExpiresAt":%d}}`, loginEnds.UnixMilli()))
@@ -543,7 +537,8 @@ func TestClaude_ShowAccounts(t *testing.T) {
 
 	noRowTests := []struct {
 		name string
-		// list is the hub's account_letters as a YAML flow sequence; empty sets none.
+		// list is the hub's account_letters as a YAML flow sequence;
+		// empty sets none.
 		list string
 		// want returns the report's lines for an engine whose account directories lie under home.
 		want func(home string) []string

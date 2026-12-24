@@ -10,9 +10,6 @@ import (
 	"github.com/Knatte18/loomyard/internal/testkit/tiergate"
 )
 
-// TestSessionUsage pins the rollout reading: the last total wins; input is net of cached input;
-// output is not added to reasoning output; an absent cache-write key reads zero;
-// a rollout with no total or no file reads unknown.
 func TestSessionUsage(t *testing.T) {
 	tiergate.Require(t, 0)
 	t.Parallel()

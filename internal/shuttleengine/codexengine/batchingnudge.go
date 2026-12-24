@@ -1,7 +1,6 @@
-// batchingnudge.go implements the Codex batching nudge:
-// the codex.batching_nudge block, the PostToolUse hook command, and the per-run state file Prepare seeds.
-// It also holds the judgment that reads the calling thread's rollout for a breach of lym's batching rules,
-// and it answers with one line of additional context.
+// batchingnudge.go implements the Codex batching nudge: the codex.batching_nudge block, the PostToolUse hook command,
+// the per-run state file, and the judgment of the calling thread's rollout for a breach of lym's batching rules,
+// which answers with one line of additional context.
 
 package codexengine
 
@@ -29,9 +28,9 @@ var _ shuttleengine.BatchingNudger = (*Codex)(nil)
 
 // BatchingNudgeConfig is the codex.batching_nudge block.
 // It holds the switches and thresholds of the after-tool-call hook that nudges a session back to batching its calls.
-// Prepare copies it into the run's state file, so a running session keeps the values it started with.
+// A running session keeps the values it started with.
 type BatchingNudgeConfig struct {
-	// Enabled installs the hook; off, a launch carries no batching hook and Prepare writes no state file.
+	// Enabled installs the hook; off, a launch carries no batching hook and gets no state file.
 	Enabled bool `yaml:"enabled" json:"enabled"`
 	// LookupChain switches the single-lookup chain breach.
 	LookupChain bool `yaml:"lookup_chain" json:"lookup_chain"`
@@ -58,7 +57,6 @@ const batchingNudgeKey = "batching_nudge"
 // validateBatchingNudge refuses a codex.batching_nudge block a run could not use while the hook is on:
 // a negative codex.batching_nudge.context_tokens, or a codex.batching_nudge.lookup_run below 1.
 // So is a codex.batching_nudge.edit_run, codex.batching_nudge.slice_lines or codex.batching_nudge.max_nudges below 1.
-// The refusal names the key.
 func validateBatchingNudge(nudge BatchingNudgeConfig) error {
 	if !nudge.Enabled {
 		return nil
@@ -100,11 +98,11 @@ func batchingNudgeHookCommand(statePath string) string {
 const batchingTailBytes = 4 << 20
 
 // batchingRolloutWait bounds the judgment's wait for a line-range read's own item to reach the rollout.
-// The judgment rereads the rollout every tick, at most attempts times, while the file grows.
+// The wait is at most attempts pauses of one tick each.
 type batchingRolloutWait struct {
 	tick     time.Duration
 	attempts int
-	// sleep pauses between attempts; a test passes one that changes the rollout instead of waiting.
+	// sleep pauses between attempts.
 	sleep func(time.Duration)
 }
 
@@ -126,7 +124,7 @@ const (
 	editChainNudge   = "[lym batching] Your last %d exec calls each held only apply_patch edits. The rule: decide every edit before you make any, then make all of them in one exec call."
 )
 
-// The reasons a line-range read breaks the rule, each filling readSliceNudge.
+// The reasons a line-range read breaks the rule, each completing the read-slice nudge line.
 const (
 	sliceShortReason = "a file under %d lines"
 	sliceReadReason  = "a file you already read that has not changed since"
@@ -144,7 +142,7 @@ type batchingNudgeCount struct {
 }
 
 // batchingNudgeState is a run's nudge state file.
-// It holds the settings Prepare copied from codex.yaml and each thread's nudge count.
+// It holds the run's settings, copied from codex.yaml, and each thread's nudge count.
 type batchingNudgeState struct {
 	Settings BatchingNudgeConfig `json:"settings"`
 	// Threads holds each thread's count, keyed by the rollout path its hook payloads carry as transcript_path:
@@ -393,21 +391,17 @@ func runEndingAt(calls []topCall, last int, kind cellKind) int {
 
 // BatchingNudge judges the nested tool call a Codex PostToolUse input describes.
 // It returns the hook output that adds one nudge line to the calling thread's context, or nil when no nudge is due.
-// Codex fires the hook once per nested call of an exec cell, and the call belongs to the rollout's latest exec cell.
-// One top-level call counts as one message does on Claude, and the rules are Claude's:
-// a run of single-lookup cells, a line-range read of a short file or of one an earlier cell read and unchanged since,
+// One top-level call counts as one message, and the breaches are a run of single-lookup cells,
+// a line-range read of a short file or of one an earlier cell read and unchanged since,
 // and a run of apply_patch-only cells.
-// Each thread's count and cap are keyed by the payload's transcript_path.
+// Each thread's count and cap, kept in the state file at statePath, are keyed by the payload's transcript_path.
 // A payload whose tool is neither Bash nor apply_patch gets no nudge.
 // Nor does a Bash call that is no read-only lookup.
-// Both leave the rollout and the state file unread.
 // A run with no state file, a thread below the context threshold and a thread past its nudge cap get none either.
-// Nor does a cell already nudged.
-// A line-range read waits a bounded time for its own item, which carries the directory its path is resolved against;
-// a read whose item is still missing at the bound gets no read-slice nudge.
-// The judgment and the count update hold the state file's lock, so the nested calls of one cell nudge at most once.
+// A cell is nudged at most once, even when its nested calls are judged concurrently.
+// A line-range read can block for a bounded time until the rollout records it,
+// and one still unrecorded then gets no read-slice nudge.
 // A rollout that cannot be read gets no nudge and no error, since its format is a Codex internal.
-// A malformed input or state file is an error.
 func (c *Codex) BatchingNudge(statePath string, payload []byte) ([]byte, error) {
 	var input batchingHookInput
 	if err := json.Unmarshal(payload, &input); err != nil {
@@ -466,10 +460,10 @@ func (c *Codex) BatchingNudge(statePath string, payload []byte) ([]byte, error) 
 
 // awaitRollout returns the tail of the rollout at rolloutPath for the judgment.
 // It reports false at once for a rollout that cannot be read.
-// It reports false at once too for a thread whose context is below contextTokens or unknown.
-// The context is the first tail's newest token_count.
-// With needItem it rereads the tail, only when the file's size changed, until a cell holds the item toolUseID.
-// It returns the last tail it read when the wait's bound passes first.
+// It reports false at once too for a thread whose context, as its newest token_count gives it,
+// is below contextTokens or unknown.
+// With needItem it waits a bounded time until a cell of the tail holds the item toolUseID,
+// and returns the latest tail without that item when the bound passes first.
 func (c *Codex) awaitRollout(rolloutPath, toolUseID string, needItem bool, contextTokens int) ([]byte, bool) {
 	wait := c.rolloutWait
 	readSize := int64(-1)

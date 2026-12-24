@@ -1,6 +1,4 @@
 // bar_test.go pins the status bar's format strings against shapes a live tmux of this host cannot catch.
-// The unexported test function is a subtest of a verb-family test in verbfamilies_test.go.
-
 package reedengine
 
 import (
@@ -39,12 +37,6 @@ func sessionLoopTwoFormats(format string, loopStart int) int {
 	return -1
 }
 
-// TestStatusFormatToggles_TogglesFollowTheFollowButton pins line 3's toggles RC, slack, auto and away, in that order.
-// They come after the follow button, and the action row is line 4 alone.
-// Each is one user range with its own label, drawn only while its shown condition holds.
-// The slack, auto and away toggles are shown only while their session's pushed state line holds one of their two words.
-// So a session with empty state lines draws none of them.
-// Only auto lights red, while the level is full; the others light green.
 func TestStatusFormatToggles_TogglesFollowTheFollowButton(t *testing.T) {
 	tiergate.Require(t, 0)
 	t.Parallel()

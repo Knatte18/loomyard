@@ -18,7 +18,7 @@ type pickFixture struct {
 }
 
 // account returns the registered account number, its config directory under the fixture's home.
-// A logged-in account holds an empty credentials file, which is all a login check stats.
+// A logged-in account holds an empty credentials file, which is all a login check needs.
 func (f pickFixture) account(number int, loggedIn bool) numberedAccount {
 	f.t.Helper()
 	dir := numberedConfigDir(f.home, number)
@@ -33,8 +33,6 @@ func (f pickFixture) account(number int, loggedIn bool) numberedAccount {
 	return numberedAccount{number: number, configDir: dir}
 }
 
-// TestPickAccount pins the take: the first candidate in order with a login, not excluded and not blocked.
-// It also pins the fallback.
 func TestPickAccount(t *testing.T) {
 	tiergate.Require(t, 0)
 	t.Parallel()

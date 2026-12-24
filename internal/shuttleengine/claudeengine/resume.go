@@ -47,7 +47,6 @@ type registryEntry struct {
 // The directory is the one the worktree's next launch settles its row to, without writing.
 // A launch that would refuse reads as the row as it stands.
 // An engine told no hub board directory takes the first known directory.
-// An account file that does not read is an error.
 func (c *Claude) resumeConfigDir(runDir string) (string, error) {
 	if runDir != "" {
 		_, recorded, found, err := c.recordedAccountLaunch(runDir)
@@ -83,13 +82,13 @@ func (c *Claude) resumeConfigDir(runDir string) (string, error) {
 }
 
 // CarryTranscript implements shuttleengine.TranscriptCarrier.
-// It finds the newest transcript of sessionID for workdir in every known config directory.
-// The directory the resume runs under is the one resumeConfigDir names for runDir.
+// It carries the newest transcript of sessionID for workdir in every known config directory
+// into the directory a resume of runDir's session runs under.
 // runDir is the run directory of the session.
 // When that directory already holds the transcript, nothing is copied and it reports false.
 // Otherwise it copies the transcript there with its session directory, leaves the source in place, and reports true.
 // A session no known directory holds is copied nowhere and reports false.
-// A malformed session id is refused before any file is touched.
+// It may record in runDir the account the resume runs under.
 func (c *Claude) CarryTranscript(sessionID, workdir, runDir string) (bool, error) {
 	if err := validateSessionID(sessionID); err != nil {
 		return false, fmt.Errorf("%w; Claude's /status shows the session id", err)
@@ -113,10 +112,10 @@ func (c *Claude) CarryTranscript(sessionID, workdir, runDir string) (bool, error
 	return true, nil
 }
 
-// copyTranscript copies sessionID's transcript and its session directory between project directories.
-// It reads from fromProject and creates toProject when it is absent.
+// copyTranscript copies sessionID's transcript and its session directory from fromProject into toProject.
+// It creates toProject when it is absent.
 // A file already in toProject is replaced whole.
-// The transcript is written last, so a copy that failed part way leaves no newer transcript than the source's.
+// A copy that failed part way leaves no newer transcript than the source's.
 func copyTranscript(fromProject, toProject, sessionID string) error {
 	sessionDir := filepath.Join(fromProject, sessionID)
 	if info, err := os.Stat(sessionDir); err == nil && info.IsDir() {
@@ -161,9 +160,10 @@ func copyFile(source, target string) error {
 }
 
 // CheckResume implements shuttleengine.SessionResumer.
-// It checks that the session has a transcript for workdir under the directory the resume runs under.
-// That is the directory resumeConfigDir names for runDir's session.
+// It checks that the session has a transcript for workdir under the directory a resume of runDir's session runs under.
 // It also checks that no live process holds the session according to the registries of every known config directory.
+// The string it returns is a warning that a live holder could not be ruled out.
+// It may record in runDir the account the resume runs under.
 func (c *Claude) CheckResume(sessionID, workdir, runDir string) (string, error) {
 	resolved, err := c.resumeConfigDir(runDir)
 	if err != nil {
@@ -211,7 +211,7 @@ func registryHoldsLiveEntry(registryDir, sessionID string) bool {
 }
 
 // checkResumable refuses a resume unless sessionID is well-formed and has a transcript under projectDir.
-// A missing transcript refuses with an error wrapping shuttleengine.ErrNoTranscript, naming projectDir.
+// A missing transcript refuses with an error wrapping shuttleengine.ErrNoTranscript.
 // It also refuses while a live process in any of registryDirs holds the session, with a *shuttleengine.SessionHeldError.
 // A live pid refuses unless its start time differs from the entry's procStart, which proves the pid was reused.
 // When either start time cannot be read, the pid still refuses, so two processes never drive one session.
@@ -272,12 +272,10 @@ func checkResumable(sessionID, projectDir string, registryDirs []string, alive f
 }
 
 // sessionHolder returns the pid of the live process a registry entry in registryDirs names as holding sessionID.
-// It reads every registry as one set and applies the resume check's rule,
-// so a pid whose start time differs from the entry's procStart holds nothing.
-// An unreadable registry is an error.
-// So is an unreadable or undecodable entry, or a process that could not be looked up, when no live holder is found.
-// A holder behind such a registry, entry or process cannot be ruled out.
-// A live holder found in another entry or registry is still returned.
+// It also reports whether there is such a process.
+// A live pid holds the session unless its start time differs from the entry's procStart.
+// A live holder found in one entry or registry is returned even when another cannot be read or looked up.
+// An error means no live holder was found and one could not be ruled out.
 func sessionHolder(sessionID string, registryDirs []string, alive func(pid int) bool, startTime func(pid int) (string, bool)) (int, bool, error) {
 	var unreadable error
 	for _, registryDir := range registryDirs {
@@ -318,7 +316,6 @@ func sessionHolder(sessionID string, registryDirs []string, alive func(pid int) 
 // An entry of another PID namespace whose process the caller does not find there holds nothing.
 // A start time that differs from the entry's procStart proves the pid reused, which holds nothing.
 // An unreadable start time, or an entry with no procStart, holds unproven, so two processes never drive one session.
-// It returns an error, and no holder, when the lookup in the other namespace fails.
 func liveHolder(entry registryEntry, alive func(pid int) bool, startTime func(pid int) (string, bool)) (pid int, held, proven bool, err error) {
 	pid = entry.PID
 	ownNamespace, _ := proc.PIDNamespace()
@@ -351,7 +348,6 @@ type registryRecord struct {
 
 // readRegistry reads every .json file in registryDir, in directory order.
 // A directory that does not exist is an empty registry, since a known config directory may never have run a session.
-// It returns an error only when the directory exists and cannot be read.
 func readRegistry(registryDir string) ([]registryRecord, error) {
 	dirEntries, err := os.ReadDir(registryDir)
 	if errors.Is(err, fs.ErrNotExist) {

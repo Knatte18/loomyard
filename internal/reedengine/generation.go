@@ -32,14 +32,12 @@ const (
 )
 
 // parsePaneGeneration turns one display-message answer into a PaneGeneration for sessionName.
-// A short or empty answer is an error rather than a partially filled stamp: a stamp missing a field
-// would compare unequal to every later probe and clear this worktree's bindings on every op.
 //
-// The empty-field rejection is also how an absent session is detected.
-// display-message exits 0 for a -t target that names no session, and it expands the session-scoped fields to empty.
-// So "|<serverpid>|" is tmux's answer for a session that is gone, not an error.
-// Relaxing this check would admit a partial stamp, and the refusal against a still-running orphan would never fire.
-// TestDisplayMessageDoesNotErrorForAnAbsentSession in contract_integration_test.go pins both halves.
+// Never let it return a partial stamp: one would compare unequal to every later probe
+// and clear this worktree's bindings on every op,
+// and the refusal against a still-running orphan would never fire.
+// display-message exits 0 for a -t target that names no session, and it expands the session-scoped fields to empty,
+// so "|<serverpid>|" is tmux's answer for a session that is gone.
 func parsePaneGeneration(sessionName, out string) (PaneGeneration, error) {
 	fields := strings.Split(strings.TrimSpace(out), paneGenerationFieldSeparator)
 	if len(fields) != paneGenerationExpectedFields {
@@ -59,7 +57,6 @@ func parsePaneGeneration(sessionName, out string) (PaneGeneration, error) {
 }
 
 // sessionNameListed reports whether sessionName is a whole line of a `list-sessions -F '#{session_name}'` answer.
-// The match is whole-line and exact.
 // A prefix or substring match would let a sibling worktree's session stand in for the recorded one.
 func sessionNameListed(listSessionsOutput, sessionName string) bool {
 	for _, line := range strings.Split(listSessionsOutput, "\n") {
@@ -72,21 +69,14 @@ func sessionNameListed(listSessionsOutput, sessionName string) bool {
 
 // paneGenerationLocked reads sessionName's current generation off this engine's socket.
 //
-// An absent session is not an error for this probe.
+// Do not read a returned error as "the session is gone"; to decide that, ask list-sessions.
 // On tmux 3.6, display-message exits 0 for a -t target that resolves to no session,
-// and it expands the session-scoped fields to empty while the server-global #{pid} still fills.
-// For example, -t '=nosuch:' answers "|2912080|" with exit 0.
-// So the absent case surfaces as parsePaneGeneration's empty-field rejection, not as a tmux error.
-//
-// A returned error means the probe could not be run or its answer could not be parsed.
-// This covers a failed exec of the tmux binary, an unreachable socket, and a tmux failure other than exit 1.
-// Callers must not read it as "the session is gone".
-// To decide that, ask list-sessions instead.
-//
-// The target stays the session's current-window form, "=<session>:", outside the strand-window seam.
-// The format reads session fields only, so whichever window is current gives the same answer.
-// A bare "=<session>" target expands every session field to empty on tmux 3.6.
+// and it expands the session-scoped fields to empty while the server-global #{pid} still fills:
+// -t '=nosuch:' answers, for example, "|2912080|".
 func (e *Engine) paneGenerationLocked(sessionName string) (PaneGeneration, error) {
+	// The target stays the session's current-window form, "=<session>:", outside the strand-window seam.
+	// The format reads session fields only, so whichever window is current gives the same answer.
+	// A bare "=<session>" target expands every session field to empty on tmux 3.6.
 	out, err := e.tmux.output("display-message", "-p", "-t", exactSessionWindowTarget(sessionName), paneGenerationFormat)
 	if err != nil {
 		return PaneGeneration{}, fmt.Errorf("read pane generation for session %q: %w", sessionName, err)
@@ -97,27 +87,19 @@ func (e *Engine) paneGenerationLocked(sessionName string) (PaneGeneration, error
 // adoptPaneGenerationLocked reconciles st's recorded pane generation against the session that is
 // actually live, clearing every pane binding when they disagree and re-stamping st either way.
 //
-// Detecting a rebirth from the boot itself covers only a server this invocation spawned.
-// Stale tables arrive between boots.
-// Examples are a restored backup, a resurrected untracked copy, and an operator's hand-copy.
-// A reed.json older than the session now running is stale too.
-// Their bindings name panes that exist but belong to something else.
-// A presence check cannot tell that apart from a healthy binding.
-// It can only ask whether the pane is present in list-panes.
-// A stale binding can therefore report a strand live against a shell that is not running it.
-// Resume then refuses to rebuild that strand.
+// A stale binding table, such as a restored backup, a hand-copy or a reed.json older than the running session,
+// names panes that exist but belong to something else,
+// and a presence check in list-panes cannot tell that apart from a healthy binding.
+// It can therefore report a strand live against a shell that is not running it.
 //
-// A probe failure never clears.
-// Clearing on "could not tell" would discard a healthy worktree's whole binding table over a transient tmux error.
-// That loss is strictly worse than the staleness this guards against.
-// The failure path leaves st as loaded and logs.
-// That keeps the fail-open floor: the bindings stay as the file had them.
+// A probe failure never clears: it leaves st as loaded and is only logged.
+// Clearing on "could not tell" would discard a healthy worktree's whole binding table over a transient tmux error,
+// which is worse than the staleness this guards against.
 //
 // A state file with no stamp is adopted rather than cleared.
-// Bindings without a stamp can only come from a binary that predates stamps.
-// That is an upgrade over a session already live, so those bindings are valid.
+// Only a binary that predates stamps writes none,
+// so such a file comes from an upgrade over a session already live, and its bindings are valid.
 // Clearing them would make the first op after the upgrade tear down and relaunch every running strand.
-// The internal-consistency repair does not depend on the stamp, so such a file still gets it.
 func (e *Engine) adoptPaneGenerationLocked(st *ReedState) error {
 	live, err := e.paneGenerationLocked(e.SessionName())
 	if err != nil {
@@ -157,15 +139,9 @@ func (e *Engine) adoptPaneGenerationLocked(st *ReedState) error {
 }
 
 // refuseRecordedForeignSessionBeforeBootLocked returns an error for a recorded-session collision.
-// A booting verb calls it before spawning, so the refusal happens before any substrate is created.
-// Refusing after the spawn would leave a bare session squatting on the shared per-hub server.
-// It reads reed.json directly under the op lock the caller already holds, which costs one small extra read.
-// The same check also runs on every state load, which covers the verbs that do not boot.
-// Running it twice is harmless because it mutates nothing.
-//
-// A corrupt or absent state file is not this check's concern.
-// A corrupt file is reported by the state load with a diagnosis an operator can act on.
-// An absent file records no session to collide with.
+// The caller must hold the op lock, and call it before a boot spawns anything:
+// refusing after the spawn would leave a bare session squatting on the shared per-hub server.
+// It mutates nothing, and a corrupt or absent state file passes.
 func (e *Engine) refuseRecordedForeignSessionBeforeBootLocked() error {
 	st, err := LoadState(e.stateDir())
 	if err != nil || st == nil {
@@ -174,9 +150,7 @@ func (e *Engine) refuseRecordedForeignSessionBeforeBootLocked() error {
 	return e.refuseLiveForeignSessionLocked(st.PaneGeneration)
 }
 
-// recordedSessionVerdict is what a state file's recorded session name resolves to on this engine's
-// socket right now.
-// The refusal and the abandonment report both decide from it.
+// recordedSessionVerdict is what a state file's recorded session name resolves to on this engine's socket right now.
 type recordedSessionVerdict int
 
 const (
@@ -241,27 +215,23 @@ func (e *Engine) classifyRecordedSessionLocked(recorded PaneGeneration) (recorde
 // refuseLiveForeignSessionLocked refuses the operation when the recorded session is still running on this socket;
 // it is not this worktree's own, or reed cannot identify it.
 //
-// Two ordinary routes lead here, and both are silently destructive without the guard:
+// Without the refusal, both of these are silently destructive:
 //
-//   - The worktree was renamed: its .lym state moves with it, but SessionName follows the new basename;
-//     so `resume` boots a second session and relaunches every strand into it.
+//   - The worktree was renamed: its .lym state moves with it, but the session name follows the new basename,
+//     so `resume` would boot a second session and relaunch every strand into it.
 //   - A .lym directory was copied from another worktree of the same hub.
-//     The socket is per hub and pane ids are server-global;
+//     The socket is per hub and pane ids are server-global,
 //     so the copied ids address the source worktree's live panes.
 //
-// The identity comparison keeps this from firing on a legitimate namesake.
-// A new worktree that reuses the old name answers the probe with a different incarnation,
-// so the caller falls through to the ordinary clear.
+// A legitimate namesake is not refused:
+// a new worktree that reuses the old name answers the probe with a different incarnation.
 //
-// Refuse rather than adopt or kill: its panes may hold live agent work.
-// Destroying it unasked is not reed's call.
-// The message names the session, the socket, and the exact command that clears it.
+// Never adopt or kill the session instead: its panes may hold live agent work.
 //
-// A session that reed cannot identify is refused too, not waved through.
-// Guessing that it is gone would launch a second copy of every strand or target another worktree's panes.
+// A session that reed cannot identify is refused too:
+// guessing that it is gone would launch a second copy of every strand or target another worktree's panes.
 //
-// The pre-boot and post-boot call sites run this check on the same recorded value;
-// a transient probe failure must therefore not give them different verdicts,
+// A transient probe failure must not give two checks of one recorded value different verdicts,
 // or a boot can leave a bare session on the shared per-hub server.
 func (e *Engine) refuseLiveForeignSessionLocked(recorded PaneGeneration) error {
 	verdict, probeErr := e.classifyRecordedSessionLocked(recorded)
@@ -289,7 +259,7 @@ func (e *Engine) refuseLiveForeignSessionLocked(recorded PaneGeneration) error {
 // so the next load of the same file clears again and would log the same line.
 // The first clear of a pair or set warns, a repeat of it logs at Debug,
 // and a load that finds nothing to clear forgets the record.
-// Both the watch and name-repair goroutines load state, so a mutex guards it.
+// It is safe for concurrent use.
 type stateLoadNotices struct {
 	mu sync.Mutex
 

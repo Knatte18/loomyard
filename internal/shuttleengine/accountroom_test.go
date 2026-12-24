@@ -12,9 +12,6 @@ import (
 	"github.com/Knatte18/loomyard/internal/testkit/tiergate"
 )
 
-// TestRunner_Start_WaitsForAccountRoom pins that a fresh start registers no strand and prepares nothing before admission.
-// It asks its engine again on a doubling wait, each ask carrying the launch estimate's expected session time.
-// An error from the ask refuses the start before anything is prepared.
 func TestRunner_Start_WaitsForAccountRoom(t *testing.T) {
 	tiergate.Require(t, 0)
 	t.Parallel()

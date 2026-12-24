@@ -1,9 +1,9 @@
-// spawnwatchdog_test.go pins that SpawnWatchdog's two no-spawn early returns spawn no subprocess and drive no live tmux.
-// Reaching the end of each case is the assertion:
+// spawnwatchdog_test.go pins that SpawnWatchdog's two no-spawn early returns spawn no subprocess and drive no live tmux,
+// and that the daemon's environment drops LYM_LOG_FILE alone.
+// Reaching the end of each early-return case is the assertion:
 // if an early return were lost, the call would re-exec os.Executable() and recurse the whole suite.
 // An untagged test file spawns nothing, per the Test Tier Purity Invariant.
 // No case here may call SpawnWatchdog with suppress false and a non-empty hub path.
-// testSpawnWatchdogReturnsWithoutSpawning is a subtest of a verb-family test in verbfamilies_test.go.
 
 package reedengine
 

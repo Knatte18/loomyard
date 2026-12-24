@@ -1,5 +1,4 @@
-// testmain_test.go runs the test binary under tmux isolation through testmain.Main.
-// It carries no build tag, so it compiles into every tag set.
+// testmain_test.go runs the test binary under tmux isolation, in every build tag set.
 
 package reedengine
 

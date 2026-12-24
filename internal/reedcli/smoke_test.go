@@ -1,7 +1,5 @@
 // smoke_test.go is the shared rig of this package's tests and holds no test function.
 // It holds hub starts, binary discovery, tmux process and pane probes, teardown helpers and the fake strand operations.
-// It offers two hub starts:
-// newRigHub copies a hub alone, and newRigHubAndServer also registers the hub's tmux server for cleanup.
 
 package reedcli
 
@@ -32,7 +30,7 @@ import (
 	"github.com/Knatte18/loomyard/internal/testkit/tmuxkit"
 )
 
-// smokePwshPath is the default PowerShell 7 binary the smoke helpers use for Windows process-table and PEB probes.
+// smokePwshPath is the default PowerShell 7 binary for Windows process-table and PEB probes.
 // It is an explicit absolute path, never a bare "pwsh": the WindowsApps execution alias is a 0-byte ConPTY stub.
 // Callers should resolve it via pwshBinaryPath(t), not this constant directly.
 // That way a machine without pwsh (e.g. Linux) skips fast.
@@ -67,13 +65,11 @@ func tmuxBinaryPath(t *testing.T) string {
 	return ""
 }
 
-// pwshBinaryPath returns the PowerShell 7 binary path, from the LYM_REED_PWSH override or the smokePwshPath default.
+// pwshBinaryPath returns the PowerShell 7 binary path, from the LYM_REED_PWSH override or the default install path.
 // It skips the calling test immediately when the binary is absent.
-// Callers must reach this only from a runtime.GOOS == "windows" branch.
-// The probes it backs read WMI process trees and PEB cwd via P/Invoke into ntdll.dll and kernel32.dll.
-// They are Windows-only by construction.
-// On Linux the same probes read /proc and need no pwsh.
-// So on Linux this function is never called, rather than skipped.
+// Call it only where runtime.GOOS == "windows": pwsh serves process probes that are Windows-only,
+// and on Linux those probes read /proc and need no pwsh,
+// so a Linux test must not be skipped for the lack of it.
 func pwshBinaryPath(t *testing.T) string {
 	t.Helper()
 	path := smokePwshPath
@@ -119,18 +115,17 @@ func statusStrand(t *testing.T, statusJSON []byte, guid string) (map[string]any,
 	return nil, false
 }
 
-// waitServerGone blocks until `tmux -L socket has-session -t session` exits non-zero.
-// A non-zero exit means the server or session is gone; the test fails after a timeout.
+// waitServerGone blocks until the tmux server on socket or its session is gone, and fails the test after a timeout.
 // tmux's kill-server is asynchronous: it returns before the socket is released.
 // A test that simulates a crash must wait for the server to die before it exercises recovery, or it races the teardown.
-// The deadline is sized for a saturated CPU, because concurrent suites have starved short fixed waits of this shape.
+// The deadline is sized for a saturated CPU, where concurrent suites starve short fixed waits.
 func waitServerGone(t *testing.T, tmuxPath, socket, session string) {
 	t.Helper()
 	const timeout = 30 * time.Second
 	deadline := time.Now().Add(timeout)
 	for {
 		if err := execkit.Command(tmuxPath, "-L", socket, "has-session", "-t", session).Run(); err != nil {
-			return // non-zero exit: server/session gone
+			return
 		}
 		if time.Now().After(deadline) {
 			t.Fatalf("tmux server still up %s after kill-server (socket %s)", timeout, socket)
@@ -157,14 +152,15 @@ func listPaneLines(t *testing.T, tmuxPath, socket, session string) []string {
 	return lines
 }
 
-// socketAndSession reads the socket and session names from the current status.
+// socketAndSession returns the socket and session names that `status` reports.
+// It also registers a cleanup that kills the tmux server on that socket.
 func socketAndSession(t *testing.T) (socket, session string) {
 	t.Helper()
 	return socketAndSessionIn(t, "")
 }
 
 // executeReedIn runs the reed command tree on args with cwd as its working directory.
-// An empty cwd runs on the process working directory, because clihelp.ExecuteIn panics on an empty directory.
+// An empty cwd runs on the process working directory.
 func executeReedIn(cwd string, out io.Writer, args []string) int {
 	if cwd == "" {
 		return clihelp.Execute(Command(), out, args)
@@ -189,17 +185,17 @@ func socketAndSessionIn(t *testing.T, cwd string) (socket, session string) {
 	if socket == "" || session == "" {
 		t.Fatalf("status result missing socket/session: %v", result)
 	}
-	// This call does nothing for a test that registered the hub's key before its first boot.
-	// Such a registration makes the server hermetic; this call covers a test that did not register the key.
+	// Only a registration of the hub's key before the first boot makes the server hermetic;
+	// this call covers a test that did not register the key.
 	tmuxkit.KillOnCleanup(t, tmuxBinaryPath(t), socket)
 	return socket, session
 }
 
-// smokeReapLaunchCmd returns the OS-appropriate long-running command line that the reap assertions rest on.
+// smokeReapLaunchCmd returns the OS-appropriate long-running command line for a reap assertion.
 // On Windows it is a long-lived pwsh host; on POSIX it is `sleep 300`.
-// reed types the command into the pane's shell, so #{pane_pid} is that shell (bash on POSIX), not the command.
-// The command must actually run, so the reap assertions have a real child of that shell to find and track;
-// otherwise the reap would pass trivially, since tmux would kill only the idle shell.
+// The command is typed into the pane's shell, so #{pane_pid} is that shell (bash on POSIX), not the command.
+// It must run, so that the reap has a real child of that shell to find and track;
+// otherwise the reap passes trivially, since tmux kills only the idle shell.
 func smokeReapLaunchCmd() string {
 	if runtime.GOOS == "windows" {
 		return "pwsh -NoExit -Command Write-Host ready"
@@ -209,7 +205,7 @@ func smokeReapLaunchCmd() string {
 
 // smokeMarkerLaunchCmd returns the OS-appropriate command line that prints marker into the pane and then stays alive,
 // so a later capture or attach can find it.
-// On POSIX, `exec` replaces the inner bash with sleep, leaving one long-lived process, as pwsh -NoExit does.
+// The command leaves one long-lived process on either OS.
 func smokeMarkerLaunchCmd(marker string) string {
 	if runtime.GOOS == "windows" {
 		return fmt.Sprintf("pwsh -NoExit -Command Write-Host %s", marker)
@@ -219,7 +215,7 @@ func smokeMarkerLaunchCmd(marker string) string {
 
 // harnessShellBinaryPath returns the interactive shell that an attach harness session runs in.
 // It is pwsh on Windows, and on POSIX it is bash, taken from the LYM_REED_SHELL override or a PATH lookup.
-// The test is skipped if bash is absent.
+// It skips the calling test when bash is absent.
 // It hosts the nested attach handover, so it must be a real interactive shell.
 func harnessShellBinaryPath(t *testing.T) string {
 	t.Helper()
@@ -269,9 +265,7 @@ func addStrand(t *testing.T, cmdStr string, extra ...string) string {
 	return addStrandIn(t, "", cmdStr, extra...)
 }
 
-// addStrandIn runs `add` with the given extra flags against cwd and returns the new guid.
-// cwd becomes the working directory of the reed run rather than the process working directory,
-// so a test can drive reed for a worktree it is not standing in.
+// addStrandIn runs `add` with the given extra flags and cwd as its working directory, and returns the new guid.
 // An empty cwd leaves the run on the process working directory.
 func addStrandIn(t *testing.T, cwd, cmdStr string, extra ...string) string {
 	t.Helper()
@@ -291,7 +285,7 @@ func addStrandIn(t *testing.T, cwd, cmdStr string, extra ...string) string {
 	return guid
 }
 
-// serverPID asks tmux for the server's OS pid via the #{pid} format variable.
+// serverPID returns the OS pid of the tmux server that holds session on socket.
 func serverPID(t *testing.T, tmuxPath, socket, session string) int {
 	t.Helper()
 	out, err := execkit.Command(tmuxPath, "-L", socket, "display-message", "-p", "-t", session, "#{pid}").Output()
@@ -542,7 +536,8 @@ func deferHubRelease(t *testing.T, hub string) {
 					break
 				}
 				if time.Now().After(deadline) {
-					break // let RemoveAll surface the residual error
+					// Let RemoveAll surface the residual error.
+					break
 				}
 			}
 		}
@@ -550,11 +545,11 @@ func deferHubRelease(t *testing.T, hub string) {
 }
 
 // stopHubPushersOnCleanup registers a cleanup that kills every lym pusher whose working directory is under hubPath.
-// A lym binary that commits to the hub's board starts the board's detached pusher,
-// and that pusher waits out its push interval, so it would outlive the test and fail the package's run.
-// The cleanup fails the test when a pusher still runs ten seconds after the first kill.
-// Registered after the hub fixture, it runs before the hub's removal.
-// It finds pushers through /proc, so where /proc does not exist it finds none.
+// Call it after creating the hub fixture, so that the cleanup runs before the hub's removal.
+// A test needs it when a lym binary commits to the hub's board:
+// that starts the board's detached pusher, which waits out its push interval,
+// so it would outlive the test and fail the package's run.
+// Where /proc does not exist, it finds no pusher.
 func stopHubPushersOnCleanup(t *testing.T, hubPath string) {
 	t.Helper()
 	root, err := filepath.EvalSymlinks(hubPath)
@@ -700,7 +695,7 @@ func sendKeysLine(t *testing.T, tmuxPath, socket, target, text string) {
 	}
 }
 
-// pollPaneContains polls capture-pane until the target pane contains want.
+// pollPaneContains blocks until the target pane contains want, and fails the test if timeout elapses first.
 func pollPaneContains(t *testing.T, tmuxPath, socket, target, want string, timeout time.Duration) {
 	t.Helper()
 	deadline := time.Now().Add(timeout)
@@ -735,7 +730,7 @@ func paneEventuallyContains(t *testing.T, tmuxPath, socket, target, want string,
 // materializeSibling clones h's code bare origin into a second worktree under the hub directory h.Path.
 // The clone sits directly under h.Path, not under the hub's parent,
 // so it resolves to the same hub as the prime worktree and shares its per-hub tmux socket.
-// The clone is a plain repo rather than a hub, so it is seeded through gitkit.SeedConfig.
+// The clone is a plain repo rather than a hub, and it carries a seeded reed config.
 func materializeSibling(t *testing.T, h *hubforge.Hub, name string) string {
 	t.Helper()
 	sibling := filepath.Join(h.Path, name)
@@ -753,7 +748,7 @@ func sessionAlive(tmuxPath, socket, session string) bool {
 	return execkit.Command(tmuxPath, "-L", socket, "has-session", "-t", session).Run() == nil
 }
 
-// waitSessionUp blocks until the named session answers has-session on the socket.
+// waitSessionUp blocks until the named session is up on the socket, and fails the test after a timeout.
 func waitSessionUp(t *testing.T, tmuxPath, socket, session string) {
 	t.Helper()
 	const timeout = 60 * time.Second
@@ -820,7 +815,7 @@ func paneIDForStrandIn(t *testing.T, cwd, guid string) string {
 	return paneID
 }
 
-// paneCurrentPath asks tmux for a pane's own current working directory.
+// paneCurrentPath returns a pane's own current working directory.
 func paneCurrentPath(t *testing.T, tmuxPath, socket, paneID string) string {
 	t.Helper()
 	out, err := execkit.Command(tmuxPath, "-L", socket, "display-message", "-p", "-t", paneID, "#{pane_current_path}").Output()
@@ -871,7 +866,7 @@ func serverProcCountForSession(t *testing.T, tmuxPath, socket, session string) i
 	return count
 }
 
-// waitServerProcCountForSession polls serverProcCountForSession until it equals want.
+// waitServerProcCountForSession blocks until want server processes back the session, and fails the test after a timeout.
 func waitServerProcCountForSession(t *testing.T, tmuxPath, socket, session string, want int) {
 	t.Helper()
 	const timeout = 60 * time.Second
@@ -887,7 +882,7 @@ func waitServerProcCountForSession(t *testing.T, tmuxPath, socket, session strin
 	}
 }
 
-// assertSiblingStaysLive polls for dur and fails if the sibling loses its session, pane, server pid, or agent process.
+// assertSiblingStaysLive fails the test if the sibling loses its session, pane, server pid, or agent process within dur.
 func assertSiblingStaysLive(t *testing.T, tmuxPath, socket, session, paneID string, wantServerPID, agentPID int, dur time.Duration) {
 	t.Helper()
 	deadline := time.Now().Add(dur)
@@ -911,7 +906,7 @@ func assertSiblingStaysLive(t *testing.T, tmuxPath, socket, session, paneID stri
 	}
 }
 
-// waitSocketFreeOfTmux polls until no tmux process names the socket.
+// waitSocketFreeOfTmux blocks until no tmux process names the socket, and fails the test after a timeout.
 func waitSocketFreeOfTmux(t *testing.T, tmuxPath, socket string) {
 	t.Helper()
 	const timeout = 30 * time.Second
@@ -928,7 +923,7 @@ func waitSocketFreeOfTmux(t *testing.T, tmuxPath, socket string) {
 }
 
 // selvagePaneID reads the persisted SelvagePaneID for worktree, and fails the test if it is empty.
-// The status output carries no Selvage field, so every caller reads the id straight from reed.json.
+// The status output carries no Selvage field, so the id comes from reed.json.
 func selvagePaneID(t *testing.T, worktree string) string {
 	t.Helper()
 	st, err := reedengine.LoadState(filepath.Join(worktree, ".lym"))
@@ -975,7 +970,7 @@ func splitForeignPane(t *testing.T, tmuxPath, socket, session string) string {
 	return strings.TrimSpace(string(out))
 }
 
-// pollProcessGone polls processGone until pid is gone, failing the test if timeout elapses first.
+// pollProcessGone blocks until pid is gone, and fails the test if timeout elapses first.
 // kill-pane terminates a pane's process asynchronously.
 // A caller that asserts the process is gone must poll rather than sample once right after the killing verb returns.
 func pollProcessGone(t *testing.T, pid int, timeout time.Duration) {
@@ -1006,7 +1001,7 @@ func runReedCLINoFatal(t *testing.T, exe, dir string, timeout time.Duration, arg
 	return out
 }
 
-// waitForCondition polls cond every 100ms until it reports true, and fails the test if timeout elapses first.
+// waitForCondition blocks until cond reports true, and fails the test if timeout elapses first.
 func waitForCondition(t *testing.T, timeout time.Duration, cond func() bool) {
 	t.Helper()
 	deadline := time.Now().Add(timeout)
@@ -1047,39 +1042,40 @@ type fakeStrandOps struct {
 	markErrs  map[bool]error
 	down      reedengine.DownResult
 	downErr   error
-	// downCalls counts the calls to Down the down verb makes.
 	downCalls int
 }
 
+// Down counts the call and returns the preset result and error.
 func (f *fakeStrandOps) Down() (reedengine.DownResult, error) {
 	f.downCalls++
 	return f.down, f.downErr
 }
 
+// ResolveStrandGUID records the call and returns "guid-" followed by name.
 func (f *fakeStrandOps) ResolveStrandGUID(name string) (string, error) {
 	*f.calls = append(*f.calls, "resolve "+name)
 	return "guid-" + name, nil
 }
 
+// MarkRetiring records the call and returns the error preset for that retiring value.
 func (f *fakeStrandOps) MarkRetiring(guid string, retiring bool) error {
 	*f.calls = append(*f.calls, fmt.Sprintf("mark %s %v", guid, retiring))
 	return f.markErrs[retiring]
 }
 
+// RemoveStrand records the call and returns the preset result and error.
 func (f *fakeStrandOps) RemoveStrand(guid string, recursive bool) (reedengine.Removed, error) {
 	*f.calls = append(*f.calls, "remove "+guid)
 	return f.removed, f.removeErr
 }
 
+// Status returns an empty result without recording the call.
 func (f *fakeStrandOps) Status() (reedengine.StatusResult, error) {
 	return reedengine.StatusResult{}, nil
 }
 
 // linuxDescendantClosure expands roots to roots-plus-their-transitive-descendants.
-// It builds a pid-to-ppid map from the process table the testmain probes report.
-// It then repeatedly absorbs any pid whose parent is already accepted.
-// It degrades to the bare roots if the process table cannot be read,
-// so a caller reaping a pane's process subtree can still kill the roots it knows about.
+// It degrades to the bare roots if the process table cannot be read.
 func linuxDescendantClosure(roots []int) []int {
 	if len(roots) == 0 {
 		return nil

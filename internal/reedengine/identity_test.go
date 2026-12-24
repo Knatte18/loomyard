@@ -62,10 +62,6 @@ const (
 	namedPanePID  = 1<<22 + 999
 )
 
-// testStrandIdentityRecords pins the life of a strand's identity record on its engine's server.
-// The add writes it with the strand's name, worktree anchor, starter and server, and no binding.
-// A launch binds it, a hold clears the binding, and the removal deletes it.
-// A record of another worktree under the same GUID is never bound, cleared or deleted.
 // Not parallel: the starter is read from the adding process's environment.
 func testStrandIdentityRecords(t *testing.T) {
 	t.Setenv(agentname.StrandNameEnv, "tc:orch")

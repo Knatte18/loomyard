@@ -1,7 +1,6 @@
-// up.go implements the `up` and `down` reed verbs: up boots this worktree's substrate, and down tears it down.
-// down also clears the persisted strand state; the shared per-hub server stops only when this was its last session.
-// Neither verb touches a strand's command: up never launches one.
-// It also gives a paused worktree its session back.
+// up.go implements the `up` and `down` reed verbs, and gives a paused worktree its session back.
+// `up` boots this worktree's substrate and `down` tears it down; neither touches a strand's command.
+// `down` also clears the persisted strand state, and stops the shared per-hub server only when this was its last session.
 
 package reedcli
 
@@ -22,6 +21,7 @@ import (
 	"github.com/spf13/cobra"
 )
 
+// upCmd returns the `up` command, which boots this worktree's reed substrate.
 func (c *reedCLI) upCmd() *cobra.Command {
 	return &cobra.Command{
 		Use:         "up",
@@ -62,8 +62,7 @@ Example:
 				return nil
 			}
 
-			// ensureWatchdogSpawned runs after Up returns without error and before the envelope is written:
-			// the daemon needs a live session to discover, and up is the op that ensures one exists.
+			// The watchdog daemon needs a live session to discover, and up is the op that ensures one exists.
 			c.ensureWatchdogSpawned()
 
 			clihelp.SetExit(cmd.Context(), output.Ok(out, map[string]any{
@@ -76,10 +75,8 @@ Example:
 	}
 }
 
-// endPairProcesses ends the registered processes of the invoking worktree's pair.
-// It runs before `down` kills the session, and it returns what it ended.
-// The prime is not a pair, so it ends nothing and returns an empty list.
-// It returns an error when the worktree or the prime cannot be resolved, or the prime's teardown cannot be built.
+// endPairProcesses ends the registered processes of the invoking worktree's pair and returns what it ended.
+// The prime is not a pair, so there it ends nothing and returns an empty list.
 // It reads local state only and makes no network call.
 func (c *reedCLI) endPairProcesses(ctx context.Context) ([]runproc.Ended, error) {
 	location, err := lymcwd.Resolve(c.anchorPath)
@@ -115,9 +112,8 @@ type DownReport struct {
 }
 
 // DownWorktree takes down the reed session of the worktree at location, as `lym reed down` run there does.
-// In a pair it first ends the pair's registered processes, and it refuses a run that is running and unpaused.
+// In a pair it first ends the pair's registered processes.
 // It then kills the session, clears its strand state, and ends the hub's server when that was its last session.
-// It serves a caller that takes down the sessions of several worktrees from one process.
 func DownWorktree(ctx context.Context, location *lymcwd.Location) (DownReport, error) {
 	c := &reedCLI{}
 	if err := c.wireLocation(location); err != nil {
@@ -144,7 +140,7 @@ func RestorePausedWorktree(location *lymcwd.Location) (bool, error) {
 }
 
 // down ends the pair's registered processes, kills the session and clears its strand state.
-// When it ended the hub's server it waits for the watchdog daemon to leave its loop.
+// When it ended the hub's server it waits for the watchdog daemon to exit.
 func (c *reedCLI) down(ctx context.Context) (DownReport, error) {
 	endProcesses := c.endProcesses
 	if endProcesses == nil {
@@ -160,8 +156,7 @@ func (c *reedCLI) down(ctx context.Context) (DownReport, error) {
 		return DownReport{Ended: ended}, err
 	}
 	if result.EndedServer {
-		// The wait sends nothing to the watchdog: Down already wrote the stop.
-		// It only holds the verb until the daemon has left its loop.
+		// The wait sends nothing to the watchdog: the stop is already written.
 		wait, poll, probe, sleep := c.downLockWait, c.downLockPoll, c.downLockProbe, c.downLockSleep
 		if wait == 0 {
 			wait = watchdogDownWait
@@ -189,6 +184,7 @@ func endedProcessesField(ended []runproc.Ended) []map[string]any {
 	return list
 }
 
+// downCmd returns the `down` command, which kills this worktree's reed session and clears its strand state.
 func (c *reedCLI) downCmd() *cobra.Command {
 	return &cobra.Command{
 		Use:         "down",
@@ -237,8 +233,7 @@ Example:
 			}
 
 			payload := map[string]any{"session": report.Session, "ended_processes": endedProcessesField(report.Ended)}
-			// The key appears only when there is an abandoned session, so the ordinary teardown envelope stays unchanged.
-			// Its presence alone tells the caller that a session was abandoned.
+			// The ordinary teardown envelope lacks the key: its presence alone says that a session was abandoned.
 			if report.AbandonedSession != "" {
 				payload["abandonedSession"] = report.AbandonedSession
 			}

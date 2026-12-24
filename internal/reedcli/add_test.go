@@ -12,8 +12,6 @@ import (
 	"github.com/Knatte18/loomyard/internal/testkit/tiergate"
 )
 
-// TestAddCmd_RefusesAnAnchorOutsideTheVocabulary drives addCmd directly with a nil engine,
-// so a refusal that reached the engine would panic and the nil engine proves nothing was added.
 func TestAddCmd_RefusesAnAnchorOutsideTheVocabulary(t *testing.T) {
 	tiergate.Require(t, 0)
 	t.Parallel()
@@ -30,6 +28,7 @@ func TestAddCmd_RefusesAnAnchorOutsideTheVocabulary(t *testing.T) {
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			t.Parallel()
+			// The nil engine proves nothing was added: a refusal that reached the engine would panic.
 			cmd := (&reedCLI{}).addCmd()
 			var out bytes.Buffer
 			cmd.SetOut(&out)

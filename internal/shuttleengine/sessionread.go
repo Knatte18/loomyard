@@ -18,7 +18,7 @@ const SessionCauseRelaunching = "relaunching"
 
 // RunSessionState is the session state read for one run.
 type RunSessionState struct {
-	// StrandName is the run's strand name, the strand guid for a record that predates the name.
+	// StrandName is the run's strand name, the strand guid for a record with no name.
 	StrandName string
 	// StrandGUID is the run's strand guid.
 	StrandGUID string
@@ -36,7 +36,7 @@ type RunSessionState struct {
 }
 
 // ReadSessionStates returns the session state of each running run under the run-directory root of anchorPath.
-// The process waiting on a run need not be alive, so a run whose Wait died still shows.
+// The process waiting on a run need not be alive for the run to show.
 // A run whose record carries a relaunching mark within its bound reads unknown, relaunching, from no events.
 // A directory that is not a run directory and a run with no record are skipped.
 // Undecodable records, and runs naming an engine the set does not hold, are skipped, each logged once per episode.
@@ -94,7 +94,8 @@ func readRecordedRunSessionState(rs RunState, engine Engine, now time.Time, boun
 	return reading
 }
 
-// readRunSessionState folds the signals past rs's prompt offset, with the facts read for them, into one state.
+// readRunSessionState reads the session state of rs's run, at now,
+// from the signals past rs's prompt offset and the facts read for them.
 // An engine that cannot parse session signals reads unknown with cause unsupported.
 func readRunSessionState(rs RunState, engine Engine, now time.Time) RunSessionState {
 	reading := RunSessionState{StrandName: rs.StrandName, StrandGUID: rs.StrandGUID}
@@ -139,14 +140,14 @@ func newestSessionID(rs RunState, signals []SessionSignal) string {
 }
 
 // readSessionFacts reads the facts of a fold over signals that the signals themselves do not carry, at the time now.
-// Interactive and the output files come from the record, and the stat is taken once per call.
+// Interactive and the output files come from the record.
 // A run that declares no output file has none that exist.
-// Liveness comes from the engine's SessionProber, keyed by the session id of the newest signal that names one;
-// with the record's session id when no signal names one.
-// The API-error marker comes from the engine's ActivityReader over the newest turn end among signals.
-// The interrupt marker comes from the SessionProber over the newest turn start.
-// A fact its capability cannot give stays at its zero value, which reads as unproven or absent.
-// EventsUnreadable is left for the caller, which knows how it read the events file.
+// Liveness is that of the session named by the newest signal that names one;
+// it is that of the record's session when no signal names one.
+// The API-error marker is that of the newest turn end among signals.
+// The interrupt marker is that of the newest turn start.
+// A fact the engine cannot give stays at its zero value, which reads as unproven or absent.
+// EventsUnreadable is left for the caller to set.
 func readSessionFacts(rs RunState, engine Engine, signals []SessionSignal, now time.Time) SessionFacts {
 	facts := SessionFacts{
 		Interactive:  rs.Interactive,

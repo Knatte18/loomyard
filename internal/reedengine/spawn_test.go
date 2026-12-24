@@ -1,11 +1,9 @@
-// spawn_test.go covers the fresh-worktree bootstrap of loadOrInitStateLocked.
-// It calls launchStrandLocked directly through the e.tmux.execHook fake and runs hermetically, with no live tmux.
-// The composed behavior against a real tmux is covered by strandflow_integration_test.go.
-// It pins two regression guards for the pane-binary prelude wiring:
+// spawn_test.go covers the fresh-worktree bootstrap of loadOrInitStateLocked and the launch of a strand's pane,
+// with no live tmux; strandflow_integration_test.go covers the composed behavior against a real tmux.
+// It pins the regression guards for the pane-binary prelude wiring:
 // launchStrandLocked's send-keys payload is the launch script's source statement,
-// and the script holds the composed prelude rather than the bare command.
-// The new-window argv it issues carries no trailing shell-command argument.
-// The unexported test functions are subtests of the verb-family tests in verbfamilies_test.go.
+// the script holds the composed prelude rather than the bare command,
+// and the new-window argv carries no trailing shell-command argument.
 
 package reedengine
 
@@ -25,8 +23,6 @@ import (
 )
 
 // testLoadOrInitStateLocked pins the load contract.
-// An absent file initializes a fresh state from the engine's identity.
-// An existing file loads its strand data verbatim.
 // The Socket/Session identity diagnostic is re-stamped from the engine's told geometry on every load:
 // a renamed worktree carries its .lym state along, but its session name changes with the directory,
 // and a diagnostic recording an identity reed no longer drives is worse than none.
@@ -147,8 +143,7 @@ func testLoadStateWarnsOnceForUnsavedClear(t *testing.T) {
 // TestSendKeysLiteralArg pins the dash-escape rule for tmux send-keys -l.
 // tmux parses a '-'-leading literal argument as flags and silently drops it (exit 0, nothing typed);
 // '--' does not stop the parsing.
-// So a dash-leading opaque cmd is sent with one leading space, which the pane shell ignores.
-// Every other text passes through verbatim.
+// The pane shell ignores the one leading space that escapes a dash-leading opaque cmd.
 //
 //testtiming:keep pins the dash-escape rule for send-keys -l: a dash-leading text gets one leading space and every other text, an already spaced one included, passes verbatim; its covering tests run this code without asserting it
 func TestSendKeysLiteralArg(t *testing.T) {
@@ -171,8 +166,7 @@ func TestSendKeysLiteralArg(t *testing.T) {
 	}
 }
 
-// TestValidateSplitCreatedNewPane pins the new-pane guard that both split sites share.
-// The split sites are launchStrandLocked and ensureSelvagePaneLocked.
+// TestValidateSplitCreatedNewPane pins the new-pane guard.
 // psmux's silent too-small-to-split failure exits 0 and prints an existing pane's id.
 // Trusting that id binds two owners to one pane.
 // The duplicate pane number then reaches the next select-layout string, which destroys the session's panes wholesale.
@@ -253,7 +247,7 @@ func assertLaunchDirEmpty(t *testing.T, e *Engine) {
 	}
 }
 
-// breakSaveState replaces reed.json with a non-empty directory, so SaveState's rename onto it fails.
+// breakSaveState replaces reed.json with a non-empty directory, so that a later save of e's state fails.
 func breakSaveState(t *testing.T, e *Engine) {
 	t.Helper()
 	path := filepath.Join(e.stateDir(), reedStateFileName)

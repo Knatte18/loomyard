@@ -1,4 +1,4 @@
-// posix.go implements PosixPath, the Windows-to-git-bash path converter that claudeengine embeds into hook commands.
+// posix.go implements PosixPath, the Windows-to-git-bash path converter.
 // Hook commands run under git-bash on Windows, where a bare backslash path is silently misinterpreted.
 // Backslash is git-bash's escape character.
 // Every path handed to a hook command must go through this conversion first.
@@ -13,7 +13,6 @@ import (
 // PosixPath converts an absolute Windows path, such as `C:\a b\c`, to git-bash POSIX form, such as `/c/a b/c`.
 // The drive letter is lowercased and moved behind a leading slash;
 // backslashes become forward slashes.
-// It returns an error for non-drive-rooted paths (UNC or relative).
 func PosixPath(p string) (string, error) {
 	// Normalize separators so the drive-root check only reasons about forward slashes.
 	normalized := strings.ReplaceAll(p, `\`, "/")
@@ -25,7 +24,8 @@ func PosixPath(p string) (string, error) {
 	}
 
 	drive := strings.ToLower(normalized[:1])
-	rest := normalized[2:] // keeps the leading "/" before the path body
+	// rest keeps the leading "/" before the path body.
+	rest := normalized[2:]
 	return "/" + drive + rest, nil
 }
 

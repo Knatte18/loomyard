@@ -23,7 +23,7 @@ const (
 // Claude Code reads a matcher of letters and `|` alone as a list of exact tool names.
 const readOnlyEditMatcher = toolEdit + "|" + toolWrite + "|" + toolMultiEdit + "|" + toolNotebookEdit
 
-// noticeReadOnlyEditDeny announces the read-only edit deny in the system prompt, after the shell guard rows' sentences.
+// noticeReadOnlyEditDeny announces the read-only edit deny in the system prompt.
 const noticeReadOnlyEditDeny = "Your edit tools refuse every path but your output file."
 
 // readOnlyPathFields is the grep -E alternation of the tool input fields that name the file a writing tool changes.
@@ -68,10 +68,10 @@ func steerReadOnlyEditDeny(outputFiles []string) string {
 }
 
 // readOnlyEditDenyCommand returns the hook command of the read-only edit deny over the run's absolute outputFiles.
-// It greps the payload for a path field naming one of them, and prints the deny when none does.
+// The command prints the deny unless a path field of the payload names one of them.
 // A payload with no such field, which a malformed call would be, is denied too.
 // With no output file, every edit is denied.
-// The command ends with `; true`, so an edit of an output file exits 0 and runs.
+// The command exits 0, so an edit of an output file runs.
 func readOnlyEditDenyCommand(outputFiles []string) string {
 	deny := "echo '" + denyJSON(steerReadOnlyEditDeny(outputFiles)) + "'"
 	if len(outputFiles) == 0 {

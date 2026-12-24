@@ -24,10 +24,8 @@ const tmuxConfForbiddenChars = `*?[\'";#{}$`
 // tmuxConfPath validates the `reed.tmux_conf` value and returns the path to source.
 // An empty raw returns the empty string.
 // A leading `~/` expands to home when home is non-empty.
-// With an empty home, the `~/` stays unexpanded and is refused as not absolute.
 // The result is an absolute path to an existing regular file.
 // It holds no whitespace and none of the characters tmux would reinterpret.
-// Every error names the key `reed.tmux_conf`, the variable tmuxConfEnv and the path.
 func tmuxConfPath(raw, home string) (string, error) {
 	if raw == "" {
 		return "", nil
@@ -63,7 +61,7 @@ const tmuxConfClaimedOption = "@lym_tmux_conf_claimed"
 const reedSessionOption = "@lym_reed_session"
 
 // serverIdentityLocked returns what the server prints for `#{pid} #{start_time}`, which names one server incarnation.
-// It returns the empty string when the round trip fails or prints nothing, as for a socket with no server.
+// It returns the empty string when the server gives no answer, as for a socket with no server.
 func (e *Engine) serverIdentityLocked() string {
 	out, err := e.tmux.output("display-message", "-p", "#{pid} #{start_time}")
 	if err != nil {
@@ -92,18 +90,17 @@ func bootGuardArgv(candidate bool, confPath string) []string {
 }
 
 // guardBootSessionLocked runs the boot guard on the server the boot just reached.
-// Then it reads back that the session and both pins survived the operator file.
 // The boot is a candidate for the source when the server's identity now differs from identityBefore.
 // identityBefore is the identity read before the spawn.
-// The guard's exit status is only ever a warning, since one status carries the claim, the source and both pins;
-// the read-back decides.
-// It fails when the session is gone, after ending the server if no reed session remains on it.
-// The error names the key, the variable and confPath.
-// It also fails when either pin does not read `off`.
+// A nil error means the session survived the operator file, and `destroy-unattached` and `exit-unattached` read `off`.
+// A failed guard run is only a warning.
+// When the session is gone, it ends the server if no reed session remains on it.
 func (e *Engine) guardBootSessionLocked(identityBefore, confPath string) error {
 	candidate := e.serverIdentityLocked() != identityBefore
 	logger.Info("reed: tmux config claim", "socket", e.Socket(), "session", e.SessionName(), "candidate", candidate, "path", confPath)
 
+	// The guard's exit status is only ever a warning, since one status carries the claim, the source and both pins;
+	// the read-back below decides.
 	if err := e.tmux.run(bootGuardArgv(candidate, confPath)...); err != nil {
 		if candidate && confPath != "" {
 			logger.Warn("reed: the tmux config did not source cleanly", "socket", e.Socket(), "path", confPath, "err", err)
@@ -135,9 +132,8 @@ func (e *Engine) guardBootSessionLocked(identityBefore, confPath string) error {
 // endServerWithoutReedSessionLocked ends the server and removes its socket file.
 // It does so on an empty listing of the sessions that count as reed's, on one no server answers, or on one that fails.
 // A listing that fails while a process holds the socket, or while the process table cannot be read, leaves the server up.
-// A boot refused because the operator file ended its session calls it,
-// so a server holding only sessions the file created does not outlive the refusal.
-// It is best-effort: a failure is logged and never replaces the refusal.
+// So a server holding only sessions the operator file created does not outlive a boot refused for losing its session.
+// A failure is only logged.
 // The caller holds the server lock across the call.
 func (e *Engine) endServerWithoutReedSessionLocked() {
 	if !noReedSessionLeftLocked(e.tmux, e.socketScan(), e.Socket(), e.SessionName()) {
@@ -162,9 +158,8 @@ func (e *Engine) endServerWithoutReedSessionLocked() {
 // so a server that sourced nothing, or started before the claim existed, keeps listing everything.
 const reedSessionFilter = "#{||:#{!=:#{" + tmuxConfClaimedOption + "},sourced},#{" + reedSessionOption + "}}"
 
-// listSessionsArgv is the list-sessions invocation that prints format once per session that counts as reed's.
-// Off Windows it filters with reedSessionFilter;
-// on Windows it lists every session, since no Windows boot claims a server.
+// listSessionsArgv returns the list-sessions invocation that prints format once per session that counts as reed's.
+// On Windows it lists every session, since no Windows boot claims a server.
 // The multiplexer's support for the filter flag there is unverified.
 func listSessionsArgv(goos, format string) []string {
 	if goos == "windows" {

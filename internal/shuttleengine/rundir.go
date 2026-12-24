@@ -1,8 +1,6 @@
 // rundir.go implements the per-run directory lifecycle of a shuttle run.
 // It mints run ids, resolves the run-directory root, and persists each run's RunState as run.json.
 // It also finds a run by its strand guid and sweeps orphaned run directories whose strand is gone from reed state.
-// Its only I/O is over a caller-supplied root, with guids and the clock injected by the caller.
-// It touches no tmux and no claude, so it is testable without either.
 
 package shuttleengine
 
@@ -51,12 +49,15 @@ var ErrNoRunRecord = errors.New("shuttle: no run record names the strand")
 // noRunRecordError carries a not-found answer's full wording while satisfying errors.Is(err, ErrNoRunRecord).
 type noRunRecordError struct{ msg string }
 
+// Error implements error.
 func (e noRunRecordError) Error() string { return e.msg }
+
+// Unwrap returns ErrNoRunRecord.
 func (e noRunRecordError) Unwrap() error { return ErrNoRunRecord }
 
 // newRunID returns a 128-bit random identifier, hex-encoded, drawn from crypto/rand.
 // It names one shuttle run's directory.
-// It is distinct from the strand guid reed mints for the pane running it.
+// It is distinct from the strand guid of the pane running it.
 func newRunID() (string, error) {
 	b := make([]byte, 16)
 	if _, err := rand.Read(b); err != nil {
@@ -65,10 +66,10 @@ func newRunID() (string, error) {
 	return hex.EncodeToString(b), nil
 }
 
-// runDirRoot resolves the directory under which every run's subdirectory is created.
+// runDirRoot returns the directory under which every run's subdirectory is created.
 // A non-empty cfg.RunDir wins: a relative value resolves against anchorPath, and an absolute value is used as is.
 // When cfg.RunDir is empty, the root is the shuttle directory under the machine-local .lym tree in anchorPath.
-// Both branches resolve against anchorPath, so a subpath-anchored repo gets one run-dir root.
+// A subpath-anchored repo thus gets one run-dir root.
 func runDirRoot(cfg Config, anchorPath string) string {
 	if cfg.RunDir == "" {
 		return filepath.Join(anchorPath, lymdirs.DotLymDirName, "shuttle")
@@ -80,22 +81,20 @@ func runDirRoot(cfg Config, anchorPath string) string {
 }
 
 // RunDirRoot returns the directory under which every run of the worktree anchored at anchorPath keeps its run directory.
-// It resolves cfg.RunDir against anchorPath as the Runner does.
+// It resolves cfg.RunDir against anchorPath.
 func RunDirRoot(cfg Config, anchorPath string) string {
 	return runDirRoot(cfg, anchorPath)
 }
 
-// runOutcomeRunning is the sentinel RunState.Outcome value that Start writes before any classification.
+// runOutcomeRunning is the sentinel RunState.Outcome value a record holds before any classification.
 // It is explicit, not an empty string, so an unfinalized record never reads as running by default.
 const runOutcomeRunning = "running"
 
 // RunState is the persisted record for one shuttle run, written as <runDir>/run.json.
-// It holds what the CLI's interrupt and send verbs and post-hoc diagnosis need.
-// That covers the run and strand identities and the session the engine resumed or produced.
-// It also records whether the run was launched interactive and which output files the caller expects.
-// It holds the paths of the run's prompt, settings and event files.
-// A resumed or re-attached session reads those paths instead of recomputing them.
-// It records when the run was created, as an RFC3339 string the caller supplies, so RunState does no clock I/O.
+// It holds what interrupting the run, sending to it and post-hoc diagnosis need.
+// SessionID is the session the engine resumed or produced, and OutputFiles are the files the caller expects.
+// A resumed or re-attached session reads the prompt, settings and event file paths from it instead of recomputing them.
+// CreatedAt is an RFC3339 string the caller supplies, so RunState does no clock I/O.
 // It also records whether the run has ever ended.
 type RunState struct {
 	RunID        string   `json:"runId"`
@@ -116,35 +115,32 @@ type RunState struct {
 	// Any other value, including the empty string, marks a record that is never attachable.
 	// The sentinel keeps a running record explicit, so an empty value never reads as running.
 	Outcome string `json:"outcome"`
-	// Started is false when Start first persists the record.
-	// It becomes true when the startup probe sees the provider reach shuttleengine.StartupReady,
-	// and the record is persisted again.
-	// The startup probe runs from Start, or from a later Wait for an attached run never marked Started.
-	// Attach never sets it.
-	// A strand being live in reed does not set it either.
-	// A live reed pane does not show that the provider inside it ever came up.
-	// Without the field, a pane at its shell prompt looks like a booted run by Outcome and liveness alone.
-	// This happens when a driver dies before its first liveness tick, or when the launch's binary does not exist.
-	// Attach reads the field to decide whether the reconstructed run may skip Wait's startup probe.
+	// Started reports whether a startup probe has seen the run's provider reach shuttleengine.StartupReady.
+	// It is false when the record is first persisted.
+	// Re-attaching to the run never sets it, and neither does its strand being live in reed:
+	// a live reed pane does not show that the provider inside it ever came up.
+	// A pane left at its shell prompt, by a driver that died before its first liveness tick
+	// or by a launch binary that does not exist, looks like a booted run by Outcome and liveness alone.
+	// A re-attached run may skip the startup probe only when this is true.
 	// False is the safe default: it costs one extra probe rather than silently skipping one never earned.
 	Started bool `json:"started"`
 	// StrandName is the reed name of the run's strand, which a hold notice gives its parent to answer by.
 	// Empty when unknown, where the notice names the strand guid instead.
 	StrandName string `json:"strandName,omitempty"`
 	// NotifiedOffset is the events-file byte offset past the last notified held turn end; zero for none.
-	// Wait persists it before calling the notifier and never notifies a held turn end at or below it,
-	// so a crash between the write and the call loses that one notice and never repeats it.
+	// It is persisted before the notice is sent, and a held turn end at or below it is never notified,
+	// so a crash between the write and the send loses that one notice and never repeats it.
 	NotifiedOffset int64 `json:"notifiedOffset,omitempty"`
-	// DialogNotifiedOffset is the events-file byte offset past the last ask whose dialog notice Wait sent; zero for none.
-	// Wait persists it before calling the notifier and never rebuilds a dialog latch from an ask at or below it,
-	// so a crash between the write and the call loses that one notice and never repeats it.
+	// DialogNotifiedOffset is the events-file byte offset past the last ask whose dialog notice was sent; zero for none.
+	// It is persisted before the notice is sent, and no dialog latch is rebuilt from an ask at or below it,
+	// so a crash between the write and the send loses that one notice and never repeats it.
 	// It is kept apart from NotifiedOffset so a held-turn-end notice and a dialog notice never suppress each other.
 	DialogNotifiedOffset int64 `json:"dialogNotifiedOffset,omitempty"`
 	// EditLoopNotifiedOffset is an edit-records-file byte offset.
-	// It lies past the batch of file edits whose edit-loop notice Wait last sent.
+	// It lies past the batch of file edits whose edit-loop notice was last sent.
 	// Zero means none.
-	// Wait persists it before calling the notifier and counts no edit at or below it,
-	// so a crash between the write and the call loses that notice and a reattach never repeats it.
+	// It is persisted before the notice is sent, and no edit at or below it is counted,
+	// so a crash between the write and the send loses that notice and a reattach never repeats it.
 	EditLoopNotifiedOffset int64 `json:"editLoopNotifiedOffset,omitempty"`
 	// PromptLine is the deferred prompt, typed once the provider is ready; empty for a prompt on the command line.
 	// It lets a later attach deliver a prompt that a dead step never sent.
@@ -152,24 +148,24 @@ type RunState struct {
 	// Step is the shed step that started the run, nil for a run whose runner was told none.
 	Step *StepTie `json:"step,omitempty"`
 	// APIContinued is true while the turn an automatic continue line resumed has not ended on a non-API-error turn end.
-	// Wait persists it before typing the line and clears it at the next held turn end that is not an API error.
-	// One turn thus gets at most one continue, and a reattached Wait never sends twice.
+	// It is persisted before the line is typed and cleared at the next held turn end that is not an API error.
+	// One turn thus gets at most one continue, and a reattach never sends twice.
 	APIContinued bool `json:"apiContinued,omitempty"`
 	// OperatorHoldReminded is true once the run's agent got the line naming its missing output files.
 	// The line follows a held turn end of a turn the operator started.
-	// Wait persists it before typing the line and clears it when the send fails, so a run gets at most one.
+	// It is persisted before the line is typed and cleared when the send fails, so a run gets at most one.
 	OperatorHoldReminded bool `json:"operatorHoldReminded,omitempty"`
-	// PromptOffset is the events-file size just before Start sends the prompt.
-	// It is zero when Start loaded no skills.
+	// PromptOffset is the events-file size just before the prompt is sent.
+	// It is zero when the run's start loaded no skills.
 	// Readers that replay the events file begin here, so a load turn's end is never read as the run's own.
 	PromptOffset int64 `json:"promptOffset,omitempty"`
-	// PID is the pid of the process that waits on the run; Start records its own, and an attach rewrites it.
+	// PID is the pid of the process that waits on the run, set at start and rewritten by an attach.
 	// Zero for a record with no waiting process, which never counts as live.
 	PID int `json:"pid,omitempty"`
-	// RecordsSessionStarts is the launch's declaration that it writes a session-start line, copied from the launch.
+	// RecordsSessionStarts is the launch's declaration that it writes a session-start line.
 	// Startup needs that line beside the ready pane; a false value keeps pane-only startup.
 	RecordsSessionStarts bool `json:"recordsSessionStarts,omitempty"`
-	// ForkSubagents records whether the spawning Spec authorized forking subagents, copied at spawn.
+	// ForkSubagents records whether the spawning Spec authorized forking subagents.
 	ForkSubagents bool `json:"forkSubagents,omitempty"`
 	// Engine is the name of the engine the run was started with.
 	// An empty value reads as the engine set's default engine.
@@ -181,9 +177,9 @@ type RunState struct {
 	// CarriedInstructions are the operator instructions a predecessor run carried over, so a re-spawn carries them again.
 	// A run that resumes a session records them too, though its prompt carries none.
 	CarriedInstructions []string `json:"carriedInstructions,omitempty"`
-	// Role is the spawning Spec's role segment, kept so the stop path can report the ended session from the record alone.
+	// Role is the spawning Spec's role segment, kept so the ended session can be reported from the record alone.
 	Role string `json:"role,omitempty"`
-	// Model is the spawning Spec's model, which the stop path reports.
+	// Model is the spawning Spec's model, kept for the report of the ended session.
 	Model string `json:"model,omitempty"`
 	// TranscriptCopied is true when the run's latest launch resumed a session after copying its transcript into the account.
 	TranscriptCopied bool `json:"transcriptCopied,omitempty"`
@@ -192,7 +188,6 @@ type RunState struct {
 	LaunchOffset int64 `json:"launchOffset,omitempty"`
 	// RelaunchingAt is the RFC 3339 time a relaunch of the run's session marked the record.
 	// The record's Outcome stays running, so every reader that compares the outcome reads a relaunching run as running.
-	// RunState.relaunching reads the mark against its bound.
 	RelaunchingAt string `json:"relaunchingAt,omitempty"`
 	// Interrupted is true on a stopped record when lym stopped the run because its session had ended.
 	// It is also true when the run's step was gone, and false when the stop was on purpose.
@@ -229,7 +224,7 @@ func (rs RunState) sessionStart() time.Time {
 	return startedAt
 }
 
-// relaunchBound is how long a record's relaunching mark holds its run live: twice the startup timeout.
+// relaunchBound returns how long a record's relaunching mark holds its run live: twice the startup timeout.
 // A relaunched session gets that long to come up before its record reads by its pid again.
 func relaunchBound(cfg Config) time.Duration {
 	return 2 * time.Duration(cfg.StartupTimeoutS) * time.Second
@@ -281,7 +276,6 @@ var errLeaveRunRecord = errors.New("shuttle: leave the run record as it is")
 // updateRunState reads <runDir>/run.json, hands it to mutate and writes the result, all in one hold of the record's lock.
 // found is false for an absent record, which mutate receives as the zero RunState.
 // A mutate that returns errLeaveRunRecord leaves the file unwritten and updateRunState returns nil.
-// Any other mutate error, a failed read or a failed write is returned with the file as it was.
 func updateRunState(runDir string, mutate func(rs RunState, found bool) (RunState, error)) error {
 	path := filepath.Join(runDir, runStateFileName)
 	err := state.UpdateJSON(path, path+".lock", mutate)
@@ -292,9 +286,7 @@ func updateRunState(runDir string, mutate func(rs RunState, found bool) (RunStat
 }
 
 // loadRunState reads the RunState persisted at <runDir>/run.json.
-// Returns (zero, false, nil) if the file is absent.
-// Scans over many run directories skip an unreadable or absent record rather than abort on it,
-// so one damaged run does not hide the others.
+// found is false, with a zero RunState and no error, for an absent file.
 func loadRunState(runDir string) (RunState, bool, error) {
 	path := filepath.Join(runDir, runStateFileName)
 	lockPath := path + ".lock"
@@ -322,7 +314,7 @@ func savePendingSend(runDir string, p pendingSend) error {
 }
 
 // loadPendingSend reads the pending-send record at <runDir>/pending-send.json.
-// found is false for an absent file; a file that does not decode is an error.
+// found is false, with a zero pendingSend and no error, for an absent file.
 func loadPendingSend(runDir string) (pendingSend, bool, error) {
 	path := filepath.Join(runDir, pendingSendFileName)
 	return state.ReadJSON[pendingSend](path, path+".lock")
@@ -337,19 +329,12 @@ func clearPendingSend(runDir string) error {
 	return nil
 }
 
-// findRunByStrand scans <root>/*/run.json for the run whose StrandGUID
-// matches guid, returning its RunState and owning run directory.
-// It is how an operator-supplied guid becomes the run to act on.
-// It also lets a caller confirm the guid names a shuttle run at all.
-// It returns an error if no run.json has a matching StrandGUID.
-// Unreadable or corrupt run.json files along the way are skipped, not fatal.
+// findRunByStrand returns the RunState and run directory of the run under root whose StrandGUID matches guid.
+// Unreadable or corrupt run.json files are skipped,
+// so a partially written or already swept directory does not abort the search for every other run.
 // The directory of kept manifest copies holds no run.json and is skipped without counting as unreadable.
-// A partially written or already swept directory must not abort the scan for every other run.
-//
-// The not-found error reports how many directories were skipped, because the two cases need opposite remedies.
-// A guid this package never ran is a caller mistake.
 // A guid whose run.json was truncated by a crash or a full disk names a run whose agent may still be live in its pane.
-// Telling that operator the guid is not a shuttle strand sends them away from a running agent.
+// Never tell the operator such a guid is not a shuttle strand: that sends them away from a running agent.
 func findRunByStrand(root, guid string) (RunState, string, error) {
 	entries, err := os.ReadDir(root)
 	if err != nil {
@@ -367,9 +352,7 @@ func findRunByStrand(root, guid string) (RunState, string, error) {
 		runDir := filepath.Join(root, entry.Name())
 		rs, found, err := loadRunState(runDir)
 		if err != nil || !found {
-			// Skip: a corrupt or missing run.json here is not this scan's
-			// concern, only a mismatch on the guid we're looking for. Count it
-			// so the not-found error can say the scan was incomplete.
+			// The count lets the not-found error say the scan was incomplete.
 			unreadable++
 			continue
 		}
@@ -397,7 +380,6 @@ func pluralDirectorySuffix(count int) string {
 
 // FindRun resolves guid to the RunState and run directory of the shuttle run whose strand it names,
 // deriving the run directory root from cfg and anchorPath.
-// An out-of-process caller uses it to turn an operator-supplied guid into the run it acts on.
 // It also confirms the guid names a shuttle run.
 func FindRun(cfg Config, anchorPath, guid string) (RunState, string, error) {
 	return findRunByStrand(runDirRoot(cfg, anchorPath), guid)
@@ -421,9 +403,8 @@ func FindRun(cfg Config, anchorPath, guid string) (RunState, string, error) {
 // its record is the only one saying the run was interrupted.
 // The directory keep names is kept whatever its record says, and an empty keep names none:
 // a start that resumes a session reads the account that session ran under from that directory.
-// now is the clock the caller supplies, so tests can control aging deterministically.
+// now is the clock the caller supplies.
 // It returns the removed directory paths and a joined error naming every directory that could not be removed.
-// The sweep visits every entry, so one undeletable directory costs only that directory.
 func sweepOrphans(root string, strandGUIDs map[string]bool, minAge time.Duration, now time.Time, bound time.Duration, keep string) ([]string, error) {
 	entries, err := os.ReadDir(root)
 	if err != nil {
@@ -446,7 +427,7 @@ func sweepOrphans(root string, strandGUIDs map[string]bool, minAge time.Duration
 
 		info, err := entry.Info()
 		if err != nil {
-			// Cannot stat this entry at all; leave it for a later sweep
+			// Cannot stat this entry; leave it for a later sweep
 			// rather than guessing at its age.
 			continue
 		}
@@ -467,9 +448,9 @@ func sweepOrphans(root string, strandGUIDs map[string]bool, minAge time.Duration
 		}
 		if err != nil || !found || !strandGUIDs[rs.StrandGUID] {
 			if rerr := os.RemoveAll(runDir); rerr != nil {
-				// Accumulate the failure and keep sweeping: returning on the first failure would leave every later orphan in place.
-				// A directory that cannot be removed costs that one directory and nothing more.
-				// Its causes include a file held open on Windows, a permission-denied subtree, and an NFS .nfs* stub.
+				// Returning on the first failure would leave every later orphan in place.
+				// Causes of a failed removal include a file held open on Windows,
+				// a permission-denied subtree, and an NFS .nfs* stub.
 				removeErrs = append(removeErrs, fmt.Errorf("remove orphan run dir %s: %w", runDir, rerr))
 				continue
 			}

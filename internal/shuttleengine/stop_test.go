@@ -1,3 +1,6 @@
+// stop_test.go tests the stops of a run, by handle, strand GUID, step or steps directory, and the records they leave.
+// It also tests that a run's record writes keep the fields another process wrote.
+
 package shuttleengine
 
 import (
@@ -18,7 +21,6 @@ import (
 // deadPID is above the kernel's pid_max (at most 2^22), so no process carries it.
 const deadPID = 1 << 30
 
-// TestStop_RecordsTheStopBeforeRemovingTheStrand tables the handle form and the guid form.
 func TestStop_RecordsTheStopBeforeRemovingTheStrand(t *testing.T) {
 	tiergate.Require(t, 0)
 	t.Parallel()
@@ -100,7 +102,6 @@ func TestStop_RecordsTheStopBeforeRemovingTheStrand(t *testing.T) {
 	}
 }
 
-// TestStop_FailedRecordWriteRemovesNothingAndRestoresTheHandle covers a handle whose record cannot be written.
 func TestStop_FailedRecordWriteRemovesNothingAndRestoresTheHandle(t *testing.T) {
 	tiergate.Require(t, 0)
 	t.Parallel()
@@ -125,9 +126,6 @@ func TestStop_FailedRecordWriteRemovesNothingAndRestoresTheHandle(t *testing.T) 
 	}
 }
 
-// TestStopStrand_UnrecordableStopRemovesNothing covers the guid form's record that cannot be read or rewritten.
-// The read row calls stopRecorded because FindRun skips an unreadable record;
-// only a record that turns unreadable after the scan reaches that refusal.
 func TestStopStrand_UnrecordableStopRemovesNothing(t *testing.T) {
 	tiergate.Require(t, 0)
 	t.Parallel()
@@ -163,6 +161,8 @@ func TestStopStrand_UnrecordableStopRemovesNothing(t *testing.T) {
 				t.Fatalf("read run.json: %v", err)
 			}
 
+			// The read row calls stopRecorded because FindRun skips an unreadable record;
+			// only a record that turns unreadable after the scan reaches that refusal.
 			if err := fx.Runner.stopRecorded(runDir, "strand-1", false); err == nil {
 				t.Fatal("stopRecorded() error = nil; want the record failure")
 			}
@@ -181,12 +181,11 @@ func TestStopStrand_UnrecordableStopRemovesNothing(t *testing.T) {
 	}
 }
 
-// TestStopStrand_RelaunchingRecordStopsAndRemovesTheHeldStrand covers the guid form over a relaunching record.
-// Its strand is held and has no pane, which a stop removes because the relaunch ended its process on purpose.
 func TestStopStrand_RelaunchingRecordStopsAndRemovesTheHeldStrand(t *testing.T) {
 	tiergate.Require(t, 0)
 	t.Parallel()
 
+	// The strand is held and has no pane, which a stop removes because the relaunch ended its process on purpose.
 	fake := &fakeReed{StatusQueue: []reedengine.StatusResult{{Strands: []reedengine.StrandStatus{{GUID: "strand-1", Held: true}}}}}
 	fx := newFixture(t, fake, &fakeEngine{}, withConfig(fastConfig), withSeparateRunDir())
 	runDir := seedAttachRun(t, fx.RunRoot, "run-1", seedAttachRunOpts{
@@ -210,7 +209,6 @@ func TestStopStrand_RelaunchingRecordStopsAndRemovesTheHeldStrand(t *testing.T) 
 	}
 }
 
-// TestStopStrand_GuidWithNoRunRecordIsRemovedByStrandAlone covers the guid form for a strand shuttle never recorded.
 func TestStopStrand_GuidWithNoRunRecordIsRemovedByStrandAlone(t *testing.T) {
 	tiergate.Require(t, 0)
 	t.Parallel()
@@ -226,9 +224,6 @@ func TestStopStrand_GuidWithNoRunRecordIsRemovedByStrandAlone(t *testing.T) {
 	}
 }
 
-// TestRecordInterruptedStop_RecordsTheStopAndLeavesTheStrand pins what recording an interrupted stop leaves behind:
-// the record reads stopped and interrupted, and no strand is removed.
-// A guid with no run record is no error.
 func TestRecordInterruptedStop_RecordsTheStopAndLeavesTheStrand(t *testing.T) {
 	tiergate.Require(t, 0)
 	t.Parallel()
@@ -259,17 +254,6 @@ func TestRecordInterruptedStop_RecordsTheStopAndLeavesTheStrand(t *testing.T) {
 	}
 }
 
-// TestRunner_StopStepRuns_StopsOnlyTheStepsRuns covers the step form over one run-directory root:
-// every running run tied to the step is stopped, and only a live or dead own-window strand is removed;
-// a run whose strand is a dead window 0 one has its record stopped with no removal;
-// a run whose strand is untracked or has its pane binding cleared is stopped only when no live process holds its session;
-// otherwise it is listed as held and left running;
-// a relaunching run, within its bound or past it, is stopped and its held, paneless strand removed;
-// whoever holds its session does not matter;
-// a run whose output files all exist is listed as finished and keeps reading running;
-// an untied run with a removable strand is listed and left alone;
-// a run of another step and a terminal run are left alone;
-// and a failed stop is reported and skipped.
 func TestRunner_StopStepRuns_StopsOnlyTheStepsRuns(t *testing.T) {
 	tiergate.Require(t, 0)
 	t.Parallel()
@@ -388,12 +372,6 @@ func TestRunner_StopStepRuns_StopsOnlyTheStepsRuns(t *testing.T) {
 	}
 }
 
-// TestRunner_StopOrphanedStepRuns_StopsOnlyRunsWhoseWaiterIsGone covers the steps-directory form.
-// A running run naming any step under the steps directory is stopped when its waiting process is gone or never recorded.
-// A run whose waiter lives, or whose relaunching mark is within its bound, is left alone and unlisted.
-// So are a run of another steps directory, a run naming no step and a terminal run.
-// A run whose record gains a live waiter after the scan is left alone and unlisted.
-// A root with no qualifying run never probes reed.
 func TestRunner_StopOrphanedStepRuns_StopsOnlyRunsWhoseWaiterIsGone(t *testing.T) {
 	tiergate.Require(t, 0)
 	t.Parallel()
@@ -483,10 +461,6 @@ func TestRunner_StopOrphanedStepRuns_StopsOnlyRunsWhoseWaiterIsGone(t *testing.T
 	}
 }
 
-// TestStop_WaitThatSeesTheStoppedStrandGoEndsDied covers a Wait on a handle whose own Stop removed the strand:
-// with the run's files missing, the strand's absence is the stop;
-// the run ends died and records stopped, never the not-tracked mechanism failure;
-// with the files present the finished work stays done.
 func TestStop_WaitThatSeesTheStoppedStrandGoEndsDied(t *testing.T) {
 	tiergate.Require(t, 0)
 	t.Parallel()
@@ -524,6 +498,7 @@ func TestStop_WaitThatSeesTheStoppedStrandGoEndsDied(t *testing.T) {
 					t.Fatalf("write output file: %v", err)
 				}
 			}
+			// With the run's files missing, the strand's absence is the stop, never the not-tracked mechanism failure.
 			result, err := run.Wait()
 			if err != nil {
 				t.Fatalf("Wait() error = %v; want nil", err)
@@ -548,7 +523,6 @@ func TestStop_WaitThatSeesTheStoppedStrandGoEndsDied(t *testing.T) {
 	}
 }
 
-// TestStop_MarkedHandleFinalizesStoppedUnlessDone covers a Wait that sees the strand go after Stop.
 func TestStop_MarkedHandleFinalizesStoppedUnlessDone(t *testing.T) {
 	tiergate.Require(t, 0)
 	t.Parallel()
@@ -600,8 +574,6 @@ func TestStop_MarkedHandleFinalizesStoppedUnlessDone(t *testing.T) {
 	}
 }
 
-// TestRun_RecordWritesKeepFieldsAnotherProcessWrote pins that a waiter's own field write keeps the rest of run.json.
-// Another process first records an interrupted stop, a set-aside and a usage-limit wait over the copy the writer holds.
 func TestRun_RecordWritesKeepFieldsAnotherProcessWrote(t *testing.T) {
 	tiergate.Require(t, 0)
 	t.Parallel()
@@ -699,6 +671,8 @@ func TestRun_RecordWritesKeepFieldsAnotherProcessWrote(t *testing.T) {
 			}
 			start := time.Date(2026, 12, 1, 10, 0, 0, 0, time.UTC)
 			wait := UsageLimitWait{Start: start, End: start.Add(time.Hour), Offset: 25}
+			// Another process first records an interrupted stop, a set-aside and a usage-limit wait
+			// over the copy the writer holds.
 			err := updateRunState(run.runDir, func(rs RunState, _ bool) (RunState, error) {
 				rs.Outcome, rs.Interrupted, rs.NoResume = runOutcomeStopped, true, true
 				rs.UsageLimitWaits = append(rs.UsageLimitWaits, wait)

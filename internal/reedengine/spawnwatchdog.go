@@ -1,11 +1,5 @@
-// spawnwatchdog.go owns the detached spawn of the per-hub watchdog daemon for every caller that starts it.
-// The daemon is per-hub and outlives any one worktree's Engine.
-// That is why cmd.Dir is pinned to the hub below, and why SpawnWatchdog is a package-level function.
-// suppress is passed in by the caller,
-// so the guard against re-executing os.Executable() under go test stays visible at each call site.
-//
-// internal/reedengine is also the standalone engine's own package.
-// SpawnWatchdog does nothing unless hubPath is non-empty, which the standalone engine never passes.
+// spawnwatchdog.go owns the detached spawn of the per-hub watchdog daemon.
+// The daemon outlives any one worktree's Engine, so SpawnWatchdog is a package-level function.
 
 package reedengine
 
@@ -21,28 +15,24 @@ import (
 )
 
 // SpawnWatchdog attempts to spawn the per-hub watchdog daemon detached, best-effort.
+// A spawn failure is only logged, and is never fatal to the caller's own operation.
+// The operator can always start the daemon by hand with `lym reed watchdog` in the foreground.
 //
-// It returns immediately when suppress is set, or when hubPath is empty.
-// A test binary sets suppress, because re-executing os.Executable() there would run the whole suite recursively.
+// It does nothing when suppress is set, or when hubPath is empty.
+// Set suppress in a test binary, because re-executing os.Executable() there would run the whole suite recursively.
+// Do not refuse an empty shellPath: that would silently cost the hub its whole watchdog daemon,
+// while an empty shell costs only the descendant half of a reap on Windows.
 //
-// shellPath is passed unconditionally, empty or not.
-// The spawn is best-effort, and nobody reads the child's stderr.
-// Refusing an empty shell here would silently cost the hub its whole watchdog daemon over one empty config value.
-// An empty shell costs only the descendant half of a reap on Windows.
-//
-// The child's nil stdio gives it the null device,
+// The daemon's stdio is the null device,
 // and its environment drops LYM_LOG_FILE so the operator's log file cannot reroute the daemon's stderr half.
 // LYM_LOG_LEVEL passes on unchanged, so a spawn run at Debug verbosity starts a daemon at Debug.
-//
-// A spawn failure is never fatal to the caller's own operation, which has already succeeded by the time this runs.
-// The operator can always start the daemon by hand with `lym reed watchdog` in the foreground.
 func SpawnWatchdog(hubPath, tmuxPath, shellPath string, suppress bool) {
 	if suppress || hubPath == "" {
 		return
 	}
 
-	// lock.TryAcquireWriteLock does not create the lock file's parent directory, and a hub that has
-	// never booted a reed server may not have HubScratchDir yet.
+	// Taking a lock does not create the lock file's parent directory,
+	// and a hub that has never booted a reed server may not have its scratch directory yet.
 	scratchDir := fabriclayout.HubScratchDir(hubPath)
 	if err := os.MkdirAll(scratchDir, 0o755); err != nil {
 		logger.Warn("reed: could not create hub scratch dir, skipping watchdog spawn", "hub", hubPath, "path", scratchDir, "err", err)
@@ -58,7 +48,7 @@ func SpawnWatchdog(hubPath, tmuxPath, shellPath string, suppress bool) {
 	cmd := exec.Command(exe, "reed", "watchdog", "--hub-path", hubPath, "--tmux", tmuxPath, "--shell", shellPath)
 	// The daemon is per-hub and outlives the worktree that spawned it.
 	// On Windows a held cwd handle on a worktree directory blocks that directory's deletion.
-	// That would break fabric teardown, so pinning cmd.Dir to the hub avoids it entirely.
+	// That would break fabric teardown, so the daemon's cwd is the hub.
 	cmd.Dir = hubPath
 	cmd.Env = spawnWatchdogEnv(os.Environ())
 	// Leave stdin/stdout/stderr nil so no parent handles are inherited.

@@ -14,10 +14,6 @@ import (
 	"github.com/Knatte18/loomyard/internal/testkit/tiergate"
 )
 
-// TestClaude_AccountRegistry pins the registry's seed, register and unregister over a temp home and a temp registry.
-// Once a row has run, the numbers are read again after every account directory is gone,
-// so the record alone must hold them.
-// It does not run on Windows, where a link to a file needs elevated privileges.
 func TestClaude_AccountRegistry(t *testing.T) {
 	tiergate.Require(t, 0)
 	t.Parallel()
@@ -44,13 +40,16 @@ func TestClaude_AccountRegistry(t *testing.T) {
 		name string
 		// setup builds the home directory and may preset the registry.
 		setup func(t testing.TB, home string, engine *Claude)
-		// act is the call under test; nil only reads the registry.
+		// act is the call under test;
+		// nil only reads the registry.
 		act func(engine *Claude) error
-		// wantErr is the text the act's error holds; empty means it succeeds.
+		// wantErr is the text the act's error holds;
+		// empty means it succeeds.
 		wantErr string
 		// wantNumbers is the registered numbers afterwards.
 		wantNumbers []int
-		// account is the number whose directory is inspected; 0 inspects none.
+		// account is the number whose directory is inspected;
+		// 0 inspects none.
 		account int
 		// wantEntries lists, sorted, the names the account directory holds.
 		wantEntries []string
@@ -58,7 +57,8 @@ func TestClaude_AccountRegistry(t *testing.T) {
 		wantLinks map[string]string
 		// wantRegulars lists the entries of the account directory that must be regular files, not links.
 		wantRegulars []string
-		// wantMode is the account directory's permission bits; 0 skips the check.
+		// wantMode is the account directory's permission bits;
+		// 0 skips the check.
 		wantMode os.FileMode
 	}{
 		{

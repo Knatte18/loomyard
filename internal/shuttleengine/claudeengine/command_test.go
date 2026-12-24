@@ -1,6 +1,6 @@
-// command_test.go table-tests the pane-shell command composition helpers.
-// It covers quoting, flag presence, the resume shape, resolveModelID's version composition, and the fork env prefix.
-// Every produced command must hold the no-newline invariant, since it is typed via a single send-keys call.
+// command_test.go table-tests the composition of pane-shell command lines.
+// It covers quoting, flag presence, the resume shape, model ID composition from a version, and the fork env prefix.
+// Every produced command must hold the no-newline invariant, since it is typed as a single line of keystrokes.
 
 package claudeengine
 
@@ -55,8 +55,9 @@ func TestClaudeBinary(t *testing.T) {
 func TestBuildLaunchCmd(t *testing.T) {
 	tiergate.Require(t, 0)
 	tests := []struct {
-		name             string
-		sh               shell.Shell // nil defaults to shell.Pwsh(), the pre-existing coverage's shell
+		name string
+		// nil defaults to shell.Pwsh().
+		sh               shell.Shell
 		bin              string
 		promptPath       string
 		settingsPath     string
@@ -273,8 +274,7 @@ func TestBuildLaunchCmd(t *testing.T) {
 			want:         posixEnvLead + `'claude' 'Read /run/prompt.md in full first; it is your complete, authoritative instructions.' --session-id 'abc-123' --settings '/run/settings.json' --name "${LYM_STRAND_NAME}" --dangerously-skip-permissions`,
 		},
 		{
-			// Fork mode on (pwsh): the fully composed line is wrapped in the pwsh $env: assignment prefix.
-			// The row asserts the whole prefix, not a substring, so a change to what WithEnv composes fails this row.
+			// Fork mode on (pwsh): the composed line is wrapped in the pwsh $env: assignment prefix.
 			name:          "fork_mode_on_pwsh",
 			bin:           "claude",
 			promptPath:    `C:\run\prompt.md`,
@@ -285,7 +285,7 @@ func TestBuildLaunchCmd(t *testing.T) {
 			want:          pwshEnvLead + `$env:CLAUDE_CODE_FORK_SUBAGENT = '1'; & 'claude' 'Read C:\run\prompt.md in full first; it is your complete, authoritative instructions.' --session-id 'abc-123' --settings 'C:\run\settings.json' --name "$env:LYM_STRAND_NAME" --dangerously-skip-permissions`,
 		},
 		{
-			// Fork mode on (posix): the fully composed line is wrapped in the posix command-scoped assignment prefix.
+			// Fork mode on (posix): the composed line is wrapped in the posix command-scoped assignment prefix.
 			name:          "fork_mode_on_posix",
 			sh:            shell.Posix(),
 			bin:           "claude",
@@ -297,7 +297,7 @@ func TestBuildLaunchCmd(t *testing.T) {
 			want:          posixEnvLead + `CLAUDE_CODE_FORK_SUBAGENT='1' 'claude' 'Read /run/prompt.md in full first; it is your complete, authoritative instructions.' --session-id 'abc-123' --settings '/run/settings.json' --name "${LYM_STRAND_NAME}" --dangerously-skip-permissions`,
 		},
 		{
-			// The prompt file flag rides inside the fork-mode env wrap rather than after it.
+			// The prompt file flag rides inside the fork-mode env wrap.
 			name:             "fork_mode_prompt_file_pwsh",
 			bin:              "claude",
 			promptPath:       `C:\run\prompt.md`,
@@ -396,11 +396,6 @@ func openLines(t *testing.T, sh shell.Shell, launch shuttleengine.Launch, ttl, a
 	return fresh, resume
 }
 
-// TestOpenLaunch pins the open launch: the fresh line with the name reference and optional model flags;
-// the resume line that falls back to the fresh one;
-// the exports of the role's prompt-cache TTL, as the main and the subagent TTL, ahead of both;
-// the same two TTLs in the settings env, with a board or without;
-// and the refusals made before a session id is minted.
 func TestOpenLaunch(t *testing.T) {
 	tiergate.Require(t, 0)
 	t.Parallel()
@@ -414,7 +409,7 @@ func TestOpenLaunch(t *testing.T) {
 		ttlRoles   map[string]string
 		// wantTTL is the TTL both lines export; empty means the template's default.
 		wantTTL string
-		// invalidConfig makes the engine load a claude.yaml the loader refuses.
+		// invalidConfig makes the engine load an invalid claude.yaml.
 		invalidConfig bool
 		// board gives the engine a hub board directory, so the launch writes creel's files into the open directory.
 		board bool
@@ -734,9 +729,9 @@ func TestOpenLaunch(t *testing.T) {
 // It also holds a status line command when wantStatusLine is set.
 // That command prints the launch's cached line under machineDir while it stands.
 // Otherwise it runs wantStatusLine followed by the kind `explore` and the model `default`.
-// Every board row's spec gives both.
 // It then names the launch's session id as its launch, with no activity stamp.
 // The append prompt holds the trust sentence, followed by the gate rule when wantGateRule is set.
+// The launch must come from a spec with the role `explore` and no model.
 func checkOpenCreelFiles(t *testing.T, launch shuttleengine.Launch, dir, boardDir, machineDir string, sh shell.Shell, wantStatusLine string, wantGateRule bool) {
 	t.Helper()
 	if !launch.CreelHooks {
@@ -836,13 +831,6 @@ func checkOpenCreelFiles(t *testing.T, launch shuttleengine.Launch, dir, boardDi
 	}
 }
 
-// TestValidateEffort covers validateEffort's full input space:
-// the empty string, which defers to claude's default;
-// every exact-lowercase valid value;
-// and both an unrecognized value and a wrong-case valid value.
-// Case sensitivity is load-bearing: claude only warns-and-ignores an unrecognized value rather than failing,
-// so a silently accepted "High" would defeat the hard-error guarantee.
-//
 //testtiming:keep pins the accepted effort values and the wrong-case rejection, which its covering tests do not assert row by row
 func TestValidateEffort(t *testing.T) {
 	tiergate.Require(t, 0)
@@ -858,6 +846,7 @@ func TestValidateEffort(t *testing.T) {
 		{"xhigh", "xhigh", false},
 		{"max", "max", false},
 		{"bogus", "bogus", true},
+		// claude only warns about an unrecognized effort and ignores it, so a wrong-case value must be an error here.
 		{"wrong_case", "High", true},
 	}
 	for _, tt := range tests {
@@ -873,11 +862,6 @@ func TestValidateEffort(t *testing.T) {
 	}
 }
 
-// TestResolveModelID covers resolveModelID's input space:
-// an empty version passes the model through unchanged, including an empty model;
-// a dotted and a dotless version both compose against a bare model;
-// an empty model with a non-empty version errors, since there is nothing to compose against;
-// and a dashed (full id) model with a non-empty version errors, since the id already pins its own version.
 func TestResolveModelID(t *testing.T) {
 	tiergate.Require(t, 0)
 	tests := []struct {
@@ -891,7 +875,9 @@ func TestResolveModelID(t *testing.T) {
 		{"empty_version_passthrough_empty_model", "", "", "", false},
 		{"dotted_version", "sonnet", "4.5", "claude-sonnet-4-5", false},
 		{"dotless_version", "fable", "5", "claude-fable-5", false},
+		// An empty model leaves nothing to compose the version against.
 		{"empty_model_with_version_errors", "", "4.5", "", true},
+		// A dashed model is a full id, which already pins its own version.
 		{"dashed_model_with_version_errors", "claude-sonnet-4-5", "4.5", "", true},
 	}
 	for _, tt := range tests {
@@ -916,10 +902,10 @@ func TestResolveModelID(t *testing.T) {
 //testtiming:keep pins the exact resume line for every mode-bearing flag, which its covering tests only substring-match
 func TestBuildResumeCmd(t *testing.T) {
 	tiergate.Require(t, 0)
-	// The resumed process is a fresh claude that inherits nothing from the launch, and reed replays this string verbatim.
-	// So every mode-bearing flag that buildLaunchCmd emits must appear here too.
+	// The resumed process is a fresh claude that inherits nothing from the launch, and this string is replayed verbatim.
+	// So every mode-bearing flag of the launch line must appear here too.
 	// Without them, a resumed autonomous run comes back permission-gated:
-	// it stalls at its first tool dialog with no operator present, which shuttle can only classify as a timeout,
+	// it stalls at its first tool dialog with no operator present, which can only be classified as a timeout,
 	// and it comes back on the provider default model rather than the pinned one.
 	tests := []struct {
 		name              string
@@ -978,9 +964,6 @@ func TestBuildResumeCmd(t *testing.T) {
 	}
 }
 
-// TestBuildResumeCmd_NoticePosix pins the posix resume line:
-// it carries the append-system-prompt file flag inside the fork-mode env wrap.
-//
 //testtiming:keep pins the posix resume line with the prompt file flag inside the fork env wrap, which its covering test only substring-matches
 func TestBuildResumeCmd_NoticePosix(t *testing.T) {
 	tiergate.Require(t, 0)
@@ -995,8 +978,6 @@ func TestBuildResumeCmd_NoticePosix(t *testing.T) {
 	}
 }
 
-// TestValidatePermissionMode pins the mode resolution table.
-//
 //testtiming:keep pins every mode and interactivity row, including the wrong-case rejection, which its covering tests do not assert
 func TestValidatePermissionMode(t *testing.T) {
 	tiergate.Require(t, 0)

@@ -79,7 +79,6 @@ Working (0s • esc to interrupt)
   GPT-6-Luna low · /w · Workspace`
 )
 
-// TestStartup pins the startup classification of each capture.
 func TestStartup(t *testing.T) {
 	tiergate.Require(t, 0)
 	t.Parallel()
@@ -107,9 +106,6 @@ func TestStartup(t *testing.T) {
 	}
 }
 
-// TestTrustDismissSequence pins the accept key sent for the trust prompt.
-// Enter alone is sent with the caret on the option; a move is sent first when the caret sits on the other option.
-// Nothing is sent when the option is missing or far from the caret.
 func TestTrustDismissSequence(t *testing.T) {
 	tiergate.Require(t, 0)
 	t.Parallel()
@@ -136,7 +132,6 @@ func TestTrustDismissSequence(t *testing.T) {
 	}
 }
 
-// TestComposerReadings pins the composer text, the running turn and the idle reading of each capture.
 func TestComposerReadings(t *testing.T) {
 	tiergate.Require(t, 0)
 	t.Parallel()
@@ -174,8 +169,6 @@ func TestComposerReadings(t *testing.T) {
 	}
 }
 
-// TestPaneTooShort pins when a capture reads too short.
-// Only a capture with no composer and fewer rows than the composer and status line does.
 func TestPaneTooShort(t *testing.T) {
 	tiergate.Require(t, 0)
 	t.Parallel()
@@ -195,8 +188,6 @@ func TestPaneTooShort(t *testing.T) {
 	}
 }
 
-// TestOwnPastePlaceholder pins when a placeholder counts as the paste's own.
-// It does only when its count is the text's characters and the placeholder is the whole reading.
 func TestOwnPastePlaceholder(t *testing.T) {
 	tiergate.Require(t, 0)
 	t.Parallel()
@@ -221,9 +212,6 @@ func TestOwnPastePlaceholder(t *testing.T) {
 	}
 }
 
-// TestKeySequences pins the keys sent into the pane for an interrupt, a typed send, and typing alone.
-// The typed send presses Enter after the paste-burst settle.
-// The engine's session commands are empty.
 func TestKeySequences(t *testing.T) {
 	tiergate.Require(t, 0)
 	t.Parallel()

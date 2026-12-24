@@ -1,5 +1,4 @@
 // oomnotice.go tells a worktree's parent orch when the kernel's OOM killer ends a process in one of its strand panes.
-// Each entered session's watch goroutine reads its strand panes' OOM kill counts and posts a notice for each new kill.
 
 package reedcli
 
@@ -63,15 +62,14 @@ func engineOOMBoundaries(eng *reedengine.Engine, location *lymcwd.Location) pane
 	}
 }
 
-// planPaneOOMNotices returns a notice for each live capped strand pane.
-// A pane gets one when its cgroup counts more OOM kills than seen holds.
-// readKills reads a pane shell's cgroup and its kill count; a pane it cannot read is skipped.
-// A pane whose cgroup is not a pane scope, so one the memory cap never reached, is skipped:
+// planPaneOOMNotices returns a notice for each live capped strand pane whose cgroup counts more OOM kills than seen holds.
+// readKills gives a pane shell's cgroup and its kill count; a pane it cannot read gets no notice.
+// A pane whose cgroup is not a pane scope, so one the memory cap never reached, gets none either:
 // that cgroup may hold other panes or the tmux server, and its kills are none of this strand's.
 // seen is not advanced; it loses each cgroup no live pane is in any more.
 // A cgroup first seen counts from 0, so a kill before the daemon first looked is still told.
-// A cgroup gets at most one notice, under the first strand in it.
-// Strands sharing a pane scope therefore never tell one kill twice.
+// A cgroup gets at most one notice, under the first strand in it,
+// so strands sharing a pane scope never tell one kill twice.
 func planPaneOOMNotices(strands []reedengine.StrandStatus, readKills func(pid int) (string, int, error), seen paneOOMKills) []paneOOMNotice {
 	var notices []paneOOMNotice
 	current := make(map[string]bool, len(strands))
@@ -124,7 +122,7 @@ func paneOOMNoticeLine(session string, notice paneOOMNotice, killed []proc.OOMKi
 // reportPaneOOMKills posts a notice to the parent orch for each capped strand pane with a new OOM kill.
 // It reports whether it posted any.
 // A kill counts as told in seen only once its post succeeds, so a failed post is retried at the next read.
-// A failure to read the session's strands or to post is logged and never stops the watch.
+// A failure to read the session's strands or to post is only logged.
 func reportPaneOOMKills(hub, session string, b paneOOMBoundaries, seen paneOOMKills) (posted bool) {
 	strands, err := b.strands()
 	if err != nil {
@@ -149,8 +147,6 @@ func reportPaneOOMKills(hub, session string, b paneOOMBoundaries, seen paneOOMKi
 // watchPaneOOMKills reports every new OOM kill in a capped strand pane of session until ctx is done.
 // It reads at once, then waits timing.DiscoveryCycle between reads.
 // The wait doubles up to timing.DiscoveryCeiling across reads that post nothing.
-// It runs in its own goroutine because reading the strands waits on the worktree's reed operation lock.
-// The journal read and the post take time of their own.
 func watchPaneOOMKills(ctx context.Context, hub, session string, b paneOOMBoundaries, timing watchdogTiming) {
 	seen := paneOOMKills{}
 	cadence := timing.DiscoveryCycle

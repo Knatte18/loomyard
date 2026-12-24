@@ -24,15 +24,12 @@ type ResumeResult struct {
 	Held []string
 }
 
-// planResumeLaunches splits the non-live strands into those to relaunch and those to drop.
-// A non-live strand is dropped, hidden or not, when its DoneWhen list is non-empty and every path in it exists:
+// planResumeLaunches splits the non-live strands into those to relaunch, those to drop and those to hold.
+// A strand ended on purpose (Strand.Held) is held, never dropped or relaunched, whatever its done-when list.
+// Any other strand is dropped, hidden or not, when its DoneWhen list is non-empty and every path in it exists:
 // its work finished, and a relaunch would redo it.
-// Every other non-live, non-hidden strand is relaunched;
-// a hidden strand that is not dropped is neither.
-// A live strand is in neither list.
-// A non-live strand a caller ended on purpose (Strand.Held) is returned in held.
-// It is never dropped or relaunched, whatever its done-when list.
-// When paused, every strand that would be relaunched is returned in held instead, so a pause leaves it down.
+// A hidden strand among these others that is not dropped is in no list.
+// Each remaining strand is relaunched, or held when paused, so a pause leaves it down.
 func planResumeLaunches(strands []Strand, liveIDs map[string]bool, exists func(path string) bool, paused bool) (launch, drop, held []Strand) {
 	for _, s := range strands {
 		live := s.PaneID != "" && liveIDs[s.PaneID]
@@ -126,13 +123,11 @@ func (e *Engine) Resume() (ResumeResult, error) {
 			return err
 		}
 
-		// On a server rebirth the reborn session reuses pane ids, so a stale
-		// binding would look live to reconcile below and wrongly skip relaunch.
+		// On a server rebirth the reborn session reuses pane ids,
+		// so a stale binding would look live to reconcile below and wrongly skip relaunch.
 		// Clear every binding first so all non-hidden strands are rebuilt.
-		// Clear the Selvage binding too, for the same reason.
-		// A reused pane id would otherwise pass for the still-live Selvage pane.
-		// Selvage is not a strand binding, so the strand clear does not reach it.
-		// ensureSelvagePaneLocked then rebuilds it before any strand replay runs.
+		// The Selvage binding needs its own clear, because it is not a strand binding:
+		// a reused pane id would otherwise pass for the still-live Selvage pane.
 		if booted {
 			e.clearAllPaneBindingsLocked(st)
 			st.StrippedEnv = stripped
@@ -159,9 +154,8 @@ func (e *Engine) Resume() (ResumeResult, error) {
 				return fmt.Errorf("list panes after reconcile: %w", err)
 			}
 		}
-		// Liveness is read from engineAliveIDSet.
 		// A strand bound to a dead-but-present pane, such as the kept sole dead pane, is not live.
-		// So is one bound to a shell-only pane past the launch grace; both must be relaunched.
+		// Nor is one bound to a shell-only pane past the launch grace; both must be relaunched.
 		// The present set includes the own-window panes, so a live one is never relaunched beside itself.
 		toLaunch, toDrop, toHold := planResumeLaunches(st.Strands, e.engineAliveIDSet(presentPanes(st.Strands, live, windows)), pathExists, e.pairPaused())
 

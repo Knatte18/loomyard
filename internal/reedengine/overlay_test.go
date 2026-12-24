@@ -1,9 +1,6 @@
-// overlay_test.go pins ListSessions' parsing half and the argv it sends against TmuxCmd's execHook seam.
-// No live tmux server runs.
-// It drives the answers a real tmux cannot be made to give: an unrelated failure and a listing with stray whitespace.
-// It also pins the exact kill-session call of the reap seam and the exec seam's EAGAIN retry.
-// The answers a real tmux gives to these calls are proven by windowflow_integration_test.go.
-// The unexported test functions are subtests of the verb-family tests in verbfamilies_test.go.
+// overlay_test.go pins ListSessions' parsing and argv, the reap seam's kill-session call and the EAGAIN retry,
+// with no live tmux server, including answers a real tmux cannot be made to give.
+// Its unexported tests run from verbfamilies_test.go; windowflow_integration_test.go proves a real tmux's answers.
 
 package reedengine
 
@@ -42,8 +39,6 @@ func testListSessions(t *testing.T) {
 
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			// listSessionsVia runs ListSessions' parsing half through TmuxCmd's execHook seam.
-			// No real server is needed.
 			cmd := TmuxCmd{tmuxPath: "tmux", socket: "test-socket"}
 			fake := installFakeTmuxOn(t, &cmd)
 			fake.answer("list-sessions", tt.out, tt.hookErr)
@@ -129,9 +124,6 @@ func testReapSessionKill(t *testing.T) {
 	}
 }
 
-// testTmuxExecRetriesEAGAIN pins the exec seam's retry.
-// A tmux the host could not start for EAGAIN is tried again after a doubling wait, up to execAgainAttempts tries.
-// Any other failure, a tmux that ran and exited nonzero included, is returned at once.
 func testTmuxExecRetriesEAGAIN(t *testing.T) {
 	forkAgain := &os.PathError{Op: "fork/exec", Path: "/usr/bin/tmux", Err: syscall.EAGAIN}
 	exited := errors.New("exit status 1: can't find pane: %9")

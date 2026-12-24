@@ -1,8 +1,4 @@
-// claudeengine.go defines the Claude type and its compile-time assertion against
-// shuttleengine.Engine.
-// The type carries its two settles, the reading clock and the told Dirs, fixed at construction.
-// Prepare, OpenLaunch and PromptCacheLifetime read claude.yaml through those Dirs,
-// and every other method it implements is a pure function of its arguments, those settles and that clock (see command.go, settings.go, events.go, startup.go), which keeps the adapter hermetically testable without tmux or a real claude process.
+// claudeengine.go defines the Claude engine, its constructors and the preparation of a launch.
 
 package claudeengine
 
@@ -25,19 +21,18 @@ import (
 	"github.com/Knatte18/loomyard/internal/shuttleengine"
 )
 
-// LymBinary resolves the absolute path of the lym binary that Prepare names in the python guard hook.
-// It defaults to `selfexec.LymBinary`, which refuses a test binary.
-// A test that runs Prepare points it at a stand-in path.
+// LymBinary resolves the absolute path of the lym binary the python guard hook runs.
+// A test that prepares a launch points it at a stand-in path.
 var LymBinary = selfexec.LymBinary
 
 // engineName is the name the engine registers under.
 // A spec's prompt engine must name it, and a turn hook command is given it as its last argument.
 const engineName = "claude"
 
-// defaultSubmitSettleMS is the submit settle New uses, matching the shipped shuttle template.
+// defaultSubmitSettleMS is the default submit settle, matching the shipped shuttle template.
 const defaultSubmitSettleMS = 300
 
-// defaultSubmitRedrawSettleMS is the redraw settle New uses, matching the shipped shuttle template.
+// defaultSubmitRedrawSettleMS is the default redraw settle, matching the shipped shuttle template.
 const defaultSubmitRedrawSettleMS = 300
 
 // Claude implements shuttleengine.Engine for the Claude Code CLI.
@@ -48,7 +43,8 @@ const defaultSubmitRedrawSettleMS = 300
 // nameReads remembers the session ids whose name-read failure was already warned about.
 // nameScans remembers how far each transcript was read for its name.
 type Claude struct {
-	// dirs locate the layered claude.yaml; the zero value makes the config-reading methods refuse, so an engine built by New serves reading uses only.
+	// dirs locate the layered claude.yaml;
+	// an engine with the zero value, as New returns, serves reading uses only.
 	dirs configengine.Dirs
 	// now is the clock the activity reading takes the time of a fork's pending tool call from.
 	now func() time.Time
@@ -58,9 +54,11 @@ type Claude struct {
 	submitSettleMS int
 	// submitRedrawSettleMS is the wait after an Enter before the input box is read, so Claude Code has redrawn it.
 	submitRedrawSettleMS int
-	// nameReads is a pointer so a copy of the struct shares one set; nil warns on every failure.
+	// nameReads is a pointer so a copy of the struct shares one set;
+	// nil warns on every failure.
 	nameReads *nameReadWarnings
-	// nameScans is a pointer so a copy of the struct shares one set; nil reads each transcript whole on every name check.
+	// nameScans is a pointer so a copy of the struct shares one set;
+	// nil reads each transcript whole on every name check.
 	nameScans *transcriptNameScans
 	// claudeDir, when set, is the config directory a launch reads its plugins, user instructions and skills from.
 	// It replaces the launch's own.
@@ -68,7 +66,8 @@ type Claude struct {
 	// transcriptWait bounds the batching nudge's wait for the call it judges to reach the transcript.
 	// The zero value never waits.
 	transcriptWait batchingTranscriptWait
-	// worktree is the worktree the engine's launches run in; the zero value means none is told.
+	// worktree is the worktree the engine's launches run in;
+	// the zero value means none is told.
 	worktree shuttleengine.Worktree
 	// home, when set, replaces the process's home directory as the parent of the default and numbered config directories.
 	home string
@@ -95,7 +94,8 @@ func New() *Claude {
 	}
 }
 
-// NewFromConfig returns a Claude engine whose submit settle is cfg.SubmitSettleMS and whose redraw settle is cfg.SubmitRedrawSettleMS.
+// NewFromConfig returns a Claude engine whose submit settle is cfg.SubmitSettleMS,
+// and whose redraw settle is cfg.SubmitRedrawSettleMS.
 // The engine reads claude.yaml from the layers dirs locate.
 // It is told no worktree.
 func NewFromConfig(cfg shuttleengine.Config, dirs configengine.Dirs) *Claude {
@@ -113,7 +113,6 @@ func NewForWorktree(cfg shuttleengine.Config, dirs configengine.Dirs, worktree s
 }
 
 // loadConfigOrRefuse loads claude.yaml from dirs.
-// A load error keeps configengine's text naming the file and key and its invalid mark, and gains the way forward.
 func loadConfigOrRefuse(dirs configengine.Dirs) (Config, error) {
 	claude, err := LoadConfig(dirs)
 	if err != nil {
@@ -125,26 +124,26 @@ func loadConfigOrRefuse(dirs configengine.Dirs) (Config, error) {
 // Compile-time proof that Claude satisfies the provider seam.
 var _ shuttleengine.Engine = (*Claude)(nil)
 
-// newSessionID mints a UUID v4 (crypto/rand, RFC-4122 bits set) as the session identity.
+// newSessionID mints a cryptographically random RFC-4122 UUID v4 as the session identity.
 func newSessionID() (string, error) {
 	b := make([]byte, 16)
 	if _, err := rand.Read(b); err != nil {
 		return "", fmt.Errorf("rand read: %w", err)
 	}
 
-	// Set version to 4 (bits 12-15 of time_hi_and_version).
+	// Version 4: bits 12-15 of time_hi_and_version.
 	b[6] = (b[6] & 0x0f) | 0x40
-	// Set variant to RFC 4122 (bits 6-7 of clock_seq_hi_and_reserved).
+	// RFC 4122 variant: bits 6-7 of clock_seq_hi_and_reserved.
 	b[8] = (b[8] & 0x3f) | 0x80
 
 	return fmt.Sprintf("%08x-%04x-%04x-%04x-%012x",
 		b[0:4], b[4:6], b[6:8], b[8:10], b[10:16]), nil
 }
 
-// sessionIDShape is the lowercase hyphenated UUID shape newSessionID mints.
+// sessionIDShape is the lowercase hyphenated UUID shape.
 var sessionIDShape = regexp.MustCompile(`^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$`)
 
-// validateSessionID reports an error unless id is the lowercase hyphenated UUID shape newSessionID mints.
+// validateSessionID reports an error unless id is the lowercase hyphenated UUID shape.
 // The shape also keeps shell metacharacters out of the id quoted onto the pane line.
 func validateSessionID(id string) error {
 	if !sessionIDShape.MatchString(id) {
@@ -155,15 +154,12 @@ func validateSessionID(id string) error {
 
 // Prepare writes prompt.md, settings.json and the Bash env file bash-env.sh into runDir and returns the Launch command strings.
 // The launch line carries a pointer to prompt.md rather than the prompt, so a prompt of any size launches.
-// A spec that names skills carries the skill-load message on the launch line instead and returns the pointer as Launch.PromptLine, for shuttle to send after the skills load.
+// A spec that names skills carries the skill-load message on the launch line instead
+// and returns the pointer as Launch.PromptLine, to be sent after the skills load.
 // A spec that sets SkipSkillLoadTurn keeps the pointer on the launch line, whatever skills it names.
 // It returns no Launch.PromptLine.
 // It loads claude.yaml and the hub's gate.refuse_raw list, which the run's shell guard installs.
-// A gate key the launch does not read never refuses it.
-// It then validates spec.Effort, spec.Model, spec.PermissionMode and spec.ResumeSessionID before writing any artifacts.
-// It refuses a spec.ContextCap below the auto-compact window's floor before then too.
-// The settings carry the cap as the session's auto-compact window.
-// It validates the prompt-cache TTL config, the keep-warm caps and the batching nudge before then too.
+// The settings carry spec.ContextCap as the session's auto-compact window.
 // With the batching nudge on it also seeds the nudge's state file beside the settings.
 // The settings carry the session's scope, resolved from claude.session_scope, spec.Skills and spec.Role.
 // The settings' env block sets the role's prompt-cache TTL for the main conversation and for subagents.
@@ -171,8 +167,7 @@ func validateSessionID(id string) error {
 // A spec with no effort takes the one cfg.Agents gives spec.ConfigRole on spec.Model.
 // The settings set the effort a subagent of the role falls back to,
 // and the appended system prompt tells the session the effort and skills to give each subagent it spawns.
-// It first refuses a spec whose prompt was not rendered for Claude, unless the prompt is marked hand-written.
-// It resolves the told worktree's account before writing any artifact, and refuses the launch when that fails.
+// The launch runs under the told worktree's account.
 // A fresh launch takes the reservation the worktree holds.
 // It runs on the reserved account while the setting is auto and the account is usable.
 // Otherwise it picks anew, or follows a letter, and releases the reservation.
@@ -187,8 +182,7 @@ func validateSessionID(id string) error {
 // It also names the model key, the launch id, and the run's activity stamp, which its hooks touch,
 // and it touches the run's session beat at every run.
 // The launch id is the taken reservation's id, so the first activity stamp drops it, and otherwise the session id.
-// Last it writes the launch manifest, read back from the artifacts above and the launch line.
-// It refuses the launch when that write fails.
+// It also writes the launch manifest.
 func (c *Claude) Prepare(runDir string, spec shuttleengine.Spec, cfg shuttleengine.Config) (shuttleengine.Launch, error) {
 	if err := shuttleengine.CheckPromptEngine(spec, engineName); err != nil {
 		return shuttleengine.Launch{}, err
@@ -198,21 +192,20 @@ func (c *Claude) Prepare(runDir string, spec shuttleengine.Spec, cfg shuttleengi
 		return shuttleengine.Launch{}, err
 	}
 
-	// The refuse list and the language row live in the hub's gate config; an absent file means the hub refuses nothing.
+	// The refuse list and the language row live in the hub's gate config;
+	// an absent file means the hub refuses nothing.
 	guards, err := gateslot.LoadLaunchGuards(c.dirs)
 	if err != nil {
 		return shuttleengine.Launch{}, fmt.Errorf("claudeengine: %w", err)
 	}
 	cfg.RefuseRaw, cfg.Language = guards.RefuseRaw, guards.Language
 
-	// A spec whose model-spec names no effort takes the one agents.yaml gives its role and model.
 	spec.Effort = effortFor(cfg.Agents, spec.ConfigRole, spec.Effort, spec.Model)
-	// Reject unrealizable effort before any artifact is written (claude ignores bad efforts at launch).
+	// Claude Code ignores a bad effort at launch.
 	if err := validateEffort(spec.Effort); err != nil {
 		return shuttleengine.Launch{}, err
 	}
 
-	// Reject an unrealizable permission mode before any artifact is written.
 	skipPermissions, err := validatePermissionMode(spec.PermissionMode, spec.Interactive)
 	if err != nil {
 		return shuttleengine.Launch{}, err
@@ -223,13 +216,12 @@ func (c *Claude) Prepare(runDir string, spec shuttleengine.Spec, cfg shuttleengi
 		return shuttleengine.Launch{}, fmt.Errorf("claudeengine: context cap %d is below %d tokens, the smallest auto-compact window Claude Code enforces; way forward: cap the context at %d or more, or leave the cap at 0", spec.ContextCap, minAutoCompactWindow, minAutoCompactWindow)
 	}
 
-	// Resolve the bare-word model + version into the final model id before any artifact is written.
 	resolvedModel, err := resolveModelID(spec.Model, spec.Version)
 	if err != nil {
 		return shuttleengine.Launch{}, err
 	}
 
-	// Resolve the role's prompt-cache TTL once, so both lines carry the same value, before any artifact is written.
+	// Resolved once, so both lines carry the same value.
 	promptCacheTTL, err := resolvePromptCacheTTL(spec.Role, claude)
 	if err != nil {
 		return shuttleengine.Launch{}, err
@@ -248,7 +240,7 @@ func (c *Claude) Prepare(runDir string, spec shuttleengine.Spec, cfg shuttleengi
 		return shuttleengine.Launch{}, err
 	}
 
-	// An adopted run takes over an existing session; reject a malformed id before any artifact is written.
+	// An adopted run takes over an existing session.
 	sessionID := spec.ResumeSessionID
 	if resume {
 		if err := validateSessionID(sessionID); err != nil {
@@ -293,8 +285,7 @@ func (c *Claude) Prepare(runDir string, spec shuttleengine.Spec, cfg shuttleengi
 		return shuttleengine.Launch{}, fmt.Errorf("write prompt: %w", err)
 	}
 
-	// On Windows, convert the events path to git-bash POSIX form (backslash is git-bash's escape character).
-	// On POSIX, pass it through unconverted.
+	// Backslash is git-bash's escape character, so on Windows the hook needs the events path in git-bash POSIX form.
 	eventsPath := filepath.Join(runDir, "events.jsonl")
 	eventsPathForHook := eventsPath
 	if runtime.GOOS == "windows" {
@@ -353,7 +344,8 @@ func (c *Claude) Prepare(runDir string, spec shuttleengine.Spec, cfg shuttleengi
 		}
 	}
 
-	// The env file path stays the native absolute path on every OS: Claude Code reads the file itself and runs its content in the Bash tool's shell.
+	// The env file path stays the native absolute path on every OS:
+	// Claude Code reads the file itself and runs its content in the Bash tool's shell.
 	envFilePath, err := filepath.Abs(filepath.Join(runDir, envFileName))
 	if err != nil {
 		return shuttleengine.Launch{}, fmt.Errorf("resolve env file path: %w", err)
@@ -362,7 +354,8 @@ func (c *Claude) Prepare(runDir string, spec shuttleengine.Spec, cfg shuttleengi
 		return shuttleengine.Launch{}, fmt.Errorf("write env file: %w", err)
 	}
 
-	// The deny notice and the creel trust sentence ride one file, since the trust sentence holds a quote that not every shell passes through as an argument.
+	// The deny notice and the creel trust sentence ride one file,
+	// since the trust sentence holds a quote that not every shell passes through as an argument.
 	appendPromptPath, err := filepath.Abs(filepath.Join(runDir, appendPromptFileName))
 	if err != nil {
 		return shuttleengine.Launch{}, fmt.Errorf("resolve append system prompt path: %w", err)
@@ -383,7 +376,6 @@ func (c *Claude) Prepare(runDir string, spec shuttleengine.Spec, cfg shuttleengi
 	}
 
 	bin := claudeBinary(claude)
-	// sh selects pane-shell mechanics per OS (pwsh on Windows, posix elsewhere).
 	sh := shell.ForGOOS()
 	// A spec that names skills launches with the load message as its first turn, and the pointer goes out after the skills as Launch.PromptLine.
 	launchArg, promptLine := pointer, ""
@@ -427,7 +419,7 @@ func (c *Claude) Prepare(runDir string, spec shuttleengine.Spec, cfg shuttleengi
 const settingsFileName = "settings.json"
 
 // creelFlagDirForHook returns the creel flag directory a session's hooks test, empty for an engine told no hub board directory.
-// On Windows it takes the git-bash POSIX conversion the hook commands need.
+// On Windows it is in the git-bash POSIX form the hook commands need.
 func (c *Claude) creelFlagDirForHook() (string, error) {
 	if c.dirs.Board == "" {
 		return "", nil

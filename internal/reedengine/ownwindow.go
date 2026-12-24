@@ -1,7 +1,6 @@
-// ownwindow.go holds the own-window placement: the session-wide window listing and the presence of own-window panes.
-// An own-window strand lives outside the shell window; its pane is read through the session listing instead.
-// It also holds the creation, grouping and removal of windows.
-// It also holds the move that breaks a strand pane sitting in the shell window out into a window of its own.
+// ownwindow.go holds the own-window placement, for strands living outside the shell window,
+// the session-wide window listing, the presence of own-window panes, the creation, grouping and removal of windows,
+// and the move that breaks a strand pane sitting in the shell window out into a window of its own.
 
 package reedengine
 
@@ -27,7 +26,7 @@ const groupWindowOption = "@lym_group"
 // windowPane is one pane of the session-wide listing.
 type windowPane struct {
 	WindowID string
-	// Own reports that the pane's window carries ownWindowOption.
+	// Own reports that the pane's window carries the own-window marker.
 	Own bool
 	// Group is the window's group, empty when the window carries none.
 	Group  string
@@ -42,17 +41,17 @@ type windowPane struct {
 	StartCommand string
 }
 
-// livePane maps the pane to a LivePane; the geometry fields stay zero, since no layout reads an own-window pane.
+// livePane maps the pane to a LivePane; the geometry fields stay zero.
 func (w windowPane) livePane() LivePane {
 	return LivePane{ID: w.PaneID, Dead: w.Dead, PID: w.PID, Title: w.Title, CurrentCommand: w.CurrentCommand, StartCommand: w.StartCommand}
 }
 
 // windowPaneFormat is the session-wide listing format of windowPane.
 // Its fields are the window id, own flag, group (or "-"), pane id, dead flag and pid;
-// the tail joins the pane title, current command and start command with paneTailSeparator.
+// the tail joins the pane title, current command and start command with tabs.
 const windowPaneFormat = "#{window_id} #{?#{@lym_own},1,0} #{?#{@lym_group},#{@lym_group},-} #{pane_id} #{pane_dead} #{pane_pid} #{pane_title}\t#{pane_current_command}\t#{pane_start_command}"
 
-// parseWindowPanes parses a windowPaneFormat listing, skipping a line it cannot parse.
+// parseWindowPanes parses a session-wide listing in the window-pane format, skipping a line it cannot parse.
 func parseWindowPanes(out string) []windowPane {
 	var panes []windowPane
 	for _, line := range strings.Split(out, "\n") {
@@ -83,7 +82,7 @@ func parseWindowPanes(out string) []windowPane {
 }
 
 // listWindowPanes returns every pane of every window of session.
-// The exact-match target keeps sibling sessions out.
+// Sibling sessions are left out.
 func (p TmuxCmd) listWindowPanes(session string) ([]windowPane, error) {
 	out, err := p.output("list-panes", "-s", "-t", exactSessionTarget(session), "-F", windowPaneFormat)
 	if err != nil {
@@ -107,7 +106,6 @@ func (p panePlacement) String() string {
 }
 
 // panePlacements maps every pane id on reed's tmux server, across all its sessions, to its placement.
-// A line with fewer than three fields is skipped.
 func (p TmuxCmd) panePlacements() (map[string]panePlacement, error) {
 	out, err := p.output("list-panes", "-a", "-F", panePlacementFormat)
 	if err != nil {
@@ -124,11 +122,10 @@ func (p TmuxCmd) panePlacements() (map[string]panePlacement, error) {
 	return placements, nil
 }
 
-// strandsElsewhereLocked maps the pane id of each own-window strand that the session does not list.
-// It maps each pane to its session:window and keeps only panes that sit in another session of reed's server.
-// It runs one server-wide lookup, and only when such a pane exists; with none it returns nils and runs no tmux command.
-// A failed lookup is logged as an episode.
-// It maps no placement then, and unread holds every pane the lookup was for.
+// strandsElsewhereLocked maps the pane id of each own-window strand that the session does not list
+// to its session:window, and keeps only panes that sit in another session of reed's server.
+// When the session lists every own-window strand's pane, it returns nils without querying the server.
+// A failed lookup is logged; it maps no placement then, and unread holds every pane the lookup was for.
 func (e *Engine) strandsElsewhereLocked(strands []Strand, windows []windowPane) (elsewhere map[string]string, unread map[string]bool) {
 	listed := make(map[string]bool, len(windows))
 	for _, w := range windows {
@@ -203,9 +200,8 @@ const (
 
 // planOwnWindowPlacement decides where a strand with display d goes, and returns the group record to store.
 // An ungrouped strand is placed apart with no record.
-// A group's first strand records whether the group shares one window, by comparing its declared size with shareMax;
+// A group's first strand records that the group shares one window when its declared size is at most shareMax;
 // a later strand follows the record, so a changed shareMax never splits a group across shared and separate windows.
-// A strand declaring another size than the record's is refused.
 // A shared group joins its window while liveCount, the strands already holding a pane of the group, is below its size;
 // the strand past that is placed apart.
 // groupWindow is the id of the group's existing shared window, empty when it has none.
@@ -251,10 +247,9 @@ func groupLiveCount(strands []Strand, group, self string, windows []windowPane) 
 	return count, groupWindow
 }
 
-// ownWindowsLosingPanes sorts the own windows that hold a pane of kill, in listing order and once each.
-// A window all of whose listed panes are in kill ends with them, and a window that keeps at least one pane is left.
-// ownWindowsLosingPanes sorts the own windows that have a pane in kill into two lists.
-// ending holds those that lose every own pane, and left holds those that keep at least one.
+// ownWindowsLosingPanes sorts the own windows that have a pane in kill into two lists, in listing order and once each.
+// ending holds those whose listed panes are all in kill, so that they end with them,
+// and left holds those that keep at least one pane.
 // A window without the own marker, or with no pane in kill, is in neither list.
 func ownWindowsLosingPanes(windows []windowPane, kill []string) (ending, left []string) {
 	killing := make(map[string]bool, len(kill))
@@ -294,10 +289,9 @@ func ownWindowsLosingPanes(windows []windowPane, kill []string) (ending, left []
 
 // relayoutSharedWindowsLocked lays out each window in windows evenly in the reed.window_split direction.
 // It also pins each window's resize hook to that layout.
-// An invalid window config skips every layout and returns the config error's text,
-// so a removal still completes.
+// An invalid window config skips every layout and returns the config error's text.
 // Otherwise it returns the empty string.
-// A layout that fails is logged and never fails the step.
+// A failed layout is only logged.
 func (e *Engine) relayoutSharedWindowsLocked(windows []string) string {
 	if err := validateWindowConfig(e.cfg); err != nil {
 		return err.Error()
@@ -313,18 +307,18 @@ func (e *Engine) relayoutSharedWindowsLocked(windows []string) string {
 }
 
 // evenLayoutResizeHook returns the window-resized hook command that lays a shared window out in layout again.
-// tmux runs it after its own resize of the layout, against the window that fired it,
-// so the window's panes keep equal shares however the terminal grows or shrinks.
+// The window's panes thus keep equal shares however the terminal grows or shrinks.
 // A zoomed window is left as it is, since a layout would unzoom it.
 func evenLayoutResizeHook(layout string) string {
 	return "if-shell -F '#{?window_zoomed_flag,0,1}' 'select-layout " + layout + "'"
 }
 
-// pinEvenLayoutOnResizeLocked sets the window-resized hook of target's window to evenLayoutResizeHook(layout).
+// pinEvenLayoutOnResizeLocked sets the window-resized hook of target's window,
+// so that a resize lays the window, unless zoomed, out in layout again.
 // target is a pane or window id.
-// The hook replaces the window's earlier one, so every layout of the window leaves one entry naming the current layout.
-// psmux lacks set-hook, so on Windows it sets nothing and a resize keeps whatever split tmux's own resize gives.
-// A failure is logged and never fails the step.
+// The hook replaces the window's earlier one.
+// On Windows, which lacks the hook, it sets nothing and a resize keeps whatever split the resize itself gives.
+// A failure is only logged.
 func (e *Engine) pinEvenLayoutOnResizeLocked(target, layout string) {
 	if runtime.GOOS == "windows" {
 		return
@@ -352,8 +346,7 @@ func pruneWindowGroups(st *ReedState) {
 
 // presentPanes returns live plus each listed window pane bound to an own-window strand of strands.
 // It skips a pane that live already holds.
-// The result is the pane set every liveness read uses,
-// so an own-window pane counts as present, alive or dead,
+// In the result an own-window pane counts as present, alive or dead,
 // and a pane the operator killed by hand reads absent.
 func presentPanes(strands []Strand, live []LivePane, windows []windowPane) []LivePane {
 	held := make(map[string]bool, len(live))
@@ -394,8 +387,8 @@ func (e *Engine) listStrandAndWindowPanes(st *ReedState) ([]LivePane, []windowPa
 // The shell window is the one the Selvage pane or the @lym_strands marker names.
 // With neither, the current window is listed and nothing is moved,
 // so a viewer on a shared agent window never has that window's panes broken out of it.
-// When a pane moved, both listings are taken again, so reconcile judges a moved pane only as an own-window pane.
-// A failed listing, before or after a move, is returned as an error.
+// Both returned listings show the panes as they are after any move,
+// so a moved pane is not among the shell window's panes.
 func (e *Engine) listReconcilePanesLocked(st *ReedState) ([]LivePane, []windowPane, error) {
 	shellWindow, ok, err := e.tmux.shellWindow(e.SessionName(), st)
 	if err != nil {
@@ -433,9 +426,9 @@ func (e *Engine) listReconcilePanesLocked(st *ReedState) ([]LivePane, []windowPa
 // moveShellWindowStrandsLocked breaks each strand pane in paneIDs out of shellWindow.
 // Each one lands in a window of its own, placed just before shellWindow.
 // It reports whether any pane moved.
-// A moved strand's anchor becomes own-window with no window group, which the op's own save persists.
-// A failed break-out, or one that answers anything but a window id, is logged.
-// That pane and its anchor stay for the next op,
+// A moved strand's anchor in st becomes own-window with no window group; st is not saved.
+// A failed break-out is only logged.
+// That pane and its anchor stay as they are,
 // and the remaining panes are still tried.
 // A failed window marker is logged and the anchor is still rewritten, since the pane already sits in its own window.
 func (e *Engine) moveShellWindowStrandsLocked(st *ReedState, shellWindow string, paneIDs []string) bool {
@@ -540,7 +533,6 @@ func newAgentWindowSelected(display render.Display, following bool) bool {
 
 // newAgentWindowTakesViewerLocked reports whether a new agent window opened now gets the viewer from two things alone.
 // Those are its display and the session's follow state.
-// A display setting Focus or KeepViewer decides with no read; any other reads the follow state.
 func (e *Engine) newAgentWindowTakesViewerLocked(display render.Display) bool {
 	if display.Focus || display.KeepViewer {
 		return newAgentWindowSelected(display, false)
@@ -572,8 +564,8 @@ func (e *Engine) currentWindowIsAmongLocked(windows []string) bool {
 // It acts only when the session's current window is one of ending.
 // It then selects the newest live agent window or else the lowest-index overview among the windows not in ending,
 // so the viewer never lands on the shell.
-// With no window left to select, it selects nothing and leaves the choice to tmux.
-// Every failure is logged and never fails the step.
+// With no window left to select, it selects nothing.
+// Every failure is only logged.
 func (e *Engine) selectRelevantWindowIfCurrentLocked(st *ReedState, ending []string) {
 	if len(ending) == 0 || !e.currentWindowIsAmongLocked(ending) {
 		return
@@ -583,7 +575,6 @@ func (e *Engine) selectRelevantWindowIfCurrentLocked(st *ReedState, ending []str
 
 // selectRelevantWindowLocked selects the window a viewer should land on.
 // That is the newest live agent window, else the lowest-index overview, among the session's windows not in ending.
-// It serves a viewer on one of ending, or any viewer when ending is empty.
 // Every failure is logged and never fails the step.
 func (e *Engine) selectRelevantWindowLocked(st *ReedState, ending []string) {
 	windows, err := e.tmux.listSessionWindows(e.SessionName())

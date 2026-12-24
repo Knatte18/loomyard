@@ -1,6 +1,6 @@
 // remove.go implements the `remove` reed verb: it deletes a strand by guid or name and reports every strand removed.
 // Removing a non-leaf strand needs --recursive, so its children are never silently orphaned.
-// `--name --detach` lets the strand remove itself through a detached child that waits for the invoking process to exit.
+// `--name --detach` lets the strand remove itself, once the invoking process has exited.
 
 package reedcli
 
@@ -20,7 +20,7 @@ import (
 	"github.com/spf13/cobra"
 )
 
-// pidAlive reports whether the process with a given pid is alive, and the parent-exit wait polls it.
+// pidAlive reports whether the process with a given pid is alive.
 // It is a package variable so a test can substitute a fake without a real process.
 var pidAlive = proc.IsAlive
 
@@ -40,7 +40,7 @@ func validateRemoveArgs(guidArgs []string, name string, detach bool) error {
 	return nil
 }
 
-// waitParentExit blocks until the process waitPID is gone, polling with a capped attempt count.
+// waitParentExit blocks until the process waitPID is gone, or a bounded wait runs out.
 // A zero waitPID means no wait was requested.
 func waitParentExit(waitPID int) error {
 	if waitPID == 0 {
@@ -55,8 +55,8 @@ func waitParentExit(waitPID int) error {
 // spawnDetachedRemove starts a detached `lym reed remove <guid>` in the invoking worktree.
 // The child runs outside the strand's own process tree,
 // and it removes only once this process, the pane's descendant, is gone.
-// It is a no-op under a test binary, where `suppressWatchdogSpawn` is set.
-// Re-exec'ing the test binary there would run the whole suite.
+// It is a no-op when spawns are suppressed, as under a test binary:
+// re-exec'ing the test binary would run the whole suite.
 func (c *reedCLI) spawnDetachedRemove(guid string, recursive bool) error {
 	if c.suppressWatchdogSpawn {
 		return nil
@@ -109,7 +109,7 @@ func (c *reedCLI) markAndSpawnDetachedRemove(guid string, recursive bool) error 
 	return spawnErr
 }
 
-// removeCmd builds the `remove` subcommand: deletes the strand identified by <guid> or --name.
+// removeCmd builds the `remove` subcommand.
 func (c *reedCLI) removeCmd() *cobra.Command {
 	var (
 		recursive bool

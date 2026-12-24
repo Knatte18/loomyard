@@ -27,10 +27,7 @@ func writeClaudeLayer(t testing.TB, path, document string) {
 	}
 }
 
-// TestLoadConfig pins claude.yaml's resolution.
-// It covers the template on an absent base and a repo default under a worktree file.
-// It also covers the local layer's admitted and refused keys and the binary marker's environment expansion.
-// It does not run in parallel: every row clears or sets LYM_SHUTTLE_CLAUDE, which is process-global.
+// TestLoadConfig does not run in parallel: every row clears or sets LYM_SHUTTLE_CLAUDE, which is process-global.
 func TestLoadConfig(t *testing.T) {
 	tiergate.Require(t, 0)
 	clearMarker := func(t *testing.T) {
@@ -142,6 +139,7 @@ func TestLoadConfig(t *testing.T) {
 	}
 
 	// loadMachineDocument loads claude.yaml over a hub whose machine layer holds machine.
+	// It returns the hub's board directory beside the load's result.
 	loadMachineDocument := func(t *testing.T, machine string) (Config, string, error) {
 		t.Helper()
 		clearMarker(t)
@@ -208,10 +206,12 @@ func TestLoadConfig(t *testing.T) {
 		})
 	}
 
-	// The hub names its account letters once, in its default layer; a hub worktree's own file may not set them.
+	// The hub names its account letters once, in its default layer;
+	// a hub worktree's own file may not set them.
 	letterLayers := []struct {
 		name string
-		// worktreeFile is the worktree's own file; empty sets the list in the hub's default layer instead.
+		// worktreeFile is the worktree's own file;
+		// empty sets the list in the hub's default layer instead.
 		worktreeFile string
 		wantErr      bool
 	}{
@@ -244,11 +244,13 @@ func TestLoadConfig(t *testing.T) {
 		})
 	}
 
-	// claude.pacing is a machine key, and a rate span longer than the samples are kept is refused at load.
+	// claude.pacing is a machine key,
+	// and a rate span longer than the samples are kept is refused at load.
 	pacingRows := []struct {
 		name    string
 		machine string
-		// wantErr lists the texts the refusal holds; empty means the load succeeds with wantSpan.
+		// wantErr lists the texts the refusal holds;
+		// empty means the load succeeds with wantSpan.
 		wantErr  []string
 		wantSpan string
 	}{

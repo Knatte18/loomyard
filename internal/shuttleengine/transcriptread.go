@@ -84,8 +84,8 @@ type TranscriptEntry struct {
 	Model string
 	// Effort is the reasoning effort the message ran at, empty when the record names none.
 	Effort string
-	// Usage is set only on a message's final record.
-	// It is nil on every other record and on a record the engine skipped as a fork's replay of its parent.
+	// Usage is set only on a message's final record,
+	// and never on a record the engine skipped as a fork's replay of its parent.
 	Usage *MessageUsage
 	// UserTexts is the text blocks a user record carries.
 	UserTexts []string
@@ -148,7 +148,6 @@ type TranscriptReader interface {
 	// An absent provider root or no session is an empty list and no error.
 	LocateSessions(worktree string) ([]LocatedSession, error)
 	// ReadSession reads a session this engine located, its forks included.
-	// It errors when a transcript cannot be read, a vanished one included.
 	ReadSession(s LocatedSession) (SessionRead, error)
 }
 

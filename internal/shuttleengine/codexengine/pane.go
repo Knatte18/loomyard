@@ -1,6 +1,5 @@
 // pane.go reads Codex's TUI from a plain pane capture and holds the key choreography sent into it.
 // The readings come from the pane classifiers in docs/research/codex/codex-spike-2026-10-24/report.md.
-// Each is pure over a capture string.
 
 package codexengine
 
@@ -43,8 +42,8 @@ const (
 	hookReviewNeedle = "hooksneedreview"
 )
 
-// trustOptionAdjacencyLines bounds how far the accepting option may sit from the last composer-marker line.
-// Within that bound the accepting option still counts as the prompt's own:
+// trustOptionAdjacencyLines bounds how far the accepting option may sit from the last composer-marker line
+// and still count as the prompt's own:
 // the prompt's caret sits on one of its two adjacent option lines.
 const trustOptionAdjacencyLines = 1
 
@@ -128,10 +127,9 @@ func trustPromptShown(capture string) bool {
 }
 
 // Startup classifies a pane capture during launch.
-// It reports the folder-trust prompt first, since its caret draws the composer marker.
-// It then reports the hook-review prompt as still booting, since its options draw the marker too,
-// and the launch never answers it.
-// It reports ready on any composer-marker line, and still booting otherwise.
+// The folder-trust prompt is reported as such, although its caret draws the composer marker.
+// The hook-review prompt, whose options draw the marker too, is reported as still booting, since it is left unanswered.
+// Any other capture is ready if it has a composer-marker line, and still booting otherwise.
 func (c *Codex) Startup(capture string) shuttleengine.StartupState {
 	if trustPromptShown(capture) {
 		return shuttleengine.StartupTrustPrompt
@@ -150,7 +148,6 @@ func (c *Codex) Startup(capture string) shuttleengine.StartupState {
 // TrustDismissSequence returns the keys that accept the folder-trust prompt capture shows:
 // Up or Down until the caret sits on "Trust and continue", then Enter.
 // It returns no keys when capture shows no caret, no accepting option, or an option that is not next to the caret.
-// That way nothing is ever pressed blind.
 func (c *Codex) TrustDismissSequence(capture string) []shuttleengine.PaneInput {
 	caretLine, acceptLine := locateTrustLines(capture)
 	if !trustOptionAdjacent(caretLine, acceptLine) {
@@ -266,7 +263,7 @@ func (c *Codex) CompactSessionSequence(string) []shuttleengine.PaneInput { retur
 func (c *Codex) ReloadPluginsSequence() []shuttleengine.PaneInput { return nil }
 
 // PasteSubmits reports false:
-// shuttle pastes without the Enter and sends its own guarded Enter once the composer settles, which Codex submits.
+// a paste does not submit itself, and Codex submits it on an Enter sent once the composer has settled.
 func (c *Codex) PasteSubmits() bool { return false }
 
 // OwnPastePlaceholder reports whether boxText, trimmed, is the whole collapsed-paste placeholder that a paste produces:

@@ -1,3 +1,5 @@
+// skillload_test.go tests how ClassifySkillLoad reports a turn's skill load from its transcript.
+
 package claudeengine
 
 import (
@@ -10,6 +12,7 @@ import (
 	"github.com/Knatte18/loomyard/internal/testkit/tiergate"
 )
 
+// stopEventNaming returns a Stop event whose payload names transcriptPath as its transcript.
 func stopEventNaming(t *testing.T, transcriptPath string) shuttleengine.Event {
 	t.Helper()
 	raw, err := json.Marshal(map[string]string{"transcript_path": transcriptPath})

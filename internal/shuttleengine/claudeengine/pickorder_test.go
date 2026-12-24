@@ -13,11 +13,6 @@ import (
 	"github.com/Knatte18/loomyard/internal/testkit/tiergate"
 )
 
-// TestOrderCandidates pins the candidate order: an account a usage limit blocks after every other, by block end;
-// of the rest an admitting one first, then the higher weighted total, then the lower number.
-// Among refusing accounts, one whose seven-day window is at its limit comes last.
-// A five-hour window the plan lacks counts as full room.
-// More weekly headroom per hour to the weekly reset outweighs a little less five-hour room.
 func TestOrderCandidates(t *testing.T) {
 	tiergate.Require(t, 0)
 	t.Parallel()
@@ -122,9 +117,6 @@ func TestOrderCandidates(t *testing.T) {
 	}
 }
 
-// TestHoldOrchReserve pins when the account the orchs run on is held from a task session while another account admits it.
-// It is held past 100 less the room the orchs' measured seven-day rate needs to the reset, never under the orch reserve;
-// with no orch rate measured, past the orch reserve alone.
 func TestHoldOrchReserve(t *testing.T) {
 	tiergate.Require(t, 0)
 	t.Parallel()
@@ -219,8 +211,6 @@ func TestHoldOrchReserve(t *testing.T) {
 	}
 }
 
-// TestPrepare_RecordsTheAutoPick pins the record an auto pick at a launch writes to the session ledger:
-// the time, each candidate in order with its factors, total and admission, and the chosen account marked.
 func TestPrepare_RecordsTheAutoPick(t *testing.T) {
 	tiergate.Require(t, 0)
 	t.Parallel()

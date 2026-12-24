@@ -1,7 +1,5 @@
-// lock_test.go tests withOpLock's per-worktree lock path.
-// Two calls serialize: the second blocks until the first releases.
-// A released lock can be re-acquired with no stale-lock residue.
-// It also checks the accessor strings of Engine's Socket() and SessionName().
+// lock_test.go tests withOpLock's per-worktree lock path, serialization and residue-free re-acquisition,
+// and the accessor strings of Engine's Socket() and SessionName().
 // The unexported test functions are subtests of the verb-family tests in verbfamilies_test.go.
 
 package reedengine
@@ -18,11 +16,10 @@ import (
 	"github.com/Knatte18/loomyard/internal/testkit/tiergate"
 )
 
-// TestRevivalCmd pins the line a resume or relaunch replays: the stored line, rewritten.
-// It reaches the rewrite through the package, since a replay through a public verb needs a real tmux server.
 func TestRevivalCmd(t *testing.T) {
 	tiergate.Require(t, 0)
 	t.Parallel()
+	// The test reaches the rewrite through the package, since a replay through a public verb needs a real tmux server.
 	rewrite := func(line string) string { return "rewritten " + line }
 	tests := []struct {
 		name    string
@@ -189,15 +186,6 @@ func TestEngine_SocketAndSessionName(t *testing.T) {
 	New(Config{}, geom, EnvScrub{})
 }
 
-// testWithOpLockReportsRemovedLockFile pins this:
-// withOpLock does not return success when the lock file is removed while the operation holds it.
-//
-// A flock is held on an inode, not on a name.
-// So deleting .lym while an op holds reed.lock unlinks that inode without disturbing the lock.
-// The next op's MkdirAll and O_CREATE mint a fresh inode whose lock is granted at once.
-// A second process then runs over the same session and reed.json concurrently.
-// Reed cannot make the second op wait, because an unlinked inode is unreachable by name.
-// What it must not do is return success over state it did not have exclusive access to.
 func testWithOpLockReportsRemovedLockFile(t *testing.T) {
 	e := newTestEngine(t)
 
@@ -220,10 +208,9 @@ func testWithOpLockReportsRemovedLockFile(t *testing.T) {
 	}
 }
 
-// testWithOpLockReportsBothFailures pins this:
-// the lock-compromise report never swallows the operation's own error.
-// An operator debugging a removed .lym still needs to know what the operation itself hit.
 func testWithOpLockReportsBothFailures(t *testing.T) {
+	// The lock-compromise report must never swallow the operation's own error:
+	// an operator debugging a removed .lym still needs to know what the operation itself hit.
 	e := newTestEngine(t)
 
 	opFailure := errors.New("the operation's own failure")
@@ -244,10 +231,6 @@ func testWithOpLockReportsBothFailures(t *testing.T) {
 	}
 }
 
-// testWithTryOpLock pins the three outcomes: on a free lock fn runs and (true, nil) is reported.
-// An fn error is wrapped while acquired stays true.
-// With reed.lock already held by a second acquisition, it reports (false, nil) and never calls fn:
-// a deferral is not a failure.
 func testWithTryOpLock(t *testing.T) {
 	fnErr := errors.New("fn's own failure")
 	tests := []struct {
@@ -301,14 +284,13 @@ func testWithTryOpLock(t *testing.T) {
 	}
 }
 
-// testWithTryOpLockToldGeometryFailure pins a told-geometry pre-flight failure.
-// It reports (false, err) without touching the lock file.
 func testWithTryOpLockToldGeometryFailure(t *testing.T) {
 	hub := t.TempDir()
 	worktreeRoot := filepath.Join(hub, "worktree")
 	geom := Geometry{
-		SocketKey:    ServerName(hub),
-		SessionName:  "", // empty session name fails validateToldTmuxIdentity
+		SocketKey: ServerName(hub),
+		// empty session name fails validateToldTmuxIdentity
+		SessionName:  "",
 		AnchorPath:   filepath.Join(worktreeRoot, "anchor"),
 		PaneCwd:      filepath.Join(hub, "pane"),
 		WorktreeRoot: worktreeRoot,

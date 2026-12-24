@@ -1,7 +1,5 @@
-// reconcile.go implements the reconcile-against-live-panes engine op.
-// planReconcile is its pure planning step, and reconcileLocked applies the plan through tmux kill I/O.
-// Every public engine op runs reconcile first, under the op lock,
-// so the persisted table never drifts from what tmux list-panes reports.
+// reconcile.go reconciles the persisted strand table against the live panes,
+// so the table never drifts from what tmux list-panes reports.
 
 package reedengine
 
@@ -14,7 +12,7 @@ import (
 // reconcilePlan is the decision of one reconcile pass.
 // It names the strand bindings to clear, the dead panes to kill, and the untracked panes to reap.
 // It also names the dead pane kept alive so the session survives, and the own windows to end.
-// The dead and untracked kills stay in separate lists so the reap log can report each kill reason.
+// The dead and untracked kills stay in separate lists, one per kill reason.
 type reconcilePlan struct {
 	clearedGUIDs         []string
 	deadPanesToKill      []string
@@ -26,17 +24,17 @@ type reconcilePlan struct {
 // planReconcile decides what a reconcile pass does to the table and the panes.
 // It names the bindings to clear, the dead panes to kill, the untracked panes to reap, and the own windows to end.
 // live holds window 0's panes, and windows holds the panes of every window in the session.
+// The session-survival rule keeps at least one pane alive, and Selvage is spared.
 // The kill decisions and the survival rule read live alone.
 // An own-window strand's binding is judged against windows,
 // and an own window that no strand holds is ended.
 // elsewhere holds the pane ids found in other sessions of the server.
 // An own-window strand bound to one of them keeps its binding.
-// No pane in another session is ever killed, since the kill sets read live alone.
-// Pure logic; unit-testable without a running server.
+// No pane in another session is ever killed.
 // recordBound holds the pane ids a live identity record binds.
 // Such a pane is spared the untracked-pane reap and counts as bound for the reap's gate.
 // It also keeps its own window from ending, whatever the strands' PaneIDs say.
-// Keeps at least one pane alive (session-survival rule); spares Selvage.
+// It changes nothing and needs no running server.
 func planReconcile(strands []Strand, live []LivePane, windows []windowPane, policy reapPolicy, elsewhere map[string]string, recordBound map[string]bool) reconcilePlan {
 	var plan reconcilePlan
 
@@ -97,7 +95,7 @@ func planReconcile(strands []Strand, live []LivePane, windows []windowPane, poli
 	// exemptPaneIDs holds the bound strand pane ids and the record-bound ones.
 	// It gates only which untracked panes escape the reap.
 	// anyBoundPresent is likewise computed from those bindings alone.
-	// Selvage's exemption is asked of the policy separately, as its own disjunct, rather than folded into this map.
+	// Selvage's exemption comes from the policy, not from this map.
 	exemptPaneIDs := boundPaneIDs
 
 	if anyBoundPresent || policy.authorizesReap() {
@@ -128,8 +126,8 @@ func planReconcile(strands []Strand, live []LivePane, windows []windowPane, poli
 		if !present || killSet[p.ID] {
 			plan.clearedGUIDs = append(plan.clearedGUIDs, s.GUID)
 		}
-		// present and not being killed (including the kept dead pane):
-		// binding stays, so render still places it.
+		// A pane that is present and not being killed (including the kept dead pane) stays bound,
+		// so it is still placed.
 	}
 
 	plan.ownWindowsToEnd = ownWindowsHoldingNoStrand(strands, windows, recordBound)
@@ -180,22 +178,19 @@ func clearAllPaneBindings(st *ReedState) {
 // A strand cannot own Selvage's pane, nor a pane an earlier strand in the table already claims.
 //
 // A pane has exactly one owner.
-// reed's own construction paths keep that true, since every strand pane is created new in a window of its own.
 // A table that breaks the rule is corrupt, not one reed produced:
 // a stale reed.json restored over a newer session, a hand-edited file, or a partially restored backup.
-// The repair runs where a table is taken in, rather than at each place a duplicate would do damage:
-// at the state load, and on the copy a server-wide pane listing judges.
 //
 // Two shapes of damage follow from a shared pane id:
-//   - A strand sharing Selvage's pane id makes one pane answer to two owners, so the strand reports
-//     live:true against the Selvage pane.
-//   - Two strands sharing one pane id leave the second strand's pane bound to nobody, so the
-//     untracked-pane reap kills it, along with the process running in it.
+//   - A strand sharing Selvage's pane id makes one pane answer to two owners,
+//     so the strand reports live:true against the Selvage pane.
+//   - Two strands sharing one pane id leave the second strand's pane bound to nobody,
+//     so the untracked-pane reap kills it, along with the process running in it.
 //
 // First writer wins, so the repair is deterministic and independent of the order conflicts are noticed.
-// Clearing rather than refusing the op makes the repair self-healing:
-// a cleared strand is not live, which resume already knows how to rebuild.
-// A refusal would wedge the worktree on the corruption this repair exists to survive.
+// A conflict must not be refused:
+// a refusal would wedge the worktree on the corruption this repair exists to survive,
+// while a cleared strand is not live, which a resume can rebuild.
 func clearConflictingPaneBindings(st *ReedState) []string {
 	claimed := make(map[string]bool, len(st.Strands)+1)
 	seedSelvageClaim(st, claimed)
@@ -217,7 +212,8 @@ func clearConflictingPaneBindings(st *ReedState) []string {
 }
 
 // reconcileLocked reconciles the persisted table against live panes.
-// It kills the panes the plan schedules and clears bindings for gone panes, the identity records' bindings included.
+// It kills the dead and untracked panes that are due to go,
+// and clears bindings for gone panes, the identity records' bindings included.
 // A conflicting binding the state load repairs leaves the identity record's binding as it is.
 // The state file is the confined session's to write.
 // It also ends the own windows no strand holds.
@@ -231,22 +227,16 @@ func (e *Engine) reconcileLocked(st *ReedState, live []LivePane, windows []windo
 	recordBound := liveRecordBindings(e.serverRecordsLocked(), sessionPanes(live, windows))
 	plan := planReconcile(st.Strands, live, windows, newReapPolicy(st, live), elsewhere, recordBound)
 
-	// deadKilled and untrackedKilled collect the ids actually destroyed, one list per kill reason.
 	// The plan's kill lists name what was scheduled, not what a partial kill-pane failure reached,
-	// so the log reads these lists instead.
-	// The two agree on the success path and diverge only on a mid-loop kill-pane failure.
-	// A log that reports a pane destroyed while it is still alive is worse than no log,
-	// so this is a record of destruction, not of intent.
+	// so the log reads deadKilled and untrackedKilled, which hold only the panes destroyed.
+	// A log that reports a pane destroyed while it is still alive is worse than no log.
 	var deadKilled, untrackedKilled []string
 
-	// This is Info, not Debug: a real pane teardown is a lifecycle event, not a probe.
-	// It needs a trace at all.
-	// The `policy.authorizesReap()` disjunct lets this reap fire even when no strand is bound to a present pane.
+	// This is Info, not Debug: a real pane teardown is a lifecycle event, not a probe, and needs a trace.
+	// The reap can fire even when no strand is bound to a present pane.
 	// Such a reap destroys panes an operator may have created themselves.
 	//
-	// The log is a defer rather than a call before each return,
-	// so the success and partial-kill error paths cannot drift apart: both reach this one call.
-	// A reconcile that killed nothing logs nothing.
+	// A defer, so the success and partial-kill error paths both reach this one log call.
 	// Logging here is additive only; it must not swallow or alter the returned error.
 	defer func() {
 		if len(deadKilled) == 0 && len(untrackedKilled) == 0 {

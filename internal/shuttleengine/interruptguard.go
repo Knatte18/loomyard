@@ -20,13 +20,13 @@ var ErrNoRunningTurn = errors.New("shuttle: the pane shows no running turn, so t
 // It does not wrap the busy-session error, so no caller retries a picker as a busy session.
 var ErrRewindPickerOpen = errors.New("shuttle: the rewind picker was open in the pane")
 
-// guardedInterrupt plays the engine's interrupt sequence into guid's pane only when the pane shows a running turn.
-// The pane must classify as a ready agent pane first, and one fresh capture decides.
-// An open rewind picker is closed with one key and fails with ErrRewindPickerOpen.
-// A pane with no running turn gets nothing and fails with ErrNoRunningTurn, and a capture that fails sends nothing.
-// Bound: the guard only withholds a key.
-// A turn that ends between the capture and the key costs one key on an idle prompt, which opens nothing.
-// So does a capture quoting the running-turn hint.
+// guardedInterrupt plays the engine's interrupt sequence into guid's pane
+// only when it is a ready agent pane that shows a running turn.
+// An open rewind picker is closed with one key and yields ErrRewindPickerOpen,
+// and a pane with no running turn gets nothing and yields ErrNoRunningTurn.
+// The guard only withholds a key:
+// a turn that ends between the capture and the key, or a capture quoting the running-turn hint,
+// costs one key on an idle prompt, which opens nothing.
 func guardedInterrupt(reed ReedOps, engine Engine, clock Clock, guid string) error {
 	if err := requireReadyAgentPane(reed, engine, guid); err != nil {
 		return err
@@ -53,19 +53,12 @@ func guardedInterrupt(reed ReedOps, engine Engine, clock Clock, guid string) err
 var ErrInterruptClearFailed = errors.New("shuttle: the interrupt key was sent, but clearing the prompt it restored did not finish; treat the interrupt as sent")
 
 // clearRestoredPrompt empties the prompt the provider restored into guid's input box after lym's own interrupt key.
-// It does nothing for an engine without RestoredPromptClearer, InputBoxReader or InterruptGuard.
-// It waits the engine's interrupt settle on clock and reads the box.
-// A box read empty gets one more settle and one more read;
-// a box still empty, or one the engine cannot read, returns nil.
-// A box holding text is cleared only when the same capture reads the provider pane ready with no running turn;
-// one operator-activity query must also read the operator as not active.
-// A reading that fails any of these sends nothing and returns nil;
-// the text stays as a draft for the next send to hold on.
-// The clear is the engine's RestoredPromptClearSequence, played at most once per call.
-// The box then settles for SubmitSettle and is read once more; text still there is logged and nothing more is sent.
-// Its keys are the provider's restored-prompt clear, never an Escape, C-c or Enter.
-// A capture, the activity query or the play failing is logged and returned wrapping ErrInterruptClearFailed;
-// a failed guard reading sends no clear key.
+// It sends the provider's restored-prompt clear at most once, never an Escape, C-c or Enter,
+// and only when the box holds text, the pane is ready with no running turn and the operator is not active.
+// Otherwise it sends nothing and returns nil, and any text stays as a draft for the next send to hold on.
+// It does the same for an engine that cannot read the box or the running turn, or clear a restored prompt.
+// Text that survives the clear is only logged.
+// An error wraps ErrInterruptClearFailed.
 func clearRestoredPrompt(reed ReedOps, engine Engine, clock Clock, guid string) error {
 	clearer, canClear := engine.(RestoredPromptClearer)
 	reader, canRead := engine.(InputBoxReader)
@@ -155,11 +148,10 @@ func canonicalKeyName(key string) string {
 	return key
 }
 
-// closePickerBeforeSend gives a verified send's pane one capture and closes an open rewind picker in it;
-// so nothing is typed into the picker.
-// An engine that cannot read the picker pays no capture.
-// A failed capture fails the send when failClosed is set, since nothing after it reads the pane again;
-// otherwise the close is skipped and the idle wait's polls read the pane.
+// closePickerBeforeSend closes an open rewind picker in a verified send's pane, so nothing is typed into the picker.
+// It does nothing for an engine that cannot read the picker.
+// Set failClosed when nothing later in the send reads the pane: a failed capture then fails the send.
+// Otherwise a failed capture skips the close, and the idle wait reads the pane.
 func closePickerBeforeSend(sc sendContext, failClosed bool) error {
 	if _, ok := sc.engine.(RewindPickerReader); !ok {
 		return nil
@@ -175,10 +167,9 @@ func closePickerBeforeSend(sc sendContext, failClosed bool) error {
 }
 
 // closeRewindPicker closes the provider's rewind picker when capture shows it, and otherwise does nothing.
-// It sends exactly one key: the first key of the engine's interrupt sequence.
-// It then waits the engine's interrupt settle and captures the pane once more.
-// It never selects an entry and never sends a second key, and it fails with ErrRewindPickerOpen either way.
-// The error means either the key closed the picker and nothing was typed or interrupted,
+// It sends exactly one key, the first key of the engine's interrupt sequence, and never selects an entry.
+// It returns ErrRewindPickerOpen whether or not the key closed the picker:
+// either the key closed the picker and nothing was typed or interrupted,
 // or the picker or another dialog is still on screen.
 func closeRewindPicker(reed ReedOps, engine Engine, clock Clock, guid, capture string) error {
 	reader, ok := engine.(RewindPickerReader)

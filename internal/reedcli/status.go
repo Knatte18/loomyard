@@ -1,6 +1,5 @@
-// status.go implements the `status` reed verb, a read-only cross-reference of this worktree's tracked strands.
-// It checks them against the live pane set and reports each strand's live/dead state.
-// It never kills dead panes, rewrites bindings, or re-applies the layout.
+// status.go implements the `status` reed verb: the live/dead state of each strand this worktree tracks.
+// It is read-only: it never kills dead panes, rewrites bindings, or re-applies the layout.
 // It reports only the current session; stray servers across the hub are not listed.
 
 package reedcli

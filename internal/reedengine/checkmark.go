@@ -13,7 +13,6 @@ import (
 // A zero start clears the start alone, so the bar shows no seconds.
 // An empty text clears the mark.
 // The mark is display only: nothing is persisted and it dies with the session.
-// A failure is returned for the caller to log, including when no session is up.
 func (e *Engine) SetCheckMark(state, text string, start time.Time) error {
 	return e.withOpLock(func() error {
 		if err := e.requireSessionLocked(); err != nil {

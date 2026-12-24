@@ -19,24 +19,16 @@ type SendCondition struct {
 }
 
 // SendConditioned types text into the pane of the run identified by guid and submits it.
-// It does so when one ready reading shows the session in the state want names.
+// It types only when one ready reading shows the session in the state want names, with an empty input box,
+// no operator active in the pane, no rewind picker open and no gate entry of the run evaluating.
+// It does not wait for the session to get there, and a refused send types nothing.
 // turnStarted is true when a turn start past the send reads within one submit window of the landing.
 // It is false, with a nil error, for a send that landed with none seen.
-//
-// The reading takes no wait, no settle and no key, and refuses at once:
-// with an error wrapping ErrRewindPickerOpen when the rewind picker is open, leaving it open;
-// with an error wrapping ErrSendConditionUnmet when the session reads another state:
-// a busy session and an unmatched turn start included;
-// and with a *SessionBusyError when:
-// the pane is too short or shows no input box;
-// the input box holds any text, a draft or a lone stray character;
-// and when an operator was active in the pane;
-// and with a *SessionBusyError while a gate entry of the run is evaluating.
-// A refused send types nothing.
+// Check a refusal for ErrSendConditionUnmet, ErrRewindPickerOpen or *SessionBusyError.
 //
 // It never clears a stray character, never closes the picker and never clears a text that did not land,
 // so a send that does not land fails with ErrSubmissionNotLanded and leaves its text in the box.
-// It never consults a `pendingSend` record, so a line an earlier unlanded send left pending is typed again.
+// A line an earlier unlanded send left pending is typed again.
 func (r *Runner) SendConditioned(guid, text string, want SendCondition) (turnStarted bool, err error) {
 	if r.toldErr != nil {
 		return false, r.toldErr
@@ -90,10 +82,8 @@ func conditionedReading(sc sendContext, want SendCondition) error {
 	return nil
 }
 
-// awaitTurnStart polls the events file for a turn start past byte offset sentAt.
-// It polls for at most one submit window on the context's clock, and reports whether one read.
-// The polls start at idlePollInitial and double up to idlePollMax,
-// and the window's poll count bounds them under a clock that never advances.
+// awaitTurnStart reports whether the events file reads a turn start past byte offset sentAt within one submit window.
+// The window runs on the context's clock, and the wait ends even under a clock that never advances.
 func awaitTurnStart(sc sendContext, sentAt int64) bool {
 	window := submitConfirmTimeout(sc.cfg)
 	closeAt := sc.clock.Now().Add(window)

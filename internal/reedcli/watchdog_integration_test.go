@@ -1,12 +1,6 @@
-// watchdog_integration_test.go holds the watchdog daemon's live flow against real hubs and real tmux sessions.
-// The flow covers the daemon's discovery and stop, its re-read of the config on re-entry, and the reap of an orphan.
-// The daemon's pure decisions, its lock contention, its trace file and its idle exits, are pinned in watchdog_test.go.
-//
-// ensureWatchdogSpawned's os.Executable() re-exec is deliberately not exercised live here.
-// Under `go test`, os.Executable() resolves to the test binary itself.
-// Re-execing that binary with reed-watchdog-shaped args would recurse through the whole suite.
-// suppressWatchdogSpawn exists to prevent that.
-// The daemon runs in-process, through watchdogCmd()'s RunE or runWatchdogLoop, with the durable log sink left alone.
+// watchdog_integration_test.go tests the in-process watchdog daemon live: discovery, stop, config re-read and orphan reap.
+// Its pure decisions, lock contention, trace file and idle exits are in watchdog_test.go.
+// Never re-exec os.Executable() here: under `go test` it is the test binary and would recurse through the whole suite.
 
 package reedcli
 
@@ -60,7 +54,7 @@ func bootWatchdogIntegrationEngine(t *testing.T, eng *reedengine.Engine) {
 	})
 }
 
-// newWatchdogIntegrationEngine resolves worktreeRoot, loads its config and builds an engine without booting it.
+// newWatchdogIntegrationEngine returns a real engine for worktreeRoot without booting it.
 func newWatchdogIntegrationEngine(t *testing.T, worktreeRoot string) *reedengine.Engine {
 	t.Helper()
 	location, err := lymcwd.ResolveWorktree(worktreeRoot)
@@ -80,10 +74,9 @@ func newWatchdogIntegrationEngine(t *testing.T, worktreeRoot string) *reedengine
 
 // watchdogTestWait bounds a discovery-dependent condition in a test.
 // The wait spans many cycles, so a slow tmux round trip never flakes it.
-// A condition that holds returns at the first poll.
+// A condition that already holds costs none of the wait.
 // watchdogSignalTestBase is the base cadence of the loop that proves the discover signal wakes a backed-off loop.
-// watchdogBackedOffCalls is how many discovery listings that loop makes before its cadence counts as backed off:
-// the first enters the session, and each later one finds the set unchanged and doubles the cadence.
+// watchdogBackedOffCalls is how many discovery listings that loop makes before its cadence counts as backed off.
 const (
 	watchdogTestWait       = 10 * time.Second
 	watchdogSignalTestBase = 150 * time.Millisecond
@@ -116,7 +109,7 @@ type listingLog struct {
 	listings []listing
 }
 
-// list lists sessions through reedengine.ListSessions and records the listing; it is the daemon's lister.
+// list lists sessions and records the listing.
 func (l *listingLog) list(tmuxPath, socketKey string) ([]string, error) {
 	names, err := reedengine.ListSessions(tmuxPath, socketKey)
 	l.mu.Lock()
@@ -153,7 +146,6 @@ func (l *listingLog) listed(session string) bool {
 	return false
 }
 
-// TestWatchdog_RealTmux runs the watchdog's live claims, each scenario on a hub and tmux server of its own.
 func TestWatchdog_RealTmux(t *testing.T) {
 	tiergate.Require(t, 2)
 	t.Parallel()
@@ -161,15 +153,11 @@ func TestWatchdog_RealTmux(t *testing.T) {
 	t.Run("ReapByExactName", testWatchdogReapByExactName)
 }
 
-// testWatchdogDaemonLifecycle runs one daemon, started through its command, through every step in order.
-// A second session boots while the daemon's cadence is backed off.
-// A listing must name it before the next unsignalled cycle could have run.
-// Only the discover signal that the boot touches can explain that.
-// A down that leaves a session up then keeps the daemon running.
-// The last down, run as the verb, ends it and frees the lock before the verb returns.
-// A final step enters the prime's session twice across a flip of its watchdog: key to off.
-// It runs in parallel:
-// the daemon command is told not to point the process-global durable log sink at the hub's logs directory.
+// testWatchdogDaemonLifecycle proves, in order, on one daemon started through its command,
+// that a boot's discover signal wakes it while backed off, that a down leaving a session up keeps it running,
+// and that the last down, run as the verb, ends it and frees the lock before the verb returns.
+// It then proves that re-entering the prime's session re-reads a watchdog: key flipped to off.
+// It runs in parallel, so the daemon must not point the process-global durable log sink at the hub's logs directory.
 func testWatchdogDaemonLifecycle(t *testing.T) {
 	t.Parallel()
 	h := newRigHubAndServer(t)
@@ -211,7 +199,8 @@ func testWatchdogDaemonLifecycle(t *testing.T) {
 		return
 	}
 
-	// The prime's entry resets the cadence to the base, and each unchanged listing after it doubles the cadence.
+	// The prime's entry resets the cadence to the base,
+	// and each unchanged listing after it doubles the cadence.
 	// Once the listing count is reached, the next unsignalled cycle is 2^(count-1) bases after the last listing.
 	// The pair must be listed a base short of that, which no unsignalled cycle can do.
 	if !t.Run("BootSignalWakesBackedOffDiscovery", func(t *testing.T) {
@@ -263,8 +252,7 @@ func testWatchdogDaemonLifecycle(t *testing.T) {
 		return
 	}
 
-	// enterSession is the function the daemon's discovery loop calls for each appeared name.
-	// It loads its config straight off disk, so the flip must be seeded into the Bolt checkout's reed.yaml.
+	// The flip must be seeded into the Bolt checkout's reed.yaml, since enterSession loads its config straight off disk.
 	// The seed must be the whole resolved config with every key present;
 	// a partial override fails LoadConfig's strictness check.
 	t.Run("ReEntryReReadsFlippedConfig", func(t *testing.T) {
@@ -332,7 +320,6 @@ const reapSuccessWait = 30 * time.Second
 const reapForceKillGrace = 5 * time.Second
 
 // orphanWorktree removes worktreeRoot's directory from disk while its tmux session stays live on the hub socket.
-// That leaves the state the reap exists to clean up: a live session whose worktree is gone.
 func orphanWorktree(t *testing.T, worktreeRoot string) {
 	t.Helper()
 	if err := execkit.Command("rm", "-rf", worktreeRoot).Run(); err != nil {
@@ -340,8 +327,7 @@ func orphanWorktree(t *testing.T, worktreeRoot string) {
 	}
 }
 
-// reapListPanePIDs lists session's live #{pane_pid} values by querying tmux directly.
-// A case uses it to snapshot a session's pane process pids independently of the engine under test.
+// reapListPanePIDs lists session's live #{pane_pid} values, independently of the engine under test.
 func reapListPanePIDs(t *testing.T, tmuxPath, socket, session string) []int {
 	t.Helper()
 	out, err := execkit.Command(tmuxPath, "-L", socket, "list-panes", "-s", "-t", "="+session+":", "-F", "#{pane_pid}").Output()
@@ -359,8 +345,7 @@ func reapListPanePIDs(t *testing.T, tmuxPath, socket, session string) []int {
 	return pids
 }
 
-// waitProcessGone polls until pid is no longer alive, per proc.IsAlive.
-// It fails the test if timeout elapses first.
+// waitProcessGone waits, at most timeout, until pid is no longer alive.
 // Use it to confirm a process exited, not only that its session disappeared.
 func waitProcessGone(t *testing.T, pid int, timeout time.Duration) {
 	t.Helper()
@@ -369,7 +354,7 @@ func waitProcessGone(t *testing.T, pid int, timeout time.Duration) {
 	})
 }
 
-// startReapLoop starts runWatchdogLoop in the background against hubPath and tmuxPath.
+// startReapLoop starts a watchdog loop in the background against hubPath and tmuxPath.
 // It returns its cancel func plus a channel receiving its return error once it stops.
 func startReapLoop(hubPath, tmuxPath, shellPath string, timing watchdogTiming) (context.CancelFunc, chan error) {
 	ctx, cancel := context.WithCancel(context.Background())
@@ -380,13 +365,11 @@ func startReapLoop(hubPath, tmuxPath, shellPath string, timing watchdogTiming) (
 	return cancel, done
 }
 
-// testWatchdogReapByExactName orphans a pair whose strand's process chain escapes the pane's process group.
-// The first reap must end its session and every process of it, and leave the sibling's session alone.
+// testWatchdogReapByExactName proves that reaping an orphaned pair ends its session and every process of it,
+// even one that escaped the pane's process group, and leaves the sibling's session and the discovery loop running.
 // The sibling's session name extends the orphan's,
 // so a kill target that matches by prefix instead of by exact name also takes the sibling down.
-// The discovery loop must keep running through the reap.
-// The pair's worktree is then restored and its session re-created under the identical name, and orphaned a second time.
-// A second reap proves the first reap's in-flight mark was cleared on a later tick.
+// A second orphaning under the identical session name proves the first reap's in-flight mark was cleared on a later tick.
 // Cancelling the loop must return promptly, whatever either reap's own budget.
 func testWatchdogReapByExactName(t *testing.T) {
 	t.Parallel()
@@ -426,7 +409,8 @@ func testWatchdogReapByExactName(t *testing.T) {
 	restore := renameWorktreeAway(t, orphanRoot)
 
 	// The shell path is empty on purpose:
-	// the reap must still end every pane process, and the descendant closure on Linux reads no shell.
+	// the reap must still end every pane process,
+	// and the descendant closure on Linux reads no shell.
 	timing := compressedReapTiming()
 	cancel, loopDone := startReapLoop(h.Path, tmuxPath, "", timing)
 	defer cancel()
@@ -436,9 +420,9 @@ func testWatchdogReapByExactName(t *testing.T) {
 		return !sessionListed(tmuxPath, socket, orphanSession)
 	})
 
-	// The pane roots and the setsid descendants, which never get kill-session's hangup, are confirmed exited.
+	// The setsid descendants never get kill-session's hangup.
 	// The descendant closure is computed before the kill.
-	// One computed after kill-session collapses to the pane roots and leaves them alive for good.
+	// One computed after kill-session collapses to the pane roots and leaves the setsid descendants alive for good.
 	// A resistant descendant survives the reap for at most timing.ReapTimeout plus reapForceKillGrace.
 	goneWithin := timing.ReapTimeout + reapForceKillGrace + 5*time.Second
 	for _, pid := range append(rootPIDs, childPID, grandchildPID) {
@@ -453,8 +437,8 @@ func testWatchdogReapByExactName(t *testing.T) {
 	default:
 	}
 
-	// Re-create a session under the same orphan name, against the still-running loop, and orphan it again.
-	// A second reap succeeding proves the first reap's in-flight entry was cleared on a later tick.
+	// A second reap succeeding under the same orphan name, against the still-running loop,
+	// proves the first reap's in-flight entry was cleared on a later tick.
 	restore()
 	secondEng := watchdogIntegrationEngine(t, orphanRoot)
 	if secondEng.SessionName() != orphanSession {
@@ -468,8 +452,7 @@ func testWatchdogReapByExactName(t *testing.T) {
 		t.Errorf("sibling session %s did not survive the second reap; want it still listed", siblingSession)
 	}
 
-	// The loop's select observes ctx.Done() on its next iteration, even while a reap is in flight.
-	// Cancelling therefore returns in a small fraction of either reap's graceful-plus-force budget.
+	// Cancelling returns in a small fraction of either reap's graceful-plus-force budget, even while a reap is in flight.
 	cancelDeadline := 5 * time.Second
 	cancel()
 	select {
@@ -479,7 +462,7 @@ func testWatchdogReapByExactName(t *testing.T) {
 	}
 }
 
-// writeReapScript writes a small executable bash script to path, failing the test on error.
+// writeReapScript writes a small executable bash script to path.
 func writeReapScript(t *testing.T, path, content string) {
 	t.Helper()
 	if err := os.WriteFile(path, []byte(content), 0o755); err != nil {
@@ -487,27 +470,19 @@ func writeReapScript(t *testing.T, path, content string) {
 	}
 }
 
-// reapDescendantScript builds, on disk under dir, a three-level process chain.
-// It returns an AddSpec.Cmd that launches the chain.
-// The pane's own process is the root.
-// The pane child is a process detached into its own session via setsid.
-// The grandchild, a descendant of the pane child, is forked by that child in turn.
-// Each level writes its own pid to its own file via "echo $$" as its first act.
+// reapDescendantScript writes a three-level process chain under dir and returns an AddSpec.Cmd that launches it.
+// The pane's own process is the root, the pane child is detached into its own session via setsid,
+// and the grandchild is forked by that child.
+// Each level writes its own pid to rootFile, childFile or grandchildFile via "echo $$" as its first act.
 //
-// setsid makes this prove the wait-then-force-kill sequence rather than an ordinary hangup.
-// A plain backgrounded job stays in the pane's process group,
-// and the SIGHUP that tmux's kill-session sends to that group kills it,
-// so this case would pass even with a reordered implementation that computes the descendant closure after the kill.
-// A brand-new session makes the child and, through it, the grandchild immune to that group signal,
-// so they survive the pane's death the way an orphaned agent descendant would.
-// Only the explicit descendant-closure kill reaps them.
-//
-// setsid runs from its own non-interactive script file, level1.sh calling level1b.sh,
-// so the fork does not run inline in the pane's interactive shell.
-// There, an inline foreground fork can already be a process-group leader, and setsid() fails with EPERM.
-// setsid then takes its fallback double-fork path and exits its immediate child right away.
-// A plain "bash <file>" invocation with job control off never assigns the forked setsid call its own process group.
-// So setsid() succeeds directly, and every level stays exactly one real process, with no premature exit.
+// The new session keeps the child and grandchild alive through the SIGHUP
+// that tmux's kill-session sends to the pane's process group, the way an orphaned agent descendant would survive,
+// so a reap that computes the descendant closure after the kill cannot pass.
+// Never run setsid inline in the pane's interactive shell:
+// the fork there can already be a process-group leader, so setsid() fails with EPERM,
+// and setsid's fallback double-fork exits its immediate child right away.
+// From a script file run by plain "bash <file>", with job control off, setsid() succeeds directly,
+// and every level stays exactly one real process.
 func reapDescendantScript(t *testing.T, dir, rootFile, childFile, grandchildFile string) string {
 	t.Helper()
 
@@ -525,7 +500,7 @@ func reapDescendantScript(t *testing.T, dir, rootFile, childFile, grandchildFile
 }
 
 // readPIDFile reads the int pid that a script's "echo $$ > file" step wrote to path.
-// The pane's shell writes that file asynchronously after AddStrand returns, so this waits for it to appear.
+// It waits for the file to appear, since the pane's shell writes it asynchronously.
 func readPIDFile(t *testing.T, path string) int {
 	t.Helper()
 	var pid int

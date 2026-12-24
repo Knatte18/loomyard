@@ -1,11 +1,6 @@
-// proctree.go holds the build-tag-free process-tree logic that the Linux and Windows probe seams delegate to.
-// It parses the PPID and session fields of /proc/<pid>/stat.
-// It computes descendant closures over a pid-to-ppid map.
-// It matches socket cmdlines.
-// None of these functions touch the OS: they transform the strings, maps and structs that the platform files
-// read off disk or a process-table query.
-// That makes them unit-testable on the Windows host.
-// The Linux seam that calls them is only compile-checked on that host; see proctree_test.go.
+// proctree.go holds the build-tag-free process-tree logic: /proc stat and auxiliary vector parsing, process ages,
+// descendant closures over a pid-to-ppid map, and socket cmdline matching.
+// None of it touches the OS, so it is unit-testable on the Windows host.
 
 package reedengine
 
@@ -24,7 +19,7 @@ type ProcCmdline struct {
 }
 
 // parseStat extracts the parent pid (field 4) and the session id (field 6) from /proc/<pid>/stat.
-// It anchors on the last ')' so that a comm with embedded parens or spaces parses.
+// A comm with embedded parens or spaces parses.
 func parseStat(stat string) (ppid, session int, err error) {
 	idx := strings.LastIndex(stat, ")")
 	if idx == -1 {
@@ -48,8 +43,7 @@ func parseStat(stat string) (ppid, session int, err error) {
 // processAge returns how long a process has run, from the system uptime and the process's /proc/<pid>/stat line.
 // uptime is the content of /proc/uptime, whose first field is the seconds since boot;
 // the process start time is field 22 of stat, in clock ticks since boot, and ticksPerSecond converts it.
-// It anchors on the last ')' so that a comm with embedded parens or spaces parses.
-// It errors on input it cannot read, a non-positive ticksPerSecond and a start later than the uptime.
+// A comm with embedded parens or spaces parses.
 func processAge(uptime, stat string, ticksPerSecond int64) (time.Duration, error) {
 	if ticksPerSecond <= 0 {
 		return 0, fmt.Errorf("process age: non-positive clock tick rate %d", ticksPerSecond)
@@ -90,7 +84,7 @@ const defaultClockTicksPerSecond = 100
 
 // clockTicksFromAuxv returns the clock tick rate that the auxiliary vector auxv declares.
 // The rate is the unit of a /proc/<pid>/stat start time.
-// It reads the rate without cgo: a cgo file would bake the checkout path into the cached build output.
+// Do not read the rate through cgo: a cgo file would bake the checkout path into the cached build output.
 // It returns defaultClockTicksPerSecond when auxv holds no positive AT_CLKTCK entry, as sysconf(_SC_CLK_TCK) does.
 func clockTicksFromAuxv(auxv [][2]uintptr) int64 {
 	for _, entry := range auxv {
@@ -102,7 +96,6 @@ func clockTicksFromAuxv(auxv [][2]uintptr) int64 {
 }
 
 // descendantClosure returns roots plus every transitive descendant.
-// It repeats passes that absorb each pid whose parent is already accepted, until a pass changes nothing.
 func descendantClosure(pidToPPID map[int]int, roots []int) []int {
 	accepted := make(map[int]bool, len(roots))
 	for _, r := range roots {

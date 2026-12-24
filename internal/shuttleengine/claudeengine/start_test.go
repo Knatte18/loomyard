@@ -1,4 +1,4 @@
-// start_test.go drives shuttle's real start path with Claude's own box and session readings over a fake reed.
+// start_test.go tests a run's real start path with Claude's own box and session readings over a fake pane.
 
 package claudeengine
 

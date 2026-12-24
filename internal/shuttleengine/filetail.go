@@ -1,5 +1,4 @@
 // filetail.go reads the bounded tail of a session record and counts a file's lines up to a limit.
-// These are the two file reads an engine's batching nudge makes on every judged tool call.
 
 package shuttleengine
 
@@ -13,7 +12,6 @@ import (
 // It returns the whole file when it is smaller.
 // The window's first line is dropped unless the window starts the file, since it may be cut;
 // a window holding no line end yields nil.
-// A caller reads a session record this way so a call at a large context costs one bounded read.
 func ReadFileTail(path string, budget int64) ([]byte, error) {
 	f, err := os.Open(path)
 	if err != nil {
@@ -42,7 +40,7 @@ func ReadFileTail(path string, budget int64) ([]byte, error) {
 	return tail, nil
 }
 
-// CountLinesUpTo counts the lines of the file at path, stopping once the count reaches limit and returning at most limit;
+// CountLinesUpTo counts the lines of the file at path and returns at most limit;
 // a last line without its newline counts.
 func CountLinesUpTo(path string, limit int) (int, error) {
 	f, err := os.Open(path)
