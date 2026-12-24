@@ -66,6 +66,7 @@
 // It runs the tier whole when the task's change touches a file a pattern matches, and runs no test of it otherwise.
 // A change that cannot be read runs it whole, and a key of scope `all` or explicit targets run it as any other tier.
 // Under `--no-carry` or a tier's `carry: false`, a key of scope `card`, `diff` or `own` runs it whole on any change.
+// A repository with no code is the exception.
 // A key of scope `marked` runs only the tests marked for it, as the Held tests section says.
 // Explicit `<targets>` beside `--gate` replace the key's scope, bar a key of scope `marked`, whose call they narrow.
 // Each run record carries the key as `gate_key`.
@@ -265,6 +266,7 @@
 // An empty scope, such as a diff of Markdown files only, runs no listed tier's command, bar a tier with `carry: false`:
 // each other listed tier passes with zero discovered and takes no slot, and only the guard step runs.
 // A tier with `carry: false` runs whole over its `all_targets` under every scope form but explicit targets.
+// A repository with no code is the exception.
 // The import graph cannot see everything a narrower run skips, such as `go build ./...`;
 // the whole runs at `final` and `landing` cover that.
 // A landing gate that a `--tier0-base` call narrows lacks that cover.
@@ -341,6 +343,28 @@
 // It sends a session that is not the prime to its parent, reporting status: FAILED and naming `gate.tiers.tier0`.
 // Such a session runs no test any other way.
 //
+// # A repository with no code
+//
+// A repository that holds no code of the hub's language yet has nothing to test,
+// and a runner such as `go vet ./...` fails there.
+// A tier whose command takes targets then runs no command and no shared build, a tier with `carry: false` included.
+// It passes with a stderr line that says so.
+// `langtable.Row.IsCodeFile` tells a code file by the row's extensions, and a row with no source extension never applies.
+// Both the working tree, untracked files included, and the commit the change starts from must hold none.
+// That commit is `--base`'s, else the merge base with the parent branch, else HEAD.
+// So the call that tests the removal of the last code file still runs its tiers, and fails where the runner does.
+// These run as in any other repository:
+// explicit targets, a key of scope `marked`, a `--card` scope that names packages, and a command that takes no targets.
+// Bound: a repository whose only code files are ones its runner leaves out still runs its tiers.
+// Bound: the listings show no ignored file and nothing inside a git submodule,
+// so a repository whose only code stands there passes such a tier.
+// Bound: a file under a directory named like one of the row's fixture or tool directories is no code file.
+// Code only there, such as `src/coverage` under `typescript` or `crates/target` under `rust`, passes such a tier.
+// Bound: a tier whose command runs another language's tests than the hub's row passes too, if it takes targets.
+// Bound: only a `go` card scope names packages here.
+// Under another scoper a `--card` call can pass when the source its card names was not written.
+// Bound: with no parent branch, a removal that is already committed is not seen.
+//
 // # Inert paths
 //
 // A hub's `gate.inert_paths` lists the patterns of files no test reads, and `gateslot.Config.Inert` is the one matcher.
@@ -368,7 +392,7 @@
 // A hub's `gate.build` declares a shell command, run once per call here, that `shared_build: true` tiers depend on.
 // The first such tier in plan order whose run takes slots runs it inside its slots, before its own command.
 // A call whose opted-in tiers are all carried or empty runs no build; a `carry: false` tier runs it before its command.
-// A `shared_build` tier with no invocation takes its slots only to run the build,
+// A `shared_build` tier with no invocation, bar in a repository with no code, takes its slots only to run the build,
 // so a compile break still fails the gate.
 // The command runs in the build's `dir` with the call's environment plus the build's `env`.
 // The words after `--` never reach it.

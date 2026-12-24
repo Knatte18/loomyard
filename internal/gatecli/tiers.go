@@ -65,6 +65,8 @@ type tierRun struct {
 	vetStep bool
 	// buildOnly marks a shared_build tier whose share selected no test: it runs only the build step.
 	buildOnly bool
+	// noCode marks a tier with no invocation because the repository holds no code to test.
+	noCode bool
 	// skip names the `//lym:watch` and held tests whose `-skip` filter args carries, so the empty-tier check discounts them.
 	skip []string
 	// held names the `//lym:only` tests of skip that the call's key holds back, sorted; empty when none is skipped so.
@@ -140,6 +142,7 @@ func filterInPlaceOfTargets(numbers []int, tiers map[int]gateslot.Tier) string {
 // A tier that a scope selecting no test runs whole is named on request.stderr when it has one.
 // So is a tier whose command holds neither {targets} nor {test_targets}, which runs whole over any scope;
 // that line prints only once no refusal can follow.
+// Under sc.noCode a tier whose command takes targets makes no invocation and no build, and a line there says so.
 // A call in a checkout of a base runs no shared build unless the hub's language row sets red_first_shared_build.
 // It refuses explicit targets that no kept tier's command takes, since such a call runs none of the tests named.
 // It refuses words after `--` that end in `--filter`, which has no expression to take.
@@ -206,6 +209,11 @@ func planTierRuns(cfg gateslot.Config, request testRequest, sc scope) ([]tierRun
 			return nil, errors.New(refusal)
 		}
 		share := sc.forTier(number)
+		share.noCode = share.noCode && gateslot.HoldsTargets(tier.Command)
+		if share.noCode {
+			share.noTests = false
+			printLine(request.stderr, noCodeLine(cfg.Language(), number))
+		}
 		if share.noTests && !tier.SharedBuild {
 			printLine(request.stderr, fmt.Sprintf("gate test: the scope selected no %s, so %s runs whole", cfg.Language().Gate.TestUnit, tierName(number)))
 		}
@@ -225,6 +233,7 @@ func planTierRuns(cfg gateslot.Config, request testRequest, sc scope) ([]tierRun
 			junitFile:    request.junitFile,
 			buildOnly:    tier.SharedBuild && share.noTests && len(invocations) == 0,
 			coveredTiers: coveredTiers[number],
+			noCode:       share.noCode,
 		}
 		var watched []string
 		if !share.whole {
@@ -362,6 +371,7 @@ func watchSkipArgs(names []string) []string {
 // A command holding neither {targets} nor {test_targets} runs once, whole.
 // It does so under explicit targets and under a non-empty narrower scope.
 // A marked scope makes none, whatever the tier's settings, since only its guard step runs tests.
+// Neither does a scope with noCode set, bar one of explicit targets.
 func scopeInvocations(tier gateslot.Tier, request testRequest, sc scope) (invocations []invocation, ignoresTargets bool) {
 	runsWhole := []invocation{{dir: tier.Dir, targets: strings.Fields(tier.AllTargets)}}
 	if gateslot.HoldsTargets(tier.Command) {
@@ -388,6 +398,8 @@ func scopeInvocations(tier gateslot.Tier, request testRequest, sc scope) (invoca
 			invocations = append(invocations, invocation{dir: module.dir, targets: module.targets})
 		}
 		return invocations, !gateslot.HoldsTargets(tier.Command)
+	case sc.noCode:
+		return nil, false
 	case sc.whole, tier.NoCarry:
 		return runsWhole, false
 	case sc.noTests && tier.SharedBuild:

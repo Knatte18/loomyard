@@ -199,7 +199,7 @@ It carries that run from the green record when no commit landed between,
 and over a fix or a moved parent that changed inert files alone.
 It runs whole again after a fix or a moved parent changed any other file.
 When the hub sets `gate.inert_paths` and every file the branch changed matches them, the Finalize gate runs no tier,
-except a tier with `carry: false`, which always runs whole.
+except a tier with `carry: false`, which runs whole unless the repository holds no code yet.
 
 ## A timing tier
 
@@ -231,8 +231,9 @@ Run it only through a direct call, which passes `--wait` so it runs its drain in
 lym gate test --wait --tier 2 -- <benchmark arguments>
 ```
 
-Three paths still skip or narrow a `carry: false` tier:
-a verify site's verified-tree record, explicit targets, and a listed tier whose `covers` names it.
+These still skip or narrow a `carry: false` tier:
+a verify site's verified-tree record, explicit targets, a listed tier whose `covers` names it,
+and a repository that holds no code yet, for a tier whose command takes targets.
 So keep the tier out of darn's gate keys and out of every tier's `covers`, and never run it through a verify site.
 
 ## Refusing raw test runs

@@ -52,14 +52,17 @@ var literalExemptions = []scankit.Entry{
 	{Key: "internal/testkit/", Why: "test support"},
 
 	{Key: "internal/testcover/", Why: "the per-test coverage of cmd/testtiming, which runs only on lym's own repository"},
+
+	{Key: "internal/hubview/server.go", Why: "its .js is the content type key of a static file"},
 }
 
 // rowLiterals returns every file-name fact of table's rows a literal may copy:
-// the source and shell guard extensions, and the build configuration base names and extensions.
+// the source, runner and shell guard extensions, and the build configuration base names and extensions.
 func rowLiterals(table langtable.Table) []string {
 	var literals []string
 	for _, row := range table.Rows() {
 		literals = append(literals, row.Files.SourceExtensions...)
+		literals = append(literals, row.Files.RunnerExtensions...)
 		literals = append(literals, row.Files.ShellGuardExtensions...)
 		literals = append(literals, row.Files.BuildConfig.BaseNames...)
 		literals = append(literals, row.Files.BuildConfig.Extensions...)

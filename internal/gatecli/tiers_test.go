@@ -355,6 +355,25 @@ func TestPlanTierRuns(t *testing.T) {
 			want:  []string{"tier0 computed none", "tier1 guard dir=. guard"},
 		},
 		{
+			name: "a repository with no code runs neither the command nor the build of a tier that takes targets, a carry: false one included",
+			mutate: func(cfg *gateslot.Config) {
+				noCarry(cfg)
+				cfg.Scoper = "typescript"
+				t0 := cfg.Tiers["tier0"]
+				t0.SharedBuild = true
+				cfg.Tiers["tier0"] = t0
+			},
+			scope:      scope{form: scopeComputed, tiers: map[int]tierScope{0: {noTests: true}}, noCode: true},
+			want:       []string{"tier0 computed none"},
+			wantStderr: "gate test: the repository holds no typescript code (.ts, .tsx, .mts, .cts, .js, .jsx, .mjs, .cjs), so tier0 has nothing to run\n",
+		},
+		{
+			name:   "a repository with no code still runs a command that takes no targets",
+			mutate: wholeTier0,
+			scope:  scope{form: scopeAll, whole: true, noCode: true},
+			want:   []string{"tier0 all dir=. ./..."},
+		},
+		{
 			name:  "a whole fallback runs the tier whole and still plans the guard group",
 			scope: scope{form: scopeComputed, whole: true, guardStep: true, guardDir: ".", guards: tier1Guards},
 			want:  []string{"tier0 computed dir=. ./...", "tier1 guard dir=. guard"},

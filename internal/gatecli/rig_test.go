@@ -531,7 +531,7 @@ func (f *scopesHub) step(t *testing.T, name string, body func(t *testing.T)) {
 // reset returns the hub to its seed state.
 // Both worktrees are at the seed commit and clean, with no green record and the go-scoper config.
 // The card plan is in the pair and none is in the prime.
-// A step changes the prime only through commitOnPrime and editPrime, which tell reset to restore it.
+// A step that changes the prime sets primeChanged, which commitOnPrime and editPrime do themselves.
 func (f *scopesHub) reset(t *testing.T) {
 	t.Helper()
 	changed := []string{f.pair}

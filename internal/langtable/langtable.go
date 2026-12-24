@@ -364,6 +364,8 @@ var placeholderPattern = regexp.MustCompile(`\{[^{}]*\}`)
 type Files struct {
 	// SourceExtensions are the extensions of the language's source files; no two rows share one.
 	SourceExtensions []string `yaml:"source_extensions"`
+	// RunnerExtensions are the extensions of the other files the language's test runners run, such as a .js test file.
+	RunnerExtensions []string `yaml:"runner_extensions"`
 	// FixtureDirs are the names of directories whose files tests read by path.
 	FixtureDirs []string `yaml:"fixture_dirs"`
 	// ToolPaths are the names of the directories the language's tools leave that no test reads, such as a venv or a cache.
@@ -488,6 +490,15 @@ func (r Row) NamesTestFile(p string) bool {
 	}
 	return slices.Contains(r.Files.SourceExtensions, path.Ext(p)) &&
 		slices.ContainsFunc(r.Plan.TestFiles.NamePrefixes, func(prefix string) bool { return strings.HasPrefix(base, prefix) })
+}
+
+// IsCodeFile reports whether p, a slash-separated repository-relative path, has a source or runner extension of the row.
+// A file under one of the row's fixture or tool directories is none.
+func (r Row) IsCodeFile(p string) bool {
+	return slices.Contains(slices.Concat(r.Files.SourceExtensions, r.Files.RunnerExtensions), path.Ext(p)) &&
+		!slices.ContainsFunc(strings.Split(path.Dir(p), "/"), func(dir string) bool {
+			return slices.Contains(r.Files.FixtureDirs, dir) || slices.Contains(r.Files.ToolPaths, dir)
+		})
 }
 
 // hasSuffixIn reports whether name ends in one of suffixes.
@@ -783,7 +794,7 @@ func parseRow(spelled rowFile) (Row, error) {
 	refusal := func(format string, args ...any) error {
 		return fmt.Errorf("language table: row %q: "+format, append([]any{spelled.Name}, args...)...)
 	}
-	extensions := slices.Concat(spelled.Files.SourceExtensions, spelled.Files.ShellGuardExtensions, spelled.Files.BuildConfig.Extensions)
+	extensions := slices.Concat(spelled.Files.SourceExtensions, spelled.Files.RunnerExtensions, spelled.Files.ShellGuardExtensions, spelled.Files.BuildConfig.Extensions)
 	if spelled.Gate.Narrowing != nil {
 		extensions = append(extensions, spelled.Gate.Narrowing.Extension)
 	}

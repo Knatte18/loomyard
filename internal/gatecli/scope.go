@@ -121,6 +121,8 @@ type scope struct {
 	// unrunNested maps a tier's dir to the worktree-relative directories of the modules nested in its module.
 	// It holds them when the scoper runs none of them, so a run that reaches one names it on stderr.
 	unrunNested map[string][]string
+	// noCode means the repository holds no code to test, so a tier whose command takes targets runs nothing.
+	noCode bool
 }
 
 // forTier returns s with the narrowing of tier number in place of its own whole, modules, noTests and skip.

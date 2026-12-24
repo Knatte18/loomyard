@@ -13,6 +13,7 @@ languages:
   - name: go
     files:
       source_extensions: [.go]
+      runner_extensions: []
       fixture_dirs: [testdata]
       tool_paths: []
       shell_guard_extensions: [.go, .mod, .sum]
@@ -66,6 +67,7 @@ languages:
   - name: none
     files:
       source_extensions: []
+      runner_extensions: []
       fixture_dirs: []
       tool_paths: []
       shell_guard_extensions: []
@@ -88,6 +90,8 @@ languages:
   - name: dotnet
     files:
       source_extensions: [.cs]
+      # dotnet test runs an F# or Visual Basic test project too.
+      runner_extensions: [.fs, .vb]
       fixture_dirs: []
       tool_paths: []
       shell_guard_extensions: [.cs, .csproj, .sln, .props, .targets]
@@ -153,6 +157,7 @@ languages:
   - name: python
     files:
       source_extensions: [.py]
+      runner_extensions: []
       fixture_dirs: []
       tool_paths: [.venv, __pycache__, .pytest_cache]
       shell_guard_extensions: [.py]
@@ -239,6 +244,8 @@ languages:
     files:
       # The four extensions quarry's TypeScript alphabet parses; a .d.ts file is a .ts file.
       source_extensions: [.ts, .tsx, .mts, .cts]
+      # vitest runs a JavaScript test file too.
+      runner_extensions: [.js, .jsx, .mjs, .cjs]
       fixture_dirs: []
       # vitest's reporters write under .vitest by default, and its cache lies under node_modules/.vite.
       tool_paths: [node_modules, coverage, .vitest]
@@ -331,6 +338,7 @@ languages:
   - name: rust
     files:
       source_extensions: [.rs]
+      runner_extensions: []
       fixture_dirs: []
       # cargo's build directory, which no test reads.
       tool_paths: [target]

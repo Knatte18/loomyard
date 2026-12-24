@@ -132,6 +132,40 @@ func TestGateTest_ScopeFlows(t *testing.T) {
 		f.requireFree(t)
 	})
 
+	f.step(t, "a key of scope all runs no command in a repository with no code, and runs whole over the removal of the last package, a first package and a named target", func(t *testing.T) {
+		f.writeGates(t, "go", nil)
+		gitkit.Git(t, f.pair, "rm", "-r", "-q", "lib", "user", "other", "guardpkg", "watched", "nested")
+		gitkit.Git(t, f.pair, "commit", "-q", "-m", "remove every package")
+		f.wantArgs(t, f.gate(t, f.pair, nil, "--gate", "finalize"), []string{"./..."})
+
+		// Once the parent branch holds no package either, the change removes none.
+		f.primeChanged = true
+		gitkit.Git(t, f.prime, "merge", "--ff-only", "-q", gitkit.RevParse(t, f.pair, "HEAD"))
+		f.edit(t, "docs/note.md", "a note in a repository with no package\n")
+		for scoper, want := range map[string]string{
+			"go":     "gate test: the repository holds no go code (.go), so tier0 has nothing to run\n",
+			"python": "gate test: the repository holds no python code (.py), so tier0 has nothing to run\n",
+		} {
+			f.writeGates(t, scoper, nil)
+			g := f.gate(t, f.pair, nil, "--gate", "finalize")
+			f.wantArgs(t, g)
+			if run, _ := runRecordOf(t, g.stdout.String(), 0); run.Discovered != 0 || run.ExitCode != 0 || !strings.Contains(g.stdout.String(), want) {
+				t.Errorf("tier0 run record = %+v, stdout %q; want an empty pass and the line %q", run, g.stdout.String(), want)
+			}
+			if strings.Contains(g.stdout.String(), "the scope is empty") {
+				t.Errorf("stdout = %q; want no empty-scope line beside the no-code line", g.stdout.String())
+			}
+		}
+
+		f.writeGates(t, "go", nil)
+		f.wantArgs(t, f.gate(t, f.pair, nil, "--gate", "finalize", "./lib"), []string{"./lib"})
+		// A card names packages that must exist, so its call runs them before they are written.
+		f.removeGreen(t)
+		f.wantArgs(t, f.gate(t, f.pair, nil, "--gate", "card", "--card", "1"), []string{"./lib", "./nested"})
+		plankit.WriteTree(t, f.pair, map[string]string{"lib/lib.go": "package lib\n"})
+		f.wantArgs(t, f.gate(t, f.pair, nil, "--gate", "finalize"), []string{"./..."})
+	})
+
 	f.step(t, "a key of scope all runs whole and names why when the parent branch's merge base cannot be read", func(t *testing.T) {
 		f.writeInert(t, "go", nil)
 		recorded, found, err := fabricengine.ReadOriginFor(f.hub.Location, hubforge.TemplatePairSlug)

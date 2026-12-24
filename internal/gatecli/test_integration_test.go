@@ -630,6 +630,8 @@ func TestGateTest_LiveFlowsOverOneHub(t *testing.T) {
 			cfg["gates"] = map[string]any{"finalize": map[string]any{"tiers": []int{0, 2}, "scope": "all"}}
 		}))
 		t.Cleanup(func() { f.makeDirty(t) })
+		// A repository with no Go file would leave tier0 nothing to run.
+		gitkit.CommitFile(t, f.prime, "code/code.go", "package code\n", "add a package")
 		f.clean(t)
 		pass := func(t *testing.T) *runningGate {
 			t.Helper()

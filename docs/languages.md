@@ -16,6 +16,8 @@ Every extension is a dot followed by lowercase letters and digits.
 The `files` group:
 
 - `source_extensions` are the extensions of the language's source files; no two rows share one.
+- `runner_extensions` are the extensions of the other files the language's test runners run, such as `.js` for TypeScript.
+  A repository that holds no file of either list has no code to test, so a gate tier that takes targets runs nothing there.
 - `fixture_dirs` are the directories whose files tests read by path.
 - `tool_paths` are the directories the language's tools leave that no test reads, such as a venv or a cache.
 - `shell_guard_extensions` are the extensions of the files the shell guard refuses a shell write to.

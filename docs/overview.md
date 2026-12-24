@@ -1405,8 +1405,10 @@ User-facing modules each get one `lym <module>` namespace:
   and a hub's `build` step runs once per call inside the slots of the first tier that sets `shared_build`, with its own summary line and run record,
   and once per call on the farm, as the first command of the call's first such tier run sent there, whose built tree the farm keeps for the call's later runs.
   A build on this machine that crashes runs once more.
+  A repository that holds no code of the hub's language yet gives a tier nothing to run, so the tier passes and says so.
   `gate.inert_paths` makes a diff of files no test reads run no tier,
-  and a tier with `carry: false` runs whole under every scope form but explicit targets and never carries.
+  and a tier with `carry: false` runs whole under every scope form but explicit targets, bar in a repository with no code,
+  and never carries.
   `gate.risk` ranks a task's change by the paths it touches:
   a high-risk change widens the scope-`own` keys to the packages that depend on it,
   a low-risk change narrows the scope-`diff` keys to the changed packages alone,

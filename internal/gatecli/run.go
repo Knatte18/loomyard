@@ -165,6 +165,7 @@ func runTest(ctx context.Context, out io.Writer, request testRequest) int {
 	if nestedNotes.Len() > 0 {
 		printLine(request.stderr, strings.TrimSuffix(nestedNotes.String(), "\n"))
 	}
+	sc = withoutCode(cfg, location, request, sc)
 
 	// The guard groups come from the scan's tiers, so the scan runs before the plan.
 	if (request.guards || sc.guardStep) && cfg.GoExtras() && sc.guards == nil {
@@ -639,7 +640,10 @@ func (e *execution) runListed(run tierRun) runEnd {
 		return e.reportBlocked(run)
 	}
 	if len(run.invocations) == 0 && !run.buildOnly {
-		printLine(e.request.stderr, fmt.Sprintf("gate test: the scope is empty, so %s runs no command", tierName(run.number)))
+		// A tier with no code to test already has its own line.
+		if !run.noCode {
+			printLine(e.request.stderr, fmt.Sprintf("gate test: the scope is empty, so %s runs no command", tierName(run.number)))
+		}
 		return e.runWithSlots(run, true, nil, func(env []string, _ slotWait) tierResult {
 			return runTier(e.ctx, e.out, run, env, e.request)
 		})

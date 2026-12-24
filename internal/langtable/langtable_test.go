@@ -61,8 +61,13 @@ func TestShipped_RowsKeepTheGateFactsOfEachLanguage(t *testing.T) {
 func TestShipped_FilesFactsFeedTheSitesThatReadEveryRow(t *testing.T) {
 	tiergate.Require(t, 0)
 	t.Parallel()
-	var shellGuard, buildNames, buildExtensions []string
+	var shellGuard, buildNames, buildExtensions, codeFiles []string
 	for _, row := range langtable.Shipped().Rows() {
+		for _, file := range []string{"a.go", "testdata/a.go", "a.cs", "a.fs", "a.py", ".venv/lib/a.py", "a.ts", "a.js", "node_modules/a/a.js", "a.rs", "a.md"} {
+			if row.IsCodeFile(file) {
+				codeFiles = append(codeFiles, row.Name+" "+file)
+			}
+		}
 		shellGuard = append(shellGuard, row.Files.ShellGuardExtensions...)
 		buildNames = append(buildNames, row.Files.BuildConfig.BaseNames...)
 		buildExtensions = append(buildExtensions, row.Files.BuildConfig.Extensions...)
@@ -75,6 +80,7 @@ func TestShipped_FilesFactsFeedTheSitesThatReadEveryRow(t *testing.T) {
 		{"build config base names", buildNames, []string{
 			"go.mod", "go.sum", "go.work", "package.json", "package-lock.json", "tsconfig.json", "Cargo.toml", "Cargo.lock", "rust-toolchain.toml",
 		}},
+		{"code files", codeFiles, []string{"go a.go", "dotnet a.cs", "dotnet a.fs", "python a.py", "typescript a.ts", "typescript a.js", "rust a.rs"}},
 		{"build config extensions", buildExtensions, []string{".csproj", ".sln", ".props", ".targets"}},
 		{"source extensions of go-packages", langtable.Shipped().SourceExtensionsOf(langtable.ScopeGoPackages), []string{".go"}},
 	}

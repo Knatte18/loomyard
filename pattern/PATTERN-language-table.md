@@ -56,7 +56,8 @@ Rule: Code that a row cannot say as data sits behind a kind the row names, and a
 Rule: A row's file-name facts are spelled only in the table and in the code behind its kinds.
 
 - A tier0 scan fails on a string literal, in a non-test Go file under `internal/` or `cmd/`, equal to a row's source extension,
-  shell guard extension, or build configuration base name or extension, such as `".go"`, `".cs"` or `"go.mod"`.
+  runner extension, shell guard extension, or build configuration base name or extension,
+  such as `".go"`, `".cs"` or `"go.mod"`.
 - It matches whole literals only, and it scans no row name.
 - Its exempt set, each entry listed by path in the test, is each file that holds a registry entry or implements a kind,
   the packages that implement a scope kind, `internal/testkit/`, and lym's own Go tooling that runs only on lym's own repository;
