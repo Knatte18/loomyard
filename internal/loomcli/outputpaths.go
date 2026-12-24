@@ -28,7 +28,7 @@ type outputPath struct {
 }
 
 // outputPathsCmd builds the `output-paths` subcommand.
-// An agent asks it right before it writes, so no path has to survive a context cycle in the agent's own words.
+// Its output is for reading right before a write, so no path has to survive a context cycle in an agent's own words.
 func (c *loomCLI) outputPathsCmd() *cobra.Command {
 	return &cobra.Command{
 		Use:         shuttleengine.OutputPathsVerb,

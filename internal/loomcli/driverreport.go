@@ -15,27 +15,22 @@ import (
 )
 
 // driverReportPath composes the path to one loom driver attempt's drive report.
-// The path is shedrun.DriveReportsDir(l, runID) joined with the file name that sheddriver.ReportFileName builds.
+// The path is in the drive-reports directory of run runID.
 // The file name has the form "drive-report-<compact-timestamp>-<4-hex>.md".
 //
-// now and rand are injected seams rather than read directly, so this composer stays pure and a test
-// can drive it with no real clock and no real entropy source.
-// Both halves of the suffix are load-bearing.
+// The time and the random part come from now and rand, so no real clock or entropy source is needed.
 // The timestamp, from now(), keeps a directory listing of past attempts in chronological order.
 // The random part, from rand(), keeps a same-second relaunch legal.
-// `Spec.validate` rejects an output file that already exists,
+// An output file that already exists is rejected,
 // so a relaunch after a driver stopped must not name the report the first attempt wrote.
 //
 // The directory is durable, so the reports can be committed and survive teardown.
-// The directory comes from shedrun.DriveReportsDir.
-// This package never spells the run-directory layout out, since shedrun owns it.
 func driverReportPath(l *lymcwd.Location, runID string, now func() time.Time, rand func() string) string {
 	return filepath.Join(shedrun.DriveReportsDir(l, runID), sheddriver.ReportFileName(now(), rand()))
 }
 
-// newDriverReportRand returns the production random source for driverReportPath's rand seam.
-// It is a closure that reads crypto/rand and renders four lowercase hex characters.
-// It is the only place in this package that reads a real entropy source, so driverReportPath stays pure.
+// newDriverReportRand returns the production random source for a drive report's file name.
+// Each call of that source gives four lowercase hex characters.
 func newDriverReportRand() func() string {
 	return func() string {
 		var b [2]byte

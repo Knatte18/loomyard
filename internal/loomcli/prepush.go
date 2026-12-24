@@ -1,9 +1,6 @@
-// prepush.go judges a loom run against origin and its owners right before the run's work leaves the machine.
-// That covers the pull request record's commit and push, PR-Review's task push and each push of the run's pusher.
-// It stops a run whose owner or branches moved since the run last looked.
-// The pusher's check stops no push but for another machine's ownership.
-// It sends the run's tips to rescue branches when origin cannot take one of them.
-// A push refused over a secret file pauses the run.
+// prepush.go judges a loom run against origin and its owners right before the run's work leaves the machine,
+// stopping a run whose owner or branches moved since it last looked, and pausing one on a secret-file refusal.
+// The pusher's check stops no push but for another machine's ownership, and rescues tips when origin cannot take one.
 
 package loomcli
 
@@ -48,8 +45,7 @@ func (s pushStop) Error() string { return s.reason }
 // Unwrap returns errPushStopped.
 func (s pushStop) Unwrap() error { return errPushStopped }
 
-// prePushCheck is the check the pull request record's commit and push, PR-Review's task push and the run's pusher pass.
-// Its seams are injected so a test drives it from stubs.
+// prePushCheck is one run's check before a commit or push of its work.
 type prePushCheck struct {
 	// slug names the run in its notices.
 	slug string
@@ -58,7 +54,7 @@ type prePushCheck struct {
 	skip func() (bool, error)
 	// reconcile runs the run-scope origin reconcile and returns the report narrowed to the run's own entry.
 	reconcile func() (fabriclayout.OriginReport, error)
-	// parentBranch names the branch the run lands on, which the run-scope reconcile judges beside the run's own branches.
+	// parentBranch names the branch the run lands on.
 	parentBranch func() (string, error)
 	// parentNoticed records key as posted and reports whether it already was, so each origin tip is announced once.
 	parentNoticed func(key string) bool
@@ -87,16 +83,16 @@ type rescued struct {
 	opened bool
 }
 
-// newPrePushCheck builds the pre-push check of the run runID in the pair at location over the hub's own seams.
+// newPrePushCheck builds the pre-push check of the run runID in the pair at location.
 // A pause of the run skips it.
-// It performs no I/O: every seam reads at call time.
+// It performs no I/O: the check reads when it runs.
 func newPrePushCheck(location *lymcwd.Location, runID string) prePushCheck {
 	slug := seedSlug(location.WorktreeName)
 	return prePushCheckOf(context.Background(), location, runID, func() bool { return pauseCovered(location)(slug) })
 }
 
-// newPusherPrePushCheck builds the check the pusher of the run runID passes before each push.
-// It runs under a pause of the run too, since the pusher pushes a paused run's commits.
+// newPusherPrePushCheck builds the pusher's pre-push check of the run runID in the pair at location.
+// It runs under a pause of the run too, since a paused run's commits are still pushed.
 // A branch that diverged or that origin ended sends the pair's tips to rescue branches on origin and stops no push.
 // Its reconcile and its rescues go out under network, and end with it.
 func newPusherPrePushCheck(network context.Context, location *lymcwd.Location, runID string) prePushCheck {
@@ -108,10 +104,10 @@ func newPusherPrePushCheck(network context.Context, location *lymcwd.Location, r
 	return check
 }
 
-// rescueRunTips returns the pusher's rescue seam of the pair at location, which names a new rescue branch from now.
-// Each named repository side pushes its tip to the rescue branch the pair's push-ledger entry records for it.
-// A side with none yet opens one, and so does a side whose rescue branch origin rejects, its tip rewritten again.
-// The rescue branches pushed are written back into the entry, and a failed side leaves the others to go.
+// rescueRunTips returns the pusher's rescue seam of the pair at location.
+// The seam pushes each named repository side's tip to the rescue branch the pair's push-ledger entry records for it,
+// and records in that entry the rescue branches it pushed.
+// A side with none yet, or whose rescue branch origin rejects, its tip rewritten again, opens one named from clock.
 // The pushes go out under network, and end with it.
 func rescueRunTips(network context.Context, location *lymcwd.Location, clock func() time.Time) func(repos []string) ([]rescued, error) {
 	key := pushledger.RecordsKey(fabricengine.RecordsWorktree(location))
@@ -243,7 +239,7 @@ func prePushCheckOf(network context.Context, location *lymcwd.Location, runID st
 // when a read of whether the parent holds the run's work fails; and when the run's entry reads active.
 // An active entry whose own branches the reconcile moved posts one notice naming them.
 // One whose parent branch origin moved past this machine's tip posts another naming it, once per origin tip.
-// An entry another machine owns stops the push and pauses nothing, since the dobby's catch-up hands the run over;
+// An entry another machine owns stops the push and pauses nothing;
 // it names `lym adopt` with the verdict's subject, or the slug when it brought none.
 // An entry origin ended stops the push unless its parent already holds the run's work, as after its own landing.
 // An entry a branch stops names the stopped branches with their state;
@@ -385,8 +381,6 @@ func (c prePushCheck) pushPastStop(verdict loomcore.PushStop) error {
 }
 
 // stopReason returns why the run's entry stops its push, the zero verdict when it does not.
-// A failed read of whether the parent holds the run's work stops nothing;
-// the push goes and its own failure is recorded.
 // An entry origin ended names both repository sides to rescue.
 // So does a stopped entry with a branch of its own that origin moved past, rewound, rewrote or no longer has,
 // so the side origin could still take reaches it too.
@@ -451,7 +445,7 @@ func (c prePushCheck) stopReason(report fabriclayout.OriginReport) loomcore.Push
 // It also returns the parent branch when origin's move of it stops the entry.
 // A parent branch held back by this machine's own live pair, dirty path or lock is not named.
 // Origin moved nothing there.
-// The run's own busy records branch is not named either: its driver holds it, and the reconcile reads that as no stop.
+// The run's own busy records branch is not named either: its driver holds it, which is no stop.
 func (c prePushCheck) stoppedBranches(report fabriclayout.OriginReport) []string {
 	var stopped []string
 	for _, branch := range c.ownBranches(report) {

@@ -200,7 +200,7 @@ func decisionTail(slug string, stop knockOffStop) string {
 }
 
 // decisionAfter reports whether the run slug's decision record took a parent decision after since.
-// A nil seam or a failed read reads none, logged once per episode.
+// It reports false when there is no way to read the record, and after a failed read, which is logged once per episode.
 func (d *daemon) decisionAfter(slug string, since time.Time) bool {
 	if d.deps.KnockOff.DecisionAfter == nil {
 		return false

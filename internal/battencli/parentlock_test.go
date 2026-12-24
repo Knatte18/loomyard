@@ -19,9 +19,6 @@ import (
 	"github.com/Knatte18/loomyard/internal/verifytree"
 )
 
-// TestChildParentLock asserts Read finds the lock record owned by the child's run, matched by slug and pair.
-// It asserts Release frees that lock.
-// It asserts KeepsLock holds the lock for a task pair running Finalize or verifying.
 func TestChildParentLock(t *testing.T) {
 	tiergate.Require(t, 0)
 	t.Parallel()

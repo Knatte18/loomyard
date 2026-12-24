@@ -1,7 +1,6 @@
 // describe_test.go pins dobby's description rewrite over a fake shuttle, fake seams and a temp state record.
-// It covers the landings the rewrite applies to and the spawn under a recorded pull request.
-// It covers the record of a passing draft.
-// It also covers the line a refused record or a timed-out agent posts, and the agent's prompt and launch spec.
+// It covers the landings the rewrite applies to, the spawn under a recorded pull request, the record of a passing draft,
+// the line a refused record or a timed-out agent posts, and the agent's prompt and launch spec.
 
 package dobbyengine
 
@@ -542,8 +541,6 @@ func TestDescribeStep(t *testing.T) {
 	})
 }
 
-// TestRun_DescribeFailureLeavesTheTidyRunning drives ticks in which the describe step fails every tick.
-// The board-tidy step of the same ticks still settles its agent, and no tick is logged as failing.
 func TestRun_DescribeFailureLeavesTheTidyRunning(t *testing.T) {
 	tiergate.Require(t, 0)
 	t.Parallel()
@@ -574,7 +571,8 @@ func TestRun_DescribeFailureLeavesTheTidyRunning(t *testing.T) {
 	h.deps.RunParent = func(string) (string, error) { return h.geom.Slug, nil }
 	h.deps.BeamDescribe.Findings = func(string) ([]string, error) { return nil, errors.New("the draft is unreadable") }
 
-	// Tick 2 starts both agents; the draft and the report written after it make tick 3 settle both.
+	// Tick 2 starts both agents;
+	// the draft and the report written after it make tick 3 settle both.
 	h.perTick = func(n int) error {
 		if n != 2 {
 			return nil

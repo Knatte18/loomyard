@@ -1,4 +1,5 @@
-// raddleverbs_test.go exercises the raddle-propose and raddle-approve verbs over injected seams and a proposal, record and state in a temp directory.
+// raddleverbs_test.go exercises the raddle-propose and raddle-approve verbs
+// over injected seams and a proposal, record and state in a temp directory.
 
 package loomcli
 

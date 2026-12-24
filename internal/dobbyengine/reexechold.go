@@ -8,8 +8,6 @@ import (
 )
 
 // reexecHoldBound is how long one hold of a replaced lym binary on every pass lasts at most.
-// A tick that does not read the binary replaced, as after a further deploy or a failed stat, ends the hold,
-// and the next replaced reading starts a fresh bound.
 // A deploy follows every landing, and the re-exec waits for every pass in flight.
 // Without a bound, each landing would hold every run's next pass until the longest pass in flight ends.
 // The bound sits between the common short holds and the long ones a long pass in flight causes,
@@ -17,7 +15,7 @@ import (
 const reexecHoldBound = 4 * time.Minute
 
 // holdsPassesForReexec reports whether a replaced lym binary holds the passes of the tick at now.
-// A hold starts at a tick that reads the binary replaced and lasts reexecHoldBound at most.
+// A hold starts at a tick that reads the binary replaced and lasts at most a set bound.
 // A tick that does not read the binary replaced, as after a further deploy or a failed stat, ends the hold,
 // and the next replaced reading starts a fresh bound.
 // Past the bound the re-exec waits for the next moment with no pass in flight.

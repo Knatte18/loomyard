@@ -41,20 +41,13 @@ const (
 	dobbyFlowRunningStatus = `{"state":"running","current_producer":"Run-Shed"}`
 )
 
-// TestDobby_ReadsEveryRunStateTheHubHoldsOverOneHub walks the dobby's reads over the one hub of three pairs.
-// Each step reads the run of alpha or the three runs together, and each step leaves the hub clean for the next.
-// DobbyRuns reads a run's kept cancel, hand-over mark, owner, Bolt hold, pause hold and network wait.
-// It asks for the pusher of a pair this machine owns and of no other.
-// The dobby's view reader draws a live dobby's runs from its listing record and otherwise from the run files.
-// HubSlots reads the cap and counts the other dobbies' runs, leaving out the parked ones nothing holds.
-// DobbyRuns reads what a parked run's slot and a running run's child rest on, in two rounds of three runs.
-// DobbyOrphans lists a pair no board entry and no run directory names, with and without a process registered under it.
 func TestDobby_ReadsEveryRunStateTheHubHoldsOverOneHub(t *testing.T) {
 	tiergate.Require(t, 1)
 	t.Parallel()
 
 	h := copyRegistered(t, &threePairHub)
 
+	// The steps share one hub, so they do not run in parallel, and each step leaves the hub clean for the next.
 	t.Run("DobbyRunsReadsTheRunsFilesLocksAndMarks", func(t *testing.T) { dobbyFlowReadsRunRows(t, h) })
 	t.Run("DobbyRunsStartsThePusherOfOnlyAPairThisMachineOwns", func(t *testing.T) { dobbyFlowPusherRows(t, h) })
 	t.Run("ViewReaderDrawsALiveDobbysRunsFromItsListing", func(t *testing.T) { dobbyFlowViewReader(t, h) })
@@ -64,7 +57,7 @@ func TestDobby_ReadsEveryRunStateTheHubHoldsOverOneHub(t *testing.T) {
 }
 
 // dobbyFlowReadsRunRows reads the run alpha under each state a reading of DobbyRuns tells apart.
-// Every row writes its own records and locks, and its cleanup removes them.
+// Each row's cleanup removes the records and locks it writes.
 func dobbyFlowReadsRunRows(t *testing.T, h *hubforge.Hub) {
 	const history = `"error":"waits on the child","history":[{"producer":"Seed-Child","outcome":"done"},{"producer":"Run-Shed","outcome":"stuck","repeats":2}]`
 	const running = `{"state":"running","current_producer":"Run-Shed",` + history + `}`
@@ -72,6 +65,7 @@ func dobbyFlowReadsRunRows(t *testing.T, h *hubforge.Hub) {
 		`"machine":"other-machine","remove":false,"finish":{"ended_at":"2026-11-15T09:30:00Z","remove":false}}}`
 	const adoptHold = `"holds":[{"kind":"adopt","machine":"other-machine","at":"2026-11-17T09:00:00Z","subjects":[]}],`
 
+	// reading is the part of a run's view a row compares.
 	type reading struct {
 		pairKept       bool
 		keptSince      string
@@ -88,7 +82,7 @@ func dobbyFlowReadsRunRows(t *testing.T, h *hubforge.Hub) {
 		pausedSince    string
 		pauseHold      bool
 	}
-	// told is the history and reason every status carries, with change applied.
+	// told returns change with the history and reason every status carries.
 	told := func(change reading) reading {
 		change.historyLen, change.lastRepeats, change.reason = 2, 2, "waits on the child"
 		return change
@@ -203,7 +197,7 @@ func dobbyFlowPusherRows(t *testing.T, h *hubforge.Hub) {
 		name     string
 		members  string
 		markMade bool
-		// readOnly lists the run through readDobbyRuns, which takes no pusher at all.
+		// readOnly lists the run through readDobbyRuns, which takes no pusher.
 		readOnly bool
 		want     []string
 	}{
@@ -374,8 +368,7 @@ func dobbyFlowViewReader(t *testing.T, h *hubforge.Hub) {
 
 // dobbyFlowHubSlotRows reads the hub's cap and the count of the other dobbies' runs, over the run alpha of each row.
 // Every run is driven by the prime's dobby and read by the dobby of the beam a-beam.
-// A row that parks the run commits the park mark in alpha's pair, and its cleanup clears the mark.
-// The Bolt-file row's cleanup puts back the beam.yaml it overwrote.
+// Each row's cleanup clears its park mark and puts back the beam.yaml it overwrote.
 func dobbyFlowHubSlotRows(t *testing.T, h *hubforge.Hub) {
 	const draft = `{"id":0,"slug":"alpha","title":"S","kind":"task","status":"draft"}`
 	tests := []struct {
@@ -442,11 +435,12 @@ func dobbyFlowHubSlotRows(t *testing.T, h *hubforge.Hub) {
 // It reads the child driver lock of a parked run only.
 // It reads a running run's child as driving under its held driver lock, or under the run lock an llm driver's step holds.
 // That holds only while no parent lock record names its run and its batten-watched marker is in step.
-// Round one holds the parked runs and the working one; round two holds the runs a lock record or a marker bars.
 func dobbyFlowParkedSlotRounds(t *testing.T, h *hubforge.Hub) {
+	// reading is the part of a run's view a round compares.
 	type reading struct {
 		parked, dependencyPending, noSlot, childDriverLockHeld, childDriving bool
 	}
+	// role is the state a round sets one run up in, and the reading it wants of that run.
 	type role struct {
 		parked          bool
 		childDriverHeld bool
@@ -549,7 +543,7 @@ func dobbyFlowParkedSlotRounds(t *testing.T, h *hubforge.Hub) {
 
 // dobbyFlowOrphanRows lists the orphan pairs of the hub.
 // Alpha has a board entry and beta a run directory, so gamma, which neither names, is the one listed.
-// The earlier steps removed their run directories and lock records, so only beta's run directory is left standing.
+// h must hold no run directory for gamma when it is passed in.
 func dobbyFlowOrphanRows(t *testing.T, h *hubforge.Hub) {
 	// Claude Code makes an isolated subagent's worktree on a branch of its own; it is no pair.
 	gitkit.Git(t, h.PrimeWorktree(), "worktree", "add", "-b", "worktree-agent-1", filepath.Join(h.PrimeWorktree(), ".claude", "worktrees", "agent-1"))

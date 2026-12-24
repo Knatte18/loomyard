@@ -23,10 +23,6 @@ import (
 	"github.com/Knatte18/loomyard/internal/testkit/tiergate"
 )
 
-// TestLoomPark covers loom's Park seam.
-// A clean commit writes the park marker and returns nil.
-// A failing commit still writes the marker and returns nil.
-// A marker path whose directory cannot be created returns an error naming it.
 func TestLoomPark(t *testing.T) {
 	tiergate.Require(t, 0)
 	t.Parallel()
@@ -80,11 +76,6 @@ func TestLoomPark(t *testing.T) {
 	}
 }
 
-// TestLoomArbiterSeam covers the arbiter seam loom hands the driver.
-// Its arbiter-first marking marks the Weave row with any reason.
-// It marks a landing row only for an escalate reason.
-// It marks no other stop.
-// Only a pending escalation of cause budget reads as a budget escalation.
 func TestLoomArbiterSeam(t *testing.T) {
 	tiergate.Require(t, 0)
 	t.Parallel()
@@ -139,9 +130,6 @@ func TestLoomArbiterSeam(t *testing.T) {
 	}
 }
 
-// TestGoDriverSeams_LabelShed covers the Go driver's goto and step seams.
-// The goto labels the entry it appends with the shed label.
-// The step sets the shed label as the pending label before the loop is spawned.
 func TestGoDriverSeams_LabelShed(t *testing.T) {
 	tiergate.Require(t, 0)
 	t.Parallel()
@@ -191,8 +179,6 @@ func TestGoDriverSeams_LabelShed(t *testing.T) {
 	}
 }
 
-// TestGotoWiring_HandsTheGotoPathsThePRReviewResetHook pins that the goto spec and the relaunch request carry the hook.
-// A path with no hook leaves a run moved onto PR-Review keeping its recorded autonomy and session.
 func TestGotoWiring_HandsTheGotoPathsThePRReviewResetHook(t *testing.T) {
 	tiergate.Require(t, 0)
 	t.Parallel()
@@ -201,6 +187,7 @@ func TestGotoWiring_HandsTheGotoPathsThePRReviewResetHook(t *testing.T) {
 		location: &lymcwd.Location{HubPath: t.TempDir(), WorktreeName: "pair", AnchorRel: "."},
 		runID:    "self",
 	}
+	// A path with no hook leaves a run moved onto PR-Review keeping its recorded autonomy and session.
 	tests := []struct {
 		name string
 		hook func(target string) error
@@ -218,7 +205,6 @@ func TestGotoWiring_HandsTheGotoPathsThePRReviewResetHook(t *testing.T) {
 	}
 }
 
-// TestDriveEnviron pins that a detached driver drops the strand name of a session of another hub alone.
 func TestDriveEnviron(t *testing.T) {
 	tiergate.Require(t, 0)
 	t.Parallel()

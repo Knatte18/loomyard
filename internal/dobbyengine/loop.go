@@ -38,21 +38,21 @@ type TickInput struct {
 	Now time.Time
 	// ProbeDue reports whether a probe interval has passed since the last probe tick, so this tick is a probe tick.
 	ProbeDue bool
-	// OwesAll reports whether every run the dobby drives is owed a full pass, and it stays set until a tick returns nil.
-	// The dobby owes one after it started, saw a machine sleep, or found its state record without a pid.
+	// OwesAll reports whether every run is owed a full pass, and it stays set until a tick that schedules returns nil.
+	// The dobby owes one after a start its record does not match, a machine sleep or a state record with no pid.
 	OwesAll bool
 }
 
-// WatchChanges is what the file watch saw change since the loop last asked.
+// WatchChanges is what the file watch saw change since it was last asked.
 type WatchChanges struct {
-	// All reports a change that may touch every run.
+	// All reports whether anything changed that may touch every run.
 	// That is a change of `board.json`, the pause records, the hibernate request or the runs directory.
 	All bool
 	// Slugs names the runs whose own status files changed, batten's or the child's.
 	Slugs []string
 }
 
-// Deps holds every seam the loop reads, as the hub wiring supplies them.
+// Deps holds every seam the loop reads.
 type Deps struct {
 	// Now is the wall clock.
 	Now func() time.Time
@@ -62,12 +62,13 @@ type Deps struct {
 	Sleep func(ctx context.Context, d time.Duration)
 	// Watch opens the file watch over the prime's batten runs and status directories.
 	// It also watches `board.json`, the pause records and the hibernate request.
-	// Its channel delivers one value per change, changed takes what changed since its last call, and closeWatch releases it.
+	// Its channel delivers one value per change, changed takes what changed since its last call,
+	// and closeWatch releases it.
 	// A nil changed reads every change as one that may touch every run.
 	// A nil Watch, or one that returns an error, leaves the timer alone to drive the loop.
 	Watch func() (events <-chan struct{}, changed func() WatchChanges, closeWatch func(), err error)
 	// Owner returns the machine recorded as this beam's owner, the prime owner for the prime, empty when none is recorded.
-	// It also returns whether that owner reads as a machine other than this one, which the hub wiring judges.
+	// It also returns whether that owner reads as a machine other than this one.
 	Owner func() (owner string, elsewhere bool, err error)
 	// UnderAdopt reports whether a hold this machine wrote in Bolt covers the subject of this dobby's worktree.
 	// The hold stands until the adopt's check is green.
@@ -99,7 +100,7 @@ type Deps struct {
 	BinaryReplaced func() bool
 	// Reexec re-execs onto the lym binary, changed or not, and returns only when the exec failed.
 	// It calls beforeExec right before the exec and failed with the error of an exec that failed.
-	// The dobby calls it after a pass panicked, once no pass is in flight,
+	// It runs after a pass panicked, once no pass is in flight,
 	// so the end of the process image frees the file locks that pass held.
 	// A nil Reexec re-execs nothing, and a panicked pass then holds no pass.
 	Reexec func(beforeExec func(), failed func(error))
@@ -132,7 +133,8 @@ type Deps struct {
 	// It reports whether anything it drives is in flight for the loop's backoff; a nil Tick does nothing.
 	Tick func(ctx context.Context, in TickInput) (inFlight bool, err error)
 	// Runs lists the batten runs whose parent is this dobby's worktree, read from the prime's status files, not the board.
-	// A run's parent is named by its pair's origin record, the prime for none; a run whose task Land pruned stays listed.
+	// A run's parent is named by its pair's origin record, the prime for none;
+	// a run whose task Land pruned stays listed.
 	Runs func() ([]RunView, error)
 	// RunsOf lists the runs among slugs as Runs lists them, leaving out a slug that names no run of this dobby's worktree.
 	// A nil RunsOf has every tick list every run.
@@ -144,7 +146,7 @@ type Deps struct {
 	ClearDoneRun func(slug string) (cleared bool, err error)
 	// SpawnPass runs `lym batten run <slug>` with the hidden continue and no-reopen flags as asked.
 	// It runs the pass in this process on a goroutine of its own, as the verb runs in the prime's anchor, logged at Info.
-	// The pass registers itself in `internal/runproc`, so dobby registers nothing; the channel delivers the exit once.
+	// The channel delivers the exit once.
 	// A panic of the pass, or of a goroutine it started, ends that pass alone with PassExitPanicked.
 	SpawnPass func(slug string, continuePass, noReopen bool) (<-chan PassExit, error)
 	// ResumePass starts the resume pass of the parked run slug.
@@ -156,7 +158,8 @@ type Deps struct {
 	// At the cap the dobby leaves the run to the orch.
 	ParkResumeCap int
 	// CloseParked ends the processes, the reed session and with it the terminal window of the parked run slug.
-	// It acts only on a run whose committed park mark it reads; a nil CloseParked closes nothing.
+	// It acts only on a run whose committed park mark it reads;
+	// a nil CloseParked closes nothing.
 	CloseParked func(ctx context.Context, slug string) error
 	// RestorePaused gives the paused run slug its session back, with a window that shows the pause, and starts no agent.
 	// It reports whether it restored anything.
@@ -168,14 +171,14 @@ type Deps struct {
 	// A nil TearDownLeftovers tears nothing down.
 	TearDownLeftovers func(pairs []LeftoverPair) <-chan map[string]error
 	// Orphans lists the hub's orphan pairs, the pairs neither a board entry nor a batten record names.
-	// The hub wiring gives it to the prime's dobby only; a nil Orphans or an empty OrphanRecord notices no orphan.
+	// It is set on the prime's dobby alone.
+	// A nil Orphans or an empty OrphanRecord notices no orphan.
 	Orphans func() ([]OrphanView, error)
 	// OrphanRecord is the path of the machine-local first-sight record of the orphan pairs.
 	OrphanRecord string
 	// Notice carries one line for the nearest live orch.
-	// The hub wiring hands the line to the dobby's run relay, which sends it on to that orch.
 	Notice func(ctx context.Context, line string) error
-	// PushSummary are the reads of the push summary, which the hub wiring gives to the prime's dobby only.
+	// PushSummary are the reads of the push summary, set on the prime's dobby alone.
 	PushSummary PushSummaryDeps
 	// ReleaseParentLock releases the parent lock record that names the run's child, which a run another machine owns needs.
 	ReleaseParentLock func(ctx context.Context, slug string) error
@@ -184,7 +187,7 @@ type Deps struct {
 	// AdoptSubject returns the beam or `root` that `lym adopt` moves slug to; nil or an error names the slug.
 	AdoptSubject func(slug string) (string, error)
 	// Tasks reads the local board as TaskViews, each with its parent worktree (`hubgeom.ParentOf`) and effective owner.
-	// The views come in the board's release-queue order, oldest release first, which the dobby starts tasks in.
+	// The views come in the board's release-queue order, oldest release first, which is the order tasks start in.
 	Tasks func() ([]TaskView, error)
 	// ForeignWaits rereads the other hubs' entries this dobby's open entries wait on; a nil ForeignWaits reads none.
 	ForeignWaits func() ([]ForeignWait, error)
@@ -205,7 +208,7 @@ type Deps struct {
 	// StatusExists reports whether a first pass left batten's status file for slug.
 	StatusExists func(slug string) (bool, error)
 	// SyncBoard starts the board sync that carries a board commit whose push a held board lock deferred.
-	// The dobby runs it before it starts again a task whose first pass exited PassExitBoardPushDeferred.
+	// It runs before a task whose first pass exited PassExitBoardPushDeferred is started again.
 	// A nil SyncBoard syncs nothing, and such an exit is then a refused start.
 	SyncBoard func() error
 	// PauseCovers reports whether a live pause entry covers the hub or slug.
@@ -218,10 +221,10 @@ type Deps struct {
 	MachineLandings func() ([]string, error)
 	// TidyShuttle starts and stops the board-tidy agent.
 	TidyShuttle AgentShuttle
-	// TidyModel is the model the board-tidy agent runs on, resolved by the hub wiring.
+	// TidyModel is the model the board-tidy agent runs on.
 	TidyModel shuttleengine.ModelChoice
 	// UpkeepCall renders the gate call of the upkeep checks the board-tidy agent runs before its report.
-	// The hub wiring sets it on the prime's dobby alone, whose worktree is on the main branch.
+	// It is set on the prime's dobby alone, whose worktree is on the main branch.
 	// Nil, and an empty call with no error, run no upkeep.
 	UpkeepCall func() (string, error)
 	// FrictionReflect are the seams of the friction reflection step over the hub friction directory;
@@ -259,7 +262,8 @@ type Deps struct {
 	CanLand func(slug string) (LandReading, error)
 	// Land asks the pawl run of the beam slug to land the beam by writing its land request.
 	// It first flags a beam that can land on its merged pull request alone.
-	// It returns the refusal that kept it from writing one; it is set whenever CanLand is.
+	// It returns the refusal that kept it from writing one;
+	// it is set whenever CanLand is.
 	Land func(slug string) error
 	// DrivenBeams lists the open root-driven beams whose tasks this dobby drives, each landed as the own beam is.
 	// A nil DrivenBeams lists none.
@@ -291,30 +295,36 @@ type Deps struct {
 	// Log writes one line to the dobby's log file at path; rotate is set for the dobby's own lines while it holds its lock.
 	// A nil Log logs nothing.
 	Log func(path, line string, rotate bool)
-	// Intake are the seams of the issue intake, which the hub wiring gives to the prime's dobby alone.
+	// Intake are the seams of the issue intake, set on the prime's dobby alone.
 	// A nil Intake.Level runs none.
 	Intake IntakeDeps
-	// Module are the seams of the autonomy module, which the dobby hands the lines a module row covers while it runs.
+	// Module are the seams of the autonomy module, which takes the lines a module row covers while it runs.
 	Module ModuleDeps
 	// FileRecurring has the board file the task each recurring note owes the period at now, and returns the tasks filed.
-	// The hub wiring gives it to the prime's dobby alone; a nil FileRecurring files none.
+	// It is set on the prime's dobby alone.
+	// A nil FileRecurring files none.
 	FileRecurring func(now time.Time) (filed []string, err error)
-	// Triage are the seams of the covered-note triage, which the hub wiring gives to every dobby.
+	// Triage are the seams of the covered-note triage, set on every dobby.
 	// A nil Triage.Notes runs none.
 	Triage TriageDeps
 	// TrimBuildCache removes the build cache entries no build used for a day, and returns a line naming what it removed.
-	// The hub wiring gives it to the prime's dobby alone; a nil TrimBuildCache trims nothing.
+	// It is set on the prime's dobby alone.
+	// A nil TrimBuildCache trims nothing.
 	TrimBuildCache func(ctx context.Context, now time.Time) (string, error)
 	// Logins reads when each of the hub's accounts needs a new login.
-	// The hub wiring gives it to the prime's dobby alone; a nil Logins.Accounts keeps nothing.
+	// It is set on the prime's dobby alone.
+	// A nil Logins.Accounts keeps nothing.
 	Logins LoginDeps
 	// BoltSquash squashes the board branch's history daily behind the hub's squash switch.
-	// The hub wiring gives it to the prime's dobby alone; a nil BoltSquash.Squash runs no job.
+	// It is set on the prime's dobby alone.
+	// A nil BoltSquash.Squash runs no job.
 	BoltSquash BoltSquashDeps
 	// ArchiveTagExpiry expires the records store's archive tags on origin daily past the hub-wide retention.
-	// The hub wiring gives it to the prime's dobby alone; a nil ArchiveTagExpiry.Expire runs no job.
+	// It is set on the prime's dobby alone.
+	// A nil ArchiveTagExpiry.Expire runs no job.
 	ArchiveTagExpiry ArchiveTagExpiryDeps
-	// Actions settle and start the board's actions, on the prime's dobby alone; a nil SettleRunning does neither.
+	// Actions settle and start the board's actions, on the prime's dobby alone;
+	// a nil SettleRunning does neither.
 	Actions ActionDeps
 }
 
@@ -326,9 +336,9 @@ const stoppedWayForward = "; way forward: fix the cause, then run lym beam start
 
 // ReadsAsReexec reports whether the state record at statePath names pid as the dobby that last recorded itself.
 // The record matches when its start ticks equal startTicks, or it holds none.
-// A record without start ticks was written before they existed;
-// the first start onto a binary that writes them reads as a re-exec.
-// A fresh dobby that reused such a record's pid after a reboot also reads as a re-exec.
+// A record with none, as an older binary writes it, matches on pid alone:
+// the first start onto a binary that writes start ticks reads as a re-exec,
+// and so does a fresh dobby that reused such a record's pid after a reboot.
 // A directory that does not exist, or a record that is absent, reads as false, and nothing is created.
 func ReadsAsReexec(statePath string, pid int, startTicks string) (bool, error) {
 	if _, err := os.Stat(filepath.Dir(statePath)); errors.Is(err, fs.ErrNotExist) {
@@ -343,11 +353,11 @@ func ReadsAsReexec(statePath string, pid int, startTicks string) (bool, error) {
 	return found && record.PID == pid && (record.StartTicks == "" || record.StartTicks == startTicks), nil
 }
 
-// Run drives one dobby for geom until ctx ends or another machine owns the beam.
+// Run drives one dobby for geom until ctx ends, its worktree is gone or another machine owns the beam.
 // A start that reads as a re-exec waits Deps.ReexecLockWait for geom.LockPath.
-// Any other start is fresh and waits Deps.FreshLockWait, zero meaning lock.ProbeGrace.
+// Any other start is fresh and waits Deps.FreshLockWait.
 // Run returns ErrDobbyRunning when another dobby still holds the lock.
-// It reads the beam's owner at start and on every probe tick, after the probe's Bolt pull.
+// It reads the beam's owner at start and on every probe tick.
 // While an adopt in flight on this machine covers a beam another machine owns, the dobby stays up and schedules nothing.
 // Otherwise it hands such a beam over, and returns nil, logging why, once the hand-over's archive succeeds.
 // A start that does not read as a re-exec owes every run a full pass; a re-exec owes none.
@@ -383,7 +393,7 @@ func Run(ctx context.Context, geom Geometry, deps Deps) error {
 	return err
 }
 
-// ownStartTicks returns this process's start ticks through StartTicks, or from the process table when it is nil.
+// ownStartTicks returns this process's start ticks, taken from StartTicks when it is set.
 func (deps Deps) ownStartTicks() string {
 	if deps.StartTicks != nil {
 		return deps.StartTicks()
@@ -392,7 +402,8 @@ func (deps Deps) ownStartTicks() string {
 	return ticks
 }
 
-// run takes the lock, records the start and drives the loop; reexec tells whether the start reads as a re-exec.
+// run takes the lock, records the start and drives the loop;
+// reexec tells whether the start reads as a re-exec.
 func (d *daemon) run(ctx context.Context, reexec bool) error {
 	wait := lockWait(reexec, d.deps.FreshLockWait, d.deps.ReexecLockWait)
 	if err := os.MkdirAll(filepath.Dir(d.geom.LockPath), 0o755); err != nil {
@@ -520,7 +531,8 @@ type daemon struct {
 	failures   logger.Episode
 	ownerRead  logger.Episode
 	moveStands logger.Episode
-	// frontFailures is the failure episode of the front settle step; frontNoticed reports whether its notice went out.
+	// frontFailures is the failure episode of the front settle step;
+	// frontNoticed reports whether its notice went out.
 	frontFailures logger.Episode
 	frontNoticed  bool
 	// landRead and landPost are the failure episodes of each beam's landing reading and landing notice, keyed by beam.
@@ -711,7 +723,8 @@ func (d *daemon) logOwn(at time.Time, text string) {
 	}
 }
 
-// post sends one line through the Notice seam and reports whether it went out; a failed post is logged at Warn.
+// post sends one line through the Notice seam and reports whether it went out;
+// a failed post is logged at Warn.
 func (d *daemon) post(ctx context.Context, line string) bool {
 	if d.deps.Notice == nil {
 		return false
@@ -737,12 +750,8 @@ func (d *daemon) postRefusedReexec(ctx context.Context) {
 }
 
 // recordStart reads the state record under the held lock and records this process as the dobby.
-// A record with this pid and these start ticks owes nothing.
-// One with this pid and no ticks owes a full pass and gains the ticks.
-// Any other start owes the catch-up from origin and a full pass, and rewrites the pid, the start time and the ticks.
-// It logs first whether the OOM killer ended the dobby the record named.
-// Every start records the cgroup Deps.Confine left this process in,
-// and a re-exec keeps the recorded one when it names none.
+// A start under the recorded pid and start ticks owes nothing, one under the recorded pid with no ticks a full pass,
+// and any other the catch-up from origin and a full pass.
 // A re-exec follows no absence, so it owes the catch-up only while the record holds a wait, which only a success clears.
 // A fresh start drops the recorded wait, so a wait recorded after it counts from its own first failure.
 func (d *daemon) recordStart() error {
@@ -751,7 +760,8 @@ func (d *daemon) recordStart() error {
 		return err
 	}
 	d.keptTidy, d.keptDescribe = record.Tidy, record.Describe
-	// A recorded wait is a catch-up that has not succeeded, and a re-exec forgets that it is owed.
+	// A recorded wait is a catch-up that has not succeeded,
+	// and a re-exec forgets that it is owed.
 	if record.CatchUp != nil {
 		d.oweCatchUp()
 	}
@@ -781,7 +791,7 @@ func (d *daemon) recordStart() error {
 	})
 }
 
-// loop ticks and waits until ctx ends or another machine owns the beam.
+// loop ticks and waits until ctx ends, the worktree is gone or another machine owns the beam.
 func (d *daemon) loop(ctx context.Context, events <-chan struct{}) error {
 	var wait time.Duration
 	woke := true
@@ -853,26 +863,16 @@ func (d *daemon) standingMove() string {
 
 // tick folds one awake reading into the sleep watch and runs the per-tick work, ending with the beam's landing step.
 // It records the sleeps the watch saw and fills in the state record's pid when none is set.
-// A sleep the watch sees, and a record found without a pid, owe every run a full pass until a tick returns nil.
-// An anchor-move record of the geometry holds the scheduling.
-// While one exists, a tick spawns no pass, starts no task and runs no tidy, description or friction reflection step.
-// It still owes what it owed before.
-// That is logged once per episode,
-// and the state record's upkeep and the landing count go on.
-// The adopt hold holds the scheduling the same way, and the beam's landing step too.
-// A tick that holds the scheduling asks no task for account room, so it clears every recorded account wait.
-// An error of the description, tidy or friction reflection step is logged once per episode.
-// It holds none of the steps after it.
-// The intake step runs on every tick but under the adopt hold, and its error is logged once per episode too.
-// The autonomy module's timers run on every probe tick, its intake timer only on one that schedules.
-// The recurring filing's timer runs right before the start step on a tick that schedules.
-// The action step settles on every tick bar under the adopt hold or an anchor change, and starts only as it schedules.
-// So is the build cache trim's, which runs after the landing count on every tick whatever hold stands,
-// and a tick an earlier step failed skips it.
-// The triage step runs at every dobby as a deferred call, so the tick it read is recorded at the tick's end.
-// A sleep the watch sees owes the catch-up from origin, which runs first, before any scheduling.
-// While it stands owed the tick holds the scheduling and the landing step as under an anchor change.
-// The push summary runs whatever else is held, bar an anchor change, since an unreachable origin holds the catch-up.
+// A sleep the watch sees, and a record found without a pid, owe every run a full pass
+// until a tick that schedules returns nil.
+// An anchor-move record of the geometry and the adopt hold each hold the scheduling, the adopt hold the landing step too.
+// While held, a tick spawns no pass and starts no task, and it still owes what it owed before.
+// It also clears every recorded account wait, since it asks no task for account room.
+// An error of the description, tidy, friction reflection or intake step is logged once per episode
+// and holds none of the steps after it.
+// A sleep the watch sees owes the catch-up from origin;
+// while it stands owed the tick holds the scheduling and the landing step.
+// The push summary runs under every hold but an anchor change, since an unreachable origin holds the catch-up.
 // A replaced binary holds every pass, a task's first and a parked run's resume included, until the re-exec or its bound.
 // So does a pass that panicked in this process image, until its re-exec.
 // After that re-exec fails, the panic holds none through the next probe tick, nor before the retry is due.

@@ -1,33 +1,22 @@
 // smoke_test.go holds the smoke suite's live-hub flow over one providerless hub copy, and the helpers its files share.
-// The flow covers what the hermetic tests cannot reach.
-// It needs a real tmux server, a real detached driver process, and real advisory-lock interaction.
-// It wires one hub copy with a pair per scenario that needs a session of its own.
+// The flow covers what the hermetic tests cannot reach:
+// a real tmux server, a real detached driver process, and real advisory-lock interaction.
+//
+// Each scenario that needs a session of its own has its own pair.
 // The scenarios that run stand-in shuttle runs in process share one pair and run one after another.
 // Every scenario runs as a parallel subtest on the hub's one tmux server.
-// A pair has a session, run locks, a status file and driver processes of its own.
-// Scenarios on distinct pairs therefore do not see one another's state.
+// A pair has a session, run locks, a status file and driver processes of its own,
+// so scenarios on distinct pairs do not see one another's state.
 // Only the hub-level state is shared: the watchdog daemon, the board sync and the reconcile stamp.
 //
-// Every verb here runs the built cmd/lym binary as a genuine subprocess, never clihelp.Execute in-process.
-// "lym loom start" spawns its detached driver via os.Executable(), which resolves to the running binary,
-// so an in-process call would resolve it to the test binary, not a binary "loom drive" knows how to dispatch.
+// Every verb here runs the built cmd/lym binary as a genuine subprocess, never clihelp.Execute in-process:
+// "lym loom start" spawns its detached driver via os.Executable(),
+// which in-process is the test binary, not a binary that knows how to dispatch "loom drive".
 //
-// The lifecycle scenario guards two regressions.
-// The first is the cleanliness ordering: loom's own seed dirtied the records worktree.
-// That failed loom's first precondition row, which TestLoomVerbsOverABadReedPair pins.
-// The second is the double-spawn window: the child took the run lock long after the spawn call returned.
-// The lifecycle's concurrent-bootstrap step pins it.
-//
-// Driver liveness is timing-dependent.
-// Tapestry's expanded producer table backs every row with a real producer,
-// so no row reports Done unconditionally.
-// A freshly bootstrapped driver against a pair with no discussion or plan artifacts bounces at Discussion-Write's gate.
-// It does so a bounded number of times, set by the attempts budget of its "gates" entry.
-// It then blocks well before any later row, so the lifecycle completes in well under a second.
-// Tests that assert a driver process exists treat that as a best-effort observation:
-// they log it rather than fail when the driver has already run to completion by check time.
-// Assertions that must always hold read the status file's history instead.
-// That history stays durable whether or not the driver process is still alive.
+// A freshly bootstrapped driver on a pair with no discussion or plan artifacts blocks after a bounded bounce loop,
+// and can finish before a test looks for its process.
+// A test that asserts the process exists therefore logs a missing driver rather than failing.
+// Assertions that must always hold read the status file's history, which outlasts the driver.
 
 package loomcli
 
@@ -74,7 +63,7 @@ const (
 )
 
 // providerlessHubRegistration is the template of the providerless hub with reed's shipped config.
-// It holds wiredPairSlug, the pair the lifecycle scenario and the wired fixtures run on.
+// It holds the pair wiredPairSlug.
 var providerlessHubRegistration = providerlessPairsRegistration("loomcli-providerless-hub", func(testing.TB) string {
 	return reedengine.ConfigTemplate()
 }, wiredPairSlug)
@@ -96,17 +85,12 @@ func resolveFlowPair(t *testing.T, h *hubforge.Hub, slug string) (*lymcwd.Locati
 
 // flowVerbEnv returns the environment of a scenario's verbs: no board push, and a home that holds one logged-in account.
 // Under the package's shared state directory, other tests' failed launches leave reservations open.
-// Those reservations filled the account's fallback cap, and a verb waited for account room past its timeout.
+// Those reservations can fill the account's fallback cap, and a verb then waits for account room past its timeout.
 func flowVerbEnv(t *testing.T) []string {
 	t.Helper()
 	return append(append([]string{}, skipWalkPush...), loggedInAccountEnv(t)...)
 }
 
-// TestSmokeProviderlessHubFlows runs every live-hub scenario that needs no provider on one hub copy and one tmux server.
-// Each scenario runs on a pair of its own, in parallel with the others.
-// The scenarios cover the bootstrap lifecycle, the step and resume verbs and the llm-seeded starts.
-// They also cover the way forward of a run stuck at Record-Seed and the live-pane producers over a stand-in provider.
-// The stand-in producers share one pair, since no two of them declare the same output file.
 func TestSmokeProviderlessHubFlows(t *testing.T) {
 	tiergate.Require(t, 2)
 	tmuxBinaryPath(t)
@@ -129,6 +113,7 @@ func TestSmokeProviderlessHubFlows(t *testing.T) {
 		{"llm-seeded start", flowLLMSlug, runLLMSeededStart},
 		{"record-seed resume", flowRecordSeedSlug, runRecordSeedResume},
 		{"record-seed resume of a re-seeded arras run", flowRecordSeedArrasSlug, runReseededArrasResume},
+		// The stand-in producers share one pair, since no two of them declare the same output file.
 		{"stand-in shuttle runs", flowStandInSlug, runStandInShuttleRuns},
 	}
 	for _, scenario := range scenarios {
@@ -157,8 +142,8 @@ func tmuxBinaryPath(t *testing.T) string {
 	return path
 }
 
-// registerHubServerTeardown registers the cleanup of the hub's tmux server for loc's hub.
-// The kit kills the server and removes its socket file once every earlier cleanup has run,
+// registerHubServerTeardown registers the cleanups of the tmux server of loc's hub.
+// They kill the server and remove its socket file once every earlier cleanup has run,
 // and the last cleanup ends every process still running under the test's temp dirs, such as a detached board sync.
 func registerHubServerTeardown(t *testing.T, loc *lymcwd.Location) {
 	t.Helper()
@@ -169,16 +154,14 @@ func registerHubServerTeardown(t *testing.T, loc *lymcwd.Location) {
 	// Registered before the kills below, so it runs after them:
 	// a git child of a killed process can still be writing into the hub when the temp dir is removed.
 	waitForFixtureProcessesToExit(t, fixtureProcessPatience)
-	// Registered before the first boot, so reed's boot finds the kit's hermetic server on the hub's key.
+	// Registered before the first boot, so that boot finds the hermetic server on the hub's key.
 	tmuxkit.KillOnCleanup(t, tmuxBinaryPath(t), reedGeom.SocketKey)
 }
 
 // killHubWatchdogs kills the per-hub watchdog daemon of hubPath.
-// The reap is unconditional, not a branch.
-// The smoke tier builds and runs a real binary, so testing.Testing() is false there,
-// and the spawn fires against this fixture's own hub, which the test then tears down.
-// LYM_REED_WATCHDOG does not suppress the spawn:
-// that key reaches the worktree-level watch goroutine, never the process start.
+// The smoke tier runs a real binary, where testing.Testing() is false,
+// so the daemon spawns against this fixture's own hub, which the test then tears down.
+// LYM_REED_WATCHDOG does not suppress that spawn.
 func killHubWatchdogs(hubPath string) {
 	for _, pid := range findWatchdogPIDs(hubPath) {
 		_ = proc.KillPID(pid)
@@ -187,8 +170,7 @@ func killHubWatchdogs(hubPath string) {
 
 // registerHubTeardown registers the cleanups a test owns for a hub shared by several pairs.
 // They end the hub's watchdog daemon, kill its tmux server and end the processes left under the test's temp dirs.
-// A failed assertion then never leaves a live tmux server or a watchdog daemon behind.
-// Each pair's own driver and session are the business of registerPairTeardown.
+// Each pair's own driver and session need a teardown of their own.
 func registerHubTeardown(t *testing.T, loc *lymcwd.Location) {
 	t.Helper()
 	registerHubServerTeardown(t, loc)
@@ -221,9 +203,9 @@ func registerBootstrapTeardown(t *testing.T, loc *lymcwd.Location, worktree stri
 	})
 }
 
-// killGoDriver kills the Go driver of worktree first, so it steps no more.
-// It then kills the loop and step processes the driver spawned, which outlive it.
+// killGoDriver kills the Go driver of worktree and the loop and step processes the driver spawned, which outlive it.
 func killGoDriver(worktree string) {
+	// The driver dies first, so it steps no more.
 	for _, pid := range findDriverPIDs(worktree) {
 		_ = proc.KillPID(pid)
 	}
@@ -232,9 +214,8 @@ func killGoDriver(worktree string) {
 	}
 }
 
-// findStepPIDs returns the pids of every live process whose current working directory is worktree.
-// Such a process has an adjacent "loom" followed by "step" pair in its argv:
-// the detached loop, or the step child the Go driver's --until-stop waiter spawns.
+// findStepPIDs returns the pids of every live process whose current working directory is worktree
+// and whose argv holds "loom" directly followed by "step", such as the detached loop or a step child.
 // Linux only; returns nil on any other GOOS.
 func findStepPIDs(worktree string) []int {
 	if runtime.GOOS != "linux" {
@@ -275,8 +256,8 @@ func probeReedEngine(t *testing.T, loc *lymcwd.Location) *reedengine.Engine {
 	return reedengine.New(reedCfg, reedGeom, shuttleengines.EnvScrub())
 }
 
-// waitRunLockFree polls until loc's run and driver locks are both observably free, or fails the test after timeout.
-// A lock is released once its driver has run to completion, or once this test has killed it.
+// waitRunLockFree waits until loc's run and driver locks are both observably free, or fails the test after timeout.
+// The driver must finish, or be killed, within timeout.
 func waitRunLockFree(t *testing.T, loc *lymcwd.Location, timeout time.Duration) {
 	t.Helper()
 	deadline := time.Now().Add(timeout)
@@ -293,7 +274,7 @@ func waitRunLockFree(t *testing.T, loc *lymcwd.Location, timeout time.Duration) 
 	}
 }
 
-// waitRecordsIndexLockGone polls until the records worktree's git index.lock is absent, or fails the test after timeout.
+// waitRecordsIndexLockGone waits until the records worktree's git index.lock is absent, or fails the test after timeout.
 // A killed driver can leave a git child it started holding the lock for a moment after the driver's own locks are free.
 func waitRecordsIndexLockGone(t *testing.T, loc *lymcwd.Location, timeout time.Duration) {
 	t.Helper()
@@ -339,17 +320,15 @@ func lockFree(t *testing.T, path string) bool {
 	return free
 }
 
-// waitForCurrentProducer polls loc's status file until it records want as the current producer with
+// waitForCurrentProducer waits until loc's status file records want as the current producer with
 // the machine still running, or fails the test after timeout.
 //
 // A test that kills the detached driver must first wait until the row it means to kill is established.
 // A driver killed at an arbitrary moment lands on whichever row it happened to reach,
 // so an assertion about the row it was on races.
 //
-// The poll interval is short relative to that window.
-// The fixture's shuttle.startup_timeout_s is 2 unless a test raises it.
-// Discussion-Write is the current producer for roughly two seconds before its providerless launch is classified.
-// A 25ms poll cannot miss that window.
+// want must stay current long enough to be seen, as Discussion-Write does before its providerless launch is classified,
+// with the fixture's shuttle.startup_timeout_s at 2 or raised by a test.
 func waitForCurrentProducer(t *testing.T, loc *lymcwd.Location, want string, timeout time.Duration) {
 	t.Helper()
 	deadline := time.Now().Add(timeout)
@@ -369,8 +348,8 @@ func waitForCurrentProducer(t *testing.T, loc *lymcwd.Location, want string, tim
 	}
 }
 
-// readDriverLogContaining polls loc's driver log until its lowercased content contains want or 20 seconds pass.
-// It returns the content of the last read.
+// readDriverLogContaining returns the content of loc's driver log once its lowercased form contains want,
+// or as it stands after 20 seconds.
 // The bootstrap can return while the driver is still between taking the run lock and writing its failure,
 // so a single read can see an empty log.
 func readDriverLogContaining(loc *lymcwd.Location, want string) []byte {
@@ -386,11 +365,9 @@ func readDriverLogContaining(loc *lymcwd.Location, want string) []byte {
 }
 
 // poisonStatusFile rewrites the state of loc's already-seeded status file to an unrecognised value.
-// It then commits the change records-side, and the driver-failure regression cases rely on this poisoned state.
-// The file still decodes, so loomshed.Seed's UpdateJSON takes its found branch.
-// Ordinary re-entrant seeding stays unaffected.
-// Shed.Run's read gate refuses the unrecognised state before the loop calls a producer or persists.
-// The rig changes no production code: production already refuses this state.
+// It then commits the change records-side.
+// The file still decodes, so ordinary re-entrant seeding stays unaffected,
+// while a driver refuses the unrecognised state before it calls a producer or persists.
 func poisonStatusFile(t *testing.T, loc *lymcwd.Location) {
 	t.Helper()
 	statusPath := shedrun.StatusFile(loc, shedrun.SelfRunID)
@@ -419,9 +396,8 @@ func poisonStatusFile(t *testing.T, loc *lymcwd.Location) {
 }
 
 // poisonStatusFileMalformed overwrites loc's already-seeded status file with malformed JSON and commits it records-side.
-// Unlike the unrecognised state poisonStatusFile writes, malformed JSON does not decode at all.
-// loomshed.Seed maps a decode failure to ErrSeedExists, so both poison shapes take the same bootstrap path.
-// On that path a driver that died is a run that finished.
+// Unlike an unrecognised state, malformed JSON does not decode at all.
+// Both poison shapes take the same bootstrap path, on which a driver that died is a run that finished.
 func poisonStatusFileMalformed(t *testing.T, loc *lymcwd.Location) {
 	t.Helper()
 	statusPath := shedrun.StatusFile(loc, shedrun.SelfRunID)
@@ -434,15 +410,15 @@ func poisonStatusFileMalformed(t *testing.T, loc *lymcwd.Location) {
 	}
 }
 
-// statusStrandCount returns how many of eng's tracked strands agentname.Matches accepts for name.
-// It uses the matcher production finds a strand by, since production records a strand under a full agent name.
+// statusStrandCount returns how many of eng's tracked strands production finds by name.
+// Production records a strand under a full agent name.
 func statusStrandCount(t *testing.T, eng *reedengine.Engine, name string) int {
 	t.Helper()
 	return countStrands(t, eng, func(strandName string) bool { return agentname.Matches(strandName, name) })
 }
 
-// driverStrandCount returns how many of eng's tracked strands loomengine.IsDriverStrand accepts.
-// It uses the matcher production finds the driver by, so a driver under the legacy literal counts too.
+// driverStrandCount returns how many of eng's tracked strands production finds as the driver.
+// A driver under the legacy literal counts too.
 func driverStrandCount(t *testing.T, eng *reedengine.Engine) int {
 	t.Helper()
 	return countStrands(t, eng, loomengine.IsDriverStrand)
@@ -464,12 +440,9 @@ func countStrands(t *testing.T, eng *reedengine.Engine, accept func(strandName s
 	return count
 }
 
-// runBootstrapLifecycle drives "lym loom start" over one wired, go-seeded pair.
-// The steps run in order, each building on the state the one before left:
-// two concurrent first bootstraps, which leave a strand, a driver and a status file;
-// a second bootstrap; then the two rigged died-driver bootstraps.
-// The steps that rig a died driver kill any surviving driver first and clear the driver log,
-// so each asserts on its own driver's log.
+// runBootstrapLifecycle checks "lym loom start" over one wired, go-seeded pair:
+// concurrent first bootstraps, a second bootstrap, and rigged died-driver bootstraps.
+// Its subtests run in order, each building on the state the one before left.
 func runBootstrapLifecycle(t *testing.T, exe string, loc *lymcwd.Location, worktree string) {
 	registerPairTeardown(t, loc, worktree)
 	seedGoDriverRun(t, loc)
@@ -480,7 +453,7 @@ func runBootstrapLifecycle(t *testing.T, exe string, loc *lymcwd.Location, workt
 		waitRunLockFree(t, loc, 20*time.Second)
 		waitRecordsIndexLockGone(t, loc, 5*time.Second)
 		// A loop killed mid-step leaves its pid file behind, and the next loop then refuses to step.
-		// The killed loop's record is cleared so the rigged run starts a loop of its own.
+		// The rigged run therefore needs the killed loop's records gone to start a loop of its own.
 		for _, stale := range []string{shedrun.LoopPIDFile(loc, shedrun.SelfRunID), shedrun.LoopEnvelope(loc, shedrun.SelfRunID)} {
 			if err := os.Remove(stale); err != nil && !os.IsNotExist(err) {
 				t.Fatalf("clear stale loop record %s: %v", stale, err)
@@ -491,14 +464,11 @@ func runBootstrapLifecycle(t *testing.T, exe string, loc *lymcwd.Location, workt
 		}
 	}
 
-	// Two bootstrap invocations started concurrently produce exactly one driver process,
-	// and the driver log holds no already-running refusal.
 	// This guards against the run lock being taken by the child long after the spawn call returns.
 	// That race lets two concurrent "lym loom start" invocations each decide to spawn their own driver.
 	t.Run("concurrent first bootstraps yield one driver", func(t *testing.T) {
-		// A background sampler tracks the maximum live driver-pid count.
-		// It polls that count for the whole time both "loom start" invocations are in flight.
-		// A single check after both return cannot prove that no double-spawn happened transiently.
+		// A single check after both "loom start" invocations return cannot prove
+		// that no double-spawn happened transiently.
 		// Either driver may already have finished its bounded bounce loop by then.
 		stopSampling := make(chan struct{})
 		var sampleWG sync.WaitGroup
@@ -550,9 +520,6 @@ func runBootstrapLifecycle(t *testing.T, exe string, loc *lymcwd.Location, workt
 		}
 	})
 
-	// The bootstrap in a real wired hub brings the tmux session up.
-	// It leaves exactly one status strand under its fixed name and a live detached driver process.
-	// It also leaves the status file seeded and the hub's watchdog daemon running, which every start spawns.
 	// This step asserts on what the concurrent bootstraps above left, not on an overall envelope.
 	// A fast-finishing driver can make the handshake itself report a refusal even though every assertion here succeeds.
 	t.Run("bootstrap leaves one status strand, a driver, a watchdog and a seeded status file", func(t *testing.T) {
@@ -583,11 +550,8 @@ func runBootstrapLifecycle(t *testing.T, exe string, loc *lymcwd.Location, workt
 		}
 	})
 
-	// A second bootstrap invocation made while the first driver holds the run lock spawns nothing new.
-	// It leaves exactly one strand and one driver process, and it does not surface the seed-exists refusal as a failure.
 	// The envelope is not asserted ok:true, since a fast-finishing driver can make the handshake report a refusal.
-	// What this step guards is that the seed-exists sentinel never surfaces as a failure;
-	// the error text below asserts it.
+	// What this step guards is that the seed-exists sentinel never surfaces as a failure.
 	t.Run("second invocation does not spawn a second driver", func(t *testing.T) {
 		firstPIDs := findDriverPIDs(worktree)
 
@@ -633,22 +597,17 @@ func runBootstrapLifecycle(t *testing.T, exe string, loc *lymcwd.Location, workt
 	}
 
 	// A driver that dies immediately does not make the bootstrap refuse.
-	// dispositionForHandshake maps awaitRunLockChildDied onto proceed.
-	// A child already gone at the handshake's first poll means the driver ran and finished.
+	// A child already gone when the handshake first looks means the driver ran and finished.
 	// Refusing there would tell an operator the bootstrap broke, though their task had halted,
 	// and it would withhold the success envelope.
-	// Only awaitRunLockDeadline is a genuine refusal:
-	// a child still alive after the whole attempt budget, never having taken the lock.
+	// Only a child still alive after the whole attempt budget, never having taken the lock, is a genuine refusal.
 	// A dying driver cannot produce that.
 	//
-	// The test pins the shipped disposition and its two safety properties:
-	// the driver log carries the real reason the run halted, and the bootstrap lock is released rather than stranded.
+	// The driver log must carry the real reason the run halted, and the bootstrap lock must be released, not stranded.
 	//
-	// The rig is the poisoned-status-file mechanism that poisonStatusFile documents.
-	// It applies after the earlier steps' genuine bootstraps.
+	// The rig is poisonStatusFile, applied after a genuine bootstrap.
 	// The pair then has a live reed substrate, and the run lock has been observed free again.
-	// The bootstrap's steps 1-4 (ReadOrigin, Seed, CommitRecordsPaths) tolerate the unrecognised state,
-	// and the spawned child's read gate alone sees the failure.
+	// The bootstrap itself tolerates the unrecognised state, and the spawned child's read gate alone sees the failure.
 	t.Run("died driver proceeds to the success envelope and logs why", func(t *testing.T) {
 		bootstrapUnlessSeeded(t)
 		killDriversAndClearLog(t)
@@ -659,7 +618,7 @@ func runBootstrapLifecycle(t *testing.T, exe string, loc *lymcwd.Location, workt
 			t.Fatalf("rigged bootstrap: %v; output: %s", err, stdout)
 		}
 
-		// Proceeded to step 7 rather than refusing: the success envelope is the evidence.
+		// Proceeded rather than refusing: the success envelope is the evidence.
 		if !strings.Contains(stdout, `"ok":true`) {
 			t.Errorf("rigged bootstrap output = %q; want the ok envelope, not a refusal before it", stdout)
 		}
@@ -670,8 +629,6 @@ func runBootstrapLifecycle(t *testing.T, exe string, loc *lymcwd.Location, workt
 		// The rig is confirmed by the driver log's own content:
 		// the read gate's invalid-state refusal, not an ordinary completed run.
 		// Without this the step would pass against any fast-exiting driver and prove nothing about the rig.
-		// The poisoned state is not running, so the handshake reports halted on its first poll,
-		// and the bootstrap can return while the driver is still starting; the log is polled for rather than read once.
 		driverLog := readDriverLogContaining(loc, "invalid state")
 		if !strings.Contains(strings.ToLower(string(driverLog)), "invalid state") {
 			t.Errorf("driver log = %q; want it to name the poisoned status file's invalid state -- the reason the run halted must survive in the log even though the bootstrap proceeded", driverLog)
@@ -699,17 +656,14 @@ func runBootstrapLifecycle(t *testing.T, exe string, loc *lymcwd.Location, workt
 
 	// `lym loom start` against a malformed-JSON status file proceeds to the success envelope.
 	// It does so as the unrecognised-state shape does, rather than refusing at the Seed step.
-	// The unit tests cannot see the composed CLI-verb path.
-	// They cover loomshed.TestSeed_RefusesUndecodableFileAsExists and state.TestCorruptFile.
-	// Only the real `lym loom start` binary runs the Seed -> VerifySeedOwnership -> commit -> spawn -> handshake chain.
-	// It must run that chain against a poisoned records-committed status file.
+	// The unit tests cannot see the composed CLI-verb path:
+	// only the real `lym loom start` binary runs the whole chain, from seeding to the handshake,
+	// against a poisoned records-committed status file.
 	//
-	// Seed must map a malformed-JSON decode failure to ErrSeedExists.
-	// Otherwise step 2 of `lym loom start` refuses on the envelope before it spawns a driver.
+	// Seeding must report a malformed-JSON decode failure as ErrSeedExists, which the bootstrap tolerates.
+	// Otherwise `lym loom start` refuses on the envelope before it spawns a driver.
 	// A poisoned status file must not look like the bootstrap's own gate, which the crash-recovery design forbids.
-	// Once it does, the bootstrap tolerates the error,
-	// and the spawned driver's Shed.Run step-1 read gate diagnoses the decode failure in the driver log.
-	// The died-driver step pins that for the unrecognised-state shape.
+	// The spawned driver's read gate then diagnoses the decode failure in the driver log.
 	t.Run("malformed status proceeds to the success envelope and logs why", func(t *testing.T) {
 		bootstrapUnlessSeeded(t)
 		killDriversAndClearLog(t)
@@ -728,7 +682,6 @@ func runBootstrapLifecycle(t *testing.T, exe string, loc *lymcwd.Location, workt
 			t.Errorf("malformed-status bootstrap emitted a refusal envelope: %s -- a malformed status file must defer to the driver's own read gate, not refuse at the Seed step", stdout)
 		}
 
-		// The driver log carries the decode failure from Shed.Run's read gate.
 		driverLog := readDriverLogContaining(loc, "decode")
 		if !strings.Contains(strings.ToLower(string(driverLog)), "decode") {
 			t.Errorf("driver log = %q; want it to name the malformed status file's decode failure", driverLog)

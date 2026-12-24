@@ -1,4 +1,4 @@
-// accountpick.go resolves and drops the Claude account row of a worktree that batten or adopt makes or takes over.
+// accountpick.go resolves and drops the Claude account row of a worktree that is being made or taken over.
 
 package battencli
 
@@ -38,12 +38,9 @@ func dropWorktreeAccountRow(prime *lymcwd.Location, slug string) error {
 }
 
 // CheckWorktreeAccount checks, when the worktree slug is created, that its account setting resolves.
-// It refuses early and picks nothing, since each fresh session picks its account at launch.
+// It picks nothing.
 // With keepRow unset, any row the slug still holds is dropped first.
 // It does nothing when no engine keeps accounts.
-// A refusal names its way forward.
-// The refused cases are a letter this machine maps to no account, an account whose directory holds no login,
-// and a chain that reaches a beam whose worktree is not on this machine.
 func CheckWorktreeAccount(prime *lymcwd.Location, slug string, keepRow bool) error {
 	pair, err := lymcwd.NamedWorktree(prime.HubPath, slug)
 	if err != nil {
@@ -66,7 +63,7 @@ func CheckWorktreeAccount(prime *lymcwd.Location, slug string, keepRow bool) err
 
 // AdmitTaskStart asks whether the account of the task slug admits a session now, and reserves the room when it does.
 // The reservation carries the kind and model of the run's first agent session, so the admission rates that session.
-// The run's first launch takes the reservation by the worktree's name within its lapse.
+// The reservation stands under the worktree's name for the run's first launch, until it lapses.
 // A first session that cannot be read never refuses the start.
 // It is logged, and the reservation carries no kind or model.
 // An engine without the account capability admits every start.
@@ -110,8 +107,8 @@ func AdmitTaskStart(prime *lymcwd.Location, slug string) (dobbyengine.StartAdmis
 }
 
 // firstSessionKindAndModel returns the kind and model of the first agent session the run of the task slug launches.
-// It reads the recipe the task's board entry runs.
-// It reads settings and model aliases as the task worktree will:
+// Both follow the recipe of the task's board entry,
+// and the settings and model aliases as the task worktree will have them:
 // the entry's run profile and run settings are the local layer, and none of prime's local files count.
 // Both are empty when, before that session, the run may launch one whose model it cannot tell from one setting.
 // An llm driver's session is such a one.

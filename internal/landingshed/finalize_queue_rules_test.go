@@ -91,22 +91,28 @@ type basePinnedParent struct {
 	moves [][2]string
 }
 
+// Merge returns an empty merge result.
 func (p *basePinnedParent) Merge(string, fabriclayout.MergeOptions) (fabriclayout.MergeResult, error) {
 	return fabriclayout.MergeResult{}, nil
 }
 
+// HeadSHA returns the scripted head.
 func (p *basePinnedParent) HeadSHA() (string, error) { return p.head, nil }
 
+// MidMerge returns an empty mid-merge state.
 func (p *basePinnedParent) MidMerge() (fabriclayout.MidMergeState, error) {
 	return fabriclayout.MidMergeState{}, nil
 }
 
+// FastForwardPair returns an empty fast-forward result.
 func (p *basePinnedParent) FastForwardPair(fabricengine.SyncOptions) (fabriclayout.FastForwardResult, error) {
 	return fabriclayout.FastForwardResult{}, nil
 }
 
+// CodeDirtyPaths returns no dirty path.
 func (p *basePinnedParent) CodeDirtyPaths() (string, []string, error) { return "", nil, nil }
 
+// MoveCodeTo records the move from base to tip and returns the scripted answer.
 func (p *basePinnedParent) MoveCodeTo(base, tip string) (bool, error) {
 	p.moves = append(p.moves, [2]string{base, tip})
 	return p.moved, nil
@@ -118,7 +124,8 @@ func TestLandPrefix_MovesTheParentOnlyFromItsBaseWhileTheLockIsHeld(t *testing.T
 
 	tests := []struct {
 		name string
-		// head is the parent's head when the move is judged; the batch was built on base.
+		// head is the parent's head when the move is judged;
+		// the batch was built on base.
 		head string
 		// moved is what the parent's move answers.
 		moved bool

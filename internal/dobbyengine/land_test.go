@@ -1,5 +1,6 @@
 // land_test.go pins the dobby's landing step over a fake landing reading.
-// It checks that each episode asks for one land request, or posts a notice when that cannot be done.
+// It checks that each episode lands at most once, asking again while a refusal waits on the run,
+// and posts a notice when it cannot land.
 // That state is kept across a restart, and a failed post is retried.
 
 package dobbyengine

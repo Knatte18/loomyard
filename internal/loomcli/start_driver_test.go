@@ -1,3 +1,5 @@
+// start_driver_test.go tests the start of a run's driver on the llm and go arms: spawn, resume and refusal.
+
 package loomcli
 
 import (
@@ -26,16 +28,12 @@ import (
 	"github.com/Knatte18/loomyard/internal/testkit/tiergate"
 )
 
-// TestStartLLMDriverArm drives the llm arm through the two seams with a fake starter and probe.
-//
 //testtiming:keep pins the llm arm composing the started spec and addressing the run by slug, rendering the prompt for the engine the starter resolves, and naming the driver key on a requirements refusal; the covering tests drive the arm through the whole bootstrap without asserting the spec
 func TestStartLLMDriverArm(t *testing.T) {
 	tiergate.Require(t, 0)
 	t.Parallel()
-	// With no corpse to remove (driverStrandNone), the started spec carries the composed prompt:
-	// the report path and the driver strand's own name.
 	// The literal "self" never reaches the prompt.
-	// The arm resolves it to the worktree slug for both the prompt and the report path.
+	// It resolves to the worktree slug for both the prompt and the report path.
 	t.Run("no corpse composes the spec, addresses the run by slug and starts", func(t *testing.T) {
 		starter := &fakeDriverStarter{handle: stubDriverHandle{guid: "g-new", runDir: "/run/dir"}}
 		probe := &fakeDriverPaneProbe{}
@@ -88,7 +86,7 @@ func TestStartLLMDriverArm(t *testing.T) {
 		stencilkit.RequireEditDirectiveOf(t, c.runDeps.Geom.StencilsDir, starter.gotSpec.Prompt, "codex", "claude")
 	})
 
-	// The refusal comes from shuttle's Start over an engine that meets no requirement, before any pane exists.
+	// An engine that meets no requirement is refused before any pane exists.
 	// The message names the loom.driver key in place of the generic way forward.
 	t.Run("a requirements refusal names the driver key and adds no strand", func(t *testing.T) {
 		reed := &shuttlefake.Reed{}
@@ -111,7 +109,7 @@ func TestStartLLMDriverArm(t *testing.T) {
 	})
 }
 
-// acquireTestBootstrapLock acquires the bootstrap lock a test drives runDriverSpawnAndWait against.
+// acquireTestBootstrapLock acquires the bootstrap lock at path and returns it held.
 func acquireTestBootstrapLock(t *testing.T, path string) *lock.FileLock {
 	t.Helper()
 	l, err := lock.AcquireWriteLock(path)
@@ -121,10 +119,8 @@ func acquireTestBootstrapLock(t *testing.T, path string) *lock.FileLock {
 	return l
 }
 
-// assertBootstrapLockReleased asserts that the bootstrap lock at path can be re-acquired.
-// Re-acquiring is the only observable proof, from outside the function under test, that it released the lock.
+// assertBootstrapLockReleased asserts that the bootstrap lock at path has been released.
 // A leaked bootstrap lock wedges every later start in that worktree and shows up only on the second invocation.
-// Each failure site runs this assertion itself rather than leaving the check to review.
 func assertBootstrapLockReleased(t *testing.T, path string) {
 	t.Helper()
 	fl, ok, err := lock.TryAcquireWriteLock(path)
@@ -138,14 +134,10 @@ func assertBootstrapLockReleased(t *testing.T, path string) {
 	_ = fl.Release()
 }
 
-// noopLockHeld is the go arm's handshake seam, filled in for the llm arm, which never reaches it.
-// Its return value is never observed; it exists only to satisfy runDriverSpawnAndWait's signature.
+// noopLockHeld reports false.
+// It is a placeholder for the llm arm, which never consults it.
 func noopLockHeld() (bool, error) { return false, nil }
 
-// TestRunDriverSpawnAndWait_LLMArm_ReleasesLockOnFailure asserts that every failure site of the llm arm
-// returns false and releases the bootstrap lock.
-// A leaked lock wedges every later start in the worktree and is invisible until the second invocation,
-// so each site is checked individually.
 func TestRunDriverSpawnAndWait_LLMArm_ReleasesLockOnFailure(t *testing.T) {
 	tiergate.Require(t, 0)
 	t.Parallel()
@@ -170,7 +162,7 @@ func TestRunDriverSpawnAndWait_LLMArm_ReleasesLockOnFailure(t *testing.T) {
 		wantOutput        string
 	}{
 		{
-			// modelspec.Parse rejects whitespace.
+			// A model spec with whitespace does not parse.
 			name:   "driver settings resolution",
 			mutate: func(_ *testing.T, c *loomCLI) { c.cfg.Driver = "bad spec with a space" },
 		},
@@ -231,8 +223,7 @@ func TestRunDriverSpawnAndWait_LLMArm_ReleasesLockOnFailure(t *testing.T) {
 			wantStarterCalled: true,
 		},
 		{
-			// StartDriver blocks through shuttle's startup probe and returns the not-ready error directly.
-			// A not-ready provider therefore surfaces as an ordinary starter-seam error;
+			// A not-ready provider surfaces as an ordinary starter-seam error;
 			// the failed-start refusal reports it on the envelope unchanged.
 			name:              "not-ready start",
 			startErr:          errors.New("shuttle: start: the provider never became ready (run dir /run/dir, strand g-run)"),
@@ -294,14 +285,6 @@ func voucherOnDisk(t *testing.T, c *loomCLI) (handoffVoucher, bool) {
 	return voucher, found
 }
 
-// TestRunDriverSpawnAndWait_LLMArmPutsADriverToWork pins the llm arm's paths that put a driver to work.
-// A retiring or dead driver strand is removed by guid before a fresh driver starts, rather than adopted,
-// and a spawn removes a stale park marker and resume report.
-// A live parked driver is resumed with one line, its marker removed, with no spawn and no handoff voucher.
-// A spawn with Tier 2 on vouches for the resume, replacing an earlier voucher, and with Tier 2 off writes none.
-// No path consults the go arm's run-lock handshake;
-// a refactor that unifies the arms would reintroduce the race the handshake avoids.
-//
 //testtiming:keep pins the llm arm never consulting the run-lock handshake, a live parked driver resumed without a spawn or voucher, and a dead strand's stale park marker removed before a fresh spawn; the covering tests assert the refusal paths
 func TestRunDriverSpawnAndWait_LLMArmPutsADriverToWork(t *testing.T) {
 	tiergate.Require(t, 0)
@@ -376,6 +359,8 @@ func TestRunDriverSpawnAndWait_LLMArmPutsADriverToWork(t *testing.T) {
 			if !ok || !putToWork || out.Len() != 0 {
 				t.Fatalf("runDriverSpawnAndWait() = %v, %v, output %q; want a driver put to work and no output", ok, putToWork, out.String())
 			}
+			// No path on the llm arm consults the go arm's run-lock handshake;
+			// a refactor that unifies the arms would reintroduce the race the handshake avoids.
 			if lockHeldCalls != 0 {
 				t.Errorf("the go arm's lockHeld seam was consulted %d time(s) on the llm arm; want 0", lockHeldCalls)
 			}
@@ -401,11 +386,6 @@ func TestRunDriverSpawnAndWait_LLMArmPutsADriverToWork(t *testing.T) {
 	}
 }
 
-// TestRunDriverSpawnAndWait_LiveDriverWithoutParkMarker asserts that an unparked driver is left alone.
-// The driver is neither removed, replaced nor sent to, and the worktree is never probed for an unfinished merge.
-// Over a run with no status or a running run the call is a no-op that succeeds;
-// over a run handed back to the driver it refuses retryably until the driver parks.
-//
 //testtiming:keep pins a live working driver, running or halted at hand-back, never reaching the mid-merge probe
 func TestRunDriverSpawnAndWait_LiveDriverWithoutParkMarker(t *testing.T) {
 	tiergate.Require(t, 0)
@@ -426,14 +406,14 @@ func TestRunDriverSpawnAndWait_LiveDriverWithoutParkMarker(t *testing.T) {
 		{name: "no status file"},
 		{name: "running run is a no-op", runState: shedengine.StateRunning},
 		{name: "undecodable status file is a no-op", statusBody: malformedStatusBody},
+		// An awaiting, blocked, paused or failed run is handed back to the driver:
+		// the call is refused retryably until the driver parks.
 		{name: "awaiting run refuses retryably", runState: shedengine.StateAwaiting, wantKind: shedrun.StartNotParkedKind, wantIn: notParked},
 		{name: "blocked run refuses retryably", runState: shedengine.StateBlocked, wantKind: shedrun.StartNotParkedKind, wantIn: notParked},
 		{name: "paused run refuses retryably", runState: shedengine.StatePaused, wantKind: shedrun.StartNotParkedKind, wantIn: notParked},
 		{name: "failed run refuses retryably", runState: shedengine.StateFailed, wantKind: shedrun.StartNotParkedKind, wantIn: notParked},
 		{name: "unreadable status file names the failure and the retry", statusUnreadable: true, wantIn: []string{state.ErrRead.Error(), `re-run "lym loom start"`}},
 	}
-	// Each row runs once with a live driver strand;
-	// it runs again with the test holding the real driver lock and no strand at all.
 	for _, liveness := range []string{"live strand", "driver lock"} {
 		driverLock := liveness == "driver lock"
 		for _, tt := range tests {
@@ -517,11 +497,6 @@ func TestRunDriverSpawnAndWait_LiveDriverWithoutParkMarker(t *testing.T) {
 	}
 }
 
-// TestRunDriverSpawnAndWait_GoArm pins the go arm, which the go and the empty driver values both take.
-// With nothing alive it spawns the Go driver once through the spawn seam;
-// the call succeeds when the driver takes its driver lock.
-// A spawn that fails refuses and releases the bootstrap lock.
-//
 //testtiming:keep pins the go and empty driver values selecting the detached-spawn arm
 func TestRunDriverSpawnAndWait_GoArm(t *testing.T) {
 	tiergate.Require(t, 0)
@@ -579,9 +554,6 @@ func TestRunDriverSpawnAndWait_GoArm(t *testing.T) {
 	}
 }
 
-// TestRunDriverSpawnAndWait_ARefusedResumeLineKeepsTheMarker pins a live parked driver whose resume line is refused.
-// The call refuses, starts no driver, keeps the park marker and releases the bootstrap lock.
-// A busy pane and a pause holding the pane carry their own kinds, and each refusal names its way forward.
 func TestRunDriverSpawnAndWait_ARefusedResumeLineKeepsTheMarker(t *testing.T) {
 	tiergate.Require(t, 0)
 	t.Parallel()

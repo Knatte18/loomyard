@@ -1,7 +1,6 @@
 // ownercheck.go judges who owns a run and whether the act rule lets it act.
-// It runs before `lym loom start` or `lym loom resume` drives the run.
 // It refuses a run that another machine owns, and a run the act rule waits on.
-// It also holds the one check both verbs make before they drive a run, which refuses a paused run too.
+// It also holds the one check made before `lym loom start` or `lym loom resume` drives a run, which refuses a paused run too.
 
 package loomcli
 
@@ -48,12 +47,9 @@ func primeOfHub(l *lymcwd.Location) (*lymcwd.Location, error) {
 	return prime, nil
 }
 
-// runOwnerVerdict judges whether another machine owns the run of slug.
-// It runs a judge-only origin reconcile of the run from the hub's prime, with identity as this machine's identity.
-// It then reads the run's owned_elsewhere entry.
-// With origin unreachable it reads the local board's effective owner instead.
+// runOwnerVerdict judges whether another machine owns the run of slug, with identity as this machine's identity.
+// It judges by origin, and with origin unreachable by the local board's effective owner.
 // It writes no owner.
-// A reconcile or read error is returned.
 func runOwnerVerdict(l *lymcwd.Location, slug string, identity func() (machinename.Identity, error)) (ownerVerdict, error) {
 	prime, err := primeOfHub(l)
 	if err != nil {
@@ -80,7 +76,7 @@ func runOwnerVerdict(l *lymcwd.Location, slug string, identity func() (machinena
 	return ownerVerdict{}, nil
 }
 
-// localOwnerVerdict judges the owner of slug from the hub's local board, for a reconcile that could not reach origin.
+// localOwnerVerdict judges the owner of slug from the hub's local board, for when origin cannot be reached.
 func localOwnerVerdict(l *lymcwd.Location, slug string, identity func() (machinename.Identity, error), parentOf func(slug string) (string, error)) (ownerVerdict, error) {
 	here, err := identity()
 	if err != nil {
@@ -118,9 +114,9 @@ func (c *loomCLI) refuseRestart(ctx context.Context, out io.Writer, verb string)
 // refuseOwnedElsewhere writes the refusal envelope when another machine owns the run or its owner cannot be judged.
 // It returns true when it wrote a refusal, and false when the run may go on.
 // It judges only a run whose status file exists.
-// A spawn with no status file is the fresh bootstrap that a start batten already judged.
+// A spawn with no status file is the fresh bootstrap, already judged.
 // An owner elsewhere is the kind shedrun.StartOwnedElsewhereKind with the owner's name.
-// A verdict error names its cause and the retry the caller passes.
+// retry is the instruction to run again, which the refusal for an owner that cannot be judged ends with.
 // A receiver with no ownerOf reads as owned here.
 func (c *loomCLI) refuseOwnedElsewhere(ctx context.Context, out io.Writer, retry string) bool {
 	if c.ownerOf == nil {
@@ -154,7 +150,7 @@ func writeOwnedElsewhere(ctx context.Context, out io.Writer, slug, owner, subjec
 
 // hubRunVerdict judges whether the run of slug may act, over the hub of l, with what aside names set aside.
 // The verdict is judged over the run's tracked records and this machine's inputs.
-// The hub's Bolt is pulled first, so a hold another machine wrote is read.
+// It pulls the hub's Bolt, so a hold another machine wrote is read.
 func hubRunVerdict(l *lymcwd.Location, slug string, aside runfsm.Aside) (runfsm.Verdict, error) {
 	prime, err := primeOfHub(l)
 	if err != nil {
@@ -168,15 +164,14 @@ func hubRunVerdict(l *lymcwd.Location, slug string, aside runfsm.Aside) (runfsm.
 	return verdict, nil
 }
 
-// restartAside is what start and resume set aside before the act rule decides.
-// Both resume the child's own shed pause.
+// restartAside returns what a restart of the run sets aside before the act rule decides.
+// That is the child's own shed pause, which a restart resumes.
 // The dobby's resume pass of a parked run, a start under --resume-parked, sets the park aside too.
 func (c *loomCLI) restartAside() runfsm.Aside {
 	return runfsm.Aside{ShedPause: true, Park: c.resumeParked}
 }
 
-// refuseUndrivenResume refuses a start under --resume-parked when the parent's dobby does not drive the run.
-// It writes the refusal envelope.
+// refuseUndrivenResume writes the refusal envelope when the parent's dobby does not drive a run started under --resume-parked.
 // The flag is the dobby's own.
 // It returns true when it wrote a refusal, and false when the run may go on.
 func (c *loomCLI) refuseUndrivenResume(ctx context.Context, out io.Writer) bool {
@@ -197,11 +192,11 @@ func (c *loomCLI) refuseUndrivenResume(ctx context.Context, out io.Writer) bool 
 // refuseByAct writes the refusal envelope when the act rule does not let this run act or its state cannot be read.
 // It returns true when it wrote a refusal, and false when the run may go on.
 // It asks only for a run whose status file exists.
-// A spawn with no status file is the fresh bootstrap that a start batten already judged.
-// A hand-over is the kind shedrun.StartOwnedElsewhereKind with the owner's name, as the owner refusal writes it.
-// A park is the kind shedrun.StartParkedKind, so a caller that would start the driver waits for the dobby's resume.
+// A spawn with no status file is the fresh bootstrap, already judged.
+// A hand-over is the kind shedrun.StartOwnedElsewhereKind with the owner's name.
+// A park is the kind shedrun.StartParkedKind, on which no driver is to be started: the run waits for the dobby's resume.
 // Any other wait carries the rule's refusal, with retry as the quoted command to run again.
-// A read error names its cause and retry, except a record that does not decode, which goes on for the driver to diagnose.
+// A record that does not decode is not refused.
 // A receiver with no runVerdict checks nothing.
 func (c *loomCLI) refuseByAct(ctx context.Context, out io.Writer, retry string) bool {
 	if c.runVerdict == nil {
@@ -214,7 +209,6 @@ func (c *loomCLI) refuseByAct(ctx context.Context, out io.Writer, retry string) 
 	verdict, err := c.runVerdict(c.location, slug, c.restartAside())
 	if errors.Is(err, state.ErrDecode) {
 		// A record that does not decode is diagnosed by the spawned driver's own read of the status file.
-		// The seed step defers it the same way.
 		// Refusing here would fail before any driver ran.
 		return false
 	}

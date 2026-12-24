@@ -16,7 +16,7 @@ import (
 
 // startRunPushers starts the pusher of the prime and, when the pair of slug stands here, the pair's, each through start.
 // A review pair gets none.
-// A failed read or start only warns, since the next commit, tick or resume starts the pusher again.
+// A failed read or start only warns.
 func startRunPushers(location *lymcwd.Location, slug string, locateTask func() (*lymcwd.Location, error), start func(runpusher.Target) (bool, error)) {
 	restartPusher(location, "", start)
 	present, err := taskWorktreePresent(location, slug)
@@ -27,7 +27,7 @@ func startRunPushers(location *lymcwd.Location, slug string, locateTask func() (
 	if !present {
 		return
 	}
-	// The board and the run record answer for a review pair whose add was killed before its own record was written.
+	// A review pair whose add was killed before its own record was written must count as a review pair too.
 	review, err := pairteardown.IsReview(location, slug)
 	if err != nil {
 		logger.Warn("battencli: whether the pair reviews a branch is unreadable, so its pusher is not started; the next commit, tick or resume starts one", "slug", slug, "error", err)
@@ -48,10 +48,10 @@ func startRunPushers(location *lymcwd.Location, slug string, locateTask func() (
 // Push marks the pair's push as wanted now and starts or wakes its pusher through start, without waiting for it.
 // Level reads whether origin holds the pair's tips and no landing of it is still owed.
 // A review pair pushes nothing and, with pushes on, never reads level, with no network read,
-// so the row ends with the pair standing for the dobby, which judges whether what it reviews still stands.
+// so the pair is left standing for the dobby, which judges whether what it reviews still stands.
 // A pair already gone pushes nothing and reads level.
 // With git or pushes off, as syncOptions reports, nothing is pushed and the pair reads level,
-// so the row removes the pair as it does with no pusher.
+// so the pair is removed as it is with no pusher.
 func teardownPushSeams(location *lymcwd.Location, slug string, locateTask func() (*lymcwd.Location, error), syncOptions func() fabricengine.SyncOptions, start func(runpusher.Target) (bool, error)) (push func(context.Context) error, level func() (bool, error)) {
 	pushesOff := func() bool {
 		options := syncOptions()

@@ -1,5 +1,5 @@
 // operatorposts.go records the knock-offs other senders post to the hub's Slack program, such as a held line.
-// The wait reminders remind of each, as of the dobby's own knock-off posts, until the event that settles it.
+// Each gets wait reminders, as the dobby's own knock-off posts do, until the event that settles it.
 
 package dobbyengine
 
@@ -39,7 +39,7 @@ type OperatorPost struct {
 	Place string `json:"place,omitempty"`
 }
 
-// sameOperatorPost reports whether two posts carry the same header and stand at the same place.
+// sameOperatorPost reports whether two posts carry the same header and post time and stand at the same place.
 func sameOperatorPost(a, b OperatorPost) bool {
 	return a.Kind == b.Kind && a.Key == b.Key && a.At.Equal(b.At) && a.Place == b.Place
 }
@@ -50,7 +50,7 @@ func sameOperatorPost(a, b OperatorPost) bool {
 // It drops each recorded post whose end event came:
 // a held post's once no pause covers its run, and any other's once its run stands elsewhere.
 // A run no longer listed ends its posts.
-// The first scan reads from now on, so no post made before the dobby first scanned is recorded.
+// No post made before the dobby first scanned is recorded.
 // A scan or a reading that fails keeps what is recorded, logged once per episode.
 func (d *daemon) trackOperatorPosts(now time.Time, current State) map[string][]OperatorPost {
 	recorded := map[string][]OperatorPost{}

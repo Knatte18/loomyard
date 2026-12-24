@@ -18,7 +18,6 @@ import (
 	"github.com/Knatte18/loomyard/internal/testkit/tiergate"
 )
 
-// TestCaptureSpawnRequest_StartsInTheAnchoredDirectory covers the directory the capture child is started in for a hub anchored at a subdirectory.
 func TestCaptureSpawnRequest_StartsInTheAnchoredDirectory(t *testing.T) {
 	tiergate.Require(t, 0)
 	t.Parallel()
@@ -37,7 +36,6 @@ func TestCaptureSpawnRequest_StartsInTheAnchoredDirectory(t *testing.T) {
 	}
 }
 
-// TestLoomRecordsDirs_HoldTheUsageDirectoryUnderTheAnchor covers the usage records of a run's sessions, which the judge snapshot must leave out at the path they have on the records checkout.
 func TestLoomRecordsDirs_HoldTheUsageDirectoryUnderTheAnchor(t *testing.T) {
 	tiergate.Require(t, 0)
 	t.Parallel()
@@ -63,12 +61,6 @@ func TestLoomRecordsDirs_HoldTheUsageDirectoryUnderTheAnchor(t *testing.T) {
 	}
 }
 
-// TestDriftDeps_CarryTheRecordAndTheJudgesParentSeat covers two values the judge depends on.
-// One is the decision record path the judge snapshot copies, which the run's agent tables name.
-// The other is the seat the judge asks the run's parent through.
-// The seat's ask files sit under the task's anchor, where `parent-review answer` resolves them.
-// The seat names the run's slug, and posts and resolves through the run's routing.
-//
 //testtiming:keep pins that driftDeps copies the agent tables' decision record path into Deps.DecisionRecord, which no other test asserts
 func TestDriftDeps_CarryTheRecordAndTheJudgesParentSeat(t *testing.T) {
 	tiergate.Require(t, 0)
@@ -76,17 +68,20 @@ func TestDriftDeps_CarryTheRecordAndTheJudgesParentSeat(t *testing.T) {
 
 	rooted := &lymcwd.Location{HubPath: filepath.Join(t.TempDir(), "hub"), WorktreeName: "pair", AnchorRel: "."}
 	record := filepath.Join(rooted.HubPath, "pair", "_lym", "discussion", "decision-record.md")
+	// The judge snapshot copies the decision record from the path the run's agent tables name.
 	if deps := loomcli.DriftDepsWithDecisionRecord(rooted, "status.json", "status.lock", record); deps.DecisionRecord != record {
 		t.Errorf("DriftDeps() DecisionRecord = %q; want %q", deps.DecisionRecord, record)
 	}
 
 	location := &lymcwd.Location{HubPath: filepath.Join(t.TempDir(), "hub"), WorktreeName: "pair", AnchorRel: "backend"}
 
+	// The judge asks the run's parent through this seat, which posts and resolves through the run's routing.
 	seat := loomcli.DriftDepsAt(location, "status.json", "status.lock").JudgeParent
 
 	if seat == nil {
 		t.Fatal("DriftDeps() JudgeParent = nil; want the judge's parent seat")
 	}
+	// The seat's ask files sit under the task's anchor, where `parent-review answer` resolves them.
 	if want := burlerengine.ParentReviewFilesOf(location.AnchorPath()); seat.Files != want {
 		t.Errorf("JudgeParent.Files = %+v; want %+v", seat.Files, want)
 	}
@@ -95,10 +90,6 @@ func TestDriftDeps_CarryTheRecordAndTheJudgesParentSeat(t *testing.T) {
 	}
 }
 
-// TestStrandRoleStopper_StopsOnlyTheToldRoles covers which strands of reed's table the seam ends.
-// It ends only a live or present own-window strand of exactly a told role.
-// It leaves alone other roles, numbered forms, dead strands and retiring ones.
-// A failing table read or stop passes through.
 func TestStrandRoleStopper_StopsOnlyTheToldRoles(t *testing.T) {
 	tiergate.Require(t, 0)
 	t.Parallel()

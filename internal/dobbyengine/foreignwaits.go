@@ -1,5 +1,5 @@
 // foreignwaits.go implements the waits on other hubs' board entries.
-// The dobby rereads them at its start step and tells the orch once when one lands or is gone unseen done.
+// The dobby rereads them and tells the orch once when one lands or is gone unseen done.
 
 package dobbyengine
 
@@ -67,12 +67,11 @@ func owedForeignNotices(told map[string]string, waits []ForeignWait) []foreignNo
 	return owed
 }
 
-// foreignWaits rereads the waits on other hubs' entries through Deps.ForeignWaits.
-// It posts through Deps.Notice each line a wait owes and remembers each as it goes out, so each state is told once.
-// A failed post is logged once per episode and tried again at the next tick.
+// foreignWaits rereads the waits on other hubs' entries.
+// It posts each line a wait owes and remembers each as it goes out, so each state is told once.
 // The memory keeps only the waits still listed and not open, so a wait that opens again is told of its next state.
-// No line is posted while the memory cannot be written, and a nil ForeignWaits reads none.
-// A read that fails is logged once per episode; it changes nothing unless it still lists waits.
+// A nil Deps.ForeignWaits reads none.
+// A read that fails but still lists waits is acted on, and any other failure is only logged.
 func (d *daemon) foreignWaits(ctx context.Context, now time.Time) {
 	if d.deps.ForeignWaits == nil {
 		return

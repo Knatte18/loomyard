@@ -1,5 +1,5 @@
 // validateprogress.go names, on stderr, the stage a long validate-plan run is in,
-// so a run slowed by load, a gate-slot wait or a go list subprocess reads as slow rather than hung.
+// so a slow run does not read as a hung one.
 
 package loomcli
 
@@ -45,8 +45,7 @@ func newStageReporter() *stageReporter {
 
 // start begins a run that names its stages on stderr and returns the function that ends it.
 // A stderr that is the same writer as stdout gets no stage line, so stdout carries the run's result alone.
-// The returned function waits for the reporter's timer goroutine to exit.
-// Nothing is written to stderr after it returns.
+// Nothing is written to stderr after the returned function returns.
 func (r *stageReporter) start(stderr, stdout io.Writer) (end func()) {
 	if r == nil || stderr == stdout {
 		return func() {}
@@ -115,7 +114,8 @@ func (r *stageReporter) name(again bool) {
 	r.writeLocked()
 }
 
-// writeLocked writes one line naming the run's elapsed time and its current stage; the caller holds mu.
+// writeLocked writes one line naming the run's elapsed time and its current stage.
+// The caller holds mu.
 func (r *stageReporter) writeLocked() {
 	fmt.Fprintf(r.out, "validate-plan: %s: %s\n", r.now().Sub(r.started).Round(time.Second), r.stage)
 	r.named = true

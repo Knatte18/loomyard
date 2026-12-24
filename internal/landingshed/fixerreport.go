@@ -1,5 +1,5 @@
 // fixerreport.go declares the merge fixer's report model and ParseFixerReport,
-// and the verdict-and-sections reader that both the fixer's and the fix review's report parsers share.
+// and the verdict-and-sections reader for the fixer's and the fix review's reports.
 // ParseFixerReport is the one reader of the report format that contracts/specs/landing-fixer-report-spec.md defines.
 
 package landingshed
@@ -21,7 +21,7 @@ const (
 	FixerEscalate FixerVerdict = "escalate"
 )
 
-// fixerReportSpecName is the spec every fixer report error points the reader to.
+// fixerReportSpecName is the spec a fixer report's format errors point the reader to.
 const fixerReportSpecName = "landing-fixer-report-spec.md"
 
 // fixerVerdictPrefix opens a fixer report's first line.
@@ -39,8 +39,6 @@ type FixerReport struct {
 
 // ParseFixerReport reads the fixer report at path.
 // A missing file is an error wrapping fs.ErrNotExist.
-// A first line that is no known verdict is an error naming the line and the spec.
-// An escalate report without a non-empty `## Conflict` section is an error too, naming the spec.
 func ParseFixerReport(path string) (FixerReport, error) {
 	parsed, err := parseVerdictReport(path, "fixer", fixerReportSpecName, string(FixerFixed), string(FixerEscalate))
 	if err != nil {
@@ -68,8 +66,8 @@ type verdictReport struct {
 }
 
 // parseVerdictReport reads the kind report at path, whose first line is fixerVerdictPrefix and one of verdicts.
+// verdicts holds at least two.
 // A missing file is an error wrapping fs.ErrNotExist.
-// A first line that is no known verdict is an error naming the line, the first two verdicts and spec.
 func parseVerdictReport(path, kind, spec string, verdicts ...string) (verdictReport, error) {
 	data, err := os.ReadFile(path)
 	if err != nil {

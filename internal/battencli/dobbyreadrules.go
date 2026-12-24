@@ -23,7 +23,8 @@ type driveFacts struct {
 	watchesNothing bool
 }
 
-// childDrives reports whether the child of a run drives, so that a batten pass would only find it at work.
+// childDrives reports whether the child of a run drives: it is at work,
+// and the run is owed no batten pass.
 func childDrives(f driveFacts) bool {
 	return f.running && f.childRunning && (f.lockHeld || f.driverLive) && f.watchesNothing
 }
@@ -64,7 +65,8 @@ func statusSteady(before, after time.Time) bool {
 }
 
 // listingCurrent reports whether a live dobby's saved run listing is used in place of a read of the run files.
-// It is when the reader does not ignore it, a listing was found, and its pid and start ticks are the process record's.
+// It is when the reader does not ignore it, a listing was found,
+// and its pid and start ticks are the process record's.
 func listingCurrent(alive, ignore, found bool, listingPID, recordPID int, listingTicks, recordTicks string) bool {
 	return alive && !ignore && found && listingPID == recordPID && listingTicks == recordTicks
 }

@@ -1,4 +1,4 @@
-// dobbywire.go exports the battencli wirings the beam daemon and the intake and triage verbs reuse.
+// dobbywire.go exports battencli wirings for reuse.
 // One releases a run's parent lock record.
 // One builds a shuttle runner over a worktree's reed geometry.
 // The others build the intake agent's shuttle over the prime's and the triage agent's over a worktree's.
@@ -18,7 +18,7 @@ import (
 
 // ReleaseRunParentLock releases the parent lock record that names the run of slug's task pair.
 // It releases nothing when the pair is absent on this machine or the run has no record.
-// It also releases nothing when a Finalize past its parent-side merge keeps the record.
+// It also releases nothing while the pair's run is at Finalize and running, or a verify of the pair is live.
 func ReleaseRunParentLock(prime *lymcwd.Location, slug string) error {
 	present, err := taskWorktreePresent(prime, slug)
 	if err != nil || !present {

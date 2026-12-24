@@ -20,7 +20,6 @@ import (
 	"gopkg.in/yaml.v3"
 )
 
-// TestParseRealignReport covers a report that parses, an unknown key, and each defect the parser refuses.
 func TestParseRealignReport(t *testing.T) {
 	tiergate.Require(t, 0)
 	t.Parallel()
@@ -71,8 +70,6 @@ func TestParseRealignReport(t *testing.T) {
 	}
 }
 
-// TestCheckRealignReport covers a report covering every finding, an uncovered finding that names no card,
-// and an entry naming a finding the findings file lacks.
 func TestCheckRealignReport(t *testing.T) {
 	tiergate.Require(t, 0)
 	t.Parallel()
@@ -155,7 +152,7 @@ func newAheadAlignFixture(t *testing.T) *aheadAlignFixture {
 	}
 }
 
-// reportPath is the report file the run's session writes.
+// reportPath returns the report file the run's session writes.
 func (f *aheadAlignFixture) reportPath() string {
 	return filepath.Join(f.deps.ScratchDir, f.in.Row+"-ahead-align-report.yaml")
 }

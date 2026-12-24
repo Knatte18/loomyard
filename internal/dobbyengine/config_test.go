@@ -1,6 +1,6 @@
 // config_test.go pins how beam.yaml loads.
 // It covers the template defaults, a worktree or local layer's override, the refusal of a value out of range,
-// and the retired keys a layer no reconcile has rewritten still holds.
+// and the retired keys a layer not yet rewritten still holds.
 
 package dobbyengine
 
@@ -149,7 +149,7 @@ func TestLoadConfig(t *testing.T) {
 				boardDocument = ConfigTemplate()
 			}
 			writeBeamLayer(t, board, boardDocument)
-			// An anchor with no _lym beside a told board dir has its worktree and local layers skipped,
+			// Beside a told board dir, an anchor needs a _lym for its worktree and local layers to load,
 			// so a local-only case still writes an empty worktree layer to mark the anchor.
 			if tt.worktree != "" || tt.local != "" {
 				writeBeamLayer(t, anchor, tt.worktree)
@@ -183,10 +183,6 @@ func TestLoadConfig(t *testing.T) {
 	}
 }
 
-// TestAutonomyLevels_EveryCheckingPathTakesTheTwoLevels pins one value set for every checking path.
-// The lookup, the load's check and the local values check take halts and full alike.
-// Each refuses any other value the same way, and names the level to write in place of a boolean or an earlier name.
-// The local values check is what a board run_settings goes through.
 func TestAutonomyLevels_EveryCheckingPathTakesTheTwoLevels(t *testing.T) {
 	tiergate.Require(t, 0)
 	t.Parallel()

@@ -79,7 +79,7 @@ func (d *daemon) awaitWake(events, timer <-chan struct{}) bool {
 }
 
 // nextWait returns the timer's next wait given the current one.
-// It doubles the current wait up to idleCeiling while no run is in flight and nothing woke the loop.
+// It doubles the current wait up to the idle ceiling while no run is in flight and nothing woke the loop.
 // A wake is a watch event or a pass exit.
 // On a wake or while a run is in flight it returns zero, which means the probe interval.
 func nextWait(current time.Duration, inFlight, woke bool) time.Duration {

@@ -1,4 +1,4 @@
-// landinggather.go reads the hub's in-flight runs that Finalize's batch wait estimates arrivals from.
+// landinggather.go reads the hub's in-flight runs on this machine, for estimating when they arrive.
 
 package loomcli
 
@@ -20,9 +20,8 @@ import (
 
 // gatherRuns returns the reader of the in-flight runs on this machine of the hub at l.
 // A run is a board task whose run holds its entry and whose worktree is on this machine.
-// Its parent branch comes from its origin record and its rows from its recipe.
-// Its state and history come from its status file, and whether an action holds its landing from the board.
-// A run with no origin record or status file is left out, and so, with a Warn, is one whose records cannot be read.
+// A run with no origin record or status file is left out,
+// and so, with a logged warning, is one whose records cannot be read.
 func gatherRuns(l *lymcwd.Location) func() ([]landingshed.GatherRun, error) {
 	return func() ([]landingshed.GatherRun, error) {
 		board, err := boardengine.OpenHub(l.HubPath)

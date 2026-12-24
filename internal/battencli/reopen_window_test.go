@@ -19,9 +19,6 @@ import (
 	"github.com/Knatte18/loomyard/internal/testkit/tiergate"
 )
 
-// TestWire_OpensNoWindowForARootDrivenBeam pins the Open-Window row's gate and a resume's reopening over a wired run.
-// The run's worktree is absent, so a run that reads the switch from its own layers is refused naming the slug.
-// A root-driven beam's run is off before that read, so its gate does not hold and its resume runs no command.
 func TestWire_OpensNoWindowForARootDrivenBeam(t *testing.T) {
 	tiergate.Require(t, 0)
 	t.Parallel()
@@ -35,6 +32,8 @@ func TestWire_OpensNoWindowForARootDrivenBeam(t *testing.T) {
 		t.Fatalf("the batten recipe holds no %s row", battenrecipe.NameOpenWindow)
 	}
 
+	// The run's worktree is absent, so a run that reads the switch from its own layers is refused naming the slug.
+	// A root-driven beam's run is off before that read, so its gate does not hold and its resume runs no command.
 	tests := []struct {
 		name            string
 		entry           string

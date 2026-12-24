@@ -1,4 +1,4 @@
-// wiring.go implements wire, the wiring the CLI's persistent pre-run performs.
+// wiring.go implements wire, the CLI's wiring.
 // wire resolves no cwd and spawns no process:
 // every path it touches is caller-supplied (location, cwd) or a plain config read anchored at location.AnchorPath().
 // So a test can drive it against a hand-built *lymcwd.Location and stay at Tier 1.
@@ -62,10 +62,7 @@ import (
 )
 
 // commitStatusDeps carries the fabric calls that the status commit makes.
-// They are injected as plain function values rather than reached directly.
-// Injected this way, the seam's branching is drivable in a Tier 1 test from stub closures.
-// Such a test needs no hub fixture and no git spawn:
-// a commit failure is a hard error, a commit starts the pusher, and a mid-merge state skips the step.
+// Each is a plain function value, so a Tier 1 test can stub it with no hub fixture and no git spawn.
 type commitStatusDeps struct {
 	// MergeActive reports whether the fabric sibling worktree that carries the status file is mid-merge,
 	// and the seam then skips its commit.
@@ -76,8 +73,7 @@ type commitStatusDeps struct {
 	Commit func(msg string) (committed bool, err error)
 	// StartPush starts the pusher of the pair and reports whether a pusher started.
 	// It logs its own failure, and a failed start reads false: the next commit, tick or resume starts one.
-	// The status seam calls it after a commit that landed something, and commit-records calls it after its commit.
-	// It is required: the status seam refuses a nil StartPush.
+	// It is required.
 	StartPush func() bool
 	// SetBoardStatus writes status onto the run's board entry, leaving an entry that is absent or already done untouched.
 	// Nil writes nothing.
@@ -87,7 +83,6 @@ type commitStatusDeps struct {
 }
 
 // statusCommitPathspec returns the fabric-sibling pathspec one status commit stages.
-// It reads which records exist and which directories hold a file.
 // The pathspec holds the status file and each record that is present, in a fixed order.
 // An absent, unreadable, non-directory or file-less outcome reads as not present.
 func statusCommitPathspec(location *lymcwd.Location, runID string) []string {
@@ -111,11 +106,9 @@ func statusCommitPathspec(location *lymcwd.Location, runID string) []string {
 // planCommitPathspec returns the pathspec the plan commit stages.
 // It holds the plan directory.
 // It adds Weaver's durable directory when it holds a file or git tracks a path under it.
-// That directory is tracked, so a record the plan write's rotation moved out of it leaves pending deletions:
-// this pathspec stages them together with the archive under the plan, in the same commit.
+// That directory is tracked, so a run record the plan write's rotation moved out of it leaves pending deletions,
+// which are staged together with the archive under the plan, in the same commit.
 // Otherwise it is left out, because git refuses a pathspec that matches nothing in the index or the working tree.
-// An archived run record alone does not match:
-// once its deletions are committed, nothing under Weaver's directory is left.
 // A failed tracked check keeps the path, since dropping it could leave the deletions unstaged.
 // The plan amendment record joins when it exists or is tracked, so its removal is staged in the same commit.
 func planCommitPathspec(location *lymcwd.Location) []string {
@@ -124,7 +117,7 @@ func planCommitPathspec(location *lymcwd.Location) []string {
 	})
 }
 
-// planCommitPathspecWith builds the pathspec the plan commit stages:
+// planCommitPathspecWith returns the pathspec the plan commit stages:
 // tracked answers whether a relative path is tracked in the git index.
 func planCommitPathspecWith(location *lymcwd.Location, tracked func(rel string) (bool, error)) []string {
 	paths := []string{planparser.PlanDirRel()}
@@ -143,7 +136,7 @@ func partsPlanCommitPathspec(location *lymcwd.Location) []string {
 	})
 }
 
-// partsPlanCommitPathspecWith builds the pathspec the parts-plan write commit stages:
+// partsPlanCommitPathspecWith returns the pathspec the parts-plan write commit stages:
 // tracked answers whether a relative path is tracked in the git index.
 func partsPlanCommitPathspecWith(location *lymcwd.Location, tracked func(rel string) (bool, error)) []string {
 	return append(planCommitPathspecWith(location, tracked), partsparser.DirRel())
@@ -152,7 +145,6 @@ func partsPlanCommitPathspecWith(location *lymcwd.Location, tracked func(rel str
 // removeSettledAmendment removes the amendment record at amendmentPath when the live settle in planRunDir judged it:
 // the settle's recorded round start is after the record's latest write.
 // An absent record, or a settle with no recorded round start, removes nothing.
-// A read or removal error is returned, so the commit seam fails and the settle is retried.
 func removeSettledAmendment(amendmentPath, planRunDir string) error {
 	record, found, err := loomshed.ReadAmendment(amendmentPath)
 	if err != nil || !found {
@@ -178,7 +170,6 @@ func loomCommitStatusDeps(location *lymcwd.Location, runID string) commitStatusD
 			return fabricengine.MergeStateActive(location)
 		},
 		// A Commit over an already-clean tracked path is a no-op that reports committed false, not a failure.
-		// The status seam starts no pusher for it.
 		Commit: func(msg string) (bool, error) {
 			trailers := []fabriclayout.Trailer{{Key: fabriclayout.TransitionTrailerKey, Value: shedrun.ResolveRunID(location, runID)}}
 			_, committed, err := fabricengine.CommitAnchoredPathsWithTrailers(fabricengine.NewMutations(""), location, statusCommitPathspec(location, runID), msg, trailers, fabricengine.EnvSyncOptions())
@@ -227,12 +218,10 @@ func (c *loomCLI) commitStatusDeps(location *lymcwd.Location) commitStatusDeps {
 }
 
 // sketchFinish returns the Finish that makes the board entry of the run at location a Sketch.
-// The board can refuse the Sketch as an invalid write.
-// In that case it warns naming the refusal and leaves the entry draft instead,
-// so the run still lets go of the entry and nothing starts it.
+// When the board refuses the Sketch as an invalid write, the Finish warns naming the refusal
+// and leaves the entry draft instead, so the run still lets go of the entry and nothing starts it.
 // It then tells the run's parent through notify, since only the parent can settle such an entry;
 // a failed notice only warns.
-// Any other error is returned, so the seam's next finished transition retries the write.
 func sketchFinish(location *lymcwd.Location, runID string, notify func(line string) error) func() error {
 	return func() error {
 		board, err := boardengine.OpenHub(location.HubPath)
@@ -255,16 +244,14 @@ func sketchFinish(location *lymcwd.Location, runID string, notify func(line stri
 	}
 }
 
-// newCommitStatusSeam builds the shedengine.Shed.CommitStatus closure from deps.
-// It first writes the run's board status, `<FSM state> · <producer>`, when that status changed.
-// At the implementer row the status also shows the implementer: `running · Weave · Weaver`.
-// The FSM state is runfsm.TransitionState's word: running, landing at Finalize, paused or halted.
-// On the run's finish it calls Finish until it succeeds once;
-// a failed board write only warns, and the next transition retries it;
+// newCommitStatusSeam returns the shedengine.Shed.CommitStatus closure over deps.
+// It writes the run's board status, `<FSM state> · <producer>`, when that status changed, and commits the status.
+// At the implementer row the board status also shows the implementer: `running · Weave · Weaver`.
+// The FSM state is running, landing at Finalize, paused or halted.
+// On the run's finish it calls Finish until it succeeds once.
+// A failed board write only warns, and the next transition retries it;
 // the board is the hub's overview, never the run's own bookkeeping.
-// It then calls the shared statuscommit core, which owns the dispositions:
-// skip-while-mid-merge, commit-hard-errors and the start of the pair's pusher after a commit.
-// This seam passes loom's own commit and log prefixes and no after-commit callback.
+// The commit is skipped while mid-merge, a failed commit is a hard error, and the pair's pusher starts after a commit.
 // It pushes nothing: the pusher brings the commit to origin.
 func newCommitStatusSeam(deps commitStatusDeps) func(producer, state string) error {
 	core := statuscommit.New(statuscommit.Deps{
@@ -349,8 +336,7 @@ func (c *loomCLI) wireLightweight(location *lymcwd.Location, cwd string) error {
 		BudgetWayForward:        loomBudgetWayForward,
 	}
 	// The rest of c.env stays at its zero value: status, pause and approve read nothing from it.
-	// Filling only the fields the validate verbs read keeps this path from re-acquiring the eight-config load.
-	// This path exists to avoid that load.
+	// Filling only the fields the validate verbs read keeps this path from re-acquiring the full wiring's config load.
 	c.env.AnchorPath = location.AnchorPath()
 	// None of the repair-advice reads is wired, so a refusal over a corrupt state file names `lym weaver reset` alone.
 	c.env.RunState = weaverengine.StateDeps{AnchorRoot: location.AnchorPath()}
@@ -394,10 +380,8 @@ func committedAnchoredReader(location *lymcwd.Location) func(anchorRel string) (
 	}
 }
 
-// discussionCommitPathspec is the pathspec a discussion commit stages:
+// discussionCommitPathspec returns the pathspec a discussion commit stages:
 // the whole discussion directory and the plan amendment record.
-// A parent-review round directory that an older binary left stays committed as it is,
-// and this pathspec does not stage it.
 func discussionCommitPathspec(location *lymcwd.Location) []string {
 	paths := []string{loomengine.DiscussionDirRel()}
 	return append(paths, amendmentPathspec(location, func(rel string) (bool, error) {
@@ -405,7 +389,7 @@ func discussionCommitPathspec(location *lymcwd.Location) []string {
 	})...)
 }
 
-// amendmentPathspec is the plan amendment record's pathspec:
+// amendmentPathspec returns the plan amendment record's pathspec:
 // the record when it exists or git tracks it, and nothing otherwise.
 // A tracked record that is absent is a deletion to stage.
 // A failed tracked check adds nothing, so git is never handed a pathspec matching nothing.
@@ -419,7 +403,6 @@ func amendmentPathspec(location *lymcwd.Location, tracked func(rel string) (bool
 }
 
 // commitDiscussion commits the discussion artifacts of location's worktree through the fabric.
-// It is shared by every path that commits discussion artifacts or an appended decision record.
 func commitDiscussion(location *lymcwd.Location) error {
 	_, _, err := fabricengine.CommitAnchoredPaths(fabricengine.NewMutations(""), location, discussionCommitPathspec(location), loomcore.RunCommitSubject(loomcore.RunCommitDiscussion, seedSlug(location.WorktreeName)), fabricengine.EnvSyncOptions())
 	return err
@@ -427,7 +410,6 @@ func commitDiscussion(location *lymcwd.Location) error {
 
 // commitDescription commits the landing directory of location's worktree through the fabric.
 // It uses the change-description subject, and a repeat commit over an unchanged directory is a no-op.
-// Every loom recipe makes its description commit through it.
 func commitDescription(location *lymcwd.Location) error {
 	_, _, err := fabricengine.CommitAnchoredPaths(fabricengine.NewMutations(""), location, []string{loomengine.LandingDirRel()}, loomcore.RunCommitSubject(loomcore.RunCommitDescription, seedSlug(location.WorktreeName)), fabricengine.EnvSyncOptions())
 	return err
@@ -509,7 +491,7 @@ func entryLabels(l *lymcwd.Location) func() ([]string, error) {
 }
 
 // writeCarryOver writes entry into the decision record of location's worktree and commits the record alone.
-// An unchanged record commits nothing, and a write or commit error is returned to the caller.
+// An unchanged record commits nothing.
 func writeCarryOver(location *lymcwd.Location, entry discussionparser.CarryOver) error {
 	return writeCarryOverLocked(loomengine.DiscussionDecisionRecord(location), entry, func() error {
 		_, _, err := fabricengine.CommitAnchoredPaths(fabricengine.NewMutations(""), location, []string{loomengine.DiscussionDecisionRecordRel()}, loomcore.RunCommitSubject(loomcore.RunCommitCarryOver, seedSlug(location.WorktreeName)), fabricengine.EnvSyncOptions())
@@ -535,9 +517,8 @@ func writeCarryOverLocked(recordPath string, entry discussionparser.CarryOver, c
 // loomProgram is the program name loom signs its notices to the orch with.
 const loomProgram = "LOOM"
 
-// wire builds the whole engine stack onto c from location and cwd.
-// It loads every module config anchored at location.AnchorPath(), then builds the reed engine and shuttle runner.
-// It also assembles weaverengine.RunDeps and the shedrecipe.Env/shedbuild.ShedPaths pair that wraps it.
+// wire builds the whole engine stack onto c from location and cwd,
+// with every module config anchored at location.AnchorPath().
 func (c *loomCLI) wire(location *lymcwd.Location, cwd string) error {
 	anchorPath := location.AnchorPath()
 
@@ -557,7 +538,7 @@ func (c *loomCLI) wire(location *lymcwd.Location, cwd string) error {
 	if err != nil {
 		return err
 	}
-	// landing is hub-wide: the landing rows read the hub's file, never a pair's copy.
+	// landing is hub-wide: the hub's file applies, never a pair's copy.
 	// A pair's local override applies only to the keys that meet no category.
 	landingCfg, err := landingshed.LoadConfig(fabricengine.ConfigDirs(location), "landing")
 	if err != nil {
@@ -584,7 +565,7 @@ func (c *loomCLI) wire(location *lymcwd.Location, cwd string) error {
 	if loomCfg, _, err = withRiskBudget(location, c.recipe, gateCfg, loomCfg); err != nil {
 		return err
 	}
-	// lenses.Load degrades to the template on an absent lenses.yaml rather than failing the load.
+	// An absent lenses.yaml is no error: the template applies.
 	lensesCfg, err := lenses.Load(fabricengine.ConfigDirs(location))
 	if err != nil {
 		return err
@@ -628,15 +609,14 @@ func (c *loomCLI) wire(location *lymcwd.Location, cwd string) error {
 	weaverGeom.Index = planglyph.NewSlottedIndex(fabricengine.NewReferenceRule(), weaverGeom.GateSlots, weaverGeom.GateWaitDir, nil)
 	weaverGeom.VerifyHold = verifytree.NewPauseHold(pauseGeom, nil)
 
-	// frictionDir is the single resolved value every told-friction consumer below reads.
-	// It is non-empty only when loom.friction.model is set: Tier 2 off is an empty path string, never a boolean.
+	// frictionDir is non-empty only when loom.friction.model is set: Tier 2 off is an empty path string, never a boolean.
 	// Resolving it once here keeps every consumer from re-checking loomCfg.Friction.Model and disagreeing about Tier 2.
 	frictionDir := ""
 	if loomCfg.Friction.Model != "" {
 		frictionDir = loomengine.LoomFrictionDir(location)
 	}
 
-	// BurlerGeometry builds the geometry burlerengine.Geometry declares, with burler's AnchorPath semantics.
+	// The burler geometry has burler's AnchorPath semantics.
 	// Its field set differs from the weaver geometry's, so the two builders are not interchangeable.
 	burlerGeom, err := hubgeom.BurlerGeometry(location)
 	if err != nil {
@@ -659,7 +639,6 @@ func (c *loomCLI) wire(location *lymcwd.Location, cwd string) error {
 
 	// reworkDeps opens nothing at wire time.
 	// Every closure reads or writes on demand, since wire() also runs for status/pause.
-	// The Plan-Review skip seam and Plan-Write's rotation share it.
 	reworkDeps := loomshed.PRReworkDeps{
 		PlanDir:       planparser.PlanDir(anchorPath),
 		ReworkDir:     loomengine.LoomReworkDir(location),
@@ -673,7 +652,7 @@ func (c *loomCLI) wire(location *lymcwd.Location, cwd string) error {
 	}
 
 	// A pair run records its parent branch in the origin record,
-	// so the record file's presence tells the headroom lint its merge base.
+	// so the record file's presence tells whether there is a merge base.
 	// The check only stats, because reading the record would create the records-side lock directory and seed its exclude.
 	var verifyMergeBase func() (string, error)
 	if _, err := os.Stat(fabricengine.OriginRecordPath(location)); err == nil {
@@ -684,7 +663,6 @@ func (c *loomCLI) wire(location *lymcwd.Location, cwd string) error {
 
 	// Preflight resolves Weaver's batch profile for a recipe with an Implementer row.
 	// A weaver.batch_profile naming no profile, or a batcher.yaml fault, therefore fails the first row.
-	// A darn or pawl run leaves it nil and skips the load.
 	var preflightBatcher func() error
 	holdsImplementer, err := loomrecipe.HasEngine(c.recipe, "Implementer")
 	if err != nil {
@@ -813,7 +791,7 @@ func (c *loomCLI) wire(location *lymcwd.Location, cwd string) error {
 		ReviewBase:      verifyMergeBase,
 		VerifyHold:      verifytree.NewPauseHold(pauseGeom, nil),
 		FormatStep:      formatStepOf(location),
-		// EntryLabels opens the board at each red-first gate arrival, never at wire time.
+		// EntryLabels opens the board on a call, never at wire time.
 		EntryLabels:     entryLabels(location),
 		RedFirstCommand: gateslot.RedFirstCall,
 		// GateFixer wraps a pair run's Darn-Write, Plan-Write and Discussion-Write gates with a cold fixer.
@@ -866,14 +844,11 @@ func (c *loomCLI) wire(location *lymcwd.Location, cwd string) error {
 			return err
 		},
 		PlanIndex: planglyph.NewQueuedIndex(fabricengine.NewReferenceRule(), weaverGeom.GateSlots, weaverGeom.GateWaitDir, c.planSlotWait, nil),
-		// WeaverRun is filled explicitly, since weaverEntry fails on a nil WeaverRun rather than defaulting it.
+		// WeaverRun is filled explicitly, since a nil WeaverRun is not defaulted.
 		WeaverRun:  weaverengine.Run,
 		WeaverDeps: weaverDeps,
 		RunState:   runState,
-		// Shuttle is the runner, which satisfies shedadapters.Shuttle.
-		// The Bouncer and the Burler probes read it; no writer row does.
-		Shuttle: runner,
-		// Seats runs the MultiLLM rows' seats over the same runner.
+		Shuttle:    runner,
 		Seats: seatengine.New(seatengine.RunnerShuttle(runner), seatengine.Geometry{
 			WorktreeRoot:  location.WorktreePath(),
 			AnchorPath:    anchorPath,
@@ -885,9 +860,9 @@ func (c *loomCLI) wire(location *lymcwd.Location, cwd string) error {
 		}),
 		Models: registry,
 		// DiscussionTable is evaluated per Call, so the stencils are read at call time per the Stencil Ownership Invariant.
-		// The lead's interactivity is loomCfg.Discussion.Interactive, read fresh on every wire() call.
+		// The lead's interactivity is loomCfg.Discussion.Interactive.
 		// Nothing compares it with the mode a live run was started with:
-		// the resume decision rests on live-agent evidence alone: flipping the key between a crash and a resume is harmless,
+		// flipping the key between a crash and a resume is harmless,
 		// and it only changes how the next spawn is interviewed.
 		DiscussionTable: func() (seatengine.Table, error) {
 			fixerOn, err := writerFixerOn(c.recipe, discussionWriteEngine, discussionGateEntry, c.env.Setting, pairSlug)
@@ -900,36 +875,29 @@ func (c *loomCLI) wire(location *lymcwd.Location, cwd string) error {
 			}
 			return withProjectDirective(table, location, weaverGeom.StencilsDir)
 		},
-		// CommitDiscussion commits the whole discussion directory, with NewMutations("") and EnvSyncOptions().
-		// The whole directory is committed so that archiveStaleOutputs' timestamped siblings are not left as untracked dirt.
-		// A second Done over already-committed artifacts is a no-op, not an error:
-		// CommitAnchoredPaths reports committed == false for an already-clean, already-tracked path,
-		// and this closure drops that result along with the sha, returning only the error.
-		// The Discussion-Bouncer row's approved settle reaches this closure too, through the commit_seam: discussion config key.
+		// CommitDiscussion commits the whole discussion directory,
+		// so that the timestamped siblings of archived stale outputs are not left as untracked dirt.
+		// A second Done over already-committed artifacts is a no-op, not an error.
 		CommitDiscussion: func() error { return commitDiscussion(location) },
 		// DiscussionHistory and RecordEngine are filled for every recipe:
-		// the "discussion" gate and Darn-Write's guard check the record against its history,
+		// the record is checked against its history,
 		// and the record row's engine selects the citation checks.
 		DiscussionHistory: recordHistory(location, record),
 		RecordEngine:      recordEngine,
-		// RecordWrite is filled for every recipe: only a recipe with a RecordWrite row reads it,
-		// and it opens the board on a call, never at wire time.
+		// RecordWrite is filled for every recipe: it opens the board on a call, never at wire time.
 		RecordWrite: recordWriteDeps(location, record),
-		// RecordSeed is filled for every recipe: only a recipe with a RecordSeed row reads it,
-		// and it opens the board and reads the seed on a call, never at wire time.
+		// RecordSeed is filled for every recipe: it opens the board and reads the seed on a call, never at wire time.
 		RecordSeed: recordSeedDeps(location, record, c.runID, discussionRow),
-		// AheadCheck is filled for every recipe: only a recipe with an AheadCheck row reads it,
-		// and it opens the board and fabric on a call, never at wire time.
+		// AheadCheck is filled for every recipe: it opens the board and fabric on a call, never at wire time.
 		AheadCheck: aheadCheckDeps(location),
-		// DependencyAwait is filled for every recipe: only a recipe with a DependencyAwait row reads it,
-		// and it reads the board, the status and the records checkout on a call, never at wire time.
+		// DependencyAwait is filled for every recipe:
+		// it reads the board, the status and the records checkout on a call, never at wire time.
 		DependencyAwait: dependencyAwaitDeps(location, c.runID),
-		// RaddleWrite and RaddleFile are filled for every recipe: only a recipe with a raddle row reads them,
-		// and every closure reads the board, the status or the setting on a call, never at wire time.
+		// RaddleWrite and RaddleFile are filled for every recipe:
+		// every closure reads the board, the status or the setting on a call, never at wire time.
 		RaddleWrite: raddleWriteEnv(location, loomCfg, weaverGeom.StencilsDir, weaverGeom.SpecsDir, registry, seedSlug(location.WorktreeName), settingLookup),
 		RaddleFile:  raddleFileDeps(location, seedSlug(location.WorktreeName)),
-		// DescriptionPath is the change description Describe writes and its gate and the landing
-		// rows read.
+		// DescriptionPath is the path of the change description.
 		DescriptionPath:  summaryparser.Path(loomengine.LandingDir(location)),
 		DescriptionTerms: func() ([]*regexp.Regexp, error) { return landingCfg.ForbiddenTerms(), nil },
 		// DescribeTable is evaluated per Call, so the stencil is read at call time.
@@ -953,21 +921,13 @@ func (c *loomCLI) wire(location *lymcwd.Location, cwd string) error {
 			return loomengine.PlanTable(location, fabricengine.ConfigDirs(location), weaverGeom.StencilsDir, weaverGeom.SpecsDir, loomCfg, registry, gateTiers, fixerOn, aheadSnapshots)
 		},
 		// CommitPlan keeps the working tree clean for the rows that follow.
-		// It makes the artifact durable across a crash or a resume.
-		// It also sweeps the decorator's archive subdirectory into git rather than leaving it as untracked dirt.
-		// A second Done over already-committed artifacts is a no-op, not an error:
-		// CommitAnchoredPaths reports committed == false for an already-clean, already-tracked path,
-		// and this closure drops that result along with the sha.
-		// The Plan-Bouncer row's approved settle reaches this closure too, through the commit_seam: plan config key.
+		// It makes the artifact durable across a crash or a resume; it does not certify it.
+		// It also sweeps the archive subdirectory into git rather than leaving it as untracked dirt.
+		// A second Done over already-committed artifacts is a no-op, not an error.
 		// The commit message names the artifact set rather than the producer that last touched it.
-		// Both callers reach this closure only after a gate has judged the plan.
-		// Plan-Write's gate runs inside its Call, ahead of its post-Done commit.
-		// Plan-Burler-Fix's gate runs ahead of the Plan-Bouncer approved settle that commits its overlay fix.
-		// The commit keeps the artifact durable; it does not certify it.
-		// The pathspec is the whole plan directory from planparser.PlanDirRel().
+		// The pathspec takes the whole plan directory from planparser.PlanDirRel().
 		// Never use a hand-built filepath.Join naming the _lym literal.
 		// The Lymdirs Single-Declarer Invariant forbids that in production path construction.
-		// planCommitPathspec adds Weaver's durable directory when Plan-Write's rotation moved a run record out of it.
 		// An amendment record the settle judged is removed first, so the deletion is staged by the same commit.
 		CommitPlan: func() error {
 			subdir, _, err := loomrecipe.BouncerRunSubdir(loomshed.NamePlanBouncer)
@@ -991,7 +951,6 @@ func (c *loomCLI) wire(location *lymcwd.Location, cwd string) error {
 			return loomengine.PartsPlanTable(location, weaverGeom.StencilsDir, weaverGeom.SpecsDir, loomCfg, registry, gateTiers, time.Duration(shuttleCfg.RunTimeoutMin)*time.Minute, seats.Gates, seats.Accept, seats.FindingsPath)
 		},
 		// CommitParts and CommitPartsPlan keep the working tree clean and the artifacts durable.
-		// CommitParts commits the whole parts directory, the path partsparser.DirRel() returns.
 		CommitParts: func() error {
 			_, _, err := fabricengine.CommitAnchoredPaths(fabricengine.NewMutations(""), location, []string{partsparser.DirRel()}, loomcore.RunCommitSubject(loomcore.RunCommitParts, seedSlug(location.WorktreeName)), fabricengine.EnvSyncOptions())
 			return err
@@ -1132,17 +1091,12 @@ func (c *loomCLI) wire(location *lymcwd.Location, cwd string) error {
 	// StatusPath and StatusLockPath are set twice, here and in c.env.
 	// The duplication is inherent to the split between loomrecipe.New's two argument types.
 	// It must not be collapsed; loomrecipe.New errors if the two copies disagree.
-	// Each pair is filled from the single statusPath and statusLockPath evaluation above,
-	// so the two copies cannot drift.
+	// Fill each pair from the single statusPath and statusLockPath evaluation above.
 	c.shedPaths = shedbuild.ShedPaths{
 		StatusPath:     statusPath,
 		LockPath:       shedrun.RunLock(location, c.runID),
 		StatusLockPath: statusLockPath,
 		// MaxBounces is left unset, so shedengine.Shed's own default applies.
-		// Each producer inherits that default: a ProducerDef.MaxBounces of 0 falls back to it.
-		// The final fallback is shedengine's internal default.
-		// The budget is per producer and episode-scoped, not a run-wide total.
-		// It is counted from the persisted history rather than held in memory.
 		CommitStatus: newCommitStatusSeam(c.commitStatusDeps(location)),
 
 		RunID:                   c.runID,
@@ -1151,12 +1105,9 @@ func (c *loomCLI) wire(location *lymcwd.Location, cwd string) error {
 		BudgetWayForward:        loomBudgetWayForward,
 	}
 
-	// wireDarn and wireLanding pass the list on to the Darn-Write writer and the landing conflict session.
 	c.languageSkills = languageSkills
 	c.language = language
 
-	// A tree_scope verify_source fills the tree-scope verify seams, and a Darn-Write row fills the Darn-Write seams.
-	// Any other recipe leaves both sets nil.
 	verifySourceKey, err := loomrecipe.VerifySource(c.recipe)
 	if err != nil {
 		return err
@@ -1222,8 +1173,6 @@ func (c *loomCLI) wire(location *lymcwd.Location, cwd string) error {
 	c.runner = runner
 	c.landingCfg = landingCfg
 	c.frictionDir = frictionDir
-	// driverStarter and driverPaneProbe wrap the runner and reed engine built above.
-	// No second runner and no second reed engine is constructed here.
 	c.driverStarter = runnerDriverStarter{runner: runner}
 	c.driverSender = runnerDriverStarter{runner: runner}
 	c.driverResumeWait = func() { time.Sleep(driverResumeSendInterval) }
@@ -1286,7 +1235,7 @@ func recipeHoldsPlanReview(recipe string) (bool, error) {
 
 // withTapestry returns cfg with the arras.plan values applied when the run's recipe holds a Plan-Review row.
 // Otherwise it returns cfg unchanged.
-// A recipe without that segment never reads arras.yaml, so a fault in the file refuses none of its runs.
+// A recipe without that segment never reads arras.yaml.
 func (c *loomCLI) withTapestry(dirs configengine.Dirs, cfg loomengine.Config) (loomengine.Config, error) {
 	holds, err := recipeHoldsPlanReview(c.recipe)
 	if err != nil || !holds {
@@ -1307,7 +1256,6 @@ var loomPerches = map[string]loomengine.Perch{
 }
 
 // loomSegmentPerches maps each loom review segment's name to its review perch.
-// The segment settings are read through this table.
 // A new loom perch also needs a row in loomPerches, which keys the circling lookup by Bouncer row.
 var loomSegmentPerches = map[string]loomengine.Perch{
 	"Discussion-Review": loomengine.PerchDiscussion,
@@ -1316,7 +1264,6 @@ var loomSegmentPerches = map[string]loomengine.Perch{
 }
 
 // loomSegmentBudgets maps each loom review segment to its perch's resolved soft bounce cap.
-// The status path and the build share this table and its resolution.
 func loomSegmentBudgets(cfg loomengine.Config) map[string]int {
 	budgets := make(map[string]int, len(loomSegmentPerches))
 	for segment, perch := range loomSegmentPerches {
@@ -1335,7 +1282,6 @@ type assistBound struct {
 
 // segmentAssistBounds returns each review segment's assistant bound.
 // The bound is capped so the assistant ends before that segment's chair does.
-// The await cap is the chair's keep-warm cap, since the chair's `lym shuttle await` runs under it.
 func segmentAssistBounds(location *lymcwd.Location, geom burlerengine.Geometry, cfg loomengine.Config, runTimeout, startAllowance time.Duration) map[loomengine.Perch]assistBound {
 	bounds := make(map[loomengine.Perch]assistBound, len(loomSegmentPerches))
 	for _, perch := range loomSegmentPerches {
@@ -1346,8 +1292,6 @@ func segmentAssistBounds(location *lymcwd.Location, geom burlerengine.Geometry, 
 }
 
 // chairAwaitCap returns the keep-warm await cap of perch's review chair.
-// A segment's recipe rows set role_prefix to the name of its perch,
-// so its chair runs as the role burlerengine.ReviewChairRole forms from that name.
 // A chair name that cannot be formed leaves the default await cap.
 func chairAwaitCap(location *lymcwd.Location, geom burlerengine.Geometry, perch loomengine.Perch) time.Duration {
 	chair, err := agentname.Format(geom.Shortname, geom.Slug, burlerengine.ReviewChairRole(string(perch)))
@@ -1359,7 +1303,7 @@ func chairAwaitCap(location *lymcwd.Location, geom burlerengine.Geometry, perch 
 
 // loomSegmentSettings builds one shedrecipe.SegmentSettings per loom review segment.
 // Models and their keys come from review, and the Bouncer pair comes from judge.
-// The budget and hard cap, with their keys, come from cfg.Caps, which resolves them through reviewbudget.
+// The budget and hard cap, with their keys, come from cfg.Caps.
 // The assistant's lists come from review too, and each segment's assistant takes its perch's entry of assistBounds.
 // Each segment takes its perch's seat of parentSeats; a segment whose perch has none asks the parent nothing.
 func loomSegmentSettings(cfg loomengine.Config, review loomengine.ReviewSettings, judge loomengine.JudgeSettings, assistBounds map[loomengine.Perch]assistBound, parentSeats map[loomengine.Perch]*shedadapters.ParentReviewSeat) map[string]shedrecipe.SegmentSettings {

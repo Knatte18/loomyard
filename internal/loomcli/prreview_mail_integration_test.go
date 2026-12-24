@@ -1,8 +1,6 @@
 // prreview_mail_integration_test.go holds the notice-flow steps that pin how the PR-Review row mails a refused head.
-// The row's wired mail seam posts to a real creel daemon, which runs in process over the hub's own delivery.
-// The wired seams that read config, git and the run's records read a real task pair.
-// The session runs over real reed on a recorded tmux, and the gate runs a failing command in that pair.
-// The pull request client is real, and a ghrec recording answers for GitHub below it.
+// The mail daemon, the task pair, the session engine and the pull request client are real;
+// recordings answer for tmux and GitHub, and the gate runs a failing command in that pair.
 
 package loomcli
 
@@ -53,7 +51,7 @@ const (
 	prMailBody  = "Change body"
 )
 
-// refusedMail is the mail of the pr-review gate refusing the task head, whose failed run wrote log.
+// refusedMail returns the mail of the pr-review gate refusing the task head, whose failed run wrote log.
 func refusedMail(head, log string) string {
 	return fmt.Sprintf("the pr-review gate refused task head %s of pull request #7, so it is not pushed: "+
 		"the pr-review gate failed at tier 1; output: %s; fix it in a new commit"+
@@ -65,10 +63,10 @@ func refusedMail(head, log string) string {
 // prReviewGateFailureMailRows pins the mail of a refused head over the wakes of the PR-Review wait.
 // It runs on the hub's template pair.
 // A refusal is mailed to the session once per head across the wakes, and a cleared mailed head is gated and mailed again.
-// A mail creel refuses halts the row and records no mailed head.
+// A mail the daemon refuses halts the row and records no mailed head.
 // No row pushes the refused head, moves the record's gated head or takes a parent lock,
 // and every sleep of the wait lasts from a second to a minute.
-// The hub's creel daemon must list the strand again.
+// The hub's mail daemon must list the strand again.
 func prReviewGateFailureMailRows(t *testing.T, h *hubforge.Hub, pair *lymcwd.Location, again string) {
 	t.Helper()
 	const slug = hubforge.TemplatePairSlug

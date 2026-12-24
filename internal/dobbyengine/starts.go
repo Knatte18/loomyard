@@ -119,7 +119,7 @@ func readyToStart(task TaskView, here string, covered bool) bool {
 }
 
 // startReady starts each ready task of the local board while fewer than beam.max_runs runs it drives are in flight.
-// It starts them in the order Deps.Tasks gives, the board's release queue,
+// It starts them in the order of the board's release queue,
 // so a held task keeps its place and starts ahead of later releases once nothing holds it.
 // The ready tasks of this dobby's fast-lane projects with no run going go ahead of that queue, in queue order.
 // Once one of a project's tasks starts, the project's other tasks keep their places in the queue.
@@ -127,7 +127,7 @@ func readyToStart(task TaskView, here string, covered bool) bool {
 // The ready review tasks go ahead of both, and runs in flight that fill beam.max_runs or beam.hub_max_runs hold none.
 // A review takes no slot, so its start leaves the count as it was.
 // After the starts it posts the notice of each fast-lane project that runs dry.
-// Starting runs the task's first pass, a full pass that claims it as batten does.
+// Starting runs the task's first pass, a full pass that claims it.
 // A slug with a pass in flight is never started twice.
 // The count covers the runs listed for this tick, halted and done ones included.
 // It leaves out runs recorded as owned elsewhere.
@@ -143,21 +143,21 @@ func readyToStart(task TaskView, here string, covered bool) bool {
 // Each plan-ahead start counts before the next task is weighed.
 // While the cgroup task limit leaves fewer than beam.task_headroom tasks free, the step starts no task.
 // Nor does it while its own runs and those of the hub's other dobbies fill beam.hub_max_runs.
-// Deps.HubSlots reads that cap and the other dobbies' runs once in this step, only when a start is about to go ahead.
-// A read that fails holds the tick's starts, is logged once per episode and is no error of the step.
+// An unreadable cap or count of the other dobbies' runs holds the tick's starts,
+// is logged once per episode and is no error of the step.
 // While an open front task of the worktree stands, the step starts no other task.
 // It starts the front task itself once it is released.
 // Runs in flight that fill beam.max_runs or beam.hub_max_runs do not hold that start.
 // The plan-ahead bound still holds it when it is a plan-ahead start.
-// Once every hold has let a task through, Deps.AdmitStart asks for an account to admit and reserve its session.
-// A refusal leaves the task waiting for the next tick with no backoff, and an error is a refused start.
-// A task that is not asked in a tick has its recorded account wait cleared.
+// Once every hold has let a task through, it starts only if an account admits and reserves its session.
+// A refusal leaves the task waiting for the next tick with no backoff, and a failed account check is a refused start.
+// A task that no account is asked for in a tick has its recorded account wait cleared.
 // Another hold then holds it.
 // While the beam is flagged ready, the step starts no task at all.
 // Nor does it while the catch-up from origin is owed, which a first pass read earlier in the tick can owe.
 // Nor does it while a replaced binary holds the passes, or the re-exec a panicked pass owes does;
 // a task's account wait then stands for the next start step.
-// Otherwise the step first rereads the waits on other hubs' entries, so a task whose wait ended can start in it.
+// Otherwise a task whose wait on another hub's entry has ended can start in the same step.
 func (d *daemon) startReady(ctx context.Context, now time.Time) error {
 	if d.catchUpOwed {
 		return d.clearEveryAccountWait()
@@ -279,7 +279,7 @@ func (d *daemon) startReady(ctx context.Context, now time.Time) error {
 }
 
 // readyReviews returns the ready review tasks of tasks, in queue order.
-// A pause covering one is weighed in the start step, as for any task.
+// A task that a pause covers is among them.
 func (d *daemon) readyReviews(tasks []TaskView) []TaskView {
 	var reviews []TaskView
 	for _, task := range tasks {
@@ -304,8 +304,8 @@ func (d *daemon) fastLanes(tasks []TaskView) []string {
 
 // fastLaneFirst returns tasks with the ready tasks of this dobby's fast-lane projects put first, in queue order.
 // It also returns the count put first.
-// A task put first also keeps its own place further on, where the start step skips it once it started.
-// A pause covering a task put first is weighed in the start step, as for any task.
+// A task put first also keeps its own place further on.
+// A task that a pause covers is put first too.
 func (d *daemon) fastLaneFirst(tasks []TaskView) ([]TaskView, int) {
 	return fastLaneOrder(tasks, d.fastLanes(tasks), d.geom.WorktreeName)
 }
@@ -352,7 +352,7 @@ func (d *daemon) startableIn(tasks []TaskView, project string) bool {
 
 // noticeDryLanes posts one notice for each fast-lane project of this dobby that runs dry:
 // each of its released tasks waits on a dependency, or it has none, whether or not a run of it is going.
-// noticed holds the projects whose notice went out in their current dry episode, as State.DryLanes records them.
+// noticed holds the recorded projects whose notice went out in their current dry episode.
 // A project that is no longer dry leaves the record, so its next dry episode is noticed again.
 // A failed post is retried on the next tick and logged once per episode.
 func (d *daemon) noticeDryLanes(ctx context.Context, tasks []TaskView, noticed []string) {
@@ -421,7 +421,7 @@ func (d *daemon) dryLaneLine(tasks []TaskView, project string) string {
 // a member filed after the flag blocks the landing.
 // An open member is a task of this beam that is not done and has no run listed;
 // drafts and tasks held by a dependency count too.
-// A member is recorded as noticed only once its post went out, so a failed post is retried on the next tick.
+// A notice that does not go out is retried on the next tick.
 // A reading that is not flagged clears the episode and holds nothing, so a later one notices again.
 // A ready read that fails holds the tick's starts, is logged once per episode and changes no record.
 // A nil Deps.BeamReady holds nothing.
@@ -513,7 +513,7 @@ func (d *daemon) opensReadyBeam(task TaskView, listed map[string]bool) bool {
 	return task.Parent == d.geom.WorktreeName || (d.geom.Slug != "" && task.Project == d.geom.Slug)
 }
 
-// settleFronts settles the worktree's front tasks through Deps.SettleFronts and stops nothing on its error.
+// settleFronts settles the worktree's front tasks and stops nothing on its error.
 // The first error of an episode is logged and posted once to the nearest live orch;
 // a tick that settles cleanly ends the episode.
 func (d *daemon) settleFronts(ctx context.Context) {
@@ -535,7 +535,7 @@ func (d *daemon) settleFronts(ctx context.Context) {
 
 // taskLimitHolds reports whether the cgroup task limit holds a start: fewer than headroom tasks are free under it.
 // A new run under such a limit could take the host to where every fork fails.
-// A headroom of 0, a nil TaskLimit seam and a limit that does not read hold nothing.
+// A headroom of 0, a missing limit reader and a limit that does not read hold nothing.
 // The first held start of an episode logs the reading, and the first start let through after it logs the resume.
 func (d *daemon) taskLimitHolds(headroom int, now time.Time) bool {
 	var limit proc.TaskLimit
@@ -574,8 +574,7 @@ func (d *daemon) hubCapHolds(hub HubSlots, running int, now time.Time) bool {
 	return held
 }
 
-// runsInFlight counts the runs this dobby drives that take a slot.
-// These are the listed runs slotsTaken counts, plus first passes that left no run yet.
+// runsInFlight counts the runs this dobby drives that take a slot, including first passes that left no run yet.
 func (d *daemon) runsInFlight(current State) int {
 	listed := make(map[string]bool, len(d.runs))
 	for _, run := range d.runs {
@@ -595,8 +594,8 @@ func (d *daemon) runsInFlight(current State) int {
 
 // slotsTaken counts the runs that take a slot under beam.max_runs.
 // A run takes none when the record marks it owned elsewhere or its RunView carries NoSlot.
-// Nor does one whose board entry is done or gone, or one that is parked and awaits its resume.
-// A run whose entry ended has nothing left to start, so batten stopping it short of its teardown holds no slot.
+// Nor does one that is parked and awaits its resume, or one whose board entry is done or gone:
+// it has nothing left to start, even when it stopped short of its teardown.
 // inFlight reports whether a pass the dobby spawned for a slug is in flight.
 func slotsTaken(runs []RunView, record State, inFlight func(slug string) bool) int {
 	count := 0
@@ -608,8 +607,8 @@ func slotsTaken(runs []RunView, record State, inFlight func(slug string) bool) i
 	return count
 }
 
-// planAheadRuns counts the runs that bound the plan-ahead starts under beam.max_runs.
-// It counts the listed runs countsAhead counts and the plan-ahead first passes that left no run yet.
+// planAheadRuns counts the runs that bound the plan-ahead starts under beam.max_runs,
+// including the plan-ahead first passes that left no run yet.
 // A run that current records as owned elsewhere is left out.
 func (d *daemon) planAheadRuns(current State) int {
 	listed := make(map[string]bool, len(d.runs))
@@ -647,9 +646,9 @@ type StartAdmission struct {
 	Reason string
 }
 
-// admitStart reports whether an account admits the first pass of task, asking Deps.AdmitStart.
+// admitStart reports whether an account admits the first pass of task.
 // A nil Deps.AdmitStart admits every start.
-// An error is a refused start with a backoff.
+// An error from Deps.AdmitStart is a refused start with a backoff.
 // A refusal records the wait in the task's start record with no backoff and logs one line per episode,
 // so the task is asked again on the next tick.
 // attempt is the task's start record as the tick read it.
@@ -694,7 +693,6 @@ func (d *daemon) admitStart(task TaskView, attempt StartState, now time.Time) bo
 }
 
 // clearEveryAccountWait clears the recorded account wait of every start record, for a tick that asks no task.
-// It returns an error when the state record does not read.
 func (d *daemon) clearEveryAccountWait() error {
 	current, _, err := ReadState(d.geom.StatePath)
 	if err != nil {
@@ -816,11 +814,10 @@ func (d *daemon) oweCatchUpForStart(slug, fingerprint string) bool {
 }
 
 // syncBoardForStart answers a first pass of slug whose catch-up's board push a held board lock deferred.
-// It starts the board sync through Deps.SyncBoard and records it in the start record with no backoff,
+// It starts the board sync and records it in the start record with no backoff,
 // so the next tick starts the task again and no notice goes out.
 // It reports false, syncing nothing, when it cannot answer the exit:
 // the dobby has no SyncBoard, or it synced already for the entry's previous exit, another such one.
-// A sync that does not start, and a start record that does not read or write, report false too.
 func (d *daemon) syncBoardForStart(slug, fingerprint string, now time.Time) bool {
 	if d.deps.SyncBoard == nil {
 		return false

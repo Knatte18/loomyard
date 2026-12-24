@@ -47,8 +47,7 @@ func requireNewHubEvents(t *testing.T, hubPath string, before, want int, verb st
 }
 
 // TestHubEvents_WritingVerbsRecordOneEventEach runs the built lym's writing verbs over one real hub pair.
-// The verbs are board upsert, config set and decision add, and a run's own status write is made in process.
-// Each verb appends the events it should and the status write appends none.
+// Each verb appends the events it should and a run's own status write appends none.
 // It sets an environment variable, so it does not run in parallel.
 func TestHubEvents_WritingVerbsRecordOneEventEach(t *testing.T) {
 	tiergate.Require(t, 1)
@@ -70,7 +69,7 @@ func TestHubEvents_WritingVerbsRecordOneEventEach(t *testing.T) {
 		whyDecide = "the parent settled the open design call"
 	)
 
-	// Cloning the hub seeds its config, so a fresh record holds that seeding's events and nothing else.
+	// A fresh hub's event record holds the events of its config seeding and nothing else.
 	seeded := readHubEvents(t, hubPath)
 	for _, event := range seeded {
 		if event.Kind != hubevents.KindConfigChange || event.Actor != "hubreconcile" {
@@ -79,7 +78,6 @@ func TestHubEvents_WritingVerbsRecordOneEventEach(t *testing.T) {
 	}
 	base := len(seeded)
 
-	// The entry's handle is read back from the board once the upsert has written it.
 	out, code := runLymVerb(t, exe, worktree, "board", "upsert",
 		`{"slug":"`+entrySlug+`","title":"A note","kind":"note","labels":["enhancement"],"why":"`+whyBoard+`"}`)
 	if code != 0 {

@@ -1,3 +1,5 @@
+// circling_test.go tests the `loom circling` verb, its decision recorder, its hard cap lookup and its status reader.
+
 package loomcli
 
 import (
@@ -26,7 +28,8 @@ import (
 	"github.com/Knatte18/loomyard/internal/testkit/tiergate"
 )
 
-// circlingFake is a test double whose status and record outcome the test sets; it counts the records made.
+// circlingFake is a test double whose status and record outcome the test sets;
+// it counts the records made.
 type circlingFake struct {
 	status    shedengine.Status
 	found     bool
@@ -36,7 +39,8 @@ type circlingFake struct {
 	recordErr error
 	// subdirErr, when set, makes the Bouncer lookup fail.
 	subdirErr error
-	// latest and latestErr are the latest round; hardCap and raise are the cap and raising route, a zero cap meaning none.
+	// latest and latestErr are the latest round;
+	// hardCap and raise are the cap and raising route, a zero cap meaning none.
 	latest    int
 	latestErr error
 	// pending is whether the latest round carries an escalation no decision has answered.
@@ -46,7 +50,8 @@ type circlingFake struct {
 	raise      string
 	hardCapErr error
 	records    []string
-	// acceptErr is what the Finalize acceptance returns; accepted records the row entry of each acceptance.
+	// acceptErr is what the Finalize acceptance returns;
+	// accepted records the row entry of each acceptance.
 	acceptErr error
 	accepted  []int
 	// facts, factsFound and factsErr are what the escalation facts read returns.
@@ -55,30 +60,35 @@ type circlingFake struct {
 	factsErr   error
 	// subdirFacts, when set, holds the facts of each run subdirectory whose latest round is escalated, in place of facts.
 	subdirFacts map[string]shedadapters.EscalationFacts
-	// arbiterCaller makes the caller the run's arbiter; arbiterCallerErr is the failure to tell.
-	// arbiterMarker makes a marker with a deadline of arbiterDeadline stand, and arbiterPastDeadline moves the clock past it.
+	// arbiterCaller makes the caller the run's arbiter;
+	// arbiterCallerErr is the failure to tell.
+	// arbiterMarker makes a marker with a deadline of arbiterDeadline stand,
+	// and arbiterPastDeadline moves the clock past it.
 	// arbiterErr is the failure of the marker read.
 	arbiterCaller       bool
 	arbiterCallerErr    error
 	arbiterMarker       bool
 	arbiterPastDeadline bool
 	arbiterErr          error
-	// endErr fails the end of the arbiter's attempt; ended lists each attempt the verb ended.
+	// endErr fails the end of the arbiter's attempt;
+	// ended lists each attempt the verb ended.
 	// concluded is the verdict the ended attempt had concluded on before the end, empty for none.
 	// wantEnded is the attempt the verb must have ended, 0 for none.
 	endErr    error
 	concluded string
 	ended     []int
 	wantEnded int
-	// withdrawn makes the recorded decision gone once the attempt is ended; pendingReadErr fails that read.
+	// withdrawn makes the recorded decision gone once the attempt is ended;
+	// pendingReadErr fails that read.
 	withdrawn      bool
 	pendingReadErr error
 	// wantRecords is the records a refused verb must have made, none unless a row sets it.
 	wantRecords int
-	// extraRound asks the verb for the segment's extra round; granted is the grant the segment already holds.
+	// extraRound asks the verb for the segment's extra round;
+	// granted is the grant the segment already holds.
 	// grants counts the grants the verb records.
 	// The fake raises the cap by one for each, as a grant recorded at the cap does.
-	// A grant past the cap is covered in shedadapters.
+	// It does not model a grant past the cap.
 	extraRound bool
 	granted    int
 	grants     int
@@ -89,6 +99,7 @@ type circlingFake struct {
 // arbiterDeadline is the deadline of the marker circlingFake stands when arbiterMarker is set.
 var arbiterDeadline = time.Date(2026, 11, 30, 10, 0, 0, 0, time.UTC)
 
+// deps returns the dependencies of a circling verb, which answer as f is set up and note on f what the verb does.
 func (f *circlingFake) deps() circlingDeps {
 	bouncerSubdir := loomrecipe.BouncerRunSubdir
 	if f.subdirErr != nil {
@@ -153,6 +164,7 @@ func (f *circlingFake) deps() circlingDeps {
 	}
 }
 
+// awaitingAt returns the status of a run awaiting at row.
 func awaitingAt(row string) shedengine.Status {
 	return shedengine.Status{State: shedengine.StateAwaiting, CurrentProducer: row}
 }
@@ -184,7 +196,8 @@ func TestCirclingVerb_Records(t *testing.T) {
 	// parentAfterResume is that call where attempt 2 had concluded first on a resume that applied the decision.
 	parentAfterResume := parentOverHold
 	parentAfterResume.concluded, parentAfterResume.withdrawn = loomengine.ArbiterVerdictResume, true
-	// extraRoundAtCap is a round at the hard cap, and the verb is asked for the segment's extra round.
+	// extraRoundAtCap is a round at the hard cap,
+	// and the verb is asked for the segment's extra round.
 	extraRoundAtCap := escalated(4, shedadapters.EscalationBudget)
 	extraRoundAtCap.factsFound = true
 	extraRoundAtCap.facts = shedadapters.EscalationFacts{Round: 4, Cause: shedadapters.EscalationBudget, AtHardCap: true, OpenBlocking: []string{"F1"}}
@@ -258,8 +271,6 @@ func TestCirclingVerb_Records(t *testing.T) {
 	}
 }
 
-// TestRecordCircling asserts that a continue records the findings it names as ruled in scope, and no others.
-// A budget escalation at the hard cap admits the ruling only in a segment that holds its extra round.
 func TestRecordCircling(t *testing.T) {
 	tiergate.Require(t, 0)
 	t.Parallel()
@@ -273,6 +284,7 @@ func TestRecordCircling(t *testing.T) {
 	}{
 		{name: "RulingFindingsInScope", cause: shedadapters.EscalationDecision, inScope: []string{"D1"}},
 		{name: "WithoutARuling", cause: shedadapters.EscalationDecision},
+		// A budget escalation at the hard cap admits the ruling only in a segment that holds its extra round.
 		{name: "RulingFindingsInScopeAtABudgetEscalationWhoseSegmentHoldsAGrant", cause: shedadapters.EscalationBudget, grant: true, inScope: []string{"D1"}},
 		{name: "RulingFindingsInScopeAtABudgetEscalationWithNoGrantIsRefused", cause: shedadapters.EscalationBudget, inScope: []string{"D1"}, wantErr: shedadapters.ErrInScopeCause},
 	}
@@ -320,7 +332,8 @@ func TestRecordCircling(t *testing.T) {
 	}
 }
 
-// blockedAtFinalize is a run halted at Finalize as its second row entry: one earlier row ran before it.
+// blockedAtFinalize returns the status of a run halted at Finalize as its second row entry:
+// one earlier row ran before it.
 func blockedAtFinalize() shedengine.Status {
 	return shedengine.Status{
 		State:           shedengine.StateBlocked,
@@ -329,7 +342,8 @@ func blockedAtFinalize() shedengine.Status {
 	}
 }
 
-// pastAcceptedRound is a run in state at row after its Code-Bouncer round 3 was accepted, with facts reading decision.
+// pastAcceptedRound returns a fake of a run in state at row after its Code-Bouncer round 3 was accepted,
+// with facts reading decision.
 func pastAcceptedRound(state shedengine.State, row string, decision shedadapters.CirclingDecision) circlingFake {
 	return circlingFake{
 		status: shedengine.Status{State: state, CurrentProducer: row, History: []shedengine.HistoryEntry{
@@ -341,10 +355,6 @@ func pastAcceptedRound(state shedengine.State, row string, decision shedadapters
 	}
 }
 
-// TestCirclingVerb_AcceptsWithoutABouncerRecord asserts the accepts that record no Bouncer decision.
-// An accept at a run halted at Finalize records the acceptance for Finalize's current row entry.
-// The other case is a run that left the round it escalated, after that round was accepted.
-// An accept there answers ok as settled with no resume hint and records nothing.
 func TestCirclingVerb_AcceptsWithoutABouncerRecord(t *testing.T) {
 	tiergate.Require(t, 0)
 	t.Parallel()
@@ -398,7 +408,7 @@ func TestCirclingVerb_Refusals(t *testing.T) {
 	const loomRaise = `run "lym config loom --set review.hard_max_bounces=<n>" in the task worktree`
 	const localRaise = `run "lym config loom --layer local --set review.hard_max_bounces=<n>" in the task worktree, and correct the task's run_settings with "lym board upsert" too, so a later Seed-Child writes the same value`
 	atPlanBouncer := awaitingAt(loomshed.NamePlanBouncer)
-	// extraRoundAt asks for the extra round of a round at the hard cap 4.
+	// extraRoundAt returns a fake that asks for the extra round of a round at the hard cap 4.
 	// The segment's grant, when grantRound is set, was recorded at grantRound.
 	extraRoundAt := func(grantRound int) circlingFake {
 		facts := shedadapters.EscalationFacts{Round: 4, Cause: shedadapters.EscalationBudget, AtHardCap: true, OpenBlocking: []string{"F1"}, GrantRound: grantRound}
@@ -572,8 +582,6 @@ func TestCirclingVerb_Refusals(t *testing.T) {
 	}
 }
 
-// TestPerchHardCap pins the hard cap and the raising route for each Bouncer row:
-// each is taken from the layer its value comes from.
 func TestPerchHardCap(t *testing.T) {
 	tiergate.Require(t, 0)
 	t.Parallel()

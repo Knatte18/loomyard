@@ -1,9 +1,9 @@
-// wiring_seams_test.go lists the shedrecipe.Env seams a tapestry seed's wire leaves nil, each with its reason.
+// wiring_seams_test.go lists the `shedrecipe.Env` seams a tapestry seed's `wire` leaves nil, each with its reason.
 
 package loomcli
 
-// intentionallyNil maps each shedrecipe.Env field path that wire leaves nil to the reason.
-// Seams whose nil is a documented default are already skipped, so only wire's own gaps are listed.
+// intentionallyNil maps each `shedrecipe.Env` field path that `wire` leaves nil to the reason.
+// Seams whose nil is a documented default are not listed.
 var intentionallyNil = map[string]string{
 	"Landing.BaseCommand":                 "Env.Landing is assembled in run.go, because its constructors open the fabric pair eagerly",
 	"Landing.VerifyHold":                  "Env.Landing is assembled in run.go, because its constructors open the fabric pair eagerly",

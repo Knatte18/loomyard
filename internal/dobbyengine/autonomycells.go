@@ -45,9 +45,8 @@ func (c AutonomyCells) Reading(level AutonomyLevel, read bool) stopclass.Reading
 // It never reads a board entry's place, a local file or a run_settings value.
 // The first place that sets a cell with an accepted verdict decides it; a refused entry reads as unset.
 // An entry a build retired, of a removed row or level or with a verdict its cell no longer allows, is skipped.
-// A beam whose worktree is not on this machine is an unread place.
-// A parent the walk left out as absent is an unread place.
-// A file that does not read or parse is an unread place.
+// A beam whose worktree is not on this machine, a parent the chain lists as absent
+// and a file that does not read or parse are unread places.
 // A file that does not exist sets nothing.
 func LookupAutonomyCells(chain TaskSettingChain) AutonomyCells {
 	cells := AutonomyCells{Overrides: map[stopclass.Cell]stopclass.Override{}}
@@ -223,8 +222,6 @@ func retiredAutonomyCell(name string, value any) bool {
 // checkAutonomyCell reads one entry of beam.autonomy_cells: the cell its name spells and the verdict its value gives it.
 // where names the file the entry was read from, and hubFile says it is the prime's Bolt file.
 // A refusal is marked [configengine.ErrInvalid] and names the full key, where it was read and the way forward.
-// An entry is refused when its name is no row id and level joined by the cell separator.
-// It is refused too when its row takes no override, or when its value is none of the verdicts its cell allows.
 func checkAutonomyCell(name string, value any, where string, hubFile bool) (stopclass.Cell, stopclass.Verdict, error) {
 	key := configengine.KeyName(beamsetting.Module, beamsetting.AutonomyCellsKey+"."+name)
 	setCommand, unsetCommand := autonomyCellCommands(name, hubFile)
@@ -273,7 +270,7 @@ func verdictNames(verdicts []stopclass.Verdict) string {
 
 // CheckAutonomyCells refuses a stack of beam.yaml layers under dirs that holds an override its row does not allow.
 // It checks every layer's beam.autonomy_cells map, so a write over a file already holding a refused entry is refused too.
-// A value that is no map is refused, and so is each entry checkAutonomyCell refuses, naming the file that holds it.
+// The refusal of an entry names the file that holds it.
 // An entry a build retired, of a removed row or level or with a verdict its cell no longer allows, is skipped.
 // The default layer's file is the prime's Bolt beam.yaml, whose way forward is a default-layer write from the prime.
 func CheckAutonomyCells(dirs configengine.Dirs) error {

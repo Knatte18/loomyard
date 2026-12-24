@@ -1,4 +1,5 @@
-// pausehold.go refuses the operator's restart verbs of a run while a pause covers its slug.
+// pausehold.go refuses the operator's restart verbs of a run while a pause covers its slug,
+// and gives the status keys that show the pause.
 
 package loomcli
 
@@ -12,8 +13,8 @@ import (
 
 // pausedExtras returns the status keys a live pause entry covering this worktree's slug adds.
 // paused_since is the entry's time in RFC 3339, and paused_by is its scope.
-// An uncovered run, a receiver without a location and an unreadable record add nothing;
-// an unreadable geometry or record logs one Warn, so a status read never fails on the record.
+// An uncovered run and a receiver without a location add nothing.
+// An unreadable geometry or record also adds nothing and is only logged, as one Warn.
 func (c *loomCLI) pausedExtras() map[string]any {
 	if c.location == nil {
 		return nil

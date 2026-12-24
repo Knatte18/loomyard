@@ -1,3 +1,6 @@
+// bootstrap_test.go tests the bootstrap's spawn, strand and handshake decisions and its success envelope,
+// and guards which production code reads a seed's Driver field.
+
 package loomcli
 
 import (
@@ -28,13 +31,6 @@ import (
 	"github.com/Knatte18/loomyard/internal/testkit/tiergate"
 )
 
-// The mixed rows catch a predicate that reads only the run lock; the two pure rows alone would pass it.
-// LockHeld_NoStrand_NoSpawn covers a driver run by hand: the lock is held but no driver strand exists,
-// and the bootstrap must still not spawn a second driver.
-// LockFree_LiveStrand_NoSpawn covers a driver between steps.
-// It takes the run lock only inside each step, so the lock reads free while the strand is live,
-// and the bootstrap must not read that gap as no driver running.
-//
 //testtiming:keep pins the spawn predicate over the run lock, the driver lock and the live driver strand, including the mixed rows a lock-only predicate fails; its covering tests run the predicate without asserting its table
 func TestMustSpawnDriver(t *testing.T) {
 	tiergate.Require(t, 0)
@@ -48,7 +44,12 @@ func TestMustSpawnDriver(t *testing.T) {
 	}{
 		{"AllFree_Spawn", false, false, false, true},
 		{"LockHeld_LiveStrand_NoSpawn", true, false, true, false},
+		// The mixed rows from here down catch a predicate that reads only the run lock;
+		// the two pure rows above alone would pass it.
+		// A driver run by hand holds the lock with no driver strand, and the bootstrap must still not spawn a second one.
 		{"LockHeld_NoStrand_NoSpawn", true, false, false, false},
+		// A driver between steps takes the run lock only inside each step,
+		// so the lock reads free while the strand is live, and the bootstrap must not read that gap as no driver running.
 		{"LockFree_LiveStrand_NoSpawn", false, false, true, false},
 		{"DriverLockHeld_NoStrand_NoSpawn", false, true, false, false},
 	}
@@ -63,8 +64,6 @@ func TestMustSpawnDriver(t *testing.T) {
 	}
 }
 
-// TestResolveDriverStrandAction covers every arm of `resolveDriverStrandAction`.
-//
 //testtiming:keep pins the driver strand action over every strand shape: none, status-only, live, dead, retiring and full-name; its covering tests resolve it without asserting each arm
 func TestResolveDriverStrandAction(t *testing.T) {
 	tiergate.Require(t, 0)
@@ -130,12 +129,11 @@ func TestResolveDriverStrandAction(t *testing.T) {
 	}
 }
 
-// TestStartEnvelopeFields_PinsSuccessEnvelope pins the exact key set `lym loom start` prints on success:
-// the driver, slug, run id and status file, with no key describing an attach.
 func TestStartEnvelopeFields_PinsSuccessEnvelope(t *testing.T) {
 	tiergate.Require(t, 0)
 	t.Parallel()
 
+	// This is the exact key set `lym loom start` prints on success, with no key describing an attach.
 	want := map[string]any{
 		"driver":      "go",
 		"slug":        "slug",
@@ -148,19 +146,13 @@ func TestStartEnvelopeFields_PinsSuccessEnvelope(t *testing.T) {
 }
 
 // countingWait returns a wait seam that counts its own invocations.
-// It stands in for a real sleep in the awaitRunLock tests.
+// It stands in for a real sleep.
 func countingWait(count *int) func() {
 	return func() {
 		*count++
 	}
 }
 
-// TestAwaitRunLock asserts the handshake's poll order and outcomes, and which outcomes refuse the bootstrap.
-// A held lock wins over every other signal, then a gone child, then a halted machine;
-// only an alive child that never takes the lock while the machine keeps running reaches the deadline.
-// Only the deadline refuses, with the kind a caller reads to tell a late driver from a failed spawn:
-// a child that died ran and finished, and a halted machine's live child holds the lock free;
-// neither is a wedged spawn.
 func TestAwaitRunLock(t *testing.T) {
 	tiergate.Require(t, 0)
 	t.Parallel()
@@ -180,20 +172,19 @@ func TestAwaitRunLock(t *testing.T) {
 		wantWaits  int
 	}{
 		{name: "ready on a later iteration", lockHeldOnCall: 3, aliveTrueCalls: -1, deadline: 10, want: awaitRunLockReady, wantWaits: 2},
+		// Only the deadline refuses: a child that died ran and finished,
+		// and a halted machine's live child holds the lock free; neither is a wedged spawn.
 		{name: "child died", aliveTrueCalls: 1, deadline: 10, want: awaitRunLockChildDied, wantWaits: 1},
 		{name: "deadline", aliveTrueCalls: -1, deadline: 5, want: awaitRunLockDeadline, wantRefuse: true, wantWaits: 5},
 		{name: "lock seam errors", lockErr: errors.New("boom"), aliveTrueCalls: -1, deadline: 10, wantErr: true},
 		// The order is load-bearing: a child that took the lock and is about to exit must still be reported ready,
 		// so `lockHeld` must win even when the alive check would report false.
 		{name: "ready before the alive check, child about to exit", lockHeldOnCall: 1, deadline: 10, want: awaitRunLockReady},
-		// The regression guard for a finished driver that is still alive with the lock free.
-		// shedengine.Run releases the run lock on return, and the driver then runs the friction reflection agent.
-		// That agent can take up to `loom.friction.timeout_min`, against a handshake budget far shorter than that.
-		// A finished machine with a live child and a free lock must report halted;
-		// otherwise it falls through to the deadline, which dispositionForHandshake refuses.
-		// That refusal reports a healthy run as a driver that did not take the run lock.
-		// A driver whose machine has finished but whose process still does post-run bookkeeping is not a wedged spawn,
-		// and the halt is observable on the first poll.
+		// The regression guard for a finished driver that is still alive with the lock free:
+		// the run lock is released when the run returns, and the driver then runs the friction reflection agent,
+		// which can take up to `loom.friction.timeout_min`, far longer than the handshake budget.
+		// It must report halted, observable on the first poll: post-run bookkeeping is not a wedged spawn,
+		// and the deadline would refuse a healthy run as a driver that did not take the run lock.
 		{name: "halted while the child is still alive", aliveTrueCalls: -1, halted: true, deadline: 10, want: awaitRunLockHalted},
 		// A child that is already gone reports child-died even when the machine is also halted:
 		// the more specific signal wins.
@@ -236,12 +227,12 @@ func TestAwaitRunLock(t *testing.T) {
 		})
 	}
 
+	// The refusal's kind is what a caller reads to tell a late driver from a failed spawn.
 	if _, fields := driverStartingRefusal("/log"); fields["kind"] != "driver_starting" {
 		t.Errorf("driverStartingRefusal(%q) kind = %v; want %q", "/log", fields["kind"], "driver_starting")
 	}
 }
 
-// TestStatusStrandCmd pins the status pane's command line in each pane shell.
 func TestStatusStrandCmd(t *testing.T) {
 	tiergate.Require(t, 0)
 	t.Parallel()
@@ -264,11 +255,6 @@ func TestStatusStrandCmd(t *testing.T) {
 	}
 }
 
-// TestResolveStatusStrandAction guards against a status pane that never comes back.
-// The DeadEntry row covers a strand whose pane is gone while reed still tracks it.
-// Reed keeps such entries after a server restart, a reboot, a crash, a kill-server, or its zombie-boot force-reap.
-// A bootstrap that decides by the entry's presence alone reports the pane as already there.
-// It never brings the status pane back.
 func TestResolveStatusStrandAction(t *testing.T) {
 	tiergate.Require(t, 0)
 	t.Parallel()
@@ -298,6 +284,10 @@ func TestResolveStatusStrandAction(t *testing.T) {
 			want:     statusStrandKeep,
 			wantGUID: "g0",
 		},
+		// The DeadEntry rows cover a strand whose pane is gone while reed still tracks it,
+		// as after a server restart, a reboot, a crash, a kill-server or a zombie-boot force-reap.
+		// A bootstrap that decides by the entry's presence alone reports the pane as already there,
+		// and it never brings the status pane back.
 		{
 			name:     "DeadEntryWithClearedPaneBinding",
 			strands:  []reedengine.StrandStatus{{GUID: "g0", Name: statusStrandDisplayName, PaneID: "", Live: false}},
@@ -357,7 +347,7 @@ func TestResolveStatusStrandAction(t *testing.T) {
 	}
 }
 
-// driverFieldRead records one `<seedTypedIdent>.Driver` read found by the Driver Choice Single-Site Invariant.
+// driverFieldRead records one `<seedTypedIdent>.Driver` read.
 // It holds the file (repo-root-relative, slash-normalized) and the line of the read.
 // Its enclosing top-level function is empty outside any function.
 type driverFieldRead struct {
@@ -390,12 +380,11 @@ func isShedrunReadSeedCall(expr ast.Expr) bool {
 	return ok && ident.Name == "shedrun" && sel.Sel.Name == "ReadSeed"
 }
 
-// scanFileForDriverFieldReads parses one Go source file and returns every "<ident>.Driver" selector.
-// An ident counts as seed-typed when the file declares it with type shedrun.Seed.
-// It also counts when the file assigns it the first result of a shedrun.ReadSeed call with :=.
-//
+// scanFileForDriverFieldReads returns every "<ident>.Driver" selector in the Go source file at path
+// whose ident is seed-typed: the file declares it with type shedrun.Seed,
+// or assigns it the first result of a shedrun.ReadSeed call with :=.
 // It is a tripwire, not a completeness proof:
-// it recognizes the patterns the driver-seeding code uses, not every way a diff could alias a shedrun.Seed value.
+// it recognizes the patterns of driver-seeding code, not every way a diff could alias a shedrun.Seed value.
 // A pattern it cannot see is a gap to close by hand when found.
 func scanFileForDriverFieldReads(path string) ([]driverFieldRead, error) {
 	fset := token.NewFileSet()
@@ -442,8 +431,8 @@ func driverFieldReadsIn(fset *token.FileSet, astFile *ast.File) []driverFieldRea
 		return true
 	})
 
-	// Each hit is stamped with its enclosing top-level declaration's function name,
-	// so an allowlist entry can name one reading function rather than a whole file.
+	// An allowlist entry can name one reading function rather than a whole file,
+	// so each hit needs its enclosing top-level declaration's function name.
 	var found []driverFieldRead
 	for _, decl := range astFile.Decls {
 		function := ""
@@ -470,9 +459,9 @@ func driverFieldReadsIn(fset *token.FileSet, astFile *ast.File) []driverFieldRea
 // A scan that reads fewer files than this has walked the wrong tree.
 const driverScanMinFiles = 100
 
-// scanRepoForDriverFieldReads walks every production (non-test) .go file in the module.
-// It skips internal/shedrun, the only package that parses and writes the seed.
-// It returns every driver-field read it finds, each with its repo-root-relative, slash-normalized path.
+// scanRepoForDriverFieldReads returns every driver-field read
+// in the module's production (non-test) .go files outside internal/shedrun,
+// each with its repo-root-relative, slash-normalized path.
 // It also returns the count of files scanned.
 func scanRepoForDriverFieldReads(t *testing.T) ([]driverFieldRead, int) {
 	t.Helper()
@@ -494,26 +483,17 @@ func scanRepoForDriverFieldReads(t *testing.T) ([]driverFieldRead, int) {
 // driverFieldReadCarveOuts lists the production functions that may read a seed's Driver field.
 // Each entry is keyed "<repo-root-relative file>:<function>" and must lie outside internal/loomcli and internal/shedrun.
 // The key names a function rather than a file, so a second reader added to the same file still fails the scan.
-//
 // Each entry is a deliberate exception, not a widening, and states its justification beside the entry it joins.
-// The entry below compares a --driver value the operator typed against the run's recorded one.
-// It refuses on the envelope when they differ: a loud, command-line-visible failure.
-// Dropping it would restore the silent discard it prevents, a typed --driver ignored against a seeded run.
-// It selects no spawn, gates no behaviour, and no producer, engine or generic verb reaches it.
 var driverFieldReadCarveOuts = []scankit.Entry{
+	// Do not drop this read: without it, a --driver the operator typed against a seeded run is silently ignored,
+	// where the refusal is a loud failure, visible on the command line.
+	// No producer, engine or generic verb reaches it.
 	{
 		Key: "internal/battencli/arm.go:refuseAdoptedSeed",
 		Why: "compares a typed --driver against the run's recorded one and refuses on the envelope; selects no spawn and gates no behaviour",
 	},
 }
 
-// TestDriverChoiceSingleSiteInvariant_OnlyLoomcliReadsTheSeedDriverField guards the seed's Driver field.
-// Only internal/loomcli may read the field outside internal/shedrun, its sole parser and writer.
-// The functions listed in driverFieldReadCarveOuts are the only other allowed readers.
-// Adding a reader anywhere else fails this test.
-// A human then confirms the new site belongs to a recipe's bootstrap verb:
-// not a producer, a generic verb, or an engine gating behaviour on the recorded value.
-//
 //lym:guard
 func TestDriverChoiceSingleSiteInvariant_OnlyLoomcliReadsTheSeedDriverField(t *testing.T) {
 	tiergate.Require(t, 0)
@@ -536,6 +516,9 @@ func TestDriverChoiceSingleSiteInvariant_OnlyLoomcliReadsTheSeedDriverField(t *t
 	}
 	carveOuts.RequireNoStale(t)
 
+	// internal/shedrun is the field's sole parser and writer.
+	// Before allowlisting a reader elsewhere, confirm that it belongs to a recipe's bootstrap verb:
+	// not a producer, a generic verb, or an engine gating behaviour on the recorded value.
 	if len(outside) > 0 {
 		locs := make([]string, 0, len(outside))
 		for _, f := range outside {
@@ -549,9 +532,6 @@ func TestDriverChoiceSingleSiteInvariant_OnlyLoomcliReadsTheSeedDriverField(t *t
 	}
 }
 
-// TestScanFileForDriverFieldReads_StampsTheEnclosingFunction pins that two readers in one file are told apart:
-// by their enclosing function, so an allowlist entry for one never admits the other.
-//
 //testtiming:keep pins the driver-field scan telling two readers in one file apart by enclosing function, which the carve-out key relies on; the repo-wide scan asserts only that no reader sits outside
 func TestScanFileForDriverFieldReads_StampsTheEnclosingFunction(t *testing.T) {
 	tiergate.Require(t, 0)
@@ -582,10 +562,6 @@ func plantedGate(seed shedrun.Seed) bool { return seed.Driver == shedrun.DriverL
 	}
 }
 
-// TestStatusStrandSpec pins the spec handed to reed for the status strand.
-// It runs the checklist command in an overview window ordered after the runs strand's, with IfAbsent off.
-// The window's title opens the recipe with the worktree's console title parts,
-// and it keeps the bare recipe when the hub and board name none.
 func TestStatusStrandSpec(t *testing.T) {
 	tiergate.Require(t, 0)
 	t.Parallel()
@@ -621,6 +597,7 @@ func TestStatusStrandSpec(t *testing.T) {
 
 			got := c.statusStrandSpec("/fixed/lym")
 
+			// The wanted spec leaves IfAbsent off.
 			want := reedengine.AddSpec{
 				NameOverride: statusStrandDisplayName,
 				Cmd:          statusStrandCmd(shell.ForGOOS(), "/fixed/lym"),

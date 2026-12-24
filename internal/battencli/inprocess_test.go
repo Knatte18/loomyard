@@ -24,6 +24,7 @@ type heldPanic struct {
 	release    <-chan struct{}
 }
 
+// String implements fmt.Stringer.
 func (p heldPanic) String() string {
 	p.once.Do(func() { close(p.formatting) })
 	<-p.release

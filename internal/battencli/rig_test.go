@@ -36,12 +36,12 @@ import (
 	"github.com/Knatte18/loomyard/internal/state"
 )
 
-// holdNothing is a battenshed.HoldPrimeLock for a test that calls the Worktree-Create closure directly.
-// That test runs outside the row that owns the prime lock, so holdNothing takes no lock.
+// holdNothing is a battenshed.HoldPrimeLock that takes no lock,
+// for a Worktree-Create closure run directly, outside the row that owns the prime lock.
 func holdNothing() (func(), error) { return func() {}, nil }
 
-// countingHold is a battenshed.HoldPrimeLock that shows where the Worktree-Create closure takes the prime lock.
-// It counts takes and releases, and fails every take with err when err is set.
+// countingHold counts the takes and releases of a prime lock, and fails every take with err when err is set.
+// Its hold method is the battenshed.HoldPrimeLock.
 type countingHold struct {
 	takes    int
 	releases int
@@ -126,9 +126,8 @@ func newFakeReceiver(t *testing.T, shutdown func(ctx context.Context) (string, e
 			},
 			DriverAlive: func(context.Context) (bool, error) { return false, nil },
 		},
-		// SeedChild is filled with trivial no-op fakes.
-		// A run resumed from a status file already past Worktree-Create invokes none of them.
-		// The fakes keep the recipe registry's non-nil-field validation from refusing before the verb body runs.
+		// A run resumed from a status file already past Seed-Child calls none of the SeedChild seams.
+		// Some are still filled because the recipe registry requires them non-nil.
 		SeedChild: battenshed.SeedChildDeps{
 			ReadBoardType:      func(ctx context.Context) (string, error) { return "", nil },
 			ChildDriver:        func(string) (string, error) { return "", nil },
@@ -143,7 +142,7 @@ func newFakeReceiver(t *testing.T, shutdown func(ctx context.Context) (string, e
 			CommitSeed:           func(ctx context.Context) error { return nil },
 			PushSeed:             func(ctx context.Context) error { return nil },
 		},
-		// Land is filled with trivial fakes: a parent off the prime's branch skips the pull and deploy, so nothing is read.
+		// A parent off the prime's branch skips the pull and deploy, so the Land fakes have nothing to read.
 		Land: battenshed.LandDeps{
 			ChildLanded:  func() (bool, error) { return true, nil },
 			ParentBranch: func() (string, error) { return "feature", nil },
@@ -172,8 +171,7 @@ func newFakeReceiver(t *testing.T, shutdown func(ctx context.Context) (string, e
 	return c
 }
 
-// runCommand returns the run verb as "lym batten run" mounts it:
-// the shedverbs run command with its body replaced by driveRun.
+// runCommand returns the run verb with the body "lym batten run" has, without its flags, taking exactly one slug.
 func runCommand(c *battenCLI) *cobra.Command {
 	cmd := battenVerbCommand(c, "run")
 	cmd.RunE = func(cmd *cobra.Command, _ []string) error { return c.driveRun(cmd) }
@@ -216,7 +214,7 @@ func requireNoStatus(t *testing.T, c *battenCLI) {
 }
 
 // intentionallyNil maps each shedrecipe.Env field path wire leaves nil to the reason.
-// Seams whose nil is a documented default are already skipped, so only wire's own gaps are listed.
+// It lists none of the paths `envkit.NilSeams` skips.
 // batten wires only its own producers, so every loom seam of shedrecipe.Env stays nil here.
 var intentionallyNil = map[string]string{
 	"VerifyCommand":                       "loom-only seam, batten runs no verify gate",
@@ -529,6 +527,8 @@ func (f *fakeOwners) seams() ownerSeams {
 	}
 }
 
+// set records the owner write req and returns its outcome.
+// Of the owners the fake holds, it changes Prime alone, on a prime write.
 func (f *fakeOwners) set(req boardengine.OwnerRequest) (boardengine.OwnerWrite, error) {
 	f.requests = append(f.requests, req)
 	if req.Prime {
@@ -685,10 +685,12 @@ func (s *cleanupStubs) discardTaskBranch(slug string) error {
 	return s.discardErr
 }
 
+// newCleanupStubs returns stubs that hold no committed file.
 func newCleanupStubs() *cleanupStubs {
 	return &cleanupStubs{committed: map[string][]byte{}}
 }
 
+// deps returns the cleanup seams over the stubs.
 func (s *cleanupStubs) deps() cleanupDeps {
 	return cleanupDeps{
 		Committed: func(relPath string) ([]byte, bool, error) {
@@ -858,8 +860,10 @@ func newCancelFake() *cancelFake {
 	}
 }
 
+// call records a call of name.
 func (f *cancelFake) call(name string) { f.calls = append(f.calls, name) }
 
+// called reports whether a call of name is recorded.
 func (f *cancelFake) called(name string) bool { return slices.Contains(f.calls, name) }
 
 // deps wires every seam of cancelDeps to the fake.

@@ -29,7 +29,6 @@ const (
 // Each later call is marked in the queue as the gate of the runs watch names, and watched for a run that joins them.
 // A nil watch marks and watches none.
 // A joining run that stops a call ends the calls with a nil ending.
-// A pause that ctx ends, and a lock that no longer names the run after a pause, end the landing.
 func (fz *Finalize) gateUntilJudged(ctx context.Context, watch []string, gate func() (verifytree.Result, string, *ending)) *ending {
 	told := false
 	for pause := outagePauseBase; ; pause = min(2*pause, outagePauseCeiling) {

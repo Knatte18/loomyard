@@ -13,8 +13,6 @@ import (
 	"github.com/Knatte18/loomyard/internal/testkit/tiergate"
 )
 
-// TestFinalize_LandCheck pins that a beam's landing halts while a member or a forked pair remains under it.
-// A parent already holding the beam's work lands past them.
 func TestFinalize_LandCheck(t *testing.T) {
 	tiergate.Require(t, 0)
 	t.Parallel()

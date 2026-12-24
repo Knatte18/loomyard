@@ -13,8 +13,6 @@ import (
 	"github.com/Knatte18/loomyard/internal/testkit/tiergate"
 )
 
-// TestLoopLockOwner asserts the lock's owner is the run's live loop.
-// For a dead loop it asserts the owner is the calling step process, the teardown's mark, or no record at all.
 func TestLoopLockOwner(t *testing.T) {
 	tiergate.Require(t, 0)
 	t.Parallel()

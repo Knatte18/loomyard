@@ -22,17 +22,20 @@ func TestEnsureLive(t *testing.T) {
 	tests := []struct {
 		name string
 		fake fakeStart
-		// named are the worktrees passed to EnsureLive; nil names the prime and every beam.
+		// named are the worktrees passed to EnsureLive;
+		// nil names the prime and every beam.
 		named       []string
 		calls       int
 		wantEntries []StartEntry
 		wantClaims  []string
 		wantSpawned []string
-		// wantErr is a text the returned error carries; empty wants none.
+		// wantErr is a text the returned error carries;
+		// empty wants none.
 		wantErr string
 		// wantDetails are the texts the prime's entry detail carries.
 		wantDetails []string
-		// wantBeamDetail is a text the first beam's entry detail carries; empty wants none.
+		// wantBeamDetail is a text the first beam's entry detail carries;
+		// empty wants none.
 		wantBeamDetail string
 	}{
 		{
@@ -253,8 +256,6 @@ func TestOwnedWorktrees(t *testing.T) {
 	}
 }
 
-// TestLive asserts a dobby reads live exactly while its lock is held.
-// It also asserts that a worktree with no beam directory reads not live.
 func TestLive(t *testing.T) {
 	tiergate.Require(t, 0)
 	t.Parallel()

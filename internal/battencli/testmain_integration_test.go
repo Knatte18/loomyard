@@ -1,6 +1,5 @@
 // testmain_integration_test.go wires this package's test binary into the hermetic git test environment.
-// gitkit.HermeticGitEnv runs once before any test, since the lifecycle tests spawn git through hubforge fixtures.
-// The binary also runs under tmux isolation through testmain.Main.
+// The binary also runs under tmux isolation.
 // HOME points at a home of its own that holds one Claude login.
 
 package battencli
@@ -23,12 +22,13 @@ import (
 )
 
 // pairPushCounter counts the pair pushes spawned per worktree path.
-// It is safe for concurrent use, since parallel tests share the one TestMain seam.
+// It is safe for concurrent use.
 type pairPushCounter struct {
 	mutex  sync.Mutex
 	counts map[string]int
 }
 
+// record adds one pair push to the count of worktreePath.
 func (counter *pairPushCounter) record(worktreePath string) {
 	counter.mutex.Lock()
 	defer counter.mutex.Unlock()
@@ -38,6 +38,7 @@ func (counter *pairPushCounter) record(worktreePath string) {
 	counter.counts[worktreePath]++
 }
 
+// count returns the number of pair pushes recorded for worktreePath.
 func (counter *pairPushCounter) count(worktreePath string) int {
 	counter.mutex.Lock()
 	defer counter.mutex.Unlock()
@@ -46,15 +47,13 @@ func (counter *pairPushCounter) count(worktreePath string) int {
 
 var pairPushCounts pairPushCounter
 
-// TestMain runs HermeticGitEnv before any test spawns git.
-// It seeds the test home before any test reads an account,
+// TestMain runs the tests in a hermetic git environment, with a seeded test home,
 // so a worktree made on auto runs on account 1 whatever accounts the machine running the tests registers.
-// It then runs the tests under testmain.Main.
 // A pair push runs in the foreground: a detached one would fork this test binary.
 // The tests read the pushed branches on the remote.
 // Each push is also counted per worktree path,
 // so a parallel test asserts how often its own pair was pushed without swapping the seam.
-// A run whose selection is tier0 alone installs a refusing seam instead,
+// In a run whose selection is tier0 alone, a pair push is refused instead,
 // so a tier0 test that reaches a pair push in such a run fails rather than pushing for real.
 func TestMain(m *testing.M) {
 	gitkit.HermeticGitEnv()

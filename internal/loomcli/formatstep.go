@@ -1,4 +1,4 @@
-// formatstep.go builds the format step a run's code-writing rows run.
+// formatstep.go builds the format step for a run's code-writing rows.
 // The step removes unused imports, then formats, each behind its own key of the hub's gate config.
 
 package loomcli
@@ -23,9 +23,8 @@ const importBuildSite = "unused imports build"
 
 // formatStepOf returns the format step over the files the task branch changed since base.
 // The step answers one note per thing it left undone, such as a language or file left unformatted.
-// It works with every row of the shipped table.
-// It records the trees it makes in the gate directory the worktree's green record lives in.
-// A gate's pass therefore carries over to them.
+// It works with every shipped language.
+// A gate's pass carries over to the trees the step makes.
 // It removes unused imports only while the hub's `gate.unused_imports.remove` is true,
 // and it formats nothing while the hub's `gate.format` is false.
 func formatStepOf(location *lymcwd.Location) func(ctx context.Context, base string) ([]string, error) {
@@ -58,11 +57,10 @@ func formatStepOf(location *lymcwd.Location) func(ctx context.Context, base stri
 
 // switchedByGateConfig returns the step that runs removeImports and then format, each behind its key of the gate config.
 // The removal comes first, so the formatter sees the files as they land.
-// The config over dirs is loaded at each call, so a key change reaches a running row's next run of the step.
+// A change of a key in the config over dirs reaches a running row's next run of the step.
 // While a key is false its part does nothing and answers no note.
-// A hub with no gate config formats and removes no import, as the keys' defaults say;
-// any other refusal of the load is returned, and nothing runs.
-// A failed removal is returned beside what the formatting answers, which runs all the same.
+// A hub with no gate config formats and removes no import, as the keys' defaults say.
+// A failed removal does not stop the formatting.
 func switchedByGateConfig(dirs configengine.Dirs, removeImports func(ctx context.Context, cfg gateslot.Config, base string) ([]string, error), format func(ctx context.Context, base string) ([]string, error)) func(ctx context.Context, base string) ([]string, error) {
 	return func(ctx context.Context, base string) ([]string, error) {
 		cfg, err := gateslot.LoadConfig(dirs)

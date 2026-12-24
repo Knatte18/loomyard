@@ -26,6 +26,7 @@ type ownerRun struct {
 	handOvers []string
 }
 
+// newOwnerRun returns an ownerRun for the run "me", with its seams as configure leaves them.
 func newOwnerRun(t *testing.T, configure func(*ownerRun, *Deps)) *ownerRun {
 	t.Helper()
 	run := &ownerRun{merger: &recordingParentMerger{results: []mergeCallResult{{result: fabriclayout.MergeResult{Committed: true}}}}}
@@ -46,7 +47,7 @@ func reconcileTo(entry fabriclayout.EntryOutcome) func() (fabriclayout.OriginRep
 	}
 }
 
-// handOver makes d hand the run over by recording the call, and refuses the landing as a real hand-over does.
+// handOver makes d hand the run over by recording the call, and refuses the landing.
 func (r *ownerRun) handOver(d *Deps) {
 	d.HandOver = func(owner, subject string) error {
 		r.handOvers = append(r.handOvers, owner+"/"+subject)
@@ -77,8 +78,6 @@ func (r *ownerRun) requireOwnerHalt(t *testing.T, fragments ...string) {
 	}
 }
 
-// TestFinalize_OwnerChecks pins that a landing happens only when this machine owns the run and its parent.
-// A parent already holding the task's work lands whatever the owners say.
 func TestFinalize_OwnerChecks(t *testing.T) {
 	tiergate.Require(t, 0)
 	t.Parallel()
@@ -90,7 +89,8 @@ func TestFinalize_OwnerChecks(t *testing.T) {
 	for _, tt := range []struct {
 		name      string
 		configure func(*ownerRun, *Deps)
-		// wantInReason names what the halting reason must carry; empty wants the run to land.
+		// wantInReason names what the halting reason must carry;
+		// empty wants the run to land.
 		wantInReason []string
 	}{
 		{name: "a run and parent owned here land", configure: func(*ownerRun, *Deps) {}},

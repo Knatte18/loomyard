@@ -1,5 +1,5 @@
 // chasewait.go keeps the waits the orch sets on chases, each keeping one stall of a run quiet until a stated time.
-// The orch's verb writes them into the run's entry of the dobby's state record, and the stall chase reads them.
+// The waits stand in the run's entry of the dobby's state record.
 
 package dobbyengine
 
@@ -14,7 +14,8 @@ import (
 type ChaseWait struct {
 	// Key is the key of the stall the wait keeps quiet, as its chase line names it.
 	Key string `json:"key"`
-	// Until is when the wait ends; a stall that still stands then is chased again on the next probe tick.
+	// Until is when the wait ends;
+	// a stall that still stands then is chased again once its next chase is due.
 	Until time.Time `json:"until"`
 }
 
@@ -25,8 +26,7 @@ var ErrNoChasedStall = errors.New("no chased stall of the run by that key")
 // The wait lasts until until.
 // It replaces a wait already recorded on that stall, and drops each wait of the run that ended by now.
 // It writes nothing and returns an error matching ErrNoChasedStall when the record keeps no chased stall key of slug.
-// The waits are a field of their own in the run's entry,
-// so the dobby's writes of its knock-off memory leave them standing.
+// The dobby's writes of its knock-off memory leave the run's waits standing.
 func RecordChaseWait(path, slug, key string, until, now time.Time) error {
 	return UpdateState(path, func(s *State) error {
 		run, found := s.Runs[slug]

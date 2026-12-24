@@ -27,7 +27,6 @@ import (
 
 // TestHistoryFamily_OverAPairHub drives the history reads that need one pair, in order, over one copy of the pair hub.
 // The records commit read comes first, since the subjects steps commit to the records side too.
-// The subjects steps follow the task across a merged parent tip, and the parent branch is rewound in that step.
 // The steps share the hub in order, so none runs in parallel.
 func TestHistoryFamily_OverAPairHub(t *testing.T) {
 	tiergate.Require(t, 1)
@@ -66,17 +65,16 @@ func historyDriftStep(t *testing.T, location *lymcwd.Location) {
 	}
 }
 
-// historySubjectsStep pins what the task's code subject, merge base and commits follow, over hub's template pair.
-// The pair merges a parent tip that the local parent branch has not reached, and the substeps then run in order over it.
-// The code subject substep comes first, while no merge record exists.
-// Commits of the run records, the run's scratch directory and the harness's own file leave the code subject unchanged.
+// historySubjectsStep pins what the task's code subject, merge base and commits follow, over hub's template pair,
+// once the pair has merged a parent tip that the local parent branch has not reached.
+// Commits of the run records leave the code subject unchanged,
+// and so do the harness's own file and a file under the run's scratch directory while untracked.
 // An untracked task file changes it, and a location with no recorded parent branch answers not found.
 // The merge record, once it names the merged tip, takes the tip out of the code subject's diff.
-// The merge base substep then starts from the absent record.
 // While the local parent branch lags the tip the record names, the base is the merge base with that tip.
 // When the record is absent or undecodable, the base is the merge base with the local parent branch.
-// The branch commits substep lists the commits beyond the task's merge base and no other, so the merged tip is left out.
-// Its scratch directory is the anchor's `.scratch`.
+// The branch commits are those beyond the task's merge base and no other, so the merged tip is left out.
+// The branch work's scratch directory is the anchor's `.scratch`.
 func historySubjectsStep(t *testing.T, hub *hubforge.Hub, location *lymcwd.Location) {
 	const slug = hubforge.TemplatePairSlug
 	forkPoint, mergedTip, parentFile := mergeUnreachedParentTip(t, hub, slug)
@@ -96,7 +94,7 @@ func historySubjectsStep(t *testing.T, hub *hubforge.Hub, location *lymcwd.Locat
 		}
 		before := read(t)
 
-		// A status-like commit and a carry-over commit land on the records side, which no diff of the task's code holds.
+		// No diff of the task's code holds a commit on the records side.
 		writeTestFile(t, loomengine.DiscussionDecisionRecord(location), "# Record\n\n## Decisions\n\nd.\n\n## Open risks\n\nnone yet.\n")
 		if _, _, err := fabricengine.CommitAnchoredPaths(fabricengine.NewMutations(""), location, []string{loomengine.DiscussionDirRel()}, "discussion", fabricengine.EnvSyncOptions()); err != nil {
 			t.Fatalf("commit discussion: %v", err)
@@ -132,7 +130,7 @@ func historySubjectsStep(t *testing.T, hub *hubforge.Hub, location *lymcwd.Locat
 			t.Errorf("subject with a merge record: merge base %q, patch holds the parent file = %v; want the merged tip %q and no parent file in the patch", after.MergeBase, bytes.Contains(after.Patch, []byte(parentFile)), mergedTip)
 		}
 
-		// The prime worktree records no parent branch, so its code segments write no records.
+		// The prime worktree records no parent branch.
 		prime, err := lymcwd.ResolveWorktree(hub.PrimeWorktree())
 		if err != nil {
 			t.Fatalf("ResolveWorktree(prime) error = %v; want nil", err)

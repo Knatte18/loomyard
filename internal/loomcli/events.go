@@ -26,7 +26,7 @@ const (
 type eventWriter func(draft hubevents.Draft)
 
 // hubEventWriter returns the eventWriter of the hub at hubPath.
-// A failed append is logged by the record and never fails the verb that made it.
+// A failed append is only logged.
 func hubEventWriter(hubPath string) eventWriter {
 	boardDir := fabriclayout.BoardDir(hubPath)
 	return func(draft hubevents.Draft) { boardengine.RecordEvents(boardDir, draft) }
@@ -50,7 +50,7 @@ func (c *loomCLI) recordSettle(what, why string) {
 }
 
 // addGotoWhy gives a goto verb the --why flag and has each move the verb writes record an event.
-// Moves a driver makes in process pass through the same hook but never through the verb, so they record nothing.
+// Moves a driver makes in process record nothing.
 func (c *loomCLI) addGotoWhy(cmd *cobra.Command) {
 	var why string
 	cmd.Flags().StringVar(&why, whyFlag, "", whyFlagHelp)

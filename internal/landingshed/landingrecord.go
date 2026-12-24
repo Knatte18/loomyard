@@ -21,7 +21,7 @@ func (fz *Finalize) keptRecordFailure(ctx context.Context, what string, err erro
 }
 
 // parentHoldsCommit reports whether commit is the parent branch's head or one of its ancestors.
-// An empty commit and a nil Deps.IsAncestor are held by nothing.
+// It reports false for an empty commit, and for every commit when Deps.IsAncestor is nil.
 func (fz *Finalize) parentHoldsCommit(commit string) (bool, error) {
 	if commit == "" || fz.deps.IsAncestor == nil {
 		return false, nil
@@ -35,7 +35,6 @@ func (fz *Finalize) parentHoldsCommit(commit string) (bool, error) {
 // A record that holds one keeps it when the task's tip is the commit the last merge-in left.
 // It also keeps it when the tip is an ancestor of the parent branch.
 // That is the case after a merge-in that fast-forwarded onto a hand merge.
-// So a commit made after a merge-in moves the kept tip, and a repeated merge-in never does.
 // The record's first tip is the first tip kept, and no later merge-in moves it.
 // With no kept directory told it keeps nothing.
 func (fz *Finalize) keepTaskTip(earlier MergeRecord) error {
@@ -85,12 +84,12 @@ func (fz *Finalize) taskTipBeforeMergeIns() (string, error) {
 }
 
 // settleLanding settles the landing record's landing commit.
-// made is a commit Finalize knows landed the run, empty when it knows none.
+// made is a commit known to have landed the run, empty when none is known.
 // A non-empty made becomes the landing commit.
 // With none, a landing commit the parent holds is kept, and otherwise the commit is found from the kept tip,
 // or the task's tip when the record holds no kept tip.
-// A commit that search finds none of records why it has none.
-// With no kept directory or no search told it settles nothing for an empty made.
+// A search that finds no commit records why there is none.
+// With no kept directory told it settles nothing, and with no search told it settles nothing for an empty made.
 func (fz *Finalize) settleLanding(made string) error {
 	if fz.deps.KeptDir == "" {
 		return nil
@@ -154,10 +153,8 @@ func (fz *Finalize) ownCommitToSettle(commit string, own bool) (string, error) {
 }
 
 // writeIndexRow writes the run's index row into the kept directory.
-// The row takes the facts Finalize does not know from Deps.IndexRowBase.
-// It takes the slug and parent branch from Deps.
-// It takes the landing commit and its committer time, or why there is none, from the landing record.
-// It takes the pull request's URL from the run's pull request record, or the beam's record when it holds none.
+// The row is the told base, completed with the slug, the parent branch, the pull request's URL,
+// and the landing commit with its committer time or why there is none.
 // It writes nothing with no kept directory, no base or no commit time told.
 func (fz *Finalize) writeIndexRow() error {
 	if fz.deps.KeptDir == "" || fz.deps.IndexRowBase == nil || fz.deps.CommitTime == nil {
@@ -191,7 +188,7 @@ func (fz *Finalize) writeIndexRow() error {
 }
 
 // pullRequestURL returns the URL of the run's pull request, empty when it has none.
-// The run's own pull request record is read first, and the beam's landing record after it.
+// The run's own pull request record takes precedence over the beam's landing record.
 func (fz *Finalize) pullRequestURL() (string, error) {
 	pr := fz.deps.PullRequest
 	if pr.RecordPath != "" {

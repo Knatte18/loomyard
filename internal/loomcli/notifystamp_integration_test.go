@@ -1,6 +1,5 @@
 // notifystamp_integration_test.go holds the pair-hub notice flow, which runs its steps over one real hub:
 // the PR-Review mail rows, a verify-budget notice that names the run, and halt notices that carry the run's autonomy.
-// Creel's daemon runs in process over the hub's own delivery, whose reed reads a recorded tmux.
 // It also drives the pusher verb's guard over the same hub, since that test too sets environment variables.
 
 package loomcli
@@ -38,13 +37,11 @@ import (
 	"github.com/Knatte18/loomyard/internal/testkit/tmuxrec"
 )
 
-// startNoticeOrch records a prime orch strand for the hub in reed's state.
+// startNoticeOrch records a prime orch strand in the hub's strand state.
 // Beside it, it records a strand named each of others.
-// It also runs creel's daemon in process over the hub's own delivery.
-// The delivery lists the strands reed's state holds, so creel refuses a mail to any other name as to an unknown strand.
-// Its reed reads the hub's session over a recorded tmux on which no session runs,
-// so every strand reads not live and a posted mail waits unread in the log the test reads.
-// The notice clients then connect to the daemon and spawn none of their own.
+// It also runs the hub's mail daemon in process until the test ends.
+// Every strand reads not live, so a posted mail waits unread in the log the test reads.
+// The notice clients connect to this daemon and spawn none of their own.
 func startNoticeOrch(t *testing.T, h *hubforge.Hub, others ...string) {
 	t.Helper()
 	root, err := lymtemp.ProcessRoot()
@@ -98,7 +95,7 @@ func startNoticeOrch(t *testing.T, h *hubforge.Hub, others ...string) {
 	}
 }
 
-// postedEntries returns the log entry of each mail the hub's creel daemon logged as posted, oldest first.
+// postedEntries returns the log entry of each mail logged as posted in the hub, oldest first.
 func postedEntries(t *testing.T, h *hubforge.Hub) []creelengine.LogEntry {
 	t.Helper()
 	reader, err := creelcli.NewProgramClient(h.Location, "CHECK")
@@ -118,7 +115,7 @@ func postedEntries(t *testing.T, h *hubforge.Hub) []creelengine.LogEntry {
 	return posted
 }
 
-// postedSubjects returns the subject of each mail the hub's creel daemon logged as posted, oldest first.
+// postedSubjects returns the subject of each mail logged as posted in the hub, oldest first.
 func postedSubjects(t *testing.T, h *hubforge.Hub) []string {
 	t.Helper()
 	var subjects []string
@@ -128,19 +125,9 @@ func postedSubjects(t *testing.T, h *hubforge.Hub) []string {
 	return subjects
 }
 
-// TestNoticeFamily_OverAPairHub pins the notices and mails loomcli's seams post, over one hub copy and one creel daemon.
-// It runs these steps in order:
-// the PR-Review row mails a refused head to its session;
-// a darn run's verify-budget notice carries no autonomy.
-// The notice opens with the run's slug, since several runs post to one orch;
-// then the hand-back seam and the pre-push check post lines stamped with the autonomy.
-// The stamp is the autonomy the pair's beam.yaml holds when each line is built.
-// The budget step runs before the autonomy step, which writes the beam.yaml the budget step does not read.
-// Each notice step compares only the subjects it posted itself.
-// A last step pauses the pair and checks the pusher verb's guard with the pair's origin unreachable.
-// It runs without t.Parallel: the strand environment variable is process-global.
 func TestNoticeFamily_OverAPairHub(t *testing.T) {
 	tiergate.Require(t, 1)
+	// Not parallel: the strand environment variable is process-global.
 	t.Setenv(agentname.StrandNameEnv, "")
 
 	h := copyHubTemplate(t, pairHubRegistration)
@@ -168,6 +155,7 @@ func TestNoticeFamily_OverAPairHub(t *testing.T) {
 			t.Fatalf("Notify() = %v; want nil", err)
 		}
 
+		// The notice opens with the run's slug, since several runs post to one orch, and carries no autonomy.
 		want := []string{"loom " + hubforge.TemplatePairSlug + ": Darn-Write gate: the verify gate has run past its 30m0s budget"}
 		if got := postedSubjects(t, h)[before:]; !slices.Equal(got, want) {
 			t.Errorf("posted subjects = %q; want %q", got, want)
@@ -198,6 +186,8 @@ func TestNoticeFamily_OverAPairHub(t *testing.T) {
 			{"PrePushFull", "full", prePush},
 		}
 		for _, tt := range tests {
+			// The stamp is the autonomy the pair's beam.yaml holds when each line is built.
+			// The verify-budget step does not read this file.
 			writeConfigFile(t, configengine.ConfigFile(pair.AnchorPath(), "beam"), "autonomy: "+tt.autonomy+"\n")
 			if err := tt.post(tt.name); err != nil {
 				t.Fatalf("%s: post = %v; want nil", tt.name, err)

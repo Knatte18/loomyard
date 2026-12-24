@@ -1,3 +1,6 @@
+// wire_seams_test.go tests the seams the batten CLI is wired with:
+// that each is filled or intentionally nil, and what they read, refuse and claim.
+
 package battencli
 
 import (
@@ -116,11 +119,8 @@ func TestWire_EverySeamFilled(t *testing.T) {
 	}
 }
 
-// TestPrimeShuttle_WiresTheReplyProbe pins that the prime's runner holds a reply probe.
-// The tackler and the arbiter run through that runner.
-// It also pins that building the runner before the task worktree exists logs no failure to locate it.
-// It does not call t.Parallel: logcapture redirects the process-global logger.
 func TestPrimeShuttle_WiresTheReplyProbe(t *testing.T) {
+	// Not parallel: logcapture redirects the process-global logger.
 	tiergate.Require(t, 0)
 
 	hub := t.TempDir()
@@ -153,8 +153,6 @@ func TestPrimeShuttle_WiresTheReplyProbe(t *testing.T) {
 	}
 }
 
-// TestRestepSkips pins which child statuses the binary re-step leaves alone:
-// a blocked landing, decision or escalate halt, and nothing else.
 func TestRestepSkips(t *testing.T) {
 	tiergate.Require(t, 0)
 	t.Parallel()
@@ -181,8 +179,6 @@ func TestRestepSkips(t *testing.T) {
 	}
 }
 
-// TestWire_ChildProgressReadsTheTaskWorktreesPlanAheadRecord asserts the seam returns the record's modification time.
-// It returns the zero time while the task worktree or the record is absent.
 func TestWire_ChildProgressReadsTheTaskWorktreesPlanAheadRecord(t *testing.T) {
 	tiergate.Require(t, 0)
 	t.Parallel()
@@ -212,9 +208,6 @@ func TestWire_ChildProgressReadsTheTaskWorktreesPlanAheadRecord(t *testing.T) {
 	}
 }
 
-// TestWire_BattenStatusSeamsReadBattensOwnStatus asserts that the wired status seams agree on one fixture:
-// the pause seams of Run-Shed and Land report the pause_requested flag and false while the file is absent,
-// and the row notices' history seam reports the history length and 0 while the file is absent.
 func TestWire_BattenStatusSeamsReadBattensOwnStatus(t *testing.T) {
 	tiergate.Require(t, 0)
 	t.Parallel()
@@ -264,9 +257,6 @@ func TestWire_BattenStatusSeamsReadBattensOwnStatus(t *testing.T) {
 	}
 }
 
-// TestWire_MarkerAndReportSeamsRefuseAnAbsentTaskWorktree asserts a refusal, not a not-held or not-found answer.
-// The watched-marker, stop-report, run-notice and terminal-window seams refuse when their task worktree is absent.
-// The run notices read an absent task worktree's child as not found.
 func TestWire_MarkerAndReportSeamsRefuseAnAbsentTaskWorktree(t *testing.T) {
 	tiergate.Require(t, 0)
 	t.Parallel()
@@ -296,24 +286,16 @@ func TestWire_MarkerAndReportSeamsRefuseAnAbsentTaskWorktree(t *testing.T) {
 		t.Errorf("ArbiterStop() eligible=%v, error=%v; want the absent-worktree refusal naming the slug", reading.Eligible, err)
 	}
 
-	// Every Command row reads its switch from the task worktree when it is reached,
-	// so the lookup refuses before any command runs.
+	// A Command row's switch lives in the task worktree.
 	if value, err := c.env.Setting("batten", "open_window"); err == nil || value != nil || !strings.Contains(err.Error(), "a-slug") {
 		t.Errorf("Setting(batten, open_window) = %v, %v; want the absent-worktree refusal naming the slug", value, err)
 	}
 }
 
-// TestReadAgentActivity_ReadsLiveRunsAndTheWaitMarker asserts the Activity seam's reading of a task worktree.
-// A live shuttle run maps onto dobbyengine's type with the session state of its stamped turn end,
-// and a stopped run is skipped.
-// Live wait markers, parent lock wait records and live gate runners are reported under the pair's slug.
-// Children running at Beam-Await, PR-Review or Sampler-Session are reported as well.
-// So are fixer processes younger than their timeout.
-// Lock wait records whose writer is dead, processes of another role and gate processes of another slug are ignored.
-// It points HOME at a session registry through t.Setenv, so it does not run in parallel.
-// The per-user state directory moves with it,
-// so an account registry seeded from that home never outlives the test.
 func TestReadAgentActivity_ReadsLiveRunsAndTheWaitMarker(t *testing.T) {
+	// Not parallel: t.Setenv points HOME at a session registry.
+	// The per-user state directory moves with it,
+	// so an account registry seeded from that home never outlives the test.
 	tiergate.Require(t, 0)
 	home := t.TempDir()
 	t.Setenv("HOME", home)
@@ -432,7 +414,8 @@ func TestReadAgentActivity_ReadsLiveRunsAndTheWaitMarker(t *testing.T) {
 	if _, _, workLive, err := readAgentActivity(taskLocation); err != nil || !workLive {
 		t.Errorf("readAgentActivity() workLive = %v, error = %v with a gate runner beside a lock wait; want true, nil", workLive, err)
 	}
-	// The loop role is no work, and its record replaces the gate runner's.
+	// The loop role is no work,
+	// and its record replaces the gate runner's.
 	besideLockWait.Role = runproc.RoleLoop
 	if err := runproc.Register(fabriclayout.RunProcDir(taskLocation.HubPath), taskLocation.WorktreeName, besideLockWait); err != nil {
 		t.Fatal(err)
@@ -483,7 +466,6 @@ func TestReadAgentActivity_ReadsLiveRunsAndTheWaitMarker(t *testing.T) {
 		t.Fatal(err)
 	}
 	// Each registration of this process under the pair's slug replaces the previous one.
-	// The record file is keyed by pid and start time.
 	for _, step := range []struct {
 		name         string
 		role         string
@@ -536,12 +518,8 @@ func TestReadAgentActivity_ReadsLiveRunsAndTheWaitMarker(t *testing.T) {
 	}
 }
 
-// TestWire_CreateWorktreeClaimsTheBoardEntry asserts the closure claims the board entry before it touches the pair.
-// A setter error and an entry another machine owns each fail the row, naming their cause.
-// An absent entry passes the claim with nothing written, and the real setter records the claim status and no owner.
-// Every row that passes the claim fails the closure on the absent fabric config, so no pair is created.
-// It sets BOARD_SKIP_GIT and BOARD_SKIP_PUSH, which are process-global, so it does not call t.Parallel.
 func TestWire_CreateWorktreeClaimsTheBoardEntry(t *testing.T) {
+	// Not parallel: BOARD_SKIP_GIT and BOARD_SKIP_PUSH are process-global.
 	tiergate.Require(t, 0)
 	t.Setenv("BOARD_SKIP_GIT", "1")
 	t.Setenv("BOARD_SKIP_PUSH", "1")
@@ -561,15 +539,20 @@ func TestWire_CreateWorktreeClaimsTheBoardEntry(t *testing.T) {
 	}
 	tests := []struct {
 		name string
-		// beam is the beam project the task belongs to, which a board write cannot seed; empty reads a root task.
+		// beam is the beam project the task belongs to, which a board write cannot seed;
+		// empty reads a root task.
 		beam string
-		// set replaces the owner setter; nil keeps the real one over the hub's board.
+		// set replaces the owner setter;
+		// nil keeps the real one over the hub's board.
 		set func(req boardengine.OwnerRequest) (boardengine.OwnerWrite, error)
-		// landing replaces the beam landing seams; nil keeps the real ones, which read the seeded task.
+		// landing replaces the beam landing seams;
+		// nil keeps the real ones, which read the seeded task.
 		landing *landingSeams
-		// wantErr lists substrings the row's error carries; empty wants the absent fabric config.
+		// wantErr lists substrings the row's error carries;
+		// empty wants the absent fabric config.
 		wantErr []string
-		// wantStatus is the seeded entry's status after the call, whose recorded owner stays empty; empty skips the read.
+		// wantStatus is the seeded entry's status after the call, whose recorded owner stays empty;
+		// empty skips the read.
 		wantStatus string
 	}{
 		{
@@ -648,6 +631,7 @@ func TestWire_CreateWorktreeClaimsTheBoardEntry(t *testing.T) {
 			if err == nil {
 				t.Fatal("CreateWorktree() error = nil; want a failed row")
 			}
+			// A row that passes the claim still fails, on the absent fabric config, so no pair is created.
 			wantErr := tt.wantErr
 			if len(wantErr) == 0 {
 				wantErr = []string{configengine.ConfigFile(fabriclayout.BoardDir(hub), "fabric")}

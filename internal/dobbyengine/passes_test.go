@@ -1,5 +1,4 @@
 // passes_test.go pins the pass planner and the scheduling of passes over fake runs.
-// A fake pass spawner and a temp state record back the tests.
 
 package dobbyengine
 
@@ -189,7 +188,7 @@ func TestLog_ChangesOnly(t *testing.T) {
 	})
 }
 
-// haltedRun is a run batten blocked at producer, which no trigger gives a pass.
+// haltedRun returns a run blocked at producer, which no trigger gives a pass.
 func haltedRun(slug, producer string) RunView {
 	return RunView{Slug: slug, State: runStateBlocked, Run: runfsm.Halted, Producer: producer}
 }

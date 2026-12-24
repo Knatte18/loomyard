@@ -48,7 +48,7 @@ func upsertBoardEntry(t *testing.T, loc *lymcwd.Location, slug string, record []
 	}
 }
 
-// readRunStatus reads loc's self-run status file, failing the test when it is absent.
+// readRunStatus reads loc's self-run status file.
 func readRunStatus(t *testing.T, loc *lymcwd.Location) shedengine.Status {
 	t.Helper()
 	status, found, err := state.ReadJSON[shedengine.Status](shedrun.StatusFile(loc, shedrun.SelfRunID), shedrun.StatusLock(loc, shedrun.SelfRunID))
@@ -78,14 +78,15 @@ func startForeignMergeInRecords(t *testing.T, recordsSibling string) {
 	}
 }
 
-// startStoppedCherryPickInRecords leaves a cherry-pick in progress in the records sibling, with a clean index.
-// It picks an empty commit, which git stops on with CHERRY_PICK_HEAD set, as a fabric replay mid-pick leaves it.
+// startStoppedCherryPickInRecords leaves a cherry-pick in progress in the records sibling,
+// with CHERRY_PICK_HEAD set and a clean index, as a fabric replay mid-pick leaves it.
 func startStoppedCherryPickInRecords(t *testing.T, recordsSibling string) {
 	t.Helper()
 	current := gitkit.CurrentBranch(t, recordsSibling)
 	gitkit.Git(t, recordsSibling, "checkout", "-q", "-b", "replayed-side")
 	gitkit.Git(t, recordsSibling, "commit", "-q", "--allow-empty", "-m", "replayed side commit")
 	gitkit.Git(t, recordsSibling, "checkout", "-q", current)
+	// git stops on a pick of an empty commit, with CHERRY_PICK_HEAD set.
 	runGitAllowingFailure(t, recordsSibling, "cherry-pick", "replayed-side")
 
 	path := gitkit.Git(t, recordsSibling, "rev-parse", "--git-path", "CHERRY_PICK_HEAD")

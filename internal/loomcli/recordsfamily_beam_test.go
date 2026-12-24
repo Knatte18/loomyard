@@ -27,18 +27,14 @@ const (
 	recordsMarkedPair = "marked-pair"
 )
 
-// TestRecordsFamily_BeamPairClosuresWriteTheirRecords drives the pawl run's production closures.
-// They run over one copy of the beam hub, whose beam testBeam sees a hub with no beam config of its own.
-// The copy then gets a hub beam config that sets both account keys, pull_request and max_runs.
-// It also gets the pair recordsMarkedPair, which forks holding that config.
-// The beam mark drops the accounts the beam forked with, turns its pull requests off and commits both.
-// The landing record seams read and drop the recorded pull request and commit the landing directory.
-// Each step works on a pair of its own, so the steps share the hub and not a pair's state.
 func TestRecordsFamily_BeamPairClosuresWriteTheirRecords(t *testing.T) {
 	tiergate.Require(t, 1)
 	t.Parallel()
 
 	h := copyHubTemplate(t, beamHubRegistration)
+	// The beam testBeam sees a hub with no beam config of its own.
+	// The pair recordsMarkedPair is added after the hub's beam config is seeded, so it forks holding that config.
+	// Each step works on a pair of its own, so the steps share the hub and not a pair's state.
 	hubforge.SeedConfig(t, h, map[string]string{beamsetting.Module: "account: A\ntask_account: B\npull_request: trail\nmax_runs: 3\n"})
 	hubforge.AddPair(t, h, recordsMarkedPair)
 	resolve := func(t *testing.T, slug string) *lymcwd.Location {

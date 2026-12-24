@@ -20,7 +20,7 @@ const (
 
 // recordSettle records that the calling session settled the stop of the run slug in the hub of location.
 // An arbiter's call is recorded as the arbiter's own lym-settle.
-// A failed append is logged by the record and never fails the verb.
+// A failure is only logged.
 func recordSettle(location *lymcwd.Location, slug, what, why string) {
 	if location == nil || location.HubPath == "" {
 		return
@@ -29,7 +29,7 @@ func recordSettle(location *lymcwd.Location, slug, what, why string) {
 }
 
 // addGotoWhy gives a goto verb the --why flag and has each move the verb writes record an event.
-// Moves the run's driver makes in process pass through the same hook but never through the verb, so they record nothing.
+// A move the run's driver makes in process records nothing.
 func (c *battenCLI) addGotoWhy(cmd *cobra.Command) {
 	var why string
 	cmd.Flags().StringVar(&why, whyFlag, "", whyFlagHelp)

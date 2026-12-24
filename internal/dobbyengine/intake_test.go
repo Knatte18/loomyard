@@ -1,6 +1,6 @@
 // intake_test.go pins the prime's dobby's conclusion of the intake agent and its call of the module's timers.
 // It also pins every dobby's triage over a temp state record.
-// The intake agent runs through a real shuttle runner over the shuttlefake kit's engine and reed;
+// The intake agent runs through a real runner over a fake engine and a fake reed;
 // the board's notes, the orch's mail and the autonomy module are stand-ins.
 
 package dobbyengine
@@ -30,15 +30,6 @@ func bugNoteAt(slug, handle string, at time.Time) NoteView {
 	}
 }
 
-// TestIntakeStep_ConcludesAtEveryLevel pins the prime's dobby's conclusion of an intake agent a verb started.
-// No level gates it, and it starts and lists nothing itself.
-// The agent was started over one trusted issue and two an outsider commented on, and the board records one of the two.
-// A report ending done yields one intake line naming what the report says,
-// and the outsider's issue the board does not record as waiting for vetting.
-// While the autonomy module runs, the line is handed to it with its failed and waiting issues and is not posted.
-// Otherwise it is posted, stamped with the prime's level.
-// A line not sent leaves the record standing and goes again on the next tick.
-// An agent whose strand ended with no report is concluded with its way forward.
 func TestIntakeStep_ConcludesAtEveryLevel(t *testing.T) {
 	tiergate.Require(t, 0)
 	t.Parallel()
@@ -59,6 +50,7 @@ func TestIntakeStep_ConcludesAtEveryLevel(t *testing.T) {
 			h.level, h.moduleRuns = tt.level, tt.moduleRuns
 			h.entries["older-entry"] = intakeStart.Add(-time.Hour)
 			h.entries["old-label"] = intakeStart.Add(-2 * time.Hour)
+			// An outsider commented on #2 and #7, and the board records #7, so only #2 waits for the operator's vetting.
 			h.startAgent(intakeStart, intakeagent.ListedIssue{Number: 1}, intakeagent.ListedIssue{Number: 2, Untrusted: true},
 				intakeagent.ListedIssue{Number: 7, Untrusted: true})
 			h.writeReport("#1 new-bug bug old-label\n#2 waiting\n#3 closed already fixed\n#4 `failed` close refused\n#5 older-entry dobby\nnotes on the run\ndone\n")
@@ -117,10 +109,6 @@ func TestIntakeStep_ConcludesAtEveryLevel(t *testing.T) {
 	}
 }
 
-// TestModuleTick pins when the dobby runs the autonomy module's timers and what it gives them.
-// Only a probe tick runs them.
-// The intake interval is beam.yaml's intake_interval_min on a tick of the prime that schedules, and zero otherwise.
-// A tick whose outcome owes triage its line sets the owed flag.
 func TestModuleTick(t *testing.T) {
 	tiergate.Require(t, 0)
 	t.Parallel()
@@ -128,12 +116,11 @@ func TestModuleTick(t *testing.T) {
 		name       string
 		probe      bool
 		scheduling bool
-		// noIntake is a dobby that runs no intake.
-		noIntake bool
+		noIntake   bool
 		// recordStands is a dobby whose intake record stands, an agent started and not yet concluded.
 		recordStands bool
 		owes         bool
-		// wantCalls is how many times the module's Tick runs, and wantInterval the interval it is given.
+		// wantCalls is how many times the module's timers run, and wantInterval the interval they are given.
 		wantCalls    int
 		wantInterval time.Duration
 	}{
@@ -179,9 +166,6 @@ const oldTriageRecord = `{"triage":{"stamp":"2026-12-02T10:00:00Z","seen":["befo
 	`"full_since":"2026-12-02T10:00:00Z","full_left":"2026-12-02T11:00:00Z",` +
 	`"last_tick":{"start":"2026-12-02T11:58:00Z","end":"2026-12-02T11:59:00Z","bug_notes":["before-upgrade"],"level":"true"}}}`
 
-// TestTriageStep_ListsCoveredNotesByCadenceAndLevel pins the triage of covered notes under the dobby's own beam:
-// which notes it lists, when a line goes, which notes it holds, and the line each level gets.
-// Each case walks one dobby through ticks, with the dobby itself at halts unless it says otherwise.
 func TestTriageStep_ListsCoveredNotesByCadenceAndLevel(t *testing.T) {
 	tiergate.Require(t, 0)
 	t.Parallel()

@@ -1,8 +1,5 @@
 // runnotice.go implements the run notices dobby sends for the running child of each run it drives:
 // a dead driver, a usage limit, an API-error stall and a quiet child.
-// It decides each condition on a probe tick and keeps the episode keys of the notices sent in the run's marker.
-// It gives each notice to a piecer where the settlement table lets one take it.
-// It posts any other notice through the run notices' Post seam, or leaves it to the batched report.
 
 package dobbyengine
 
@@ -48,7 +45,7 @@ const childStateDone = "done"
 
 // driverStartGrace is how long a running child may read with no live driver before the driver-dead notice goes.
 // It counts awake time from the since of the running episode.
-// A bootstrap writes the running status before its driver takes a lock,
+// A child can read as running before its driver reads as live,
 // so a dead reading inside this grace is a driver still starting.
 const driverStartGrace = time.Minute
 
@@ -88,7 +85,7 @@ type ChildReading struct {
 	Recipe string
 	// PairDir is the task worktree's directory, which every path in a notice is rendered relative to.
 	PairDir string
-	// RespawnCap is the respawn count batten stopped at, zero while the child is not capped.
+	// RespawnCap is the respawn count at which respawning stopped, zero while the child is not capped.
 	// No status or progress-record write came between those respawns.
 	RespawnCap int
 	// Halt is what the hand-back of the child's current halt recorded, zero while it stands at none.
@@ -111,13 +108,13 @@ type AgentRun struct {
 	UsageLimited       bool
 	UsageLimitResetsAt time.Time
 	// SessionState, SessionCause and SessionSince are the run's state, cause and RFC 3339 start, empty when unread.
-	// A busy state on a running turn holds the row-overrun stall off; no notice reads them.
+	// A busy state on a running turn counts as work under way; no notice depends on them.
 	SessionState string
 	SessionCause string
 	SessionSince string
 }
 
-// RunNoticeDeps is every seam the run notices read, told by the hub wiring.
+// RunNoticeDeps is every seam the run notices read.
 // A nil ReadChild sends no run notice.
 type RunNoticeDeps struct {
 	// ReadChild reads the child of the run slug; found is false while the child has no status file.
@@ -140,8 +137,7 @@ type RunNoticeDeps struct {
 	// MarkerPath returns the path of the marker holding the episode keys of the notices sent for slug, one per line.
 	MarkerPath func(slug string) string
 	// Post carries one run notice about the run slug for the nearest live orch.
-	// The hub wiring hands the notice to the dobby's run relay, which sends it on to that orch.
-	// The mail is tagged with slug, so a newer run notice of the run replaces one the orch has not read,
+	// A newer run notice of the run replaces one the orch has not read,
 	// and the run's teardown drops one still unread.
 	// A nil Post sends no run notice.
 	Post func(ctx context.Context, slug, line string) error
@@ -195,7 +191,7 @@ type activityStamp struct {
 // Each of those can leave the run's child running on.
 // A cancel under way is an unfinished cancel intent, or a cancel lock another process holds.
 // A parked run has no driver at work by design, so it is never noticed as a dead driver here.
-// It runs on a probe tick only, and keeps for the stall chase of the same tick each run found quiet or at work,
+// It runs on a probe tick only, and keeps for the same tick each run found quiet or at work,
 // and each whose quiet finding or work it could not judge.
 // A failure is logged once per episode and never fails the tick.
 func (d *daemon) runNotices(ctx context.Context, now time.Time) {
@@ -309,8 +305,8 @@ func (d *daemon) runNotice(ctx context.Context, now time.Time, run RunView, memo
 // noticeCondition returns the condition the child is in and the newest agent activity it could read.
 // The finding carries the stamp of its episode key.
 // Only a running child that no pause covers is in a condition.
-// A dead driver is checked before the agents, so an agent-based condition needs a live driver.
-// A dead driver is a condition only once the child has been running for driverStartGrace of awake time.
+// An agent-based condition needs a live driver.
+// A dead driver is a condition only once the child has been running for the driver start grace of awake time.
 // A dead driver that has respawned without progress names the respawn count and `lym loom start`.
 func (d *daemon) noticeCondition(ctx context.Context, now time.Time, slug string, child ChildReading, memory RunNoticeState, sleeps []pauserecord.Interval) (noticeFinding, activityStamp) {
 	if child.State != childStateRunning {
@@ -372,8 +368,7 @@ func (d *daemon) noticeCondition(ctx context.Context, now time.Time, slug string
 // With no run read, quiet measures from the latest of three times:
 // the state episode's since, the child's newest history entry, and newestEnd, the end of its newest ended agent run.
 // So a session that has ended before its row writes the history entry is not read as idle since the row began.
-// Both idle clocks measure awake unpaused time.
-// Each recorded sleep and paused interval after an activity is subtracted from the time since it,
+// Both idle clocks measure awake unpaused time, as the recorded sleeps and paused intervals tell it,
 // so a sleep or a pause can delay a notice and never raise one earlier.
 func judgeAgents(now time.Time, slug string, child ChildReading, since time.Time, runs []AgentRun, newestEnd time.Time, waitLive, workLive bool, quiet time.Duration, sleeps, paused []pauserecord.Interval) (noticeFinding, activityStamp) {
 	awakeSince := func(at time.Time) time.Duration {
@@ -442,10 +437,10 @@ func logSessionStatesAtNotice(slug string, runs []AgentRun, condition string) {
 // It reports whether the orch is noticed now.
 // The first sight of an episode revives and sends no run notice of the dobby's own;
 // the same episode standing at a later probe tick after its revive is noticed.
-// From the apiErrorReviveStreak-th revive in a row on, the episode is noticed too;
-// that revive is sent as well, and a write of the child's status file ends the row.
+// From the revive in a row that reaches the api-error revive streak on, the episode is noticed too,
+// and that revive is sent as well.
 // statusTime is the child status's modification time;
-// a write since the last revive resets the count of episodes in a row.
+// a write of the child's status file since the last revive resets the count of episodes in a row.
 // A revive error is logged once per episode and still counts as the revive.
 func (d *daemon) apiErrorNoticeDue(ctx context.Context, slug, key string, statusTime time.Time, memory *RunNoticeState) bool {
 	next, notice, revive := apiErrorDue(*memory, key, statusTime)
@@ -462,9 +457,9 @@ func (d *daemon) apiErrorNoticeDue(ctx context.Context, slug, key string, status
 	return notice
 }
 
-// deliverRunNotice makes one attempt to post line through the run notices' Post seam, and reports whether it was posted.
+// deliverRunNotice makes one attempt to post line about the run slug, and reports whether it was posted.
 // A posted notice records its run-notice event as a wake.
-// A notice not posted after runNoticeMaxAttempts probe ticks is dropped with a Warn.
+// A notice not posted within its allowed probe ticks is dropped with a Warn.
 func (d *daemon) deliverRunNotice(ctx context.Context, slug, key, condition, line string) bool {
 	deliveryKey := slug + "|" + key
 	if d.deliveries == nil {
@@ -588,10 +583,11 @@ func noticeKey(condition, state string, stampNanos int64) string {
 }
 
 // keepEpisode drops the keys the child's current reading no longer belongs to.
-// A key ends with its episode when the child's state changed or the state episode's since moved.
-// A quiet or api-error key ends when the newest agent activity moved.
-// A usage-limit key ends when no run reads usage-limited any more.
-// Any key stays while the activity cannot be read.
+// A key ends with its episode when the child's state changed.
+// A quiet or api-error key also ends when the newest agent activity moved.
+// A usage-limit key also ends when no run reads usage-limited any more.
+// Any other key also ends when the state episode's since moved.
+// A quiet, api-error or usage-limit key stays while the activity cannot be read.
 func keepEpisode(keys []string, state string, sinceNanos int64, activity activityStamp) []string {
 	var kept []string
 	for _, k := range keys {
@@ -628,7 +624,7 @@ type LiveNotice struct {
 }
 
 // LiveNotices returns the notices the episode marker at path holds for a child now in childState.
-// A key of another state belongs to an episode that ended, which the dobby drops at its next probe tick.
+// A key of another state belongs to an episode that ended.
 // A marker that is absent or unreadable holds none.
 func LiveNotices(path, childState string) []LiveNotice {
 	info, err := os.Stat(path)

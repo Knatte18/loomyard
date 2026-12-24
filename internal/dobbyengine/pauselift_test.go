@@ -1,5 +1,5 @@
 // pauselift_test.go pins the pass the dobby gives a run handed back for a pause once that pause lifts,
-// and the runs the lift leaves alone, over the fake runs of passes_test.go.
+// and the runs the lift leaves alone.
 
 package dobbyengine
 
@@ -137,7 +137,6 @@ func TestDrivePasses_PauseLiftResumesTheHandBack(t *testing.T) {
 		})
 	}
 
-	// Batten's child start passes `--no-wait`, which TestChildStartArgs_DoNotWaitForThePark pins.
 	// Where batten retries a driver that has not parked, the lift's pass exits 0 with the run still running at Run-Shed.
 	// This pins the dobby's side of such a pass.
 	t.Run("ALiftPassThatLeavesTheRunRunningHandsItToNormalDriving", func(t *testing.T) {
@@ -207,7 +206,7 @@ func TestDrivePasses_PauseLiftLeavesAlone(t *testing.T) {
 			func(h *passHarness) { haltRun(h, "cancelled") },
 			liftRun,
 		}},
-		// A state record can hold a hand-back the rule refuses, written before the rule held.
+		// An older state record can hold a hand-back the rule refuses.
 		{"AStoredHandBackThePauseDoesNotHandBack", []func(h *passHarness){
 			coverRun,
 			func(h *passHarness) { haltRun(h, runStateAwaiting) },

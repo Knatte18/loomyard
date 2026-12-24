@@ -19,11 +19,12 @@ import (
 	"github.com/Knatte18/loomyard/internal/testkit/tiergate"
 )
 
-// TestPassNetworkGate drives every pass over one hub, so its subtests run in order over the hub's one pause record.
-// Each subtest leaves no call in flight; the cancelled calls run last, since they leave a live pause of the slug.
 func TestPassNetworkGate(t *testing.T) {
 	tiergate.Require(t, 1)
 	t.Parallel()
+	// The subtests share one hub and its one pause record, so they run in order.
+	// Each subtest leaves no call in flight;
+	// the cancelled calls run last, since they leave a live pause of the slug.
 	const slug = "some-slug"
 
 	h := copyRegistered(t, &bareHub)

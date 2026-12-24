@@ -1,4 +1,4 @@
-// parentguard_test.go drives the parent lock guard against a real parentlock.Store in a temporary directory.
+// parentguard_test.go drives the parent lock guard against a real lock store in a temporary directory.
 
 package landingshed
 

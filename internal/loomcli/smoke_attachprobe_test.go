@@ -1,23 +1,6 @@
-// smoke_attachprobe_test.go is the live-substrate regression guard for a producer's attach probe.
-// It covers two ways a driver crash has failed a run.
-// In the first, the crash left the round's agent alive, and the next producer Call started a second agent over it;
-// two sessions wrote the same files and, on a fix-scope source row, committed to the same branch.
-// In the second, the crash came after the agent finished, with reed's strand table already gone,
-// and the probe refused to attach: the whole Shed step failed over a completed LLM turn instead of harvesting it.
-// The first is about not starting a second agent; the second is about not discarding that agent's result.
-// Both are answered by the same probe, which is why both are tested here.
-//
-// It drives the real substrate: a hub, a reed session, a tmux pane and a shuttleengine.Runner writing run.json.
-// It spawns no provider subprocesses.
-// The one substitution is shuttleengine's provider seam:
-// a stub Engine whose Prepare returns a plain shell command instead of a provider launch line.
-// The probe matches on a persisted run.json's OutputFiles set and reed's liveness answer for its strand.
-// Both are produced the same whatever the pane runs,
-// so a shell pane exercises the probe end to end at no token cost.
-//
-// It lives in this package rather than in internal/shedadapters because everything it needs already exists here:
-// the hub fixture, the tmux skip, the reed engine probe, and the hermetic git TestMain.
-// The flow hub's test runs the scenarios one after another on one pair of its own.
+// smoke_attachprobe_test.go is the live-substrate regression guard for a producer's attach probe after a driver crash:
+// no second agent over a live one, and no finished agent's result discarded.
+// It runs on a real hub, reed session and tmux pane, with a shell script as provider at no token cost.
 
 package loomcli
 
@@ -47,17 +30,11 @@ import (
 )
 
 // shellLaunchEngine is a shuttleengine.Engine that launches a plain shell script instead of a provider session.
-// Prepare and ParseEvents carry its behaviour.
-// Every other method is the embedded shuttlefake.Engine's inert answer.
-// The attach path this suite exercises never reaches them:
-// Start's run.json persistence, reed's liveness answer, and Wait's events-plus-output-files poll.
-// It is used through a pointer, since the embedded fake holds a mutex.
-//
-// The script it writes reproduces a real run's completion shape in the order that shuttle's Wait requires.
-// It stays quiet for a moment, so the round is in flight when the probe runs.
-// It writes every declared output file first, then appends a turn-end line to events.jsonl, and keeps running.
-// Wait classifies done only on an event whose tick also finds every output file present;
-// so writing the event first would leave the run held instead.
+// Every method other than Prepare and ParseEvents gives an inert answer.
+// Its script stays quiet for quietSeconds, so the run is in flight when the probe runs,
+// then writes every declared output file, appends a turn-end line to events.jsonl and keeps running.
+// The script must not append that line before the output files exist: the run would be held instead of done.
+// Use it through a pointer, since it holds a mutex.
 type shellLaunchEngine struct {
 	shuttlefake.Engine
 	// quietSeconds is how long the script waits before writing anything,
@@ -65,6 +42,7 @@ type shellLaunchEngine struct {
 	quietSeconds int
 }
 
+// Prepare writes the stand-in script into runDir and returns the launch that runs it.
 func (e *shellLaunchEngine) Prepare(runDir string, spec shuttleengine.Spec, _ shuttleengine.Config) (shuttleengine.Launch, error) {
 	eventsPath := filepath.Join(runDir, "events.jsonl")
 
@@ -83,7 +61,6 @@ func (e *shellLaunchEngine) Prepare(runDir string, spec shuttleengine.Spec, _ sh
 }
 
 // ParseEvents maps any non-empty events.jsonl content onto a single turn-end event.
-// That is the one provider fact Wait's completion test needs.
 func (e *shellLaunchEngine) ParseEvents(data []byte) ([]shuttleengine.Event, error) {
 	if len(data) == 0 {
 		return nil, nil
@@ -91,26 +68,29 @@ func (e *shellLaunchEngine) ParseEvents(data []byte) ([]shuttleengine.Event, err
 	return []shuttleengine.Event{{Kind: shuttleengine.EventStop, Raw: data}}, nil
 }
 
-// probingHalfRunner is a shedadapters.BurlerHalfRunner.
-// Its ProbeReview and ProbeFix probe the half's output file through the real shuttleengine.Runner.
+// probingHalfRunner is a burler half runner.
+// Its ProbeReview and ProbeFix probe the half's output file through a real shuttle runner.
 // Its ResumeReview and ResumeFix wait on the live half.
-// Review and Fix fail the test.
-// They stand in for a burlerengine half that this producer must not start while an equivalent one is still alive.
+// Review and Fix fail the test:
+// a half must not be started while an equivalent one is still alive.
 type probingHalfRunner struct {
 	t       *testing.T
 	runner  *shuttleengine.Runner
 	timeout time.Duration
 }
 
+// Review fails the test and returns an empty result.
 func (r probingHalfRunner) Review(_ burlerengine.Profile, _ burlerengine.RunOpts) (burlerengine.ReviewResult, error) {
 	r.t.Error("burlerengine review was started while an equivalent live run existed; want the producer to resume it instead")
 	return burlerengine.ReviewResult{}, nil
 }
 
+// ProbeReview reports the live run declaring p's review path, or a half that is gone.
 func (r probingHalfRunner) ProbeReview(p burlerengine.Profile, _ burlerengine.RunOpts) (burlerengine.LiveHalf, error) {
 	return r.probe(p.ReviewPath)
 }
 
+// ResumeReview waits on the live half and returns its outcome, with a stand-in digest when it is done.
 func (r probingHalfRunner) ResumeReview(_ burlerengine.Profile, _ burlerengine.RunOpts, live burlerengine.LiveHalf) (burlerengine.ReviewResult, error) {
 	result, err := live.Handle.Wait()
 	if err != nil || result.Outcome != shuttleengine.OutcomeDone {
@@ -119,15 +99,18 @@ func (r probingHalfRunner) ResumeReview(_ burlerengine.Profile, _ burlerengine.R
 	return burlerengine.ReviewResult{Outcome: shuttleengine.OutcomeDone, Digest: "smoke-digest"}, nil
 }
 
+// Fix fails the test and returns an empty result.
 func (r probingHalfRunner) Fix(_ burlerengine.Profile, _ burlerengine.RunOpts, _ string) (burlerengine.FixResult, error) {
 	r.t.Error("burlerengine fix was started while an equivalent live run existed; want the producer to resume it instead")
 	return burlerengine.FixResult{}, nil
 }
 
+// ProbeFix reports the live run declaring p's fixer report path, or a half that is gone.
 func (r probingHalfRunner) ProbeFix(p burlerengine.Profile, _ burlerengine.RunOpts) (burlerengine.LiveHalf, error) {
 	return r.probe(p.FixerReportPath)
 }
 
+// ResumeFix waits on the live half and returns its outcome.
 func (r probingHalfRunner) ResumeFix(_ burlerengine.Profile, _ burlerengine.RunOpts, _ string, live burlerengine.LiveHalf) (burlerengine.FixResult, error) {
 	result, err := live.Handle.Wait()
 	if err != nil || result.Outcome != shuttleengine.OutcomeDone {
@@ -165,10 +148,9 @@ func runStandInShuttleRuns(t *testing.T, exe string, loc *lymcwd.Location, workt
 	}
 }
 
-// runBurlerReviewAttach starts one real, live shuttle run.
-// The run declares a round's review as its output.
-// It then calls BurlerReviewProducer.Call against the same run directory.
-// It asserts it resumed that run rather than starting a second reviewer.
+// runBurlerReviewAttach asserts that a review producer resumes a real, live shuttle run
+// rather than starting a second reviewer,
+// when that run declares a round's review in the producer's run directory as its output.
 // It also asserts the live run's own artifact was left where it wrote it and that the accepted review was recorded.
 func runBurlerReviewAttach(t *testing.T, _ string, loc *lymcwd.Location, worktree string) {
 	registerPairTeardown(t, loc, worktree)
@@ -183,7 +165,7 @@ func runBurlerReviewAttach(t *testing.T, _ string, loc *lymcwd.Location, worktre
 		t.Fatalf("MkdirAll(%s): %v", runDir, err)
 	}
 	// The round-artifact convention is a durable two-sided contract.
-	// Naming the files literally here pins that contract instead of duplicating a derivation.
+	// Naming the files literally here pins that contract.
 	reviewPath := filepath.Join(runDir, "round-1-review.md")
 
 	// The stand-in run's quiet period is load-bearing:
@@ -236,8 +218,8 @@ func runBurlerReviewAttach(t *testing.T, _ string, loc *lymcwd.Location, worktre
 		t.Errorf("Call() pointer = %q; want %q", ptr.Path, reviewPath)
 	}
 
-	// The live run's own bytes must still be at the canonical path: archiving would have renamed
-	// them to a stamped sibling, which is what breaks an attached run's file contract.
+	// The live run's own bytes must still be at the canonical path:
+	// archiving would have renamed them to a stamped sibling, which is what breaks an attached run's file contract.
 	content, readErr := os.ReadFile(reviewPath)
 	if readErr != nil {
 		t.Fatalf("os.ReadFile(%s) = %v; want the live run's own file left in place", reviewPath, readErr)
@@ -260,10 +242,8 @@ func runBurlerReviewAttach(t *testing.T, _ string, loc *lymcwd.Location, worktre
 	}
 }
 
-// newLeadSeatProducer returns a MultiLLMProducer over a one-seat table.
+// newLeadSeatProducer returns a MultiLLMProducer over a one-seat table whose lead runs on runner.
 // The lead declares outputFile under the role prefix "discussion" and round "1".
-// A seat engine built on runner runs the lead.
-// The lead's stencil is a one-line stencil written into a stencilkit-seeded directory.
 func newLeadSeatProducer(t *testing.T, reedGeom reedengine.Geometry, runner *shuttleengine.Runner, outputFile string) *shedadapters.MultiLLMProducer {
 	t.Helper()
 	stencilsDir := t.TempDir()
@@ -287,7 +267,7 @@ func newLeadSeatProducer(t *testing.T, reedGeom reedengine.Geometry, runner *shu
 		WorktreeRoot: reedGeom.WorktreeRoot,
 		AnchorPath:   reedGeom.AnchorPath,
 		StencilsDir:  stencilsDir,
-		// Every seat's edit directive is its engine's copy, so a seat naming no engine needs a default.
+		// The seat names no engine, and its edit directive needs one.
 		DefaultEngine: "claude",
 		Shortname:     reedGeom.NameShortname,
 		Slug:          reedGeom.NameSlug,
@@ -295,21 +275,9 @@ func newLeadSeatProducer(t *testing.T, reedGeom reedengine.Geometry, runner *shu
 	return shedadapters.NewMultiLLMProducerSourced("Discussion-Write", func() (seatengine.Table, error) { return table, nil }, seats, nil, nil)
 }
 
-// runLeadSeatHarvest guards the harvest of a finished run whose reed state is gone.
-// Attach's reed-state gates must consult the run's file contract before refusing,
-// so a producer whose agent already finished advances instead of hard-failing the step.
-//
-// It runs on top of internal/shuttleengine's hermetic coverage.
-// The defect's cost shows only at the composed layer.
-// An unreadable strand table makes Attach return an error, which is a real problem worth reporting.
-// The seat producer turns that error into a hard Shed step failure over work already finished on disk.
-// Nothing then removes the run directory, so every later resume re-refuses identically.
-// The stand-in run is started by runner.Start, so the producer must attach to it instead of respawning.
-//
-// A stub Engine launches a shell script instead of a provider.
-// Everything Attach reads is genuine.
-// It reads a real run.json written by a real Start, real output files, and reed's own state file.
-// No provider subprocess is spawned.
+// runLeadSeatHarvest guards the harvest of a finished run whose reed state is gone:
+// the producer must attach to it and advance,
+// neither respawning the agent nor failing the step over work already finished on disk.
 func runLeadSeatHarvest(t *testing.T, _ string, loc *lymcwd.Location, worktree string) {
 	registerPairTeardown(t, loc, worktree)
 
@@ -347,13 +315,12 @@ func runLeadSeatHarvest(t *testing.T, _ string, loc *lymcwd.Location, worktree s
 	}
 	t.Cleanup(func() { _, _ = reedEngine.RemoveStrand(started.StrandGUID(), false) })
 
-	// Wait for the script to satisfy the file contract.
 	// Start persisted run.json at "running", and nothing has classified the run since.
-	// Once the file lands, this is the state a driver crash after its agent finished leaves behind.
+	// Once the output file lands, this is the state a driver crash after its agent finished leaves behind.
 	waitForOutputFile(t, outputFile, 30*time.Second)
 
-	// Now take reed's strand table away under the still-"running" record.
-	// It is the state a `git clean -xdf` of `.lym` leaves, which the Durable-vs-Ephemeral State Invariant sanctions.
+	// A still-"running" record without reed's strand table is the state a `git clean -xdf` of `.lym` leaves,
+	// which the Durable-vs-Ephemeral State Invariant sanctions.
 	// It is also the state reed's own documented remedy for a corrupt state file leaves.
 	// Restored on cleanup so registerPairTeardown's own Down() can still find the session it has to tear down.
 	dotLymDir := filepath.Join(reedGeom.AnchorPath, lymdirs.DotLymDirName)
@@ -385,7 +352,6 @@ func runLeadSeatHarvest(t *testing.T, _ string, loc *lymcwd.Location, worktree s
 
 	// The agent's own bytes must still be at the canonical path.
 	// A respawn would have archived them to a stamped sibling and re-run the whole, expensive step.
-	// That is the rework this guard exists to prevent.
 	content, err := os.ReadFile(outputFile)
 	if err != nil {
 		t.Fatalf("os.ReadFile(%s) = %v; want the finished run's own file left in place", outputFile, err)
@@ -395,13 +361,10 @@ func runLeadSeatHarvest(t *testing.T, _ string, loc *lymcwd.Location, worktree s
 	}
 }
 
-// runLeadSeatRerun guards re-running a producer over a halted run.
-// The earlier run's record sits at a terminal outcome with its shell strand still live,
-// and the producer's fresh run must not start beside it.
+// runLeadSeatRerun guards re-running a producer over a halted run,
+// whose record sits at a terminal outcome with its shell strand still live:
+// the producer's fresh run must not start beside that strand.
 // A live strand with other output files, standing in for another producer's agent, survives.
-// It takes the role "other", because the seat engine refuses a lead whose strand name another live strand holds.
-//
-// The test uses a stub Engine, the real Runner, reed session and tmux panes.
 func runLeadSeatRerun(t *testing.T, _ string, loc *lymcwd.Location, worktree string) {
 	registerPairTeardown(t, loc, worktree)
 
@@ -445,6 +408,7 @@ func runLeadSeatRerun(t *testing.T, _ string, loc *lymcwd.Location, worktree str
 
 	otherSpec := spec
 	otherSpec.OutputFiles = []string{otherOutputFile}
+	// A role of its own keeps this strand's name apart from the lead's.
 	otherSpec.Role = "other"
 	other, err := runner.Start(otherSpec)
 	if err != nil {
@@ -452,7 +416,7 @@ func runLeadSeatRerun(t *testing.T, _ string, loc *lymcwd.Location, worktree str
 	}
 	t.Cleanup(func() { _, _ = reedEngine.RemoveStrand(other.StrandGUID(), false) })
 
-	// Leave the first run's record at a terminal outcome, as a halted run does, with its pane still alive.
+	// A halted run leaves its record at a terminal outcome, with its pane still alive.
 	runRoot := filepath.Join(reedGeom.AnchorPath, lymdirs.DotLymDirName, "shuttle")
 	if shuttleCfg.RunDir != "" {
 		runRoot = shuttleCfg.RunDir
@@ -495,7 +459,7 @@ func runLeadSeatRerun(t *testing.T, _ string, loc *lymcwd.Location, worktree str
 }
 
 // markRunTerminal sets the outcome of the run that owns strandGUID under runRoot.
-// It rewrites that run.json and leaves every other field as Start wrote it.
+// It rewrites that run.json and leaves every other field as written.
 func markRunTerminal(t *testing.T, runRoot, strandGUID, outcome string) {
 	t.Helper()
 	paths, err := filepath.Glob(filepath.Join(runRoot, "*", "run.json"))
@@ -528,8 +492,6 @@ func markRunTerminal(t *testing.T, runRoot, strandGUID, outcome string) {
 }
 
 // waitForOutputFile blocks until path exists or timeout elapses, and fails the test when it never appears.
-// It polls rather than synchronising on the launched script.
-// The script is a real subprocess in a real pane, and the suite never assumes timing from one.
 func waitForOutputFile(t *testing.T, path string, timeout time.Duration) {
 	t.Helper()
 	deadline := time.Now().Add(timeout)

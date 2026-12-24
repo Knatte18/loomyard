@@ -1,7 +1,6 @@
 // pawlwiring.go holds the wiring only a pawl run needs: the seams of Beam-Up, Beam-Await and Beam-Down over the hub;
-// the settings a new beam's beam.yaml starts with;
-// the notice of Beam-Up's warnings; the landing re-check Beam-Await runs;
-// and the blocker read that backstops the land check.
+// the settings a new beam's beam.yaml starts with; the notice of Beam-Up's warnings;
+// the landing re-check of Beam-Await; and the blocker read that backstops the land check.
 
 package loomcli
 
@@ -32,13 +31,12 @@ import (
 	"github.com/Knatte18/loomyard/internal/yamlengine"
 )
 
-// pawlProgram is the program name the pawl rows sign their notices to the beam's orch with.
+// pawlProgram is the program name that signs a pawl notice to the beam's orch.
 const pawlProgram = "PAWL"
 
 // pawlDeps assembles the seams of the pawl producers for the beam pair at location, whose slug names its project entry.
-// Every closure reads or writes on demand and opens nothing at build time, since wire also runs for status and pause.
-// The run id is the seed's start time, left empty when the run has no seed yet;
-// the producer's constructor refuses that, naming the field.
+// No seam's closure may open anything at build time, since status and pause build the seams too.
+// The run id is the seed's start time, left empty when the run has no seed yet.
 func pawlDeps(location *lymcwd.Location, slug string) (pawlengine.Deps, error) {
 	seed, found, err := shedrun.ReadSeed(location, shedrun.SelfRunID)
 	if err != nil {
@@ -118,7 +116,6 @@ func pawlDeps(location *lymcwd.Location, slug string) (pawlengine.Deps, error) {
 		},
 		// A root-driven beam runs no dobby or orch of its own: the dobby that drives its tasks asks its landing.
 		// StopDobby leaves that dobby running, since it drives the work of the worktree above the beam as well.
-		// The beam's ready flag keeps a member from starting in the beam during the landing re-check.
 		// StartDobby and DobbyLive act on the driving dobby.
 		// StartDobby brings it up only while it is down, so an orch the operator left down above the beam stays down.
 		Steps: []pawlengine.Step{{
@@ -271,8 +268,7 @@ func landingDobbyStartCommand(prime *lymcwd.Location, slug string) string {
 
 // writeNewBeamSettings gives a new beam's tracked beam.yaml the settings a beam starts with, and commits the file.
 // It sets beam.pull_request to off and removes beam.account and beam.task_account, whatever values the file forked with.
-// It acts on the beam slug at location only while the pair is not yet marked a beam;
-// a marked pair, or one with no origin record, is left as it is.
+// It acts on the beam slug at location only while the pair has an origin record and is not yet marked a beam.
 // A value set in the unmarked pair is replaced as well.
 // A key the worktree's local file holds is left, and wins over the tracked file.
 func writeNewBeamSettings(hub, location *lymcwd.Location, slug string) error {
@@ -315,7 +311,7 @@ func writeNewBeamSettings(hub, location *lymcwd.Location, slug string) error {
 }
 
 // runBeamUpStep brings the beam slug up through beamUp and surfaces the warnings of its report through notify.
-// An error from beamUp is returned and halts the row; the warnings never do.
+// The warnings never make it return an error.
 func runBeamUpStep(beamUp func() (orchcli.BeamUpReport, error), notify func(line string) error, slug string) error {
 	report, err := beamUp()
 	if err != nil {
@@ -326,8 +322,7 @@ func runBeamUpStep(beamUp func() (orchcli.BeamUpReport, error), notify func(line
 }
 
 // surfaceBeamUpWarnings logs each warning the bring-up of the beam slug reported.
-// It posts them through notify as one notice to the beam's orch.
-// A dobby that did not start or a missing overview then reaches the operator without halting the row.
+// It posts them through notify as one notice to the beam's orch, so they reach the operator.
 // A notice that cannot be posted is logged, since the warnings are already in the log.
 func surfaceBeamUpWarnings(notify func(line string) error, slug string, warnings []string) {
 	line := loomcore.BeamUpWarningLine(slug, warnings)
@@ -343,8 +338,8 @@ func surfaceBeamUpWarnings(notify func(line string) error, slug string, warnings
 }
 
 // openLandRequestWatch returns a channel that delivers a value whenever the land request changes.
-// It returns nil when no watch can be opened, which leaves Beam-Await on its timer.
-// The directory is created when absent, since Beam-Await may start before the beam's dobby has made it.
+// It returns nil when no watch can be opened.
+// It creates the land request's directory when absent, since the watch may be opened before the beam's dobby has made it.
 // The watcher lives until the process ends.
 func openLandRequestWatch(paths pawlengine.Paths) <-chan struct{} {
 	dir := filepath.Dir(paths.LandRequest)
@@ -462,8 +457,8 @@ func pawlLandBlockers(prime *lymcwd.Location, slug string) func() ([]landingshed
 	}
 }
 
-// stopBeamDobby ends the dobby of the beam slug when its lock reads held.
-// It ends the dobby through its `RoleDobby` record alone, so no other process of the beam is signalled.
+// stopBeamDobby ends the dobby of the beam slug when that dobby is live.
+// It signals no other process of the beam.
 func stopBeamDobby(prime *lymcwd.Location, slug string) error {
 	geometry, err := hubgeom.DobbyGeometry(prime, slug)
 	if err != nil {

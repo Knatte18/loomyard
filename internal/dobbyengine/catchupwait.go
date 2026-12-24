@@ -38,7 +38,7 @@ type CatchUpWait struct {
 	Since time.Time `json:"since,omitzero"`
 }
 
-// waitingSince returns when the wait began, At for a record written before Since was kept.
+// waitingSince returns when the wait began, At for a record that carries no Since.
 func (w CatchUpWait) waitingSince() time.Time {
 	if w.Since.IsZero() {
 		return w.At
@@ -47,7 +47,7 @@ func (w CatchUpWait) waitingSince() time.Time {
 }
 
 // oweCatchUp marks the catch-up from origin owed.
-// A dobby whose Deps.CatchUp has no seams owes none.
+// A dobby given no catch-up from origin owes none.
 func (d *daemon) oweCatchUp() {
 	if d.deps.CatchUp.PullBolt != nil {
 		d.catchUpOwed = true
@@ -57,7 +57,7 @@ func (d *daemon) oweCatchUp() {
 // catchUp runs the owed catch-up from origin when its next try is due, and reports whether it stands owed after the call.
 // Success clears the wait, resets the delay and owes every listed run a full pass.
 // It also drops the per-run memory of the runs the catch-up touched.
-// Failure keeps the catch-up owed and schedules the next try one delay later, doubling from a second to idleCeiling.
+// Failure keeps the catch-up owed and schedules the next try one delay later, doubling from a second to the idle ceiling.
 // It records the wait in the state record, and a refusal or any other failure posts one notice per episode.
 func (d *daemon) catchUp(ctx context.Context, now time.Time) bool {
 	if !d.catchUpOwed {
@@ -99,7 +99,8 @@ func (d *daemon) reportDetached(ctx context.Context, now time.Time, slugs []stri
 	d.catchUpDetached = listed
 }
 
-// noticeDetachOnce hands a detach, or its end, to the record of told detaches; with none kept, a detach is posted.
+// noticeDetachOnce hands a detach, or its end, to the record of told detaches;
+// with none kept, a detach is posted.
 func (d *daemon) noticeDetachOnce(slug string, detached bool, post func() (bool, error)) {
 	if once := d.deps.CatchUp.NoticeDetachOnce; once != nil {
 		once(slug, detached, post)
@@ -145,7 +146,7 @@ func (d *daemon) catchUpFailed(ctx context.Context, now time.Time, err error) {
 }
 
 // catchUpSucceeded clears the wait after a catch-up that succeeded and owes every run a full pass.
-// The per-run memory of each run the catch-up touched is dropped, so the run's next pass is a full pass.
+// It also drops the per-run memory of each run the catch-up touched.
 func (d *daemon) catchUpSucceeded(now time.Time, report CatchUpReport) {
 	d.catchUpOwed, d.catchUpDelay, d.catchUpNext, d.catchUpNoticed = false, 0, time.Time{}, nil
 	d.catchUpSuccesses++
@@ -182,7 +183,7 @@ func catchUpWaitReason(err error) string {
 	}
 }
 
-// nextCatchUpDelay returns the delay after a failed try that followed previous: a second, then doubling to idleCeiling.
+// nextCatchUpDelay returns the delay after a failed try that followed previous: a second, then doubling to the idle ceiling.
 func nextCatchUpDelay(previous time.Duration) time.Duration {
 	if previous == 0 {
 		return wakeFloor
@@ -195,7 +196,7 @@ func nextCatchUpDelay(previous time.Duration) time.Duration {
 // A run that owed the catch-up through this trigger owes none from it again while it still lists as handed over,
 // so a pair directory the hand-over left standing owes the catch-up once.
 // A hand-over left waiting on a detached code worktree is therefore not owed again from here.
-// The memory forgets a run once it stops answering hand over or is no longer listed.
+// A run can owe it from here again once it stops answering hand over or is no longer listed.
 func (d *daemon) oweHandOverCatchUp(runs []RunView) {
 	if d.handedOver == nil {
 		d.handedOver = map[string]bool{}
@@ -218,10 +219,9 @@ func (d *daemon) oweHandOverCatchUp(runs []RunView) {
 	}
 }
 
-// syncBoltHold hands Deps.SyncBoltHold the slugs this dobby's catch-up covers and the listed runs the hold holds.
-// The scope is every slug the catch-up's Runs gives.
-// So a run the tick did not list still has its entry dropped once the hold clears.
-// The held list is the listed runs whose verdict reason is held:
+// syncBoltHold syncs the bolt-hold entries of the runs this dobby's catch-up covers with the listed runs the hold holds.
+// A covered run the tick did not list still has its entry dropped once the hold clears.
+// The hold holds the listed runs whose verdict reason is held:
 // a run whose push is owed reads another reason and gets no entry, so its push passes the gate.
 // A failed sync is logged once per episode and the tick goes on.
 // A bolt-hold entry that carries a hold reason is not lifted once the hold clears but becomes the dobby's own hold entry,

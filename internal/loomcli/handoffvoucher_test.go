@@ -1,7 +1,6 @@
 // handoffvoucher_test.go is the untagged suite for the handoff voucher.
-// It tests recordHandoffVoucher and consumeHandoffVoucher directly.
-// Every test runs against t.TempDir() paths through the production state primitives.
-// It uses no tmux, no git and no real run.
+// It tests recordHandoffVoucher and consumeHandoffVoucher directly,
+// against t.TempDir() paths, with no tmux, no git and no real run.
 
 package loomcli
 

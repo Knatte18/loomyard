@@ -20,9 +20,6 @@ import (
 	"github.com/Knatte18/loomyard/internal/testkit/tiergate"
 )
 
-// TestPrePushCheckGuard asserts each origin verdict maps to a push or a stop, with the right pause and notice.
-// The pusher's check pushes the tips origin cannot take to rescue branches instead, pausing nothing.
-// On any other stop but another machine's ownership it pauses the run and lets the push go.
 func TestPrePushCheckGuard(t *testing.T) {
 	tiergate.Require(t, 0)
 	t.Parallel()
@@ -382,8 +379,6 @@ func TestPrePushCheckGuard(t *testing.T) {
 	}
 }
 
-// TestAnnouncedBefore asserts a key is announced once: the first call records it and reads as new;
-// a repeat reads as announced, and a different key reads as new again.
 func TestAnnouncedBefore(t *testing.T) {
 	tiergate.Require(t, 0)
 	t.Parallel()
@@ -417,9 +412,6 @@ func stoppingPrePushCheck() prePushCheck {
 	}
 }
 
-// TestPrePushCheckGuardedSeams asserts a stop reaches the commit and push seams it guards as documented;
-// a passing check runs each seam and returns its result.
-// The PR-Review row's task push runs behind its check too, so a stop never reaches git.
 func TestPrePushCheckGuardedSeams(t *testing.T) {
 	tiergate.Require(t, 0)
 	t.Parallel()

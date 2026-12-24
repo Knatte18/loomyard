@@ -110,6 +110,7 @@ func runResume(t *testing.T, c *loomCLI, flags ...string) (resumeEnvelope, int) 
 	return env, code
 }
 
+// holdRunLock holds c's run lock until the test ends.
 func holdRunLock(t *testing.T, c *loomCLI) {
 	t.Helper()
 	held, err := lock.AcquireWriteLock(c.shedPaths.LockPath)
@@ -122,13 +123,6 @@ func holdRunLock(t *testing.T, c *loomCLI) {
 // pendingAcceptDecision is a circling decision file for round 1 that is recorded and not yet settled.
 const pendingAcceptDecision = "---\nround: 1\ndecision: accept\ncause: circling\nsettled: false\n---\n"
 
-// TestResumeVerb reaches every outcome of `lym loom resume` and asserts for each the envelope and the exit code.
-// It asserts that nothing was spawned, added or removed.
-// It asserts that a resume line was typed only when a parked driver was woken.
-// It asserts that no message names `lym loom start` as the retry of resume.
-// It asserts that the status pane is restored once exactly when a driver is about to be put to work.
-// Rows that name their events assert the pusher starts once, then the pane is restored, before any driver wake.
-// They assert it does not start for a done or covered run.
 func TestResumeVerb(t *testing.T) {
 	tiergate.Require(t, 0)
 	t.Parallel()
@@ -411,6 +405,7 @@ func TestResumeVerb_BlocksOnTheBootstrapLockThenReadsState(t *testing.T) {
 	}
 	held := acquireTestBootstrapLock(t, lockPath)
 
+	// result is what one invocation of the verb returned.
 	type result struct {
 		env  resumeEnvelope
 		code int

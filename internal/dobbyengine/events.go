@@ -1,5 +1,4 @@
 // events.go builds the hub events the dobby records for its own acts and readings.
-// It hands them to the recorder the hub wiring supplies, which fills each draft's actor.
 
 package dobbyengine
 
@@ -12,15 +11,15 @@ import (
 )
 
 // EventRecorder appends drafts to the hub's event record and returns the append's error.
-// Dobby leaves each draft's Actor empty, and the recorder the hub wiring supplies names the dobby as actor.
-// A recorder logs its own failure, so a caller that does not act on the error drops it.
+// Dobby leaves each draft's Actor empty, and the recorder names the dobby as actor.
+// A recorder logs its own failure, so the error may be dropped.
 type EventRecorder func(drafts ...hubevents.Draft) error
 
 // errNoEventRecorder is the error of a run event recorded with no Deps.RecordEvents wired.
 var errNoEventRecorder = errors.New("dobbyengine: no event recorder is wired")
 
 // recordEvent records one event of the given kind about the run slug, empty for an event about no run.
-// A nil Deps.RecordEvents records nothing, and a failed append is the recorder's to log.
+// A nil Deps.RecordEvents records nothing, and a failed append is only logged.
 func (d *daemon) recordEvent(kind, slug, what string) {
 	if d.deps.RecordEvents == nil {
 		return
@@ -31,7 +30,7 @@ func (d *daemon) recordEvent(kind, slug, what string) {
 // recordRunEvent records one run event of kind about the run slug, with its class and delivery,
 // and the dobby's worktree as the beam it serves.
 // It returns the append's error, and errNoEventRecorder when no recorder is wired,
-// so a caller that left a line to the record alone can send it at once instead.
+// so a line left to the record alone can be sent at once instead.
 func (d *daemon) recordRunEvent(kind, slug, what, class, delivery string) error {
 	if d.deps.RecordEvents == nil {
 		return errNoEventRecorder
@@ -53,9 +52,8 @@ func eventText(line string) string {
 }
 
 // noteHalt records the halt event of the run slug for the halt child reads, once per halt.
-// The halt's key is remembered in the state record before the event is written,
-// so a restart or a later tick that reads the same halt records nothing.
-// A reading with no halt key, or a record that cannot be written, records nothing.
+// A restart or a later tick that reads the same halt records nothing.
+// A reading with no halt key records nothing.
 func (d *daemon) noteHalt(slug string, child ChildReading) {
 	halt := child.Halt
 	if d.deps.RecordEvents == nil || halt.Key == "" {

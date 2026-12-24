@@ -16,9 +16,10 @@ import (
 // maxListedDirtyPaths caps how many dirty paths a refusal lists before it counts the rest.
 const maxListedDirtyPaths = 20
 
-// dirtyPathList renders the first maxListedDirtyPaths paths, Go-quoted and joined by ", ".
+// dirtyPathList renders the first paths, up to the listing cap, Go-quoted and joined by ", ".
 // It ends the list with ", and N more" when there are more paths.
-// Quoting keeps a path holding a space or a comma one item, and the form holds no line break.
+// Quoting keeps a path holding a space or a comma one item,
+// and the form holds no line break.
 func dirtyPathList(paths []string) string {
 	shown := paths
 	if len(shown) > maxListedDirtyPaths {

@@ -1,7 +1,6 @@
-// waitreminder.go implements the wait reminders.
-// It keeps the start of each child's wait on the operator in the state record.
-// It also posts one reminder line per interval to the hub's Slack program while the operator is away.
-// Each wait gets one, and so does each knock-off the state record holds open, the dobby's own and other senders'.
+// waitreminder.go keeps the start of each child's wait on the operator in the state record.
+// While the operator is away, it posts one reminder line per interval to the hub's Slack program
+// for each wait and each knock-off the state record holds open, the dobby's own and other senders'.
 
 package dobbyengine
 
@@ -20,7 +19,6 @@ import (
 const waitCheckInterval = time.Minute
 
 // WaitReminderDeps holds the seams the wait reminders read, apart from the child and pause reads.
-// The hub wiring supplies them.
 // A nil Post, or a nil child read, keeps no wait and sends no reminder.
 type WaitReminderDeps struct {
 	// Rows are the child rows that wait on the operator alone.
@@ -71,7 +69,7 @@ func (d *daemon) waitReminders(ctx context.Context, now time.Time) {
 	d.remindOfWaits(ctx, now, waits, openKnockOffs(current.Runs, operatorPosts))
 }
 
-// openKnockOff is one knock-off the wait reminders remind of: its header's kind and key, and when it was posted.
+// openKnockOff is one open knock-off: its header's kind and key, and when it was posted.
 type openKnockOff struct {
 	kind, key string
 	at        time.Time
@@ -93,7 +91,7 @@ func openKnockOffs(recorded map[string]RunState, operatorPosts map[string][]Oper
 	return open
 }
 
-// postReminderKey is the key of an open knock-off's last reminder: its slug, kind and key.
+// postReminderKey returns the key of an open knock-off's last reminder: its slug, kind and key.
 func postReminderKey(slug string, knockOff openKnockOff) string {
 	return slug + "|" + knockOff.kind + "|" + knockOff.key
 }
@@ -247,7 +245,7 @@ func (d *daemon) remindOfWaits(ctx context.Context, now time.Time, waits map[str
 
 // remindOfKnockOffs posts one line for each open knock-off at least an interval old.
 // A knock-off whose last reminder is less than an interval old is skipped.
-// The line names the knock-off's kind and key and carries no prefix the Slack relay mentions the operator on.
+// The line names the knock-off's kind and key and carries no prefix that gets the operator mentioned.
 // A post that fails is logged at Warn and tried at the next check.
 func (d *daemon) remindOfKnockOffs(ctx context.Context, now time.Time, posts map[string][]openKnockOff, interval time.Duration) {
 	due := knockOffRemindersDue(now, interval, posts, d.lastPostReminders)

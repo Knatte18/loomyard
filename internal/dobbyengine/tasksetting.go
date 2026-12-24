@@ -1,12 +1,5 @@
-// tasksetting.go alone reads the per-task beam settings, the keys TaskSettingKeys returns.
-// The value is read place by place up the chain the caller tells, nearest first.
-// The first place that sets it decides.
-// A board entry's place reads its worktree's own files, then the entry's own values.
-// Its worktree's own files never decide the account keys or beam.window_placement.
-// A beam's place reads only its worktree's own files.
-// The prime's place reads the board dir's file, which is the prime's tracked config, and the prime's local file.
-// Failing all of those, it is the template's.
-// A task's account and an orch's account each have their own walk over the same chain.
+// tasksetting.go alone reads the per-task beam settings,
+// looked up for a task, an orch or a beam along a chain of places that ends at the prime's.
 
 package dobbyengine
 
@@ -32,7 +25,7 @@ type TaskSettingChain struct {
 	// Pin is the account the head task's worktree is pinned to on this machine, "" when it is not pinned.
 	// A pin wins over every place of the chain for the task's account, and is no setting of the orch's.
 	Pin string
-	// AbsentParents are the slugs of the parents a ParentOf walk left out because their worktrees are not on this machine.
+	// AbsentParents are the slugs of the parents left out of Places because their worktrees are not on this machine.
 	// Only LookupAutonomyCells reads them, as unread places.
 	AbsentParents []string
 }
@@ -58,7 +51,7 @@ type TaskSettingPlace struct {
 	// The lookup passes it over for every key but the two account keys, which it refuses with an *AccountBeamAbsentError.
 	Absent bool
 	// MergeTask marks an entry whose slug names a merge task, the task that merges a beam's parent branch into the beam.
-	// The caller judges the slug, since the merge task's naming belongs to the darn recipe.
+	// The caller judges the slug.
 	MergeTask bool
 }
 
@@ -85,7 +78,7 @@ func (e *AccountBeamAbsentError) Error() string {
 		keyName(AccountKey), e.Task, e.Beam, setOnHead, e.Beam)
 }
 
-// TaskSettingKeys returns the keys of beam.yaml's per-task settings, which only the per-task lookup reads.
+// TaskSettingKeys returns the keys of beam.yaml's per-task settings.
 func TaskSettingKeys() []string {
 	return beamsetting.TaskKeys()
 }
@@ -93,7 +86,6 @@ func TaskSettingKeys() []string {
 // LookupPullRequest returns the beam.pull_request the task at the chain's head lands by: review, off or trail.
 // A beam's merge task lands by merge-in, a true merge with no pull request, whatever any place sets.
 // No place may set merge-in itself.
-// A value the key does not take is refused, naming the place that set it.
 func LookupPullRequest(chain TaskSettingChain) (string, error) {
 	if isBeamMergeTask(chain) {
 		return PullRequestMergeIn, nil
@@ -114,7 +106,6 @@ func isBeamMergeTask(chain TaskSettingChain) bool {
 
 // LookupLandNotice reports whether beam.land_notice is on for the task at the chain's head.
 // A task with it on asks dobby for a line to the orch once its run lands or ends without landing.
-// A value the key does not take is refused, naming the place that set it.
 func LookupLandNotice(chain TaskSettingChain) (bool, error) {
 	value, err := lookupTaskSetting(chain, LandNoticeKey)
 	return value == LandNoticeOn, err
@@ -122,8 +113,7 @@ func LookupLandNotice(chain TaskSettingChain) (bool, error) {
 
 // LookupAutonomy returns the beam.autonomy level of the task at the chain's head: halts or full.
 // It decides which steps about the task's work lym and the orch take without the operator.
-// A value the key does not take is refused, naming the place that set it.
-// A refused value reads as AutonomyHalts, whose cells a level that does not read answers.
+// A level that does not read comes back as AutonomyHalts.
 func LookupAutonomy(chain TaskSettingChain) (AutonomyLevel, error) {
 	value, err := lookupTaskSetting(chain, AutonomyKey)
 	if err != nil {
@@ -133,16 +123,13 @@ func LookupAutonomy(chain TaskSettingChain) (AutonomyLevel, error) {
 }
 
 // LookupRunWatch returns the beam.run_watch of the task at the chain's head: stops, rows or off.
-// It is the only reader of the key.
-// A value the key does not take is refused, naming the place that set it.
 func LookupRunWatch(chain TaskSettingChain) (string, error) {
 	return lookupTaskSetting(chain, RunWatchKey)
 }
 
 // LookupPlanAhead reports whether beam.plan_ahead is on for the task at the chain's head.
 // A task with it on may start ahead of unlanded dependencies whose plans are approved.
-// The setting is read before the task has a worktree, so its own board entry is the first place that can set it.
-// A value the key does not take is refused, naming the place that set it.
+// It applies before the task has a worktree, so its own board entry is the first place that can set it.
 func LookupPlanAhead(chain TaskSettingChain) (bool, error) {
 	value, err := lookupTaskSetting(chain, PlanAheadKey)
 	return value == strconv.FormatBool(true), err
@@ -150,7 +137,6 @@ func LookupPlanAhead(chain TaskSettingChain) (bool, error) {
 
 // LookupGateHost returns the beam.gate_host of the task at the chain's head: auto, local, farm or farm-first.
 // It decides where the gate's tier runs of the task's worktree go.
-// A value the key does not take is refused, naming the place that set it.
 func LookupGateHost(chain TaskSettingChain) (string, error) {
 	return lookupTaskSetting(chain, GateHostKey)
 }
@@ -165,8 +151,7 @@ type GateHostOverride struct {
 
 // GateHostOverrides returns, in the order given, each of places whose own layer sets beam.gate_host.
 // A board entry's own layer is its worktree's files and then its run_settings, and a beam's is its worktree's files.
-// Each place is read alone, so a value set above it never counts.
-// A value the key does not take is refused, naming the place that set it.
+// A value set above a place never counts.
 func GateHostOverrides(places []TaskSettingPlace) ([]GateHostOverride, error) {
 	var overrides []GateHostOverride
 	for _, at := range places {
@@ -194,16 +179,13 @@ func LookupAccount(chain TaskSettingChain) (value, place string, err error) {
 // LookupTaskAccount returns the account the tasks at the chain's head run under:
 // auto, a letter, or an older build's account number from 1 to 26 in plain decimal, which reads as its letter.
 // An older build's default is answered as auto.
-// The chain's pin decides first.
-// Then it reads each place, nearest first.
-// A place gives a board entry's account field, or the prime's or a beam's beam.task_account.
-// Absent that, a place gives its beam.account.
-// Failing all of those, the template's beam.account decides.
+// The chain's pin decides first, then the nearest place that sets one.
+// A board entry sets it with its account field, and the prime or a beam with beam.task_account or else beam.account.
+// With none set, the template's beam.account decides.
 // A head that is the prime or a beam answers the account of the tasks directly below it.
 // It also returns the place that set the value: the pin, the path of a setting file, the board entry, or the template.
 // A board entry's worktree files never set the value.
-// A beam whose worktree is not on this machine stops the lookup with an *AccountBeamAbsentError.
-// A value the key does not take is refused, naming the place that set it.
+// A lookup that reaches a beam whose worktree is not on this machine returns an *AccountBeamAbsentError.
 func LookupTaskAccount(chain TaskSettingChain) (value, place string, err error) {
 	value, _, place, err = lookupAccountWithPlace(chain, true)
 	return value, place, err
@@ -223,18 +205,18 @@ func LookupOrchAccount(chain TaskSettingChain) (value, place string, err error) 
 // and the prime's tells its anchor, the board dir and Prime, since the board dir's file is the prime's tracked config.
 // set is false when neither its tracked file nor its local file sets a non-empty value.
 // The lookup reads an empty value as unset.
-// A value the key does not take is refused, naming the file that set it.
 func OwnTaskAccount(dirs configengine.Dirs) (value string, set bool, err error) {
 	value, _, set, err = fileTaskSetting(dirs, TaskAccountKey)
 	return value, set && value != "", err
 }
 
 // OwnAccountFile returns the own file of the prime or a beam that decides key.
-// dirs names its own files as for OwnTaskAccount.
+// dirs names those files: a beam's tells its anchor alone,
+// and the prime's tells its anchor, the board dir and Prime.
 // The key is AccountKey or TaskAccountKey.
 // The file is the local one when that holds the key, whatever the value, else the tracked file.
 // It is "" when neither holds the key.
-// A value the key does not take still names its file, and an error is a file that does not read.
+// A value the key does not take still names its file.
 func OwnAccountFile(dirs configengine.Dirs, key string) (string, error) {
 	_, path, _, err := fileTaskSetting(dirs, key)
 	if path != "" {
@@ -246,7 +228,7 @@ func OwnAccountFile(dirs configengine.Dirs, key string) (string, error) {
 // pinPlace names a task worktree's pin as the place an account was read from.
 const pinPlace = "the account pin of the task's worktree on this machine"
 
-// lookupAccountWithPlace walks chain for a task's account when forTasks is set, and for an orch's otherwise.
+// lookupAccountWithPlace returns a task's account from chain when forTasks is set, and an orch's otherwise.
 // It returns what lookupWithPlace returns; a pin answers the head's index.
 func lookupAccountWithPlace(chain TaskSettingChain, forTasks bool) (value string, source int, place string, err error) {
 	if forTasks && chain.Pin != "" {
@@ -311,15 +293,13 @@ const templatePlace = "beam.yaml's template"
 
 // LookupWithSource returns the value of the per-task key for the task at the chain's head, as its run reads it.
 // It also returns the index into the chain's Places of the place that set the value, or TemplateSource.
-// The places are read in chain order, and the first that sets the key decides.
-// A place reads its worktree's own files, its worktree file and its local file, where it has a worktree here;
-// the prime's place reads the board dir's file in place of its worktree file.
-// A board entry's place reads its entry's values after them, and only those for beam.window_placement.
-// With none set, the template decides.
-// beam.account answers the account LookupAccount gives, and beam.task_account the one LookupTaskAccount gives.
-// An envsource marker in a file's winning value is expanded the way a load of beam.yaml expands it.
+// Save for the two account keys, the nearest place that sets the key decides, and with none set the template does.
+// A place's worktree's own files come before its board entry's values.
+// A board entry's place gives beam.window_placement from its entry's values alone.
+// beam.account answers the account of a session in the worktree at the chain's head,
+// and beam.task_account the account the tasks at the chain's head run under.
+// An environment marker in a file's winning value is expanded the way a load of beam.yaml expands it.
 // beam.autonomy answers "off", "halts" or "full".
-// A value the key does not take is refused, naming the place that set it.
 func LookupWithSource(chain TaskSettingChain, key string) (value string, source int, err error) {
 	value, source, _, err = lookupWithPlace(chain, key)
 	return value, source, err
@@ -418,7 +398,7 @@ func IsAccountBeamAbsent(err error) (beam string, absent bool) {
 	return "", false
 }
 
-// expandEnvMarkers expands the envsource markers of a text value, with the environment of the worktree at anchor.
+// expandEnvMarkers expands the environment markers of a text value, with the environment of the worktree at anchor.
 // A value that is no text, or holds no marker, comes back as it is.
 func expandEnvMarkers(anchor, key string, value any) (any, error) {
 	text, isText := value.(string)

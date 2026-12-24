@@ -18,7 +18,6 @@ import (
 // landingHoldDeps builds the hold seams of the run of the worktree l.
 // Every call reads or writes the hub's local board anew.
 // An action with no handle is named by its slug.
-// A board that holds no entry is a failed read of the holds.
 func landingHoldDeps(l *lymcwd.Location) landingshed.HoldDeps {
 	slug := seedSlug(l.WorktreeName)
 	boardDir := fabriclayout.BoardDir(l.HubPath)

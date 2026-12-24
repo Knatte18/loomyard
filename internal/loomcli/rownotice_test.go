@@ -26,13 +26,15 @@ type countingProducer struct {
 	err     error
 }
 
+// Call adds one to the call count and returns the stub's outcome, pointer and error.
 func (p countingProducer) Call(context.Context) (shedengine.Outcome, shedengine.OutputPointer, error) {
 	*p.calls++
 	return p.outcome, p.pointer, p.err
 }
 
 // rowNoticeFixture builds a two-row shed, rows Darn-Write and Drift-Verify, over a status file in a temporary directory.
-// It returns the shed, the paths and a function that writes the status with the told history.
+// It returns the shed, the paths, a function that writes the status with the told history,
+// and the count of calls to the rows' producers.
 func rowNoticeFixture(t *testing.T) (*shedengine.Shed, rowNoticePaths, func(history []shedengine.HistoryEntry), *int) {
 	t.Helper()
 	dir := t.TempDir()
@@ -55,11 +57,6 @@ func rowNoticeFixture(t *testing.T) (*shedengine.Shed, rowNoticePaths, func(hist
 	return shed, paths, writeStatus, calls
 }
 
-// TestWatchRows covers the notice count over a sequence of calls:
-// a call within the same visit tells nothing more, and a new verdict or a folded repeat opens a new visit.
-// A refused post or an unreadable status never stops the call:
-// the notice goes out before the row's call, a failed post is not retried, and the row's own answer stands.
-// A name that is no row is refused naming it, the recipe and its rows.
 func TestWatchRows(t *testing.T) {
 	tiergate.Require(t, 0)
 	t.Parallel()
@@ -176,9 +173,6 @@ func TestWatchRows(t *testing.T) {
 	}
 }
 
-// TestNewShed_WrapsTheRowsNotifyParentOnNames covers the activation from loom.notify_parent_on:
-// an empty list wraps nothing, a recipe row's producer is wrapped over the run's status and row-notice paths,
-// and a name that is no row of the recipe is refused with no shed.
 func TestNewShed_WrapsTheRowsNotifyParentOnNames(t *testing.T) {
 	tiergate.Require(t, 0)
 	t.Parallel()

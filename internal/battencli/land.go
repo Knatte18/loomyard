@@ -150,8 +150,7 @@ func childFinalized(taskLocation *lymcwd.Location) (bool, error) {
 
 // RunDeploy runs command through the platform shell in primeDir with its output in the file logPath.
 // It ends the command once timeout elapses.
-// A command that outlives the timeout reports TimedOut;
-// a shell that could not start, or a cancelled ctx, is the returned error.
+// A command that outlives the timeout reports TimedOut.
 func RunDeploy(ctx context.Context, primeDir, command, logPath string, timeout time.Duration) (battenshed.DeployResult, error) {
 	logFile, err := os.Create(logPath)
 	if err != nil {
@@ -175,8 +174,7 @@ func RunDeploy(ctx context.Context, primeDir, command, logPath string, timeout t
 
 // runRowCommand runs command through the platform shell in dir with its output in the file logPath.
 // It ends the command once timeout elapses.
-// A command that outlives the timeout reports TimedOut;
-// a shell that could not start, or a cancelled ctx, is the returned error.
+// A command that outlives the timeout reports TimedOut.
 func runRowCommand(ctx context.Context, dir, command, logPath string, timeout time.Duration) (shedadapters.CommandResult, error) {
 	if err := os.MkdirAll(filepath.Dir(logPath), 0o755); err != nil {
 		return shedadapters.CommandResult{}, err

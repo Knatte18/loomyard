@@ -14,7 +14,7 @@ import (
 	"github.com/Knatte18/loomyard/internal/stopclass"
 )
 
-// ModuleDeps are the seams of the autonomy module, which the hub wiring gives to every dobby.
+// ModuleDeps are the seams of the autonomy module.
 // A nil Runs reads the module as never running, so every line goes to the orch through the dobby's posts.
 type ModuleDeps struct {
 	// Runs reports whether the module runs at the reading of the dobby's own worktree.
@@ -25,7 +25,7 @@ type ModuleDeps struct {
 	Tick func(ctx context.Context, in autonomyengine.TickInput) (autonomyengine.TickOutcome, error)
 }
 
-// moduleRuns reports whether the autonomy module runs, so the dobby hands it the lines a module row covers.
+// moduleRuns reports whether the autonomy module runs.
 func (d *daemon) moduleRuns() bool {
 	return d.deps.Module.Runs != nil && d.deps.Module.Runs()
 }
@@ -55,9 +55,8 @@ func (d *daemon) handToModule(ctx context.Context, line autonomyengine.Line) err
 // The intake timer runs only on a tick of the prime's dobby that schedules, at the interval beam.yaml names.
 // It runs only while no intake record stands too:
 // a standing record is an agent at work or a conclusion still owed, and a new start would replace it.
-// A beam.yaml or an intake record that does not read runs the other timers with no intake timer.
 // A listing that started no agent owes triage its line.
-// The module logs its own steps' failures once per episode, and the dobby's reads and writes here are logged so too.
+// A failed read or write is only logged, once per episode, and the other timers still run.
 func (d *daemon) moduleTick(ctx context.Context, now time.Time, scheduling bool) {
 	if d.deps.Module.Tick == nil || !d.probeDue {
 		return

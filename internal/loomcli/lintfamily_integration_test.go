@@ -38,12 +38,6 @@ func lintPatternOverviewOfSize(total int, entry string) string {
 	return heading + strings.Repeat("x", total-len(heading)-len("\n\n")-len(tail)) + "\n\n" + tail
 }
 
-// TestLintVerbs_OverPlainRepositories drives the lint verbs of the loom command over plain git repositories.
-// Each step builds a repository of its own, so no step depends on another's state:
-// the comment and overview verbs over a wrapped comment, a clean tree, a CRLF overview and a base commit;
-// the overview verb over a branch that merged its parent twice;
-// the test-tier verb over an uncommitted break and a base git cannot read;
-// and the plan gate and validate-plan agreeing on the overview's headroom.
 func TestLintVerbs_OverPlainRepositories(t *testing.T) {
 	tiergate.Require(t, 1)
 	t.Parallel()
@@ -54,11 +48,11 @@ func TestLintVerbs_OverPlainRepositories(t *testing.T) {
 	t.Run("PlanGateAndValidatePlanAgreeOnHeadroom", lintStepHeadroomParity)
 }
 
-// lintStepCommentsAndOverview walks one repository through a wrapped comment, a clean tree and a base commit.
-// After the clean tree, lint-pattern reads an untouched overview with CRLF line endings.
-// The steps that run both verbs assert that lint-comments and lint-pattern agree on the same tree.
-// A later step checks that lint-comments --base also reports an uncommitted edit.
-// The last ones run lint-limits before and after the repository declares a cap on help texts.
+// lintStepCommentsAndOverview lints one repository with a wrapped comment, a clean tree and a base commit.
+// It also runs lint-pattern over an untouched overview with CRLF line endings.
+// Where both run, lint-comments and lint-pattern must agree on the same tree.
+// lint-comments --base must also report an uncommitted edit.
+// It runs lint-limits before and after the repository declares a cap on help texts.
 func lintStepCommentsAndOverview(t *testing.T) {
 	dir := t.TempDir()
 	gitkit.Git(t, dir, "init", "-q")
@@ -190,9 +184,8 @@ func lintStepCommentsAndOverview(t *testing.T) {
 }
 
 // lintStepParentMerge lints the overview of a branch from its merge base after it merged its parent.
-// Both sides grow the overview from 200 bytes under the headroom line, the branch in its first line and main in its last.
-// The branch merges main twice and then grows the overview 20 bytes further, uncommitted:
-// the finding tells to cut those 20 bytes, so the size the second merge left is the base of the branch's own growth.
+// The finding must tell to cut only the branch's uncommitted growth after its second merge of main,
+// so the size that merge left is the base of the branch's own growth.
 func lintStepParentMerge(t *testing.T) {
 	const (
 		branchGrowth       = 150
@@ -300,7 +293,6 @@ func lintStepTestTiers(t *testing.T) {
 
 // lintStepHeadroomParity drives NewPlanGate and `validate-plan` over a branch, each row over a repository of its own.
 // The branch already grew PATTERN.md under the headroom line, and the plan has a card fencing an entry line.
-// Both read the base through loomshed.PatternBaseReader over the told merge base.
 // A line that grows the projection past the line is stuck on both.
 func lintStepHeadroomParity(t *testing.T) {
 	const shortEntry = "- `PATTERN-a` — short."

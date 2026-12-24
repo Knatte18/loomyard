@@ -1,5 +1,4 @@
-// checklist.go implements the hidden `checklist` loom verb, the pane process of the pair's loom-status strand.
-// renderChecklist is the pure function that builds the frame the pane draws:
+// checklist.go implements the hidden `checklist` loom verb, which draws the run's gate checklist in a pane:
 // the recipe rows with their visits, a review segment, the state line and the wait line.
 
 package loomcli
@@ -98,7 +97,7 @@ type checklistVisits struct {
 	log    []checklistVisit
 }
 
-// checklistCmd builds the hidden `checklist` subcommand: the loom-status strand's pane process.
+// checklistCmd builds the hidden `checklist` subcommand, which draws the run's gate checklist in a pane.
 // It reads files only.
 func (c *loomCLI) checklistCmd() *cobra.Command {
 	return &cobra.Command{
@@ -146,11 +145,11 @@ it. It reads files only.`,
 }
 
 // checklistPoll returns the pane's poll for the worktree at location.
-// The self run's seed is read until one read succeeds, and its recipe's rows once after that.
-// Every frame reads the run's arbiter attempts and the pause record's coverage of the pair from disk.
-// Every frame reads the Go driver's network wait record from disk too.
+// The recipe's rows are those of the first successful read of the self run's seed.
+// Each frame shows the run's arbiter attempts, the pause record's coverage of the pair
+// and the Go driver's network wait as they stand then.
 // While the run is running, the wait line carries the full text of the note waiting reports, elapsed time included,
-// and a failed call names its error.
+// or the error waiting returns.
 // A nil waiting reports none.
 func (c *loomCLI) checklistPoll(location *lymcwd.Location, waiting func(st shedengine.Status) (shedverbs.WaitNote, error)) func() statuspane.Frame {
 	var (
@@ -185,7 +184,7 @@ func (c *loomCLI) checklistPoll(location *lymcwd.Location, waiting func(st shede
 			waitNote string
 			waitErr  error
 		)
-		// The hook runs only for a running run, as status runs it; a hook error is drawn, never the frame's end.
+		// A hook error is drawn in the frame and never ends it.
 		if waiting != nil && poll.Found && poll.Status.State == shedengine.StateRunning {
 			var note shedverbs.WaitNote
 			note, waitErr = waiting(poll.Status)
@@ -206,8 +205,7 @@ func (c *loomCLI) checklistPoll(location *lymcwd.Location, waiting func(st shede
 
 // readChecklistDriveWait returns the Go driver's network wait recorded at recordPath.
 // The wait counts only while the driver holds the lock at driverLockPath.
-// It returns nil when no record stands, when its driver is gone, and when the record or lock cannot be read,
-// so the frame never breaks on it.
+// It returns nil when no record stands and when its driver is gone, and a failure also gives nil.
 func readChecklistDriveWait(recordPath, driverLockPath string) *sheddriver.DriveWait {
 	wait, standing, driverGone, err := sheddriver.ReadDriveWait(recordPath, driverLockPath)
 	if err != nil || !standing || driverGone {
@@ -217,7 +215,7 @@ func readChecklistDriveWait(recordPath, driverLockPath string) *sheddriver.Drive
 }
 
 // readChecklistPaused returns the intervals the pause record at recordPath covers for slug, live entries running to now.
-// A record that cannot be read or decoded gives none, so the frame counts nothing as paused and never breaks.
+// A failure gives nil.
 func readChecklistPaused(recordPath, slug string, now time.Time) []pauserecord.Interval {
 	coverage, err := pauserecord.ReadCoverage(recordPath, slug, now)
 	if err != nil {
@@ -406,7 +404,7 @@ type checklistReworkSet struct {
 	includesOpen map[string]bool
 }
 
-// checklistRework attributes rework to gate rows by walking the history-order visits once.
+// checklistRework attributes rework to gate rows from the history-order visits.
 // A gate refusal is a bounced visit of a row outside the review segments; their rework is already in the round totals.
 // Its rework visit is the next visit, when that visit is not a goto and is of the routed-to row.
 // The open visit is the last visit.
@@ -451,7 +449,7 @@ func checklistTime(spent time.Duration, includesOpen bool) string {
 // Under the heading come the lines placed before any round opened, then each opened round in the order it opened.
 // A round is drawn as "  round <n> <time>", the sum of its lines' time, followed by its lines.
 // The segment ends with a Bouncer done line.
-// A review-row entry, the row a Bouncer row's OnStuck names, opens or joins the round its output names.
+// A review-row entry, one of the row a Bouncer row routes to when stuck, opens or joins the round its output names.
 // A bounced Bouncer line waits and stands first in the next round that opens.
 // A fix-row entry, a goto or reroute into the segment, and a Bouncer entry that routes nowhere:
 // each stands as the last line of the round in progress, or before any round has opened.
@@ -621,13 +619,13 @@ type checklistArbiter struct {
 	envelopeErr   bool
 }
 
-// readChecklistArbiters reads every subdirectory of arbiterDir as one arbiter attempt, read-only and without a lock.
+// readChecklistArbiters returns one arbiter attempt for each subdirectory of arbiterDir, and changes nothing on disk.
 // One bad attempt leaves the others drawn.
-// A directory that cannot be read gives none.
+// A failure to read arbiterDir gives nil.
 // An attempt whose record errors is unreadable and names its directory;
 // an envelope read error marks that attempt alone.
-// It reads the envelope, never the agent's verdict.yaml,
-// so a hand-on verdict that the verb concluded itself shows too.
+// A verdict comes from the envelope, never from the agent's verdict.yaml,
+// so a hand-on verdict concluded without the agent shows too.
 func readChecklistArbiters(arbiterDir string) []checklistArbiter {
 	entries, err := os.ReadDir(arbiterDir)
 	if err != nil {
@@ -776,6 +774,7 @@ func checklistVisitLine(visit checklistVisit, row string, reworkFor string) stri
 // a span whose start or end does not parse counts zero.
 // Every span here is closed, so the gate and rework times are drawn to the second.
 func checklistGateLines(spans []shedengine.GateSpan, paused []pauserecord.Interval) []string {
+	// gateTotals is what the spans of one gate name add up to.
 	type gateTotals struct {
 		gate, rework time.Duration
 		refusals     int
@@ -824,16 +823,15 @@ func checklistGateLines(spans []shedengine.GateSpan, paused []pauserecord.Interv
 	return lines
 }
 
-// checklistWaitLine is the frame's last line.
-// It says what the run waits on, or the row it runs when no wait is recorded.
+// checklistWaitLine returns the frame's last line, which says what the run waits on.
 // A running run with a waitNote waits on it, the note being the text `lym loom status` reports under waiting.
 // A running run with no note names its current row and says no wait is recorded.
 // That does not rule out work, or a wait that records nothing.
 // With waitErr set, the line names the row and the failed read instead, the error collapsed onto one line.
 // An awaiting run has handed off to its parent.
 // A paused run waits on a resume, naming its pause reason when it has one.
-// A blocked or failed run whose Go driver waits out driveWait names that wait, elapsed to now.
-// The driver steps again by itself once that wait ends.
+// A blocked or failed run whose Go driver waits out driveWait needs no resume:
+// the line names that wait, elapsed to now.
 // Otherwise it waits on its activity's wait, or on a resume at its current row when that wait is empty.
 // Only a done or cancelled run, or an unreadable status, waits on nothing.
 func checklistWaitLine(poll statuspane.StatusPoll, waitNote string, waitErr error, driveWait *sheddriver.DriveWait, now time.Time) string {

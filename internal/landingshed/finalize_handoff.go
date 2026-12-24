@@ -13,7 +13,7 @@ import (
 
 // landingHandOff is what a landed run writes so its landing reaches origin and its task is marked done.
 type landingHandOff struct {
-	// ledger records the landing in the parent's push ledger, whose pusher pushes it and writes the board's done.
+	// ledger records the landing in the parent's push ledger, so the push and the board's done follow from there.
 	// Without it the run commits its records itself.
 	ledger bool
 	// writesDone has the run write the board's done itself.
@@ -30,7 +30,6 @@ func decideHandOff(pushSkipped, ledgerWired bool) landingHandOff {
 }
 
 // markTaskDone writes the task's board entry done for a landing with pushes off, which no later push follows.
-// A failed write is returned, so the driver re-steps the landing and the write is made again.
 func (fz *Finalize) markTaskDone() error {
 	if fz.deps.MarkTaskDone == nil {
 		return nil
@@ -52,7 +51,7 @@ func (fz *Finalize) pushRecords() *ending {
 	return nil
 }
 
-// applyLocalPattern writes the task's declared changes of local PATTERN entries through `Deps.ApplyLocalPattern`.
+// applyLocalPattern writes the task's declared changes of local PATTERN entries.
 // The code has landed by then, so a failure changes no verdict:
 // it is logged and returned as the one-line notice that tells the orchestrator to write the entries by hand.
 // It returns "" when nothing failed.

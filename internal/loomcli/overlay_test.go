@@ -1,7 +1,6 @@
-// overlay_test.go covers `lym loom validate-plan --overlay`.
+// overlay_test.go covers `lym loom validate-plan --overlay` in tier 1.
 // The run reports what the flag-less run reports over the overlaid plan, writes no byte under the plan directory;
 // it refuses each unusable input, name and flag combination with its cause and way forward.
-// The verb is driven directly against the leaf command, as validate_test.go does, so every case is tier 1.
 
 package loomcli
 
@@ -307,4 +306,5 @@ func TestValidatePlanCmd_Overlay(t *testing.T) {
 // failingReader fails the test run's read: a verb that refuses a flag combination must do so before it reads stdin.
 type failingReader struct{}
 
+// Read implements io.Reader and always fails.
 func (failingReader) Read([]byte) (int, error) { return 0, io.ErrNoProgress }

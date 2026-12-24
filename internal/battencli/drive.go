@@ -1,4 +1,4 @@
-// drive.go holds the body of "lym batten run": batten's pre-run, then the shed driver over batten's seams.
+// drive.go holds the body of "lym batten run", the shed driver over batten's seams.
 // It also holds the driver lock, the run envelope the verb prints, and the exit codes of refused passes.
 
 package battencli
@@ -46,13 +46,13 @@ import (
 	"github.com/Knatte18/loomyard/internal/state"
 )
 
-// battenTacklerRecipe is the one-line description of a batten run the tackler's prompt names under its run heading.
+// battenTacklerRecipe is the one-line description of a batten run, for the run heading of the tackler's prompt.
 const battenTacklerRecipe = "batten: a task worktree's whole lifecycle run from the hub's prime (create the pair, seed and run the task's own run, tear the pair down and land it). " +
 	"A run whose Worktree-Create row never finished done has made no pair yet: " +
 	"its absent task worktree and the absence of its records branch on origin are its fresh state, never a pair to restore or abandon."
 
-// battenArbiterRecipe describes batten's rows and the arbiter's moves.
-// The arbiter's prompt names it under its run heading.
+// battenArbiterRecipe is the description of batten's rows and the arbiter's moves,
+// for the run heading of the arbiter's prompt.
 const battenArbiterRecipe = "batten: a task worktree's whole lifecycle run from the hub's prime, in rows. " +
 	"Worktree-Create claims the task and makes the pair, " +
 	"so until it has finished done once, an absent task worktree and a records branch absent from origin are the fresh state, never a pair to restore; " +
@@ -71,7 +71,7 @@ const battenDriveRefusal = "battencli: a batten driver already drives this run"
 
 // battenDriveLock names the driver lock "lym batten run" holds for its life.
 // It also names the stale files removed once the lock is held, and what it says when another driver holds the lock.
-// That refusal exits with the live-driver code, so a dobby never counts it as a failing pass.
+// That refusal exits with the live-driver code, so it is never a failing pass.
 func battenDriveLock(location *lymcwd.Location, slug string) sheddriver.DriveLock {
 	return sheddriver.DriveLock{
 		Path:        shedrun.DriverLock(location, slug),
@@ -82,9 +82,8 @@ func battenDriveLock(location *lymcwd.Location, slug string) sheddriver.DriveLoc
 	}
 }
 
-// driveRun is the run verb's body:
-// batten's pre-run, then the shed driver over batten's seams under the driver lock, then the run envelope.
-// An in-process pass watches for a cancel of its run while it drives.
+// driveRun runs the run verb's body: it drives the run under the driver lock and prints the run envelope.
+// A cancel of the run stops an in-process pass.
 func (c *battenCLI) driveRun(cmd *cobra.Command) error {
 	if clihelp.ShouldAbort(cmd.Context()) {
 		return nil
@@ -119,7 +118,7 @@ func (c *battenCLI) driveRun(cmd *cobra.Command) error {
 		return battenRunEnvelope(exit, status, found, abandonedSession, yieldReason, c.spec.RunBusyMessage)
 	})
 	clihelp.SetExit(ctx, exit)
-	// A pass in process runs inside the dobby that drives the run, which is live while the pass runs.
+	// The dobby of an in-process pass is live while the pass runs.
 	if c.inProcess != nil {
 		return nil
 	}
@@ -130,13 +129,13 @@ func (c *battenCLI) driveRun(cmd *cobra.Command) error {
 	return nil
 }
 
-// passExitCode returns the exit code of a pass that refused with err before the step loop:
-// the owned-elsewhere code for a run another machine owns; the covered code for a run a pause covers;
-// the continue-refused code for a continue pass of a run dobby may not continue;
-// the origin-wait code for a pass whose catch-up could not reach origin;
-// the board-push-deferred code for a pass whose catch-up's board write a held board lock left unpushed;
-// the refused-catch-up code for a pass whose catch-up failed otherwise or was refused;
-// and 1 for any other refusal.
+// passExitCode returns the exit code of a pass that refused with err before its first step.
+// A run another machine owns gets the owned-elsewhere code, and a run a pause covers gets the covered code.
+// A continue pass of a run dobby may not continue gets the continue-refused code.
+// A pass whose catch-up could not reach origin gets the origin-wait code.
+// A pass whose catch-up's board write a held board lock left unpushed gets the board-push-deferred code.
+// A pass whose catch-up failed otherwise or was refused gets the refused-catch-up code.
+// Any other refusal gets 1.
 func passExitCode(err error) int {
 	var owned *OwnedElsewhereError
 	var covered *coveredRefusal
@@ -163,7 +162,6 @@ func passExitCode(err error) int {
 // battenRunEnvelope builds the run verb's success envelope from how the driver ended and the status as it then reads.
 // A run whose status is done, blocked, paused or awaiting reports outcome, halted_producer, reason and history_length.
 // The envelope also reports abandonedSession when the teardown row recorded one.
-// A busy exit returns busyMessage as the error, and a failed run the status's own error.
 // A yield reports outcome yielded with the run still running,
 // and it reports yieldReason, the hold or wait reason the run yielded on, as the reason.
 func battenRunEnvelope(exit sheddriver.Exit, st shedengine.Status, found bool, abandonedSession, yieldReason, busyMessage string) (map[string]any, error) {
@@ -215,18 +213,16 @@ func (c *battenCLI) readRunStatus() (shedengine.Status, bool, error) {
 }
 
 // reportSuffix returns four lowercase hex characters, the random part of a drive-reports file name.
-// It keeps two same-second files apart, so a failed read, which leaves "0000", costs at most a rare name collision.
+// It keeps two same-second files apart.
 func reportSuffix() string {
 	var b [2]byte
 	_, _ = rand.Read(b[:])
 	return fmt.Sprintf("%04x", b)
 }
 
-// driverStep is the Go driver's step seam:
-// the untilStop override when set, else the loop's waiter over the armed spec, labelled shedengine.CallerShed.
-// It returns the envelope the waiter printed, or an error when it printed none.
+// driverStep is the Go driver's step seam: it runs one step, labelled shedengine.CallerShed, and returns its envelope.
 // A step of an in-process pass that fails while a cancel of the run holds the cancel lock ends the pass's context,
-// so the driver settles nothing and hands nothing back for a step the cancel ended.
+// so nothing is settled or handed back for a step the cancel ended.
 func (c *battenCLI) driverStep(ctx context.Context, attempt string) ([]byte, error) {
 	raw, err := c.runStep(ctx, attempt)
 	if err != nil && c.inProcess != nil {
@@ -235,7 +231,7 @@ func (c *battenCLI) driverStep(ctx context.Context, attempt string) ([]byte, err
 	return raw, err
 }
 
-// runStep runs one step of the Go driver: the untilStop override when set, else the loop's waiter.
+// runStep runs one step of the Go driver and returns its envelope.
 func (c *battenCLI) runStep(ctx context.Context, attempt string) ([]byte, error) {
 	if c.untilStop != nil {
 		return c.untilStop(ctx, attempt)
@@ -276,12 +272,10 @@ func battenHandBackNotice(deps battenshed.RowNoticeDeps, slug, scratchDir string
 }
 
 // driverDepsFor fills the shed driver's seams for batten's run in the prime.
-// Every path comes from shedrun over the prime's location and the slug.
-// Only fabric's push timing is read here, and nothing is built.
-// The other configs, the model registry and the shuttle runner load when the `Tackler` or `Arbiter` seam is called.
-// A seam left nil removes its rows from the driver's rule table.
-// The stop report and the done step's envelope are written after the transition's own commit,
-// so a hand-back's park and a done stop commit the run's records on the prime's pair.
+// Of the configs, the call reads only the push timing;
+// the others, the model registry and the shuttle runner load when the `Tackler` or `Arbiter` seam is called.
+// A hand-back's park and a done stop commit the run's records on the prime's pair,
+// the stop report and the done step's envelope among them.
 func (c *battenCLI) driverDepsFor() (sheddriver.Deps, error) {
 	location, slug := c.location, c.slug
 	runID := shedrun.ResolveRunID(location, slug)
@@ -335,8 +329,8 @@ func (c *battenCLI) driverDepsFor() (sheddriver.Deps, error) {
 			return reportPath
 		},
 		HandBack: sheddriver.HandBackDeps{
-			// The driver asks for the hand-back's report path just before it sends the hand-back's notices,
-			// so `reportPath` is the report the notice names.
+			// `reportPath` is the report the notice names only while
+			// the hand-back's report path is asked for just before the hand-back's notices.
 			Notify: func(stop sheddriver.Stop, line string) (bool, error) {
 				return battenHandBackNotice(rowNotices(location, slug), slug, c.env.ScratchDir, stop, line, reportPath), nil
 			},
@@ -399,7 +393,7 @@ func (c *battenCLI) driverDepsFor() (sheddriver.Deps, error) {
 		Arbiter:    c.arbiterSeam(runID),
 		Now:        time.Now,
 		StopRecord: sheddriver.StopRecordPaths{Path: shedrun.StopRecordFile(location, slug), LockPath: shedrun.StopRecordLock(location, slug)},
-		// A landing halt names its kind on the status, and landingshed names which kinds a re-run can pass.
+		// The kind a landing halt names on the status decides whether a re-run can pass it.
 		TransientLandingHalt: landingshed.TransientHalt,
 		RecordHalt: func(index int, row string, facts shedengine.HaltFacts) error {
 			_, err := shedengine.RecordHaltFacts(c.shedPaths.StatusPath, c.shedPaths.StatusLockPath, index, row, facts)
@@ -413,8 +407,7 @@ func (c *battenCLI) driverDepsFor() (sheddriver.Deps, error) {
 	}, nil
 }
 
-// runRecordsDeps returns the fabric calls that commit the run's records.
-// It is the `recordsDeps` override when one is set, else the real calls over the prime's pair.
+// runRecordsDeps returns the fabric calls that commit the run's records on the prime's pair.
 func (c *battenCLI) runRecordsDeps() commitStatusDeps {
 	if c.recordsDeps != nil {
 		return c.recordsDeps()
@@ -446,8 +439,9 @@ func (c *battenCLI) arbiterSeam(runID string) *sheddriver.ArbiterSeam {
 
 // withTaskWorktree returns deps with the arbiter's worktree seam and prompt worktree over the task worktree.
 // The prime's HEAD and tree move under other writers, so the arbiter never edits there.
-// It is read on each call, since the task worktree appears at Worktree-Create and goes at Worktree-Teardown;
-// while it is absent the call gets no seam and gives a verdict only.
+// The result reflects the task worktree at the time of the call:
+// it appears at Worktree-Create and goes at Worktree-Teardown.
+// While it is absent the arbiter call gets no seam and gives a verdict only.
 func (c *battenCLI) withTaskWorktree(deps shedarbiter.Deps) (shedarbiter.Deps, error) {
 	present, err := taskWorktreePresent(c.location, c.slug)
 	if err != nil {
@@ -508,8 +502,8 @@ func (c *battenCLI) tacklerDepsFor(settings sheddriver.TacklerSettings, shuttle 
 	}
 }
 
-// loadedTacklerDeps loads the configs and the model registry and builds the prime's shuttle runner.
-// It then fills the tackler call's seams over them.
+// loadedTacklerDeps returns the dependencies of the tackler call, built from the config directories.
+// The tackler's settings come from shed.yaml, with the override in batten.yaml applied.
 func (c *battenCLI) loadedTacklerDeps() (sheddriver.TacklerDeps, error) {
 	location := c.location
 	dirs := fabricengine.ConfigDirs(location)
@@ -538,7 +532,7 @@ func (c *battenCLI) loadedTacklerDeps() (sheddriver.TacklerDeps, error) {
 }
 
 // promptParentName returns the run's parent orch name for the parent line of its tackler and arbiter prompts.
-// A failed read answers "" with a warning: the line is optional, and the stop is still judged without it.
+// The line is optional: a failed read is only logged and answers "".
 func (c *battenCLI) promptParentName() string {
 	name, err := hubgeom.ParentOrchName(c.location, c.slug)
 	if err != nil {
@@ -548,9 +542,8 @@ func (c *battenCLI) promptParentName() string {
 	return name
 }
 
-// primeShuttle builds the prime's shuttle runner, shared by the tackler and the arbiter.
-// The runner is built from the prime's own reed geometry,
-// so an agent's strand lives in the prime's reed session and the task worktree's session shutdown never ends it.
+// primeShuttle builds the shuttle the tackler and arbiter agents run through over the prime.
+// An agent's strand lives in the prime's reed session, so the task worktree's session shutdown never ends it.
 func (c *battenCLI) primeShuttle(dirs configengine.Dirs) (sheddriver.AgentShuttle, error) {
 	location := c.location
 	access, err := primeAccess(location, dirs)
@@ -637,11 +630,11 @@ func (c *battenCLI) loadedArbiterDeps() (shedarbiter.Deps, error) {
 	}, nil
 }
 
-// haltedRowGuard returns the arbiter's goto guard, which admits only the row the run is halted at.
-// The guard reads the halted row from the status on each call.
+// haltedRowGuard returns the arbiter's goto guard,
+// which admits only the row the run is halted at when the guard is called.
 // A goto to an earlier row would re-run Seed-Child over a live pair's local config layer and seed, or Worktree-Create.
-// The batten recipe has no PR-Review row, so no batten goto or relaunch moves a run onto that row:
-// the goto and relaunch requests built here pass no hook that resets a PR-Review review.
+// The batten recipe has no PR-Review row, so no batten goto or relaunch moves a run onto that row
+// or needs to reset a PR-Review review.
 func (c *battenCLI) haltedRowGuard() shedengine.GotoGuard {
 	return func(target string) (string, error) {
 		status, found, err := c.readRunStatus()
@@ -659,8 +652,7 @@ func (c *battenCLI) haltedRowGuard() shedengine.GotoGuard {
 }
 
 // battenConsumeAttempt applies the arbiter attempt that a batten relaunch names.
-// It parses attempt as a positive attempt number of the run,
-// and it refuses any other value before it reads an attempt directory.
+// It parses attempt as a positive attempt number of the run.
 func (c *battenCLI) battenConsumeAttempt(_ context.Context, attempt string) error {
 	number, err := strconv.Atoi(attempt)
 	if err != nil || number < 1 {

@@ -53,9 +53,6 @@ func TestExemptPusherFromPauseGate(t *testing.T) {
 	}
 }
 
-// TestPusherDeps covers what the pusher verb fills over the hub's reads.
-// Those are the push, the pause, the pre-push guard, the landing target's level read and the timing.
-// Neither worktree holds a fabric config, so every row runs on the default timing.
 func TestPusherDeps(t *testing.T) {
 	tiergate.Require(t, 0)
 	t.Parallel()
@@ -137,6 +134,7 @@ func TestPusherDeps(t *testing.T) {
 		}
 	})
 
+	// Neither worktree holds a fabric config, so every row runs on the default timing.
 	pairCall := pushCall{
 		prime: prime, l: pair, slug: "task",
 		push: pairteardown.RunPush{

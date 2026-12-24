@@ -31,10 +31,10 @@ import (
 	"github.com/Knatte18/loomyard/internal/testkit/tiergate"
 )
 
-// overviewNow is the instant minute offsets in the overview tests count back from.
+// overviewNow is the instant minute offsets count back from.
 var overviewNow = time.Date(2026, 6, 1, 12, 0, 0, 0, time.UTC)
 
-// orchThresholds are the known thresholds the orch line tests draw against.
+// orchThresholds are known thresholds for an orch line.
 var orchThresholds = overviewThresholds{Soft: 300000, Hard: 400000, Known: true}
 
 // minutesAgo returns the instant the given number of minutes before overviewNow.
@@ -47,7 +47,7 @@ func stamp(t time.Time) string {
 	return t.Format(time.RFC3339)
 }
 
-// foundStatus is a found poll of a status in state, on producer, with the given history.
+// foundStatus returns a found poll of a status in state, on producer, with the given history.
 func foundStatus(state shedengine.State, producer string, history ...shedengine.HistoryEntry) statuspane.StatusPoll {
 	return statuspane.StatusPoll{
 		Found:  true,
@@ -424,7 +424,8 @@ func TestDobbyRunCells_ReadsTheRunsFromDisk(t *testing.T) {
 	runBStatus := shedrun.StatusFile(prime, "run-b")
 	writeOverviewStatus(t, runBStatus, shedengine.Status{State: shedengine.StateRunning, CurrentProducer: "Plan"}, minutesAgo(50))
 
-	// A seed with an unknown key decodes like any other; its `-` time comes from the seed lacking started_at.
+	// A seed with an unknown key decodes like any other;
+	// its `-` time comes from the seed lacking started_at.
 	writeOverviewFile(t, shedrun.SeedFile(prime, "future-key"), []byte(`{"recipe":"batten","driver":"go","unknown":1}`), minutesAgo(100))
 	writeOverviewStatus(t, shedrun.StatusFile(prime, "future-key"), shedengine.Status{State: shedengine.StateRunning, CurrentProducer: "Plan"}, minutesAgo(100))
 
@@ -437,7 +438,6 @@ func TestDobbyRunCells_ReadsTheRunsFromDisk(t *testing.T) {
 	if err := shedrun.WriteSeed(childPair, shedrun.SelfRunID, shedrun.Seed{Recipe: shedrun.RecipeTapestry, Driver: shedrun.DriverGo}); err != nil {
 		t.Fatal(err)
 	}
-	// run-a owes a push and run-b a code tip; future-key owes nothing.
 	runs := viewRuns("run-a", "run-b", "future-key")
 	runs[0].PushOwed, runs[0].PushOwedError = true, "dial tcp: i/o timeout"
 	runs[1].CodeTipOwed, runs[1].CodeTipMachine = "0123456789abcdef0123", "oslo"
@@ -456,14 +456,15 @@ func TestDobbyRunCells_ReadsTheRunsFromDisk(t *testing.T) {
 	}
 	check("first read", want)
 
-	// A seed is write-once, so run-a keeps its child number from the cached recipe once the seed file is gone.
+	// A seed is write-once, so run-a keeps its child number once the seed file is gone.
 	if err := os.Remove(shedrun.SeedFile(childPair, shedrun.SelfRunID)); err != nil {
 		t.Fatal(err)
 	}
 	check("read after the child seed is removed", want)
 
 	// The child's file goes and run-b's status turns undecodable.
-	// run-a falls back to batten's producer, and run-b keeps its cells for one read.
+	// run-a falls back to batten's producer,
+	// and run-b keeps its cells for one read.
 	if err := os.Remove(childStatusPath); err != nil {
 		t.Fatal(err)
 	}
@@ -526,7 +527,7 @@ func TestDobbyRunCells_ReadsTheRunsFromDisk(t *testing.T) {
 		t.Errorf("seedless child read mismatch (-want +got):\n%s", diff)
 	}
 
-	// The state cell is the word the board shows: the run FSM's display state of batten's state and row.
+	// The state cell is the display word for batten's state and row.
 	prime3 := locationkit.Location(t.TempDir(), "prime", ".")
 	words := map[string]struct {
 		status shedengine.Status
@@ -559,7 +560,7 @@ func TestDobbyRunCells_ResolvesTheChildPairAgainInEachRunShedSpell(t *testing.T)
 	prime := locationkit.Location(hub, "prime", ".")
 	const slug = "run-a"
 
-	// A directory the repository walk accepts as the task worktree's root.
+	// A directory that counts as the task worktree's root.
 	worktree := filepath.Join(hub, slug)
 	for _, dir := range []string{filepath.Join(worktree, ".git", "objects"), filepath.Join(worktree, ".git", "refs")} {
 		if err := os.MkdirAll(dir, 0o755); err != nil {
@@ -757,7 +758,8 @@ func TestLoadOverviewThresholds(t *testing.T) {
 	tiergate.Require(t, 0)
 	tests := []struct {
 		name string
-		// config is the orch.yaml content; empty writes none.
+		// config is the orch.yaml content;
+		// empty writes none.
 		config   string
 		want     overviewThresholds
 		wantWarn bool

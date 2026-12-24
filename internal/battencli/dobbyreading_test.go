@@ -1,5 +1,6 @@
-// dobbyreading_test.go pins what the pass wiring reads from the parent worktree's dobby:
-// its pid, its recorded sleeps and the shared awake clock; and which runs take no slot.
+// dobbyreading_test.go pins what is read from the parent worktree's dobby:
+// its pid, its recorded sleeps and the shared awake clock;
+// the task views read from the board; and which runs take no slot.
 
 package battencli
 
@@ -138,9 +139,6 @@ func TestDobbyTasks_ReadsDependenciesAndParent(t *testing.T) {
 	}
 }
 
-// TestDobbyParents_ReadsABoardDecidedParentAgainOnceForgotten pins the parent of a slug with no pair.
-// The hub's board decides it, and it is read again after ForgetBoardAnswers.
-// A released task moved under a beam then reads the beam, not the prime it read first.
 func TestDobbyParents_ReadsABoardDecidedParentAgainOnceForgotten(t *testing.T) {
 	tiergate.Require(t, 0)
 	t.Parallel()
@@ -159,6 +157,7 @@ func TestDobbyParents_ReadsABoardDecidedParentAgainOnceForgotten(t *testing.T) {
 	}
 	parents := NewDobbyParents(prime)
 
+	// "member" has no pair, so the hub's board decides its parent.
 	writeBoard("")
 	if got, err := parents.Of("member"); err != nil || got != "" {
 		t.Fatalf(`Of("member") on a board with no beam above it = %q, %v; want "", nil`, got, err)
@@ -262,7 +261,8 @@ func TestDobbyTasks_ReadsTheStartRefusalOfAFinishedRunRecord(t *testing.T) {
 		childRecipe string
 		// childRecipeUnreadable makes the child-recipe record a directory, so reading it fails.
 		childRecipeUnreadable bool
-		// defaultRecipe is `board.default_recipe`; an empty value leaves the template's recipe in place.
+		// defaultRecipe is `board.default_recipe`;
+		// an empty value leaves the template's recipe in place.
 		defaultRecipe string
 		wantRefused   bool
 		// wantCancelled expects the cancelled-record refusal in place of the done-slug one.
@@ -325,8 +325,6 @@ func TestDobbyTasks_ReadsTheStartRefusalOfAFinishedRunRecord(t *testing.T) {
 	}
 }
 
-// A released task b depending on one unlanded task a starts ahead of it only as the plan-ahead rule allows.
-// Whatever the judgment, Pending still lists a.
 func TestDobbyTasks_PlanAhead(t *testing.T) {
 	tiergate.Require(t, 0)
 	t.Parallel()

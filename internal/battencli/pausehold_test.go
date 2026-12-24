@@ -42,8 +42,6 @@ func TestBattenRun_LostWorktreeCreateClaimExitsWithTheDriversCode(t *testing.T) 
 	}
 }
 
-// TestBattenStatus_CarriesPausedSinceForACoveredSlug runs batten's status verb over a prime with a live entry.
-// The envelope carries paused_since and paused_by for the entry's slug and neither for an entry covering another slug.
 func TestBattenStatus_CarriesPausedSinceForACoveredSlug(t *testing.T) {
 	tiergate.Require(t, 0)
 	t.Parallel()

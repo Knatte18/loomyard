@@ -1,7 +1,6 @@
-// describe.go implements the Describe row's two halves.
-// DescribeTable builds the seatengine.Table from the row's told values:
-// the stencil, the model resolved from landing.describe, and the one description file the session writes.
-// NewDescriptionGate is the mechanical gate over that file; neither derives a path of its own.
+// describe.go implements the Describe row's two halves:
+// the session that writes the one description file, on the model resolved from landing.describe,
+// and the mechanical gate over that file; neither derives a path of its own.
 
 package landingshed
 
@@ -23,12 +22,11 @@ import (
 	"github.com/Knatte18/loomyard/internal/summaryparser"
 )
 
-// NewDescriptionGate returns the Describe row's gate closure, a shuttleengine.Gate over descriptionPath.
-// The gate runs summaryparser.ValidateDescription and refuses a line that one of forbidden matches.
-// A returned error passes through with the zero GateResult;
-// no findings is a pass;
-// findings are a failed result: Findings joins each Finding's Error() with `"; "`, and a logger.Warn logs them first.
-// That Warn line is the only durable record of why a description was refused.
+// NewDescriptionGate returns the Describe row's gate over descriptionPath.
+// The gate validates the description, and a line that one of forbidden matches is refused.
+// A description with no findings passes;
+// a failed result's Findings holds every finding, separated by `"; "`.
+// The findings are also logged as a warning, which is the only durable record of why a description was refused.
 func NewDescriptionGate(descriptionPath string, forbidden []*regexp.Regexp) shuttleengine.Gate {
 	return func() (shuttleengine.GateResult, error) {
 		findings, err := summaryparser.ValidateDescription(descriptionPath, forbidden)
@@ -85,7 +83,7 @@ type DescribeInputs struct {
 	MergeBase string
 	// Slug is the task's slug, the key for `lym board get`.
 	Slug string
-	// DriftVerdict is the task's regression check as a markdown section, which the landing appends to the description.
+	// DriftVerdict is the task's regression check as a markdown section, which is appended to the description.
 	// Optional: empty when no regression check ran.
 	DriftVerdict string
 	// UnrunTests are lines, joined by newlines, naming changed tests a passing verify call left unrun and no later one ran.
@@ -94,8 +92,7 @@ type DescribeInputs struct {
 }
 
 // runRecordBullets renders one bullet per run record that exists on disk: every prior generation oldest first, then the live record.
-// A path that does not exist is skipped, and the single line `  - (none)` stands in when no record exists.
-// A stat error other than not-exist is returned.
+// The single line `  - (none)` stands in when no record exists.
 func runRecordBullets(in DescribeInputs) (string, error) {
 	paths := append(append([]string{}, in.PriorRunRecordPaths...), in.RunRecordPath)
 	var lines []string
@@ -122,16 +119,12 @@ func runRecordBullets(in DescribeInputs) (string, error) {
 // An empty landing.describe_review keeps the reviewer from starting.
 // While a reviewer runs, the lead's budget is the reviewer's,
 // so a lead that finishes within landing.describe_timeout_min leaves the review its time before the lead's deadline.
-// An empty input field other than RunRecordPath, PriorRunRecordPaths, DriftVerdict and UnrunTests is an error naming it.
-// A stencil missing from in.StencilsDir is an error too.
-// Both checks fail a mis-wired closure before the row runs, rather than rendering a blank path into the prompt.
-// A run record that does not exist is left out of the prompt, and a stat error on one is returned.
+// A run record that does not exist is left out of the prompt.
 // An empty DriftVerdict renders as a line saying no regression check ran, and an empty UnrunTests as `none`.
-// The table's values are the stencil's markers; `seatengine` renders the parent and edit directives from its geometry.
 // The table's gate is one entry over the review.
-// It releases the reviewer, holds the lead's turn end until the review has ended and hands the lead the findings.
-// The caller that wires the producer puts the row's own gates ahead of it.
-// The `Segment` is the describe segment, because the session writes the pull request description.
+// It releases the reviewer, holds the lead's turn end until the review has ended or its time has run out,
+// and hands the lead the findings.
+// The row's own gates go ahead of it.
 func DescribeTable(in DescribeInputs, cfg Config, reg modelspec.Registry) (seatengine.Table, error) {
 	if err := requireValues("DescribeTable", [][2]string{
 		{"StencilsDir", in.StencilsDir},
@@ -162,13 +155,14 @@ func DescribeTable(in DescribeInputs, cfg Config, reg modelspec.Registry) (seate
 		stencilsDir: in.StencilsDir,
 		stencil:     describeStencilName,
 		role:        describeRole,
-		segment:     segmentcolor.Describe,
-		configRole:  agentconfig.RoleDescriber,
-		modelKey:    "describe",
-		modelSpec:   cfg.Describe,
-		timeoutMin:  cfg.DescribeTimeoutMin,
-		output:      in.DescriptionPath,
-		parentForm:  seatengine.ParentAsk,
+		// The describe segment, because the session writes the pull request description.
+		segment:    segmentcolor.Describe,
+		configRole: agentconfig.RoleDescriber,
+		modelKey:   "describe",
+		modelSpec:  cfg.Describe,
+		timeoutMin: cfg.DescribeTimeoutMin,
+		output:     in.DescriptionPath,
+		parentForm: seatengine.ParentAsk,
 		values: map[string]string{
 			"drift_verdict":        verdict,
 			"unrun_tests":          unrunTests,

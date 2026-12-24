@@ -1,5 +1,5 @@
 // prsession.go owns the PR-Review row's one interactive agent session, which the operator works the pull request with.
-// It starts or resumes the session, stops it around the reads that judge the pull request, and builds its spec.
+// It starts or resumes the session, stops it, and builds its spec.
 
 package landingshed
 
@@ -41,13 +41,15 @@ type sessionStartHalt struct {
 	cause error
 }
 
+// Error implements error.
 func (h *sessionStartHalt) Error() string {
 	return fmt.Sprintf("the PR-Review session could not be started: %v", h.cause)
 }
 
+// Unwrap returns the cause of the failed start, for `errors.Is` and `errors.As`.
 func (h *sessionStartHalt) Unwrap() error { return h.cause }
 
-// haltReason is the reason the row reports as stuck for the failed start.
+// haltReason returns the reason the row reports as stuck for the failed start.
 func (h *sessionStartHalt) haltReason() string {
 	return fmt.Sprintf("%s; way forward: run lym loom resume", h.Error())
 }
@@ -56,7 +58,6 @@ func (h *sessionStartHalt) haltReason() string {
 // A recorded strand that is live is reused;
 // a recorded session id whose strand is not live is resumed;
 // with none recorded, a new session starts.
-// A transient start failure is returned as an error, and any other is returned as a start halt.
 // A failed registration is logged, since the registration only lets a teardown end the pane process.
 func (p *PRReview) ensureSession(ctx context.Context, rec pullrequest.Record) (pullrequest.Record, error) {
 	pr := p.deps.PullRequest
@@ -173,7 +174,7 @@ func (p *PRReview) sessionSpec(rec pullrequest.Record) (shuttleengine.Spec, erro
 }
 
 // runMaterial lists, one path per line, the decision record and plan directory the run has on disk.
-// The stencil needs a non-empty value, so a run with none of them lists that instead.
+// The result is never empty, so a run with none of them lists that instead.
 func (d Deps) runMaterial() string {
 	var lines []string
 	for _, path := range []string{d.DecisionRecordPath, d.PlanDir} {
@@ -240,7 +241,7 @@ func (p *PRReview) resumeSession(ctx context.Context) error {
 
 // endSession stops the session when the call ends with a verdict or a non-transient failure.
 // It leaves the session running when the context was cancelled and when err is transient,
-// so the re-call after an interrupt or the driver's re-step finds it live.
+// so the next call after an interrupt or a transient failure finds it live.
 // A failed stop is logged, since the verdict stands whatever it says.
 func (p *PRReview) endSession(ctx context.Context, err error) {
 	if ctx.Err() != nil || errors.Is(err, context.Canceled) || shedtransient.Class(err) != "" {

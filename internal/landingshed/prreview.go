@@ -32,12 +32,10 @@ const (
 // PRReview is the ShedProducer that lands a run through a GitHub pull request when the landing goes through one.
 // That is decided from beam.pull_request for the landing and GitHub's rules for the parent.
 // When the landing does not go through one, the row closes any recorded pull request GitHub reports open, and passes.
-// With a pull request recorded, a failed read of GitHub's rules is Stuck and closes nothing.
-// A transient failure is an error the driver re-steps; a token failure falls back to beam.yaml.
 // When the landing merges its pull request at once, the row passes at once,
-// and the landing's merge step opens and merges it with no review.
+// and leaves the pull request to be opened and merged with no review at the landing's merge step.
 // Otherwise the row pushes the task branch and finds or opens the pull request.
-// A re-entry whose record holds another gated head than the task head leaves that push to the wait, behind its gate.
+// A re-entry whose record holds another gated head than the task head pushes that head only once the gate passes over it.
 // With the review not ended and the pull request open, a re-entry halts on a hand commit on GitHub before any push.
 // A re-entry past an ended review's gated head gates the task head before any push, and halts when the gate refuses it.
 // The pull request's title comes from the change description.
@@ -47,8 +45,8 @@ const (
 // The wait gates and pushes a commit made in the task worktree while it waits.
 // It mails a gate failure to the session once per head.
 // A gate failure it cannot mail, and one in an ended review, halts the row.
-// While the pull request is open and the review goes on, the wait compares its text at each poll.
-// It sets the title and body again when GitHub holds other text than the change description yields.
+// While the pull request is open and the review goes on,
+// the row sets the title and body again when GitHub holds other text than the change description yields.
 // An open pull request's review does not end while its title and body could not be built or set.
 // The wait ends when the pull request is merged or approved on GitHub, or on `lym loom pr-continue`.
 // It halts on a pull request closed without a merge and a commit pushed to the branch on GitHub by hand.
@@ -77,9 +75,6 @@ func NewPRReview(name string, deps Deps) *PRReview {
 // It then waits on the pull request, which has no timeout.
 // The session is stopped on every verdict, Stuck or non-transient error of the row.
 // It is left running when the context is cancelled and on a transient error.
-// A cancelled context returns an error.
-// A transient push, GitHub or session-start failure is an error the driver re-steps.
-// Any other such failure is Stuck with Halt.
 func (p *PRReview) Call(ctx context.Context) (shedengine.Outcome, shedengine.OutputPointer, error) {
 	if err := entryErr(ctx, p.name); err != nil {
 		return "", shedengine.OutputPointer{}, err
@@ -96,7 +91,7 @@ func (p *PRReview) Call(ctx context.Context) (shedengine.Outcome, shedengine.Out
 	return end.result()
 }
 
-// decide resolves whether the landing goes through a pull request and runs the row's side of the answer.
+// decide acts on whether the landing goes through a pull request, and returns how the call ends.
 func (p *PRReview) decide(ctx context.Context) *ending {
 	pr := p.deps.PullRequest
 
@@ -189,10 +184,9 @@ func (p *PRReview) closeRecordedPullRequest(ctx context.Context, origin Origin, 
 }
 
 // openPullRequest pushes the task branch, then finds or opens the run's pull request.
-// For a recorded review that has not ended, it reads the pull request before the push.
-// While GitHub reports that pull request open, a hand commit on its branch there halts with nothing pushed.
-// Such a review whose gated head is not the task head gets no push here:
-// the wait pushes that head once the gate passed over it.
+// For a recorded review that has not ended, while GitHub reports its pull request open,
+// a hand commit on its branch there halts with nothing pushed.
+// Such a review whose gated head is not the task head has that head pushed only once the gate passes over it.
 // It sets the title from the change description.
 // It sets the body from the description's body, the regression check and the credit block.
 // It records the pull request, starts or resumes the session, and waits on it.
@@ -265,7 +259,8 @@ func (p *PRReview) openPullRequest(ctx context.Context, origin Origin) *ending {
 				return end
 			}
 		}
-		// The row does not itself push a head the gate refused or never ran.
+		// With a gated head recorded, the row does not itself push another head,
+		// which the gate refused or never ran.
 		if rec.GatedHead == "" || head == rec.GatedHead {
 			if end := pushTask(ctx, p.deps, p.name, "", ""); end != nil {
 				return end
@@ -363,14 +358,13 @@ func (p *PRReview) pullRequestText() (prText, error) {
 	return prText{title: summary.Title, body: bodyWithCredit(summary.Body, credit)}, nil
 }
 
-// syncText sets pull request number's title and body again when status, as polled, holds stale text.
-// Stale text is any other than what the change description yields.
-// The pull request therefore follows the description at every poll, whatever set the text GitHub holds.
+// syncText sets pull request number's title and body again when status holds stale text.
+// Stale text is any other than what the change description yields, whatever set the text GitHub holds.
 // A text that cannot be built is left for a later poll, since the file may be mid-edit.
 // That failure is logged once per episode, with the way forward.
-// A transient failure of the edit is logged once per episode of failed edits and left for a later poll;
-// any other failed edit ends the call with a verdict.
-// It returns nil when the wait goes on.
+// A transient failure of the edit that is not a token failure is logged once per episode of failed edits
+// and left for a later poll.
+// It returns nil when the wait goes on, and otherwise how the call ends.
 func (p *PRReview) syncText(ctx context.Context, api pullrequest.API, state *prWaitState, number int, status pullrequest.Status) *ending {
 	text, err := p.pullRequestText()
 	if err != nil {
@@ -436,9 +430,9 @@ func nextPRWait(current time.Duration, moved bool) time.Duration {
 	return min(max(current*2, prWaitFloor), prWaitCeiling)
 }
 
-// holdWhileCovered returns once no pause covers the run, sleeping with a growing interval while one does.
-// The first covered read stops a live session, and the first uncovered read after that resumes it.
-// An unreadable pause record is logged on every read and read as uncovered, and a cancelled context is an error.
+// holdWhileCovered returns once no pause covers the run.
+// A live session is stopped while a pause covers the run, and resumed once none does.
+// An unreadable pause record counts as uncovered, and every such read is logged.
 func (p *PRReview) holdWhileCovered(ctx context.Context) error {
 	pr := p.deps.PullRequest
 	wait := prWaitFloor
@@ -504,25 +498,20 @@ type prWaitState struct {
 }
 
 // wait holds the call on the pull request until the review ends.
-// Each wake reads the pull request's status at most once a minute.
-// It gates and pushes a new commit of the task worktree unless the pull request is merged,
-// and it judges the status: merged, closed, approved or continued by the operator is Done or Stuck;
+// It gates and pushes a new commit of the task worktree unless the pull request is merged.
+// A pull request merged, closed, approved or continued by the operator is Done or Stuck;
 // anything else keeps waiting.
-// A wake with a head to gate reads the status whatever the minute says.
-// A change to the record ends the sleep between two wakes early,
-// so a continue flag the operator writes is read within a second.
-// A poll that finds the pull request open and its review not ended compares its title and body.
-// A poll that reads the continue flag compares them too.
-// It sets them again when GitHub holds other text than the change description yields.
+// A continue flag the operator writes is read within a second.
+// While the pull request is open and its review not ended,
+// it sets the title and body again when GitHub holds other text than the change description yields.
 // An approval or the continue flag does not end the wait while the text cannot be built.
 // Neither ends it while that edit fails transiently.
 // The text is yielded from the change description, the regression check and the credit block.
 // rec is the record the wait starts from.
 // entryStatus and entryReadAt are the status read before the wait and its time, nil and zero when none was read.
 // keepsSession is set when the call started or reused the review's session.
-// A wake that reads the status and leaves the review open halts once that session is no longer live.
+// While the review is open, it halts once that session is no longer live.
 // Nothing else would end a review whose agent is gone.
-// A cancelled context is an error.
 func (p *PRReview) wait(ctx context.Context, api pullrequest.API, rec pullrequest.Record, entryStatus *pullrequest.Status, entryReadAt time.Time, keepsSession bool) *ending {
 	label := fmt.Sprintf("PR #%d", rec.Number)
 	p.gate.markWait(label)
@@ -563,11 +552,10 @@ func (p *PRReview) pause(ctx context.Context, interval time.Duration, wokeAt tim
 	}
 }
 
-// wake runs one wake of the review:
-// it reads the task head and the pull request record, gates the head when one is due, and judges the review.
+// wake runs one wake of the review, which gates the task head when one is due and judges the review.
 // A hand commit on the pull request's branch on GitHub halts before a due gate.
 // A head whose gate failure was mailed is not gated again until `lym loom pr-continue` clears it.
-// A wake that reads the status and leaves the review open checks that the session the call keeps is still live.
+// A wake that reads the status and leaves the review open halts when the session the call keeps is no longer live.
 // It returns nil when the wait goes on, and otherwise how the call ends.
 func (p *PRReview) wake(ctx context.Context, api pullrequest.API, state *prWaitState, label string) *ending {
 	pr := p.deps.PullRequest
@@ -653,7 +641,6 @@ func (p *PRReview) wake(ctx context.Context, api pullrequest.API, state *prWaitS
 
 // haltOnEndedSession halts the call when the call keeps a session for an open review and that session is no longer live.
 // Its agent is the one the operator works the pull request with, so a wait without it would show no one to work with.
-// The resume re-enters the row, which resumes the recorded session.
 // A failed read of whether the session is live logs one Warn per episode and lets the wait go on.
 // It returns nil while the wait goes on.
 func (p *PRReview) haltOnEndedSession(ctx context.Context, state *prWaitState, rec pullrequest.Record) *ending {
@@ -677,12 +664,12 @@ func (p *PRReview) haltOnEndedSession(ctx context.Context, state *prWaitState, r
 
 // sessionStopWanted reports whether the read of status against rec may end the review or act on its ending,
 // so the session must be stopped before the tree is read again.
-// head and dirty are the task head and uncommitted paths the wake read.
+// head and dirty are the task head and uncommitted paths.
 // staleText says an open pull request's text could not be built or set.
 // The cases are a merged pull request and a recorded ending.
 // Beside them are the continue flag, and an approval of an open pull request, on a clean tree at the gated head.
 // A stale text holds back an open pull request's ending.
-// A wake that can only keep waiting leaves the session at work instead of stopping and resuming it at every poll.
+// A review that can only keep waiting thus leaves the session at work instead of stopping and resuming it over and over.
 func sessionStopWanted(status pullrequest.Status, rec pullrequest.Record, head string, dirty []string, staleText bool) bool {
 	ready := len(dirty) == 0 && head == rec.GatedHead
 	switch {
@@ -724,7 +711,7 @@ func gateRefusalReason(number int, head, reason string) string {
 // gateHead runs the pr-review gate over head, a clean tree whose head the record has not gated.
 // A pass pushes head and records it as gated,
 // and a failure pushes nothing and mails its reason to the PR-Review session once per head.
-// The record keeps the mailed head, which `lym loom pr-continue` clears so that the next wake gates it again.
+// The record keeps the mailed head until `lym loom pr-continue` clears it, so that the head is gated again.
 // A failure that mailable rules out, and one whose post fails, halts the row instead and records no mailed head.
 // A runner crash, a memory pressure stop, a farm fault, a gate config refusal or a lost prebuilt binary judges no code.
 // It halts the row naming it and mails nothing;
@@ -801,8 +788,8 @@ func (p *PRReview) updateRecord(mutate func(rec *pullrequest.Record)) error {
 // The status read on entry is the first wake's poll while it is under a minute old;
 // after that a poll is due once a minute, and at once on the wake whose record first carries the continue flag.
 // A forced poll is also due whenever no fresh entry status is at hand.
-// A failed poll is judged as a GitHub failure, unless it is transient:
-// it logs one Warn per episode and leaves the wake without a status.
+// A transient failure that is not a token failure is only logged, one Warn per episode,
+// and leaves the wake without a status.
 // A non-nil ending ends the call at once.
 func (p *PRReview) pollStatus(ctx context.Context, api pullrequest.API, state *prWaitState, rec pullrequest.Record, force bool) (pullrequest.Status, bool, *ending) {
 	now := p.deps.PullRequest.Now()
@@ -846,7 +833,7 @@ func (p *PRReview) pollFailure(ctx context.Context, warned *bool, action string,
 // judge reads the pull request's status against the record and the task worktree.
 // It returns nil while the review goes on, and otherwise how the call ends.
 // A merged pull request takes the merged verdicts whatever the continue flag says, since nothing is left to merge.
-// The operator's ending leaves the pull request as GitHub has it, for Finalize to merge on GitHub.
+// The operator's ending leaves the pull request as GitHub has it, to be merged on GitHub.
 // Ending the review therefore never lands the run by a direct push to the parent.
 // An open pull request whose branch on GitHub holds a commit the task worktree lacks halts before any ending.
 // While staleText says an open pull request's text could not be built or set, its review goes on.
@@ -946,7 +933,7 @@ func (p *PRReview) dirtyEndReason(number int, dirty []string) string {
 
 // githubFailure judges the row's failed GitHub call named by action.
 // A token failure and any other failure that is not transient are Stuck with Halt,
-// and a transient one is an error the driver re-steps.
+// and a transient one is an error to be re-stepped.
 func (p *PRReview) githubFailure(ctx context.Context, action string, err error) *ending {
 	return githubFailure(ctx, p.name, "", "", action, err)
 }

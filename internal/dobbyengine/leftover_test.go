@@ -17,7 +17,8 @@ import (
 	"github.com/Knatte18/loomyard/internal/testkit/tiergate"
 )
 
-// ReadOrphanSights reads the first-sight record at path; an absent record reads empty.
+// ReadOrphanSights reads the first-sight record at path;
+// an absent record reads empty.
 func ReadOrphanSights(path string) (OrphanSights, error) {
 	sights, _, err := state.ReadJSON[OrphanSights](path, lockPath(path))
 	return sights, err
@@ -324,7 +325,7 @@ func TestOrphans(t *testing.T) {
 	tiergate.Require(t, 0)
 	t.Parallel()
 
-	// orphanHarness is a dobby with no runs whose orphan seam answers listing and whose teardowns always succeed.
+	// orphanHarness returns a dobby with no runs whose orphan seam answers listing and whose teardowns always succeed.
 	orphanHarness := func(t *testing.T, record string, listing *[]OrphanView) (*passHarness, *teardownFake) {
 		t.Helper()
 		h := newPassHarness(t)
@@ -488,27 +489,27 @@ func TestOrphans(t *testing.T) {
 	})
 }
 
-// strandedRun is a run batten left failed at Run-Shed whose board entry ended and whose pair is still on disk.
+// strandedRun returns a run left failed at Run-Shed whose board entry ended and whose pair is still on disk.
 func strandedRun(slug string) RunView {
 	return RunView{Slug: slug, State: "failed", Run: runfsm.Halted, Producer: producerRunShed, EntryEnded: true, PairPresent: true}
 }
 
-// landedRun is a run batten finished as done, landed in the FSM, whose pair is still on disk.
+// landedRun returns a run finished as done, landed in the FSM, whose pair is still on disk.
 func landedRun(slug string) RunView {
 	return RunView{Slug: slug, State: runStateDone, Run: runfsm.Landed, Producer: "Worktree-Teardown", PairPresent: true}
 }
 
-// cancelledRun is a run whose cancel finished, keeping its pair or not, with its pair still on disk.
+// cancelledRun returns a run whose cancel finished, keeping its pair or not, with its pair still on disk.
 func cancelledRun(slug string, keep bool) RunView {
 	return RunView{Slug: slug, State: "cancelled", Run: runfsm.Cancelled, Producer: producerRunShed, PairKept: keep, PairPresent: true}
 }
 
-// haltedReviewRun is a review run blocked at Run-Shed whose board entry is open and whose pair is still on disk.
+// haltedReviewRun returns a review run blocked at Run-Shed whose board entry is open and whose pair is still on disk.
 func haltedReviewRun(slug string) RunView {
 	return RunView{Slug: slug, State: "blocked", Run: runfsm.Halted, Producer: producerRunShed, Review: true, PairPresent: true}
 }
 
-// handedOverRun is a run this machine handed over, which another machine owns, with its local pair still on disk.
+// handedOverRun returns a run this machine handed over, which another machine owns, with its local pair still on disk.
 func handedOverRun(slug string) RunView {
 	return RunView{Slug: slug, State: runStateRunning, Run: runfsm.Running, Producer: producerRunShed, PairPresent: true, OwnedElsewhere: true, HandOverMarked: true}
 }

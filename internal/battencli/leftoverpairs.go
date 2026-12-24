@@ -1,4 +1,4 @@
-// leftoverpairs.go reads, for the dobby, the pairs no run's own teardown takes.
+// leftoverpairs.go reads the pairs no run's own teardown takes.
 
 package battencli
 
@@ -19,7 +19,7 @@ import (
 )
 
 // unreadableOrphanTip keeps one failure episode per orphan candidate whose last commit does not read.
-// It is keyed by slug, so a persistent failure logs one Warn, not one line per dobby probe tick.
+// It is keyed by slug, so a persistent failure logs one Warn, not one line per listing.
 var unreadableOrphanTip logger.EpisodeSet
 
 // claudeAgentWorktreesDir is the directory below a session's working directory that holds subagent worktrees.

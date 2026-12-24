@@ -11,9 +11,6 @@ import (
 	"github.com/Knatte18/loomyard/internal/testkit/tiergate"
 )
 
-// TestDriverReportPath asserts the composed report path under a fixed clock and rand seam.
-// It also asserts the shape of the production random source.
-//
 //testtiming:keep pins the report path composed under the drive-reports directory with a timestamp ahead of the random part, differing across two calls under a frozen clock, and the production random source returning four lowercase hex characters; the covering integration test only runs the composer
 func TestDriverReportPath(t *testing.T) {
 	tiergate.Require(t, 0)

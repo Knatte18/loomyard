@@ -45,7 +45,7 @@ func awaitingResume(run RunView, inFlight bool) bool {
 // It holds none while a dependency of its entry is pending.
 // Once none is pending, it holds none while neither its batten nor its child driver lock is held.
 // Then nothing resumes it.
-// It is the slot rule beam.hub_max_runs counts the runs of the hub's other dobbies by.
+// It is the slot rule for the runs of the hub's other dobbies under beam.hub_max_runs.
 func ParkedHoldsNoSlot(run RunView) bool {
 	return parked(run) && (run.DependencyPending || !resuming(run, false))
 }
@@ -53,7 +53,7 @@ func ParkedHoldsNoSlot(run RunView) bool {
 // settleParkedRuns keeps the park memory of each listed run and closes the parked runs that wait on a dependency.
 // A run that no longer reads parked drops its memory, so its next park is closed and counted afresh.
 // A parked run with a dependency pending has its resume count reset.
-// Its processes, session and window are also ended once per park through Deps.CloseParked.
+// Its processes, session and window are also ended once per park.
 // None is closed while a pass of it is in flight, its batten or child driver lock is held or a cancel is under way.
 // A failed close is logged once per episode and tried again on the next tick.
 // A nil CloseParked closes nothing.
@@ -89,7 +89,7 @@ func (d *daemon) settleParkedRuns(ctx context.Context, now time.Time) error {
 	return nil
 }
 
-// closeParked ends the processes, session and window of the parked run slug through Deps.CloseParked.
+// closeParked ends the processes, session and window of the parked run slug.
 // It reports whether the close succeeded.
 func (d *daemon) closeParked(ctx context.Context, now time.Time, slug string) bool {
 	if err := d.deps.CloseParked(ctx, slug); err != nil {
@@ -101,12 +101,12 @@ func (d *daemon) closeParked(ctx context.Context, now time.Time, slug string) bo
 	return true
 }
 
-// resumeParkedRuns resumes each listed parked run that nothing holds, before the start step starts any task.
+// resumeParkedRuns resumes each listed parked run that nothing holds, ahead of any new start.
 // A resume needs no pending dependency over the run's current depends_on and nothing resuming the run already.
 // It also needs a verdict that waits on the park alone, no cancel under way and no pause or hold covering the run.
-// Each resume spawns the run's pass through Deps.ResumePass.
+// Each resume spawns the run's pass.
 // A spawned pass counts toward the resume cap and takes a slot under beam.max_runs before the next run is weighed.
-// It takes one under beam.hub_max_runs too, which Deps.HubSlots reads once, only when a resume is about to go ahead.
+// It takes one under beam.hub_max_runs too.
 // So with more runs ready than free slots under either cap, only as many as are free resume.
 // The rest stay first in line.
 // A hub read that fails resumes nothing and is logged once per episode.
@@ -184,7 +184,7 @@ func (d *daemon) resumeParkedRuns(ctx context.Context, now time.Time) error {
 // noticeParkResumeCap sends the dead-driver notice of a run still parked after the given number of resumes.
 // Under the batched report it is recorded as a batched run-notice event in place of a post.
 // Otherwise it goes through the run notices' Post seam, else through Deps.Notice, and is recorded as a wake.
-// Either way the cap is then remembered as noticed.
+// Once the notice is batched or sent, the cap is remembered as noticed.
 func (d *daemon) noticeParkResumeCap(ctx context.Context, run RunView, resumes int) {
 	row := run.Verdict.ParkedAt
 	line := fmt.Sprintf("%s %s: parked at %s; driver dead: resumed %d times, the cap of %d, with the park mark still committed; "+

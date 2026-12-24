@@ -47,18 +47,8 @@ import (
 	"github.com/Knatte18/loomyard/internal/testkit/tiergate"
 )
 
-// TestBattenRun_RefusesWhatItMustThenCreatesSeedsRunsLandsAndTearsDownATask walks one hub through a batten run.
-// A verb over a stale build stamp reconciles the hub base.
-// The run refuses, before it writes anything, a task another machine owns and an arras entry with no stored record.
-// It also refuses a dirty prime, a leftover branch and a half-made pair.
-// A create whose account cannot be resolved is refused too.
-// The same hub then runs one task, whose create row resumes after the half-made pair's remedy and picks no account.
-// The run reconciles the pair, seeds the child from the task's own entry, runs the rows, lands and tears the pair down.
-// The last step reserves the first session of a task start, which overwrites the board.
-//
-// It is not parallel: it installs the process-wide worktree seam, and it sets HOME and XDG_STATE_HOME.
-// The account directories and the machine's session registry live under those two.
 func TestBattenRun_RefusesWhatItMustThenCreatesSeedsRunsLandsAndTearsDownATask(t *testing.T) {
+	// Not parallel: the test installs the process-wide worktree seam, and it sets HOME and XDG_STATE_HOME.
 	tiergate.Require(t, 1)
 
 	h := copyRegistered(t, &bareHub)
@@ -75,7 +65,8 @@ func TestBattenRun_RefusesWhatItMustThenCreatesSeedsRunsLandsAndTearsDownATask(t
 	step("StaleStampReconcilesTheHubBase", func(t *testing.T) {
 		gitkit.CommitFile(t, h.BoardDir(), configengine.ConfigFileRel("loom"), "code_max_bounces: 2\n", "fixture: old loom key")
 
-		// The status verb names no run here, which arm may refuse; the reconcile comes first.
+		// The status verb names no run here, which arm may refuse;
+		// the reconcile comes first.
 		_, _ = (&battenCLI{}).arm(h.PrimeWorktree(), "status", nil)
 
 		base, err := os.ReadFile(configengine.ConfigFile(h.BoardDir(), "loom"))
@@ -95,7 +86,8 @@ func TestBattenRun_RefusesWhatItMustThenCreatesSeedsRunsLandsAndTearsDownATask(t
 			t.Fatalf("Notify() = %v, %v; want the notice reported not posted, without an error", posted, err)
 		}
 
-		// Reading the orch state leaves its lock file; nothing else may appear.
+		// Reading the orch state leaves its lock file;
+		// nothing else may appear.
 		entries, err := os.ReadDir(orchDir)
 		if err != nil && !os.IsNotExist(err) {
 			t.Fatalf("read %s: %v", orchDir, err)
@@ -272,7 +264,7 @@ func TestBattenRun_RefusesWhatItMustThenCreatesSeedsRunsLandsAndTearsDownATask(t
 				t.Errorf("CreateWorktree() error = %q; want it to contain %q", err.Error(), want)
 			}
 		}
-		// The refusal is read-only: it makes no repair attempt and leaves no partial Add further along than where it started.
+		// The refusal is read-only: it makes no repair attempt.
 		if pathExists(h.PairRecordsSibling(slug)) {
 			t.Errorf("the pair's other-side worktree exists after the refusal; want CreateWorktree to have made no repair attempt")
 		}
@@ -399,7 +391,8 @@ func TestBattenRun_RefusesWhatItMustThenCreatesSeedsRunsLandsAndTearsDownATask(t
 		if !pathExists(h.PairRecordsSibling(slug)) {
 			t.Errorf("the pair's other side is missing after the resumed create: %s", h.PairRecordsSibling(slug))
 		}
-		// The hold reached Add and was released; a slug outside a beam takes none for a held member's removal.
+		// The hold reached Add and was released;
+		// a slug outside a beam takes none for a held member's removal.
 		if holds.takes != 1 || holds.releases != 1 {
 			t.Errorf("prime lock takes/releases after the create = %d/%d; want 1/1", holds.takes, holds.releases)
 		}
@@ -409,7 +402,8 @@ func TestBattenRun_RefusesWhatItMustThenCreatesSeedsRunsLandsAndTearsDownATask(t
 		if row, held := accountRowOf(t, h, slug); held {
 			t.Errorf("row of %s over a surviving row = %v; want it dropped, since a creation picks nothing", slug, row)
 		}
-		// The create row spawns the new pair's push once, and a row re-entered on the complete pair spawns none.
+		// The create row spawns the new pair's push once,
+		// and a row re-entered on the complete pair spawns none.
 		if got := pairPushCounts.count(pair); got != 1 {
 			t.Errorf("pair pushes spawned for %s = %d; want 1", pair, got)
 		}
@@ -551,7 +545,7 @@ func TestBattenRun_RefusesWhatItMustThenCreatesSeedsRunsLandsAndTearsDownATask(t
 			t.Errorf("batten's child-recipe record = %q, %v; want the child seed's recipe %q and nil", got, err, seed.Recipe)
 		}
 		// This seed is byte-for-byte what loom's own bootstrap writes on its first "lym loom start" in that worktree.
-		// Writing it must be a no-op, never a refusal.
+		// Writing it must be a no-op.
 		bootstrapSeed := shedrun.Seed{
 			Recipe: seed.Recipe,
 			Driver: seed.Driver,
@@ -564,7 +558,7 @@ func TestBattenRun_RefusesWhatItMustThenCreatesSeedsRunsLandsAndTearsDownATask(t
 			t.Errorf("child carries prime's run directory for %q", otherSlug)
 		}
 
-		// The seed is committed on the child's records pair, not merely written:
+		// The seed is committed on the child's records pair:
 		// an uncommitted seed is as lost to a fresh clone as one never written.
 		seedData, err := os.ReadFile(shedrun.SeedFile(childLocation, shedrun.SelfRunID))
 		if err != nil {
@@ -576,7 +570,7 @@ func TestBattenRun_RefusesWhatItMustThenCreatesSeedsRunsLandsAndTearsDownATask(t
 		}
 
 		// The real status read of the fresh pair reports its status absent with a nil error.
-		// That result tells the run-shed producer to spawn.
+		// That result means the child is still to be spawned.
 		statusPath, statusLockPath, err := c.env.InnerRun.ResolveStatus()
 		if err != nil {
 			t.Fatalf("ResolveStatus on the fresh pair: %v", err)
@@ -592,7 +586,7 @@ func TestBattenRun_RefusesWhatItMustThenCreatesSeedsRunsLandsAndTearsDownATask(t
 			t.Errorf("ReadStatus on the fresh pair reported found = true (state %q); want false, whatever prime committed for the slug", st.State)
 		}
 
-		// The run setting lands in the pair's untracked local loom layer, which the loom loader resolves,
+		// The run setting lands in the pair's untracked local loom layer,
 		// so the per-worktree config files show no change since the fork point.
 		local, err := os.ReadFile(configengine.LocalFile(childLocation.AnchorPath(), "loom"))
 		if err != nil || !strings.Contains(string(local), "max_bounces: 2") {
@@ -660,7 +654,8 @@ func TestBattenRun_RefusesWhatItMustThenCreatesSeedsRunsLandsAndTearsDownATask(t
 
 		// The entry stands at a run status, as a run holds it.
 		// Only the teardown request's landed flag can turn it done:
-		// the stubbed child status holds no Finalize Done, and batten's own run is still running.
+		// the stubbed child status holds no Finalize Done,
+		// and batten's own run is still running.
 		board := openHubBoard(t, h)
 		runStatus := boardengine.RunStatus("running", "Run-Shed")
 		if err := board.SetStatus(slug, &runStatus); err != nil {
@@ -696,8 +691,8 @@ func TestBattenRun_RefusesWhatItMustThenCreatesSeedsRunsLandsAndTearsDownATask(t
 			t.Errorf("board entry after Worktree-Teardown = (%+v, %v, %v); want status done", task, found, err)
 		}
 
-		// Teardown's own top.Remove call passes remote: true.
-		// A batten-driven teardown is the task's final removal, and nothing will ever re-adopt its records branch.
+		// A batten-driven teardown is the task's final removal,
+		// and nothing will ever re-adopt its records branch.
 		// The remote copy must therefore not linger.
 		recordsBranch := fabriclayout.RecordsBranchName(branch)
 		if remoteBranchExists(h.RecordsBare, recordsBranch) {
@@ -778,8 +773,8 @@ func TestBattenRun_RefusesWhatItMustThenCreatesSeedsRunsLandsAndTearsDownATask(t
 	})
 }
 
-// writeFreshReconcileStamp writes the hub's build stamp for the running build and returns its path,
-// so a batten verb's hub reconcile finds nothing to do.
+// writeFreshReconcileStamp writes the hub's build stamp for the running build and returns its path.
+// With that stamp in place, the hub needs no reconcile.
 func writeFreshReconcileStamp(t *testing.T, h *hubforge.Hub) string {
 	t.Helper()
 	stampPath := hubreconcile.Geometry{BoardDir: h.BoardDir()}.StampPath()

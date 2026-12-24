@@ -56,9 +56,7 @@ func readoptRecordRels(slug string) ([]string, error) {
 // A running status is written failed with the failure and the way forward of the row, committed and pushed,
 // and the run's parent is told once.
 // A status in any other state, a failed one included, keeps its state: no write and no notice.
-// A way forward that cannot be worked out refuses the pass as transient, leaving the status untouched.
-// A status write that fails and a run lock held elsewhere do the same.
-// It returns the error, so the pass exits non-zero.
+// It returns the failure as an error.
 func (c *battenCLI) failReadopt(status shedengine.Status, addErr error) error {
 	rerun := "lym batten run " + c.slug
 	wayForward, err := readoptWayForward(c, status.CurrentProducer, addErr)
@@ -102,9 +100,8 @@ func (c *battenCLI) failReadopt(status shedengine.Status, addErr error) error {
 }
 
 // readoptCause words what addErr reports for the stop's error text.
-// A checked-out refusal is worded without its own way forward.
-// That way forward names an `--adopt-local` re-run that a batten run never makes.
-// The stop carries the way forward of the row instead.
+// A checked-out refusal is worded without its own way forward,
+// which names an `--adopt-local` re-run that a batten run never makes.
 func readoptCause(addErr error) string {
 	var checkedOut *fabricengine.ErrAdoptLocalCheckedOut
 	if !errors.As(addErr, &checkedOut) {
@@ -120,7 +117,6 @@ func readoptCause(addErr error) string {
 // Before Land the answers that leave nothing to restore settle through a cancel that removes the pair;
 // at Land the landed work is restored first, since a cancel would release a landed entry.
 // A review lands nothing, so a pair of one that is not live settles through the cancel at any row.
-// A failed tag or file read is returned, and the pass refuses as transient.
 func readoptWayForward(c *battenCLI, producer string, addErr error) (string, error) {
 	atLand := producer == battenrecipe.NameLand
 	rerun := "lym batten run " + c.slug

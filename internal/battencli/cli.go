@@ -1,194 +1,44 @@
-// cli.go builds the cobra command tree for the batten module.
-//
-// The battencli package drives one task worktree's whole lifecycle as a single Shed run from the hub's prime worktree.
-// It imports `internal/battenshed` and `internal/battenrecipe`, neither of which imports cobra.
+// Package battencli drives one task worktree's whole lifecycle as a single Shed run from the hub's prime worktree.
+// `Command` returns the cobra command tree of `lym batten`.
 // The package is outside the Fabric Vocabulary Invariant's owner set.
-// So no identifier, literal, or comment in it, or in either of those two packages, may name either side of the pair.
+// So no identifier, literal, or comment in it, or in `internal/battenshed` or `internal/battenrecipe`,
+// may name either side of the pair.
 // Write "the task worktree", "the pair", or "the hub's prime worktree" instead.
 //
+// "lym batten run <slug>" is one pass: it runs the run to its next halt or yield and exits.
+// `RunPassInProcess` runs a pass inside the caller's own process, and `StartFirstPass` starts a first pass detached.
+// A pass started by hand runs in a process of its own and afterwards makes sure the parent worktree's dobby is live.
+// It brings up a dobby that is down, with its orch, and never brings up the dobby alone.
+//
 // `lym batten goto` and `lym batten cancel` record one event in the hub's event record once their effect is done.
-// Each takes `--why` for the reason recorded with it (events.go).
+// Each takes `--why` for the reason recorded with it.
 //
-// "lym batten cleanup [--apply]" (cleanup.go) removes done runs' records and scratch, and aged orphan scratch.
+// "lym batten cleanup [--apply]" removes done runs' records and scratch, and aged orphan scratch.
 // Without --apply it is a dry run.
-// `ClearMotifRun` (cleanup.go) removes one slug's records the same way.
-// It acts only if its run is done and the child-recipe record Seed-Child writes in batten's run directory names motif.
-// An arras entry builds only from a stored decision record.
-// The start guard refuses its fresh run or step when it holds none, before any worktree is made.
-// A slug whose run is done meets the done-run refusal first.
-// A run or step of a task with recipe raddle has the start guard judge the start as a fresh one first (startguard.go).
-// `claimStart` (startguard.go) runs once the start's owner check has passed.
-// A refused start therefore leaves the run in place.
+// `ClearMotifRun` removes one slug's records the same way, only if its run is done and its child recipe is motif.
 // A promoted Sketch starts over the motif run that made it, with no hand step.
-// The dobby's read holds no start for that run.
 //
-// "lym batten cancel <slug> [--remove]" (cancel.go, cancelcmd.go) ends a run for good from the prime, in any state.
-// It refuses first, with nothing ended:
-// a hub pause; work that reached the parent; an owner on another machine; a stopped origin entry;
-// a cancel already under way; and a slug with nothing left.
-// It then takes the cancel's local lock, which its writer holds until the cancel ends.
-// It records the cancel intent in batten's record.
-// Every driving verb refuses on an unfinished intent or a held lock.
-// A second cancel reads them to finish an interrupted one.
-// The order is: end the registered processes; take batten's locks; stop the pair's strands and the tackler;
-// remove the pair and its task branches with --remove, in a background child for their origin steps;
-// remove the records; leave the claim draft;
-// lift the slug's own pauses; push; clear a beam's flag with --remove; notify; and release the cancel's lock last.
+// "lym batten cancel <slug> [--remove]" ends a run for good from the prime, in any state.
+// A second cancel finishes an interrupted one.
 // Without --remove, the pair is kept.
-// The cancel names "lym batten cancel <slug> --remove" as the step before the slug runs again.
-// Records already removed and untracked at the records HEAD count as removed.
-// No records commit is made, so "--remove" after a plain cancel succeeds.
-// An unreachable origin ends only the processes and strands.
-// It leaves the intent in the record and posts a notice naming the cancel to run once origin answers.
-// The cancel of a beam project first runs the hub's origin reconcile.
-// It refuses while work remains under the beam: a member, or a pair forked from it.
-// With --remove, a task member with neither a pair here nor a run status is no such work.
-// It names the way out for each blocker, which is to land or cancel it first.
-// Once the beam's pawl run holds its entry, the way out is to cancel it.
-// Without --remove, a member is then moved off the beam too.
-// With origin unreachable it refuses and names the reconcile's way forward.
-// A beam with nothing refusing it is ended like a task, its dobby with its run.
-// Its orch and watcher are then stopped; a failure there is only a warning on the report.
+// "lym batten cancel <slug> --remove" is the step before the slug runs again.
+// With --remove the pair and its task branches are removed.
+// A cancelled beam project is ended like a task, its dobby with its run, and then its orch and watcher are stopped.
 // `lym beam create <slug>` starts the run again.
 // With --remove the beam's life ends too: the project's beam flag is cleared and its members are untouched.
-// A beam flag that is all that is left of the slug still counts as left for --remove.
-//
-// "lym batten overview" (overview.go) is the hidden pane verb that `lym beam start` runs.
-// `lym beam start` runs it in the runs strand of the prime and of each beam.
-// Reed names that window `beam: prime` or `<handle>: beam: <slug>`.
-// It draws the window's dobby section, then a blank line and its orch section;
-// each run shows once, in the dobby section.
-// The dobby section lists the dobby's lines for the worktree the pane runs in (overviewdobby.go).
-// `DobbyLines` renders them from the `dobbyengine.View` that a `DobbyViewReader` reads.
-// Its first line is a header.
-// For a live dobby, the header says it is alive and gives its `beam.max_runs` and any `beam.hub_max_runs` the view read.
-// For a dobby that is not running, it gives `lym beam start` as the way forward.
-// It then has one line per run it drives that is not done, in slug order.
-// Each run line carries the run's cells that `DobbyRunCells` reads, then its pass cell.
-// A run whose child stands at the implementer row lists that row's batches under its line (overviewweave.go).
-// Each batch lists its agents with their times and tokens.
-// The pass cell is a pass in flight while the driver lock is held, else the minutes since the last pass exited.
-// The line then adds a full pass owed, an owner elsewhere and a failing count, from the dobby's state record.
-// It also has one line per released task it has not started.
-// That line reads `ready to start`, or it reads `waits on` with each reason that holds the task.
-// A ready line names the dependencies the task starts ahead of.
-// It also gives the last refused start's text when one is recorded.
-// The reasons are these:
-// open dependencies it may not start ahead of; another machine's ownership; a pause;
-// a start batten refuses, with its text; a refused start, with its text and the minutes to its retry;
-// `beam.max_runs`; runs ahead of their dependencies at `beam.max_runs`;
-// and `beam.hub_max_runs`, reached or unread.
-// A run that asks for a landing notice ends its line with `beam.land_notice`.
-// A dobby view that does not read shows `dobby <label>: unreadable`.
-// A run's cells are batten's state, the stage and the time in that stage.
-// A run with a seed and no status shows as `starting`.
-// While batten is in Run-Shed and that status is found, the stage is the task worktree's current producer.
-// Otherwise the stage is batten's own producer.
-// The stage cell carries the stage's entry number from the recipe ahead of its name, as in `N. Name`.
-// A child stage under Run-Shed carries a decimal number.
-// A stage whose number cannot be read shows its name alone.
-// A running, batten-paused or starting run that a live pause covers shows `paused <minutes>` in its state cell.
-// The minutes count from when that pause began.
-// A status file unreadable on two polls in a row shows `status unreadable` in place of the cells;
-// one failed poll keeps the cells of the previous status.
-// The orch section holds one line per orch the window shows.
-// The prime's window shows every orch of the hub.
-// A beam's window shows its own orch and the orch of each beam whose parent chain reaches it.
-// The chain is read through `hubgeom.ParentOf`.
-// An orch line carries the session's latest context tokens against the soft and hard thresholds.
-// It also carries its cycle phase and cycle count, with `watcher down` appended once the watcher has exited.
-// An orch with no state file draws no orch line.
-// A state file unreadable on two polls in a row shows `orch  state unreadable`.
-// The pane polls each second and backs off while nothing changes.
-// The back-off holds because every time renders in whole minutes.
-// It reads only these, without the records' locks:
-// the orch state file; the orch config, loaded once at start; the run records; the status files;
-// the board; beam.yaml; and the dobby's state record.
-// It learns whether the dobby and each driver is live by taking its lock for an instant and releasing it.
-// The acquirers wait `lock.ProbeGrace`, so a poll never refuses one and never slows a run.
-//
-// dobbyreads.go holds the reads of what a worktree's dobby drives.
-// They are exported for the dobby's own wiring and for the overview.
-// The run, landing and task reads take a `DobbyParents` cache.
-// `DobbyRuns` also acts on each run this machine owns: it starts the pair's pusher and settles the run's code tip.
-// `DobbyViewReader` builds the dobby's view from outside its process and acts on no run.
-// It draws a live dobby's runs from the dobby's listing record while that record was written by the live dobby's process.
-// It reads the runs of any other dobby, and of one whose listing record is absent or not its own, from their files.
-// Once told to ignore the listing record, it reads every dobby's runs from their files.
-// The view names where its runs came from, and each read logs the same at Debug.
-// Both name when the dobby wrote a record the runs were drawn from, unless that record carries no write time.
-//
-// "lym batten run <slug>" is one pass: it runs the run to its next halt or yield and exits.
-// The dobby that drives the run runs each pass inside its own process, on a goroutine, through `RunPassInProcess`.
-// Such a pass registers an in-process record, watches for a cancel of its run, and leaves the dobby alone at its end.
-// A panic of the pass ends that pass alone with the panicked exit code.
-// So does a panic of a goroutine its batten or shed code starts.
-// A pass started by hand runs in a process of its own and afterwards makes sure the parent worktree's dobby is live.
-// It brings up a dobby that is down, with its orch, through `orchcli.BeamUpWorktree`, as `lym beam start` does.
-// It never brings up the dobby alone.
-// `StartFirstPass` is the in-process start of a first pass.
-// It serves the verbs that take a run over, or start a beam project's.
-// It runs the act rule, the status check and the owner pre-flight of a plain run.
-// Before starting anything it refuses a slug the act rule makes wait or hand over.
-// It also refuses a done slug and one another machine owns.
-// Then it starts the pass detached.
-// Its `FirstPassOptions.Anchor` is recorded as the seed's `anchor` param on the first pass only.
-// So it rides in the run record, and a resume keeps it.
 //
 // A beam project runs as a task does, with the pawl recipe's own rows past Worktree-Create.
-// The start guard lets a beam project start or resume.
-// A fresh start with no marked pair here gets a task's dirty-source and left-parts checks.
-// The dirty-source check applies only when the start forks from the prime.
-// A marked beam pair or a resumed run's pair passes the checks.
-// A beam project skips the draft check, since a beam's cancel leaves its entry draft.
-// `lym beam create` starts its run again.
-// The guard reads a marked pair as the leftover of a stopped promote.
-// It does so only while the board holds the slug as a task and the run's work has not reached its parent.
-// A beam's own landing run, whose entry its Land pruned, resumes its Worktree-Teardown over the mark its Beam-Up wrote.
-// The promote refusal never names a cancel that refuses back.
-//
-// The Worktree-Create row opens by claiming the slug's board entry with "starting · Worktree-Create".
-// The claim comes before the pair exists, so the board's run lock starts at the claim.
-// The claim is one Bolt commit that also records this machine as the entry's owner.
-// An absent or done entry is skipped.
-// A failed owner write or push refuses the row.
-// So does an entry another machine owns, which the claim never takes.
-// The claim stays when the row then fails, and the stopped run resumes with the same verb.
-// Each later transition at a row before Run-Shed writes "<state> · <row>" on the entry through the status seam.
-// From Run-Shed on, the inner run's own transitions are the only writer.
+// The Worktree-Create row claims the slug's board entry, and records this machine as its owner, before the pair exists,
+// so the board's run lock starts at the claim.
 // A pair is forked from the entry's parent beam, or from the prime outside a beam.
-// A beam project's pair is forked at the anchor the seed records, unmarked, since the pawl run's Beam-Up marks it.
-// A member's pair is judged against its beam's hold again once it is made.
-// The row judges it again when it finds the pair already complete.
-// A beam whose run holds its entry reads as held, so the row removes the member's pair and refuses.
-// The member keeps its claim.
-//
 // A machine starts, resumes and claims only what it owns.
-// A start (no status file, or one still at Worktree-Create whose pair this machine does not hold) pulls the board.
-// The pull needs origin.
-// It claims the hub's prime when none is recorded, and refuses a task another machine owns.
-// A resume refuses a task that is owned elsewhere.
-// The origin reconcile shows this, or, with origin unreachable, the local board does.
-// With origin answering, a resume records this machine as the owner of a run-held entry with none.
-// A resume at Worktree-Teardown whose task worktree is gone runs no origin reconcile.
-// Nothing of the pair is left to judge, so it judges the owner on the local board alone.
-// The teardown retries what is left of the pair, such as its remote branch deletion.
-// It retries on any machine that owns the run.
-// A task worktree is gone when nothing stands at its path or the path does not resolve as a worktree.
-// One example is a directory that a removal left holding ignored files.
-// The verbs that gate on or resolve the task worktree read it that way.
-// By contrast, the overview and the beam-land member listing only look for the directory.
-// Every such refusal names the owner and "lym adopt <slug>" as the way forward.
-// "lym batten status" reports the slug's effective owner as `owner_machine`.
-// It also reports whether this machine holds it as `owned_here`.
+// "lym batten status" reports the slug's effective owner as `owner_machine`,
+// and whether this machine holds it as `owned_here`.
 //
-// The Inner-Run row's state-changed notice is held while the child's arbiter is live:
-// the row reads the child's in-flight arbiter marker against the pair's reed directory.
-// A marker that names no strand yet, because its agent is still starting, reads as live without that read,
-// and its deadline still bounds the hold.
-// The row's strand revive ends the pair's dead arbiter strands through shuttle's stop verb before reed's resume,
-// so an arbiter strand is never relaunched and its attempt reads as hand-on;
-// a live arbiter strand is left to finish.
+// "lym batten overview" is a hidden pane verb that draws a window's dobby section and its orch section.
+// The package also offers the reads of what a worktree's dobby drives.
+// `DobbyRuns` also acts on each run this machine owns: it starts the pair's pusher and settles the run's code tip.
+// `DobbyViewReader` builds the dobby's view from outside its process and acts on no run.
 package battencli
 
 import (
@@ -226,36 +76,32 @@ import (
 // battenCLI carries the state of one batten command tree.
 // Every batten verb hangs off this receiver.
 type battenCLI struct {
-	// location is the resolved *lymcwd.Location of the hub's prime worktree.
-	// Every path constructor and seam is anchored on it.
+	// location is the resolved location of the hub's prime worktree.
 	location *lymcwd.Location
-	// env is the assembled shedrecipe.Env the run verb passes to battenrecipe.New.
+	// env is the assembled environment of the run's recipe.
 	env shedrecipe.Env
-	// shedPaths carries the values shedengine.Shed reads itself.
-	// The run verb passes them alongside env, and the status verb reads them directly.
+	// shedPaths carries the values the run's Shed reads itself.
 	shedPaths shedbuild.ShedPaths
 	// slug is the task slug read from the command's own arguments.
 	slug string
-	// caller is the caller label classified from the strand variable and recorded on the Spec.
+	// caller is the recorded caller label, classified from the strand variable.
 	// It is empty on a hand-populated receiver, which records none.
 	caller string
-	// routing is the recipe's producer-graph projection that the run loads and records on the Spec.
+	// routing is the recipe's producer-graph projection recorded for the run.
 	// It is zero on a hand-populated receiver, which reports no progress.
 	routing shedengine.Routing
-	// untilStop, when non-nil, replaces the shared --until-stop loop that the run verb's driver steps the run through.
+	// untilStop, when non-nil, replaces the shared --until-stop drive of the run verb.
 	// It makes the run verb testable without a detached loop.
 	untilStop func(ctx context.Context, attempt string) ([]byte, error)
-	// recordsDeps, when non-nil, replaces the fabric calls that commit the run's records.
+	// recordsDeps, when non-nil, replaces the calls that commit the run's records.
 	// It makes the run verb testable without a git pair.
 	recordsDeps func() commitStatusDeps
-	// spec is the shedverbs.Spec that the pre-run fills in place and that the shedverbs verbs read at run time.
-	// It is always non-nil after construction.
-	// So Command() can hand the same pointer to shedverbs.Verbs before the pre-run first runs.
+	// spec is what the verbs read at run time.
+	// It is always non-nil after construction,
+	// and is filled in place, since the verbs hold the pointer before the pre-run first runs.
 	spec *shedverbs.Spec
 	// driverFlag carries the --driver value of "run" and "step".
-	// A closure cannot hold it: cobra parses flags after Command() has built and returned the whole tree,
-	// so the seeding step reads the value back off the receiver instead.
-	// Empty means "unset", which resolves to shedrun.DriverGo.
+	// Empty means "unset", which resolves to the Go driver.
 	driverFlag string
 	// childDriverFlag carries the --child-driver value.
 	// The auto-seeded seed records it as params.child_driver, and only when childDriverFlagSet is true.
@@ -263,27 +109,25 @@ type battenCLI struct {
 	childDriverFlag string
 	// driverFlagSet records whether the operator typed --driver, rather than cobra filling in the default.
 	// The value alone cannot carry that distinction, since the default is itself a legal driver name.
-	// An adopted seed's refusal needs the distinction to tell an operator's intent from a default.
 	driverFlagSet bool
 	// childDriverFlagSet records whether the operator typed --child-driver.
-	// The seed records child_driver only in that case.
 	childDriverFlagSet bool
 	// parentOwner names the machine, other than this one, that owns the worktree parent on the board.
 	// The empty parent is the prime. The result is empty when no other machine owns it.
 	// Nil selects the board's owners through the owner seams.
 	parentOwner func(parent string) (string, error)
 	// landingHeld reports whether the landing hold of the worktree parent stands, the prime never being held.
-	// Nil reads the local board's entry of parent through boardengine.RunHolds.
+	// Nil reads the local board's entry of parent.
 	landingHeld func(parent string) (bool, error)
 	// passSpawn starts `<lym> <args>` detached in its own process group, with dir as its working directory.
 	// It returns the started process's pid. Nil selects the default spawn.
 	passSpawn func(dir string, args []string) (int, error)
-	// dobbyLive reports whether the dobby described by the geometry is running; nil selects dobbyengine.Live.
+	// dobbyLive reports whether the dobby described by the geometry is running; nil selects the default read.
 	dobbyLive func(dobbyengine.Geometry) (bool, error)
 	// pairStart brings up the worktree named parent, together with its dobby and its orch.
-	// Nil selects orchcli.BeamUpWorktree over this receiver's prime worktree.
+	// Nil selects the default bring-up over this receiver's prime worktree.
 	pairStart func(parent string) error
-	// reconcile runs the run-scope origin reconcile of a slug that the pre-run resumes.
+	// reconcile runs the run-scope origin reconcile of a slug that is being resumed.
 	// Nil reads as no reconcile, which only a hand-populated receiver has.
 	reconcile func(slug string) (fabriclayout.OriginReport, error)
 	// catchUp runs the catch-up from origin over this pass's own run, before a pass that is not a continue pass resumes.
@@ -332,19 +176,19 @@ type battenCLI struct {
 	// motifRunClearPending records that the start replaces a done motif run.
 	// That run is removed once the owner check passes.
 	motifRunClearPending bool
-	// beam carries the reads that Worktree-Create makes for a beam project's run.
+	// beam carries the Worktree-Create reads of a beam project's run.
 	// The hub's landing seams fill it. A hand-populated receiver leaves it zero, which reads every entry as a task.
 	beam landingSeams
 	// beamHold reads the board entry of the beam that a member's pair was made under:
 	// its status, and whether its run holds the entry, which keeps the member from joining.
-	// Nil reads the local board through boardengine.RunHolds.
+	// Nil reads the local board.
 	beamHold func(beam string) (status string, held bool, err error)
 	// firstPassAnchor is the anchor the first pass records as the seed's anchor param; empty records none.
 	firstPassAnchor string
 	// preDrive re-reads the cancel's lock and the seed when an absent status is seeded, under the shed's run lock.
 	// Nil checks nothing, which only a hand-populated receiver has.
 	preDrive func() error
-	// commitStatus is the run's status-commit seam, which the fresh start calls for the Worktree-Create row it seeds.
+	// commitStatus is the run's status-commit seam for the Worktree-Create row a fresh start seeds.
 	// Nil commits nothing, which only a hand-populated receiver has.
 	commitStatus func(producer, st string) error
 	// runVerdict reads the act rule's verdict for the slug's run, with a shed pause set aside:
@@ -355,14 +199,14 @@ type battenCLI struct {
 	// clientAttached reports whether any client is attached to the task worktree's reed session.
 	// Nil reads as no reopening, which only a hand-populated receiver has.
 	clientAttached func() (bool, error)
-	// machineName reads this machine's name, which is passed to the shed being built.
-	// Nil selects machinename.Name, which only a hand-populated receiver leaves nil.
+	// machineName reads this machine's name for the shed being built.
+	// Nil selects the default read.
 	machineName func() (string, error)
 	// startPusher starts the prime's pusher and the run's pair's, which a resume does before the run acts.
 	// Nil starts nothing, which only a hand-populated receiver has.
 	startPusher func()
 	// pusherStart is the pusher start startPusher runs for each worktree.
-	// Nil selects runpusher.Start.
+	// Nil selects the default start.
 	pusherStart func(runpusher.Target) (bool, error)
 	// inProcess carries a pass that runs inside its caller's process, as a dobby runs each pass; nil for a pass in its own.
 	inProcess *inProcessPass
@@ -557,7 +401,7 @@ Example:
 
 	verbs := shedverbs.Verbs(battenVerbTexts, c.spec)
 	runVerb, stepVerb, statusVerb, pauseVerb, gotoVerb := verbs[0], verbs[1], verbs[2], verbs[3], verbs[4]
-	// MaximumNArgs(1), not ExactArgs(1), makes "lym batten run" with no argument stop being an arity error.
+	// MaximumNArgs(1), not ExactArgs(1), so that "lym batten run" with no argument is no arity error.
 	// The omitted run-id then becomes a "self" address, which the verb refuses by name.
 	// That refusal reads more clearly than cobra's count error.
 	runVerb.Args = cobra.MaximumNArgs(1)
@@ -570,7 +414,6 @@ Example:
 	// --driver names the process the operator typed; batten has no bootstrap verb, so "llm" is refused there.
 	// --child-driver names the driver the task worktree's own bootstrap will honour.
 	// That is a fact about the worktree's recipe, not batten's, so both "go" and "llm" are accepted.
-	// The child's own recipe capability is checked when that child's seed is written.
 	runVerb.Flags().StringVar(&c.driverFlag, "driver", shedrun.DriverGo, "the run's own driver (batten has no bootstrap verb, so \"llm\" is refused)")
 	runVerb.Flags().StringVar(&c.childDriverFlag, "child-driver", "", "the driver the task worktree's own inner run uses; unset, "+childDriverFallback())
 	runVerb.Flags().BoolVar(&c.continuePass, "continue-pass", false, "run the continue pass dobby schedules into a run it already drives: skip the origin reconcile, the Open-Window re-run and the pause refusal, and refuse a run that is not one dobby may continue")
@@ -591,10 +434,8 @@ Example:
 }
 
 // resolvePersistentPreRun arms the command's run from the working directory and the command's own arguments.
-// It applies the non-prime refusal in `refusal.go` before it resolves anything further.
-// It skips the batten group command, whose bare listing and unknown-subcommand error need no git repository.
-// It skips `cleanup`, `cancel` and `overview` too, since they arm no shed spec and resolve their own location.
-// The lock group is skipped as well, since its verbs address no slug and resolve the prime themselves.
+// It arms nothing for the batten group command, whose bare listing and unknown-subcommand error need no git repository.
+// It arms nothing for `cleanup`, `cancel`, `overview` or the lock group either.
 func (c *battenCLI) resolvePersistentPreRun(cmd *cobra.Command, args []string) error {
 	if cmd.Name() == "batten" || cmd.Name() == "cleanup" || cmd.Name() == "cancel" || cmd.Name() == "overview" || inLockGroup(cmd) {
 		return nil
@@ -635,14 +476,9 @@ func (c *battenCLI) resolvePersistentPreRun(cmd *cobra.Command, args []string) e
 // startFirstPass runs the pre-checks of a plain run and starts `lym batten run <slug>` detached.
 // The pass runs in the prime's anchor directory.
 // It makes sure the parent worktree's dobby is live.
-// A slug whose status is done, undecodable or in an unrecognized state is refused before anything starts.
-// That refusal is the one a plain run gives.
-// A slug the act rule makes wait, such as one a pause covers, is refused too.
-// So is one another machine owns, naming the owner and `lym adopt <slug>`.
 // Seeding a fresh status stays inside the started pass.
 // The envelope names the started pass's pid and the parent worktree whose dobby drives the run.
-// It never names a started batten: a second batten for the slug is refused by the run's own lock inside the pass.
-// A parent dobby that cannot be started is a warning on the envelope, not a refusal, since the pass starts either way.
+// A failure to start that dobby is only a warning on the envelope.
 func (c *battenCLI) startFirstPass(cmd *cobra.Command) error {
 	if clihelp.ShouldAbort(cmd.Context()) {
 		return nil
@@ -695,8 +531,7 @@ func (c *battenCLI) startFirstPass(cmd *cobra.Command) error {
 // spawnDetachedPass starts `<lym> args...` as a detached process in its own process group.
 // It sets dir as the child's working directory and returns its pid.
 // The child's output is discarded, and the child is reaped in the background while this process lives.
-// In a test binary it returns an error and starts nothing.
-// Forking the running binary there would re-run the test suite.
+// In a test binary it starts nothing, since forking the running binary there would re-run the test suite.
 func spawnDetachedPass(dir string, args []string) (int, error) {
 	if testing.Testing() {
 		return 0, errors.New("battencli: pass not spawned under test")
@@ -743,19 +578,13 @@ func driverWorktree(prime *lymcwd.Location, slug string) (string, error) {
 	return driver, nil
 }
 
-// ensureParentDobby makes sure the dobby that drives slug's run is running,
-// so a run started by hand or in a first pass is driven on.
+// ensureParentDobby makes sure the dobby that drives slug's run is running, so the run is driven on.
 // That dobby is the parent worktree's, or for a run under a root-driven beam the dobby of the worktree above that beam.
 // A dobby that is down is brought up with its orch, never alone, so its notices have a reader.
-// When another machine owns the parent worktree on the board's owners, nothing is spawned.
-// The error names `lym adopt <driver>`, or `lym adopt root` for the prime.
-// Starting that dobby here would exit at once on its owner read and leave the run undriven.
-// When the parent beam's landing hold stands, nothing is spawned.
-// The error names `lym batten status <parent>`.
-// Otherwise live reports whether the driving dobby runs.
-// When it does not, start brings the driving worktree up, its dobby with its orch.
-// A failed geometry, read or start is returned naming `lym beam start <driver>`.
-// For the prime it names `lym beam start root`.
+// Nothing is started while another machine owns the parent worktree, or while the parent beam's landing hold stands.
+// ownerElsewhere must return the other machine that owns the worktree parent, or an empty string when none does.
+// live must report whether the dobby of the given geometry runs,
+// and start must bring up the worktree driver, its dobby with its orch.
 func ensureParentDobby(prime *lymcwd.Location, slug string, ownerElsewhere func(parent string) (string, error), landingHeld func(parent string) (bool, error), live func(dobbyengine.Geometry) (bool, error), start func(driver string) error) error {
 	parent, err := parentWorktree(prime, slug)
 	if err != nil {
@@ -803,8 +632,6 @@ func ensureParentDobby(prime *lymcwd.Location, slug string, ownerElsewhere func(
 }
 
 // ensureDobby makes sure the dobby that drives the slug's run is running.
-// Its owner, landing hold, liveness and bring-up come from the receiver's seams,
-// and each nil seam falls back to the real read or bring-up.
 func (c *battenCLI) ensureDobby() error {
 	ownerElsewhere := c.parentOwner
 	if ownerElsewhere == nil {
@@ -864,12 +691,8 @@ type FirstPassOptions struct {
 
 // StartFirstPass starts `lym batten run <slug>` as a detached first pass against the prime worktree at location.
 // It returns the envelope the start prints, decoded into a map.
-// Adopting verbs and beam creation call it in-process to start a slug's first pass.
 // The pass is then driven on by its parent worktree's dobby.
-// A refusal, such as a done slug, a covered one or one another machine owns, returns an envelope whose ok is false.
-// The envelope's error names the way forward.
-// The returned error is reserved for a failure to arm the run or to read the envelope back.
-// The run's own driver lock, inside the pass, refuses a second driver.
+// The envelope's ok is false for a refused start, and its error then names the way forward.
 func StartFirstPass(location *lymcwd.Location, slug string, opts FirstPassOptions) (map[string]any, error) {
 	c := newBattenCLI()
 	c.firstPassAnchor = opts.Anchor

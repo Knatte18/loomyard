@@ -1,5 +1,4 @@
 // cleanup.go implements `lym batten cleanup`, which removes finished runs' records and scratch from the prime worktree.
-// Cleanup decides every slug's removal, so no caller removes more than Cleanup decides.
 // The file also holds ClearDoneRun and ClearMotifRun, which remove one slug's done run,
 // so the next run under the slug can start.
 // ClearDoneRun removes the run's task branch too.
@@ -59,8 +58,7 @@ type CleanupReport struct {
 	PushError string
 }
 
-// cleanupDeps carries the fabric calls and the clock that cleanup drives, as function values.
-// Tests can replace each with a stub.
+// cleanupDeps carries the fabric calls and the clock of a cleanup, as function values.
 type cleanupDeps struct {
 	// Committed reads an anchor-relative file at the records HEAD; found is false when it is absent there.
 	Committed func(relPath string) (data []byte, found bool, err error)
@@ -130,11 +128,10 @@ func Cleanup(location *lymcwd.Location, apply bool) (CleanupReport, error) {
 // It reports whether it removed them.
 // A motif run is the planned first step of a project split or a raddle run.
 // Its done record must not block the next run under the same slug.
-// It runs from the prime worktree and from a beam, acting on the prime's location, and refuses elsewhere.
+// It runs from the prime worktree and from a beam, acting on the prime's location.
 // A run is left alone with cleared false when its run lock is held or it is not done.
 // A run whose child-recipe record names another recipe or none is left alone too.
-// When a removal fails before its records commit, the status and child-recipe records are written back,
-// and the error is returned, so a re-run finds the run again.
+// After a removal that fails before its records commit, a re-run finds the run again.
 // A failed push spawn or scratch emptying only warns, since the done record is gone either way.
 func ClearMotifRun(location *lymcwd.Location, slug string) (cleared bool, err error) {
 	prime, err := ResolveBattenPrime(location)
@@ -170,10 +167,8 @@ func ClearDoneRun(location *lymcwd.Location, slug string) (cleared bool, err err
 }
 
 // discardTaskBranchIfPresent archives and deletes slug's task branch, locally and on origin, when either holds it.
-// It does nothing when neither does.
-// The origin half of the discard can be handed to another process and fail there unreported,
-// so it reads origin again afterwards and returns an error while the branch is still there.
 // It does nothing for a review task, whose slug can be the name of the author's branch.
+// For any other task, a nil error means origin no longer holds the branch.
 func discardTaskBranchIfPresent(location *lymcwd.Location, topology *fabricengine.Topology, slug string) error {
 	if review, err := pairteardown.IsReview(location, slug); err != nil || review {
 		return err
@@ -189,7 +184,7 @@ func discardTaskBranchIfPresent(location *lymcwd.Location, topology *fabricengin
 	if !parts.TaskBranch && !onOrigin {
 		return nil
 	}
-	// The dobby's next tick runs this discard again, so no command is named for its re-run.
+	// This discard is retried automatically, so no command is named for its re-run.
 	if _, err := topology.DiscardTaskBranch(location, slug, ""); err != nil {
 		return err
 	}
@@ -208,13 +203,13 @@ func admitsMotifRun(recipe string) bool {
 	return recipe == shedrun.RecipeMotif
 }
 
-// admitsAnyRun admits a done run whatever its child-recipe record reads, none included.
+// admitsAnyRun reports whether a done run is admitted, which every one is,
+// whatever its child-recipe record reads, none included.
 func admitsAnyRun(string) bool {
 	return true
 }
 
 // clearDoneRun removes slug's done run when admits accepts its child-recipe record, and reports whether it removed it.
-// Its records calls and push spawn come from deps, so tests can stub them.
 // A non-nil discardBranch runs after the run is judged and before any record is removed;
 // its error is returned with the records untouched.
 // It judges and removes while holding the slug's run lock and status lock, so a run started meanwhile is never removed.
@@ -287,8 +282,8 @@ func clearDoneRun(location *lymcwd.Location, slug string, deps cleanupDeps, admi
 
 // restoreDoneRunRecords writes back the status record of slug's run.
 // It also writes back the child-recipe record when recipe is not empty, and the review record when reviewed is not.
-// It runs when a removal fails before its records commit, so the run reads as the same done run again.
-// A re-run of the removal then finishes it.
+// The run then reads as the same done run again,
+// so a re-run of a removal that failed before its records commit finishes it.
 // The caller holds the slug's status lock.
 func restoreDoneRunRecords(location *lymcwd.Location, slug string, status []byte, recipe, reviewed string) error {
 	statusFile := shedrun.StatusFile(location, slug)
@@ -471,7 +466,6 @@ func cleanupSlug(location *lymcwd.Location, slug string, apply bool, deps cleanu
 }
 
 // runRecordsTracked reports whether the records HEAD holds the status or the seed of slug's run.
-// It reads both through committed.
 func runRecordsTracked(location *lymcwd.Location, slug string, committed func(relPath string) ([]byte, bool, error)) (bool, error) {
 	for _, rel := range []string{shedrun.StatusRel(location, slug), shedrun.SeedRel(location, slug)} {
 		_, tracked, err := committed(rel)
@@ -503,7 +497,6 @@ func (e scratchEmptyError) Unwrap() error { return e.error }
 // A run the records HEAD no longer tracks commits nothing and succeeds,
 // so a removal that already finished succeeds again.
 // committed reports whether a records commit was made.
-// A failed commit is a removalCommitError; a failed emptying is a scratchEmptyError.
 func removeRunRecords(location *lymcwd.Location, slug, msg string, deps cleanupDeps) (committed bool, err error) {
 	if err := os.RemoveAll(shedrun.RunDir(location, slug)); err != nil {
 		return false, fmt.Errorf("remove run directory: %w", err)

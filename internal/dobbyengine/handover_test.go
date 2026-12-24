@@ -223,10 +223,6 @@ func runAnAdoptHold(t *testing.T, ownerAfterLift string, stopAt int) adoptHoldRu
 	}
 }
 
-// TestRun_AnAdoptHoldSchedulesNothingUntilItLifts pins that the hold gates every scheduling step.
-// It also pins that the probe after the lift hands over through the catch-up.
-// The same beam schedules again when its owner leaves as the adopt lifts.
-// That proves the held ticks' silence is the hold's doing.
 func TestRun_AnAdoptHoldSchedulesNothingUntilItLifts(t *testing.T) {
 	tiergate.Require(t, 0)
 	t.Parallel()
@@ -245,6 +241,8 @@ func TestRun_AnAdoptHoldSchedulesNothingUntilItLifts(t *testing.T) {
 		}
 	}
 
+	// The same beam schedules again when its owner leaves as the adopt lifts.
+	// That proves the held ticks' silence is the hold's doing.
 	released := runAnAdoptHold(t, "", 5)
 	if len(released.h.ticks) != 5 || released.archives != 0 {
 		t.Errorf("released: ticks = %d, archives = %d; want all five ticks and no archive", len(released.h.ticks), released.archives)

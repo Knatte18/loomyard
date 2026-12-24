@@ -12,8 +12,6 @@ import (
 	"github.com/Knatte18/loomyard/internal/testkit/tiergate"
 )
 
-// TestWriteThroughDeferredPush covers the plan-ahead mark's write while a held board lock defers its push:
-// it is made again after a wait until the push lands or the attempts run out, and any other result ends it at once.
 func TestWriteThroughDeferredPush(t *testing.T) {
 	tiergate.Require(t, 0)
 	t.Parallel()

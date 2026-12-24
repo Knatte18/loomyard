@@ -1,4 +1,4 @@
-// wire_test.go covers the pure helpers wire.go builds its seams from and the wired Seed-Child seams.
+// wire_test.go covers wire.go's pure helpers and the wired Seed-Child seams.
 // No test here needs a task worktree or spawns git.
 
 package battencli
@@ -27,10 +27,6 @@ import (
 	"github.com/Knatte18/loomyard/internal/testkit/tiergate"
 )
 
-// TestDriverAliveFrom covers driverAliveFrom's answers without tmux.
-// An absent task worktree is false without reading status, and an absent reed session is false with no error.
-// Any other status error is returned.
-// Only a live driver strand is true, under its full name or its role.
 func TestDriverAliveFrom(t *testing.T) {
 	tiergate.Require(t, 0)
 	boom := errors.New("boom")
@@ -72,10 +68,6 @@ func TestDriverAliveFrom(t *testing.T) {
 	}
 }
 
-// TestDriverStrandFrom covers driverStrandFrom's answers without tmux.
-// An absent task worktree is none without reading the directory.
-// A directory error is returned.
-// A driver row is live, retiring or dead by its flags, under its full name or its role.
 func TestDriverStrandFrom(t *testing.T) {
 	tiergate.Require(t, 0)
 	t.Parallel()
@@ -116,12 +108,6 @@ func TestDriverStrandFrom(t *testing.T) {
 	}
 }
 
-// TestArbiterInFlightFrom covers arbiterInFlightFrom's answers without tmux.
-// An absent task worktree and an absent marker are not found without reading further.
-// A marker whose strand row is live reports alive with its deadline.
-// A marker whose row is dead or missing reports not alive.
-// A marker with no strand yet reports alive with its deadline without reading the directory.
-// A marker or directory read error is returned.
 func TestArbiterInFlightFrom(t *testing.T) {
 	tiergate.Require(t, 0)
 	t.Parallel()
@@ -180,9 +166,6 @@ func TestArbiterInFlightFrom(t *testing.T) {
 	}
 }
 
-// TestStopDeadArbiterStrands covers stopDeadArbiterStrands over a fake stop.
-// Every dead arbiter row, plain or numbered, is stopped by its guid.
-// Live arbiter rows and driver rows are left alone, and the first stop error is returned.
 func TestStopDeadArbiterStrands(t *testing.T) {
 	tiergate.Require(t, 0)
 	t.Parallel()
@@ -228,9 +211,6 @@ func TestStopDeadArbiterStrands(t *testing.T) {
 	}
 }
 
-// TestChildDriverFrom asserts the child driver Seed-Child writes:
-// a recorded child_driver wins over resolveKind; a seed recording none or no seed takes resolveKind's value;
-// and a resolveKind error is returned.
 func TestChildDriverFrom(t *testing.T) {
 	tiergate.Require(t, 0)
 	t.Parallel()
@@ -273,9 +253,6 @@ func TestChildDriverFrom(t *testing.T) {
 	}
 }
 
-// TestWire_ChildDriverDelegatesToChildDriverOf asserts the wired SeedChild.ChildDriver closure.
-// It returns the child_driver param the prime seed records, the same value childDriverOf reads over that seed.
-// That keeps refuseAdoptedSeed's comparison and the value Seed-Child writes from drifting.
 func TestWire_ChildDriverDelegatesToChildDriverOf(t *testing.T) {
 	tiergate.Require(t, 0)
 	tests := []struct {
@@ -309,6 +286,7 @@ func TestWire_ChildDriverDelegatesToChildDriverOf(t *testing.T) {
 			if got != tt.want {
 				t.Errorf("ChildDriver() = %q; want %q", got, tt.want)
 			}
+			// The two must agree, so that the comparison on an adopted seed and the value Seed-Child writes never drift.
 			if want, _ := childDriverOf(seed); got != want {
 				t.Errorf("ChildDriver() = %q; want it to equal childDriverOf(seed) = %q", got, want)
 			}
@@ -316,11 +294,6 @@ func TestWire_ChildDriverDelegatesToChildDriverOf(t *testing.T) {
 	}
 }
 
-// TestWire_WriteSeedRefusesANonLoomChildBeforeTouchingTheWorktree pins the order inside the wired WriteSeed seam.
-// A registered recipe the task worktree cannot bootstrap is refused with battenshed.ErrUnsupportedChildRecipe.
-// The refusal comes before the seam resolves the task worktree at all.
-// The location here has no worktree, so a tapestry recipe reaches the absent-pair refusal instead.
-// That refusal is an os.Stat, never the resolver, so this file stays Tier 1.
 func TestWire_WriteSeedRefusesANonLoomChildBeforeTouchingTheWorktree(t *testing.T) {
 	tiergate.Require(t, 0)
 	c := &battenCLI{}
@@ -349,6 +322,8 @@ func TestWire_WriteSeedRefusesANonLoomChildBeforeTouchingTheWorktree(t *testing.
 		t.Errorf("WriteSeed(unknown) error = %v; want it to wrap ErrUnknownRecipe", err)
 	}
 
+	// The location has no task worktree, so an admitted recipe reaches the absent-pair refusal,
+	// which spawns no git and keeps this file in Tier 1.
 	for _, admitted := range []string{shedrun.RecipeTapestry, shedrun.RecipeMotif, shedrun.RecipeDarn, shedrun.RecipePawl, shedrun.RecipeSampler} {
 		err = c.env.SeedChild.WriteSeed(context.Background(), admitted, shedrun.DriverGo)
 		if errors.Is(err, battenshed.ErrUnsupportedChildRecipe) || errors.Is(err, battenshed.ErrUnknownRecipe) {
@@ -360,9 +335,6 @@ func TestWire_WriteSeedRefusesANonLoomChildBeforeTouchingTheWorktree(t *testing.
 	}
 }
 
-// TestBoardRecipe asserts the recipe Seed-Child seeds:
-// pawl for a project entry; the entry's own recipe field otherwise or board.default_recipe when it is empty;
-// and boardengine's project recipe is the shedrun one.
 func TestBoardRecipe(t *testing.T) {
 	tiergate.Require(t, 0)
 	t.Parallel()
@@ -393,8 +365,6 @@ func TestBoardRecipe(t *testing.T) {
 	}
 }
 
-// TestChildSeedFor_CarriesRecipeDriverAndParams asserts the child's seed carries the given recipe, driver and params.
-//
 //testtiming:keep pins the child seed's driver and params, which the end-to-end four-row run covering it never reads back
 func TestChildSeedFor_CarriesRecipeDriverAndParams(t *testing.T) {
 	tiergate.Require(t, 0)
@@ -408,9 +378,6 @@ func TestChildSeedFor_CarriesRecipeDriverAndParams(t *testing.T) {
 	}
 }
 
-// TestChildStartArgs pins the child bootstrap's arguments:
-// without the no-wait flag a tick would block on the child's park wait,
-// and the dobby's resume pass of a parked run passes its flag on to the child's start.
 func TestChildStartArgs(t *testing.T) {
 	tiergate.Require(t, 0)
 	t.Parallel()
@@ -419,6 +386,7 @@ func TestChildStartArgs(t *testing.T) {
 		resumeParked bool
 		want         []string
 	}{
+		// Without --no-wait, a tick would block on the child's park wait.
 		{"DoNotWaitForThePark", false, []string{"loom", "start", "--no-wait"}},
 		{"ResumeParkedPassesItsFlagOn", true, []string{"loom", "start", "--no-wait", "--resume-parked"}},
 	}
@@ -432,17 +400,6 @@ func TestChildStartArgs(t *testing.T) {
 	}
 }
 
-// TestChildSpawnError asserts a child bootstrap's exit status is turned into a diagnosis.
-// A non-zero exit carries the child's own output, and a silent child passes the run error through.
-// A nil run error stays nil, and over-long output is truncated with an explicit marker.
-// The truncation lands on a valid UTF-8 boundary even when a multi-byte rune straddles the cut.
-// A naive byte slice at maxChildOutputInError can land mid-rune and embed an invalid tail.
-// Only the start refusal of kind shedrun.StartNotParkedKind reaches InnerRun as battenshed.ErrChildNotParked.
-// Only one of kind shedrun.StartDriverBusyKind reaches it as battenshed.ErrChildDriverBusy;
-// wherever it sits in the output.
-// Only one of kind shedrun.StartDriverStartingKind reaches it as battenshed.ErrChildDriverStarting.
-// Only one of kind shedrun.StartParkedKind reaches it as battenshed.ErrChildParked.
-// Only one of kind shedrun.StartPausedKind carries the refusal mark shedengine.RefusalPause.
 func TestChildSpawnError(t *testing.T) {
 	tiergate.Require(t, 0)
 	t.Parallel()
@@ -633,17 +590,6 @@ func TestChildSpawnError(t *testing.T) {
 	}
 }
 
-// TestTaskWorktree_AbsentPairIsAnAnswerAndANamedRefusal asserts an absent task worktree is reported on its own terms.
-// taskWorktreePresent, the create row's idempotency probe, answers false with no error,
-// so an absent worktree still reaches fabric's own create rather than short-circuiting the row.
-// taskWorktreeLocation names the run and the expected path and points at the resume.
-// It never suggests a fabric command that would mutate prime itself,
-// and it does not fail with the resolver's generic "not a git repository" error.
-//
-// The present case needs a real git worktree, so an integration test covers it:
-// TestTaskPair_ServesEverySeamAndRowThenTearsDownOnAResumedRun.
-// This suite stays untagged and never spawns git.
-//
 //testtiming:keep pins the absent-pair answer and the refusal's wording, which the covering tests never assert
 func TestTaskWorktree_AbsentPairIsAnAnswerAndANamedRefusal(t *testing.T) {
 	tiergate.Require(t, 0)
@@ -679,12 +625,6 @@ func TestTaskWorktree_AbsentPairIsAnAnswerAndANamedRefusal(t *testing.T) {
 	}
 }
 
-// TestCreateRefusal_LeftoverBranchRemedyNeverNamesCheckout asserts the create closure's refusals:
-// a dirty source; a task branch left locally or on origin; a non-worktree directory at the task worktree's path;
-// a registered worktree there that does not resolve. Each becomes a precondition error naming their way forward.
-// A leftover branch is remedied by the cancel verb, never by "lym fabric checkout".
-// That command, run from prime, switches prime itself.
-// Every other create error, a remote leftover on another branch included, passes through unchanged.
 func TestCreateRefusal_LeftoverBranchRemedyNeverNamesCheckout(t *testing.T) {
 	tiergate.Require(t, 0)
 	const taskBranch = "lym-some-slug"
@@ -735,6 +675,7 @@ func TestCreateRefusal_LeftoverBranchRemedyNeverNamesCheckout(t *testing.T) {
 					t.Errorf("createRefusal(...) = %q; want it to contain %q", got.Error(), want)
 				}
 			}
+			// A refusal must never name "lym fabric checkout": run from prime, that command switches prime itself.
 			if strings.Contains(got.Error(), "lym fabric checkout") || strings.Contains(got.Error(), "git stash") {
 				t.Errorf("createRefusal(...) = %q; want it to never name \"lym fabric checkout\" or \"git stash\"", got.Error())
 			}
@@ -742,13 +683,6 @@ func TestCreateRefusal_LeftoverBranchRemedyNeverNamesCheckout(t *testing.T) {
 	}
 }
 
-// TestTeardownRefusal_RecordsRemedyNamesCommitRecordsNeverForce asserts the sibling-dirt refusal's wording.
-// The refusal names batten's own recovery:
-// inspect the sibling's out-of-pathspec content, commit or remove it by hand, then resume.
-// It never names --force.
-// A failed archive and a still-running push of the pair each name the resume.
-// A directory kept at the task worktree's path also names the resume.
-// Every other teardown error passes through unchanged.
 func TestTeardownRefusal_RecordsRemedyNamesCommitRecordsNeverForce(t *testing.T) {
 	tiergate.Require(t, 0)
 	dirty := fmt.Errorf("remove: %w", fabricengine.ErrPairSiblingDirty)
@@ -814,14 +748,6 @@ func TestTeardownRefusal_RecordsRemedyNamesCommitRecordsNeverForce(t *testing.T)
 	}
 }
 
-// TestFinishRemoval asserts that a removal finding nothing of the pair reports done.
-// That is the state a process killed right after Remove succeeded leaves.
-// shedengine persists the transition only after the producer returns, so teardown must not strand the run.
-// A finished half-removed pair reports done.
-// A remote branch left behind halts the row resumable.
-// No verdict names a sibling-remnant refusal or the fabric prune remedy.
-// The real half-removed state is driven at the integration tier.
-//
 //testtiming:keep pins that no removal verdict names the retired fabric prune remedy, which the integration steps never assert
 func TestFinishRemoval(t *testing.T) {
 	tiergate.Require(t, 0)
@@ -836,6 +762,8 @@ func TestFinishRemoval(t *testing.T) {
 		wantErr    bool
 		wantSubstr []string
 	}{
+		// A process killed right after a successful removal, before the run records it, leaves nothing of the pair.
+		// The resumed run must not be stranded there.
 		{
 			name:      "NotFoundIsDone",
 			removeErr: fmt.Errorf("remove: %w: nothing of %q remains", fabricengine.ErrPairNotFound, slug),
@@ -874,10 +802,6 @@ func TestFinishRemoval(t *testing.T) {
 	}
 }
 
-// TestOwnerVerdictOf asserts that a run-scope report maps onto the owner verdict.
-// An owned-elsewhere entry of the slug names its owner.
-// An active entry, and a report without the slug, read as owned here.
-// An unreachable report reads as unreachable.
 func TestOwnerVerdictOf(t *testing.T) {
 	tiergate.Require(t, 0)
 	t.Parallel()

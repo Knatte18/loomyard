@@ -63,11 +63,12 @@ func dobbyParentRuns(prime *lymcwd.Location, geom dobbyengine.Geometry, parents 
 	return battenRunsWhere(prime, parents, boardengine.RootDrivenBeams(tasks), slugs, func(driver string) bool { return driver == geom.Slug })
 }
 
-// battenRunsWhere lists the batten runs of the prime among slugs whose driving worktree's slug keep accepts.
-// The driving worktree is the one DobbyParents.DriverOf answers over rootDriven, and the prime's slug is "".
-// It reads them from the prime's local status files, whatever each run's state.
+// battenRunsWhere lists the batten runs of the prime among slugs whose driving worktree's slug keep accepts,
+// whatever each run's state.
+// A run is driven by its parent worktree, or by the one driving its parent when rootDriven marks the parent,
+// and the prime's slug is "".
 // A slug with no batten run in the prime is left out.
-// A run whose seed or parent cannot be read is left out with one Warn, so one broken run never stops the rest.
+// A run whose seed, parent or status cannot be read is left out with one Warn, so one broken run never stops the rest.
 // An invalid anchor marker in a run's pair is not skipped like a read failure:
 // the call returns an error naming the pair and wrapping lymcwd.ErrInvalidAnchor.
 func battenRunsWhere(prime *lymcwd.Location, parents *DobbyParents, rootDriven map[string]bool, slugs []string, keep func(driver string) bool) ([]dobbyRun, error) {
@@ -104,8 +105,7 @@ func battenRunsWhere(prime *lymcwd.Location, parents *DobbyParents, rootDriven m
 	return runs, nil
 }
 
-// HubSlots reads beam.hub_max_runs through the prime's config stack.
-// It also counts the runs the hub's other dobbies drive here.
+// HubSlots returns the prime's beam.hub_max_runs setting and the count of runs the hub's other dobbies drive here.
 // A counted run is a batten run of the prime that geom's worktree does not drive and that takes a slot.
 // Its entry on the local board at geom.BoardDir is neither done nor gone, and no action holds it at Finalize.
 // It is no pawl run without its landing hold, and the board reads no other machine as its owner.
@@ -190,7 +190,6 @@ func HubSlots(prime *lymcwd.Location, geom dobbyengine.Geometry, parents *DobbyP
 
 // parkedHoldsNoSlot reports whether the run of slug is parked and holds no slot, judged from outside its dobby.
 // pending says whether a dependency of its entry is pending.
-// The run's locks are read only once its records judge it parked with no dependency pending.
 func parkedHoldsNoSlot(prime *lymcwd.Location, listing *pairteardown.RunListing, slug string, pending bool) (bool, error) {
 	records, inputs, err := listing.Read(slug)
 	if err != nil {
@@ -250,7 +249,6 @@ var unreadableRunWait logger.EpisodeSet
 // readRunWait records on view the network wait of its run.
 // That is the child driver's wait in a pair that stands here, or else batten's own wait in the prime.
 // A child whose status failed on the network under a held driver lock waits too.
-// Its driver writes the wait record only after that status.
 func readRunWait(view *dobbyengine.RunView, prime, pair *lymcwd.Location) error {
 	if view.PairPresent {
 		if err := readDriverWait(view, pair, shedrun.SelfRunID); err != nil || view.Waiting || view.WaitDied {
@@ -287,7 +285,7 @@ func readDriverWait(view *dobbyengine.RunView, l *lymcwd.Location, runID string)
 }
 
 // DobbyRuns builds the RunView of every batten run geom's worktree drives.
-// The runs are listed from the prime's run directories and each is read as a run named to DobbyRunsOf is.
+// Each is read as a run named to DobbyRunsOf is.
 func DobbyRuns(prime *lymcwd.Location, geom dobbyengine.Geometry, parents *DobbyParents, pauseRecord string, startPusher func(runpusher.Target) (bool, error)) ([]dobbyengine.RunView, error) {
 	slugs, err := shedrun.List(prime)
 	if err != nil {
@@ -316,25 +314,24 @@ type runActs struct {
 // DobbyRunsOf builds the RunView of each batten run among slugs that geom's worktree drives.
 // A slug that names no such run is left out.
 // The pause coverage is read from the record at pauseRecord.
-// Each run also carries its FSM state and the act rule's verdict, judged with nothing set aside.
-// Every run's records and act inputs are read against one reading of the board, the owners and this machine's name.
+// Each run also carries its FSM state and the verdict on what to do with it, judged with nothing set aside.
+// Every run is judged against the same state of the board, its owners and this machine's name.
 // A run whose records, act inputs or child status do not read is left out of the call, with one Warn per episode.
-// So is a run whose child status is written during every one of the bounded judgments of it.
+// So is a run whose child status keeps being written while the run is judged.
 // An invalid anchor marker in a run's pair fails the call with an error wrapping lymcwd.ErrInvalidAnchor.
-// A run this machine owns, with its pair here, is first handed to startPusher for its pair.
-// startPusher decides whether the pair needs a pusher, and a review pair is never handed to it.
-// A failed start only warns, and the run stays in the call.
-// It then settles its code tip:
+// startPusher is first given the pair of each run this machine owns with its pair here, except a review pair,
+// and decides whether the pair needs a pusher.
+// A failed start is only logged, and the run stays in the call.
+// The code tip of each run this machine owns with its pair here is then settled:
 // a tip missing from origin is pushed or, past its grace, given up, and a code branch origin moved past is brought level.
 // A run whose code tip does not settle is left out of the call, with one Warn per episode.
 // A run whose verdict waited on its code tip is judged again once the tip settled, and its view carries that judgment.
-// A run's place against its Land row is read from its status,
+// Each run carries where it stands against its Land row,
 // and a landed run carries the landing commit its landing recorded, empty when none is readable.
-// Whether its child ran the motif recipe is read from the run's child-recipe record.
-// Whether the run takes no slot is judged from its board entry on the local board at geom.BoardDir.
-// Whether that entry ended, done or gone from the board, is judged from the same board.
-// Whether a dependency of it is pending is judged there too, over its current depends_on,
-// and so is whether the entry carries a plan-ahead mark.
+// It carries whether its child ran the motif recipe.
+// By the local board at geom.BoardDir, it carries whether it takes no slot,
+// whether its entry ended, done or gone from the board,
+// whether a dependency in its current depends_on is pending, and whether the entry carries a plan-ahead mark.
 // A parked run with a dependency pending takes no slot.
 // A parked run also carries whether its child's driver lock is held.
 // A running run carries whether its child drives.
@@ -344,15 +341,14 @@ type runActs struct {
 // Such a child is blocked or failed, and the record batten's Run-Shed row keeps shows nothing for a pass to do yet.
 // The same lock record and marker readings hold for it.
 // A read of any of these that fails leaves the child not driving and its halt not quiet, with one Warn per episode.
-// Whether its pair is present is read from its task worktree's path.
+// It carries whether its pair is present, which means its task worktree's path exists.
 // It also carries whether a cancel kept its pair and when that cancel finished.
 // It carries whether the registry reads its owner as another machine and whether a Bolt hold holds it.
 // It carries whether this machine's hand-over mark names it.
 // It carries whether a driver of the run waits out a network failure, or died while it did;
 // a wait that does not read leaves the run not waiting, with one Warn per episode.
-// A paused run also carries whether its work already reached its parent.
-// That is read from the child's status in the task worktree,
-// and a read that fails leaves the run unreached, with one Warn, so the run stays paused.
+// A paused run also carries whether its work already reached its parent, by the child's status in the task worktree.
+// A failed read of that status leaves the run unreached, with one Warn, so the run stays paused.
 func DobbyRunsOf(prime *lymcwd.Location, geom dobbyengine.Geometry, parents *DobbyParents, pauseRecord string, startPusher func(runpusher.Target) (bool, error), slugs []string) ([]dobbyengine.RunView, error) {
 	return dobbyRunViews(prime, geom, parents, pauseRecord, &runActs{startPusher: startPusher, codeTip: hubCodeTipDeps(prime)}, slugs)
 }
@@ -601,8 +597,6 @@ func childDriverRecords(pair *lymcwd.Location) battenshed.DriverRecords {
 
 // passWatchesNothing reports whether a pass of slug's run, whose child is in pair, has no lock record or marker to tend.
 // No parent lock record in locks may name the child's run, and the run's batten-watched marker must be in step.
-// A record naming its run needs the pass that watches the lock for idleness,
-// and a marker out of step needs the pass that rewrites it, since the child's driver reads it at every stop.
 func passWatchesNothing(prime *lymcwd.Location, locks *parentlock.Store, pair *lymcwd.Location, slug string) (bool, error) {
 	_, named, err := runLockRecord(locks, slug, pair.WorktreePath())
 	if err != nil || named {
@@ -626,8 +620,6 @@ type judgedRun struct {
 
 // judgeRun reads and judges the run of slug while the modification time of the child status file at childStatus holds,
 // so a reader of that file at that time sees the child the run was judged from.
-// A pass during which the time changed is made again.
-// It fails when a read fails, or when the time changed during each of maxJudgePasses passes.
 func judgeRun(listing *pairteardown.RunListing, slug, childStatus string) (judgedRun, error) {
 	before, err := modTimeOf(childStatus)
 	if err != nil {
@@ -687,7 +679,6 @@ const (
 )
 
 // slotPrecheckOf judges whether a run holds a hub slot from the board's entries, its own entry and its state alone.
-// It reads no lock and no owner.
 // A run whose entry ended or takes no slot holds none, and neither does a cancelled run.
 // A done run holds one only while its driver lock is held.
 func slotPrecheckOf(entries []boardengine.Task, entry boardengine.Task, onBoard bool, state shedengine.State) slotPrecheck {
@@ -738,7 +729,6 @@ func lockHeld(path string) (bool, error) {
 // A run is listed when its batten history holds a Land that finished under one of machines.
 // machines holds this machine's current and former names, none of them empty.
 // A landing finished just before a rename therefore still reads as this machine's.
-// An entry with no machine, and an entry naming another machine, are never counted.
 func DobbyLandings(prime *lymcwd.Location, geom dobbyengine.Geometry, parents *DobbyParents, machines []string) ([]string, error) {
 	runs, err := dobbyParentRuns(prime, geom, parents)
 	if err != nil {
@@ -775,12 +765,12 @@ func landedSlugs(runs []dobbyRun, machines []string) []string {
 	return landed
 }
 
-// unreadableDoneRunStart tracks failure episodes of released tasks whose done run record's start judgment does not read.
-// It keeps one episode per slug, so a persistent failure logs one Warn, not one line per dobby tick.
+// unreadableDoneRunStart keeps one failure episode per released task whose done run record's start judgment does not read.
+// It is keyed by slug, so a persistent failure logs one Warn, not one line per dobby tick.
 var unreadableDoneRunStart logger.EpisodeSet
 
 // readTaskPlacement reads the worktree whose dobby drives slug, over rootDriven, and whether another machine owns slug.
-// The driver is the prime's own worktree name when DobbyParents.DriverOf answers the prime.
+// The driver is the prime's own worktree name when the prime drives slug.
 func readTaskPlacement(prime *lymcwd.Location, parents *DobbyParents, rootDriven map[string]bool, owners boardengine.Owners, here machinename.Identity, slug string) (driver string, ownedElsewhere bool, err error) {
 	driver, err = parents.DriverOf(slug, rootDriven)
 	if err != nil {
@@ -807,14 +797,13 @@ func laneBeam(tasks []boardengine.Task, project boardengine.Task) string {
 
 // DobbyTasks reads the local board under boardDir as TaskViews.
 // A released task is a task with an empty status.
-// Released tasks get the worktree whose dobby drives them and their owner read.
-// That worktree is their parent's, or the one driving their parent when the board marks the parent root-driven.
+// A released task carries the worktree whose dobby drives it and whether another machine owns it.
+// That worktree is its parent's, or the one driving its parent when the board marks the parent root-driven.
 // The other entries carry neither.
 // Every entry carries its board parent: the nearest open self-driven beam above it, passing root-driven ones,
 // and the prime's worktree when there is none.
 // A released task also carries the machine of the adopt hold that holds it, none for the fix task of an adopt-fix hold.
 // It carries the reason of the park it stands under too, its own or its project's.
-// A parent or owner that does not read fails the whole read.
 // A released task whose run record under the prime is done carries a start refusal.
 // The exception is a done motif run of a task whose recipe the board resolves to raddle.
 // Its start clears the run.
@@ -824,9 +813,9 @@ func laneBeam(tasks []boardengine.Task, project boardengine.Task) string {
 // A plain project is also pending until every landing member of it is done.
 // A dependency no longer on the board was pruned as done.
 // A dependency on another hub's entry is pending until the board's record of those entries holds it done.
-// A released task with a dependency pending also carries whether it may start ahead of them, as planAheadReader judges.
+// A released task with a dependency pending also carries whether it may start ahead of them.
 // A project in a lane carries its lane and the beam whose dobby starts its member tasks.
-// The views come in the board's release-queue order, which the dobby starts tasks in:
+// The views come in the board's release-queue order, the order tasks start in:
 // the released tasks first, oldest release first, then every other entry.
 func DobbyTasks(prime *lymcwd.Location, boardDir string, parents *DobbyParents) ([]dobbyengine.TaskView, error) {
 	tasks, err := boardengine.ReadTasks(boardDir)
@@ -923,7 +912,6 @@ func endPlanAheadEpisode(slug string) {
 }
 
 // planAheadReader judges from one board reading whether a released task may start ahead of its pending dependencies.
-// It opens the hub's board, for the recipe each entry runs, only at its first recipe read.
 type planAheadReader struct {
 	prime *lymcwd.Location
 	// tasks is the board reading, which each task's settings chain is built from.

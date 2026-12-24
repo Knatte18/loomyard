@@ -24,7 +24,7 @@ type State struct {
 	// A record without the key decodes as empty.
 	StartTicks string `json:"start_ticks,omitempty"`
 	// Cgroup is the cgroup the dobby that last recorded itself runs in, below the cgroup v2 mount.
-	// The next fresh dobby reads the kernel journal of that cgroup to learn whether the OOM killer ended it.
+	// The kernel journal of that cgroup tells whether the OOM killer ended that dobby.
 	// It is empty when that dobby moved into no scope of its own and read none.
 	Cgroup string `json:"cgroup,omitempty"`
 	// Sleeps are the sleep intervals dobby saw, for the idle clocks of the runs it drives.
@@ -102,7 +102,7 @@ type State struct {
 }
 
 // PushPeriod is one stretch of time in which a push or a network wait stood owed.
-// A restarted dobby reads it, so a period gets one summary.
+// It outlasts a restart of dobby, so a period gets one summary.
 type PushPeriod struct {
 	// Since is when the earliest thing owed in the period became owed.
 	Since time.Time `json:"since"`
@@ -116,8 +116,8 @@ type ReadyHoldState struct {
 	Notified []string `json:"notified,omitempty"`
 }
 
-// LandState is the landing step a beam's dobby took, which a restarted dobby reads so it takes no second one.
-// Refused reports that Land refused and the refusal was posted.
+// LandState is the landing step a beam's dobby took, kept so a restarted dobby takes no second one.
+// Refused reports that the landing was refused and the refusal was posted.
 // The step stays open: the next tick asks again, as a refusal may only wait on the run, and posts nothing more.
 // ReviewWait reports that the notice of a landing waiting for the operator's review was posted.
 // The step stays open too: the landing is asked once a reading passes, and the wait's notice is not posted again.
@@ -192,7 +192,7 @@ type StartState struct {
 }
 
 // AccountWait is a start held because no Claude account admits the task's session.
-// It carries no backoff: the start step asks again on every tick.
+// It carries no backoff: the start is tried again on every tick.
 type AccountWait struct {
 	// Account is the account as views name it, such as `A [1]`.
 	Account string `json:"account"`
@@ -292,4 +292,5 @@ func UpdateState(path string, mutate func(*State) error) error {
 	return state.WriteJSON(path, lockPath(path), fresh)
 }
 
+// lockPath returns the path of the lock file that guards the record at path.
 func lockPath(path string) string { return path + ".lock" }

@@ -1,4 +1,6 @@
-// looparm_test.go pins the hook loom arms on the loop's step watchdog: what it stops and what it tells the interrupted cause.
+// looparm_test.go pins what loom arms on the loop:
+// its run process registration, the transient failures it leaves to the driver,
+// and the hooks that stop a step's shuttle runs, with what they stop and the note they return.
 
 package loomcli
 
@@ -21,12 +23,8 @@ import (
 	"github.com/Knatte18/loomyard/internal/testkit/tiergate"
 )
 
-// TestRegisterRunProcess covers two roles: the loop's start hook and the driver's own call.
-// Each registers the test's pid under the slug.
-// A record directory that cannot be created registers nothing and warns once.
-// Each role runs over its own hub, since one process keeps one record per owner.
-// It stays serial because logcapture swaps the process-global logger.
 func TestRegisterRunProcess(t *testing.T) {
+	// The test stays serial because logcapture swaps the process-global logger.
 	tiergate.Require(t, 0)
 	roles := []struct {
 		name     string
@@ -38,6 +36,7 @@ func TestRegisterRunProcess(t *testing.T) {
 	}
 	for _, tt := range roles {
 		t.Run(tt.name, func(t *testing.T) {
+			// Each role runs over its own hub, since one process keeps one record per owner.
 			loc := &lymcwd.Location{HubPath: t.TempDir(), WorktreeName: "slug-1", AnchorRel: "."}
 
 			tt.register(loc)
@@ -72,8 +71,6 @@ func TestRegisterRunProcess(t *testing.T) {
 	}
 }
 
-// TestLoopSpec_LeavesBoundedClassesToAGoDriverOnly pins which transient failures the loop does not re-step.
-// The answer depends on the run's seeded driver.
 func TestLoopSpec_LeavesBoundedClassesToAGoDriverOnly(t *testing.T) {
 	tiergate.Require(t, 0)
 	t.Parallel()

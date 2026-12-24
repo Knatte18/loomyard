@@ -20,8 +20,6 @@ import (
 	"github.com/Knatte18/loomyard/internal/testkit/tiergate"
 )
 
-// TestValidatePlanCmd_NamesItsStagesOnStderrPastTheQuietPeriod runs validate-plan over a valid plan on a frozen clock.
-// Stdout carries the ok envelope alone in every row.
 func TestValidatePlanCmd_NamesItsStagesOnStderrPastTheQuietPeriod(t *testing.T) {
 	tiergate.Require(t, 0)
 	t.Parallel()
@@ -86,9 +84,6 @@ func TestValidatePlanCmd_NamesItsStagesOnStderrPastTheQuietPeriod(t *testing.T) 
 	}
 }
 
-// TestStageReporter_NamesARunningStageOnItsTimersUntilTheRunEnds drives the production reporter on a fake clock.
-// A stage started inside the quiet period is named when that period runs out and again every repeat interval.
-// Nothing is written once the run has ended.
 func TestStageReporter_NamesARunningStageOnItsTimersUntilTheRunEnds(t *testing.T) {
 	tiergate.Require(t, 0)
 	t.Parallel()

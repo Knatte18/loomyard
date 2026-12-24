@@ -32,9 +32,6 @@ import (
 )
 
 // catchUpRefusal is the refusal of a pass whose catch-up failed or stopped before it acted on the run.
-// A pass exits on this refusal with one code for an unreachable origin and another for a deferred board push.
-// Every other cause shares a third code.
-// Dobby reads none of them as a failing pass of a run.
 type catchUpRefusal struct {
 	// text is the refusal's message, which ends in its way forward.
 	text string
@@ -48,11 +45,8 @@ func (r *catchUpRefusal) Error() string { return r.text }
 // Unwrap returns the catch-up's own error.
 func (r *catchUpRefusal) Unwrap() error { return r.err }
 
-// catchUpRun runs the pass's own catch-up before the pass resumes, through the catchUp seam.
-// A nil seam, which only a hand-populated receiver has, catches up nothing.
-// A catch-up that failed refuses the pass with nothing acted on, naming the way forward:
-// an unreachable origin and a registration refusal each name their own, and any other failure names its error.
-// A run the catch-up handed over to the machine that owns it is refused as owned elsewhere.
+// catchUpRun runs the pass's own catch-up before the pass resumes.
+// A nil catchUp seam, which only a hand-populated receiver has, catches up nothing.
 // A run the catch-up left waiting on its detached code worktree is told to the run's parent and refuses nothing here.
 func (c *battenCLI) catchUpRun() error {
 	if c.catchUp == nil {
@@ -98,7 +92,6 @@ func (c *battenCLI) admitContinuePass() error {
 }
 
 // noticeContinuePassDetach tells the run's parent once of a detached HEAD in the run's code worktree.
-// It reads the worktree itself, for a pass that runs no catch-up.
 // A read that fails is logged and neither tells nor forgets anything.
 // A nil codeDetached seam, which only a hand-populated receiver has, reads nothing.
 func (c *battenCLI) noticeContinuePassDetach() {
@@ -228,19 +221,7 @@ func (c *battenCLI) ownerAndSubject() (owner, subject string, ok bool) {
 }
 
 // HubCatchUp fills the catch-up's seams over the hub of prime, for the slugs runs lists.
-// PullBolt brings Bolt level.
-// An unreachable origin maps to dobbyengine.ErrOriginUnreachable.
-// A Bolt that cannot be brought level maps to an error naming its detail and way forward.
-// Register records this machine in the registry, and a refusal is returned as the registry gave it.
-// FetchRun fetches a run's pair, or the prime's records branch for a run with no pair here.
 // A pair directory that is no registered linked worktree is a run with no pair here, and no git command runs in it.
-// ReadRun reads the run's owner and whether this machine holds commits of it origin lacks.
-// It also reads whether the pair's code worktree has a detached HEAD with no detach marker.
-// PushOwed pushes the prime's records and then the pair, and a push that hands the run over reads as done.
-// An owed push, and a records commit a landing holds back, are left to the pusher it starts.
-// Launcher names the hub's board directory and recorded shortname, and lists the machine's live hubs by full name.
-// The catch-up removes the hub's desktop launcher once this machine owns nothing there.
-// A hub with no shortname keeps none.
 // NoticeDetachOnce keeps one record per detach of a run, which every notice of that detach in the hub shares.
 // The Bolt pull, the registration, the fetches, the pushes and a hand-over go through the network gate ctx carries.
 // That gate goes ahead of the installed one.
@@ -311,8 +292,8 @@ func boltStands(prime *lymcwd.Location) (bool, error) {
 }
 
 // pullBoltForCatchUp brings the hub's Bolt level with origin.
-// Each local change the pull's replay lost or refused is recorded in the hub's event record once the pull returns.
-// BOARD_SKIP_GIT and BOARD_SKIP_PUSH skip the pull, as they skip every board write.
+// Each local change the pull's replay lost or refused is recorded in the hub's event record.
+// BOARD_SKIP_GIT and BOARD_SKIP_PUSH skip the pull.
 // The pull goes through the network gate ctx carries.
 func pullBoltForCatchUp(ctx context.Context, prime *lymcwd.Location) error {
 	stands, err := boltStands(prime)
@@ -378,8 +359,8 @@ func catchUpPair(prime *lymcwd.Location, slug string) (*lymcwd.Location, bool, e
 }
 
 // fetchRunForCatchUp fetches the branches of the run of slug from origin.
-// A fetch that fails in the local repository is returned as is, naming the local refs whose tips do not read.
-// A records layout the fetch cannot read is returned as is, with the refspecs that restore it.
+// A fetch that fails in the local repository is returned as is.
+// A records layout the fetch cannot read is returned as is.
 // A fetch a cancel ended is returned as is.
 // Any other failed fetch reads as an unreachable origin.
 func fetchRunForCatchUp(ctx context.Context, prime *lymcwd.Location, slug string) error {
@@ -412,7 +393,7 @@ func fetchRunForCatchUp(ctx context.Context, prime *lymcwd.Location, slug string
 
 // readRunForCatchUp reads the owner of the run of slug and whether this machine holds commits of it origin lacks.
 // A pair here whose code worktree has a detached HEAD and no detach marker reads Detached:
-// a detach marker means lym's own detach, whose push already leaves the code side owed.
+// a detach marker means lym's own detach.
 func readRunForCatchUp(prime *lymcwd.Location, slug string) (dobbyengine.CatchUpRun, error) {
 	_, inputs, err := pairteardown.ReadRun(prime, slug)
 	if err != nil {
@@ -528,9 +509,8 @@ func handedOverIsDone(err error) error {
 }
 
 // DobbyPairSlugs lists the slugs of the runs the dobby's worktree drives and whose pair stands here.
-// A pair stands when its worktree path exists, as RunView.PairPresent reads it.
+// A pair stands when its worktree path exists.
 // The prime's dobby also lists every local pair whose parent beam reads owned elsewhere.
-// No dobby starts for such a beam, so each local pair is caught up by some dobby.
 func DobbyPairSlugs(prime *lymcwd.Location, geom dobbyengine.Geometry, parents *DobbyParents) ([]string, error) {
 	runs, err := dobbyParentRuns(prime, geom, parents)
 	if err != nil {
@@ -563,7 +543,6 @@ func DobbyPairSlugs(prime *lymcwd.Location, geom dobbyengine.Geometry, parents *
 
 // HubRunSlugs lists the slugs of every run of the hub whose pair stands here, sorted and without duplicates.
 // It covers the runs under the prime and under each local beam.
-// A geometry or run list that does not read is returned as its error.
 func HubRunSlugs(prime *lymcwd.Location) ([]string, error) {
 	beams, err := hubgeom.DobbyStart(prime).Beams()
 	if err != nil {

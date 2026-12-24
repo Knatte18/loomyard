@@ -1,5 +1,5 @@
-// run_test.go drives the run verb's four dispositions against a hand-populated receiver.
-// The status file is hand-written under t.TempDir(), and wire is bypassed.
+// run_test.go drives the run verb's dispositions against a hand-populated receiver.
+// The status file is hand-written under t.TempDir().
 // Every Env seam here is a fake that performs no real I/O, no git spawn, and no process spawn.
 
 package battencli
@@ -42,10 +42,10 @@ func stopEnvelope(t *testing.T, fields map[string]any, state, producer string, h
 }
 
 // inProcessUntilStop returns a step seam that runs c's shed in-process until it stops.
-// It replaces the detached --until-stop loop and renders the envelope the driver parses.
+// It replaces the detached --until-stop loop and renders its envelope.
 // A stop is ok with the run's state and the loop's position;
 // a run held by another process is the kind-busy error envelope;
-// any other failure is an error envelope with no kind, which the driver hands back without a tackler.
+// any other failure is an error envelope with no kind.
 func inProcessUntilStop(t *testing.T, c *battenCLI) func(ctx context.Context, attempt string) ([]byte, error) {
 	t.Helper()
 	return func(ctx context.Context, _ string) ([]byte, error) {
@@ -68,31 +68,6 @@ func inProcessUntilStop(t *testing.T, c *battenCLI) func(ctx context.Context, at
 	}
 }
 
-// TestRunCmd_ResumeDispositions covers resuming a run in each state.
-// A run in StateRunning, StateBlocked, StateFailed or StatePaused resumes silently from its persisted current producer.
-// An absent status file is a fresh start, not a refusal:
-// the fakes succeed, the run completes, and the envelope's history_length matches the persisted history.
-// A run whose pause_after names the first row stops paused, and the driver hands it back with no tackler;
-// a run whose row fails again ends in an error envelope carrying the status error.
-// A resume runs the origin reconcile once.
-// An active or unreachable verdict resumes.
-// An ended verdict refuses naming the landing and "lym cleanup --apply";
-// a stopped verdict refuses with the branch's way forward verbatim, followed by the re-run;
-// a reconcile error refuses with the error and the re-run.
-// An absent status file never runs the reconcile.
-// Over a fake catch-up, which runs before the reconcile:
-// a run handed over exits owned elsewhere;
-// a clean catch-up goes on to the reconcile.
-// Over fake owner seams:
-// an owned_elsewhere verdict refuses naming the owner and "lym adopt";
-// a run-held entry with no owner resumes, and the resume writes no owner;
-// an unreachable origin reads the local board and writes nothing;
-// a hub with no prime owner has this machine claim it;
-// a status still at Worktree-Create with no pair runs the start check and no reconcile.
-// A resume at Worktree-Teardown whose pair is gone runs no reconcile.
-// It resumes when the local board shows the run owned here or unowned.
-// Otherwise it refuses naming the owner and the adopt, with no wait for origin.
-// With its pair present it runs the reconcile.
 func TestRunCmd_ResumeDispositions(t *testing.T) {
 	tiergate.Require(t, 0)
 	t.Parallel()
@@ -118,7 +93,7 @@ func TestRunCmd_ResumeDispositions(t *testing.T) {
 		reconcileErr error
 		wantOutcome  string
 		wantErrors   []string
-		// wantExit is the exit code of a refused pass; 0 reads as 1, and a refusal of a run another machine owns reads 77.
+		// wantExit is the exit code of a refused pass; 0 reads as 1, and a refusal of a run another machine owns reads dobbyengine.PassExitOwnedElsewhere.
 		wantExit      int
 		wantReconcile int
 		// owner builds the fake owner seams; nil leaves the receiver with no owner check.
@@ -265,7 +240,7 @@ func TestRunCmd_ResumeDispositions(t *testing.T) {
 
 			c := newFakeReceiver(t, nil)
 			if tt.pairPresent {
-				// A directory whose .git holds HEAD, objects and refs is a worktree root to lymcwd.ResolveWorktree.
+				// A directory whose .git holds HEAD, objects and refs counts as a worktree root.
 				gitDir := filepath.Join(fabricengine.WorktreePath(c.location, c.slug), ".git")
 				for _, sub := range []string{"objects", "refs"} {
 					if err := os.MkdirAll(filepath.Join(gitDir, sub), 0o755); err != nil {
@@ -371,7 +346,6 @@ func TestRunCmd_ResumeDispositions(t *testing.T) {
 				t.Errorf("run(%s) output missing ok:true envelope; got: %q", tt.name, out.String())
 			}
 
-			// The envelope's history_length key matches the run's own persisted history length.
 			var envelope map[string]any
 			if err := json.Unmarshal(out.Bytes(), &envelope); err != nil {
 				t.Fatalf("decode envelope: %v; output: %s", err, out.String())
@@ -403,11 +377,6 @@ func TestRunCmd_ResumeDispositions(t *testing.T) {
 	}
 }
 
-// TestRunCmd_HeldRunLockRefusesNamingTheLockPath takes a lock in the test itself before invoking the verb.
-// It asserts the verb refuses on the envelope without waiting.
-// A held run lock refuses with exit 1 naming the run lock path.
-// It does so whether the step meets it or the driver's recheck finds it.
-// A held driver lock refuses with the batten driver refusal and the live-driver exit code.
 func TestRunCmd_HeldRunLockRefusesNamingTheLockPath(t *testing.T) {
 	tiergate.Require(t, 0)
 	tests := []struct {
@@ -476,8 +445,6 @@ func TestRunCmd_HeldRunLockRefusesNamingTheLockPath(t *testing.T) {
 	}
 }
 
-// TestRunCmd_AbandonedSessionKey asserts the abandonedSession key reaches the envelope on a Done teardown:
-// present when the recorded value is non-empty, absent when it is empty.
 func TestRunCmd_AbandonedSessionKey(t *testing.T) {
 	tiergate.Require(t, 0)
 	tests := []struct {
@@ -515,7 +482,6 @@ func TestRunCmd_AbandonedSessionKey(t *testing.T) {
 	}
 }
 
-// TestRecentHistory asserts the status envelope keeps only the newest history and reports whether it truncated.
 func TestRecentHistory(t *testing.T) {
 	tiergate.Require(t, 0)
 	entry := func(n int) shedengine.HistoryEntry {
@@ -564,8 +530,6 @@ func TestRecentHistory(t *testing.T) {
 	}
 }
 
-// TestReadStuckReason asserts the status verb recovers the producer-supplied reason battenshed wrote.
-// It reports nothing rather than guessing when no reason was written.
 func TestReadStuckReason(t *testing.T) {
 	tiergate.Require(t, 0)
 	scratchDir := t.TempDir()
@@ -596,8 +560,6 @@ func TestReadStuckReason(t *testing.T) {
 	}
 }
 
-// TestHaltedOverDoneChild asserts the halted flag appears only over a found, done child.
-// It appears for a failed, blocked or paused batten, and names the run that closes the pair.
 func TestHaltedOverDoneChild(t *testing.T) {
 	tiergate.Require(t, 0)
 	t.Parallel()

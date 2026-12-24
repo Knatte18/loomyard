@@ -19,8 +19,7 @@ import (
 	"github.com/Knatte18/loomyard/internal/shedrun"
 )
 
-// storeDecisionRecord opens the hub board and stores record as the decision record of the entry slug.
-// It is the only place loom opens the board to store a record.
+// storeDecisionRecord stores record as the decision record of the hub board's entry slug.
 // A done entry's refusal matches boardengine.ErrRecordEntryDone under errors.Is.
 func storeDecisionRecord(location *lymcwd.Location, slug string, record []byte) error {
 	board, err := boardengine.OpenHub(location.HubPath)
@@ -31,10 +30,8 @@ func storeDecisionRecord(location *lymcwd.Location, slug string, record []byte) 
 }
 
 // approveDiscussion stores the working copy of the discussion decision record on the board entry of the run.
-// The approval commit then lands the working copy.
-// A read error, or a store error other than a done entry, is returned so the settle fails and a resume stores again.
 // A done entry keeps the record it last stored, and no resume can change that,
-// so its refusal is logged at Warn and the settle goes on.
+// so its refusal is only logged at Warn.
 func approveDiscussion(location *lymcwd.Location, runID string) error {
 	record, err := os.ReadFile(loomengine.DiscussionDecisionRecord(location))
 	if err != nil {
@@ -50,12 +47,11 @@ func approveDiscussion(location *lymcwd.Location, runID string) error {
 }
 
 // seedDiscussedRecord seeds a run from its board entry when the entry is flagged discussed and holds its stored record.
-// It writes the stored record as the run's decision record, and it writes the support log when none exists.
-// Then it commits the discussion directory and reports true,
-// so the run passes over Discussion and Plan-Write,
-// and the reviews read the record as they read one the run approved.
+// Seeding writes the stored record as the run's decision record, writes the support log when none exists,
+// and commits the discussion directory.
+// It reports true for a seeded run, which passes over its discussion and plan writing,
+// and whose reviews read the record as they read one the run approved.
 // An absent entry, or one not flagged discussed, writes nothing and reports false.
-// A failed read, write or commit is returned, so the gate fails the run and a resume runs the gate again.
 func seedDiscussedRecord(location *lymcwd.Location, runID string, record runRecord) (bool, error) {
 	board, err := boardengine.OpenHub(location.HubPath)
 	if err != nil {

@@ -1,6 +1,4 @@
-// runsettings.go prepares the local-layer documents of a board task's run.
-// It lays the task's run settings over its run profile's block for the task's recipe,
-// and it marks each refusal as invalid run settings.
+// runsettings.go prepares the local-layer documents of a board task's run, marking each refusal as invalid run settings.
 // It also lays a local override file that already exists over such a document, and removes local override files.
 
 package battencli
@@ -36,10 +34,10 @@ func removeLocalOverrides(anchor string, modules []string) ([]string, error) {
 }
 
 // layLocalOverride returns document with the keys of module's local override file under anchor laid over it key by key.
-// added holds keys that were added to the file earlier.
-// Each is first taken out wherever the file still holds the same value.
-// A key the file then holds wins over document's, and an open map or whole entry it holds replaces document's whole.
-// nowAdded is the part of document those keys do not already hold with the same value.
+// added holds keys that were added to the file earlier;
+// one the file still holds with the same value does not count as a key of the file.
+// A key of the file wins over document's, and an open map or whole entry it holds replaces document's whole.
+// nowAdded is the part of document the file's keys do not already hold with the same value.
 // found is false, with nothing else, when module has no local file.
 // A laid document the module's local rule or value checks refuse wraps battenshed.ErrInvalidRunSettings.
 func layLocalOverride(anchor, module string, document []byte, added [][]byte) (laid, nowAdded []byte, found bool, err error) {
@@ -76,14 +74,11 @@ func layLocalOverride(anchor, module string, document []byte, added [][]byte) (l
 
 // prepareRunSettings returns the local-layer document of each module for a board task's run settings.
 // Each document lays the task's keys over the block its run profile holds for the task's recipe.
-// An old key name in either is moved in memory before any check, and nothing is written back.
+// An old key name in either is accepted as its new name, and nothing is written back.
 // The profile is the one the run profiles under dirs give the task:
 // its own, else light for a discussed task, else its recipe's default.
 // With none, the task's settings stand alone.
-// A refusal wraps battenshed.ErrInvalidRunSettings.
-// It covers an unknown profile, a profile with no block for the recipe, or a profiles file that does not decode.
-// So is a refusal of the profile's or the task's settings.
-// A profiles file that cannot be read is returned as it is.
+// A refusal of the task's settings, its profile or the profiles file wraps battenshed.ErrInvalidRunSettings.
 func prepareRunSettings(dirs configengine.Dirs, settings battenshed.RunSettings) (map[string][]byte, error) {
 	profiles, err := runprofile.Load(dirs)
 	if errors.Is(err, configengine.ErrInvalid) {
@@ -97,9 +92,7 @@ func prepareRunSettings(dirs configengine.Dirs, settings battenshed.RunSettings)
 	if err != nil {
 		return nil, fmt.Errorf("%w: %s", battenshed.ErrInvalidRunSettings, err.Error())
 	}
-	// The old names of the task's settings and the profile's block move in memory.
 	// An entry or profile an older build wrote still seeds its run under the new names.
-	// Nothing is written back.
 	taskSettings, _, err := configreg.MoveRunSettings(settings.Settings)
 	if err != nil {
 		return nil, fmt.Errorf("%w: %s", battenshed.ErrInvalidRunSettings, err.Error())

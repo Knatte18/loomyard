@@ -7,7 +7,7 @@ import "time"
 // recurCheckInterval is the shortest gap between two recurring filings, each of which reads the whole board.
 const recurCheckInterval = time.Minute
 
-// fileRecurring has Deps.FileRecurring file the board's recurring tasks, at most once per recurCheckInterval.
+// fileRecurring files the board's recurring tasks, at most once per recurring check interval.
 // It files at every autonomy level.
 // It logs one dobby line for each task filed and returns the filing's error.
 func (d *daemon) fileRecurring(now time.Time) error {

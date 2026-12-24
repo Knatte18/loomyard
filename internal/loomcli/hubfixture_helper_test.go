@@ -24,13 +24,12 @@ import (
 )
 
 // pairHubShape describes a hub holding one pair, slug hubforge.TemplatePairSlug.
-// It is the base of every registered hub that starts from that pair.
 var pairHubShape = hubforge.Shape{Anchor: ".", Pairs: []string{hubforge.TemplatePairSlug}}
 
 // pairHubRegistration is the template of the pair hub: the template pair alone.
 // No board entry, commit or record exists beyond the pair's own.
-// A test copies it with copyHubTemplate.
-// It adds the pairs its steps read beside the template pair to its copy with hubforge.AddPair.
+// A test works on its own copy,
+// and adds the pairs its steps read beside the template pair to that copy with hubforge.AddPair.
 var pairHubRegistration = &hubforge.Registration{
 	Key:  "loomcli-pair-hub",
 	Base: pairHubShape,
@@ -41,8 +40,6 @@ var pairHubRegistration = &hubforge.Registration{
 const hubDeploy = "./deploy-hub.sh"
 
 // seedLandingConfig creates <baseDir>/_lym/config/landing.yaml with the embedded template's contents, its deploy set to deploy.
-// The landing config loader is strict: an absent file is an error,
-// so every test that wires a hub without this seed fails.
 func seedLandingConfig(t *testing.T, baseDir, deploy string) {
 	t.Helper()
 	configDir := filepath.Join(baseDir, "_lym", "config")
@@ -60,26 +57,25 @@ func seedLandingConfig(t *testing.T, baseDir, deploy string) {
 // Its anchor path is seeded on disk with loom.yaml, motif.yaml, arras.yaml and a pair landing.yaml that blanks deploy.
 // Its hub is seeded with the loom, motif and arras repo defaults and the board config.
 // The hub also holds the hub-wide landing.yaml in the board directory.
-// The hub also holds both loom stencils.
+// The hub also holds the loom stencils.
 func hubLocation(t *testing.T, worktreeName, anchorRel string) *lymcwd.Location {
 	t.Helper()
 	hub := t.TempDir()
 	loc := &lymcwd.Location{HubPath: hub, WorktreeName: worktreeName, AnchorRel: anchorRel}
-	// hubgeom.ReedGeometry stats the worktree's .git entry to tell the prime from a task worktree.
+	// The worktree needs a .git entry, which is what tells the prime from a task worktree.
 	if err := os.MkdirAll(filepath.Join(loc.WorktreePath(), ".git"), 0o755); err != nil {
 		t.Fatalf("MkdirAll(.git) = %v; want nil", err)
 	}
 	seedLoomConfig(t, loc.AnchorPath(), nil)
 	seedLoomConfig(t, fabriclayout.BoardDir(hub), nil)
-	// The darn writer's table reads the run's entry labels through the hub's board, which needs its config.
+	// Reading a run's entry labels from the hub's board needs the board config.
 	boardConfigPath := configengine.ConfigFile(fabriclayout.BoardDir(hub), "board")
 	if err := os.WriteFile(boardConfigPath, []byte(boardengine.ConfigTemplate()), 0o644); err != nil {
 		t.Fatalf("WriteFile(%q) = %v; want nil", boardConfigPath, err)
 	}
 	seedLandingConfig(t, fabriclayout.BoardDir(hub), hubDeploy)
 	seedLandingConfig(t, loc.AnchorPath(), "")
-	// stencilstore.Read hard-errors on a missing file,
-	// so the stencils the Spec closures read are seeded into the hub's stencils directory.
+	// The Spec closures need their stencils in the hub's stencils directory.
 	seedStencilCopies(t, fabriclayout.StencilsDir(hub))
 	return loc
 }
@@ -93,8 +89,7 @@ var stencilTemplate struct {
 }
 
 // seedStencilCopies gives dir the files a production stencil reconcile writes.
-// The reconcile runs once per test binary, in the first caller's temporary directory, and the files are kept in memory.
-// Every later call writes those files into its own dir, so a test may rewrite its copy without touching another's.
+// Each dir holds its own copy, so a test may rewrite its copy without touching another's.
 func seedStencilCopies(t *testing.T, dir string) {
 	t.Helper()
 	stencilTemplate.once.Do(func() {
@@ -156,7 +151,7 @@ const (
 	verdictError parityVerdict = "error"
 )
 
-// producerVerdict maps a shuttleengine.Gate closure's raw (GateResult, error) onto a parityVerdict.
+// producerVerdict maps a gate closure's raw (GateResult, error) onto a parityVerdict.
 // A non-nil error gives verdictError.
 // GateResult.Passed == false gives verdictStuck.
 // GateResult.Passed == true gives verdictDone.
@@ -174,7 +169,6 @@ func producerVerdict(result shuttleengine.GateResult, err error) parityVerdict {
 // ok == true gives verdictDone.
 // ok == false with a "findings" key present gives verdictStuck.
 // ok == false without a "findings" key gives verdictError.
-// The findings-key presence check is structural, never a matter of message wording.
 func cliVerdict(env envelope.Envelope) parityVerdict {
 	if env.OK {
 		return verdictDone

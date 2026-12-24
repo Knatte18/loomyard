@@ -1,4 +1,6 @@
-// handback_test.go pins which blocked stops HandsBack hands to the orch.
+// handback_test.go pins the landing-halt kind of each gate result a landing row halts on with no fixer,
+// which kinds are transient,
+// and which blocked stops are hand-backs to the orch or escalate halts.
 
 package landingshed
 
@@ -10,9 +12,6 @@ import (
 	"github.com/Knatte18/loomyard/internal/verifytree"
 )
 
-// TestGateHaltKind pins the landing-halt kind of each gate result a landing row halts on with no fixer.
-// It also pins the transient kinds alone:
-// a budget-only result, a memory pressure stop, a lost prebuilt binary and a farm fault.
 func TestGateHaltKind(t *testing.T) {
 	tiergate.Require(t, 0)
 	t.Parallel()

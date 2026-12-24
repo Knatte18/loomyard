@@ -1,7 +1,6 @@
 // dobbynotice_test.go pins what the run notices read of a child over a task worktree on disk:
-// the mapping of its status file, stop record and respawn memory record into dobby's reading;
-// the held-lock reading of a child's driver; and the end time of its newest ended shuttle run.
-// It also pins the stall chase's reading of a declared wait and of a running verify.
+// its status file, stop record and respawn memory record mapped into dobby's reading, its driver's held-lock reading,
+// and the end time of its newest ended shuttle run; also the stall chase's reading of a declared wait and running verify.
 
 package battencli
 
@@ -43,8 +42,8 @@ func TestRunNotifyTags(t *testing.T) {
 	}
 }
 
-// noticeTaskWorktree creates a directory the repository walk accepts as the root of the task worktree slug.
-// The directory sits under a new hub, and it returns the hub's prime location.
+// noticeTaskWorktree returns the prime location of a new hub,
+// in which it creates a directory that passes for the repository root of the task worktree slug.
 func noticeTaskWorktree(t *testing.T, slug string) *lymcwd.Location {
 	t.Helper()
 	hub := t.TempDir()
@@ -93,7 +92,7 @@ func TestDeclaredWait(t *testing.T) {
 		raddle    *loomshed.RaddleState
 		// landingWait is the landing's wait record written, none when nil.
 		landingWait *parentlock.Wait
-		// approvalFile leaves the approval file the approval verb writes, whose presence alone ends the wait.
+		// approvalFile leaves the approval file, whose presence alone ends the wait.
 		approvalFile bool
 		// otherSlug asks about a run whose task worktree is absent.
 		otherSlug bool
@@ -232,10 +231,6 @@ func writeProgressRecord(t *testing.T, taskLocation *lymcwd.Location, at time.Ti
 	}
 }
 
-// TestDobbyRunNotices_NewestAgentEndReadsOnlyTheTaskWorktreesEndedRuns asserts the end-time seam:
-// it returns the latest end of the ended runs under the slug's task worktree;
-// it ignores a run still running there and an ended run of a sibling worktree;
-// and it returns the zero time when the task worktree has none.
 func TestDobbyRunNotices_NewestAgentEndReadsOnlyTheTaskWorktreesEndedRuns(t *testing.T) {
 	tiergate.Require(t, 0)
 	t.Parallel()

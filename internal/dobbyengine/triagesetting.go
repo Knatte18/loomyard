@@ -1,7 +1,4 @@
-// triagesetting.go reads the per-task beam settings that decide which notes the triage covers.
-// They also decide when it lists them.
-// The settings are beam.triage_cadence, beam.triage_types and beam.triage_quiet_min.
-// beam.triage_batch_min and beam.triage_batch_count are the others.
+// triagesetting.go reads the per-task beam settings that decide which notes the triage covers and when it lists them.
 
 package dobbyengine
 
@@ -13,7 +10,7 @@ import (
 	"github.com/Knatte18/loomyard/internal/beamsetting"
 )
 
-// TriageSetting is the triage settings of one place, as the per-task lookup resolves them.
+// TriageSetting is the triage settings of one place, resolved per task.
 type TriageSetting struct {
 	// Cadence is beam.triage_cadence: immediate, batch or off.
 	Cadence string
@@ -24,13 +21,12 @@ type TriageSetting struct {
 	// BatchMin is beam.triage_batch_min, the most minutes a covered note waits before a batch lists it; at least 1.
 	// It also bounds a note's wait for the agent that filed it, under immediate as under batch.
 	BatchMin int
-	// BatchCount is beam.triage_batch_count, the count of fresh covered notes that sends a batch at once; 0 sets none.
+	// BatchCount is beam.triage_batch_count, the count of fresh covered notes that sends a batch at once;
+	// 0 sets none.
 	BatchCount int
 }
 
-// LookupTriage returns the triage settings of the place at the chain's head.
-// Each key is read as the per-task lookup reads it.
-// A value a key does not take is refused, naming the place that set it.
+// LookupTriage returns the triage settings of the place at the chain's head, resolved per task.
 func LookupTriage(chain TaskSettingChain) (TriageSetting, error) {
 	cadence, err := lookupTaskSetting(chain, beamsetting.TriageCadenceKey)
 	if err != nil {

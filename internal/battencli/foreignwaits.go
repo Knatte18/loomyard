@@ -17,13 +17,11 @@ import (
 
 // DobbyForeignWaits returns the read of the waits on other hubs' entries of one dobby:
 // the dobby of the beam beamSlug, or the prime's for an empty beamSlug.
-// Each read refreshes the record of the other hubs' entries that dobby waits on.
-// Those are the waits of the open entries it drives among the entries of the board at boardDir.
-// It reads each such hub's board from that hub's Bolt checkout, found through this machine's record of hubs;
-// it writes nothing to that hub.
+// The read returns the waits of the open entries that dobby drives on the board at boardDir, in depends_on value order.
+// Each read refreshes the record of the other hubs' entries that dobby waits on,
+// from the hubs on this machine's record of hubs, and writes nothing to those hubs.
 // The record is saved on the board of the hub of prime, and a changed one renders its board files again.
-// The read returns the waits of the open entries that dobby drives, in depends_on value order.
-// It returns them beside the error of a read that saved the record and could not render the board files.
+// A read that saved the record and could not render the board files returns the waits beside its error.
 func DobbyForeignWaits(prime *lymcwd.Location, boardDir, beamSlug string) func() ([]dobbyengine.ForeignWait, error) {
 	return func() ([]dobbyengine.ForeignWait, error) {
 		entries, err := boardengine.ReadTasks(boardDir)

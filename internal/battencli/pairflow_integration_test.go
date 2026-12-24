@@ -39,18 +39,10 @@ import (
 )
 
 // taskPairStartCostBound bounds what a Command row may cost beyond its status commit and its command's own process.
-// It catches a row that waits tens of seconds on a remote or a fixed delay while the row's own work takes milliseconds.
+// It catches a row that waits tens of seconds on a remote or a fixed delay, far longer than the row's own work.
 // It sits far above what scheduling on a loaded machine adds to the row's own work.
 const taskPairStartCostBound = 30 * time.Second
 
-// TestTaskPair_ServesEverySeamAndRowThenTearsDownOnAResumedRun walks one task pair through its flow, step by step.
-// The steps cover the task-worktree seam, the overview, and the four verbs and the cleanup verb from the wrong worktree.
-// They cover the stop-report, watched-marker, worktree and status seams, the seed rewrap and the create row.
-// They cover the Command rows, the dirty-sibling refusal and the act rule over a park.
-// The resumed run then tears the pair down, and the re-entered teardown runs over the pair it removed.
-// It pins that each step leaves the shared hub as the next one needs it, and that no step reads another's leftovers.
-// A step that fails ends the flow.
-//
 //testtiming:keep the start-cost step pins the start-cost bound on a Command row beyond its status commit and its process, a wall-clock bound no other test asserts
 func TestTaskPair_ServesEverySeamAndRowThenTearsDownOnAResumedRun(t *testing.T) {
 	tiergate.Require(t, 1)
@@ -59,6 +51,7 @@ func TestTaskPair_ServesEverySeamAndRowThenTearsDownOnAResumedRun(t *testing.T) 
 	h := copyRegistered(t, &taskHub)
 	seedBoardTask(t, h, taskHubSlug, "tapestry")
 
+	// The steps share one hub: each must leave it as the next one needs it, and none may read another's leftovers.
 	steps := []struct {
 		name string
 		run  func(*testing.T, *hubforge.Hub)
@@ -312,7 +305,7 @@ func taskPairStepStopReport(t *testing.T, h *hubforge.Hub) {
 	}
 
 	childLocation := taskPairChildLocation(t, h)
-	// The Go driver's start report is written before its tackler or arbiter runs;
+	// The Go driver's start report can be on disk before a park;
 	// it is no park marker, so it cannot end the eligible-stop hold.
 	driveReport := filepath.Join(shedrun.DriveReportsDir(childLocation, shedrun.SelfRunID), "drive-1.md")
 	writeTestFile(t, driveReport, "start report\n")
@@ -514,8 +507,8 @@ func taskPairStepWriteSeedRewrap(t *testing.T, h *hubforge.Hub) {
 	})
 
 	childLocation := taskPairChildLocation(t, h)
-	// The planted seed's driver of "llm" disagrees with the "go" driver that WriteSeed is about to write.
-	// An operator's hand-seeded or otherwise pre-existing child seed might disagree in the same way.
+	// The planted seed stands for an operator's hand-seeded or otherwise pre-existing child seed,
+	// which might disagree on the driver in the same way.
 	if err := shedrun.WriteSeed(childLocation, shedrun.SelfRunID, shedrun.Seed{Recipe: shedrun.RecipeTapestry, Driver: shedrun.DriverLLM}); err != nil {
 		t.Fatalf("plant a disagreeing child seed: %v", err)
 	}
@@ -606,8 +599,8 @@ func taskPairCommandRowFixture(t *testing.T, h *hubforge.Hub) (*battenCLI, map[s
 	return c, markers
 }
 
-// taskPairWriteLocalBatten writes the task worktree's local batten.yaml layer.
-// Seed-Child writes a task's run_settings to the same layer.
+// taskPairWriteLocalBatten writes document as the task worktree's local batten.yaml layer,
+// which also holds a task's run_settings.
 func taskPairWriteLocalBatten(t *testing.T, pair, document string) {
 	t.Helper()
 	writeTestFile(t, configengine.LocalFile(pair, "batten"), document)
@@ -668,7 +661,7 @@ func taskPairStepGatedOffCommandRow(t *testing.T, c *battenCLI, row, next string
 	}
 }
 
-// taskPairStepCommandRows walks the Command rows over the pair, each as a subtest, and ends a failed one's walk.
+// taskPairStepCommandRows walks the Command rows over the pair, and a failed subtest ends the walk.
 // The step ends with the board default commands empty again.
 // The pair's local and tracked batten layers and the commit marker are removed with them.
 // So a later run runs no command and resumes at no standing row.

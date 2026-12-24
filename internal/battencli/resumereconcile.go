@@ -21,7 +21,7 @@ const (
 	sideRecords = "records"
 )
 
-// reconcileRun runs the run-scope origin reconcile of slug from the prime, with the hub seams the pair teardown builds.
+// reconcileRun runs the run-scope origin reconcile of slug from the prime.
 // The run scope tears no pair down.
 // With judgeOnly the reconcile only judges: it moves no ref and tears nothing down.
 // opts bounds the reconcile's remote calls and its retries of an unreachable origin.
@@ -39,14 +39,13 @@ func reconcileRun(location *lymcwd.Location, slug string, judgeOnly bool, opts f
 	return report, err
 }
 
-// reconcileResume runs the run-scope reconcile for the slug the pre-run is about to resume.
+// reconcileResume runs the run-scope reconcile for the slug being resumed.
 // It returns the refusal its verdict calls for.
-// A reconcile error refuses; the way forward is to fix the cause it names, then re-run.
-// The pass's catch-up has already read origin, so an unreachable origin here means it was lost since.
-// That logs one Warn and resumes, unless the local board shows a task owned by another machine; it writes no owner.
+// An unreachable origin logs one Warn and resumes, unless the local board shows a task owned by another machine;
+// it writes no owner.
 // A reconcile that reached origin claims the prime when no prime owner is recorded;
 // it warns when the claim fails.
-// It then judges the verdict, and writes no owner.
+// Judging the verdict writes no owner.
 // A receiver with no reconcile seam resumes unchecked.
 func (c *battenCLI) reconcileResume() error {
 	if c.reconcile == nil {
@@ -107,7 +106,7 @@ func endedReason(how string) string {
 // stoppedRefusal names the branch that stopped entry, its state, and the way forward for it;
 // reentry, the step that retries the act, follows.
 // act is the verb the refusal says it cannot do, "resume" or "cancel".
-// A branch the entry's own run holds busy stops nothing, as the reconcile itself judges it.
+// A records branch the entry's own run holds busy stops nothing.
 // An entry stopped by a branch every pair shares is named by that branch;
 // one with no branch to name falls back to the entry's own way forward.
 func stoppedRefusal(slug, act, reentry string, entry fabriclayout.EntryOutcome, branches []fabriclayout.BranchOutcome) error {
@@ -117,7 +116,7 @@ func stoppedRefusal(slug, act, reentry string, entry fabriclayout.EntryOutcome, 
 		if !own && !(shared && branch.State != fabriclayout.BranchBusy) {
 			continue
 		}
-		// Only a stopped branch carries a way forward, so a branch without one is skipped.
+		// Only a stopped branch carries a way forward.
 		if branch.WayForward == "" {
 			continue
 		}
@@ -129,7 +128,7 @@ func stoppedRefusal(slug, act, reentry string, entry fabriclayout.EntryOutcome, 
 // fabricRemoveCommand is the removal a way forward names for a branch that only the removal clears.
 const fabricRemoveCommand = "lym fabric remove"
 
-// resumeReentry is the step that ends a resume refusal: the run, run again.
+// resumeReentry returns the step that ends a resume refusal: the run, run again.
 func resumeReentry(slug string) string {
 	return fmt.Sprintf("then re-run lym batten run %s", slug)
 }

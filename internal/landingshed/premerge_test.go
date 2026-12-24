@@ -1,5 +1,4 @@
 // premerge_test.go covers the pre-merge step that Finalize runs ahead of its merge-in.
-// It drives Finalize's Call with the package's fake resolver and recording seam closures.
 
 package landingshed
 
@@ -15,12 +14,12 @@ import (
 	"github.com/Knatte18/loomyard/internal/testkit/tiergate"
 )
 
-// TestPreMerge_ClearsOwnParkedMergeIn pins that Finalize aborts only the merge-in it parked itself.
-// Any other merge in the task worktree may hold someone's work, so it is left as it stands.
 func TestPreMerge_ClearsOwnParkedMergeIn(t *testing.T) {
 	tiergate.Require(t, 0)
 	t.Parallel()
 
+	// Finalize must abort only the merge-in it parked itself:
+	// any other merge in the task worktree may hold someone's work.
 	const resolverRan = "the resolver ran"
 	own := fabriclayout.MidMergeState{Kind: fabriclayout.MidMergeParked, Verb: "merge-in", Source: "main"}
 	for _, tt := range []struct {

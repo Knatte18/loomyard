@@ -31,8 +31,8 @@ func editInstalledStencil(t *testing.T, stencilsDir, name string) {
 	}
 }
 
-// assertParentNotices asserts the notices a recording notifyParent received.
-// An empty want asserts none; otherwise exactly one notice that names edited and the diff command.
+// assertParentNotices asserts the recorded parent notices.
+// An empty want asserts none; otherwise exactly one notice that names every entry of want and the diff command.
 func assertParentNotices(t *testing.T, notices []string, want []string) {
 	t.Helper()
 	if len(want) == 0 {
@@ -51,10 +51,6 @@ func assertParentNotices(t *testing.T, notices []string, want []string) {
 	}
 }
 
-// TestResumeVerb_NamesStencilsChangedSinceTheRunStarted resumes a halted run.
-// The run gets a spawned Go driver or a woken parked one.
-// It asserts the envelope's stencils_changed and the notice the parent orch gets,
-// and that a failed post keeps the verb's success.
 func TestResumeVerb_NamesStencilsChangedSinceTheRunStarted(t *testing.T) {
 	tiergate.Require(t, 0)
 	t.Parallel()
@@ -118,8 +114,6 @@ func TestResumeVerb_NamesStencilsChangedSinceTheRunStarted(t *testing.T) {
 	}
 }
 
-// TestStartSuccessFields asserts that a start warns the parent orch of the changed stencils.
-// It warns only when it put a driver to work.
 func TestStartSuccessFields(t *testing.T) {
 	tiergate.Require(t, 0)
 	t.Parallel()

@@ -16,7 +16,7 @@ import (
 	"github.com/Knatte18/loomyard/internal/testkit/tiergate"
 )
 
-// productJSON marshals p for embedding as a shedengine.Status.Product payload.
+// productJSON marshals p for embedding as a status's product payload.
 func productJSON(t *testing.T, p loomengine.Status) []byte {
 	t.Helper()
 	raw, err := json.Marshal(p)

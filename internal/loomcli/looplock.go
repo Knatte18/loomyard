@@ -38,7 +38,7 @@ func runLockIdentity(loc *lymcwd.Location, runID string) parentlock.Owner {
 }
 
 // selfLockOwner returns the seam naming the calling process as owner of the run runID of the worktree loc.
-// The owner is read at call time: the loop's hooks run in the loop's process, so the owner they name is the loop.
+// The owner is read at call time, so a call in the loop's process names the loop.
 // That process is the waiter's own for a loop run in its waiter.
 func selfLockOwner(loc *lymcwd.Location, runID string) func() parentlock.Owner {
 	return func() parentlock.Owner {
@@ -50,7 +50,7 @@ func selfLockOwner(loc *lymcwd.Location, runID string) func() parentlock.Owner {
 	}
 }
 
-// readAgentStates returns the reading of every live agent run of the worktree loc as the parent lock's idle rule folds it.
+// readAgentStates returns the reading of every live agent run of the worktree loc for the parent lock's idle rule.
 func readAgentStates(loc *lymcwd.Location, cfg shuttleengine.Config) func() ([]parentlock.AgentState, error) {
 	return func() ([]parentlock.AgentState, error) {
 		engines, err := shuttleengines.New(cfg, fabricengine.ConfigDirs(loc))
@@ -70,8 +70,6 @@ func readAgentStates(loc *lymcwd.Location, cfg shuttleengine.Config) func() ([]p
 }
 
 // builtOnFirstCall returns a hook that calls build on its first call and runs what build returned from then on.
-// The wake hook reads landing's idle bound on its first wake.
-// Verbs that never run a loop therefore read no landing config.
 func builtOnFirstCall(build func() func()) func() {
 	var once sync.Once
 	var hook func()
@@ -82,7 +80,6 @@ func builtOnFirstCall(build func() func()) func() {
 }
 
 // ownedLockBranches returns the branches whose lock record names the owner self, by run and by process.
-// A failed list returns its error and no branches, for the caller to log at its own cadence.
 func ownedLockBranches(locks *parentlock.Store, self parentlock.Owner) ([]string, error) {
 	entries, err := locks.List()
 	if err != nil {
@@ -98,10 +95,8 @@ func ownedLockBranches(locks *parentlock.Store, self parentlock.Owner) ([]string
 }
 
 // loopLockExit returns the loop's exit hook:
-// it settles every parent lock record this loop owns, by run and by process, once the stop is final.
-// Every stop releases the records.
-// The release is a compare-and-swap on the loop's own process,
-// so a record batten or a newer loop owns is left alone, and a store error is logged and changes no stop.
+// it releases every parent lock record this loop owns, by run and by process, once the stop is final, whatever the stop.
+// A record another owner holds, such as a newer loop, is left alone, and a store error is only logged.
 func loopLockExit(locks *parentlock.Store, self func() parentlock.Owner) func(stop shedverbs.LoopStop, st shedengine.Status) {
 	return func(stop shedverbs.LoopStop, st shedengine.Status) {
 		owner := self()
@@ -124,13 +119,10 @@ func loopLockExit(locks *parentlock.Store, self func() parentlock.Owner) func(st
 // loopIdleRelease returns the loop's wake hook:
 // it releases every parent lock record the loop owns once no agent of the run is busy and one has waited for bound.
 // The release frees the lock only; the run keeps running, and its next lock-taking row reacquires.
-// The watch starts counting when the loop first owns a record, so a wait before the lock was taken does not count.
-// A failed agent read counts as not waiting and releases nothing.
-// A list or agent read failure that repeats on every wake logs a Warn at its first wake and a Debug while it lasts.
-// Recovery logs an Info.
-// While covered reports true, a pause holds the run:
-// the record is kept and the watch restarts, so the bound is measured afresh after the resume.
-// While keep reports true, a landing in flight holds the run the same way: the record is kept and the watch restarts.
+// A wait before the lock was taken does not count.
+// While covered reports true, a pause holds the run, and while keep reports true, a landing in flight holds it:
+// the record is kept, and the bound is measured afresh after the resume or the landing.
+// A failed agent read releases nothing, and a failure is only logged.
 func loopIdleRelease(locks *parentlock.Store, self func() parentlock.Owner, agents func() ([]parentlock.AgentState, error), bound time.Duration, covered func() bool, keep func() bool) func() {
 	return idleReleaseOn(locks, self, agents, bound, pauserecord.MonotonicAwake(), covered, keep)
 }

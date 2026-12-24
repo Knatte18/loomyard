@@ -17,8 +17,6 @@ import (
 	"github.com/Knatte18/loomyard/internal/testkit/tiergate"
 )
 
-// TestAskParentSetting_ReadsTheBooleanSetting proves askParentSetting asks the module it is told for the key it is told.
-// It answers true only for a boolean true; an error or a non-boolean reads as false.
 func TestAskParentSetting_ReadsTheBooleanSetting(t *testing.T) {
 	tiergate.Require(t, 0)
 	t.Parallel()
@@ -56,9 +54,6 @@ func TestAskParentSetting_ReadsTheBooleanSetting(t *testing.T) {
 	}
 }
 
-// TestLatestCallAt_ReadsTheLatestProducerStamp proves latestCallAt answers the zero time for an absent status file.
-// Otherwise it answers the latest At or LastAt among the producer's entries.
-// It errors on a stamp that is not a time.
 func TestLatestCallAt_ReadsTheLatestProducerStamp(t *testing.T) {
 	tiergate.Require(t, 0)
 	t.Parallel()
@@ -128,10 +123,6 @@ func TestLatestCallAt_ReadsTheLatestProducerStamp(t *testing.T) {
 	}
 }
 
-// TestLoomSegmentSettings_ParentSeatsLandOnTheirSegments proves where the seats passed in land.
-// The discussion seat is the Discussion-Review segment's Parent and the code seat the Code-Review segment's;
-// no other segment carries one.
-//
 //testtiming:keep pins which seat lands on which segment, where the wire test checks only presence
 func TestLoomSegmentSettings_ParentSeatsLandOnTheirSegments(t *testing.T) {
 	tiergate.Require(t, 0)
@@ -159,9 +150,6 @@ func TestLoomSegmentSettings_ParentSeatsLandOnTheirSegments(t *testing.T) {
 	}
 }
 
-// TestParentSeats_BuildEachSeatFromItsOwnPerch proves what each production seat is built with.
-// Its tag, subject, whether it asks before the judge, whether it reads the history for a rewrite of its subject,
-// and the setting its AskEnabled reads.
 func TestParentSeats_BuildEachSeatFromItsOwnPerch(t *testing.T) {
 	tiergate.Require(t, 0)
 	t.Parallel()

@@ -1,7 +1,6 @@
 // stuck.go holds the ending every landing step returns and the helpers that build it.
 // It also holds the reconcile mapping built on them.
-// The engine persists a producer's Reason as the blocked error when the row has no `OnStuck` target,
-// and every landingshed row has none; the logged warning stays in the trace after that error is overwritten.
+// A Stuck reason is also logged as a warning, which stays in the trace after the run's blocked error is overwritten.
 
 package landingshed
 
@@ -53,15 +52,19 @@ func stuck(ctx context.Context, producer, reason string, fields ...any) *ending 
 	return &ending{outcome: shedengine.Stuck, out: shedengine.OutputPointer{Reason: reason}}
 }
 
-// halt ends producer's call like stuck, and blocks the run at the producer's own row whatever the row's on_stuck route.
+// halt ends producer's call with a Stuck verdict carrying reason, after a warning that logs reason,
+// and blocks the run at the producer's own row whatever the row's on_stuck route.
+// A cancelled ctx ends the call with the cancellation error instead.
 func halt(ctx context.Context, producer, reason string) *ending {
 	end := stuck(ctx, producer, reason)
 	end.out.Halt = end.err == nil
 	return end
 }
 
-// landingHalt ends producer's call like halt, naming kind as the halt kind the run's status records beside reason.
-// An empty kind halts with none.
+// landingHalt ends producer's call with a Stuck verdict carrying reason, after a warning that logs reason,
+// and blocks the run at the producer's own row whatever the row's on_stuck route.
+// The run's status records kind as the halt kind beside reason, and an empty kind records none.
+// A cancelled ctx ends the call with the cancellation error instead.
 func landingHalt(ctx context.Context, producer string, kind HaltKind, reason string) *ending {
 	end := halt(ctx, producer, reason)
 	if end.out.Halt {
@@ -102,12 +105,11 @@ func gateEnding(ctx context.Context, producer, reason string, err error) *ending
 
 // reconcileVerdict runs the run-scope origin reconcile and maps the run's own entry onto the producer's ending.
 // It returns nil when the run is active, when no reconcile is wired, or when origin was unreachable.
-// An unreachable origin logs one Warn; the run is not judged against it, so the row fails on its own remote steps.
+// An unreachable origin logs one Warn; the run is not judged against it.
 // An ended entry gives a halting Stuck naming the landing or the board removal.
 // Its way forward is the end of the run from the prime.
 // A stopped entry gives a Stuck naming the branch, its state and its way forward, then the row's re-entry.
-// A cancellation or a reconcile error ends the call as an error.
-// Each entry of the report's mutation record is logged at Info, since a row has no envelope to carry it.
+// Each entry of the report's mutation record is logged at Info.
 // followUp, when non-nil, ends a stopped reason whose way forward names the pair's removal.
 func reconcileVerdict(ctx context.Context, producer string, reconcile func() (fabriclayout.OriginReport, error), followUp func() string) *ending {
 	if reconcile == nil {
@@ -125,7 +127,6 @@ func reconcileVerdict(ctx context.Context, producer string, reconcile func() (fa
 }
 
 // reconcileReport runs the run-scope origin reconcile and logs each entry of the report's mutation record at Info.
-// A cancellation is returned as the cancellation error and any other failure wrapped, with the producer named.
 func reconcileReport(ctx context.Context, producer string, reconcile func() (fabriclayout.OriginReport, error)) (fabriclayout.OriginReport, error) {
 	report, err := reconcile()
 	for _, mutation := range report.Mutations.Entries() {

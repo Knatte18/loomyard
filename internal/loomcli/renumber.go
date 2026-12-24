@@ -1,8 +1,6 @@
 // renumber.go implements the `insert-card`, `remove-card` and `restore-renumber` loom verbs.
 // They are the sanctioned way for an agent to add or drop one card of a plan and renumber the cards after it.
 // They also undo an interrupted renumber.
-// Each cobra command is a thin shell over a verb function that takes its side effects as renumberDeps.
-// That keeps the refusal table testable without a worktree or a run.
 
 package loomcli
 
@@ -21,12 +19,12 @@ import (
 	"github.com/spf13/cobra"
 )
 
-// renumberDeps holds every side effect the card verbs perform, so tests can supply fakes and observe the lease.
+// renumberDeps holds every side effect the card verbs perform.
 type renumberDeps struct {
 	// planDir and journalPath locate the plan directory and the renumber journal.
 	planDir     string
 	journalPath string
-	// ops performs every file operation of the renumber, so tests can substitute a fake.
+	// ops performs every file operation of the renumber.
 	ops planparser.RenumberIO
 	// loadState reads Weaver's run-plan state, nil when no run has started.
 	loadState func() (*runplan.State, error)
@@ -52,11 +50,12 @@ type begunBoundError struct {
 	bound    int
 }
 
+// Error implements error.
 func (e begunBoundError) Error() string {
 	return fmt.Sprintf("position %d is at or before card %d, the last card the implementer has begun", e.position, e.bound)
 }
 
-// newRenumberDeps builds the real side effects of the card verbs over the anchor and state reads the loom CLI resolved.
+// newRenumberDeps builds the real side effects of the card verbs over the resolved anchor and state reads.
 func (c *loomCLI) newRenumberDeps() renumberDeps {
 	return renumberDepsFor(c.env.AnchorPath, c.env.RunState)
 }
@@ -64,7 +63,6 @@ func (c *loomCLI) newRenumberDeps() renumberDeps {
 // renumberDepsFor builds the card verbs' side effects over anchor and the run state that state reads.
 // The run-plan state and the state-mutation lease are Weaver's.
 // A renumber and a batch begin therefore serialize on one lease.
-// The state is read before the lease is taken, so a state file that cannot be read refuses every card verb.
 func renumberDepsFor(anchor string, state weaverengine.StateDeps) renumberDeps {
 	return renumberDeps{
 		planDir:     planparser.PlanDir(anchor),
@@ -100,8 +98,9 @@ func removeCardVerb(out io.Writer, d renumberDeps, position string) int {
 	})
 }
 
-// runCardVerb holds the lease around the begun-bound check and the renumber, and releases it before it prints.
-// It hands renumber the plan files the run record freezes, which the plan checks refuse an edit to.
+// runCardVerb runs renumber for the card verb named verb, with the begun-bound check and the renumber under one lease.
+// It hands renumber position as a number, and the plan files the run record freezes.
+// It returns the process exit code and emits exactly one envelope on out.
 func runCardVerb(out io.Writer, d renumberDeps, verb, position string, renumber func(number int, frozen []string) (*planparser.RenumberResult, error)) int {
 	release, err := d.acquireLease()
 	if err != nil {
@@ -180,7 +179,7 @@ var renumberWaysForward = []struct {
 }
 
 // renumberRefusal words one refusal of a card verb as `loom: <verb>: <cause>; way forward: <step>`.
-// It is the one place the card verbs' refusals are worded, so planparser never names a lym verb.
+// It is the one place the card verbs' refusals are worded.
 // An error that matches none of the known refusals is a plan that does not parse.
 // Its way forward names the file to fix.
 func renumberRefusal(verb string, err error) string {
@@ -201,7 +200,7 @@ func renumberRefusal(verb string, err error) string {
 	return "loom: " + verb + ": " + cause + "; way forward: " + step
 }
 
-// renumberEnvelope is the success envelope of insert-card and remove-card.
+// renumberEnvelope returns the success envelope of insert-card and remove-card.
 // The rewritten refs are the card ids, bare card references and card column cells now holding their new numbers.
 // The prose mentions are lines left with a reference, or a possible one, that the renumber could not rewrite;
 // the agent checks them by hand.

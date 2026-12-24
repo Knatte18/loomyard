@@ -16,12 +16,9 @@ import (
 	"github.com/Knatte18/loomyard/internal/testkit/tiergate"
 )
 
-// TestRunDeploy_WritesTheLogAndReportsExitCodeAndTimeout asserts RunDeploy writes the command's output to the log;
-// it reports a non-zero exit code, and reports TimedOut for a command that outlives a short timeout.
-// The command runs without the strand-name variable and with the rest of the environment, as a row's command does.
-// The test does not run in parallel: it sets the process environment.
 func TestRunDeploy_WritesTheLogAndReportsExitCodeAndTimeout(t *testing.T) {
 	tiergate.Require(t, 1)
+	// The test does not run in parallel: it sets the process environment.
 	t.Setenv(agentname.StrandNameEnv, "sh:slug:implementer")
 	t.Setenv("LYM_STRAND_KEPT", "kept")
 

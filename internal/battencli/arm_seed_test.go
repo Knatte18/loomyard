@@ -17,10 +17,6 @@ import (
 	"github.com/Knatte18/loomyard/internal/testkit/tiergate"
 )
 
-// TestArmSeed_OwnDriverLLMRefusesTheSameWayOnASeededRun asserts a typed --driver llm on a seeded run is refused.
-// The refusal names the impossibility, the missing bootstrap verb, not a disagreement with the seed.
-// A disagreement reads as "not now", inviting the operator to delete the seed.
-// Re-seeding with that value would not help, since batten can never honour it.
 func TestArmSeed_OwnDriverLLMRefusesTheSameWayOnASeededRun(t *testing.T) {
 	tiergate.Require(t, 0)
 	loc := &lymcwd.Location{HubPath: t.TempDir(), WorktreeName: "code", AnchorRel: "."}
@@ -33,6 +29,9 @@ func TestArmSeed_OwnDriverLLMRefusesTheSameWayOnASeededRun(t *testing.T) {
 	if err == nil {
 		t.Fatal("armSeed() with driverFlag=llm against a seeded run = nil; want a refusal")
 	}
+	// The refusal names the impossibility, the missing bootstrap verb, not a disagreement with the seed.
+	// A disagreement reads as "not now", inviting the operator to delete the seed.
+	// Re-seeding with that value would not help, since batten can never honour it.
 	if !strings.Contains(err.Error(), "no bootstrap verb") {
 		t.Errorf("armSeed() error = %q; want it to name the missing bootstrap verb", err.Error())
 	}
@@ -44,6 +43,7 @@ func TestArmSeed_OwnDriverLLMRefusesTheSameWayOnASeededRun(t *testing.T) {
 	}
 }
 
+// listRunRecords returns the process records of slug's run under loc's hub.
 func listRunRecords(t *testing.T, loc *lymcwd.Location, slug string) []runproc.Record {
 	t.Helper()
 	records, err := runproc.List(fabriclayout.RunProcDir(loc.HubPath), slug)
@@ -53,7 +53,6 @@ func listRunRecords(t *testing.T, loc *lymcwd.Location, slug string) []runproc.R
 	return records
 }
 
-// TestBattenLoopSpec_OnStartRegistersTheLoop asserts that OnStart registers the calling process as the run's loop.
 func TestBattenLoopSpec_OnStartRegistersTheLoop(t *testing.T) {
 	tiergate.Require(t, 0)
 	t.Parallel()
@@ -67,16 +66,11 @@ func TestBattenLoopSpec_OnStartRegistersTheLoop(t *testing.T) {
 	}
 }
 
-// TestArmSeed_NoSeedGivesTheListingRefusal_SeedPresentWithNoStatusGivesFoundFalse asserts two absences stay distinct.
-// An addressed run-id with no seed at all gets armSeed's own listing refusal.
-// A seeded run-id with no status.json yet is a different, later question.
-// battenPreRun answers it with its own "found: false" disposition, which armSeed never touches.
 func TestArmSeed_NoSeedGivesTheListingRefusal_SeedPresentWithNoStatusGivesFoundFalse(t *testing.T) {
 	tiergate.Require(t, 0)
 	loc := &lymcwd.Location{HubPath: t.TempDir(), WorktreeName: "code", AnchorRel: "."}
 	c := &battenCLI{}
 
-	// With no seed at all, armSeed refuses with the listing and seeds nothing.
 	// Read-only verbs must create no state, a rule that is easy to lose in a refactor of arm.
 	for _, verb := range []string{"status", "pause"} {
 		err := c.armSeed(loc, "unseeded-slug", verb)
@@ -94,8 +88,9 @@ func TestArmSeed_NoSeedGivesTheListingRefusal_SeedPresentWithNoStatusGivesFoundF
 		}
 	}
 
-	// Seed the run-id directly, as a prior "lym batten run" would, leaving no status.json beside it.
-	// StatusFile lives under a different path than SeedFile, so writing one never creates the other.
+	// A seeded run-id with no status.json yet is a different, later question from an unseeded one.
+	// battenPreRun answers it by seeding the status, which armSeed never does.
+	// The seed stands in for the one a prior "lym batten run" would leave.
 	if err := shedrun.WriteSeed(loc, "seeded-slug", shedrun.Seed{Recipe: shedrun.RecipeBatten, Driver: shedrun.DriverGo}); err != nil {
 		t.Fatalf("shedrun.WriteSeed = %v; want nil", err)
 	}
@@ -107,9 +102,6 @@ func TestArmSeed_NoSeedGivesTheListingRefusal_SeedPresentWithNoStatusGivesFoundF
 	}
 }
 
-// TestRefuseAdoptedSeed covers the two ways an existing seed can disagree with the invocation that found it.
-// They are a foreign recipe and a typed driver flag that cannot take effect.
-// An agreeing seed is left alone.
 func TestRefuseAdoptedSeed(t *testing.T) {
 	tiergate.Require(t, 0)
 	battenSeedGoChild := shedrun.Seed{

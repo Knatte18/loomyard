@@ -21,10 +21,7 @@ import (
 	"github.com/Knatte18/loomyard/internal/testkit/tiergate"
 )
 
-// TestReadsFamily_OverAPairHub drives the reads that need a hub of several pairs, in order, over one copy of the hub.
-// The landing seams of a pair, the peers verb and the Ahead-Check closures run in turn.
-// Each reads and writes the hub.
-// The copy gets the pairs peer and no-origin.
+// TestReadsFamily_OverAPairHub drives the reads that need a hub of several pairs.
 // The pair peer is a peer for the peers verb and the dependency for the Ahead-Check closures,
 // and the runs reader reads it first as its pair with no status file and then as a paused run.
 // That reader reads no-origin as its pair with no origin record.
@@ -32,7 +29,7 @@ import (
 // The re-align recording follows the runs reader, since its seed makes the template pair a run of another recipe.
 // The landing deps' in-flight runs reader and the raddle board context replace the board's entries.
 // A hub with no readable prime ends the steps, with a fixture of its own.
-// The steps share the hub in order, so none runs in parallel.
+// The steps read and write one copy of the hub in order, so none runs in parallel.
 func TestReadsFamily_OverAPairHub(t *testing.T) {
 	tiergate.Require(t, 1)
 	t.Parallel()
@@ -64,7 +61,7 @@ func readsSeedBoard(t *testing.T, h *hubforge.Hub, entries ...string) {
 	gitkit.CommitFile(t, h.BoardDir(), boardengine.BoardFileRel(), boardkit.BoardFile(entries...), "test: seed the board")
 }
 
-// readsBoard returns the board of h's hub, opened over its board directory.
+// readsBoard returns the board of h's hub.
 func readsBoard(t *testing.T, h *hubforge.Hub) *boardengine.Board {
 	t.Helper()
 	boardConfig, err := boardengine.LoadConfig(configengine.Dirs{Board: h.BoardDir()}, "board")

@@ -1,4 +1,4 @@
-// checklist_test.go pins the checklist frame renderChecklist draws for a status and a recipe.
+// checklist_test.go pins the checklist frame drawn for a status and a recipe.
 // It also pins the verb's refusal outside a git worktree.
 
 package loomcli
@@ -30,7 +30,7 @@ import (
 	"github.com/Knatte18/loomyard/internal/testkit/tiergate"
 )
 
-// checklistClock is the instant minute offsets in the checklist tests count from.
+// checklistClock is the instant minute offsets count from.
 var checklistClock = time.Date(2026, 1, 2, 10, 0, 0, 0, time.UTC)
 
 // minuteMark renders the instant minutes after checklistClock as the RFC 3339 string a status entry carries.
@@ -43,7 +43,8 @@ func secondMark(seconds int) string {
 	return checklistClock.Add(time.Duration(seconds) * time.Second).Format(time.RFC3339)
 }
 
-// gateSpan is a span of the gate entry named gate, of the given kind, from fromSeconds to toSeconds after checklistClock.
+// gateSpan returns a span of the gate entry named gate, of the given kind,
+// from fromSeconds to toSeconds after checklistClock.
 func gateSpan(gate, kind string, fromSeconds, toSeconds int) shedengine.GateSpan {
 	return shedengine.GateSpan{Gate: gate, Kind: kind, Start: secondMark(fromSeconds), End: secondMark(toSeconds)}
 }
@@ -54,12 +55,12 @@ func withGateSpans(entry shedengine.HistoryEntry, spans ...shedengine.GateSpan) 
 	return entry
 }
 
-// minuteSpan is the interval from minute from to minute to after checklistClock.
+// minuteSpan returns the interval from minute from to minute to after checklistClock.
 func minuteSpan(from, to int) pauserecord.Interval {
 	return pauserecord.Interval{Start: checklistClock.Add(time.Duration(from) * time.Minute), End: checklistClock.Add(time.Duration(to) * time.Minute)}
 }
 
-// recipeRows is a recipe of plain rows with the given names.
+// recipeRows returns a recipe of plain rows with the given names.
 func recipeRows(names ...string) []loomrecipe.RecipeRow {
 	rows := make([]loomrecipe.RecipeRow, 0, len(names))
 	for _, name := range names {
@@ -68,27 +69,28 @@ func recipeRows(names ...string) []loomrecipe.RecipeRow {
 	return rows
 }
 
-// doneEntry is a Done history entry of producer at the given minute.
+// doneEntry returns a Done history entry of producer at the given minute.
 func doneEntry(producer string, atMinute int) shedengine.HistoryEntry {
 	return shedengine.HistoryEntry{Producer: producer, Outcome: shedengine.Done, At: minuteMark(atMinute)}
 }
 
-// stuckEntry is a Stuck history entry of producer at the given minute, bounced to routedTo or, with "", a halt.
+// stuckEntry returns a Stuck history entry of producer at the given minute, bounced to routedTo or, with "", a halt.
 func stuckEntry(producer string, atMinute int, routedTo string) shedengine.HistoryEntry {
 	return shedengine.HistoryEntry{Producer: producer, Outcome: shedengine.Stuck, At: minuteMark(atMinute), RoutedTo: routedTo}
 }
 
-// skippedEntry is the history entry of producer's row skipped by its entry gate at the given minute.
+// skippedEntry returns the history entry of producer's row skipped by its entry gate at the given minute.
 func skippedEntry(producer string, atMinute int) shedengine.HistoryEntry {
 	return shedengine.HistoryEntry{Producer: producer, Outcome: shedengine.OutcomeSkipped, At: minuteMark(atMinute), Reason: "review budget is 0"}
 }
 
-// awaitingEntry is an Awaiting history entry of producer at the given minute.
+// awaitingEntry returns an Awaiting history entry of producer at the given minute.
 func awaitingEntry(producer string, atMinute int) shedengine.HistoryEntry {
 	return shedengine.HistoryEntry{Producer: producer, Outcome: shedengine.Awaiting, At: minuteMark(atMinute)}
 }
 
-// reviewRecipe is a recipe holding a review segment, Rev, of a Bouncer, a review and a fix row, and a segment, PR, with no Bouncer row.
+// reviewRecipe is a recipe holding a review segment, Rev, of a Bouncer, a review and a fix row,
+// and a segment, PR, with no Bouncer row.
 var reviewRecipe = []loomrecipe.RecipeRow{
 	{Name: "Build"},
 	{Name: "Rev-Bouncer", Segment: "Rev", OnStuck: "Rev-Review", Bouncer: true},
@@ -118,12 +120,12 @@ func inBlock(entry shedengine.HistoryEntry, block string) shedengine.HistoryEntr
 	return entry
 }
 
-// bouncedEntry is the Rev-Bouncer entry at the given minute that bounced the run to the review row.
+// bouncedEntry returns the Rev-Bouncer entry at the given minute that bounced the run to the review row.
 func bouncedEntry(atMinute int) shedengine.HistoryEntry {
 	return stuckEntry("Rev-Bouncer", atMinute, "Rev-Review")
 }
 
-// roundEntry is a Done entry of producer at the given minute.
+// roundEntry returns a Done entry of producer at the given minute.
 // Its output is the round file of the given kind, such as round-2-review.md.
 func roundEntry(producer string, atMinute, round int, kind string) shedengine.HistoryEntry {
 	entry := doneEntry(producer, atMinute)
@@ -131,7 +133,7 @@ func roundEntry(producer string, atMinute, round int, kind string) shedengine.Hi
 	return entry
 }
 
-// handOnEntry is the budget-exempt Stuck entry of the review row at the given minute, whose output names the round.
+// handOnEntry returns the budget-exempt Stuck entry of the review row at the given minute, whose output names the round.
 func handOnEntry(atMinute, round int) shedengine.HistoryEntry {
 	entry := stuckEntry("Rev-Review", atMinute, "")
 	entry.Output = fmt.Sprintf("round-%d-review.md", round)
@@ -139,7 +141,7 @@ func handOnEntry(atMinute, round int) shedengine.HistoryEntry {
 	return entry
 }
 
-// resolvedArbiter is an attempt spawned spawnMinute after checklistClock whose envelope carries verdict and cause.
+// resolvedArbiter returns an attempt spawned spawnMinute after checklistClock whose envelope carries verdict and cause.
 func resolvedArbiter(number, spawnMinute, historyLength int, verdict, cause string) checklistArbiter {
 	return checklistArbiter{
 		number:        number,
@@ -150,7 +152,7 @@ func resolvedArbiter(number, spawnMinute, historyLength int, verdict, cause stri
 	}
 }
 
-// pendingArbiter is an attempt spawned spawnMinute after checklistClock that has no envelope yet.
+// pendingArbiter returns an attempt spawned spawnMinute after checklistClock that has no envelope yet.
 // Its deadline is deadlineMinute after it.
 func pendingArbiter(number, spawnMinute, historyLength, deadlineMinute int) checklistArbiter {
 	return checklistArbiter{
@@ -161,12 +163,12 @@ func pendingArbiter(number, spawnMinute, historyLength, deadlineMinute int) chec
 	}
 }
 
-// gotoEntry is the goto history entry that moved the run onto producer at the given minute.
+// gotoEntry returns the goto history entry that moved the run onto producer at the given minute.
 func gotoEntry(producer string, atMinute int) shedengine.HistoryEntry {
 	return shedengine.HistoryEntry{Producer: producer, Outcome: shedengine.OutcomeGoto, At: minuteMark(atMinute)}
 }
 
-// checklistStatus is a found poll of a status in state, on current, with the given history and the activity line "working".
+// checklistStatus returns a found poll of a status in state, on current, with the given history and the activity line "working".
 func checklistStatus(state shedengine.State, current string, history ...shedengine.HistoryEntry) statuspane.StatusPoll {
 	return statuspane.StatusPoll{
 		Found: true,
@@ -431,7 +433,8 @@ func TestRenderChecklist(t *testing.T) {
 			name: "a visited row's lines show each visit with its start, time, outcome and gate attempts, never its output",
 			rows: recipeRows("Build"),
 			poll: checklistStatus(shedengine.StateRunning, "Build", gatedBuild, foldedBuild),
-			// The folded entry spans minutes 8 to 20; the open visit starts where it ended.
+			// The folded entry spans minutes 8 to 20;
+			// the open visit starts where it ended.
 			nowMin: 25,
 			want: []string{
 				"[>] 1. Build 25m x5",
@@ -1157,10 +1160,6 @@ func TestRenderChecklist(t *testing.T) {
 	})
 }
 
-// TestChecklistPoll_WaitLineKeepsTheNoteText asserts the pane's wait line carries the Waiting hook's text.
-// The line keeps the elapsed time and never shows the steady form.
-// It also asserts that a failed hook call is named on the line and that a settled run waits on nothing.
-// A failed run's line names the Go driver's recorded network wait only while that driver is live and the record reads.
 func TestChecklistPoll_WaitLineKeepsTheNoteText(t *testing.T) {
 	tiergate.Require(t, 0)
 	t.Parallel()
@@ -1230,6 +1229,7 @@ func TestChecklistPoll_WaitLineKeepsTheNoteText(t *testing.T) {
 				if tt.err != nil {
 					return shedverbs.WaitNote{}, tt.err
 				}
+				// The wait line keeps the elapsed time and never shows the steady form.
 				return shedverbs.WaitNote{Text: "Build: verify running 6m", Steady: "Build: verify running <elapsed>"}, nil
 			}
 			if tt.drive != nil {

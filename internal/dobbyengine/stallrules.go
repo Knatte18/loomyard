@@ -1,5 +1,5 @@
 // stallrules.go decides which stalls a stop or a running row stands in from what was read of the run.
-// It also holds the row-overrun bound, what a tick does about the overrun stall and when the timing medians are stale.
+// It also holds the row-overrun bound, the verdict on the overrun stall and when the timing medians are stale.
 
 package dobbyengine
 
@@ -107,8 +107,8 @@ func runStalls(now time.Time, facts runStallFacts) []StallState {
 // overrunBoundOf returns how long a child may stand at a row before its row-overrun stall.
 // median is that of the phase holding the row.
 // found reports whether that median was found, and held whether a phase holds the row.
-// It is overrunFactor times the median, never under overrunFloor.
-// It is overrunFallback when no phase holds the row, or no median of enough landed runs was found.
+// It is a fixed multiple of the median, never under a fixed floor.
+// It is a fixed fallback when no phase holds the row, or no median of enough landed runs was found.
 func overrunBoundOf(median PhaseMedianReading, found, held bool) time.Duration {
 	if !held || !found || median.Runs < overrunSampleMin {
 		return overrunFallback
@@ -116,7 +116,7 @@ func overrunBoundOf(median PhaseMedianReading, found, held bool) time.Duration {
 	return max(overrunFactor*time.Duration(median.Seconds)*time.Second, overrunFloor)
 }
 
-// overrunVerdict is what a probe tick does about the row-overrun stall of the row a run stands at.
+// overrunVerdict is what to do about the row-overrun stall of the row a run stands at.
 type overrunVerdict int
 
 const (

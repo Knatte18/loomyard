@@ -20,7 +20,7 @@ import (
 
 // notifyRunParent sends line, stamped with the run's autonomy, as creel mail.
 // It goes to the orch above the run slug, signed as batten.
-// The mail is tagged with slug as its run, so the run's teardown drops it while it is unread.
+// The mail is tagged with slug as its run, so it may be dropped while unread when the run is torn down.
 // It reports whether the mail was posted.
 // The walk starts at the run's pair when it is present here.
 // Otherwise it starts at the worktree the pair forks or forked from, if that worktree is present here.
@@ -37,13 +37,12 @@ func notifyRunParent(prime *lymcwd.Location, slug, line string) (bool, error) {
 }
 
 // runNotifyTags returns the creel tags of batten's notice about the run slug.
-// The run lets the run's teardown drop the mail while it is unread.
+// They mark the mail as the run's own, so that it may be dropped unread when the run is torn down.
 func runNotifyTags(slug string) creelengine.PostTags {
 	return creelengine.PostTags{Run: slug}
 }
 
 // runParentRecorded reports whether the orch a notice about the run slug goes to records an orch strand.
-// The answer decides whether the run is watched or silent.
 func runParentRecorded(prime *lymcwd.Location, slug string) (bool, error) {
 	site, isPair, err := runNoticeSite(prime, slug)
 	if err != nil {
@@ -72,7 +71,7 @@ func runParentRecorded(prime *lymcwd.Location, slug string) (bool, error) {
 
 // battenWatchedInStep reports whether the batten-watched marker of slug's run in its task worktree is in step.
 // In step, it is held under the scheduling dobby's pid while notices reach the drivers' parent, and absent otherwise.
-// It judges the parent orch from files alone, and reads as out of step when files cannot settle that destination.
+// It reads as out of step when files alone cannot settle that destination.
 func battenWatchedInStep(prime, taskLocation *lymcwd.Location, slug string) (bool, error) {
 	watched, settled, err := orchcli.ParentOrchHeld(taskLocation)
 	if err != nil || !settled {
@@ -93,7 +92,6 @@ func battenWatchedInStep(prime, taskLocation *lymcwd.Location, slug string) (boo
 }
 
 // runNoticeSite resolves the site a notice about the run slug starts from, under the prime's hub.
-// The run's pair is looked up under that hub, and its parent comes from `hubgeom`.
 func runNoticeSite(prime *lymcwd.Location, slug string) (site *lymcwd.Location, isPair bool, err error) {
 	return noticeSite(prime, slug,
 		func() (*lymcwd.Location, bool, error) { return presentWorktree(prime, slug) },

@@ -1,4 +1,4 @@
-// seedinput.go resolves the two pure inputs the session bootstrap needs before it seeds the status file.
+// seedinput.go resolves the two pure inputs a run's status file is seeded with.
 // The parent branch comes from the pair's recorded provenance, never inferred;
 // the seed slug comes from the worktree's own resolved name.
 
@@ -10,27 +10,15 @@ import (
 	"github.com/Knatte18/loomyard/internal/fabriclayout"
 )
 
-// resolveParentBranch decides the parent branch the session bootstrap seeds against, and whether
-// the recorded provenance needs writing.
-// It reads the origin record (recorded, found) and the --parent flag (parentFlag, empty when unset).
-//
-// The cases are exhaustive:
-//
-//   - The record holds a value and the flag is empty: it returns the recorded value and writes nothing,
-//     the ordinary re-run case.
-//   - The record holds the non-empty flag's value: it returns that value and writes nothing.
-//     Re-passing the flag that already matches is a no-op, not an error.
-//   - The record holds a different non-empty value than the flag: it returns an error naming both values.
-//     Changing a recorded parent would silently re-target the eventual merge-back,
-//     so there is deliberately no override flag for it.
-//   - No parent is recorded and the flag is non-empty: it returns the flag and requests a write.
-//     This is the legacy-worktree repair path, the only case that writes.
-//   - No parent is recorded and the flag is empty: it returns an error naming the missing record
-//     and telling the operator to pass the flag once.
-//
-// A present-but-empty recorded value is treated exactly as an absent record throughout.
-// The status contract makes the parent mandatory and counts an empty string as absent;
-// see contracts/specs/loom-status-spec.md's validation checklist.
+// resolveParentBranch returns the parent branch a run is seeded with,
+// and whether the recorded provenance needs writing.
+// recorded and found are the origin record, and parentFlag is the --parent flag, empty when unset.
+// A recorded parent is returned when parentFlag is empty or matches it.
+// There is deliberately no override flag for a recorded parent:
+// changing it would silently re-target the eventual merge-back.
+// write is true only when no parent is recorded and parentFlag is non-empty, the legacy-worktree repair path;
+// parent is then parentFlag.
+// A present-but-empty recorded value is treated as an absent record.
 func resolveParentBranch(recorded fabriclayout.Origin, found bool, parentFlag string) (parent string, write bool, err error) {
 	haveRecord := found && recorded.ParentBranch != ""
 
@@ -52,11 +40,7 @@ func resolveParentBranch(recorded fabriclayout.Origin, found bool, parentFlag st
 	)
 }
 
-// resolveLandingParent returns the parent branch a landing run is seeded with.
-// Its inputs are the recorded origin record and the task's own branch.
-//
-// It refuses an unrecorded or empty parent with the parent resolution's own error.
-// It also refuses a parent equal to taskBranch, because a task may not be its own parent.
+// resolveLandingParent returns the parent branch a landing run is seeded with, taken from the origin record.
 func resolveLandingParent(recorded fabriclayout.Origin, found bool, taskBranch string) (parentBranch string, err error) {
 	parent, _, err := resolveParentBranch(recorded, found, "")
 	if err != nil {
@@ -73,7 +57,7 @@ func resolveLandingParent(recorded fabriclayout.Origin, found bool, taskBranch s
 
 // seedSlug returns worktreeName unchanged as the seed's slug.
 //
-// The slug is the worktree's own resolved name, stated here once instead of at each call site.
+// The slug is the worktree's own resolved name.
 func seedSlug(worktreeName string) string {
 	return worktreeName
 }

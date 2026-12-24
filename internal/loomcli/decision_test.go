@@ -1,3 +1,6 @@
+// decision_test.go tests the `lym loom decision add` and `lym loom decision store` verbs
+// and the record, notice, plan and sampler-strand functions beside them.
+
 package loomcli
 
 import (
@@ -33,7 +36,6 @@ import (
 
 const decisionPriorRecord = "# Record\n\n## Decisions\n\n### First\n\nDecision: a.\n"
 
-// TestRestoreRecordReplacesTheFileWhole pins that restoring a record swaps in a new file.
 func TestRestoreRecordReplacesTheFileWhole(t *testing.T) {
 	tiergate.Require(t, 0)
 	t.Parallel()
@@ -67,7 +69,7 @@ func TestRestoreRecordReplacesTheFileWhole(t *testing.T) {
 	}
 }
 
-// The live strands of a Weaver run the notice tests use: a batch strand and a verify fixer.
+// The live strands of a Weaver run: a batch strand and a verify fixer.
 var (
 	weaverBatchStrand = "hub:task-a:" + weaverengine.BatchStrandRole
 	weaverFixerStrand = "hub:task-a:" + gatefixer.RoleVerifyFixer
@@ -89,10 +91,12 @@ func writeDecisionBatch(t *testing.T, content string) string {
 	return path
 }
 
+// goodDecisionInput returns the input of one valid entry, passed by the parent through the per-entry flags.
 func goodDecisionInput() decisionInput {
 	return decisionInput{by: "parent", title: "Keep the cache", decision: "Keep it per run.", rationale: "A shared cache races."}
 }
 
+// readDecisionRecord returns the content of the decision record at path.
 func readDecisionRecord(t *testing.T, path string) string {
 	t.Helper()
 	data, err := os.ReadFile(path)
@@ -102,10 +106,6 @@ func readDecisionRecord(t *testing.T, path string) string {
 	return string(data)
 }
 
-// TestDecisionVerb_AppendsAndCommits asserts an entry from an unnamed shell or the recorded parent is appended.
-// It must follow the prior record, which stays byte-identical, and be committed once with no status file.
-// Past the Discussion approval the committed record is copied to the board.
-// A failed copy is reported on the envelope.
 func TestDecisionVerb_AppendsAndCommits(t *testing.T) {
 	tiergate.Require(t, 0)
 	t.Parallel()
@@ -309,8 +309,6 @@ func TestDecisionVerb_AppendsAndCommits(t *testing.T) {
 	}
 }
 
-// TestEntryRecordRow pins the row the decision verbs read as the one that writes the record from the board entry.
-// Darn's Record-Write row and arras's Record-Seed row write it; tapestry's and motif's Discussion writes it instead.
 func TestEntryRecordRow(t *testing.T) {
 	tiergate.Require(t, 0)
 	t.Parallel()
@@ -342,9 +340,11 @@ func TestEntryRecordRow(t *testing.T) {
 func TestDecisionVerb_Refusals(t *testing.T) {
 	tiergate.Require(t, 0)
 	t.Parallel()
+	// refusalCase is one `decision add` call that must be refused, and what to check after it.
 	type refusalCase struct {
 		name string
-		// from, when set, is the content of a --from file the call passes in place of the per-entry flags; setup runs after.
+		// from, when set, is the content of a --from file the call passes in place of the per-entry flags;
+		// setup runs after.
 		from  string
 		setup func(f *decisionFake, in *decisionInput)
 		want  []string
@@ -783,12 +783,6 @@ func TestDecisionVerb_Refusals(t *testing.T) {
 	}
 }
 
-// TestDecisionVerb_NotifiesLiveAgents asserts a committed entry is announced to each live agent of the run.
-// It skips the tackler, the arbiter and the caller.
-// A run that is not running holds the notice back from its Weaver strands.
-// The envelope names them.
-// Weaver's strands get the notice inline, and each delivery is recorded under the strand's name.
-// It also asserts that a failed listing, post or delivery record is reported on a success envelope.
 func TestDecisionVerb_NotifiesLiveAgents(t *testing.T) {
 	tiergate.Require(t, 0)
 	t.Parallel()
@@ -801,7 +795,8 @@ func TestDecisionVerb_NotifiesLiveAgents(t *testing.T) {
 		liveStrands []string
 		liveErr     error
 		notifyErrs  map[string]error
-		// from, when set, is the --from file content used instead of the per-entry flags; wantPosts counts the split posts.
+		// from, when set, is the --from file content used instead of the per-entry flags;
+		// wantPosts counts the split posts.
 		from      string
 		failPost  int
 		wantPosts int
@@ -1016,11 +1011,6 @@ func TestDecisionVerb_NotifiesLiveAgents(t *testing.T) {
 	}
 }
 
-// TestDecisionVerb_FromFileRecordsBatch asserts a --from batch is appended in one write, in file order.
-// It also asserts the batch carries its PATTERN change.
-// The batch is committed once with every title in the amendment record.
-// Each live agent gets one notice: a short one naming every heading.
-// The Weaver strands' carry every entry's text, and their deliveries are recorded.
 func TestDecisionVerb_FromFileRecordsBatch(t *testing.T) {
 	tiergate.Require(t, 0)
 	t.Parallel()
@@ -1149,8 +1139,6 @@ func TestPostDecisionNotice_SignsByCaller(t *testing.T) {
 	}
 }
 
-// TestDecisionStoreVerb asserts the store verb copies the committed record for each admitted caller.
-// It copies only past the approval, and refuses every other caller and run with a way forward.
 func TestDecisionStoreVerb(t *testing.T) {
 	tiergate.Require(t, 0)
 	t.Parallel()
@@ -1168,7 +1156,8 @@ func TestDecisionStoreVerb(t *testing.T) {
 		name  string
 		darn  bool
 		setup func(f *decisionFake)
-		// want lists the fragments of a refusal; empty means the verb stores the committed record and exits 0.
+		// want lists the fragments of a refusal;
+		// empty means the verb stores the committed record and exits 0.
 		want    []string
 		notWant []string
 		// wantRecordPath is whether a refusal must name the fake's record path.
@@ -1326,10 +1315,6 @@ func amendmentBytesAfterCall(t *testing.T, f *decisionFake, titles ...string) []
 	return data
 }
 
-// TestDecisionVerb_AmendsPlan asserts a call with --amends-plan records the entry and the amendment title together.
-// It refuses where there is no plan to amend.
-// When an append or commit fails before it lands, it leaves both records as they were.
-// It also asserts the approved-plan reader's answers over a plan directory.
 func TestDecisionVerb_AmendsPlan(t *testing.T) {
 	tiergate.Require(t, 0)
 	t.Parallel()
@@ -1339,7 +1324,8 @@ func TestDecisionVerb_AmendsPlan(t *testing.T) {
 		// from, when set, is the content of a --from file the call passes in place of the per-entry flags.
 		from  string
 		setup func(t *testing.T, f *decisionFake)
-		// want lists the fragments of a refusal; empty means the call succeeds.
+		// want lists the fragments of a refusal;
+		// empty means the call succeeds.
 		want    []string
 		notWant []string
 		// wantTitles are the amendment record's titles afterwards, nil when no record exists.
@@ -1625,6 +1611,7 @@ func TestDecisionVerb_AmendsPlan(t *testing.T) {
 		})
 	}
 
+	// writeCreatePlan writes a one-card plan with a Create target under the plan directory of the worktree anchored at anchor.
 	writeCreatePlan := func(t *testing.T, anchor string) {
 		plankit.Write(t, planparser.PlanDir(anchor), plankit.Plan{Approved: true, Language: "none", Framing: "Framing.", Cards: []plankit.Card{{
 			Number: 1, Slug: "only", Summary: "summary", Intent: "intent.",
@@ -1684,14 +1671,12 @@ func writeDecisionPlan(t *testing.T, anchor string, approved bool) {
 	})
 }
 
-// TestSamplerStrandReader pins which strand the sampler session check admits.
-// It admits only the strand the Sampler-Session row recorded, while the run stands at that row, running or halted.
-// It does not admit a darn run's strand.
 func TestSamplerStrandReader(t *testing.T) {
 	tiergate.Require(t, 0)
 	t.Parallel()
 
 	const sampler = "hub:slug:sampler"
+	// ask is one strand name to check and whether it must be admitted.
 	type ask struct {
 		name string
 		want bool

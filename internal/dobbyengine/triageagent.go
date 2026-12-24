@@ -1,9 +1,6 @@
-// triageagent.go holds the dobby's side of the triage agent, a cold agent that takes a `[dobby triage]` line.
-// The autonomy module starts it by running `lym board triage start`, over notes the note-to-task row gives the module.
-// The dobby builds the line the module is handed, and concludes the agent from the triage record that verb writes.
-// A settled report records a lym-settle event.
+// triageagent.go holds the dobby's side of the triage agent, a cold agent that takes a `[dobby triage]` line:
+// the lines handed to the autonomy module, and the agent's settle, restart or hand-on to the orch.
 // An escalate, a report that does not read or the deadline owe the orch the line, mailed once.
-// An agent whose line never reached its idle session is restarted.
 
 package dobbyengine
 
@@ -50,7 +47,7 @@ const (
 // The bounds on restarting a triage agent whose line never reached its session.
 const (
 	// triageLineGrace is how long an agent reads idle with its line never started before the dobby restarts it.
-	// The start returns once the provider read the line as submitted, so the line's turn starts within seconds.
+	// A delivered line starts its turn within seconds, but a provider can drop a line it read as submitted.
 	triageLineGrace = 2 * time.Minute
 	// triageLineRestarts caps such restarts since a line was last read as taken.
 	// Past it the agent stands, and its deadline hands its line on to the orch.
@@ -66,7 +63,7 @@ type TriageLineReading struct {
 	Idle bool
 }
 
-// TriageAgentDeps are the seams the dobby concludes the triage agent through, which the hub wiring gives to every dobby.
+// TriageAgentDeps are the seams the dobby concludes the triage agent through.
 // A nil Shuttle concludes no triage agent, and the autonomy module is then handed no triage line.
 type TriageAgentDeps struct {
 	// Shuttle stops a triage agent's strand and reads its waits at a usage limit.
@@ -129,7 +126,7 @@ func keptOf(left, slugs []string) []string {
 }
 
 // postTriageConclusion sends a triage agent's conclusion line drawn at level:
-// to the autonomy module while it runs, and else to the orch through Triage.Post.
+// to the autonomy module while it runs, and else to the orch.
 func (d *daemon) postTriageConclusion(ctx context.Context, line string, level AutonomyLevel) error {
 	return d.handOrPost(ctx, autonomyengine.Line{Kind: autonomyengine.LineTriageConclusion, Text: line},
 		func(ctx context.Context) error { return d.deps.Triage.Post(ctx, line, level) })
@@ -164,8 +161,8 @@ func (d *daemon) standingTriageAgent() (triageagent.Record, bool, error) {
 	return record, found, err
 }
 
-// concludeTriageAgent concludes the triage agent the triage record holds.
-// It concludes the agent on the tick its report reads, or once its deadline has passed.
+// concludeTriageAgent concludes the triage agent the triage record holds
+// on the tick its report reads, or once its deadline has passed.
 // The agent's waits at a usage limit move the deadline out.
 // Before the deadline, an agent with no report whose line never reached its session may be restarted.
 // A report caught mid-write may not read, so one that does not read concludes the agent only at the deadline.
@@ -219,11 +216,9 @@ func (d *daemon) concludeTriageAgent(ctx context.Context, now time.Time) {
 // restartUndeliveredTriageAgent restarts agent when its line never reached its session.
 // Nothing waits on the agent once its start has sent the line, so a line the provider dropped is never typed again.
 // The line is undelivered while the session reads idle, or held with a draft in its input box, and no turn of it started.
-// The agent is restarted once every reading has said so for a grace of a few minutes since the first.
-// A reading that finds the line untaken but the session held with no draft starts the grace again.
-// The restarts stay counted then.
+// The agent is restarted once the line has read undelivered without a break for a grace of a few minutes.
 // The restart ends the agent and removes the triage record with its notes unmarked.
-// A restart whose record write failed after the strand stopped is finished on the next tick, before any reading.
+// An agent already marked ended has its restart finished without a reading.
 // Past a capped number of restarts with no line taken between them, the agent stands until its deadline.
 // A reading that fails is logged once per episode and changes nothing.
 func (d *daemon) restartUndeliveredTriageAgent(now time.Time, agent triageagent.Record) {
@@ -284,8 +279,6 @@ func (d *daemon) finishUndeliveredRestart(now time.Time, agent triageagent.Recor
 }
 
 // readTriageAgentReport reads the report at path and reports whether it is written.
-// It refuses a verdict other than settled or escalate, a report with no why, and an escalate with no question.
-// It refuses a note listing does not hold, and an outcome other than `task <slug>`, skipped, waits or gone.
 func readTriageAgentReport(path string, listing []string) (TriageAgentReport, bool, error) {
 	raw, err := os.ReadFile(path)
 	if errors.Is(err, fs.ErrNotExist) {
@@ -326,7 +319,7 @@ func readTriageAgentReport(path string, listing []string) (TriageAgentReport, bo
 
 // settleTriageAgent ends a settled agent: the line's notes enter the triage memory and the triage record goes.
 // Its call is then recorded as one lym-settle event with the agent's strand as actor.
-// The event goes to the batched report while the dobby's beam.orch_wake_batched lists lym-settle.
+// The event goes to the batched report while the dobby delivers lym settles batched.
 // Otherwise, or when the batched append fails, a `[dobby triage-agent]` line names the call to the orch at once.
 // The event then records a wake when that line was sent, and stays batched when it was not.
 // Where the agent releases the tasks it makes, the call also names the tasks the board reads as released.
@@ -449,7 +442,7 @@ func triageTasksMade(listing []string, outcomes map[string]string) (order []stri
 
 // oweTriageHandOn records on the triage record that the line of agent goes on to the orch with reason.
 // It then tries the hand-on at once.
-// The reason is stored before the mail, so a mail that fails is tried again on every later tick.
+// A mail that fails is tried again on every later tick.
 func (d *daemon) oweTriageHandOn(ctx context.Context, now time.Time, agent triageagent.Record, reason string) {
 	agent.HandOn = oneLine(reason)
 	err := triageagent.Update(d.geom.TriageRecord, agent.StrandGUID, func(record *triageagent.Record) { record.HandOn = agent.HandOn })
@@ -462,11 +455,10 @@ func (d *daemon) oweTriageHandOn(ctx context.Context, now time.Time, agent triag
 }
 
 // postTriageHandOn mails the line agent owes the orch, rendered over the board as it reads now.
-// While the autonomy module runs, the module is handed the line and mails it.
+// While the autonomy module runs, the line is handed to the module instead.
 // It records the mail as a triage event.
 // Once mailed, the triage record marks it so, so no retry or restart mails it twice.
 // The line's notes then enter the triage memory and the triage record goes, so the next line starts an agent.
-// A write that fails after the mail is tried again on the next tick without mailing the line twice.
 func (d *daemon) postTriageHandOn(ctx context.Context, now time.Time, agent triageagent.Record) {
 	if !agent.Mailed && d.triageHandOnPostedStrand != agent.StrandGUID {
 		line, err := d.triageHandOnLine(agent, now)
@@ -506,7 +498,7 @@ func (d *daemon) postTriageHandOn(ctx context.Context, now time.Time, agent tria
 // It is the `[dobby triage]` line of the notes the module takes, over the listed notes still covered.
 // Each keeps its new and due marks.
 // The line of an agent that took a sweep line is that sweep line over the listed notes still notes.
-// It ends with the tasks the agent made and the notes it removed, read from the board against the listing.
+// It ends with the listed notes the agent made into tasks and those it removed.
 // Where the agent held the release write, it asks for the release of each task the agent left a draft.
 // It then also names the waits of each listed note still covered.
 // While a task is left a draft, it names those of each removed note too, which a bundle may have folded in.

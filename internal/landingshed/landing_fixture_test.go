@@ -44,19 +44,19 @@ type commitRecorder struct {
 	err   error
 }
 
-// commit is the CommitRecord seam.
+// commit counts one CommitRecord call and returns err.
 func (c *commitRecorder) commit() error {
 	c.calls++
 	return c.err
 }
 
-// newTestDeps is the one Deps builder that the Finalize tests share.
+// newTestDeps returns a Deps for a Finalize test.
 // It lists a base branch that requires a pull request,
-// and it writes a well-formed final-summary artifact at DescriptionPath, which Finalize parses on entry.
+// and it writes a well-formed final-summary artifact at DescriptionPath.
 // Its ScratchDir and RecordsDir lie apart under t.TempDir().
 // Its PullRequest.CommitRecord is a recording fake that succeeds.
 // Its parent lock seams are a temporary store and tip reads that match a written merge record,
-// so the lock-taking rows find the parent unmoved.
+// so a landing that takes the lock finds the parent unmoved.
 // A test that needs a different variant mutates the returned value.
 func newTestDeps(t *testing.T) Deps {
 	t.Helper()
@@ -155,9 +155,9 @@ func (r *tipRecordingResolver) Resolve(_ context.Context, _, tip string) (merger
 	return resolved(false), nil
 }
 
-// recordingParentMerger is the in-package fake standing in for the unexported parentMerger seam.
+// recordingParentMerger is a fake parent merger.
 // Each `Merge` call records its source and options.
-// It returns the scripted result and error at position `len(calls)`, clamped to the last entry,
+// It returns the scripted result and error for its turn, and the last entry once the script runs out,
 // so a test can script a first-attempt failure followed by a second-attempt success.
 type recordingParentMerger struct {
 	calls   []mergeCall
@@ -165,7 +165,7 @@ type recordingParentMerger struct {
 	// headSHA and headErr script HeadSHA's return.
 	headSHA string
 	headErr error
-	// preMergeHeadSHA, when non-nil, is the parent head `HeadSHA` returns before any merge, which Finalize reads.
+	// preMergeHeadSHA, when non-nil, is the parent head `HeadSHA` returns before any merge.
 	preMergeHeadSHA *string
 	// order, when non-nil, receives "merge" and "fast-forward" as those calls happen,
 	// so a test can assert their order against other seams that append to the same slice.
@@ -179,11 +179,13 @@ type recordingParentMerger struct {
 	onFastForward func()
 }
 
+// mergeCall is the source and options of one `Merge` call.
 type mergeCall struct {
 	source string
 	opts   fabriclayout.MergeOptions
 }
 
+// mergeCallResult is the result and error scripted for one `Merge` call.
 type mergeCallResult struct {
 	result fabriclayout.MergeResult
 	err    error
@@ -230,6 +232,7 @@ func (m *recordingParentMerger) FastForwardPair(fabricengine.SyncOptions) (fabri
 	return m.ffResult, m.ffErr
 }
 
+// MoveCodeTo appends "move" to a non-nil order and reports true.
 func (m *recordingParentMerger) MoveCodeTo(base, tip string) (bool, error) {
 	if m.order != nil {
 		*m.order = append(*m.order, "move")
@@ -274,6 +277,9 @@ type finalizeGateFixture struct {
 	lineChangeCalls []string
 }
 
+// newFinalizeGateFixture returns a fixture with a passing gate, a configured fixer, task head "t2", row entry 1
+// and a parent merger whose merge commits.
+// Each passed or failed verify writes a log whose tier line reports one failure.
 func newFinalizeGateFixture(t *testing.T) *finalizeGateFixture {
 	t.Helper()
 	deps := newTestDeps(t)
@@ -314,6 +320,7 @@ func newFinalizeGateFixture(t *testing.T) *finalizeGateFixture {
 	return fx
 }
 
+// call returns the outcome and pointer of one Finalize call, and fails the test on an error.
 func (fx *finalizeGateFixture) call(t *testing.T) (shedengine.Outcome, shedengine.OutputPointer) {
 	t.Helper()
 	outcome, ptr, err := fx.fz.Call(context.Background())
@@ -461,7 +468,7 @@ func (fx *finalizeGateFixture) requireLanded(t *testing.T, outcome shedengine.Ou
 	}
 }
 
-// fakeVerifyTree scripts both verifytree seams and records every call the gate makes through them.
+// fakeVerifyTree scripts both verifytree seams and records every call made through them.
 type fakeVerifyTree struct {
 	dirtyCalls  int
 	dirtyScript [][]string
@@ -487,6 +494,7 @@ func (f *fakeVerifyTree) dirtyAt(i int, paths ...string) {
 	f.dirtyScript[i] = paths
 }
 
+// dirty counts one clean-tree check and returns dirtyErr when set, otherwise the paths scripted for that check.
 func (f *fakeVerifyTree) dirty(string) ([]string, error) {
 	i := f.dirtyCalls
 	f.dirtyCalls++
@@ -499,6 +507,8 @@ func (f *fakeVerifyTree) dirty(string) ([]string, error) {
 	return nil, nil
 }
 
+// verify records one verify call, runs a set onVerify and returns result and verifyErr.
+// With writeLog set, a passed or failed result names the log written for it.
 func (f *fakeVerifyTree) verify(_ context.Context, p verifytree.Paths, _ verifytree.Site, command string) (verifytree.Result, error) {
 	f.verifyCalls++
 	f.commands = append(f.commands, command)
@@ -520,6 +530,8 @@ type gateFixture struct {
 	paths verifytree.Paths
 }
 
+// newGateFixture returns a fixture whose gate, for the row of gateKey, runs command and whose fake verify passes.
+// A non-nil closureErr is the error the gate's command read returns.
 func newGateFixture(t *testing.T, gateKey, command string, closureErr error) *gateFixture {
 	t.Helper()
 	root := t.TempDir()
@@ -539,13 +551,13 @@ func newGateFixture(t *testing.T, gateKey, command string, closureErr error) *ga
 	return f
 }
 
-// gateLandingCall is the call a fixture renders for its gate, standing in for what the hub's gate config renders.
+// gateLandingCall is the call a fixture renders for its gate, standing in for a configured one.
 const gateLandingCall = "lym gate test --wait --tier 0 --tier 1 --all"
 
 // fixedGateTierLists holds the tier list for each fixture gate; one gate's highest tier differs from its first.
 var fixedGateTierLists = map[string][]int{"finalize": {0, 1}, "weave": {0}}
 
-// fixedGateTiers returns a copy of the tier list for a named gate, or an error for an unknown gate.
+// fixedGateTiers returns a copy of the tier list for a named gate.
 func fixedGateTiers(gate string) ([]int, error) {
 	list, ok := fixedGateTierLists[gate]
 	if !ok {
@@ -558,7 +570,7 @@ func fixedGateTiers(gate string) ([]int, error) {
 var gateMarkStart = time.Date(2026, 10, 3, 9, 15, 0, 0, time.UTC)
 
 // writeVerifyLog makes each fake verify, passed or failed, write its log to the path it is given.
-// It also names that path on the result, as a real verify run does.
+// It also names that path on the result.
 func writeVerifyLog(t *testing.T, gate *gateFixture, log string) {
 	t.Helper()
 	gate.fake.writeLog = func(path string) {

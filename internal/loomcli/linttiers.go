@@ -1,6 +1,4 @@
 // linttiers.go implements the `lint-tiers` loom verb: a tier rule lint of the test files the current change touches.
-// It calls `tierlint.Lint`, the check a gate key's `tiers` lint step also runs inside `lym gate test`.
-
 package loomcli
 
 import (
@@ -11,7 +9,7 @@ import (
 )
 
 // lintTiersCmd builds the `lint-tiers` subcommand.
-// It only reads git and files; a finding fails the gate whose command runs it, never the run.
+// It only reads git and files.
 func (c *loomCLI) lintTiersCmd() *cobra.Command {
 	var base string
 

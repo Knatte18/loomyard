@@ -1,4 +1,4 @@
-// seedinput_test.go covers the parent branch a run's bootstrap seeds against, read from the origin record and --parent.
+// seedinput_test.go covers the parent branch a run is seeded against, read from the origin record and --parent.
 
 package loomcli
 
@@ -10,8 +10,6 @@ import (
 	"github.com/Knatte18/loomyard/internal/testkit/tiergate"
 )
 
-// TestResolveParentBranch pins the parent a bootstrap seeds against and whether the origin record needs writing.
-// A landing run's parent comes from the record alone and may not be the task's own branch.
 func TestResolveParentBranch(t *testing.T) {
 	tiergate.Require(t, 0)
 	t.Parallel()

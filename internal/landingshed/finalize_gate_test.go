@@ -1,5 +1,4 @@
 // finalize_gate_test.go drives Finalize's landing gate and its finalize-mode merge fixer.
-// It runs over the gate fixture, a fake seat runner, a fake parent merger and fake line-change reads.
 
 package landingshed
 
@@ -141,7 +140,8 @@ func TestFinalize_GateAndFixer(t *testing.T) {
 			t.Run(tt.name, func(t *testing.T) {
 				fx := newFinalizeGateFixture(t)
 				fx.fz.guard = newParentGuard(fx.deps)
-				// Calls 1 and 2 are the first pass; call 3 merges with no lock after the fixer, and call 4 under it.
+				// Calls 1 and 2 are the first pass;
+				// call 3 merges with no lock after the fixer, and call 4 under it.
 				fx.fz.resolver = &countingResolver{onMerge: func(call int) bool {
 					switch call {
 					case 3:
@@ -160,7 +160,8 @@ func TestFinalize_GateAndFixer(t *testing.T) {
 					fx.fz.deps.ReadParentTips = func(fetch bool) (fabriclayout.ParentTips, error) {
 						if fetch {
 							fetches++
-							// The failing gate makes the third fetch, and the fourth opens the pass after the fixer.
+							// The failing gate makes the third fetch,
+							// and the fourth opens the pass after the fixer.
 							if fetches == 4 {
 								fx.head = tt.headBeforeSecondMerge
 							}
@@ -339,7 +340,8 @@ func TestFinalize_GateAndFixer(t *testing.T) {
 	t.Run("a fix review that ends with no approval of the tree lands nothing", func(t *testing.T) {
 		tests := []struct {
 			name string
-			// report is what the review's turn writes; empty writes none.
+			// report is what the review's turn writes;
+			// empty writes none.
 			report string
 			// after, when set, runs once the report is written.
 			after         func(fx *finalizeGateFixture)

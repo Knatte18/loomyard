@@ -1,8 +1,6 @@
-// autorunapprove.go implements the `autorun-approve` loom verb, the operator's approval of a task's autorun files.
-// Finalize halts a change that adds or changes a file an editor or direnv runs on open until that approval holds.
-// The verb refuses in a lym agent session, and the record sits under lym's per-user state directory.
-// The strand name check is a guardrail against a mistaken call, not a barrier.
-// It also builds the reader of the approval record that Finalize's wiring takes.
+// autorunapprove.go implements the `autorun-approve` loom verb and the reader of the approval record it writes.
+// The verb records the operator's approval of a task's autorun files, which an editor or direnv runs on open.
+// Its refusal in a lym agent session is a guardrail against a mistaken call, not a barrier.
 
 package loomcli
 
@@ -50,7 +48,7 @@ func autorunApprovalRecord(l *lymcwd.Location) (path, lockPath string, err error
 }
 
 // autorunApprovalReader returns the reader of the autorun approval of the worktree at l.
-// It resolves the record at each call.
+// Each call of the reader reads the record as it stands then.
 func autorunApprovalReader(l *lymcwd.Location) func() (landingshed.AutorunApproval, bool, error) {
 	return func() (landingshed.AutorunApproval, bool, error) {
 		path, lockPath, err := autorunApprovalRecord(l)
@@ -63,7 +61,7 @@ func autorunApprovalReader(l *lymcwd.Location) func() (landingshed.AutorunApprov
 
 // autorunApproveSeams are what the verb reads of its process and of the task worktree.
 type autorunApproveSeams struct {
-	// strand is the caller's agent name as reed exported it, empty for a shell reed did not spawn.
+	// strand is the caller's agent name, empty for a shell reed did not spawn.
 	strand string
 	// worktreeRoot is the task worktree, checked out at the task head.
 	worktreeRoot string
@@ -81,11 +79,7 @@ type autorunApproveSeams struct {
 // autorunApproveVerb records the operator's approval of the autorun files the task's change adds or changes.
 // The approval names the task head, so it holds for the files as they stand there.
 // It reports a JSON envelope naming the head and the files, and returns the exit code.
-// A call in a lym agent session is refused before anything is read.
-// A worktree with uncommitted paths is refused:
-// the operator reviews the working copy, and the approval covers the committed head.
 // A change with no autorun file records nothing.
-// A failed read or write is an error envelope naming its way forward.
 func autorunApproveVerb(out io.Writer, s autorunApproveSeams) int {
 	if s.strand != "" {
 		return output.Err(out, fmt.Sprintf(autorunApproveRefusedInAgentSession, s.strand))

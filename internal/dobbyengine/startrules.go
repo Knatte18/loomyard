@@ -10,9 +10,9 @@ import (
 
 // firstPassFacts is what the outcome of a task's first pass is decided from.
 type firstPassFacts struct {
-	// claimed reports whether the pass left a status file; it is true too when that does not read.
-	claimed bool
-	// exitCode is the pass's exit code.
+	// claimed reports whether the pass left a status file;
+	// it is true too when that does not read.
+	claimed  bool
 	exitCode int
 }
 
@@ -72,7 +72,8 @@ type admission struct {
 }
 
 // admissionOf decides a start from the answer to its request for an account.
-// failed reports that the request returned an error, and attempt is the task's start record.
+// failed reports that the request returned an error,
+// and attempt is the task's start record.
 // A refusal is recorded when it differs from the recorded wait, and logged only when no wait was recorded.
 func admissionOf(answer StartAdmission, failed bool, attempt StartState) admission {
 	if failed {
@@ -106,7 +107,8 @@ func backoffWaits(attempt StartState, fingerprint string, now time.Time) (reset,
 
 // fastLaneOrder returns tasks with the ready tasks of the projects in lanes put first, in queue order.
 // It also returns the count put first.
-// worktree names the worktree whose dobby starts them, and a task put first also keeps its own place further on.
+// worktree names the worktree whose dobby starts them,
+// and a task put first also keeps its own place further on.
 func fastLaneOrder(tasks []TaskView, lanes []string, worktree string) ([]TaskView, int) {
 	var first []TaskView
 	for _, task := range tasks {

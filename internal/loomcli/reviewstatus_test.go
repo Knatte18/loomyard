@@ -1,3 +1,6 @@
+// reviewstatus_test.go tests the note the status verb reports while a run waits,
+// and which of a run's live waits and sessions read as agent activity.
+
 package loomcli
 
 import (
@@ -27,13 +30,13 @@ import (
 // fallthroughNote is the fixed note the fake next step returns, so a row can tell a fall-through from a reported wait.
 const fallthroughNote = "next step note"
 
-// fixedNextStep is the hook chain's next step in place of a real wait.
-// It always returns fallthroughNote as both text and steady form.
+// fixedNextStep returns the fall-through note as both text and steady form,
+// as the hook chain's next step in place of a real wait.
 func fixedNextStep(shedengine.Status) (shedverbs.WaitNote, error) {
 	return shedverbs.WaitNote{Text: fallthroughNote, Steady: fallthroughNote}, nil
 }
 
-// steadyOf returns text with each of the elapsed renderings replaced by elapsedPlaceholder.
+// steadyOf returns text with each of the elapsed renderings replaced by the elapsed placeholder.
 // The result is the steady form that a note of text must carry.
 func steadyOf(text string, elapsed ...string) string {
 	for _, shown := range elapsed {
@@ -70,7 +73,6 @@ func writeRunningShuttleRun(t *testing.T, loc *lymcwd.Location, strandName strin
 	}
 }
 
-// TestLiveRunStrands_SkipsRunWithGoneWaiter asserts a running run whose waiting process is gone is left out of the live strands.
 func TestLiveRunStrands_SkipsRunWithGoneWaiter(t *testing.T) {
 	tiergate.Require(t, 0)
 	t.Parallel()
@@ -88,10 +90,6 @@ func TestLiveRunStrands_SkipsRunWithGoneWaiter(t *testing.T) {
 	}
 }
 
-// TestShuttleWaiting asserts the hook chain's order.
-// Gate wait records are reported ahead of a live verify marker, and a live verify marker ahead of a live shuttle marker.
-// A dead shuttle marker falls through to the next step.
-// Every note's steady form is its text with each elapsed time replaced by the placeholder.
 func TestShuttleWaiting(t *testing.T) {
 	tiergate.Require(t, 0)
 	t.Parallel()
@@ -220,9 +218,6 @@ func writeHeldVerifyMarker(t *testing.T, pid int, state string) string {
 	return path
 }
 
-// TestVerifyWaiting asserts a live verify marker is reported ahead of the next step.
-// A dead or absent marker falls through to it.
-// Every note's steady form is its text with the elapsed time replaced by the placeholder.
 func TestVerifyWaiting(t *testing.T) {
 	tiergate.Require(t, 0)
 	t.Parallel()
@@ -295,7 +290,6 @@ func TestVerifyWaiting(t *testing.T) {
 	}
 }
 
-// TestFormatElapsed pins the elapsed-time formatter at each unit boundary.
 func TestFormatElapsed(t *testing.T) {
 	tiergate.Require(t, 0)
 	t.Parallel()
@@ -318,8 +312,6 @@ func TestFormatElapsed(t *testing.T) {
 	}
 }
 
-// TestLockWaiting asserts a live parent or push lock wait record renders its waiting note with the elapsed time.
-// An absent record and a dead writer's record fall through to next, and an unreadable record fails.
 func TestLockWaiting(t *testing.T) {
 	tiergate.Require(t, 0)
 	t.Parallel()
@@ -426,8 +418,6 @@ func TestLockWaiting(t *testing.T) {
 	}
 }
 
-// TestReviewWaitingFor_LockWaitOrder asserts the worktree's hook reports a live push lock wait ahead of a live verify.
-// It also asserts that a live parent lock wait is reported ahead of both.
 func TestReviewWaitingFor_LockWaitOrder(t *testing.T) {
 	tiergate.Require(t, 0)
 	t.Parallel()
@@ -465,13 +455,6 @@ func TestReviewWaitingFor_LockWaitOrder(t *testing.T) {
 	}
 }
 
-// TestAgentActivity_LiveLockWaitReadsAsActivity asserts these read as activity now: a live parent lock wait record;
-// a live running verify marker; a held drift capture lock; a held compare marker;
-// a running agent run with a live waiter and a status running at Sampler-Session, PR-Review or Beam-Await.
-// These do not: a dead writer's record; a dead marker; a verify marker held by a pause; a lock file with no holder;
-// a running agent run whose waiter is gone; a status running at Describe; a blocked status at Sampler-Session;
-// and an unreadable status file.
-// A capture lock path the probe cannot take returns the probe's error.
 func TestAgentActivity_LiveLockWaitReadsAsActivity(t *testing.T) {
 	tiergate.Require(t, 0)
 	t.Parallel()

@@ -41,7 +41,7 @@ const (
 	discussionCheckCommand = "lym loom validate-discussion"
 	// discussionWriteEngine is the engine of the Discussion-Write row, whose discussion gate element carries a fixer.
 	discussionWriteEngine = "DiscussionWrite"
-	// Gate elements that carry a fixer: darnGateEntry, planGateEntry, discussionGateEntry and guardsGateEntry.
+	// Gate elements that carry a fixer.
 	// guardsGateEntry is the Weave row's element whose fixer clears the guard pass alone.
 	darnGateEntry       = "verify"
 	planGateEntry       = "plan"
@@ -51,13 +51,11 @@ const (
 
 // guardsNoteFormat opens the report of a fixer that a guard pass failure spawns; %s is the guard pass's agent gate call.
 // The body's own gate call does not run the guard tests, so the fixer is told the call that does.
-// The fixer runs the guard call first and then the body's own gate call.
 const guardsNoteFormat = "These failures are the guard pass's, which the row's own gate call does not run. " +
 	"Re-run them with `%s` first, and fix what that call still reports of them. " +
 	"Then run the row's own gate call as this prompt says, so a guard fix that breaks the diff's own packages is caught before the gate judges the fixer's tree.\n\n"
 
 // gateFixerInputs is every told value the row fixers' wrap and launch read.
-// wire gathers them, so the seam opens nothing itself.
 type gateFixerInputs struct {
 	// pairSlug is the worktree's pair slug, empty on the prime and outside a hub, where no fixer runs.
 	pairSlug string
@@ -116,6 +114,7 @@ var gateFixerBodies = map[string]gateFixerBody{
 	guardsGateEntry:     {"gatefix-body-guards", segmentcolor.Weaver, guardsFixerValues},
 }
 
+// darnFixerValues returns the values that fill the markers of the Darn-Write fixer's body.
 func darnFixerValues(in gateFixerInputs, _ shedrecipe.GateFixerRequest) (map[string]string, error) {
 	fixGate, err := in.gate.AgentGateCall(darnWriteGateKey)
 	if err != nil {
@@ -128,6 +127,8 @@ func darnFixerValues(in gateFixerInputs, _ shedrecipe.GateFixerRequest) (map[str
 	}, nil
 }
 
+// planFixerValues returns the values that fill the markers of the Plan-Write fixer's body.
+// The self-check they name demands the lens review when req.Forked is set.
 func planFixerValues(in gateFixerInputs, req shedrecipe.GateFixerRequest) (map[string]string, error) {
 	recheck := planCheckCommand
 	if req.Forked {
@@ -140,6 +141,7 @@ func planFixerValues(in gateFixerInputs, req shedrecipe.GateFixerRequest) (map[s
 	}, nil
 }
 
+// guardsFixerValues returns the values that fill the markers of the guard pass fixer's body.
 func guardsFixerValues(in gateFixerInputs, req shedrecipe.GateFixerRequest) (map[string]string, error) {
 	guardsGate, err := in.gate.AgentGateCall(req.GuardsKey)
 	if err != nil {
@@ -152,6 +154,7 @@ func guardsFixerValues(in gateFixerInputs, req shedrecipe.GateFixerRequest) (map
 	}, nil
 }
 
+// discussionFixerValues returns the values that fill the markers of the Discussion-Write fixer's body.
 func discussionFixerValues(in gateFixerInputs, _ shedrecipe.GateFixerRequest) (map[string]string, error) {
 	return map[string]string{
 		"decision_record_path": in.decisionRecordPath,
@@ -168,7 +171,7 @@ func (wallClock) Now() time.Time        { return time.Now() }
 func (wallClock) Sleep(d time.Duration) { time.Sleep(d) }
 
 // pairSlugOf returns location's worktree name when the fabric origin record names it.
-// It returns "" on the prime and outside a hub, and an error when the record cannot be read.
+// It returns "" on the prime and outside a hub.
 func pairSlugOf(location *lymcwd.Location) (string, error) {
 	_, found, err := fabricengine.ReadOrigin(location)
 	if err != nil {
@@ -180,10 +183,9 @@ func pairSlugOf(location *lymcwd.Location) (string, error) {
 	return location.WorktreeName, nil
 }
 
-// writerFixerOn reports whether a cold fixer clears the gate element gate of the row running engine in recipe.
-// When it does, the writer's prompt drops the validator loop.
+// writerFixerOn reports whether a cold fixer, not the writer's validator loop,
+// clears the gate element gate of the row running engine in recipe.
 // It holds when the worktree has a pair slug and the element names a fixer setting that holds a non-empty value.
-// A setting that cannot be read, or that holds a non-string, is returned as an error.
 func writerFixerOn(recipe, engine, gate string, setting func(module, key string) (any, error), pairSlug string) (bool, error) {
 	if pairSlug == "" {
 		return false, nil
@@ -217,15 +219,12 @@ func gateFixerRecordsDir(l *lymcwd.Location) string {
 }
 
 // rowVisitDir returns the directory the fixer records of one visit to row live in:
-// `<fixerRecordsDir>/<row>-<history length>-<newest entry's Repeats>`.
-// A call that ends appends a history entry or folds into the newest,
-// and a goto appends one.
-// A crash re-step, and a resume that appended none, keep the directory;
+// `<fixerRecordsDir>/<row>-<history length>-<newest entry's repeat count>`.
+// A crash re-step, and a resume that appended no history entry, keep the directory;
 // a goto, a resume of a halt that appended an entry, and a fresh entry into the row get a new one.
 // A visit directory that an earlier build left under legacyRecordsDir stays in use for that visit.
 // The run's archive does not keep it.
 // Its records name paths inside it, which a fixer that build left running still writes to.
-// A missing status file is an error naming its path.
 func rowVisitDir(fixerRecordsDir, legacyRecordsDir, statusPath, statusLockPath, row string) (string, error) {
 	status, found, err := state.ReadJSON[shedengine.Status](statusPath, statusLockPath)
 	if err != nil {
@@ -251,8 +250,7 @@ func rowVisitDir(fixerRecordsDir, legacyRecordsDir, statusPath, statusLockPath, 
 // gateFixerSeam returns the Env.GateFixer seam over in.
 // With no pair slug it returns the request's spec unchanged:
 // a row on the prime or outside a hub spawns no fixer, and its gate failure reaches the writer.
-// Otherwise it resolves the request's model-spec through the registry.
-// It returns the spec wrapped so a failure at the entry goes to a cold fixer.
+// Otherwise it returns the spec wrapped so a failure at the entry goes to a cold fixer.
 func gateFixerSeam(in gateFixerInputs) func(shedrecipe.GateFixerRequest) (shuttleengine.GateSpec, error) {
 	return func(req shedrecipe.GateFixerRequest) (shuttleengine.GateSpec, error) {
 		if in.pairSlug == "" {
@@ -300,10 +298,8 @@ func gateFixerSeam(in gateFixerInputs) func(shedrecipe.GateFixerRequest) (shuttl
 	}
 }
 
-// fixerSpec returns the closure that builds one fixer's launch for the entry req.Entry names.
-// An entry with no body is refused, since the row wiring sends only the entries gateFixerBodies names.
-// The closure renders the prompt and reads the declared PATTERN changes at each spawn,
-// so a record edited between spawns is read fresh.
+// fixerSpec returns the function that builds one fixer's launch for the entry req.Entry names.
+// Each launch reflects the declared PATTERN changes as they stand at its spawn.
 func fixerSpec(in gateFixerInputs, req shedrecipe.GateFixerRequest, choice shuttleengine.ModelChoice) (func(reportPath, replyPath string) (gatefixer.Spec, error), error) {
 	body, ok := gateFixerBodies[req.Entry]
 	if !ok {

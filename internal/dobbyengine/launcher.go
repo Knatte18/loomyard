@@ -40,7 +40,7 @@ func OwnsAnything(owners boardengine.Owners, here machinename.Identity) bool {
 
 // addLauncher adds the hub's desktop launcher, running the dobby's lym binary.
 // It adds one only when this dobby's worktree reads owned by this machine.
-// A worktree with no recorded owner or one another machine owns adds none, and so does a Launcher with no shortname.
+// A Launcher with no shortname adds none.
 // A machine with no desktop adds none; any other failure is logged at Warn, and the dobby goes on.
 func (d *daemon) addLauncher() {
 	shortname := d.deps.CatchUp.Launcher.Shortname
@@ -75,7 +75,7 @@ func (d *daemon) addLauncher() {
 }
 
 // removeLauncherIfOwnsNothing removes the launcher of the hub launcher names once this machine owns nothing there.
-// The owners are read from the hub's local board.
+// Ownership is as the hub's local board records it.
 // A Launcher with no shortname and a machine with no desktop remove nothing; a failure is logged at Warn.
 func removeLauncherIfOwnsNothing(launcher Launcher) {
 	if launcher.Shortname == "" {

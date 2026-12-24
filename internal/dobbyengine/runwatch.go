@@ -1,6 +1,5 @@
 // runwatch.go implements the run watch.
 // It owes the nearest live orch one mail line for each change of a driven run that the run's beam.run_watch asks for.
-// It reads every listed run on each scheduling tick, remembers the reading, and owes and delivers the lines.
 
 package dobbyengine
 
@@ -27,13 +26,12 @@ const (
 	watchPostMaxAttempts = 3
 )
 
-// RunWatchDeps is the seams of the run watch, told by the hub wiring.
+// RunWatchDeps is the seams of the run watch.
 // A nil Level or a nil Post sends no watch line and keeps no memory.
 type RunWatchDeps struct {
 	// Level reads the beam.run_watch of the run slug: stops, rows or off.
 	Level func(slug string) (string, error)
 	// Post carries one line about the run slug for the nearest live orch, tagged with the run and with no topic.
-	// The hub wiring hands the line to the dobby's run relay, which sends it on to that orch.
 	// posted is false with a nil error while no orch strand is recorded.
 	Post func(ctx context.Context, slug, line string) (posted bool, err error)
 	// ArbiterHolds reports whether the arbiter of the run slug holds its child's halted stop at now,
@@ -105,7 +103,7 @@ type RunWatchState struct {
 
 // runWatch reads every listed run, owes the watch lines its changes call for, and posts the owed ones.
 // A run no longer listed keeps its memory while it owes a line or batten still has its status.
-// A record that cannot be read or written is one Warn and ends the step; watchRecordFailed then tells the tick.
+// A state record that cannot be read or written is one Warn and sets watchRecordFailed.
 func (d *daemon) runWatch(ctx context.Context, now time.Time) {
 	d.watchRecordFailed = false
 	if d.deps.RunWatch.Level == nil || d.deps.RunWatch.Post == nil {
@@ -218,9 +216,9 @@ func (d *daemon) watchRun(now time.Time, run RunView, watch RunWatchState) RunWa
 	return watch
 }
 
-// readWatchedRun reads run.
-// It reads the child only when watch has no reading yet or a status file was written since the last child read.
-// A child that is not read, does not read or has no status keeps the child part of the last reading.
+// readWatchedRun returns the reading of run.
+// The child part is read anew only when watch has no reading yet or a status file was written since the last child read;
+// otherwise, and when the child yields no status, it is that of the last reading.
 // ok is false for a child written after the run was listed, since the listed state is older than it.
 // watch is then left as it was.
 // Every other child read that succeeds records the status times in watch.
@@ -278,7 +276,7 @@ func (d *daemon) readWatchedRun(now time.Time, run RunView, watch *RunWatchState
 // Only a stop the child's halt alone makes is asked about:
 // batten still runs, the run is neither paused, cancelling nor cancelled, and no waiting driver died.
 // The child halted when its own part says so or the derived state is halted, which may be newer than a kept part.
-// A hold that does not read holds nothing, so the stop is told, and the failure is warned once per episode.
+// A hold that does not read holds nothing, and the failure is only logged.
 func (d *daemon) arbiterHoldsStop(now time.Time, slug string, reading WatchReading) bool {
 	childHalted := runfsm.State(reading.Run) == runfsm.Halted ||
 		reading.ChildRead && reading.ChildState != childStateRunning && reading.ChildState != childStateDone
@@ -300,8 +298,7 @@ func (d *daemon) arbiterHoldsStop(now time.Time, slug string, reading WatchReadi
 }
 
 // driverSettles reports whether run's batten driver holds the run at a stop of batten's own.
-// That driver re-steps such a stop, waits it out or has it judged, and lets go of the run only once it hands it back,
-// so the stop needs the orch only then.
+// Such a stop needs the orch only once the driver lets go of the run.
 // A stop under a pause or a cancel is never the driver's alone.
 func driverSettles(run RunView) bool {
 	return run.DriverLockHeld && run.State != runStateRunning && !run.Covered && !run.CancelMarker
@@ -371,7 +368,8 @@ func RunWatchHalt(line string) bool {
 // postWatchLines posts the owed lines of watches, by sorted slug and oldest first.
 // It reports whether any memory changed.
 // A run's posting ends at the first line that does not go.
-// A line owed for watchLineMaxAge of awake time, or whose post failed watchPostMaxAttempts times, is dropped with a Warn.
+// A line owed for its maximum age in awake time, or whose post failed the maximum number of times,
+// is dropped with a Warn.
 // A run's newest line dropped either way restores the reading before it, so a later tick owes a standing stop again.
 func (d *daemon) postWatchLines(ctx context.Context, now time.Time, watches map[string]RunWatchState, sleeps []pauserecord.Interval) bool {
 	changed := false

@@ -1,6 +1,5 @@
 // finalize_join.go implements how a run that joins the landing queue during a young batch gate lands in that batch.
-// The leader marks its gate in the queue and stops it for such a run, then takes its batch again with that run in it.
-// The joining run reads the mark, and it runs no pre-verify while the leader's batch gates it or can still take it.
+// The joining run runs no pre-verify while the leader's batch gates it or can still take it.
 
 package landingshed
 
@@ -27,10 +26,11 @@ type joinState struct {
 	joined bool
 }
 
-// leadQueued leads a batch of the queued runs for a run that leads one, under the parent lock.
+// leadQueued leads a batch of the queued runs, under the parent lock.
 // A run whose work the parent holds lands as held, and one whose merge would need a conflict session frees the lock.
 // A batch whose gate a joining run stopped is taken again, with that run.
-// It reports whether it settled the pass, with how the call ends; a true answer with a nil ending freed the lock.
+// It reports whether it settled the pass, with how the call ends;
+// a true answer with a nil ending freed the lock.
 // A false answer leaves the run to land alone.
 // Its gate is then marked and watched for a joining run when the batch it took holds the run alone.
 func (fz *Finalize) leadQueued(ctx context.Context, parent parentMerger, notice string) (bool, *ending) {
@@ -79,11 +79,12 @@ func memberSlugs(members []batchMember) []string {
 
 // gateWatched runs gate, which returns its verify's error, and reports whether a joining run stopped it.
 // It records the answer in the pass's join state.
-// With no batch set to watch, or no queue, it runs gate as it is; it consumes the set batch either way.
+// With no batch set to watch, or no queue, it runs gate as it is;
+// it consumes the set batch either way.
 // Otherwise the gate's mark stands in the queue while gate runs.
 // The mark names the batch.
 // While the batch is not full, it also names until when landing.batch_restart_min lets the leader take a joining run.
-// Until then it reads the queue every joinPoll and once at that time, and stops gate for the first joining run.
+// The first run that joins by then stops gate.
 // A stop counts only on a gate that returned an error, so a gate that ended on its own keeps its verdict.
 // A lone leader's gate first has the run's queue entry name the task head as it stands,
 // so the batch taken again after a stop lands the head that a merge of the parent under the lock left;
@@ -171,7 +172,7 @@ func (fz *Finalize) followTaskHead() bool {
 	return true
 }
 
-// watchForJoiner reads the landing queue every joinPoll until until, and once at until, for a run joining members.
+// watchForJoiner watches the landing queue until until for a run joining members.
 // On one it calls stop and returns the run's slug.
 // It returns "" once ctx ends, once no run joined by until, and on a failed read, which it logs.
 func (fz *Finalize) watchForJoiner(ctx context.Context, members []string, until time.Time, stop func()) string {
@@ -242,7 +243,7 @@ func leaderTakesRun(mark landingqueue.GateMark, found bool, holder, slug string,
 	return slices.Contains(mark.Members, slug) || now.Before(mark.TakesUntil)
 }
 
-// now reads the clock of the batch wait, or the wall clock when none is told.
+// now returns the time on the clock of the batch wait, or on the wall clock when none is told.
 func (fz *Finalize) now() time.Time {
 	if fz.deps.Gather.Now != nil {
 		return fz.deps.Gather.Now()

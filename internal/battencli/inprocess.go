@@ -1,4 +1,4 @@
-// inprocess.go runs a pass of "lym batten run" inside the calling process, as a dobby runs the passes of its runs.
+// inprocess.go runs a pass of "lym batten run" inside the calling process.
 // It also registers a pass in the hub's owner record, in its own process or in its host's.
 
 package battencli
@@ -25,14 +25,13 @@ import (
 
 const (
 	// cancelWatchFloor and cancelWatchCeiling bound the wait between two reads of an in-process pass's cancel watch.
-	// The wait starts at the floor and doubles to the ceiling while no cancel begins.
 	cancelWatchFloor   = time.Second
 	cancelWatchCeiling = 30 * time.Second
 )
 
 // inProcessPass is what a pass run inside its caller's process keeps beside its receiver.
 type inProcessPass struct {
-	// ctx is the pass's context, which stop ends.
+	// ctx is the pass's context.
 	ctx context.Context
 	// stop ends the pass's context.
 	stop context.CancelFunc
@@ -44,7 +43,7 @@ type inProcessPass struct {
 	mu sync.Mutex
 	// unregister removes the pass's in-process record; nil until the pass registers one.
 	unregister func()
-	// ended reports that the pass returned, so a record registered later is removed at once.
+	// ended reports that the pass returned.
 	ended bool
 }
 
@@ -78,9 +77,9 @@ func (p *inProcessPass) end() {
 // No end of the run's processes signals that record.
 // A cancel of the run that begins while the pass runs ends the pass's context,
 // so the pass returns and frees the run's locks for the cancel.
-// The pass leaves the dobby that drives the run alone, since that dobby is its caller.
-// The pass carries a network gate of its own on its context, whatever gate this process installed.
-// A pause holds the network calls the pass makes on its own goroutine through it, under its run's pause entry.
+// The pass leaves the dobby that drives the run alone.
+// A pause holds the network calls the pass makes on its own goroutine under its run's pause entry,
+// through a network gate of the pass's own, whatever gate this process installed.
 // A wait there ends when the pass's context ends, and so does a remote git call that runs under it.
 // A panic of the pass is recovered and logged with its stack.
 // So is a panic of a goroutine its batten or shed code starts.
@@ -105,9 +104,8 @@ func RunPassInProcess(ctx context.Context, primeAnchor string, args []string, ou
 	})
 }
 
-// runPassInProcess runs a pass's body on its own goroutine, under a context carrying the pass's panic catcher.
-// It returns the body's code.
-// A panic of the body, or of a goroutine started under its context, ends that context.
+// runPassInProcess runs run, a pass's body, and returns the body's code.
+// A panic of the body, or of a goroutine started under the context run gets, ends that context.
 // It then writes an error envelope to out and returns dobbyengine.PassExitPanicked without waiting for the body.
 // args name the pass in the log.
 func runPassInProcess(ctx context.Context, args []string, out io.Writer, run func(ctx context.Context) int) int {
@@ -118,7 +116,7 @@ func runPassInProcess(ctx context.Context, args []string, out io.Writer, run fun
 	var panicking atomic.Bool
 	ctx = gopanic.WithCatcher(ctx, func(recovered any, stack []byte) {
 		panicking.Store(true)
-		// Logged ahead of the send, so the stack is written before the caller can end the process over the exit.
+		// Logged ahead of the send, so the stack is written before the process can end over the exit.
 		logger.Error("battencli: a pass run in process panicked", "args", args, "panic", fmt.Sprint(recovered), "stack", string(stack))
 		select {
 		case panicked <- recovered:
@@ -158,7 +156,7 @@ func (c *battenCLI) gateNetworkCalls(location *lymcwd.Location, slug string) {
 }
 
 // networkContext returns the context the pass's network calls go out under.
-// It is the in-process pass's context carrying its gate once gateNetworkCalls set one, and the background otherwise,
+// It is the in-process pass's context carrying its gate once the pass has one, and the background otherwise,
 // so the calls of a pass in a process of its own go through the process's installed gate.
 func (c *battenCLI) networkContext() context.Context {
 	if c.inProcess != nil && c.inProcess.network != nil {
@@ -170,8 +168,8 @@ func (c *battenCLI) networkContext() context.Context {
 // registerSeededRun records the batten of runID in the hub's owner record, for verb "run" only.
 // A pass in its own process registers that process.
 // An in-process pass registers an in-process record of its host, which it removes when it returns.
-// It runs once a seed agrees with this invocation or is written;
-// a start refused before or at the seed registers nothing.
+// The run's seed must already agree with this invocation or be written,
+// so a start refused before or at the seed registers nothing.
 // A failed registration is logged and the run goes on.
 func (c *battenCLI) registerSeededRun(location *lymcwd.Location, runID, verb string) {
 	if verb != "run" {
@@ -197,9 +195,6 @@ func (c *battenCLI) registerSeededRun(location *lymcwd.Location, runID, verb str
 
 // stopOnCancel ends the in-process pass's context once a cancel of its run begins.
 // It watches until ctx ends or the function it returns is called.
-// It first reads the run's cancel lock after cancelWatchFloor.
-// It doubles the wait to cancelWatchCeiling while no cancel holds the lock.
-// A panic of the watch goes to the catcher ctx carries.
 func (c *battenCLI) stopOnCancel(ctx context.Context) (stopWatch func()) {
 	done := make(chan struct{})
 	gopanic.Go(ctx, func() {

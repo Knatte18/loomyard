@@ -1,8 +1,5 @@
-// beamdescribe.go implements the halves of a beam's change description.
-// The beam's orch or its describer agent writes the description.
-// DraftBeamDescription offers a starting point from the board entry and the beam's member pull requests;
-// RecordBeamDescription validates the orch's text and commits it;
-// ReplaceBeamDescription validates the describer agent's draft and commits it in place of the recorded text.
+// beamdescribe.go drafts a beam's change description from its board entry and member pull requests,
+// and validates and commits the orch's text, or the describer agent's draft in its place.
 
 package landingshed
 
@@ -21,7 +18,7 @@ import (
 
 const (
 	// beamDescriptionTitleMax is the longest title the draft carries, in characters.
-	// It is the limit that the description's validation enforces.
+	// It is also the title limit of a valid description.
 	beamDescriptionTitleMax = 72
 	// beamChangesHeading heads the draft's list of the commits the beam adds.
 	beamChangesHeading = "## Changes"
@@ -32,7 +29,7 @@ const (
 	// beamCommitTimeLayout formats the time an entry shows, in UTC.
 	beamCommitTimeLayout = "2006-01-02 15:04 UTC"
 	// beamMergeDangerDraft is the draft's Merge danger section, its two values left for the orch to call.
-	// The description's validation refuses both placeholders, so a draft recorded unedited is refused.
+	// Neither placeholder is a valid value, so a draft left unedited is no valid description.
 	beamMergeDangerDraft = summaryparser.MergeDangerHeading + "\n\n" +
 		summaryparser.MergeDangerDoorLabel + " " + summaryparser.DoorOneWay + " or " + summaryparser.DoorTwoWay + "\n" +
 		summaryparser.MergeDangerRadiusLabel + " one word"
@@ -52,7 +49,7 @@ type BeamCommit struct {
 	Committed time.Time
 }
 
-// BeamDraftDeps carries the values a beam's draft description is written from, supplied by `lym beam describe --draft`.
+// BeamDraftDeps carries the values a beam's draft description is written from.
 // Every field is required.
 type BeamDraftDeps struct {
 	// Slug names the beam in the way forward of a refusal.
@@ -86,20 +83,15 @@ func requireBeamDraftDeps(deps BeamDraftDeps) error {
 }
 
 // DraftBeamDescription writes a starting point for a beam's change description at deps.DescriptionPath.
-// It refuses a description that already stands there,
-// so the orch's text and a recorded description are never overwritten.
-// The refusal names the file and the way forward: edit it and record it, or delete it to get a fresh draft.
 // The draft is the entry's title cut to the title length limit as a heading, then its brief.
-// The beam's commits follow oldest first under `## Changes`, so the orch can list every member pull request.
+// The beam's commits follow oldest first under `## Changes`, so that every member pull request can be listed.
 // A pull request's merge writes its subject ending in ` (#<number>)`.
 // Such a commit is listed by that pull request's number, title and merge time.
 // Any other commit, a merge from the parent included, is listed by its object name, subject and commit time.
 // Either entry carries the first sentence of the commit's body as its summary, when the body has one.
-// GitHub links the number and the object name in a pull request's body.
-// A Merge danger section closes the draft with its door and blast radius left as placeholders for the orch to call.
-// The draft is neither validated nor committed: the orch edits it, and RecordBeamDescription records it.
-// It refuses deps with an unset field, naming that field.
-// A read or write failure is an error naming the step.
+// Each number and object name is a link in a pull request's body.
+// A Merge danger section closes the draft with its door and blast radius left as placeholders to fill in.
+// The draft is neither validated nor committed: it is to be edited and then recorded.
 func DraftBeamDescription(deps BeamDraftDeps) error {
 	if err := requireBeamDraftDeps(deps); err != nil {
 		return err
@@ -130,14 +122,9 @@ func DraftBeamDescription(deps BeamDraftDeps) error {
 	return nil
 }
 
-// RecordBeamDescription validates the change description at path, which the beam's orch wrote.
-// It then commits it through commit.
+// RecordBeamDescription validates the change description at path and commits it through commit.
 // slug names the beam in the way forward of a refusal.
-// It refuses a missing file, naming the draft verb that offers a starting point.
-// It refuses a description with a finding, naming each finding and the file to fix.
-// A line that one of forbidden matches is such a finding.
-// A refused description is not committed.
-// A validation or commit failure is an error naming the step.
+// A line that one of forbidden matches is a finding, and a description with a finding is not committed.
 func RecordBeamDescription(slug, path string, forbidden []*regexp.Regexp, commit func() error) error {
 	fail := func(step string, err error) error {
 		return fmt.Errorf("landingshed: record the beam description: %s: %w", step, err)
@@ -162,14 +149,12 @@ func RecordBeamDescription(slug, path string, forbidden []*regexp.Regexp, commit
 	return nil
 }
 
-// ReplaceBeamDescription validates the draft at draftPath, which the beam's describer agent wrote.
-// It then writes the draft over the description at path atomically and commits it through commit.
-// A write that fails leaves the description at path as it stood.
+// ReplaceBeamDescription validates the draft at draftPath,
+// writes it over the description at path atomically and commits it through commit.
 // slug names the beam in the way forward of a refusal.
-// It refuses a missing draft or one with a finding, a line that one of forbidden matches included, naming each finding;
-// it then leaves the description at path as it stands.
+// A line that one of forbidden matches is a finding,
+// and a draft with a finding leaves the description at path as it stands.
 // A failed commit puts back the description that stood at path, or removes the file when none stood.
-// A read, write or commit failure is an error naming the step.
 func ReplaceBeamDescription(slug, draftPath, path string, forbidden []*regexp.Regexp, commit func() error) error {
 	fail := func(step string, err error) error {
 		return fmt.Errorf("landingshed: replace the beam description: %s: %w", step, err)

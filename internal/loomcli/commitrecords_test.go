@@ -1,4 +1,4 @@
-// commitrecords_test.go drives commitRecordsVerb over stub commitStatusDeps closures, spawning no git.
+// commitrecords_test.go tests the commit-records, pr-continue and sampler-done verbs, spawning no git.
 
 package loomcli
 
@@ -34,10 +34,6 @@ func stubRecordsDeps(active bool, probeErr, commitErr error, pusherStarts bool) 
 	}, &commits, &starts
 }
 
-// TestCommitRecordsVerb asserts that a clean tree commits then starts the pusher once each,
-// and that the envelope carries the value StartPush returned.
-// A mid-merge tree commits and starts nothing and reports a skipped reason.
-// A failed probe or commit starts no pusher and names the way forward.
 func TestCommitRecordsVerb(t *testing.T) {
 	tiergate.Require(t, 0)
 	t.Parallel()
@@ -101,8 +97,6 @@ func TestCommitRecordsVerb(t *testing.T) {
 	}
 }
 
-// TestPRContinueVerb pins who may end a pull request's review and what the verb leaves in the record.
-// A call that succeeds names the pull request's URL, and a repeat call rewrites nothing.
 func TestPRContinueVerb(t *testing.T) {
 	tiergate.Require(t, 0)
 	t.Parallel()
@@ -116,12 +110,14 @@ func TestPRContinueVerb(t *testing.T) {
 	type prContinueCase struct {
 		name   string
 		strand string
-		// seed is the record written before the call, nil for none; corrupt writes an undecodable one instead.
+		// seed is the record written before the call, nil for none;
+		// corrupt writes an undecodable one instead.
 		seed     *pullrequest.Record
 		corrupt  bool
 		wantCode int
 		wantOut  string
-		// want is the record after the call, nil to check none; wantAbsent wants no record file.
+		// want is the record after the call, nil to check none;
+		// wantAbsent wants no record file.
 		want       *pullrequest.Record
 		wantAbsent bool
 	}
@@ -221,9 +217,6 @@ func TestPRContinueCmd_RefusesTheStrandItsEnvironmentNames(t *testing.T) {
 	}
 }
 
-// TestSamplerDoneVerb pins the refusals of the sampler-done verb.
-// Each refusal names its way forward and leaves the record unchanged.
-// The verb writes the done flag at the row's entry stamp, and a seam that cannot be read yields the error envelope.
 func TestSamplerDoneVerb(t *testing.T) {
 	tiergate.Require(t, 0)
 	t.Parallel()

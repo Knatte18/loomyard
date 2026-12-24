@@ -1,5 +1,4 @@
-// pullrequestmode.go holds ResolvePullRequest, which decides whether a landing goes through a pull request.
-// It also holds resolveWithParentRule, which decides again with GitHub's rules for the parent branch when needed.
+// pullrequestmode.go decides whether a landing goes through a pull request, GitHub's rules for the parent branch included.
 
 package landingshed
 
@@ -44,11 +43,10 @@ type PullRequestDecision struct {
 }
 
 // BeamRecord is what a beam's landing record says about the beam's pull request.
-// The landing decision reads it when the landing is a beam's.
 type BeamRecord int
 
 const (
-	// NotABeam marks a landing that is no beam's, which is decided from beam.pull_request alone.
+	// NotABeam marks a landing that is no beam's.
 	NotABeam BeamRecord = iota
 	// BeamWithoutPullRequest marks a beam whose landing record holds no pull request.
 	BeamWithoutPullRequest BeamRecord = 1
@@ -65,8 +63,7 @@ type BeamPullRequest struct {
 }
 
 // ResolvePullRequest decides whether a landing goes through a pull request.
-// mode is beam.pull_request for this landing, found by the per-task lookup:
-// one of review, off or trail, or merge-in for a beam's merge task.
+// mode is beam.pull_request for this landing: one of review, off or trail, or merge-in for a beam's merge task.
 // A merge-in mode on a landing that is no beam's wants no pull request, whatever GitHub's rules say, and marks TrueMerge:
 // a pull request squashes away the merged commit, and the merge is reviewed again in the beam's own pull request.
 // On a beam, merge-in reads as off.
@@ -83,10 +80,8 @@ type BeamPullRequest struct {
 // A missing fact is a Halt when a pull request is required or the beam's record holds one.
 // An origin on github.com whose URL names no owner and repository is always a Halt.
 // Any other missing fact gives no pull request, and the reason names that fact.
-// A task branch with no commit beyond its parent gets no pull request, even when one is wanted.
-// That is decided before any origin fact is judged, since GitHub opens no pull request on an empty branch.
-// It reads no file: the caller reads these and passes their values in.
-// These are beam.pull_request, the beam's landing record, the parent's GitHub rules and the task branch.
+// A task branch with no commit beyond its parent gets no pull request, even when one is wanted,
+// since GitHub opens no pull request on an empty branch, and no missing origin fact is then a Halt.
 func ResolvePullRequest(mode string, beam BeamRecord, parentRuleRequired bool, origin Origin, taskHasCommits bool) PullRequestDecision {
 	isBeam := beam != NotABeam
 	modeClause := fmt.Sprintf("%s for this landing is %s", beamPullRequestName(), mode)
@@ -138,19 +133,16 @@ func ResolvePullRequest(mode string, beam BeamRecord, parentRuleRequired bool, o
 	return PullRequestDecision{Halt: fmt.Sprintf("a pull request is required here (%s) but %s; way forward: give the hub a GitHub origin, an upstream for the parent branch and no push skip, then run lym loom resume", demand, missing)}
 }
 
-// resolveWithParentRule decides whether a landing goes through a pull request.
-// A no answer that would push a non-empty task directly to an origin a pull request could open on:
-// the decision is made again with GitHub's rules for the parent branch.
-// The rules are read only for that answer,
-// so a landing already sent through a pull request makes no extra call.
-// A no marked TrueMerge, which no rule changes, and one that never reaches GitHub make none either.
-// A cancelled context and a transient failure of the read are errors the driver re-steps.
+// resolveWithParentRule decides whether a landing goes through a pull request,
+// GitHub's rules for the parent branch included.
+// The rules are read only when the answer without them is a no that would push a non-empty task directly
+// to an origin a pull request could open on, and is not marked TrueMerge, which no rule changes.
 // beam is what the beam's landing record holds, NotABeam for a landing that is no beam's.
 // recordFound reports whether the run already holds a pull request record.
 // Such a record shows the rule applied when the pull request was opened.
-// When recordFound is set, any other failure of the read except an unusable token is a Halt.
+// When recordFound is set, a lasting failure of the read except an unusable token is a Halt.
 // Reading it as no rule would close the recorded pull request and land by a direct push that GitHub refuses.
-// Otherwise any failure of the read, an unusable token included, logs one warning and reads as no rule,
+// Any other lasting failure of the read, an unusable token included, logs one warning and reads as no rule,
 // so the landing goes as beam.yaml says.
 func resolveWithParentRule(ctx context.Context, name string, deps Deps, mode string, beam BeamRecord, origin Origin, taskHasCommits, recordFound bool) (PullRequestDecision, error) {
 	decision := ResolvePullRequest(mode, beam, false, origin, taskHasCommits)
@@ -192,7 +184,6 @@ func readParentRule(ctx context.Context, deps Deps, originURL string) (bool, err
 
 // OriginMissing returns the first fact an origin lacks for a pull request, or "" when none is missing.
 // The facts are checked in the order a pull request needs them.
-// A caller that opens a pull request itself refuses an origin for which OriginMissing returns a non-empty string.
 func OriginMissing(origin Origin) string {
 	_, _, missing, _ := checkOrigin(origin)
 	return missing
@@ -222,7 +213,7 @@ func checkOrigin(origin Origin) (owner, repo, missing string, alwaysHalt bool) {
 }
 
 // originHost returns the host of a remote URL: the part after any scheme:// and any user-info@, up to the first : or /.
-// The user@host:path scp form gives the part between @ and :, and a local path gives "".
+// The user@host:path scp form gives the part between @ and :, and a path starting with / gives "".
 func originHost(remoteURL string) string {
 	rest := remoteURL
 	if i := strings.Index(rest, "://"); i >= 0 {

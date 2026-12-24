@@ -158,7 +158,6 @@ func (fz *Finalize) lineChangeOver(ranges []CommitRange) (fabriclayout.LineChang
 // haltReviewCapped halts the entry for the operator when its fix reviews run out of rounds without an approval.
 // It keeps the fixer's commits.
 // The attempt record notes the halt and the findings the last review left open.
-// An acceptance writes those findings into the change description.
 func (fz *Finalize) haltReviewCapped(ctx context.Context, rec FixerAttempts, head, capReason string, review fixReviewOutcome) *ending {
 	rec.Halt, rec.Findings, rec.AcceptedHead = fixerHaltReviewCapped, review.openFindings(), ""
 	if err := WriteFixerAttempts(FixerAttemptsPath(fz.deps.RecordsDir, finalizeName), rec); err != nil {

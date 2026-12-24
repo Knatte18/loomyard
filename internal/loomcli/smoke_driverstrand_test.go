@@ -1,40 +1,7 @@
-// smoke_driverstrand_test.go covers the one live-substrate property no Tier 1 test can reach:
-// A real reed session is driven through three successive "loom start" bootstraps of an llm-seeded worktree.
-// It must end with exactly one strand under driverStrandDisplayName every time, never two.
-// mustSpawnDriver and resolveDriverStrandAction are already pinned at Tier 1 with a synthetic strand table.
-// Only a real tmux server and a real spawned pane can prove two things:
-// a do-not-spawn verdict leaves reed holding one strand rather than two,
-// and a dead pane's corpse is removed before a relaunch rather than left beside a second, live one.
-// Reed's own add has no upsert semantics to reconcile either case for us.
-// The same session also pins that an llm-seeded start leaves exactly one status strand beside its driver strand,
-// and no strand named "loom-operator".
-// A start re-arms the session's follow state and selects the live driver strand's window; a resume does not.
-// A start attaches no tmux client, even with $TMUX naming reed's own server.
-//
-// The file drives the real built cmd/lym binary as a subprocess, never clihelp.Execute in-process.
-// "lym loom start" spawns its llm driver through a real shuttle run against a real tmux pane.
-// Only a genuine subprocess boundary keeps this test's own binary out of that pane's launch line.
-//
-// Each strand's launch line is typed into a running plain shell pane with tmux send-keys.
-// The line is not the split-window's trailing command; launchStrandLocked in reedengine's spawn.go types it in.
-// So the stub provider finishing leaves the pane's shell alive, and the pane stays live indefinitely.
-// A dead pane therefore has to be simulated by killing it.
-// The case that needs one runs "tmux kill-pane" on the driver's own pane, never waiting for the stub script to finish.
-//
-// The provider behind every spawn in this file is a stubbed shell script, never a real `claude`.
-// A real `claude` spawns a live, billed session bounded only by the task at hand.
-// That is why the sandbox suite does not script this path at all.
-// The test writes the stub itself and points the shuttle config's claude key at it.
-// It never re-execs this test binary.
-// The Live-Substrate Spawn Observability invariant forbids re-executing os.Executable() under go test.
-//
-// testmain_test.go arms the hermetic git test environment (gitkit.HermeticGitEnv()) for the whole test binary.
-// It covers untagged files too, so this file needs no TestMain of its own.
-//
-// The test also proves that shuttle's blocking Start succeeds against a real reed pane.
-// Each "loom start" below blocks inside StartDriver's call to Start.
-// That call returns once the provider is ready, or it reports the run as a refusal naming shuttle's ErrNotStarted.
-// Asserting each invocation's exit code makes a readiness regression surface as that refusal, not a silent pass.
+// smoke_driverstrand_test.go drives "loom start" three times against a real reed session:
+// each must leave the llm-seeded worktree exactly one driver strand and one status strand.
+// A stub provider that finishes leaves its pane live, since each launch line is typed into the pane's plain shell.
+
 package loomcli
 
 import (
@@ -54,9 +21,9 @@ import (
 )
 
 // stubRecordSessionStart is the shell a stubbed claude runs on its own arguments before it draws its first box.
-// It appends claudeengine's startup SessionStart payload to the events file named by the --settings recording hooks.
+// It appends the startup SessionStart payload to the events file named by the --settings recording hooks.
 // A real launch's SessionStart hook does the same.
-// Shuttle starts a claude run only once its events file holds a session start beside the ready pane.
+// A claude run starts only once its events file holds a session start beside the ready pane.
 const stubRecordSessionStart = `record_session_start() {
   while [ $# -gt 0 ]; do
     if [ "$1" = --settings ]; then
@@ -68,19 +35,12 @@ const stubRecordSessionStart = `record_session_start() {
 record_session_start "$@"
 `
 
-// writeStubDriverScript writes a POSIX shell script that stands in for the claude binary this file's spawns launch.
-// The script records a session start through stubRecordSessionStart.
-// It ignores every other argument that the claude engine appends to its launch line.
-// It then prints claudeengine's idle-input-box fixture and sleeps for a long, harmless duration.
-// The fixture is required: without it, shuttle's startup step never observes readiness,
-// and no verified send finds the session idle.
-// Every "loom start" below would then refuse instead of succeeding.
-// claudeengine owns the fixture text and how a provider's panes are classified.
-// This package needs only a realistic stand-in, never those classification details.
-// The driver spec names no skill, so the prompt pointer rides the launch line.
-// Nothing is typed into the driver session.
-// The script never exits on its own: the third case kills the pane directly (see the file-level doc comment),
-// so the sleep only needs to outlast the whole test.
+// writeStubDriverScript writes a POSIX shell script that stands in for the claude binary and returns its path.
+// The script records a session start, prints an idle input box and then sleeps far longer than the test.
+// It reads no input, since nothing is typed into the driver session, and it uses its arguments only for that record.
+// It needs the box: without it the session never reads as ready or idle, and "loom start" refuses.
+// Never spawn a real `claude` in its place, which is a live, billed session,
+// nor this test binary: the Live-Substrate Spawn Observability invariant forbids re-executing it under go test.
 func writeStubDriverScript(t *testing.T) string {
 	t.Helper()
 	path := filepath.Join(t.TempDir(), "stub-claude.sh")
@@ -95,21 +55,15 @@ sleep 3600
 	return path
 }
 
-// driverShuttleConfig returns shuttle's shipped config template with startup probed on every poll.
-// It lowers shuttle.startup_timeout_s from 90 to 10.
-// A readiness regression is shuttle's startup step never observing the ready marker.
-// The lowered window makes that regression surface as a refusal, not as a timeout.
-// The refusal lands inside the per-invocation timeout runLoomCLINoFatal enforces, so that timeout does not mask it.
-// The substring is asserted present before it is replaced,
-// so a template drift fails here rather than silently keeping the 90-second window.
-//
-// The shipped template probes every tenth poll; this sets shuttle.liveness_every_n_polls: 1.
-// Shuttle's startup step probes once immediately, before a stub prints its ready marker.
-// It then sleeps a whole probe interval.
-// At the shipped cadence Start so waits ten polls however fast the provider is ready.
+// driverShuttleConfig returns shuttle's shipped config template
+// with shuttle.startup_timeout_s lowered from 90 to 10 and shuttle.liveness_every_n_polls from 10 to 1.
+// The short window makes a readiness regression, a ready marker never observed, surface as a refusal
+// before the per-invocation timeout of "loom start" can mask it.
+// At the shipped cadence each start would wait ten polls however fast the provider is ready.
 func driverShuttleConfig(tb testing.TB) string {
 	tb.Helper()
 	cfg := shuttleengine.ConfigTemplate()
+	// Each key is checked before its replacement, so that template drift cannot silently keep a shipped value.
 	const timeoutKey = "startup_timeout_s: 90"
 	if !strings.Contains(cfg, timeoutKey) {
 		tb.Fatalf("shuttle config template drift: %q not found", timeoutKey)
@@ -125,17 +79,14 @@ func driverShuttleConfig(tb testing.TB) string {
 // verbsDriverStrandSlug is the pair the stub-driver template holds.
 const verbsDriverStrandSlug = "loom-smoke-driver-task"
 
-// verbsDriverStrandRegistration is the template of a hub with a fast discussion deadline.
+// verbsDriverStrandRegistration is the template of a hub for a stub driver provider, with a fast discussion deadline.
 // It also has a short shuttle startup window that probes on every poll.
-// The tests that launch a stub driver provider copy it.
-// It holds the pair verbsDriverStrandSlug.
 var verbsDriverStrandRegistration = verbsStubProviderRegistration("loomcli-verbs-driver-strand", verbsDriverStrandSlug,
 	func(tb testing.TB) map[string]string {
 		return map[string]string{"motif": fastDeadlineMotifConfig(), "shuttle": driverShuttleConfig(tb)}
 	})
 
-// driverStrand returns the tracked driver strand from eng's Status(), and whether one was found.
-// It fails the test if Status errors, and it delegates the lookup to findDriverStrand.
+// driverStrand returns eng's tracked driver strand, and whether one was found.
 func driverStrand(t *testing.T, eng *reedengine.Engine) (reedengine.StrandStatus, bool) {
 	t.Helper()
 	status, err := eng.Status()
@@ -145,9 +96,8 @@ func driverStrand(t *testing.T, eng *reedengine.Engine) (reedengine.StrandStatus
 	return findDriverStrand(status.Strands)
 }
 
-// waitDriverStrandDead blocks until eng reports a strand named driverStrandDisplayName that is
-// present but no longer live, a tracked strand whose pane has died.
-// It fails the test if that state is not reached within timeout.
+// waitDriverStrandDead blocks, for at most timeout,
+// until eng reports the driver strand still tracked but no longer live, its pane dead.
 func waitDriverStrandDead(t *testing.T, eng *reedengine.Engine, timeout time.Duration) {
 	t.Helper()
 	deadline := time.Now().Add(timeout)
@@ -172,28 +122,12 @@ func reedAttachedClients(t *testing.T, tmuxPath string, eng *reedengine.Engine) 
 	return strings.Fields(string(out))
 }
 
-// TestSmokeDriverStrand_ReentrantAcrossThreeBootstraps drives three successive bootstraps.
-// Each one runs "loom start" against one llm-seeded worktree.
-// It asserts the driver strand count after each bootstrap, in order.
-//
-// A first bootstrap leaves exactly one driver strand.
-// A second bootstrap, while the first driver's pane is still alive, leaves exactly one again.
-// No Tier 1 test can prove this re-entrancy.
-// The do-not-spawn verdict and reed actually holding one strand are two different facts.
-// A third bootstrap, run promptly after the pane's own kill, leaves exactly one again.
-// It must not leave a corpse beside a live pane.
-// The count is what separates corpse removal from a second add, since reed's add has no upsert.
-//
-// After each bootstrap it also asserts exactly one status strand exists.
-// An llm-seeded start ensures that status strand beside its driver strand.
-// The second bootstrap runs with $TMUX naming reed's own server.
-// That is the case that would switch the caller's client.
-// It must leave the session's attached clients unchanged.
-// The smoke run has no TTY, so a start that still attached would exit non-zero.
 func TestSmokeDriverStrand_ReentrantAcrossThreeBootstraps(t *testing.T) {
 	tiergate.Require(t, 2)
 	tmuxPath := tmuxBinaryPath(t)
 	t.Parallel()
+	// Every start runs the built binary, never in-process:
+	// only a subprocess keeps this test binary out of the driver pane's launch line.
 	exe := lymbin.Build(t)
 
 	stubPath := writeStubDriverScript(t)
@@ -212,6 +146,7 @@ func TestSmokeDriverStrand_ReentrantAcrossThreeBootstraps(t *testing.T) {
 	eng := probeReedEngine(t, loc)
 
 	// (1) a first bootstrap leaves exactly one strand under the driver name, live.
+	// A start refuses a provider that never becomes ready, so each exit code check catches a readiness regression.
 	firstOut, firstExit, err := runLoomCLIWithEnvNoFatal(exe, worktree, startEnv, 30*time.Second, "loom", "start")
 	if err != nil {
 		t.Fatalf("first loom start: %v; output: %s", err, firstOut)
@@ -244,6 +179,8 @@ func TestSmokeDriverStrand_ReentrantAcrossThreeBootstraps(t *testing.T) {
 	}
 	clientsBefore := reedAttachedClients(t, tmuxPath, eng)
 	// The subprocess alone gets the variable, so the test stays parallel.
+	// $TMUX naming reed's own server is the case that would switch the caller's client.
+	// The smoke run has no TTY, so a start that still attached would exit non-zero.
 	secondEnv := append(append([]string{}, startEnv...), "TMUX="+strings.TrimSpace(string(tmuxEnv)))
 	secondOut, secondExit, err := runLoomCLIWithEnvNoFatal(exe, worktree, secondEnv, 30*time.Second, "loom", "start")
 	if err != nil {
@@ -272,21 +209,19 @@ func TestSmokeDriverStrand_ReentrantAcrossThreeBootstraps(t *testing.T) {
 		t.Errorf("current window after the second bootstrap = %s; want the live driver strand's window %s, the newest live agent", got, want)
 	}
 
-	// Kill the driver's own pane directly, before the third bootstrap.
-	// Each strand's launch line is typed into a running shell via send-keys (see the file-level doc comment),
-	// so the stub process finishing leaves the shell alive and the pane reported live indefinitely.
+	// The stub process runs inside the pane's shell (see the file-level doc comment),
+	// so its finishing leaves the shell alive and the pane reported live indefinitely.
 	// Only killing the pane produces the dead-but-tracked corpse that the third bootstrap must remove.
 	if err := execkit.Command(tmuxPath, "-L", eng.Socket(), "kill-pane", "-t", strand.PaneID).Run(); err != nil {
 		t.Fatalf("kill-pane %s: %v", strand.PaneID, err)
 	}
 	waitDriverStrandDead(t, eng, 10*time.Second)
 
-	// (3) a third bootstrap, run promptly after the pane's own kill, removes the dead entry and relaunches.
-	// Exactly one strand remains, never a corpse plus a live pane beside it.
-	// The relaunch lands within one second of the corpse's removal on purpose.
-	// That is the case the random suffix in driverReportPath exists for:
-	// Two attempts composing a report path in the same clock second would otherwise collide.
-	// Spec.validate would then refuse the second.
+	// (3) a third bootstrap removes the dead entry and relaunches, never leaving a corpse beside a live pane.
+	// The strand count tells that from a second add, since reed's add has no upsert.
+	// It runs promptly after the pane's kill on purpose, to relaunch within one second of the corpse's removal:
+	// the random suffix in driverReportPath exists for that case,
+	// since two report paths composed in the same clock second would otherwise collide.
 	thirdOut, thirdExit, err := runLoomCLIWithEnvNoFatal(exe, worktree, startEnv, 30*time.Second, "loom", "start")
 	if err != nil {
 		t.Fatalf("third loom start: %v; output: %s", err, thirdOut)

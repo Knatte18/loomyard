@@ -38,7 +38,7 @@ func loomRowNumber(t *testing.T, row string) int {
 	return recipeRowNumber(t, shedrun.RecipeTapestry, row)
 }
 
-// peersFakeTasks holds one task per status shape the peer set must tell apart.
+// peersFakeTasks returns one task per status shape the peer set must tell apart.
 func peersFakeTasks() []boardengine.Task {
 	status := func(s string) *string { return &s }
 	return []boardengine.Task{
@@ -58,7 +58,7 @@ func peersFakeTasks() []boardengine.Task {
 	}
 }
 
-// peersFakeDeps is a peersDeps serving a fixed task set, whose caller, board and records the test sets.
+// peersFakeDeps returns a peersDeps serving a fixed task set, whose caller, board and records the test sets.
 // Its rows are darn's for darn-peer, pawl's for pawl-peer and tapestry's for every other task.
 func peersFakeDeps(caller string) peersDeps {
 	rowsOf := func(recipe string) []string {
@@ -101,10 +101,6 @@ func peersFakeDeps(caller string) peersDeps {
 	}
 }
 
-// TestPeersVerb verifies the peer set is every run-status task but the caller's own.
-// A peer with unread parts is kept with the reasons.
-// The parent's commits appear only from a task pair.
-// A hub with no board refuses.
 func TestPeersVerb(t *testing.T) {
 	tiergate.Require(t, 0)
 	t.Parallel()
@@ -208,8 +204,6 @@ func TestPeersVerb(t *testing.T) {
 	})
 }
 
-// TestPeersShowVerb verifies a peer's decision record and plan are printed.
-// Each refusal reaches its row with its way forward.
 func TestPeersShowVerb(t *testing.T) {
 	tiergate.Require(t, 0)
 	t.Parallel()

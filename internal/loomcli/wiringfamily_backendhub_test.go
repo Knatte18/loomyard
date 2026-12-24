@@ -34,14 +34,6 @@ var backendPairHubRegistration = &hubforge.Registration{
 	Base: hubforge.Shape{Anchor: "backend", Pairs: []string{hubforge.TemplatePairSlug}},
 }
 
-// TestWiring_SeamsResolveDirsOverABackendAnchoredHub covers the capture and compare seams and the output-paths verb.
-// The hub is anchored at a subdirectory.
-// Its hub is a copy of backendPairHubRegistration.
-// Each declared drift command records its working directory.
-// For a step with dir `backend`, it must be the worktree root joined with that dir, which is the anchored directory.
-// A relative dir joined onto the anchored directory instead names a directory that does not exist, so the run is refused.
-// The output-paths verb answers from the records sibling, which lies outside the worktree root.
-// The steps run in order over one copy, so none is parallel.
 func TestWiring_SeamsResolveDirsOverABackendAnchoredHub(t *testing.T) {
 	tiergate.Require(t, 1)
 	t.Parallel()
@@ -75,9 +67,12 @@ func TestWiring_SeamsResolveDirsOverABackendAnchoredHub(t *testing.T) {
 		t.Fatal(err)
 	}
 
+	// The steps run in order over one hub copy, so none is parallel.
 	t.Run("ARelativeDirJoinsTheWorktreeRoot", func(t *testing.T) {
 		cwds := filepath.Join(t.TempDir(), "cwds")
 		envs := filepath.Join(filepath.Dir(cwds), "envs")
+		// Joined onto the anchored directory instead of the worktree root,
+		// `dir: backend` names a directory that does not exist.
 		driftYAML := fmt.Sprintf(`capture:
   command: |
     pwd >> %q
@@ -141,8 +136,8 @@ compare:
 }
 
 // wiringOutputPaths runs the output-paths verb over hub, which is anchored at a subdirectory.
-// A shuttle runner writes the records of two agents of one step and of one whose record is then broken.
-// A caller in no strand reads both agents of the step, from the records sibling outside the worktree root.
+// A caller in no strand reads both agents of one step whose records read,
+// from the records sibling outside the worktree root.
 // A caller in a strand reads that strand's run alone, and a worktree with no run is refused.
 // A strand whose own record does not read is refused rather than given the step's files.
 func wiringOutputPaths(t *testing.T, hub *hubforge.Hub) {

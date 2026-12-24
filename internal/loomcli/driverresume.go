@@ -1,5 +1,5 @@
-// driverresume.go implements the resume branch that `lym loom start` and `lym loom resume` both take.
-// It types the one resume line into a parked loom driver's pane instead of spawning a fresh driver.
+// driverresume.go implements the resume of a parked loom driver.
+// It types the one resume line into the driver's pane instead of spawning a fresh driver.
 
 package loomcli
 
@@ -27,10 +27,10 @@ const (
 )
 
 // resumeReportPath returns the stop-report path that the current park's resume line asks the driver to write.
-// The path is picked once per park and kept in the resume-report file beside the park marker.
-// The file is keyed by the marker's content, which is the stop report the driver parked on.
-// Every rerun against the same park returns the same path, so the line it types is identical.
-// A park with different marker content picks a fresh path.
+// It records the path in the resume-report file beside the park marker.
+// A park is identified by the marker's content, which is the stop report the driver parked on.
+// Every call against the same park returns the same path,
+// and a park with different marker content gets a fresh one.
 func (c *loomCLI) resumeReportPath(runID string) (string, error) {
 	markerContent, err := os.ReadFile(shedrun.ParkMarker(c.location, runID))
 	if err != nil && !errors.Is(err, os.ErrNotExist) {
@@ -57,8 +57,8 @@ func (c *loomCLI) resumeReportPath(runID string) (string, error) {
 	return reportPath, nil
 }
 
-// driverBusyMessage is the refusal message for a resume line that a busy driver pane would not take.
-// err carries shuttle's reason, which quotes the draft.
+// driverBusyMessage returns the refusal message for a resume line that a busy driver pane would not take.
+// err carries the reason, which quotes the draft.
 // The message adds the way forward, naming retry, the calling verb.
 func driverBusyMessage(err error, retry string) string {
 	return err.Error() + `; clear or send the draft in the driver's pane, then run "` + retry + `" again, or run "lym batten run <slug>" from the prime`
@@ -82,22 +82,20 @@ func (e *pausedPaneError) Unwrap() []error {
 	return []error{e.refusal, e.sendErr}
 }
 
-// resumeParkedDriver resumes the live, parked driver strand guid by typing driverResumeLine into its pane.
+// resumeParkedDriver resumes the live, parked driver strand guid by typing the resume line into its pane.
 // It then removes the park marker and the resume-report file.
 //
-// Only a not-ready pane (shuttleengine.ErrPaneNotReady) is waited on and retried.
-// An engine without the idle reading refuses such a pane at once.
-// Against Claude, a busy or not-ready pane waits inside the send.
-// The send then fails with shuttleengine.ErrSessionBusy, which the loop does not retry.
+// Only a not-ready pane (shuttleengine.ErrPaneNotReady), which an engine without the idle reading refuses at once,
+// is waited on and retried.
+// Against Claude, a busy or not-ready pane is waited on within one send,
+// which then fails with shuttleengine.ErrSessionBusy and is not retried.
 // That error is returned wrapped with its kind intact and without the "may have resumed" advice.
-// Nothing was typed, so the caller refuses with shedrun.StartDriverBusyKind.
-// Any other Send error ends the loop at once.
-// Send already replays its own keystrokes internally.
-// A "never appeared" verification failure can follow a delivery the pane hid.
-// Re-sending could therefore type the line into the driver twice.
-// A send a pause covers (shuttleengine.ErrPaused) makes no further attempt.
+// Nothing was typed, so its refusal kind is shedrun.StartDriverBusyKind.
+// No other send error is retried: a "never appeared" verification failure can follow a delivery the pane hid,
+// so re-sending could type the line into the driver twice.
+// A send a pause covers (shuttleengine.ErrPaused) is not retried either.
 // It is refused with the pause's way forward, which names the resume that lifts it and then retry.
-// That refusal still wraps shuttleengine.ErrPaused, so the caller can give it its envelope kind.
+// That refusal still wraps shuttleengine.ErrPaused, which gives it its envelope kind.
 // A failure leaves the marker in place, and its message names retry, the calling verb, as the way to try again.
 // It returns the path of the stop report the driver is asked to write.
 func (c *loomCLI) resumeParkedDriver(guid, retry string) (string, error) {

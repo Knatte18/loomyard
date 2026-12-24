@@ -1,22 +1,6 @@
 // peers.go implements the `peers` loom subtree.
-// `lym loom peers` lists the other in-flight runs of the hub beside the caller's own run.
-// `lym loom peers show` prints one peer's decision record or plan.
-// An agent in one pair uses them to compare its run with the others and with the commits that landed on its parent.
-// It never forms another worktree's path itself.
-//
-// The peer set is every board task whose status is a run status, whatever its state, except the caller's own slug.
-// Each peer is listed with its title, status and parent branch.
-// It lists the paths it changed since its merge base with that parent.
-// It also reports whether the peer holds a decision record and a plan.
-// A peer whose pair, origin record, branch or records cannot be read is still listed.
-// Its reason goes in `unreadable`.
-// From a task pair the list also carries the commits on the pair's parent branch since the pair forked.
-//
-// The verbs read only the board, the peers' records and git history through `internal/fabricengine`, and write nothing.
-// The group carries its own PersistentPreRunE, and the loom parent's pre-run skips the group.
-// The skip keeps that pre-run from reading a slug as a run-id.
-// Cobra runs every ancestor's pre-run when EnableTraverseRunHooks is set.
-// The location resolves through lymcwd, since every loom verb is hub-only.
+// `lym loom peers` lists the other in-flight runs of the hub beside the caller's own run,
+// and `lym loom peers show` prints one peer's decision record or plan; neither writes anything.
 
 package loomcli
 
@@ -70,7 +54,7 @@ type peerLine struct {
 	Unreadable []string `json:"unreadable"`
 }
 
-// peersDeps is every side effect the peers verbs perform, injected so tests supply fakes.
+// peersDeps is every side effect the peers verbs perform.
 type peersDeps struct {
 	// board returns the board's tasks, with false when the hub has no board directory.
 	board func() (tasks []boardengine.Task, hasBoard bool, err error)
@@ -105,7 +89,7 @@ func runStatusTasks(tasks []boardengine.Task) []boardengine.Task {
 	return held
 }
 
-// peersVerb prints the hub's in-flight peers beside the caller, or refuses when the hub has no board.
+// peersVerb prints the hub's in-flight peers beside the caller to out and returns the exit code.
 func peersVerb(out io.Writer, deps peersDeps) int {
 	tasks, hasBoard, err := deps.board()
 	if err != nil {
@@ -158,7 +142,7 @@ func peersVerb(out io.Writer, deps peersDeps) int {
 	return output.Ok(out, fields)
 }
 
-// peersShowVerb prints one peer's record of the given kind under a content key, or refuses with a way forward.
+// peersShowVerb prints one peer's record of the given kind to out under a content key and returns the exit code.
 func peersShowVerb(out io.Writer, deps peersDeps, slug, record string) int {
 	refuse := func(format string, args ...any) int {
 		return output.Err(out, "loom: peers show: "+fmt.Sprintf(format, args...))
@@ -225,7 +209,7 @@ func peerRecordPath(peer *lymcwd.Location, record string) string {
 	return planparser.PlanOverview(peer.AnchorPath())
 }
 
-// recordExists reports whether path exists, and an error for any stat failure other than absence.
+// recordExists reports whether path exists.
 func recordExists(path string) (bool, error) {
 	_, err := os.Stat(path)
 	switch {
@@ -240,9 +224,8 @@ func recordExists(path string) (bool, error) {
 
 // peerRecipe returns the name of the recipe a peer's run follows, the tapestry recipe's for an empty name.
 // A peer whose worktree is on this machine and holds a self-run seed follows the seed's recipe.
-// Otherwise it follows the recipe Seed-Child seeds for a board entry, and pawl for a project entry.
-// Any other entry follows its recipe field, which board.default_recipe fills where the entry names none.
-// A cli package never imports another, so this rule is restated here rather than shared.
+// Otherwise a project entry follows the pawl recipe,
+// and any other entry follows its recipe field, which board.default_recipe fills where the entry names none.
 // A nil peer is a worktree that is not on this machine.
 func peerRecipe(peer *lymcwd.Location, task boardengine.Task) string {
 	facts := loomcore.PeerRecipeFacts{
@@ -396,13 +379,13 @@ func readPeerLine(location *lymcwd.Location, slug string) peerLine {
 	return line
 }
 
-// peersState holds the deps resolved before a peers verb runs, and the value of show's --record flag.
+// peersState holds the peers verbs' deps and the value of show's --record flag.
 type peersState struct {
 	deps   peersDeps
 	record string
 }
 
-// resolveDeps resolves the invoking cwd to a location and fills the verbs' deps from it.
+// resolveDeps fills the verbs' deps for the location of cmd's invoking cwd.
 func (s *peersState) resolveDeps(cmd *cobra.Command) error {
 	cwd, err := lymcwd.CwdFrom(cmd.Context())
 	if err != nil {

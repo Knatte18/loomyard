@@ -1,7 +1,6 @@
-// resumerefusal_integration_test.go pins what `loom resume` does past the reed config load, after a hub reconcile.
-// Its one test is TestLoomResumeReconcilesThenRefusesWithoutALiveDriver.
+// resumerefusal_integration_test.go pins what `loom resume` does past the reed config load,
+// after a reconcile of a hub with no build stamp.
 // It runs git and the built lym but no tmux server: a resume with no live driver refuses before it brings reed up.
-// The reconcile half, which refuses at reed's config load, is pinned by TestLoomVerbsOverABadReedPair.
 
 package loomcli
 
@@ -18,10 +17,6 @@ import (
 	"github.com/Knatte18/loomyard/internal/testkit/tiergate"
 )
 
-// TestLoomResumeReconcilesThenRefusesWithoutALiveDriver resumes a seeded go-driver run on a hub with no build stamp.
-// Resume reconciles the hub, gets past the reed config load and writes the stamp.
-// It then refuses over the missing driver.
-// A refused resume brings no reed session up, so reed's state file for the pair is never written.
 func TestLoomResumeReconcilesThenRefusesWithoutALiveDriver(t *testing.T) {
 	tiergate.Require(t, 1)
 	t.Parallel()

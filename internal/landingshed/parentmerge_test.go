@@ -12,14 +12,12 @@ import (
 	"github.com/Knatte18/loomyard/internal/testkit/tiergate"
 )
 
-// tipRead is one ReadParentTips call: whether it fetched and whether the run held the parent lock during it.
+// tipRead is one read of the parent's tips: whether it fetched and whether the run held the parent lock during it.
 type tipRead struct {
 	fetch    bool
 	lockHeld bool
 }
 
-// TestParentMergeTip pins which parent tip a merge takes for each relation of the parent to its upstream.
-// It also pins when the parent lock is held: for the local-tip read alone, and released afterwards.
 func TestParentMergeTip(t *testing.T) {
 	tiergate.Require(t, 0)
 	t.Parallel()

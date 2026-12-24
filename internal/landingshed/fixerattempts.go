@@ -1,5 +1,5 @@
 // fixerattempts.go implements FixerAttempts, the record of the fixer turns one landing row entry spent.
-// The record lives in the run's records directory, which each transition commits, so a resume never grants a fresh cap.
+// The record lives in the run's committed records directory, so a resume never grants a fresh cap.
 
 package landingshed
 
@@ -112,7 +112,7 @@ const (
 	fixerHaltReviewCapped = "review-capped"
 )
 
-// FixerAttemptsPath is the attempt record's path for row under recordsDir: one file per row.
+// FixerAttemptsPath returns the attempt record's path for row under recordsDir: one file per row.
 func FixerAttemptsPath(recordsDir, row string) string {
 	return filepath.Join(recordsDir, row+"-fixer-attempts.json")
 }
@@ -130,7 +130,7 @@ func readRowAttempts(row, path string, entry int) (FixerAttempts, string, error)
 
 // ReadFixerAttempts reads the record at path and returns it when it names entry.
 // A record naming another entry and an absent file both return a zero record for entry, which has spent no attempt.
-// An undecodable file is an error naming it, and an unknown key is tolerated.
+// An unknown key is tolerated.
 func ReadFixerAttempts(path string, entry int) (FixerAttempts, error) {
 	data, err := os.ReadFile(path)
 	if errors.Is(err, fs.ErrNotExist) {

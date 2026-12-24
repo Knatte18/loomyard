@@ -45,10 +45,6 @@ type discussionParityCase struct {
 	want  parityVerdict
 }
 
-// TestGateParity_DiscussionGate drives NewDiscussionGate and the validate-discussion verb over the
-// same fixture set and asserts the two mapped verdicts agree, covering all three parityVerdict
-// values: a clean fixture (done), a missing-support-log fixture and a missing-heading fixture
-// (stuck), and a decision-record-is-a-directory fixture (error).
 func TestGateParity_DiscussionGate(t *testing.T) {
 	tiergate.Require(t, 0)
 	t.Parallel()
@@ -250,7 +246,7 @@ func verifyPlanFixture(t *testing.T, anchorPath, worktreeRoot, language, verifyB
 
 // glyphRepoPlanFixture writes a syntactically complete, one-card language: go plan under <anchorPath>/_lym/plan/.
 // The sole card's Create group targets createTarget, and a non-empty useTarget also goes in its Uses: field.
-// That lets the resolve-backed half reach useTarget without the Uses target tripping the Create-side inversion.
+// A useTarget is thereby resolved without the Create-side inversion.
 // It returns a *loomCLI wired with anchorPath and worktreeRoot.
 func glyphRepoPlanFixture(t *testing.T, anchorPath, worktreeRoot, createTarget, useTarget string) *loomCLI {
 	t.Helper()
@@ -315,10 +311,9 @@ func writeLensReview(t *testing.T, anchorPath, content string) {
 	}
 }
 
-// planParityCase is one fixture for TestGateParity_PlanGate.
+// planParityCase is one plan gate parity fixture.
 // build populates anchorPath and worktreeRoot as needed.
 // It returns the single *loomCLI that the gate closure and the verb both read their paths from.
-// Both halves therefore run over the same on-disk fixture.
 // wantGate and wantCLI are the verdicts each side must reach.
 // They agree for every fixture except NoPlanDirectory, the one deliberate divergence.
 type planParityCase struct {
@@ -328,12 +323,14 @@ type planParityCase struct {
 	wantCLI  parityVerdict
 	// wantFinding, when set, is a substring both the gate's findings and the verb's envelope must carry.
 	wantFinding string
-	// lensReview builds the gate with NewLensReviewPlanGate and runs the verb with --lens-review.
+	// lensReview selects the lens-review gate and runs the verb with --lens-review.
 	lensReview bool
-	// languageContent is the hub's language.yaml the verb loads; renameTools is what the gate is told, empty for none.
+	// languageContent is the hub's language.yaml the verb loads;
+	// renameTools is what the gate is told, empty for none.
 	languageContent string
 	renameTools     []string
-	// gateContent is the hub's gate.yaml the verb loads, empty for none; tierTags are the tier keys the gate is told.
+	// gateContent is the hub's gate.yaml the verb loads, empty for none;
+	// tierTags are the tier keys the gate is told.
 	gateContent string
 	tierTags    []string
 	// seamTests tells the gate the seam reader over the fixture worktree, as the verb tells itself.
@@ -367,26 +364,10 @@ func testTierPlanFixture(t *testing.T, anchorPath, worktreeRoot string) *loomCLI
 	}}
 }
 
-// TestGateParity_PlanGate drives NewPlanGate and the validate-plan verb, flag-absent mode.
-// It also drives NewLensReviewPlanGate and the verb's --lens-review mode.
-// Each pair runs over the same fixture set, and the two mapped verdicts must agree.
-//
-// Both plan gate sites run planglyph.ValidateFormat, and neither has a --require-approved counterpart.
-// That flag's guarantee rests on the approve seam failing loudly if it is ever wired nil;
-// internal/loomrecipe/approveseam_test.go covers that.
-// validate_test.go covers --require-approved's CLI behaviour in isolation.
-// This file's subject is parity with a gate, and no gate answers to that flag.
-//
-// The fixtures cover a clean approved plan, a clean unapproved plan, and a format-invalid plan.
-// They also cover an absent plan directory, a glyph-not-resolving plan, and an informational-only plan.
-// A plan listing a test file under Edit and a quarry-unavailable plan complete the set.
-//
-// The Unapproved case is the load-bearing one: it must expect done, not stuck.
-// planglyph.ValidateFormat never runs the plan-unapproved check,
-// so an unapproved plan is a clean pre-review pass on both sides.
 func TestGateParity_PlanGate(t *testing.T) {
 	tiergate.Require(t, 0)
 	t.Parallel()
+	// No gate answers to --require-approved, so validate_test.go covers that flag in isolation.
 	cases := []planParityCase{
 		{
 			name: "CleanApproved",
@@ -397,6 +378,9 @@ func TestGateParity_PlanGate(t *testing.T) {
 			wantCLI:  verdictDone,
 		},
 		{
+			// Unapproved is the load-bearing case: it must expect done, not stuck.
+			// planglyph.ValidateFormat, which both sides run, never runs the plan-unapproved check,
+			// so an unapproved plan is a clean pre-review pass on both sides.
 			name: "Unapproved",
 			build: func(t *testing.T, anchorPath, worktreeRoot string) *loomCLI {
 				return planFixture(t, anchorPath, worktreeRoot, false)
@@ -414,7 +398,6 @@ func TestGateParity_PlanGate(t *testing.T) {
 		},
 		{
 			// FabricReference puts a command that reaches the fabric repo in the verify: section.
-			// The gate and the verb both report card-fabric-reference.
 			name: "FabricReference",
 			build: func(t *testing.T, anchorPath, worktreeRoot string) *loomCLI {
 				return verifySectionPlanFixture(t, anchorPath, worktreeRoot, fabricReferenceCommand)
@@ -425,7 +408,6 @@ func TestGateParity_PlanGate(t *testing.T) {
 		},
 		{
 			// VerifyNestedModule gives the card a Verify: that tests a nested module's packages from the root.
-			// The gate and the verb both report verify-nested-module.
 			name: "VerifyNestedModule",
 			build: func(t *testing.T, anchorPath, worktreeRoot string) *loomCLI {
 				plankit.WriteTree(t, worktreeRoot, map[string]string{"nested/go.mod": "module nested\n"})
@@ -436,7 +418,7 @@ func TestGateParity_PlanGate(t *testing.T) {
 			wantFinding: "verify-nested-module",
 		},
 		{
-			// VerifyModuleWide gives the card a module-wide Verify: the gate and the verb both report verify-module-wide.
+			// VerifyModuleWide gives the card a module-wide Verify: line.
 			name: "VerifyModuleWide",
 			build: func(t *testing.T, anchorPath, worktreeRoot string) *loomCLI {
 				return verifyPlanFixture(t, anchorPath, worktreeRoot, "none", "go build ./internal/x", "go test ./...")
@@ -447,7 +429,6 @@ func TestGateParity_PlanGate(t *testing.T) {
 		},
 		{
 			// PatternEntryLineCap fences a PATTERN.md entry line over the cap in the card.
-			// The gate and the verb both report pattern-entry-line-cap.
 			name: "PatternEntryLineCap",
 			build: func(t *testing.T, anchorPath, worktreeRoot string) *loomCLI {
 				c := planFixture(t, anchorPath, worktreeRoot, true)
@@ -468,7 +449,6 @@ func TestGateParity_PlanGate(t *testing.T) {
 		},
 		{
 			// DoneCardEdited records a done batch whose card hash differs from the card file.
-			// The gate and the verb both report done-card-edited.
 			name: "DoneCardEdited",
 			build: func(t *testing.T, anchorPath, worktreeRoot string) *loomCLI {
 				c := planFixture(t, anchorPath, worktreeRoot, true)
@@ -491,14 +471,11 @@ func TestGateParity_PlanGate(t *testing.T) {
 			wantFinding: "done-card-edited",
 		},
 		{
-			// NoPlanDirectory is the one deliberate divergence: both sides call planglyph.ValidateFormat.
-			// The split lies in the ParsePlan pre-step ahead of it, which the gate and the verb answer differently.
-			// NewPlanGate reports a missing or malformed overview as findings (verdictStuck);
+			// NoPlanDirectory is the one deliberate divergence.
+			// The gate reports a missing or malformed overview as findings (verdictStuck);
 			// its bounce target is the live session that wrote the file, holding full context.
-			// The verb returns the same error as a returned error (verdictError);
+			// The verb returns it as an error (verdictError);
 			// a standalone verb has no session to re-prompt.
-			// Both dispositions are intended.
-			// This case asserts them explicitly, rather than through the pv == cv comparison every other fixture uses.
 			name: "NoPlanDirectory",
 			build: func(t *testing.T, anchorPath, worktreeRoot string) *loomCLI {
 				return &loomCLI{location: hubLocationAt(t, anchorPath, ""), env: shedrecipe.Env{AnchorPath: anchorPath, WorktreeRoot: worktreeRoot, PlanIndex: planglyph.NewSlottedIndex(fabricengine.NewReferenceRule(), nil, "", nil)}}
@@ -524,7 +501,7 @@ func TestGateParity_PlanGate(t *testing.T) {
 			// InformationalOnly covers a Create target that introduces a brand-new package.
 			// It produces only the informational create-new-unit finding.
 			// Both sides must read that severity the same way, so the case reaches done.
-			// It does not bounce on a condition Plan-Write cannot fix.
+			// It does not bounce on a condition the plan's writer cannot fix.
 			name: "InformationalOnly",
 			build: func(t *testing.T, anchorPath, worktreeRoot string) *loomCLI {
 				plankit.WriteTree(t, worktreeRoot, map[string]string{"sub/a.go": "package sub\n\nfunc Foo() {}\n"})
@@ -535,7 +512,7 @@ func TestGateParity_PlanGate(t *testing.T) {
 		},
 		{
 			// EditTestFile pins that a card's plain test-file path under Edit yields edit-test-file on both sides.
-			// ParsePlan canonicalizes that path into a file self glyph.
+			// That path stands for a file self glyph.
 			name: "EditTestFile",
 			build: func(t *testing.T, anchorPath, worktreeRoot string) *loomCLI {
 				plankit.WriteTree(t, worktreeRoot, map[string]string{"sub/a_test.go": "package sub\n\nimport \"testing\"\n\nfunc TestA(t *testing.T) {}\n"})
@@ -726,10 +703,6 @@ func TestGateParity_PlanGate(t *testing.T) {
 	}
 }
 
-// TestGateParity_DescriptionGate drives landingshed.NewDescriptionGate and the validate-description
-// verb over the same fixture set and asserts that the two mapped verdicts agree.
-// A well-formed file maps to done, and a file with a Co-Authored-By line maps to stuck.
-// A directory at the description path, a read failure other than not-exist, maps to error.
 func TestGateParity_DescriptionGate(t *testing.T) {
 	tiergate.Require(t, 0)
 	t.Parallel()
@@ -749,6 +722,7 @@ func TestGateParity_DescriptionGate(t *testing.T) {
 			want: verdictStuck,
 		},
 		{
+			// A directory at the description path is a read failure other than not-exist.
 			name: "Error_DescriptionIsDirectory",
 			build: func(t *testing.T, dir string) *loomCLI {
 				c := descriptionFixture(t, dir, "# Title\n\nbody\n")

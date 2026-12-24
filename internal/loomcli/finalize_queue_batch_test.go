@@ -84,7 +84,7 @@ func (q *queueHub) aBatchLandsItsRuns(t *testing.T) {
 
 		q.requireDone(deps)
 
-		// The pass after the leader's wait builds the chain again and reuses the gate's result for the same tree,
+		// The chain after the leader's wait has the same tree and gets no second gate run,
 		// so the landed commit need not be the gated one.
 		runs := recordedLines(t, record)
 		if len(runs) != 1 || detachedRuns(runs) != 1 {

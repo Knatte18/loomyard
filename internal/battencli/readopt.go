@@ -20,7 +20,7 @@ import (
 )
 
 // readoptSeams carries what the re-adoption of a gone pair needs from git and origin.
-// The zero value reads as no re-adoption, which only a receiver that calls no run-verb arm has.
+// The zero value reads as no re-adoption.
 type readoptSeams struct {
 	// Gone reports whether slug's task worktree is gone from this machine.
 	Gone func(slug string) (bool, error)
@@ -38,7 +38,7 @@ type readoptSeams struct {
 	// An owed push is logged and returns nil, since the run already halts at the failed stop.
 	// A nil CommitFailed commits nothing.
 	CommitFailed func(slug, producer string) error
-	// RecordsRoot returns the root of the records repository, which a way forward names.
+	// RecordsRoot returns the root of the records repository.
 	RecordsRoot func() (string, error)
 	// Tags lists the archive and set-aside tags that keep slug's records, each with the record files it keeps.
 	Tags func(slug string) ([]fabriclayout.RecordsTag, error)
@@ -147,14 +147,15 @@ func hubReadoptSeams(location *lymcwd.Location, opts fabricengine.ReconcileOptio
 // It judges a run whose pair worktree is absent.
 // The run scope tears no pair down and moves no ref of the absent pair.
 // opts bounds the reconcile's remote calls and its retries of an unreachable origin.
-// Each entry of the report's mutation record is logged at Info, since a resume has no envelope to carry it.
-// The report is returned with the error, so a partial record is still logged.
+// Each entry of the report's mutation record is logged at Info.
+// It returns the report beside an error too, and logs a partial record as well.
 func reconcileGoneRun(location *lymcwd.Location, slug string, opts fabricengine.ReconcileOptions) (fabriclayout.OriginReport, error) {
 	teardown, err := pairteardown.New(location)
 	if err != nil {
 		return fabriclayout.OriginReport{}, err
 	}
 	report, err := fabricengine.ReconcileOrigin(location, fabriclayout.ReconcileScope{Run: slug, PairMayBeAbsent: true}, teardown.OriginSeams(pairteardown.HubSeamOptions(location)), opts)
+	// A resume has no envelope to carry the mutation record.
 	for _, mutation := range report.Mutations.Entries() {
 		logger.Info("battencli: origin reconcile mutation", "slug", slug, "kind", string(mutation.Kind), "target", mutation.Target, "detail", mutation.Detail)
 	}
@@ -162,13 +163,10 @@ func reconcileGoneRun(location *lymcwd.Location, slug string, opts fabricengine.
 }
 
 // readoptGonePair resumes a run whose task worktree is gone.
-// An origin that ended, stopped or gave the run to another machine is refused as in any resume.
-// That refusal comes before the pair is touched.
-// An unreachable origin refuses, since a pair is never re-made unjudged.
-// Past those checks, it prunes the stale registrations and re-makes the pair over its live branches.
+// It prunes the stale registrations and re-makes the pair over its live branches.
 // It then spawns the pair's push and runs the resume reconcile over the re-made pair.
+// The pair is left untouched until origin has judged the run.
 // A pair that can never be re-made fails the run once, with a way forward by row.
-// Any other failure refuses the pass and leaves the status as it is.
 func (c *battenCLI) readoptGonePair() error {
 	rerun := fmt.Sprintf("re-run lym batten run %s", c.slug)
 	report, err := c.readopt.Reconcile(c.slug)

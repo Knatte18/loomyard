@@ -35,13 +35,9 @@ import (
 )
 
 // loopSpecFor returns the loop spec of the run runID in loc.
-// The loop's files and job name come from shedrun over the resolved run-id.
-// The step children run the same binary from the same cwd as the loop,
-// so they share its trace directory, and the loop lists a child's trace files there.
 // executable is the lym binary the loop's step children run; it is empty when none resolved.
 // idle is the watchdog window, zero disarming it, and activity is the reading of the run's agent activity.
-// The watchdog reads the pause record of loc's hub for loc's slug;
-// when the geometry or the record cannot be read, it reads the run uncovered.
+// The spec's pause coverage comes from the pause record of loc's hub, for loc's slug.
 func loopSpecFor(loc *lymcwd.Location, runID, executable string, idle time.Duration, activity func() (time.Time, bool, error)) shedverbs.LoopSpec {
 	return shedverbs.LoopSpec{
 		LockPath:     shedrun.LoopLock(loc, runID),
@@ -64,7 +60,8 @@ func loopSpecFor(loc *lymcwd.Location, runID, executable string, idle time.Durat
 			notice, found := runproc.ReadOwnEndNotice(fabriclayout.RunProcDir(loc.HubPath), loc.WorktreeName)
 			return shedverbs.LoopEnder{By: notice.String(), Resumes: notice.Resumes}, found
 		},
-		// Only a Go-driven run has a rule table to settle these; a prompt-driven one keeps the loop's re-step.
+		// Only a Go-driven run has a rule table to settle these;
+		// a prompt-driven one keeps the loop's re-step.
 		LeavesToDriver: func(class shedengine.TransientClass) bool {
 			seed, found, err := shedrun.ReadSeed(loc, runID)
 			if err != nil {
@@ -97,7 +94,7 @@ func (c *loomCLI) loopExecutable() string {
 }
 
 // registerRunProcess registers the calling process in the hub's owner record under owner with the given role.
-// A failure is logged at Warn and never fails the role, since the record only lets a teardown find the process.
+// A failure is only logged, at Warn.
 func registerRunProcess(loc *lymcwd.Location, owner, role string) {
 	if err := runproc.Register(fabriclayout.RunProcDir(loc.HubPath), owner, runproc.SelfRecord(role)); err != nil {
 		logger.Warn("loom: could not register the run process", "owner", owner, "role", role, "error", err.Error())
@@ -109,13 +106,12 @@ func stepRunsNote(stop func(shuttleengine.StepTie) (shuttleengine.StepStopReport
 	return stepStopNote(stop(shuttleengine.StepTie{StepsDir: stepsDir, TraceID: traceID}))
 }
 
-// stepStopNote renders a step stop's report and error as a note.
-// The note joins with "; " the runs the stop stopped.
-// It then names the runs whose output files all exist, which stay running.
-// It names the runs a live process may still hold, which it leaves running.
-// It then names the live runs whose record names no step, which it leaves alone.
-// It ends with each stop that failed and the failure of the stop itself.
-// It is empty when there was nothing to report.
+// stepStopNote renders a step stop's report and error as a note, empty when there was nothing to report.
+// The note's parts are separated by "; " and name, in this order, the runs the stop stopped,
+// the runs whose output files all exist, which stay running,
+// the runs a live process may still hold, which the stop leaves running,
+// the live runs whose record names no step, which it leaves alone,
+// and each stop that failed, followed by the failure of the stop itself.
 func stepStopNote(report shuttleengine.StepStopReport, err error) string {
 	var parts []string
 	if len(report.Stopped) > 0 {
@@ -139,23 +135,23 @@ func stepStopNote(report shuttleengine.StepStopReport, err error) string {
 	return strings.Join(parts, "; ")
 }
 
-// watchdogKillNote returns the hook the loop calls after the watchdog killed a step.
+// watchdogKillNote returns the loop's hook for a step the watchdog killed.
 // The hook stops the killed step's shuttle runs through stop, given the steps directory and the kill's trace id,
 // and returns the note that ends the interrupted cause.
 func watchdogKillNote(stop func(shuttleengine.StepTie) (shuttleengine.StepStopReport, error), stepsDir string) func(shedverbs.WatchdogKill) string {
 	return func(kill shedverbs.WatchdogKill) string { return stepRunsNote(stop, stepsDir, kill.TraceID) }
 }
 
-// orphanedStepNote returns the hook the loop calls for a step whose process is gone without an envelope.
+// orphanedStepNote returns the loop's hook for a step whose process is gone without an envelope.
 // The hook stops that step's shuttle runs through stop, given the steps directory and the step's trace id.
 // It returns the note that ends the interrupted cause.
 func orphanedStepNote(stop func(shuttleengine.StepTie) (shuttleengine.StepStopReport, error), stepsDir string) func(traceID string) string {
 	return func(traceID string) string { return stepRunsNote(stop, stepsDir, traceID) }
 }
 
-// orphanedStepsNote returns the hook the loop calls before its first child.
+// orphanedStepsNote returns the loop's hook to run before its first child.
 // The hook stops through stop the shuttle runs that steps under stepsDir left with their waiting process gone.
-// It returns the note the loop writes to its log.
+// It returns a note for the loop's log.
 func orphanedStepsNote(stop func(stepsDir string) (shuttleengine.StepStopReport, error), stepsDir string) func() string {
 	return func() string { return stepStopNote(stop(stepsDir)) }
 }
@@ -223,18 +219,16 @@ func pairShuttleRunner(location *lymcwd.Location) (*shuttleengine.Runner, error)
 }
 
 // agentActivityFor returns the reading of the run's agent activity:
-// the newest LastActivity over every live agent run of loc's worktree.
+// the time of the newest activity over every live agent run of loc's worktree.
 // A running run whose waiting process is gone is not live here.
-// The runs come from shuttle through its registered engines, which list every strand,
-// so a MultiLLM row's chair and each of its advisors count.
+// A MultiLLM row's chair and each of its advisors count.
 // The following read as activity now:
 // a running verify; a live parent lock wait; a held drift capture marker, capture lock or compare marker;
-// a run's status running at a row of loomshed.OperatorWaitRows; or a shuttle wait that is not a held turn end.
+// the status of the run runID running at a row that waits on the operator; or a shuttle wait that is not a held turn end.
 // A step at such a row is therefore never killed for idleness;
 // only `lym batten cancel` or the row's own halts end a wedged one.
 // A verify held by a pause does no work and reads as none, and a drift lock a dead process left reads free.
 // An absent or unreadable status file reads as no wait, with no error.
-// All of them are read from their marker, lock, status or record files.
 // The boolean is false when nothing is live.
 func agentActivityFor(loc *lymcwd.Location, runID string, cfg shuttleengine.Config) func() (time.Time, bool, error) {
 	return func() (time.Time, bool, error) {
@@ -296,7 +290,6 @@ func agentActivityFor(loc *lymcwd.Location, runID string, cfg shuttleengine.Conf
 }
 
 // runWaitsOnOperator reports whether the run runID in loc is running at a producer that waits on the operator.
-// The producer is judged by loomshed.WaitsOnOperator.
 // An absent or unreadable status reads as no wait.
 func runWaitsOnOperator(loc *lymcwd.Location, runID string) bool {
 	statusPath := shedrun.StatusFile(loc, runID)
@@ -316,12 +309,12 @@ func runWaitsOnOperator(loc *lymcwd.Location, runID string) bool {
 	return found && status.State == shedengine.StateRunning && loomshed.WaitsOnOperator(status.CurrentProducer)
 }
 
-// loomAfterInterrupt is loom's AfterInterrupt hook and returns the envelope's "friction" key.
+// loomAfterInterrupt returns the envelope's "friction" key.
 // It writes a halt note classified as an interrupted stop, with the cause as the reason;
-// a cause opening with shedverbs.DeliberateStopCause or shedverbs.ResumeStopCause makes it a deliberate stop instead;
-// it spawns no reflection, and the note stays in the run's friction directory.
+// a cause opening with shedverbs.DeliberateStopCause or shedverbs.ResumeStopCause makes it a deliberate stop instead.
+// It spawns no reflection, and the note stays in the run's friction directory.
 // The note records the state the status file holds after the stop, or `failed` when the file is unreadable.
-// When the file holds an error the stop did not write, such as the child's own producer failure;
+// When the file holds an error the stop did not write, such as the child's own producer failure,
 // the reason carries it on a `status error:` line, so the two halts of one step are linked.
 // It always reports skipped.
 func (c *loomCLI) loomAfterInterrupt(_ context.Context, producer, cause, traceFile string) string {

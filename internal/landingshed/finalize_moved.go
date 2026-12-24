@@ -42,7 +42,7 @@ func (fz *Finalize) takesMovedParent() bool {
 // carryFixerChange ends the pass for a merge of the moved parent with the fixer's change not yet judged.
 // The record drops the pending review findings and keeps the change's range,
 // so a later judging measures it without the parent's commits.
-// It returns nil, or the ending of a failed read or write.
+// It returns nil when the pass ends, and the landing's ending otherwise.
 func (fz *Finalize) carryFixerChange(ctx context.Context, rec FixerAttempts) *ending {
 	head, err := fz.deps.TaskHead()
 	if err != nil {
@@ -57,7 +57,7 @@ func (fz *Finalize) carryFixerChange(ctx context.Context, rec FixerAttempts) *en
 }
 
 // endPassForParent ends the pass so the run starts over from the lock-free merge, freeing the parent lock if it holds it.
-// It returns nil, or the ending of a failed write to the run's queue entry.
+// It returns nil when the pass ends, and the landing's ending otherwise.
 func (fz *Finalize) endPassForParent(ctx context.Context) *ending {
 	if end := fz.freeLeaderLock(ctx); end != nil {
 		return end

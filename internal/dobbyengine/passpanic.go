@@ -1,12 +1,6 @@
-// passpanic.go halts a run whose pass panicked, and re-execs the dobby once nothing is in flight.
-// A pass that exits PassExitPanicked may leave file locks held that only the end of the process image frees.
-// The dobby then marks its run halted in RunState.PassPanic.
-// It re-execs through Deps.Reexec once no other pass is in flight; no pass starts till then.
-// A failed re-exec releases the passes through the next probe tick.
-// It is tried again no sooner than a probe interval later.
-// The halt holds against every trigger, a parked run's resume included.
-// A later image records a baseline once the run's detached shed loop has ended,
-// and the halt lifts once batten's status file is written past it.
+// passpanic.go halts a run whose pass panicked, against every trigger, a parked run's resume included,
+// and re-execs the dobby once nothing is in flight,
+// since a panicked pass may leave file locks held that only the end of the process image frees.
 
 package dobbyengine
 
@@ -70,7 +64,7 @@ func panicHalt(mark *PassPanic, run RunView, panickedHere bool) (halts bool, nex
 	return true, mark
 }
 
-// settlePanicHalts applies panicHalt to every listed run and records each mark it changed.
+// settlePanicHalts decides for every listed run whether its mark still halts it, and records each mark that changes.
 // It returns the slugs a mark still halts, a mark not yet written included, and logs each halt a status write lifted.
 func (d *daemon) settlePanicHalts(now time.Time, runs []RunView, current State) (map[string]bool, error) {
 	halted := map[string]bool{}
@@ -181,8 +175,8 @@ func (d *daemon) panickedPassHalted(slug, errText string, at time.Time) {
 // a teardown, a build cache trim, a board squash, an archive tag expiry or a pass.
 // It re-execs at once when a panicked pass owes it and no failed attempt's retry wait stands.
 // The goroutines of that pass count as no flight.
-// Otherwise it re-execs only through the binary check onto a changed binary.
-// It first records any halt of a panicked pass still owed to the state record, and re-execs at nothing while one is owed.
+// Otherwise it re-execs only onto a changed binary.
+// It records any halt of a panicked pass still owed to the state record, and re-execs at nothing while one is owed.
 func (d *daemon) reexecWhenIdle(ctx context.Context) {
 	d.writeOwedPanicMarks()
 	if d.teardown != nil || d.cacheTrim != nil || d.boltSquash != nil || d.archiveTagExpiry != nil || len(d.flights) != 0 {

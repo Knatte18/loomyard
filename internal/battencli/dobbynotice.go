@@ -1,9 +1,6 @@
-// dobbynotice.go implements dobbyengine's run notice seams over a real hub.
-// They read a run's child status, driver and agent activity, and pause coverage.
-// They also provide the API-error revive and the path of the run's notice marker.
-// The stall chase's readers here read a run's arbiter attempts and strands and its child's driver lock.
-// They also read the halt facts of a batten run's own stop and its running verify.
-// A further reader gives the wait its task worktree's records declare.
+// dobbynotice.go serves a dobby's run notices and stall chase over a real hub:
+// child status and driver lock, driver and agent activity, pause coverage, arbiter attempts and strands,
+// a batten run's own halt facts, running verifies and declared waits, the API-error revive and the notice marker path.
 
 package battencli
 
@@ -35,7 +32,6 @@ import (
 
 // DobbyRunNotices returns the seams of the run notices a dobby of prime's hub sends for the runs it drives.
 // The seams read the pause record at pauseRecordPath, and quiet is the quiet window.
-// Each run's task worktree is resolved once and kept.
 func DobbyRunNotices(prime *lymcwd.Location, pauseRecordPath string, quiet time.Duration) dobbyengine.RunNoticeDeps {
 	locators := map[string]func() (*lymcwd.Location, error){}
 	locate := func(slug string) func() (*lymcwd.Location, error) {
@@ -145,9 +141,8 @@ func readNoticeChild(prime *lymcwd.Location, slug string, locateTask func() (*ly
 }
 
 // BattenRunHalt reads the halt facts the hand-back of the batten run slug's own current stop recorded.
-// They come from its status and stop record in prime, where its driver stamps a halt at one of its batten rows.
+// They come from its status and stop record in prime.
 // A run with no status, a running one and one whose record names another stop read none.
-// A stop record that does not read is an error.
 func BattenRunHalt(prime *lymcwd.Location, slug string) (dobbyengine.HaltReading, error) {
 	statusLockPath := shedrun.StatusLock(prime, slug)
 	if err := os.MkdirAll(filepath.Dir(statusLockPath), 0o755); err != nil {
@@ -166,7 +161,7 @@ func BattenRunHalt(prime *lymcwd.Location, slug string) (dobbyengine.HaltReading
 
 // ArbiterAttempts reads the arbiter attempts of the run slug, lowest number first.
 // Each comes with whether its envelope is written.
-// battenRun reads the batten run's own arbiter directory in prime;
+// With battenRun set it reads the batten run's own arbiter directory in prime;
 // otherwise it reads the task pair's, none while the task worktree is absent.
 func ArbiterAttempts(prime *lymcwd.Location, slug string, battenRun bool) ([]dobbyengine.ArbiterAttemptReading, error) {
 	location, runID, found, err := stopLocation(prime, slug, battenRun)
@@ -191,8 +186,8 @@ func ArbiterAttempts(prime *lymcwd.Location, slug string, battenRun bool) ([]dob
 	return readings, nil
 }
 
-// ArbiterStrandLive reports whether a strand of the arbiter role of the run slug is live, looked up by run and role.
-// With battenRun set it reads the prime's reed session, where the batten run's own arbiter runs.
+// ArbiterStrandLive reports whether a strand of the arbiter role of the run slug is live.
+// With battenRun set it reads the prime's session, where the batten run's own arbiter runs.
 // It then counts any live arbiter of the prime, since the strand names there carry no run.
 // Otherwise it reads the task worktree's session, and finds none while that worktree is absent.
 func ArbiterStrandLive(prime *lymcwd.Location, slug string, battenRun bool) (bool, error) {
@@ -334,7 +329,7 @@ func planAheadModTime(taskLocation *lymcwd.Location) (time.Time, error) {
 // The facts are read from the halt entry the record names, or from the record when it names none.
 // A running run and a record whose open stop is not the status's current stop read none,
 // so the next transition's entry and the run's next stop supersede the facts.
-// A fold that clears the entry's facts reads none either.
+// An entry whose facts are cleared reads none either.
 // unread is true when the stop record does not read.
 func recordedHalt(slug, recordPath, lockPath string, status shedengine.Status) (halt dobbyengine.HaltReading, unread bool) {
 	if status.State == shedengine.StateRunning {
@@ -374,8 +369,7 @@ func noticeDriverAlive(prime *lymcwd.Location, slug string, locateTask func() (*
 }
 
 // childDriverLockHeld reports whether the driver, run or loom bootstrap lock of the child in taskLocation is held.
-// The bootstrap lock counts.
-// A loom bootstrap holds it from before it spawns the driver until the driver holds its own lock.
+// The bootstrap lock counts, since it is held from before the driver is spawned until the driver holds its own lock.
 // A lock that cannot be read reads as held, since a lock read must not make a working driver look dead.
 func childDriverLockHeld(slug string, taskLocation *lymcwd.Location) bool {
 	for _, lockPath := range []string{shedrun.DriverLock(taskLocation, shedrun.SelfRunID), shedrun.RunLock(taskLocation, shedrun.SelfRunID), loomengine.LoomBootstrapLock(taskLocation)} {

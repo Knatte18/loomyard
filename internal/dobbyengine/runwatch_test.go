@@ -19,10 +19,12 @@ import (
 // watchWritten is when batten's status of the watched run was written.
 var watchWritten = time.Date(2026, 10, 25, 11, 0, 0, 0, time.UTC)
 
+// landedView makes batten done, with its run landed.
 func landedView(run *RunView) {
 	run.State, run.Run, run.Producer, run.PastLand, run.Landed = runStateDone, runfsm.Landed, "Done", true, true
 }
 
+// landingView makes batten's run landing at the Land row.
 func landingView(run *RunView) {
 	run.Run, run.Producer, run.PastLand = runfsm.Landing, "Land", true
 }
@@ -193,7 +195,8 @@ func TestRunWatch(t *testing.T) {
 			name: "AChildWrittenAfterTheListingWaitsForTheNextTick",
 			act: func(t *testing.T, w *watchFake) {
 				w.tick()
-				// The listing sees a write the watch has not read, and the child is written again after it.
+				// The listing sees a write the watch has not read,
+				// and the child is written again after it.
 				w.writeChild("running", "Plan-Write")
 				listed := w.childWritten
 				w.writeChild("blocked", "Plan-Write")

@@ -39,8 +39,7 @@ type parkWaitSeams struct {
 }
 
 // parkWaiter is one verb call's wait for the run's driver to park.
-// A verb's attempt asks it whether it may wait instead of refusing,
-// and the verb pauses through it, with the bootstrap lock released, before the next attempt.
+// The bootstrap lock is released during each of its pauses.
 // A nil parkWaiter waits not at all.
 type parkWaiter struct {
 	seams parkWaitSeams
@@ -52,10 +51,10 @@ type parkWaiter struct {
 	pause time.Duration
 }
 
-// callerWaitCap is the keep-warm cap of the calling strand's role.
-// It bounds a wait the calling agent blocks on, such as the park wait.
+// callerWaitCap returns the keep-warm cap of the calling strand's role,
+// which bounds a wait the calling agent blocks on.
 // It is zero for a role whose engine keeps nothing warm.
-// A caller that is no strand, such as the operator's shell, gets the resolver's fallback cap, logged at Debug.
+// A caller that is no strand, such as the operator's shell, gets the fallback cap, logged at Debug.
 func (c *loomCLI) callerWaitCap() time.Duration {
 	answer := shuttleengines.KeepWarm(fabricengine.ConfigDirs(c.location), os.Getenv(agentname.StrandNameEnv))
 	if answer.Fallback != nil {
@@ -89,8 +88,7 @@ func newParkWaiter(seams parkWaitSeams, noWait bool) *parkWaiter {
 }
 
 // mayWait reports whether an attempt whose driver has not parked may wait for the park instead of refusing.
-// The first call resolves the cap and starts the wait,
-// so a call whose driver is parked or absent resolves no cap.
+// The first call resolves the cap and starts the wait.
 func (w *parkWaiter) mayWait() bool {
 	if w == nil || w.noWait {
 		return false
@@ -102,7 +100,7 @@ func (w *parkWaiter) mayWait() bool {
 }
 
 // pauseBeforeRetry pauses before the next attempt for the current pause, cut to what is left of the cap,
-// and doubles the pause after it up to parkWaitCeiling.
+// and doubles the pause after it up to the ceiling.
 // A pause that ctx cuts short ends the wait, so the next attempt refuses as it would past the cap.
 func (w *parkWaiter) pauseBeforeRetry(ctx context.Context) {
 	var d time.Duration
@@ -114,7 +112,7 @@ func (w *parkWaiter) pauseBeforeRetry(ctx context.Context) {
 
 // drivingDriverWait returns the wait record of a Go driver that holds its driver lock and waits out a network failure.
 // It reports false when driverLockHeld is false or no record stands for a live driver.
-// A record that does not read is warned and read as none, so the verb goes on as it would without one.
+// A record that does not read is warned and read as none.
 func (c *loomCLI) drivingDriverWait(driverLockHeld bool) (sheddriver.DriveWait, bool) {
 	if !driverLockHeld {
 		return sheddriver.DriveWait{}, false
@@ -128,7 +126,7 @@ func (c *loomCLI) drivingDriverWait(driverLockHeld bool) (sheddriver.DriveWait, 
 }
 
 // drivingMessage answers a verb called while the run's Go driver waits out the network failure wait records.
-// The driver steps again once the wait ends; outcome says what the verb did about it.
+// outcome says what the verb did about it.
 func drivingMessage(wait sheddriver.DriveWait, outcome string) string {
 	return fmt.Sprintf("the run's Go driver drives the run: it waits out a %s failure at %s since %s and steps again once the wait ends; %s",
 		wait.Class, wait.Producer, wait.Since.UTC().Format(time.RFC3339), outcome)

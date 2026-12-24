@@ -1,6 +1,6 @@
-// arm_seed_test.go covers the seed-presence refusal arm raises for a run-id with no seed.
-// It drives resolveRunID against a hand-built *lymcwd.Location with no git repository behind it:
-// shedrun.ReadSeed and shedrun.List are plain filesystem reads under AnchorPath, so the file stays Tier 1.
+// arm_seed_test.go covers the seed-presence refusal for a run-id with no seed,
+// the recipe a run's seed selects, and the recipe refusals of `lym loom`.
+// It is Tier 1: its locations are hand-built, with no git repository behind them.
 
 package loomcli
 
@@ -15,8 +15,7 @@ import (
 	"github.com/Knatte18/loomyard/internal/testkit/tiergate"
 )
 
-// seedRunID writes a seed for runID under loc with shedrun.RecipeTapestry and shedrun.DriverGo.
-// It calls t.Fatal if the write fails.
+// seedRunID writes a seed for runID under loc with the tapestry recipe and the go driver.
 func seedRunID(t *testing.T, loc *lymcwd.Location, runID string) {
 	t.Helper()
 	if err := shedrun.WriteSeed(loc, runID, shedrun.Seed{Recipe: shedrun.RecipeTapestry, Driver: shedrun.DriverGo}); err != nil {
@@ -24,14 +23,6 @@ func seedRunID(t *testing.T, loc *lymcwd.Location, runID string) {
 	}
 }
 
-// TestResolveRunID asserts each generic verb (run, step, status, pause) refuses a worktree with no seed;
-// the refusal names the addressed run-id and reads as the ordinary "no run is seeded yet" case,
-// and it writes nothing to disk.
-// The non-generic verbs never reach the seed-presence refusal;
-// reject's positional review file leaves the run-id at self.
-// The refusal lists the run-ids that are seeded, and a status file with no seed beside it takes the same refusal.
-// resolveRunID performs reads alone (shedrun.ReadSeed, shedrun.List);
-// arm never reaches wireLightweight or wire on this path.
 func TestResolveRunID(t *testing.T) {
 	tiergate.Require(t, 0)
 	t.Parallel()
@@ -118,7 +109,7 @@ func TestResolveRunID(t *testing.T) {
 			if len(tt.seeded) > 0 || tt.statusFile {
 				return
 			}
-			// The empty-listing case shedrun.MissingSeedMessage renders.
+			// The checks below hold only for a worktree with no seed and no status file.
 			if !strings.Contains(err.Error(), "no run is seeded yet") {
 				t.Errorf("resolveRunID(%q) error = %q; want it to read as the ordinary empty-listing case", tt.verb, err.Error())
 			}
@@ -132,8 +123,6 @@ func TestResolveRunID(t *testing.T) {
 	}
 }
 
-// TestResolveRecipe asserts resolveRecipe records the recipe the addressed run's seed names;
-// it records loom when the run has no seed, and it leaves the seed unwritten.
 func TestResolveRecipe(t *testing.T) {
 	tiergate.Require(t, 0)
 	t.Parallel()
@@ -175,11 +164,6 @@ func TestResolveRecipe(t *testing.T) {
 	}
 }
 
-// TestArmAt_RefusesOffLoomRecipes asserts that the `lym loom` arming path refuses before it writes anything;
-// it refuses a run whose recipe lym loom does not serve, and a plan verb on a recipe with no Plan-Write row.
-// A pawl run and a tapestry run pass both checks; the arming `lym shed` shares never refuse a non-loom recipe.
-// The checks read a seed and a recipe's rows and write nothing;
-// a hand-built location with no git repository behind it therefore drives them.
 func TestArmAt_RefusesOffLoomRecipes(t *testing.T) {
 	tiergate.Require(t, 0)
 	t.Parallel()
@@ -193,7 +177,7 @@ func TestArmAt_RefusesOffLoomRecipes(t *testing.T) {
 		t.Helper()
 		loc := &lymcwd.Location{HubPath: t.TempDir(), WorktreeName: "pair", AnchorRel: "."}
 		if recipe == "beam" {
-			// WriteSeed refuses a recipe name no recipe carries, so the beam seed an older lym wrote is written by hand.
+			// No recipe is named beam, so a seed naming it, as one on disk from an older lym may, is written by hand.
 			seedPath := shedrun.SeedFile(loc, shedrun.SelfRunID)
 			if err := os.MkdirAll(filepath.Dir(seedPath), 0o755); err != nil {
 				t.Fatalf("MkdirAll(%q) = %v; want nil", filepath.Dir(seedPath), err)

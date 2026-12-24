@@ -67,15 +67,6 @@ func plantIgnoredOutput(path string) error {
 	return os.WriteFile(output, []byte("build output"), 0o644)
 }
 
-// TestBattenReadoptFlowWalksOnePairThroughEveryReadoption walks one pushed pair through each re-adoption.
-// taskWorktreePresent reads stray paths as absent and the live pair as present.
-// A resume reconcile retries a transport failure and resumes once origin answers.
-// A pair that lost both worktree directories is re-made whether origin holds all its branches or lacks one,
-// and the resume reconcile reads none of its branches stopped.
-// A landed pair is restored from its archive tag and re-adopted.
-// A branch prefix set over a live bare-slug pair keeps its branch.
-// A pair removed before Land fails the run naming the cancel.
-// A resume at Worktree-Teardown over a stray directory judges the owner on the local board and does not fail on the path.
 func TestBattenReadoptFlowWalksOnePairThroughEveryReadoption(t *testing.T) {
 	tiergate.Require(t, 1)
 	t.Parallel()

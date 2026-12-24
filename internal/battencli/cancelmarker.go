@@ -1,9 +1,5 @@
-// cancelmarker.go reads and takes the cancel of "lym batten cancel" that is under way.
-// The cancel is its intent in batten's record, which every machine reads, and a lock only this machine's cancel holds.
-//
-// A driving verb and a second cancel read both to refuse while a cancel runs.
-// The same read also points at the cancel that finishes an interrupted one.
-// The lock is held exclusively from before the intent's write to the cancel's end,
+// cancelmarker.go reads and takes the cancel of "lym batten cancel" under way: an intent in batten's record and a lock.
+// Every machine reads the intent; only this machine's cancel holds the lock, from before the intent's write to its end,
 // so an unfinished intent whose lock is free belongs to a writer that died, or to another machine.
 
 package battencli
@@ -26,20 +22,19 @@ import (
 type cancelMarkerReading struct {
 	// Present is true when a cancel of the slug is under way or was interrupted.
 	Present bool
-	// WriterAlive is true when a cancel holds the cancel's lock; it is meaningful only with Present.
+	// WriterAlive is true when a cancel holds the cancel's lock;
+	// it is meaningful only with Present.
 	WriterAlive bool
 	// Intent is the unfinished cancel intent of the record, empty when the record holds none or does not decode.
 	Intent shedengine.CancelIntent
 }
 
-// judgeCancelMarker decides what the cancel's three readings make of it.
-// intentBefore is whether the record held an unfinished cancel intent.
-// lockFree is whether the cancel's lock was free to a shared try.
-// intentUnderLock is a second read of the intent taken while holding that shared lock.
+// judgeCancelMarker reports whether a cancel is present and whether its writer is alive,
+// from a read of whether the record held an unfinished cancel intent, a shared try of the cancel's lock
+// and a second read of the intent, which the caller takes while holding that shared lock.
 // A lock held elsewhere is a cancel under way, whether or not its intent is written yet.
 // With the lock free, a cancel is present only while the intent stood both before and under the lock,
 // and its writer is then gone.
-// An intent finished between the two reads reads not present.
 func judgeCancelMarker(intentBefore, lockFree, intentUnderLock bool) (present, writerAlive bool) {
 	if !lockFree {
 		return true, true
@@ -76,7 +71,7 @@ func trySharedCancelLock(location *lymcwd.Location, slug string) (shared *lock.F
 }
 
 // readCancelLock reads only the cancel's lock of slug, which a cancel under way holds.
-// It reads no record, so it is safe under batten's status lock, where the record is known absent.
+// It is safe under batten's status lock, where the record is known absent.
 func readCancelLock(location *lymcwd.Location, slug string) (cancelMarkerReading, error) {
 	shared, free, err := trySharedCancelLock(location, slug)
 	if err != nil {
@@ -93,7 +88,6 @@ func readCancelLock(location *lymcwd.Location, slug string) (cancelMarkerReading
 // readCancelMarker reads the cancel of slug: the intent in batten's record and the liveness of its writer.
 // A record that does not decode reads present with an empty intent.
 // A cancel lock held elsewhere reads present with a live writer whether or not the record holds an intent yet.
-// A cancel writes its intent only after it takes the lock.
 func readCancelMarker(location *lymcwd.Location, slug string) (cancelMarkerReading, error) {
 	intentBefore, intent, err := readUnfinishedCancelIntent(location, slug)
 	if err != nil {
@@ -138,7 +132,6 @@ type heldCancelMarker struct {
 
 // takeCancelMarker takes the cancel's lock exclusively, waiting at most wait, and writes no file.
 // A shared probe of a reader holds the lock briefly, which the wait outlasts.
-// A lock not taken within the wait refuses as a live cancel.
 func takeCancelMarker(location *lymcwd.Location, slug string, wait time.Duration) (heldCancelMarker, error) {
 	lockPath := shedrun.CancelMarkerLock(location, slug)
 	if err := os.MkdirAll(shedrun.ScratchRoot(location), 0o755); err != nil {
@@ -163,7 +156,7 @@ func (h heldCancelMarker) release() error {
 	return h.held.Release()
 }
 
-// cancelMarkerRefusal words the refusal a driving verb or a second cancel gets for the cancel reading.
+// cancelMarkerRefusal words the refusal for the cancel reading.
 // A live writer is waited for, and named with the time its intent says it started.
 // An interrupted cancel is finished by running the cancel again from the machine that started it.
 // The rerun carries --remove when the intent asked for it.

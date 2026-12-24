@@ -18,11 +18,12 @@ import (
 // errOverlayNoInput is the cause for an empty or whitespace-only input, and for a terminal stdin.
 var errOverlayNoInput = errors.New("no input")
 
-// errOverlayMalformed is the sentinel readOverlay wraps when the input is not exactly one JSON object of distinct names mapped to string values.
+// errOverlayMalformed is the cause for an input that is not exactly one JSON object
+// of distinct names mapped to string values.
 var errOverlayMalformed = errors.New("malformed overlay")
 
 // inputIsTerminal reports whether in is a character device such as a terminal.
-// Checked before any read, so a terminal never blocks the verb.
+// Check it before any read, so a terminal never blocks the verb.
 func inputIsTerminal(in io.Reader) bool {
 	file, ok := in.(*os.File)
 	if !ok {
@@ -33,9 +34,6 @@ func inputIsTerminal(in io.Reader) bool {
 }
 
 // readOverlay reads all of in as one JSON object mapping plan file names to their full proposed content.
-// Empty or whitespace-only input is errOverlayNoInput.
-// Input that is not exactly one JSON object wraps errOverlayMalformed, as does a repeated name or a non-string value.
-// The error names the offending name where there is one.
 func readOverlay(in io.Reader) (map[string]string, error) {
 	data, err := io.ReadAll(in)
 	if err != nil {

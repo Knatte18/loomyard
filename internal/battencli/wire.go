@@ -82,10 +82,8 @@ func taskReed(taskLocation *lymcwd.Location) (*reedengine.Engine, reedengine.Geo
 var spawnPairPush = fabricengine.SpawnPairPush
 
 // driverAliveFrom reports whether the child's driver strand is live.
-// It takes the status through an injected reader, so its answers are testable without tmux.
 // An absent task worktree reports false without reading status.
 // An absent reed session reports false too, since no session means no driver.
-// Every other status error is returned unchanged.
 func driverAliveFrom(present bool, status func() (reedengine.StatusResult, error)) (bool, error) {
 	if !present {
 		return false, nil
@@ -106,7 +104,7 @@ func driverAliveFrom(present bool, status func() (reedengine.StatusResult, error
 }
 
 // childDriverAlive reports whether the driver strand of slug's child is live.
-// It reads the task worktree's reed status when the worktree is present.
+// An absent task worktree reports false.
 func childDriverAlive(prime *lymcwd.Location, slug string, locateTask func() (*lymcwd.Location, error)) (bool, error) {
 	present, err := taskWorktreePresent(prime, slug)
 	if err != nil {
@@ -126,11 +124,9 @@ func childDriverAlive(prime *lymcwd.Location, slug string, locateTask func() (*l
 }
 
 // driverStrandFrom reports the child's driver strand from reed's sessionless directory.
-// It takes the directory through an injected reader, so its answers are testable without tmux.
 // An absent task worktree and a directory with no driver row are none;
 // a live row is retiring when its Retiring is set and live otherwise;
 // a row that is not live is dead.
-// A directory read error is returned unchanged.
 func driverStrandFrom(present bool, directory func() ([]reedengine.DirectoryRow, error)) (battenshed.ChildDriverStrand, error) {
 	if !present {
 		return battenshed.ChildDriverNone, nil
@@ -155,7 +151,7 @@ func driverStrandFrom(present bool, directory func() ([]reedengine.DirectoryRow,
 	return battenshed.ChildDriverNone, nil
 }
 
-// stopDeadArbiterStrands calls stop with the guid of every arbiter row that is not live, and returns the first error.
+// stopDeadArbiterStrands calls stop with the guid of every arbiter row that is not live.
 // A live arbiter row is left alone: it keeps working, and its verdict waits for the revived driver.
 func stopDeadArbiterStrands(rows []reedengine.DirectoryRow, stop func(guid string) error) error {
 	for _, row := range rows {
@@ -169,7 +165,7 @@ func stopDeadArbiterStrands(rows []reedengine.DirectoryRow, stop func(guid strin
 	return nil
 }
 
-// runLockHeld reports whether the run lock at lockPath is held, probing it without keeping it.
+// runLockHeld reports whether the run lock at lockPath is held, without keeping it.
 // The lock's directory is created first, since a child that never started has none.
 func runLockHeld(lockPath string) (bool, error) {
 	if err := os.MkdirAll(filepath.Dir(lockPath), 0o755); err != nil {
@@ -186,18 +182,7 @@ func runLockHeld(lockPath string) (bool, error) {
 }
 
 // taskWorktreeLocation returns the *lymcwd.Location of the managed task worktree for slug, resolved from prime.
-// It joins the worktree root with fabricengine.WorktreePath.
-// It resolves that root with lymcwd.ResolveWorktree, which applies no cwd gate:
-// the caller holds a worktree root, not an acting cwd, so the gate would fire spuriously.
-//
-// An absent pair, or a directory that does not resolve as a worktree, is refused by name.
-// Batten's status is durable,
-// so a run resumed on another machine can reach every row past Worktree-Create without a local pair.
-// The refusal names "lym batten run" as the resume.
-// The resume's pre-run re-adopts a live pair and otherwise stops and names the restore of each branch.
-// It names no fabric command as a substitute.
-// "lym fabric checkout" switches the caller's own worktree.
-// Run from prime, that switch would mutate prime itself rather than restore anything.
+// The caller need not stand inside that worktree.
 // It does not create the worktree.
 func taskWorktreeLocation(prime *lymcwd.Location, slug string) (*lymcwd.Location, error) {
 	worktreePath, err := presentTaskWorktreePath(prime, slug)
@@ -207,9 +192,7 @@ func taskWorktreeLocation(prime *lymcwd.Location, slug string) (*lymcwd.Location
 	return lymcwd.ResolveWorktree(worktreePath)
 }
 
-// presentTaskWorktreePath returns the root of the managed task worktree for slug and refuses an absent one by name.
-// The refusal also applies to a worktree that disappears mid-run.
-// It applies as well to the cancel and goto verbs, which resolve the task worktree without a resume.
+// presentTaskWorktreePath returns the root of the managed task worktree for slug.
 func presentTaskWorktreePath(prime *lymcwd.Location, slug string) (string, error) {
 	worktreePath := fabricengine.WorktreePath(prime, slug)
 	present, err := taskWorktreePresent(prime, slug)
@@ -222,8 +205,11 @@ func presentTaskWorktreePath(prime *lymcwd.Location, slug string) (string, error
 	return worktreePath, nil
 }
 
-// absentTaskWorktreeRefusal is the by-name refusal of an absent task worktree for slug, whose root would be worktreePath.
+// absentTaskWorktreeRefusal returns the by-name refusal of an absent task worktree for slug, whose root would be worktreePath.
 func absentTaskWorktreeRefusal(slug, worktreePath string) error {
+	// Name no fabric command here as a substitute for the resume.
+	// "lym fabric checkout" switches the caller's own worktree,
+	// so run from prime it would mutate prime itself rather than restore anything.
 	return fmt.Errorf(
 		"battencli: the task worktree for %q is not present at %s; this run's durable status says it was already created, so it is either on another machine or was removed by hand; way forward: run \"lym batten run %s\" from the prime, whose resume re-adopts the pair when its branches are still live and otherwise stops naming the restore of each branch, and then repeating the refused command",
 		slug, worktreePath, slug,
@@ -231,10 +217,8 @@ func absentTaskWorktreeRefusal(slug, worktreePath string) error {
 }
 
 // taskWorktreeLocator returns a function that resolves the location of the task worktree for slug.
-// The function runs on every poll of a wait, so it spawns git only until the first success.
-// That success is kept, since a present pair's location does not change.
-// Later calls stat the pair instead, with no git spawn.
-// They return the refusal for an absent worktree when it is gone.
+// After its first success, the function returns that same location while the worktree stands,
+// since a present pair's location does not change.
 func taskWorktreeLocator(prime *lymcwd.Location, slug string) func() (*lymcwd.Location, error) {
 	var resolved *lymcwd.Location
 	return func() (*lymcwd.Location, error) {
@@ -258,12 +242,8 @@ func taskWorktreeLocator(prime *lymcwd.Location, slug string) func() (*lymcwd.Lo
 }
 
 // taskWorktreePresent reports whether the task worktree for slug stands under prime's hub and resolves as a worktree.
-// The verbs that gate on or resolve the task worktree read this answer, the re-adoption's gone check included.
 // A path that stands but does not resolve as a worktree reads as absent, as a missing path does.
 // That is the case for a directory a removal left holding ignored build output.
-// Those verbs meet such a path as a gone pair instead of failing on it,
-// and the add that creates the worktree refuses the stray path by name.
-// A stat error other than not-exist is returned.
 func taskWorktreePresent(prime *lymcwd.Location, slug string) (bool, error) {
 	worktreePath := fabricengine.WorktreePath(prime, slug)
 	if _, err := os.Stat(worktreePath); err != nil {
@@ -279,14 +259,9 @@ func taskWorktreePresent(prime *lymcwd.Location, slug string) (bool, error) {
 }
 
 // taskWorktreeComplete reports whether the task worktree for slug is fully created, not just present.
-// A bare directory check cannot tell a complete pair from one an interrupted create left half-built.
-// Creation is a multi-step transaction.
-// It rolls back only when it observes an error, never when the process running it is killed,
-// so a check that the worktree resolves is satisfied by the transaction's first step alone.
-// The window also covers a create that returned before its transition was persisted.
-// A row re-entered after its worktree was created must report success, not ask fabric to create the same worktree twice.
+// A worktree that resolves may still be half-built, when the process creating it was killed.
 //
-// present is false, and the create runs, only when the worktree is absent or unresolvable with its records sibling there.
+// present is false only when the worktree is absent or unresolvable with its records sibling there.
 // incompleteReason is set only when the worktree exists but is not a complete pair.
 // Its text is worded for this package's refusal.
 func taskWorktreeComplete(prime *lymcwd.Location, slug string) (present, complete bool, incompleteReason string, err error) {
@@ -309,22 +284,20 @@ func taskWorktreeComplete(prime *lymcwd.Location, slug string) (present, complet
 }
 
 // incompletePairRemedy returns the manual cleanup for a task pair that is not fully created.
-// Running "lym fabric remove --force" from prime removes whatever part of the pair was created, in one command.
-// That covers the task worktree, its sibling, their junctions and the sibling's branch.
-// No plain git commands can do that from here, since the sibling is a worktree of another repository.
-// The remove deletes the task branch when its work is already on another ref.
-// That is always so for a create interrupted before any work; otherwise the remove keeps the branch.
-// So the branch deletion is conditional on the branch surviving the removal:
-// an unconditional "git branch -D" fails on a branch the removal already deleted.
-// The task branch is named with fabric's branch prefix, since the create refuses a leftover one.
+// branch is the task branch's name with its branch prefix, since a leftover branch blocks the next create.
+// "lym fabric remove --force", run from prime, removes whatever part of the pair was created, in one command:
+// the task worktree, its sibling, their junctions and the sibling's branch.
+// Plain git commands cannot do that from here, since the sibling is a worktree of another repository.
+// The branch deletion must stay conditional on the branch surviving that removal.
+// The removal deletes a task branch whose work is already on another ref,
+// as after a create interrupted before any work, and an unconditional "git branch -D" then fails.
 func incompletePairRemedy(slug, branch string) string {
 	return fmt.Sprintf("remove it by hand from here (\"lym fabric remove --force %s\"), then, only if its branch %s is still present afterwards, delete that branch too (\"git branch -D %s\")", slug, branch, branch)
 }
 
 // reconcileTaskPair reconciles and commits the config of the task pair for slug, whatever the hub's build stamp says.
-// The pair forks the prime's records branch.
-// An earlier walk may have skipped that branch as mid-merge,
-// and another holder's walk may not have committed it yet.
+// The pair forks the prime's records branch,
+// whose config may have been left unreconciled as mid-merge, or may not be committed yet.
 // A repository outside a hub has nothing to reconcile.
 func reconcileTaskPair(prime *lymcwd.Location, slug string) error {
 	geometry, inHub := hubgeom.ReconcileGeometry(prime)
@@ -335,18 +308,12 @@ func reconcileTaskPair(prime *lymcwd.Location, slug string) error {
 }
 
 // createRefusal maps the create refusals no tackler can settle to a *battenshed.PreconditionError.
-// Every other create error passes through verbatim.
-// A tracked-dirty source worktree is settled by committing or reverting its changes.
-// A task branch left from an earlier pair of the slug, locally or on origin, is settled by the cancel verb.
-// That verb archives the branch and deletes it.
-// The refusal fabric words for a caller inside a pair names "lym fabric checkout".
+// Every other create error passes through verbatim,
+// a remote leftover on a branch other than taskBranch, the records side included, among them.
+// taskPathStands reports whether the task worktree's path holds a registered worktree,
+// and is asked only when that path is taken.
+// The refusal worded for a caller inside a pair names "lym fabric checkout".
 // From the prime, that command would switch the prime's own pair onto the task's branches, so its text is replaced.
-// A remote leftover on any other branch, the records side included, passes through.
-// A directory at the task worktree's path is reached only when it does not resolve as a worktree.
-// Such a directory, for example one a cancel's late writer refilled, is settled by deleting it.
-// taskPathStands reports whether that path holds a registered worktree.
-// It is asked only for that refusal.
-// A registered worktree is settled by removing the pair, not by deleting a plain directory.
 func createRefusal(err error, slug, taskBranch string, taskPathStands func() bool) error {
 	leftoverWayForward := fmt.Sprintf(`run "lym batten cancel %s --remove" from the prime, which archives and deletes it, then "lym batten run %s"`, slug, slug)
 
@@ -393,12 +360,11 @@ func createRefusal(err error, slug, taskBranch string, taskPathStands func() boo
 }
 
 // finishRemoval turns the outcome of a pair removal into the verdict of the Worktree-Teardown row.
-// A pair with nothing of it left is the row's done state.
-// shedengine persists a transition only after its producer returns,
-// so a process killed right after the removal re-enters the row.
-// The removal hands its remote steps to a detached child and returns without their outcome;
+// A pair with nothing of it left is the row's done state,
+// as when a process killed right after the removal re-enters the row.
+// Remote steps handed to a detached child have no outcome here;
 // the child mails the orchestrator a failed step with its way forward.
-// A failed remote deletion that the removal did report, when the steps ran in process, is returned here,
+// A failed remote deletion that the removal did report, when the steps ran in process, is returned as an error,
 // so the row halts resumable and the resumed row retries the deletion.
 func finishRemoval(res fabriclayout.RemoveResult, err error, slug string) error {
 	if errors.Is(err, fabricengine.ErrPairNotFound) {
@@ -415,38 +381,27 @@ func finishRemoval(res fabriclayout.RemoveResult, err error, slug string) error 
 	return nil
 }
 
-// teardownRequest is the composite's request for a batten-driven teardown.
-// Remote is true: a batten-driven teardown is the task's own final removal, never a step toward re-adopting the pair.
-// Nothing will ever need the pair's other-side branch again,
+// teardownRequest returns the request for a batten-driven teardown of slug's pair, the task's own final removal.
+// Remote is true since nothing will need the pair's other-side branch again,
 // and a remote copy left behind makes a later create of this slug refuse its push.
 // It never forces.
-// It neither waits for a quiet driver nor refuses a busy one.
-// The InnerRun done arm already waited its driver_exit_grace_s, which makes both unnecessary.
-// Landed is true: the row runs only after a done child,
-// so the task's board entry is marked done once the pair is removed.
-// ClearStray is true: the run created the pair at its path.
-// So a directory a late writer leaves there once the pair is removed is the run's to delete,
+// It neither waits for a quiet driver nor refuses a busy one: a done child's driver_exit_grace_s has already passed.
+// Landed is true since the child is done, so the task's board entry is marked done once the pair is removed.
+// ClearStray is true since the run created the pair at its path:
+// a directory a late writer leaves there once the pair is removed is the run's to delete,
 // and a resumed row deletes one an earlier attempt kept.
 func teardownRequest(slug string) pairteardown.Request {
 	return pairteardown.Request{Slug: slug, Force: false, Remote: true, QuietWait: 0, RefuseWhenBusy: false, Landed: true, ClearStray: true}
 }
 
-// teardownRefusal rewords the teardown refusal for content in the pair's sibling that the teardown could not commit.
-// It names the resume for a failed archive of the run records,
-// and it passes every other error through unchanged.
-//
-// fabric's own refusal for a dirty pair sibling leaves --force as the way out.
+// teardownRefusal rewords the teardown refusals that a resume of the run settles, naming that resume,
+// and passes every other error through unchanged.
+// They cover content in the pair's sibling outside the run record paths, a push of the pair still running,
+// a failed archive of the run records, and a directory left at the task worktree's path.
+// The dirty sibling's own refusal leaves --force as the way out, so its text must not be repeated:
 // --force would discard the records this task exists to keep.
-// The teardown commits the run records itself,
-// so this refusal means content outside the record paths in the pair's sibling worktree under the hub.
-// The remedy names inspecting it, committing or removing it by hand, and resuming.
-// A push of the pair still running past the teardown's wait is refused before any mutation too,
-// and the remedy names the resume once the push finishes.
-// A failed archive runs before any teardown mutation,
-// so the pair is still whole and a plain resume retries it once the failure is fixed.
-// That failure is most often an unreachable remote, but not always.
-// So the remedy points at the wrapped cause rather than naming one.
-// A directory the teardown could not delete at the task worktree's path names the resume once it is deleted.
+// An archive failure is most often an unreachable remote, but not always,
+// so its text points at the wrapped cause rather than naming one.
 func teardownRefusal(err error, slug string) error {
 	if errors.Is(err, fabricengine.ErrStrayPathKept) {
 		return fmt.Errorf("the pair for %q was removed, but a directory stays at its task worktree path: %w; once it is deleted, resume this run with \"lym batten run %s\"", slug, err, slug)
@@ -473,17 +428,19 @@ type siblingDirtyRefusal struct {
 	err error
 }
 
+// Error implements error.
 func (r siblingDirtyRefusal) Error() string { return r.msg }
 
+// Unwrap returns fabric's refusal.
 func (r siblingDirtyRefusal) Unwrap() error { return r.err }
 
 // battenProgram is the program name batten signs its notices to the orch with.
 const battenProgram = "BATTEN"
 
 // childStartArgs returns the arguments of the child's bootstrap call.
-// It carries the no-wait flag, so a driver that has not parked is refused at once,
-// and the inner run retries that refusal on a later probe instead of blocking its tick on the wait.
-// The dobby's resume pass of a parked run passes the resume-parked flag on, so the child's start sets the park aside too.
+// It carries the no-wait flag, so a driver that has not parked is refused at once instead of blocking on the wait.
+// resumeParked, set when a parked run is resumed, adds the resume-parked flag,
+// so the child's start sets the park aside too.
 func childStartArgs(resumeParked bool) []string {
 	args := []string{"loom", "start", "--" + shedrun.NoWaitFlag}
 	if resumeParked {
@@ -508,7 +465,7 @@ func ownerVerdictOf(report fabriclayout.OriginReport, slug string) battenshed.Ow
 	return battenshed.OwnerVerdict{}
 }
 
-// boardRecipe returns the recipe that Seed-Child seeds for task.
+// boardRecipe returns the recipe that task's child is seeded with.
 // A project entry gets pawl.
 // Any other entry gets its own recipe field, or board.default_recipe when that field is empty.
 func boardRecipe(board *boardengine.Board, task boardengine.Task) string {
@@ -531,13 +488,13 @@ func unsupportedChildRecipeRefusal(recipe string) error {
 }
 
 // childSeedParams returns the params of a child's seed.
-// For a recipe that childRecipeSupported accepts, it carries params.parent, taken from the pair's recorded origin;
-// for a beam that is the beam's parent branch.
+// For a recipe that a task worktree's bootstrap verb can run, they carry params.parent,
+// taken from the pair's recorded origin; for a beam that is the beam's parent branch.
 // An absent or empty recorded parent yields no param,
 // so the bootstrap's own "pass --parent once" refusal is the one an operator sees.
 //
-// shedrun.WriteSeed is idempotent only against a seed agreeing on recipe, driver and params,
-// so a child seeded without a param its own bootstrap writes makes that bootstrap refuse.
+// Leave out no param that the child's own bootstrap writes:
+// it refuses a seed that does not agree on recipe, driver and params.
 func childSeedParams(recipe string, childLocation *lymcwd.Location) (map[string]string, error) {
 	if !childRecipeSupported(recipe) {
 		return nil, nil
@@ -560,9 +517,8 @@ func childSeedFor(recipe, driver string, params map[string]string) shedrun.Seed 
 
 // noticesReachDriversParent reports whether batten's notices reach the task worktree driver's parent.
 // It is true only when that destination records an orch strand.
-// The task worktree's driver messages the nearest live orch from the pair's recorded parent.
-// Batten's notices take the walk from the same pair, so the two destinations agree whenever the pair is present;
-// a driver and batten under a live beam orch both reach it.
+// Batten's notices and the driver's messages go to the nearest live orch from the pair's recorded parent,
+// so the two destinations agree whenever the pair is present.
 func noticesReachDriversParent(prime, taskLocation *lymcwd.Location) (bool, error) {
 	return runParentRecorded(prime, taskLocation.WorktreeName)
 }
@@ -609,14 +565,12 @@ func readStopReport(taskLocation *lymcwd.Location) (path string, at time.Time, f
 }
 
 // readAgentActivity reads the running agent runs of the task worktree, runs whose waiting process is gone included.
-// It reads them through the shuttle config and its registered engines, and maps them onto dobbyengine's neutral type.
-// It also reports whether a Go-side wait is live.
+// waitLive reports whether a Go-side wait is live.
 // A running verify, a parent lock wait, or a child at a row of loomshed.OperatorWaitRows is such a wait.
 // A live gate runner or a fixer process of the pair younger than its timeout counts as well.
 // A shuttle wait that is not a held turn end counts too.
 // A held run is idle at its turn end, so it does not suppress the quiet notice, nor does a verify held by a pause.
 // A lock wait record whose writer is dead is ignored.
-// The waits are read from their marker and record files, never from the pane options that display them.
 // workLive reports whether a live wait is work of the run itself: the running verify, the gate runner or a fixer.
 func readAgentActivity(taskLocation *lymcwd.Location) (runs []dobbyengine.AgentRun, waitLive, workLive bool, err error) {
 	anchor := taskLocation.AnchorPath()
@@ -743,7 +697,6 @@ func readNewestAgentEnd(taskLocation *lymcwd.Location) (time.Time, error) {
 
 // childAtWaitingRow reports whether the child's own status file reads running at a row of loomshed.OperatorWaitRows.
 // Those rows wait with no agent running.
-// The wait is live for as long as the status reads running at such a row.
 // An unreadable child status reads as no such wait, as an absent one does.
 func childAtWaitingRow(taskLocation *lymcwd.Location) bool {
 	statusPath := shedrun.StatusFile(taskLocation, shedrun.SelfRunID)
@@ -767,7 +720,7 @@ func childAtWaitingRow(taskLocation *lymcwd.Location) bool {
 }
 
 // readSessionStatesByStrand reads the session state of every running shuttle run under anchor, keyed by strand name.
-// A failed read logs one Warn and yields none: no notice log carries a state, and no agent reads as mid-turn.
+// A failed read is only logged and yields none: no notice log carries a state, and no agent reads as mid-turn.
 func readSessionStatesByStrand(cfg shuttleengine.Config, anchor string, engines shuttleengine.EngineSet) map[string]shuttleengine.SessionState {
 	readings, err := shuttleengine.ReadSessionStates(cfg, anchor, engines, time.Now())
 	if err != nil {
@@ -817,7 +770,7 @@ func dobbyReading(prime *lymcwd.Location, slug string) (pid int, sleeps []pauser
 }
 
 // dobbyStateReading reads a dobby's pid and sleeps from its state record at statePath.
-// The liveness of the dobby is probed with live.
+// live reports whether that dobby is running.
 func dobbyStateReading(statePath string, live func() (bool, error)) (int, []pauserecord.Interval, error) {
 	running, err := live()
 	if err != nil {
@@ -836,18 +789,17 @@ func dobbyStateReading(statePath string, live func() (bool, error)) (int, []paus
 	return record.PID, record.Sleeps, nil
 }
 
-// awakeReading is the clock every pass shares:
+// awakeReading returns the awake clock's reading at now:
 // the wall time since the Unix epoch less the machine sleeps the scheduling dobby recorded.
-// It stops while the machine sleeps and holds one origin across processes,
-// so the idle watches the memory record restores keep measuring awake time.
+// The clock stops while the machine sleeps and holds one origin across processes,
+// so a time measured from a stored reading is still awake time.
 func awakeReading(now time.Time, sleeps []pauserecord.Interval) time.Duration {
 	return time.Duration(now.UnixNano()) - pauserecord.Excluded(sleeps, time.Unix(0, 0), now)
 }
 
 // syncWatchedMarker makes the marker at path match watched: absent when not watched, and holding content when watched.
 // A marker already holding content is not rewritten.
-// Removing an absent marker is not an error.
-// A write is atomic, so a driver's render never reads a torn marker.
+// A write is atomic, so no reader sees a torn marker.
 // It reports whether the marker is held.
 func syncWatchedMarker(marker string, watched bool, content []byte) (bool, error) {
 	if !watched {
@@ -866,7 +818,7 @@ func syncWatchedMarker(marker string, watched bool, content []byte) (bool, error
 }
 
 // dirtyPathsOutsideRunRecords lists the task pair's uncommitted or untracked paths outside the run's own records directories.
-// Each path is joined onto the task worktree, since the records side reaches it through the `_lym` junction.
+// Each path is under the task worktree, since the records side reaches it through the `_lym` junction.
 func dirtyPathsOutsideRunRecords(taskLocation *lymcwd.Location) ([]string, error) {
 	fab, err := fabricengine.Open(taskLocation)
 	if err != nil {
@@ -884,10 +836,9 @@ func dirtyPathsOutsideRunRecords(taskLocation *lymcwd.Location) ([]string, error
 }
 
 // commandDeps returns the Env.Command facts and runner of the Command rows.
-// The commands run in the prime, and {task_dir} is the task worktree's anchor path, located when a command holds it.
+// The commands run in the prime, and {task_dir} is the task worktree's anchor path.
 // {title} is the console title of the task's terminal window, `<T#> [<shortname>:<P#>] <slug>`.
-// It is read from the hub and its board when a command holds it.
-// A part they do not give is left out.
+// A part the hub and its board do not give is left out.
 // Each command's output goes to a command-<row>.log under the run's scratch directory.
 func (c *battenCLI) commandDeps(location *lymcwd.Location, slug, executable string, locateTask func() (*lymcwd.Location, error)) shedadapters.CommandDeps {
 	return shedadapters.CommandDeps{
@@ -940,16 +891,17 @@ func (c *battenCLI) wire(location *lymcwd.Location, slug string) error {
 		},
 	}
 
-	// Every seam below that reads the task worktree locates it through this one locator, so git runs only until the first resolution succeeds.
+	// Every seam below that reads the task worktree locates it through this one locator,
+	// so git runs only until the first resolution succeeds.
 	locateTask := taskWorktreeLocator(location, slug)
 
-	// The on-disk lym path is resolved once, here: after a deploy replaces the file under this running batten, os.Executable reads a path that no longer names it.
+	// The on-disk lym path is resolved once, here:
+	// after a deploy replaces the file under this running batten, os.Executable reads a path that no longer names it.
 	executable, err := os.Executable()
 	if err != nil {
 		return fmt.Errorf("batten: resolve the lym executable: %w", err)
 	}
 
-	// One closure keeps the marker for both rows that ask: Seed-Child once the seed is committed, and Run-Shed through the whole watch.
 	markWatched := func(ctx context.Context) (bool, error) {
 		taskLocation, err := locateTask()
 		if err != nil {
@@ -962,7 +914,7 @@ func (c *battenCLI) wire(location *lymcwd.Location, slug string) error {
 		return markBattenWatched(location, taskLocation, BattenDir(location, slug), battenrecipe.NameRunShed, pid)
 	}
 
-	// readReedDirectory reads the task worktree's reed directory, for the seams that tell a marker's strand live.
+	// readReedDirectory reads the task worktree's reed directory.
 	readReedDirectory := func() ([]reedengine.DirectoryRow, error) {
 		taskLocation, err := locateTask()
 		if err != nil {
@@ -1114,16 +1066,11 @@ func (c *battenCLI) wire(location *lymcwd.Location, slug string) error {
 			}
 			return nil
 		},
-		// Both teardown halves run through the pair-teardown composite,
-		// and both are idempotent against their shared post-condition: the pair is gone.
-		// shedengine persists the row's transition only after the producer returns,
-		// so a process killed right after Remove succeeds re-enters the row with no pair on disk.
-		// EndSession's refusal probe then reports ErrPairNotFound, which Shutdown takes as nothing left to shut down.
-		// RemovePair reports it again as done.
-		// The composite finishes a half-removed pair itself (sibling worktree, both branches),
+		// Both teardown halves are idempotent against their shared post-condition: the pair is gone.
+		// A process killed right after Remove succeeds re-enters the row with no pair on disk.
+		// A half-removed pair (sibling worktree, both branches) is finished by the removal itself,
 		// so no such state is refused by name here.
-		// EndSession ends the session by name when the task worktree is gone, and runs the refusal probe,
-		// so a refusal reaches the row before Remove and leaves the pair in place.
+		// A teardown refusal must reach the row in Shutdown, before Remove, so that it leaves the pair in place.
 		Teardown: battenshed.TeardownDeps{
 			Shutdown: func(ctx context.Context) (abandonedSession string, err error) {
 				td, err := pairteardown.New(location)
@@ -1150,7 +1097,7 @@ func (c *battenCLI) wire(location *lymcwd.Location, slug string) error {
 			},
 			// Push and Level read the task worktree when they run, and a task pair already gone pushes nothing and reads level.
 			// Push first removes the bench pairs the run's darn writer made, so none outlives the run.
-			// The row calls it with no prime lock held, so their archive pushes and teardowns never hold that lock.
+			// It runs with no prime lock held, so their archive pushes and teardowns never hold that lock.
 			// A failed bench removal keeps the task pair, and the resumed row retries it.
 			Push: func(ctx context.Context) error {
 				benchPairs, err := pairteardown.RemoveBenchPairs(ctx, c.networkContext(), location, slug)
@@ -1192,7 +1139,7 @@ func (c *battenCLI) wire(location *lymcwd.Location, slug string) error {
 				return arbiterstop.HoldReading(taskLocation, status)
 			},
 			MarkWatched: markWatched,
-			// Awake is the wall clock less those sleeps, so every pass measures awake time from the same origin.
+			// Awake is the wall clock less the dobby's recorded sleeps, so every pass measures awake time from the same origin.
 			// An unreadable record excludes none, and the error is logged.
 			Awake: func() time.Duration {
 				_, sleeps, err := dobbyReading(location, slug)
@@ -1256,7 +1203,7 @@ func (c *battenCLI) wire(location *lymcwd.Location, slug string) error {
 				return taskLocation.WorktreePath(), nil
 			},
 			// ChildProgress reads the task worktree's plan-ahead record.
-			// Ahead-Check rewrites that record on each yield while it waits on an unapproved snapshot plan.
+			// That record is rewritten on each yield of a wait on an unapproved snapshot plan.
 			// An absent record or task worktree reads as none.
 			ChildProgress: func() (time.Time, error) {
 				present, err := taskWorktreePresent(location, slug)
@@ -1269,7 +1216,6 @@ func (c *battenCLI) wire(location *lymcwd.Location, slug string) error {
 				}
 				return planAheadModTime(taskLocation)
 			},
-			// DriverAlive resolves the task worktree at each call, never at wiring time.
 			// ReadDecision reports no decision: no verb writes an approval or rejection record,
 			// so an awaiting child is never resumed on an operator decision.
 			ReadDecision: func() (battenshed.ChildDecision, bool, error) {
@@ -1412,7 +1358,7 @@ func (c *battenCLI) wire(location *lymcwd.Location, slug string) error {
 			},
 			// ResolveStatus also creates the child's ephemeral status-lock directory.
 			// The child's status file is durable, but its lock is not.
-			// The caller reads through that lock next, and nothing else on the Run-Shed path creates the directory.
+			// The status is read through that lock next, and nothing else on the Run-Shed path creates the directory.
 			ResolveStatus: func() (statusPath, statusLockPath string, err error) {
 				taskLocation, err := locateTask()
 				if err != nil {
@@ -1447,8 +1393,8 @@ func (c *battenCLI) wire(location *lymcwd.Location, slug string) error {
 			},
 		},
 		SeedChild: battenshed.SeedChildDeps{
-			// ReadBoardType opens the hub's Board with its board.yaml fresh on every call and returns the recipe that boardRecipe gives the entry.
-			// It never returns a value captured at wiring time,
+			// ReadBoardType returns the recipe that boardRecipe gives the entry,
+			// read from the hub's Board and its board.yaml fresh on every call,
 			// so a recipe or board.default_recipe corrected after prime was seeded is still honoured.
 			ReadBoardType: func(ctx context.Context) (string, error) {
 				b, err := boardengine.OpenHub(location.HubPath)
@@ -1467,8 +1413,7 @@ func (c *battenCLI) wire(location *lymcwd.Location, slug string) error {
 			// ChildDriver returns the "child_driver" param of prime's own seed when the operator typed one.
 			// Otherwise it returns the child recipe's resolved driver_kind.
 			// The kind is read from the task worktree's config layers.
-			// The seeding step calls this after it writes that worktree's local layer,
-			// so a shed.driver_kind from the run settings is seen.
+			// A shed.driver_kind from the run settings is seen only once that worktree's local layer is written.
 			ChildDriver: func(recipe string) (string, error) {
 				seed, found, err := shedrun.ReadSeed(location, slug)
 				if err != nil {
@@ -1482,7 +1427,7 @@ func (c *battenCLI) wire(location *lymcwd.Location, slug string) error {
 					return childDriverKind(fabricengine.ConfigDirs(taskLocation), recipe)
 				})
 			},
-			// ReadRunSettings opens the Board fresh on every call and returns the task's profile and run_settings.
+			// ReadRunSettings returns the task's profile and run_settings, read from the Board fresh on every call.
 			ReadRunSettings: func(ctx context.Context) (battenshed.RunSettings, error) {
 				b := boardengine.New(boardengine.Config{Path: fabriclayout.BoardDir(location.HubPath)})
 				task, found, err := b.GetTask(slug)
@@ -1494,10 +1439,8 @@ func (c *battenCLI) wire(location *lymcwd.Location, slug string) error {
 				}
 				return battenshed.RunSettings{Profile: task.Profile, Discussed: task.Discussed, Settings: task.RunSettings}, nil
 			},
-			// PrepareRunSettings reads the named profile from the hub's profiles.yaml.
-			// It lays the task's settings over that profile through configreg.
-			// An unknown profile or a refusal of the settings is wrapped in battenshed.ErrInvalidRunSettings,
-			// so the seeding step routes it to Stuck.
+			// PrepareRunSettings lays the task's settings over its run's profile of the hub's profiles.yaml, when it has one.
+			// An unknown profile or a refusal of the settings is wrapped in battenshed.ErrInvalidRunSettings.
 			PrepareRunSettings: func(settings battenshed.RunSettings) (map[string][]byte, error) {
 				return prepareRunSettings(configengine.Dirs{Board: fabriclayout.BoltDir(location.HubPath)}, settings)
 			},
@@ -1526,13 +1469,11 @@ func (c *battenCLI) wire(location *lymcwd.Location, slug string) error {
 				return removeLocalOverrides(taskLocation.AnchorPath(), modules)
 			},
 			// WriteSeed is the only place in the batten path that encodes a seed.
-			// It validates recipe itself: an unknown name is wrapped in battenshed.ErrUnknownRecipe,
-			// and a known recipe that cannot be bootstrapped is wrapped in battenshed.ErrUnsupportedChildRecipe.
-			// A shedrun.ErrDisagreeingSeed from shedrun.WriteSeed means a pre-existing child seed disagrees with this one.
-			// Such an error is re-wrapped as battenshed.ErrDisagreeingChildSeed.
-			// Callers that match these errors route all three to the Stuck state rather than a hard error.
+			// An unknown recipe name is battenshed.ErrUnknownRecipe,
+			// a known recipe that cannot be bootstrapped is battenshed.ErrUnsupportedChildRecipe,
+			// and a pre-existing child seed that disagrees with this one is battenshed.ErrDisagreeingChildSeed.
+			// All three mean the Stuck state rather than a hard error.
 			//
-			// The params come from childSeedParams.
 			// A seed missing a param that the child's own bootstrap writes is refused by that bootstrap,
 			// so the seed must carry them all.
 			WriteSeed: func(ctx context.Context, recipe, driver string) error {

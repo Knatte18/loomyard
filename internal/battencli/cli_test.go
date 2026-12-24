@@ -26,15 +26,6 @@ import (
 	"github.com/spf13/cobra"
 )
 
-// TestArmSeed_DriverFlagMatrix pins the four-way matrix between --driver and --child-driver.
-// A first "run" or "step" seeds the batten recipe with the go driver, whether or not LYM_STRAND_NAME is set;
-// only "run" registers the calling process.
-// An unknown --child-driver value on a seeded run is refused as an unknown driver, not as a disagreement.
-// Batten's own driver flag accepts "go" and refuses both "llm" and an unknown value.
-// --child-driver accepts both "go" and "llm", and also refuses an unknown value.
-// The accepted value reaches the auto-seeded seed's "child_driver" param.
-// Lifting both refusals for symmetry is the likeliest regression.
-// Only the case asserting that the batten driver flag still refuses catches it.
 func TestArmSeed_DriverFlagMatrix(t *testing.T) {
 	tiergate.Require(t, 0)
 	// No t.Parallel: each subtest sets the process environment through t.Setenv.
@@ -59,10 +50,13 @@ func TestArmSeed_DriverFlagMatrix(t *testing.T) {
 		{name: "UnsetFlagsOnStepUnderAStrandName", verb: "step", strandName: "ab:hub", childUntyped: true},
 		// Batten has no bootstrap verb, so the driver it seeds itself with is the process the operator typed.
 		// There is no spawn seam to branch on a seed's driver, so the refusal names the missing bootstrap verb.
+		// Lifting both refusals for symmetry is the likeliest regression.
+		// Only a case asserting that the batten driver flag still refuses catches it.
 		{name: "OwnDriverLLMRefused", driverFlag: shedrun.DriverLLM, childDriverFlag: shedrun.DriverGo, wantErr: true, wantSubstr: "no bootstrap verb"},
 		{name: "BothLLMRefusedByOwnDriver", driverFlag: shedrun.DriverLLM, childDriverFlag: shedrun.DriverLLM, wantErr: true, wantSubstr: "no bootstrap verb"},
 		{name: "OwnDriverUnknownRefused", driverFlag: "rust", childDriverFlag: shedrun.DriverGo, wantErr: true},
 		{name: "ChildDriverUnknownRefused", driverFlag: shedrun.DriverGo, childDriverFlag: "rust", wantErr: true},
+		// An unknown value on a seeded run is refused as an unknown driver, not as a disagreement.
 		{name: "ChildDriverUnknownOnASeededRunRefused", childDriverFlag: "bogus", seeded: true, wantErr: true, wantSubstr: `unknown driver "bogus"`},
 	}
 	for _, tt := range tests {
@@ -125,9 +119,6 @@ func TestArmSeed_DriverFlagMatrix(t *testing.T) {
 	}
 }
 
-// TestCommand_GroupGuard_NoGitRepoNeeded asserts that a bare "lym batten" invocation succeeds outside a git repository.
-// It proves the PersistentPreRunE guard for cmd.Name() == "batten" fires before any cwd resolution.
-//
 //testtiming:keep a bare group exiting 0 outside a git repository; coverage of its blocks by other tests does not show an assertion of this
 func TestCommand_GroupGuard_NoGitRepoNeeded(t *testing.T) {
 	tiergate.Require(t, 0)
@@ -143,17 +134,6 @@ func TestCommand_GroupGuard_NoGitRepoNeeded(t *testing.T) {
 	}
 }
 
-// TestStartFirstPass covers the detached first pass over a hand-populated receiver.
-// It runs with fake pass, dobby-liveness, pair-start and parent-owner seams.
-// A done slug, or a slug a pause covers, returns an envelope with ok false naming its way forward, and starts nothing.
-// A startable slug starts one pass with the prime's anchor as its working directory.
-// It brings its parent worktree up once, and its dobby with its orch when that dobby reads not live.
-// It never brings the dobby up when that dobby reads live.
-// A failed pair start still returns the started pass's envelope.
-// It adds a warning naming `lym beam start` for the parent.
-// A parent another machine owns starts no dobby.
-// It warns naming `lym adopt` for the parent, or `lym adopt root` for the prime.
-// A parent beam whose landing hold stands starts no dobby and warns naming `lym batten status`.
 func TestStartFirstPass(t *testing.T) {
 	tiergate.Require(t, 0)
 	t.Parallel()
@@ -166,7 +146,8 @@ func TestStartFirstPass(t *testing.T) {
 	tests := []struct {
 		name   string
 		status shedengine.State
-		// pauseCovers makes the act rule read a covering pause; verdict, when set, replaces the rule's verdict whole.
+		// pauseCovers makes the act rule read a covering pause;
+		// verdict, when set, replaces the rule's verdict whole.
 		pauseCovers  bool
 		verdict      *runfsm.Verdict
 		driverSet    bool

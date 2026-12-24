@@ -1,4 +1,5 @@
-// gostatement_enforcement_test.go refuses a go statement in this package's production files.
+// gostatement_enforcement_test.go refuses a go statement in this package's production files:
+// a pass run inside its host's process must hand a goroutine's panic to the catcher its context carries.
 
 package battencli_test
 
@@ -9,7 +10,6 @@ import (
 	"github.com/Knatte18/loomyard/internal/testkit/tiergate"
 )
 
-// A pass run inside its host's process must hand a goroutine's panic to the catcher its context carries.
 func TestNoBareGoStatement(t *testing.T) {
 	tiergate.Require(t, 0)
 	t.Parallel()

@@ -15,9 +15,6 @@ import (
 	"github.com/Knatte18/loomyard/internal/testkit/tiergate"
 )
 
-// TestLandDeps_PullWithAnOwedLandingPush asserts the prime pull leaves an owed landing tip in place.
-// An unrecorded commit below the tip is judged as on any ahead branch.
-// An unreachable origin is a git transport failure whether or not the landing was pushed.
 func TestLandDeps_PullWithAnOwedLandingPush(t *testing.T) {
 	tiergate.Require(t, 1)
 	t.Parallel()

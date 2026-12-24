@@ -44,14 +44,6 @@ func commitRecordVersion(t *testing.T, location *lymcwd.Location, record runReco
 	return sha
 }
 
-// TestHistoryFamily_RecordHistoryOverRealCommits drives the decision record's replace seam and history read.
-// Both run over one chain of commits.
-// The record's versions are committed in order, some with a replace trailer naming the record.
-// A replace that names another path is no base however new it is.
-// A replace at or before the snapshot head is none either.
-// The history read then stops at the newest replace commit's bytes.
-// An entry the replace dropped is no finding.
-// The steps share the one chain in order, so they are not parallel.
 func TestHistoryFamily_RecordHistoryOverRealCommits(t *testing.T) {
 	tiergate.Require(t, 1)
 	t.Parallel()
@@ -67,6 +59,7 @@ func TestHistoryFamily_RecordHistoryOverRealCommits(t *testing.T) {
 	newest := commitRecordVersion(t, beam, record, historyY, replace(record.rel, historyY))
 	commitRecordVersion(t, beam, record, historyWithE, replace("other/record.md", historyWithE))
 
+	// The subtests share the one chain of commits in order, so they are not parallel.
 	for _, tt := range []struct {
 		name string
 		// since is the snapshot's records head.
@@ -108,13 +101,6 @@ func TestHistoryFamily_RecordHistoryOverRealCommits(t *testing.T) {
 	})
 }
 
-// TestHistoryFamily_PawlDrainOverABeam pins what the Beam-Await drain reads over one copy of the beam hub.
-// The drain reads the hub's beam pair testBeam, and the copy holds no board entry beyond the hub's own.
-// HoldsCommits reads whether the beam holds a commit its parent branch lacks.
-// WorkRemains reads true while an open member entry or a pair forked from the beam stands.
-// The checks change the one hub's board, pairs and beam branch in turn.
-// The child pair is added in its step, since its standing is the effect that step reads.
-// The steps share the hub in order, so they are not parallel.
 func TestHistoryFamily_PawlDrainOverABeam(t *testing.T) {
 	tiergate.Require(t, 1)
 	t.Parallel()
@@ -132,6 +118,7 @@ func TestHistoryFamily_PawlDrainOverABeam(t *testing.T) {
 	beamEntry := `{"id":0,"slug":"` + testBeam + `","title":"Beam","kind":"project","labels":["bug"],"beam":true}`
 	memberEntry := `{"id":1,"slug":"dr-member","title":"Member","kind":"task","labels":["bug"],"project":"` + testBeam + `","status":"draft"}`
 
+	// The subtests change the one hub's board, pairs and beam branch in turn, so they are not parallel.
 	t.Run("HoldsCommitsReadsTheBeamAgainstItsParent", func(t *testing.T) {
 		if held, err := deps.HoldsCommits(); err != nil || held {
 			t.Errorf("HoldsCommits() before a commit = %v, %v; want false, nil", held, err)
@@ -154,6 +141,7 @@ func TestHistoryFamily_PawlDrainOverABeam(t *testing.T) {
 		}
 
 		writeConfigFile(t, boardPath, `{"version":1,"entries":[`+beamEntry+`]}`)
+		// The subtest adds the child pair itself, since the pair's standing is the effect it reads.
 		hubforge.AddPairWith(t, h, "dr-child", fabricengine.AddOptions{SkipPush: true, Parent: testBeam})
 		if remains, err := deps.WorkRemains(); err != nil || !remains {
 			t.Errorf("WorkRemains() with a child pair = %v, %v; want true, nil", remains, err)

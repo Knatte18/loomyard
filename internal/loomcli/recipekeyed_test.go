@@ -20,8 +20,6 @@ import (
 	"github.com/Knatte18/loomyard/internal/weaverengine"
 )
 
-// TestRecipeKeyedWiring asserts that each recipe-keyed branch picks the answer the recipe's rows and keys give.
-// It runs for tapestry, arras, motif, darn, pawl, sampler and raddle.
 func TestRecipeKeyedWiring(t *testing.T) {
 	tiergate.Require(t, 0)
 	t.Parallel()

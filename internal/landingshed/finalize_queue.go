@@ -50,7 +50,8 @@ const (
 )
 
 // joinQueue writes the run's entry in the parent branch's landing queue, with what a landing of the run takes.
-// A run whose landing needs GitHub writes no entry, and so does one whose need cannot be read.
+// A run whose landing needs GitHub writes no entry,
+// and so does one whose need cannot be read.
 // It returns nil when the call goes on, with an entry written or none, and how the call ends otherwise.
 func (fz *Finalize) joinQueue(ctx context.Context, summary summaryparser.Summary, credit string) *ending {
 	if fz.deps.Queue == nil {
@@ -157,7 +158,7 @@ func decideQueueAction(facts outcomeFacts) (action queueAction, clearOutcome boo
 }
 
 // actOnOutcome reads whether the parent holds the run's work and the run's queue entry, and picks what the run does.
-// It is called under the parent lock.
+// The caller must hold the parent lock.
 // A landed outcome whose commit the parent no longer holds is cleared from the entry.
 func (fz *Finalize) actOnOutcome(ctx context.Context) (queueAction, *ending) {
 	if fz.deps.Queue == nil {
@@ -194,7 +195,8 @@ func (fz *Finalize) actOnOutcome(ctx context.Context) (queueAction, *ending) {
 	return action, nil
 }
 
-// landHeld finishes the landing of a run whose work the parent branch already holds, under the parent lock.
+// landHeld finishes the landing of a run whose work the parent branch already holds.
+// The caller must hold the parent lock.
 // It merges nothing, runs no gate and writes no landing commit.
 // notice is queued at Done.
 func (fz *Finalize) landHeld(ctx context.Context, notice string) *ending {
@@ -306,7 +308,6 @@ func (fz *Finalize) holdsFixerChange() (bool, error) {
 
 // keepOutOfBatches gives the run's queue entry the failed outcome at the task head when it has none,
 // so no leader takes the run while its parent lock is freed.
-// It is freed for a session that works on the run's branch, and for a wait until queued runs have landed or a hold ends.
 // It returns nil when the call goes on.
 func (fz *Finalize) keepOutOfBatches(ctx context.Context) *ending {
 	return fz.failUndecidedEntry(ctx, func(head string) error {

@@ -65,7 +65,7 @@ func writeStatusFixture[S shedengine.Status | string](t *testing.T, path, lockPa
 	}
 }
 
-// seedRunStatus seeds the status file at path through the production Seed function, for the run of slug under main.
+// seedRunStatus seeds the status file at path as production does, for the run of slug under main.
 // A non-nil edit then changes the seeded status.
 func seedRunStatus(t *testing.T, path, lockPath, slug string, edit func(*shedengine.Status)) {
 	t.Helper()
@@ -95,12 +95,12 @@ func writeConfigFile(t *testing.T, path, content string) {
 	}
 }
 
-// boardConfigFile is the path of module's hub-wide config file in hub's board directory.
+// boardConfigFile returns the path of module's hub-wide config file in hub's board directory.
 func boardConfigFile(hub, module string) string {
 	return configengine.ConfigFile(fabriclayout.BoardDir(hub), module)
 }
 
-// darnConfig is the darn.yaml template with verifyAttempts substituted into it.
+// darnConfig returns the darn.yaml template with verifyAttempts substituted into it.
 // Each old, new pair of replacements is applied after the substitution.
 func darnConfig(verifyAttempts string, replacements ...string) string {
 	contents := strings.Replace(darnengine.ConfigTemplate(), "verify_attempts: 3", "verify_attempts: "+verifyAttempts, 1)
@@ -109,8 +109,7 @@ func darnConfig(verifyAttempts string, replacements ...string) string {
 
 // seedLoomConfig writes the loom.yaml, motif.yaml and arras.yaml of <anchorPath>/_lym/config/.
 // Each file comes from its embedded template.
-// The value at each dotted path of values is replaced by the YAML text its entry gives;
-// a path no template holds fails the test.
+// The value at each dotted path of values is replaced by the YAML text its entry gives.
 func seedLoomConfig(t *testing.T, anchorPath string, values map[string]string) {
 	t.Helper()
 	replaced := map[string]bool{}
@@ -208,6 +207,7 @@ func (o orderingStarter) EngineName(choice shuttleengine.ModelChoice) string {
 	return o.starter.EngineName(choice)
 }
 
+// StartDriver appends "start" to the order slice and returns what the wrapped starter answers.
 func (o orderingStarter) StartDriver(spec shuttleengine.Spec) (driverHandle, error) {
 	*o.order = append(*o.order, "start")
 	return o.starter.StartDriver(spec)
@@ -252,6 +252,7 @@ func (f *fakeDriverPaneProbe) Strands() ([]reedengine.StrandStatus, error) {
 	return f.strandsFn()
 }
 
+// RemoveDriverStrand records guid, appends "remove" to a non-nil order slice and returns removeErr.
 func (f *fakeDriverPaneProbe) RemoveDriverStrand(guid string) error {
 	f.removeCalled = true
 	f.removeGUID = guid
@@ -275,7 +276,7 @@ func (f fakeDriverDirectory) DriverRow() (reedengine.DirectoryRow, bool, error) 
 }
 
 // newDriverReceiver returns a receiver for the driver start, arm and resume paths of the pair worktree's self run,
-// and the bootstrap lock path runDriverSpawnAndWait is driven against.
+// and the bootstrap lock path to spawn and wait for its driver with.
 // Its hub is a temp directory holding the seeded stencils, its merge probe is clean and its resume wait returns at once.
 // c.reed stays nil, so a call into reed panics.
 func newDriverReceiver(t *testing.T, starter driverStarter, probe driverPaneProbe) (*loomCLI, string) {
@@ -340,6 +341,7 @@ type haltFixture struct {
 	commitStatus func(producer, state string) error
 }
 
+// newHaltFixture returns a haltFixture over a temp directory, with an empty friction directory and no status file.
 func newHaltFixture(t *testing.T) *haltFixture {
 	t.Helper()
 
@@ -389,6 +391,7 @@ func (f *haltFixture) notes(t *testing.T) []string {
 	return matches
 }
 
+// requireNoNotes fails the test when the friction directory holds a markdown file.
 func (f *haltFixture) requireNoNotes(t *testing.T) {
 	t.Helper()
 
@@ -397,6 +400,7 @@ func (f *haltFixture) requireNoNotes(t *testing.T) {
 	}
 }
 
+// holdDriverLock takes the run's driver lock and holds it until the test ends.
 func (f *haltFixture) holdDriverLock(t *testing.T) {
 	t.Helper()
 
@@ -503,6 +507,7 @@ func newRaddleVerbFixture(t *testing.T, proposal []byte) *raddleVerbFixture {
 	return f
 }
 
+// writeProposal writes proposal as the run's proposal file.
 func (f *raddleVerbFixture) writeProposal(t *testing.T, proposal []byte) {
 	t.Helper()
 	if err := os.WriteFile(f.deps.check.ProposalPath, proposal, 0o644); err != nil {
@@ -726,7 +731,7 @@ const (
 	replaceRun
 )
 
-// newDecisionFake is a decision fake over a temp record, in each of the given shapes.
+// newDecisionFake returns a decision fake over a temp record, in each of the given shapes.
 func newDecisionFake(t *testing.T, shapes ...decisionShape) *decisionFake {
 	t.Helper()
 	path := filepath.Join(t.TempDir(), "decision-record.md")
@@ -758,6 +763,7 @@ func newDecisionFake(t *testing.T, shapes ...decisionShape) *decisionFake {
 	return f
 }
 
+// deps returns the verb's dependencies, which answer from the fake's fields and record their calls on it.
 func (f *decisionFake) deps() decisionDeps {
 	return decisionDeps{
 		strandName:  f.strandName,

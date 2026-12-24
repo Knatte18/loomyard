@@ -1,5 +1,5 @@
-// arm.go holds the entry points that resolve a batten run's location and wire its engine stack.
-// ArmAt takes a location and run-id that the caller has already resolved.
+// arm.go arms a batten run's verbs: it resolves the run's location and run-id, seeds the run and wires its engine stack.
+// It also holds the hooks that run before a run or a step and that fill the status answer.
 
 package battencli
 
@@ -36,8 +36,7 @@ import (
 )
 
 // resolveBattenRunID returns the run-id a verb addresses: args[0] when present, shedrun.SelfRunID otherwise.
-// It also reports whether the operator supplied the argument.
-// The flag matters: an omitted argument and an explicit "self" resolve to one run-id but are refused differently.
+// It also reports whether the operator supplied the argument, which tells an omitted argument from an explicit "self".
 func resolveBattenRunID(args []string) (runID string, explicit bool) {
 	if len(args) > 0 {
 		return args[0], true
@@ -65,7 +64,6 @@ func refuseSelfAddress(runID string, explicit bool) error {
 }
 
 // battenAutoSeedVerbs reports whether verb seeds a fresh run when no seed exists at the addressed run-id.
-// Every other verb requires an existing seed and refuses without one.
 // Read-only verbs must not create a run as a side effect of being asked a question.
 func battenAutoSeedVerbs(verb string) bool {
 	switch verb {
@@ -77,7 +75,6 @@ func battenAutoSeedVerbs(verb string) bool {
 }
 
 // battenDriver returns flagVal, or shedrun.DriverGo when flagVal is empty.
-// The CLI's flag default fills the field first, so only a direct call with a zero-value receiver sees it empty.
 // Batten has no bootstrap verb, so go is its only drivable default.
 func battenDriver(flagVal string) string {
 	if flagVal == "" {
@@ -127,7 +124,6 @@ func refuseAdoptedSeed(seed shedrun.Seed, runID string, driverFlag string, drive
 
 // childDriverOf reports the child driver the seed records and whether it records one.
 // An absent or empty params.child_driver records none.
-// The refusal and the child-driver choice both read through it, so they cannot disagree on what the seed records.
 func childDriverOf(seed shedrun.Seed) (driver string, recorded bool) {
 	if driver, ok := seed.Params["child_driver"]; ok && driver != "" {
 		return driver, true
@@ -135,7 +131,7 @@ func childDriverOf(seed shedrun.Seed) (driver string, recorded bool) {
 	return "", false
 }
 
-// childDriverFrom returns the child driver that Seed-Child writes.
+// childDriverFrom returns the driver of a child run.
 // It is the child_driver the prime seed records when it records one.
 // Otherwise it returns the result of resolveKind, error included.
 func childDriverFrom(seed shedrun.Seed, found bool, resolveKind func() (string, error)) (string, error) {
@@ -157,33 +153,22 @@ func childDriverKind(dirs configengine.Dirs, _ string) (string, error) {
 	return sheddriver.ResolveDriverKind(shed, sheddriver.Override{}), nil
 }
 
-// anchorParam is the seed param that carries a beam project's anchor from its first pass to Worktree-Create.
+// anchorParam is the seed param that holds the anchor a beam project's first pass names.
 const anchorParam = "anchor"
 
-// armSeed gates batten's auto-seed at runID.
-// A found seed that disagrees with this invocation is refused, and any other found seed is left untouched.
-// A missing seed is written for "run" and "step" only.
-// Every other verb refuses a missing seed with shedrun.MissingSeedMessage.
+// armSeed gates batten's auto-seed at runID for verb.
+// It leaves a found seed untouched, and writes a missing seed for "run" and "step" only.
 //
-// The seed carries recipe "batten", never the Board task's own type.
+// A written seed carries recipe "batten", never the Board task's own type.
 // A seed with that type would make "lym shed status <slug>" from prime use the wrong recipe on the wrong worktree.
 //
-// The auto-seeded driver comes from --driver; child_driver comes from --child-driver only when it was typed.
-// --driver names batten's own process, and batten has no bootstrap verb, so it refuses "llm" outright.
-// --child-driver names the driver that the task worktree's bootstrap honours, not batten's own.
-// Only shedrun.ValidateDriver checks it here.
-// Whether the child's recipe can run that driver is checked when the child's seed is written.
+// Its driver comes from --driver, which names batten's own process.
+// Its child_driver comes from --child-driver only when it was typed.
+// --child-driver names the driver that the task worktree's bootstrap honours, not batten's own;
+// whether the child's recipe can run that driver is not checked here.
 //
-// A typed flag is validated before the seed is read, because its verdict does not depend on the seed.
-// The auto-seed path validates the value it writes, which for an untyped flag is cobra's default.
-//
-// Seeding happens before wiring, because wiring reads the seed and a first run has none until then.
-//
-// The refusal carries no "kind" field, which keeps the step refusal-kind vocabulary closed.
-// A missing run is not a kind of its own.
-//
-// Each successful return registers the run as batten (registerSeededRun), whether it found the seed or wrote it.
-// A refusal registers nothing.
+// It must run before wiring, because wiring reads the seed and a first run has none until then.
+// Each successful return registers the run as batten, whether it found the seed or wrote it.
 func (c *battenCLI) armSeed(location *lymcwd.Location, runID, verb string) error {
 	if c.driverFlagSet {
 		if err := shedrun.ValidateDriver(c.driverFlag); err != nil {
@@ -257,7 +242,7 @@ func (c *battenCLI) armSeed(location *lymcwd.Location, runID, verb string) error
 }
 
 // refuseBattenOwnDriverLLM refuses driver when it is shedrun.DriverLLM and BootstrapVerb is empty.
-// BootstrapVerb is read from this package, because importing `internal/shedcli` here would create an import cycle.
+// Do not read the bootstrap verb from `internal/shedcli`: importing it here would create an import cycle.
 func refuseBattenOwnDriverLLM(driver string) error {
 	if driver != shedrun.DriverLLM || BootstrapVerb != "" {
 		return nil
@@ -265,13 +250,13 @@ func refuseBattenOwnDriverLLM(driver string) error {
 	return fmt.Errorf("battencli: batten has no bootstrap verb, so it cannot be driven by an LLM")
 }
 
-// arm resolves cwd into a *lymcwd.Location, then delegates to armAt with the run-id from args.
+// arm returns the Spec for verb, for the run that cwd and args address.
 // The run-id is args[0] when present and counts as explicit; otherwise it is shedrun.SelfRunID and does not.
-// Every verb first reconciles the hub's config after a binary change.
+// It first reconciles the hub's config after a binary change.
 func (c *battenCLI) arm(cwd string, verb string, args []string) (shedverbs.Spec, error) {
 	location, err := lymcwd.Resolve(cwd)
 	if err != nil {
-		// The error from lymcwd.Resolve already names the missing git repository, so it is returned bare.
+		// The error already names the missing git repository, so it needs no wrap.
 		return shedverbs.Spec{}, err
 	}
 
@@ -282,16 +267,15 @@ func (c *battenCLI) arm(cwd string, verb string, args []string) (shedverbs.Spec,
 	return c.armAt(location, runID, explicit, verb)
 }
 
-// armAt applies the prime-or-beam guard, refuses a self address, and gates the auto-seed.
-// It wires the receiver over the prime's location and returns the filled Spec.
-// It performs no resolution of its own, so location must already be resolved.
+// armAt returns the Spec for verb, for a location that is already resolved and a runID.
+// It wires the receiver over the prime's location, and seeds a missing run for "run" and "step".
 //
 // explicit reports whether the run-id was typed rather than defaulted.
-// A caller that receives its run-id already resolved always passes true.
+// It is true for a run-id received already resolved.
 //
 // The hooks in the returned Spec close over the receiver, so the caller must keep that same receiver.
 func (c *battenCLI) armAt(location *lymcwd.Location, runID string, explicit bool, verb string) (shedverbs.Spec, error) {
-	// The guard admits the prime and a beam, and returns the prime's location, which every path below lies under.
+	// Every path below lies under the prime's location, also when the run is armed from a beam.
 	prime, refusalErr := ResolveBattenPrime(location)
 	if refusalErr != nil {
 		return shedverbs.Spec{}, refusalErr
@@ -356,7 +340,7 @@ func (c *battenCLI) armAt(location *lymcwd.Location, runID string, explicit bool
 
 // loadRouting projects batten's recipe routing onto c.routing, with MaxBounces taken from c.shedPaths.
 // Status then reports the bounce budget the engine enforces.
-// It must run after wiring, which fills c.shedPaths, and it is the only place the routing can return an error.
+// It must run after wiring, which fills c.shedPaths.
 func (c *battenCLI) loadRouting() error {
 	routing, err := battenrecipe.Routing()
 	if err != nil {
@@ -369,7 +353,6 @@ func (c *battenCLI) loadRouting() error {
 }
 
 // specFor fills a Spec from c's already-wired fields, with no resolution, no wire call and no I/O.
-// Because it does no I/O, a test can call it on a hand-populated receiver without spawning git.
 func (c *battenCLI) specFor(verb string) shedverbs.Spec {
 	spec := shedverbs.Spec{
 		StatusPath:     c.shedPaths.StatusPath,
@@ -386,9 +369,8 @@ func (c *battenCLI) specFor(verb string) shedverbs.Spec {
 		StatusLabel:         "batten",
 		DecodeErrPrefix:     "battencli:",
 		RunBusyMessage:      fmt.Sprintf("battencli: another batten run already holds the run lock %q", c.shedPaths.LockPath),
-		// StepBusyMessage uses the same wording as `RunBusyMessage`.
-		// A busy detection in `shed.Step` can fire when a race lands after the pre-step probe releases the lock;
-		// it reports this text rather than passing shed's own error through.
+		// A step can still find the lock busy when a race lands after the pre-step probe releases it;
+		// the refusal then carries this text, not the engine's own error.
 		// StepBusyKind keeps the refusal inside the closed refusal-kind vocabulary.
 		StepBusyMessage: fmt.Sprintf("battencli: another batten run already holds the run lock %q", c.shedPaths.LockPath),
 		StepBusyKind:    shedverbs.KindBusy,
@@ -405,11 +387,10 @@ func (c *battenCLI) specFor(verb string) shedverbs.Spec {
 		},
 	}
 
-	// BuildShed builds the shed with battenrecipe.New over c.env and c.shedPaths, for both "run" and "step".
-	// c.wire performs no fabric-open or origin-read work that a second construction would duplicate;
-	// run and step therefore share this construction.
+	// "run" and "step" share this construction:
+	// c.wire performs no fabric-open or origin-read work that a second construction would duplicate.
 	if verb == "run" || verb == "step" {
-		// LockedCheck makes the shed's Run and Step call the pre-drive check once they hold the run lock.
+		// The pre-drive check must also run once the run lock is held.
 		// That matters for a resume whose status was already present.
 		spec.BuildShed = func() (*shedengine.Shed, error) {
 			shed, err := battenrecipe.New(c.env, c.shedPaths)
@@ -452,8 +433,7 @@ func (c *battenCLI) specFor(verb string) shedverbs.Spec {
 }
 
 // battenInterruptPolicy returns the interrupt policy for a step that ended without an envelope at row.
-// Run-Shed gets InterruptPolicyReinvoke, since its wait reattaches to the child run;
-// that step is stepped again under the repair cap.
+// Run-Shed gets InterruptPolicyReinvoke, since its wait reattaches to the child run.
 // Any other row, the empty name included, gets InterruptPolicyHandback.
 func battenInterruptPolicy(row string) string {
 	if row == battenrecipe.NameRunShed {
@@ -463,18 +443,14 @@ func battenInterruptPolicy(row string) string {
 }
 
 // ArmAt returns the Spec for verb, for a location the caller has already resolved and a runID.
-// It builds a fresh receiver for the call and performs no lymcwd.Resolve of its own.
-// The caller needs the location before it can read the seed that picks the recipe;
-// resolving the location again here would cost a second `git rev-parse` on every call.
 func ArmAt(location *lymcwd.Location, verb string, runID string) (shedverbs.Spec, error) {
 	c := &battenCLI{reconcileOptions: fabricengine.RunStartReconcileOptions()}
 	return c.armAt(location, runID, true, verb)
 }
 
-// checkRunStatus is the read-only pre-flight check of the `run` verb.
-// It decodes the status file, refuses a done slug and a cancelled one, and resumes silently from every other known state.
-// It reports found false for an absent status file and never seeds one.
-// A decode failure, an unrecognized state and a done slug come back as errors.
+// checkRunStatus reports whether the run has a status file, and refuses a done slug and a cancelled one.
+// Every other known state resumes silently.
+// It is a read-only pre-flight check and never seeds an absent status file.
 func (c *battenCLI) checkRunStatus() (found bool, err error) {
 	st, found, err := state.ReadJSON[shedengine.Status](c.shedPaths.StatusPath, c.shedPaths.StatusLockPath)
 	if err != nil {
@@ -490,7 +466,6 @@ func (c *battenCLI) checkRunStatus() (found bool, err error) {
 		return true, cancelledRunRefusal(c.slug)
 	case shedengine.StateRunning, shedengine.StateBlocked, shedengine.StateAwaiting, shedengine.StateFailed, shedengine.StatePaused:
 		// Each of these resumes silently from the persisted current producer, with no re-seed, no prompt and no flag.
-		// The engine already resumes from blocked and failed.
 		// StateBlocked is the everyday path, since every operator-fixable refusal lands there.
 		return true, nil
 	default:
@@ -507,11 +482,11 @@ type coveredRefusal struct {
 // Error implements error by returning the wrapped refusal's text unchanged.
 func (r *coveredRefusal) Error() string { return r.err.Error() }
 
-// Unwrap exposes the wrapped refusal to errors.Is and errors.As.
+// Unwrap returns the wrapped refusal, for errors.Is and errors.As.
 func (r *coveredRefusal) Unwrap() error { return r.err }
 
 // continueRefusal is the refusal of a continue pass for a run that dobby may not continue.
-// A pass exits with its own code on this refusal, and dobby reads that code as a full pass owed.
+// A pass exits with its own code on this refusal, and that code means a full pass is owed.
 type continueRefusal struct {
 	// reason says which condition of a continue pass the run does not meet.
 	reason string
@@ -528,8 +503,6 @@ func (r *continueRefusal) Error() string {
 // Batten's status must read running at Run-Shed, and the task worktree must be present.
 // The dobby state record of the parent worktree must name the run as driven, with no full pass owed.
 // A gone task worktree owes a full pass, whose resume re-adopts a live pair.
-// The dobby state record is read through the parent worktree's geometry.
-// A record that is absent, or does not name the run, reads as a run that dobby does not drive.
 func (c *battenCLI) refuseContinuePass() error {
 	refuse := func(reason string) error { return &continueRefusal{reason: reason, slug: c.slug} }
 
@@ -557,7 +530,6 @@ func (c *battenCLI) refuseContinuePass() error {
 }
 
 // dobbyRunOf returns slug's entry in the dobby state record of its parent worktree.
-// The record is read through that worktree's geometry.
 // reason says why the parent's dobby does not drive the run, and is empty when the record names it.
 // A record that is absent, or does not name the run, reads as a run that dobby does not drive.
 func dobbyRunOf(prime *lymcwd.Location, slug string) (run dobbyengine.RunState, reason string) {
@@ -584,7 +556,7 @@ func UndrivenReason(prime *lymcwd.Location, slug string) string {
 	return reason
 }
 
-// ResumeParkedRefusal is the refusal of a --resume-parked pass of slug's run.
+// ResumeParkedRefusal returns the refusal of a --resume-parked pass of slug's run.
 // reason says why the parent's dobby does not drive that run.
 // The flag is the dobby's own; the way forward is the parked run's own.
 // prefix leads the text, naming the refusing module.
@@ -601,7 +573,7 @@ func (c *battenCLI) refuseResumeParked() error {
 	return nil
 }
 
-// actAside is what batten's own verbs set aside before the act rule decides.
+// actAside returns what batten's own verbs set aside before the act rule decides.
 // They resume a shed pause themselves, so a shed state of paused never makes them wait.
 // A --resume-parked pass, the dobby's resume of a parked run, sets the park aside too.
 func (c *battenCLI) actAside() runfsm.Aside {
@@ -630,7 +602,6 @@ func hubRunVerdict(network func() context.Context, location *lymcwd.Location, sl
 // A code-tip wait is read from the refs the last fetch left, which can keep a records branch origin has deleted,
 // so it calls fetch and judges a fresh read; the fetch prunes such a branch's ref.
 // A failed fetch keeps the first verdict, whose refusal names the way forward.
-// It returns the error of a failed read.
 func judgeAfterCodeTipFetch(read func() (runfsm.Records, runfsm.Inputs, error), fetch func() error, aside runfsm.Aside) (runfsm.Verdict, error) {
 	judge := func() (runfsm.Verdict, error) {
 		records, inputs, err := read()
@@ -658,7 +629,6 @@ func judgeAfterCodeTipFetch(read func() (runfsm.Records, runfsm.Inputs, error), 
 // Any other wait is a plain error.
 // A landed run that still has a batten record is refused with the done-slug refusal.
 // That refusal names the steps a re-run needs.
-// A failed read of the run refuses naming the re-run.
 // A receiver with no verdict seam checks nothing.
 func (c *battenCLI) refuseByAct() error {
 	if c.runVerdict == nil {
@@ -717,21 +687,20 @@ func (c *battenCLI) pausedExtras() map[string]any {
 }
 
 // battenPreRun implements the PreRun hook for batten's spec:
-// the act rule's refusal or the continue-pass refusal, then checkRunStatus, then seeding a fresh status when absent.
-// Each step's error becomes a returned error, which the generic body reports on the error envelope.
-// A found status file resumes only after the owner pre-flight (ownerPreflight) lets it;
-// that pre-flight is the run-scope origin reconcile (reconcileResume) for every run but these:
-// a run still at Worktree-Create, or at Worktree-Teardown whose pair is absent.
-// A fresh start runs no reconcile, and armAt has already run its owner check.
-// After the owner pre-flight lets a found status resume, startPusher starts the run's pushers.
-// It does so with or without --no-reopen.
-// reopenWindow then reopens the terminal window;
-// it does so when no client is attached and the window is not closed for good, unless --no-reopen is set.
-// Under --continue-pass, admitContinuePass runs first,
-// and a run it lets through skips the catch-up, the act rule, the owner pre-flight and the reopening:
-// the run is one dobby already drives, and the pass is not a resume.
-// Any other pass runs the catch-up of its own run before the act rule answers.
-// Under --resume-parked, refuseResumeParked runs before the catch-up, and the act rule sets the park aside.
+// it refuses a run that may not start or resume, and seeds a fresh status when the status file is absent.
+//
+// Under --continue-pass it admits only a run that dobby already drives, and the pass is not a resume:
+// it runs no catch-up, act rule, owner pre-flight or reopening.
+// Any other pass catches up its own run before the act rule answers.
+// Under --resume-parked such a pass refuses a run the parent's dobby does not drive, and sets the park aside.
+//
+// On such a pass a found status file resumes only after the owner pre-flight lets it.
+// That pre-flight reconciles the run with origin,
+// except for a run still at Worktree-Create, or at Worktree-Teardown whose pair is absent.
+// A fresh start runs no reconcile.
+// A resume then starts the run's pushers, with or without --no-reopen.
+// It also reopens the terminal window when no client is attached and the window is not closed for good,
+// unless --no-reopen is set.
 //
 // This seed-when-absent behaviour is batten's alone and must stay out of the generic body:
 // loom refuses in exactly the situation batten seeds here, because only "lym loom start" may seed loom's status file.
@@ -777,19 +746,16 @@ func (c *battenCLI) battenPreRun(ctx context.Context) error {
 		return c.reopenWindow(ctx, status)
 	}
 
-	// An absent status file is a fresh start:
-	// shedengine.Shed.Run refuses to walk from a status file that does not exist yet (it never seeds one itself),
-	// so this hook seeds it here, at the entry row, before the Shed ever reads it.
-	// The mutate closure is idempotent against a concurrently-seeded file:
-	// it leaves an already-present status untouched rather than overwriting it.
-	// The pre-drive check and the marker clear run inside it, under the status lock,
+	// An absent status file is a fresh start, seeded here at the entry row: the run cannot walk without a status file.
+	// A concurrently seeded status is left untouched rather than overwritten.
+	// The pre-drive check and the marker clear run under the status lock,
 	// so a refused seeding writes no status and clears no marker.
 	return c.seedFreshStatus()
 }
 
 // seedFreshStatus seeds the absent status.
-// Once it seeded one, it commits the Worktree-Create running row through the seam, as it commits any transition.
-// The seeding writes that row without a shed transition, so no seam call would otherwise carry it;
+// Once it seeded one, it commits the Worktree-Create running row.
+// The seeding writes that row without a shed transition, so nothing else would commit it;
 // a run that found its status makes no such commit.
 // The commit runs after the status lock is released.
 func (c *battenCLI) seedFreshStatus() error {
@@ -812,19 +778,18 @@ func (c *battenCLI) seedFreshStatus() error {
 // the status is durable, and the next run resumes it.
 type seedCommitFailure struct{ error }
 
-// Unwrap returns the seam's failure.
+// Unwrap returns the commit's failure.
 func (e seedCommitFailure) Unwrap() error { return e.error }
 
-// preDriveRefusal marks the refusal of the pre-drive check inside seedAbsentStatus,
+// preDriveRefusal marks the refusal of the pre-drive check,
 // so a caller can tell it from a failed marker clear or write.
 type preDriveRefusal struct{ error }
 
 // Unwrap returns the check's refusal.
 func (e preDriveRefusal) Unwrap() error { return e.error }
 
-// seedAbsentStatus is the mutate closure of the status seeding: a found status stays as it is;
-// otherwise the pre-drive check runs, the run markers are cleared, and the Worktree-Create running status is returned.
-// A refusal of the check comes back as a preDriveRefusal with nothing cleared and nothing written.
+// seedAbsentStatus returns a found status as it is.
+// For an absent one it runs the pre-drive check, clears the run markers and returns the Worktree-Create running status.
 func (c *battenCLI) seedAbsentStatus(cur shedengine.Status, found bool) (shedengine.Status, error) {
 	if found {
 		return cur, nil
@@ -844,12 +809,9 @@ func (c *battenCLI) seedAbsentStatus(cur shedengine.Status, found bool) (shedeng
 	}, nil
 }
 
-// preDriveCheck re-reads the cancel's lock and the seed:
-// a run that passed the arm-time checks before a cancel began must still be refused.
-// A held cancel lock refuses with the cancel refusal.
-// A cancel holds it from before it writes its intent until it ends, and this check runs under batten's status lock.
-// An absent seed refuses naming the fresh start, since the run was cancelled or never started.
-// It writes nothing.
+// preDriveCheck refuses a run that a cancel holds or that has no seed, and writes nothing.
+// A run that passed the arm-time checks before a cancel began must still be refused.
+// A cancel holds its lock from before it writes its intent until it ends.
 func (c *battenCLI) preDriveCheck() error {
 	cancelErr := c.refuseCancelLock()
 	found := false
@@ -868,7 +830,7 @@ func (c *battenCLI) preDriveCheck() error {
 	return nil
 }
 
-// doneSlugRefusal is the refusal of every start of a slug whose run has already completed.
+// doneSlugRefusal returns the refusal of every start of a slug whose run has already completed.
 // It names the whole abandon path, not the run directory alone:
 // a torn-down pair keeps its task branch locally and on the remote.
 // So deleting only the run directory leads straight into the create row's leftover-branch refusal on the re-run.
@@ -908,7 +870,7 @@ func (c *battenCLI) battenPreStep(ctx context.Context) (string, error) {
 }
 
 // battenPreStepUnmarked runs the pre-step work and returns its refusal kind with the error.
-// The caller applies the transient mark.
+// The error carries no transient mark.
 func (c *battenCLI) battenPreStepUnmarked(ctx context.Context) (string, error) {
 	refused := func(stage preStepStage, err error) (string, error) { return preStepKindOf(stage), err }
 
@@ -971,21 +933,17 @@ func (c *battenCLI) battenPreStepUnmarked(ctx context.Context) (string, error) {
 }
 
 // maxStatusHistoryEntries caps the history entries the status envelope carries.
-// History grows only when Run-Shed's wait returns:
-// on a state change, a pause or a failed status stat, each its own entry.
-// The cap still keeps a long run from burying the two ends that carry the run's meaning.
+// The cap keeps a long run from burying the two ends that carry the run's meaning.
 const maxStatusHistoryEntries = 20
 
 // battenStatusExtras implements the StatusExtras hook for batten's spec:
 // it returns batten's own found-envelope keys and no others.
-// The generic body supplies current_producer, state, error and activity, plus history_length.
 //
-// History is bounded to the most recent maxStatusHistoryEntries entries, always alongside the true history_length,
+// History is bounded to its most recent entries, always alongside the true history_length,
 // so a bounded view is never mistaken for a short one.
-// A blocked run also carries the producer's own recorded stuck reason:
-// Worktree-Create, Seed-Child and Worktree-Teardown carry no on_stuck, so their reason is the persisted error;
-// this extra is kept for the Run-Shed block through the budget arm, whose error stays the fixed budget literal.
-// A batten run stopped before its teardown while its child tapestry run is done also carries childDoneFlagKey:
+// A blocked run also carries the producer's own recorded stuck reason, as stuck_reason.
+// It serves the Run-Shed block through the budget arm, whose persisted error is only the fixed budget literal.
+// A batten run stopped before its teardown while its child tapestry run is done also carries child_done_batten_halted:
 // the flag names the step that closes it.
 // A run a live pause covers also carries paused_since and paused_by.
 // The slug's effective owner on the local Bolt rides along as owner_machine and owned_here;
@@ -1042,7 +1000,7 @@ func haltedOverDoneChild(slug string, st, child shedengine.Status, childFound bo
 	return fmt.Sprintf("batten is %s while its child tapestry run is done; run \"lym batten run %s\" from the prime, which resumes batten at the row it halted at and lands the run through Land before Worktree-Teardown tears the pair down", st.State, slug), true
 }
 
-// readChildStatus reads the task worktree's own tapestry run status.
+// readChildStatus returns the task worktree's own tapestry run status.
 // Every failure to read it, an absent pair or status file included, answers found false;
 // failing to read the child must never change batten's own status answer.
 func (c *battenCLI) readChildStatus() (shedengine.Status, bool) {
@@ -1057,7 +1015,7 @@ func (c *battenCLI) readChildStatus() (shedengine.Status, bool) {
 	return child, true
 }
 
-// readAbandonedSession reads back the record that battenshed's teardown row writes when shutdown abandons a session.
+// readAbandonedSession returns the session recorded under scratchDir as abandoned at a teardown's shutdown.
 // It reports found == false when there is none.
 // The record outlives the process that observed the shutdown, so a later read sees the same fact.
 func readAbandonedSession(scratchDir string) (string, bool) {
@@ -1085,9 +1043,9 @@ func recentHistory(history []shedengine.HistoryEntry) (recent []shedengine.Histo
 	return history[len(history)-maxStatusHistoryEntries:], true
 }
 
-// readStuckReason reads the one-line stuck-reason file that battenshed writes for producer under scratchDir.
+// readStuckReason returns the one-line stuck reason recorded for producer under scratchDir.
 // It reports found == false when there is none.
-// A missing or unreadable file is simply not reported:
+// A missing or unreadable file is not reported:
 // failing to find why something is stuck must never change the answer to whether it is stuck.
 func readStuckReason(scratchDir, producer string) (string, bool) {
 	if scratchDir == "" || producer == "" {

@@ -1,8 +1,6 @@
 // parentseatwiring.go builds the review segments' parent seats from the run's location and config.
 // The Discussion-Review and Code-Review segments each get one.
-// The closures read the key, the history and the routing on a call, never at wire time;
-// wire() also runs for status and pause.
-// Each chair's await cap is resolved when its seat is built.
+// Building a seat must read no ask setting, history or routing, since status and pause build the seats too.
 
 package loomcli
 
@@ -71,15 +69,15 @@ func discussionParentSeat(in parentSeatInputs) *shedadapters.ParentReviewSeat {
 }
 
 // codeParentSeat returns the Code-Review segment's parent seat over the run at in.location.
-// Every round's Bouncer asks the parent to review the task's code change in the task worktree.
-// It asks once the round's fixer report exists and before it judges the round.
+// It asks the parent to review the task's code change in the task worktree, every round,
+// once the round's fixer report exists and before the round is judged.
 // The ask names that round's own review and fixer report, so the parent sees each ruling of the perch.
 func codeParentSeat(in parentSeatInputs) *shedadapters.ParentReviewSeat {
 	seat := baseParentSeat(in, loomengine.PerchCode, askParentModule, codeAskParentKey)
 	seat.Tag = shedadapters.CodeParentAskLineTag
 	seat.Subject = "the task's code change in the task worktree " + in.location.WorktreePath()
 	seat.AskBeforeJudge = true
-	// The Bouncer's judge waits for the parent inside its own session, which shuttle bounds by shuttle.run_timeout_min.
+	// The judge waits for the parent inside its own session, which shuttle.run_timeout_min bounds.
 	// The review chair's keep-warm cap stands in for the judge's await cap.
 	awaitCap := in.awaitCap(loomengine.PerchCode)
 	seat.Wait = func() (time.Duration, string) {
@@ -90,7 +88,7 @@ func codeParentSeat(in parentSeatInputs) *shedadapters.ParentReviewSeat {
 
 // baseParentSeat returns perch's parent seat with what every seat shares:
 // the ask record, the slug, the setting of module and key read on each call, the perch's capped wait and the routing.
-// Its asks go to the orch NotifyParent's routing resolves, signed as lym's loom program and tagged with the pair's run.
+// Its asks go to the run's parent orch, signed as lym's loom program and tagged with the pair's run.
 func baseParentSeat(in parentSeatInputs, perch loomengine.Perch, module, key string) *shedadapters.ParentReviewSeat {
 	location := in.location
 	awaitCap := in.awaitCap(perch)
@@ -109,7 +107,7 @@ func baseParentSeat(in parentSeatInputs, perch loomengine.Perch, module, key str
 }
 
 // askParentSetting reads the boolean setting key of module through setting.
-// An unreadable value, or one that is not a boolean, is logged with the key in its own module and read as false.
+// An unreadable value, or one that is not a boolean, is logged and read as false.
 func askParentSetting(setting func(module, key string) (any, error), module, key string) bool {
 	value, err := setting(module, key)
 	if err != nil {
@@ -125,7 +123,7 @@ func askParentSetting(setting func(module, key string) (any, error), module, key
 }
 
 // latestCallAt returns the latest time the status history at statusPath records a call of producer.
-// It reads each entry's At and LastAt; the zero time answers a history with none or an absent status file.
+// The zero time answers a history with none or an absent status file.
 func latestCallAt(statusPath, statusLockPath, producer string) (time.Time, error) {
 	status, found, err := state.ReadJSON[shedengine.Status](statusPath, statusLockPath)
 	if errors.Is(err, fs.ErrNotExist) {

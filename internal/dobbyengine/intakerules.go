@@ -11,7 +11,8 @@ import (
 type intakeConclusion struct {
 	// waiting holds the issues that still wait for the operator's vetting.
 	waiting []int
-	// toModule reports that the line goes to the autonomy module; else it is posted to the orch.
+	// toModule reports that the line goes to the autonomy module;
+	// else it is posted to the orch.
 	toModule bool
 	// level is the autonomy a posted line is stamped with.
 	level AutonomyLevel

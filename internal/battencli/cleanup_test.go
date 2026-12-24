@@ -22,6 +22,7 @@ import (
 	"github.com/Knatte18/loomyard/internal/testkit/tiergate"
 )
 
+// newCleanupLocation returns a location in the worktree "prime" of a temporary hub directory.
 func newCleanupLocation(t *testing.T) *lymcwd.Location {
 	t.Helper()
 	return locationkit.Location(t.TempDir(), "prime", "")
@@ -44,6 +45,8 @@ func treeListing(t *testing.T, location *lymcwd.Location) []string {
 	return listing
 }
 
+// entryExists reports whether there is an entry at path, a symlink counting as an entry of its own.
+// Only a path known to be absent counts as missing.
 func entryExists(path string) bool {
 	_, err := os.Lstat(path)
 	return !errors.Is(err, fs.ErrNotExist)
@@ -220,7 +223,8 @@ func TestCleanup(t *testing.T) {
 				permkit.Chmod(t, root, 0o444)
 			}
 
-			// Each removed run's status lock is held while its removal commits, and the lock file is never replaced,
+			// Each removed run's status lock is held while its removal commits,
+			// and the lock file is never replaced,
 			// so no other process can step the slug between the judgement and the commit.
 			statusLocks := map[string]os.FileInfo{}
 			for _, slug := range tt.wantCommits {
@@ -402,20 +406,26 @@ func TestClearDoneRun_RemovesADoneRunTheRecipeFilterAdmits(t *testing.T) {
 
 	tests := []struct {
 		name string
-		// anyRecipe clears through the filter that admits every recipe; otherwise the motif filter applies.
+		// anyRecipe clears through the filter that admits every recipe;
+		// otherwise the motif filter applies.
 		anyRecipe bool
-		// runState is the state of the slug's status; empty means no status file.
+		// runState is the state of the slug's status;
+		// empty means no status file.
 		runState string
-		// childRecipe is the child-recipe record; empty means none.
+		// childRecipe is the child-recipe record;
+		// empty means none.
 		childRecipe string
 		holdRunLock bool
-		// commitErr is what the records commit fails with; the run then stays and the error is returned.
+		// commitErr is what the records commit fails with;
+		// the run then stays and the error is returned.
 		commitErr error
-		// discardErr is what the task branch removal fails with; the run then stays with its records and the error is returned.
+		// discardErr is what the task branch removal fails with;
+		// the run then stays with its records and the error is returned.
 		discardErr error
 		// wantMessage, when set, is the records commit message.
 		wantMessage string
-		// spawnErr is what the push spawn fails with; the run is still removed.
+		// spawnErr is what the push spawn fails with;
+		// the run is still removed.
 		spawnErr error
 		// blockScratch makes a directory under the run's scratch unreadable, so emptying the scratch fails after the commit.
 		blockScratch bool

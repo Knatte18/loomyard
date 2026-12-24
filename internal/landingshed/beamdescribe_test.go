@@ -1,5 +1,4 @@
 // beamdescribe_test.go covers what happens to a beam description that already stands when a new one is written.
-// It runs over told seams and a temp description path.
 
 package landingshed
 

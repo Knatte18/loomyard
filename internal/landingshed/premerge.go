@@ -1,4 +1,4 @@
-// premerge.go implements the pre-merge step the landing producers run ahead of their clean-tree check:
+// premerge.go implements the pre-merge step:
 // it clears the merge-in the row itself left parked, so the merge that follows starts afresh.
 
 package landingshed
@@ -10,14 +10,15 @@ import (
 	"github.com/Knatte18/loomyard/internal/logger"
 )
 
-// preMerge holds the three functions the pre-merge step uses to probe and change the pair's merge state.
-// A nil mergeState skips the whole step, so a producer built by a struct literal runs no probe.
+// preMerge holds what the pre-merge step needs to probe and change the pair's merge state.
+// A nil mergeState, as in the zero value, skips the whole step.
 type preMerge struct {
 	mergeState          func() (fabriclayout.MidMergeState, error)
 	abortMerge          func() error
 	stopConflictSession func() (string, error)
 }
 
+// newPreMerge builds a preMerge from deps' told values.
 func newPreMerge(deps Deps) preMerge {
 	return preMerge{
 		mergeState:          deps.MergeState,
@@ -29,7 +30,6 @@ func newPreMerge(deps Deps) preMerge {
 // clear probes the pair's merge state and discards the row's own parked merge-in, if any.
 //
 // It returns a Stuck reason when the state cannot be cleared.
-// It returns an error when the probe or the strand table cannot be read.
 // It returns ("", nil) when the pair is free for a fresh merge-in.
 // A parked merge-in of parentBranch is stopped over:
 // every live conflict session of the run is stopped first, then the merge is aborted.

@@ -44,25 +44,19 @@ func holdPusherLock(t *testing.T, target runpusher.Target) {
 	t.Cleanup(func() { _ = held.Release() })
 }
 
-// TestPusher_SeamsOverAHubWithOnePair drives the pusher seams of loomcli over one copy of the pair hub.
-// The steps run in order over the one copy.
-// They read and push the board target's level, then read which branch the rescue seam pushes for each attempt.
-// They then read which hosted pusher a hub pause covers, and last run the pusher verb at a held lock.
-// The verb step runs last, since it commits to the pair's records and holds the board's pusher lock.
 func TestPusher_SeamsOverAHubWithOnePair(t *testing.T) {
 	tiergate.Require(t, 1)
 	t.Parallel()
 
 	const slug = hubforge.TemplatePairSlug
+	// The steps share this one copy of the hub and run in order, so none of them is parallel.
 	h := copyHubTemplate(t, pairHubRegistration)
 	pair, err := lymcwd.ResolveWorktree(h.PairCodeWorktree(slug))
 	if err != nil {
 		t.Fatalf("ResolveWorktree(%s) = %v; want nil", slug, err)
 	}
 
-	// The push commits an uncommitted board write.
-	// An ended context and an unreachable origin each leave it owed with no failed-push record.
-	// The step puts the board's origin back for the steps after it.
+	// An ended context and an unreachable origin each leave the push owed with no failed-push record.
 	t.Run("BoardPushCommitsTheBoardWrite", func(t *testing.T) {
 		boardDir := fabriclayout.BoardDir(h.Location.HubPath)
 		board := gitrepo.New(boardDir)
@@ -223,6 +217,7 @@ func TestPusher_SeamsOverAHubWithOnePair(t *testing.T) {
 		}
 	})
 
+	// This step runs last, since it commits to the pair's records and holds the board's pusher lock.
 	t.Run("PushNowWakesAndExitsAtAHeldLock", func(t *testing.T) {
 		target, err := runpusher.TargetOf(pair, slug)
 		if err != nil {

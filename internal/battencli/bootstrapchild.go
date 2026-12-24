@@ -19,7 +19,6 @@ import (
 // Under a pass run in process no end signals the host,
 // so the child leads its own group and is registered in runProcDir while it runs.
 // Such a pass starts no child once a cancel of the run has begun, since the cancel's end may already be past.
-// A failed child returns an error carrying its captured output.
 func (c *battenCLI) runBootstrapChild(ctx context.Context, cmd *exec.Cmd, runProcDir, slug string) error {
 	// Captured, not discarded: the child's own envelope is the only diagnosis there is for a failed bootstrap.
 	var childOutput bytes.Buffer

@@ -1,7 +1,5 @@
 // describereview.go builds the Describe session's reviewer, an assistant seat that reviews the change description.
-// It also builds the writer's gate over the review.
-// That gate releases the reviewer, holds the writer's turn end until the review has ended and hands over its findings.
-// A second gate covers the reviewer's own report.
+// It also builds the writer's gate over the review, and a second gate over the reviewer's own report.
 
 package landingshed
 
@@ -26,7 +24,8 @@ import (
 // describeReviewStencilName is the registered name of the Describe reviewer's prompt.
 const describeReviewStencilName = "landing-template-describe-review"
 
-// DescribeReviewSeatName is the name of the Describe table's reviewer seat; its strand role is describe-review.
+// DescribeReviewSeatName is the name of the Describe table's reviewer seat;
+// its strand role is describe-review.
 const DescribeReviewSeatName = "review"
 
 // The file names inside the told review directory:
@@ -107,7 +106,7 @@ func ResetDescribeReview(table seatengine.Table) error {
 // writer is the writer's model choice.
 // Its gate refuses a report whose first line is no verdict line.
 func describeReviewSeat(cfg Config, reg modelspec.Registry, writer shuttleengine.ModelChoice, files describeReviewFiles) (seatengine.Seat, error) {
-	// Zero asks for the shuttle's default and a negative value is refused at the start, so neither is added to.
+	// Zero asks for the default and a negative value is refused at the start, so neither is added to.
 	budgetMin := cfg.DescribeTimeoutMin
 	if budgetMin > 0 {
 		budgetMin += cfg.DescribeReviewTimeoutMin
@@ -162,8 +161,8 @@ func reviewVerdict(content []byte) string {
 }
 
 // describeReview is the writer's gate entry over the reviewer.
-// It releases the reviewer and holds the writer's turn end until the reviewer's end marker exists.
-// It then hands the writer the findings once.
+// It releases the reviewer and holds the writer's turn end until the reviewer's end marker exists or timeout runs out.
+// It hands the writer a done review's findings; a failed write of the sent record can send them again.
 // It is safe for concurrent use.
 type describeReview struct {
 	files   describeReviewFiles
@@ -176,13 +175,12 @@ type describeReview struct {
 }
 
 // describeReviewGateEntry returns the writer's gate entry over the reviewer whose files are given.
-// The entry's first call writes the ready record, which the reviewer waits for before it reads the description.
-// Placed behind the description's own check, it therefore releases the reviewer only on a text that passed.
+// The entry's first call writes the ready record, which releases the reviewer;
+// placed behind the description's own check, it therefore releases the reviewer only on a text that passed.
 // The entry pends while the end marker is missing, so the writer's turn end waits for the review.
 // Past timeout of unbroken waiting, as now reads the time, the step goes on unreviewed;
 // a re-attached run, and a check long after the one before it, start that time over.
-// A marker that reads other than done passes: the step goes on without a review that did not finish.
-// A done review that approves passes.
+// A review that did not finish passes, and so does a done review that approves.
 // One with findings fails for the writer alone, with the report's text as its findings, until they reach the writer.
 // It passes from then on, also when the entry is built again over the same files.
 // At the run's final verdict the entry passes, so a review still running never fails the step.
@@ -197,7 +195,7 @@ func describeReviewGateEntry(files describeReviewFiles, timeout time.Duration, n
 	}
 }
 
-// check runs the entry once; describeReviewGateEntry states its verdicts.
+// check returns the entry's current verdict.
 func (r *describeReview) check() (shuttleengine.GateResult, error) {
 	r.mu.Lock()
 	defer r.mu.Unlock()
@@ -246,8 +244,7 @@ func (r *describeReview) check() (shuttleengine.GateResult, error) {
 	return shuttleengine.GateResult{Findings: findings, WriterOnly: true, Reprompted: r}, nil
 }
 
-// RecordReprompt implements shuttleengine.RepromptRecorder.
-// It writes the sent record once the findings reached the writer.
+// RecordReprompt writes the sent record once the findings reached the writer.
 // A failed write is logged, and the findings may then reach the writer a second time.
 func (r *describeReview) RecordReprompt() {
 	if err := writeBytesAtomic(r.files.sent, "describe-review-sent", []byte("sent\n")); err != nil {

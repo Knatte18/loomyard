@@ -1,6 +1,5 @@
 // status_test.go drives loom's status verb in-process.
 // It pins the envelope key set the verb emits and the interrupt policy it adds.
-// The generic status line rendering is tested in internal/shedverbs.
 
 package loomcli
 
@@ -23,11 +22,6 @@ import (
 	"github.com/Knatte18/loomyard/internal/testkit/tiergate"
 )
 
-// TestStatusCmd_EnvelopeKeySet drives statusCmd()'s RunE in-process.
-// The hand-populated receiver's shedPaths point at a seeded status file under t.TempDir().
-// It asserts that the emitted envelope's top-level key set equals exactly the payload keys plus "ok" in both directions.
-// A renamed, added or removed key therefore fails the test.
-// It also asserts interrupt_policy carries the current row's policy, and stays present and empty for a row with none.
 func TestStatusCmd_EnvelopeKeySet(t *testing.T) {
 	tiergate.Require(t, 0)
 	t.Parallel()

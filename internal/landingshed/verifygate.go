@@ -1,5 +1,4 @@
-// verifygate.go holds the clean-tree and verify gate checks the landing producers run around their parent merge-in.
-// It adapts internal/verifytree, which owns the clean-tree check, the verified-tree record and the run.
+// verifygate.go holds the clean-tree and verify gate checks run around a landing's parent merge-in.
 // A dirty tree or a failing verify is a Stuck reason, so nothing leaves the worktree uncommitted or unverified.
 
 package landingshed
@@ -22,8 +21,7 @@ import (
 const dirtyPathsShown = 10
 
 // verifyGate holds the told values of one gate.
-// The dirty, verify and now fields are in-package seams tests replace with fakes,
-// so unit tests never spawn git or a shell and the mark's start time is fixed.
+// The dirty, verify and now fields are in-package seams for fakes.
 // A nil dirty seam skips the clean-tree check, and a nil command skips the landing verify.
 // A nil baseCommand names no base command, and a nil waitMark marks nothing.
 type verifyGate struct {
@@ -42,16 +40,15 @@ type verifyGate struct {
 	dirty  func(worktree string) ([]string, error)
 	verify func(ctx context.Context, p verifytree.Paths, site verifytree.Site, command string) (verifytree.Result, error)
 	now    func() time.Time
-	// recorder is set by the landing producers: nil leaves a failed verify unrecorded.
+	// A nil recorder leaves a failed verify unrecorded.
 	recorder *failureRecorder
-	// onFlakyPass, when set, makes check run a failure of test runs once more on the same head before judging it.
+	// onFlakyPass, when set, makes the gate run a failure of test runs once more on the same head before judging it.
 	// It gets each failure that rerun did not repeat; nil runs no rerun.
 	onFlakyPass func(flakyPass)
 	// onRerun, when set, gets what the first run failed before such a rerun starts.
 	// A rerun that fails again may report only part of it.
 	onRerun func(gateFailures)
 	// tier0Base, when set, narrows tier0 of the gate key's call to the diff from that commit.
-	// The narrowed call is built through gateslot.Tier0BaseCall.
 	tier0Base string
 	// runsWhole reports whether the named gate key has scope all; nil reports no key as such.
 	runsWhole func(gateKey string) (bool, error)
@@ -75,7 +72,7 @@ type flakyPass struct {
 }
 
 // failureRecorder holds what the gate needs to write the landing failure record.
-// mergeCommit is set by the producer after its merge-in and read when a verify fails.
+// mergeCommit is set after the merge-in and read when a verify fails.
 type failureRecorder struct {
 	failingTests func(log string) []verifytree.FailedTest
 	// traceFailure traces the log to the plan; nil traces nothing.
@@ -93,7 +90,7 @@ type failureRecorder struct {
 // A gate told a recorder that writes no record removes the one an earlier failed verify left,
 // so that record is never read as this verify's failure.
 // It reports whether it wrote the record.
-// A failed read of the gate's tiers or a failed write is logged and reported as false.
+// A failure to write it is only logged.
 func (g verifyGate) recordFailure(result verifytree.Result) bool {
 	if g.recorder == nil {
 		return false
@@ -105,7 +102,8 @@ func (g verifyGate) recordFailure(result verifytree.Result) bool {
 	return false
 }
 
-// writeFailure writes the landing failure record recordFailure describes for result, and reports whether it did.
+// writeFailure writes the landing failure record for a failed verify result, and reports whether it did.
+// A timeout, an unjudged run, a budget-only run and a shell that could not start write none.
 func (g verifyGate) writeFailure(result verifytree.Result) bool {
 	kind := verifytree.FailureKind(g.key)
 	if result.Status != verifytree.StatusFailed || result.TimedOut || result.Unjudged() || result.BudgetOnly() || result.ExitCode < 0 {
@@ -185,7 +183,7 @@ func newBatchGate(deps Deps) verifyGate {
 	return newVerifyGate(deps)
 }
 
-// newVerifyGate copies the gate's told values from deps and wires the real verifytree functions.
+// newVerifyGate builds a gate from deps, with the real clean-tree check and verify.
 func newVerifyGate(deps Deps) verifyGate {
 	paths := verifytree.NewPaths(deps.WorktreeRoot, deps.VerifyDir)
 	return verifyGate{
@@ -239,7 +237,7 @@ func (g verifyGate) markWait(label string) {
 
 // clean checks that the task worktree has no uncommitted changes at point, a phrase such as "before the merge-in".
 //
-// It returns a non-empty Stuck reason naming the dirty paths, or a non-nil error when git cannot report the status.
+// It returns a non-empty Stuck reason naming the dirty paths.
 // It returns ("", nil) when the tree is clean.
 func (g verifyGate) clean(producer, point string) (string, error) {
 	paths, err := g.dirtyPaths(producer, point)
@@ -250,7 +248,7 @@ func (g verifyGate) clean(producer, point string) (string, error) {
 }
 
 // dirtyPaths returns the task worktree's uncommitted or untracked paths at point.
-// It returns none for a gate told no dirty check, and a non-nil error when git cannot report the status.
+// It returns none for a gate told no dirty check.
 func (g verifyGate) dirtyPaths(producer, point string) ([]string, error) {
 	if g.dirty == nil {
 		return nil, nil
@@ -265,12 +263,12 @@ func (g verifyGate) dirtyPaths(producer, point string) ([]string, error) {
 // dirtyWayForward ends every dirty-tree reason with what the operator does about it.
 const dirtyWayForward = "; commit or remove them on the task branch, then resume"
 
-// dirtyReason is the Stuck reason for a dirty tree found at point.
+// dirtyReason returns the Stuck reason for a dirty tree found at point.
 func dirtyReason(point string, paths []string) string {
 	return fmt.Sprintf("the task worktree has uncommitted changes %s: %s%s", point, listShown(paths), dirtyWayForward)
 }
 
-// listShown names the first `dirtyPathsShown` of items, comma-separated, and counts the rest.
+// listShown names as many of the first items as a Stuck reason shows, comma-separated, and counts the rest.
 func listShown(items []string) string {
 	shown := items
 	if len(shown) > dirtyPathsShown {
@@ -322,27 +320,23 @@ func (g verifyGate) runMarked(ctx context.Context, producer string, site verifyt
 
 // checkResult runs the call of the row's gate key for producer after a merge of parentBranch.
 // It returns the verify result it judged beside its verdict, zero when no command ran.
-// verifytree skips the run when its record already names the tree and the command,
-// so the verify runs exactly when the tree differs from the last verified one:
+// The verify runs exactly when the tree is not already recorded as passed for the same command:
 // after a resolved conflict, after new parent commits and after a crash between a merge and its verify.
-// The base command is the site's BaseCommand, so a pass keeps the entry the next round diffs from.
+// A pass keeps the base command's record entry, which the next round diffs from.
 //
 // It returns a non-empty Stuck reason naming the gate when the call fails or the tree is dirty.
-// It returns a non-nil error for an infrastructure fault or a cancellation.
 // It returns ("", false, nil) when the producer may proceed.
 // halting is set when the failed call's result is unjudged.
 // That is a runner crash, a memory pressure stop, a gate config refusal, a lost prebuilt binary or a farm fault.
 // It is also set for a budget-only result, whose only failures are test packages over time budget, cost or test count.
-// The reason is then a halt reason opening with `LandingStopPrefix`,
-// and the producer halts with it instead of spawning a fixer.
+// The reason is then a halt reason opening with `LandingStopPrefix`, for a halt with no fixer.
 // A pass, and a skip over a tree already recorded as passed, remove a landing failure record an earlier failed call left.
 // A gate told onFlakyPass runs a failure once more on the same head when its report lists tier and guard runs alone.
 // It then judges the rerun's result in its place.
 // A call that ran no test because its gate config did not load also runs once more, whatever the gate was told,
-// and the rerun's result is judged in its place:
-// the rerun starts on the current lym binary, which reads a config a newer build reconciled during the first call.
+// and the rerun's result is judged in its place.
 // A call whose run lost its prebuilt lym binary while its tests used it runs once more the same way:
-// its tests failed on the missing binary whatever the code, and the rerun builds or holds a binary of its own.
+// its tests failed on the missing binary whatever the code.
 // A rerun that refuses or loses its binary again halts the row as an unjudged result, so no fixer turn is spent on it.
 func (g verifyGate) checkResult(ctx context.Context, producer, parentBranch string) (reason string, halting bool, result verifytree.Result, err error) {
 	command, site, ok, err := g.gateCall(producer, "landingshed: post-merge verify skipped because no verify command is configured", "parentBranch", parentBranch)
@@ -453,8 +447,8 @@ type testsProbe struct {
 }
 
 // failedTestsProbe returns the probe that runs the named failed tests of failed, a failed verify, alone.
-// A bisection runs it on a prefix before the whole gate: a repeat of those failures fails the prefix.
-// A pass passes the prefix only when the probe checks every failure firstRun names, budget findings included.
+// A pass of the probe stands for a pass of the gate only when it checks every failure firstRun names,
+// budget findings included.
 // firstRun is what the gate's first run failed when failed is a later run's result, and is zero otherwise.
 // It returns no probe when failed has no readable log, or its failures cannot run alone as named tests.
 // A package failed outside any test is not probed, since a run of it whole is no run of a named test.
@@ -480,9 +474,7 @@ func failedTestsProbe(producer string, failed verifytree.Result, firstRun gateFa
 // a judged failure whose report names at least one of the probed tests.
 // A pass, a skip, a timeout, an unjudged or budget-only run and a shell that could not start report false.
 // So does a failure whose log is unreadable or names none of the probed tests, such as a build failure.
-// That failure is no repeat of the probed tests' failure.
 // A gate told no command, which runs nothing, reports false too.
-// It returns a non-nil error for an infrastructure fault or a cancellation.
 func (g verifyGate) repeatsFailure(ctx context.Context, producer string, probe testsProbe) (verifytree.Result, bool, error) {
 	_, site, ok, err := g.gateCall(producer, "landingshed: the probe of the failed tests skipped because no verify command is configured")
 	if !ok {
@@ -507,17 +499,17 @@ func (g verifyGate) repeatsFailure(ctx context.Context, producer string, probe t
 
 // checkHead runs the pr-review gate over the commits made in the task worktree while the review waits:
 // the call of the row's gate key over the task head for producer.
-// It reads the key's command and base command, and it marks the wait as verifying the producer while the call runs.
-// It skips with a warning when no command is configured, and it writes no landing failure record.
+// The wait mark shows the verify of producer while the call runs.
+// It skips when no command is configured, and it writes no landing failure record.
 //
 // It returns the reason the gate refuses the head, written for whoever made the commit to act on in a new one.
-// It returns an error for an infrastructure fault or a cancellation, and ("", false, nil) on a pass or a skip.
+// It returns ("", false, nil) on a pass or a skip.
 // A dirty result returns the dirty reason.
 // halting is set when the failed call's result is unjudged.
 // That is a runner crash, a memory pressure stop, a gate config refusal, a lost prebuilt binary or a farm fault.
 // It is also set for a budget-only result, whose only failures are test packages over time budget, cost or test count.
-// No commit of a fix mends any of them, so the reason is a halt reason opening with `LandingStopPrefix`.
-// The caller halts the row with that reason as it stands.
+// No commit of a fix mends any of them, so the reason is a halt reason opening with `LandingStopPrefix`,
+// to halt the row with as it stands.
 func (g verifyGate) checkHead(ctx context.Context, producer string) (reason string, halting bool, err error) {
 	command, site, ok, err := g.gateCall(producer, "landingshed: the pr-review gate skipped because no verify command is configured")
 	if !ok {
@@ -550,8 +542,6 @@ func (g verifyGate) checkHead(ctx context.Context, producer string) (reason stri
 // An unjudged run is a halt reason opening with `LandingStopPrefix`:
 // no change to the code mends it, and there is no commit to make.
 // A budget-only run is one too, naming the packages and the way forward.
-// That is a merge of the parent branch for a package whose baseline's landing the branch lacks.
-// Otherwise it is cutting their tests or stating a rise.
 func (g verifyGate) headFailureReason(result verifytree.Result) string {
 	switch {
 	case result.TimedOut:
@@ -599,15 +589,13 @@ func watchdogClause(logPath string) string {
 
 // verdict maps a verify result to the producer's decision, and `what` names the gate its messages report.
 // It returns a non-empty Stuck reason for a dirty tree or a failed command.
-// It returns an error for an unknown status, and ("", nil) when the producer may proceed.
+// It returns ("", nil) when the producer may proceed.
 // A failed command with an exit code ends its reason with the clause asking to fix forward on the task branch.
 // After a CPU watchdog quit the reason names the window and the `gate.busy_quit_sec` way forward before that clause.
 // An unjudged run is a halt reason opening with `LandingStopPrefix`.
 // The reason names its runs and the way forward of resuming, which runs the gate again.
 // A budget-only run is a halt reason opening with `LandingStopPrefix` too.
 // It names the over-budget packages and the way forward.
-// That is a merge of the parent branch for a package whose baseline's landing the branch lacks.
-// Otherwise it is cutting their tests or stating a rise.
 // That way forward closes with the goto to producer's row and the resume, which run the row's gate again.
 func (g verifyGate) verdict(result verifytree.Result, what, producer, parentBranch string) (string, error) {
 	switch result.Status {

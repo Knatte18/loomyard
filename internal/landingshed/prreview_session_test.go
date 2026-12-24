@@ -22,8 +22,7 @@ import (
 	"github.com/Knatte18/loomyard/internal/testkit/tmuxrec"
 )
 
-// recordingStartStop is the recorded tmux the session worlds replay.
-// It starts a session, stops it, starts it again and stops it again.
+// recordingStartStop names the tmux recording that starts a session, stops it, starts it again and stops it again.
 const recordingStartStop = "session-start-stop"
 
 // firstGUID is the guid of the first strand a session world's reed starts, and secondGUID of the second.
@@ -34,7 +33,7 @@ const (
 
 // prSessionWorld is what a PR-Review test's sessions run over:
 // the real session runner and reed over a recorded tmux, with the provider engine the one stand-in above reed.
-// The row's starts and stops pass through a counting wrapper to the runner.
+// It counts the row's starts and stops.
 type prSessionWorld struct {
 	session *tmuxrec.Session
 	counted *countedSessions
@@ -51,11 +50,14 @@ type countedSessions struct {
 	beforeStop func()
 }
 
+// StartSession starts a session as the real runner does, and counts the start.
 func (c *countedSessions) StartSession(spec shuttleengine.Spec) (shuttleengine.OpenResult, error) {
 	c.starts++
 	return c.Runner.StartSession(spec)
 }
 
+// StopStrand stops the strand guid names as the real runner does, and counts the stop.
+// The first call runs beforeStop, when set, before the strand is stopped.
 func (c *countedSessions) StopStrand(guid string) error {
 	if fn := c.beforeStop; fn != nil {
 		c.beforeStop = nil

@@ -39,8 +39,8 @@ func (b BeamLandBlockers) Empty() bool {
 	return len(b.Members) == 0 && len(b.ChildPairs) == 0
 }
 
-// landingSeams carries the reads Worktree-Create makes for a beam project's run, as function values.
-// A nil Project reads every entry as a task, which only a hand-populated receiver has.
+// landingSeams carries the reads a beam project's run needs.
+// A nil Project reads every entry as a task.
 type landingSeams struct {
 	// Project reports whether the slug's board entry is a project.
 	Project func() (bool, error)

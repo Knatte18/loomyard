@@ -28,17 +28,16 @@ import (
 	"github.com/Knatte18/loomyard/internal/testkit/tiergate"
 )
 
-// TestRecordsFamily_PairHubSeamsWriteTheirRecords runs the records-writing seams over one copy of the pair hub.
-// Each step is a subtest and the steps run in order, since they share the pair's records sibling and the board.
-// The commit-status step runs first, as it needs a records sibling with nothing of the later steps in it.
-// The carry-over step leaves the support log dirty, so it runs after the steps that commit.
-// The raddle filing step overwrites the board file, so it runs last.
 func TestRecordsFamily_PairHubSeamsWriteTheirRecords(t *testing.T) {
 	tiergate.Require(t, 1)
 	t.Parallel()
 
 	hub := copyHubTemplate(t, pairHubRegistration)
 
+	// The steps run in order, since they share the pair's records sibling and the board.
+	// The commit-status step runs first, as it needs a records sibling with nothing of the later steps in it.
+	// The carry-over step leaves the support log dirty, so it runs after the steps that commit.
+	// The raddle filing step overwrites the board file, so it runs last.
 	t.Run("CommitStatusSeam", func(t *testing.T) { recordsCommitStatusSeamSteps(t, hub) })
 	t.Run("GotoSetsAsideTheJudgeSnapshotOnADriftCheckRow", func(t *testing.T) { recordsGotoSnapshotStep(t, hub) })
 	t.Run("CarryOverCommitsTheRecordAlone", func(t *testing.T) { recordsCarryOverStep(t, hub) })
@@ -264,7 +263,8 @@ func recordsGotoSnapshotStep(t *testing.T, hub *hubforge.Hub) {
 	}
 }
 
-// recordsCarryOverStep asserts writeCarryOver commits the decision record and nothing else, over the pair of hub.
+// recordsCarryOverStep asserts that a review carry-over write commits the decision record and nothing else,
+// over the pair of hub.
 // The segment's entry goes into that record.
 // A dirty file elsewhere in the discussion directory stays uncommitted.
 // Writing the same entry again commits nothing.

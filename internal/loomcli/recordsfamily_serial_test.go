@@ -105,9 +105,8 @@ func recordsBoardNoteFilerStep(t *testing.T, hubPath string) {
 }
 
 // resetDiscussionState returns the pair at location to the state a fresh hub copy has for the entry slug.
-// It clears the board entry's status, since the board refuses to remove an entry a run holds.
-// It then removes the entry and the decision record file stored beside the board.
-// It removes the discussion directory with everything in it, or the plain file planted in its place.
+// That state has no board entry, even one a run held, no decision record file stored beside the board,
+// and no discussion directory or plain file planted in its place.
 // It leaves every commit alone, so a commit a step made stays in the records history.
 func resetDiscussionState(t *testing.T, location *lymcwd.Location, board *boardengine.Board, slug string) {
 	t.Helper()
@@ -333,13 +332,13 @@ func recordsSeedDiscussedRecordSteps(t *testing.T, location *lymcwd.Location, bo
 	}
 }
 
-// recordsFinishedRunEntrySteps drives the commit-status seam that wireLightweight and wire each install.
-// It runs over the pair at location.
-// Each row takes a run through its last transition and asserts the board entry that transition leaves.
-// A recipe with no Finalize row leaves the run-held task a Sketch with no status.
-// It does so whether or not another entry depends on it.
+// recordsFinishedRunEntrySteps drives the commit-status seam of the full and the lightweight wiring
+// over the pair at location.
+// It asserts the board entry that a run's last transition leaves.
+// A recipe with no Finalize row leaves the run-held task a Sketch with no status,
+// whether or not another entry depends on it.
 // A recipe with a Finalize row leaves the task with the status of the last running transition.
-// Wire runs every row of the table, and wireLightweight runs only its first.
+// The full wiring runs every row of the table, and the lightweight wiring runs only its first.
 // The rows run in order, and each starts from a reset of the entries the rows before it left.
 func recordsFinishedRunEntrySteps(t *testing.T, location *lymcwd.Location, board *boardengine.Board) {
 	t.Helper()

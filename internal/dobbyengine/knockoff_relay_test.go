@@ -19,7 +19,7 @@ import (
 	"github.com/Knatte18/loomyard/internal/testkit/tiergate"
 )
 
-// quietCreel is a relayengine.Creel with an empty mailbox that takes every post.
+// quietCreel is a creel with an empty mailbox that takes every post.
 type quietCreel struct{}
 
 func (quietCreel) ReadAll(func([]creelengine.Message) error) error                { return nil }

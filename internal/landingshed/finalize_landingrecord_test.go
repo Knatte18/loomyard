@@ -36,6 +36,7 @@ type landingRecordRun struct {
 	found    fabricengine.LandingSearch
 }
 
+// newLandingRecordRun returns a run of slug "me" whose parent-side merge commits and whose parent holds no commit.
 func newLandingRecordRun(t *testing.T) *landingRecordRun {
 	t.Helper()
 	run := &landingRecordRun{
@@ -75,6 +76,7 @@ func (r *landingRecordRun) upToDate() {
 	r.merger = &recordingParentMerger{results: []mergeCallResult{{result: fabriclayout.MergeResult{AlreadyUpToDate: true}}}, headSHA: "parent-head"}
 }
 
+// rowPath returns the path of the index row file.
 func (r *landingRecordRun) rowPath() string { return filepath.Join(r.deps.KeptDir, "index-row.json") }
 
 // rowBytes returns the bytes of the index row file.
@@ -97,7 +99,7 @@ func (r *landingRecordRun) row() shedrun.IndexRow {
 	return row
 }
 
-// record returns the landing record the run wrote, and fails when none stands.
+// record returns the landing record the run wrote.
 func (r *landingRecordRun) record() shedrun.LandingRecord {
 	r.t.Helper()
 	rec, found, err := shedrun.ReadLandingRecord(r.deps.KeptDir)

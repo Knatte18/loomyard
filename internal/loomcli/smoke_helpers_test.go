@@ -1,6 +1,5 @@
-// smoke_helpers_test.go holds the fixtures and subprocess helpers shared by the integration-tier and tmux-tier smoke files:
-// the hub-template copy helper, a real wired hub, the runner of the built cmd/lym binary, and the run seeds.
-// It also holds the bad-reed-config fixture and a run planted Stuck at Record-Seed.
+// smoke_helpers_test.go holds the fixtures and subprocess runners for the integration-tier and tmux-tier smoke tests:
+// hub copies, a real wired hub, built cmd/lym runs, run seeds, a bad reed config and a run Stuck at Record-Seed.
 // It spawns git and runs lym, and holds no test function, so it names no tier.
 
 package loomcli
@@ -63,9 +62,9 @@ func runLoomCLIWithEnvNoFatal(exe, dir string, extraEnv []string, timeout time.D
 	return lymbin.RunWithEnv(exe, dir, extraEnv, timeout, args...)
 }
 
-// loggedInAccountEnv returns HOME and XDG_STATE_HOME entries for a fresh home that holds Claude account 1 with a login.
-// The empty state directory's account registry seeds itself from that home on its first read,
-// so a launch on auto runs on account 1 whatever accounts the machine running the test registers.
+// loggedInAccountEnv returns HOME and XDG_STATE_HOME entries:
+// a fresh home that holds Claude account 1 with a login, and an empty state directory.
+// A launch on auto with them runs on account 1 whatever accounts the machine running the test registers.
 // The login is a credentials file alone, which serves a launch of a stub provider.
 func loggedInAccountEnv(t *testing.T) []string {
 	t.Helper()
@@ -149,8 +148,9 @@ func recordsPathspecStatus(t *testing.T, dir, relPath string) string {
 	return strings.TrimSpace(string(out))
 }
 
-// newWiredPairFixture copies the providerless hub, a real fabric hub with every module's config and worktree pairs.
-// It returns the pair wiredPairSlug, the one every test in this suite needs before it can bootstrap loom.
+// newWiredPairFixture returns a copy of the providerless hub, a real fabric hub with every module's config
+// and worktree pairs, with the location, worktree and slug of the pair wiredPairSlug,
+// which a test needs before it can bootstrap loom.
 func newWiredPairFixture(t *testing.T) (h *hubforge.Hub, loc *lymcwd.Location, worktree, slug string) {
 	t.Helper()
 
@@ -166,12 +166,8 @@ func newWiredPairFixture(t *testing.T) (h *hubforge.Hub, loc *lymcwd.Location, w
 }
 
 // providerlessShuttleConfig returns shuttle's shipped config template, with a shorter startup window and no start retry.
-// The shortened window lets a launch failure from providerlessBinary surface within a test's own patience.
-// The fixtures launch once: a died start would otherwise be launched again after a wait.
-//
-// No test here is about what a provider does.
-// They cover bootstrap and driver mechanics: locks, handshakes, strands and the status file.
-// Without a provider to launch, no test spawns a real provider subprocess.
+// The shortened window lets a failed launch surface within a test's own patience.
+// With no start retry there is one launch: a died start would otherwise be launched again after a wait.
 func providerlessShuttleConfig() string {
 	cfg := shuttleengine.ConfigTemplate()
 	const retriesValue = "start_retries: 1"
@@ -186,9 +182,8 @@ func providerlessShuttleConfig() string {
 const providerlessBinary = "/nonexistent/lym-smoke-has-no-provider"
 
 // claudeConfigWithBinary returns claude.yaml's shipped template with its claude.binary value set to binary.
-// A fixture seeding this config then launches that executable rather than the real claude on PATH.
-// The account_letters line is left out: the fixture seeds a worktree's own file, which may not set the hub's letters.
-// It panics when the template no longer holds a line it rewrites, so drift fails loudly.
+// A launch on this config runs that executable rather than the real claude on PATH.
+// The account_letters line is left out, since a worktree's own file may not set the hub's letters.
 func claudeConfigWithBinary(binary string) string {
 	const binaryValue = "binary: ${env:" + verbsStubClaudeEnv + ":-}"
 	template := claudeengine.ConfigTemplate()
@@ -213,15 +208,14 @@ func claudeConfigWithBinary(binary string) string {
 // fastDeadlineMotifConfig returns motif's shipped config template with the discussion deadline cut to one minute.
 // The deadline override must be applied together with the provider override, and neither is sufficient alone.
 // Removing the provider stops a real session from starting but not the wait:
-// a launch that fails still leaves reed holding the pane, so shuttle's wait loop polls until the SPEC's own deadline.
-// The discussion deadline comes from motif.discussion.timeout_min, which ships at 480 minutes.
-// That default is set high so an autonomous agent exploring a codebase is never cut off.
-// In a fixture with no agent at all, the wait would be an eight-hour block on a thirty-second test.
+// a launch that fails still waits until the discussion deadline.
+// The shipped motif.discussion.timeout_min is 480 minutes,
+// so in a fixture with no agent at all, the wait would be an eight-hour block on a thirty-second test.
 func fastDeadlineMotifConfig() string {
 	return strings.Replace(loomengine.MotifConfigTemplate(), "  timeout_min: 480", "  timeout_min: 1", 1)
 }
 
-// smokeStatusRel is the status file's relative path for the self run.
+// smokeStatusRel returns the status file's relative path for the self run.
 func smokeStatusRel(loc *lymcwd.Location) string {
 	return shedrun.StatusRel(loc, shedrun.SelfRunID)
 }
@@ -242,11 +236,9 @@ func recordsHeadChangedFiles(t *testing.T, dir string) []string {
 	return files
 }
 
-// seedGoDriverRun writes loc's self-run seed.json for the go driver.
-// Its Params agree byte-for-byte with what the bootstrap writes on its next run against loc.
-//
-// The run verbs refuse a run-id that has no seed, before they run their own bootstrap or status-file checks.
-// Fixtures that drive one of them against a deliberately absent status file therefore need this seed first.
+// seedGoDriverRun writes loc's self-run seed.json for the go driver, and turns the tackler and the arbiter off for loc.
+// loc must have an origin record: params.parent is its parent branch.
+// The seed's Params agree byte-for-byte with what the bootstrap writes on its next run against loc.
 // It is the state a seed written by "lym shed seed" before any bootstrap leaves.
 func seedGoDriverRun(t *testing.T, loc *lymcwd.Location) {
 	t.Helper()
@@ -262,9 +254,8 @@ func seedGoDriverRun(t *testing.T, loc *lymcwd.Location) {
 	if err := shedrun.WriteSeed(loc, shedrun.SelfRunID, seed); err != nil {
 		t.Fatalf("WriteSeed(go driver): %v", err)
 	}
-	// The tackler and the arbiter are turned off.
-	// A go-driven halt, such as a failing Preflight, hands back with no agent spawned,
-	// and a tmux-tier smoke run reaches no LLM.
+	// With the tackler and the arbiter off, a go-driven halt, such as a failing Preflight,
+	// hands back with no agent spawned, and a tmux-tier smoke run reaches no LLM.
 	localPath := configengine.LocalFile(loc.AnchorPath(), "shed")
 	if err := os.MkdirAll(filepath.Dir(localPath), 0o755); err != nil {
 		t.Fatalf("create the shed local layer directory: %v", err)
@@ -274,9 +265,8 @@ func seedGoDriverRun(t *testing.T, loc *lymcwd.Location) {
 	}
 }
 
-// seedAndCommitStatus seeds loc's status file through the production Seed function and commits it on the records side.
-// It is the seed-then-commit sequence that "lym loom start" runs,
-// so a standalone-driver test gets a valid seeded pair without a live tmux server.
+// seedAndCommitStatus seeds loc's status file for slug and commits it on the records side.
+// It gives a standalone-driver test the valid seeded pair that "lym loom start" would, without a live tmux server.
 func seedAndCommitStatus(t *testing.T, loc *lymcwd.Location, slug string) {
 	t.Helper()
 	seedRunStatus(t, shedrun.StatusFile(loc, shedrun.SelfRunID), shedrun.StatusLock(loc, shedrun.SelfRunID), slug, nil)
@@ -286,12 +276,9 @@ func seedAndCommitStatus(t *testing.T, loc *lymcwd.Location, slug string) {
 	}
 }
 
-// seedLLMDriver writes loc's self-run seed.json with driver=llm directly to disk, uncommitted.
-// It drives the production primitive directly rather than through a CLI subprocess.
-//
-// The written Params must agree byte-for-byte with what the first "lym loom start" against loc writes.
-// WriteSeed refuses a disagreeing existing seed rather than accepting the later write.
-// params.parent is the origin record's parent branch, so the origin record must already be committed.
+// seedLLMDriver writes loc's self-run seed.json for the llm driver, uncommitted.
+// loc's origin record must already be committed: params.parent is its parent branch.
+// The seed's Params agree byte-for-byte with what the first "lym loom start" against loc writes.
 func seedLLMDriver(t *testing.T, loc *lymcwd.Location) {
 	t.Helper()
 	recorded, found, err := fabricengine.ReadOrigin(loc)
@@ -311,7 +298,7 @@ func seedLLMDriver(t *testing.T, loc *lymcwd.Location) {
 // lymVerbTimeout is a time limit for one lym verb run as a subprocess.
 const lymVerbTimeout = 60 * time.Second
 
-// runLymVerb runs the built lym at exe in worktree with args, failing the test only when the process cannot be run.
+// runLymVerb runs the built lym at exe in worktree with args.
 func runLymVerb(t *testing.T, exe, worktree string, args ...string) (string, int) {
 	t.Helper()
 	out, code, err := runLoomCLIWithEnvNoFatal(exe, worktree, skipWalkPush, lymVerbTimeout, args...)
@@ -337,7 +324,7 @@ func seedGoRun(t *testing.T, loc *lymcwd.Location, recipe string) string {
 }
 
 // plantStuckAtRecordSeed seeds loc's status file for slug and leaves it blocked at Record-Seed.
-// The row leaves a run so when its record is missing and its entry holds no stored record.
+// That is the state of a run whose decision record is missing and whose board entry holds no stored record.
 func plantStuckAtRecordSeed(t *testing.T, loc *lymcwd.Location, slug, parent string) {
 	t.Helper()
 	statusPath, lockPath := shedrun.StatusFile(loc, shedrun.SelfRunID), shedrun.StatusLock(loc, shedrun.SelfRunID)
@@ -376,8 +363,8 @@ var badReedUpRegistration = providerlessPairsRegistration("loomcli-bad-reed-up",
 	return strings.Join(lines, "\n")
 }, badReedUpSlug)
 
-// newBadReedUpFixture copies the bad-reed-config template, whose reed config makes reed Up fail.
-// It seeds the copy's pair with seed and returns the resolved location and the worktree path.
+// newBadReedUpFixture returns the location and worktree path of the pair in a copy of the bad-reed-config template,
+// whose reed config makes reed Up fail, after seeding the pair with seed.
 // A verb run against it reconciles the hub, which spawns a detached board sync.
 func newBadReedUpFixture(t *testing.T, seed func(*testing.T, *lymcwd.Location)) (*lymcwd.Location, string) {
 	t.Helper()
@@ -394,7 +381,7 @@ func newBadReedUpFixture(t *testing.T, seed func(*testing.T, *lymcwd.Location)) 
 // copyHubTemplate returns a copy of the hub registration's template, owned by t.
 // A verb run against the copy can leave a process under it, such as a detached `lym loom pusher` or `lym board sync`,
 // so the copy also registers the cleanup that ends every such process before the copy is removed.
-// Every hub copy in this package's tests goes through it.
+// Use it for every hub copy in this package's tests.
 func copyHubTemplate(t *testing.T, registration *hubforge.Registration) *hubforge.Hub {
 	t.Helper()
 	hub := hubforge.CopyRegistered(t, registration)
@@ -425,14 +412,13 @@ func isPusherCommand(argv []string) bool {
 // A push into a bare repository leaves a git process there for a moment,
 // and a verb's detached `lym board sync` runs on after the verb returns.
 // Either would otherwise write into a directory the temp-dir removal is deleting.
-// Either could also outlive the package's run, whose end fails on every process left running.
+// Either could also outlive the package's run, which must leave no process running.
 // A `lym loom pusher` a verb started is killed at once, unlogged:
 // it waits out its push interval, longer than any patience, so waiting for it only delays the test.
-// A pusher first killed once the patience is spent restarts it.
 // The cleanup waits up to patience for the others to exit, then kills and logs each one still running.
 // A process that appears after a kill is killed and logged in turn, a further patience later.
 // The cleanup fails the test when the only processes left after that patience are ones it already killed.
-// It is registered after the fixture, so it runs before the fixture's removal.
+// Call it after the fixture is built, so that the cleanup runs before the fixture's removal.
 func waitForFixtureProcessesToExit(t *testing.T, patience time.Duration) {
 	t.Helper()
 	root, err := filepath.EvalSymlinks(filepath.Dir(t.TempDir()))
@@ -505,7 +491,7 @@ func boardLensesDefault(loc *lymcwd.Location) string {
 }
 
 // deleteBoardLensesDefault commits the deletion of the lenses repo default in loc's hub board.
-// This is the state that a hub reconcile after a binary change reseeds.
+// This is a state that is reseeded after a binary change.
 func deleteBoardLensesDefault(t *testing.T, loc *lymcwd.Location) {
 	t.Helper()
 	board := fabriclayout.BoardDir(loc.HubPath)
@@ -513,12 +499,10 @@ func deleteBoardLensesDefault(t *testing.T, loc *lymcwd.Location) {
 	gitkit.Git(t, board, "commit", "-q", "-m", "fixture: delete lenses default")
 }
 
-// findWatchdogPIDs returns the pids of the live reed watchdog daemons.
-// It matches a daemon whose argv carries a "--hub-path" argument equal to hubPath.
-// A bootstrap spawns one such daemon per hub,
-// and the cleanup finds it with the find-then-proc.KillPID pattern used for driver pids.
-// Unlike a driver, the daemon's working directory does not identify it,
-// so its --hub-path value keeps the scan to this fixture's own daemon rather than a sibling's.
+// findWatchdogPIDs returns the pids of the live reed watchdog daemons of the hub at hubPath, one per bootstrapped hub:
+// those whose argv carries a "--hub-path" argument equal to hubPath.
+// Unlike a driver's, the daemon's working directory does not identify it,
+// so the --hub-path value is what tells a fixture's own daemon from a sibling's.
 // Linux only; returns nil on any other GOOS.
 func findWatchdogPIDs(hubPath string) []int {
 	if runtime.GOOS != "linux" {
@@ -540,13 +524,13 @@ func findWatchdogPIDs(hubPath string) []int {
 	return pids
 }
 
-// findDriverPIDs returns the pids of the live processes whose working directory is worktree.
-// It finds the detached "lym loom drive" process a bootstrap spawns; it runs in the worktree and its argv is fixed.
-// A lone "drive" argv element is not a sufficient discriminator, so the adjacent "loom" is required.
-// Linux only; returns nil on any other GOOS.
-// A process whose parent also matches is dropped.
-// Between fork and exec, the driver's own child, such as a git call, still carries the driver's argv and cwd,
+// findDriverPIDs returns the pids of the live drivers in worktree, the detached "lym loom drive" processes:
+// those whose working directory is worktree and whose argv holds "loom" directly before "drive".
+// A lone "drive" would not tell a driver apart.
+// A process whose parent also matches is left out:
+// between fork and exec, the driver's own child, such as a git call, still carries the driver's argv and cwd,
 // so it is not a second driver.
+// Linux only; returns nil on any other GOOS.
 func findDriverPIDs(worktree string) []int {
 	if runtime.GOOS != "linux" {
 		return nil

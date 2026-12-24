@@ -88,8 +88,7 @@ func RenameEntryAccount(account string, letters AccountLetterList, holdNumbers b
 // RenamedAccountLetters returns each letter a rename of a legacy account number writes, sorted and without repeats.
 // It reads the account field of every entry of the board at boardDir,
 // and the beam.account and beam.task_account of each told worktree's own worktree file.
-// A worktree whose beam.yaml cannot be read is passed over, since its rename fails on the same read.
-// The error is set only when the board cannot be read.
+// A worktree whose beam.yaml cannot be read is passed over.
 func RenamedAccountLetters(boardDir string, worktrees []configengine.HubWorktree) ([]string, error) {
 	tasks, err := boardengine.ReadTasks(boardDir)
 	if err != nil {

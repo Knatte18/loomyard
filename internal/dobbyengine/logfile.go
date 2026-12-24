@@ -1,4 +1,4 @@
-// logfile.go appends the dobby's own log lines to dobby.log, opening the file once per line.
+// logfile.go appends the dobby's own log lines to dobby.log.
 // It rotates dobby.log and dobby.out to one previous file at a size bound.
 
 package dobbyengine
@@ -11,12 +11,12 @@ import (
 // logRotateBytes is the size at which a dobby log file is rotated to its previous file.
 const logRotateBytes = 1 << 20
 
-// AppendLog appends line and a newline to the file at path, opening and closing it for this one line.
-// It never creates a missing directory, so a removed worktree gets nothing back and the open error is returned.
+// AppendLog appends line and a newline to the file at path.
+// It never creates a missing directory, so a removed worktree gets nothing back.
 // With rotate set, a write that would take the file past 1 MiB first renames it to path + ".1";
 // the rename replaces an older one, and the write goes to a fresh file.
 // Without rotate, the file grows past the bound.
-// Only the holder of the file's dobby lock passes rotate, so two renames never race.
+// Only the holder of the file's dobby lock may pass rotate, so two renames never race.
 func AppendLog(path, line string, rotate bool) error {
 	text := line + "\n"
 	if rotate {

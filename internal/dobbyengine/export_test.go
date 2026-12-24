@@ -45,7 +45,7 @@ func (o *OperatorHalt) Cover() {
 // Probe moves the dobby's clock by d and runs one probe tick.
 func (o *OperatorHalt) Probe(d time.Duration) { o.h.probeAfter(d) }
 
-// SlackPosts returns the lines the dobby left for the hub's Slack program.
+// SlackPosts returns the lines the dobby left for Slack.
 func (o *OperatorHalt) SlackPosts() []string { return o.posts.slack }
 
 // Nudges returns how many nudges the dobby sent.

@@ -12,13 +12,11 @@ import (
 	"github.com/Knatte18/loomyard/internal/reedengine"
 )
 
-// driverWaitMark returns the callback landingshed marks the verify wait through.
-// It is built over two seams, so a test needs no tmux:
-// status reads reed's strand table and setMark sets or clears a strand's pane wait mark.
+// driverWaitMark returns the seam that marks the verify wait.
+// status reads the strand table and setMark sets or clears a strand's pane wait mark.
 // The table is read at call time,
 // and the mark goes on the driver strand only while that strand is live and not retiring;
 // a strand that is gone, dead or replaced makes the call a logged no-op returning nil.
-// A failure of either seam is returned for the gate to log.
 func driverWaitMark(
 	status func() (reedengine.StatusResult, error),
 	setMark func(guid, label string, start time.Time) error,
@@ -37,15 +35,13 @@ func driverWaitMark(
 	}
 }
 
-// conflictSessionStopper returns the seam landingshed stops the run's conflict sessions through.
-// It is built over two seams, so a test needs no tmux:
-// status reads reed's strand table and stop ends one strand by guid.
+// conflictSessionStopper returns the seam that stops the run's conflict sessions.
+// status reads the strand table and stop ends one strand by guid.
 // The table is read at call time.
 // A strand is stopped when it is not retiring and its role is the conflict role or a numbered form of it,
 // and it is either live or an own-window strand whose pane is present, such as one whose engine exited to its shell.
-// The first stop that fails ends the pass and is returned with that strand's guid;
-// a failed table read is returned with an empty guid,
-// and a pass that stops every match, or finds none, returns an empty guid and nil.
+// The first stop that fails ends the pass, and the seam returns that strand's guid with the error.
+// A pass that stops every match, or finds none, returns an empty guid and nil.
 func conflictSessionStopper(
 	status func() (reedengine.StatusResult, error),
 	stop func(guid string) error,

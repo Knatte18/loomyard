@@ -25,26 +25,24 @@ import (
 const triageGapFactor = 2
 
 // triageGapBound returns the gap bound of a dobby whose probe interval is probe.
-// The loop waits the probe interval while a run is in flight.
-// While idle it waits a time that doubles up to idleCeiling and is never shorter than the probe interval.
 func triageGapBound(probe time.Duration) time.Duration {
 	return triageGapFactor * max(idleCeiling, probe)
 }
 
-// TriageDeps are the seams of a dobby's triage, which the hub wiring gives to every dobby.
+// TriageDeps are the seams of a dobby's triage.
 // A nil Notes runs no triage.
 type TriageDeps struct {
 	// Notes reads every open board note but a recurring one, each with the triage reading of its board chain.
 	Notes func() ([]NoteView, error)
-	// Level reads the beam.autonomy the dobby's own worktree resolves to; a failed read is an error, never a level.
+	// Level reads the beam.autonomy the dobby's own worktree resolves to;
+	// a failed read is an error, never a level.
 	Level func() (AutonomyLevel, error)
-	// Post carries one line for the orch of the dobby's own worktree alone; level is the autonomy the line was drawn at.
-	// The hub wiring hands the line to the dobby's run relay, which sends it on to that orch.
-	// It fails while that orch is not live, so the notes the line lists stay fresh for a later tick.
+	// Post carries one line for the orch of the dobby's own worktree alone;
+	// level is the autonomy the line was drawn at.
 	// While the autonomy module runs, the dobby hands it the line in place of this post.
 	Post func(ctx context.Context, line string, level AutonomyLevel) error
-	// Agent are the seams the dobby concludes the triage agent through, which the autonomy module starts.
-	// A nil Agent.Shuttle concludes none, and the module then takes no triage line.
+	// Agent are the seams the dobby concludes the triage agent through.
+	// A nil Agent.Shuttle concludes none, and the autonomy module then takes no triage line.
 	Agent TriageAgentDeps
 }
 
@@ -238,7 +236,8 @@ func advanceTriage(memory *TriageState, reading triageReading) {
 	first := memory.Since.IsZero()
 	if first {
 		memory.Since = reading.Start
-		// A record of an older build keeps sets that name notes it listed; the first triage holds every covered note.
+		// A record of an older build keeps sets that name notes it listed;
+		// the first triage holds every covered note.
 		// A note whose chain did not read changes no set, so its slug stays.
 		chainRead := func(slug string) bool {
 			return slices.ContainsFunc(reading.Notes, func(note NoteView) bool { return note.Slug == slug && !note.ChainUnread })
@@ -265,10 +264,9 @@ func advanceTriage(memory *TriageState, reading triageReading) {
 // It does when a driver run's agent filed a fresh note:
 // such a note is fresh only once that run has ended or its wait has run out, so the run's notes go at once.
 // It does when every fresh batch note has waited its beam.triage_quiet_min since its creation.
-// None was then filed within that quiet period.
 // It does when a fresh batch note has waited its beam.triage_batch_min since its creation.
 // It does when the fresh notes number at least the smallest nonzero beam.triage_batch_count among the batch ones.
-// It does when an intake conclusion owes a line and a fresh note stands.
+// It does when owed is true and a fresh note stands.
 func triageLineGoes(fresh []NoteView, owed bool, now time.Time) bool {
 	if len(fresh) == 0 {
 		return false
@@ -298,13 +296,11 @@ func triageLineGoes(fresh []NoteView, owed bool, now time.Time) bool {
 }
 
 // triageStep runs one tick of the dobby's triage over the notes under its own beam.
-// It reads the notes, the dobby's level, beam.yaml and the intake record.
-// It then advances the memory and posts the lines the tick owes.
+// It advances the memory and posts the lines the tick owes.
 // It then starts a triage agent on a sweep line where no triage agent is in flight.
 // It returns the tick's reading, without an End, for the caller to record once the whole tick has ended.
-// A read that fails returns an error and no reading, but for the intake record's:
-// that failure is logged once per episode, and the tick goes on with no note marked as the intake agent's.
-// A failed write of the state record returns an error and no reading too.
+// A failure to read the intake record is only logged, once per episode,
+// and the tick goes on with no note marked as the intake agent's.
 func (d *daemon) triageStep(ctx context.Context, now time.Time) (TriageTick, error) {
 	level, err := d.deps.Triage.Level()
 	if err != nil {
@@ -432,9 +428,10 @@ func sweepCandidates(notes []NoteView, sweptAt map[string]time.Time, wait time.D
 	return candidates
 }
 
-// sweepLine is the `[dobby triage]` sweep line listing listed, each note marked due.
+// sweepLine returns the `[dobby triage]` sweep line listing listed, each note marked due.
 // It asks for darn or motif tasks.
-// Where TriageReleases answers true for listed, it asks for each task's release in the same step.
+// Where the settlement table gives the orch the release of the tasks made from listed,
+// it asks for each task's release in the same step.
 // Each note's item then words its waits.
 // Otherwise it asks for drafts and releases none, since each comes back as the autonomy module's draft offer.
 func sweepLine(listed []NoteView, now time.Time) string {
@@ -502,15 +499,14 @@ func (d *daemon) recordTriageTick(tick TriageTick) error {
 
 // postTriage posts the `[dobby triage]` lines a tick owes over notes, the open notes under the dobby's own beam.
 // A note that waits for its filer is left out of every line and counts as no fresh note.
-// Lines go when triageLineGoes says so over the fresh notes.
+// Lines go when the fresh notes are ready for one by their cadence, age, number or filer, or one is owed for them.
 // They also go on a probe tick for a listed note that has waited wait since its creation with no line listing it due.
 // It sends one line per triage group that holds a fresh or due note among the listed ones.
 // While the autonomy module takes triage lines, the dobby hands it each line in place of its post.
-// The module starts the triage agent over a line of notes it takes, and mails the orch any other line.
 // While a triage record stands, a line of notes the module takes does not go, and its notes stay fresh.
 // So do the notes of a line the module drops while an agent lives, or does not send.
 // A line whose start leaves out every note is dropped and logged once per episode, and its notes stay fresh too.
-// While the module does not run, every line goes to the orch through Triage.Post.
+// While the module does not run, every line is posted to the orch.
 // A line of notes the module would take then asks for proposals to the operator.
 // A note enters the seen set, or is recorded as listed due, only once its own line is sent or the start leaves it out.
 // A note of a line an agent took does so once the agent settles or its hand-on is mailed.
@@ -560,7 +556,7 @@ func (d *daemon) postTriage(ctx context.Context, now time.Time, wait time.Durati
 				continue
 			}
 			takes := d.triageAgentWired()
-			// A line the module does not take asks for proposals to the operator, which its relay instruction gives.
+			// A line the module does not take asks for proposals to the operator.
 			line := triageLine(group.module && takes, atLevel, levelFresh, levelDue, now)
 			if takes {
 				if group.module {

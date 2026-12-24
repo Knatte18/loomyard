@@ -1,4 +1,4 @@
-// beamfork.go decides where Worktree-Create forks a task's pair from:
+// beamfork.go decides where a task's pair forks from:
 // the prime for a task outside any beam, and the task's beam for a member of one.
 // It also holds the refusals that stop a member's create while its beam cannot take it.
 
@@ -67,7 +67,6 @@ func beamForkParent(prime *lymcwd.Location, slug string, branchOnOrigin func(bea
 // the record is final, so the member could not land into the beam.
 // The way forward names the cancel that removes slug.
 // A ready read that fails is also refused, naming the error, a retry of the run, and the cancel that removes slug.
-// An error from branchOnOrigin is returned as is.
 func beamForkPrecondition(slug, beam string, beamEntry boardengine.Task, beamFound, pairPresent bool, branchOnOrigin func() (bool, error), ready func() (bool, error)) error {
 	if !pairPresent {
 		onOrigin, err := branchOnOrigin()
@@ -142,12 +141,10 @@ func readBeamHold(prime *lymcwd.Location, beam string) (status string, held bool
 }
 
 // refuseHeldMember refuses slug when its beam's run holds the beam's entry, after removing slug's pair.
-// It runs once slug's pair is made or found complete.
-// The beam's accept may write its hold between the fork precondition's read and the pair's making,
-// and a member that crashed after its pair was made is judged here when it is resumed.
-// Either way this read or the beam's own re-check sees the other.
-// The member keeps its claim, so the removal settles none.
-// The removal runs under holdPrime, since it writes the hub's worktree registry.
+// Call it once slug's pair is made or found complete, also for a resumed member that crashed after its pair was made:
+// the beam may write its hold between the fork precondition's read and the pair's making.
+// The member keeps its claim.
+// holdPrime must take the prime lock, since the removal writes the hub's worktree registry.
 // A slug outside a beam is never refused.
 func (c *battenCLI) refuseHeldMember(ctx context.Context, prime *lymcwd.Location, slug string, holdPrime battenshed.HoldPrimeLock) error {
 	tasks, err := boardengine.ReadTasks(fabriclayout.BoardDir(prime.HubPath))

@@ -50,12 +50,6 @@ func emptyLooseObject(t *testing.T, dir, sha string) {
 	}
 }
 
-// TestHubCatchUpFlow_PushesTheScopeAndHandsOwedPushesToThePusher walks the catch-up over one hub of three pairs.
-// A scope of one slug pushes that pair's records alone.
-// A detached, unregistered or unreachable pair fails nothing wrongly.
-// A fetch that fails locally with every tip readable points at fsck.
-// An owed push and a held records commit go to the pusher and never fail the catch-up, while a refusal does.
-// A wired resume asks a pusher for the prime and for a standing pair only.
 // It is serial: a push reads, and registering writes, the per-user machine file the whole process shares.
 func TestHubCatchUpFlow_PushesTheScopeAndHandsOwedPushesToThePusher(t *testing.T) {
 	tiergate.Require(t, 1)
@@ -343,8 +337,6 @@ func TestHubCatchUpFlow_PushesTheScopeAndHandsOwedPushesToThePusher(t *testing.T
 	})
 }
 
-// TestHubCatchUpFlow_NamesTheBranchOrRefWhoseObjectIsEmpty asserts a local fetch failure is no unreachable origin.
-// Each row corrupts one object of its own hub and the catch-up's error wraps ErrFetchFailedLocally naming the branch.
 // An empty loose object poisons the store every worktree of the hub shares, so the rows cannot share a hub.
 // It is serial: it sets the environment and registering writes the per-user machine file the whole process shares.
 func TestHubCatchUpFlow_NamesTheBranchOrRefWhoseObjectIsEmpty(t *testing.T) {
@@ -393,9 +385,6 @@ func TestHubCatchUpFlow_NamesTheBranchOrRefWhoseObjectIsEmpty(t *testing.T) {
 	}
 }
 
-// TestHubCatchUpFlow_ReturnsTheLayoutErrorOfAStoreThatLostItsFetchRefspecs walks one one-repository hub.
-// A pair's records store that lost its fetch refspecs returns the layout error and not ErrOriginUnreachable.
-// A run with no pair here over a prime's records store that lost them wraps ErrRecordsLayout.
 // It is serial: it sets the environment and registering writes the per-user machine file the whole process shares.
 func TestHubCatchUpFlow_ReturnsTheLayoutErrorOfAStoreThatLostItsFetchRefspecs(t *testing.T) {
 	tiergate.Require(t, 1)

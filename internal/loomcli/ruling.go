@@ -1,5 +1,5 @@
 // ruling.go implements `lym loom decision rule`, which records a ruling on how a run goes on.
-// It also holds the recorder the arbiter call writes its rulings through, and the landing's section that lists them.
+// It also holds the recorder of an arbiter's rulings, and the landing's section that lists the rulings.
 // Every write goes into the decision record's `## Rulings` section under the run's decision lock.
 // A `decision rule` call also sends the run's live agents a notice quoting the ruling, except at the Describe row.
 
@@ -44,13 +44,13 @@ const decisionWayRuleOpenScope = `way forward: record the call with "lym loom de
 const decisionWayRuleWrite = `way forward: the ruling was not recorded; restore the record's "## Rulings" section from its committed copy so its markers are well-formed, then re-run "lym loom decision rule"`
 
 // decisionRuleNoticeOpening opens every notice of a `rule` call.
-// The parent directive stencil names it, so a spawned role admits the notice as its parent's.
+// Its wording is fixed: by these words a spawned role admits the notice as its parent's.
 const decisionRuleNoticeOpening = "Parent ruling recorded with lym loom decision rule"
 
 // decisionWayRuleTooLong is the way forward of a ruling whose notice would not fit one creel delivery.
 const decisionWayRuleTooLong = `way forward: shorten --call, then re-run "lym loom decision rule"; nothing was written`
 
-// decisionRuleNoticeLine is the notice a live agent of the run gets once ruling is in the record at recordPath.
+// decisionRuleNoticeLine returns the notice a live agent of the run gets once ruling is in the record at recordPath.
 // It quotes the whole ruling on one line, so an agent that reads no record still gets it.
 func decisionRuleNoticeLine(recordPath string, ruling discussionparser.Ruling) string {
 	text := strings.Join(strings.Fields(discussionparser.RulingText(ruling)), " ")
@@ -63,7 +63,7 @@ var errRulingCommit = errors.New("commit the decision record")
 
 // writeRulings writes each of rulings into the decision record at recordPath, then runs commit.
 // An error of commit wraps errRulingCommit; a write error does not.
-// Its callers hold the run's decision lock across both.
+// The caller must hold the run's decision lock across both.
 func writeRulings(recordPath string, rulings []discussionparser.Ruling, commit func() error) error {
 	for _, ruling := range rulings {
 		if err := discussionparser.WriteRuling(recordPath, ruling); err != nil {
@@ -103,10 +103,7 @@ func rulingID(by, finding, call string) string {
 // decisionRuleVerb runs `lym loom decision rule` over deps and prints its envelope to out, returning the exit code.
 // It records in.call as the parent's or the operator's ruling in the run's decision record and commits the record.
 // It then sends the run's live agents a notice quoting the ruling, and reports who got it on the envelope.
-// It refuses a --by other than parent or operator, an empty call and a caller the decision verbs refuse.
-// It also refuses a call too long for the notice.
-// At the Describe row it refuses a call without in.noChange, and records one with it without a notice.
-// At every other row it refuses a run whose scope is still open, where the call is a decision instead.
+// At the Describe row, a call with in.noChange is recorded without a notice.
 func decisionRuleVerb(out io.Writer, slug string, deps decisionDeps, in rulingInput) int {
 	refuse := func(format string, args ...any) int {
 		return output.Err(out, fmt.Sprintf("loom: %s rule: ", decisionGroup)+fmt.Sprintf(format, args...))

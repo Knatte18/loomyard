@@ -1,7 +1,6 @@
-// describe.go implements dobby's description rewrite for a beam whose pull request is recorded:
+// describe.go implements dobby's description rewrite after a member landing, for a beam whose pull request is recorded:
 // the dobby's own beam, and each root-driven beam whose tasks it drives.
-// After a member landing it spawns the describer agent over the beam.
-// Once the agent's draft passes as a change description, it records the draft in place of the beam's description.
+// A describer agent's draft replaces the beam's description once it passes as a change description.
 
 package dobbyengine
 
@@ -56,7 +55,7 @@ type BeamDescribeFacts struct {
 type BeamDescribeDeps struct {
 	// Shuttle starts and stops the describer agent.
 	Shuttle AgentShuttle
-	// Model is the model the agent runs on, resolved by the hub wiring.
+	// Model is the resolved model the agent runs on.
 	Model shuttleengine.ModelChoice
 	// Timeout is how long the agent may run.
 	Timeout time.Duration
@@ -71,8 +70,8 @@ type BeamDescribeDeps struct {
 	Record func(ctx context.Context, path string) (recorded bool, err error)
 }
 
-// DrivenDescribeDeps holds the seams of the description rewrite of one root-driven beam.
-// The dobby that drives the beam's tasks runs that rewrite, since the beam runs no dobby of its own.
+// DrivenDescribeDeps holds the seams of the description rewrite of one root-driven beam,
+// which runs no dobby of its own.
 type DrivenDescribeDeps struct {
 	// Describe holds the beam's rewrite seams.
 	Describe BeamDescribeDeps
@@ -94,11 +93,10 @@ type BeamDescribePromptInput struct {
 	Facts BeamDescribeFacts
 }
 
-// BeamDescribePrompt composes the describer agent's launch prompt for the engine named engine.
-// It reads the describer stencil from stencilsDir at call time and fills its markers from in.
+// BeamDescribePrompt composes the describer agent's launch prompt for the engine named engine,
+// from in and the describer stencil in stencilsDir as it reads at call time.
 // The parent directive names in.Parent, and the edit directive is the one of engine.
 // Empty changes are named as a beam with no commit its parent lacks.
-// A stencil read or fill error is returned wrapped with the stencil's name.
 func BeamDescribePrompt(stencilsDir, engine string, in BeamDescribePromptInput) (string, error) {
 	directive, err := parentdirective.Directive(stencilsDir, in.Parent, false)
 	if err != nil {
@@ -135,7 +133,7 @@ func BeamDescribePrompt(stencilsDir, engine string, in BeamDescribePromptInput) 
 // BeamDescribeSpec composes the shuttle spec the describer agent launches from.
 // PromptEngine is engine, the engine the prompt was rendered for, which must be the one model resolves to.
 // OutputFiles holds draftPath alone.
-// ConfigRole is the describer role, whose skills come from agents.yaml (role `describer`).
+// ConfigRole is the describer role, which the agent's skills are configured under.
 // Segment is the describe segment, since the agent writes a pull request's description.
 func BeamDescribeSpec(prompt, draftPath, engine string, model shuttleengine.ModelChoice, timeout time.Duration) shuttleengine.Spec {
 	return shuttleengine.Spec{
@@ -223,14 +221,13 @@ func (d *daemon) drivenDescribed() (beams []string, ok bool) {
 }
 
 // describeStep rewrites the description of each beam the dobby describes: its own, and each root-driven beam it drives.
-// For each beam it spawns the describer agent over the member landings not yet described, unless one is in flight.
-// It also settles the agent in flight, which keeps the loop out of its idle backoff.
-// It spawns only while the beam's pull request read finds one recorded;
+// A rewrite covers the member landings not yet described, one at a time per beam,
+// and starts only while the beam has a pull request recorded;
 // landings counted while none is recorded are dropped, since no pull request carries the text.
+// An agent still in flight keeps the dobby out of its idle backoff.
 // An unreadable landing record keeps the landings until it reads, and is logged once per episode.
-// A spawn that fails drops the landings and tells the nearest live orch why, so the next member landing tries again.
-// A driven beam the dobby no longer drives has its record dropped.
-// An agent of that beam still in flight ends at its timeout.
+// A spawn that fails tells the nearest live orch why and then drops the landings, so the next member landing tries again.
+// A driven beam the dobby no longer drives has its record dropped, and its agent in flight ends at its timeout.
 // A driven beam whose seams do not resolve keeps its record, logged once per episode.
 // One beam's failure holds no other beam's step; the failures are returned joined.
 func (d *daemon) describeStep(ctx context.Context, now time.Time) error {
@@ -326,8 +323,7 @@ func (d *daemon) describeBeam(ctx context.Context, now time.Time, t describeTarg
 }
 
 // endFailedSpawn tells the nearest live orch why a spawn for the beam t failed with cause, then drops landings.
-// The line goes out first, so a post that fails keeps the landings and the next tick tries the spawn again.
-// It returns an error only when the line cannot be posted or the landings cannot be dropped.
+// A post that fails keeps the landings, and the next tick tries the spawn again.
 func (d *daemon) endFailedSpawn(ctx context.Context, now time.Time, t describeTarget, landings []string, cause error) error {
 	line := fmt.Sprintf("%s: the description rewrite after %s did not start: %v%s", t.slug, strings.Join(landings, ", "), cause, describeStandsWayForward)
 	if err := d.postLine(ctx, line); err != nil {
@@ -340,7 +336,7 @@ func (d *daemon) endFailedSpawn(ctx context.Context, now time.Time, t describeTa
 	return nil
 }
 
-// postLine sends line to the nearest live orch through the Notice seam and returns the post's failure.
+// postLine sends line to the nearest live orch.
 // A nil Notice posts nothing.
 func (d *daemon) postLine(ctx context.Context, line string) error {
 	if d.deps.Notice == nil {
@@ -398,11 +394,12 @@ func (d *daemon) spawnDescribe(now time.Time, t describeTarget, landed []string)
 // settleDescribe ends the agent in flight of the beam t once its draft passes or its deadline has passed.
 // The deadline moves out by the time the agent waited at usage limits.
 // It reports whether the agent still runs.
-// A passing draft is recorded through the beam's BeamDescribeDeps.Record.
+// A passing draft is recorded as the beam's change description.
 // A record that fails, and a deadline passed with no passing draft, post one line to the nearest live orch naming why.
 // A record that committed the description but not the pull request update names `lym beam pr update` as the way forward.
-// Either way the agent's landings leave the landings to describe, so the next member landing rewrites the description.
-// A draft that cannot be read is an error while the deadline stands, and counts as no passing draft once it has passed.
+// Either way the agent's landings then leave the landings to describe,
+// so the next member landing rewrites the description.
+// Once the deadline has passed, a draft that cannot be read counts as no passing draft.
 func (d *daemon) settleDescribe(ctx context.Context, now time.Time, t describeTarget, describe DescribeState) (waiting bool, err error) {
 	if describe.OwedLine != "" {
 		return d.concludeDescribe(ctx, t, describe, describe.OwedLine)
@@ -444,8 +441,8 @@ func (d *daemon) settleDescribe(ctx context.Context, now time.Time, t describeTa
 }
 
 // concludeDescribe posts line to the nearest live orch when it is not empty, then ends the agent and drops its landings.
-// The line is stored in the agent's record first and the agent is ended only once the post went out,
-// so a post that fails is an error and the next tick posts the stored line without recording again.
+// A post that fails keeps the agent in flight and its landings, with line stored,
+// and the next tick posts the stored line without recording the draft again.
 func (d *daemon) concludeDescribe(ctx context.Context, t describeTarget, describe DescribeState, line string) (waiting bool, err error) {
 	if line != "" && describe.OwedLine == "" {
 		err := UpdateState(d.geom.StatePath, func(s *State) error {

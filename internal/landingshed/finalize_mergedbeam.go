@@ -77,7 +77,7 @@ func (fz *Finalize) landMergedBeam(ctx context.Context, front bool) *ending {
 // recorded reports that the beam's landing record names a pull request, whose state on GitHub then decides alone:
 // it must be merged into the parent branch, and mergeCommit is then the commit that merge left there.
 // With none recorded, an upstream tip whose tree equals the beam's holds the work.
-// A read of the disk or of the parent's tips that fails answers false, since the ordinary landing makes the same read.
+// A failed read of the disk or of the parent's tips answers false.
 // A non-nil ending is a failed GitHub call or a failed read of the commits a merged pull request lacks.
 func (fz *Finalize) beamOnUpstream(ctx context.Context, head string) (landed, recorded bool, mergeCommit string, end *ending) {
 	pr := fz.deps.PullRequest
@@ -108,7 +108,7 @@ func (fz *Finalize) beamOnUpstream(ctx context.Context, head string) (landed, re
 
 // parentReceivedMerge reports whether the local parent branch holds the work a merge on GitHub put into mergeCommit.
 // A parent holding the task's work by its content does, and so does one that has mergeCommit as an ancestor.
-// An ancestry read that fails, as for a commit the repository lacks, reads as false.
+// A failed ancestry read is only logged, and reads as false.
 func (fz *Finalize) parentReceivedMerge(mergeCommit string) (bool, error) {
 	held, err := fz.parentHoldsWork()
 	if err != nil || held {

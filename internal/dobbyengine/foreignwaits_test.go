@@ -1,4 +1,4 @@
-// foreignwaits_test.go pins the waits on other hubs' board entries over a pass harness:
+// foreignwaits_test.go pins the waits on other hubs' board entries:
 // the line each owes the orch once its entry lands or is gone, told once, and the memory's upkeep.
 
 package dobbyengine
@@ -13,9 +13,6 @@ import (
 	"github.com/Knatte18/loomyard/internal/testkit/tiergate"
 )
 
-// TestForeignWaits pins that an open wait owes no line, and that a landed or gone one owes one line, told once.
-// A read that fails and still lists the waits posts their lines.
-// The memory keeps only the waits still listed, and a wait that opens again is told of its next removal.
 func TestForeignWaits(t *testing.T) {
 	tiergate.Require(t, 0)
 	t.Parallel()

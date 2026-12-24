@@ -31,7 +31,7 @@ func TestRunRecordOf(t *testing.T) {
 		wantPath    string
 		wantRel     string
 		wantProject bool
-		// wantUnderLym is the record path inside _lym that the restore and differs ways forward name.
+		// wantUnderLym is the record path inside _lym.
 		wantUnderLym string
 	}{
 		{shedrun.RecipePawl, loomengine.ProjectDecisionRecord(location, "a-beam"), loomengine.ProjectDecisionRecordRel("a-beam"), true, "project/a-beam/decision-record.md"},
@@ -56,8 +56,6 @@ func TestRunRecordOf(t *testing.T) {
 	}
 }
 
-// TestProjectRecordPaths pins that a member reads the record of every beam above it, nearest first;
-// from each beam's own worktree, and skips a beam whose record is absent.
 func TestProjectRecordPaths(t *testing.T) {
 	tiergate.Require(t, 0)
 	t.Parallel()
@@ -140,8 +138,6 @@ func writeBeamRecords(t *testing.T, hub string, slugs ...string) func(slug strin
 	return record
 }
 
-// TestWithProjectDirective pins that a member under a beam with a record gets a directive naming that record.
-// A pair under no beam keeps the marker empty and every other table value untouched.
 func TestWithProjectDirective(t *testing.T) {
 	tiergate.Require(t, 0)
 	t.Parallel()

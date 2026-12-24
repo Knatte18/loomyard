@@ -21,8 +21,8 @@ func awaitsLift(run RunView, inFlight bool) bool {
 	return !resuming(run, inFlight)
 }
 
-// restorePausedRuns gives each run paused before this process started its session and window back, once each.
-// A run whose pause began later is left out, and so is one that is no paused run awaiting its lift.
+// restorePausedRuns gives each paused run that awaits its lift its session and window back, once each,
+// when its pause began before this process started.
 // A failed restore is logged once per episode and tried again on the next call.
 // A nil Deps.RestorePaused restores nothing.
 func (d *daemon) restorePausedRuns(ctx context.Context, now time.Time) {

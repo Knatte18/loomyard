@@ -30,7 +30,6 @@ type rowNoticePaths struct {
 
 // watchRows wraps the producer of every row of shed that rows names,
 // so the run reaching such a row mails notify a `[row reached]` line before the row's call.
-// A name that is no row of shed is refused, naming recipe and its rows as the way forward.
 func watchRows(shed *shedengine.Shed, rows []string, recipe string, paths rowNoticePaths, notify func(line string) error) error {
 	names := make([]string, len(shed.Producers))
 	for i, def := range shed.Producers {
@@ -59,15 +58,15 @@ type rowNoticeProducer struct {
 	notify func(line string) error
 }
 
-// Call implements shedengine.ShedProducer: it tells the parent of a new visit, then returns the row's own call.
+// Call tells the parent of a new visit, then returns the row's own call.
 func (p rowNoticeProducer) Call(ctx context.Context) (shedengine.Outcome, shedengine.OutputPointer, error) {
 	p.tell()
 	return p.inner.Call(ctx)
 }
 
 // tell mails the row's notice unless the record already holds this visit.
-// The visit is recorded before the mail goes out, so a failed post is never retried.
-// A failed read, write or post only warns: a notice never stops the run.
+// A failed post is never retried.
+// A failure is only logged as a warning: a notice never stops the run.
 func (p rowNoticeProducer) tell() {
 	st, found, err := state.ReadJSON[shedengine.Status](p.paths.status, p.paths.statusLock)
 	if err != nil || !found {
@@ -93,8 +92,7 @@ func (p rowNoticeProducer) tell() {
 }
 
 // verdictCount returns the number of verdicts history records, each folded repeat counted.
-// It grows with every recorded verdict and stays put across a yield or a pause, which record none.
-// An escalation or a halt records its verdict before the row is called again, so that re-call counts as a new visit.
+// It stays put across a yield or a pause, which record none.
 func verdictCount(history []shedengine.HistoryEntry) int {
 	count := 0
 	for _, entry := range history {

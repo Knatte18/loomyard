@@ -34,7 +34,8 @@ type chaseMove struct {
 }
 
 // nextChaseMove returns what a probe tick at now does about stall at stop.
-// A first chase falls due once the stall has stood chaseDue since it began, or since the later end of a cover or pause.
+// A first chase falls due once the stall has stood its kind's due time under chaseAfter,
+// counted from when it began, or from the later end of a cover or pause.
 // A chased stall is chased again once chaseAfter has passed since its latest chase or lift.
 // The machine sleeps count toward neither for a stall that counts awake time.
 func nextChaseMove(stop knockOffStop, stall StallState, now time.Time, chaseAfter time.Duration, sleeps []pauserecord.Interval) chaseMove {

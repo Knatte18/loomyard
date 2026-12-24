@@ -1,6 +1,5 @@
 // loop_test.go pins dobby's daemon loop over a fake clock, a fake watch and a temp state record.
-// It covers the lock, the owner exit, the wakeups, the sleep record, the start-or-re-exec reading and the start's scope.
-// It also pins that a fresh start resumes a run a hub stop cut.
+// It covers the lock, the owner exit, the wakeups, the start-or-re-exec reading and the start's scope.
 
 package dobbyengine
 
@@ -352,8 +351,9 @@ func TestRun_Heartbeat(t *testing.T) {
 	t.Parallel()
 	listedRun := RunView{Slug: "a", State: runStateRunning, Run: runfsm.Running, Producer: producerRunShed}
 
-	// ticksAcrossTen runs three ticks.
+	// ticksAcrossTen runs three ticks and returns the count of heartbeat lines before the third tick and in total.
 	// The clock reads nine minutes and ten seconds past the start at the second tick and past ten minutes at the third.
+	// A non-nil atThird runs before the third tick.
 	ticksAcrossTen := func(t *testing.T, h *loopHarness, atThird func()) (beforeThird, total int) {
 		t.Helper()
 		h.perTick = func(n int) error {

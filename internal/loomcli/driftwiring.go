@@ -1,6 +1,6 @@
 // driftwiring.go builds the seams the Drift rows use:
 // the run status, git facts, records commit, the expect and judge agents' tables, and the capture and compare runs.
-// Every seam opens the fabric or reads a file on demand, since wire also runs for status and pause.
+// No seam may open the fabric or read a file before it is called, since wire also runs for status and pause.
 
 package loomcli
 
@@ -50,7 +50,7 @@ const (
 	driftCompareLockRetry = 2 * time.Second
 )
 
-// driftTables carries the values the expect and judge agents' tables are built from, which wire resolves once.
+// driftTables carries the values the expect and judge agents' tables are built from.
 type driftTables struct {
 	// registry resolves the agents' model-specs.
 	registry modelspec.Registry
@@ -62,16 +62,16 @@ type driftTables struct {
 	decisionRecordPath string
 	// planDir is the absolute path of the task's plan directory, read by the expect agent; empty for a run with no plan.
 	planDir string
-	// rows is the run's recipe row order, which the seal check reads against the status row.
+	// rows is the run's recipe row order.
 	rows []string
-	// runID is the run's id, whose shed directory loom writes during a row.
+	// runID is the run's id.
 	runID string
-	// endRoles ends this worktree's live strands of the told roles, which the Drift-Baseline and Drift-Verify runs tell.
+	// endRoles ends this worktree's live strands of the told roles.
 	endRoles func(roles []string) error
 }
 
-// driftRecordsDeps builds the drift Deps whose seams read the committed drift records over location's worktree.
-// The verdict reads only these records.
+// driftRecordsDeps builds the drift Deps for a verdict.
+// Its seams read only the committed drift records over location's worktree.
 func driftRecordsDeps(location *lymcwd.Location) driftengine.Deps {
 	return driftengine.Deps{
 		Paths: driftengine.NewPaths(location.AnchorPath()),
@@ -110,11 +110,10 @@ func driftJudgeSessionOpen(location *lymcwd.Location) func() (bool, error) {
 	}
 }
 
-// driftDeps builds the seams the Drift rows read over location's worktree.
+// driftDeps builds the Drift rows' seams over location's worktree.
 // statusPath and statusLockPath locate the run status.
 // The config seam answers the loaded config, read at each call.
-// The seat runner, clock, gate findings file and review base are left unset.
-// The registry entries fill them from the recipe's environment.
+// The seat runner, clock, gate findings file and review base are left unset for the caller to fill.
 func driftDeps(location *lymcwd.Location, statusPath, statusLockPath string, tables driftTables) driftengine.Deps {
 	paths := driftengine.NewPaths(location.AnchorPath())
 	pool, waitDir := hubgeom.GateSlots(location), gateslot.WaitDir(location.AnchorPath())
@@ -175,8 +174,7 @@ func driftDeps(location *lymcwd.Location, statusPath, statusLockPath string, tab
 		WorktreeRoot: location.WorktreePath(),
 		Config:       config,
 		Status:       status,
-		// The judge's asks go to the orch NotifyParent's routing resolves.
-		// They are signed as lym's loom program and tagged with the pair's run.
+		// The judge's asks go to the orch that parent notifications are routed to.
 		JudgeParent: &driftengine.JudgeParentSeat{
 			Files:   burlerengine.ParentReviewFilesOf(location.AnchorPath()),
 			Slug:    seedSlug(location.WorktreeName),
@@ -323,9 +321,8 @@ func driftDeps(location *lymcwd.Location, statusPath, statusLockPath string, tab
 }
 
 // recordsCommitsSince returns the seam that lists the records commits of location's worktree made since a revision.
-// A commit is marked as the hub config reconcile's when its subject opens as the reconcile's worktree commit does,
-// and every path it changed is a file of the worktree's config directory, the only files that commit holds.
-// A commit given that subject by hand that changes any other path is weighed as any other commit.
+// A commit is marked as the hub config reconcile's only when its subject opens as the reconcile's worktree commit does,
+// and every path it changed is a file of the worktree's config directory.
 func recordsCommitsSince(location *lymcwd.Location) func(rev string) ([]driftengine.RecordsCommit, error) {
 	configDir := filepath.ToSlash(configengine.ConfigDir(location.AnchorRel))
 	return func(rev string) ([]driftengine.RecordsCommit, error) {
@@ -382,12 +379,10 @@ func replacedDecisionRecord(location *lymcwd.Location, recordPath string) func(s
 }
 
 // strandRoleStopper returns the seam that ends the chairs of the told roles.
-// It is built over two seams, so a test needs no tmux:
-// status reads reed's strand table, which is this worktree's own, and stop ends one strand by guid.
+// status reads this worktree's own strand table, and stop ends one strand by guid.
 // The table is read at call time.
 // A strand is stopped when its role is exactly one of the told roles, so a numbered form of one is kept.
 // It must also not be retiring, and be either live or an own-window strand whose pane is present.
-// The first stop that fails ends the pass and is returned, naming the strand.
 func strandRoleStopper(
 	status func() (reedengine.StatusResult, error),
 	stop func(guid string) error,
@@ -426,8 +421,7 @@ func loomRecordsDirs(location *lymcwd.Location, runID string) []string {
 // driftCaptureRequest describes a capture of step over location's worktree.
 // The caller completes it with its precondition and lock bound.
 // A relative step dir is joined onto the worktree root, and a step with no dir runs in the anchored directory.
-// InheritedSlot is the slot held by the gate this process runs inside.
-// It is read from the process environment, since the engine never reads it.
+// InheritedSlot is the slot held by the gate this process runs inside, as the process environment names it.
 func driftCaptureRequest(location *lymcwd.Location, paths driftengine.Paths, pool *gateslot.Pool, waitDir string, step driftengine.CommandStep) driftengine.CaptureRequest {
 	return driftengine.CaptureRequest{
 		Paths:         paths,

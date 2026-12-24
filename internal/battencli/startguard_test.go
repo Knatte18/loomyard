@@ -23,9 +23,6 @@ import (
 	"github.com/Knatte18/loomyard/internal/testkit/tiergate"
 )
 
-// TestStartGuard_Refuse drives startGuard.refuse over fake seams.
-// It covers which verbs the cancel marker refuses, when a dirty source refuses, and which pair parts refuse a start.
-// It also covers a failing probe, which refuses naming the re-run.
 func TestStartGuard_Refuse(t *testing.T) {
 	tiergate.Require(t, 0)
 	t.Parallel()
@@ -465,9 +462,6 @@ func TestStartGuard_Refuse(t *testing.T) {
 	}
 }
 
-// Over a status file and fake seams, only a run or step over a done status asks whether the start clears the run.
-// A start that does is judged as a fresh start, with the removal left pending.
-// Nothing is removed whatever the guard answers, and a failed read refuses naming the re-run.
 func TestRefuseAtStart_JudgesADoneMotifRunAsTheFreshStartItsClearMakes(t *testing.T) {
 	tiergate.Require(t, 0)
 	t.Parallel()
@@ -551,11 +545,6 @@ func TestRefuseAtStart_JudgesADoneMotifRunAsTheFreshStartItsClearMakes(t *testin
 	}
 }
 
-// Over a status file and the fake owners, a start replacing a done motif run is judged by the owner check first.
-// The run is removed only when that check passes.
-// A refused owner check leaves the run and its pending removal in place.
-// An entry the owner check's pull turned away from raddle leaves the run in place.
-// A failed removal refuses naming the re-run.
 func TestClaimStart_RemovesTheDoneMotifRunOnlyOnceTheOwnerCheckPasses(t *testing.T) {
 	tiergate.Require(t, 0)
 	t.Parallel()
@@ -626,11 +615,6 @@ func TestClaimStart_RemovesTheDoneMotifRunOnlyOnceTheOwnerCheckPasses(t *testing
 	}
 }
 
-// Over a fixture board and run directory, the guard reads whether a start clears the done run under its slug.
-// A slug the board lacks and an entry of another recipe clear nothing.
-// A raddle entry clears a done run whose child ran motif, not one whose child ran raddle.
-// An entry with no recipe takes the board's default.
-// A board that does not read is an error, and the read removes nothing.
 func TestClearsMotifRunOfRaddleEntry(t *testing.T) {
 	tiergate.Require(t, 0)
 	t.Parallel()
@@ -691,9 +675,6 @@ func TestClearsMotifRunOfRaddleEntry(t *testing.T) {
 	}
 }
 
-// Over fixture entries and stores, raddleStartRefusal refuses an entry with no stored record.
-// It refuses a slug held as another Sketch's, or as its own Sketch under another created stamp.
-// A filed slug is refused too; an entry that matches none of these passes.
 func TestRaddleStartRefusal(t *testing.T) {
 	tiergate.Require(t, 0)
 	t.Parallel()
@@ -788,12 +769,6 @@ func TestRaddleStartRefusal(t *testing.T) {
 	}
 }
 
-// Over a fixture board, readStoredRecordStartRefusal refuses an arras entry that holds no stored record.
-// The recipe may be the entry's own or the board's default.
-// The refusal names the upsert to motif and the re-run.
-// An entry flagged discussed with its record file passes.
-// A tapestry entry, an absent entry and a recipe no task worktree runs pass too.
-// A board that does not read is a probe error.
 func TestReadStoredRecordStartRefusal(t *testing.T) {
 	tiergate.Require(t, 0)
 	t.Parallel()
@@ -862,8 +837,6 @@ func TestReadStoredRecordStartRefusal(t *testing.T) {
 	}
 }
 
-// A cancel marker read at the seed write refuses the write with the cancel refusal.
-// The seed is not written and no process is registered; an absent marker seeds as before.
 func TestArmSeed_CancelMarkerRefusesTheWrite(t *testing.T) {
 	tiergate.Require(t, 0)
 	t.Parallel()

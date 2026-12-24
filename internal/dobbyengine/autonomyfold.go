@@ -1,7 +1,6 @@
 // autonomyfold.go carries a hub across the move of beam.autonomy to two levels, halts and full.
-// It renames the retired level off to halts in the hub's beam.yaml and its run profiles.
-// It folds the beam.autonomy_cells entries of the rows and levels that went into the table as it now reads.
-// It also words the notice that names what the move changes for the hub.
+// It renames the retired level off to halts in the hub's beam.yaml and its run profiles,
+// folds the beam.autonomy_cells entries of retired rows and levels, and words the notice of what changes for the hub.
 
 package dobbyengine
 
@@ -65,7 +64,7 @@ func (f cellFold) changed() bool {
 // An entry at the level off, or of any other removed row, goes,
 // and an operator or held entry of a run-stop row is listed as a step the orch now takes.
 // An entry whose verdict its cell no longer allows goes too, the folded ones included.
-// An entry whose name holds no cell separator is left for the beam.yaml check to refuse.
+// An entry whose name holds no cell separator is left as it is.
 func planCellFold(entries map[string]any) cellFold {
 	fold := cellFold{set: map[string]string{}}
 	result := map[string]string{}
@@ -125,8 +124,9 @@ func closedCellWayForward(cell stopclass.Cell) string {
 	return "the operator keeps it at that level, since the autonomy module, which hands the orch such a step, runs only at full"
 }
 
-// stricterVerdict returns the stricter of two verdicts by verdictStrictness; an empty one yields to the other.
-// Both verdicts must be in verdictStrictness; the caller drops any other first.
+// stricterVerdict returns the stricter of two verdicts, the operator over the orch over the module;
+// an empty one yields to the other.
+// Both verdicts must be the operator, the orch, the module or empty.
 func stricterVerdict(a, b string) string {
 	if a == "" {
 		return b
@@ -171,12 +171,12 @@ const (
 )
 
 // ReinterpretAutonomyTwoLevels carries a hub's beam config across the move of beam.autonomy to halts and full.
-// An off in the hub file becomes halts, which gives the orch the three steps autonomyOffWidening names.
-// The file's beam.autonomy_cells entries are folded as planCellFold plans, comments outside that map kept.
-// An off in a told worktree's own files is flagged:
-// the reconcile walk of that worktree rewrites its tracked file, and each walk rewrites its local file but the prime's.
-// It also flags the changes a hub gets with no key set, and a hub file that sets no level gets the widening line.
-// A read of a worktree's files that fails is flagged and never fails the reinterpretation.
+// An off in the hub file becomes halts, which hands the orch the start queue's moves,
+// the per-worktree and run_settings keys and the capacity keys the operator took at off.
+// The file's beam.autonomy_cells entries of retired rows and levels are folded, comments outside that map kept.
+// An off in a told worktree's own files is only flagged.
+// It also flags the changes a hub gets with no key set, and a hub file that sets no level gets a line on that widening.
+// A failed read of a worktree's files is only flagged.
 func ReinterpretAutonomyTwoLevels(existing []byte, worktrees []configengine.HubWorktree) (rewritten []byte, rewrote, flagged []string, err error) {
 	rewritten, rewrote, flagged, err = rewriteHubFile(existing, renamedAutonomyOff())
 	if err != nil {

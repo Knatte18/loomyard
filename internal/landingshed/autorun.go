@@ -1,5 +1,6 @@
-// autorun.go keeps Finalize from landing an unapproved change to a file an editor or direnv runs on open.
-// It also holds the operator's approval record, and its reads and writes, which the approval verb shares.
+// autorun.go stops the landing of an unapproved change to a file that an editor or direnv runs on its own
+// when its directory is opened or entered.
+// It also holds the operator's approval record, and its reads and writes.
 
 package landingshed
 
@@ -68,7 +69,6 @@ func AutorunFilesChanged(worktreeRoot, base, head string, changed func(from, to 
 // so the approval of a change holding one holds at the approved head alone.
 // A parent that already holds the task's work lands nothing new, so it is not checked.
 // The halt names each file and the operator's approval from a host shell as the way forward.
-// A read that fails is an error, so the driver steps the landing again.
 // It returns nil when the landing may go on, and checks nothing while a seam it reads is unwired.
 func (fz *Finalize) autorunStop(ctx context.Context) *ending {
 	deps := fz.deps

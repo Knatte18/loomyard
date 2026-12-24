@@ -1,8 +1,5 @@
 // halt.go holds loom's halt friction, the Go-authored note a `blocked` or `failed` halt leaves.
-// The hooks that write it are loomAfterStep, under step, and loomPostRun, under run.
-//
-// A halt writes its note and spawns no reflection:
-// the note stays in the friction directory, among the run's records.
+// A halt spawns no reflection: the note stays in the friction directory, among the run's records.
 
 package loomcli
 
@@ -57,7 +54,7 @@ func writeHistoryRows(b *strings.Builder, history []shedengine.HistoryEntry) {
 
 // writeHaltNote records n as a friction note named `loom-halt`.
 // The note carries the anomaly kind the halt classifies as and the history behind it.
-// It is a no-op when frictionDir is empty (Tier 2 off) or when friction.NotePath rejects the id.
+// It is a no-op when frictionDir is empty (Tier 2 off) or when `loom-halt` is rejected as a note id.
 func writeHaltNote(frictionDir string, n haltNote) error {
 	if frictionDir == "" {
 		return nil
@@ -111,9 +108,8 @@ func (c *loomCLI) reflectHalt(n haltNote) string {
 }
 
 // failedHalt reports the halt behind err when it is a `failed` one.
-// It is never one for shedengine.ErrShedBusy.
+// It is never one for a busy refusal.
 // Otherwise it is one only when the status file reads `failed` with a persisted error equal to err.Error().
-// That is how shedengine persists the producer-error and unrecognised-outcome arms.
 // A stale `failed` status left by an earlier invocation therefore never writes a second note.
 // The halt is a build skew when err's chain holds a board stencil that a newer lym build wrote,
 // or a config refusal of a hub such a build reconciled.
@@ -157,7 +153,7 @@ func (c *loomCLI) failedHalt(err error) (haltNote, bool) {
 // A `failed` halt behind stepErr and a `blocked` result each write a halt note.
 // Every other state, done, awaiting and paused included, writes nothing.
 // Every step that returns, with or without an error, vouches for what it left on disk:
-// a step error records the handoff voucher from the status file before the halt check.
+// a step error records the handoff voucher from the status file.
 // A busy refusal is the exception: its driver vouches on its own exit.
 func (c *loomCLI) loomAfterStep(ctx context.Context, res shedengine.StepResult, stepErr error) string {
 	if stepErr != nil {

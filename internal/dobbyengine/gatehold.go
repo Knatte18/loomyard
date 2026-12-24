@@ -1,6 +1,4 @@
-// gatehold.go implements the gate-hold notice.
-// On a probe tick it reads the held gate slots.
-// It posts one line for each hold of a driven run that is past its bound.
+// gatehold.go implements the gate-hold notice: one line for each hold of a driven run that is past its bound.
 // A hold whose chase line the stall chase already sent gets no line.
 // The line names the holder's process tree and the marked processes outside it.
 
@@ -44,7 +42,7 @@ type GateHolder struct {
 	TierTimeout time.Duration
 }
 
-// GateHoldDeps is the seams of the gate-hold notice, told by the hub wiring.
+// GateHoldDeps is the seams of the gate-hold notice.
 // A nil Holders or a nil Post checks nothing.
 type GateHoldDeps struct {
 	// Holders reads the live holders with their tier timeouts.
@@ -56,14 +54,13 @@ type GateHoldDeps struct {
 	// MarkedPIDs returns the processes whose environment holds entry.
 	MarkedPIDs func(entry string) ([]int, error)
 	// Post carries one line about the run slug for the nearest live orch.
-	// The hub wiring hands the line to the dobby's run relay, which sends it on to that orch.
 	Post func(ctx context.Context, slug, line string) error
 }
 
 // gateHolds notices each hold of a listed run that is past its bound, once per hold, on a probe tick.
-// The bound runs on awake time, and the keys of the holds noticed are kept in the run's watch memory.
-// A hold whose gate stall the run's knock-off memory holds as chased gets no notice and counts as noticed.
-// So one hold sends one line, and the stall chase runs earlier in the tick.
+// The bound runs on awake time, and the holds noticed are recorded in the run's watch memory.
+// A hold whose gate stall is already chased gets no notice and counts as noticed.
+// The stall chase must run earlier in the tick, so that one hold sends one line.
 // A failed read or post is logged once per episode and tried again on the next probe tick.
 func (d *daemon) gateHolds(ctx context.Context, now time.Time) {
 	seams := d.deps.GateHolds
@@ -213,7 +210,8 @@ func gateHoldStart(hold []GateHolder) time.Time {
 	return start
 }
 
-// gateHoldKey tells one hold from another: another process, or a later start of the same one, is a new hold.
+// gateHoldKey returns the key that tells one hold from another:
+// another process, or a later start of the same one, is a new hold.
 func gateHoldKey(hold []GateHolder) string {
 	return strconv.Itoa(hold[0].PID) + "|" + strconv.FormatInt(gateHoldStart(hold).UnixNano(), 10)
 }

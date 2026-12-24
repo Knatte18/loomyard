@@ -1,20 +1,6 @@
-// smoke_gate_test.go is the live-substrate guard for the gate re-prompt loop in shuttleengine's Wait.
-// Hermetic test fakes evaluate a gate closure exactly once, so they never run the send-and-poll loop;
-// this test runs that loop against the real wait loop.
-//
-// It drives the real substrate: a hub, a reed session, a tmux pane, and a shuttleengine.Runner writing run.json.
-// It also runs a real loomshed.NewDiscussionGate closure, and it spawns no provider subprocess.
-// A stub Engine's Prepare launches a plain shell script in place of a provider.
-// The script writes a deliberately invalid first artifact.
-// It then blocks reading its next turn from the pane, which is where a real agent blocks between turns;
-// it writes a valid artifact only once that turn arrives.
-// This proves the gate's re-prompt text was typed into a real pane and read back out of it;
-// no fake Send can show that.
-//
-// The test lives in this package because it reuses the fixtures the package's smoke tests already build:
-// the hub fixture, the tmux skip, the reed engine probe, and the hermetic git TestMain.
-//
-// The scenario runs on the flow hub's stand-in pair, after the other stand-in scenarios.
+// smoke_gate_test.go guards the gate re-prompt on a live substrate: a hub, a reed session and a tmux pane.
+// Only a real pane shows the re-prompt text being typed in and read back out, which no fake send can.
+// It spawns no provider subprocess, and it sits in this package to share the smoke tests' fixtures.
 
 package loomcli
 
@@ -45,18 +31,17 @@ import (
 type gateRepromptReadEngine struct {
 	shuttlefake.Engine
 	// quietSeconds is how long the script sleeps before its first, deliberately invalid artifact.
-	// The delay keeps the run in flight, not already complete, when Wait's first tick runs.
+	// The delay keeps the run in flight, not already complete, when the first check on it runs.
 	quietSeconds int
 }
 
-// Prepare writes a script that waits quietSeconds, then writes an invalid decision record and an existing support log;
-// it appends a turn-end event and blocks on a `read` of its next turn, as a real agent's pane does between turns.
-// Once that turn arrives, the script overwrites the decision record with a valid one.
-// It then appends a second turn-end event and sits idle.
-//
-// The `read` line makes this a live-substrate proof rather than a restatement of the gate contract.
-// The shell's tty driver echoes the re-prompt text into the pane's visible viewport;
-// the run loop requires that same evidence of a real agent's pane, and the script waits until that delivery lands.
+// Prepare returns a launch of a shell script, written into runDir, that stands in for a provider.
+// spec must name two output files: the decision record, then the support log.
+// After quietSeconds the script writes an invalid decision record and the support log, ends its turn,
+// and blocks on a `read` of its next turn, as a real agent's pane does between turns.
+// Once that turn arrives, it writes a valid decision record, ends a second turn and sits idle.
+// Never drop the `read`: the pane visibly echoes the re-prompt typed at it, as evidence of delivery,
+// and without that the scenario only restates the gate contract.
 func (e *gateRepromptReadEngine) Prepare(runDir string, spec shuttleengine.Spec, _ shuttleengine.Config) (shuttleengine.Launch, error) {
 	if len(spec.OutputFiles) != 2 {
 		return shuttleengine.Launch{}, fmt.Errorf("gateRepromptReadEngine: want exactly 2 output files (decision record, support log), got %d", len(spec.OutputFiles))
@@ -81,8 +66,8 @@ func (e *gateRepromptReadEngine) Prepare(runDir string, spec shuttleengine.Spec,
 	fmt.Fprintf(&script, "cat > '%s' <<'DECISIONRECORD_INVALID'\n%sDECISIONRECORD_INVALID\n", decisionRecordPath, invalidDecisionRecord)
 	fmt.Fprintf(&script, "printf 'support log\\n' > '%s'\n", supportLogPath)
 	fmt.Fprintf(&script, "printf 'turn-end\\n' >> '%s'\n", eventsPath)
-	// Block for this run's next turn, exactly where a real agent's pane blocks between turns. The
-	// re-prompt text Wait sends via Send lands here, submitted with an Enter that unblocks read.
+	// A real agent's pane blocks here too, for its next turn.
+	// The re-prompt text lands at this read, submitted with an Enter that unblocks it.
 	fmt.Fprintf(&script, "read _reprompt_line\n")
 	fmt.Fprintf(&script, "cat > '%s' <<'DECISIONRECORD_VALID'\n%sDECISIONRECORD_VALID\n", decisionRecordPath, validDecisionRecord)
 	fmt.Fprintf(&script, "printf 'turn-end\\n' >> '%s'\n", eventsPath)
@@ -103,19 +88,14 @@ func (e *gateRepromptReadEngine) ParseEvents(data []byte) ([]shuttleengine.Event
 	return []shuttleengine.Event{{Kind: shuttleengine.EventStop, Raw: data}}, nil
 }
 
-// ComposeSend types text into the pane and submits it with an Enter, which unblocks the script's `read`.
+// ComposeSend returns the pane input that types text and submits it with an Enter, which unblocks the script's `read`.
 func (e *gateRepromptReadEngine) ComposeSend(text string) []shuttleengine.PaneInput {
 	return []shuttleengine.PaneInput{{Text: text, Submit: true}}
 }
 
-// runGateReprompt proves that a real agent fixes its artifact.
-// The agent is re-prompted through a real pane after an invalid first attempt, and the row reports Done.
-//
-// It runs loomshed.NewDiscussionGate over a real shuttleengine.Runner's RunGated.
-// gateRepromptReadEngine stands in for the provider, as shellLaunchEngine does in smoke_attachprobe_test.go.
-// It asserts the run reaches shuttleengine.OutcomeDone with a passed gate.
-// It also asserts that the gate's reported Attempts is at least 1.
-// The artifact on disk must also pass the same gate closure afterwards.
+// runGateReprompt fails t unless an agent re-prompted through a real pane fixes its invalid first artifact.
+// The gated discussion run must end Done with a passed gate and at least one attempt counted,
+// and the artifact on disk must also pass the same gate afterwards.
 func runGateReprompt(t *testing.T, _ string, loc *lymcwd.Location, worktree string) {
 	registerPairTeardown(t, loc, worktree)
 
@@ -149,8 +129,7 @@ func runGateReprompt(t *testing.T, _ string, loc *lymcwd.Location, worktree stri
 		Timeout:     3 * time.Minute,
 	}
 
-	// resolveGateSpec builds this same closure for a row's "gates" entry named "discussion".
-	// See internal/shedrecipe/entries_gate.go.
+	// This is the same closure a row's "gates" entry named "discussion" gets.
 	gate := loomshed.NewDiscussionGate(loomshed.DiscussionCheck{
 		RecordPath:     decisionRecordPath,
 		SupportLogPath: supportLogPath,
@@ -161,8 +140,7 @@ func runGateReprompt(t *testing.T, _ string, loc *lymcwd.Location, worktree stri
 		Citations:      true,
 	})
 
-	// RunGated blocks until Wait reaches a terminal outcome, bounded by spec.Timeout;
-	// the test needs no separate deadline.
+	// spec.Timeout bounds RunGated, so the test needs no separate deadline.
 	result, err := runner.RunGated(spec, shuttleengine.GateSpec{{Gate: gate, Attempts: 3}})
 	if err != nil {
 		t.Fatalf("RunGated() error = %v; want nil", err)
@@ -181,9 +159,8 @@ func runGateReprompt(t *testing.T, _ string, loc *lymcwd.Location, worktree stri
 		t.Errorf("RunGated() Result.Gate.Attempts = %d; want at least 1 -- the first, invalid attempt must have burned one re-prompt", result.Gate.Attempts)
 	}
 
-	// The artifact left on disk must pass the gate closure as a fresh evaluation would run it.
-	// That shows the fix that unblocked the pane's read also satisfies the mechanical check.
-	// The result is not an artifact of the run loop's own bookkeeping.
+	// A fresh evaluation shows that the fix that unblocked the pane's read also satisfies the mechanical check,
+	// and that the result is not an artifact of the run's own bookkeeping.
 	verdict, gerr := gate()
 	if gerr != nil {
 		t.Fatalf("gate() error = %v; want nil", gerr)
@@ -192,7 +169,7 @@ func runGateReprompt(t *testing.T, _ string, loc *lymcwd.Location, worktree stri
 		t.Errorf("gate() Passed = false (Findings: %q); want true -- the on-disk artifact must pass the gate after the re-prompt fix", verdict.Findings)
 	}
 
-	// No agent pane is left behind: a Done run's own strand is reaped by finalize's cleanup step,
+	// No agent pane is left behind: a Done run's own strand is reaped,
 	// and no respawn or stray attempt in this test spawned a second one.
 	status, err := reedEngine.Status()
 	if err != nil {

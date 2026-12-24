@@ -24,11 +24,6 @@ import (
 	"github.com/Knatte18/loomyard/internal/weaverengine"
 )
 
-// TestNewCommitStatusSeam_OrdinaryPath checks the seam with MergeActive false and no board-status writer.
-// A commit that landed something is followed by one StartPush, in that order;
-// a commit that landed nothing starts no pusher.
-// Both return nil.
-//
 //testtiming:keep pins the seam with no board-status writer calling commit then StartPush once each, in that order, and starting no pusher for a no-op commit; the board-status test always installs a writer
 func TestNewCommitStatusSeam_OrdinaryPath(t *testing.T) {
 	tiergate.Require(t, 0)
@@ -70,12 +65,6 @@ func TestNewCommitStatusSeam_OrdinaryPath(t *testing.T) {
 	}
 }
 
-// TestNewCommitStatusSeam_BoardStatus asserts the seam's board status write.
-// The status reads "<FSM state> · <producer>" and is written only when it changed.
-// At the implementer row it also shows the implementer.
-// A running transition at Finalize reads landing, a paused one paused and an awaiting one halted.
-// It writes nothing for a finished run.
-// It retries a failed write on the next transition and still commits when the board write fails.
 func TestNewCommitStatusSeam_BoardStatus(t *testing.T) {
 	tiergate.Require(t, 0)
 	t.Parallel()
@@ -137,8 +126,6 @@ func TestNewCommitStatusSeam_BoardStatus(t *testing.T) {
 	}
 }
 
-// TestNewCommitStatusSeam_Finish asserts a finished run calls the seam's Finish after the run status it last wrote.
-// It retries a failed Finish at the next finished transition and calls it no more once it succeeded.
 func TestNewCommitStatusSeam_Finish(t *testing.T) {
 	tiergate.Require(t, 0)
 	t.Parallel()
@@ -175,10 +162,6 @@ func TestNewCommitStatusSeam_Finish(t *testing.T) {
 	}
 }
 
-// TestStatusCommitPathspec asserts the pathspec always names the run's status file.
-// It names each other record's path only once the record is on disk.
-// A directory counts once it holds a file at any depth.
-//
 //testtiming:keep pins the status commit pathspec naming the status file always and the reviews, loom durable and drive-reports directories only once they hold a file; the covering integration test commits one fixed layout
 func TestStatusCommitPathspec(t *testing.T) {
 	tiergate.Require(t, 0)
@@ -194,19 +177,17 @@ func TestStatusCommitPathspec(t *testing.T) {
 		}
 	}
 	tests := []struct {
-		name        string
-		setup       func(t *testing.T, loc *lymcwd.Location)
-		wantReviews bool
-		wantLoom    bool
-		wantDrive   bool
-		wantArbiter bool
-		wantTackler bool
-		wantSettle  bool
-		// wantStop is whether the driver's stop record joins the pathspec.
-		wantStop  bool
-		wantUsage bool
-		wantKept  bool
-		// wantPullRequest is whether the pull request record joins the pathspec.
+		name            string
+		setup           func(t *testing.T, loc *lymcwd.Location)
+		wantReviews     bool
+		wantLoom        bool
+		wantDrive       bool
+		wantArbiter     bool
+		wantTackler     bool
+		wantSettle      bool
+		wantStop        bool
+		wantUsage       bool
+		wantKept        bool
 		wantPullRequest bool
 	}{
 		{
@@ -338,9 +319,6 @@ func TestStatusCommitPathspec(t *testing.T) {
 	}
 }
 
-// TestPlanCommitPathspec asserts the plan commit always names the plan directory.
-// It adds Weaver's durable directory only when it holds a file.
-// An empty or absent directory would make the pathspec match nothing and fail.
 func TestPlanCommitPathspec(t *testing.T) {
 	tiergate.Require(t, 0)
 	t.Parallel()
@@ -356,10 +334,9 @@ func TestPlanCommitPathspec(t *testing.T) {
 	}
 
 	tests := []struct {
-		name       string
-		setup      func(t *testing.T, anchorPath string)
-		wantWeaver bool
-		// wantAmendment marks a row whose setup writes the plan amendment record.
+		name          string
+		setup         func(t *testing.T, anchorPath string)
+		wantWeaver    bool
 		wantAmendment bool
 	}{
 		{name: "no weaver directory", setup: func(t *testing.T, anchorPath string) {}},
@@ -370,6 +347,7 @@ func TestPlanCommitPathspec(t *testing.T) {
 			},
 			wantAmendment: true,
 		},
+		// An empty or absent directory would make the pathspec match nothing and fail.
 		{
 			name: "empty weaver and archive directories",
 			setup: func(t *testing.T, anchorPath string) {
@@ -400,12 +378,10 @@ func TestPlanCommitPathspec(t *testing.T) {
 			if tt.wantAmendment {
 				want = append(want, loomengine.LoomAmendmentRecordRel())
 			}
-			// Nothing is tracked: the tracked answers' effect on the pathspec is pinned in internal/loomcore.
 			tracked := func(string) (bool, error) { return false, nil }
 			if got := planCommitPathspecWith(location, tracked); !reflect.DeepEqual(got, want) {
 				t.Errorf("planCommitPathspecWith() = %v; want %v", got, want)
 			}
-			// The Parts-Plan-Write commit stages the same paths, then the parts directory.
 			wantParts := append(append([]string{}, want...), partsparser.DirRel())
 			if got := partsPlanCommitPathspecWith(location, tracked); !reflect.DeepEqual(got, wantParts) {
 				t.Errorf("partsPlanCommitPathspecWith() = %v; want %v", got, wantParts)
@@ -414,8 +390,6 @@ func TestPlanCommitPathspec(t *testing.T) {
 	}
 }
 
-// TestRemoveSettledAmendment asserts the amendment record is removed only under one condition:
-// the live settle's recorded round start is after the record's latest write.
 func TestRemoveSettledAmendment(t *testing.T) {
 	tiergate.Require(t, 0)
 	t.Parallel()
@@ -429,7 +403,8 @@ func TestRemoveSettledAmendment(t *testing.T) {
 
 	tests := []struct {
 		name string
-		// writtenAt is the amendment record's write time; the zero time writes no record.
+		// writtenAt is the amendment record's write time;
+		// the zero time writes no record.
 		writtenAt time.Time
 		// raw, when set, is written as the amendment record's bytes in place of a decoded one.
 		raw         string

@@ -39,12 +39,11 @@ func callsInOrder(calls, names []string) bool {
 	return next == len(names)
 }
 
+// runningStatus returns a status that is running at producer.
 func runningStatus(producer string) shedengine.Status {
 	return shedengine.Status{CurrentProducer: producer, State: shedengine.StateRunning}
 }
 
-// TestCancelRun drives cancelRun through the fakes;
-// a refusal row asserts none of the destructive seams ran, bar the rows that name the seam that refused.
 func TestCancelRun(t *testing.T) {
 	tiergate.Require(t, 0)
 	t.Parallel()
@@ -55,6 +54,7 @@ func TestCancelRun(t *testing.T) {
 	}
 	pullUnreachable := fmt.Errorf("pull: %w", boardengine.ErrOwnerOriginUnreachable)
 
+	// row is one cancel case: how its fake differs from a new one, and what the cancel must do.
 	type row struct {
 		name  string
 		setup func(*cancelFake)
@@ -1096,11 +1096,6 @@ func TestCancelVerdict(t *testing.T) {
 	}
 }
 
-// TestCommitCancelRecord asserts the cancel's commit of batten's record:
-// it commits and pushes, and pushes nothing when nothing was committed.
-// It refuses while the records side is mid-merge.
-// It returns a failed merge-state read, commit or push that is not owed.
-// A push that is owed returns nil with the commit made, so the cancel goes on and its push stays owed.
 func TestCommitCancelRecord(t *testing.T) {
 	tiergate.Require(t, 0)
 	t.Parallel()
@@ -1148,7 +1143,6 @@ func TestCommitCancelRecord(t *testing.T) {
 	}
 }
 
-// TestChildReachedParent pins which readings of batten's and the child's status say the work reached the parent.
 func TestChildReachedParent(t *testing.T) {
 	tiergate.Require(t, 0)
 	t.Parallel()

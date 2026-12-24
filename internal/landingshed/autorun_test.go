@@ -20,13 +20,14 @@ import (
 )
 
 // lockedMergeResolver resolves every merge.
-// Its second one, which Finalize makes under the parent lock, calls underLock first when it is set.
+// Its second one, the merge under the parent lock, calls underLock first when it is set.
 type lockedMergeResolver struct {
 	recordingResolver
 	merges    int
 	underLock func()
 }
 
+// Resolve counts the merge, calls underLock before the second one when it is set, and resolves it.
 func (r *lockedMergeResolver) Resolve(ctx context.Context, source, tip string) (mergeresolve.Result, error) {
 	r.merges++
 	if r.merges == 2 && r.underLock != nil {
@@ -35,10 +36,6 @@ func (r *lockedMergeResolver) Resolve(ctx context.Context, source, tip string) (
 	return r.recordingResolver.Resolve(ctx, source, tip)
 }
 
-// TestFinalize_AutorunFiles pins when Finalize lands a change touching autorun files and when it halts before landing.
-// The change runs from the merge record's merged tip to the task head.
-// An approval holds while it lists every autorun file and none of them differs between its head and the task head.
-// The approval of a change listing a path that is no regular file does not hold at a later head.
 func TestFinalize_AutorunFiles(t *testing.T) {
 	tiergate.Require(t, 0)
 	t.Parallel()
@@ -145,10 +142,6 @@ func TestFinalize_AutorunFiles(t *testing.T) {
 	}
 }
 
-// TestFinalize_LymDirsOutsideTheAnchor pins when Finalize halts on a path under a lym directory at the worktree root.
-// It halts before landing a _lym or .lym path the change adds there when the root is not the anchor.
-// The halt holds whether or not the worktree holds the path.
-// A lym directory path under the anchor lands.
 func TestFinalize_LymDirsOutsideTheAnchor(t *testing.T) {
 	tiergate.Require(t, 0)
 	t.Parallel()

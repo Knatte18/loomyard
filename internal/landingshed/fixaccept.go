@@ -21,8 +21,8 @@ const fixAcceptHeading = "## Unresolved fix review findings"
 // It stores the acceptance in the entry's attempt record under recordsDir.
 // It appends the findings the last fix review left open to the change description at descriptionPath,
 // so the run lands with them on record.
-// The acceptance is bound to the task HEAD that taskHead returns.
-// On resume, Finalize lands the change at that HEAD as it stands and sends any later change to the fix review.
+// The acceptance is bound to the task HEAD that taskHead returns:
+// it lets the change at that HEAD land as it stands, and any later change still goes to the fix review.
 // An entry not halted at its fix review round cap returns ErrNoFixReviewHalt and writes nothing.
 // A description that already holds the section is not appended to again.
 // An entry already accepted writes nothing, so a retry after a failed write is safe.

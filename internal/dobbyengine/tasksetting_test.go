@@ -1,7 +1,6 @@
-// tasksetting_test.go pins the lookup of the per-task beam settings.
-// It pins when a place's files, a board entry's values or the template decide.
+// tasksetting_test.go pins the lookup of the per-task beam settings:
+// when a place's files, a board entry's values or the template decide, and the refusal of a bad value.
 // It pins that a beam not on this machine is passed over, and that such a beam stops the beam.account lookup.
-// It also pins the refusal of a bad value.
 
 package dobbyengine
 
@@ -41,7 +40,7 @@ func anchorChain(anchors ...string) TaskSettingChain {
 
 // lookupAsText runs the lookup of key and returns its answer as on or off text where the key is a switch.
 // beam.autonomy's full reads as on and its halts as off.
-// beam.pull_request's review reads as on, so one set of rows runs under every key.
+// beam.pull_request's review reads as on.
 func lookupAsText(key string, chain TaskSettingChain) (string, error) {
 	if key == LandNoticeKey || key == AutonomyKey {
 		lookup := LookupLandNotice
@@ -207,7 +206,7 @@ func TestLookupTaskSettings(t *testing.T) {
 					}
 				}
 				if row.headLocal != "" {
-					// The head's anchor gets a _lym/, since a worktree with none stacks no local layer.
+					// The head's worktree file sets nothing, so its local file alone sets the key.
 					writeBeamLayer(t, headDir, "")
 					writeBeamLocalLayer(t, headDir, settingDocument(WindowPlacementKey, row.headLocal))
 				}
@@ -559,8 +558,7 @@ func TestLookupAccount(t *testing.T) {
 	tests := []struct {
 		name  string
 		specs []placeSpec
-		// pin is the chain's pin.
-		pin string
+		pin   string
 		// tasks looks up the account of the tasks at the head, which for a beam's or the prime's head is not its own.
 		tasks bool
 		want  string

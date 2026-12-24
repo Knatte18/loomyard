@@ -1,5 +1,5 @@
 // finalize_test.go covers Finalize against a faked resolver and a faked parent-pair opener:
-// the opener returns a scripted merge outcome.
+// the opener returns a fake parent pair whose merge outcome is scripted.
 // It lives in the package itself, because the resolver seam and the parentMerger seam it substitutes are unexported.
 
 package landingshed
@@ -18,8 +18,6 @@ import (
 	"github.com/Knatte18/loomyard/internal/testkit/tiergate"
 )
 
-// TestFinalize_HeadReadFailureFailsAWiredLanding pins that a wired landing needs the head after the parent-side merge.
-// A failed read of that head fails the call, and no landing is recorded.
 func TestFinalize_HeadReadFailureFailsAWiredLanding(t *testing.T) {
 	tiergate.Require(t, 0)
 	t.Parallel()
@@ -39,7 +37,7 @@ func TestFinalize_HeadReadFailureFailsAWiredLanding(t *testing.T) {
 	}
 }
 
-// TestFinalize_StuckReasons pins the ways a landing stops Stuck with the task's work still off the parent.
+// TestFinalize_StuckReasons pins the ways a landing stops Stuck.
 // Nothing is retried, and no landing is recorded or marked done.
 // Only a run whose work the parent lacks is told how to remove its pair.
 func TestFinalize_StuckReasons(t *testing.T) {
@@ -157,8 +155,6 @@ func TestFinalize_StuckReasons(t *testing.T) {
 	}
 }
 
-// TestFinalize_LockFirstAndFastForward pins the parent pairs Finalize refuses once it holds the parent lock.
-// Each refusal comes before any merge past the lock-free one, and frees the lock.
 func TestFinalize_LockFirstAndFastForward(t *testing.T) {
 	tiergate.Require(t, 0)
 	t.Parallel()

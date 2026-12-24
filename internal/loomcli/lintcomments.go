@@ -1,6 +1,4 @@
 // lintcomments.go implements the `lint-comments` loom verb: a lint of the comment lines in the current change.
-// It calls `commentlint.Lint`, the check the gate's `comments` lint step also runs inside `lym gate test`.
-
 package loomcli
 
 import (
@@ -10,7 +8,7 @@ import (
 	"github.com/spf13/cobra"
 )
 
-// renderCommentFindings renders each finding as `file:line: rule: text`, the payload under the envelope's "findings" key.
+// renderCommentFindings renders each finding as `file:line: rule: text`.
 func renderCommentFindings(findings []commentlint.Finding) []string {
 	rendered := make([]string, 0, len(findings))
 	for _, f := range findings {
@@ -20,7 +18,7 @@ func renderCommentFindings(findings []commentlint.Finding) []string {
 }
 
 // lintCommentsCmd builds the `lint-comments` subcommand.
-// It only reads git and files; a finding fails the gate whose command runs it, never the run.
+// It only reads git and files.
 // A clean answer from a hub whose row takes no Go gate extras carries a "linted" field saying no file was read.
 func (c *loomCLI) lintCommentsCmd() *cobra.Command {
 	var base string

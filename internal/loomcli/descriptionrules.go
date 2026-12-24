@@ -12,7 +12,7 @@ import (
 const descriptionRulesVerb = "description-rules"
 
 // descriptionRulesCmd builds `lym loom description-rules`.
-// It prints the one text every writer and reviewer of a change description follows, a beam's orch among them,
+// It prints the one text that governs every change description, a beam's included,
 // so a reader with no path to the hub's specs directory gets the same rules as one that has it.
 func descriptionRulesCmd() *cobra.Command {
 	return specverb.Command(descriptionRulesVerb,

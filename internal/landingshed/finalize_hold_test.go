@@ -1,4 +1,4 @@
-// finalize_hold_test.go drives Finalize over a real parent lock and landing queue while an action holds the landing.
+// finalize_hold_test.go drives Finalize over a real parent lock and landing queue while a hold stands on the landing.
 
 package landingshed
 
@@ -21,7 +21,8 @@ type heldLanding struct {
 	queue *landingqueue.Store
 	// standing reports that the hold stands, and written that it was written once.
 	standing, written bool
-	// unread is the error each read of the hold gives while it stands; nil makes the action A3 the holder.
+	// unread is the error each read of the hold gives while it stands;
+	// nil makes the action A3 the holder.
 	unread error
 	// statuses are the details shown on the run's board status, in order.
 	statuses []string

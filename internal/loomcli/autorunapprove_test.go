@@ -15,9 +15,6 @@ import (
 	"github.com/Knatte18/loomyard/internal/testkit/tiergate"
 )
 
-// TestAutorunApproveVerb pins the verb's outcomes.
-// It is refused in an agent session and over uncommitted paths.
-// It approves the autorun files the worktree holds at the head, and records nothing for none.
 func TestAutorunApproveVerb(t *testing.T) {
 	tiergate.Require(t, 0)
 	t.Parallel()

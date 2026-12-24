@@ -35,21 +35,20 @@ const (
 	tidyNoUpkeepStencilName = "beam-fragment-board-tidy-no-upkeep"
 )
 
-// AgentShuttle is the part of shuttle the agents dobby spawns run through.
+// AgentShuttle starts and stops dobby's agents, names their engine and reports their waits at usage limits.
 type AgentShuttle interface {
 	// EngineName names the engine a launch with choice resolves to, which the prompt is rendered for.
-	// It returns an error when the shuttle behind the launch cannot be built, so no prompt is rendered for it.
 	EngineName(choice shuttleengine.ModelChoice) (string, error)
 	// Start launches spec in a fresh window and returns the new strand's GUID once the agent is running.
 	Start(spec shuttleengine.Spec) (strandGUID string, err error)
-	// StopStrand ends the strand guid names through shuttle's stop verb.
+	// StopStrand ends the strand guid names.
 	StopStrand(guid string) error
 	// UsageLimitWaitWithin reports how long the run of strand guid waited at usage limits inside the window from to.
 	UsageLimitWaitWithin(guid string, from, to time.Time) (time.Duration, error)
 }
 
 // NamedAgentShuttle starts and stops the agents whose records carry their strand's full agent name.
-// A reader of such a record compares that name with the name of a session acting under it.
+// That name is the one to compare with the name of a session acting under such a record.
 type NamedAgentShuttle interface {
 	AgentShuttle
 	// StartNamed launches spec in a fresh window and returns the new strand's GUID and full agent name once the agent runs.
@@ -80,11 +79,10 @@ type TidyPromptInput struct {
 }
 
 // TidyPrompt composes the board-tidy agent's launch prompt for the engine named engine.
-// It reads the board-tidy stencil from stencilsDir at call time and fills its markers from in.
+// The prompt is the board-tidy stencil of stencilsDir, read at call time, with its markers filled from in.
 // The parent directive names in.Parent, and the edit directive is the one of engine.
 // The upkeep step runs in.UpkeepCall, and a prompt with no call gets the step that runs no upkeep.
 // The agent removes no note: it lists each note a landed commit did whole in its report's removal list.
-// A stencil read or fill error is returned wrapped with the stencil's name.
 func TidyPrompt(stencilsDir, engine string, in TidyPromptInput) (string, error) {
 	upkeep, err := tidyUpkeepStep(stencilsDir, in.UpkeepCall)
 	if err != nil {
@@ -122,7 +120,6 @@ func TidyPrompt(stencilsDir, engine string, in TidyPromptInput) (string, error) 
 
 // tidyUpkeepStep returns the board-tidy prompt's upkeep step.
 // The step is the upkeep fragment filled with call, or the no-upkeep fragment when call is empty.
-// A stencil read or fill error is returned wrapped with the fragment's name.
 func tidyUpkeepStep(stencilsDir, call string) (string, error) {
 	name := tidyNoUpkeepStencilName
 	if call != "" {
@@ -162,21 +159,20 @@ func TidySpec(prompt, reportPath, engine string, model shuttleengine.ModelChoice
 	}
 }
 
-// countLandings reads the landings the batten history of every run of this worktree holds.
-// It records each one not yet counted in the state record.
-// The first read of a record baselines it: every landing already there is marked seen and none is counted.
-// So run records left from before the dobby, or a record rewritten fresh, trigger no tidy.
+// countLandings records in the state record each landing not yet counted
+// that the batten history of every run of this worktree holds.
+// The first count of a record baselines it: every landing already there is marked seen and none is counted,
+// so run records left from before the dobby, or a record rewritten fresh, trigger no tidy.
 // While a board-tidy agent is in flight nothing is counted,
 // so the record's slugs since the last tidy are exactly the agent's.
-// A dobby that rewrites its beam's description also records each landing into its own beam as one to describe.
-// A dobby with driven-beam rewrite seams records each landing into a root-driven beam it drives.
-// That landing is one to describe for that beam.
-// While the beams it drives do not read, no fresh landing is counted, so a later tick counts each once they read.
-// A landing into any other beam counts for the tidy alone.
-// So does a landing whose run's parent does not read, which is logged.
-// Deps.MachineLandings also marks a landing into any beam on this machine as one since the last build cache trim started.
-// A baselined record not yet marked machine-only has its landed-since-tidy list emptied once, ahead of the count.
-// The list may hold other machines' landings.
+// A landing into the dobby's own beam, where it rewrites that beam's description,
+// or into a root-driven beam it drives, where it can rewrite that one's, is also one to describe for that beam.
+// Any other counts for the tidy alone, as does one whose run's parent does not read, which is logged.
+// While the driven beams do not read, no fresh landing is counted, so a later tick counts each once they read.
+// Where the dobby is given this machine's landings, one into any beam on it
+// is also marked as one since the last build cache trim started.
+// A baselined record not yet marked machine-only has its landed-since-tidy list emptied once, ahead of the count,
+// since the list may hold other machines' landings.
 func (d *daemon) countLandings(now time.Time) error {
 	if d.deps.Landings == nil {
 		return nil
@@ -345,8 +341,8 @@ func (d *daemon) upkeepCall() string {
 // settleTidy ends the agent in flight once its report exists or its deadline has passed.
 // The deadline moves out by the time the agent waited at usage limits.
 // It reports whether the agent is still running.
-// While the autonomy module runs, the module is handed the report with every open note's reading.
-// It takes the report's removals and mails the orch the rest; otherwise the line goes to the orch through Notice.
+// While the autonomy module runs, the module is handed the report with every open note's reading;
+// otherwise the line goes to the orch as a notice.
 // The line of a tidy that gave no report goes the same way.
 // The line goes out before the state record is cleared, so a line not sent is handed or posted again on the next tick.
 func (d *daemon) settleTidy(ctx context.Context, now time.Time, current State) (waiting bool, err error) {
@@ -380,7 +376,7 @@ func (d *daemon) settleTidy(ctx context.Context, now time.Time, current State) (
 	})
 }
 
-// postTidyLine sends a board-tidy line: handed to the autonomy module while it runs, and else text through Notice.
+// postTidyLine sends a board-tidy line: handed to the autonomy module while it runs, and else text as a notice.
 // A handed report carries every open note's reading.
 func (d *daemon) postTidyLine(ctx context.Context, text string, handed autonomyengine.Line) error {
 	if d.moduleRuns() && handed.ReportPath != "" {

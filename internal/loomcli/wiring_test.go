@@ -46,8 +46,6 @@ import (
 	"github.com/Knatte18/loomyard/internal/weaverengine"
 )
 
-// TestWire_MissingHubLandingConfigNamesWayForward asserts that wire fails on a hub without the hub-wide landing config,
-// and that the error ends in the way forward.
 func TestWire_MissingHubLandingConfigNamesWayForward(t *testing.T) {
 	tiergate.Require(t, 0)
 	t.Parallel()
@@ -67,12 +65,11 @@ func TestWire_MissingHubLandingConfigNamesWayForward(t *testing.T) {
 	}
 }
 
-// TestWire_BatchProfileFaults pins where a bad batch profile choice is refused, and what the refusal names.
-// A fault in what wire resolves refuses wire, and any other fails the batcher check wire tells Preflight.
 func TestWire_BatchProfileFaults(t *testing.T) {
 	tiergate.Require(t, 0)
 	t.Parallel()
 
+	// A fault in what wire resolves refuses wire, and any other fails the batcher check wire tells Preflight.
 	weaverNaming := func(profile string) string {
 		return strings.Replace(weaverengine.ConfigTemplate(), "batch_profile: dag", "batch_profile: "+profile, 1)
 	}
@@ -168,8 +165,7 @@ func TestWire_DefaultConfig(t *testing.T) {
 		t.Fatalf("wire() = %v; want nil", err)
 	}
 
-	// Each path field of shedrecipe.Env and shedbuild.ShedPaths equals its accessor's output for the same location.
-	// StatusPath and StatusLockPath appear on both c.env and c.shedPaths, and shedengine.Shed reads the latter.
+	// StatusPath and StatusLockPath appear on both c.env and c.shedPaths.
 	// Both copies are checked against the same accessor, so a drift between them fails the test.
 	// c.env.Cwd is the Preflight row's cwd.
 	t.Run("path fields match the accessors", func(t *testing.T) {
@@ -274,8 +270,6 @@ func TestWire_DefaultConfig(t *testing.T) {
 		}
 	})
 
-	// c.registry, c.runner and c.landingCfg are the three fields run.go passes to landingDeps.
-	// c.landingCfg is compared with reflect.DeepEqual.
 	// landingshed.Config holds a DeployBranches []string field, which makes it non-comparable with !=.
 	t.Run("landing seam fields are populated", func(t *testing.T) {
 		if c.registry == nil {
@@ -316,8 +310,8 @@ func TestWire_DefaultConfig(t *testing.T) {
 		}
 	})
 
-	// The review and fix model lists and the timeout are what loomengine.ResolveReview returns.
-	// They are resolved from the loaded config and registry, not copied from the template's literal spec,
+	// The review and fix model lists and the timeout are resolved from the loaded config and registry,
+	// not copied from the template's literal spec,
 	// so a template edit leaves this assertion's meaning intact.
 	t.Run("review models match the loaded config", func(t *testing.T) {
 		registry, err := modelspec.LoadRegistry(fabricengine.ConfigDirs(loc))
@@ -343,8 +337,6 @@ func TestWire_DefaultConfig(t *testing.T) {
 		}
 	})
 
-	// A tapestry seed's Plan-Review segment is told the file that holds its keys, arras.yaml;
-	// its Discussion-Review segment is told motif.yaml and the other segments loom.yaml.
 	t.Run("segment settings name the config file of their keys", func(t *testing.T) {
 		for segment, wantFile := range map[string]string{
 			"Discussion-Review": "motif.yaml",
@@ -428,9 +420,7 @@ func TestWire_DefaultConfig(t *testing.T) {
 		}
 	})
 
-	// The wired Env carries the worktree's slug, and its SegmentBounces reads the status file on each call:
-	// A status fixture whose history holds Bouncer Stucks reports the count and budget that loomrecipe.Routing computes.
-	// An absent status file reports not-in-segment.
+	// SegmentBounces reads the status file on each call.
 	t.Run("bouncer slug and segment bounces", func(t *testing.T) {
 		if want := seedSlug(loc.WorktreeName); c.env.Slug != want {
 			t.Errorf("c.env.Slug = %q; want %q", c.env.Slug, want)
@@ -550,13 +540,6 @@ func leadPromptGeometry(loc *lymcwd.Location) seatengine.Geometry {
 	}
 }
 
-// TestWire_DiscussionTableEvaluatesToExpectedShape evaluates c.env.DiscussionTable() over one wire per row.
-// A row pinning the shape asserts the table's settings, the lead's seat,
-// and that the lead prompt names the parent and carries no unrendered marker.
-// The motif.discussion.interactive value and the motif.discussion.advisors and motif.discussion.lenses keys vary by row.
-// The advisors and lenses keys decide the table's seats and whether its lead may fork.
-// The template's lens fan authorizes the lead's forks and no advisor's;
-// each configured advisor adds a seat named by its entry, and an empty lens key keeps the lead from forking.
 func TestWire_DiscussionTableEvaluatesToExpectedShape(t *testing.T) {
 	tiergate.Require(t, 0)
 	t.Parallel()
@@ -659,12 +642,11 @@ func TestWire_DiscussionTableEvaluatesToExpectedShape(t *testing.T) {
 	}
 }
 
-// TestVerbUsesLightweightWiring pins the set of verbs that skip the full engine-stack construction.
-// A verb that builds or drives producers needs wire()'s early config refusal,
-// or the failure moves from the operator's terminal into a detached driver log.
 func TestVerbUsesLightweightWiring(t *testing.T) {
 	tiergate.Require(t, 0)
 	t.Parallel()
+	// A verb that builds or drives producers needs wire()'s early config refusal,
+	// or the failure moves from the operator's terminal into a detached driver log.
 	tests := []struct {
 		name string
 		verb string
@@ -699,17 +681,12 @@ func TestVerbUsesLightweightWiring(t *testing.T) {
 	}
 }
 
-// TestWireLightweight_FillsThePathsWithoutLoadingAnyConfig guards the lightweight wiring used by pause and status.
-// Running the whole of wire() for them let a fault in any module config refuse both.
-// That took away the operator's read-out and the emergency brake for a run still in progress.
-// The test also proves the four c.env path fields that validate-discussion and validate-plan read are filled.
-// They are filled on this same path, so those verbs need not stay on wire()'s full stack.
-// The location fixture has no _lym/config directory at all, which is the strongest form of "no config is loaded".
-//
 //testtiming:keep pins the lightweight wiring filling the status, lock and plan-validation paths and the commit-status seam with no config loaded and no engine built; the covering test runs the wiring without asserting its fields
 func TestWireLightweight_FillsThePathsWithoutLoadingAnyConfig(t *testing.T) {
 	tiergate.Require(t, 0)
 	t.Parallel()
+	// Never put pause or status on the whole of wire(): a fault in any module config would then refuse both,
+	// taking away the operator's read-out and the emergency brake for a run still in progress.
 	// This location's anchor has no _lym/config directory at all, so
 	// a path that loaded any module config could not succeed here.
 	location := &lymcwd.Location{HubPath: t.TempDir(), WorktreeName: "pair", AnchorRel: "."}
@@ -734,8 +711,7 @@ func TestWireLightweight_FillsThePathsWithoutLoadingAnyConfig(t *testing.T) {
 	if c.shedPaths.LockPath == c.shedPaths.StatusLockPath {
 		t.Error("LockPath and StatusLockPath name the same file; shedengine.validate rejects that outright")
 	}
-	// The four fields that validate-discussion and validate-plan read must be filled.
-	// They come from the location's own cheap accessors, with no I/O.
+	// The fields that validate-discussion and validate-plan read must be filled.
 	if c.env.AnchorPath != location.AnchorPath() {
 		t.Errorf("env.AnchorPath = %q; want %q", c.env.AnchorPath, location.AnchorPath())
 	}
@@ -797,12 +773,6 @@ func TestWireLightweight_FillsThePathsWithoutLoadingAnyConfig(t *testing.T) {
 	}
 }
 
-// TestWire_FrictionDirFillsBurlerAndWeaver asserts wire fills the resolved friction directory into
-// both told engines: the burlerEngine constructor's fifth argument and c.runDeps.FrictionDir.
-// The directory is filled when loom.friction.model is non-empty;
-// when the key is present but empty, the empty string goes into both and into c.frictionDir.
-// Non-empty assertions compare against loomengine.LoomFrictionDir(loc)'s result, not a hand-built path literal.
-//
 //testtiming:keep pins the resolved friction directory filled into c.frictionDir, the weaver run deps and its env copy when loom.friction.model is set, and the empty string in all three when it is present but empty; the covering test wires with the default config only
 func TestWire_FrictionDirFillsBurlerAndWeaver(t *testing.T) {
 	tiergate.Require(t, 0)
@@ -845,14 +815,6 @@ func TestWire_FrictionDirFillsBurlerAndWeaver(t *testing.T) {
 	}
 }
 
-// TestWire_ReviewKeysReachTheEnv verifies the keys tuning a review round reach the Env.
-// The keys come from loom.yaml, motif.yaml and arras.yaml.
-// arras.plan.reviewer_model lands in the Plan-Review segment's models alone.
-// Discussion-Review takes the template's per-round motif.discussion.reviewer_model with the run-wide fix models.
-// Code-Review takes the template's own reviewer and fixer models, one sonnet entry of effort medium each.
-// arras.plan.judge, loom.review.seed and loom.code.seed land in each segment's Bouncer pair.
-// The per-perch budget and hard cap keys land in each segment's MaxBounces and HardMaxBounces,
-// and every segment's entry is pinned whole.
 func TestWire_ReviewKeysReachTheEnv(t *testing.T) {
 	tiergate.Require(t, 0)
 	t.Parallel()
@@ -907,7 +869,6 @@ func TestWire_ReviewKeysReachTheEnv(t *testing.T) {
 		t.Errorf("c.env.RunRecord() = %q; want none for an anchor with no weaver run record", got)
 	}
 
-	// Each loom segment's entry joins the models, keys and Bouncer pair with its resolved budget and hard cap:
 	// arras.plan.max_bounces, loom.code.max_bounces and arras.plan.hard_max_bounces name their own keys;
 	// the rest fall back to the run-wide ones.
 	loomKey := func(key string) shuttleengine.ModelKey { return shuttleengine.ModelKey{Module: "loom", Key: key} }
@@ -986,7 +947,6 @@ func TestWire_ReviewKeysReachTheEnv(t *testing.T) {
 		t.Fatalf("wire() with fans = %v; want nil", err)
 	}
 	discussion := fanned.env.Segments["Discussion-Review"]
-	// Setting answers an arras key from the pair's resolved config.
 	if fanned.env.Setting == nil {
 		t.Fatal("env.Setting = nil; want the told setting lookup")
 	}
@@ -997,7 +957,6 @@ func TestWire_ReviewKeysReachTheEnv(t *testing.T) {
 		t.Errorf("Segments[Discussion-Review].Models.Review = %+v; want the discussion.reviewer_model entry, opus of effort low", got)
 	}
 
-	// The assistant lists and the capped bound reach each segment's entry.
 	sonnetLow := shuttleengine.ModelChoice{Engine: "claude", Model: "sonnet", Effort: "low"}
 	wantDiscussionAssist := shedadapters.AssistSettings{
 		Models:   []shuttleengine.ModelChoice{sonnetLow, {}},
@@ -1021,12 +980,12 @@ func TestWire_ReviewKeysReachTheEnv(t *testing.T) {
 	}
 
 	// A keep-warm cap below the default await cap changes the room the assistant's bound is capped to,
-	// so the bound proves the resolver's cap reaches it.
-	// The bound is loom.review.timeout_min less shuttle's start allowance less that cap.
+	// so the bound proves the configured cap reaches it.
+	// The bound is loom.review.timeout_min less the start allowance less that cap.
 	// A chair runs as its segment's prefixed role,
 	// so a claude.keep_warm_cap_roles entry for code-burler-review caps Code-Review's assistant alone,
 	// and the bare burler-review entry caps none.
-	// The role cap sits below the global one, so the role entry wins whether the resolver overrides or takes the lower.
+	// The role cap sits below the global one, so the role entry wins whether it overrides or the lower cap applies.
 	// The cap is looked up under the chair's strand name, which needs the hub's shortname record.
 	// The same hub holds an origin record, so its run is a pair run for the drift rows below.
 	pairLoc := hubLocation(t, "pair", ".")
@@ -1087,10 +1046,6 @@ func TestWire_ReviewKeysReachTheEnv(t *testing.T) {
 	}
 }
 
-// TestWire_LanguageSkills asserts wire loads the hub's language.yaml once.
-// It tells the list to the Weaver deps and the darn writer's table,
-// and the sampler session over the same hub carries the darn writer's skills.
-// An unusable file halts wire with the module's way forward.
 func TestWire_LanguageSkills(t *testing.T) {
 	tiergate.Require(t, 0)
 	t.Parallel()
@@ -1215,7 +1170,6 @@ func TestWire_LanguageSkills(t *testing.T) {
 	}
 }
 
-// TestRecordSeedDeps_ReadsTheRunsSeed pins the values Record-Seed's way forward is filled in with.
 func TestRecordSeedDeps_ReadsTheRunsSeed(t *testing.T) {
 	tiergate.Require(t, 0)
 	t.Parallel()
@@ -1226,6 +1180,7 @@ func TestRecordSeedDeps_ReadsTheRunsSeed(t *testing.T) {
 		t.Fatalf("WriteSeed() = %v; want nil", err)
 	}
 
+	// Record-Seed's way forward is filled in with these values.
 	deps := recordSeedDeps(loc, runRecord{}, shedrun.SelfRunID, "")
 
 	got, err := deps.ReadSeed()

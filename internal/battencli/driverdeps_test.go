@@ -28,10 +28,6 @@ import (
 	"github.com/Knatte18/loomyard/internal/testkit/tiergate"
 )
 
-// TestBattenDriverDeps asserts a batten run's driver is armed with exactly the seams its rule table needs and no more.
-// Every required seam is checked because a nil PauseHold panics only at the first re-step or tackler spawn;
-// no run test reaches that spawn.
-//
 //testtiming:keep pins the wiring of the seams and paths without running a driver; the run tests step through the seams only along the paths they take
 func TestBattenDriverDeps(t *testing.T) {
 	tiergate.Require(t, 0)
@@ -62,6 +58,8 @@ func TestBattenDriverDeps(t *testing.T) {
 		}
 	}
 
+	// Every required seam is checked because the run tests can miss a nil one:
+	// a nil PauseHold panics only when a pause covers the run where the driver holds for one.
 	required := map[string]bool{
 		"Step":                  deps.Step != nil,
 		"Goto":                  deps.Goto != nil,
@@ -231,9 +229,6 @@ func TestBattenDriverDeps(t *testing.T) {
 	}
 }
 
-// TestBattenRecordsCommitSeams asserts that the hand-back's park commits the run's records under the run's message.
-// It also asserts that the done stop's CommitRecords commits the run's records under the same message,
-// and that a failed commit never keeps the run from parking.
 func TestBattenRecordsCommitSeams(t *testing.T) {
 	tiergate.Require(t, 0)
 	t.Parallel()
@@ -290,12 +285,11 @@ func TestBattenRecordsCommitSeams(t *testing.T) {
 	}
 }
 
-// TestBattenConsumeAttempt asserts the consume hook refuses an attempt that is no positive number.
-// The refusal names the hand-back to the run's parent, and it comes before the hook reads any attempt directory.
 func TestBattenConsumeAttempt(t *testing.T) {
 	tiergate.Require(t, 0)
 	t.Parallel()
 
+	// The receiver has no location: the refusal comes before the hook reads any attempt directory.
 	c := &battenCLI{slug: "a-slug"}
 	for _, attempt := range []string{"abc", "0"} {
 		t.Run(attempt, func(t *testing.T) {
@@ -312,10 +306,6 @@ func TestBattenConsumeAttempt(t *testing.T) {
 	}
 }
 
-// TestBattenHandBackNotice asserts what the hand-back router posts for each stop.
-// It posts the row-stop line for a failed Land or Worktree-Teardown stop.
-// It posts nothing for a paused stop or for a Land stop that honoured a pause.
-// It posts the hand-back's own line for a stop at Run-Shed.
 func TestBattenHandBackNotice(t *testing.T) {
 	tiergate.Require(t, 0)
 	t.Parallel()

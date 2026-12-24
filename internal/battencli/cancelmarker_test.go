@@ -18,7 +18,6 @@ import (
 	"github.com/Knatte18/loomyard/internal/testkit/tiergate"
 )
 
-// TestCancelMarker reads one slug's cancel over a temporary location, once per state of the record and the lock.
 func TestCancelMarker(t *testing.T) {
 	tiergate.Require(t, 0)
 	t.Parallel()
@@ -147,9 +146,6 @@ func TestCancelMarker(t *testing.T) {
 	}
 }
 
-// TestCancelMarker_ReadsNothingFromAPrimeWithNoScratchRoot pins the read of a fresh prime.
-// It creates no lock file or scratch root.
-//
 //testtiming:keep pins that a read of a prime with no scratch root creates no lock file or scratch directory
 func TestCancelMarker_ReadsNothingFromAPrimeWithNoScratchRoot(t *testing.T) {
 	tiergate.Require(t, 0)
@@ -169,10 +165,6 @@ func TestCancelMarker_ReadsNothingFromAPrimeWithNoScratchRoot(t *testing.T) {
 	}
 }
 
-// TestJudgeCancelMarker pins each reading of the cancel's probes.
-// The cases include the intent being finished between the first read and the shared lock,
-// and a lock held before the intent is written.
-//
 //testtiming:keep pins the race rows of the three probes, the intent finished between the read and the shared lock and a lock held before the intent is written
 func TestJudgeCancelMarker(t *testing.T) {
 	tiergate.Require(t, 0)

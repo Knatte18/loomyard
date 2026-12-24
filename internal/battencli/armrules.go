@@ -1,6 +1,4 @@
 // armrules.go holds the pure rules of batten's pre-run, pre-step and window reopening.
-// They answer the act refusal's kind, the pre-drive stop and the continue-pass and dobby-run reasons.
-// They also answer the pre-step refusal kind and whether the window reopens.
 
 package battencli
 
@@ -15,7 +13,6 @@ import (
 
 // actAnswer is what the act rule answered about a run.
 type actAnswer struct {
-	// refuses reports whether the answer holds a refusal.
 	refuses bool
 	// handsOver reports whether another machine owns the run.
 	handsOver bool
@@ -25,7 +22,8 @@ type actAnswer struct {
 	landedTerminal bool
 }
 
-// actAnswerOf maps the act rule's verdict to an actAnswer; refuses reports whether the verdict holds a refusal.
+// actAnswerOf maps the act rule's verdict to an actAnswer;
+// refuses reports whether the verdict holds a refusal.
 func actAnswerOf(verdict runfsm.Verdict, refuses bool) actAnswer {
 	return actAnswer{
 		refuses:        refuses,
@@ -71,7 +69,8 @@ const (
 	preDriveStopNoSeed
 )
 
-// preDriveStopOf returns what stops the drive; a held cancel lock stops before an absent seed.
+// preDriveStopOf returns what stops the drive;
+// a held cancel lock stops before an absent seed.
 // seedFound is consulted only when no cancel lock is held.
 func preDriveStopOf(cancelHeld, seedFound bool) preDriveStop {
 	switch {

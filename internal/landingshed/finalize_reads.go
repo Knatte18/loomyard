@@ -1,5 +1,5 @@
-// finalize_reads.go shares across one Finalize's steps the git reads several of them ask alike.
-// The steps that check a change, judge a merge and narrow the gate each list the paths between two commits.
+// finalize_reads.go shares across one Finalize's steps a git read several of them ask alike:
+// the paths between two commits.
 
 package landingshed
 
@@ -21,11 +21,12 @@ func withSharedReads(deps Deps) Deps {
 	return deps
 }
 
-// changedPathsOnce returns read with each answer kept, keyed by the two commits it was asked about.
+// changedPathsOnce returns read with each answer kept for the two commits it was asked about.
 // Two full hex object names name fixed trees, so a kept answer never goes stale.
-// A pair holding any other revision, such as a branch name, is read afresh each time, and a failed read is not kept.
+// A pair holding any other revision, such as a branch name, is read afresh each time,
+// and a failed read is not kept.
 // Each answer is a copy, so a caller that changes it changes no kept answer.
-// A nil read stays nil, so a step that checks the seam for nil still finds it unwired.
+// A nil read stays nil.
 func changedPathsOnce(read func(from, to string) ([]string, error)) func(from, to string) ([]string, error) {
 	if read == nil {
 		return nil

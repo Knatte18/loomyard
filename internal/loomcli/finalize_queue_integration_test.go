@@ -1,10 +1,6 @@
 // finalize_queue_integration_test.go holds the shared fixture of the queued-Finalize flow.
 // It also holds the one test that runs the flow's phases and the phase of runs that land alone.
-// The test copies the queue hub's registered template once, and the template holds the runs of every phase.
-// It runs the phases one after another over that copy with the production landing wiring.
-// A phase replaces the gate command and the two agent session seams, and provokes failures through state.
-// A phase that lands through a pull request also replaces the GitHub API and the pair's origin.
-// The decisions a queued Finalize takes from plain facts are pinned at tier0 in internal/landingshed;
+// The decisions a queued Finalize takes from plain facts are pinned at tier0;
 // a step stays here for a git effect, a seam's wiring over real paths or a record's write.
 
 package loomcli
@@ -63,7 +59,7 @@ func plainRuns(slugs ...string) []queueRun {
 }
 
 // queueRuns are the runs of every queue phase, in the order their pairs are added.
-// The work of third and of culprit also adds fail.txt, which fails the gate of failingGate.
+// The work of third and of culprit also adds fail.txt, which fails the gate of the bisection phases.
 // A phase that leaves a run unlanded hands it to a later phase:
 // fourth ends in the phase of the failed entry removal and waiting in the pull request phase.
 var queueRuns = slices.Concat(
@@ -79,10 +75,7 @@ var queueRuns = slices.Concat(
 // queueHubRegistration is the template of the queue hub, whose prime branch is on origin.
 // It holds a pair per run of queueRuns.
 // The pairs branch from the prime as the build starts.
-// A phase's merge-in then brings its run the landings of earlier phases,
-// so the phase whose leader keeps its task head runs first.
-// The board holds no entry: the test files the entries of its runs.
-// Every test that copies it shares the one build of its pairs per test binary.
+// The board holds no entry.
 var queueHubRegistration = &hubforge.Registration{
 	Key:  "loomcli-queue-hub",
 	Base: hubforge.Shape{Anchor: "."},
@@ -106,7 +99,7 @@ type queueHub struct {
 	store    *landingqueue.Store
 }
 
-// newQueueHub returns a queue hub over a copy of the queue hub template, with the stencils of the per-binary cache.
+// newQueueHub returns a queue hub over a copy of the queue hub template, with its own copy of the stencils.
 // Only the runs named by slugs get a board entry.
 func newQueueHub(t *testing.T, slugs ...string) *queueHub {
 	t.Helper()
@@ -156,7 +149,7 @@ func (q *queueHub) clearQueue() {
 }
 
 // deps returns the production landing deps of the run slug with gate as its gate command and idle session seams.
-// Its parent lock wait polls on a short timer.
+// Its delays in waiting for the parent lock are short.
 func (q *queueHub) deps(slug string, squash bool, gate string) landingshed.Deps {
 	q.t.Helper()
 	_, deps := q.finalize(slug, squash)
@@ -172,7 +165,7 @@ func (q *queueHub) deps(slug string, squash bool, gate string) landingshed.Deps 
 	return deps
 }
 
-// shortLockPoll waits out a parent lock poll delay on a short timer in its place, or returns ctx's error once ctx ends.
+// shortLockPoll waits a short time in place of a parent lock poll delay.
 func shortLockPoll(ctx context.Context, _ time.Duration) error {
 	timer := time.NewTimer(10 * time.Millisecond)
 	defer timer.Stop()
@@ -184,6 +177,7 @@ func shortLockPoll(ctx context.Context, _ time.Duration) error {
 	}
 }
 
+// call returns the outcome, output pointer and error of Finalize over deps.
 func (q *queueHub) call(deps landingshed.Deps) (shedengine.Outcome, shedengine.OutputPointer, error) {
 	q.t.Helper()
 	fz, err := landingshed.NewFinalize(deps)
@@ -193,6 +187,7 @@ func (q *queueHub) call(deps landingshed.Deps) (shedengine.Outcome, shedengine.O
 	return fz.Call(context.Background())
 }
 
+// requireDone fails unless Finalize over deps ends Done.
 func (q *queueHub) requireDone(deps landingshed.Deps) {
 	q.t.Helper()
 	if outcome, pointer, err := q.call(deps); err != nil || outcome != shedengine.Done {
@@ -209,6 +204,7 @@ func (q *queueHub) requireLandingStop(deps landingshed.Deps) {
 	}
 }
 
+// taskHead returns the head commit of the pair of slug.
 func (q *queueHub) taskHead(slug string) string {
 	q.t.Helper()
 	return gitkit.RevParse(q.t, q.h.PairCodeWorktree(slug), "HEAD")
@@ -234,6 +230,7 @@ func (q *queueHub) join(slug string, squash bool) landingqueue.Entry {
 	return entry
 }
 
+// queued returns the queue entry of slug and reports whether there is one.
 func (q *queueHub) queued(slug string) (landingqueue.Entry, bool) {
 	q.t.Helper()
 	entry, found, err := q.store.Read(slug)
@@ -243,6 +240,7 @@ func (q *queueHub) queued(slug string) (landingqueue.Entry, bool) {
 	return entry, found
 }
 
+// requireOutcome fails unless slug has a queue entry with the outcome want.
 func (q *queueHub) requireOutcome(slug string, want landingqueue.Outcome) {
 	q.t.Helper()
 	if entry, found := q.queued(slug); !found || entry.Outcome != want {
@@ -264,6 +262,7 @@ func (q *queueHub) commitOnParent(name, content string) string {
 	return gitkit.CommitFile(q.t, q.h.PrimeWorktree(), name, content, "parent: "+name)
 }
 
+// pushParent pushes the parent branch to origin.
 func (q *queueHub) pushParent() {
 	q.t.Helper()
 	gitkit.Git(q.t, q.h.PrimeWorktree(), "push", "-q")
@@ -278,6 +277,7 @@ func (q *queueHub) pushUpstream(name, content string) func() {
 	return func() { gitkit.Git(q.t, clone, "push", "-q") }
 }
 
+// rev returns the commit ref names in the parent's checkout.
 func (q *queueHub) rev(ref string) string {
 	q.t.Helper()
 	return gitkit.RevParse(q.t, q.h.PrimeWorktree(), ref)
@@ -380,6 +380,7 @@ type spentFixerSeats struct {
 	onRun func()
 }
 
+// Run answers the turn as spent, after counting it in runs and calling a non-nil onRun.
 func (s *spentFixerSeats) Run(seatengine.Table) (seatengine.Result, error) {
 	s.runs++
 	if s.onRun != nil {
@@ -498,8 +499,6 @@ func (q *queueHub) wantRow(slug, commit string) shedrun.IndexRow {
 }
 
 // requireRow fails unless the index row of slug is want in its kept directory and in the head of its records branch.
-// A batch member's landing holds back the records commit it was marked at,
-// and the row's commit follows it on that branch.
 func (q *queueHub) requireRow(slug string, want shedrun.IndexRow) {
 	q.t.Helper()
 	kept, err := shedrun.ParseIndexRow(q.keptRowBytes(slug))
@@ -519,18 +518,15 @@ func (q *queueHub) requireRow(slug string, want shedrun.IndexRow) {
 	}
 }
 
-// TestFinalizeQueue_RunsLandOverOneHub lands queued runs through every landing path over one hub.
-// Its phases cover a batch that lands its runs, a run that lands alone and a failed batch that bisects.
-// They also cover a landing through a pull request and the entry a failed removal leaves.
-// The phases share one hub and run one after another, so the test's subtests are not parallel.
-// The batch phase runs first, since its leader keeps its task head only while the parent holds nothing its pair lacks.
-// The phase of the failed removal runs last, since it turns the parent's queue directory read-only.
 func TestFinalizeQueue_RunsLandOverOneHub(t *testing.T) {
 	tiergate.Require(t, 1)
 	t.Parallel()
 
 	q := newQueueHub(t, "one", "two", "three", "alone", "first", "second", "third", "fourth", "culprit", "waiting")
 
+	// The phases share one hub and run one after another, so the test's subtests are not parallel.
+	// The batch phase runs first, since its leader keeps its task head only while the parent holds nothing its pair lacks.
+	// The phase of the failed removal runs last, since it turns the parent's queue directory read-only.
 	q.aBatchLandsItsRuns(t)
 	q.aRunLandsAlone(t)
 	q.aFailedBatchBisects(t)

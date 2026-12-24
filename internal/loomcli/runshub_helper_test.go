@@ -1,6 +1,5 @@
-// runshub_helper_test.go builds the landing tests' parent fixture.
-// The fixture is a copy of a hub template that holds the runs' pairs.
-// The template is built once per test binary, so a test copies its pairs instead of adding them.
+// runshub_helper_test.go builds a parent fixture that holds runs,
+// over a copy of a hub template that holds the runs' pairs.
 
 package loomcli
 
@@ -12,8 +11,8 @@ import (
 )
 
 // newRunsFixture returns a parent fixture holding a run per slug under the prime, over a copy of the queue hub template.
-// Each slug must be a run of queueRuns, whose work the template holds committed.
-// Each run gets the pushed board entry parentFixture.addRun gives it.
+// Each slug must be one of the template's runs, whose work the template holds committed.
+// Each run gets a pushed board entry: a task titled with its slug and labelled bug.
 func newRunsFixture(t *testing.T, slugs ...string) *parentFixture {
 	t.Helper()
 	boardkit.InstallReplay(t)

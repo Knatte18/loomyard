@@ -1,7 +1,6 @@
-// finalize_batchgate.go judges a landing batch's gate result for the leader:
+// finalize_batchgate.go judges a landing batch's gate result:
 // whether the chain lands, a bisection finds the run to blame, the batch is given up or the row halts.
 // It also tells a gate call that failed with no failed run, which blames no run and is no result to judge.
-// The leader holds the parent lock and gates again until a call judges code, so no queued run lands ahead of the batch.
 
 package landingshed
 
@@ -52,7 +51,7 @@ func judgeBatchGate(result verifytree.Result, reason string) batchGateVerdict {
 // It also holds no failure report and no tier or build summary line with a failing exit code.
 // Such a call stopped before or between its runs, as on a farm that takes no run of the hub, so it judged no code.
 // A call the farm's own state kept from a verdict counts as one too, though its log shows the runs that got none.
-// A result that is no failed call, a timeout, an unjudged or budget-only result and an unreadable log report false.
+// A result that is no failed call, a timeout and an unjudged or budget-only result report false.
 // So does a log cut off before the envelope, as a killed gate process leaves, since the code under test may be the cause.
 // So does a call that refused to derive its scope or scan its guard tests, which the tree's own code can cause.
 func failedWithNoFailingRun(result verifytree.Result) bool {
@@ -79,8 +78,8 @@ func failedWithNoFailingRun(result verifytree.Result) bool {
 // gateStop ends the call of a run gating alone whose gate judged no code, and returns nil for any other gate.
 // halting says the gate already named such a stop, and reason is why it failed, empty for a pass.
 // A lock-free pre-verify whose gate failed with no failed run halts nothing.
-// A gate under the lock is still to come.
-// It is marked in preVerifyDropped, and the failed gate's landing failure record is cleared.
+// Unless a batch landed the run meanwhile, it is marked in preVerifyDropped,
+// the failed gate's landing failure record is cleared, and a gate under the lock is still to come.
 func (fz *Finalize) gateStop(ctx context.Context, halting bool, reason string, result verifytree.Result) *ending {
 	switch {
 	case fz.preVerifying && reason != "" && failedWithNoFailingRun(result):

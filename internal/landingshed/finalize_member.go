@@ -51,9 +51,6 @@ func memberMayLand(facts memberFacts) bool {
 }
 
 // judgeMember reports whether the caller may land member's run, from reads over that run's own seams alone.
-// The reads run in a fixed order and end at the first fact that leaves the run out,
-// so no later seam is called for such a run.
-// A failed read is returned as the error, with false.
 func (fz *Finalize) judgeMember(ctx context.Context, member batchMember) (bool, error) {
 	deps := member.deps
 	run := &Finalize{deps: deps}

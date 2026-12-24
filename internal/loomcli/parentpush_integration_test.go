@@ -1,8 +1,5 @@
 // parentpush_integration_test.go drives the parent step of the pusher over a hubforge hub with bare origins.
-// It goes through the pusher verb's seams: fabric's parent steps, the board's done write and the refused-push records.
-// One flow runs over a copy of the queue hub template, and its scenarios run one after another.
-// A scenario that lands a run the template holds uses one of the template's own pairs.
-// The decisions the parent step makes over plain facts are pinned at the runpusher package's own tests.
+// It covers the board's done write and the refused-push records.
 
 package loomcli
 
@@ -94,7 +91,7 @@ func (f *parentFixture) addRun(slug, parent string, beam bool) {
 	}
 }
 
-// makeBoardOriginRefusePushes installs a pre-receive hook on the board's origin that rejects every push.
+// makeBoardOriginRefusePushes makes the board's origin reject every push.
 // Fetches from it, and so the board's pulls, still succeed.
 func (f *parentFixture) makeBoardOriginRefusePushes() {
 	f.t.Helper()
@@ -106,6 +103,7 @@ func (f *parentFixture) makeBoardOriginRefusePushes() {
 	f.boardRefusesPushes = true
 }
 
+// setOwners applies request to the owners on the hub's board.
 func (f *parentFixture) setOwners(request boardengine.OwnerRequest) {
 	f.t.Helper()
 	if _, err := boardengine.SetOwners(f.h.BoardDir(), request); err != nil {
@@ -113,6 +111,7 @@ func (f *parentFixture) setOwners(request boardengine.OwnerRequest) {
 	}
 }
 
+// location returns the location of the code worktree of slug's pair.
 func (f *parentFixture) location(slug string) *lymcwd.Location {
 	f.t.Helper()
 	location, err := lymcwd.ResolveWorktree(f.h.PairCodeWorktree(slug))
@@ -188,6 +187,7 @@ func (f *parentFixture) pass(target runpusher.Target) {
 	}
 }
 
+// done reports whether the hub's board has slug with the done status.
 func (f *parentFixture) done(slug string) bool {
 	f.t.Helper()
 	tasks, err := boardengine.ReadTasks(f.h.BoardDir())
@@ -199,6 +199,7 @@ func (f *parentFixture) done(slug string) bool {
 	})
 }
 
+// entry returns the hub's push-ledger entry under key.
 func (f *parentFixture) entry(key pushledger.Key) pushledger.Entry {
 	f.t.Helper()
 	entry, _, err := pushledger.Read(f.h.Path, key)
@@ -208,11 +209,13 @@ func (f *parentFixture) entry(key pushledger.Key) pushledger.Entry {
 	return entry
 }
 
+// pairEntry returns the hub's push-ledger entry of the records worktree of slug's pair.
 func (f *parentFixture) pairEntry(slug string) pushledger.Entry {
 	f.t.Helper()
 	return f.entry(pushledger.RecordsKey(f.h.PairRecordsSibling(slug)))
 }
 
+// originTip returns the tip of branch on the code origin.
 func (f *parentFixture) originTip(branch string) string {
 	f.t.Helper()
 	return gitkit.RevParse(f.t, f.h.CodeBare, "refs/heads/"+branch)
@@ -250,17 +253,11 @@ func newParentPushFlow(t *testing.T) (*parentFixture, runpusher.Target) {
 	return f, runpusher.LandingTarget(f.h.Location)
 }
 
-// TestParentPush_HeldLandingsSettleWithTheirDoneWrites walks the prime's landings through their settle and done writes.
-// Landings are held while origin is unreachable, and they are pushed with their done writes once it answers.
-// A member of a beam lands on the beam pair's branch and is recorded on the beam's own ledger key alone.
-// It is pushed with the member's done write.
-// So is the landing of the beam's merge task, whose merge changes no file and still advances the beam.
-// Once the board's origin refuses pushes, a landing whose done write fails is not pushed behind origin.
-// Each scenario before the board's origin refuses pushes leaves the branch level with origin and no refusal standing.
 func TestParentPush_HeldLandingsSettleWithTheirDoneWrites(t *testing.T) {
 	tiergate.Require(t, 1)
 	t.Parallel()
 
+	// Each scenario before the board's origin refuses pushes leaves the branch level with origin and no refusal standing.
 	f, target := newParentPushFlow(t)
 	prime := f.h.PrimeWorktree()
 

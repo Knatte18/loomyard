@@ -1,7 +1,6 @@
 // fixer.go builds the merge fixer's session table, the one cold session that fixes a merge or test failure in a row,
-// and the one-seat table that every landing session's table is built on.
-// FixerTable is the pure builder that turns the row's told values into a seatengine.Table;
-// it derives no path of its own (Told-Geometry Invariant).
+// and the one-seat table of a landing session.
+// FixerTable derives no path of its own (Told-Geometry Invariant).
 
 package landingshed
 
@@ -50,7 +49,7 @@ type FixerInputs struct {
 	// FailureRecordPath is the landing failure record of the gate that failed; empty when the last verify wrote none.
 	FailureRecordPath string
 	// FixReviewPath is the report of a fix review whose findings the fixer fixes; empty when no review rejected the change.
-	// Finalize alone sets it.
+	// It is set for Finalize alone.
 	FixReviewPath string
 	// MergedTip is the tip the merge left on the task branch.
 	MergedTip string
@@ -60,7 +59,7 @@ type FixerInputs struct {
 	TaskBranch string
 	// ParentBranch is the branch the task lands on.
 	ParentBranch string
-	// Slug is the task's slug, passed to the prompt as the `slug` value.
+	// Slug is the task's slug.
 	Slug string
 	// LanguageSkills are the run's language skills the session loads after its own, before its prompt.
 	LanguageSkills []string
@@ -68,12 +67,7 @@ type FixerInputs struct {
 
 // FixerTable builds the seatengine.Table of the merge fixer session:
 // one lead that fixes on the task branch and writes the report at in.ReportPath.
-// An empty required input field is an error naming the field, and so is an unknown mode.
-// A stencil missing from in.StencilsDir is an error too.
-// These checks fail a mis-wired closure before the row runs, rather than rendering a blank path into the prompt.
-// PlanDir, FailureRecordPath and FixReviewPath are optional values.
-// The table's timeout is one turn's, cfg.FixerTimeoutMin;
-// the caller sets the gate and stretches the timeout over the turns it may spend.
+// The table has no gate, and its timeout, cfg.FixerTimeoutMin, covers one turn only.
 func FixerTable(in FixerInputs, cfg Config, reg modelspec.Registry) (seatengine.Table, error) {
 	if err := requireValues("FixerTable", [][2]string{
 		{"StencilsDir", in.StencilsDir},
@@ -126,8 +120,6 @@ func FixerTable(in FixerInputs, cfg Config, reg modelspec.Registry) (seatengine.
 }
 
 // soloSession is what a landing session with one lead seat runs.
-// It holds the stencil it renders and the values it fills, the model-spec and timeout it runs under,
-// and the one file it writes.
 type soloSession struct {
 	// stencilsDir is the absolute directory the stencil is read from.
 	stencilsDir string
@@ -135,7 +127,7 @@ type soloSession struct {
 	role        string
 	segment     segmentcolor.Segment
 	configRole  agentconfig.Role
-	// modelKey names the landing.yaml key modelSpec comes from, which a model-spec error names.
+	// modelKey names the landing.yaml key modelSpec comes from.
 	modelKey   string
 	modelSpec  string
 	timeoutMin int
@@ -149,7 +141,6 @@ type soloSession struct {
 }
 
 // table builds the seatengine.Table of s.
-// A stencil missing from s.stencilsDir is an error, and so is a model-spec that does not parse or resolve against reg.
 func (s soloSession) table(reg modelspec.Registry) (seatengine.Table, error) {
 	if _, err := stencilstore.Read(s.stencilsDir, s.stencil); err != nil {
 		return seatengine.Table{}, err

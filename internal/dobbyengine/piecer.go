@@ -1,6 +1,6 @@
 // piecer.go implements the dobby's piecer, a cold agent it starts in place of waking the orch, at every autonomy level.
 // It takes each run notice, bar a quiet one held back for the dobby's nudge, and each chase of an operational stop.
-// It also settles the piecers in flight: a settled stop records a lym-settle event with the piecer as actor.
+// It also settles the piecers in flight.
 // A stop the piecer escalates or leaves past its deadline goes on to the orch, unless its run has moved on.
 
 package dobbyengine
@@ -43,7 +43,7 @@ const (
 	// piecerPostAttempts is how many probe ticks try a line a piecer's stop owes the orch before it is dropped.
 	piecerPostAttempts = 3
 	// piecerContextCap is the most tokens a piecer's context holds.
-	// The provider compacts the session before its context reaches the cap, so a piecer stays under 100k tokens.
+	// The provider compacts the session before its context reaches the cap.
 	piecerContextCap = 100_000
 	// piecerNudgeWaitCeiling is the longest the nudge verb waits for a reply.
 	// The piecer runs the verb in the foreground, where its tool kills a command after one hour,
@@ -84,9 +84,9 @@ var piecerVerbs = []piecerVerb{
 	{"hold", "`lym tender pause %[2]s --hold \"<why>\"` holds the run when no other verb settles the stop and the run must not go on."},
 }
 
-// PiecerDeps are the seams of the piecer, which the hub wiring gives to every dobby.
+// PiecerDeps are the seams of the piecer.
 // A nil Shuttle, Resolve or KeepWarmCap starts no piecer,
-// and every run notice and chase goes to the orch as before.
+// and every run notice and chase goes to the orch.
 type PiecerDeps struct {
 	// Shuttle starts and stops the piecers, naming the strand each start launches.
 	Shuttle NamedAgentShuttle
@@ -121,7 +121,7 @@ type PiecerState struct {
 	// Verbs names the verbs the piecer's prompt gave it, which its verdict may name.
 	Verbs []string `json:"verbs,omitempty"`
 	// StrandGUID is the piecer's strand, and Strand its full agent name.
-	// A tender verb the piecer runs finds by that name the one run it may act on.
+	// The name marks the one run a tender verb the piecer runs may act on.
 	StrandGUID string `json:"strand_guid,omitempty"`
 	Strand     string `json:"strand,omitempty"`
 	// Dir is the piecer's attempt directory, which holds its verdict.
@@ -149,7 +149,7 @@ type PiecerVerdict struct {
 	Verdict string `yaml:"verdict"`
 	// Verb is the last verb a settled verdict ran, or none.
 	Verb string `yaml:"verb"`
-	// Why is the reason for the verdict, which the event record keeps.
+	// Why is the reason for the verdict, which the event record keeps for a settled one.
 	Why string `yaml:"why"`
 	// Question is what an escalate asks the orch.
 	Question string `yaml:"question"`
@@ -174,11 +174,9 @@ type PiecerPromptInput struct {
 	Parent string
 }
 
-// PiecerPrompt composes a piecer's launch prompt for the engine named engine.
-// It reads the piecer stencil from stencilsDir at call time, with its engine blocks worded for engine.
-// It fills the stencil's markers from in.
+// PiecerPrompt composes a piecer's launch prompt for the engine named engine,
+// from the piecer stencil in stencilsDir as it stands at call time and the values in in.
 // The hand-back parent directive names in.Parent, since the verdict file is the piecer's channel to the orch.
-// A stencil read or fill error is returned wrapped with the stencil's name.
 func PiecerPrompt(stencilsDir, engine string, in PiecerPromptInput) (string, error) {
 	directive, err := parentdirective.HandBack(stencilsDir, in.Parent)
 	if err != nil {
@@ -210,10 +208,10 @@ func PiecerPrompt(stencilsDir, engine string, in PiecerPromptInput) (string, err
 }
 
 // PiecerSpec composes the shuttle spec a piecer launches from.
-// PromptEngine is engine, the engine the prompt was rendered for, which must be the one model resolves to.
-// OutputFiles holds verdictPath alone, and ConfigRole is the piecer role, whose skills come from agents.yaml.
-// Segment is the coordinator, since the piecer acts for the run's driver, and the session is autonomous.
-// ContextCap keeps the session's context under 100k tokens, whatever model beam.piecer names.
+// engine is the engine the prompt was rendered for, and must be the one model resolves to.
+// The piecer's one output file is verdictPath, and its skills are those agents.yaml gives the piecer role.
+// It runs as an autonomous session in the coordinator segment, since it acts for the run's driver,
+// with its context under 100k tokens, whatever model beam.piecer names.
 func PiecerSpec(prompt, verdictPath, engine string, model shuttleengine.ModelChoice, timeout time.Duration) shuttleengine.Spec {
 	return shuttleengine.Spec{
 		Prompt:       prompt,
@@ -229,9 +227,8 @@ func PiecerSpec(prompt, verdictPath, engine string, model shuttleengine.ModelCho
 }
 
 // offerPiecer starts a piecer on stop.
-// It reports whether the piecer took the stop, so the caller sends no line for it.
+// It reports whether the piecer took the stop, in which case no line is to be sent for it.
 // A piecer already in flight for the stop takes it again, and a stop whose run has moved on is dropped as taken.
-// Any failure to start reports false, so the stop goes to the orch as before.
 func (d *daemon) offerPiecer(ctx context.Context, now time.Time, stop piecerStop) bool {
 	seams := d.deps.Piecer
 	if seams.Shuttle == nil || seams.Resolve == nil || seams.KeepWarmCap == nil || stop.child.PairDir == "" {
@@ -270,7 +267,7 @@ func placeOf(child ChildReading) StopPlace {
 }
 
 // stopMovedOn reports whether the child of slug stands elsewhere than place, or no longer has a status file.
-// read is false when the child does not read, and the stop is then kept.
+// read is false when the child does not read, and the stop is then not to be taken as stale.
 func (d *daemon) stopMovedOn(slug string, place StopPlace) (moved, read bool) {
 	child, found, err := d.deps.RunNotices.ReadChild(slug)
 	if err != nil {
@@ -280,9 +277,8 @@ func (d *daemon) stopMovedOn(slug string, place StopPlace) (moved, read bool) {
 }
 
 // startPiecer launches a piecer on stop and records it in the state record.
-// It reads beam.piecer and beam.piecer_timeout_min from the dobby's own beam.yaml at each start,
-// so a change of model takes effect on the next stop.
-// A record that cannot be written ends the piecer again, so no unrecorded piecer is left running.
+// A change of beam.piecer or beam.piecer_timeout_min in the dobby's own beam.yaml takes effect on the next stop.
+// It leaves no unrecorded piecer running.
 func (d *daemon) startPiecer(now time.Time, stop piecerStop) error {
 	seams := d.deps.Piecer
 	cfg, err := d.deps.LoadConfig()
@@ -379,7 +375,7 @@ func piecerClassWords(class string) string {
 }
 
 // piecerStep settles every piecer in flight, and keeps the loop out of its idle backoff while one runs.
-// A failure is logged once per episode and never fails the tick.
+// A failure is logged and never fails the tick.
 func (d *daemon) piecerStep(ctx context.Context, now time.Time) {
 	if d.deps.Piecer.Shuttle == nil {
 		return
@@ -432,8 +428,7 @@ func (d *daemon) settlePiecer(ctx context.Context, now time.Time, piecer PiecerS
 }
 
 // readPiecerVerdict reads the verdict at path and reports whether it is written.
-// It refuses a verdict other than settled or escalate, and an escalate with no question.
-// It refuses a settled verdict with no why, or with a verb that is neither in verbs nor none.
+// A settled verdict may name one of verbs, or none.
 func readPiecerVerdict(path string, verbs []string) (PiecerVerdict, bool, error) {
 	raw, err := os.ReadFile(path)
 	if errors.Is(err, fs.ErrNotExist) {
@@ -469,9 +464,7 @@ func readPiecerVerdict(path string, verbs []string) (PiecerVerdict, bool, error)
 // so a verdict that is no YAML is read line by line instead:
 // the first line that opens with one of the verdict's keys and a colon sets that field to the rest of the line,
 // and any other non-blank line continues the field above it.
-// The verdict and the verb, being single words, are still decoded as YAML, so quotes and a comment drop off them;
-// the free text is kept as written.
-// It returns the YAML error when no line opens with a key.
+// Quotes and a comment still drop off the verdict and the verb, being single words; the free text is kept as written.
 func parsePiecerVerdict(raw []byte) (PiecerVerdict, error) {
 	var parsed PiecerVerdict
 	yamlErr := yaml.Unmarshal(raw, &parsed)
@@ -508,8 +501,7 @@ func parsePiecerVerdict(raw []byte) (PiecerVerdict, error) {
 
 // recordPiecerSettle records the piecer's call as a lym-settle event with the piecer as actor.
 // The event goes to the batched report when the dobby's beam.orch_wake_batched lists lym-settle at the run's level.
-// Otherwise, or when the batched append fails, a line names the call to the orch at once.
-// The event then records a wake when that line was sent.
+// Otherwise a line names the call to the orch at once, and the event records a wake when that line was sent.
 // It stays batched when the line was not sent, so the next report lists the call.
 func (d *daemon) recordPiecerSettle(ctx context.Context, piecer PiecerState, verdict PiecerVerdict) {
 	what := fmt.Sprintf("the piecer settled the %s %s with %s", piecer.Class, piecer.Key, verdict.Verb)
@@ -536,7 +528,7 @@ func (d *daemon) recordPiecerSettle(ctx context.Context, piecer PiecerState, ver
 }
 
 // handOnPiecerStop sends the stop of piecer on to the orch with reason, or drops it when its run has moved on.
-// The line is stored in the piecer's record before it is sent, so a send that fails is tried again on the next tick.
+// The line is stored in the piecer's record before it is sent, so a send that fails is tried again on a probe tick.
 // A chased stall's chase counts from the hand-on, so its next chase comes one chase interval after the orch got it.
 func (d *daemon) handOnPiecerStop(ctx context.Context, now time.Time, piecer PiecerState, reason string) {
 	if moved, read := d.stopMovedOn(piecer.Slug, piecer.Place); read && moved {
@@ -575,9 +567,8 @@ func (d *daemon) handOnPiecerStop(ctx context.Context, now time.Time, piecer Pie
 }
 
 // sendOwedLine sends the line piecer owes the orch, records its event as a wake and drops the piecer.
-// A send that fails is tried again on the next probe tick, and only a failure on a probe tick counts as an attempt,
-// so the piecerPostAttempts bound spans probe ticks rather than the fast scheduling ticks.
-// The line is dropped once the attempts are spent.
+// A line not sent is tried again on the next probe tick,
+// and is dropped once a bounded number of probe ticks have failed to send it.
 func (d *daemon) sendOwedLine(ctx context.Context, piecer PiecerState) {
 	err := d.sendPiecerLine(ctx, piecer, piecer.OwedLine)
 	if err == nil {
@@ -613,7 +604,7 @@ func (d *daemon) sendOwedLine(ctx context.Context, piecer PiecerState) {
 	}
 }
 
-// sendPiecerLine sends line about the stop of piecer to the orch, by the seam its class's lines go through.
+// sendPiecerLine sends line about the stop of piecer to the orch.
 func (d *daemon) sendPiecerLine(ctx context.Context, piecer PiecerState, line string) error {
 	if piecer.Class == hubevents.ClassChase {
 		if d.deps.KnockOff.Orch == nil {
@@ -638,7 +629,6 @@ func (d *daemon) piecerInFlight(slug, key string) bool {
 }
 
 // PiecerRun returns the run whose stop the piecer named strand works on, read from the state record at path.
-// It lets a verb the piecer runs act on that run alone, whatever run the piecer names.
 // The latest entry carrying the name decides, since an ended piecer's entry can outlive its strand.
 // found is false when no entry carries the name.
 // It is also false when the latest one's piecer has handed its stop on to the orch, and so is no longer at work.
@@ -660,8 +650,8 @@ func PiecerRun(path, strand string) (slug string, found bool, err error) {
 	return "", false, nil
 }
 
-// dropPiecer removes piecer from the state record and returns the error of a failed write, after logging it as a Warn.
-// The next tick settles the piecer again.
+// dropPiecer removes piecer from the state record.
+// A failed write is logged, and the next tick settles the piecer again.
 func (d *daemon) dropPiecer(piecer PiecerState) error {
 	err := UpdateState(d.geom.StatePath, func(s *State) error {
 		s.Piecers = slices.DeleteFunc(s.Piecers, func(p PiecerState) bool { return p.Slug == piecer.Slug && p.Key == piecer.Key })

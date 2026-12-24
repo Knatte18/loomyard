@@ -1,7 +1,5 @@
-// landingdeps_markdone_test.go drives the board seams of landingDeps against a hub directory:
-// the MarkTaskDone closure and the seams of a held landing.
-// The hub holds only the board and its config, so the config load, the hub-board path and the writes run for real.
-// No git and no hub fixture are involved.
+// landingdeps_markdone_test.go tests MarkTaskDone and the held-landing seams of landingDeps
+// against a real board and board config in a hub directory, with no git and no hub fixture.
 // Every test sets the board skip variables, which are process-global, so none calls t.Parallel.
 
 package loomcli
@@ -24,8 +22,9 @@ import (
 	"github.com/Knatte18/loomyard/internal/weaverengine"
 )
 
-// markDoneFixtureDir builds a hub directory whose board directory carries the board config.
-// It returns the landingDeps of the pair markdone, and the board directory.
+// markDoneFixtureDir builds a hub directory whose board directory carries the board config,
+// and sets the board skip variables.
+// It returns the landing deps of the pair markdone, and the board directory.
 func markDoneFixtureDir(t *testing.T) (deps landingshed.Deps, boardDir string) {
 	t.Helper()
 	t.Setenv("BOARD_SKIP_GIT", "1")
@@ -37,11 +36,6 @@ func markDoneFixtureDir(t *testing.T) (deps landingshed.Deps, boardDir string) {
 	return deps, fabriclayout.BoardDir(location.HubPath)
 }
 
-// TestLandingDeps_MarkTaskDone asserts MarkTaskDone leaves the task done through the pushed write.
-// It also asserts that MarkTaskDone fails for a slug with no board task.
-// Before that, the hold seams read the open action that names the task and show it on the task's status.
-// An unreadable board is an error of the hold's read, and so is an absent one.
-// Under the skip variables the write commits and pushes nothing, so the board file alone holds the status.
 func TestLandingDeps_MarkTaskDone(t *testing.T) {
 	tiergate.Require(t, 0)
 	tests := []struct {
@@ -90,6 +84,7 @@ func TestLandingDeps_MarkTaskDone(t *testing.T) {
 			if err := deps.MarkTaskDone(); err != nil {
 				t.Fatalf("MarkTaskDone() error = %v; want nil", err)
 			}
+			// Under the skip variables the write commits and pushes nothing, so the board file alone holds the status.
 			requireStatus("MarkTaskDone()", boardengine.StatusDone)
 
 			if err := os.WriteFile(filepath.Join(boardDir, boardengine.BoardFileRel()), []byte("{"), 0o644); err != nil {

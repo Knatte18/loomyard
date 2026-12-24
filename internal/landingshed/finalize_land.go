@@ -11,7 +11,7 @@ import (
 )
 
 // LandHaltPrefix opens the reason of every land halt,
-// so a reader of a halt note or a test tells a land halt from any other stop.
+// so a land halt can be told from any other stop.
 const LandHaltPrefix = "land check: "
 
 // LandBlocker is one thing that still works under a beam: a local pair forked from it, or an open member entry.
@@ -26,7 +26,7 @@ type LandBlocker struct {
 }
 
 // landCheck halts the landing of a beam while a blocker remains.
-// It backstops an open member the run's earlier re-check missed, such as one a stale board on another machine added.
+// It is a backstop for an open member missed earlier in the run, such as one a stale board on another machine added.
 // It returns nil when the landing may go on: with no LandBlockers seam, or with no blocker.
 // It also returns nil for a Finalize already past its parent-side merge, as held reports.
 // Such a Finalize finishes whatever remains under the beam.
@@ -46,7 +46,7 @@ func (fz *Finalize) landCheck(ctx context.Context, held bool) *ending {
 	return halt(ctx, finalizeName, LandHaltPrefix+landHaltReason(fz.deps.Slug, fz.deps.ParentWorktree, blockers))
 }
 
-// landRerun is the way forward of a land check that could not be judged:
+// landRerun returns the way forward of a land check that could not be judged:
 // the run's re-entry from the beam's worktree once the cause is gone.
 func landRerun(beam string) string {
 	return fmt.Sprintf("run `lym loom resume` in the beam's worktree %s", beam)

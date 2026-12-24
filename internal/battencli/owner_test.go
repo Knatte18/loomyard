@@ -22,11 +22,6 @@ import (
 	"github.com/Knatte18/loomyard/internal/testkit/tiergate"
 )
 
-// TestRefuseStartOwnedElsewhere covers the owner check of a start.
-// An owner elsewhere refuses, and so does an unspawned member of a beam whose beam another machine owns;
-// an owner here, an absent entry and a receiver with no seams pass;
-// a pull that fails refuses with its way forward, an unreadable machine name refuses keeping its own,
-// and a hub with no prime owner has this machine claim it first.
 func TestRefuseStartOwnedElsewhere(t *testing.T) {
 	tiergate.Require(t, 0)
 	t.Parallel()
@@ -36,7 +31,8 @@ func TestRefuseStartOwnedElsewhere(t *testing.T) {
 		name       string
 		fake       fakeOwners
 		wantErrors []string
-		// wantOwner, when set, is the owner an *OwnedElsewhereError in the refusal names; a refusal with none must not be one.
+		// wantOwner, when set, is the owner an *OwnedElsewhereError in the refusal names;
+		// a refusal with none must not be one.
 		wantOwner string
 		wantPulls int
 		wantSets  []string
@@ -173,9 +169,6 @@ func TestRefuseStartOwnedElsewhere(t *testing.T) {
 	})
 }
 
-// TestPreflightRunOwner_RemoveFollowUp pins that a resume refusal naming `lym fabric remove` ends in the follow-up.
-// The follow-up is the step that settles the run's batten record, in place of the re-run.
-// A refusal naming no removal is returned unchanged.
 func TestPreflightRunOwner_RemoveFollowUp(t *testing.T) {
 	tiergate.Require(t, 0)
 	t.Parallel()
@@ -196,7 +189,7 @@ func TestPreflightRunOwner_RemoveFollowUp(t *testing.T) {
 			t.Parallel()
 
 			c := newFakeReceiver(t, nil)
-			// A .git directory tells hubgeom the receiver's location is the prime, which the owner pause read needs.
+			// A .git directory marks the receiver's location as the prime, which the owner pause read needs.
 			if err := os.MkdirAll(filepath.Join(c.location.WorktreePath(), ".git"), 0o755); err != nil {
 				t.Fatal(err)
 			}
@@ -227,21 +220,14 @@ func TestPreflightRunOwner_RemoveFollowUp(t *testing.T) {
 	}
 }
 
-// TestPassExitCode asserts the exit code a pass returns for each refusal.
-// A refusal of a run another machine owns that the pre-run reaches exits 77, wrapped or not.
-// A covered run exits 78.
-// A continue pass of a run dobby may not continue exits 79.
-// A pass whose catch-up could not reach origin exits 80.
-// One whose catch-up's board push stayed deferred exits 83, and one whose catch-up failed otherwise exits 81.
-// Any other error exits 1.
-// A claim the Worktree-Create row loses is not a row here.
-// No pre-run wraps it, and its stop ends in the driver's own envelope.
 func TestPassExitCode(t *testing.T) {
 	tiergate.Require(t, 0)
 	t.Parallel()
 
 	const slug = "some-slug"
 	elsewhereReport := fabriclayout.OriginReport{Entries: []fabriclayout.EntryOutcome{{Slug: slug, State: fabriclayout.EntryOwnedElsewhere, Owner: "there"}}}
+	// A claim the Worktree-Create row loses is not a row here.
+	// No pre-run wraps it, and its stop ends in the driver's own envelope.
 	tests := []struct {
 		name string
 		err  func() error
@@ -285,9 +271,6 @@ func TestPassExitCode(t *testing.T) {
 	}
 }
 
-// TestBattenStatus_CarriesTheOwner asserts the status envelope carries owner_machine, the slug's effective owner.
-// It also carries owned_here, whether this machine holds the slug.
-// Neither field appears for an unreadable board or a receiver with no owner seams.
 func TestBattenStatus_CarriesTheOwner(t *testing.T) {
 	tiergate.Require(t, 0)
 	t.Parallel()

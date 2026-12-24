@@ -99,7 +99,7 @@ func raddleRunFiling(location *lymcwd.Location, slug string) ([]string, bool, er
 	return held.Filed, true, nil
 }
 
-// openHubBoard opens the board of the hub at location, naming the board in the error.
+// openHubBoard opens the board of the hub at location.
 // Its writes judge the gate calls a task body asks against the gate of that hub.
 // They take a wait on an entry of a hub `lym creel hubs` lists.
 func openHubBoard(location *lymcwd.Location) (*boardengine.Board, error) {
@@ -112,7 +112,7 @@ func openHubBoard(location *lymcwd.Location) (*boardengine.Board, error) {
 	return boardengine.New(cfg), nil
 }
 
-// commitRaddle commits the raddle directory of location's worktree through the fabric.
+// commitRaddle commits the raddle directory of location's worktree.
 // A repeat commit over an unchanged directory is a no-op.
 func commitRaddle(location *lymcwd.Location, slug string) error {
 	_, _, err := fabricengine.CommitAnchoredPaths(fabricengine.NewMutations(""), location, []string{loomengine.RaddleDirRel()}, fmt.Sprintf("loom: raddle artifacts for %s", slug), fabricengine.EnvSyncOptions())
@@ -123,7 +123,8 @@ func commitRaddle(location *lymcwd.Location, slug string) error {
 // It covers the run's raddle paths, the history seam and the commit.
 // It covers the mode's source too: the auto-approve setting, which decides at every autonomy level.
 // It also covers the seat table source and the proposal check.
-// Every closure reads or writes on demand and opens nothing at build time.
+// Building the result opens nothing;
+// each seam reads or writes only when called.
 func raddleWriteEnv(location *lymcwd.Location, cfg loomengine.Config, stencilsDir, specsDir string, reg modelspec.Registry, slug string, setting func(module, key string) (any, error)) shedrecipe.RaddleWriteEnv {
 	statePath := loomengine.RaddleStatePath(location)
 	stateLockPath := loomengine.RaddleStateLockPath(location)
@@ -182,7 +183,8 @@ func raddleWriteEnv(location *lymcwd.Location, cfg loomengine.Config, stencilsDi
 
 // raddleFileDeps returns the Raddle-File row's deps for the run slug at location.
 // It covers the run's raddle paths and the board writes of the filing.
-// Every closure opens the board or reads the run on a call, never at build time.
+// Building the result opens no board and reads no run;
+// each seam does either only when called.
 func raddleFileDeps(location *lymcwd.Location, slug string) loomshed.RaddleFileDeps {
 	boardDir := fabriclayout.BoardDir(location.HubPath)
 	return loomshed.RaddleFileDeps{
@@ -319,7 +321,7 @@ func raddleFileDeps(location *lymcwd.Location, slug string) loomshed.RaddleFileD
 
 // createBeamFromParent makes the project a beam by running `lym beam create <project>` through run.
 // It runs in the worktree that is the parent of the run's slug, or in the prime when that parent names none.
-// The beam create verb skips each step whose result exists, so a retry after a failed run finishes it.
+// A retry after a failed run finishes the beam.
 func createBeamFromParent(location *lymcwd.Location, project string, run func(dir string, args ...string) error) error {
 	prime, err := primeOfHub(location)
 	if err != nil {

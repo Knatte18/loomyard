@@ -12,7 +12,6 @@ import (
 
 // locationFixtures returns two synthetic *lymcwd.Location fixtures:
 // one anchored at the worktree root ("."), and one anchored at a subpath.
-// Every path constructor is exercised against both anchoring shapes.
 func locationFixtures(t *testing.T) map[string]*lymcwd.Location {
 	t.Helper()
 	hub := t.TempDir()
@@ -32,19 +31,6 @@ func locationFixtures(t *testing.T) map[string]*lymcwd.Location {
 	}
 }
 
-// TestPaths_ResolveUnderTheAnchorBySegment asserts, over a root-anchored and a subpath-anchored Location,
-// the path constructors' whole contract:
-//   - BattenDir, PrimeRunLock and LandLock sit at their fixed spots under the ephemeral segment;
-//   - StatusFile lives under the fabric-synced _lym segment;
-//   - the four other locks stay under the never-tracked .lym segment, per the Durable-vs-Ephemeral State Invariant;
-//   - the two per-slug locks sit under BattenDir;
-//   - StatusFile, RunLock and StatusLock are pairwise distinct;
-//   - shedengine.Shed rejects RunLock equal to StatusLock outright, so the clash must not first surface at runtime;
-//   - every path stays under the Location's own anchor, and none contains a managed task worktree's own path;
-//     this is the package's half of the Batten Bookend Invariant's mechanical proxy.
-//     Every seam resolves against the prime Location's anchored tree.
-//     The managed slug's worktree does not exist at wiring time, so no seam resolves against it.
-//
 //testtiming:keep pins every path constructor's segment, distinctness and containment, which the integration steps only use as inputs
 func TestPaths_ResolveUnderTheAnchorBySegment(t *testing.T) {
 	tiergate.Require(t, 0)
@@ -79,6 +65,7 @@ func TestPaths_ResolveUnderTheAnchorBySegment(t *testing.T) {
 			if !strings.HasPrefix(statusFile, durablePrefix) {
 				t.Errorf("StatusFile() = %q; want it under the durable segment %q", statusFile, durablePrefix)
 			}
+			// The Durable-vs-Ephemeral State Invariant keeps every lock under the never-tracked segment.
 			for pathName, got := range map[string]string{"RunLock": runLock, "StatusLock": statusLock, "PrimeRunLock": primeRunLock, "LandLock": landLock} {
 				if !strings.HasPrefix(got, ephemeralPrefix) {
 					t.Errorf("%s() = %q; want it under the ephemeral segment %q", pathName, got, ephemeralPrefix)
@@ -95,6 +82,9 @@ func TestPaths_ResolveUnderTheAnchorBySegment(t *testing.T) {
 				t.Errorf("StatusFile() = %q, RunLock() = %q, StatusLock() = %q; want pairwise distinct paths", statusFile, runLock, statusLock)
 			}
 
+			// This is the package's half of the Batten Bookend Invariant's mechanical proxy.
+			// Every seam resolves against the prime Location's anchored tree,
+			// since the managed slug's worktree does not exist at wiring time.
 			managedWorktreePath := filepath.Join(l.HubPath, managedSlug)
 			for pathName, got := range map[string]string{
 				"BattenDir": dir, "StatusFile": statusFile, "RunLock": runLock, "StatusLock": statusLock, "PrimeRunLock": primeRunLock, "LandLock": landLock,

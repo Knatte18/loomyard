@@ -1,12 +1,11 @@
-// aheadawait_integration_test.go drives the Ahead-Await and Dependency-Await rows on a hub with a bare origin.
-// The rows are built by their registry entry over the real wiring, and the hub is a copy of a registered template.
+// aheadawait_integration_test.go drives the Ahead-Await and Dependency-Await rows, built over the real wiring,
+// on a copy of a registered hub template with a bare origin.
 // It covers the refusal of a merge over an uncommitted file in the task worktree.
 // It covers the parent merge with its merge record, the board's plan-ahead mark,
 // and the branch point a drift capture is admitted on.
-// It drives Dependency-Await's drift re-capture after the merge through the detached child.
-// The re-capture runs as far as Drift-Await counting it.
+// It covers Dependency-Await's drift re-capture after the merge, through the detached child,
+// as far as Drift-Await counting it.
 // It also holds the await hub fixture and the goto cases of a parked run.
-// TestAwait_ParkedRunGotoLeavesItPausedThenMergesTheParentOnceItsDependencyLands drives those cases.
 // Each test runs its steps in order over one hub.
 // This package's own testmain_test.go arms the hermetic git test environment for the whole binary,
 // so this file adds no TestMain.
@@ -134,7 +133,7 @@ func (a *awaitHub) steps(t *testing.T) func(name string, body func(t *testing.T)
 	}
 }
 
-// row builds the named row in phase through the DependencyAwait registry entry, over the run's real deps.
+// row returns the DependencyAwait row of the given name in phase, over the run's real deps.
 func (a *awaitHub) row(name, phase string) shedengine.ShedProducer {
 	a.t.Helper()
 	construct, err := shedrecipe.Lookup("DependencyAwait")
@@ -218,7 +217,7 @@ func (a *awaitHub) taskHead() string {
 	return gitkit.RevParse(a.t, a.h.PairCodeWorktree(hubforge.TemplatePairSlug), "HEAD")
 }
 
-// mergeRecordPath is the run's merge record.
+// mergeRecordPath returns the path of the run's merge record.
 func (a *awaitHub) mergeRecordPath() string {
 	return landingshed.MergeRecordPath(loomengine.LoomScratchDir(a.location))
 }
@@ -244,8 +243,6 @@ func TestAwait_AheadAwaitMergesAndSettlesOverARealHub(t *testing.T) {
 	landed := gitkit.CommitOnBare(t, a.h.CodeBare, a.parentBranch, "landed.txt", "landed\n", "the dependency landed")
 	a.land()
 
-	// The refusal names its kind of work and its way forward.
-	// It leaves the task head, the merge record and the plan-ahead record's merge marks untouched.
 	step("MergeIsRefusedOverAnUncommittedFileInTheTaskWorktree", func(t *testing.T) {
 		dirt := filepath.Join(a.h.PairCodeWorktree(hubforge.TemplatePairSlug), "dirt.txt")
 		if err := os.WriteFile(dirt, []byte("dirt\n"), 0o644); err != nil {
@@ -324,12 +321,12 @@ func TestAwait_AheadAwaitMergesAndSettlesOverARealHub(t *testing.T) {
 	t.Run("DriftRecaptureAfterTheMerge", a.recaptureAfterTheMerge)
 }
 
-// recaptureAfterTheMerge drives the drift re-capture over the loom wiring, on the hub of the merge steps before it.
-// It runs on the tree Dependency-Await's merge leaves, with the local parent branch behind origin.
-// A second upstream commit gives the merge a tip of its own to bring in.
-// The capture passes through the detached child.
-// Drift-Await then counts it, since its head is HEAD.
-// The merge runs over a merge record that holds an aligned tip, which the merge keeps beside its merged tip.
+// recaptureAfterTheMerge checks the drift re-capture over the loom wiring, through the detached child,
+// and that Drift-Await then counts the capture, since its head is HEAD.
+// It runs on the hub of the merge steps before it.
+// The re-capture runs on the tree Dependency-Await's merge leaves, with the local parent branch behind origin.
+// A second upstream commit gives that merge a tip of its own to bring in.
+// It also checks that the merge keeps a merge record's aligned tip beside its merged tip.
 func (a *awaitHub) recaptureAfterTheMerge(t *testing.T) {
 	step := a.steps(t)
 	driftFile := configengine.ConfigFile(a.h.BoardDir(), "drift")
@@ -450,12 +447,12 @@ func (a *awaitHub) prime() *lymcwd.Location {
 	return prime
 }
 
-// driverLockPath is the run's driver lock.
+// driverLockPath returns the path of the run's driver lock.
 func (a *awaitHub) driverLockPath() string {
 	return shedrun.DriverLock(a.location, shedrun.SelfRunID)
 }
 
-// battenRunLockPath is batten's run lock of the run, in the prime.
+// battenRunLockPath returns the path of batten's run lock of the run, in the prime.
 func (a *awaitHub) battenRunLockPath() string {
 	return shedrun.RunLock(a.prime(), seedSlug(a.location.WorktreeName))
 }
@@ -491,7 +488,7 @@ func (a *awaitHub) committedRecord() loomshed.PlanAheadRecord {
 	return record
 }
 
-// awaitParkedGotoCases drives `lym loom goto` over the spec the loom receiver arms, against a run parked on a's hub.
+// awaitParkedGotoCases checks `lym loom goto` against a run parked on a's hub.
 // A running run whose committed plan-ahead record holds a park mark, with its driver lock free, is moved and left paused.
 // The move clears the park mark and commits the clear, also for a clear left uncommitted.
 // The driver lock and batten's run lock are both held until the move is done, and free after it.
@@ -513,7 +510,7 @@ func awaitParkedGotoCases(t *testing.T, a *awaitHub) {
 		wantState   shedengine.State
 		wantMerged  bool
 		wantSettled bool
-		// wantJudged is the state runfsm.Judge derives for the run after the goto with nothing set aside, unchecked when empty.
+		// wantJudged is the state the run is judged to be in after the goto with nothing set aside, unchecked when empty.
 		wantJudged runfsm.State
 	}{
 		{

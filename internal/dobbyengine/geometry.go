@@ -1,4 +1,4 @@
-// geometry.go declares the absolute paths and names the hub wiring tells dobby.
+// geometry.go declares the absolute paths and names dobby is given.
 // It also declares the exit codes that a `lym batten run` pass returns to dobby.
 
 package dobbyengine
@@ -49,8 +49,7 @@ const (
 	TriageAgentDirName = "triage-agent"
 )
 
-// Geometry holds every path and name dobby needs, each absolute and handed in by the hub wiring.
-// The package derives none of them.
+// Geometry holds every path and name dobby needs, all provided by the caller, each path absolute.
 type Geometry struct {
 	// HubRoot is the hub directory.
 	HubRoot string

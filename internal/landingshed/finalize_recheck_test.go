@@ -70,7 +70,8 @@ func TestFinalize_LockRecheckAndLanding(t *testing.T) {
 		// at is the parent-records commit at which loseLock runs, and loseLock what makes the re-check fail.
 		at       int
 		loseLock func(fx *finalizeGateFixture)
-		// merges scripts the parent-side merges, one success when nil, and wantMerges is how many run before the halt.
+		// merges scripts the parent-side merges, one success when nil,
+		// and wantMerges is how many run before the halt.
 		merges     []mergeCallResult
 		wantMerges int
 		wantReason []string

@@ -1,5 +1,4 @@
 // parkwait_test.go pins the wait `lym loom start` and `lym loom resume` make for a driver over a halted run to park.
-// It runs on a fake clock whose pauses change the run as a parking or settling driver would.
 
 package loomcli
 
@@ -95,17 +94,10 @@ func sameDriveWait(got *sheddriver.DriveWait, want sheddriver.DriveWait) bool {
 // parkWaitTestCap is the cap of the park wait in these tests.
 const parkWaitTestCap = 10 * time.Second
 
-// pausesToTheCap are the pauses of a wait capped at parkWaitTestCap that never sees the park:
+// pausesToTheCap are the pauses of a wait capped at the tests' cap that never sees the park:
 // each doubles from one second, and the last is cut to what is left of the cap.
 var pausesToTheCap = []time.Duration{time.Second, 2 * time.Second, 4 * time.Second, 3 * time.Second}
 
-// TestResumeVerb_WaitsForThePark asserts that resume waits for a driver over a halted run to park and then acts.
-// It waits for a live driver to write its park marker, and for a run lock or a Go driver's lock to be released.
-// Past the cap, at once under --no-wait, or after a pause the context cuts short, it refuses with driver_not_parked.
-// A Go driver waiting out a network failure is answered at once, naming the wait, and nothing changes.
-// An unreadable wait record reads as none.
-// A pause that comes to cover the run during the wait refuses it.
-// Every pause runs with the bootstrap lock released.
 func TestResumeVerb_WaitsForThePark(t *testing.T) {
 	tiergate.Require(t, 0)
 	t.Parallel()
@@ -257,10 +249,6 @@ func TestResumeVerb_WaitsForThePark(t *testing.T) {
 	}
 }
 
-// TestStartParkWaiter_FollowsTheNoWaitFlag asserts that start's wait may wait by default and never under --no-wait.
-// It also asserts that the start command's name is BootstrapVerb.
-// A rename of the verb therefore cannot leave the constant behind.
-//
 //testtiming:keep pins BootstrapVerb being exactly start and equal to the Use of the command startCmd builds
 func TestStartParkWaiter_FollowsTheNoWaitFlag(t *testing.T) {
 	tiergate.Require(t, 0)
@@ -293,9 +281,7 @@ func TestStartParkWaiter_FollowsTheNoWaitFlag(t *testing.T) {
 	}
 }
 
-// TestPlanSlotWait_OnAnEngineKeepingNothingWarm asserts two things for a caller whose keep-warm cap is zero.
-// A plan check still waits for a gate slot, and the loads of one verb call share that wait.
-// It is not parallel, since it sets the strand name in the environment.
+// TestPlanSlotWait_OnAnEngineKeepingNothingWarm is not parallel, since it sets the strand name in the environment.
 func TestPlanSlotWait_OnAnEngineKeepingNothingWarm(t *testing.T) {
 	tiergate.Require(t, 0)
 	anchor := filepath.Join(t.TempDir(), "wt")
@@ -329,21 +315,13 @@ func TestPlanSlotWait_OnAnEngineKeepingNothingWarm(t *testing.T) {
 	}
 }
 
-// TestSpawnOrAwaitPark asserts that start waits for a driver over a halted run to park and then acts.
-// It waits for a live driver to write its park marker, then resumes it.
-// It waits for a run lock or a Go driver's lock to be released, then spawns the run's driver.
-// Past the cap, or at once under --no-wait, it refuses with driver_not_parked.
-// A run lock held over a running run is left alone.
-// A Go driver waiting out a network failure is answered at once with a success envelope naming the wait.
-// A pause that comes to cover the run during the wait refuses it.
-// The bootstrap lock is released during every pause and on every path out.
 func TestSpawnOrAwaitPark(t *testing.T) {
 	tiergate.Require(t, 0)
 	t.Parallel()
 
 	tests := []struct {
 		name string
-		// liveStrand reports a live driver strand; otherwise reed reports none.
+		// liveStrand reports a live driver strand; otherwise none is reported.
 		liveStrand bool
 		// running persists a running run; otherwise the run is blocked.
 		running bool

@@ -21,7 +21,8 @@ const OwnerHaltPrefix = "owner check: "
 // ownerRerun is the way forward of an owner check that could not be judged: the run's re-entry once the cause is gone.
 const ownerRerun = `re-run "lym loom resume" in the task worktree`
 
-// parentHoldsWork reports whether the parent branch already holds the task's work; with no seam wired it does not.
+// parentHoldsWork reports whether the parent branch already holds the task's work;
+// with no seam wired it does not.
 func (fz *Finalize) parentHoldsWork() (bool, error) {
 	if fz.deps.ParentHoldsTaskWork == nil {
 		return false, nil
@@ -36,20 +37,14 @@ func ownerHoldsReadReason(err error) string {
 
 // ownerChecks halts a landing on a machine that does not own the run and its parent.
 // It returns nil when the landing may go on.
-// A run whose pair has no batten run record reads as owned here, since the reconcile judges only recorded pairs,
-// but its parent's owner is still read.
+// A run whose pair has no batten run record reads as owned here, but its parent's owner is still read.
 //
 // held reports that the parent already holds the task's work, which marks a Finalize past its parent-side merge.
 // Such a Finalize is judged by the reconcile's ended and stopped verdicts only.
 // Neither the owner checks nor an unreachable origin keeps it from finishing.
-// Otherwise the run-scope reconcile runs.
-// An error is returned, and an unreachable origin is a transient error, so the checks run again once origin answers.
-// An ended or stopped entry stops as the reconcile's verdict.
-// The run's owner is the owner of its `owned_elsewhere` entry,
-// and the parent's owner comes from `Deps.ParentOwner`.
+// When held is false, an ended or stopped entry stops as the reconcile's verdict.
 // A run another machine owns is handed over through Deps.HandOver, when it is wired, and halts naming the new owner.
-// Otherwise it halts through ownerHaltReason, as does a parent another machine owns.
-// A failed read of the parent's owner halts too.
+// Otherwise it halts, as does a parent another machine owns.
 func (fz *Finalize) ownerChecks(ctx context.Context, held bool) *ending {
 	if held {
 		// The work already reached the parent while the batten record still reads before Land;
@@ -102,7 +97,7 @@ func (fz *Finalize) ownerChecks(ctx context.Context, held bool) *ending {
 	return halt(ctx, finalizeName, OwnerHaltPrefix+ownerHaltReason(fz.deps.Slug, fz.adoptSubject(), runOwner, parent))
 }
 
-// originReconcile returns the run-scope origin reconcile the owner checks judge by, nil when none is wired.
+// originReconcile returns the run-scope origin reconcile, nil when none is wired.
 // While a merged pull request is being landed, an entry stopped only by its own deleted code branch reads as active.
 func (fz *Finalize) originReconcile() func() (fabriclayout.OriginReport, error) {
 	reconcile := fz.deps.Reconcile
@@ -139,7 +134,7 @@ func stoppedByGoneCodeBranchAlone(slug string, branches []fabriclayout.BranchOut
 }
 
 // adoptSubject reads what `lym adopt` takes to move the run.
-// It returns the empty string when no seam is wired or the read fails, so the halt names the slug.
+// It returns the empty string when no seam is wired or the read fails.
 func (fz *Finalize) adoptSubject() string {
 	if fz.deps.AdoptSubject == nil {
 		return ""
@@ -153,7 +148,7 @@ func (fz *Finalize) adoptSubject() string {
 }
 
 // handOver hands the run over to owner through Deps.HandOver, under a takeover entry naming owner and subject.
-// It returns the halt that ends the landing; a failed hand-over is an error.
+// After a hand-over it returns the halt that ends the landing.
 func (fz *Finalize) handOver(ctx context.Context, owner, subject string) *ending {
 	err := fz.deps.HandOver(owner, subject)
 	if !errors.Is(err, fabricengine.ErrHandedOver) {
@@ -164,7 +159,7 @@ func (fz *Finalize) handOver(ctx context.Context, owner, subject string) *ending
 
 // handedOverStop reads whether another machine owns the run now and, when one does, hands the run over and halts.
 // It returns nil when the landing may go on.
-// An unreadable owner is returned as a transient failure, so the driver re-steps the landing once origin answers,
+// An unreadable owner is returned as a transient failure, to be read again once origin answers,
 // and the Finalize never goes on with the owner unread.
 // Nothing is read under Deps.PushSkipped, which has no origin to read it from.
 func (fz *Finalize) handedOverStop(ctx context.Context) *ending {
@@ -189,7 +184,8 @@ func (fz *Finalize) handedOverHalt(ctx context.Context, handedOver error) *endin
 
 // ownerHaltReason words the reason of an owner halt for the run slug.
 // subject is what `lym adopt` takes to move the run, the beam or `root`, and reads as slug when empty.
-// runOwner is the machine owning the run, empty when this machine does; the parent is judged by parent.Here.
+// runOwner is the machine owning the run, empty when this machine does;
+// the parent is judged by parent.Here.
 // Each wording names the owners at fault and the adopt commands that move them, with `root` for the prime.
 func ownerHaltReason(slug, subject, runOwner string, parent ParentOwnership) string {
 	if subject == "" {

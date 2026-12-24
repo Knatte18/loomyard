@@ -88,9 +88,11 @@ func TestFinalize_PullRequest(t *testing.T) {
 		wantRecord *pullrequest.Record
 		// wantOwnerHalt makes the halt reason open with `OwnerHaltPrefix`.
 		wantOwnerHalt bool
-		// beam makes the run a beam's: its landing record is read, and a spent one is dropped.
+		// beam makes the run a beam's: its landing record is read,
+		// and a spent one is dropped.
 		beam bool
-		// beamPR is the pull request the beam's landing record holds; nil leaves none.
+		// beamPR is the pull request the beam's landing record holds;
+		// nil leaves none.
 		beamPR *BeamPullRequest
 		// commitsMissing lists the task commits the merged pull request lacks.
 		commitsMissing []string
@@ -100,7 +102,8 @@ func TestFinalize_PullRequest(t *testing.T) {
 		noMergeIn bool
 		// mergeUnheld leaves the local parent without the pull request's merge commit.
 		mergeUnheld bool
-		// reconcile is what the run-scope origin reconcile reports; nil wires none.
+		// reconcile is what the run-scope origin reconcile reports;
+		// nil wires none.
 		reconcile *fabriclayout.OriginReport
 		// stopsInChecks asserts a call that ends before any merge-in and before the pull-request mode is read.
 		stopsInChecks bool

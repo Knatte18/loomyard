@@ -1,6 +1,6 @@
 // launcher_test.go pins when a dobby start adds the hub's desktop launcher and when a catch-up removes it.
-// The tests read XDG_DESKTOP_DIR, which testmain.Main points at the run directory.
-// Each row keeps a shortname of its own there.
+// The tests share the desktop XDG_DESKTOP_DIR names, which is in the run directory,
+// so each row keeps a shortname of its own there.
 
 package dobbyengine
 

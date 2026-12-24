@@ -1,5 +1,5 @@
 // inflight.go reads a child's in-flight arbiter and tackler markers against its pair's reed directory.
-// The batten notice hold uses them to wait on an agent still settling the child's stop.
+// They show whether an agent is still settling the child's stop, for the batten notice hold.
 
 package battencli
 
@@ -10,13 +10,14 @@ import (
 	"github.com/Knatte18/loomyard/internal/sheddriver"
 )
 
-// arbiterInFlightFrom reads the child's in-flight arbiter marker through readMarker and reports its deadline.
-// Alive is true when a live row of the pair's reed directory carries the marker's strand guid.
-// A marker with no strand guid also reads alive, without reading the directory:
+// arbiterInFlightFrom returns the child's in-flight arbiter, with the deadline of the marker readMarker reads,
+// and reports whether it was found.
+// It is not found when the task worktree is absent, which a false present says, or when the marker is absent.
+// Alive is true when a live row of the pair's reed directory, whose rows directory lists,
+// carries the marker's strand guid;
+// a directory with no live row, as with no reed session, reads as not alive.
+// A marker with no strand guid also reads alive:
 // it is written before the agent starts and gets its strand only once the start returns.
-// An absent task worktree and an absent marker are not found;
-// a marker read error and a directory read error are returned unchanged.
-// A directory with no live row, as with no reed session, reads as not alive.
 func arbiterInFlightFrom(present bool, readMarker func() (loomengine.ArbiterMarker, bool, error), directory func() ([]reedengine.DirectoryRow, error)) (battenshed.ChildArbiter, bool, error) {
 	if !present {
 		return battenshed.ChildArbiter{}, false, nil
@@ -41,7 +42,6 @@ func arbiterInFlightFrom(present bool, readMarker func() (loomengine.ArbiterMark
 }
 
 // readTacklerAsArbiterMarker reads the tackler marker at path as an arbiter marker of its attempt, strand and deadline.
-// One reader then serves both in-flight seams.
 func readTacklerAsArbiterMarker(path string) (loomengine.ArbiterMarker, bool, error) {
 	marker, found, err := sheddriver.ReadTacklerMarker(path)
 	if err != nil || !found {

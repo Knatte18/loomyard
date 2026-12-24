@@ -1,5 +1,5 @@
 // settledguard.go refuses a goto that would re-run a review segment whose verdict is settled.
-// It is the goto guard of a run's recipes, applied to every goto, re-launch and verdict check.
+// It also builds the goto guard of a run's recipes.
 
 package loomcli
 

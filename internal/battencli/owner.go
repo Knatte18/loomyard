@@ -34,7 +34,6 @@ type ownerSeams struct {
 	Identity func() (machinename.Identity, error)
 	// Pull brings the hub's Bolt level with origin.
 	// An unreachable origin returns an error wrapping boardengine.ErrOwnerOriginUnreachable.
-	// A Bolt that cannot be brought level returns an error naming its detail and way forward.
 	Pull func() error
 	// Read reads the owners the local Bolt records.
 	Read func() (boardengine.Owners, error)
@@ -75,7 +74,7 @@ func hubOwnerSeams(location *lymcwd.Location, network func() context.Context) ow
 	}
 }
 
-// OwnedElsewhereError is the refusal of a run another machine owns, which a pass exits on with its own code.
+// OwnedElsewhereError is the refusal of a run another machine owns, with its own exit code.
 type OwnedElsewhereError struct {
 	// Slug is the task whose run is owned elsewhere.
 	Slug string
@@ -117,7 +116,7 @@ func (c *battenCLI) unknownMachineRefusal(err error) error {
 	return fmt.Errorf("battencli: this machine's name is unknown, so ownership cannot be judged: %w; once the name reads, re-run lym batten run %s", err, c.slug)
 }
 
-// thisMachine returns this machine's name, refusing with the name read's own way forward when it cannot be read.
+// thisMachine returns this machine's name.
 func (c *battenCLI) thisMachine() (string, error) {
 	machine, err := c.owner.Machine()
 	if err != nil {
@@ -138,7 +137,7 @@ func (c *battenCLI) readIdentity() (machinename.Identity, error) {
 	return machinename.Identity{Name: name}, nil
 }
 
-// thisIdentity returns this machine's identity, refusing with the name read's own way forward when it cannot be read.
+// thisIdentity returns this machine's identity.
 func (c *battenCLI) thisIdentity() (machinename.Identity, error) {
 	identity, err := c.readIdentity()
 	if err != nil {
@@ -147,10 +146,10 @@ func (c *battenCLI) thisIdentity() (machinename.Identity, error) {
 	return identity, nil
 }
 
-// refuseStartOwnedElsewhere refuses a run about to start when another machine owns the slug's task.
+// refuseStartOwnedElsewhere refuses a run about to start when another machine is the effective owner
+// of the slug's task on the Bolt it just pulled.
 // It pulls the Bolt, which needs origin.
 // It claims the prime when the Bolt records no prime owner.
-// It then reads the slug's effective owner from the Bolt it just pulled.
 // A slug with no board entry has no owner and passes, and a receiver with no owner seams passes unchecked.
 func (c *battenCLI) refuseStartOwnedElsewhere() error {
 	if c.owner.Machine == nil {
@@ -197,7 +196,7 @@ func (c *battenCLI) startRefusal(err error) error {
 }
 
 // claimPrimeOwner records this machine as the hub's prime owner when the local Bolt records none.
-// A write the replay lost leaves the other machine's claim standing, which the next read takes.
+// A write lost to another machine's claim leaves that claim standing and is no error.
 func (c *battenCLI) claimPrimeOwner() error {
 	machine, err := c.thisMachine()
 	if err != nil {
@@ -247,15 +246,14 @@ func (c *battenCLI) claimBoardEntry(slug string) error {
 	return nil
 }
 
-// ownerPreflight is the owner check of a run about to be driven.
-// A status at Worktree-Teardown whose task worktree is gone takes no reconcile.
-// The run-scope reconcile refuses a slug with no pair worktree.
-// The teardown only finishes what is left of the pair, and the local board alone judges its owner.
-// A status at any row but Worktree-Create or Worktree-Teardown runs readoptGonePair when its task worktree is gone.
-// On a receiver without the re-adoption seams, the resume reconcile runs instead.
-// With owner seams, a run with no status file is checked as a start.
-// So is a Worktree-Create run whose task worktree is absent.
-// The start check pulls the Bolt, claims the prime when none is recorded, and refuses a run another machine owns.
+// ownerPreflight is the owner check of a run about to be driven, and returns nil or the refusal.
+// A status at Worktree-Teardown whose task worktree is gone takes no run-scope reconcile,
+// which refuses a slug with no pair worktree;
+// the teardown only finishes what is left of the pair, and the local board alone judges its owner.
+// A status at any row but Worktree-Create or Worktree-Teardown whose task worktree is gone re-adopts the pair,
+// or takes the resume reconcile on a receiver without the re-adoption seams.
+// With owner seams, a run with no status file, or at Worktree-Create with no task worktree, is checked as a start,
+// which pulls the Bolt, claims the prime when none is recorded, and refuses a run another machine owns.
 // Any other status takes the resume reconcile, which also judges the owner.
 // A receiver with no owner seams checks nothing for an absent status, and its routes run without owner judgment.
 func (c *battenCLI) ownerPreflight(found bool, status shedengine.Status) error {
@@ -300,7 +298,6 @@ func (c *battenCLI) ownerPreflight(found bool, status shedengine.Status) error {
 }
 
 // preflightRunOwner reads the run's status file and returns the refusal the owner check gives, or nil.
-// A status file that fails to read or decode returns an error.
 // A refusal that names `lym fabric remove` ends in the step that settles the run's batten record, not in the re-run.
 // The re-run would reach a pair that is gone, since the removal leaves the record standing.
 // The refusal is unchanged when it names no removal, or the follow-up is empty.

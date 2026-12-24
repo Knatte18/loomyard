@@ -161,11 +161,12 @@ func withIntake(level AutonomyLevel) rigOption {
 // actVerdict is the act rule's answer for a run that may be driven.
 var actVerdict = runfsm.Verdict{Answer: runfsm.AnswerAct}
 
-// waitVerdict is the act rule's wait for reason.
+// waitVerdict returns the act rule's wait for reason.
 func waitVerdict(reason runfsm.Reason) runfsm.Verdict {
 	return runfsm.Verdict{Answer: runfsm.AnswerWait, Reason: reason}
 }
 
+// runningRun returns the view of a running run named slug that may be driven.
 func runningRun(slug string) RunView {
 	return RunView{Slug: slug, State: runStateRunning, Run: runfsm.Running, Verdict: actVerdict, Producer: producerRunShed}
 }
@@ -184,7 +185,8 @@ type passFake struct {
 	releases int
 	// owner is what the local Bolt reads as the run's owner.
 	owner string
-	// subject is what the local Bolt reads as the run's adopt subject, and subjectErr fails that read.
+	// subject is what the local Bolt reads as the run's adopt subject,
+	// and subjectErr fails that read.
 	subject    string
 	subjectErr error
 
@@ -196,7 +198,9 @@ type passFake struct {
 	// failSpawn holds the slugs whose pass spawn fails.
 	failSpawn map[string]bool
 
-	// settleErr is the front settle seam's error; settles counts calls, and spawnedAtSettle holds the spawn count at each.
+	// settleErr is the front settle seam's error;
+	// settles counts calls,
+	// and spawnedAtSettle holds the spawn count at each.
 	settleErr       error
 	settles         int
 	spawnedAtSettle []int
@@ -218,12 +222,16 @@ func (f *passFake) listed() []RunView {
 	return runs
 }
 
+// spawnedPass is one pass spawn: the run's slug and the flags it was spawned with.
 type spawnedPass struct {
 	slug         string
 	continuePass bool
 	noReopen     bool
 }
 
+// spawn records a pass for slug and returns its exit channel.
+// With hold set the pass stays in flight, its channel kept in open.
+// Otherwise it has exited with the next of exits, or with a zero exit when none is left.
 func (f *passFake) spawn(slug string, continuePass, noReopen bool) (<-chan PassExit, error) {
 	f.spawned = append(f.spawned, spawnedPass{slug, continuePass, noReopen})
 	if f.failSpawn[slug] {
@@ -261,6 +269,7 @@ type passHarness struct {
 	fake  *passFake
 }
 
+// newPassHarness returns a pass harness over runs for the prime's dobby, already started, with a run cap of 3.
 func newPassHarness(t *testing.T, runs ...RunView) *passHarness {
 	t.Helper()
 	fake := &passFake{runs: runs, open: map[string]chan PassExit{}, maxRuns: 3, statuses: map[string]bool{}, covers: map[string]bool{}}
@@ -321,16 +330,19 @@ func (h *passHarness) failingTick(probe bool) {
 	}
 }
 
+// state returns the recorded state of the run task.
 func (h *passHarness) state() RunState {
 	h.t.Helper()
 	return h.stateOf("task")
 }
 
+// stateOf returns the recorded state of the run slug.
 func (h *passHarness) stateOf(slug string) RunState {
 	h.t.Helper()
 	return h.stateRecord().Runs[slug]
 }
 
+// stateRecord returns the harness's state record.
 func (h *passHarness) stateRecord() State {
 	h.t.Helper()
 	record, _, err := ReadState(h.d.geom.StatePath)
@@ -429,7 +441,8 @@ func (h *passHarness) listAs(state string) {
 }
 
 // loopClock is a fake wall clock and awake clock.
-// Sleep advances both; suspend advances only the wall clock, as a machine sleep does.
+// Sleep advances both;
+// suspend advances only the wall clock, as a machine sleep does.
 type loopClock struct {
 	mu        sync.Mutex
 	wall      time.Time
@@ -437,22 +450,26 @@ type loopClock struct {
 	waits     []time.Duration
 }
 
+// newLoopClock returns a loop clock standing at 2026-10-25 12:00 UTC.
 func newLoopClock() *loopClock {
 	return &loopClock{wall: time.Date(2026, 10, 25, 12, 0, 0, 0, time.UTC)}
 }
 
+// now returns the wall time.
 func (c *loopClock) now() time.Time {
 	c.mu.Lock()
 	defer c.mu.Unlock()
 	return c.wall
 }
 
+// awake returns how long the machine has been awake since the clock's start.
 func (c *loopClock) awake() time.Duration {
 	c.mu.Lock()
 	defer c.mu.Unlock()
 	return c.wall.Sub(time.Date(2026, 10, 25, 12, 0, 0, 0, time.UTC)) - c.suspended
 }
 
+// sleep advances the wall and awake clocks by d without waiting, and records d.
 func (c *loopClock) sleep(_ context.Context, d time.Duration) {
 	c.mu.Lock()
 	defer c.mu.Unlock()
@@ -460,6 +477,7 @@ func (c *loopClock) sleep(_ context.Context, d time.Duration) {
 	c.waits = append(c.waits, d)
 }
 
+// suspend advances only the wall clock by d.
 func (c *loopClock) suspend(d time.Duration) {
 	c.mu.Lock()
 	defer c.mu.Unlock()
@@ -484,14 +502,16 @@ type loopHarness struct {
 	ticks  []TickInput
 	cancel context.CancelFunc
 	stopAt int
-	// perTick runs inside the tick seam with the 1-based tick count, and its error is the tick's.
+	// perTick runs inside the tick seam with the 1-based tick count,
+	// and its error is the tick's.
 	perTick func(n int) error
 
 	mu      sync.Mutex
 	logs    []loopLogCall
 	notices []string
 	locked  int
-	// checkBinary is the CheckBinary fake; nil does nothing.
+	// checkBinary is the CheckBinary fake;
+	// nil does nothing.
 	checkBinary func(beforeExec func(), failed func(error))
 }
 
@@ -535,6 +555,8 @@ func (h *loopHarness) loggedContaining(text string) bool {
 	return slices.ContainsFunc(h.logged(), func(call loopLogCall) bool { return strings.Contains(call.line, text) })
 }
 
+// newLoopHarness returns a loop harness for the prime over no runs, whose loop is stopped on tick stopAt.
+// Its seams record the log calls and notices.
 func newLoopHarness(t *testing.T, stopAt int) *loopHarness {
 	t.Helper()
 	dir := filepath.Join(t.TempDir(), "beam")
@@ -593,6 +615,7 @@ func newLoopHarness(t *testing.T, stopAt int) *loopHarness {
 	return h
 }
 
+// run runs the loop until it stops, for at most one minute, and returns its error.
 func (h *loopHarness) run(t *testing.T) error {
 	t.Helper()
 	ctx, cancel := context.WithTimeout(context.Background(), time.Minute)
@@ -637,7 +660,7 @@ func fakeCatchUpDeps(pull func() error) CatchUpDeps {
 	}
 }
 
-// handOverRun is a running run whose verdict hands it over to another machine, its pair present or not.
+// handOverRun returns a running run whose verdict hands it over to another machine, its pair present or not.
 func handOverRun(slug string, pairPresent bool) RunView {
 	run := runningRun(slug)
 	run.Verdict = runfsm.Verdict{Answer: runfsm.AnswerHandOver, Reason: runfsm.ReasonOwnedElsewhere}
@@ -910,14 +933,16 @@ type stallFake struct {
 	verifyRunning bool
 	// phases maps each row to the phase holding it.
 	phases map[string]string
-	// medians and mediansErr are what each computation of the timing medians returns; medianCalls counts them.
+	// medians and mediansErr are what each computation of the timing medians returns;
+	// medianCalls counts them.
 	medians     map[string]map[string]PhaseMedianReading
 	mediansErr  error
 	medianCalls int
 }
 
 // newStallHarness returns a knock-off harness whose dobby reads the running-run stall seams of the returned stallFake.
-// Beam-Await is an await row, and only Darn-Write is held by a phase, write.
+// Beam-Await is an await row,
+// and only Darn-Write is held by a phase, write.
 func newStallHarness(t *testing.T) (*passHarness, *noticeFake, *knockOffFake, *stallFake) {
 	t.Helper()
 	h, f, s := newKnockOffHarness(t)
@@ -994,6 +1019,7 @@ type piecerShuttleFake struct {
 	*tidyShuttleFake
 }
 
+// StartNamed starts the agent of spec and returns its guid and the piecer's strand name.
 func (f piecerShuttleFake) StartNamed(spec shuttleengine.Spec) (string, string, error) {
 	guid, err := f.Start(spec)
 	return guid, piecerStrand, err
@@ -1103,10 +1129,12 @@ type intakeHarness struct {
 	level   AutonomyLevel
 	// moduleRuns is what the autonomy module's Runs answers.
 	moduleRuns bool
-	// handed holds the lines the module mailed, and failHands is how many of the next hands it does not send.
+	// handed holds the lines the module mailed,
+	// and failHands is how many of the next hands it does not send.
 	handed    []autonomyengine.Line
 	failHands int
-	// tickInputs holds what each module tick was given, and tickOwes is whether a tick owes triage its line.
+	// tickInputs holds what each module tick was given,
+	// and tickOwes is whether a tick owes triage its line.
 	tickInputs []autonomyengine.TickInput
 	tickOwes   bool
 	// notes are the open notes of the board, whatever beam they belong to.
@@ -1125,6 +1153,8 @@ type intakeHarness struct {
 	now       time.Time
 }
 
+// newIntakeHarness returns an intake harness for the prime over an empty board,
+// with an intake interval of intervalMin minutes and a triage wait of 24 hours.
 func newIntakeHarness(t *testing.T, intervalMin int) *intakeHarness {
 	t.Helper()
 	engine := &shuttlefake.Engine{}
@@ -1245,7 +1275,8 @@ func (h *intakeHarness) handedTriage() []intakePost {
 	return lines
 }
 
-// tick runs the intake step, then the triage step, at at, and records the tick; it is a probe tick when probe is set.
+// tick runs the intake step, then the triage step, at at, and records the tick;
+// it is a probe tick when probe is set.
 func (h *intakeHarness) tick(at time.Time, probe bool) {
 	h.t.Helper()
 	h.now = at
@@ -1262,6 +1293,7 @@ func (h *intakeHarness) tick(at time.Time, probe bool) {
 	}
 }
 
+// state returns the harness's state record.
 func (h *intakeHarness) state() State {
 	h.t.Helper()
 	current, _, err := ReadState(h.d.geom.StatePath)
@@ -1281,7 +1313,8 @@ func (h *intakeHarness) record() intakeagent.Record {
 	return record
 }
 
-// startAgent starts an intake agent over issues at at, as the operator's verb would; none names issue #5.
+// startAgent starts an intake agent over issues at at, as the operator's verb would;
+// none names issue #5.
 func (h *intakeHarness) startAgent(at time.Time, issues ...intakeagent.ListedIssue) {
 	h.t.Helper()
 	if len(issues) == 0 {
@@ -1333,6 +1366,7 @@ type triageAgentShuttleFake struct {
 	endedAtStop []bool
 }
 
+// StartNamed starts the agent of spec and returns its guid and the triage agent's strand name.
 func (f *triageAgentShuttleFake) StartNamed(spec shuttleengine.Spec) (string, string, error) {
 	if f.startErr != nil {
 		return "", "", f.startErr
@@ -1341,6 +1375,7 @@ func (f *triageAgentShuttleFake) StartNamed(spec shuttleengine.Spec) (string, st
 	return guid, triageAgentStrand, err
 }
 
+// StopStrand stops the strand guid, and records whether the triage record marked it ended at the stop.
 func (f *triageAgentShuttleFake) StopStrand(guid string) error {
 	record, _, _ := triageagent.ReadRecord(f.recordPath)
 	f.endedAtStop = append(f.endedAtStop, record.Ended)
@@ -1393,7 +1428,7 @@ func (f *triageAgentFake) mail(h *intakeHarness, text string, level AutonomyLeve
 // hand settles one line as the module does.
 // A line of a kind other than triage or sweep, or one whose note-to-task row gives the module no step, is mailed.
 // Any other line records its start payload and answers by the refusal the fake is set to give.
-// With none it starts the agent over the notes h.notes holds, through triageagent.Start, and leaves out the rest.
+// With none it starts the agent over the notes h.notes holds and leaves out the rest.
 // A refusal other than an agent that lives or a start that left out every note is mailed with the refusal quoted.
 func (f *triageAgentFake) hand(h *intakeHarness, line autonomyengine.Line) autonomyengine.Outcome {
 	level := line.Reading.Level
@@ -1492,17 +1527,20 @@ type tidyShuttleFake struct {
 	stopErr error
 	// engineErr is what EngineName returns in place of an engine name.
 	engineErr error
-	// engines maps a choice's Engine to the engine it resolves to; a choice absent from it resolves to claude.
+	// engines maps a choice's Engine to the engine it resolves to;
+	// a choice absent from it resolves to claude.
 	engines map[string]string
 	// usageWait and usageWaitErr are what UsageLimitWaitWithin answers for every strand.
 	usageWait    time.Duration
 	usageWaitErr error
 }
 
+// UsageLimitWaitWithin returns usageWait and usageWaitErr for every strand.
 func (f *tidyShuttleFake) UsageLimitWaitWithin(string, time.Time, time.Time) (time.Duration, error) {
 	return f.usageWait, f.usageWaitErr
 }
 
+// EngineName returns the name of the engine choice resolves to.
 func (f *tidyShuttleFake) EngineName(choice shuttleengine.ModelChoice) (string, error) {
 	if f.engineErr != nil {
 		return "", f.engineErr
@@ -1513,11 +1551,13 @@ func (f *tidyShuttleFake) EngineName(choice shuttleengine.ModelChoice) (string, 
 	return "claude", nil
 }
 
+// Start records spec and returns a strand guid numbered by the start.
 func (f *tidyShuttleFake) Start(spec shuttleengine.Spec) (string, error) {
 	f.started = append(f.started, spec)
 	return "strand-" + string(rune('0'+len(f.started))), nil
 }
 
+// StopStrand records guid and returns stopErr.
 func (f *tidyShuttleFake) StopStrand(guid string) error {
 	f.stopped = append(f.stopped, guid)
 	return f.stopErr
@@ -1536,6 +1576,8 @@ type tidyHarness struct {
 	now    time.Time
 }
 
+// newTidyHarness returns a tidy harness for the prime with no landing,
+// a tidy due every `every` landings and a 30-minute tidy timeout.
 func newTidyHarness(t *testing.T, every int) *tidyHarness {
 	t.Helper()
 	stencils := filepath.Join(t.TempDir(), "stencils")
@@ -1585,6 +1627,7 @@ func (h *tidyHarness) step() {
 	}
 }
 
+// state returns the harness's state record.
 func (h *tidyHarness) state() State {
 	h.t.Helper()
 	current, _, err := ReadState(h.d.geom.StatePath)
@@ -1628,6 +1671,8 @@ type teardownFake struct {
 	results []map[string]error
 }
 
+// tearDown records pairs and returns a channel that already holds the next of results.
+// results must hold one for the call.
 func (f *teardownFake) tearDown(pairs []LeftoverPair) <-chan map[string]error {
 	f.calls = append(f.calls, slices.Clone(pairs))
 	result := make(chan map[string]error, 1)
@@ -1643,11 +1688,13 @@ type archiveTagExpiryHarness struct {
 	d *daemon
 	// enabled, elsewhere and paused are what the retention, owner and pause seams read.
 	enabled, elsewhere, paused bool
-	// report and err are what each attempt returns, and calls counts the attempts started.
+	// report and err are what each attempt returns,
+	// and calls counts the attempts started.
 	report ArchiveTagExpiryReport
 	err    error
 	calls  int
-	// pauseBeforeProceed makes each attempt start a hub pause and then ask to proceed; proceedErr is the answer.
+	// pauseBeforeProceed makes each attempt start a hub pause and then ask to proceed;
+	// proceedErr is the answer.
 	pauseBeforeProceed bool
 	proceedErr         error
 	// drafts holds the events recorded.
@@ -1655,6 +1702,8 @@ type archiveTagExpiryHarness struct {
 	now    time.Time
 }
 
+// newArchiveTagExpiryHarness returns a harness for the prime at 2026-12-05 12:00 UTC,
+// with expiry enabled and a fake verb that lists and succeeds.
 func newArchiveTagExpiryHarness(t *testing.T) *archiveTagExpiryHarness {
 	t.Helper()
 	h := &archiveTagExpiryHarness{
@@ -1691,8 +1740,8 @@ func (h *archiveTagExpiryHarness) seams() ArchiveTagExpiryDeps {
 	}
 }
 
-// step runs the expiry step at the harness's clock and waits for an attempt it started.
-// It then runs the step again so the attempt's outcome is finished.
+// step runs the expiry step at the harness's clock.
+// It waits for an attempt it started and finishes that attempt's outcome.
 func (h *archiveTagExpiryHarness) step() {
 	h.t.Helper()
 	if err := h.d.expireArchiveTags(context.Background(), h.now); err != nil {
@@ -1716,7 +1765,8 @@ type boltSquashHarness struct {
 	d *daemon
 	// enabled, elsewhere and paused are what the switch, owner and pause seams read.
 	enabled, elsewhere, paused bool
-	// report and err are what each attempt returns, and calls counts the attempts started.
+	// report and err are what each attempt returns,
+	// and calls counts the attempts started.
 	report BoltSquashReport
 	err    error
 	calls  int
@@ -1725,6 +1775,8 @@ type boltSquashHarness struct {
 	now    time.Time
 }
 
+// newBoltSquashHarness returns a harness for the prime at 2026-12-05 12:00 UTC,
+// with the squash enabled and a fake verb that squashes.
 func newBoltSquashHarness(t *testing.T) *boltSquashHarness {
 	t.Helper()
 	h := &boltSquashHarness{
@@ -1757,8 +1809,8 @@ func (h *boltSquashHarness) seams() BoltSquashDeps {
 	}
 }
 
-// step runs the squash step at the harness's clock and waits for an attempt it started.
-// It then runs the step again so the attempt's outcome is finished.
+// step runs the squash step at the harness's clock.
+// It waits for an attempt it started and finishes that attempt's outcome.
 func (h *boltSquashHarness) step() {
 	h.t.Helper()
 	if err := h.d.squashBoard(context.Background(), h.now); err != nil {
@@ -1780,7 +1832,8 @@ func (h *boltSquashHarness) step() {
 type cacheTrimHarness struct {
 	t *testing.T
 	d *daemon
-	// trims counts the trims started, and release, when set, holds each one until it is closed.
+	// trims counts the trims started,
+	// and release, when set, holds each one until it is closed.
 	trims   int
 	release chan struct{}
 	// result and err are what each trim returns.
@@ -1789,11 +1842,13 @@ type cacheTrimHarness struct {
 	// logged holds the dobby log lines written, without their timestamps.
 	logged []string
 	landed []string
-	// machineLanded holds the landings on the machine under any parent, which the trim's landing mark reads.
+	// machineLanded holds the landings on the machine under any parent.
 	machineLanded []string
 	now           time.Time
 }
 
+// newCacheTrimHarness returns a harness for the prime at 2026-12-05 12:00 UTC,
+// with no landing and a fake trim that succeeds.
 func newCacheTrimHarness(t *testing.T) *cacheTrimHarness {
 	t.Helper()
 	h := &cacheTrimHarness{t: t, result: "removed 3 entries", now: time.Date(2026, 12, 5, 12, 0, 0, 0, time.UTC)}
@@ -1812,14 +1867,17 @@ func newCacheTrimHarness(t *testing.T) *cacheTrimHarness {
 	return h
 }
 
+// landings returns a copy of landed.
 func (h *cacheTrimHarness) landings() ([]string, error) {
 	return slices.Clone(h.landed), nil
 }
 
+// machineLandings returns a copy of machineLanded.
 func (h *cacheTrimHarness) machineLandings() ([]string, error) {
 	return slices.Clone(h.machineLanded), nil
 }
 
+// trim returns result and err, after release is closed when it is set.
 func (h *cacheTrimHarness) trim(context.Context, time.Time) (string, error) {
 	if h.release != nil {
 		<-h.release
@@ -1866,6 +1924,7 @@ func (h *cacheTrimHarness) awaitTrim() {
 	h.d.cacheTrim = kept
 }
 
+// state returns the harness's state record.
 func (h *cacheTrimHarness) state() State {
 	h.t.Helper()
 	current, _, err := ReadState(h.d.geom.StatePath)
@@ -1889,6 +1948,7 @@ type catchUpFake struct {
 	calls        []string
 }
 
+// deps returns the catch-up seams over the fake.
 func (f *catchUpFake) deps() CatchUpDeps {
 	return CatchUpDeps{
 		PullBolt: func() error {
@@ -1948,7 +2008,8 @@ func newGateHoldHarness(t *testing.T) (*passHarness, *gateHoldFake) {
 
 // wireGateHolds gives the harness's dobby gate-hold seams over a fake holding one tier3 slot under /hub/task.
 // The slot is held since the harness clock's now.
-// It returns the fake; the config it loads is left to the caller.
+// It returns the fake;
+// the config it loads is left to the caller.
 func wireGateHolds(h *passHarness) *gateHoldFake {
 	f := &gateHoldFake{
 		holders: []GateHolder{{
@@ -2029,7 +2090,8 @@ type describeHarness struct {
 	// logged holds the dobby log lines written, without their timestamps.
 	logged []string
 	landed []string
-	// parents maps a landed run to the beam it landed into, and a run it lacks landed into the dobby's own beam b.
+	// parents maps a landed run to the beam it landed into,
+	// and a run it lacks landed into the dobby's own beam b.
 	// parentErr is what the RunParent seam fails with.
 	parents   map[string]string
 	parentErr error
@@ -2074,12 +2136,15 @@ type startHookShuttle struct {
 	after func()
 }
 
+// Start starts the agent of spec and then runs after.
 func (s *startHookShuttle) Start(spec shuttleengine.Spec) (string, error) {
 	guid, err := s.tidyShuttleFake.Start(spec)
 	s.after()
 	return guid, err
 }
 
+// newDescribeHarness returns a harness for the dobby of beam b at 2026-11-22 12:00 UTC,
+// with a pull request recorded and no landing.
 func newDescribeHarness(t *testing.T) *describeHarness {
 	t.Helper()
 	stencils := filepath.Join(t.TempDir(), "stencils")
@@ -2133,6 +2198,7 @@ func (h *describeHarness) step() {
 	}
 }
 
+// state returns the harness's state record.
 func (h *describeHarness) state() State {
 	h.t.Helper()
 	current, _, err := ReadState(h.d.geom.StatePath)
@@ -2163,6 +2229,8 @@ type summaryHarness struct {
 	refused map[pushledger.Key]string
 }
 
+// newSummaryHarness returns a summary harness starting at 2026-11-01 12:00 UTC,
+// with an empty ledger, no waits and a ten-minute threshold.
 func newSummaryHarness(t *testing.T) *summaryHarness {
 	t.Helper()
 	h := &summaryHarness{
@@ -2194,7 +2262,8 @@ func newSummaryHarness(t *testing.T) *summaryHarness {
 	return h
 }
 
-// write replaces the ledger entry of key; keep false removes it.
+// write replaces the ledger entry of key;
+// keep false removes it.
 func (h *summaryHarness) write(key pushledger.Key, entry pushledger.Entry, keep bool) {
 	h.t.Helper()
 	err := pushledger.Update(h.hub, key, func(pushledger.Entry, bool) (pushledger.Entry, bool, error) {
@@ -2226,14 +2295,17 @@ func (h *summaryHarness) wantNotice(n int, parts ...string) {
 
 // parkFake records the parked-run seams the harness's daemon calls.
 type parkFake struct {
-	// resumed holds the slug of each resume pass spawned, in order; hold keeps those passes in flight.
+	// resumed holds the slug of each resume pass spawned, in order;
+	// hold keeps those passes in flight.
 	resumed []string
 	hold    bool
 	open    map[string]chan PassExit
-	// closed holds the slug of each close, in order; closeErrs answers the closes in turn.
+	// closed holds the slug of each close, in order;
+	// closeErrs answers the closes in turn.
 	closed    []string
 	closeErrs []error
-	// posted holds each run notice posted, a failed post included; postErrs answers the posts in turn.
+	// posted holds each run notice posted, a failed post included;
+	// postErrs answers the posts in turn.
 	posted   []string
 	postErrs []error
 	// childReads holds each slug the run notices read.
@@ -2282,7 +2354,8 @@ type watchFake struct {
 	level    string
 	levelErr error
 
-	// child is the child reading, childMissing reports no status file, and childErr is a read error.
+	// child is the child reading, childMissing reports no status file,
+	// and childErr is a read error.
 	// childReads counts the reads.
 	child        ChildReading
 	childMissing bool
@@ -2291,17 +2364,21 @@ type watchFake struct {
 	// childWritten is the modification time of the child status, which the next listed view carries.
 	childWritten time.Time
 
-	// noOrch answers that no orch strand is recorded, postErr fails the post, and postCalls counts the posts.
+	// noOrch answers that no orch strand is recorded, postErr fails the post,
+	// and postCalls counts the posts.
 	noOrch    bool
 	postErr   error
 	postCalls int
 	lines     []string
 
-	// arbiterHolds is whether the arbiter holds the child's stop, and arbiterErr fails that read.
+	// arbiterHolds is whether the arbiter holds the child's stop,
+	// and arbiterErr fails that read.
 	arbiterHolds bool
 	arbiterErr   error
 }
 
+// newWatchFake returns a watch fake at the stops watch level over a pass harness with no run,
+// its child running at Plan-Write.
 func newWatchFake(t *testing.T) *watchFake {
 	t.Helper()
 	w := &watchFake{t: t, h: newPassHarness(t), level: RunWatchStops, childWritten: watchWritten}
@@ -2334,7 +2411,7 @@ func (w *watchFake) writeChild(state, row string, change ...func(*ChildReading))
 	}
 }
 
-// view is the listing of the running run task, carrying the child status's write time, with change applied.
+// view returns the listing of the running run task, carrying the child status's write time, with change applied.
 func (w *watchFake) view(change ...func(*RunView)) RunView {
 	run := runningRun("task")
 	run.StatusModified, run.ChildStatusModified = watchWritten, w.childWritten
@@ -2358,6 +2435,7 @@ func (w *watchFake) tickUnlisted() {
 	w.h.tick(false)
 }
 
+// memory returns the watch state recorded for the run task, and whether one is recorded.
 func (w *watchFake) memory() (RunWatchState, bool) {
 	w.t.Helper()
 	watch, found := w.h.stateRecord().Watches["task"]
@@ -2377,6 +2455,8 @@ type reflectHarness struct {
 	logged []string
 }
 
+// newReflectHarness returns a reflect harness at 2026-12-11 12:00 UTC over an empty hub friction directory,
+// with a reflect-every setting of 2 and a 30-minute timeout.
 func newReflectHarness(t *testing.T) *reflectHarness {
 	t.Helper()
 	stencils := filepath.Join(t.TempDir(), "stencils")
@@ -2389,7 +2469,7 @@ func newReflectHarness(t *testing.T) *reflectHarness {
 	}
 }
 
-// dobby builds the daemon of the worktree name, whose root holds a git link, over the shared hub friction directory.
+// dobby builds the daemon of the worktree name, whose root holds a `.git` directory, over the shared hub friction directory.
 func (h *reflectHarness) dobby(name string) *daemon {
 	h.t.Helper()
 	root := filepath.Join(h.base, name)
@@ -2437,6 +2517,7 @@ func (h *reflectHarness) handOn(slug string, names ...string) {
 	}
 }
 
+// step runs the reflection step of d at the harness's clock.
 func (h *reflectHarness) step(d *daemon) {
 	h.t.Helper()
 	if err := d.frictionReflectStep(h.now); err != nil {
@@ -2444,6 +2525,7 @@ func (h *reflectHarness) step(d *daemon) {
 	}
 }
 
+// record returns the reflection record d reads.
 func (h *reflectHarness) record(d *daemon) FrictionReflection {
 	h.t.Helper()
 	record, err := d.readReflection()
@@ -2453,6 +2535,7 @@ func (h *reflectHarness) record(d *daemon) FrictionReflection {
 	return record
 }
 
+// retry returns the retry state d reads.
 func (h *reflectHarness) retry(d *daemon) FrictionRetry {
 	h.t.Helper()
 	retry, _, err := state.ReadJSON[FrictionRetry](d.geom.FrictionReflectRetry, lockPath(d.geom.FrictionReflectRetry))
@@ -2462,7 +2545,7 @@ func (h *reflectHarness) retry(d *daemon) FrictionRetry {
 	return retry
 }
 
-// requireNotes fails unless each of the hub-relative paths exists as present says.
+// requireNotes fails unless each path under the hub's runs directory exists as present says.
 func (h *reflectHarness) requireNotes(present bool, rels ...string) {
 	h.t.Helper()
 	for _, rel := range rels {
@@ -2484,7 +2567,8 @@ func (h *reflectHarness) writeReport(d *daemon) {
 // fakeStart is an in-memory stand-in for the hub.
 // It serves the owners it holds with the flags that say whether each reads elsewhere.
 // It records the claims and spawns, and reads a spawned worktree as live afterwards.
-// A worktree in moving has an anchor change standing, and one in moveErr fails the read of whether it does.
+// A worktree in moving has an anchor change standing,
+// and one in moveErr fails the read of whether it does.
 type fakeStart struct {
 	primeOwner     string
 	primeElsewhere bool
@@ -2496,7 +2580,8 @@ type fakeStart struct {
 	failSpawn  map[string]bool
 	moving     map[string]bool
 	moveErr    map[string]error
-	// held are the worktrees whose landing hold stands, and heldErr fails the hold read of one.
+	// held are the worktrees whose landing hold stands,
+	// and heldErr fails the hold read of one.
 	held    map[string]bool
 	heldErr map[string]error
 	// noHoldSeam leaves LandingHeld nil.
@@ -2507,6 +2592,7 @@ type fakeStart struct {
 	live    map[string]bool
 }
 
+// deps returns the start seams over the fake, and resets live so that no worktree reads as live.
 func (f *fakeStart) deps() StartDeps {
 	f.live = map[string]bool{}
 	deps := f.baseDeps()
@@ -2521,7 +2607,7 @@ func (f *fakeStart) deps() StartDeps {
 	return deps
 }
 
-// allWorktrees names the prime and every beam the fake holds, the set a caller that names everything passes.
+// allWorktrees names the prime and every beam the fake holds.
 func (f *fakeStart) allWorktrees() []string {
 	worktrees := []string{"hub-prime"}
 	for _, beam := range f.beams {
@@ -2530,6 +2616,7 @@ func (f *fakeStart) allWorktrees() []string {
 	return worktrees
 }
 
+// baseDeps returns the start seams over the fake, all but LandingHeld.
 func (f *fakeStart) baseDeps() StartDeps {
 	return StartDeps{
 		Machine:    func() (string, error) { return "here", f.machineErr },
@@ -2571,7 +2658,8 @@ type reportHarness struct {
 	boltDir string
 	// batched is the dobby's beam.orch_wake_batched.
 	batched string
-	// failPosts is how many report posts fail before one succeeds; mails are the posted ones and posts every attempt.
+	// failPosts is how many report posts fail before one succeeds;
+	// mails are the posted ones and posts every attempt.
 	failPosts int
 	mails     []string
 	posts     int
@@ -2642,13 +2730,15 @@ func (h *reportHarness) mailLines() [][]string {
 }
 
 // narrowedHarness is a pass harness whose listing reads named runs through RunsOf and whose watch reports changes.
-// Its changes are taken by the tick's listing, and runsOfErr fails RunsOf while set.
+// Its changes are taken by the tick's listing,
+// and runsOfErr fails RunsOf while set.
 type narrowedHarness struct {
 	*passHarness
 	changes   WatchChanges
 	runsOfErr error
 }
 
+// newNarrowedHarness returns a narrowed harness over runs with no change to take.
 func newNarrowedHarness(t *testing.T, runs ...RunView) *narrowedHarness {
 	t.Helper()
 	h := &narrowedHarness{passHarness: newPassHarness(t, runs...)}

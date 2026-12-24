@@ -17,7 +17,7 @@ import (
 const stencilsChangedField = "stencils_changed"
 
 // writeStencilPins records the body hash of each installed stencil as the run's stencil pins.
-// A failed hash or write is logged at Warn:
+// A failure is only logged:
 // the run starts without pins, and its resumes warn of nothing.
 func (c *loomCLI) writeStencilPins() {
 	pins, err := stencilstore.Pins(c.runDeps.Geom.StencilsDir, stencils.Registry())
@@ -30,12 +30,10 @@ func (c *loomCLI) writeStencilPins() {
 	}
 }
 
-// warnChangedStencils compares the run's stencil pins with the installed board copies.
-// It returns the names of the pinned stencils that changed or are gone.
+// warnChangedStencils returns the names of the run's pinned stencils whose installed board copies changed or are gone.
 // When any did, it posts one notice to the run's parent orch naming them and `lym stencil diff`.
 // A run with no pins returns none.
-// The notice names `lym stencil diff` as the way to inspect each one against its shipped default and its board copy.
-// A failed read, compare or post is logged at Warn and never fails the verb that resumes the run.
+// A failure is only logged at Warn.
 func (c *loomCLI) warnChangedStencils() []string {
 	pins, found, err := shedrun.ReadStencilPins(c.location, c.runID)
 	if err != nil {
@@ -59,15 +57,15 @@ func (c *loomCLI) warnChangedStencils() []string {
 	return changed
 }
 
-// stencilsChangedNotice is the parent notice naming the stencils of the run slug that changed since it started.
+// stencilsChangedNotice returns the parent notice naming the stencils of the run slug that changed since it started.
 func stencilsChangedNotice(slug string, changed []string) string {
 	return "loom " + slug + ": the stencils " + strings.Join(changed, ", ") +
 		` changed since the run started, so its later rows render prompts that differ from its earlier ones;` +
 		` inspect each with "lym stencil diff <name>", which compares it with its shipped default and its board copy`
 }
 
-// withChangedStencils returns fields with changed listed under stencilsChangedField.
-// It returns fields as they are when changed is empty.
+// withChangedStencils adds changed to fields as the stencils_changed entry and returns fields.
+// It leaves fields as they are when changed is empty.
 func withChangedStencils(fields map[string]any, changed []string) map[string]any {
 	if len(changed) > 0 {
 		fields[stencilsChangedField] = changed

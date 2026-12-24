@@ -1,4 +1,4 @@
-// cancelflow_integration_test.go drives "lym batten cancel" through clihelp.ExecuteIn over one three-pair hub.
+// cancelflow_integration_test.go drives "lym batten cancel" over one three-pair hub.
 // It walks a blocked run with no pair, a kept pair, a removed pair, an unfinished removal and the removal of a beam.
 
 package battencli
@@ -48,7 +48,8 @@ func runCancel(t *testing.T, cwd string, args ...string) string {
 	return out.String()
 }
 
-// boardStatusOf reads the status of slug's board entry; found is false when the entry is absent.
+// boardStatusOf reads the status of slug's board entry;
+// found is false when the entry is absent.
 func boardStatusOf(t *testing.T, h *hubforge.Hub, slug string) (status *string, found bool) {
 	t.Helper()
 	board, err := boardengine.OpenHub(h.Path)
@@ -62,7 +63,8 @@ func boardStatusOf(t *testing.T, h *hubforge.Hub, slug string) (status *string, 
 	return task.Status, found
 }
 
-// committedRecord reads slug's batten record at the prime's records HEAD; found is false when the HEAD holds none.
+// committedRecord reads slug's batten record at the prime's records HEAD;
+// found is false when the HEAD holds none.
 func committedRecord(t *testing.T, h *hubforge.Hub, slug string) (record shedengine.Status, found bool) {
 	t.Helper()
 	data, found, err := fabricengine.CommittedAnchoredFile(h.Location, shedrun.StatusRel(h.Location, slug))
@@ -85,7 +87,8 @@ func pushPrimeRecords(t *testing.T, h *hubforge.Hub) {
 	mustRunGit(t, h.PrimeRecords(), "push", "origin", "HEAD")
 }
 
-// originRecord reads slug's batten record from the prime's records branch on origin; found is false when it holds none.
+// originRecord reads slug's batten record from the prime's records branch on origin;
+// found is false when it holds none.
 func originRecord(t *testing.T, h *hubforge.Hub, slug string) (record shedengine.Status, found bool) {
 	t.Helper()
 	branch := strings.TrimSpace(mustRunGit(t, h.PrimeRecords(), "rev-parse", "--abbrev-ref", "HEAD"))
@@ -115,13 +118,6 @@ func overviewListsSlug(t *testing.T, h *hubforge.Hub, slug string) bool {
 	return slices.ContainsFunc(view.Runs, func(run dobbyengine.ViewRun) bool { return run.Slug == slug })
 }
 
-// TestBattenCancelFlowAcrossEveryRunShapeOverOneHub cancels runs of every shape over one copy of the three-pair hub.
-// A blocked run with no pair is kept, removed with --remove, or deleted on disk.
-// A cancel stopped after its intent was committed derives as cancelling.
-// A paused run's pair is removed with its branch archived and its pause entry lifted ("beta").
-// A paused run's pair is kept and its reconcile only judges ("alpha").
-// The same pair, once gone locally, has its unfinished removal finished by re-runs.
-// A beam's removal leaves its member a plain project, and a failed flag clear names the re-run ("gamma").
 func TestBattenCancelFlowAcrossEveryRunShapeOverOneHub(t *testing.T) {
 	tiergate.Require(t, 1)
 	t.Parallel()
@@ -345,7 +341,8 @@ func TestBattenCancelFlowAcrossEveryRunShapeOverOneHub(t *testing.T) {
 	})
 
 	// The kept pair of the step before is brought to the state of an unfinished removal:
-	// its run records are deleted and the deletion committed, and only its records branch is left on origin.
+	// its run records are deleted and the deletion committed,
+	// and only its records branch is left on origin.
 	// The re-runs then finish that removal.
 	t.Run("FinishesAnUnfinishedRemoval", func(t *testing.T) {
 		const slug = "alpha"
@@ -445,7 +442,8 @@ func TestBattenCancelFlowAcrossEveryRunShapeOverOneHub(t *testing.T) {
 		}
 
 		boardFile := filepath.Join(h.BoardDir(), "board.json")
-		// Each subtest makes the board unreadable partway through a cancel, and its end restores it.
+		// Each subtest makes the board unreadable partway through a cancel,
+		// and its end restores it.
 		t.Run("FailedFlagClearNamesTheRerunAfterThePush", func(t *testing.T) {
 			seedRunRecords(t, h, lone, battenrecipe.NameRunShed, shedengine.StatePaused)
 			deps, err := hubCancelDeps(h.Location, lone)

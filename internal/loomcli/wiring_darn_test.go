@@ -102,7 +102,7 @@ func TestWire_RecipeSeams(t *testing.T) {
 			t.Fatalf("wire() = %v; want nil", err)
 		}
 
-		// GateFixer may legally stay nil, so this assertion checks that wire fills it.
+		// GateFixer may legally stay nil, but wire must fill it here.
 		if c.env.GateFixer == nil {
 			t.Error("GateFixer is nil; want it set after wire()")
 		}
@@ -500,7 +500,7 @@ func TestWire_RecipeSeams(t *testing.T) {
 			t.Errorf("a loom seed filled a darn seam: DarnTable nil = %v, Darn.Commit nil = %v, VerifyMergeBase nil = %v, VerifyTreeScope nil = %v, DarnVerifyAttempts = %d", c.env.DarnTable == nil, c.env.Darn.Commit == nil, c.env.VerifyMergeBase == nil, c.env.VerifyTreeScope == nil, c.env.DarnVerifyAttempts)
 		}
 
-		// The same hub, now with an origin record: the merge base reader is told, in the round form.
+		// Over an origin record the merge base reader is told, in the round form.
 		recordPath := fabricengine.OriginRecordPath(loc)
 		if err := os.MkdirAll(filepath.Dir(recordPath), 0o755); err != nil {
 			t.Fatalf("MkdirAll(%q) = %v; want nil", filepath.Dir(recordPath), err)
@@ -526,7 +526,6 @@ func TestWire_RecipeSeams(t *testing.T) {
 			t.Errorf("wire() with no darn.yaml error = %v; want it to end with %q", err, hubConfigWayForward)
 		}
 
-		// The same hub, now with a darn.yaml holding a malformed tree key.
 		writeConfigFile(t, boardConfigFile(loc.HubPath, "darn"), darnConfig("3", "tree_scope: {}", `tree_scope: {"./tools": ""}`))
 		malformed := &loomCLI{runID: shedrun.SelfRunID, recipe: shedrun.RecipeDarn}
 		err = malformed.wire(loc, loc.AnchorPath())
@@ -543,7 +542,7 @@ func TestWire_RecipeSeams(t *testing.T) {
 		}
 	})
 
-	// The four sampler seams that need reed's strand table are left to wireLanding.
+	// The sampler seams that need reed's strand table are left to wireLanding.
 	t.Run("a sampler seed fills the sampler seams, the tree scope and the attempts", func(t *testing.T) {
 		t.Parallel()
 		loc := hubLocation(t, "pair", ".")
@@ -976,8 +975,6 @@ func TestLatestDarnOutcome(t *testing.T) {
 	}
 }
 
-// TestDarnDeps_LatestOutcomeNamesTheRowsFindingsFile pins that the LatestOutcome seam reads the run's status file.
-// It names the findings file Env.GateFindingsFile gives the Darn-Write row.
 func TestDarnDeps_LatestOutcomeNamesTheRowsFindingsFile(t *testing.T) {
 	tiergate.Require(t, 0)
 	t.Parallel()
@@ -991,6 +988,7 @@ func TestDarnDeps_LatestOutcomeNamesTheRowsFindingsFile(t *testing.T) {
 	if err := state.WriteJSON(statusPath, statusLock, seed); err != nil {
 		t.Fatalf("state.WriteJSON() = %v; want nil", err)
 	}
+	// Env.GateFindingsFile gives the Darn-Write row this path.
 	findingsPath := shedrun.GateFindingsFile(loc, shedrun.SelfRunID, loomshed.NameDarnWrite)
 	if err := os.MkdirAll(filepath.Dir(findingsPath), 0o755); err != nil {
 		t.Fatal(err)
@@ -1006,8 +1004,7 @@ func TestDarnDeps_LatestOutcomeNamesTheRowsFindingsFile(t *testing.T) {
 	}
 }
 
-// firstNonEmptyState returns st, or the running state when st is empty.
-// A status file with no state does not decode, which is why an empty st reads as running.
+// firstNonEmptyState returns st, or the running state when st is empty, since a status file needs a state.
 func firstNonEmptyState(st shedengine.State) shedengine.State {
 	if st == "" {
 		return shedengine.StateRunning

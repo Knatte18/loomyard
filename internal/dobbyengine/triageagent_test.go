@@ -1,12 +1,6 @@
-// triageagent_test.go pins the dobby's side of the triage agent over the triage harness.
-// It covers when a `[dobby triage]` line is handed to the autonomy module in place of the orch's post.
-// It covers what the dobby remembers of each outcome the module settles it with.
-// It also covers how a settle, an escalate, a report that does not read, the deadline and a restart conclude the agent.
-// It covers the restart of an agent whose line never reached its idle session.
-// It covers how the records an older build left are concluded or removed.
-// The module's Hand stands in for the module and its start verb's child process.
-// It starts the agent through triageagent.Start.
-// So the triage record the dobby concludes from is the one the verb writes.
+// triageagent_test.go pins when a `[dobby triage]` line goes to the autonomy module in place of the orch's post,
+// what the dobby remembers of each of its outcomes, when an agent whose line never reached its idle session restarts,
+// and how a settle, escalate, unreadable report, deadline, restart or older build's record concludes or removes one.
 
 package dobbyengine
 
@@ -127,7 +121,8 @@ func TestTriageAgent(t *testing.T) {
 		name string
 		// batched is the dobby's beam.orch_wake_batched.
 		batched string
-		// report is the agent's report, empty for none; unreadable reports that it does not read before the deadline.
+		// report is the agent's report, empty for none;
+		// unreadable reports that it does not read before the deadline.
 		report     string
 		unreadable bool
 		// at is the minute of the tick that concludes the agent.

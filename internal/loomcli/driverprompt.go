@@ -27,8 +27,7 @@ const driverGuideStencilName = "shed-template-driver-guide"
 const driverGuideMarker = "guide_path"
 
 // driverNotifyStencilName and driverNotifyWatchedStencilName are the registered names of the parent-notification rules.
-// RenderDriverPrompt fills the driver stencil's parent_notify marker with the watched rule when a batten watches the run.
-// Otherwise it fills the plain rule.
+// The watched rule is for a run that a batten watches, and the plain rule for any other.
 const (
 	driverNotifyStencilName        = "shed-template-driver-notify"
 	driverNotifyWatchedStencilName = "shed-template-driver-notify-watched"
@@ -38,23 +37,18 @@ const (
 const driverNotifyMarker = "parent_notify"
 
 // RenderDriverPrompt composes the driver session's launch prompt from the shed driver stencil, read from stencilsDir.
-// The stencil takes the run-id and the report path the session writes at every stop.
-// It also takes the park, arbiter and teardown commands and the parent and edit directives.
+// The prompt carries the run-id and the report path the session writes at every stop.
+// It also carries the park, arbiter and teardown commands and the parent and edit directives.
 // The edit directive is the copy of engine, the engine the driver launches on.
-// The parent-notification marker takes the watched rule when watched is true, and the plain rule otherwise.
-// The guide marker takes the deployed path of the repair guide stencil.
+// The parent-notification rule is the watched rule when watched is true, and the plain rule otherwise.
+// The prompt names the deployed path of the repair guide.
 // The fork a driver spawns at a failure stop reads that copy.
 // The prompt is the driver's whole procedure, so the session depends on no installed skill.
 // At a done run or a busy refusal, the session's last act is the teardown command, after its stop report.
 // That command ends the session's own strand.
 // At every other stop it parks, leaving the session open for `lym loom start` to resume by typing one line.
 // The park and teardown commands reach the driver through this prompt alone.
-// They are markers that the recipe-blind stencil body never names.
-// On a done child, the batten waits for the driver strand to end before it returns Done.
-// The teardown command is what ends that strand.
-// It returns the read or fill error when the stencil or the directive cannot be rendered.
 // This file composes prompt text only and names no provider flag.
-// The Shuttle Provider-Seam Invariant keeps provider specifics in the claudeengine package.
 func RenderDriverPrompt(stencilsDir, parentName, runID, reportPath string, watched bool, engine string) (string, error) {
 	directive, err := parentdirective.Directive(stencilsDir, parentName, false)
 	if err != nil {
@@ -113,7 +107,8 @@ func liveBattenPID(markerPath string, isAlive func(pid int) bool) (int, bool) {
 	return watch.PID, true
 }
 
-// battenWatch is a batten-watched marker's reading: the batten's pid and, when it recorded them, the prime's batten scratch directory and the Run-Shed row's name.
+// battenWatch is a batten-watched marker's reading:
+// the batten's pid and, when it recorded them, the prime's batten scratch directory and the Run-Shed row's name.
 type battenWatch struct {
 	PID        int
 	ScratchDir string
@@ -122,7 +117,7 @@ type battenWatch struct {
 
 // readBattenWatch parses the marker at markerPath and returns what it holds whenever it parses.
 // The bool is true only when isAlive confirms the pid.
-// An unwatched driver still learns the prime a dead batten named.
+// So the prime that a dead batten named is still known.
 // An absent, unreadable or unparseable marker returns the zero battenWatch.
 func readBattenWatch(markerPath string, isAlive func(pid int) bool) (battenWatch, bool) {
 	data, err := os.ReadFile(markerPath)
@@ -136,17 +131,20 @@ func readBattenWatch(markerPath string, isAlive func(pid int) bool) (battenWatch
 	return battenWatch{PID: pid, ScratchDir: scratchDir, Producer: producer}, isAlive(pid)
 }
 
-// driverRecordsCommand is the command that commits the run records; the park and teardown commands both start with it.
+// driverRecordsCommand is the command that commits the run records;
+// the park and teardown commands both start with it.
 const driverRecordsCommand = "lym loom commit-records"
 
-// driverParkCommand is the command a parking driver runs after its stop report: it commits the run records and writes the park marker holding reportPath.
-// The marker is written by Go rather than by the agent, since a driver that skipped writing it left `lym loom start` refusing to resume.
-// The prompt names it so the driver stencil can stay recipe-blind.
+// driverParkCommand returns the command a parking driver runs after its stop report:
+// it commits the run records and writes the park marker holding reportPath.
+// Never leave writing the marker to the agent:
+// a driver that skips it leaves `lym loom start` refusing to resume.
 func driverParkCommand(reportPath string) string {
 	return fmt.Sprintf("%s --park %q", driverRecordsCommand, reportPath)
 }
 
-// driverArbiterCommand is the command a driver runs at a stop it cannot settle: it spawns the run's arbiter, or returns the verdict of one that already judged the stop.
+// driverArbiterCommand returns the command a driver runs at a stop it cannot settle:
+// it spawns the run's arbiter, or returns the verdict of one that already judged the stop.
 // The envelope and report paths are angle-bracket placeholders that the driver fills from the stop it holds.
 func driverArbiterCommand(runID string) string {
 	return fmt.Sprintf("lym loom arbiter %s --envelope <envelope_path> --report <report_path>", runID)
@@ -156,5 +154,4 @@ func driverArbiterCommand(runID string) string {
 // It commits the run records first, then removes the driver's own strand.
 // The two are joined with `;` rather than `&&` so the strand removal runs even when the commit fails:
 // a driver that stayed open on a failed commit would leave its strand alive for a run that has finished.
-// It is built from `driverStrandDisplayName`, so the name cannot drift from the strand's own.
 const driverTeardownCommand = driverRecordsCommand + "; lym reed remove --name " + driverStrandDisplayName + " --detach"

@@ -1,4 +1,4 @@
-// cleanup_helper_test.go holds the status and file writers the cleanup tests of every tier share.
+// cleanup_helper_test.go holds the status and file writers for the cleanup tests of every tier.
 
 package battencli
 
@@ -11,6 +11,7 @@ import (
 	"github.com/Knatte18/loomyard/internal/shedengine"
 )
 
+// statusJSON returns the JSON of a run status in state, at the Worktree-Teardown producer with an empty history.
 func statusJSON(t *testing.T, state string) []byte {
 	t.Helper()
 	data, err := json.Marshal(shedengine.Status{CurrentProducer: "Worktree-Teardown", State: shedengine.State(state), History: []shedengine.HistoryEntry{}})
@@ -20,6 +21,7 @@ func statusJSON(t *testing.T, state string) []byte {
 	return data
 }
 
+// writeCleanupFile writes data to the file at path, creating its parent directories.
 func writeCleanupFile(t *testing.T, path string, data []byte) {
 	t.Helper()
 	if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {

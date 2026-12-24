@@ -31,7 +31,8 @@ import (
 	"github.com/Knatte18/loomyard/internal/testkit/plankit"
 )
 
-// writeReworkPlan writes a plan generation whose cards are numbered from first, keyed by slug in index order.
+// writeReworkPlan writes a plan generation whose cards are numbered from first, in index order.
+// Each entry of cards is a card's slug and intent.
 func writeReworkPlan(t *testing.T, planDir string, first int, cards [][2]string) {
 	t.Helper()
 	plan := plankit.Plan{Approved: true, Language: "none", FirstCard: first, Framing: "Framing."}
@@ -58,7 +59,7 @@ func writeTestFile(t *testing.T, path, body string) {
 	}
 }
 
-// atoiOrFail parses s, a git count's output, as an integer.
+// atoiOrFail parses s, a printed count, as an integer.
 func atoiOrFail(t *testing.T, s string) int {
 	t.Helper()
 	var n int
@@ -68,9 +69,9 @@ func atoiOrFail(t *testing.T, s string) int {
 	return n
 }
 
-// commitReworkRound leaves what an earlier rework round left at the records HEAD.
-// It runs writePlan and commits the plan generation it writes.
-// It then writes round n's record.json, carrying first and class, and commits it under the rework directory.
+// commitReworkRound leaves at the records HEAD what an earlier rework round n left:
+// the plan generation that writePlan writes,
+// and round n's record.json under the rework directory, carrying first and class.
 func commitReworkRound(t *testing.T, c *loomCLI, location *lymcwd.Location, n, first int, class string, writePlan func()) {
 	t.Helper()
 	writePlan()

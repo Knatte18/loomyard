@@ -14,9 +14,9 @@ import (
 	"github.com/Knatte18/loomyard/internal/testkit/tiergate"
 )
 
-// TestSettleCodeTip does not call t.Parallel: logcapture redirects the process-global logger.
 func TestSettleCodeTip(t *testing.T) {
 	tiergate.Require(t, 0)
+	// No t.Parallel: logcapture redirects the process-global logger.
 
 	now := time.Date(2026, 11, 17, 12, 0, 0, 0, time.UTC)
 	missing := func(age time.Duration) fabriclayout.CodeTipReading {
@@ -27,10 +27,12 @@ func TestSettleCodeTip(t *testing.T) {
 
 	tests := []struct {
 		name string
-		// reason is the verdict's reason; the empty reason is an act verdict.
+		// reason is the verdict's reason;
+		// the empty reason is an act verdict.
 		reason runfsm.Reason
 		read   fabriclayout.CodeTipReading
-		// readAfterFetch is what the read after the fetch answers; nil answers read again.
+		// readAfterFetch is what the read after the fetch answers;
+		// nil answers read again.
 		readAfterFetch *fabriclayout.CodeTipReading
 		readErr        error
 		held           bool
@@ -39,7 +41,8 @@ func TestSettleCodeTip(t *testing.T) {
 		giveUpErr      error
 		wantCalls      codeTipCalls
 		wantErr        bool
-		// wantLog is a text the logs hold; empty wants no Warn at all.
+		// wantLog is a text the logs hold;
+		// empty wants no Warn.
 		wantLog string
 	}{
 		{

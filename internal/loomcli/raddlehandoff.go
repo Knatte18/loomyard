@@ -1,4 +1,4 @@
-// raddlehandoff.go holds the hand-off line Beam-Up mails a beam's orch when a raddle run filed the beam's project.
+// raddlehandoff.go holds the hand-off line for the orch of a beam whose project a raddle run filed.
 
 package loomcli
 

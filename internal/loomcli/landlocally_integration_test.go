@@ -1,5 +1,5 @@
-// landlocally_integration_test.go drives local landings over one hubforge hub with bare origins:
-// Finalize through landingDeps, the seam that records a landing, and the parent's push state.
+// landlocally_integration_test.go drives local landings over one hub with bare origins:
+// Finalize over the production landing wiring, the seam that records a landing, and the parent's push and push state.
 
 package loomcli
 
@@ -84,6 +84,7 @@ func (f *parentFixture) requireLands(slug string, squash bool) landingshed.Deps 
 	return deps
 }
 
+// primeHead returns the head of the prime worktree.
 func (f *parentFixture) primeHead() string {
 	f.t.Helper()
 	return f.headOf(f.h.PrimeWorktree())
@@ -123,9 +124,6 @@ func (f *parentFixture) landingOf(slug string) pushledger.Landing {
 	return pushledger.Landing{}
 }
 
-// TestLocalLanding_FlowOverOneHub lands runs on the prime in sequence over one hub.
-// It drives Finalize's local landings, the seam that records a landing, the push of the parent and its state.
-// The steps share the hub and run in order, so they are not parallel.
 func TestLocalLanding_FlowOverOneHub(t *testing.T) {
 	tiergate.Require(t, 1)
 	t.Parallel()
@@ -133,6 +131,7 @@ func TestLocalLanding_FlowOverOneHub(t *testing.T) {
 	f := newRunsFixture(t, "one", "two", "three", "fourth")
 	target := runpusher.LandingTarget(f.h.Location)
 	tips, records := map[string]string{}, map[string]string{}
+	// The steps share the hub and run in order, so they are not parallel.
 	step := func(name string, body func(t *testing.T)) {
 		t.Helper()
 		if !t.Run(name, func(t *testing.T) {

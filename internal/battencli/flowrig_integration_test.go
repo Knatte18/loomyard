@@ -1,6 +1,5 @@
 // flowrig_integration_test.go holds the hub templates, helpers and recorders the package's broad flow tests share.
-// Each template is built once per test binary, so a flow that copies one starts with its pairs made;
-// a flow copies one hub and walks its steps over it, so the flows share templates rather than build their own.
+// Each template is built once per test binary, so a flow that copies one starts with its pairs made.
 
 package battencli
 
@@ -109,7 +108,7 @@ func resolvePair(t *testing.T, h *hubforge.Hub, slug string) *lymcwd.Location {
 	return location
 }
 
-// pairBranch returns the task branch of slug's pair in h, read from the pair's code worktree.
+// pairBranch returns the task branch of slug's pair in h.
 func pairBranch(t *testing.T, h *hubforge.Hub, slug string) string {
 	t.Helper()
 	return gitkit.CurrentBranch(t, h.PairCodeWorktree(slug))
@@ -122,7 +121,7 @@ func pathExists(path string) bool {
 }
 
 // gitShow runs `git show <spec>` in dir and returns its stdout, and it fails the test on error.
-// A flow uses it to assert that a path is committed, not merely written:
+// Use it to assert that a path is committed, not merely written:
 // an uncommitted record is as lost to a fresh clone as one never written.
 func gitShow(t *testing.T, dir, spec string) []byte {
 	t.Helper()
@@ -183,13 +182,13 @@ func stringsOf(t *testing.T, value any) []string {
 	return out
 }
 
-// wireForHub builds a *battenCLI wired for real against h's prime Location and slug:
-// a real CreateWorktree and a real Teardown, both driving fabricengine's topology holder against h's hub.
-// It then stubs Env.InnerRun: Spawn becomes a no-op, and a non-nil readStatus answers the status read.
+// wireForHub builds a *battenCLI wired for real against h's prime location and slug:
+// its worktree creation and teardown are real and act on h's hub.
+// The child run is stubbed: its spawn does nothing, and a non-nil readStatus answers its status read.
 //
-// The Run-Shed check stats the child's status file,
-// so a stubbed read moves that file into a temporary directory and also creates it when it is absent.
-// A pass ends by itself, with a Yield while a stubbed child stays as it is, so no sleep or pause seam is replaced.
+// With a non-nil readStatus the child's status file is in a temporary directory,
+// and a status read creates it when it is absent, since the file must exist on disk.
+// No sleep or pause seam is replaced: a pass ends by itself, with a Yield while a stubbed child stays as it is.
 func wireForHub(t *testing.T, h *hubforge.Hub, slug string, readStatus func(statusPath, statusLockPath string) (shedengine.Status, bool, error)) *battenCLI {
 	t.Helper()
 	// The board default layer holds every Command row's command empty,
@@ -204,8 +203,8 @@ func wireForHub(t *testing.T, h *hubforge.Hub, slug string, readStatus func(stat
 }
 
 // stubInnerRun makes c's Spawn a no-op and, for a non-nil readStatus, answers the child's status read with it.
-// The child's status file then lives outside the repository.
-// So the file the wait stats leaves nothing for a teardown to commit.
+// The child's status file then lives outside the repository,
+// so it leaves nothing for a teardown to commit.
 func stubInnerRun(t *testing.T, c *battenCLI, readStatus func(statusPath, statusLockPath string) (shedengine.Status, bool, error)) {
 	t.Helper()
 	c.env.InnerRun.Spawn = func(ctx context.Context) error { return nil }
@@ -229,7 +228,7 @@ func childDone(string, string) (shedengine.Status, bool, error) {
 // commandRowKeys are the command keys of batten.yaml's Command rows, in row order.
 var commandRowKeys = []string{"open_window_command", "seed_ide_command", "open_ide_command", "close_window_command"}
 
-// writeBoardBattenCommands writes the hub's board default batten.yaml from battenshed's config template.
+// writeBoardBattenCommands writes the hub's board default batten.yaml from batten's config template.
 // Each Command row's command key is set to commands[key], or to an empty string when commands lacks the key.
 func writeBoardBattenCommands(t *testing.T, h *hubforge.Hub, commands map[string]string) {
 	t.Helper()
@@ -286,7 +285,7 @@ func openHubBoard(t *testing.T, h *hubforge.Hub) *boardengine.Board {
 }
 
 // seedBoardTask upserts a released board task named slug carrying recipeType as its "recipe" field.
-// Seed-Child reads that field at Call time to choose the child worktree's recipe.
+// That field chooses the child worktree's recipe.
 func seedBoardTask(t *testing.T, h *hubforge.Hub, slug, recipeType string) {
 	t.Helper()
 	board := openHubBoard(t, h)
@@ -415,7 +414,7 @@ func dobbyFlowWriteHandOverMark(t *testing.T, h *hubforge.Hub, slug string) {
 // dobbyFlowForgetRunAtCleanup registers the removal of every record of slug's run that a reading of it leaves behind:
 // the prime's run directory and scratch directory, the hand-over mark,
 // and the pair's child status, wait record and batten-watched marker.
-// It runs after the locks the test holds are released, as the test registers it before taking them.
+// Call it before the test takes its locks, so that the removal runs after they are released.
 func dobbyFlowForgetRunAtCleanup(t *testing.T, h *hubforge.Hub, slug string) {
 	t.Helper()
 	pair := dobbyFlowPair(t, h, slug)

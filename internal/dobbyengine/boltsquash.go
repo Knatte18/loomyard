@@ -1,5 +1,5 @@
 // boltsquash.go implements the prime dobby's daily squash of the board branch's history.
-// It decides when an attempt is due, runs the fabric verb off the tick and records each changed outcome.
+// It decides when an attempt is due, runs it and records each changed outcome.
 
 package dobbyengine
 
@@ -13,7 +13,7 @@ import (
 	"github.com/Knatte18/loomyard/internal/logger"
 )
 
-// The outcomes of one squash attempt, as the fabric verb reports them.
+// The outcomes of one squash attempt.
 const (
 	// BoltSquashSquashed is an attempt that rewrote the branch and pushed it.
 	BoltSquashSquashed = "squashed"
@@ -35,12 +35,12 @@ const boltSquashRetry = time.Hour
 type BoltSquashDeps struct {
 	// Enabled reads the hub's squash switch.
 	Enabled func() (bool, error)
-	// Squash runs the fabric verb at now and returns what it did.
+	// Squash squashes the board branch at now and returns what it did.
 	// A nil Squash runs no job.
 	Squash func(ctx context.Context, now time.Time) (BoltSquashReport, error)
 }
 
-// BoltSquashReport is what one run of the fabric verb returns.
+// BoltSquashReport is what one run of the squash returns.
 type BoltSquashReport struct {
 	// Outcome is one of the BoltSquash outcome constants; an empty one reads as BoltSquashFailed.
 	Outcome string
@@ -58,7 +58,7 @@ type BoltSquashFold struct {
 	Commits int
 }
 
-// BoltSquashState is the memory of the squash attempts, which a restarted dobby reads so it attempts no sooner than due.
+// BoltSquashState is the memory of the squash attempts, kept across a restart so that no attempt starts sooner than due.
 type BoltSquashState struct {
 	// LastAttempt is when the last attempt started, zero before the first.
 	LastAttempt time.Time `json:"last_attempt,omitzero"`
@@ -84,7 +84,7 @@ func boltSquashDay(at time.Time) string {
 // boltSquashDue reports whether an attempt is due at now.
 // It is not due once an attempt pushed a squash or found nothing to fold on now's UTC day.
 // Otherwise it is due when no attempt ran yet.
-// It is also due when the last attempt started on an earlier UTC day or boltSquashRetry has passed since it started.
+// It is also due when the last attempt started on an earlier UTC day or the retry wait has passed since it started.
 func boltSquashDue(squash BoltSquashState, now time.Time) bool {
 	day := boltSquashDay(now)
 	if squash.DoneDay == day {
@@ -94,12 +94,10 @@ func boltSquashDue(squash BoltSquashState, now time.Time) bool {
 }
 
 // squashBoard finishes the attempt in flight once it ended, and starts the next attempt once one is due.
-// It runs only on the dobby wired with Deps.BoltSquash.Squash, and never while an attempt is in flight.
+// A dobby given no squash runs none, and no attempt starts while one is in flight.
 // A due attempt starts only with the squash switch on, the root not owned by another machine and no hub pause.
 // The pause is read once, at the start.
-// The start is recorded before the verb runs on its own goroutine, so its network steps hold no tick.
-// The loop's binary check waits for an attempt in flight, so a re-exec onto a changed binary never cuts one short.
-// An error reading or writing the state record, or reading a seam, starts no attempt.
+// The call does not wait for the attempt, whose start is recorded before it runs.
 func (d *daemon) squashBoard(ctx context.Context, now time.Time) error {
 	deps := d.deps.BoltSquash
 	if deps.Squash == nil {
@@ -158,7 +156,6 @@ func (d *daemon) squashBoard(ctx context.Context, now time.Time) error {
 // A pushed squash or nothing to fold ends the attempt's UTC day, and any other outcome leaves it open to a retry.
 // It records one event when the outcome differs from the last attempt's or that one started on another day,
 // and it writes one dobby log line.
-// A failed state write still records the event and writes the line, then returns the error.
 func (d *daemon) finishBoltSquash(outcome boltSquashOutcome) error {
 	report := outcome.report
 	if report.Outcome == "" {

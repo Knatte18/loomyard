@@ -1,5 +1,4 @@
-// beamflow_integration_test.go walks two flows over hubforge hubs holding a beam.
-// Each flow walks one copy of the beam template.
+// beamflow_integration_test.go tests two flows over hubs holding a beam.
 // One covers the start guard, the forks of a beam's members and a beam's landing prerequisites over a dirty prime.
 // The other covers a beam's parents, the batten verbs run through a beam and batten's notices.
 
@@ -48,14 +47,6 @@ import (
 	"github.com/Knatte18/loomyard/internal/testkit/tmuxrec"
 )
 
-// TestBeamFlow_GuardForksAndLandingPrerequisitesHoldOverADirtyPrime walks a beam hub whose prime holds tracked dirt.
-// The start guard refuses a run over the dirty prime, from inside the beam and on the envelope, and writes nothing.
-// A beam's members fork from the beam while the prime is dirty, and each refusal of a create leaves the hub as it was.
-// The landing prerequisites then reuse the members' pairs.
-// A beam or a sub-beam passes the guard and reaches the create's skip.
-// A beam with no origin record, a promoted task and a grouping project are refused, and a beam with members names each.
-// The ready flag of the beam is set last, since it refuses every later member create.
-// The cancel marker's refusal runs after the prime is clean again.
 func TestBeamFlow_GuardForksAndLandingPrerequisitesHoldOverADirtyPrime(t *testing.T) {
 	tiergate.Require(t, 1)
 	t.Parallel()
@@ -314,7 +305,8 @@ func TestBeamFlow_GuardForksAndLandingPrerequisitesHoldOverADirtyPrime(t *testin
 	})
 
 	t.Run("MemberHoldsAPairOnlyThroughARegisteredWorktree", func(t *testing.T) {
-		// inner is a registered worktree; left gets a plain directory at its task worktree path.
+		// inner is a registered worktree;
+		// left gets a plain directory at its task worktree path.
 		if err := os.MkdirAll(filepath.Join(fabricengine.WorktreePath(h.Location, "left"), "obj"), 0o755); err != nil {
 			t.Fatalf("plant a plain directory at the task worktree path of left: %v", err)
 		}
@@ -354,6 +346,7 @@ func TestBeamFlow_GuardForksAndLandingPrerequisitesHoldOverADirtyPrime(t *testin
 		}
 	})
 
+	// The ready flag of the beam is set last, since it refuses every later member create.
 	t.Run("MemberOfABeamFlaggedReadyIsRefused", func(t *testing.T) {
 		beam := resolvePair(t, h, "b")
 		record := pawlengine.ReadyRecord{Slug: "b", SetAt: time.Date(2026, 11, 5, 12, 0, 0, 0, time.UTC)}
@@ -367,6 +360,7 @@ func TestBeamFlow_GuardForksAndLandingPrerequisitesHoldOverADirtyPrime(t *testin
 		}
 	})
 
+	// The cancel marker's refusal runs after the prime is clean again.
 	t.Run("CancelMarkerRefusesTheStep", func(t *testing.T) {
 		if err := os.WriteFile(readme, clean, 0o644); err != nil {
 			t.Fatal(err)
@@ -388,7 +382,7 @@ func TestBeamFlow_GuardForksAndLandingPrerequisitesHoldOverADirtyPrime(t *testin
 	})
 }
 
-// recordBeamFlowOrchStrand records a strand in the orch state of location, with no reed session behind it.
+// recordBeamFlowOrchStrand records a strand in the orch state of location, with no session behind it.
 // The orch then reads recorded but never live.
 func recordBeamFlowOrchStrand(t *testing.T, location *lymcwd.Location) {
 	t.Helper()
@@ -397,11 +391,11 @@ func recordBeamFlowOrchStrand(t *testing.T, location *lymcwd.Location) {
 	}
 }
 
-// startBeamFlowNoticeOrch records a prime orch strand for the hub in reed's state.
-// It also runs creel's daemon in process over the hub's own delivery.
-// Its reed reads the hub's session over a recorded tmux on which no session runs,
-// so the strand reads not live and a posted mail waits unread in the log the test reads.
-// The notice clients then connect to the daemon and spawn none of their own.
+// startBeamFlowNoticeOrch records a prime orch strand for the hub, in both the orch state and the session state.
+// It also runs the hub's mail daemon in the test process.
+// No session runs behind the strand,
+// so it reads not live and a posted mail waits unread in the daemon's log.
+// The notice clients then connect to that daemon and spawn none of their own.
 func startBeamFlowNoticeOrch(t *testing.T, h *hubforge.Hub) {
 	t.Helper()
 	root, err := lymtemp.ProcessRoot()
@@ -452,7 +446,7 @@ func startBeamFlowNoticeOrch(t *testing.T, h *hubforge.Hub) {
 	}
 }
 
-// beamFlowPostedSubjects returns the subject of each mail the hub's creel daemon logged as posted, oldest first.
+// beamFlowPostedSubjects returns the subject of each mail the hub's mail daemon logged as posted, oldest first.
 func beamFlowPostedSubjects(t *testing.T, h *hubforge.Hub) []string {
 	t.Helper()
 	reader, err := creelcli.NewProgramClient(h.Location, "CHECK")
@@ -484,17 +478,9 @@ func writeBeamFlowAutonomy(t *testing.T, anchor, value string) {
 	}
 }
 
-// TestBeamFlow_ParentsVerbsAndNoticesFollowTheBeam walks one beam hub through how batten reaches a beam's parents.
-// Before any shortname is recorded, the launcher names the hub's board directory, test shortname and full name.
-// A member's agents are then told the beam's orch as their parent.
-// The run slugs are those under the prime and every beam.
-// The batten verbs run from a beam act on the prime, and from a pair name the pair's parent.
-// A notice's site and its destination follow the walk from the run's pair, and a notice carries the run's autonomy.
-// A beam at its await is admitted and one being finalized is refused last.
-// Both cases change the beam's board entry, which the earlier steps resolve through.
-// It runs without t.Parallel: the strand environment variable is process-global.
 func TestBeamFlow_ParentsVerbsAndNoticesFollowTheBeam(t *testing.T) {
 	tiergate.Require(t, 1)
+	// It runs without t.Parallel: the strand environment variable is process-global.
 	t.Setenv(agentname.StrandNameEnv, "")
 
 	h, primeName := beamHub(t)
@@ -644,6 +630,7 @@ func TestBeamFlow_ParentsVerbsAndNoticesFollowTheBeam(t *testing.T) {
 		})
 	})
 
+	// The shortname is recorded only here: before it, the launcher names the hub's test shortname.
 	if err := fabricengine.WriteShortname(h.BoardDir(), "lx"); err != nil {
 		t.Fatalf("record the shortname: %v", err)
 	}
@@ -742,7 +729,7 @@ func TestBeamFlow_ParentsVerbsAndNoticesFollowTheBeam(t *testing.T) {
 	})
 
 	t.Run("NotifyRunParentCarriesTheRunsAutonomy", func(t *testing.T) {
-		// The prime's orch state the rows above left is overwritten here with the strand the daemon's reed knows.
+		// The prime's orch state the rows above left is overwritten here with the strand the daemon knows.
 		startBeamFlowNoticeOrch(t, h)
 		writeBeamFlowAutonomy(t, fabriclayout.BoltDir(h.Path), "full")
 		writeBeamFlowAutonomy(t, resolvePair(t, h, "p").AnchorPath(), "halts")
@@ -759,6 +746,8 @@ func TestBeamFlow_ParentsVerbsAndNoticesFollowTheBeam(t *testing.T) {
 		}
 	})
 
+	// A beam at its await is admitted and one being finalized is refused last.
+	// Both cases change the beam's board entry, which the earlier steps resolve through.
 	t.Run("BeamAtBeamAwaitIsAdmittedAndFromFinalizeItsLandingHoldsIt", func(t *testing.T) {
 		seedBoardTask(t, h, "b", "tapestry")
 		board := openHubBoard(t, h)

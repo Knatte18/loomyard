@@ -1,5 +1,4 @@
 // catchup.go is the catch-up from origin that runs after an absence, before any act rule answer.
-// It reads and acts through seams, so the package imports no fabric or teardown package.
 
 package dobbyengine
 
@@ -9,7 +8,7 @@ import (
 )
 
 // ErrOriginUnreachable is what a catch-up's seam wraps when origin does not answer.
-// The catch-up then acts on no run, and its caller keeps the catch-up owed.
+// The catch-up then acts on no run and stays owed.
 var ErrOriginUnreachable = errors.New("dobbyengine: origin is unreachable, so the catch-up acted on no run")
 
 // CatchUpDeps is every seam a catch-up reads and acts through.
@@ -41,7 +40,6 @@ type CatchUpDeps struct {
 	// NoticeDetachOnce calls post for a detached run unless a notice of this detach already went out.
 	// It records a notice that post reports posted.
 	// detached false forgets the record, and post is then nil.
-	// CatchUp itself never calls it.
 	// A nil NoticeDetachOnce keeps no record, so every post is made.
 	NoticeDetachOnce func(slug string, detached bool, post func() (posted bool, err error))
 }
@@ -60,7 +58,6 @@ type CatchUpRun struct {
 }
 
 // CatchUpReport lists the runs a catch-up touched.
-// A caller reads every listed run as touched.
 type CatchUpReport struct {
 	// Pushed are the runs owned here whose owed commits were pushed.
 	Pushed []string

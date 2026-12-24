@@ -1,6 +1,4 @@
 // lintpattern.go implements the `lint-pattern` loom verb, which checks the PATTERN overview against its headroom line.
-// It calls `patternlint.Lint`, the check a gate key's `pattern` lint step also runs inside `lym gate test`.
-
 package loomcli
 
 import (
@@ -11,7 +9,7 @@ import (
 )
 
 // lintPatternCmd builds the `lint-pattern` subcommand.
-// It only reads git and files; a finding fails the gate whose command runs it, never the run.
+// It only reads git and files.
 func (c *loomCLI) lintPatternCmd() *cobra.Command {
 	var base string
 

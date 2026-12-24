@@ -1,7 +1,5 @@
 // joinparts.go implements the `join-parts` loom verb:
 // the chair's one call that joins the parts' plans into the plan directory.
-// The cobra shell is thin over a verb function that takes its side effects as joinPartsDeps,
-// so the refusal table is testable without a run or a worktree.
 
 package loomcli
 
@@ -26,7 +24,7 @@ import (
 	"github.com/spf13/cobra"
 )
 
-// joinPartsDeps is every side effect and run fact the join-parts verb reads, injected so tests supply fakes.
+// joinPartsDeps is every side effect and run fact the join-parts verb reads.
 type joinPartsDeps struct {
 	// row is the name of the recipe's Parts-Plan-Write row.
 	row string
@@ -36,7 +34,7 @@ type joinPartsDeps struct {
 	readStatus reviewStatusReader
 	// caller is the calling session's strand name, empty for a session that is no lym strand.
 	caller string
-	// chair is the strand name the seat engine gives the Parts-Plan-Write row's chair.
+	// chair is the strand name of the Parts-Plan-Write row's chair.
 	chair string
 	// join joins the parts' plans into the plan directory.
 	join func() (*planparser.JoinResult, error)
@@ -88,9 +86,7 @@ func joinPartsVerb(out io.Writer, d joinPartsDeps) int {
 	return output.Ok(out, map[string]any{"plan_dir": d.planDir, "cards": cards})
 }
 
-// newJoinPartsDeps builds the real facts and side effects of the join-parts verb over the run the loom CLI wired.
-// The row, the chair's strand name and the plan context are resolved here and on the join's first call,
-// so the verb's own refusals are decided before any config is read.
+// newJoinPartsDeps builds the real facts and side effects of the join-parts verb over the CLI's wired run.
 func (c *loomCLI) newJoinPartsDeps() (joinPartsDeps, error) {
 	row, found, err := loomrecipe.EngineRow(c.recipe, partsPlanWriteEngine)
 	if err != nil {

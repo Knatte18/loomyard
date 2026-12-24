@@ -1,8 +1,6 @@
-// landingdeps_test.go drift-guards landingDeps.
-// It asserts every field of the returned landingshed.Deps is populated.
-// It walks the struct by reflection rather than an enumerated list of field assertions,
-// so a newly added field is caught automatically rather than silently passing.
-// This test needs no fixture, no hubforge, and no git init: landingDeps performs no I/O, so it stays Tier 1.
+// landingdeps_test.go tests landingDeps and the landing seams beside it,
+// and guards that no field added to landingshed.Deps is left unpopulated.
+// Its tests stay Tier 1: they need no hubforge and no git init.
 
 package loomcli
 
@@ -128,8 +126,8 @@ func TestLandingDeps_EveryFieldPopulated(t *testing.T) {
 
 	v := reflect.ValueOf(deps)
 	typ := v.Type()
-	// FixerSeats is filled by wireLanding, from the seat engine wire it builds.
-	// GateKey is filled by each landing row's registry entry, on its own copy of Deps.
+	// FixerSeats is filled after landingDeps returns, once the seat engine exists.
+	// GateKey is filled per landing row, on the row's own copy of Deps.
 	// LandBlockers and ParentWorktree are a pawl run's, which a tapestry run leaves unset.
 	// Reap is a hardener run's, which reaps its sandbox before Finalize lands.
 	unfilled := map[string]bool{
@@ -175,7 +173,8 @@ func TestLandingDeps_EveryFieldPopulated(t *testing.T) {
 	}
 
 	// BeamRecord and DropBeamRecord are a pawl run's, which a tapestry run leaves unset.
-	// SessionLive and RegisterSession read reed's strand table, which only wireLanding holds, so it fills them.
+	// SessionLive and RegisterSession need reed's strand table, which landingDeps is not given,
+	// so they are filled after it returns.
 	unfilledPullRequest := map[string]bool{
 		"BeamRecord":      true,
 		"DropBeamRecord":  true,
@@ -207,8 +206,6 @@ func TestLandingDeps_EveryFieldPopulated(t *testing.T) {
 	}
 }
 
-// TestFixerTestFileMatcher asserts the matcher for a recipe with no Plan-Write row is the union over languages.
-// A recipe with a Plan-Write row follows the live plan's language.
 func TestFixerTestFileMatcher(t *testing.T) {
 	tiergate.Require(t, 0)
 	t.Parallel()
@@ -231,6 +228,8 @@ func TestFixerTestFileMatcher(t *testing.T) {
 	}
 	unparseable := t.TempDir()
 
+	// A recipe with no Plan-Write row matches the union over languages,
+	// and one with such a row follows the live plan's language.
 	tests := []struct {
 		name    string
 		recipe  string
@@ -258,11 +257,8 @@ func TestFixerTestFileMatcher(t *testing.T) {
 	}
 }
 
-// TestHoldsParentLock asserts a nil store reads not held.
-// It also asserts a store whose directory is a file reads not held across two calls with one warning.
-//
-// It stays serial because logcapture swaps the process-global logger.
 func TestHoldsParentLock(t *testing.T) {
+	// It stays serial because logcapture swaps the process-global logger.
 	tiergate.Require(t, 0)
 	if holdsParentLock(nil, "pair")() {
 		t.Error("holdsParentLock(nil, pair)() = true; want false")
@@ -282,9 +278,6 @@ func TestHoldsParentLock(t *testing.T) {
 	}
 }
 
-// TestDriverWaitMark asserts the callback marks the driver strand only while it is live and not retiring.
-// For a gone, dead or retiring driver strand it is a no-op that returns nil.
-// It passes a failing strand read or mark op through.
 func TestDriverWaitMark(t *testing.T) {
 	tiergate.Require(t, 0)
 	t.Parallel()
@@ -341,11 +334,6 @@ func TestDriverWaitMark(t *testing.T) {
 	}
 }
 
-// TestConflictSessionStopper asserts the seam stops every non-retiring conflict strand of the run by guid.
-// Numbered guid forms are included.
-// A strand is stopped when it is live, or when it is an own-window strand with a present pane.
-// It stops nothing for a retiring or absent one, or one with neither a live nor a present pane.
-// A failing table read or stop passes through with the guid the failure belongs to.
 func TestConflictSessionStopper(t *testing.T) {
 	tiergate.Require(t, 0)
 	t.Parallel()
@@ -356,7 +344,7 @@ func TestConflictSessionStopper(t *testing.T) {
 	// shellOnly is an own-window conflict strand whose engine exited: its pane is present and not live.
 	shellOnly := conflict("c1", "conflict", false, false)
 	shellOnly.OwnWindow, shellOnly.Present = true, true
-	// plainPresent is a window 0 strand with a present pane that is not live, which reed's reconcile removes at its next op.
+	// plainPresent is a window 0 strand with a present pane that is not live, which needs no stop.
 	plainPresent := conflict("c1", "conflict", false, false)
 	plainPresent.Present = true
 	other := reedengine.StrandStatus{GUID: "other-guid", Name: "hub:slug:weaver", Live: true}
@@ -409,8 +397,6 @@ func TestConflictSessionStopper(t *testing.T) {
 	}
 }
 
-// TestParentLockDeps_PauseAfterTheWaitingRowEndsTheWait writes Publish's status as running and asserts the pause seam.
-// It reports false with no pause condition, and true with pause_after naming Publish.
 func TestParentLockDeps_PauseAfterTheWaitingRowEndsTheWait(t *testing.T) {
 	tiergate.Require(t, 0)
 	t.Parallel()
@@ -464,9 +450,6 @@ func TestReportOfRunKeepsOnlyTheRunsOwnEntry(t *testing.T) {
 	}
 }
 
-// TestPushRidingOutBusyLock covers the landing push's retry: a busy push lock is retried after each pause in turn,
-// and any other outcome ends the retry at once.
-// Each pause sees the wait record, started at the first push, and the retry leaves none behind.
 func TestPushRidingOutBusyLock(t *testing.T) {
 	tiergate.Require(t, 0)
 	t.Parallel()

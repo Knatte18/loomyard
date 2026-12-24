@@ -1,8 +1,5 @@
-// parentreview.go implements the `parent-review` loom group over a run's asks to its parent orch:
-// a Discussion-Review or Code-Review round's, and the drift judge's.
-// `answer` writes the parent's report for the run's latest ask and sets the ask done.
-// `await` is the asking agent's capped wait for that ask to end, setting it timeout once its deadline passed.
-// Each moves the ask only through burlerengine's ask record, under its one lock.
+// parentreview.go implements the `parent-review` loom group over a run's asks to its parent orch,
+// from a Discussion-Review or Code-Review round or the drift judge: `answer` is the parent's, `await` the asking agent's.
 // The caller check guards against a mistaken call, not a forged strand name.
 
 package loomcli
@@ -87,8 +84,6 @@ var (
 )
 
 // readParentFindings reads the findings of the file at path, or returns the refusal text.
-// It refuses an unreadable or malformed file, a file with no item, an item with no change,
-// and a severity or class outside the review format's words.
 func readParentFindings(path string) ([]burlerengine.ParentFinding, string) {
 	data, err := os.ReadFile(path)
 	if err != nil {
@@ -149,8 +144,8 @@ func parentAnswerCallerRefusal(caller string, chain []hubgeom.Parent, chainErr e
 // a call the parent still wants made goes in with `lym loom decision add`.
 // Once the task's scope is closed, it is recorded as a ruling instead.
 // Only work the run does not do is filed as a board note.
-// It names who runs that verb as its guard resolves it: the run's parent orch,
-// or the operator's own unnamed shell when no parent orch resolves or the resolved one has no name.
+// It names the run's parent orch as who runs that verb,
+// or the operator's own unnamed shell when parentErr is not nil or parent has no name.
 func parentReviewWayDecision(slug string, parent hubgeom.Parent, parentErr error) string {
 	who := "the operator's own unnamed shell"
 	if parentErr == nil && parent.Name != "" {
@@ -228,12 +223,10 @@ func parentReviewAnswerVerb(out io.Writer, slug string, deps parentReviewDeps, i
 }
 
 // parentReviewAwaitVerb waits for the run's latest ask to end, capped at deps.awaitCap.
-// It reads the ask record once per poll interval.
 // An ask still pending-post or open at or past its deadline is set timeout, which ends it.
 // It answers ready true with the ask's state once the ask has ended.
 // That answer carries the reason of a not-sent or undelivered ask and the report of a done one.
 // It answers ready false once the cap runs out first, and the caller runs it again.
-// A run with no ask is refused.
 func parentReviewAwaitVerb(ctx context.Context, out io.Writer, deps parentReviewDeps) int {
 	refuse := func(format string, args ...any) int {
 		return output.Err(out, fmt.Sprintf("loom: %s %s: ", parentReviewGroup, parentReviewAwaitName)+fmt.Sprintf(format, args...))
@@ -273,14 +266,14 @@ func parentReviewAwaitVerb(ctx context.Context, out io.Writer, deps parentReview
 	}
 }
 
-// parentReviewState carries a parent-review verb's resolved target and side effects from the group's pre-run.
+// parentReviewState carries a parent-review verb's resolved target and side effects.
 type parentReviewState struct {
 	slug   string
 	deps   parentReviewDeps
 	answer parentAnswerInput
 }
 
-// preRun resolves the invoking cwd, then the target worktree, then the verb's side effects.
+// preRun resolves the verb's target worktree, from the invoking cwd and args, and its side effects.
 func (s *parentReviewState) preRun(cmd *cobra.Command, args []string) error {
 	if cmd.Name() == parentReviewGroup {
 		return nil

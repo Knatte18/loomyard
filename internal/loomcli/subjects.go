@@ -35,13 +35,11 @@ import (
 var harnessOwnFiles = []string{".scratch_task.json"}
 
 // documentSubject returns the identity of the artifacts paths name, in order.
-// The decision record is hashed through its identity text,
-// so a carry-over block or an entry added after the discussion never changes it.
-// A directory is hashed as the plan it holds.
-// Its overview is hashed through its identity text, so Approve's flag never changes it.
-// Each top-level card file follows, in name order.
-// Archived generations, the lens review and every other file are left out.
-// An absent path hashes as absent, so creating it changes the subject.
+// A carry-over block or an entry added to the decision record after the discussion never changes it.
+// A directory counts as the plan it holds, which is its overview and its top-level card files:
+// archived generations, the lens review and every other file are left out.
+// Marking the plan approved never changes it.
+// Creating an absent path changes it.
 // When it returns no error, it always reports found and leaves Base empty.
 func documentSubject(location *lymcwd.Location, paths []string) (shedadapters.Subject, bool, error) {
 	decisionRecord := loomengine.DiscussionDecisionRecord(location)
@@ -110,10 +108,9 @@ func writeSubjectPart(digest hash.Hash, name, kind string, content []byte) {
 // taskMergeBase returns the reader of the commit the task's diff is taken from.
 // That commit is the merge base of the task pair's HEAD with the parent tip the run's merge record names.
 // The local parent branch can lag a tip the task merged.
-// With no merge record, it falls back to the merge base with that branch.
-// An unreadable merge record is logged at Warn and read as absent,
-// so no reader errors on it and the next Finalize rewrites it.
-// The record and the fabric are read on each call, so a merge made after bootstrap is read as it stands.
+// With no merge record, it is the merge base with that branch.
+// An unreadable merge record counts as absent and is only logged at Warn.
+// Each call reads the commit as it stands, a merge made after bootstrap included.
 func taskMergeBase(l *lymcwd.Location) func() (string, error) {
 	fallback := parentMergeBase(l)
 	recordPath := landingshed.MergeRecordPath(loomengine.LoomScratchDir(l))
@@ -136,10 +133,10 @@ func taskMergeBase(l *lymcwd.Location) func() (string, error) {
 
 // codeSubject returns the identity of the task's diff against its merge base.
 // A run with no recorded parent branch, a standalone run, answers not found, so its code segments write no records.
-// The diff leaves out the run's own state directories and harnessOwnFiles while they are untracked.
-// The run's records live on the records side of the fabric, so no diff of the task's code holds them.
-// Bound: a change confined to harnessOwnFiles reads as an unchanged subject.
-// The landing gate at Finalize bounds it.
+// The diff leaves out the run's own state directories and the files the harness itself writes into the worktree,
+// while they are untracked.
+// It holds none of the run's records.
+// A change confined to those harness files, while they are untracked, reads as an unchanged subject.
 func codeSubject(location *lymcwd.Location, runID string) (shedadapters.Subject, bool, error) {
 	base, found, err := recordedTaskBase(location)
 	if err != nil || !found {
@@ -184,7 +181,7 @@ func recordedTaskBase(location *lymcwd.Location) (string, bool, error) {
 // committedCodeDiff returns the reader of the task's committed diff, from its merge base to HEAD.
 // It holds no uncommitted edit and no untracked file.
 // A standalone run, which records no parent branch, reads as no diff.
-// The base and the fabric are read on each call, so a commit made since wiring is read as it stands.
+// Each call reads the base and HEAD as they stand, commits made since the reader was returned included.
 func committedCodeDiff(location *lymcwd.Location) func() (string, error) {
 	return func() (string, error) {
 		base, found, err := recordedTaskBase(location)
@@ -200,7 +197,8 @@ func committedCodeDiff(location *lymcwd.Location) func() (string, error) {
 }
 
 // patchSkipEntries returns the skip entries of a code subject's patch.
-// They are each of the run's own state directories under the worktree, as `/`-ended entries, then harnessOwnFiles.
+// They are each of the run's own state directories under the worktree, as `/`-ended entries,
+// then the files the harness writes into the worktree.
 // A standalone run keeps those directories inside the worktree, which is where they would show as untracked.
 func patchSkipEntries(location *lymcwd.Location, runID string) []string {
 	geometry := hubgeom.WeaverGeometry(location)
@@ -216,7 +214,7 @@ func patchSkipEntries(location *lymcwd.Location, runID string) []string {
 }
 
 // recordHead returns the reader of the commit the run records' checkout stands at.
-// The fabric is opened on each call, so a head that moved is read as it stands.
+// Each call reads the head as it stands, one that moved included.
 func recordHead(location *lymcwd.Location) func() (string, error) {
 	return func() (string, error) {
 		handle, err := fabricengine.Open(location)

@@ -1,7 +1,6 @@
 // validate.go implements the validate-discussion, validate-plan, validate-parts and validate-description loom verbs.
-// Each verb calls the same package function the matching recipe row's gate calls.
-// No verb re-implements or re-derives a check.
-// Each maps its package's result onto the envelope and exit contract.
+// Each runs the checks of the matching recipe row's gate, never its own version of them,
+// and reports the result through the envelope and exit contract.
 
 package loomcli
 
@@ -25,9 +24,7 @@ import (
 	"github.com/spf13/cobra"
 )
 
-// renderFindings turns a slice of values carrying an Error() string method into the []string
-// payload placed under an envelope's "findings" key.
-// validate-discussion and validate-plan share it so they render their findings identically.
+// renderFindings returns the Error() text of each item, in order, as the payload of an envelope's "findings" key.
 func renderFindings[T interface{ Error() string }](items []T) []string {
 	rendered := make([]string, 0, len(items))
 	for _, item := range items {
@@ -36,10 +33,9 @@ func renderFindings[T interface{ Error() string }](items []T) []string {
 	return rendered
 }
 
-// validateDiscussionCmd builds the `validate-discussion` subcommand: the standalone form of the
-// checks the Discussion-Write and Discussion-Burler-Fix gates run, callable by the writer agent
-// before handoff.
-// It checks every loom record with the one check the gates run, and commits nothing.
+// validateDiscussionCmd builds the `validate-discussion` subcommand:
+// the standalone form of the checks the Discussion-Write and Discussion-Burler-Fix gates run, for use before handoff.
+// It commits nothing.
 func (c *loomCLI) validateDiscussionCmd() *cobra.Command {
 	return &cobra.Command{
 		Use:         "validate-discussion",
@@ -100,8 +96,8 @@ Example:
 // validateDescriptionVerb is the name of the `validate-description` loom subcommand.
 const validateDescriptionVerb = "validate-description"
 
-// validateDescriptionCmd builds the `validate-description` subcommand: the standalone form of the
-// check the Describe row's own gate runs, callable by the Describe agent before handoff.
+// validateDescriptionCmd builds the `validate-description` subcommand:
+// the standalone form of the check the Describe row's own gate runs, for use before handoff.
 func (c *loomCLI) validateDescriptionCmd() *cobra.Command {
 	return &cobra.Command{
 		Use:         validateDescriptionVerb,
@@ -153,7 +149,7 @@ Example:
 
 // planFindingsHaveBlocking reports whether findings carries at least one entry that is not informational.
 // Severity, not finding count, decides the verdict.
-// The test is not-informational rather than equals-blocking, because planglyph.Severity is an open string type,
+// Never narrow the test to equals-blocking: severity is an open string type,
 // and an unrecognized or zero value must not silently pass a gate.
 // Every gate that decides a plan's verdict must test the same way.
 func planFindingsHaveBlocking(findings []planglyph.Finding) bool {
@@ -165,10 +161,9 @@ func planFindingsHaveBlocking(findings []planglyph.Finding) bool {
 	return false
 }
 
-// validatePlanCmd builds the `validate-plan` subcommand.
-// It is the standalone form of the checks that the Plan-Write, twill Plan-Write and Plan-Burler-Fix gates run.
+// validatePlanCmd builds the `validate-plan` subcommand:
+// the standalone form of the checks the Plan-Write, twill Plan-Write and Plan-Burler-Fix gates run, for use before handoff.
 // It also runs the plan-unapproved approval check, which no gate runs.
-// The writer agent calls it before handoff.
 func (c *loomCLI) validatePlanCmd() *cobra.Command {
 	var requireApproved, rework, overlay, lensReview bool
 	var part string
@@ -305,10 +300,8 @@ Example:
 			}
 			if err != nil {
 				// Quarry being unavailable is reported as such, never as an invalid plan:
-				// an operator reading this envelope must not be told the plan is invalid when quarry simply could not answer.
-				// The validator classifies this error the same way.
-				// Any other error still fails the verb, with its own wording:
-				// reporting the plan valid over a validation that did not finish is the failure mode this rules out.
+				// an operator reading this envelope must not be told the plan is invalid when quarry could not answer.
+				// Any other error must fail the verb too: a validation that did not finish must never report the plan valid.
 				if errors.Is(err, planglyph.ErrQuarryUnavailable) {
 					clihelp.SetExit(cmd.Context(), output.Err(out, "loom: quarry could not answer validating plan at "+planDir+": "+err.Error()))
 					return nil
@@ -332,10 +325,9 @@ Example:
 }
 
 // planContext builds the context the plan checks read beyond the plan itself.
-// It holds the language's rename tools, the gate's raw-command prefixes and tier tags:
+// It holds the language's rename tools, the gate's raw-command prefixes and tier tags,
 // the seam-test reader and the pattern record.
 // An absent gate.yaml refuses no raw command, so the verbs stay usable in a repo without one.
-// Every error names validate-plan and the config to fix.
 func (c *loomCLI) planContext() (loomshed.PlanContext, error) {
 	c.progress.report(planConfigStage)
 	language, err := languageconfig.Load(fabricengine.ConfigDirs(c.location))
@@ -387,8 +379,7 @@ func reportPlanFindings(cmd *cobra.Command, planDir string, findings []planglyph
 }
 
 // validatePart runs `validate-plan --part`: the part check a part writer's own gate runs, over the named part.
-// It refuses on a recipe with no Parts-Plan-Write row, reading the recipe's rows to decide.
-// A failure of the check is reported in the error envelope with its text; its findings go to the plan report.
+// Its findings are reported as a plan check's are.
 func (c *loomCLI) validatePart(cmd *cobra.Command, part string) error {
 	out := cmd.OutOrStdout()
 
@@ -417,8 +408,8 @@ func (c *loomCLI) validatePart(cmd *cobra.Command, part string) error {
 	return nil
 }
 
-// validatePartsCmd builds the `validate-parts` subcommand: the standalone form of the check the parts gate runs.
-// The Parts-Write agent can call it before handoff.
+// validatePartsCmd builds the `validate-parts` subcommand:
+// the standalone form of the check the parts gate runs, for use before handoff.
 // It reads the parts file and the decision record and changes nothing.
 func (c *loomCLI) validatePartsCmd() *cobra.Command {
 	return &cobra.Command{

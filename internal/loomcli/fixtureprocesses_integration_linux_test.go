@@ -15,12 +15,6 @@ import (
 	"github.com/Knatte18/loomyard/internal/testkit/tiergate"
 )
 
-// TestWaitForFixtureProcessesToExit_KillsWhatOutlivesItsPatienceAndAPusherAtOnce asserts the cleanup ends a process.
-// A plain process runs under the test's temp dir and does not exit within the patience;
-// it stands for a detached `lym board sync` that is still running after its verb returned.
-// A process whose command line names the pusher verb is ended at once, well before its patience ends.
-// Either must be dead once the test returns, or it outlives the package's run and fails it.
-//
 //testtiming:keep pins that the fixture cleanup SIGKILLs a process left under the test's temp root
 func TestWaitForFixtureProcessesToExit_KillsWhatOutlivesItsPatienceAndAPusherAtOnce(t *testing.T) {
 	tiergate.Require(t, 1)
@@ -33,6 +27,7 @@ func TestWaitForFixtureProcessesToExit_KillsWhatOutlivesItsPatienceAndAPusherAtO
 		// endsBeforePatience requires the cleanup to return before the patience is spent.
 		endsBeforePatience bool
 	}{
+		// The plain process stands for a detached `lym board sync` that is still running after its verb returned.
 		{"APlainProcessAfterItsPatience", []string{"sleep", "60"}, 100 * time.Millisecond, false},
 		// The shell's $0 and $1 put the pusher verb in its command line, and it blocks reading a pipe held open.
 		{"APusherAtOnce", append([]string{"sh", "-c", "read line"}, pusherVerb...), fixtureProcessPatience, true},
@@ -68,6 +63,7 @@ func TestWaitForFixtureProcessesToExit_KillsWhatOutlivesItsPatienceAndAPusherAtO
 				t.Errorf("the fixture's cleanup took %s; want it under the patience %s", elapsed, tt.patience)
 			}
 
+			// The process must be dead once the test returns, or it outlives the package's run and fails it.
 			select {
 			case err := <-done:
 				var exitErr *exec.ExitError

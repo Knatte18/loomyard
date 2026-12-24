@@ -7,8 +7,6 @@ import "testing"
 
 import "github.com/Knatte18/loomyard/internal/testkit/tiergate"
 
-// TestBootstrapVerb_IsEmpty asserts that BootstrapVerb is exactly the empty string.
-//
 //testtiming:keep a guard that fires when BootstrapVerb is filled in, which no covering test asserts
 func TestBootstrapVerb_IsEmpty(t *testing.T) {
 	tiergate.Require(t, 0)

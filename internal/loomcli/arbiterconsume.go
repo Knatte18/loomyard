@@ -1,4 +1,4 @@
-// arbiterconsume.go wires loom's ConsumeAttempt hook to the shed-layer arbiter's consumption of a resume verdict.
+// arbiterconsume.go applies a resume verdict of the arbiter at a relaunch, and builds the relaunch request of a run.
 
 package loomcli
 
@@ -12,8 +12,7 @@ import (
 	"github.com/Knatte18/loomyard/internal/shedrun"
 )
 
-// loomConsumeAttempt applies a resume verdict when the driver relaunches the loop, naming its attempt.
-// It returns an error unless the attempt is a positive integer.
+// loomConsumeAttempt applies the resume verdict of the arbiter attempt that attempt numbers.
 func (c *loomCLI) loomConsumeAttempt(_ context.Context, attempt string) error {
 	number, err := strconv.Atoi(attempt)
 	if err != nil || number < 1 {

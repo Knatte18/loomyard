@@ -33,8 +33,8 @@ func TestLookupAutonomyCells(t *testing.T) {
 				local: "autonomy_cells:\n  cancel@full: operator\n",
 			},
 			{
-				// The accept-held, hard-cap-extend, resume and task-from-note rows are gone, and so is the off level.
-				// A halts release-draft no longer takes the orch, so each leftover is skipped, whatever its verdict.
+				// The accept-held, hard-cap-extend, resume and task-from-note rows are retired, and so is the off level.
+				// A halts release-draft does not take the orch, so each leftover is skipped, whatever its verdict.
 				// A cancel at full takes no module, so it is refused.
 				board: true,
 				file: "autonomy_cells:\n  queue-move@halts: orch\n  other-hub@halts: orch\n  queue-move@off: orch\n  cancel@full: module\n" +

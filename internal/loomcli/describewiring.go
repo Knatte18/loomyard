@@ -17,7 +17,7 @@ import (
 )
 
 // describeTable returns the Describe session's table for the task at location, from the records as they stand now.
-// It opens the fabric, so it is for a row's call and never for a verb that only reads or pauses a run.
+// It opens the fabric, so it is never for a verb that only reads or pauses a run.
 func describeTable(location *lymcwd.Location, geom weaverengine.Geometry, runState weaverengine.StateDeps, cfg landingshed.Config, registry modelspec.Registry) (seatengine.Table, error) {
 	handle, err := fabricengine.Open(location)
 	if err != nil {

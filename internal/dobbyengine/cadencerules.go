@@ -11,12 +11,11 @@ import (
 	"time"
 )
 
-// apiErrorDue decides what a sight of the api-error episode key does.
-// memory is the notice memory, and statusTime is the child status's modification time.
-// notice reports whether the orch is noticed now, and revive whether the stalled session is revived.
-// next is the memory to keep.
+// apiErrorDue decides what a sight of the api-error episode key does,
+// given the notice memory and the child status's modification time.
+// It returns the memory to keep, and reports whether the orch is noticed now and whether the stalled session is revived.
 // An episode already revived is noticed.
-// A new one is revived and counted, and is noticed from the apiErrorReviveStreak-th revive in a row on;
+// A new one is revived and counted, and is noticed once the revives in a row reach the streak that calls for a notice;
 // a status written since the last revive starts the count again.
 func apiErrorDue(memory RunNoticeState, key string, statusTime time.Time) (next RunNoticeState, notice, revive bool) {
 	if memory.APIReviveKey == key {

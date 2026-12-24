@@ -1,4 +1,4 @@
-// logins_test.go pins the prime dobby's keep of the hub's logins over fake account reads and a temp state record.
+// logins_test.go pins the prime dobby's keep of the hub's logins.
 // It pins which accounts post a notice, and that each posts once.
 
 package dobbyengine
@@ -62,13 +62,15 @@ func TestKeepLogins(t *testing.T) {
 			t.Errorf("posted = %q; want %q", posted, want)
 		}
 
-		// Within the interval nothing runs; past it, A's notice stands and D's failed post is tried again.
+		// Within the interval nothing runs;
+		// past it, A's notice stands and D's failed post is tried again.
 		keep(now.Add(time.Minute))
 		if len(posted) != 3 || !strings.Contains(posted[2], "account D") {
 			t.Errorf("after a second keep: posted %q; want only D posted again", posted)
 		}
 
-		// A new login of A moves its end; once that nears, A is noticed again.
+		// A new login of A moves its end;
+		// once that nears, A is noticed again.
 		accounts[0] = account("A", 30*time.Hour)
 		keep(now.Add(2 * time.Minute))
 		if got := posted[len(posted)-2]; !strings.Contains(got, "account A runs out in") {

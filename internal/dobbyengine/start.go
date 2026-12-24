@@ -1,4 +1,5 @@
-// start.go starts the dobby of every worktree this machine owns: the claim of the prime's owner, the liveness read of a dobby's lock, and the detached spawn of one dobby process.
+// start.go starts the dobby of every worktree this machine owns:
+// the claim of the prime's owner, the liveness read of a dobby's lock, and the detached spawn of one dobby process.
 
 package dobbyengine
 
@@ -20,7 +21,8 @@ import (
 const (
 	// LogFileName is the dobby log file in the worktree's `.lym/beam/` directory, which holds the dobby's own lines only.
 	LogFileName = "dobby.log"
-	// OutFileName is the file in the worktree's `.lym/beam/` directory that a spawned dobby's raw standard output and error go to.
+	// OutFileName is a file in the worktree's `.lym/beam/` directory.
+	// A spawned dobby's raw standard output and error go to it.
 	OutFileName = "dobby.out"
 	// PrimeLabel is the worktree label reported for the prime's dobby.
 	PrimeLabel = "prime"
@@ -44,7 +46,7 @@ type BeamPair struct {
 	Slug string
 	// Owner is the machine the pair reads as owned by; empty means no owner is recorded.
 	Owner string
-	// Elsewhere reports whether Owner reads as a machine other than this one, which the hub wiring judges.
+	// Elsewhere reports whether Owner reads as a machine other than this one.
 	Elsewhere bool
 	// RootDriven reports whether the beam is root-driven, so the dobby above it drives its tasks and it runs none.
 	RootDriven bool
@@ -53,12 +55,13 @@ type BeamPair struct {
 // StartDeps holds every seam a start reads and writes through.
 type StartDeps struct {
 	// Machine returns this machine's name, the one a prime claim records.
-	// Its error refuses every dobby of a start, since a machine whose identity does not resolve starts none.
+	// Its error refuses every dobby of a start.
 	Machine func() (string, error)
 	// PrimeOwner returns the machine recorded as the prime's owner, empty when none is recorded.
 	// It also returns whether that owner reads as a machine other than this one.
 	PrimeOwner func() (owner string, elsewhere bool, err error)
-	// ClaimPrime records machine as the prime's owner and returns the machine that owns it instead when that claim lost, empty otherwise.
+	// ClaimPrime records machine as the prime's owner.
+	// It returns the machine that owns the prime instead when that claim lost, empty otherwise.
 	ClaimPrime func(machine string) (lostTo string, err error)
 	// PrimeName is the prime worktree's directory name.
 	PrimeName string
@@ -66,7 +69,8 @@ type StartDeps struct {
 	Beams func() ([]BeamPair, error)
 	// Geometry tells the paths of the dobby of the worktree named worktree.
 	Geometry func(worktree string) (Geometry, error)
-	// MoveInProgress reports whether an anchor change stands on the worktree named worktree or on the prime, with the way forward that settles it.
+	// MoveInProgress reports whether an anchor change stands on the worktree named worktree or on the prime,
+	// with the way forward that settles it.
 	// A nil MoveInProgress reads as no change standing.
 	MoveInProgress func(worktree string) (wayForward string, standing bool, err error)
 	// LandingHeld reports whether the landing hold of the worktree named worktree stands, which keeps its dobby unstarted.
@@ -78,7 +82,7 @@ type StartDeps struct {
 	Spawn func(geom Geometry) error
 }
 
-// StartEntry is the outcome of EnsureLive for one worktree.
+// StartEntry is the outcome of one start for one worktree.
 type StartEntry struct {
 	// Worktree is PrimeLabel for the prime, else the beam's slug.
 	Worktree string
@@ -117,18 +121,15 @@ func OwnedWorktrees(deps StartDeps) ([]string, error) {
 	return worktrees, nil
 }
 
-// EnsureLive starts the dobby of each named worktree, the prime's name or a beam's slug, each only when it is not live already.
-// The prime is handled first when named.
-// A prime with no recorded owner is claimed for this machine first;
-// a claim that fails is reported for the prime with its cause and the `lym beam start` re-run;
-// the prime's dobby is not started, but the beams go on.
-// A named prime whose owner reads elsewhere is reported with its owner and `lym adopt root`;
-// a named beam whose owner reads elsewhere is reported with its owner and `lym adopt <slug>`, and neither starts a dobby.
-// A prime claim that stood reads here, and one lost to another machine reads elsewhere.
+// EnsureLive starts the dobby of each named worktree, the prime's name or a beam's slug,
+// each only when it is not live already.
+// A prime with no recorded owner is claimed for this machine first,
+// and one whose claim is lost to another machine reads as owned elsewhere.
+// A failed prime claim is only reported, and the beams still start.
+// A named prime whose owner reads elsewhere is reported with its owner and `lym adopt root`,
+// and a named beam whose owner reads elsewhere with its owner and `lym adopt <slug>`; neither starts a dobby.
 // A named beam whose landing hold stands is reported naming `lym batten status <slug>` and starts no dobby.
-// A machine whose name does not read starts no dobby;
-// each named worktree is reported refused with that failure as its detail.
-// A failed spawn is reported for its worktree and the others still start; the returned error lists every failure.
+// The returned error lists every dobby start that failed, and the other worktrees still start.
 // A second call reports every dobby live and changes nothing.
 func EnsureLive(deps StartDeps, worktrees []string) (StartReport, error) {
 	machine, err := deps.Machine()
@@ -270,7 +271,7 @@ func ensureOne(deps StartDeps, label, worktree string) StartEntry {
 }
 
 // Live reports whether the dobby of geom is running: its lock is held.
-// The lock is tried without blocking and released at once when it was free, so a free lock reads not live.
+// It never blocks, and it leaves a free lock free.
 // A worktree whose `.lym/beam/` directory does not exist yet has never run a dobby.
 func Live(geom Geometry) (bool, error) {
 	if _, err := os.Stat(filepath.Dir(geom.LockPath)); errors.Is(err, os.ErrNotExist) {
@@ -304,8 +305,9 @@ func SpawnDetached(geom Geometry) error {
 	})
 }
 
-// spawnDetached rotates the raw-output file where the platform needs it and opens geom.OutPath for append.
-// It builds the dobby command with stdout and stderr on that file, and starts it through start.
+// spawnDetached starts the dobby of geom as a detached process through start,
+// with its stdout and stderr appended to geom.OutPath.
+// Where the platform needs it, it rotates that file first.
 func spawnDetached(geom Geometry, start func(cmd *exec.Cmd) error) error {
 	rotateOutBeforeSpawn(geom, runtime.GOOS)
 	if err := os.MkdirAll(filepath.Dir(geom.OutPath), 0o755); err != nil {
@@ -339,7 +341,7 @@ func spawnDetached(geom Geometry, start func(cmd *exec.Cmd) error) error {
 // There a running dobby holds the file open and cannot rotate it itself.
 // It rotates only when the dobby's lock reads free.
 // This is the one rotation a process without the dobby lock makes;
-// a failed rename, as when a refused process still holds the file, is logged and leaves the file for the next spawn.
+// a failure is only logged, and the file is left for the next spawn.
 func rotateOutBeforeSpawn(geom Geometry, goos string) {
 	if goos != "windows" {
 		return

@@ -13,7 +13,6 @@ import (
 
 // View is one reading of a dobby: whether it is alive, its beam.max_runs and, when read, beam.hub_max_runs.
 // It also lists the runs it drives and the released tasks it has not started.
-// Each run says whether it asks for a landing notice.
 type View struct {
 	// RunsFrom names where Runs were listed, RunsFromSaved or RunsFromBuilt; empty when the builder did not say.
 	RunsFrom string `json:"runs_from,omitempty"`
@@ -43,7 +42,7 @@ type KeptPair struct {
 	Since time.Time `json:"since,omitzero"`
 }
 
-// ViewRun is one run a dobby drives, as read from its batten status and the dobby's state record.
+// ViewRun is one run a dobby drives.
 type ViewRun struct {
 	Slug     string `json:"slug"`
 	State    string `json:"state"`
@@ -110,7 +109,6 @@ func (w WaitingTask) Ready() bool {
 }
 
 // Where a View's runs were listed.
-// A reader timing or debugging the run listing needs to know, since only a built listing reads and judges the runs.
 const (
 	// RunsFromSaved is a live dobby's saved Listing record, drawn on without reading any run's files.
 	RunsFromSaved = "saved"
@@ -142,12 +140,9 @@ type ViewInput struct {
 }
 
 // BuildView returns the View of the dobby in.
-// The runs are the listed ones that are neither done nor cancelled.
 // A done run takes a slot only while its driver lock is held, and a cancelled one takes none, its pair kept or not.
-// Each run carries the owed push or the missing code tip its verdict waits on.
-// The kept pairs are those of the listed cancelled runs whose cancel kept a pair that still stands.
 // A task waits while it is released to the worktree and not started.
-// Its reasons are the conditions the dobby's start step checks, in the start step's own order for beam.max_runs.
+// The slots of beam.max_runs go to the waiting tasks in the order the dobby starts them.
 // With a Hub, beam.hub_max_runs holds back the tasks past the slots the hub's other dobbies and this one leave free.
 // With HubUnread, every task that would take a slot is held back.
 // A task starting ahead of its pending dependencies is held back while the listed runs ahead of theirs,

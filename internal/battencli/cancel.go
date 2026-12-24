@@ -1,8 +1,5 @@
 // cancel.go holds the decisions and order of "lym batten cancel".
 // cancelRun judges a run against origin and the local records, ends it, and removes what the verb's flags name.
-//
-// The verb and its production seams live beside the CLI.
-// This file reaches no substrate itself, so one untagged table test drives every branch with fakes.
 
 package battencli
 
@@ -100,7 +97,6 @@ type cancelDeps struct {
 	WriteIntent func(remove bool) (found bool, err error)
 	// CommitRecord commits batten's record with the run's other records and pushes the records side.
 	// A push that is owed leaves the commit standing.
-	// It refuses while a merge is in progress on the prime's records side.
 	// committed reports whether a records commit was made.
 	CommitRecord func() (committed bool, err error)
 	// FinishCancel records the cancel's finish in batten's record, with the time now and remove.
@@ -120,7 +116,6 @@ type cancelDeps struct {
 	LiftPauses func() ([]string, error)
 	// PushRecords pushes the records side and waits for the result.
 	// owed is true when the push is owed, because origin is unreachable or a held lock deferred it.
-	// Any other failed push is returned.
 	PushRecords func() (owed bool, err error)
 	// Notify posts line to the orch.
 	Notify func(line string) error
@@ -248,6 +243,7 @@ type nothingLeftError struct {
 	text string
 }
 
+// Error implements error.
 func (e *nothingLeftError) Error() string { return e.text }
 
 // Is reports whether target is the nothing-left sentinel, which errors.Is uses to match this refusal.
@@ -270,8 +266,7 @@ func cancelJudgingEndOnly(ctx context.Context, slug string, remove bool, deps ca
 }
 
 // cancelRun ends the batten run of slug for good.
-// It refuses before it ends or removes anything, unless a step's error says otherwise.
-// Every step is a no-op once done, so running the cancel again finishes an interrupted one.
+// Running the cancel again finishes an interrupted one.
 // An unreachable origin makes the cancel end-only: the run's processes and strands are ended.
 // The rest of the cancel waits for it to run again once origin answers.
 func cancelRun(ctx context.Context, slug string, remove bool, deps cancelDeps) (cancelReport, error) {
@@ -568,18 +563,16 @@ func heldBeamCancelRefusal(slug, rerun string, remove bool, blockers BeamLandBlo
 }
 
 // clearRunPhase settles what is left of the run after it is ended.
-// With remove set it removes the pair and its task branch, then deletes the run's records in the same step.
-// Without it, it keeps batten's record:
-// the finish is written, the state set cancelled, and the record committed and pushed.
+// With remove set it removes the pair, its task branch and the run's records,
+// and clears the beam flag of a beam project, whose life the removal ends.
+// Without it, it keeps batten's record, with the finish written, the state set cancelled,
+// and the record committed and pushed.
 // A slug with no record has nothing to keep, so what is left of its records is removed.
-// It then clears the board claim and lifts the slug's own pauses.
-// If the records were committed, it pushes them after the lifts and waits for the push.
+// It clears the board claim, lifts the slug's own pauses, and waits for the push of any records commit it made.
 // A push that is owed makes the report's way forward name rerun, and any other failed push is a warning.
-// With remove it last clears the beam flag of a beam project, whose life the removal ends,
-// so a failed clear never skips the records push.
 // It releases the batten locks the report holds once the claim is cleared.
 // The cancel's lock and the pause gate stay with the caller.
-// Its errors name rerun as the step to run again.
+// rerun is the quoted command its errors name as the step to run again.
 func clearRunPhase(slug string, remove bool, rerun string, report *cancelReport, deps cancelDeps) error {
 	// A cancelled run reads cancelled whatever its park mark says, so a failed clear only warns.
 	if deps.ClearParkMark != nil {
@@ -734,9 +727,8 @@ func judgeOrigin(slug, rerun string, deps cancelDeps) (endOnly bool, err error) 
 
 // cancelStoppedRefusal words the refusal of a cancel whose run origin's judgment stopped, ending in reentry.
 // A refusal that names the pair's removal ends instead with the step that settles the run's batten record.
-// That step is read from batten's status.
 // The removal leaves that record standing, and a cancel at Land would release a landed entry.
-// A read that fails is logged and keeps reentry, and so does an empty follow-up.
+// A failed read of batten's status is logged and keeps reentry, and so does an empty follow-up.
 func cancelStoppedRefusal(slug, reentry string, entry fabriclayout.EntryOutcome, branches []fabriclayout.BranchOutcome, deps cancelDeps) error {
 	refusal := stoppedRefusal(slug, "cancel", reentry, entry, branches)
 	if !strings.Contains(refusal.Error(), fabricRemoveCommand) {
@@ -854,19 +846,18 @@ func refuseNothingLeft(slug string, remove, endOnly bool, rerun string, reading 
 	return nothingLeft(slug)
 }
 
-// nothingLeft is the refusal that nothing of slug is left to cancel; errors.Is matches it as such.
+// nothingLeft words the refusal that nothing of slug is left to cancel; errors.Is matches it as such.
 func nothingLeft(slug string) error {
 	return &nothingLeftError{text: fmt.Sprintf("nothing of %s is left to cancel; way forward: check it with \"lym board list\"", slug)}
 }
 
-// removePairAndBranch removes the pair, snapshotting its uncommitted paths first.
-// The removal's remote steps also discard the task branch.
-// A removal that handed those steps to a background child leaves the discard to it, so the cancel waits on neither.
-// Otherwise it archives and deletes the task branch itself while one is left.
+// removePairAndBranch removes the pair, snapshotting its uncommitted paths first, and discards its task branch.
+// The removal may leave its remote steps, the discard among them, to a background child,
+// and the cancel does not wait for them.
+// Otherwise the task branch, if one is left, is archived and deleted before it returns.
 // A pair with nothing left reads as removed, and an unfinished teardown of it is settled.
 // A directory that is no worktree at the pair's task worktree path is deleted with the pair.
 // Left behind, it would block the slug's next run.
-// A failed delete refuses and names the cancel to run again.
 func removePairAndBranch(slug, rerun string, report *cancelReport, deps cancelDeps) error {
 	result, err := deps.RemovePair(pairteardown.Request{
 		Slug: slug, Force: true, Snapshot: true, Remote: true, DiscardTaskBranch: true, LeaveClaim: true, ClearStray: true, Rerun: cancelCommand(slug, true),

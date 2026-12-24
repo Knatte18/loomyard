@@ -210,7 +210,8 @@ func (c *loomCLI) resumeFromRunState(ctx context.Context, out io.Writer, bootstr
 	return
 }
 
-// restoreStatusPaneBeforeWake brings reed up and restores the status strand for a driver about to be put to work.
+// restoreStatusPaneBeforeWake brings the worktree's session up and restores the status strand
+// for a driver about to be put to work.
 // A failure costs the operator the pane, not the run, so it never refuses the resume:
 // it is logged at Warn and returned as the envelope's warning, which names the restore's way forward.
 // It returns "" when the pane was restored.
@@ -226,7 +227,7 @@ func (c *loomCLI) restoreStatusPaneBeforeWake() string {
 	return "the status pane could not be restored: " + err.Error() + `; run "` + retryStart + `" in the task worktree, which brings it back and leaves the live driver working`
 }
 
-// awaitingResumability decides whether a run awaiting at row may take the halted path.
+// awaitingResumability reports whether a run awaiting at row may take the halted path.
 // It may only when row is a review segment's Bouncer row whose latest round carries a pending circling decision.
 // Otherwise it returns the refusal to report.
 func (c *loomCLI) awaitingResumability(row string) (resumeRefusal, bool) {
@@ -269,7 +270,7 @@ func lockHeldAt(lockPath string) (bool, error) {
 
 // tryHoldLockAt takes the lock at lockPath when no other holder has it, and returns the release of the taken lock.
 // release is nil when another holder has the lock, and on an error.
-// The lock's directory is created first, since the lock opens with O_CREATE but never creates a parent.
+// It creates the lock's directory when that is missing.
 func tryHoldLockAt(lockPath string) (release func(), err error) {
 	if err := os.MkdirAll(filepath.Dir(lockPath), 0o755); err != nil {
 		return nil, err

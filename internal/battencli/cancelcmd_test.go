@@ -22,8 +22,6 @@ import (
 	"github.com/Knatte18/loomyard/internal/testkit/tiergate"
 )
 
-// TestTakeBattenLocks pins that each of batten's locks is held until release.
-// It also pins that a busy lock names its own path with nothing held.
 func TestTakeBattenLocks(t *testing.T) {
 	tiergate.Require(t, 0)
 	t.Parallel()
@@ -105,7 +103,6 @@ func TestTakeBattenLocks(t *testing.T) {
 	})
 }
 
-// TestCancelPauseEntries pins which pause entries refuse a cancel and which of them the cancel lifts.
 func TestCancelPauseEntries(t *testing.T) {
 	tiergate.Require(t, 0)
 	t.Parallel()
@@ -141,7 +138,6 @@ func TestCancelPauseEntries(t *testing.T) {
 	}
 }
 
-// TestClearRunClaim pins that only a run-form status is cleared, and that a failed read or write is returned.
 func TestClearRunClaim(t *testing.T) {
 	tiergate.Require(t, 0)
 	t.Parallel()
@@ -189,7 +185,6 @@ func TestClearRunClaim(t *testing.T) {
 	}
 }
 
-// TestStopRecordedTackler pins that the strand a tackler marker names is stopped and its guid returned.
 func TestStopRecordedTackler(t *testing.T) {
 	tiergate.Require(t, 0)
 	t.Parallel()
@@ -226,8 +221,6 @@ func TestStopRecordedTackler(t *testing.T) {
 	}
 }
 
-// TestCancelCmd_RefusesBeforeAnything pins that an omitted or reserved slug refuses before any path is resolved.
-// A named slug outside a repository refuses with the location's resolve error.
 func TestCancelCmd_RefusesBeforeAnything(t *testing.T) {
 	tiergate.Require(t, 0)
 	t.Parallel()

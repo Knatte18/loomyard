@@ -1,5 +1,5 @@
 // commitstatus_test.go pins batten's status commits: the per-transition seam, and the run's commit paths and records.
-// The seam tests use stubbed commitStatusDeps closures and a temp-file marker; every test here runs in tier0.
+// Every test here runs in tier0.
 package battencli
 
 import (
@@ -18,23 +18,11 @@ import (
 	"github.com/Knatte18/loomyard/internal/testkit/tiergate"
 )
 
-// runStatusRel is the status file's relative path for runID.
+// runStatusRel returns the status file's relative path for runID.
 func runStatusRel(loc *lymcwd.Location, runID string) string {
 	return shedrun.StatusRel(loc, runID)
 }
 
-// TestNewCommitStatusSeam covers the on-disk no-op-transition skip over a real temp-file marker:
-//   - a repeated (producer, state) pair commits and starts the pusher once, not twice, across two calls to the same seam;
-//   - the skip still holds when the seam is rebuilt between calls, as a fresh "lym batten step" process does;
-//     it is the one case that proves the on-disk marker rather than an in-closure variable;
-//   - a changed pair commits and starts the pusher again rather than being absorbed by the skip;
-//   - a missing or corrupt marker falls back to committing once rather than erroring;
-//     the marker is a cache, so losing it costs one redundant commit, never correctness;
-//   - a marker an older binary wrote with "push_pending" set reads and skips the repeated pair;
-//   - every row commits and starts the pusher, each start row from Seed-Child to Run-Shed included;
-//   - the seam never calls Push.
-//
-// The commit message pins batten's own prefix, since the shared core renders whatever prefix its caller gives.
 func TestNewCommitStatusSeam(t *testing.T) {
 	tiergate.Require(t, 0)
 	t.Parallel()
@@ -54,10 +42,14 @@ func TestNewCommitStatusSeam(t *testing.T) {
 		wantStarts  int
 	}{
 		{name: "RepeatedPairCommitsOnce", markerRel: "last-commit", calls: []transition{{"Run-Shed", "running"}, {"Run-Shed", "running"}}, wantCommits: 1, wantStarts: 1},
+		// A fresh "lym batten step" process rebuilds the seam.
+		// This row alone proves that a marker the seam wrote carries the skip on disk, not in an in-closure variable.
 		{name: "SkipSurvivesARebuiltSeam", markerRel: "last-commit", rebuildSeam: true, calls: []transition{{"Run-Shed", "running"}, {"Run-Shed", "running"}}, wantCommits: 1, wantStarts: 1},
 		{name: "ChangedPairCommitsAgain", markerRel: "last-commit", calls: []transition{{"Run-Shed", "running"}, {"Run-Shed", "paused"}}, wantCommits: 2, wantStarts: 2},
+		// The marker is a cache: a missing or corrupt one costs one redundant commit, never correctness.
 		{name: "MissingMarkerCommitsOnce", markerRel: filepath.Join("does-not-exist", "last-commit"), calls: []transition{{"Run-Shed", "running"}}, wantCommits: 1, wantStarts: 1},
 		{name: "CorruptMarkerCommitsOnce", markerRel: "last-commit", seedMarker: "not valid json{{{", calls: []transition{{"Run-Shed", "running"}}, wantCommits: 1, wantStarts: 1},
+		// An older binary wrote its marker with "push_pending" set.
 		{name: "MarkerWithPushPendingSkipsTheRepeatedPair", markerRel: "last-commit", seedMarker: `{"producer":"Run-Shed","state":"running","push_pending":true}`, calls: []transition{{"Run-Shed", "running"}}},
 		{name: "StartRowsEachCommitAndStartThePusher", markerRel: "last-commit", rebuildSeam: true, calls: []transition{
 			{"Worktree-Create", "running"}, {"Seed-Child", "running"}, {"Open-Window", "running"}, {"Seed-IDE", "running"},
@@ -108,6 +100,8 @@ func TestNewCommitStatusSeam(t *testing.T) {
 			}
 			if tt.wantCommits > 0 {
 				last := tt.calls[len(tt.calls)-1]
+				// The message is checked for batten's own prefix,
+				// since the shared core renders whatever prefix its caller gives.
 				if want := "batten: " + last.producer + " -> " + last.state; msg != want {
 					t.Errorf("Commit msg = %q; want %q", msg, want)
 				}
@@ -116,11 +110,6 @@ func TestNewCommitStatusSeam(t *testing.T) {
 	}
 }
 
-// TestNewCommitStatusSeam_WritesBoardStatusBeforeRunShed pins the seam's board write.
-// A transition at a row before Run-Shed writes "<FSM state> · <row>" on the entry:
-// a running transition reads starting, a blocked one halted and a paused one paused.
-// A transition at Run-Shed or a later row writes nothing: the inner run writes the entry's status from its start on.
-//
 //testtiming:keep pins the board status text each producer and state maps to, and that Run-Shed and later rows write none
 func TestNewCommitStatusSeam_WritesBoardStatusBeforeRunShed(t *testing.T) {
 	tiergate.Require(t, 0)
@@ -149,14 +138,13 @@ func TestNewCommitStatusSeam_WritesBoardStatusBeforeRunShed(t *testing.T) {
 		}
 	}
 
+	// Run-Shed and later rows write nothing: the inner run writes the entry's status from its start on.
 	want := []string{"starting · Worktree-Create", "halted · Seed-Child", "starting · Open-IDE", "paused · Open-IDE"}
 	if !reflect.DeepEqual(written, want) {
 		t.Errorf("board statuses written = %q; want %q", written, want)
 	}
 }
 
-// TestNewCommitStatusSeam_BoardWriteFailureDoesNotStopTheCommit pins that a failing board write is only warned about.
-// The write runs at a row before Run-Shed; the seam returns nil and still commits and starts the pusher.
 func TestNewCommitStatusSeam_BoardWriteFailureDoesNotStopTheCommit(t *testing.T) {
 	tiergate.Require(t, 0)
 	t.Parallel()
@@ -179,10 +167,8 @@ func TestNewCommitStatusSeam_BoardWriteFailureDoesNotStopTheCommit(t *testing.T)
 	}
 }
 
-// TestBattenCommitStatusDeps_SetBoardStatusWritesTheRunsEntry pins that the real SetBoardStatus writes the status.
-// The status lands on the board entry whose slug is the run id.
-// The test sets the board skip variables, which are process-global, so it does not call t.Parallel.
 func TestBattenCommitStatusDeps_SetBoardStatusWritesTheRunsEntry(t *testing.T) {
+	// The test sets the board skip variables, which are process-global, so it does not call t.Parallel.
 	tiergate.Require(t, 0)
 	t.Setenv("BOARD_SKIP_GIT", "1")
 	t.Setenv("BOARD_SKIP_PUSH", "1")
@@ -212,11 +198,9 @@ func TestBattenCommitStatusDeps_SetBoardStatusWritesTheRunsEntry(t *testing.T) {
 	}
 }
 
-// TestStatusPushSpawns_TellTheirLocationAndGateSlug pins what batten's cleanup push spawn asks fabric for:
-// cleanup spawns for its location with no gate slug.
-// It swaps the package's spawnStatusPush for a recorder, so it is serial:
-// no parallel test may run while the variable is swapped.
 func TestStatusPushSpawns_TellTheirLocationAndGateSlug(t *testing.T) {
+	// The test swaps the package's spawnStatusPush for a recorder, so it is serial:
+	// no parallel test may run while the variable is swapped.
 	tiergate.Require(t, 0)
 	type spawnRequest struct {
 		location *lymcwd.Location
@@ -240,13 +224,6 @@ func TestStatusPushSpawns_TellTheirLocationAndGateSlug(t *testing.T) {
 	}
 }
 
-// TestBattenRunCommitPaths asserts a commit of the run's records stages each of these once it exists:
-// the run's seed; dobby's run notice marker; the settle records; the stop record; the child-recipe record;
-// and each driver directory holding a file alongside its status.
-// The status alone is committed while none of them exists.
-// A run directory is durable, fabric-synced state:
-// a status committed without its seed leaves a resumed machine knowing how far the run came but not what it is running.
-//
 //testtiming:keep pins the seed-alongside-status commit paths, which the end-to-end rows never assert
 func TestBattenRunCommitPaths(t *testing.T) {
 	tiergate.Require(t, 0)
@@ -258,6 +235,9 @@ func TestBattenRunCommitPaths(t *testing.T) {
 		t.Fatalf("battenRunCommitPaths with no seed on disk = %v; want just %q", got, runStatusRel(loc, runID))
 	}
 
+	// A run directory is durable, fabric-synced state:
+	// a status committed without its seed leaves a resumed machine knowing how far the run came
+	// but not what it is running.
 	if err := shedrun.WriteSeed(loc, runID, shedrun.Seed{Recipe: shedrun.RecipeBatten, Driver: shedrun.DriverGo}); err != nil {
 		t.Fatalf("write seed: %v", err)
 	}
@@ -272,6 +252,7 @@ func TestBattenRunCommitPaths(t *testing.T) {
 		}
 	}
 
+	// This is dobby's run notice marker.
 	if err := os.WriteFile(shedrun.NoticeEpisodeFile(loc, runID), []byte("driver-dead|running|1\n"), 0o644); err != nil {
 		t.Fatalf("write notice marker: %v", err)
 	}
@@ -341,9 +322,6 @@ func TestBattenRunCommitPaths(t *testing.T) {
 	}
 }
 
-// TestCommitRunRecords asserts the hand-back and done commit of the run's records:
-// it commits and starts the pusher, calling no Push; starts none when nothing was committed;
-// commits nothing while the pair is mid-merge; and returns a failed commit or merge-state read.
 func TestCommitRunRecords(t *testing.T) {
 	tiergate.Require(t, 0)
 	t.Parallel()

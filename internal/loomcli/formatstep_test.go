@@ -15,8 +15,6 @@ import (
 	"github.com/Knatte18/loomyard/internal/testkit/tiergate"
 )
 
-// TestSwitchedByGateConfig pins which parts of the format step the hub's gate config runs, and their order.
-// A gate config that does not load runs none.
 func TestSwitchedByGateConfig(t *testing.T) {
 	tiergate.Require(t, 0)
 	t.Parallel()

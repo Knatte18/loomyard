@@ -1,8 +1,6 @@
 // mergerecord.go — the merge record a parent merge writes.
 //
 // The record lives in the run's told scratch directory, so it stays under `.lym` and is never committed.
-// This package derives no path of its own beyond the fixed file name joined onto that directory.
-
 package landingshed
 
 import (
@@ -64,8 +62,7 @@ var ErrMergeRecordUndecodable = errors.New("landingshed: the merge record does n
 
 // ReadMergeRecord reads the record at path.
 // An absent file returns found == false with a nil error.
-// Content that does not decode is an error wrapping ErrMergeRecordUndecodable;
-// any other read failure is an error that does not wrap it.
+// Only content that does not decode gives an error wrapping ErrMergeRecordUndecodable.
 func ReadMergeRecord(path string) (MergeRecord, bool, error) {
 	data, err := os.ReadFile(path)
 	if errors.Is(err, fs.ErrNotExist) {
@@ -90,7 +87,7 @@ func WriteMergeRecord(path string, rec MergeRecord) error {
 	return writeBytesAtomic(path, "merge-record", data)
 }
 
-// writeBytesAtomic writes data to path through a temp file in the same directory and a rename.
+// writeBytesAtomic writes data to path atomically.
 // It creates the parent directory, and kind names the record in error messages.
 func writeBytesAtomic(path, kind string, data []byte) error {
 	dir := filepath.Dir(path)

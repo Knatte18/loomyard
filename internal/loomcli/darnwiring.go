@@ -1,7 +1,6 @@
-// darnwiring.go holds the wiring only a tree-scoped or darn run needs.
-// It holds the tree scope reader for `verify_source: tree_scope`, the verify source, and the Darn-Write row's seams.
-// It also holds the writer's Spec source and the agent rows' record check.
-// A tapestry run leaves all of it unwired, but shares the merge base readers `pairMergeBase` and `taskMergeBase` build.
+// darnwiring.go holds the wiring of tree-scoped and darn runs: the verify source, the `verify_source: tree_scope` reader,
+// the Darn-Write row's seams, the writer's table and the agent rows' record check.
+// A tapestry run needs none of it but the merge base readers `pairMergeBase` and `taskMergeBase` build.
 
 package loomcli
 
@@ -34,14 +33,12 @@ import (
 	"github.com/Knatte18/loomyard/internal/summaryparser"
 )
 
-// darnVerifySource returns the darn recipe's verify source: the call of the gate key a landing row names.
-// The command resolves at each call, never at construction, so an edit between steps is seen.
-// For a task diff wholly under the hub's configured trees, it is the key's call over the touched trees' targets.
+// darnVerifySource returns the darn recipe's verify source.
+// Its command for the gate key a landing row names is that key's call over the touched trees' targets
+// when the task diff is wholly under the hub's configured trees, which trees reads.
 // Otherwise it is the key's call alone.
-// A gate config refusal and a malformed tree key are errors naming the way forward.
-// baseCommand is the call of the `code-burler-fix` gate key, the fix rows' base command.
-// A tree-scoped site keeps this base command.
-// The tree map comes from trees, read at each call.
+// The command resolves at each call, so an edit between steps is seen.
+// Its base command, the fix rows' own, is the call of the `code-burler-fix` gate key, at a tree-scoped site too.
 func darnVerifySource(l *lymcwd.Location, trees func() (map[string]string, error)) verifySource {
 	dirs := fabricengine.ConfigDirs(l)
 	treeScope := darnTreeScope(l, trees)
@@ -64,11 +61,11 @@ func darnVerifySource(l *lymcwd.Location, trees func() (map[string]string, error
 	}
 }
 
-// pairMergeBase returns the reader of the task's branch point, which the drift capture is taken on.
+// pairMergeBase returns the reader of the task's branch point.
 // It is the run's merge record's merged tip when that record names one.
-// Otherwise it is the task branch's merge base with its recorded parent branch.
-// The record, the fabric and the parent branch are read on each call.
-// A merge made after bootstrap is therefore read as it stands.
+// Otherwise it is the task branch's merge base with its recorded parent branch,
+// or with origin's default branch for a review pair.
+// Each call reads afresh, so a merge made after bootstrap is read as it stands.
 func pairMergeBase(l *lymcwd.Location) func() (string, error) {
 	mergeBase := parentMergeBase(l)
 	recordPath := landingshed.MergeRecordPath(loomengine.LoomScratchDir(l))
@@ -78,7 +75,7 @@ func pairMergeBase(l *lymcwd.Location) func() (string, error) {
 }
 
 // parentMergeBase returns the reader of the task branch's merge base with its recorded parent branch.
-// The fabric is opened and the parent branch read on each call,
+// Each call reads the parent branch afresh,
 // so a parent that moved after bootstrap is read as it stands.
 // A review pair forks from no branch of the hub, so its merge base is with origin's default branch.
 func parentMergeBase(l *lymcwd.Location) func() (string, error) {
@@ -105,14 +102,13 @@ func parentMergeBase(l *lymcwd.Location) func() (string, error) {
 }
 
 // darnTreeScope returns the tree scope reader of a recipe whose verify scope follows a tree map.
-// The reader returns the tree-scoped command and true for a task diff wholly under the trees trees reads;
+// The reader returns the tree-scoped command and true for a task diff wholly under the trees that trees reads;
 // otherwise it returns ("", false, nil).
+// The diff runs from the pair's merge base to HEAD, and a rename counts at both its paths.
 // The command is the call of the row's gate key followed by the touched trees' targets,
-// so a tree-scoped site runs its own key's tiers over those targets in place of the key's scope.
-// Each call reads the tree map afresh, so an edit between steps is seen.
-// It reads the diff from the pair's merge base to HEAD, counting a rename at both its paths.
-// A read error of trees is returned as it is, carrying its own way forward.
+// so it runs that key's tiers over those targets in place of the key's scope.
 // A scoped diff whose trees contribute no target answers an empty command, which runs nothing.
+// Each call reads the tree map afresh, so an edit between steps is seen.
 func darnTreeScope(l *lymcwd.Location, trees func() (map[string]string, error)) func(gateKey string) (string, bool, error) {
 	mergeBase := taskMergeBase(l)
 	call := gateCallSource(fabricengine.ConfigDirs(l))
@@ -151,17 +147,16 @@ func darnTreeScope(l *lymcwd.Location, trees func() (map[string]string, error)) 
 	}
 }
 
-// latestDarnOutcome returns the latest Darn-Write history entry of the status file at statusPath.
-// The status file is read under the lock at statusLockPath.
-// The returned `FindingsPath` is findingsPath when the entry is a Stuck and that file exists, and empty otherwise:
-// the kept findings outlive the resume write that clears the status file's error before the row is called.
-// The file also outlives a later call whose gate passed, so an entry that did not halt names none.
-// A Stuck whose spawn began after the file was last written wrote no findings of its own, so it names none either.
+// latestDarnOutcome returns the latest Darn-Write history entry of the status file at statusPath,
+// whose lock is at statusLockPath.
 // Reroute, goto and skipped entries record no spawn that did work, so they are passed over.
+// The returned `FindingsPath` is findingsPath when the entry is a Stuck
+// and that file exists and was not last written before the entry's spawn began, and empty otherwise.
 // An absent status file, or a history with no Darn-Write entry besides the passed-over ones, reports not found.
 func latestDarnOutcome(statusPath, statusLockPath, findingsPath string) (loomshed.DarnOutcome, bool, error) {
 	st, found, err := state.ReadJSON[shedengine.Status](statusPath, statusLockPath)
-	// A run directory not yet created fails the lock open with not-exist; that is an absent status file too.
+	// A run directory not yet created fails the lock open with not-exist;
+	// that is an absent status file too.
 	if err != nil && !errors.Is(err, fs.ErrNotExist) {
 		return loomshed.DarnOutcome{}, false, err
 	}
@@ -198,7 +193,7 @@ func fileWrittenBeforeSpawn(modTime time.Time, startedAt string) bool {
 	return err == nil && modTime.Before(started)
 }
 
-// discussionRecordCheck returns the record check a recipe's agent rows run over the decision record.
+// discussionRecordCheck returns the check of the decision record for a run of recipe.
 // The check also reads the support log and the committed history of the record that recipe keeps.
 // It reads on demand and opens nothing at build time.
 func discussionRecordCheck(l *lymcwd.Location, recipe string) func() ([]discussionparser.Finding, error) {
@@ -247,9 +242,6 @@ func darnDeps(l *lymcwd.Location, runID, recipe string) loomshed.DarnDeps {
 // wireTreeScope fills the verify Env fields that a recipe whose verify_source is tree_scope reads.
 // Those are in addition to the fields filled for every recipe.
 // It loads the hub-wide darn.yaml strictly.
-// The start, run, step and resume verbs therefore refuse an absent or malformed file before any row builds.
-// A malformed darn.tree_scope key gets the editor way forward instead of the hub reconcile one.
-// The reason is that `--set` cannot remove a key the hub file holds.
 // The Darn-Write key's told and tree-scoped commands carry `--stop-on-fail`.
 // Its verify therefore stops at its first failed tier.
 // Every other key keeps its whole call, the landing call included.
@@ -295,9 +287,7 @@ func (c *loomCLI) wireTreeScope(location *lymcwd.Location) error {
 // treeScopeSettings returns the verify attempts and verify budget of a run whose verify source is tree_scope.
 // A hardener run reads hardener.verify_attempts and has no verify budget.
 // Any other run reads darn.verify_attempts and darn.verify_budget_min, its notice going to the run's parent orch.
-// The notice opens with the run's slug, since the orch reads the notices of every run of the hub.
-// A load error carries its way forward.
-// That is the editor's for a malformed tree key, and the hub reconcile's for darn.yaml otherwise.
+// The notice opens with the run's slug, which tells it apart from the notices of the hub's other runs.
 func (c *loomCLI) treeScopeSettings(location *lymcwd.Location) (int, loomshed.VerifyBudget, error) {
 	dirs := fabricengine.ConfigDirs(location)
 	if recipeHasEngine(c.recipe, hardenFixEngine) {
@@ -306,6 +296,7 @@ func (c *loomCLI) treeScopeSettings(location *lymcwd.Location) (int, loomshed.Ve
 	}
 	cfg, err := darnengine.LoadConfig(dirs, "darn")
 	if err != nil {
+		// The way forward is the editor, since `--set` cannot remove a key the hub file holds.
 		if errors.Is(err, darnengine.ErrTreeScopeKey) {
 			return 0, loomshed.VerifyBudget{}, darnengine.WithEditorWayForward(err)
 		}
@@ -322,13 +313,7 @@ func (c *loomCLI) treeScopeSettings(location *lymcwd.Location) (int, loomshed.Ve
 
 // wireDarn fills the Env fields that a recipe with a Darn-Write row reads:
 // the writer's seams, its table, and Preflight's stencils check.
-// That check builds the table a first spawn reads and refuses a marker of its stencils no value fills.
-// A stencil newer than the running binary, or a blank value, halts the run at Preflight, before any agent row.
-// The newer stencil's refusal keeps its own way forward alone.
 // It loads the hub-wide darn.yaml strictly.
-// So start, run, step and resume refuse an absent or malformed file before any row builds.
-// A malformed darn.tree_scope key is refused with the editor way forward.
-// The reason is that --set cannot remove a key the hub file holds.
 // subagentModel is loom.subagent_model: the model the writer's prompt names for the subagents it hands work to.
 // pairSlug is the worktree's pair slug, empty on the prime.
 // When it is set, a verify gate whose fixer setting holds a model-spec has the writer's prompt drop its gate runs.
@@ -336,6 +321,7 @@ func (c *loomCLI) wireDarn(location *lymcwd.Location, stencilsDir, specsDir, fri
 	dirs := fabricengine.ConfigDirs(location)
 	cfg, err := darnengine.LoadConfig(dirs, "darn")
 	if err != nil {
+		// The way forward is the editor, since `--set` cannot remove a key the hub file holds.
 		if errors.Is(err, darnengine.ErrTreeScopeKey) {
 			return darnengine.WithEditorWayForward(err)
 		}
@@ -418,7 +404,7 @@ func (c *loomCLI) wireDarn(location *lymcwd.Location, stencilsDir, specsDir, fri
 }
 
 // expectationSealed reports whether the run at location holds the drift expectation its writer reads.
-// Drift-Expect seals that file before Darn-Write starts, so a run with drift switched off holds none.
+// A run with drift switched off holds none.
 func expectationSealed(location *lymcwd.Location) (bool, error) {
 	path := driftengine.NewPaths(location.AnchorPath()).Expected
 	_, err := os.Stat(path)
@@ -437,7 +423,7 @@ type entryLabelsError struct{ error }
 // Unwrap returns the read error the way forward was appended to.
 func (e entryLabelsError) Unwrap() error { return e.error }
 
-// preflightTableError wraps a failed build of the darn writer's table for the Preflight stencils check.
+// preflightTableError wraps err, a failed build of the darn writer's table.
 // A refusal of a stencil that a newer lym build wrote keeps its own way forward alone, since no config is at fault.
 // So does a failed read of the entry's labels.
 // Any other build error gains the way forward that fixes the config or model spec it names.

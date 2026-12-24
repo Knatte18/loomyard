@@ -1,8 +1,6 @@
-// reinterpret_test.go pins the rewrite of a hub's retired beam.pull_request and beam.land_notice values.
-// It pins the rewrite of beam.pull_request's renamed on and merge, and of beam.autonomy's renamed unattended, too.
-// It also pins the flags raised for a retired value in the worktrees' own files it is told.
-// It pins the carry of the board entries' beam settings into the worktrees that need them.
-// It pins the rename of unattended in the worktrees' local files, and of every renamed value in their own files.
+// reinterpret_test.go pins the rewrite of a hub's retired and renamed beam values, the flags for them in given worktrees,
+// the carry of board entries' beam settings into the worktrees that need them,
+// and the rename of unattended in worktrees' local files and of every renamed value in their own files.
 
 package dobbyengine
 
@@ -184,9 +182,6 @@ func TestReinterpretPerTaskSettings(t *testing.T) {
 	}
 }
 
-// TestReinterpretPerTaskSettings_ToldWorktrees pins that the flags land at the anchors the reinterpretation is told.
-// A worktree whose anchor differs from the prime's is read there, and a directory it is not told of is never read.
-//
 //testtiming:keep pins that a directory no told worktree names is never read for a retired value
 func TestReinterpretPerTaskSettings_ToldWorktrees(t *testing.T) {
 	tiergate.Require(t, 0)
@@ -301,8 +296,6 @@ func TestReinterpretPullRequestMergeIn_UnreadableFileIsFlagged(t *testing.T) {
 	}
 }
 
-// TestFlagTriageBatchCap pins that a file setting a short beam.triage_batch_min is flagged with the command raising it.
-// No file is rewritten.
 func TestFlagTriageBatchCap(t *testing.T) {
 	tiergate.Require(t, 0)
 	t.Parallel()
@@ -364,13 +357,11 @@ func TestFlagTriageBatchCap(t *testing.T) {
 	}
 }
 
-// TestFlagTriageBatchCapEntries pins which board entries holding a short beam.triage_batch_min are flagged:
-// an open note and a plain project, whose values a note's triage reads.
-// The command of each line keeps the entry's other run settings.
 func TestFlagTriageBatchCapEntries(t *testing.T) {
 	tiergate.Require(t, 0)
 	t.Parallel()
 
+	// A plain project is flagged because a note's triage reads its values.
 	const board = `{"version":1,"entries":[` +
 		`{"id":1,"slug":"short-note","title":"N","kind":"note","labels":["bug"],"run_settings":{"beam":{"triage_batch_min":30},"drift":{"scope":"full"}}},` +
 		`{"id":2,"slug":"short-project","title":"P","kind":"project","run_settings":{"beam":{"triage_batch_min":20}}},` +
@@ -416,9 +407,6 @@ func TestFlagTriageBatchCapEntries(t *testing.T) {
 	}
 }
 
-// TestFlagTriageFilerWait pins that every place setting an immediate beam.triage_cadence is flagged:
-// the hub file, a worktree's own files, an open note's run_settings and a run profile's block.
-// A place setting batch is not, and nothing is rewritten.
 func TestFlagTriageFilerWait(t *testing.T) {
 	tiergate.Require(t, 0)
 	t.Parallel()
@@ -458,13 +446,11 @@ func TestFlagTriageFilerWait(t *testing.T) {
 	}
 }
 
-// TestFlagProfileTriageBatchCap pins that a run profile's block holding a short beam.triage_batch_min is flagged.
-// The line names the command raising it, and the file is not rewritten.
-// The defaults entry, which maps a recipe to a profile name, is read without error.
 func TestFlagProfileTriageBatchCap(t *testing.T) {
 	tiergate.Require(t, 0)
 	t.Parallel()
 
+	// The defaults entry, which maps a recipe to a profile name, must be read without error.
 	const existing = "fast:\n  darn:\n    beam: {triage_batch_min: 30}\n  tapestry:\n    beam: {triage_batch_min: 240}\ndefaults:\n  darn: fast\n"
 
 	got, rewrote, flagged, err := FlagProfileTriageBatchCap([]byte(existing), nil)
@@ -911,10 +897,6 @@ func anchorOf(t *testing.T, worktrees []configengine.HubWorktree, name string) s
 	return ""
 }
 
-// TestCarryBeamTaskSettings pins what the carry writes into the local layer of each worktree named after an entry.
-// It never writes over a key that worktree already sets.
-// A board save made before the carry drops a task's retired keys.
-// The folded run settings and a project's kept keys carry the same.
 func TestCarryBeamTaskSettings(t *testing.T) {
 	tiergate.Require(t, 0)
 	t.Parallel()
@@ -1004,7 +986,6 @@ func TestCarryBeamTaskSettings(t *testing.T) {
 	}
 }
 
-// TestCarryBeamTaskSettings_UnreadableBoard pins that a board that cannot be read is an error, so the caller tries again.
 func TestCarryBeamTaskSettings_UnreadableBoard(t *testing.T) {
 	tiergate.Require(t, 0)
 	t.Parallel()
@@ -1018,9 +999,6 @@ func TestCarryBeamTaskSettings_UnreadableBoard(t *testing.T) {
 	}
 }
 
-// TestCarryAutonomyFull pins which unattended values the carry rewrites in place and which it only flags.
-// It then pins that the levels carry rewrites the boolean true and the retired off a local file still holds.
-// That carry flags nothing.
 func TestCarryAutonomyFull(t *testing.T) {
 	tiergate.Require(t, 0)
 	t.Parallel()

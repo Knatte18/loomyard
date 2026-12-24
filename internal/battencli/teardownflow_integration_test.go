@@ -52,12 +52,6 @@ func refuseRemoteBranchDeletions(t *testing.T, bareDir string) func() {
 	}
 }
 
-// TestTeardownFlow_ResumesEveryHaltedRemovalOfOnePair walks one pair's removal through each halt and resume.
-// An unreachable records origin halts the removal on the failed archive, after the task worktree is already gone.
-// The error names the resume.
-// A records origin that refuses branch deletions halts it next, naming the retry of the deletion.
-// Once the origin accepts deletions, the resumed removal finishes.
-// The records branch is then gone locally and on the remote.
 func TestTeardownFlow_ResumesEveryHaltedRemovalOfOnePair(t *testing.T) {
 	tiergate.Require(t, 1)
 	t.Parallel()
@@ -122,9 +116,6 @@ func TestTeardownFlow_ResumesEveryHaltedRemovalOfOnePair(t *testing.T) {
 	}
 }
 
-// TestWiredTeardown_RemovesTheBenchPairsBeforeTheTaskPair drives the wired teardown row over a task and its bench pair.
-// A bench pair whose archive push origin refuses halts the row Stuck, naming the bench pairs.
-// Once origin accepts the push, the same row finishes Done and both pairs are gone.
 func TestWiredTeardown_RemovesTheBenchPairsBeforeTheTaskPair(t *testing.T) {
 	tiergate.Require(t, 1)
 	t.Parallel()
@@ -167,11 +158,6 @@ func TestWiredTeardown_RemovesTheBenchPairsBeforeTheTaskPair(t *testing.T) {
 	}
 }
 
-// TestTeardownPushSeams_PushesOffSkipThePairAndAPushWakesThePairsPusher drives the push and level seams over a pair.
-// With git or pushes off the row reaches Done and removes the pair;
-// neither half reads the task worktree, no push is marked and no pusher is started.
-// With pushes on, Push marks the pair's push as wanted now and asks the real pusher start for the pair.
-// Level reads true while both tips are on origin and false while the run's landing stands.
 func TestTeardownPushSeams_PushesOffSkipThePairAndAPushWakesThePairsPusher(t *testing.T) {
 	tiergate.Require(t, 1)
 	t.Parallel()
@@ -259,10 +245,6 @@ func TestTeardownPushSeams_PushesOffSkipThePairAndAPushWakesThePairsPusher(t *te
 	}
 }
 
-// TestReviewTask_PairStandsWhileOriginHoldsTheBranch follows a review pair through its teardown row and its run's clear.
-// The row ends Done with the pair standing, whether or not origin still holds the branch.
-// Clearing the done run once the pair and the board entry are both gone leaves the author's branch on origin.
-// The slug is the branch's own name, and no step touches a ref of either origin.
 func TestReviewTask_PairStandsWhileOriginHoldsTheBranch(t *testing.T) {
 	tiergate.Require(t, 1)
 	t.Parallel()

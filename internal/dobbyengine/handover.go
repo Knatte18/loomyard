@@ -1,8 +1,5 @@
-// handover.go is what a dobby does on a probe tick that reads its beam owned by another machine.
-// It stays up and idle while a hold this machine wrote in Bolt covers the beam's subject.
-// That hold stands until the adopt's check is green.
-// Otherwise it runs the catch-up that hands its runs over and ends the subject's processes.
-// It then archives the local tips origin lacks and exits.
+// handover.go is what a dobby does on a probe tick that reads its beam owned by another machine:
+// it stays up and idle under this machine's adopt hold, and otherwise hands its runs over and exits.
 // It also holds the probe's periodic Bolt pull, through which an idle machine learns a new owner.
 
 package dobbyengine
@@ -20,7 +17,7 @@ import (
 // boltPullInterval is the shortest gap between two Bolt pulls of the probe.
 const boltPullInterval = 5 * time.Minute
 
-// pullBolt pulls Bolt on a probe tick once boltPullInterval has passed since the last pull.
+// pullBolt pulls Bolt on a probe tick once the pull interval has passed since the last pull.
 // The first probe tick pulls.
 // A failed pull is logged once per episode, and the owner read goes on over the local Bolt.
 func (d *daemon) pullBolt(now time.Time) {
@@ -35,7 +32,7 @@ func (d *daemon) pullBolt(now time.Time) {
 	d.boltPull.Recover("dobbyengine: the Bolt pulls again", "worktree", d.geom.WorktreeName)
 }
 
-// beamOwnedElsewhere reads the beam's owner and reports the other machine that owns it.
+// beamOwnedElsewhere reads the beam's owner and reports whether another machine owns it, and which.
 // A failed read is logged once per episode and reads as not owned elsewhere.
 func (d *daemon) beamOwnedElsewhere() (bool, string) {
 	owner, elsewhere, err := d.deps.Owner()
@@ -87,13 +84,12 @@ func (d *daemon) endArchiveEpisode(msg string) {
 }
 
 // handOver hands the beam to owner, the machine that owns it now, and reports whether the dobby exits.
-// It first runs the catch-up from origin, which hands over each run another machine owns:
+// It first hands over, from origin, each run another machine owns:
 // its processes end, its local tips go under owner archive tags and its local pair is removed.
 // A run whose code worktree is detached is reported instead, and its hand-over waits.
-// Once the catch-up succeeds with no hand-over waiting, it ends the subject's processes through Deps.EndSubject.
-// It then archives the local tips under the beam that origin lacks, and exits once the archive succeeds.
-// A failed catch-up, subject end or archive, and a waiting hand-over, is logged once per episode and keeps the dobby up.
-// The next probe tick retries it.
+// With no hand-over waiting, it then ends the subject's processes and archives the local tips under the beam
+// that origin lacks, and the dobby exits.
+// A failure is only logged, and the dobby stays up.
 func (d *daemon) handOver(ctx context.Context, now time.Time, owner string) bool {
 	if d.deps.CatchUp.PullBolt != nil {
 		report, err := CatchUp(d.deps.CatchUp)
@@ -134,7 +130,7 @@ func (d *daemon) handOver(ctx context.Context, now time.Time, owner string) bool
 	return true
 }
 
-// handOverFailed logs a failed step of the hand-over once per episode and keeps the dobby up.
+// handOverFailed logs a failed step of the hand-over once per episode.
 // The dobby's own log line starts with linePrefix.
 func (d *daemon) handOverFailed(now time.Time, owner, linePrefix, message string, err error) {
 	d.archiveFailures.Fail("dobbyengine: "+message, "worktree", d.geom.WorktreeName, "owner", owner, "error", err)

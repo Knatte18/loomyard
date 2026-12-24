@@ -1,5 +1,5 @@
 // deps.go declares this package's told-value surface: Deps, whose every field is told by the caller.
-// It also declares the one-method resolver seam that the producers hold.
+// It also declares the one-method resolver seam.
 
 package landingshed
 
@@ -20,9 +20,8 @@ import (
 	"github.com/Knatte18/loomyard/internal/verifytree"
 )
 
-// resolver is the one-method seam through which the producers merge and resolve conflicts.
+// resolver is the one-method seam that merges and resolves conflicts.
 // It is unexported so that the package's constructors stay the only way to obtain a resolver.
-// The seam also lets in-package tests substitute a fake.
 type resolver interface {
 	// Resolve merges source into the current pair.
 	// If the merge produces conflicts, it drives a conflict-resolution session to clear them.
@@ -60,7 +59,7 @@ func newResolver(deps Deps, caller, rowName string, refuseConflicts bool) (resol
 }
 
 // Deps carries every told value the producers in this package need to construct and run.
-// It derives nothing; `landingDeps` in internal/loomcli sets every field, and a drift test asserts that it does.
+// It derives nothing.
 type Deps struct {
 	// WorktreeRoot is the absolute root of the task worktree the producers run from.
 	WorktreeRoot string
@@ -114,19 +113,17 @@ type Deps struct {
 
 	// CommitStatus is the injected loop-owner closure that commits the product's own orchestration status file.
 	// It runs immediately before the producers merge.
-	// The product rewrites that file on every producer transition but commits it only once, at bootstrap.
-	// So by the time the merge runs, the file is a tracked, uncommitted modification.
-	// fabricengine's merge guard refuses any tracked modification on either side of the pair.
-	// Without this closure, the merge refuses on the run's own bookkeeping every time, and only a human can recover.
-	//
-	// It is a told closure rather than a path this package commits itself.
-	// Naming the status file here would make this package declare a location it may not declare.
+	// That file is rewritten on every producer transition but committed only once, at bootstrap,
+	// so by the time the merge runs, it is a tracked, uncommitted modification.
+	// The merge guard refuses any tracked modification on either side of the pair:
+	// without this closure, the merge refuses on the run's own bookkeeping every time, and only a human can recover.
 	// The pathspec and the commit message belong to the product whose status file it is.
+	// Never name the status file in this package, which may not declare that location.
 	//
 	// Nil means no status file to commit.
 	CommitStatus func() error
 	// Reap ends the processes and removes the files a hardener campaign's sandbox hubs left in the task worktree.
-	// Finalize calls it once, after the change description parses and before it takes the parent lock,
+	// It runs once, after the change description parses and before the parent lock is taken,
 	// so the worktree's teardown meets no sandbox hub.
 	// A returned error halts Finalize Stuck, naming the verb that clears the sandbox.
 	//
@@ -134,8 +131,8 @@ type Deps struct {
 	Reap func() error
 
 	// Reconcile runs the origin reconcile over the run's own scope and returns its report.
-	// The producers read the report before they act on the parent.
-	// It is called either before the parent lock is taken or under the parent lock the run already holds.
+	// The report is read before any action on the parent.
+	// It runs either before the parent lock is taken or under the parent lock the run already holds.
 	// A reconcile that judges the run ended or stopped is a Stuck.
 	// An unreachable origin proceeds.
 	// A returned error is returned from Call.
@@ -150,7 +147,7 @@ type Deps struct {
 	// Nil means no follow-up.
 	RemoveFollowUp func() string
 
-	// Slug is the run's slug, which the owner halts and repair notes name in the adopt commands they give.
+	// Slug is the run's slug, which the adopt commands name.
 	Slug string
 	// AdoptSubject returns what `lym adopt` takes to move the run: the beam or `root`.
 	// A returned error and an empty answer both read as the run's Slug.
@@ -173,8 +170,8 @@ type Deps struct {
 	ParentOwner func() (ParentOwnership, error)
 	// OwnedElsewhere reads whether another machine owns the run now, from a board it pulls first.
 	// owner is that machine and subject is what `lym adopt` takes to move the run.
-	// The finalize step reads it after the parent-side merge, before it records or marks the landing.
-	// A returned error is returned from Call as a transient failure, so the driver re-steps the landing once origin answers.
+	// It is read after the parent-side merge, before the landing is recorded or marked.
+	// A returned error is returned from Call as a transient failure, so the landing is re-stepped once origin answers.
 	//
 	// Nil means the run is owned here.
 	OwnedElsewhere func() (owner, subject string, elsewhere bool, err error)
@@ -190,10 +187,10 @@ type Deps struct {
 	// On a re-run over a parent that already holds the run's work, it is the parent's head.
 	// A standing landing of the run is rewritten with that tip.
 	// It commits the run's status records, and holds that commit back from origin until the landing's push is made.
-	// The finalize step calls it after the parent-side merge, on every pass that lands, unless PushSkipped is set.
+	// It runs after the parent-side merge, on every pass that lands, unless PushSkipped is set.
 	// A returned error is returned from Call.
 	//
-	// Nil records no landing, and the finalize step then commits the run's status records itself.
+	// Nil records no landing, and the run's status records are then still committed.
 	LandLocally func(tip string) error
 	// ParentAheadByOwed reports whether the local parent branch is ahead of origin by landing tips alone.
 	// Each of those tips must be recorded as a push still owed.
@@ -208,7 +205,6 @@ type Deps struct {
 	ParentPushState func() (ParentPush, error)
 	// OwedPushWayForward returns the way forward the failed push record of the parent branch's owed push words.
 	// It is empty when no such record stands.
-	// MergeParent names it for an owed landing the task forked from.
 	//
 	// Nil reads as no record.
 	OwedPushWayForward func() (string, error)
@@ -220,14 +216,13 @@ type Deps struct {
 	//
 	// Nil means no beam to check, which is the value for every recipe but pawl.
 	LandBlockers func() ([]LandBlocker, error)
-	// ParentWorktree is the name of the beam's parent worktree, where the land check's ways forward say a cancel runs.
-	// Told by the caller, and empty when no land blockers are wired.
+	// ParentWorktree is the name of the beam's parent worktree, where a cancel runs.
+	// It is empty when no land blockers are wired.
 	ParentWorktree string
 
-	// Queue is the parent branch's landing queue, which the finalize step joins and acts on.
+	// Queue is the parent branch's landing queue.
 	// With a nil Queue the run joins none and lands alone.
 	// RecordsHead, NewestLanding, MergesClean and Backstop are then not read.
-	// `internal/loomcli`'s `landingDeps` fills them all, and its drift guard keeps them filled.
 	Queue *landingqueue.Store
 	// RecordsHead returns the head of the run's records branch, which the run's queue entry holds.
 	RecordsHead func() (string, error)
@@ -241,13 +236,11 @@ type Deps struct {
 	// DetachState reads whether the task worktree is detached from its branch, with its marker and dirty paths.
 	//
 	// Nil reads as not detached.
-	// `internal/loomcli`'s `landingDeps` fills it, and its drift guard keeps it filled.
 	DetachState func() (fabricengine.DetachState, error)
 
 	// MemberDeps builds the seams of another queued run from the pair path its queue entry names.
 	// A nil MemberDeps takes no batch: the run lands alone.
 	// WriteLedgerLanding, RecordsToHold, BuildChain, FirstParent and Detach are then not read.
-	// `internal/loomcli`'s `landingDeps` fills them all, and its drift guard keeps them filled.
 	MemberDeps func(pairPath string) (Deps, error)
 	// WriteLedgerLanding records the landing of the run slug on the parent branch at tip.
 	// The landing holds the records commit records back from origin.
@@ -263,55 +256,50 @@ type Deps struct {
 	Detach DetachDeps
 
 	// CommitParentRecords commits the parent pair's own run records.
-	// The finalize step calls it after its merge of the parent branch and before the parent-side merge.
+	// It runs after the landing's merge of the parent branch and before the parent-side merge.
 	// Sibling runs leave their status records uncommitted in the parent pair,
 	// and the merge guard refuses any tracked modification there.
 	// A clean subtree is a no-op, and a returned error is Stuck.
 	//
 	// Nil means "no parent run records to commit".
-	// `internal/loomcli`'s `landingDeps` fills it, and its drift guard keeps it filled.
 	CommitParentRecords func() error
 
 	// MergeState probes the pair's merge state.
 	// AbortMerge aborts the pair's parked fabric merge.
 	// StopConflictSession stops every live conflict-session strand of the run.
-	// The producers use them to clear the merge-in their own earlier attempt left parked.
+	// Together they clear the merge-in that a producer's own earlier attempt left parked.
 	// That clearing runs before the clean-tree check that precedes a fresh merge-in.
 	// StopConflictSession returns an empty guid and a nil error when each strand stopped or none is live.
 	// It returns the guid of the strand whose stop failed beside its error.
 	// It returns an empty guid beside an error when the strand table could not be read.
 	//
 	// A nil MergeState skips the step, a nil AbortMerge aborts nothing, and a nil StopConflictSession stops nothing.
-	// `internal/loomcli`'s `landingDeps` fills them all, and its drift guard keeps them filled.
 	MergeState          func() (fabriclayout.MidMergeState, error)
 	AbortMerge          func() error
 	StopConflictSession func() (guid string, err error)
 
 	// MergeInBasePath is the file, in the run's scratch directory, that holds the task head a merge-in started from.
-	// The finalize step writes it before its merge-in, unless it already stands.
-	// It removes the file once RemoveLeftovers ran over it.
+	// It is written before the merge-in, unless it already stands.
+	// It is removed once RemoveLeftovers ran over it.
 	MergeInBasePath string
 	// RemoveLeftovers removes the ignored files left in the directories a merge-in deleted since the commit base.
 	// It returns the paths of the removed files.
-	// The finalize step calls it before each clean check of its merge-in while the base file stands.
+	// It runs before each clean check of the landing's merge-in while the base file stands.
 	// A returned error is returned from Call, and the base file stays.
 	//
 	// An empty MergeInBasePath or a nil RemoveLeftovers removes nothing.
-	// `internal/loomcli`'s `landingDeps` fills both, and its drift guard keeps them filled.
 	RemoveLeftovers func(base string) ([]string, error)
 
 	// TaskHead returns the task branch's local HEAD SHA.
-	// `internal/loomcli`'s `landingDeps` fills it, and its drift guard keeps it filled.
 	TaskHead func() (string, error)
 
 	// MarkTaskDone marks the task's board entry done.
-	// The finalize step calls it only under PushSkipped, after it committed the run's records.
+	// It runs only under PushSkipped, after the run's records are committed.
 	// It returns once the mark is made.
-	// A returned error is returned from Call, so the driver re-steps the landing and the mark is written again.
+	// A returned error is returned from Call, so the landing is re-stepped and the mark is written again.
 	// landingshed names no board path, so the board wiring lives in the closure.
 	//
 	// Nil means "no board to update", and the step fails safe by leaving the board untouched.
-	// `internal/loomcli`'s `landingDeps` fills it, and its drift guard keeps it filled.
 	MarkTaskDone func() error
 
 	// RecordLanding records commit as the run's landing commit, so the dobby driving the run can name it.
@@ -319,13 +307,13 @@ type Deps struct {
 	// emptyDiff reports that the landing changed no code path against the parent head merged into the task worktree,
 	// and that none of the run's work then reached the parent branch.
 	// A landing whose work is the history it merges is not empty.
-	// The finalize step calls it after the parent-side merge and before it hands the push on.
-	// It only logs a failure, of the head read or of the record; nil records nothing.
+	// It runs after the parent-side merge and before the push is handed on.
+	// A failure, of the head read or of the record, is only logged; nil records nothing.
 	RecordLanding func(commit string, emptyDiff bool) error
 	// SettleBaselines sets the cost baselines of the hub's test packages from what the run's gate measured.
 	// It is for work that has landed in commit, the landing commit on the parent, empty when its read failed.
 	// landed are the other tasks whose work landed with it, which the same gate covered.
-	// The finalize step calls it at every landing it records.
+	// It runs at every landing that is recorded.
 	// It only logs a failure; nil settles nothing.
 	SettleBaselines func(commit string, landed []string) error
 	// RecordLandedSize records the size of the diff the run landed.
@@ -349,18 +337,17 @@ type Deps struct {
 	IndexRowBase func() (shedrun.IndexRow, error)
 
 	// ConfigChanges returns the task's changes to its own per-worktree config files since its fork point.
-	// The finalize step calls it before its own first merge of the parent into the task, for the changes and their base.
+	// It runs before the landing's own first merge of the parent into the task, for the changes and their base.
 	// That base is the fork point or the parent tip an earlier merge brought in.
-	// It calls it again under the parent lock, before any merge there, for the parent's current values.
-	// It only reports the result as a notice: landing never carries those files to the parent.
+	// It runs again under the parent lock, before any merge there, for the parent's current values.
+	// The result is only reported as a notice: landing never carries those files to the parent.
 	// A returned error is logged and reported as a notice, never a stop.
 	//
 	// Nil means "no config changes to report".
-	// `internal/loomcli`'s `landingDeps` fills it, and its drift guard keeps it filled.
 	ConfigChanges func() (fabriclayout.ConfigChanges, error)
 
 	// ApplyLocalPattern writes the changes of local PATTERN entries the task declared, the entries no commit carries.
-	// The finalize step calls it after the parent-side merge and before it hands the push on, on every pass that lands,
+	// It runs after the parent-side merge and before the push is handed on, on every pass that lands,
 	// so a second call must leave what the first wrote.
 	// A returned error is logged and reported as a notice, never a stop: the code has landed.
 	//
@@ -368,26 +355,24 @@ type Deps struct {
 	ApplyLocalPattern func() error
 
 	// Notify queues one single-line notice for the hub's orchestrator.
-	// The finalize step calls it at Done, when the config changes or the local PATTERN write produced a line.
-	// It calls it too when a gate under the parent lock first fails with no failed run and is about to run again.
-	// It only logs a failure, since no landing depends on the notice.
+	// It runs at Done, when the config changes or the local PATTERN write produced a line.
+	// It runs too when a gate under the parent lock first fails with no failed run and is about to run again.
+	// A failure is only logged, since no landing depends on the notice.
 	// landingshed names no orchestrator path, so the delivery wiring lives in the closure.
 	//
 	// Nil means "no one to notify".
-	// `internal/loomcli`'s `landingDeps` fills it, and its drift guard keeps it filled.
 	Notify func(line string) error
 
 	// GateKey is the key of the hub's gate.yaml the row runs after a merge-in:
 	// `finalize` for Finalize.
-	// The row's registry entry sets it on its own copy of Deps.
-	// The producer reads it as set, with no default for an empty one.
+	// It is set on each row's own copy of Deps and read as set, with no default for an empty one.
 	GateKey string
 	// VerifyCommand returns the call of the named gate key.
-	// The Finalize row runs it in the task worktree after a merge-in.
+	// For the Finalize row, that call runs in the task worktree after a merge-in.
 	// A darn run with a tree-scoped diff returns the tree-scoped command in its place.
 	// The clean-tree checks around the merge-in run whether or not a command is wired.
-	// The caller builds Deps before the command's source exists on a fresh run.
-	// So it is read each time the gate runs rather than once at construction.
+	// On a fresh run, Deps is built before the command's source exists.
+	// So the source must be read each time the gate runs, never once at construction.
 	// A refusal of the gate config is the returned error, carrying its own way forward.
 	//
 	// Nil means "no verify wiring":
@@ -400,43 +385,38 @@ type Deps struct {
 	// Nil, or an empty answer, names none.
 	BaseCommand func() (string, error)
 	// GateTiers returns the tier numbers the named gate key runs, in order.
-	// A failing call whose log names no failing tier records the highest tier of its row's key, read through it.
 	// Told, and required wherever a failure record is written:
 	// a nil lookup would panic on a failing log with no tier summary line.
 	GateTiers func(gate string) ([]int, error)
 	// GateRunsWhole reports whether the named gate key has scope all, the one scope whose call may be narrowed to the diff.
 	// It is read at each narrowing decision.
 	// Nil, or an error, keeps the gate's call as it is.
-	// `internal/loomcli`'s `landingDeps` fills it.
 	GateRunsWhole func(gate string) (bool, error)
 	// GateNarrowingTrusted reports whether a gate narrowed to the import graph may judge a change of the given paths.
 	// The paths are worktree-relative, and the hub's gate config rules.
 	// A change the config ranks high risk is not trusted.
 	// It is read at each narrowing decision the key's scope allows.
 	// Nil, false or an error keeps the gate's call as it is.
-	// `internal/loomcli`'s `landingDeps` fills it.
 	GateNarrowingTrusted func(paths []string) (bool, error)
 	// VerifyWaitMark sets or clears the pane mark of the run's driver strand around the post-merge verify.
 	// It lets the wait show on screen.
-	// The gate clears the mark before each verify.
-	// It sets the mark with the label `verify <producer>` and the verify's start time immediately before the verify runs.
-	// It clears the mark on every path out of the verify; an empty label clears it.
+	// The mark is cleared before each verify.
+	// It is set with the label `verify <producer>` and the verify's start time immediately before the verify runs.
+	// It is cleared on every path out of the verify; an empty label clears it.
 	// The mark is display only: a returned error is logged and changes no Stuck reason, error return or verify outcome.
 	//
 	// Nil means "no strand to mark", so a run with no driver strand gets the status note only.
-	// `internal/loomcli`'s `landingDeps` fills it, and its drift guard keeps it filled.
 	VerifyWaitMark func(label string, start time.Time) error
 	// FailingTests parses a failed verify's log into the failing tests the failure record names.
 	// It is told so this package stays free of the module that owns the log format.
 	// Nil records no tests.
-	// `internal/loomcli`'s `landingDeps` fills it, and its drift guard keeps it filled.
 	FailingTests func(log string) []verifytree.FailedTest
 	// TraceFailure traces a failed verify's log, run at head, to the plan cards that hold the failing code.
 	// The failure record's cards, later range and untraced locations come from the trace.
 	// It is told so this package stays free of the plan and quarry modules.
 	// Nil traces nothing, as for a run with no plan.
 	// A trace error is logged and leaves the record without the fields.
-	// `internal/loomcli`'s `landingDeps` fills it for a tapestry run and leaves it nil for a darn run.
+	// It is set for a tapestry run and nil for a darn run.
 	TraceFailure func(log, head string) (verifytree.FailureTrace, error)
 	// VerifyDir is the told directory of `internal/verifytree`'s verified-tree record, running marker and verify log.
 	// Every plan-verify site of the worktree shares it, so a pass at one site lets the next skip.
@@ -448,46 +428,43 @@ type Deps struct {
 	VerifyHold *verifytree.PauseHold
 
 	// Shuttle is the told session-runner seam of the conflict resolver.
-	// The resolver's constructor rejects a nil value, so without this seam the conflict session could never spawn.
 	Shuttle mergeresolve.Shuttle
 
 	// EnginesRun returns the names of the engines the task's sessions ran under.
 	// The names pick the credit block's engine lines.
-	// The finalize step calls it once per Call, before any parent-side mutation.
-	// PR-Review calls it each time it sets the pull request's body.
+	// For Finalize, it is read once per Call, before any parent-side mutation.
+	// For PR-Review, it is read each time the pull request's body is set.
 	// A returned error is returned from Call.
 	//
 	// Nil means "no engine ran", so the credit block carries no engine line.
 	EnginesRun func() ([]string, error)
 
 	// DriftVerdict returns the task's regression check as a markdown section.
-	// PR-Review and the finalize step append it to the change description's body in the pull request and the landing commit.
+	// It is appended to the change description's body in the pull request and the landing commit.
 	// An empty answer carries no section, and a returned error is returned from Call.
 	//
 	// Nil means "no regression check".
-	// `internal/loomcli`'s `landingDeps` fills it, and its drift guard keeps it filled.
 	DriftVerdict func() (string, error)
 
 	// Rulings returns the section that lists every call made on the run once its task's scope closed.
-	// PR-Review and the finalize step append it after the regression check.
+	// It goes after the regression check.
 	// An empty answer carries no section, and a returned error is returned from Call.
 	//
 	// Nil means "no ruling".
 	Rulings func() (string, error)
 
-	// Registry is the resolved model-spec registry that the producers' resolvers read the conflict spec's alias against.
+	// Registry is the resolved model-spec registry for the conflict spec's alias.
 	Registry modelspec.Registry
 	// Config is the loaded landing.yaml configuration.
 	Config Config
 
-	// Lock is the parent lock's told seams, which the lock-taking rows share through one guard.
+	// Lock is the parent lock's told seams.
 	Lock ParentLockDeps
 	// ReadParentTips reads the parent branch's local and upstream tips over the task pair, fetching first when fetch is true.
 	ReadParentTips func(fetch bool) (fabriclayout.ParentTips, error)
 	// ChangedPaths returns the sorted paths that differ between from and to, over the task pair.
 	ChangedPaths func(from, to string) ([]string, error)
 	// PathsAt returns the paths of paths that commit's tree holds, over the task pair.
-	// `internal/loomcli`'s `landingDeps` fills it, and its drift guard keeps it filled.
 	PathsAt func(commit string, paths []string) ([]string, error)
 	// MergeBase returns the best common ancestor of the task pair's HEAD and ref.
 	MergeBase func(ref string) (string, error)
@@ -497,21 +474,17 @@ type Deps struct {
 	// Finalize halts a change that adds or changes an autorun file unless that approval still holds.
 	//
 	// Nil checks no autorun file.
-	// `internal/loomcli`'s `landingDeps` fills it, and its drift guard keeps it filled.
 	AutorunApproval func() (AutorunApproval, bool, error)
 
 	// FixerSeats is the seat runner the merge fixer session runs on, which `*seatengine.Engine` satisfies.
-	// The rows that run the merge fixer run it through this seat runner, and the fixer loop refuses to run without it.
 	FixerSeats fixerSeats
-	// DecisionRecordPath is the run's decision record, which the fixer session reads.
+	// DecisionRecordPath is the run's decision record.
 	DecisionRecordPath string
-	// PlanDir is the run's plan directory, which the fixer session reads; empty for a darn run, which has none.
+	// PlanDir is the run's plan directory; empty for a darn run, which has none.
 	PlanDir string
 	// LineChange reads the paths, line count and added lines of the change between two commits of the task pair.
-	// The fixer's caps judge that change.
 	LineChange func(from, to string) (fabriclayout.LineChange, error)
 	// IsTestFile reports whether a slash-separated repository-relative path is a test file of the run's language.
-	// The fixer's kind cap uses it to judge a change.
 	IsTestFile func(path string) bool
 	// RowEntry answers the current entry of the named row from the run's status history.
 	// That lets a row's attempt record keep one identity across its resumes.
@@ -521,7 +494,6 @@ type Deps struct {
 	// A changed tip shows that some writer moved that ref during a fixer session, which need not be the session.
 	TaskRemoteTip func() (string, error)
 	// IsAncestor reports whether the commit sha is ref or one of its ancestors, over the task pair.
-	// The fixer loop uses it to tell a remote tip the session cannot have added from one it could have.
 	IsAncestor func(sha, ref string) (bool, error)
 
 	// PullRequest is the PR-Review row's told seams.
@@ -590,14 +562,12 @@ type DetachDeps struct {
 
 // PullRequestDeps carries the told seams the PR-Review row decides and opens the run's pull request through.
 // The row treats every field as required but the ones `optionalPullRequestSeams` names.
-// It returns an error naming the first one left unset.
 type PullRequestDeps struct {
 	// RecordPath is the run's pull-request record file, tracked with the run's records.
 	// RecordLockPath is the advisory lock that guards it.
 	RecordPath     string
 	RecordLockPath string
 	// CommitRecord commits the record's file, or its removal, to the pair's records and starts their push.
-	// The row calls it after every successful write or removal of the record, and returns its error.
 	CommitRecord func() error
 	// Mode reads `beam.pull_request` for the landing run through the per-task lookup.
 	// The run's own worktree files and entry values apply first, then the board's project chain up to the prime.
@@ -627,7 +597,7 @@ type PullRequestDeps struct {
 	RegisterSession func(guid string) error
 	// PauseCovered reports whether a pause covers the run at the time of the call.
 	PauseCovered func() (bool, error)
-	// Now reads the clock the wait's poll spacing runs on.
+	// Now reads the wait's clock.
 	// Sleep waits d or returns the context's error once ctx ends first.
 	Now   func() time.Time
 	Sleep func(ctx context.Context, d time.Duration) error
@@ -676,7 +646,7 @@ type ParentLockDeps struct {
 	// The request comes with a `--after` naming the row waiting in the parent lock's queue.
 	// Nil reads as never.
 	PauseRequested func() (bool, error)
-	// Sleep waits out one poll delay of the queue wait, or returns the context's error once ctx ends first.
+	// Sleep waits d or returns the context's error once ctx ends first.
 	// Nil waits on a real timer.
 	Sleep func(ctx context.Context, d time.Duration) error
 }

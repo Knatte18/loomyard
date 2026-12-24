@@ -15,12 +15,6 @@ import (
 	"github.com/Knatte18/loomyard/internal/testkit/tiergate"
 )
 
-// battenPreStep seeds a fresh status file, with producer Worktree-Create and state running, when none is persisted yet.
-// It runs before shed.Step reads the status.
-// Without the seed, stepLocked's read gate hits an absent status and hard-errors.
-// shedverbs/step.go reports that as kind: "producer".
-// A driver would then repair round after round, so an unseeded first step must not surface as a producer failure.
-//
 //testtiming:keep pins the seeded status's current producer and state, which the end-to-end step test never reads
 func TestBattenPreStep_SeedsAbsentStatus(t *testing.T) {
 	tiergate.Require(t, 0)

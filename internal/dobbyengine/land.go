@@ -1,7 +1,6 @@
 // land.go is the landing step of a dobby: of its own beam, and of each root-driven beam whose tasks it drives.
 // Such a beam can land when it is flagged ready or its pull request is merged, and nothing works under it.
-// The step then asks the beam's pawl run to land.
-// It posts a notice to the nearest live orch when it cannot, and when the landing waits for the operator's review.
+// It asks the beam to land, or notifies the nearest live orch when it cannot or the landing waits for operator review.
 
 package dobbyengine
 
@@ -30,7 +29,7 @@ type LandReading struct {
 }
 
 // landBeams takes the landing step of each beam this dobby lands.
-// Those are its own beam, none for the prime, and each root-driven beam Deps.DrivenBeams lists.
+// Those are its own beam, none for the prime, and each listed root-driven beam.
 // A list that does not read is logged once per episode, and the own beam's step still runs.
 // Once the list reads, the record of a driven beam no longer on it is dropped.
 // A dobby without a landing reader does nothing.
@@ -148,7 +147,6 @@ func (d *daemon) landBeam(ctx context.Context, slug string) error {
 }
 
 // landStepOf returns the landing step record holds for the beam slug, nil when none.
-// The dobby's own beam keeps its step in State.Land, and a driven beam in State.DrivenLands.
 func (d *daemon) landStepOf(record State, slug string) *LandState {
 	if slug == d.geom.Slug {
 		return record.Land

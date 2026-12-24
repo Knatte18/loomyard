@@ -1,5 +1,5 @@
 // prreview_wait_test.go covers the wait of the PR-Review row.
-// Each state of the pull request and the task worktree ends the wait with a known outcome.
+// Each state of the pull request and the task worktree has a known effect: the wait ends or goes on.
 // The wait gates and pushes the commits made in the task worktree.
 
 package landingshed
@@ -157,7 +157,7 @@ func TestPRReview_Wait(t *testing.T) {
 		wantErr     error
 		wantCalls   []string
 		wantRecord  *pullrequest.Record
-		// noEntryPush marks a row whose entry finds an ungated head recorded, so Call itself pushes nothing.
+		// noEntryPush marks a row whose task head is not the recorded gated head, so Call itself pushes nothing.
 		noEntryPush bool
 		// entryHalt marks a row whose entry halts, so Call pushes nothing and never starts the wait.
 		entryHalt bool

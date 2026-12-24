@@ -1,6 +1,5 @@
 // runstall_test.go pins the stalls of a running run.
 // They are a gate hold or verify past its budget, and a row overrun.
-// It drives them over the knock-off harness, with fake declared waits, verify marker, gate holders and timing medians.
 
 package dobbyengine
 

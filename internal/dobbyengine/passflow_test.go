@@ -1,4 +1,4 @@
-// passflow_test.go drives whole ticks over the rig: the plan pass with its starts, holds, notices and reminders,
+// passflow_test.go drives whole ticks: the plan pass with its starts, holds, notices and reminders,
 // and the intake and triage steps at the levels halts and full.
 
 package dobbyengine

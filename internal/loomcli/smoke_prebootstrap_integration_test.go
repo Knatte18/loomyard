@@ -1,10 +1,6 @@
-// smoke_prebootstrap_integration_test.go drives loom's verbs over one real hub pair whose reed config is bad.
-// It covers the states before a run bootstraps and the first start's stored-record check.
-// It covers the Record-Seed Stuck recoveries and the refusals at reed Up too.
-// It covers what a bootstrap records before reed Up: an origin record left untracked, and a first seed's stencil pins.
-// None of these behaviors reaches a tmux server.
-// Every refusal comes before reed comes up, and the seed commit is plain git.
-// Every verb runs in process, except the one resume whose output order shows the reconcile warning.
+// smoke_prebootstrap_integration_test.go drives loom's verbs over one real hub pair whose reed config is bad,
+// so none reaches a tmux server. It covers the states before a run bootstraps, the first start's stored-record check,
+// the Record-Seed Stuck recoveries, reed Up refusals, and a bootstrap's untracked origin record and first stencil pins.
 
 package loomcli
 
@@ -47,25 +43,12 @@ func executeLoom(t *testing.T, worktree string, args ...string) (string, int) {
 }
 
 // lastLine returns the last line of out, which is the envelope a verb ends on.
-// A hub reconcile may log a warning ahead of it.
+// A warning may precede it.
 func lastLine(out string) string {
 	lines := strings.Split(strings.TrimSpace(out), "\n")
 	return lines[len(lines)-1]
 }
 
-// TestLoomVerbsOverABadReedPair drives one pair whose reed config is bad through the states of a run, in order.
-// Each step builds on the state the one before left.
-// The bare group loads no config, so it leaves a deleted lenses repo default on the board deleted and writes no stamp.
-// Resume on an unparseable loom.yaml warns with the way forward and goes on, then refuses at the config load.
-// Resume after the fix reseeds the default, commits it and writes the stamp.
-// A run on a never-seeded pair refuses and writes nothing; a seed commit leaves the records worktree clean.
-// A seeded pair with no status file refuses status and pause naming the bootstrap verb.
-// The first start of an arras run is judged for a stored record; a start past that check refuses at reed Up.
-// A run Stuck at Record-Seed moves onto Discussion-Write with goto, and a re-seeded arras run commits its new seed.
-// Step refuses with the bootstrap kind at reed Up, and with the unseeded kind on a seed of the wrong parent.
-// A step's bootstrap commits an origin record a crash left untracked, which would otherwise keep the records dirty.
-// A step pins the installed stencils on a run's first seed, and a later step keeps those pins.
-// Every refusal comes before any watchdog or driver is spawned.
 func TestLoomVerbsOverABadReedPair(t *testing.T) {
 	tiergate.Require(t, 1)
 	t.Parallel()
@@ -132,6 +115,7 @@ func TestLoomVerbsOverABadReedPair(t *testing.T) {
 		}
 	}
 
+	// The subtests are not parallel: they share one pair, and each builds on the state the one before left.
 	t.Run("the bare group reconciles nothing", func(t *testing.T) {
 		if out, code := executeLoom(t, worktree); code != 0 {
 			t.Fatalf("bare loom exit = %d; want 0; output: %s", code, out)
@@ -187,8 +171,6 @@ func TestLoomVerbsOverABadReedPair(t *testing.T) {
 		requireNothingSpawned(t)
 	})
 
-	// The run verb on a never-seeded pair refuses on the envelope with a message naming the bootstrap verb.
-	// It writes no driver log and leaves the records worktree clean.
 	t.Run("run on a never-seeded pair refuses and writes nothing", func(t *testing.T) {
 		beforeCount := gitkit.RevListCount(t, recordsDir, "HEAD")
 
@@ -209,9 +191,8 @@ func TestLoomVerbsOverABadReedPair(t *testing.T) {
 		}
 	})
 
-	// This drives the seed-then-commit mechanism directly, not through the full bootstrap.
-	// Once a driver runs, its persists rewrite the status file's working tree without committing.
-	// That would dirty the records worktree for a reason unrelated to the ordering this step pins.
+	// The full bootstrap is not run here: a running driver rewrites the status file without committing it,
+	// which would dirty the records worktree for a reason unrelated to the ordering this step pins.
 	t.Run("seed commit leaves the records worktree clean and touches only the status file", func(t *testing.T) {
 		beforeCount := gitkit.RevListCount(t, recordsDir, "HEAD")
 
@@ -237,8 +218,8 @@ func TestLoomVerbsOverABadReedPair(t *testing.T) {
 		}
 	})
 
-	// A seed must be present so the verbs reach the lock-parent-directory bug this step guards.
-	// Without a seed, the run-id arm refuses first, before either verb's own absent-status-file check runs.
+	// Keep the seed: without it, both verbs refuse before they check for an absent status file,
+	// and the step never reaches the lock parent directory case it guards.
 	t.Run("status and pause on a seeded pair with no status file name the remedy", func(t *testing.T) {
 		dropStatus(t)
 		reseed(t, shedrun.RecipeTapestry)

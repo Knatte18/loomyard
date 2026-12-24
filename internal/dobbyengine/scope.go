@@ -12,7 +12,8 @@ import (
 	"github.com/Knatte18/loomyard/internal/proc"
 )
 
-// ScopeUnitPrefix starts the name of the scope a dobby runs in; the dobby's pid and ".scope" end it.
+// ScopeUnitPrefix starts the name of the scope a dobby runs in;
+// the dobby's pid and ".scope" end it.
 const ScopeUnitPrefix = "lym-dobby-"
 
 // ScopeUnit returns the name of the scope the dobby whose process id is pid runs in.
@@ -20,13 +21,11 @@ func ScopeUnit(pid int) string {
 	return fmt.Sprintf("%s%d.scope", ScopeUnitPrefix, pid)
 }
 
-// confine moves this process into a scope of its own through Deps.Confine and keeps the cgroup it then runs in.
-// The scope's memory is capped at beam.dobby_memory_max_mib.
+// confine moves this process into a scope of its own and keeps the cgroup it then runs in.
+// The scope's memory is capped at beam.dobby_memory_max_mib, and has no cap when the config does not load.
 // The dobby and the passes it starts then never count against the cap of the pane or shell that started it.
 // A kill at that cap could otherwise end the dobby beside the pane's own processes.
-// A config that does not load moves the dobby into a scope with no cap.
-// A scope that does not start leaves the dobby where it runs, with a line in its log naming the cause;
-// a host whose environment names no user bus, or Windows, logs that at Info alone, since it never starts one.
+// A failure is only logged.
 func (d *daemon) confine(now time.Time) {
 	if d.deps.Confine == nil {
 		return
@@ -50,11 +49,11 @@ func (d *daemon) confine(now time.Time) {
 	}
 }
 
-// logPreviousEnd writes a line to the dobby's log when the kernel's OOM killer ended previous.
+// logPreviousEnd writes a line to the dobby's log when the kernel journal of previous's cgroup
+// shows that the OOM killer ended previous.
 // previous is the dobby the state record named before this start.
-// It reads the kernel journal of the cgroup previous recorded, through Deps.OOMKills, for a kill of previous's pid.
-// A record with no pid or cgroup reads nothing, and neither does a nil Deps.OOMKills.
-// A journal that does not read is logged at Warn and leaves the dobby's log alone.
+// Nothing is read when previous has no pid or cgroup, or when Deps.OOMKills is nil.
+// A journal that does not read is logged at Warn and writes no line to the dobby's log.
 func (d *daemon) logPreviousEnd(now time.Time, previous State) {
 	if previous.PID == 0 || previous.Cgroup == "" || d.deps.OOMKills == nil {
 		return

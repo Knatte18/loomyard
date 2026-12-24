@@ -42,7 +42,7 @@ func writeVerdict(h *passHarness, body string) {
 	}
 }
 
-// chasePiecers returns the piecers in flight that took a chase, leaving out those that took a run notice.
+// chasePiecers returns the piecers in flight that took a chase.
 func chasePiecers(h *passHarness) []PiecerState {
 	h.t.Helper()
 	var chased []PiecerState

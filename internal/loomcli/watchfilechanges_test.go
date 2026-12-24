@@ -16,7 +16,8 @@ import (
 )
 
 const (
-	// watchDeadline bounds the wait for a change a test expects; a watch that works delivers it within milliseconds.
+	// watchDeadline bounds the wait for a change a test expects;
+	// a watch that works delivers it within milliseconds.
 	watchDeadline = 10 * time.Second
 	// watchQuiet is how long a test waits to see that no change arrives.
 	watchQuiet = 200 * time.Millisecond
@@ -121,7 +122,6 @@ func TestWatchFileChanges(t *testing.T) {
 		assertNoChange(t, changes)
 	})
 
-	// A write to the run's pull request record reaches the RecordChanges channel of the PR-Review wait.
 	t.Run("ThePullRequestWaitWatchesTheRunsRecord", func(t *testing.T) {
 		t.Parallel()
 		location := &lymcwd.Location{HubPath: t.TempDir(), WorktreeName: "task", AnchorRel: "."}

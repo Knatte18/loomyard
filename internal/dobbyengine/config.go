@@ -26,8 +26,7 @@ func ConfigTemplate() string {
 	return configTemplate
 }
 
-// The keys of beam.yaml's per-task settings, which only the per-task lookup reads.
-// They are declared once, in beamsetting.
+// The keys of beam.yaml's per-task settings.
 const (
 	// PullRequestKey decides whether a task's landing goes through a GitHub pull request.
 	PullRequestKey = beamsetting.PullRequestKey
@@ -44,10 +43,10 @@ const (
 
 // AutonomyLevel is a beam.autonomy level: which steps lym and the orch take about a task's work without the operator.
 // The orch settles the halts of the runs it parents at every level.
-// Its text is the value a layer sets, and a halt notice's autonomy stamp carries it.
+// Its text is the value a layer sets.
 type AutonomyLevel = stopclass.Level
 
-// The levels of beam.autonomy, declared once in stopclass.
+// The levels of beam.autonomy.
 const (
 	// AutonomyHalts gives the orch the start queue and the runs' own settings.
 	// It leaves the board's notes and drafts and the hub-wide steps to the operator.
@@ -62,7 +61,7 @@ func moduleActs(action stopclass.Action, reading stopclass.Reading) bool {
 	return stopclass.Decide(action, reading) == stopclass.VerdictModule
 }
 
-// The values of beam.pull_request, declared once in beamsetting.
+// The values of beam.pull_request.
 const (
 	// PullRequestReview lands through a pull request whose review ends on the operator's word.
 	// The word is given on GitHub or through `lym loom pr-continue`, with a PR-Review session in the task's window.
@@ -72,11 +71,11 @@ const (
 	// PullRequestTrail lands through a pull request squash-merged on GitHub at once, with no review.
 	PullRequestTrail = beamsetting.PullRequestTrail
 	// PullRequestMergeIn lands a beam's merge task by a true merge with no pull request.
-	// No layer may set it: LookupPullRequest answers it for a beam's merge task alone.
+	// No layer may set it, and it is resolved for a beam's merge task alone.
 	PullRequestMergeIn = beamsetting.PullRequestMergeIn
 )
 
-// The values of beam.land_notice, declared once in beamsetting.
+// The values of beam.land_notice.
 const (
 	// LandNoticeOn sends the landing notice.
 	LandNoticeOn = beamsetting.LandNoticeOn
@@ -85,9 +84,7 @@ const (
 )
 
 // RunWatchKey is the per-task key deciding which changes of a task's run dobby mails the orch, and its values.
-// They are declared once, in beamsetting.
 const (
-	// RunWatchKey names the key.
 	RunWatchKey = beamsetting.RunWatchKey
 	// RunWatchStops mails a line for each stop of the run.
 	RunWatchStops = beamsetting.RunWatchStops
@@ -136,7 +133,7 @@ type Config struct {
 	// MaxRuns is the most runs dobby drives at once; 0 starts none.
 	MaxRuns int `yaml:"max_runs"`
 	// HubMaxRuns is the most runs the dobbies of the whole hub drive at once on this machine; 0 starts none.
-	// Only the prime's resolved value applies, so a beam's own layers never change the cap.
+	// Only the prime's resolved value applies.
 	HubMaxRuns int `yaml:"hub_max_runs"`
 	// BoardTidyEvery is the landings between board tidies; 0 never tidies.
 	BoardTidyEvery int `yaml:"board_tidy_every"`
@@ -146,7 +143,7 @@ type Config struct {
 	TaskHeadroom int `yaml:"task_headroom"`
 	// AdoptFixTries is the most fix tasks a failed adopt check files for the worktree's subject between two hand adopts; 0 files none.
 	AdoptFixTries int `yaml:"adopt_fix_tries"`
-	// DobbyMemoryMaxMiB is the memory cap, in MiB, of the scope the dobby moves into once it holds its lock; 0 sets no cap.
+	// DobbyMemoryMaxMiB is the memory cap, in MiB, of the dobby's scope; 0 sets no cap.
 	DobbyMemoryMaxMiB int `yaml:"dobby_memory_max_mib"`
 	// GateHoldFactor times a tier's gate.tiers.<tier>.timeout_min is how long a run may hold a gate slot unnoticed.
 	// 0 sends no gate-hold notice and opens no gate stall.
@@ -191,8 +188,7 @@ type Config struct {
 // Each takes a machine override in place of a local one.
 // beam.pull_request decides how a task lands, never what lands,
 // so a task's run settings may set it like beam.land_notice.
-// test_map_upkeep, test_map_every and test_map_batch are retired: a layer that still holds one loads as if it did not,
-// and a reconcile prunes it.
+// test_map_upkeep, test_map_every and test_map_batch are retired: a layer that still holds one loads as if it did not.
 func ConfigSpec() configengine.Spec {
 	return configengine.Spec{
 		Name:        beamsetting.Module,
@@ -245,13 +241,6 @@ func ConfigSpec() configengine.Spec {
 }
 
 // LoadConfig resolves beam.yaml strictly from the layer stack under dirs, since dobby only ever runs inside a hub.
-// A negative value is refused, naming its key.
-// So is a beam.gate_hold_factor that is negative or not finite, and a beam.gate_hold_min or beam.halt_chase_min below 1.
-// So is a beam.intake_interval_min below 5.
-// So is a beam.triage_wait_h, beam.report_batch_min or beam.piecer_timeout_min below 1.
-// So is a beam.triage_agent_timeout_min or beam.answerer_timeout_min below 1.
-// So is a beam.orch_wake_batched naming a class other than run-notice, landing or lym-settle, the batchable ones.
-// A resolved per-task key holding a value it does not take is refused too.
 // beam.pull_request takes review, off or trail, and beam.land_notice takes on or off.
 // beam.run_watch takes stops, rows or off, and beam.autonomy takes halts or full.
 // beam.window_placement takes "", off, same or next, and beam.plan_ahead takes true or false.
@@ -264,7 +253,6 @@ func ConfigSpec() configengine.Spec {
 // beam.triage_batch_count takes one of at least 0.
 // beam.autonomy_cells is passed over, so a hand-edited override never stops a load.
 // CheckAutonomyCells checks it on a write.
-// A write the per-task lookup would refuse is therefore refused when it is made.
 // A per-task value that only the hub's default file holds is not checked:
 // no task takes a value from that file, and the hub reconcile reports it with the file to move it to.
 func LoadConfig(dirs configengine.Dirs) (Config, error) {
@@ -379,14 +367,11 @@ func CheckLocalValues(document []byte) error {
 // local says a worktree's local file holds the value.
 // A refusal is marked [configengine.ErrInvalid] and names the key, the values it takes and the way forward.
 // beam.autonomy takes the text halts or full.
-// A boolean or an earlier level name, off included, is refused with the level written in its place.
 // beam.plan_ahead takes a YAML boolean alone, answered "true" or "false".
 // beam.account takes auto or a letter A to Z, answered as auto or the letter.
 // It also takes what an older build wrote: default, answered as auto.
 // It takes an account number from 1 to 26 too, a YAML integer or text, answered as its plain decimal text.
-// The engine reads that text as the letter at that position.
-// It counts as listed even while the hub's list lacks the letter.
-// A larger number has no letter and is refused.
+// That text stands for the letter at that position.
 // beam.task_account takes the same, and "" too, answered as "", which sets nothing.
 // beam.triage_cadence takes immediate, batch or off.
 // beam.triage_types takes a text naming at least one label, answered as given.

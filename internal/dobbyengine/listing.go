@@ -15,8 +15,8 @@ import (
 
 // Listing is the record of the runs a dobby's last scheduling tick listed, each as the tick judged it.
 // Done runs are included.
-// A reader outside the dobby's process draws a live dobby's runs from it instead of reading and judging every run again.
-// It does so only while PID and StartTicks name the process the dobby's state record names.
+// A reader outside the dobby's process takes a live dobby's runs from it
+// only while PID and StartTicks name the process the dobby's state record names.
 // A record an earlier process or another binary wrote says nothing of the runs now.
 // It is a machine-local cache that the live dobby's next listing rewrites.
 type Listing struct {
@@ -30,7 +30,8 @@ type Listing struct {
 }
 
 // ReadListing reads the listing record at path and reports whether it was found.
-// An absent file and a file that does not decode both read as not found; the latter logs at Debug.
+// An absent file and a file that does not decode both read as not found;
+// the latter logs at Debug.
 func ReadListing(path string) (Listing, bool, error) {
 	listing, found, err := state.ReadJSON[Listing](path, lockPath(path))
 	if errors.Is(err, state.ErrDecode) {
@@ -40,10 +41,10 @@ func ReadListing(path string) (Listing, bool, error) {
 	return listing, found, err
 }
 
-// recordListing writes runs as the listing record at Geometry.ListingPath, stamped with this process and with now.
+// recordListing writes runs as the listing record at the dobby's listing path, stamped with this process and with now.
 // It writes only when runs differ from the listing last written.
-// An empty ListingPath records nothing.
-// A write that fails is logged once per episode and holds nothing back; the next tick writes the listing again.
+// An empty listing path records nothing.
+// A failed write is only logged, once per episode, and the next tick writes the listing again.
 func (d *daemon) recordListing(now time.Time, runs []RunView) {
 	if d.geom.ListingPath == "" || (d.listingWritten && reflect.DeepEqual(runs, d.writtenListing)) {
 		return

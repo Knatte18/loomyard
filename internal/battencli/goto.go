@@ -16,7 +16,6 @@ import (
 )
 
 // battenPreGoto implements the PreGoto hook for batten's spec.
-// It locates the child run's status file in the task worktree.
 func (c *battenCLI) battenPreGoto(_ context.Context, target string) error {
 	childStatus := func() (string, error) {
 		taskLocation, err := taskWorktreeLocation(c.location, c.slug)
@@ -53,7 +52,7 @@ func preGoto(target, slug, ownStatusPath string, childStatus func() (string, err
 }
 
 // readStatusFile decodes a status file without taking its lock;
-// ok is false when the file is absent or undecodable.
+// ok reports whether the file was read and decoded.
 func readStatusFile(path string) (shedengine.Status, bool) {
 	var st shedengine.Status
 	data, err := os.ReadFile(path)

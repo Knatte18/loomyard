@@ -1,6 +1,5 @@
-// drivewiring.go wires the Go driver's seams to the real run:
-// the loop's step and goto, the status and lock reads, the records, reports and pause reads;
-// the hand-back, the stop record and halt facts, the agents, the worktree reads and the hand-over.
+// drivewiring.go wires the Go driver's seams to the real run: the loop's step and goto, the status, lock and pause reads,
+// the records, reports, stop record and halt facts, the hand-back, the agents, the worktree reads and the hand-over.
 // It also holds loom's hidden `drive` verb and the detached spawn of a driver.
 
 package loomcli
@@ -103,13 +102,13 @@ once. It removes the park marker and the resume report on start.`,
 }
 
 // driveEnvelopePath composes the path of one saved stop envelope.
-// The file name, drive-envelope-<compact-timestamp>-<4-hex>.json, comes from sheddriver.EnvelopeFileName.
+// The file name is drive-envelope-<compact-timestamp>-<4-hex>.json.
 // It sits beside the run's drive reports.
 func driveEnvelopePath(l *lymcwd.Location, runID string, now func() time.Time, rand func() string) string {
 	return filepath.Join(shedrun.DriveReportsDir(l, runID), sheddriver.EnvelopeFileName(now(), rand()))
 }
 
-// The one-line recipe descriptions the tackler's prompt names under its run heading.
+// The one-line recipe descriptions for the tackler's prompt.
 const (
 	loomTacklerRecipe = "loom: a phased task run (discussion, plan, Weaver's coded batches, reviews, landing)"
 	darnTacklerRecipe = "darn: a one-writer task run (one darn writer session, its review, verify and landing)"
@@ -119,7 +118,7 @@ const (
 )
 
 // tacklerFor resolves the tackler settings of a run of recipe from the shed.yaml config layers under dirs.
-// It also returns the one-line recipe description the tackler's prompt names.
+// It also returns the one-line recipe description for the tackler's prompt.
 func tacklerFor(dirs configengine.Dirs, recipe string, reg modelspec.Registry) (sheddriver.TacklerSettings, string, error) {
 	shed, err := sheddriver.LoadConfig(dirs)
 	if err != nil {
@@ -149,12 +148,10 @@ func tacklerFor(dirs configengine.Dirs, recipe string, reg modelspec.Registry) (
 	return settings, darnTacklerRecipe, nil
 }
 
-// loomArbiterSeam builds the arbiter seam loom hands the shed driver.
-// Weaver reports a batch it cannot carry on only as a stuck outcome.
-// A landing merge fixer reports an escalate as a halt of its own.
-// So the arbiter, not the tackler, judges these stops first:
-// a blocked stop at the weave row and a landing escalate, before either reaches the parent.
-// No other stop is marked.
+// loomArbiterSeam returns the arbiter seam of the run runID, built from arbiterDeps.
+// The arbiter, not the tackler, judges a blocked stop at the weave row and a landing escalate first,
+// before either reaches the parent.
+// No other stop goes to the arbiter ahead of the tackler.
 // The arbiter also takes a tackler's own hand-back before the run's parent.
 func loomArbiterSeam(arbiterDeps shedarbiter.Deps, runID string) *sheddriver.ArbiterSeam {
 	seam := shedarbiter.Seam(arbiterDeps, runID, func(producer string) bool {
@@ -175,11 +172,10 @@ func loomArbiterSeam(arbiterDeps shedarbiter.Deps, runID string) *sheddriver.Arb
 }
 
 // arbiterNoteLabel is the type label of an arbiter's board note that names none, one that lists defects left open.
-// The board refuses a note that carries no type label.
 const arbiterNoteLabel = "bug"
 
-// boardNoteFiler returns the filer of an arbiter's board note on the board of the hub at hubPath, opened at each filing.
-// A note whose slug the board already holds is rewritten, so a driver that files one settle twice leaves one note.
+// boardNoteFiler returns the filer of an arbiter's board note on the board of the hub at hubPath.
+// A note whose slug the board already holds is rewritten, so filing one settle twice leaves one note.
 // A note to file in the task's project goes in the project of taskSlug's entry, read at the filing;
 // an entry the board lacks, or one in no project, leaves the note in none.
 func boardNoteFiler(hubPath, taskSlug string) func(sheddriver.ArbiterNote) error {
@@ -212,7 +208,7 @@ func handBackNotify(location *lymcwd.Location) func(_ sheddriver.Stop, line stri
 	}
 }
 
-// tacklerPrompt returns what the tackler's prompt is told about the run the pre-run armed.
+// tacklerPrompt returns what the tackler's prompt is told about the armed run.
 func (c *loomCLI) tacklerPrompt() sheddriver.TacklerPromptInput {
 	return sheddriver.TacklerPromptInput{
 		Slug:       seedSlug(c.location.WorktreeName),
@@ -223,9 +219,8 @@ func (c *loomCLI) tacklerPrompt() sheddriver.TacklerPromptInput {
 	}
 }
 
-// goDriverDepsFor assembles the Go driver's seams for the run the pre-run armed.
+// goDriverDepsFor assembles the Go driver's seams for the armed run.
 // release is the driver lock's early release, which the hand-over calls before it spawns its successor.
-// Every closure reads on demand, and the on-disk lym path is resolved once, here.
 func (c *loomCLI) goDriverDepsFor(release func() error) (sheddriver.Deps, error) {
 	arbiterDeps, err := c.arbiterDepsFor()
 	if err != nil {
@@ -399,8 +394,7 @@ func (c *loomCLI) goDriverDepsFor(release func() error) (sheddriver.Deps, error)
 	return deps, nil
 }
 
-// driverStep is the Go driver's step seam: the loop's waiter over the armed spec, labelled shedengine.CallerShed.
-// It returns the envelope the waiter printed, or an error when it printed none.
+// driverStep steps the armed run until it stops, under the shed label, and returns the printed envelope.
 func (c *loomCLI) driverStep(ctx context.Context, attempt string) ([]byte, error) {
 	var envelope bytes.Buffer
 	shedverbs.RunUntilStop(ctx, c.spec, []string{"loom", "step"}, attempt, shedengine.CallerShed, &envelope)
@@ -410,15 +404,14 @@ func (c *loomCLI) driverStep(ctx context.Context, attempt string) ([]byte, error
 	return envelope.Bytes(), nil
 }
 
-// driverGoto is the Go driver's goto seam: it moves the run onto target, labelled shedengine.CallerShed.
+// driverGoto moves the armed run onto target, under the shed label.
 func (c *loomCLI) driverGoto(ctx context.Context, target string) error {
 	_, err := shedverbs.RunGoto(ctx, c.spec, target, shedengine.CallerShed)
 	return err
 }
 
 // loomPark returns loom's Park seam: it commits the run's records and writes the park marker holding reportPath.
-// A failed commit is logged and the marker is still written;
-// only a marker that does not hold reportPath afterwards is an error.
+// A failed commit is only logged, and the marker is still written.
 func loomPark(commit commitStatusDeps, markerPath string) func(reportPath string) error {
 	return func(reportPath string) error {
 		var envelope bytes.Buffer
@@ -478,7 +471,7 @@ func newestAttemptsFor(tacklerDir, arbiterDir string, key sheddriver.StopKey) (t
 
 // spawnDetachedDrive starts `lym loom drive` from the lym at exe for the task worktree l as a detached process;
 // its output is appended to the driver log, and it returns the pid.
-// The child is reaped in the background, so a driver that exits at once never reads alive as a zombie.
+// A driver that exits at once never reads alive as a zombie.
 func spawnDetachedDrive(l *lymcwd.Location, exe string) (int, error) {
 	logPath := loomengine.LoomDriverLog(l)
 	if err := os.MkdirAll(filepath.Dir(logPath), 0o755); err != nil {

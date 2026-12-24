@@ -1,8 +1,7 @@
 // parkedrun_integration_test.go drives a parked run's Dependency-Await and Ahead-Await rows on a bare-origin hub.
 // It covers the goto cases of a parked run, which leave it paused with its park mark cleared and committed.
-// It also covers the dobby's resume pass of a run parked at Dependency-Await whose dependency landed.
-// That pass runs as far as the start admits the run and the row's next call merges the parent.
-// It reuses the hub fixtures of aheadawait_integration_test.go.
+// It also covers the dobby's resume pass of a run parked at Dependency-Await whose dependency landed,
+// as far as the start admitting the run and the row's next call merging the parent.
 
 package loomcli
 
@@ -58,7 +57,7 @@ func (a *awaitHub) readStatus() shedengine.Status {
 	return status
 }
 
-// judgedState returns the state runfsm.Judge derives for the run from its tracked records, with nothing set aside.
+// judgedState returns the state judged for the run from its tracked records, with nothing set aside.
 func (a *awaitHub) judgedState() runfsm.State {
 	a.t.Helper()
 	records, inputs, err := pairteardown.ReadRun(a.prime(), seedSlug(a.location.WorktreeName))
@@ -84,7 +83,7 @@ func (a *awaitHub) landDependency() string {
 }
 
 // callThroughMerge runs one pass of an after-plan row and discards its result.
-// The pass merges the parent before the plan re-align, whose later steps need a plan this hub does not hold,
+// The later steps of the plan re-align that follows the parent's merge need a plan this hub does not hold,
 // so a caller reads the marks the merge left.
 func (a *awaitHub) callThroughMerge(producer shedengine.ShedProducer) {
 	a.t.Helper()
@@ -92,9 +91,9 @@ func (a *awaitHub) callThroughMerge(producer shedengine.ShedProducer) {
 }
 
 // resumeParkedPass drives the dobby's resume pass over a run parked at row, whose dependency then lands.
-// Under the flag the start's checks admit the run.
-// The row's next call then merges the parent's upstream tip and clears the mark.
-// The start's later steps spawn a driver and are not driven; the row is called in this process in their place.
+// It asserts that the start admits the run under the resume-parked flag,
+// and that the row's next call merges the parent's upstream tip and clears the mark.
+// The start's later steps, which spawn a driver, are not driven; the row is called in this process in their place.
 func (a *awaitHub) resumeParkedPass(row, phase string) {
 	a.t.Helper()
 	landed := a.landDependency()
@@ -136,12 +135,6 @@ func (a *awaitHub) resumeParkedPass(row, phase string) {
 	}
 }
 
-// TestAwait_ParkedRunGotoLeavesItPausedThenMergesTheParentOnceItsDependencyLands drives a run parked on one hub.
-// The goto cases of `lym loom goto` run first, while the dependency is still pending.
-// Each starts from a committed record with no park mark.
-// The dependency then lands.
-// The dobby's resume pass of a run parked at Dependency-Await then reaches the merge of the parent's upstream tip.
-// The test is parallel and shares no process-global state.
 func TestAwait_ParkedRunGotoLeavesItPausedThenMergesTheParentOnceItsDependencyLands(t *testing.T) {
 	tiergate.Require(t, 1)
 	t.Parallel()
@@ -149,6 +142,7 @@ func TestAwait_ParkedRunGotoLeavesItPausedThenMergesTheParentOnceItsDependencyLa
 	a := newAwaitHub(t)
 	step := a.steps(t)
 
+	// The goto cases of `lym loom goto` run first, while the dependency is still pending.
 	step("GotoCasesOfAParkedRunOverOneHub", func(t *testing.T) {
 		awaitParkedGotoCases(t, a)
 	})

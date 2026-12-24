@@ -12,8 +12,8 @@ import (
 const callRulesVerb = "call-rules"
 
 // callRulesCmd builds `lym loom call-rules`.
-// It prints the one text that the run's parent, its forks and the arbiter settle a run's calls by.
-// The orch reads no deployed spec by path, so the verb gives it the same rules a spawned session reads.
+// The command prints the one shared text of the rules that settle a run's calls,
+// also for a session that reads no deployed spec by path.
 func callRulesCmd() *cobra.Command {
 	return specverb.Command(callRulesVerb,
 		"print the rules of the calls made on a run: escalation causes, recording a call, a closed scope",

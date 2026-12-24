@@ -1,5 +1,5 @@
 // cachetrim.go implements the prime dobby's trim of the machine's build cache.
-// It decides when a trim is due, runs it off the tick and logs its outcome.
+// It decides when a trim is due, runs it and logs its outcome.
 
 package dobbyengine
 
@@ -17,7 +17,7 @@ const (
 	cacheTrimAfterLanding = 6 * time.Hour
 )
 
-// CacheTrimState is the memory of the build cache trims, which a restarted dobby reads so it trims no sooner than due.
+// CacheTrimState is the memory of the build cache trims, which outlasts a restart so the dobby trims no sooner than due.
 type CacheTrimState struct {
 	// LastStart is when the last trim started, zero before the first.
 	LastStart time.Time `json:"last_start,omitzero"`
@@ -48,20 +48,17 @@ type cacheTrimOutcome struct {
 }
 
 // cacheTrimDue reports whether a trim is due at now.
-// It is due when none has started yet, or cacheTrimInterval has passed since the last one started.
-// It is also due when cacheTrimAfterLanding has passed and a landing was counted since.
+// It is due when none has started yet, or the longest wait between trims has passed since the last one started.
+// It is also due when the shorter wait after a landing has passed and a landing was counted since.
 func cacheTrimDue(trim CacheTrimState, now time.Time) bool {
 	since := now.Sub(trim.LastStart)
 	return trim.LastStart.IsZero() || since >= cacheTrimInterval || trim.LandedSince && since >= cacheTrimAfterLanding
 }
 
 // trimBuildCache logs the outcome of the trim in flight once it ended, and starts the next trim once one is due.
-// It runs only on the dobby wired with Deps.TrimBuildCache, and never while a trim is in flight.
-// The trim runs on its own goroutine, so a long walk of the cache holds no tick.
-// Its start is recorded before it runs.
+// A dobby given no trim runs none, and no trim starts while one is in flight.
+// The call does not wait for the trim, whose start is recorded before it runs.
 // So a trim that fails, or one a dobby's end cut short, waits for the next due time.
-// The loop's binary check waits for a trim in flight, so a re-exec onto a changed binary never cuts one short.
-// An error reading or writing the state record starts no trim.
 func (d *daemon) trimBuildCache(ctx context.Context, now time.Time) error {
 	if d.deps.TrimBuildCache == nil {
 		return nil

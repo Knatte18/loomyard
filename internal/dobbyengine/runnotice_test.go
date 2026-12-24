@@ -29,7 +29,8 @@ func TestRunNotice_Conditions(t *testing.T) {
 		name string
 		// act sets the reading and moves the clock before the two probe ticks the test runs.
 		act func(h *passHarness, f *noticeFake)
-		// want is the one notice expected, or every substring it must hold; none expects no notice.
+		// want is the one notice expected, or every substring it must hold;
+		// none expects no notice.
 		want  []string
 		exact bool
 	}{
@@ -384,7 +385,8 @@ func TestRunNotice_OncePerEpisode(t *testing.T) {
 		t.Fatalf("run notices after a restart = %q; want no second notice", got)
 	}
 
-	// The child leaving running drops the key, and a later running episode is noticed again.
+	// The child leaving running drops the key,
+	// and a later running episode is noticed again.
 	f.child.State, f.child.Modified = "blocked", h.clock.now()
 	h.tick(true)
 	if keys := readNoticeKeys(f.marker); len(keys) != 0 {

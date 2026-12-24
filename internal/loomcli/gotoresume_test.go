@@ -10,8 +10,6 @@ import (
 	"github.com/Knatte18/loomyard/internal/testkit/tiergate"
 )
 
-// TestGotoAdmitted_SetsAsideInterruptedRuns pins that the hook sets the runs aside once per goto.
-// A failed set-aside never fails the goto, whose move is already written.
 func TestGotoAdmitted_SetsAsideInterruptedRuns(t *testing.T) {
 	tiergate.Require(t, 0)
 	t.Parallel()

@@ -1,5 +1,5 @@
 // logins.go implements the prime dobby's keep of the hub's account logins.
-// It posts the orch once per account whose login runs out within loginNoticeWithin, so the operator logs it in again.
+// It posts the orch once per account whose login runs out soon, so the operator logs it in again.
 
 package dobbyengine
 
@@ -34,12 +34,12 @@ type LoginsState struct {
 }
 
 // keepLogins posts the orch the accounts that need a new login.
-// It runs at most once every loginKeepInterval, and only on the dobby wired with Deps.Logins.Accounts.
-// Each account whose login runs out within loginNoticeWithin, or ran out, gets one line.
+// It runs at most once a minute, and only on the dobby wired with Deps.Logins.Accounts.
+// Each account whose login runs out within 48 hours, or ran out, gets one line.
 // The line names the step that logs the account in again.
 // An account whose login end is not known gets none.
 // It keeps the notice it got, so it is not posted again once its end reads.
-// A failed post records nothing, so the next keep posts again.
+// A notice whose post failed is posted again at the next keep.
 func (d *daemon) keepLogins(ctx context.Context, now time.Time) error {
 	keep := d.deps.Logins
 	if keep.Accounts == nil || (!d.lastLoginKeep.IsZero() && now.Sub(d.lastLoginKeep) < loginKeepInterval) {
@@ -82,7 +82,7 @@ func (d *daemon) keepLogins(ctx context.Context, now time.Time) error {
 	})
 }
 
-// loginNoticeLine is the orch's line for account, whose login runs out soon or ran out, as of now.
+// loginNoticeLine returns the orch's line for account, whose login runs out soon or ran out, as of now.
 func loginNoticeLine(account shuttleengine.AccountUsage, now time.Time) string {
 	ends := account.LoginEndsAt.UTC().Format(time.RFC3339)
 	if !account.LoginEndsAt.After(now) {

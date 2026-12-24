@@ -12,10 +12,6 @@ import (
 	"github.com/Knatte18/loomyard/internal/testkit/tiergate"
 )
 
-// TestDecisionRuleVerb pins that a ruling on a closed scope lands in the record's Rulings section and is committed.
-// The run's live agent gets a notice quoting it, except at Describe, and the landing's Rulings section lists it.
-// It also pins each refusal, which writes, commits and posts nothing.
-// A refused write names no commit way forward.
 func TestDecisionRuleVerb(t *testing.T) {
 	tiergate.Require(t, 0)
 	t.Parallel()

@@ -1,6 +1,5 @@
 // arbiter.go implements the body of `lym loom arbiter`, which settles a stop the run's driver cannot.
-// It hands the stop to the shed-layer arbiter call and prints the validated verdict.
-// Its seams are injected, so every branch is testable with a fake shuttle and clock; arbiterDepsFor wires the real ones.
+// It prints the validated verdict.
 
 package loomcli
 
@@ -28,10 +27,9 @@ import (
 )
 
 // arbiterVerb runs `lym loom arbiter` over deps and prints its envelope to out, returning the exit code.
-// Before it prints a resume, it records the resume's rulings in the run's decision record.
-// It then files the resume's deferred-findings note and each ruling's follow-up note through fileNote.
-// It spawns at most `Settings.MaxSpawns` agents per run.
-// The count comes from the attempt records on disk, so no restart resets it.
+// Before it prints a resume, it records the resume's rulings in the run's decision record,
+// and files the resume's deferred-findings note and each ruling's follow-up note through fileNote.
+// It spawns at most as many agents per run as the settings in deps allow, a count no restart resets.
 // It moves no run itself.
 // A re-run for the stop an attempt already arbitrated spawns nothing until the stop is handed to the run's parent:
 // it returns that attempt's verdict, or waits on its live arbiter.
@@ -94,6 +92,7 @@ func arbiterEnvelopeFields(e loomengine.ArbiterEnvelope) map[string]any {
 	return fields
 }
 
+// arbiterCmd returns the `arbiter <run-id>` command, which settles a stop the run's driver cannot.
 func (c *loomCLI) arbiterCmd() *cobra.Command {
 	var envelopePath, reportPath string
 	cmd := &cobra.Command{
@@ -143,9 +142,9 @@ Example:
 	return cmd
 }
 
-// arbiterDepsFor assembles the verb's seams for the run that `resolvePersistentPreRun` armed.
+// arbiterDepsFor returns the verb's seams for the run the receiver is armed with.
 // The arbiter's settings come from shed.yaml and its layers, and they apply to every recipe.
-// Every closure reads on demand and opens nothing at build time.
+// Every function seam reads on demand and opens nothing at build time.
 func (c *loomCLI) arbiterDepsFor() (shedarbiter.Deps, error) {
 	dirs := fabricengine.ConfigDirs(c.location)
 	shedConfig, err := sheddriver.LoadConfig(dirs)

@@ -1,5 +1,4 @@
 // samplerwiring.go wires the Sampler-Session row's seams, entry stamp and record watch, which only a sampler run needs.
-// A recipe without a Sampler-Session row leaves all of it unwired.
 
 package loomcli
 
@@ -30,9 +29,8 @@ import (
 // A value the hub tuned survives `lym config reconcile`, so the fix is an edit of the key rather than a reconcile.
 const samplerConfigWayForward = "way forward: fix the key with lym config sampler (the editor) or lym config sampler --set <key>=<value> from the prime, then run lym loom resume"
 
-// samplerStamp returns a reader of the entry stamp of row in the run runID.
-// The stamp is computed from the rows of recipe that route into row.
-// It reads the status file under its lock at each call and returns 0 when the file is absent.
+// samplerStamp returns a reader of the entry stamp of row in the run runID, whose recipe is recipe.
+// Each call of the reader gives the stamp as the status file then stands, and 0 when the file is absent.
 func samplerStamp(l *lymcwd.Location, runID, recipe, row string) func() (int, error) {
 	return func() (int, error) {
 		rows, err := loomrecipe.Rows(recipe)
@@ -75,9 +73,8 @@ func samplerSettingLookup(lookup func(module, key string) (any, error), l *lymcw
 
 // samplerDeps assembles the Sampler-Session row's seams for location l and the run addressed by runID.
 // recipe is the run's recipe, row is the session row, and spec builds the session's spec at each start.
-// Every closure reads or writes on demand and opens nothing at build time.
-// This matters because the wiring also runs for status and pause.
-// The seams that need the strand table are left to the landing wiring.
+// Every seam reads or writes on demand, and assembling them opens nothing.
+// The seams that need the strand table are left unset.
 func samplerDeps(l *lymcwd.Location, runID, recipe, row string, spec func() (shuttleengine.Spec, error)) loomshed.SamplerDeps {
 	slug := seedSlug(l.WorktreeName)
 	return loomshed.SamplerDeps{
@@ -95,7 +92,7 @@ func samplerDeps(l *lymcwd.Location, runID, recipe, row string, spec func() (shu
 			_, err = client.Post(strandName, line)
 			return err
 		},
-		// PauseCovered reports whether the pause record covers the slug; an unreadable record covers nothing.
+		// An unreadable pause record covers nothing.
 		PauseCovered: func() (bool, error) { return pauseCovered(l)(slug), nil },
 		SubjectGone: func(ctx context.Context) (bool, error) {
 			review, err := fabricengine.IsReviewPair(l.HubPath, l.WorktreeName)
@@ -111,9 +108,9 @@ func samplerDeps(l *lymcwd.Location, runID, recipe, row string, spec func() (shu
 }
 
 // openRecordWatch returns a channel that delivers a value whenever the file at path may have changed.
-// It returns nil when no watch can be opened, which leaves the Sampler-Session row on its timer.
-// The record's directory is created when absent, since the row may start before anything has written there.
-// The watcher lives until the process ends.
+// It returns nil, a channel that never delivers, when no watch can be opened.
+// The record's directory is created when absent, so the watch can open before anything has written there.
+// The watch lives until the process ends.
 func openRecordWatch(path string) <-chan struct{} {
 	dir := filepath.Dir(path)
 	if err := os.MkdirAll(dir, 0o755); err != nil {

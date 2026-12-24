@@ -1,7 +1,5 @@
-// hardenwiring.go holds the wiring a hardener run adds to wire.
-// It covers these parts of the run:
-// the Harden-Review segment's settings, the campaign and its seams, and the reap's production seams.
-// It also covers the live gate's spawn, the Harden-Review budget and hard cap, and the recipe-keyed tree scope.
+// hardenwiring.go holds the wiring a hardener run adds: the Harden-Review segment's settings, budget and hard cap,
+// the campaign and its seams, the reap's production seams, the live gate's spawn and the recipe-keyed tree scope.
 // A recipe without a HardenFix row leaves all of it unwired.
 
 package loomcli
@@ -60,11 +58,11 @@ const hardenConfigFile = hardenshed.ConfigModule + ".yaml"
 const hardenResumeClause = `then run "lym loom resume"`
 
 // hardenSegmentSettings builds the Harden-Review segment's settings from hardener.yaml.
-// The reviewer and fixer lists are expanded cyclically to hardener.hard_max_bounces and resolved through registry.
-// Round n therefore takes entry n modulo the list's length, up to the hard cap.
+// In the reviewer and fixer lists, round n takes entry n modulo the list's length,
+// up to the hard cap, hardener.hard_max_bounces,
+// and the entries are resolved through registry.
 // The Bouncer's judge and seed are hardener.judge and hardener.seed when set.
 // Otherwise they are loom.code.judge and loom.code.seed.
-// A model-spec the registry cannot resolve is refused naming its hardener.yaml key.
 func hardenSegmentSettings(cfg hardenshed.Config, loomCfg loomengine.Config, registry modelspec.Registry) (shedrecipe.SegmentSettings, error) {
 	reviewKey := shuttleengine.ModelKey{Module: hardenshed.ConfigModule, Key: "reviewer"}
 	fixKey := shuttleengine.ModelKey{Module: hardenshed.ConfigModule, Key: "fixer"}
@@ -107,7 +105,7 @@ func hardenSegmentSettings(cfg hardenshed.Config, loomCfg loomengine.Config, reg
 	}, nil
 }
 
-// resolveHardenModels resolves each model-spec of specs through registry, naming key and the entry in a refusal.
+// resolveHardenModels resolves each model-spec of specs through registry; key is the config key they come from.
 func resolveHardenModels(key shuttleengine.ModelKey, specs []string, registry modelspec.Registry) ([]shuttleengine.ModelChoice, error) {
 	choices := make([]shuttleengine.ModelChoice, 0, len(specs))
 	for _, raw := range specs {
@@ -120,7 +118,7 @@ func resolveHardenModels(key shuttleengine.ModelKey, specs []string, registry mo
 	return choices, nil
 }
 
-// resolveHardenModel resolves one model-spec through registry, naming key in a refusal.
+// resolveHardenModel resolves one model-spec through registry; key is the config key it comes from.
 func resolveHardenModel(key shuttleengine.ModelKey, raw string, registry modelspec.Registry) (shuttleengine.ModelChoice, error) {
 	spec, err := modelspec.Parse(raw)
 	if err == nil {
@@ -173,13 +171,12 @@ func hardenCampaign(location *lymcwd.Location, cfg hardenshed.Config, runDir str
 	}
 }
 
-// boardTaskReader is the one board read the campaign's entry seam makes.
+// boardTaskReader reads one board entry by its id or slug.
 type boardTaskReader interface {
 	GetTask(idOrSlug any) (boardengine.Task, bool, error)
 }
 
 // readBoardEntry returns the title and labels of the board entry slug, read through the board that open returns.
-// An entry the board lacks is refused with a way forward that names the modules through hardener.packages.
 func readBoardEntry(open func() (boardTaskReader, error), slug string) (string, []string, error) {
 	board, err := open()
 	if err != nil {
@@ -204,9 +201,7 @@ func hardenBoardEntry(location *lymcwd.Location) func() (string, []string, error
 }
 
 // HardenReapDeps builds the production seams of a sandbox reap of the worktree at location, run for row at point.
-// It is the one builder the Harden rows, Finalize's reap and `lym harden sandbox clear` share,
-// so each ends the same processes and servers.
-// The process scan reads the process table, which only Linux provides, and the scan is off elsewhere.
+// The process scan needs the process table, which only Linux provides, and the scan is off elsewhere.
 func HardenReapDeps(location *lymcwd.Location, row string, point hardenshed.ReapPoint) (hardenshed.ReapDeps, error) {
 	reedCfg, err := reedengine.LoadConfig(fabricengine.ConfigDirs(location), "reed")
 	if err != nil {
@@ -241,8 +236,8 @@ func HardenReapDeps(location *lymcwd.Location, row string, point hardenshed.Reap
 
 // hardenLiveArgs returns the arguments of a live gate call.
 // They are `gate test --wait --no-carry --gate <key>`, then `--copies <n>` when copies is above 0, then the packages.
-// A package path go would read as an import path, such as `internal/x`, gets a `./` prefix.
-// Go resolves a bare path in the standard library, and the call fails before any test runs.
+// A package path go would read as an import path, such as `internal/x`, gets a `./` prefix,
+// since Go resolves a bare path in the standard library.
 // It names no tier, so the hub's gate key alone says what the call runs.
 // It carries `--no-carry`: a live run that a carried green record replaced would start no test binary and prove nothing.
 func hardenLiveArgs(key string, copies int, packages []string) []string {
@@ -269,12 +264,12 @@ func hardenLiveEnv(env []string) []string {
 
 // hardenLiveRun reads a finished live gate call into a LiveRun.
 // Passed is exit code 0.
-// Output is stderr followed by stdout, since the summary lines, the started lines and the failure report go to stderr.
+// Output is stderr followed by stdout.
 // Refused is the error of stdout's last non-empty line when it is a JSON object with ok false and a non-empty error.
 // It is set only when stderr holds no started line.
-// On a hub whose language row takes Go's extras, every tier run that reports prints a started line.
-// There that matches only a call halted before any tier run reported its outcome.
-// On a hub of another language, which prints none, a call that ran tiers and then halted this way also reads as refused.
+// On a hub whose language row takes Go's extras,
+// that matches only a call halted before any tier run reported its outcome.
+// On a hub of another language, a call that ran tiers and then halted this way also reads as refused.
 func hardenLiveRun(exitCode int, stdout, stderr []byte) hardenshed.LiveRun {
 	run := hardenshed.LiveRun{Passed: exitCode == 0, Output: string(stderr) + string(stdout)}
 	if run.Passed || len(gateslot.ParseStartedLines(string(stderr))) > 0 {
@@ -291,9 +286,8 @@ func hardenLiveRun(exitCode int, stdout, stderr []byte) hardenshed.LiveRun {
 	return run
 }
 
-// hardenLiveRunner returns the live gate's spawn.
-// It runs `lym` with hardenLiveArgs in the worktree and reads the finished call through hardenLiveRun.
-// A spawn or wait failure is its error; a nonzero exit is the call's exit code.
+// hardenLiveRunner returns the live gate's spawn, which runs `lym gate test` in the worktree of location.
+// A nonzero exit of that call is part of the spawn's result, not an error.
 func hardenLiveRunner(location *lymcwd.Location) func(key string, copies int, packages []string) (hardenshed.LiveRun, error) {
 	return func(key string, copies int, packages []string) (hardenshed.LiveRun, error) {
 		binary, err := selfexec.LymBinary()
@@ -321,11 +315,9 @@ func hardenLiveRunner(location *lymcwd.Location) func(key string, copies int, pa
 	}
 }
 
-// hardenPreflight returns the campaign check Preflight runs for a hardener run over cfg.
-// It reads the hub's gate config at each call, so a gate.yaml edit between two steps takes effect.
-// A hub with no gate.yaml is refused with the config's own way forward, since the live gate could not run.
-// A config naming no package reads the run's board entry through entry.
-// A missing one is so refused before any agent spends tokens.
+// hardenPreflight returns the campaign check of a hardener run over cfg.
+// A gate.yaml edit between two steps takes effect in the check.
+// entry reads the run's board entry, which the check needs only when cfg names no package.
 func hardenPreflight(location *lymcwd.Location, cfg hardenshed.Config, entry func() (string, []string, error)) func() error {
 	return func() error {
 		dirs := fabricengine.ConfigDirs(location)
@@ -350,8 +342,8 @@ func hardenPreflight(location *lymcwd.Location, cfg hardenshed.Config, entry fun
 	}
 }
 
-// hardenLiveKey reads what the campaign check needs of the gate key name as gateCfg resolves it, template included:
-// its tiers, and the tiers a run of it tests, each tier's covers included.
+// hardenLiveKey returns the tiers of the gate key name as gateCfg resolves it, template included,
+// and the tiers a run of it tests, each tier's covers included.
 func hardenLiveKey(gateCfg gateslot.Config, name string) hardenshed.LiveKey {
 	gate, found := gateCfg.Gates[name]
 	if !found {
@@ -367,7 +359,6 @@ func hardenLiveKey(gateCfg gateslot.Config, name string) hardenshed.LiveKey {
 
 // wireHarden fills the Env fields a hardener run reads: the Harden-Review segment, the campaign and Preflight's check.
 // A recipe without a HardenFix row leaves them unset.
-// hardener.yaml loads strictly, so a malformed file is refused before any row builds, naming its own way forward.
 func (c *loomCLI) wireHarden(location *lymcwd.Location, loomCfg loomengine.Config, registry modelspec.Registry) error {
 	if !recipeHasEngine(c.recipe, hardenFixEngine) {
 		return nil
@@ -397,7 +388,6 @@ func (c *loomCLI) wireHarden(location *lymcwd.Location, loomCfg loomengine.Confi
 // withHardenBudget returns budgets with the Harden-Review budget added when recipe holds a HardenFix row.
 // That budget is hardener.max_bounces.
 // A file that does not load falls back to the template's value with a warning.
-// A status or pause verb is therefore not refused over it, as with the loom review budget and loom.yaml.
 // Any other recipe's budgets come back unchanged.
 func withHardenBudget(budgets map[string]int, recipe string, dirs configengine.Dirs) (map[string]int, error) {
 	if !recipeHasEngine(recipe, hardenFixEngine) {
@@ -434,9 +424,7 @@ func hardenHardCap(location *lymcwd.Location) (int, string, error) {
 
 // recipeTrees returns the reader of the tree map the run's verify scope classifies a diff by.
 // A recipe holding a HardenFix row reads hardener.tree_scope, and any other reads darn.tree_scope.
-// Each call reads the file afresh, so an edit between steps is seen.
-// A load error carries its way forward.
-// That is the editor's for a malformed tree key, and the hub reconcile's for darn.yaml otherwise.
+// An edit of the file between steps is seen.
 func recipeTrees(l *lymcwd.Location, recipe string) func() (map[string]string, error) {
 	return func() (map[string]string, error) {
 		dirs := fabricengine.ConfigDirs(l)

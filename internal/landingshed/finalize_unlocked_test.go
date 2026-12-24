@@ -1,5 +1,5 @@
 // finalize_unlocked_test.go drives Finalize's lock-free merge and its gate under the parent lock.
-// It runs over the gate fixture and a real parentlock.Store.
+// It runs over the gate fixture and a real parent lock store.
 
 package landingshed
 
@@ -85,9 +85,6 @@ func TestFinalize_MergesWithNoLockAndGatesUnderTheLock(t *testing.T) {
 	}
 }
 
-// TestFinalize_LockFreePassMergesTheUpstreamTipOfAnAheadParent pins a parent that takes a commit just before the lock.
-// Until then the parent is ahead of its upstream by owed landing tips alone.
-// The lock-free pass merges the upstream tip, and the locked pass refuses the parent.
 func TestFinalize_LockFreePassMergesTheUpstreamTipOfAnAheadParent(t *testing.T) {
 	tiergate.Require(t, 0)
 	t.Parallel()
@@ -96,6 +93,7 @@ func TestFinalize_LockFreePassMergesTheUpstreamTipOfAnAheadParent(t *testing.T) 
 	fx.fz.deps.ReadParentTips = func(bool) (fabriclayout.ParentTips, error) {
 		return fabriclayout.ParentTips{Local: "p1", Upstream: "u0", Relation: fabriclayout.ParentAhead}, nil
 	}
+	// The parent takes a commit just before the lock: until then it is ahead by owed landing tips alone.
 	reads := 0
 	fx.fz.deps.ParentAheadByOwed = func() (bool, error) {
 		reads++
@@ -118,7 +116,6 @@ func TestFinalize_LockFreePassMergesTheUpstreamTipOfAnAheadParent(t *testing.T) 
 	}
 }
 
-// TestFinalize_LockFreePassStops pins steps before the parent-side merge that end the call with nothing landed.
 func TestFinalize_LockFreePassStops(t *testing.T) {
 	tiergate.Require(t, 0)
 	t.Parallel()

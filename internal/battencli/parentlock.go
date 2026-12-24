@@ -26,8 +26,7 @@ import (
 
 // childParentLock builds the parent lock seams of the task pair for slug, over the lock store under boltDir.
 // bound is landing's idle bound for the lock.
-// The task pair is located only when a seam calls for it.
-// A pair that is not there yet fails that seam, not the wiring.
+// The task pair need not exist yet.
 func childParentLock(slug string, locateTask func() (*lymcwd.Location, error), boltDir string, bound time.Duration) *battenshed.ChildParentLock {
 	store := &parentlock.Store{Dir: parentlock.Dir(boltDir)}
 	return &battenshed.ChildParentLock{
@@ -62,8 +61,7 @@ func childParentLock(slug string, locateTask func() (*lymcwd.Location, error), b
 // landingInFlight reports whether the task pair's run is at Finalize and running,
 // or a verify marker of the pair is live.
 // Either one holds the run's parent lock.
-// A status directory that does not exist yet reads as no status;
-// any other failed read of the status file or the marker returns its error.
+// A status directory that does not exist yet reads as no status.
 func landingInFlight(taskLocation *lymcwd.Location) (bool, error) {
 	status, found, err := state.ReadJSON[shedengine.Status](shedrun.StatusFile(taskLocation, shedrun.SelfRunID), shedrun.StatusLock(taskLocation, shedrun.SelfRunID))
 	if err != nil && !errors.Is(err, fs.ErrNotExist) {
@@ -77,7 +75,7 @@ func landingInFlight(taskLocation *lymcwd.Location) (bool, error) {
 }
 
 // lockIdleBound returns landing's idle bound for the parent lock of the hub of prime.
-// A landing config that cannot be read logs a Warn and leaves the zero config, whose bound is the default.
+// A landing config that cannot be read logs a Warn, and the bound is then the default.
 func lockIdleBound(prime *lymcwd.Location) time.Duration {
 	cfg, err := landingshed.LoadConfig(fabricengine.ConfigDirs(prime), "landing")
 	if err != nil {

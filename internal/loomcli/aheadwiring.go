@@ -1,10 +1,5 @@
 // aheadwiring.go builds the deps of the plan-ahead rows for a worktree: Ahead-Check, Ahead-Await and Dependency-Await.
-// The deps read the run's dependencies from the board and a dependency's snapshot through fabric.
-// They count a row's Stucks in the run's status history.
-// They also write the board's plan-ahead mark and commit the plan-ahead record.
-// Dependency-Await's re-align entries are recorded here through the decision verb's in-process call.
-// It also holds the goto guard that refuses Ahead-Check once the task's code branch holds a commit of its own,
-// and the goto admission of a parked run.
+// It also holds Ahead-Check's goto guard and the goto admission of a parked run.
 
 package loomcli
 
@@ -30,7 +25,7 @@ import (
 )
 
 // aheadCheckDeps returns the Ahead-Check row's deps for the worktree at l.
-// Building it opens nothing: the board and fabric are read on each call.
+// Building it opens nothing: the board and the dependencies' snapshots are read on each call.
 func aheadCheckDeps(l *lymcwd.Location) loomshed.AheadCheckDeps {
 	return loomshed.AheadCheckDeps{
 		RecordPath:     loomengine.PlanAheadRecordPath(l),
@@ -44,7 +39,7 @@ func aheadCheckDeps(l *lymcwd.Location) loomshed.AheadCheckDeps {
 }
 
 // dependencyAwaitDeps returns the deps of the Ahead-Await and Dependency-Await rows of run runID in the worktree at l.
-// The entry fills the merge, aligned-tip, re-capture, plan gate, re-align fixer and re-align cap seams.
+// It leaves the merge, aligned-tip, re-capture, plan gate, re-align fixer and re-align cap seams unset.
 // Building it opens nothing: the board, the status, the code checkout and the records checkout are read on each call.
 func dependencyAwaitDeps(l *lymcwd.Location, runID string) loomshed.DependencyAwaitDeps {
 	rel := loomengine.PlanAheadRecordRel()
@@ -94,11 +89,10 @@ func dependencyAwaitDeps(l *lymcwd.Location, runID string) loomshed.DependencyAw
 }
 
 // recordAheadAlignEntries records entries in the decision record of the run at l under the ahead-align label.
-// Each entry amends the plan, and the call goes through the add verb's checks, commit, board copy and notices.
-// It is the Dependency-Await row's in-process call, the one call the label is admitted to,
-// and it is made as no strand, as the operator's own shell is.
-// Its commit also carries the plan-ahead record, so the row's realigned mark lands with the entries.
-// It returns the verb's refusal text, or empty once the entries are committed.
+// Each entry amends the plan.
+// The entries are checked, committed, copied to the board and announced in notices.
+// The commit also carries the plan-ahead record, so the realigned mark lands with the entries.
+// It returns the refusal text, or empty once the entries are committed.
 func recordAheadAlignEntries(l *lymcwd.Location, entries []loomshed.RealignEntry) (string, error) {
 	recipe, err := seedRecipe(l)
 	if err != nil {
@@ -154,13 +148,11 @@ func aheadOfSetter(l *lymcwd.Location) func(slugs []string) error {
 	}
 }
 
-// writeThroughDeferredPush makes write, and makes it again after sleep while a held board lock defers its push.
-// A push defers while another board write or pull holds the board write lock, and that hold passes by itself.
-// It also defers while a file the replay touches holds an uncommitted change.
-// A write made again commits nothing new and pushes the commit that stands.
-// It makes at most aheadOfPushAttempts writes and returns the last one's error;
-// that error wraps boardengine.ErrPushDeferred when every push stayed deferred.
-// No cancel ends the waits, so a cancelled run can still wait aheadOfPushRetryWait before each further write.
+// writeThroughDeferredPush makes write, and makes it again after sleep while its push is deferred,
+// a bounded number of times.
+// write must be safe to repeat: made again, it commits nothing new and pushes the commit that stands.
+// It returns the last write's error, which wraps boardengine.ErrPushDeferred when every push stayed deferred.
+// No cancel ends the waits, so a cancelled run can still wait before each further write.
 func writeThroughDeferredPush(write func() error, sleep func(time.Duration)) error {
 	for attempt := 1; ; attempt++ {
 		err := write()
@@ -172,7 +164,7 @@ func writeThroughDeferredPush(write func() error, sleep func(time.Duration)) err
 }
 
 // pendingDependencies returns the dependencies of the board entry of the run at l that the board counts as pending.
-// It reads the entry's dependencies as they stand now, so one added after the run started is waited on too.
+// The dependencies are the entry's current ones, so one added after the run started counts too.
 // A run with no board entry has none.
 func pendingDependencies(l *lymcwd.Location) ([]string, error) {
 	board, err := boardengine.OpenHub(l.HubPath)
@@ -191,11 +183,10 @@ func pendingDependencies(l *lymcwd.Location) ([]string, error) {
 	return nil, nil
 }
 
-// aheadCheckGotoGuard refuses a goto onto Ahead-Check while the task's code branch holds a commit of its own.
+// aheadCheckGotoGuard returns a goto guard that refuses a goto onto Ahead-Check
+// while the task's code branch holds a commit of its own, since that row needs a branch with none.
 // holdsOwnCommit reports whether it does.
-// The refusal stands because the row's merge and capture rest on a branch with none.
-// Every other target is admitted without a read, and a read error is returned, which refuses the move.
-// The guard only decides; it moves no run and writes no file.
+// The guard admits every other target, and it moves no run and writes no file.
 func aheadCheckGotoGuard(holdsOwnCommit func() (bool, error)) shedengine.GotoGuard {
 	return func(target string) (string, error) {
 		if target != loomshed.NameAheadCheck {
@@ -213,9 +204,8 @@ func aheadCheckGotoGuard(holdsOwnCommit func() (bool, error)) shedengine.GotoGua
 
 // parkedGotoAdmission returns the goto admission of a running run, which admits a parked one.
 // A run is parked when the plan-ahead record at its records checkout's committed HEAD holds a park mark.
-// It is admitted only when its driver lock and batten's run lock in the prime are both free,
-// and the admission holds both until the returned release runs,
-// so no resume pass or driver starts while the goto moves the run.
+// It is admitted only while no driver and no resume pass holds it,
+// and none starts until the admission's release runs.
 // A receiver with no location returns nil, which admits no running run.
 func (c *loomCLI) parkedGotoAdmission() func() (bool, func(), error) {
 	if c.location == nil {
@@ -248,7 +238,7 @@ func (c *loomCLI) parkedGotoAdmission() func() (bool, func(), error) {
 
 // codeBranchHoldsOwnCommit returns a reader for the code HEAD of the worktree at l.
 // The reader reports whether that HEAD holds a commit its branch point lacks.
-// Each call reads the branch point anew by the branch point rule.
+// Each call reads the branch point anew.
 func codeBranchHoldsOwnCommit(l *lymcwd.Location) func() (bool, error) {
 	branchPoint := pairMergeBase(l)
 	return func() (bool, error) {
@@ -265,7 +255,8 @@ func codeBranchHoldsOwnCommit(l *lymcwd.Location) func() (bool, error) {
 }
 
 // aheadDependencies returns the dependencies of the board entry of the run at l, in the entry's order.
-// A dependency the board no longer counts as pending has landed; any other is judged by countsAsPlanned.
+// A dependency the board no longer counts as pending has landed;
+// any other is planned when it is a task whose run stands past its plan's approval with no plan-ahead mark of its own.
 // A run with no board entry has no dependencies.
 func aheadDependencies(l *lymcwd.Location) ([]loomshed.AheadDependency, error) {
 	board, err := boardengine.OpenHub(l.HubPath)
@@ -303,8 +294,8 @@ func aheadDependencies(l *lymcwd.Location) ([]loomshed.AheadDependency, error) {
 }
 
 // countsAsPlanned reports whether dependency's run stands past its plan's approval with no plan-ahead mark of its own.
-// Its status must name a row that recipe, the one the entry runs, reaches from the plan's approval,
-// and its entry must carry no ahead_of.
+// It must be a task, its entry must carry no ahead_of,
+// and its status must name a row that recipe, the one the entry runs, reaches from the plan's approval.
 func countsAsPlanned(dependency boardengine.Task, recipe string) (bool, error) {
 	producer, ok := boardengine.RunStatusProducer(dependency.Status)
 	if !loomcore.PlannedCandidate(dependency.Kind == boardengine.KindTask, len(dependency.AheadOf) > 0, ok) {
@@ -313,7 +304,7 @@ func countsAsPlanned(dependency boardengine.Task, recipe string) (bool, error) {
 	return loomrecipe.PastPlanApproval(recipe, producer)
 }
 
-// aheadSnapshot reads the decision record and the top-level plan files of slug's records branch through fabric.
+// aheadSnapshot reads the decision record and the top-level plan files of slug's records branch.
 // It reads the local tip while slug's pair stands here and origin's otherwise;
 // a tip it cannot read is an error wrapping loomshed.ErrAheadSnapshotUnreadable.
 func aheadSnapshot(l *lymcwd.Location, slug string) (loomshed.AheadSnapshot, error) {

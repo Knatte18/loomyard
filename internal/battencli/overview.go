@@ -1,8 +1,6 @@
-// overview.go implements the hidden `overview` batten verb: the pane process of the runs strand drawing a beam's window.
-// The window draws the cells of each run a dobby drives:
-// the dobby's lines (overviewdobby.go), the machine's Claude accounts (overviewaccounts.go),
-// and the orch lines of the beam and of every beam below it (overvieworch.go).
-// The dobby's lines carry the implementer row's batches and agents (overviewweave.go).
+// overview.go implements the hidden `overview` batten verb: the pane process of the runs strand
+// that draws the window of the prime or of a beam, with its dobby's runs, the machine's Claude accounts
+// and the orch lines of the worktree and of every beam below it.
 
 package battencli
 
@@ -97,14 +95,14 @@ type overviewRun struct {
 
 // RunCells is what a dobby's lines draw of one run between its slug and its pass cell.
 type RunCells struct {
-	// State is the word the board shows for the run, the run FSM's display state of batten's state and row.
+	// State is the word the board shows for the run, which follows from batten's state and row.
 	// It reads `paused <minutes>` while a live pause covers a running, paused or starting run.
 	State string
 	// Stage is the row the run is in, numbered from its recipe, the child's row while batten runs the child.
 	Stage string
 	// InStage is the time since the stage began, in whole minutes.
 	InStage string
-	// Unreadable reports that the run's status, or the status of the child it runs, failed to read on two polls in a row;
+	// Unreadable reports that the run's status, or the status of the child it runs, failed to read twice in a row;
 	// the other fields are then empty.
 	Unreadable bool
 	// Owes is what the run's act rule waits on when that is an owed push or a code tip origin lacks:
@@ -298,7 +296,7 @@ func withBatchDuration(word string, start, end time.Time) string {
 	return word + " " + durfmt.FormatMinutes(end.Sub(start))
 }
 
-// overviewState returns the word the board shows for status: the run FSM's display state of its shed state and row.
+// overviewState returns the word the board shows for status, which follows from its shed state and row.
 // The run has started once batten is at Run-Shed or later, and is landing at Land or Worktree-Teardown.
 func overviewState(status shedengine.Status) string {
 	row := status.CurrentProducer
@@ -381,7 +379,6 @@ func padRight(s string, width int) string {
 }
 
 // DobbyRunCells reads the RunCells of the batten runs of a hub's prime.
-// It keeps across reads what a later read can reuse.
 // It reads the seeds, the status files and the pause record without their locks, and writes nothing.
 // It is not safe for concurrent use.
 type DobbyRunCells struct {
@@ -479,7 +476,7 @@ func (r *DobbyRunCells) Of(runs []dobbyengine.ViewRun, now time.Time) map[string
 	return cells
 }
 
-// resolveChildPair resolves the task worktree of slug once per Run-Shed spell while its directory exists.
+// resolveChildPair returns the location of the task worktree of slug.
 func (r *DobbyRunCells) resolveChildPair(slug string) (*lymcwd.Location, error) {
 	pair, ok := r.pairs[slug]
 	if !ok {
@@ -533,8 +530,6 @@ func (r *DobbyRunCells) resolveChildImplementer(slug string, now time.Time) (str
 }
 
 // resolveChildRecipe returns the recipe the seed of the task worktree of slug names, empty when the seed is absent.
-// resolveChildRecipe returns the recipe in the seed of the child run of slug.
-// A recipe is cached by slug once read, and a child with no seed yields an empty recipe.
 func (r *DobbyRunCells) resolveChildRecipe(slug string) (string, error) {
 	if recipe, ok := r.childRecipes[slug]; ok {
 		return recipe, nil
@@ -552,9 +547,8 @@ func (r *DobbyRunCells) resolveChildRecipe(slug string) (string, error) {
 }
 
 // poll builds the overviewRun of slug at now from its seed and from batten's status.
-// While batten's current producer is `battenrecipe.NameRunShed`, it adds the child's status and recipe,
+// While batten's current producer is Run-Shed, it adds the child's status and recipe,
 // and the child's implementer with its batches and agents while the child stands at the implementer row.
-// Otherwise it drops the cached child pair and recipe.
 func (r *DobbyRunCells) poll(slug string, now time.Time) overviewRun {
 	run := overviewRun{Slug: slug}
 
@@ -623,7 +617,6 @@ type overviewSource struct {
 	orchPaths orchengine.Paths
 	orchLabel string
 	// orchs returns the paths of the orchs the window shows, with the slug label of each, empty for the prime.
-	// It is called on each frame.
 	orchs func() ([]orchengine.Paths, []string, error)
 	// orchCaches holds one state cache per orch, by state file path.
 	orchCaches map[string]*orchStateCache
@@ -699,8 +692,7 @@ func orchsAtOrBelow(primeName, worktree string, locations []*lymcwd.Location, pa
 }
 
 // atOrBelow reports whether the worktree named slug is the one named worktree or descends from it.
-// It follows parentOf up to the prime, which is named primeName.
-// A parent chain that revisits a slug returns an error.
+// parentOf answers the worktree a beam was forked from, and primeName names the prime.
 func atOrBelow(slug, worktree, primeName string, parentOf func(slug string) (string, error)) (bool, error) {
 	visited := map[string]bool{}
 	for slug != "" && slug != primeName {
@@ -720,9 +712,7 @@ func atOrBelow(slug, worktree, primeName string, parentOf func(slug string) (str
 	return false, nil
 }
 
-// orchLines polls the state of every orch the window shows.
-// It returns one orch line per orch that has a state file to show.
-// An orch list that cannot be read falls back to the window's own orch alone.
+// orchLines returns one orch line per orch the window shows that has a state file to show.
 func (s *overviewSource) orchLines() []string {
 	paths, labels := []orchengine.Paths{s.orchPaths}, []string{s.orchLabel}
 	if s.orchs != nil {
@@ -747,8 +737,8 @@ func (s *overviewSource) orchLines() []string {
 	return lines
 }
 
-// frame polls the window's dobby, accounts and orchs and returns the frame.
-// The frame is the dobby's lines, then the account block and the orch lines, each after a blank line.
+// frame returns the window's frame: the dobby's lines, then the account block and the orch lines,
+// each after a blank line.
 // A missing section leaves out the blank line with it.
 // It reads the orch states, the run records, the status files and the dobby's record without their locks.
 // It writes nothing but what an account read writes.
@@ -790,7 +780,7 @@ func worktreeHasDobby(prime *lymcwd.Location, worktree string, beams func() ([]d
 
 // overviewCmd builds the hidden `overview` subcommand:
 // the pane process of the runs strand that draws the window of the prime or of a beam.
-// It reads the orch states, the orch config once at start, the run records and status files, and the dobby's records.
+// It reads the orch config once, at start.
 func (c *battenCLI) overviewCmd() *cobra.Command {
 	return &cobra.Command{
 		Use:         "overview",

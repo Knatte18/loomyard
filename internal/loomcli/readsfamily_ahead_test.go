@@ -103,7 +103,7 @@ func readsAheadAlignStep(t *testing.T, h *hubforge.Hub) {
 	})
 }
 
-// readsAheadCheckStep asserts the behaviors of the real Ahead-Check closures over h, whose pair peer is the dependency.
+// readsAheadCheckStep asserts the behaviors of the real Ahead-Check deps over h, whose pair peer is the dependency.
 // A done dependency has landed, and one past its plan's approval counts as planned.
 // A dependency's snapshot holds the decision record and the plan its records branch committed,
 // and a slug with no records branch is unreadable.

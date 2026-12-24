@@ -1,6 +1,5 @@
-// renumber_test.go pins what loomcli owns of the card verbs:
+// renumber_test.go pins what loomcli owns of the card verbs, not the renumber itself:
 // the lease held around every apply step, the begun bound, the frozen plan text, and the wording of each refusal.
-// The renumber itself is pinned by internal/planparser's tests.
 
 package loomcli
 
@@ -35,6 +34,8 @@ type cardVerbFixture struct {
 	deps    renumberDeps
 }
 
+// newCardVerbFixture returns a fixture whose plan holds the given cards.
+// With no cards the plan holds alpha, beta and gamma, and alpha's intent refers to the other two.
 func newCardVerbFixture(t *testing.T, cards ...plankit.Card) cardVerbFixture {
 	t.Helper()
 	if len(cards) == 0 {
@@ -90,6 +91,7 @@ func (w *leaseWatch) watch(d renumberDeps) renumberDeps {
 	return d
 }
 
+// require fails the test when the lease is not held at the watched call named call.
 func (w *leaseWatch) require(call string) {
 	w.t.Helper()
 	if !w.held {
@@ -147,16 +149,20 @@ func failingOps(ops planparser.RenumberIO, op, base string, times int) planparse
 // cardVerbRun runs one card verb against d, printing on out, and returns its exit code.
 type cardVerbRun func(d renumberDeps, out io.Writer) int
 
+// runInsert returns a run that inserts a new card at position.
 func runInsert(position string) cardVerbRun {
 	return func(d renumberDeps, out io.Writer) int { return insertCardVerb(out, d, position, "new", "a new card") }
 }
 
+// runRemove returns a run that removes the card at position.
 func runRemove(position string) cardVerbRun {
 	return func(d renumberDeps, out io.Writer) int { return removeCardVerb(out, d, position) }
 }
 
+// runRestore is the run that restores the plan from the renumber journal.
 func runRestore(d renumberDeps, out io.Writer) int { return restoreRenumberVerb(out, d) }
 
+// decodeEnvelope returns raw decoded as one JSON envelope.
 func decodeEnvelope(t *testing.T, raw []byte) map[string]any {
 	t.Helper()
 	var envelope map[string]any
@@ -188,7 +194,7 @@ func planDirTree(t *testing.T, dir string) map[string]string {
 	return files
 }
 
-// interruptInsert leaves a journal on disk by failing the reversal of an insert.
+// interruptInsert leaves on disk the journal of an insert whose reversal failed.
 func interruptInsert(t *testing.T, d renumberDeps) renumberDeps {
 	t.Helper()
 	failing := d
@@ -294,8 +300,6 @@ func TestRenumberVerbs(t *testing.T) {
 	}
 }
 
-// TestRenumberVerbs_KeepFrozenPlanText covers a renumber after a batch is done:
-// validate-plan reports no edit of frozen plan text, while pending cards and the Card Index follow the new numbers.
 func TestRenumberVerbs_KeepFrozenPlanText(t *testing.T) {
 	tiergate.Require(t, 0)
 	t.Parallel()
@@ -529,8 +533,6 @@ func TestRenumberVerbs_Refusals(t *testing.T) {
 	}
 }
 
-// TestRenumberDepsFor asserts the card verbs read their begun bound from Weaver's run state.
-// It also asserts they take Weaver's state-mutation lease, and refuse when the state file cannot be read.
 func TestRenumberDepsFor(t *testing.T) {
 	tiergate.Require(t, 0)
 	t.Parallel()

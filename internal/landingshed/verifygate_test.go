@@ -1,5 +1,5 @@
-// verifygate_test.go covers the verdict a landing gate gives each verify result, over fake verifytree seams.
-// It also covers the probe of failed tests a bisection takes from a failed verify.
+// verifygate_test.go covers the verdict a landing gate gives each verify result, over fake verify seams.
+// It also covers the bisection probe of failed tests taken from a failed verify.
 
 package landingshed
 

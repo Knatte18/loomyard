@@ -1,4 +1,4 @@
-// archivetagexpiry_test.go pins the prime dobby's daily archive tag expiry over a fake verb and a temp state record:
+// archivetagexpiry_test.go pins the prime dobby's daily archive tag expiry:
 // when an attempt is due and allowed, when the day ends, and when an outcome is recorded as an event.
 
 package dobbyengine

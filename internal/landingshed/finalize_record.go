@@ -4,14 +4,13 @@ package landingshed
 
 import "github.com/Knatte18/loomyard/internal/logger"
 
-// recordLanding hands commit, the landing commit on the parent, to `Deps.RecordLanding`.
+// recordLanding records commit, the landing commit on the parent, with whether the landed diff is empty,
+// and records the landed diff's size.
 // base is the commit the landed diff is read from, empty when none is known.
-// With the commit goes whether the landed diff is empty.
-// It then hands the landed diff's size to `Deps.RecordLandedSize`.
-// A non-nil headErr is the failed read of that commit.
-// It is logged and records nothing; a failed record is logged too, and neither changes the verdict.
-// Before any of that it hands commit and members, the other tasks that landed with the run, to `Deps.SettleBaselines`.
-// It hands "" for the commit when its read failed.
+// It also settles the cost baselines with commit and members, the other tasks that landed with the run.
+// A non-nil headErr is the failed read of commit:
+// then no landing or size is recorded, and the baselines are settled with "" for the commit.
+// A failure is only logged and leaves the verdict unchanged.
 func (fz *Finalize) recordLanding(commit, base string, headErr error, members ...string) {
 	if fz.deps.SettleBaselines != nil {
 		settled := commit

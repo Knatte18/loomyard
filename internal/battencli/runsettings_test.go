@@ -1,5 +1,5 @@
-// runsettings_test.go table-drives Seed-Child's prepare step against a profiles.yaml under t.TempDir.
-// It also table-drives the laying of an existing local override file over a prepared document.
+// runsettings_test.go tests Seed-Child's prepare step over a task's run settings and profiles.yaml.
+// It also tests the laying of an existing local override file over a prepared document.
 
 package battencli
 
@@ -15,10 +15,6 @@ import (
 	"github.com/Knatte18/loomyard/internal/testkit/tiergate"
 )
 
-// TestPrepareRunSettings pins how Seed-Child's prepare step lays a task's run settings over its run profile's block.
-// The block is the recipe's block in the task's profile, or in the recipe's default profile when the task names none.
-// It also pins that each of these routes to Stuck through ErrInvalidRunSettings:
-// an unknown profile, a profile without the recipe's block, a profiles file that does not decode, or a refused key.
 func TestPrepareRunSettings(t *testing.T) {
 	tiergate.Require(t, 0)
 	t.Parallel()
@@ -31,7 +27,7 @@ func TestPrepareRunSettings(t *testing.T) {
 		settings    battenshed.RunSettings
 		wantDocs    map[string]string
 		wantStuck   []string
-		// wantNoWayForward pins that the refusal leaves the way forward to Seed-Child's wrapper.
+		// wantNoWayForward pins that the refusal carries no way forward clause.
 		wantNoWayForward bool
 	}{
 		{
@@ -200,9 +196,6 @@ func TestPrepareRunSettings(t *testing.T) {
 	}
 }
 
-// TestLayLocalOverride pins how a local override file that already exists is laid over a prepared document.
-// A key the file holds wins, a key only the document holds is added and reported, and a module with no file reports none.
-// A key added earlier gives way to the document's, and a file the module refuses is invalid run settings.
 func TestLayLocalOverride(t *testing.T) {
 	tiergate.Require(t, 0)
 	t.Parallel()

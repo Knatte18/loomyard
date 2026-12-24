@@ -17,7 +17,7 @@ import (
 const (
 	// runStateRunning is the batten status state of a run that has not halted, paused, failed or finished.
 	runStateRunning = "running"
-	// runStatePaused is the batten status of a run that a pause request, a pause condition or a cancelled pass left paused.
+	// runStatePaused is the batten status state of a run that a pause request, a pause condition or a cancelled pass left paused.
 	runStatePaused = "paused"
 	// runStateDone is the batten status state of a run that finished, which dobby drives no further.
 	runStateDone = "done"
@@ -37,7 +37,6 @@ const (
 
 // RunView is what dobby reads of one batten run it drives.
 type RunView struct {
-	// Slug is the run's slug.
 	Slug string
 	// State is batten's status state and Producer its current producer.
 	State    string
@@ -84,8 +83,8 @@ type RunView struct {
 	// AheadMarked reports whether the run's board entry carries a plan-ahead mark:
 	// the run plans or parks ahead of a dependency.
 	AheadMarked bool
-	// Waiting reports that a live driver of the run, the child's or batten's own, is waiting out a network failure.
-	// WaitDied reports that such a driver died while it waited, so the run is stopped.
+	// Waiting reports whether a live driver of the run, the child's or batten's own, is waiting out a network failure.
+	// WaitDied reports whether such a driver died while it waited; the run is then stopped.
 	Waiting  bool
 	WaitDied bool
 	// WaitProducer, WaitClass and WaitSince are the row, the failure class and the start of that wait.
@@ -106,7 +105,7 @@ type RunView struct {
 	// PauseRefusal reports whether batten marked its status as a pause refusal: a stop a covering pause caused.
 	PauseRefusal bool
 	// Held reports whether a live pause entry of the run's own scope is a bolt-hold entry.
-	// It carries pauserecord.BoltHoldCaller, and the dobby lifts it itself when it has no hold reason.
+	// The dobby lifts such an entry itself when it has no hold reason.
 	// One carrying a hold reason becomes a hold that only `lym tender resume <slug>` lifts.
 	Held bool
 	// NoSlot reports whether the run takes no slot under beam.max_runs:
@@ -135,7 +134,8 @@ type RunView struct {
 	Landed   bool
 	// LandingCommit is the commit the run's landing put on its parent branch, empty when none is recorded.
 	LandingCommit string
-	// EmptyLanding reports that the run's landing changed no code path on its parent branch, so none of its work reached it.
+	// EmptyLanding reports whether the run's landing changed no code path on its parent branch;
+	// then none of its work reached it.
 	EmptyLanding bool
 	// ChangeDescription is the path in the run's records of its committed change description.
 	// It is set for an empty landing and empty otherwise.
@@ -187,7 +187,7 @@ type passTrigger struct {
 	Start bool
 	// Lift is the lift of a pause entry that covered the run.
 	Lift bool
-	// InFlight reports a pass of the run this dobby spawned that has not exited.
+	// InFlight reports whether a pass of the run this dobby spawned has not exited.
 	InFlight bool
 	// Advanced is the exit, read and not yet planned, of a pass that moved the run on or refused to continue it.
 	Advanced bool
@@ -195,9 +195,6 @@ type passTrigger struct {
 
 // planPass decides, for one run and trigger, none, a continue pass or a full pass.
 // There is none unless batten's state is running and the act rule's verdict is act.
-// The rule waits a paused, covered or cancelling run, an adopt-held one included.
-// It hands over a run another machine owns.
-// None of them gets a pass until the verdict acts again.
 // There is also none while a cancel is under way: an unfinished cancel intent or a cancel lock another process holds.
 // Nor is there one while a pass is in flight; a held driver lock reads as in flight.
 // A write of batten's own status file triggers only when it is later than the run's last pass exit,
@@ -236,7 +233,7 @@ func planPass(run RunView, rs RunState, trigger passTrigger) passKind {
 	return passContinue
 }
 
-// flight is a pass dobby spawned that has not exited.
+// flight is a pass dobby spawned whose exit no tick has read yet.
 type flight struct {
 	exit <-chan PassExit
 	full bool
@@ -251,7 +248,7 @@ type flight struct {
 	// historyLen and producer are the run's history length and producer when the pass was spawned, zero for a first pass.
 	historyLen int
 	producer   string
-	// ended reports that the loop's wait received the pass's exit, which result then holds.
+	// ended reports whether the loop's wait received the pass's exit, which result then holds.
 	ended  bool
 	result PassExit
 }
@@ -266,9 +263,9 @@ type passEnd struct {
 // drivePasses reads exited passes, owes full passes, and spawns the pass each listed run's trigger calls for.
 // It records the listing it read in the listing record.
 // A run a panicked pass halts is planned no pass, and leaves d.busy alone.
-// A run batten does not read running gets the full pass its lifted pause episode owes, as planLiftPass decides.
+// A run batten does not read running gets the full pass its lifted pause episode owes.
 // A listed run whose verdict hands it over while its pair is here owes the catch-up from origin.
-// Right after the listing, the bolt-hold entries of the runs the catch-up covers are synced with the hold.
+// The bolt-hold entries of the runs the catch-up covers are synced with the hold.
 // A done or cancelled run is driven no further.
 // Unless a pass of it is in flight, it takes no slot, is planned no pass, and its state entry is dropped.
 // It leaves d.busy set while any run is in flight or could be given a pass on the next probe tick.
@@ -426,7 +423,7 @@ func mergeListing(kept []RunView, named []string, fresh []RunView) []RunView {
 	return merged
 }
 
-// runLabel is the state a run's log lines name: the run's FSM state.
+// runLabel returns the state a run's log lines name: the run's FSM state.
 // A state other than running and landed also names the producer.
 func runLabel(run RunView) string {
 	if run.Run == runfsm.Running || run.Run == runfsm.Landed {
@@ -479,7 +476,7 @@ func (d *daemon) primeLoggedRuns(runs []RunView) {
 
 // heartbeat logs one line naming every run still driven with its FSM state and producer, or that there are none.
 // It records now as the last heartbeat.
-// It reads the runs from Deps.Runs when runs is nil, and a failed read is logged in the line's place.
+// It reads the runs itself when runs is nil, and a failed read is logged in the line's place.
 // The first heartbeat that reads the runs also records every listed run's label as logged,
 // so a re-exec logs no change for a run that did not change.
 func (d *daemon) heartbeat(now time.Time, runs []RunView) {
@@ -542,7 +539,7 @@ func (d *daemon) recordOwed(runs []RunView) error {
 	})
 }
 
-// triggerFor reads what woke the planner for run and updates the memory the next tick compares against.
+// triggerFor returns what woke the planner for run and updates the memory the next tick compares against.
 // A child write that arrives while a pass is in flight is kept for the tick after the pass exits.
 // A pass that exited 0 moved the run on when the run's producer or history length differs from when it was spawned;
 // one that yielded where the run stood did not, so a run waiting at a row is not given a pass on every wake.
@@ -650,7 +647,7 @@ func readExit(exit PassExit, ok bool) PassExit {
 // The owned-elsewhere, origin-wait, board-push-deferred and refused-catch-up exits are never a failing pass.
 // Each of them owes the catch-up from origin.
 // Any other exit counts a failure by its error text.
-// Once the count reaches failingPassNoticeAfter, one notice per error text goes to the nearest live orch.
+// Once the count reaches the notice threshold, one notice per error text goes to the nearest live orch.
 // A panicked exit counts no failure: it marks the run halted, and its notice goes out at once.
 func (d *daemon) passExited(slug string, full bool, code int, errText string, at time.Time) {
 	noticeDue, failingStarted, succeedsAgain, panicked := false, false, false, false

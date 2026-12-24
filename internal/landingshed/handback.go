@@ -1,9 +1,6 @@
-// handback.go holds the predicates every driver reads to sort a blocked stop: HandsBack and EscalateHalt.
-// HandsBack marks a landing halt that goes to the orch.
-// EscalateHalt marks a tapestry, arras, darn or sampler merge fixer's escalate halt that goes to the arbiter first.
-// Other stops are routed by the recipe itself.
-// It also holds the landing-halt kinds a run's status records.
-// TransientHalt names the kinds a re-run may pass.
+// handback.go holds the predicates that sort a blocked stop: a landing halt, which goes to the orch,
+// and a tapestry, arras, darn or sampler merge fixer's escalate halt, which goes to the arbiter first.
+// It also holds the landing-halt kinds a run's status records, and which of them a re-run may pass.
 
 package landingshed
 
@@ -11,15 +8,13 @@ import "strings"
 
 // HandsBack reports whether a blocked stop at producer with the persisted reason is a landing halt for the orch.
 // A stop at Finalize whose reason opens with LandingStopPrefix is one.
-// The fixer and its caps raise such stops.
 func HandsBack(producer, reason string) bool {
 	return producer == finalizeName && strings.HasPrefix(reason, LandingStopPrefix)
 }
 
 // EscalateHalt reports whether a blocked stop at producer with the persisted reason is an escalate halt.
-// The tapestry, arras, darn or sampler merge fixer raises such a halt.
 // A stop at Finalize whose reason opens with EscalateStopPrefix is one.
-// An escalate halt is no hand-back: the arbiter judges it first, and batten's binary re-step leaves it alone.
+// An escalate halt is no hand-back: the arbiter judges it first.
 func EscalateHalt(producer, reason string) bool {
 	return producer == finalizeName && strings.HasPrefix(reason, EscalateStopPrefix)
 }
@@ -82,7 +77,7 @@ const (
 // A test count finding shares that kind, and a second run finds it again.
 // It is true for a memory pressure stop too:
 // load on the machine causes both, and neither judges the code.
-// It is true too for a lost prebuilt binary, which judges no code and which another gate's store prune causes.
+// It is true too for a lost prebuilt binary, which judges no code.
 // So is a gate the farm gave no verdict, which a farm back to taking the hub's runs passes.
 func (k HaltKind) Transient() bool {
 	return k == HaltBudgetOnly || k == HaltMemoryPressure || k == HaltPrebuiltLost || k == HaltNoFailingRun

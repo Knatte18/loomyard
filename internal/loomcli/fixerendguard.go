@@ -12,10 +12,10 @@ import (
 	"github.com/Knatte18/loomyard/internal/shedengine"
 )
 
-// endGateFixers ends every process of each gatefixer role that the pair named by slug has registered under runProcDir.
-// It calls end for each role and spares the calling process.
+// endGateFixers ends, through end, every process of each gate fixer role
+// that the pair named by slug has registered under runProcDir.
+// It spares the calling process.
 // An empty slug, the prime's or one outside a hub, ends nothing.
-// A slug read error and a failed end are returned wrapping their cause.
 func endGateFixers(runProcDir string, slug func() (string, error), end func(dir, owner, role string, callerPID int) ([]runproc.Ended, error)) error {
 	owner, err := slug()
 	if err != nil {
@@ -50,7 +50,6 @@ func fixerEndingGuard(inner shedengine.GotoGuard, endFixers func() error) sheden
 }
 
 // gotoGuardEndingFixers wraps inner so a goto it admits first ends this worktree's gate fixers.
-// Every site that moves the run onto a row builds its guard through it.
 func (c *loomCLI) gotoGuardEndingFixers(inner shedengine.GotoGuard) shedengine.GotoGuard {
 	end := c.endRunFixers
 	if c.endFixers != nil {

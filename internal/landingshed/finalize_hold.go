@@ -1,6 +1,5 @@
 // finalize_hold.go keeps a run from landing while something on the board holds its landing.
-// The run waits with no parent lock held before it joins the landing queue,
-// and a hold found under the lock sends it back to that wait.
+// The run waits with no parent lock held.
 
 package landingshed
 
@@ -30,7 +29,8 @@ type landingHold struct {
 	unread error
 }
 
-// read reads what holds the run's landing now; with no seam wired nothing does.
+// read reads what holds the run's landing now;
+// with no seam wired nothing does.
 func (d HoldDeps) read() landingHold {
 	if d.Actions == nil {
 		return landingHold{}
@@ -44,7 +44,8 @@ func (h landingHold) stands() bool {
 	return h.unread != nil || len(h.actions) > 0
 }
 
-// holder names what holds the landing, as in "action A3"; it is empty when nothing does.
+// holder names what holds the landing, as in "action A3";
+// it is empty when nothing does.
 func (h landingHold) holder() string {
 	switch {
 	case h.unread != nil:
@@ -157,13 +158,12 @@ func (fz *Finalize) waitForHold(ctx context.Context) *ending {
 	}
 }
 
-// holdPausedReason is the halt reason of a wait for a held landing that the operator's pause ended.
+// holdPausedReason returns the halt reason of a wait for a held landing that the operator's pause ended.
 func holdPausedReason(hold landingHold) string {
 	return fmt.Sprintf("halted while the landing was held by %s, as \"lym loom pause --after %s\" asked, and that pause is now cleared; way forward: run \"lym loom resume\", which waits again until nothing holds the landing", hold.holder(), finalizeName)
 }
 
 // nothingLeftToLand reports whether the parent branch already holds the run's work or its landing.
-// A failed read of whether it holds the work halts as an owner check.
 func (fz *Finalize) nothingLeftToLand(ctx context.Context) (bool, *ending) {
 	landed, err := fz.landedOnParent()
 	if err != nil {
@@ -181,8 +181,6 @@ func (fz *Finalize) nothingLeftToLand(ctx context.Context) (bool, *ending) {
 
 // stopForHold reads the holds again under the parent lock, for a landing that would move the parent next.
 // When one stands, it takes the run's queue entry out, frees the lock and reports true.
-// The next pass then waits for the hold.
-// A non-nil ending, for an entry that could not be taken out, comes with true.
 func (fz *Finalize) stopForHold(ctx context.Context) (stopped bool, end *ending) {
 	hold := fz.deps.Hold.read()
 	if !hold.stands() {

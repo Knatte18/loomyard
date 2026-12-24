@@ -13,12 +13,10 @@ import (
 )
 
 // DobbyParents caches the slug each pair was forked from, or "" for the prime.
-// A parent its pair's origin record names never changes, and its answer reads the worktree list;
-// it is read once per slug.
+// A parent its pair's origin record names never changes, so it is read once per slug.
 // A parent the local board decides, for a slug with no pair yet, is kept only until ForgetBoardAnswers:
 // before its pair is made, the entry may move under a beam or a beam above it may open or end.
-// Whether the origin record exists is read before and after the parent,
-// so a record that appears or goes between those reads leaves the answer kept only until ForgetBoardAnswers.
+// A parent read while its origin record appears or goes is kept only until ForgetBoardAnswers too.
 // It is safe for concurrent use.
 type DobbyParents struct {
 	prime *lymcwd.Location
@@ -64,7 +62,7 @@ func (c *DobbyParents) Of(slug string) (string, error) {
 }
 
 // DriverOf returns the worktree whose dobby drives the run or entry slug, "" for the prime.
-// It is the parent Of answers, walked up past each beam rootDriven holds, since such a beam runs no dobby.
+// That is the nearest ancestor of slug that is not a beam in rootDriven, since such a beam runs no dobby.
 func (c *DobbyParents) DriverOf(slug string, rootDriven map[string]bool) (string, error) {
 	driver, err := c.Of(slug)
 	visited := map[string]bool{slug: true}
@@ -76,7 +74,7 @@ func (c *DobbyParents) DriverOf(slug string, rootDriven map[string]bool) (string
 }
 
 // ForgetBoardAnswers drops every parent the local board decided, so the next Of of such a slug reads it again.
-// A long-lived reader calls it once per pass over the hub, so a task moved under a beam leaves the prime's runs.
+// A long-lived cache needs this once per pass over the hub, so that a task moved under a beam leaves the prime's runs.
 func (c *DobbyParents) ForgetBoardAnswers() {
 	c.mu.Lock()
 	defer c.mu.Unlock()

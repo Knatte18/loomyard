@@ -1,5 +1,4 @@
 // finalize_merge_test.go drives Finalize's merge of the parent branch into the task and judges that merge.
-// Its tests run over a fake resolver and the gate fixture.
 
 package landingshed
 
@@ -18,7 +17,7 @@ import (
 )
 
 // eventResolver is a resolver that records its call in the shared event log and the tip it was told to merge.
-// lockHeld reads, when set, reports whether the parent lock was held at the call.
+// lockHeld, when set, reports whether the parent lock was held at the call.
 type eventResolver struct {
 	events      *[]string
 	result      mergeresolve.Result
@@ -30,6 +29,7 @@ type eventResolver struct {
 	onResolve func()
 }
 
+// Resolve records the call and returns result and err.
 func (r *eventResolver) Resolve(_ context.Context, source, tip string) (mergeresolve.Result, error) {
 	*r.events = append(*r.events, "merge "+source)
 	r.tip = tip
@@ -42,10 +42,6 @@ func (r *eventResolver) Resolve(_ context.Context, source, tip string) (mergeres
 	return r.result, r.err
 }
 
-// TestFinalize_MergeJudgement pins Finalize's merge of the parent branch into the task and the judgement of that merge.
-// Every merge proceeds to the gate, a large merge included, and the last one runs under the parent lock.
-// It also pins what the parent side is measured from.
-// It pins what the merge record carries after the first merge, which runs with no lock.
 func TestFinalize_MergeJudgement(t *testing.T) {
 	tiergate.Require(t, 0)
 	const earlierTip, newTip, taskBase, aligned = "p1", "p2", "b0", "a1"

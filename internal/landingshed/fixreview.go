@@ -1,5 +1,5 @@
 // fixreview.go implements the fix review, the one solo session that judges a merge fixer's change over the caps.
-// The session reads only the fixer's commits.
+// Of the task branch's commits, the session reviews only the fixer's.
 // ParseFixReviewReport is the one reader of the report format that contracts/specs/landing-fix-review-spec.md defines.
 
 package landingshed
@@ -53,7 +53,6 @@ type FixReviewReport struct {
 
 // ParseFixReviewReport reads the fix review report at path.
 // A missing file is an error wrapping fs.ErrNotExist.
-// A first line that is no known verdict, and a rejected report with no finding, are errors naming the line and the spec.
 func ParseFixReviewReport(path string) (FixReviewReport, error) {
 	parsed, err := parseVerdictReport(path, "fix review", fixReviewSpecName, string(FixReviewApproved), string(FixReviewRejected))
 	if err != nil {
@@ -96,7 +95,6 @@ type fixReviewInputs struct {
 // fixReviewTable builds the seatengine.Table of the fix review session:
 // one lead that reads the fixer's commits and writes the report at in.ReportPath.
 // It runs on the merge fixer's model-spec and timeout.
-// An empty required input field is an error naming the field, and so is a stencil missing from in.StencilsDir.
 func fixReviewTable(in fixReviewInputs, cfg Config, reg modelspec.Registry) (seatengine.Table, error) {
 	if err := requireValues("fixReviewTable", [][2]string{
 		{"StencilsDir", in.StencilsDir},
@@ -192,7 +190,6 @@ type fixReviewOutcome struct {
 // runFixReview runs the fix review over the fixer's commits inside row, and returns how it ended.
 // Those are baseline..head and any earlier range capReason names.
 // capReason is why the change is over the caps.
-// A session that fails to start is an error marked transient.
 func runFixReview(deps Deps, gate verifyGate, row string, entry int, baseline, head, capReason string) (fixReviewOutcome, error) {
 	reportPath := filepath.Join(deps.ScratchDir, row+"-fix-review.md")
 	fixerReport := filepath.Join(deps.ScratchDir, row+"-fixer-report.md")

@@ -1,6 +1,4 @@
 // intake.go concludes the prime's dobby's intake agent at every level.
-// The agent is started by `lym board intake start`.
-// The autonomy module's timer runs it where the intake row gives the module the step.
 
 package dobbyengine
 
@@ -29,26 +27,24 @@ const (
 // intakeStartVerb is the verb a line names for starting the intake agent again by hand.
 const intakeStartVerb = "lym board intake start"
 
-// IntakeDeps are the seams of the intake, which the hub wiring gives to the prime's dobby alone.
+// IntakeDeps are the seams of the intake, which only the prime's dobby has.
 // A nil Level runs no intake.
 type IntakeDeps struct {
-	// Level reads the beam.autonomy the prime's own chain resolves to; a failed read is an error, never a level.
+	// Level reads the beam.autonomy the prime's own chain resolves to.
 	Level func() (AutonomyLevel, error)
 	// EntriesCreated reads when each board entry was created, by slug.
 	EntriesCreated func() (map[string]time.Time, error)
 	// RecordedIssues reads the issue numbers the board's entries record, each mapped to the slugs of its entries.
 	RecordedIssues func() (map[int][]string, error)
 	// Post carries one line for the nearest live orch; level is the autonomy the line was drawn at.
-	// The hub wiring hands the line to the dobby's run relay, which sends it on to that orch.
-	// While the autonomy module runs, the dobby hands it the line in place of this post.
+	// While the autonomy module runs, the module is handed the line, and Post is not used.
 	Post func(ctx context.Context, line string, level AutonomyLevel) error
 	// Shuttle is the shuttle the intake agent runs through.
 	Shuttle *intakeagent.Shuttle
 }
 
 // intakeStep runs one tick of the prime's dobby's intake: it concludes an intake agent the record names, at every level.
-// A conclusion owes the triage a line.
-// A read of the level that fails returns an error, and so does a failed write of the state record.
+// A conclusion at a level that was read owes the triage a line.
 func (d *daemon) intakeStep(ctx context.Context, now time.Time) error {
 	level, levelErr := d.deps.Intake.Level()
 	if levelErr != nil {
@@ -67,9 +63,9 @@ func (d *daemon) intakeStep(ctx context.Context, now time.Time) error {
 // concludeIntake concludes the intake agent the record names, and reports whether it concluded one.
 // It concludes once the agent's report ends with the completion line, its strand has ended or its deadline has passed.
 // It sends the `[dobby intake]` line, stamped with the prime's level, naming the failed and the waiting issues.
-// While the autonomy module runs, the module is handed the line with those issues, and remembers them.
+// While the autonomy module runs, the module is handed the line with those issues.
 // The waiting issues it names are those of the agent's listing that no board entry records by now.
-// It sends the line before it clears the record and stops the strand, so a line not sent goes again on the next tick.
+// It clears the record and stops the strand only once the line has gone out.
 // An agent still running keeps the loop out of its idle backoff.
 // A failure is logged once per episode.
 func (d *daemon) concludeIntake(ctx context.Context, now time.Time, level AutonomyLevel) bool {
@@ -235,7 +231,7 @@ func appendNew[T comparable](values []T, value T) []T {
 	return append(values, value)
 }
 
-// intakeLine is the `[dobby intake]` line of a concluded agent.
+// intakeLine returns the `[dobby intake]` line of a concluded agent.
 // A finished report's line names the notes filed, the entries folded into, the issues closed and each failed line.
 // Without one, the line names the agent's start time and the verb that starts an agent again.
 // Either line names the issues numbered waiting as waiting for the operator's vetting, when there are any.

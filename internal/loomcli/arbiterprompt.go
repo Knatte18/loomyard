@@ -1,5 +1,4 @@
 // arbiterprompt.go composes the description the arbiter stencil's `{{.recipe}}` marker carries for a loom-engine run.
-// The arbiter's launch prompt, shuttle spec and verdict gate live in `internal/shedarbiter`.
 
 package loomcli
 
@@ -14,7 +13,6 @@ import (
 const arbiterAbsentPath = "none"
 
 // arbiterRepairVerbs names the verbs a loom-engine run's arbiter may run.
-// The verbs end every recipe description, so the arbiter stencil's `{{.recipe}}` marker carries them.
 const arbiterRepairVerbs = "Its repair verbs, run with `<slug>` the task named above:" +
 	" at a review escalation exactly one of `lym loom circling accept <slug>` or `lym loom circling continue <slug>`;" +
 	" `lym loom decision add <slug> --by arbiter --title … --decision … --rationale … [--amends-plan]` to record a design call," +
@@ -24,19 +22,8 @@ const arbiterRepairVerbs = "Its repair verbs, run with `<slug>` the task named a
 
 // arbiterRecipeDescription returns the description of recipe that the arbiter stencil's `{{.recipe}}` marker carries:
 // what the run is and the repair verbs the arbiter may run.
-// The pawl recipe is described as a beam's life driven through the loom engine.
-// A recipe with a `SamplerSession` row is described as a task's result made with the operator.
-// The result is made in one interactive session.
-// A recipe with a `RaddleFile` row is described as a run that splits a Sketch's stored decision record.
-// The record's parts become board entries the run files once approved, and it lands no code.
-// The `RaddleFile` case is checked before the no-Finalize case, which it would otherwise match.
-// A recipe with a `PlanWrite` row is described as a task driven from discussion to landing, labelled with its name;
-// one with no `DiscussionWrite` row is driven from its stored decision record instead.
-// Its description carries implementerNote before the repair verbs.
-// The note is the sentence naming the implementer's run files.
-// Any other recipe ignores implementerNote.
-// A recipe with no `Finalize` row is described as a task's Discussion that lands no code.
-// Any other recipe is described as a task's code change driven from its decision record through one build session.
+// implementerNote is the sentence naming the implementer's run files;
+// the description carries it only for a recipe, other than the pawl and sampler ones, that writes a plan.
 func arbiterRecipeDescription(recipe, implementerNote string) string {
 	if recipe == shedrun.RecipePawl {
 		return "This is a pawl run, a beam's life driven through the loom engine. " + arbiterRepairVerbs
@@ -52,6 +39,7 @@ func arbiterRecipeDescription(recipe, implementerNote string) string {
 		}
 		return "This is " + indefiniteArticle(label) + " " + label + " run, a task driven from " + origin + " to landing. " + implementerNote + " " + arbiterRepairVerbs
 	}
+	// Keep this case above the no-Finalize one, which this kind of recipe would otherwise match.
 	if recipeHasEngine(recipe, raddleFileEngine) {
 		return "This is a " + recipeLabel(recipe) + " run that splits a Sketch's stored decision record into board entries it files once approved; the run lands no code." + arbiterRepairVerbs
 	}

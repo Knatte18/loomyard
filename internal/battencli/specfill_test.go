@@ -1,5 +1,4 @@
 // specfill_test.go pins the run-identity fields batten's arming sets on its Spec: RunID, StepsDir and Routing.
-// It calls specFor and loadRouting on a hand-populated receiver and spawns nothing.
 
 package battencli
 
@@ -16,10 +15,6 @@ import (
 	"github.com/Knatte18/loomyard/internal/testkit/tiergate"
 )
 
-// TestSpecFor_FillsRunIdentityForSlug verifies that a spec armed for a slug carries that slug as RunID.
-// It checks StepsDir and ScratchDir under the .lym tree, batten's own routing, and its missing-status way forward.
-// FrictionDir stays empty, since batten has no agent friction directory.
-// For the step verb, BuildShed is non-nil.
 func TestSpecFor_FillsRunIdentityForSlug(t *testing.T) {
 	tiergate.Require(t, 0)
 	t.Parallel()
@@ -60,6 +55,7 @@ func TestSpecFor_FillsRunIdentityForSlug(t *testing.T) {
 			if wantScratch := shedrun.ScratchDir(loc, "task-a"); spec.ScratchDir != wantScratch {
 				t.Errorf("ScratchDir = %q, want %q", spec.ScratchDir, wantScratch)
 			}
+			// batten has no agent friction directory.
 			if spec.FrictionDir != "" {
 				t.Errorf("FrictionDir = %q, want empty", spec.FrictionDir)
 			}

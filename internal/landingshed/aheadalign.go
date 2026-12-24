@@ -1,6 +1,5 @@
 // aheadalign.go implements the ahead-align fixer, the one cold session of the Dependency-Await row's re-align step.
-// It reads what the parent merge brought in against the snapshots a plan was written ahead of.
-// From that it proposes, in its re-align report, the decision entries that re-align the plan.
+// Its re-align report proposes, from the parent merge, decision entries for a plan written ahead of its dependencies.
 // It also holds the report's one parser and Go's check of the report against the plan gate's findings.
 
 package landingshed
@@ -70,9 +69,6 @@ type realignFindingsFile struct {
 
 // ParseRealignReport reads the re-align report at path.
 // A key the report does not declare is accepted.
-// An absent file and bytes that are not YAML are each an error naming the defect.
-// So are an entry with an empty title, decision or rationale and a title holding a line break.
-// So are an empty card name and two entries sharing a title.
 func ParseRealignReport(path string) (RealignReport, error) {
 	data, err := os.ReadFile(path)
 	if errors.Is(err, fs.ErrNotExist) {
@@ -173,8 +169,6 @@ type AheadAlignTableInputs struct {
 
 // AheadAlignTable builds the seatengine.Table of the ahead-align session:
 // one lead, on landing.fixer, whose one output is the re-align report at in.ReportPath.
-// An empty required field and a stencil missing from in.StencilsDir are each an error.
-// So is a model-spec that does not resolve.
 // The table's timeout is one turn's, cfg.FixerTimeoutMin.
 // The caller sets the gate and stretches the timeout over its turns.
 func AheadAlignTable(in AheadAlignTableInputs, cfg Config, reg modelspec.Registry) (seatengine.Table, error) {
@@ -240,15 +234,13 @@ type AheadAlignOutcome struct {
 }
 
 // RunAheadAlign runs the ahead-align fixer for in.Row over deps: one cold session that writes the re-align report.
-// It first writes in.Findings to the findings file the session reads.
-// The session's gate passes once the report parses and covers every finding.
-// Until then the gate re-prompts the session with what is wrong.
-// Its turns are charged into in.Row's own attempt record as they start, so a crashed session's turns stay spent.
-// A call that finds every turn spent starts a fresh session.
-// The way forward from that halt is a resume that runs the fixer again.
+// It writes in.Findings to the findings file the session reads.
+// A report passes once it parses, covers every finding and names no other.
+// Each turn is charged into in.Row's own attempt record as it starts, so a crashed session's turns stay spent.
+// A session that did not start spends no turn.
+// A call that finds every turn spent starts a fresh session,
+// so the way forward from a halt on spent turns is a resume that runs the fixer again.
 // The record is removed once a report passes.
-// A session that did not start is a transient error, with its first turn's charge taken back.
-// A record that does not decode is a Halt naming how to remove it.
 func RunAheadAlign(ctx context.Context, deps Deps, in AheadAlignInputs) (AheadAlignOutcome, error) {
 	if deps.FixerSeats == nil {
 		return AheadAlignOutcome{}, fmt.Errorf("landingshed: %s: no seat runner is wired for the ahead-align fixer", in.Row)
@@ -347,7 +339,7 @@ func archiveStaleRealignReport(reportPath string, now time.Time, row string) err
 	return nil
 }
 
-// aheadAlignSession is the state one ahead-align run shares with the gate closure the seat run calls after each turn.
+// aheadAlignSession is the state one ahead-align run shares with its gate, which runs after each turn.
 type aheadAlignSession struct {
 	row          string
 	rec          FixerAttempts
@@ -360,7 +352,7 @@ type aheadAlignSession struct {
 	report RealignReport
 	// problems are what the last check found wrong.
 	problems []string
-	// err is an infrastructure error the closure met, which the run returns after the seat run ends.
+	// err is an infrastructure error the gate met, which the run returns after the seat run ends.
 	err error
 }
 

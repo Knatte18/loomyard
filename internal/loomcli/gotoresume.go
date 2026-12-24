@@ -1,6 +1,5 @@
-// gotoresume.go holds what a written goto does after the move:
-// it sets aside the interrupted shuttle runs the goto restarts, so the rows it moves onto start fresh sessions,
-// and it clears the park mark of a parked run the goto moved.
+// gotoresume.go holds what a written goto does after the move: it sets aside the interrupted shuttle runs it restarts,
+// so the rows it moves onto start fresh sessions, and it clears the park mark of a parked run the goto moved.
 // On a goto onto a drift check row it also sets aside the drift judge's snapshot.
 
 package loomcli
@@ -29,8 +28,8 @@ var gotoRows = loomcore.GotoRows{
 // It sets aside every interrupted shuttle run of the worktree:
 // a goto restarts the work on purpose,
 // and a start that resumed such a run's session would carry on the work the goto discards.
-// It then clears the park mark, as clearParkMarkAfterGoto does.
-// Last it sets aside the drift judge's snapshot, as reopenJudgeWindowAfterGoto does.
+// It then clears the park mark.
+// Last, on a goto onto a drift check row, it sets aside the drift judge's snapshot.
 // It runs both and returns their errors joined.
 // A receiver with no location returns nil.
 func (c *loomCLI) gotoAdmitted() func(target string) error {
@@ -46,8 +45,6 @@ func (c *loomCLI) gotoAdmitted() func(target string) error {
 }
 
 // reopenJudgeWindowAfterGoto sets aside the drift judge's snapshot on a goto onto a drift check row.
-// A goto onto any other row leaves the snapshot.
-// A failure fails the goto with the move already written, and its refusal names the way forward.
 func (c *loomCLI) reopenJudgeWindowAfterGoto(target string) error {
 	if !gotoRows.ReopensJudgeWindow(target) {
 		return nil
@@ -61,8 +58,7 @@ func (c *loomCLI) reopenJudgeWindowAfterGoto(target string) error {
 }
 
 // retireInterruptedRuns sets aside the worktree's interrupted shuttle runs and logs how many it set aside.
-// A failure is logged and never fails the goto, since the move is already written;
-// it can only let a row the goto restarts resume an interrupted session.
+// A failure is only logged, since the move is already written.
 func (c *loomCLI) retireInterruptedRuns() {
 	retire := c.retireRuns
 	if retire == nil {
@@ -87,8 +83,6 @@ func (c *loomCLI) retireInterruptedRuns() {
 // It runs once a goto to target is written.
 // It keys on the mark the record holds, never on the row the goto left.
 // A goto that settles merged records also marks a record holding a merged tip that is not settled as merged and settled.
-// A clear that fails fails the goto with the move already written; the run is left paused with its mark,
-// so it would read parked once resumed, and the refusal names the way forward.
 func (c *loomCLI) clearParkMarkAfterGoto(target string) error {
 	message := "loom: a goto to " + target + " cleared the park mark"
 	if err := pairteardown.ClearParkMark(c.location, gotoRows.SettlesMergedRecord(target), message); err != nil {

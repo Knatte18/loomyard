@@ -68,7 +68,7 @@ func TestLandNotice_ReachesAnOrchStrandListedAfterTheLanding(t *testing.T) {
 		t.Errorf("state LandNotices = %+v; want none once the notice is settled", memory)
 	}
 
-	// The sweep tells creel's own waits from the delivery workers' by length.
+	// The filter tells the sweep's waits from the delivery workers' by length.
 	// Workers wait up to 8 seconds; the sweep waits up to 50.
 	sweepWaits := func(n int) []time.Duration {
 		return clock.AwaitWaitsWhere(n, func(d time.Duration) bool { return d > 8*time.Second && d <= 50*time.Second })

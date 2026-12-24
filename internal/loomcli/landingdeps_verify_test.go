@@ -1,5 +1,5 @@
-// landingdeps_verify_test.go covers the verify fields landingDeps tells landingshed:
-// the gate-call closures render from the hub's gate.yaml at call time, and VerifyDir is the shared verify directory.
+// landingdeps_verify_test.go covers the verify fields of landingDeps:
+// the gate calls follow the hub's gate.yaml at call time, and VerifyDir is the shared verify directory.
 // It only writes files under t.TempDir(), so it stays Tier 1.
 
 package loomcli

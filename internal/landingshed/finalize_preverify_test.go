@@ -25,6 +25,8 @@ type upToDateResolver struct {
 	last  string
 }
 
+// Resolve returns a resolved merge of tip, or of the local parent head when tip is empty.
+// The merge is up to date when the last call merged the same commit.
 func (r *upToDateResolver) Resolve(_ context.Context, _, tip string) (mergeresolve.Result, error) {
 	merged := tip
 	if merged == "" {
@@ -49,7 +51,8 @@ func TestFinalize_PreVerifiesWhileAnotherRunHoldsTheLock(t *testing.T) {
 		refused bool
 		// landedDuringGate makes a lock holder's batch land the run during the first verify.
 		landedDuringGate bool
-		// gates scripts the verifies in order; the last answers every later one.
+		// gates scripts the verifies in order;
+		// the last answers every later one.
 		gates []verifytree.Result
 		// wantLockAtVerify is whether the run held the parent lock at each verify.
 		wantLockAtVerify []bool

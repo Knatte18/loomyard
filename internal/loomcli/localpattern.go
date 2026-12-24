@@ -22,7 +22,7 @@ var errLocalPatternUnchanged = errors.New("loomcli: no local PATTERN entry chang
 
 // localPatternApplier returns the seam that writes the local PATTERN changes the run of l declared.
 // A pawl run writes none: each member's own landing wrote those of its record.
-// The store takes only the changes of entries it holds, and new entries where the worktree of l commits no PATTERN.
+// It writes only the changes of entries the store holds, and new entries where the worktree of l commits no PATTERN.
 // A failed render or sync start after the save is logged, since the entries are saved.
 func localPatternApplier(l *lymcwd.Location, recipe string) func() error {
 	return func() error {

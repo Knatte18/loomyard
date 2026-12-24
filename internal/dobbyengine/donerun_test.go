@@ -1,4 +1,4 @@
-// donerun_test.go pins dobby's done-run clear over a fake clear seam and a temp state record.
+// donerun_test.go pins dobby's done-run clear.
 
 package dobbyengine
 

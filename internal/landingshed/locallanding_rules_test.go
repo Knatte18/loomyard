@@ -1,6 +1,4 @@
 // locallanding_rules_test.go covers how a landing that merges on GitHub waits for the push its parent branch owes.
-// It runs over the gate fixture with scripted reads of the parent's push state.
-
 package landingshed
 
 import (

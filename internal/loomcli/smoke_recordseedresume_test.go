@@ -21,10 +21,9 @@ import (
 // discussionRowPatience bounds the wait for a driver to show Discussion-Write running.
 const discussionRowPatience = 30 * time.Second
 
-// holdDiscussionWriteRunning writes loc's local config layers so Discussion-Write stays running while the test reads it.
-// The providerless launch fails only when shuttle's startup window closes,
-// so a long window keeps the row in flight until the run's own discussion deadline.
-// The tackler and the arbiter are turned off, so the halt that follows spawns no agent.
+// holdDiscussionWriteRunning writes loc's local config layers so a providerless Discussion-Write stays running
+// while the test reads it, until the run's own discussion deadline.
+// The halt that follows spawns no agent.
 func holdDiscussionWriteRunning(t *testing.T, loc *lymcwd.Location) {
 	t.Helper()
 	for module, content := range map[string]string{
@@ -79,9 +78,8 @@ func (w recordSeedWayForward) follow(t *testing.T, exe string, loc *lymcwd.Locat
 	if w.reseed != nil {
 		w.reseed(t, loc)
 	}
-	// runVerb returns stdout alone, where the verb prints its envelope.
-	// A verb may log a warning to stderr, such as a pane it could not give a memory cap.
-	// Stderr therefore reaches only the failure messages.
+	// runVerb keeps stdout, where the verb prints its envelope, apart from stderr.
+	// A verb may log a warning to stderr, so stderr reaches only the failure messages.
 	runVerb := func(args ...string) (stdout, stderr string, code int) {
 		t.Helper()
 		stdout, stderr, code, err := lymbin.RunWithEnvSplit(exe, worktree, verbEnv, lymVerbTimeout, args...)
@@ -123,8 +121,7 @@ func runRecordSeedResume(t *testing.T, exe string, loc *lymcwd.Location, worktre
 }
 
 // runReseededArrasResume follows the way forward of an arras run Stuck at Record-Seed in a pair batten did not make.
-// The run is re-seeded as motif and started, which puts the driver to work on Discussion-Write,
-// so the resume is a no-op success over a running run.
+// The run is re-seeded as motif and started, so the resume is a no-op success over a running run.
 func runReseededArrasResume(t *testing.T, exe string, loc *lymcwd.Location, worktree string) {
 	recordSeedWayForward{
 		slug:              flowRecordSeedArrasSlug,

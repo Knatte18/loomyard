@@ -1,6 +1,4 @@
 // cli_test.go covers the cobra seam: the loom command tree, the run, pause and status refusals and specFor's Spec.
-// Those refusals are driven directly against a hand-populated receiver.
-// They bypass wire, since none of them needs a wired hub.
 
 package loomcli
 
@@ -30,14 +28,6 @@ import (
 	"gopkg.in/yaml.v3"
 )
 
-// TestCommand asserts the loom command tree.
-// The loom pre-run arms no slug group: the circling, decision, peers and parent-review groups and their verbs.
-// Loom has no review group.
-// cmd/lym sets cobra.EnableTraverseRunHooks, so cobra calls that pre-run for a group verb too;
-// over a non-git cwd an arm would write an error envelope and abort, so silence proves the skip.
-// A bare "lym loom" succeeds outside a git repository, start carries --parent,
-// and each generic verb takes zero or one positional run-id and refuses two.
-//
 //testtiming:keep pins run, step, status, pause and goto each accepting zero or one positional run-id and refusing two; its covering test builds the tree without asserting argument counts
 func TestCommand(t *testing.T) {
 	tiergate.Require(t, 0)
@@ -48,6 +38,8 @@ func TestCommand(t *testing.T) {
 			t.Fatal(`loom has a "review" child; want "lym loom review" to be no command`)
 		}
 	}
+	// Under cobra.EnableTraverseRunHooks, cobra calls the loom pre-run for a group verb too.
+	// Over a non-git cwd an arm would write an error envelope and abort, so silence proves the skip.
 	for _, name := range []string{"circling", decisionGroup, peersGroup, parentReviewGroup} {
 		group, _, err := parent.Find([]string{name})
 		if err != nil || group.Name() != name {
@@ -108,9 +100,6 @@ func TestCommand(t *testing.T) {
 	}
 }
 
-// TestNewLoomCLI_SetsInjectedSeams pins the fields newLoomCLI sets:
-// Command does not expose the receiver it builds, and its other tests do not assert these fields.
-//
 //testtiming:keep pins newLoomCLI setting spawnWatchdog, midMerge, recordedParentBranch, parkWait and suppressWatchdogSpawn, fields the constructor's callers do not expose; its covering tests build the CLI without asserting them
 func TestNewLoomCLI_SetsInjectedSeams(t *testing.T) {
 	tiergate.Require(t, 0)
@@ -136,10 +125,6 @@ func TestNewLoomCLI_SetsInjectedSeams(t *testing.T) {
 	}
 }
 
-// TestProductionFiles_LoomCLILiteralOnlyInFactory proves that only newLoomCLI builds a *loomCLI composite literal.
-// It scans the package's non-test production files for the "&loomCLI{" token, which may appear only in cli.go.
-// Every CLI must come from newLoomCLI, which sets the injected seams; no behavior test reaches that shape.
-//
 //testtiming:keep scans the package's production files for a loomCLI composite literal outside newLoomCLI's file, a source-shape guard no behavior test reaches
 func TestProductionFiles_LoomCLILiteralOnlyInFactory(t *testing.T) {
 	tiergate.Require(t, 0)
@@ -149,6 +134,7 @@ func TestProductionFiles_LoomCLILiteralOnlyInFactory(t *testing.T) {
 		t.Fatalf("glob *.go: %v", err)
 	}
 
+	// Every CLI must come from newLoomCLI, which sets the injected seams.
 	const token = "&loomCLI{"
 	const factoryFile = "cli.go"
 
@@ -166,8 +152,8 @@ func TestProductionFiles_LoomCLILiteralOnlyInFactory(t *testing.T) {
 	}
 }
 
-// loomVerbCommand returns the shedverbs command named verb, armed against c.specFor(verb) assigned onto c.spec.
-// It fills the Spec with no resolution and no git spawn, so this untagged suite can run it.
+// loomVerbCommand returns the generic verb command named verb, and sets c.spec to c's Spec for that verb.
+// It does no resolution and spawns no git, so this untagged suite can run it.
 func loomVerbCommand(c *loomCLI, verb string) *cobra.Command {
 	spec := c.specFor(verb)
 	c.spec = &spec
@@ -179,12 +165,6 @@ func loomVerbCommand(c *loomCLI, verb string) *cobra.Command {
 	panic("loomVerbCommand: no shedverbs command named " + verb)
 }
 
-// TestVerbRefusals covers the run verb's seed-missing pre-flight, the pause verb's absent-file and bare refusals,
-// and the status verb's !found refusal.
-// Each is driven directly against the leaf command shedverbs.Verbs returns for a hand-populated *loomCLI.
-// They never go through the full PersistentPreRunE/wire path, which would spawn git in this untagged suite.
-// c.shedPaths.StatusPath and StatusLockPath point at a temporary directory with no status.json unless a row seeds one,
-// so each verb's refusal fires on exactly the precondition it owns.
 func TestVerbRefusals(t *testing.T) {
 	tiergate.Require(t, 0)
 	t.Parallel()
@@ -192,9 +172,9 @@ func TestVerbRefusals(t *testing.T) {
 		name       string
 		verb       string
 		wantRemedy string
-		// wantAlso, when set, is a second remedy the output must hold.
+		// wantAlso, when set, is a further string the output must hold.
 		wantAlso string
-		// treeArgs, when set, runs these arguments through the loom tree as lym mounts it, not the one verb.
+		// treeArgs, when set, runs these arguments through the loom tree under a lym root, not the one verb.
 		treeArgs []string
 		// runningAt, when set, seeds a running status at that row for the pair some-slug, which the refusal leaves unchanged.
 		runningAt string
@@ -238,6 +218,8 @@ func TestVerbRefusals(t *testing.T) {
 
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
+			// The directory holds no status.json unless a row seeds one,
+			// so each verb's refusal fires on exactly the precondition it owns.
 			dir := t.TempDir()
 			c := &loomCLI{
 				shedPaths: shedbuild.ShedPaths{
@@ -266,6 +248,8 @@ func TestVerbRefusals(t *testing.T) {
 				root.AddCommand(Command())
 				exitCode = clihelp.Execute(root, &out, append([]string{"loom"}, tt.treeArgs...))
 			} else {
+				// A verb row runs its leaf command alone:
+				// the full PersistentPreRunE/wire path would spawn git in this untagged suite.
 				exitCode = clihelp.Execute(loomVerbCommand(c, tt.verb), &out, nil)
 			}
 
@@ -290,10 +274,6 @@ func TestVerbRefusals(t *testing.T) {
 	}
 }
 
-// TestSpecFor asserts the Spec specFor gives the generic verbs:
-// the scratch, friction and steps directories, the run identity and routing, the loop, and the restep hold.
-// It must tolerate a receiver with no location.
-//
 //testtiming:keep pins specFor's scratch directory from the location and run-id, the friction directory passed through, and a nil location giving no scratch directory; its covering tests run specFor without asserting those fields
 func TestSpecFor(t *testing.T) {
 	tiergate.Require(t, 0)

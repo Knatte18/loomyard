@@ -35,7 +35,7 @@ type orchStatePoll struct {
 	Unreadable bool
 }
 
-// orchStateCache polls the orch state file, keeping the last good decode so an unchanged file costs a stat.
+// orchStateCache polls the orch state file, keeping the last good decode.
 // It takes no lock and creates nothing, and is not safe for concurrent use.
 type orchStateCache struct {
 	modTime   time.Time
@@ -48,10 +48,9 @@ type orchStateCache struct {
 	failedModKnown bool
 }
 
-// Poll reads the orch state at paths.StatePath;
-// it decodes the file only when its modification time differs from the last good decode's.
+// Poll reads the orch state at paths.StatePath.
+// While the file's modification time matches the last good decode's, it returns that decode's state.
 // An absent file is Found false and no failure.
-// A failed stat, read or decode counts as a failure.
 // The first failure in a row returns the last good state, with Found false when there was none.
 // A second failure in a row, or a later poll of the same failed modification time, returns Unreadable.
 // The next good decode clears the count.
@@ -122,7 +121,6 @@ func loadOverviewThresholds(location *lymcwd.Location) overviewThresholds {
 
 // overviewLabeledOrchLine renders the orch line for orch against thresholds of the orch that label names.
 // While orch's state records no watcher exit, the line draws the thresholds the watcher recorded there.
-// Those follow the config the watcher runs on.
 // A watcher killed without an exit record leaves its last thresholds drawn.
 // With none recorded, the line draws the thresholds passed in.
 // label is the beam's slug, or empty for the prime's line.

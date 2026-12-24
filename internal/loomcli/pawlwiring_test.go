@@ -1,5 +1,4 @@
 // pawlwiring_test.go covers how the pawl run's wiring surfaces Beam-Up's warnings.
-// The words of the notices are pinned in internal/loomcore.
 
 package loomcli
 

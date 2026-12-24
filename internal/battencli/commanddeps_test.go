@@ -1,4 +1,4 @@
-// commanddeps_test.go pins the window title that commandDeps hands the Open-Window row:
+// commanddeps_test.go pins the window title that commandDeps gives:
 // the task's console title read from the hub's shortname and board, with a part they do not give left out.
 
 package battencli
@@ -13,17 +13,16 @@ import (
 	"github.com/Knatte18/loomyard/internal/testkit/tiergate"
 )
 
-// TestCommandDeps_TitleIsTheTasksConsoleTitle pins that Title reads the hub's shortname and board.
-// It gives the task's console title.
-// A part the hub or board does not give is left out of it.
 func TestCommandDeps_TitleIsTheTasksConsoleTitle(t *testing.T) {
 	tiergate.Require(t, 0)
 	t.Parallel()
 	tests := []struct {
 		name string
-		// shortname is the hub's recorded shortname; empty records none.
+		// shortname is the hub's recorded shortname;
+		// empty records none.
 		shortname string
-		// entries are the board entries the hub's board holds; none means the hub has no board.
+		// entries are the board entries the hub's board holds;
+		// none means the hub has no board.
 		entries []string
 		want    string
 	}{

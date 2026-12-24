@@ -1,4 +1,4 @@
-// validateparts_test.go covers the `validate-parts` verb and `validate-plan --part`, driven against the leaf commands on a hand-populated *loomCLI.
+// validateparts_test.go covers the `validate-parts` verb and `validate-plan --part` on a hand-populated *loomCLI.
 
 package loomcli
 
@@ -66,7 +66,7 @@ const splitPartsText = "# Parts: Add widget\n\n## Split note\n\nThe task splits 
 	"## Part: wiring\n\n- Decisions: D2, D3\n- Takes in: the widget type\n- Delivers: the wiring\n- Depends on: core\n- Area:\n  - `internal/y`\n"
 
 // partsFixture writes the parts file and a decision record.
-// It also writes the config files arras.yaml's load reads under anchorPath, with partsMax in arras.yaml.
+// It also writes under anchorPath the config files needed to load arras.yaml, with partsMax in arras.yaml.
 // It returns a *loomCLI wired for both verbs.
 func partsFixture(t *testing.T, anchorPath, partsText, partsMax string) *loomCLI {
 	t.Helper()

@@ -1,4 +1,4 @@
-// landingindexrow.go builds the part of a landed run's index row that Finalize does not know:
+// landingindexrow.go builds part of a landed run's index row:
 // the board entry's handle and title, the recipe, the drift verdict and the kept records.
 
 package loomcli
@@ -19,7 +19,8 @@ import (
 	"github.com/Knatte18/loomyard/internal/shedrun"
 )
 
-// The words an index row's drift verdict takes; no word is kept for a run no Drift row ran for.
+// The words an index row's drift verdict takes;
+// no word is kept for a run no Drift row ran for.
 const (
 	driftVerdictOff      = "off"
 	driftVerdictDeferred = "deferred"
@@ -29,8 +30,8 @@ const (
 )
 
 // indexRowBase returns the reader of the index row's base for the run of the worktree l whose recipe is recipe.
-// The board's handle and title are empty when the board holds no entry of the run,
-// and a failed board or drift read is logged and leaves its fields empty, so no landing is stopped by it.
+// The board's handle and title are empty when the board holds no entry of the run.
+// A failed board or drift read is only logged and leaves its fields empty.
 // Every source is durable, so a resumed landing reads the same.
 func indexRowBase(l *lymcwd.Location, recipe string) func() (shedrun.IndexRow, error) {
 	return func() (shedrun.IndexRow, error) {
@@ -79,7 +80,7 @@ func driftVerdictWord(records driftengine.Records) string {
 // keptRecordPaths returns the slash-separated, worktree-anchor-relative path of each kept record the run holds.
 // The decision record, the reviews, landing and drift directories count when they exist.
 // So do the kept asks, landing fixer and row gate fixer subdirectories and the landing record.
-// The index row always counts, since the caller writes it next.
+// The index row always counts, also before it is written.
 func keptRecordPaths(l *lymcwd.Location) ([]string, error) {
 	candidates := []string{
 		loomengine.DiscussionDecisionRecordRel(),

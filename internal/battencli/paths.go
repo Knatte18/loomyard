@@ -1,13 +1,7 @@
-// paths.go declares the prime-anchored lifecycle path constructors:
-// `BattenDir`, `StatusFile`, `RunLock`, `StatusLock`, `PrimeRunLock`, and `LandLock`.
-// Each forwards to the matching shedrun constructor: the run-scoped ones take a run ID,
-// and the hub-scoped ones take only the location.
-// battencli derives no path itself: shedrun is the sole builder of the paths under the "shed" segment.
-//
-// `StatusFile` is durable, fabric-synced state in the `_lym`-rooted run directory.
-// Every other constructor here is ephemeral and sits at the mirrored `.lym` subpath.
-// None of them calls `os.Getwd` or any git command.
-// Each path is built by shedrun with `filepath.Join` onto the given `*lymcwd.Location`'s `AnchorPath()`.
+// paths.go declares the prime-anchored lifecycle path constructors.
+// `StatusFile` is durable, fabric-synced state under `_lym`, while every other path is ephemeral under the mirrored `.lym`.
+// Derive no path under the "shed" segment here, since `shedrun` is their sole builder.
+
 package battencli
 
 import (
@@ -26,7 +20,7 @@ func StatusFile(l *lymcwd.Location, runID string) string {
 }
 
 // RunLock returns the path to a run's ephemeral run lock.
-// It must never equal the status lock's path: shedengine rejects that configuration outright,
+// It must never equal the status lock's path: that configuration is rejected outright,
 // and a shared file would hang on the first persist rather than fail.
 func RunLock(l *lymcwd.Location, runID string) string {
 	return shedrun.RunLock(l, runID)
@@ -38,7 +32,6 @@ func StatusLock(l *lymcwd.Location, runID string) string {
 }
 
 // PrimeRunLock returns the path to the hub-scoped advisory lock that serialises every slug's create and teardown.
-// The lock is per-hub rather than per-run, so the function takes no run ID.
 func PrimeRunLock(l *lymcwd.Location) string {
 	return shedrun.PrimeRunLock(l)
 }

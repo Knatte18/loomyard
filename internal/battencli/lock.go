@@ -21,6 +21,7 @@ import (
 // A test that replaces it to skip the hub the real resolution needs must not run in parallel.
 var openLockStore = lockStore
 
+// lockCommand returns the `lock` verb group with its `list` and `release` verbs.
 func lockCommand() *cobra.Command {
 	operator := map[string]string{clihelp.AudienceAnnotation: clihelp.AudienceOperator}
 	group := &cobra.Command{
@@ -62,7 +63,6 @@ func inLockGroup(cmd *cobra.Command) bool {
 }
 
 // lockStore returns the store at the hub's parent lock directory, resolved from the working directory.
-// It refuses a working directory outside the hub's prime worktree and its beams.
 func lockStore(ctx context.Context) (*parentlock.Store, error) {
 	cwd, err := lymcwd.CwdFrom(ctx)
 	if err != nil {
@@ -134,8 +134,6 @@ func runLockList(cmd *cobra.Command, args []string) error {
 }
 
 // runLockRelease force-releases the record of the one branch args names, or every record under --all.
-// It refuses a branch with no record, a branch given together with --all, and a call with neither form.
-// Each refusal names the way forward.
 func runLockRelease(cmd *cobra.Command, args []string) error {
 	if clihelp.ShouldAbort(cmd.Context()) {
 		return nil

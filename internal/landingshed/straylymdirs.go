@@ -15,7 +15,7 @@ import (
 )
 
 // changeStop halts a landing whose change holds a path no landing takes unasked:
-// one under a lym directory outside the anchor, or an autorun file the operator has not approved.
+// one under a lym directory at a worktree root that is not the anchor, or an autorun file the operator has not approved.
 // It returns nil when the landing may go on.
 func (fz *Finalize) changeStop(ctx context.Context) *ending {
 	if end := fz.strayLymStop(ctx); end != nil {
@@ -33,7 +33,6 @@ func (fz *Finalize) changeStop(ctx context.Context) *ending {
 // so a case variant of one lands even on a filesystem that ignores case.
 // A parent that already holds the task's work lands nothing new, so it is not checked.
 // The halt names each path and, as the way forward, its removal from the task branch and then `lym loom resume`.
-// A read that fails is an error, so the driver steps the landing again.
 // It returns nil when the landing may go on.
 // It checks nothing while a seam it reads is unwired or the anchor is the worktree root.
 func (fz *Finalize) strayLymStop(ctx context.Context) *ending {

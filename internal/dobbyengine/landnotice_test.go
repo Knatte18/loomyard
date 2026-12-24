@@ -1,9 +1,6 @@
-// landnotice_test.go pins the landing notice over a pass harness.
-// It covers which runs get a line under each reading of beam.land_notice and the line's text.
-// It covers a landed motif run, whose Sketch line goes whatever beam.land_notice reads.
-// It covers an empty landing, whose line goes whatever beam.land_notice reads.
-// It covers a member landing under a recorded pull request, whose line carries no follow-up.
-// It covers the owed line's posts until one succeeds, and the memory's upkeep.
+// landnotice_test.go pins the landing notice's text, its posts until one succeeds, memory upkeep and which runs get it
+// under each reading of beam.land_notice: also a landed motif run and an empty landing, whose lines go whatever it reads,
+// and a member landing under a recorded pull request, whose line carries no follow-up.
 
 package dobbyengine
 
@@ -17,7 +14,6 @@ import (
 	"github.com/Knatte18/loomyard/internal/testkit/tiergate"
 )
 
-// TestTickStartsRunsBeforeATickReadsARunsSettings pins that every tick calls TickStarts ahead of its setting reads.
 func TestTickStartsRunsBeforeATickReadsARunsSettings(t *testing.T) {
 	tiergate.Require(t, 0)
 	t.Parallel()
@@ -65,7 +61,7 @@ func TestLandNotices(t *testing.T) {
 		name string
 		// requested is what the beam.land_notice lookup reads for the run while it is ahead of Land.
 		requested bool
-		// requestedByTick, when set, replaces requested with the lookup's reading at each tick.
+		// requestedByTick, when set, replaces requested with the lookup's reading at each tick it covers.
 		requestedByTick []bool
 		// failLookupOnTick is the one-based tick whose beam.land_notice lookup fails; zero fails none.
 		failLookupOnTick int

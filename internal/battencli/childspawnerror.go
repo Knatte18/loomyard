@@ -1,5 +1,5 @@
 // childspawnerror.go reads a failed child bootstrap's output:
-// it folds the output into the spawn error and maps the refusal kind it carries onto the sentinel the inner run acts on.
+// it folds the output into the spawn error and marks that error with the refusal kind the output carries.
 
 package battencli
 
@@ -17,26 +17,16 @@ import (
 // It keeps a misbehaving child from pushing an unbounded string into a status file committed onto prime's own pair.
 const maxChildOutputInError = 2000
 
-// childSpawnError folds a failed child bootstrap's own output into runErr,
+// childSpawnError returns runErr with a failed child bootstrap's own output added,
 // so the returned error carries the child's diagnosis rather than only its exit status.
 // It returns nil for a nil runErr and runErr unchanged when the child said nothing.
-// It truncates output past maxChildOutputInError with an explicit marker.
-// An output carrying the not-parked refusal (kind shedrun.StartNotParkedKind) also wraps battenshed.ErrChildNotParked.
-// An output carrying the busy-pane refusal (kind shedrun.StartDriverBusyKind) also wraps battenshed.ErrChildDriverBusy.
-// The caller retries on those two rather than failing.
-// The late-driver refusal is the one of kind shedrun.StartDriverStartingKind.
-// An output carrying it also wraps battenshed.ErrChildDriverStarting.
-// The caller then waits for that driver rather than failing.
-// The park refusal (kind shedrun.StartParkedKind) also wraps battenshed.ErrChildParked,
-// so the caller waits for the dobby's resume rather than failing.
-// An output carrying a held-run-lock refusal (kind shedengine.ShedBusyKind) also wraps battenshed.ErrChildRunBusy.
-// The owned-elsewhere refusal (kind shedrun.StartOwnedElsewhereKind) also wraps a *battenshed.ChildOwnedElsewhereError.
-// The error names the owner the refusal carries, so the caller pauses rather than failing the spawn.
-// The pause refusal (kind shedrun.StartPausedKind) is marked shedengine.RefusalPause,
-// so the failed status it leaves reads as a stop the covering pause caused.
-//
-// The cut at maxChildOutputInError lands on a rune boundary only by chance.
-// strings.ToValidUTF8 drops the partial rune the cut leaves dangling, so the error text never holds invalid UTF-8.
+// Long output is truncated with an explicit marker.
+// The returned error also wraps the error that matches the refusal the output carries:
+// battenshed.ErrChildNotParked for not-parked, battenshed.ErrChildDriverBusy for busy-pane,
+// battenshed.ErrChildDriverStarting for late-driver, battenshed.ErrChildParked for park,
+// battenshed.ErrChildRunBusy for a held run lock,
+// and a *battenshed.ChildOwnedElsewhereError, naming the owner the refusal carries, for owned-elsewhere.
+// For the pause refusal it is instead marked shedengine.RefusalPause, as a stop the covering pause caused.
 func childSpawnError(runErr error, childOutput string) error {
 	if runErr == nil {
 		return nil
@@ -47,6 +37,7 @@ func childSpawnError(runErr error, childOutput string) error {
 	}
 	kind := childRefusalKind(trimmed)
 	if len(trimmed) > maxChildOutputInError {
+		// The cut can split a rune, and the partial rune it leaves is dropped so it adds no invalid UTF-8.
 		trimmed = strings.ToValidUTF8(trimmed[:maxChildOutputInError], "") + " ... (truncated)"
 	}
 	switch kind {
@@ -70,6 +61,7 @@ func childSpawnError(runErr error, childOutput string) error {
 
 // childRefusalOwner returns the "owner" of the first refusal envelope in a child bootstrap's output that carries one.
 // It returns "" when no line does.
+// The output may mix the child's stdout and stderr.
 func childRefusalOwner(childOutput string) string {
 	for line := range strings.Lines(childOutput) {
 		var envelope struct {
@@ -88,7 +80,7 @@ func childRefusalOwner(childOutput string) string {
 
 // childRefusalKind returns the "kind" of the first refusal envelope in a child bootstrap's output that carries one.
 // It returns "" when no line does.
-// Each output line is tried as an envelope, since the child's stdout and stderr share one buffer.
+// The output may mix the child's stdout and stderr.
 func childRefusalKind(childOutput string) string {
 	for line := range strings.Lines(childOutput) {
 		var envelope struct {

@@ -1,5 +1,5 @@
 // pausestall.go reads the stall of a run that a pause lym set on its own judgment covers.
-// No one chose such a pause, so the stall watch chases it once it stands, where any other pause holds the run quiet.
+// No one chose such a pause, so it is chased once it stands, where any other pause holds the run quiet.
 
 package dobbyengine
 
@@ -16,7 +16,7 @@ import (
 const pauseReasonMax = 600
 
 // readPauseStall returns the stall of the run that pause covers at now, and whether one stands.
-// Only a pause that lym alone set opens one, read from pause's lym reason.
+// Only a pause that lym alone set opens one.
 // It opens once the pause has stood the run notices' quiet window of awake time; a zero quiet window opens none.
 // It carries over the recorded stall of its key; a new one takes the place child stands at and begins now.
 func (d *daemon) readPauseStall(now time.Time, child ChildReading, pause pauserecord.Coverage, recorded []StallState, sleeps []pauserecord.Interval) (StallState, bool) {

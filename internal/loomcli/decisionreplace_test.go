@@ -1,5 +1,5 @@
-// decisionreplace_test.go tests `lym loom decision replace` over the decision fake.
-// It also tests the decision lock every Go writer of the record takes.
+// decisionreplace_test.go tests `lym loom decision replace`.
+// It also tests the decision lock that serializes the record's Go writers.
 // It tests the board copy of a stored record and the filed raddle refusal too.
 
 package loomcli
@@ -47,7 +47,8 @@ const (
 	replaceStrand = "hub:task-a:darn"
 )
 
-// replaceInputOf writes file as a --from file and returns a replace input of it labelled parent over replaceBaseRecord.
+// replaceInputOf writes file as a --from file and returns a replace input of it, labelled parent,
+// that is based on the base record.
 func replaceInputOf(t *testing.T, file string) replaceInput {
 	t.Helper()
 	path := filepath.Join(t.TempDir(), "record.md")
@@ -57,8 +58,6 @@ func replaceInputOf(t *testing.T, file string) replaceInput {
 	return replaceInput{by: decisionByParent, from: path, title: replaceTitle, baseSHA256: loomcore.SHA256Hex([]byte(replaceBaseRecord))}
 }
 
-// TestDecisionReplaceVerb_WritesCommitsAndNotifies asserts each admitted caller's replace writes the file as the record.
-// It commits the record under the replace trailer, copies it to the board and tells each live agent to re-read it whole.
 func TestDecisionReplaceVerb_WritesCommitsAndNotifies(t *testing.T) {
 	tiergate.Require(t, 0)
 	t.Parallel()
@@ -120,8 +119,6 @@ func TestDecisionReplaceVerb_WritesCommitsAndNotifies(t *testing.T) {
 	}
 }
 
-// TestDecisionReplaceVerb_Refusals asserts every refusal names its way forward.
-// Each leaves the record, HEAD and the board as they were.
 func TestDecisionReplaceVerb_Refusals(t *testing.T) {
 	tiergate.Require(t, 0)
 	t.Parallel()
@@ -318,9 +315,6 @@ func TestDecisionReplaceVerb_Refusals(t *testing.T) {
 	}
 }
 
-// TestDecisionReplaceVerb_CommitOutcomes asserts what a replace does with each outcome of its commit.
-// HEAD ends at a commit carrying the replace trailer, or the record is restored.
-// Otherwise the refusal names the way to land the trailer.
 func TestDecisionReplaceVerb_CommitOutcomes(t *testing.T) {
 	tiergate.Require(t, 0)
 	t.Parallel()
@@ -452,20 +446,20 @@ type orderedEvents struct {
 	events []string
 }
 
+// add records event after those already recorded.
 func (e *orderedEvents) add(event string) {
 	e.mu.Lock()
 	defer e.mu.Unlock()
 	e.events = append(e.events, event)
 }
 
+// list returns a copy of the recorded events, oldest first.
 func (e *orderedEvents) list() []string {
 	e.mu.Lock()
 	defer e.mu.Unlock()
 	return append([]string(nil), e.events...)
 }
 
-// TestDecisionLock_SerializesRecordWriters asserts a write started while a replace holds the decision lock runs after it.
-// An add's entry and a carry-over block then both land in the record over the replaced bytes.
 func TestDecisionLock_SerializesRecordWriters(t *testing.T) {
 	tiergate.Require(t, 0)
 	t.Parallel()
@@ -558,12 +552,6 @@ func TestDecisionLock_SerializesRecordWriters(t *testing.T) {
 	}
 }
 
-// TestDecisionCalls_BoardCopy asserts which calls copy the committed record onto the board entry, and which are refused.
-// A run of a recipe with no Discussion approval copies when its entry carries a stored record,
-// and a run of a recipe with one copies only past it.
-// A store holds the run's decision lock while it copies, and a lock that cannot be taken refuses with the store's retry.
-// Add, replace and store are refused on a raddle run once it filed, at any row, leaving the record and board copy alone;
-// a filing the raddle store has not marked done names a resume first.
 func TestDecisionCalls_BoardCopy(t *testing.T) {
 	tiergate.Require(t, 0)
 	t.Parallel()
@@ -590,6 +578,7 @@ func TestDecisionCalls_BoardCopy(t *testing.T) {
 	}
 	promotedSketch := func(f *decisionFake) { f.raddleFileRow, f.boardStored = loomshed.NameRaddleFile, true }
 	// filedRaddle is a raddle run at Finalize whose board holds its filing without the store's marker.
+	// Add, replace and store are refused on a raddle run once it filed, at any row.
 	filedRaddle := func(f *decisionFake) {
 		f.raddleFileRow, f.boardStored = loomshed.NameRaddleFile, true
 		f.status.CurrentProducer = "Finalize"
@@ -609,6 +598,8 @@ func TestDecisionCalls_BoardCopy(t *testing.T) {
 		// want lists a refusal's fragments; empty wants success.
 		want []string
 	}{
+		// A run of a recipe with no Discussion approval copies when its entry carries a stored record,
+		// and a run of a recipe with one copies only past it.
 		{name: "AddOnARaddleRunOfAPromotedSketch", verb: "add", run: plainRun(promotedSketch), wantStored: true},
 		{name: "ReplaceOnARaddleRunOfAPromotedSketch", verb: "replace", run: plainRun(promotedSketch), wantStored: true},
 		{name: "StoreOnARaddleRunOfAPromotedSketch", verb: "store", run: plainRun(promotedSketch), wantStored: true},
@@ -671,8 +662,6 @@ func TestDecisionCalls_BoardCopy(t *testing.T) {
 	}
 }
 
-// TestBoardRecordStoredOf asserts a beam's project record is never reported as stored, without reading its entry.
-// Any other run reports what its board entry says, or the read's error.
 func TestBoardRecordStoredOf(t *testing.T) {
 	tiergate.Require(t, 0)
 	t.Parallel()
@@ -708,10 +697,6 @@ func TestBoardRecordStoredOf(t *testing.T) {
 	}
 }
 
-// TestDecisionCalls_RefusedOnceTheScopeCloses asserts add and replace refuse every caller once the scope is closed.
-// The refusal names the board note as the way forward, leaves the record and board copy alone and sends no notice;
-// a failed read of where the scope closes is refused too.
-// A bug entry's add that only records why the red-first check does not apply is taken.
 func TestDecisionCalls_RefusedOnceTheScopeCloses(t *testing.T) {
 	tiergate.Require(t, 0)
 	t.Parallel()
@@ -763,6 +748,7 @@ func TestDecisionCalls_RefusedOnceTheScopeCloses(t *testing.T) {
 		}
 	}
 
+	// A bug entry's add that only records why the red-first check does not apply is taken, though the scope is closed.
 	redFirst := []struct {
 		name       string
 		title      string
@@ -805,7 +791,6 @@ func TestDecisionCalls_RefusedOnceTheScopeCloses(t *testing.T) {
 	}
 }
 
-// TestScopeClosedAt asserts which contents of the reviews directory close the scope of a run sent back to Darn-Write.
 func TestScopeClosedAt(t *testing.T) {
 	tiergate.Require(t, 0)
 	t.Parallel()

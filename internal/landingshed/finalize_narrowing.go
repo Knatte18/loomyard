@@ -14,9 +14,8 @@ import (
 // Tier0 then runs over the diff from the task's merge base with the parent before that merge, the other tiers whole.
 // That diff holds the run's whole change and the parent commits merged by that merge,
 // so a break between the two that each passed alone still reaches tier0.
-// A darn tree-scoped call keeps its targets, which that narrowing does not touch.
+// A darn tree-scoped call keeps its targets.
 // Any other pass runs the key's call as it is.
-// The fixer and the fix review verify with the key's call as it is.
 func (fz *Finalize) narrowedGate() verifyGate {
 	gate := fz.gate
 	if fz.mergeInBase != "" && gate.keyRunsWhole(finalizeName) && fz.changeTrustsNarrowing() {
@@ -32,7 +31,7 @@ func (fz *Finalize) narrowedGate() verifyGate {
 // A beam's landing on its parent never narrows: it lands many runs' work at once.
 // Nor does a landing with no merge base read, or one whose change the gate config does not trust a narrowed gate over.
 // A high-risk change is one the config does not trust so.
-// A failed read is logged, and the gate then runs its call as it is.
+// A failed read is logged and reports false.
 func (fz *Finalize) changeTrustsNarrowing() bool {
 	switch {
 	case fz.deps.PullRequest.BeamRecord != nil:

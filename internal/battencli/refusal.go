@@ -1,5 +1,5 @@
 // refusal.go holds the pre-run guard of the batten verbs: which worktrees they may run from.
-// Every batten verb runs from the hub's prime worktree, and ResolveBattenPrime also allows a beam.
+// Every batten verb runs from the hub's prime worktree or a beam.
 
 package battencli
 
@@ -15,12 +15,9 @@ import (
 )
 
 // RefuseUnlessPrime reports an error unless location is the hub's prime worktree.
-// It runs fabric's drivable-worktree check first.
-// The prime-name comparison alone passes in a fabric sibling repository, whose prime is itself.
-// Every path derived from that sibling would then be invented.
-// It is exported for the seeding verb outside this package.
-// A batten seed written anywhere but the prime is a run no batten verb can drive,
-// so that verb applies this same refusal.
+// A fabric sibling repository is refused too, although it is its own prime:
+// every path derived from it would be invented.
+// A batten seed written anywhere but the prime is a run no batten verb can drive.
 func RefuseUnlessPrime(location *lymcwd.Location) error {
 	if err := fabricengine.RequireDrivableWorktree(location); err != nil {
 		return fmt.Errorf("battencli: this verb runs from the hub's prime worktree only: %w", err)
@@ -29,15 +26,10 @@ func RefuseUnlessPrime(location *lymcwd.Location) error {
 	return refuseNonPrime(location.WorktreeName, primeName, primeNameErr)
 }
 
-// ResolveBattenPrime is the guard of every batten verb.
-// It returns the hub prime's location when location is the prime or a beam.
+// ResolveBattenPrime returns the hub prime's location when location is the prime or a beam.
 // A beam is a pair whose origin record carries the beam mark.
+// A beam does not count while its board entry's run holds it, since only its landing works in it.
 // A session in a beam acts on the hub as from the prime, and every path stays under the prime's anchor.
-// Fabric's drivable-worktree check runs first.
-// It refuses a beam whose board entry holds a run status, since only its landing works in it.
-// The refusal names the landing and the beam's parent worktree.
-// It refuses every other worktree, a task pair that is not a beam included.
-// The refusal names it and the nearest beam above it, else the prime, as where to run the verb.
 func ResolveBattenPrime(location *lymcwd.Location) (*lymcwd.Location, error) {
 	if err := fabricengine.RequireDrivableWorktree(location); err != nil {
 		return nil, fmt.Errorf("battencli: this verb runs from the hub's prime worktree or a beam: %w", err)
@@ -76,7 +68,6 @@ func ResolveBattenPrime(location *lymcwd.Location) (*lymcwd.Location, error) {
 
 // beamLanding returns the run status of the board entry named after the beam at location.
 // It returns empty when the entry is absent or its run does not hold it.
-// A pawl run from Worktree-Create through Beam-Await holds nothing, so a verb runs inside the beam then.
 func beamLanding(location *lymcwd.Location) (string, error) {
 	tasks, err := boardengine.ReadTasks(fabriclayout.BoardDir(location.HubPath))
 	if err != nil {
@@ -100,8 +91,8 @@ func parentWorktreeOrPrime(origin fabriclayout.Origin, primeName string) string 
 
 // nearestBeamAbove returns the name of the nearest beam above location in its origin chain.
 // A beam counts only when its worktree exists, and the prime's name is returned when there is none.
-// A record that cannot be read, a parent that is gone, or a cycle ends the walk.
-// The walk then returns the prime's name, since the answer only names where to run a verb.
+// A record that cannot be read, a parent that is gone, or a cycle also gives the prime's name,
+// since the answer only names where to run a verb.
 func nearestBeamAbove(location *lymcwd.Location, origin fabriclayout.Origin, primeName string) string {
 	visited := map[string]bool{location.WorktreeName: true}
 	for parent := origin.ParentWorktree; parent != "" && parent != primeName && !visited[parent]; {
@@ -141,11 +132,7 @@ func refuseOwnPair(acting, prime *lymcwd.Location, slug, verb string) error {
 //
 // An unresolvable prime name is a refusal, never a pass: the hub geometry is already broken.
 // Proceeding would drive the create and teardown rows from an unverified vantage point.
-// The returned refusal wraps primeNameErr, so the caller can always render it on the envelope.
-//
-// When the two names differ it returns a refusal naming both.
-// The refusal states that this verb runs from the hub's prime worktree only.
-// It tells the operator to re-run the verb there.
+// The returned refusal wraps primeNameErr.
 func refuseNonPrime(worktreeName, primeName string, primeNameErr error) error {
 	if primeNameErr != nil {
 		return fmt.Errorf("battencli: cannot verify this is the hub's prime worktree: %w", primeNameErr)

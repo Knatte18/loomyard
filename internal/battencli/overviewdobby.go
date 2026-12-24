@@ -28,7 +28,6 @@ const (
 var dobbyLandNotice = configengine.KeyName(beamsetting.Module, dobbyengine.LandNoticeKey)
 
 // DobbyLines renders the dobby labeled label as lines at now.
-// It takes the dobby's state from view and the cells of its runs from runCells.
 // The header gives beam.max_runs, and beam.hub_max_runs when the view carries it, while the dobby is alive.
 // Otherwise it says the dobby is not running and how to start it.
 // Each run it drives takes one line, with its cells and its last pass.
@@ -199,6 +198,7 @@ func dobbyTaskWait(task dobbyengine.WaitingTask, maxRuns int, hubMaxRuns *int, n
 	return "waits on " + strings.Join(reasons, "; ")
 }
 
+// firstLine returns the first line of text once the white space around the whole of text is removed.
 func firstLine(text string) string {
 	line, _, _ := strings.Cut(strings.TrimSpace(text), "\n")
 	return line

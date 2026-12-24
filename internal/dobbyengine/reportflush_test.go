@@ -1,4 +1,4 @@
-// reportflush_test.go pins the batched report over a pass harness whose events go to a real event record.
+// reportflush_test.go pins the batched report over events that go to a real event record.
 // It covers which landings beam.orch_wake_batched batches and which it posts at once.
 // It covers what each flush mails: the batched events of the dobby's runs, each once, and a failed post retried.
 
@@ -20,30 +20,30 @@ import (
 // reportCommit is the landing commit of every landed run the report tests list.
 const reportCommit = "0123456789abcdef0123456789abcdef01234567"
 
+// reportRunAhead returns a running run of slug that is not yet past Land.
 func reportRunAhead(slug string) RunView {
 	return RunView{Slug: slug, State: runStateRunning, Producer: producerRunShed}
 }
 
+// reportRunLanded returns a done run of slug that is past Land and landed.
 func reportRunLanded(slug string) RunView {
 	return RunView{Slug: slug, State: runStateDone, Producer: "Worktree-Teardown", PastLand: true, Landed: true, LandingCommit: reportCommit}
 }
 
+// reportRunUnlanded returns a done run of slug that is past Land and did not land.
 func reportRunUnlanded(slug string) RunView {
 	run := reportRunLanded(slug)
 	run.Landed, run.LandingCommit = false, ""
 	return run
 }
 
+// reportRunLandedMotif returns a done motif run of slug that is past Land and landed.
 func reportRunLandedMotif(slug string) RunView {
 	run := reportRunLanded(slug)
 	run.Motif = true
 	return run
 }
 
-// TestReportFlush_TheDefaultKeysBatchIntoOneMailPerInterval pins a dobby with the default keys.
-// Two landings and two lym-settle events inside one interval post no notice and one mail listing the four.
-// No event of another beam's run, of no run under another beam, or of a done beam reaches the mail.
-// A line another machine stamped before the last flush, merged by replay, reaches the next mail once.
 func TestReportFlush_TheDefaultKeysBatchIntoOneMailPerInterval(t *testing.T) {
 	tiergate.Require(t, 0)
 	t.Parallel()
@@ -83,6 +83,7 @@ func TestReportFlush_TheDefaultKeysBatchIntoOneMailPerInterval(t *testing.T) {
 	h.tickAfter(time.Hour)
 	lastFlush := h.clock.now()
 
+	// A line another machine stamped before the last flush, merged by replay, reaches the next mail once.
 	remote := `{"time":"` + lastFlush.Add(-30*time.Minute).UTC().Format(time.RFC3339Nano) + `","id":"remote","machine":"septim","actor":"ly:DOBBY",` +
 		`"slug":"c","kind":"run-notice","what":"c: running; agents idle for 31m0s","why":"","class":"run-notice","beam":"prime","delivery":"batched"}` + "\n"
 	replay := fabriclayout.ReplayRequest{Dir: h.boltDir, Files: []fabriclayout.ReplayFile{{Path: hubevents.FileRel, After: []byte(remote)}}}
@@ -125,7 +126,6 @@ func TestReportFlush_TheDefaultKeysBatchIntoOneMailPerInterval(t *testing.T) {
 	}
 }
 
-// TestReportFlush_LandingDelivery pins how each notice of runs a and b past Land reaches the orch, and the mails after.
 func TestReportFlush_LandingDelivery(t *testing.T) {
 	tiergate.Require(t, 0)
 	t.Parallel()

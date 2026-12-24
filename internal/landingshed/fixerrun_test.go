@@ -1,6 +1,6 @@
 // fixerrun_test.go drives the merge fixer loop over a fake seat runner.
 // The tests run over the gate fixture's fake verify tree and fake seams.
-// fakeFixerSeats is the shared fake the Finalize fixer tests drive too.
+// fakeFixerSeats is a shared fake.
 
 package landingshed
 
@@ -22,7 +22,7 @@ import (
 )
 
 // fakeFixerSeats runs each session as scripted callbacks, one per turn.
-// It then calls the table's gate closure, up to the gate's attempts.
+// It calls the table's gate closure after each turn, at most once more than the gate's attempts.
 type fakeFixerSeats struct {
 	// turns scripts each turn by its index: a turn may write the report, commit, or dirty the tree;
 	// it may also move the remote tip or release a lock record.
@@ -110,6 +110,7 @@ const (
 	fixerTestCap = 2
 )
 
+// newFixerRunFixture returns a fixture over a fresh gate fixture, with a fake seat runner that has no scripted turns.
 func newFixerRunFixture(t *testing.T) *fixerRunFixture {
 	t.Helper()
 	fx := &fixerRunFixture{
@@ -142,7 +143,7 @@ func newFixerRunFixture(t *testing.T) *fixerRunFixture {
 	return fx
 }
 
-// reportFixed is a turn that writes a report saying fixed.
+// reportFixed returns a turn that writes a report saying fixed.
 func (fx *fixerRunFixture) reportFixed(t *testing.T) func() {
 	return func() {
 		if err := os.WriteFile(filepath.Join(fx.deps.ScratchDir, fixerTestRow+"-fixer-report.md"), []byte(fixedReport), 0o644); err != nil {
@@ -151,6 +152,7 @@ func (fx *fixerRunFixture) reportFixed(t *testing.T) func() {
 	}
 }
 
+// execute runs the fixture's fixer run in finalize mode from the attempt record rec, under the tests' turn cap.
 func (fx *fixerRunFixture) execute(rec FixerAttempts) (fixerOutcome, FixerAttempts, error) {
 	return fx.run.run(context.Background(), FixerModeFinalize, rec, fixerTestCap, "merged")
 }

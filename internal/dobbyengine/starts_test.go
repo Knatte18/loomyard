@@ -18,7 +18,7 @@ import (
 	"github.com/Knatte18/loomyard/internal/testkit/tiergate"
 )
 
-// readyTask is a board entry that is ready to start under the prime's dobby.
+// readyTask returns a board entry that is ready to start under the prime's dobby.
 func readyTask(slug string) TaskView {
 	empty := ""
 	return TaskView{Slug: slug, Kind: "task", Status: &empty, Parent: "prime", Fingerprint: slug + "-v1"}
@@ -552,7 +552,7 @@ func TestStartReady_RefusalsAndBackoff(t *testing.T) {
 		ready bool
 		err   error
 	}
-	// readyBeam is a harness over the beam b whose BeamReady answers from the returned readiness, flagged ready at first.
+	// readyBeam returns a harness over the beam b and the readiness its BeamReady answers from, flagged ready at first.
 	readyBeam := func(t *testing.T) (*passHarness, *readiness) {
 		t.Helper()
 		h := newPassHarness(t)
@@ -926,7 +926,7 @@ func TestStartReady_TaskLimitHold(t *testing.T) {
 	}
 }
 
-// aheadTask is a released task of the prime's dobby with the dependency dep pending.
+// aheadTask returns a released task of the prime's dobby with the dependency dep pending.
 // The plan-ahead check admits it ahead of that dependency.
 func aheadTask(slug, dep string) TaskView {
 	task := readyTask(slug)
@@ -934,14 +934,14 @@ func aheadTask(slug, dep string) TaskView {
 	return task
 }
 
-// heldTask is a released task of the prime's dobby with the dependency dep pending, which holds it.
+// heldTask returns a released task of the prime's dobby with the dependency dep pending, which holds it.
 func heldTask(slug, dep string) TaskView {
 	task := readyTask(slug)
 	task.PendingDependencies = []string{dep}
 	return task
 }
 
-// parkedAheadRun is a run parked ahead of a pending dependency:
+// parkedAheadRun returns a run parked ahead of a pending dependency:
 // its entry carries a plan-ahead mark, it takes no slot and its verdict waits on the park.
 func parkedAheadRun(slug string) RunView {
 	run := runningRun(slug)
@@ -1068,12 +1068,12 @@ func TestStartReady_PlanAhead(t *testing.T) {
 	})
 }
 
-// laneProject is an open fast-lane project whose member tasks the prime's dobby starts.
+// laneProject returns an open fast-lane project whose member tasks the prime's dobby starts.
 func laneProject(slug string) TaskView {
 	return TaskView{Slug: slug, Kind: "project", Lane: "fast", Fingerprint: slug + "-v1"}
 }
 
-// memberTask is a ready task of project under the prime's dobby.
+// memberTask returns a ready task of project under the prime's dobby.
 func memberTask(slug, project string) TaskView {
 	task := readyTask(slug)
 	task.Project = project
@@ -1142,7 +1142,6 @@ func TestStartReady_FastLane(t *testing.T) {
 	}
 }
 
-// TestStartReady_FastLaneSpawnRefused pins that a lane task whose spawn fails is tried once in the tick.
 func TestStartReady_FastLaneSpawnRefused(t *testing.T) {
 	tiergate.Require(t, 0)
 	t.Parallel()
@@ -1160,11 +1159,6 @@ func TestStartReady_FastLaneSpawnRefused(t *testing.T) {
 	}
 }
 
-// TestStartReady_DryFastLane pins the dry notice.
-// It is posted once per dry episode and kept across a restart.
-// A fast-lane project whose released task waits on no dependency gets none.
-// A project whose last task runs is dry too, and a new notice follows once a task of it could start again.
-// The notice names the member runs going and each released task waiting with what it waits on.
 func TestStartReady_DryFastLane(t *testing.T) {
 	tiergate.Require(t, 0)
 	t.Parallel()
@@ -1172,6 +1166,7 @@ func TestStartReady_DryFastLane(t *testing.T) {
 	const wantRunning = "p1: held runs; waiter waits on held, dep; no other released task can start; way forward: propose the next task to the operator"
 	held := memberTask("held", "p1")
 	held.PendingDependencies = []string{"dep"}
+	// The released task of p2 waits on no dependency, so p2 gets no dry notice.
 	owned := memberTask("owned", "p2")
 	owned.OwnedElsewhere = true
 	running := "running · Run-Shed"
@@ -1202,6 +1197,7 @@ func TestStartReady_DryFastLane(t *testing.T) {
 
 	h.fake.tasks = []TaskView{held, paused, owned, laneProject("p1"), laneProject("p2")}
 	h.tick(true)
+	// A project whose last task runs is dry too.
 	h.fake.runs = []RunView{haltedRun("held", producerRunShed)}
 	h.fake.tasks = []TaskView{started, waiter, owned, laneProject("p1"), laneProject("p2")}
 	h.tick(true)

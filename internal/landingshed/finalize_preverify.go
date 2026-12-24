@@ -1,7 +1,7 @@
 // finalize_preverify.go implements Finalize's pre-verify.
 // While another run holds the parent lock, a run gates its merge with the parent's tip before it waits for that lock,
 // so a failure is fixed with no lock held.
-// A pass that neither the parent nor the task head outran lands with no gate under the lock.
+// A pass that neither the parent nor the task head outran lands with no gate under the lock, unless the run leads a batch.
 
 package landingshed
 
@@ -35,14 +35,13 @@ type preVerifyState struct {
 }
 
 // preVerify gates the tree the lock-free merge left in the task worktree while another live run holds the parent lock.
-// It runs the landing gate and the merge fixer as the locked pass does, with the same narrowing, and holds no lock.
-// Its gate calls therefore take their slots behind every lock holder's,
-// and their tier runs go to the farm when they finish there sooner.
+// It runs the landing gate and the merge fixer, and holds no lock.
 // A failure runs the merge fixer at once, and the run's queue entry gets the failed outcome first.
 // A gate that failed with no failed run judged no code: it runs no fixer, halts nothing and keeps no pass.
-// again is true when the fixer changed the task branch; the caller then runs its passes again from the lock-free merge.
-// It is also true when a lock holder's batch landed the run during the gate, which runs no fixer and keeps no pass.
-// So it is when the gate failed and the parent has moved since the lock-free merge, which is then made again first.
+// again is true when the run's passes are to start again from the lock-free merge:
+// when the fixer changed the task branch,
+// when a lock holder's batch landed the run during the gate, which runs no fixer and keeps no pass,
+// and when the gate failed and the parent has moved since the lock-free merge.
 // A pass keeps the task head and the parent tip it gated, which the locked pass may land on.
 // It gates nothing when no lock store is wired, or when the lock is free or the run's own.
 // Nor does it when the parent holds the run's work or the run's entry is landed at the task head.
@@ -96,7 +95,8 @@ func (fz *Finalize) preVerify(ctx context.Context) (end *ending, again bool) {
 // A fixer or fix review then has nothing to judge: its commits would be dropped behind the landing and an attempt spent.
 // It records the answer in preVerifyOvertaken.
 // On true it also clears the failed gate's landing failure record, which judges nothing once the run is landed.
-// A held lock or no queue answers false, and so does a failed read, which the caller's own read then reports.
+// A held lock or no queue answers false,
+// and so does a failed read.
 func (fz *Finalize) landedWhilePreVerifying() bool {
 	if fz.lockHeld || fz.deps.Queue == nil {
 		return false
@@ -174,8 +174,9 @@ func (fz *Finalize) preVerifyTip(head string) (string, bool) {
 }
 
 // preVerifiedStands reports whether this pass's pre-verify still judges the landing under the lock:
-// the task head is the one it gated, and the parent pair's head is the tip merged into it.
-// A failed read reports false, so the locked pass gates as it would with no pre-verify.
+// the task head is the one it gated,
+// and the parent pair's head is the tip merged into it.
+// A failed read reports false.
 func (fz *Finalize) preVerifiedStands(parent parentMerger) bool {
 	if fz.preVerified.taskHead == "" {
 		return false
@@ -209,7 +210,8 @@ func (fz *Finalize) preVerifiedAtTaskHead() (bool, error) {
 // checkGate runs gate over the merged tree and returns its verdict.
 // A merge-in that brought no parent commits onto the head this pass's pre-verify passed runs nothing.
 // That pass then stands for the gate.
-// A run that joins while a watched gate is young stops it, and it then returns no verdict.
+// A run that joins while a watched gate is young stops the gate,
+// and checkGate then returns no verdict.
 func (fz *Finalize) checkGate(ctx context.Context, gate verifyGate) (reason string, halting bool, result verifytree.Result, err error) {
 	if fz.mergedUpToDate && fz.preVerified.taskHead != "" {
 		if head, err := fz.deps.TaskHead(); err == nil && head == fz.preVerified.taskHead {

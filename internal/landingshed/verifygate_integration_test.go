@@ -1,8 +1,6 @@
-// verifygate_integration_test.go drives newVerifyGate's real verifytree functions against a scratch repo.
-// It runs them with real shell commands, and pins the record-keyed behaviour the unit tests fake.
-// The log holds the command's output on a pass and a fail.
-// A verify interrupted before the record write runs again, and a no-op merge onto a verified tree skips it.
-// It also drives Finalize's narrowing of its gate over a real gate config.
+// verifygate_integration_test.go tests the landing verify gate with real shell commands against a scratch repo,
+// and pins the record-keyed behaviour the unit tests fake.
+// It also tests Finalize's narrowing of its gate over a real gate config.
 
 package landingshed
 
@@ -162,19 +160,11 @@ func runs(t *testing.T, counter string) int {
 	return strings.Count(string(data), "run")
 }
 
-// TestVerifyGate_RealVerifytreeScenario drives newVerifyGate's real verifytree functions through one scratch repo.
-// It runs the steps one at a time, and pins the record-keyed behaviour the unit tests fake.
-// A verify cut off before the record write runs again.
-// The log holds the command's output on a pass and a fail.
-// A check over a tree already verified runs nothing.
-// A tree the record does not name is verified.
-// The clean-tree seam sees an untracked file.
-//
-// The steps run in order on one repo and one verified-tree record, never in parallel.
-// Each relies on the state the one before it left.
-// The top-level test calls t.Parallel because the repo is its own.
 func TestVerifyGate_RealVerifytreeScenario(t *testing.T) {
 	tiergate.Require(t, 1)
+	// The test is parallel because the repo is its own.
+	// Its steps run in order on that repo and one verified-tree record, never in parallel:
+	// each relies on the state the one before it left.
 	t.Parallel()
 
 	deps, counter := newGateScratch(t)

@@ -12,22 +12,17 @@ import (
 	"github.com/Knatte18/loomyard/internal/testkit/tiergate"
 )
 
+// markerExists reports whether the file at marker exists.
 func markerExists(marker string) bool {
 	_, err := os.Stat(marker)
 	return err == nil
 }
 
+// notReady returns a pane error that wraps shuttleengine.ErrPaneNotReady.
 func notReady() error {
 	return fmt.Errorf("pane: %w", shuttleengine.ErrPaneNotReady)
 }
 
-// TestResumeParkedDriver asserts the resume sends one single-line message naming the drive-reports directory.
-// The line names the run by its slug and tells the driver to take a baseline and reset its budgets.
-// It removes the park marker once the send is verified.
-// It waits through a not-ready pane.
-// It retries a never-ready pane only up to driverResumeSendAttempts, and never retries any other error.
-// A refused resume leaves the marker on disk.
-//
 //testtiming:keep pins the resume send: one single-line message naming the run, the drive-reports directory, the baseline and the budget reset, and the marker removed on success, waits through a not-ready pane, the attempt bound, and a non-readiness error never retried, with the marker kept on refusal; the covering tests assert the outcome of the resume, not each send
 func TestResumeParkedDriver(t *testing.T) {
 	tiergate.Require(t, 0)

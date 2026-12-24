@@ -15,9 +15,6 @@ import (
 	"github.com/Knatte18/loomyard/internal/testkit/tiergate"
 )
 
-// TestFreshStartCommitsWorktreeCreateThroughTheSeam pins that seeding an absent status commits the Worktree-Create row.
-// Both pre-run hooks seed through the same call: the Worktree-Create commit starts the pusher and pushes nothing,
-// and the Seed-Child row that follows commits and starts it like any transition.
 func TestFreshStartCommitsWorktreeCreateThroughTheSeam(t *testing.T) {
 	tiergate.Require(t, 0)
 	t.Parallel()
@@ -57,9 +54,6 @@ func TestFreshStartCommitsWorktreeCreateThroughTheSeam(t *testing.T) {
 	}
 }
 
-// TestFreshStartSeedCommitFailure pins that a failed commit of the seeded status is returned with its cause intact.
-// The step hook reports it as a bootstrap failure rather than an unseeded run, since the status is already durable;
-// the run hook returns an error that still matches the seam's failure.
 func TestFreshStartSeedCommitFailure(t *testing.T) {
 	tiergate.Require(t, 0)
 	t.Parallel()
@@ -77,6 +71,7 @@ func TestFreshStartSeedCommitFailure(t *testing.T) {
 
 		kind, err := c.battenPreStep(context.Background())
 
+		// The status is already durable, so this is a bootstrap failure rather than an unseeded run.
 		if kind != shedverbs.KindBootstrap || !errors.Is(err, boom) {
 			t.Errorf("battenPreStep() = (%q, %v); want (%q, the seam failure)", kind, err, shedverbs.KindBootstrap)
 		}

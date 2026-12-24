@@ -1,19 +1,6 @@
-// smoke_drivingsurface_test.go holds the flow scenarios for a run's driving surface on a live tmux substrate.
-// On the step side, "lym loom step" and "lym shed step" bring reed up.
-// They never add, replace or remove a status strand, whatever driver the run was seeded with.
-// The first step of a run is also the genuine first seed:
-// it clears the friction notes an earlier task left, and it records the handoff voucher.
-// A re-entry step keeps the notes written during the task and commits them.
-// A resume leaves a follow-off session off and replaces a stale status strand with a live one.
-// A resume that cannot replace the strand still spawns the driver and names the failure in its envelope.
-// On the start side, an llm-seeded start keeps exactly one status strand and re-arms the session's follow state.
-// A start puts the status strand in the overview window after the runs strand.
-// It replaces an own-window status strand that an older build left.
-// The branches of ensureStatusStrand are pinned at tier0 through resolveStatusStrandAction.
-// Only a real tmux server can show a step's effect on reed's strand table.
-//
-// Zero real LLM subprocesses: the scenarios run on the flow hub's providerless shuttle config,
-// so the producer a step reaches bounces at launch rather than starting a provider.
+// smoke_drivingsurface_test.go holds the flow scenarios for a run's driving surface on a live tmux substrate:
+// what the step, resume and start verbs do to the status strand, friction notes, handoff voucher and follow state.
+// Only a real tmux server shows a step's effect on reed's strand table, and no scenario starts a real LLM subprocess.
 
 package loomcli
 
@@ -46,8 +33,7 @@ import (
 // The providerless shuttle config makes a step's producer launch and a start's llm driver launch fail within seconds.
 const verbSmokeTimeout = 60 * time.Second
 
-// readFollow returns the session option @lym_follow of eng's session, empty when unset.
-// It reads through the tmux binary on the engine's socket, so the helper sees what a viewer's session shows.
+// readFollow returns the session option @lym_follow that a viewer of eng's session sees, empty when unset.
 func readFollow(t *testing.T, eng *reedengine.Engine) string {
 	t.Helper()
 	out, err := execkit.Command(tmuxBinaryPath(t), "-L", eng.Socket(), "display-message", "-p", "-t", "="+eng.SessionName()+":", "#{@lym_follow}").Output()
@@ -114,7 +100,6 @@ func statusStrandPane(t *testing.T, eng *reedengine.Engine) string {
 }
 
 // plantFrictionNote writes a friction note named name into loc's friction directory and returns its path.
-// It builds the path through the production accessor, never a hand-built literal.
 // It creates the directory if it is absent.
 func plantFrictionNote(t *testing.T, loc *lymcwd.Location, name string) string {
 	t.Helper()
@@ -213,7 +198,6 @@ func runStepVerbsThenResume(t *testing.T, exe string, loc *lymcwd.Location, work
 
 	// The second step is an ErrSeedExists re-entry over the same task.
 	// A resume's notes are the ones most worth reading, so this branch must leave them exactly where they are.
-	// A status strand added beforehand must survive the step untouched.
 	t.Run("re-entry step keeps friction notes and leaves a pre-existing status strand untouched", func(t *testing.T) {
 		eng := probeReedEngine(t, loc)
 		if _, err := eng.Up(); err != nil {
@@ -251,9 +235,8 @@ func runStepVerbsThenResume(t *testing.T, exe string, loc *lymcwd.Location, work
 	})
 
 	// The step subtests leave the go-seeded run with no driver, so a resume takes the wake path and spawns one.
-	// Reed refuses to replace a strand with children, so this resume still spawns the driver and names the failure.
-	// The child is removed, the spawned driver is waited out and the run state is put back before the next resume.
-	// That resume then starts from the state the steps left.
+	// A strand with children cannot be replaced, so this resume still spawns the driver and names the failure.
+	// The next resume has to start from the state the steps left.
 	t.Run("loom resume names a status strand it cannot replace", func(t *testing.T) {
 		eng := probeReedEngine(t, loc)
 		stepsLeft, found, err := state.ReadJSON[shedengine.Status](shedrun.StatusFile(loc, shedrun.SelfRunID), shedrun.StatusLock(loc, shedrun.SelfRunID))
@@ -334,12 +317,11 @@ func runStepVerbsThenResume(t *testing.T, exe string, loc *lymcwd.Location, work
 	})
 }
 
-// runLLMSeededStart drives a step and an llm-seeded start over one pair.
-// A step adds no status strand whatever driver the run was seeded with.
-// A start ensures the status strand before the driver spawn, and the providerless launch failure is ignored.
-// The start runs over a session with a runs strand in its overview window.
-// An older build's status strand sits in a window of its own.
-// The start puts the status strand into the overview window after the runs strand.
+// runLLMSeededStart drives the step verbs and two starts over one llm-seeded pair.
+// No step may add a status strand, whatever driver the run was seeded with,
+// and each start must leave exactly one and turn follow on, even when its driver launch fails.
+// The second start runs beside a runs strand, over an older build's status strand in a window of its own.
+// It must replace that strand with one in an overview window of its own, right after the runs strand's.
 func runLLMSeededStart(t *testing.T, exe string, loc *lymcwd.Location, worktree string) {
 	env := flowVerbEnv(t)
 	registerPairTeardown(t, loc, worktree)

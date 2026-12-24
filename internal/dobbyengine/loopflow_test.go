@@ -24,7 +24,6 @@ const loopLockHold = 100 * time.Millisecond
 
 // releaseLoopLockAfterHold takes the dobby lock and releases it after loopLockHold on its own goroutine.
 // The returned function waits for that release, so the test leaves no goroutine behind.
-// It fails the test unless the fresh-start wait is below the hold, so a start misread as fresh returns first.
 func releaseLoopLockAfterHold(t *testing.T, h *loopHarness) (wait func()) {
 	t.Helper()
 	if h.deps.FreshLockWait == 0 || h.deps.FreshLockWait >= loopLockHold {

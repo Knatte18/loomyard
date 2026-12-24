@@ -17,7 +17,7 @@ import (
 
 // Config represents the resolved landing.yaml configuration.
 type Config struct {
-	// DeployBranches is the list of base branch names a landing into which batten's Land row deploys.
+	// DeployBranches is the list of base branch names a landing into which deploys.
 	// An empty list deploys nothing.
 	DeployBranches []string `yaml:"deploy_branches"`
 	// Squash selects whether the merge into the parent branch squashes.
@@ -56,7 +56,7 @@ type Config struct {
 	// The item is listed only when the engine ran a session in the task.
 	// An engine left out, or mapped to empty text, adds nothing.
 	CreditEngines map[string]string `yaml:"credit_engines"`
-	// Deploy is the shell command batten's Land row runs in the prime after a landing into the prime's branch.
+	// Deploy is the shell command run in the prime after a landing into the prime's branch.
 	// Empty runs nothing.
 	Deploy string `yaml:"deploy"`
 	// ParentLockIdleReleaseMin is the minutes a waiting run keeps its parent lock before the lock is released.
@@ -172,7 +172,7 @@ func (c Config) CreditBlock(enginesRun []string) string {
 }
 
 // ForbiddenTerms returns the compiled landing.describe_forbidden_terms.
-// A change description's check refuses a line for them.
+// They are the patterns a change description's line may not match.
 // It is empty for a Config LoadConfig did not return.
 func (c Config) ForbiddenTerms() []*regexp.Regexp {
 	return c.forbiddenTerms
@@ -182,14 +182,13 @@ func (c Config) ForbiddenTerms() []*regexp.Regexp {
 const creditEnginesKey = "credit_engines"
 
 // ConfigOpenMaps returns the landing.yaml keys whose entries belong to the operator.
-// configengine carries those keys whole through reconcile and the layer stack.
 func ConfigOpenMaps() []string {
 	return []string{creditEnginesKey}
 }
 
 // ConfigSpec returns landing's layered-load spec.
 // Keys that gate or shape what lands on the parent branch are barred from the local layer.
-// So is the shell command that Land runs.
+// So is the deploy shell command.
 func ConfigSpec() configengine.Spec {
 	return configengine.Spec{
 		Name:     "landing",
@@ -228,7 +227,8 @@ func ConfigSpec() configengine.Spec {
 			// The restart window lets a joining run stop the gate another pair's leader runs on the parent.
 			batchRestartMinKey: configengine.CategoryCrossPair,
 		},
-		// The local and machine layers judge a retired key by the category it held, so both refuse every one here.
+		// Each retired key carries the category it held,
+		// which keeps every one here out of the local and machine layers.
 		// publish_verify belongs to the hub's publish gate.
 		// The co-author and trailer keys are not carried into the credit keys, since their values are co-author lines.
 		RetiredKeys: map[string]configengine.Category{
@@ -242,17 +242,12 @@ func ConfigSpec() configengine.Spec {
 	}
 }
 
-// LoadConfig loads and unmarshals the landing module's configuration through the hub-wide layer stack under dirs.
-// The load is strict: an absent config file is an error.
-// Its producers are reachable only inside a hub, where a missing config means the hub is broken.
-// At load time it validates the model-spec grammar of these keys:
+// LoadConfig loads the landing module's configuration through the hub-wide layer stack under dirs.
+// The load is strict: no defaults stand in for an absent config file,
+// since inside a hub a missing config means the hub is broken.
+// It validates the model-spec grammar of these keys:
 // `landing.conflict`, `landing.describe`, `landing.pr_reviewer` and `landing.fixer`.
 // It validates that of `landing.describe_review` too when the key is set.
-// A typo in one of them fails at load, not when its session spawns.
-// It refuses a fixer timeout, fixer attempt cap, fixer line cap or fix review round cap below 1.
-// It refuses a describe review timeout below 1.
-// It also refuses a landing.credit_engines entry whose key names no engine,
-// and a landing.describe_forbidden_terms entry that does not compile as a regular expression or matches the empty string.
 func LoadConfig(dirs configengine.Dirs, module string) (Config, error) {
 	spec := ConfigSpec()
 	spec.Name = module
@@ -314,7 +309,7 @@ func LoadConfig(dirs configengine.Dirs, module string) (Config, error) {
 		if err != nil {
 			return Config{}, fmt.Errorf("config key %q: entry %d %q is no regular expression: %w; way forward: fix the entry with lym config landing --set from the prime", keyName(forbiddenTermsKey), i, term, err)
 		}
-		// A line's match of such a pattern may be empty, which the check reads as no match.
+		// A line's match of such a pattern may be empty, and an empty match counts as no match.
 		// The probe's word boundaries catch a pattern that matches empty only at one, such as `\b|term`.
 		probe := pattern.FindStringIndex("a b")
 		if pattern.MatchString("") || probe != nil && probe[0] == probe[1] {

@@ -5,27 +5,25 @@
 // its dobby has an empty slug in Geometry, and the dobby of any other beam carries that beam's slug.
 //
 // "The nearest live orch" names where the dobby's run relay sends the dobby's lines.
-// The hub wiring hands each line to that relay, which sends it on to that orch.
 // That is the orch of the dobby's own worktree while its strand stands, even when it reads as down.
 // Otherwise it is the nearest live orch up the beam chain, else the prime's.
 //
 // The package holds:
 //
-//   - Geometry is the absolute paths and names the hub wiring tells the engine.
+//   - Geometry is the absolute paths and names the engine is told.
 //   - State is dobby's tolerant JSON record under the worktree's `.lym/beam/` directory.
 //     A record that does not decode reads as absent with one Warn, so a hand-damaged file never wedges the beam.
 //   - The PassExit codes are what a `lym batten run` pass exits with for a refusal dobby reads by code.
 //   - EnsureLive starts the dobby of each worktree it is named, only when Live reads its lock free.
 //     It reports per worktree and is idempotent.
 //     It refuses a worktree whose owner reads as another machine, naming `lym adopt root` or `lym adopt <slug>`.
-//     The engine compares no machine name: the hub wiring judges each owner and hands over the answer as a flag.
+//     The engine compares no machine name: it is told each owner judgement as a flag.
 //     It refuses a worktree with an anchor change standing, and a beam whose landing hold stands.
 //   - Config is beam.yaml, loaded strictly because dobby only ever runs inside a hub.
 //     Its `beam.adopt_fix_tries` key is never read by dobby itself.
 //     Its `beam.autonomy_cells` key holds the operator's overrides of single settlement-table cells,
 //     one `<action>@<level>` entry each, and a load passes over it.
-//     CheckAutonomyCells refuses an entry its row does not allow when a config write leaves one in any layer,
-//     and the per-cell lookup reads the key from the tracked beam.yaml of each beam on a task's chain and the prime's.
+//     CheckAutonomyCells refuses an entry its row does not allow, in any config layer.
 //   - Run is the daemon loop, with every seam it reads in Deps.
 //   - `dobby.log` holds the dobby's own lines only, and only the holder of the dobby lock rotates it.
 //   - BuildView is the View of one dobby a reader outside its process sees, built from what it is told.
@@ -52,7 +50,7 @@
 //     While it stands, a tick spawns no pass, starts no task, runs no tidy or landing step and sends no notice.
 //     An owed full pass stays owed, and an empty list gates nothing.
 //   - The log records changes only, each one line stamped with its time, and a heartbeat.
-//     The in-process memory of logged states means a re-exec logs no change it did not see.
+//     A re-exec logs no change it did not see.
 //
 // The passes:
 //
@@ -62,12 +60,11 @@
 //     one after a tick that held its scheduling, failed to list or left out a run it had listed,
 //     and one after a change of `board.json`, the pause records, the hibernate request or the runs directory.
 //     Any other tick reads again only the runs whose status files, batten's or the child's, changed or whose pass exited.
-//     It keeps the last listing's view of every other run, so a change of one run does not judge every run again.
 //     A change the watch does not see, such as a ref a fetch moved, reaches an unchanged run at the next probe tick.
 //   - Each listing is written to the Listing record at Geometry.ListingPath when it differs from the one last written,
 //     stamped with the tick's time.
-//     A reader outside the process draws a live dobby's runs from that record instead of judging every run again,
-//     but only while the record's PID and start ticks name the process its state record names.
+//     The record stands for a live dobby's runs only while its PID and start ticks name the process
+//     its state record names.
 //   - A run gets a pass only while batten's state is running and its Verdict is act.
 //     A run never gets a pass while one of its passes is in flight, and a held driver lock reads as in flight.
 //     A halted or paused run gets no pass until the orch or the operator resumes it with a hand pass,
@@ -77,7 +74,7 @@
 //     a stop other than the one it stood at when the dobby first saw the pause,
 //     or that one when batten's newest history entry is no older than the pause, to the second.
 //     Only a stop the pause caused is a hand-back: a paused stop,
-//     or a failed or blocked one batten marked as a pause refusal (shedengine.RefusalPause).
+//     or a failed or blocked one batten marked as a pause refusal.
 //     An awaiting hand-off, and a failure or block the pause did not cause, stay stopped after the lift.
 //     Once no pause covers the run, the dobby gives it a full pass while it still stands at that hand-back,
 //     at the lift, at a start and on each probe tick, until it moves on.
@@ -96,8 +93,8 @@
 //     Nor does it give one to a run whose child's halt is quiet (RunView.ChildHaltQuiet):
 //     the child is blocked or failed, a pass saw the halt, spent its revive and sent its notices,
 //     neither its binary re-step nor a resume re-step is due, and the same lock record and marker readings hold.
-//     Either run keeps the loop waking at the probe interval, so a probe tick once its re-step is due gives the pass.
-//   - Each pass runs inside the dobby's process and wakes the loop when it exits, as a watch event does.
+//     Either run gets the pass on a probe tick once its re-step is due.
+//   - Each pass runs inside the dobby's process, and a tick follows its exit.
 //     When the pass moved the run on, to another producer or a longer history, or refused to continue it,
 //     that tick gives the run its next pass; a pass that yielded where the run stood gives none.
 //   - A pass that exits as owned by another machine keeps the run's full pass owed and marks it owned elsewhere.
@@ -209,7 +206,7 @@
 // The plan-ahead start:
 //
 //   - A released task whose TaskView carries PlanAhead starts while its dependencies are still pending.
-//     The reader sets it when the task's recipe waits for its dependencies to land and needs no Discussion,
+//     It is set when the task's recipe waits for its dependencies to land and needs no Discussion,
 //     its `beam.plan_ahead` is on, and each pending dependency counts as planned.
 //     The pending dependencies still hold the task's build: its run waits for them before it builds.
 //   - No plan-ahead start goes while the plan-ahead runs number `beam.max_runs` or more.
@@ -247,8 +244,8 @@
 //     and nothing works under it.
 //     A nil CanLand takes no step.
 //   - A passing reading with no closed episode asks for the landing through Deps.Land,
-//     the own beam's episode kept in State.Land and each driven beam's in State.DrivenLands.
 //     which writes the land request the beam's pawl run consumes.
+//     The own beam's episode is kept in State.Land and each driven beam's in State.DrivenLands.
 //     A refusal or a failed post leaves the episode open, so the next tick acts again.
 //     A reading that does not pass clears the episode.
 //   - A reading that awaits the operator's review of the beam's pull request asks for no landing.
@@ -257,7 +254,7 @@
 //   - A passing reading whose parent another machine owns asks for no landing.
 //     It posts one notice naming the owner and `lym adopt <subject>`, and the episode stays open,
 //     so the landing is asked once a reading passes with no owner, as after that adopt.
-//   - The step lands nothing by itself: Beam-Await re-checks the beam before anything lands.
+//   - The step lands nothing by itself.
 //   - While Deps.BeamReady reads true, the start step starts no task of the worktree,
 //     and each open member of the beam gets one notice naming `lym batten cancel <member> --remove`.
 //     A nil BeamReady holds nothing.
@@ -291,8 +288,7 @@
 //     on the model beam.piecer names, read from the dobby's own beam.yaml at each start, for beam.piecer_timeout_min.
 //     Its launch caps its context at 100k tokens, so the provider compacts it before it grows past that bound.
 //     Its prompt names every verb the piecer settles with: a resume, a respawn, the nudge, a goto and a hold.
-//   - The piecer's nudge verb is a creel post that waits for the agent's reply and prints it,
-//     so the piecer reads no message journal for the reply.
+//   - The piecer's nudge verb is a creel post that waits for the agent's reply and prints it.
 //     It waits half of beam.piecer_timeout_min,
 //     capped at the piecer's keep-warm cap, read through Piecer.KeepWarmCap, and at 55 minutes.
 //   - A stop whose child has moved on is dropped before its piecer starts, and again before the stop goes on.
@@ -339,7 +335,6 @@
 //     It is recorded once per header: kind, slug and a halt's key.
 //     A held line ends once no pause covers its run; any other once its run stands at another stop or row visit.
 //     A run no longer listed ends its posts, and the first scan reads from its own time on.
-//   - The reminder lines are slackengine's, which the relay reads back to tie a thread reply to its knock-off.
 //   - A nil WaitReminders.Post or RunNotices.ReadChild checks nothing, and an anchor change stops the check.
 //
 // The knock-off posts and the stall chase:
@@ -356,8 +351,7 @@
 //     whose slug OperatorStepNote builds, lift the run's hold and resume the run.
 //   - A stall is a halt whose verdict is orch and still stands, a running child whose driver is dead past its respawn cap,
 //     or a question a run's agent asked in creel, read through KnockOff.Questions, that is neither answered nor settled.
-//     A stall that stood `beam.halt_chase_min` minutes gets a `[dobby chase]` line through KnockOff.Orch,
-//     which the hub wiring hands to the run relay;
+//     A stall that stood `beam.halt_chase_min` minutes gets a `[dobby chase]` line through KnockOff.Orch;
 //     a question stall's chase line goes through the same seam, and QuestionChaseID reads its question id;
 //     a halt whose decision record was written after it names `lym loom resume`,
 //     or `lym batten run <slug>` from the prime for a batten run's own stop, since a loom resume resumes only the child.
@@ -437,7 +431,7 @@
 //     and a failed read of the child status, the stop record or the pause record.
 //     It ends with the run's state entry, once the run is done or left the listing.
 //   - While the dobby watches any run and KnockOff.Reach reads the orch's slack button off or no operator configured,
-//     one warning per episode naming `lym slack` goes through Deps.Notice, which the hub wiring hands to the run relay.
+//     one warning per episode naming `lym slack` goes through Deps.Notice.
 //     A reading that reaches the operator ends the episode, and so does a listing with no run to watch.
 //
 // The landing notice:
@@ -500,7 +494,7 @@
 //   - Each tick reads Deps.LandNotice for each listed run ahead of its Land row and remembers the reading.
 //     A failed read keeps the last reading and is logged once per episode; a nil LandNotice reads every run as off.
 //   - A run seen past its Land row that dobby remembered ahead of it with `beam.land_notice` on owes one line
-//     through Deps.Notice, which the hub wiring hands to the run relay for the nearest live orch.
+//     through Deps.Notice to the nearest live orch.
 //     A run whose `beam.land_notice` read off owes none.
 //   - A remembered motif run that landed owes one line saying its entry is now a Sketch,
 //     whatever `beam.land_notice` reads, since a Sketch runs only once it is promoted;
@@ -520,7 +514,7 @@
 //
 //   - At its start step, before it reads the board's tasks, each dobby rereads through Deps.ForeignWaits
 //     the other hubs' entries that the open entries it drives wait on.
-//     The hub wiring refreshes the board's record of those entries as it reads them.
+//     Deps.ForeignWaits refreshes the board's record of those entries as it reads them.
 //   - A wait owes the orch one line through Deps.Notice once its entry is seen done.
 //     It owes one too once its entry is gone from its hub's board without having been seen done.
 //     An open wait owes none, and neither does one whose hub's board never read.
@@ -642,13 +636,13 @@
 //   - On the prime's dobby, whose worktree is on the main branch, the agent also runs the upkeep checks before its report.
 //     Deps.UpkeepCall renders their gate call, and the agent files a board note for each failure they report.
 //     A dead-code note is labelled `enhancement`, and every other failure's note `bug`.
-//     With no call the agent runs no upkeep checks: the hub's wiring renders none under a scoper other than go,
+//     With no call the agent runs no upkeep checks: there is none under a scoper other than go,
 //     and a call that does not render is logged.
 //   - A landing whose run records `lym batten cleanup --apply` removed before dobby read them is not counted.
 //
 // The friction reflection:
 //
-//   - Every dobby of the machine shares the hub friction directory, where each run's Land hands its notes on,
+//   - Every dobby of the machine shares the hub friction directory, which holds the notes each run's Land hands on,
 //     one directory per run slug.
 //     Each tick a dobby takes the directory's lock without waiting, and skips the step for the tick when it does not get it.
 //     It releases the lock before it starts an agent.
@@ -685,14 +679,14 @@
 //     Deps.MachineLandings reads those landings, apart from the landing count's own.
 //   - State.CacheTrim keeps the last start and the landing mark, so a restarted dobby trims no sooner than due.
 //     The start is recorded before the trim runs, so a failed trim waits for the next due time.
-//   - The trim runs on its own goroutine, one at a time, and its outcome is one dobby log line at a later tick.
+//   - The trim runs in the background, one at a time, and its outcome is one dobby log line at a later tick.
 //     The binary check waits for a trim in flight, as it does for a teardown, so a re-exec never cuts one short.
 //
 // The board squash:
 //
 //   - Only the dobby wired with Deps.BoltSquash.Squash, the prime's, runs it.
 //     It runs right after the build cache trim on every tick whatever hold stands.
-//     It calls one fabric verb, which judges and acts.
+//     Deps.BoltSquash.Squash is the verb below, which judges and acts.
 //   - An attempt is due when none has run yet, on the first tick of a new UTC day,
 //     and an hour after the last one started on the same day.
 //     One that pushed a squash or found nothing to fold ends the day, and any other outcome is tried again at most hourly.
@@ -702,7 +696,7 @@
 //     A hub with no prime owner lets every machine's dobby try.
 //   - State.BoltSquash keeps the last start, the day that ended, and the last outcome with its day.
 //     The start is recorded before the verb runs.
-//   - The verb runs on its own goroutine, one attempt at a time, and its outcome is finished at a later tick.
+//   - The verb runs in the background, one attempt at a time, and its outcome is finished at a later tick.
 //     The binary check waits for an attempt in flight, as it does for a trim, so a re-exec never cuts one short.
 //   - A finished attempt writes one dobby log line naming its outcome.
 //     It records one event when its outcome differs from the last attempt's or that one started on another UTC day,
@@ -718,7 +712,7 @@
 //     the root not read as owned by another machine through Deps.Owner, and no hub pause.
 //   - An attempt that listed origin's tags and branches ends the day whatever the outcomes of its deletes.
 //     One that could not list them, or a pause or a shutdown stopped before its deletes, is tried again at most hourly.
-//   - The verb runs on its own goroutine, one attempt at a time, and its outcome is finished at a later tick.
+//   - The verb runs in the background, one attempt at a time, and its outcome is finished at a later tick.
 //     The binary check waits for an attempt in flight, so a re-exec never cuts one short.
 //   - A finished attempt writes one dobby log line naming its outcome.
 //     It records one event when its outcome differs from the last attempt's or that one started on another UTC day.
@@ -788,7 +782,7 @@
 //     Outside a beam's own hand-over, the checkout owes no catch-up by itself;
 //     a `lym batten run` pass of the run hands it over through its own catch-up.
 //   - CatchUpReport lists the runs pushed, handed over, detached and owned here.
-//     A caller reads every listed run as touched.
+//     Every listed run counts as touched.
 //   - The dobby posts one notice for each run a successful catch-up lists as Detached.
 //     It posts again for that run only after a catch-up stops listing it.
 //   - A detach is also told to the run's parent by a `lym batten run` pass whose catch-up lists its run.
@@ -865,8 +859,7 @@
 //   - Every dobby runs it, through Deps.Triage, once at the end of each tick and only while no adopt hold stands.
 //     Triage.Notes reads every open board note but a recurring one, with its board chain's reading,
 //     Triage.Level the dobby's own `beam.autonomy`,
-//     and the hub wiring hands the line Triage.Post carries to the run relay,
-//     which sends it to the dobby's own worktree's orch alone.
+//     and Triage.Post sends a line to the dobby's own worktree's orch alone.
 //     A post fails while that orch is not live, so the notes the line lists stay fresh for a later tick.
 //   - A covered note is an open note under the dobby's own beam whose chain read, no Sketch,
 //     not marked `outsider_text` and under no park, that holds a type label its `beam.triage_types` names
@@ -975,9 +968,9 @@
 //   - Dobby writes one for a run start, a landing it notices, a halt it reads, a chase, a run notice, a knock-off post,
 //     a report mail, an intake conclusion, a triage line,
 //     and a board squash or archive tag expiry attempt whose outcome changed, each at the site where the act is made.
-//   - It leaves every draft's Actor empty, and the hub wiring names the dobby as actor.
+//   - It leaves every draft's Actor empty, and Deps.RecordEvents names the dobby as actor.
 //   - A halt is recorded once: RunState.HaltEvent keeps its key, so a restart writes nothing; What carries the settle stamp.
-//   - The config rewrites of this package's carries and renames are recorded by the hub reconcile that runs them.
+//   - The package records no event for the config rewrites of its carries and renames.
 //
 // The desktop launcher:
 //

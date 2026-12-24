@@ -1,5 +1,5 @@
 // pausehold_test.go pins that `lym loom start` refuses a covered run before it seeds anything.
-// It also holds the fixture that covers a receiver's run, for the resume test.
+// It also holds the fixture that covers a receiver's run.
 
 package loomcli
 
@@ -28,7 +28,8 @@ func coverRun(t *testing.T, c *loomCLI) string {
 }
 
 // coverRunBy makes c's worktree a task worktree of its hub and records a live pause entry.
-// The test names the entry's scope and caller; an empty scope is the run's own slug.
+// The entry carries scope and caller; an empty scope is the run's own slug.
+// It returns the record's path.
 func coverRunBy(t *testing.T, c *loomCLI, scope, caller string) string {
 	t.Helper()
 	gitDir := filepath.Join(c.location.HubPath, "repo", ".git", "worktrees", c.location.WorktreeName)
@@ -53,9 +54,6 @@ func coverRunBy(t *testing.T, c *loomCLI, scope, caller string) string {
 	return geometry.RecordPath
 }
 
-// TestStartCmd_RefusesWhileAPauseCoversTheRun drives startCmd over a receiver whose hub holds a live pause entry:
-// the refusal names `lym tender resume`, carries the paused kind, and nothing is seeded.
-// Once the entry is lifted, the same call does not refuse on the pause.
 func TestStartCmd_RefusesWhileAPauseCoversTheRun(t *testing.T) {
 	tiergate.Require(t, 0)
 	t.Parallel()

@@ -1,22 +1,6 @@
 // circling.go implements the `circling` loom subtree: the `accept` and `continue` verbs that settle an escalation.
 // At a Bouncer row each verb only records a decision file, so the operator runs `lym loom resume` afterwards.
 // `accept` also settles a run halted at Finalize after its fix reviews ran out of rounds.
-//
-// The group carries its own PersistentPreRunE, and the loom parent's pre-run skips it.
-// Without the skip, arm would run for the group and read the slug as a run-id.
-// It resolves the target worktree through the shared resolver `review.go` holds.
-//
-// At a Bouncer row the verbs take any caller other than the run's arbiter as the run's parent.
-// The parent outranks the arbiter.
-// While the arbiter holds the stop, such a call still passes:
-// it records its decision, then ends the arbiter's attempt, so the run's driver hands the stop on at once.
-// Once the arbiter's hold ends, the arbiter's own call is refused.
-// They refuse unless the run awaits a pending escalation at a Bouncer row, or a halt at Finalize.
-// The one exception is a late `accept` on a round already accepted, whose run has left it:
-// that call answers ok, naming the round settled and needing nothing.
-// `continue --extra-round` first grants the segment its one extra round past the hard cap.
-// It does so where the round's facts leave that round open.
-// The continue verb's cap check reads the grant.
 
 package loomcli
 
@@ -80,9 +64,10 @@ const (
 	circlingWayOverrideUnread = `way forward: re-run the verb, which is refused while the decision stands and records it again once it is gone; then run "lym loom resume" in the task worktree`
 )
 
-// circlingDeps holds every side effect of a circling verb, injected so tests can supply fakes.
+// circlingDeps holds every side effect of a circling verb.
 type circlingDeps struct {
-	// readStatus reads the target worktree's default run status; found is false when the run has no status file.
+	// readStatus reads the target worktree's default run status;
+	// found is false when the run has no status file.
 	readStatus reviewStatusReader
 	// bouncerSubdir reports the run subdirectory of the named recipe row when that row is a Bouncer.
 	bouncerSubdir func(row string) (subdir string, isBouncer bool, err error)
@@ -109,17 +94,19 @@ type circlingDeps struct {
 	arbiterCaller bool
 	// arbiterCallerErr is the failure to tell whether the calling session is the run's arbiter, nil when it could tell.
 	arbiterCallerErr error
-	// arbiterHold reads the run's arbiter in-flight marker; found is false when no marker stands.
+	// arbiterHold reads the run's arbiter in-flight marker;
+	// found is false when no marker stands.
 	arbiterHold func() (marker loomengine.ArbiterMarker, found bool, err error)
 	// endArbiterAttempt ends the arbiter attempt marker names, once the parent has recorded its decision over it.
-	// It marks the attempt overridden and stops its strand, so the run's driver hands the stop on.
+	// It marks the attempt overridden and stops its strand.
 	// concluded is the verdict of a conclusion the attempt had saved before the mark landed, empty when it had none.
 	endArbiterAttempt func(marker loomengine.ArbiterMarker) (concluded string, err error)
 	// decisionPending reports whether the latest round at subdir carries a recorded circling decision not yet settled.
 	decisionPending func(subdir string) (bool, error)
 	// now reads the clock the marker's deadline is judged against.
 	now func() time.Time
-	// recordEvent appends to the hub's event record; nil records nothing.
+	// recordEvent appends to the hub's event record;
+	// nil records nothing.
 	recordEvent eventWriter
 	// why is the call's --why text, recorded with its event.
 	why string
@@ -129,21 +116,17 @@ type circlingDeps struct {
 // `accept` ends the review loop on the current round and lets the run proceed; `continue` runs another round.
 // It refuses unless the run awaits at a Bouncer row and the latest round carries an escalation the Bouncer wrote.
 // The escalation is one of the circling, hard-cap, budget, decision or stalemate kinds, and a round takes one decision.
-// `continue` also refuses a round at or past its perch's hard cap, whoever asks; `accept` is never refused by the cap.
-// `accept` passes over an open BLOCKING finding, a red live gate and an unread input too.
+// `accept` passes over the perch's hard cap, an open BLOCKING finding, a red live gate and an unread input.
 // At a Bouncer row it takes any caller other than the run's arbiter as the run's parent.
 // It admits the arbiter only while its attempt holds the stop, and the parent always.
 // The parent's call over a live hold ends the arbiter's attempt once its decision is recorded.
-// The arbiter's own conclusion may have withdrawn that decision first;
-// the call reads it again and refuses when it is gone.
 // The decision file in the committed run directory records the decision and the escalation's cause for that round.
 // inScope, set only on `continue`, names the findings the parent rules on that the task's record already asks for.
 // Those are the round's decision-class findings and the design findings the round's fixer handed over.
 // The next round carries them as fixer work.
-// A round whose cause is not decision is refused unless its segment holds a hard-cap grant; so is an id that names none.
-// deps.extraRound grants the segment its extra round past the hard cap first, where grantExtraRound leaves it open.
+// deps.extraRound first grants the segment its extra round past the hard cap,
+// where the round's facts leave that round open.
 // A grant the round already holds stands, so a retry with it goes on to the continue.
-// A refusal after this call recorded the grant says the grant stands.
 func circlingVerb(out io.Writer, slug string, deps circlingDeps, decision shedadapters.CirclingDecision, inScope []string) int {
 	verb := string(decision)
 	grantStands := ""
@@ -251,7 +234,8 @@ func circlingVerb(out io.Writer, slug string, deps circlingDeps, decision shedad
 			ended = fmt.Sprintf("the arbiter's attempt %d concluded before the override", hold.Attempt)
 		}
 		// The arbiter's own conclusion may have run between the record and the mark, saved or still under way.
-		// One at a budget escalation the budget rules close withdraws the decision; a resume applies it.
+		// One at a budget escalation the budget rules close withdraws the decision;
+		// a resume applies it.
 		stands, readErr := deps.decisionPending(subdir)
 		switch {
 		case readErr != nil:
@@ -304,8 +288,7 @@ func circlingVerb(out io.Writer, slug string, deps circlingDeps, decision shedad
 // The round it judges is the latest round of the newest Bouncer row in the run's history.
 // Where that round is escalated and accepted, the call is a late one on a round already settled:
 // it writes an ok naming the row and round as settled, and records nothing.
-// A round with no escalation, any other decision, a continue included, or a read that fails, answers nothing,
-// so the caller refuses as before.
+// A round with no escalation, or any other decision, a continue included, answers nothing.
 func answerSettledAccept(out io.Writer, slug string, deps circlingDeps, decision shedadapters.CirclingDecision, st shedengine.Status) bool {
 	if decision != shedadapters.CirclingAccept {
 		return false
@@ -348,7 +331,7 @@ func answerSettledAccept(out io.Writer, slug string, deps circlingDeps, decision
 // It returns the round the grant was recorded at and recorded true once it records it,
 // and the refusal where the round's facts leave the extra round closed.
 // A grant the escalated round already holds stands where no decision is recorded for it:
-// nothing is recorded and no refusal returns, so the continue goes on under it.
+// nothing is recorded and no refusal returns.
 func grantExtraRound(deps circlingDeps, subdir, row, slug string) (round int, recorded bool, refusal string) {
 	facts, found, err := deps.escalationFacts(subdir)
 	switch {
@@ -374,9 +357,7 @@ func grantExtraRound(deps circlingDeps, subdir, row, slug string) (round int, re
 
 // finalizeCirclingVerb settles a run halted at Finalize after its fix reviews ran out of rounds.
 // accept marks the fixer's change accepted in Finalize's attempt record;
-// it commits the change description with the open findings appended, and the resume lands the change as it stands.
-// continue is refused, since a resume already runs the fix reviews afresh.
-// A halt at Finalize on any other cause refuses both verbs.
+// it commits the change description with the open findings appended, for the change to land as it stands.
 func finalizeCirclingVerb(out io.Writer, slug string, deps circlingDeps, decision shedadapters.CirclingDecision, st shedengine.Status, refuse func(format string, args ...any) int) int {
 	if decision != shedadapters.CirclingAccept {
 		return refuse("the run is halted at %s, where only accept settles fix reviews that ran out of rounds; %s", st.CurrentProducer, fmt.Sprintf(circlingWayFinalize, slug))
@@ -425,7 +406,6 @@ func settlerRefusal(deps circlingDeps, row string) (refusal string, hold loomeng
 // markerPath is the run's in-flight marker.
 // It marks the attempt overridden, then stops its strand:
 // the one marker names, or the one the arbiter's call has recorded in the in-flight marker since.
-// A call that records its strand after that re-read sees the mark and stops the strand itself.
 // concluded is the verdict of a conclusion the attempt had saved before the mark landed, empty when it had none.
 func endArbiterAttemptAt(target *lymcwd.Location, markerPath string, marker loomengine.ArbiterMarker) (concluded string, err error) {
 	dir := shedrun.ArbiterAttemptDir(target, shedrun.SelfRunID, marker.Attempt)
@@ -581,11 +561,9 @@ func (s *circlingState) preRun(cmd *cobra.Command, args []string) error {
 // Every perch's cap is in loom.yaml, a darn run's Code-Review perch's included, except the plan and discussion perches'.
 // The plan perch's cap is arras.plan.hard_max_bounces, or loom.review.hard_max_bounces while that is 0.
 // The discussion perch's cap is motif.discussion.hard_max_bounces, or loom.review.hard_max_bounces while that is 0.
-// The way forward is routed through the module that owns the key the cap resolves from,
-// and a load failure of either file is returned as is.
 // The Code-Review cap of a run of recipe is that of the run profile the task's risk level picks, where it sets one,
 // and the way forward then raises it in that profile.
-// The Harden-Bouncer row's cap is hardener.hard_max_bounces, raised through the hardener module.
+// The Harden-Bouncer row's cap is hardener.hard_max_bounces.
 func perchHardCap(location *lymcwd.Location, recipe, row string) (int, string, error) {
 	if row == loomshed.NameHardenBouncer {
 		return hardenHardCap(location)
@@ -631,7 +609,7 @@ func perchHardCap(location *lymcwd.Location, recipe, row string) (int, string, e
 	return caps.Hard, raise, nil
 }
 
-// circlingStatusReader reads the status file at statusPath under the lock at statusLock.
+// circlingStatusReader returns a reader of the status file at statusPath under the lock at statusLock.
 // Absence is decided by the committed status file alone.
 // The lock sits in the untracked scratch tree,
 // so a fresh checkout of a task branch lacks it even while its run is awaiting,

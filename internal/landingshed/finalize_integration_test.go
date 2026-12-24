@@ -1,5 +1,5 @@
 // finalize_integration_test.go drives Finalize over the real pairs of one hub, with a real shell command as its gate.
-// Only the model seam is faked: resolutionShuttle writes the resolved content a conflict session would write.
+// The model seam is faked: resolutionShuttle writes the resolved content a conflict session would write.
 
 package landingshed_test
 
@@ -30,7 +30,6 @@ import (
 )
 
 // finalizeConflictStencilFixture is a minimal, valid conflict stencil.
-// Its placeholders are `parent_directive`, `edit_directive`, `conflicted_paths` and `report_path`.
 // The test's conflict-resolution session is a fake, so no model reads the stencil's prose.
 const finalizeConflictStencilFixture = "# Conflict\n\n{{.parent_directive}}\n{{.edit_directive}}\n\nPaths:\n{{.conflicted_paths}}\n\nReport: {{.report_path}}\n"
 
@@ -72,7 +71,6 @@ func locationAt(t *testing.T, path string) *lymcwd.Location {
 }
 
 // openFabricAtLanding opens a *fabricengine.Fabric on the code worktree at path.
-// It opens through the only production constructor that producers' pair-opener closures may wrap.
 func openFabricAtLanding(t *testing.T, path string) *fabricengine.Fabric {
 	t.Helper()
 	f, err := fabricengine.Open(locationAt(t, path))
@@ -166,8 +164,8 @@ func gateWith(t *testing.T, deps *landingshed.Deps, command string) {
 	deps.VerifyDir = t.TempDir()
 }
 
-// recordLandings makes deps record its landing in the scratch directory of h's prime, as a run does.
-// It returns the read of that record.
+// recordLandings makes deps record its landing in the scratch directory of h's prime and returns the read of that record.
+// It also makes deps read changed paths and merge bases from its task pair.
 func recordLandings(t *testing.T, h *hubforge.Hub, deps *landingshed.Deps) func() shedrun.LandedCommit {
 	t.Helper()
 	prime, slug, taskCode := locationAt(t, h.PrimeWorktree()), deps.Slug, deps.WorktreeRoot
@@ -256,8 +254,6 @@ func requirePresence(t *testing.T, root string, present bool, paths ...string) {
 	}
 }
 
-// TestFinalize_OverRealHub lands tasks into the parent pair of one hub, a step at a time.
-// A later step relies on what an earlier one landed, so the steps run in order and stop at the first that fails.
 func TestFinalize_OverRealHub(t *testing.T) {
 	tiergate.Require(t, 1)
 	t.Parallel()
@@ -272,6 +268,7 @@ func TestFinalize_OverRealHub(t *testing.T) {
 	// The steps commit to the parent and push nothing, so the parent branch tracks no upstream.
 	gitkit.Git(t, h.PairCodeWorktree("parent"), "branch", "--unset-upstream")
 
+	// A later step relies on what an earlier one landed, so the steps run in order and stop at the first that fails.
 	for _, step := range []struct {
 		name string
 		run  func(*testing.T, *hubforge.Hub)

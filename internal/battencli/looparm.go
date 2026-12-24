@@ -14,7 +14,8 @@ import (
 )
 
 // battenLoopSpec builds the loop arming of the batten run slug under location.
-// It leaves IdleTimeout zero and Activity nil: Run-Shed waits idle by design, so the watchdog stays disarmed.
+// It leaves IdleTimeout zero and Activity nil:
+// the step that runs the task's shed waits idle by design, so the watchdog stays disarmed.
 // A wedged step is ended only by the operator's pause or by ending the detached loop job.
 // OnStart registers the loop process and the keeper that starts it in the hub's owner record.
 // They register under slug with the role loop.

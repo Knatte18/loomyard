@@ -32,12 +32,12 @@ const (
 // errReflectionReplaced is the record update's refusal when the record names another attempt than the started agent's.
 var errReflectionReplaced = errors.New("the reflection record names another attempt")
 
-// FrictionReflectDeps are the seams of the friction reflection step, which the hub wiring gives to every dobby.
+// FrictionReflectDeps are the seams of the friction reflection step.
 // A nil Shuttle runs no reflection step.
 type FrictionReflectDeps struct {
 	// Shuttle starts and stops the reflection agent.
 	Shuttle AgentShuttle
-	// Config reads the dobby worktree's friction reflection settings, at each step that reads them.
+	// Config reads the dobby worktree's current friction reflection settings.
 	Config func() (FrictionReflectConfig, error)
 	// Resolve resolves the reflection model's model-spec to the model choice the agent launches with.
 	Resolve func(spec string) (shuttleengine.ModelChoice, error)
@@ -48,7 +48,7 @@ type FrictionReflectConfig struct {
 	// Model is `loom.friction.model`, the reflection agent's model-spec; empty starts no reflection.
 	Model string
 	// TimeoutMin is the agent's window in minutes and the first wait after a failed attempt.
-	// The wiring resolves `loom.friction.timeout_min` 0, which defers to the shuttle run timeout, before it gets here;
+	// It is `loom.friction.timeout_min` with 0, which defers to the shuttle run timeout, already resolved;
 	// a value below 1 starts no reflection.
 	TimeoutMin int
 	// ReflectEvery is `loom.friction.reflect_every`, the runs whose handed-on notes start a reflection.
@@ -85,13 +85,13 @@ type pendingReflection struct {
 	runs   int
 }
 
-// frictionReflectStep runs the friction reflection under the hub friction directory's lock, taken without waiting.
+// frictionReflectStep runs the friction reflection under the hub friction directory's lock.
 // A dobby that does not get the lock skips the step for the tick.
 // With a reflection in flight, the starter's own dobby settles it.
 // Any other dobby leaves it alone, unless the starter's worktree is gone or the deadline passed a day ago:
 // it then clears the record and keeps every note.
 // With none in flight it starts one once enough runs handed on notes.
-// The agent starts after the lock is released; the record alone keeps one reflection in flight.
+// At most one reflection is in flight.
 func (d *daemon) frictionReflectStep(now time.Time) error {
 	if d.deps.FrictionReflect.Shuttle == nil || d.geom.HubFrictionRunsDir == "" {
 		return nil
@@ -133,9 +133,8 @@ func (d *daemon) reflectUnderLock(now time.Time) (*pendingReflection, error) {
 }
 
 // clearForeignReflection clears the record of a reflection another dobby started and keeps every note.
-// It does so once the starter's worktree is gone or the record's deadline passed a day ago;
-// otherwise it leaves the record.
-// It stops no agent, since only the starter's shuttle runner finds the agent's run.
+// It does so once the starter's worktree is gone or the record's deadline passed a day ago.
+// It stops no agent, since only the starter can find the agent's run.
 func (d *daemon) clearForeignReflection(now time.Time, record FrictionReflection) error {
 	gone := worktreeRootGone(record.Starter)
 	if !gone && !now.After(record.Deadline.Add(reflectionStaleAfter)) {
@@ -157,7 +156,7 @@ func (d *daemon) clearForeignReflection(now time.Time, record FrictionReflection
 // It also resets the retry state.
 // A deadline passed, moved later by the agent's waits at a usage limit, ends the agent and counts a failed attempt;
 // every note stays for the next reflection.
-// Otherwise the agent is still running and keeps the loop out of its idle backoff.
+// Otherwise the agent is still running, and the dobby counts as busy.
 func (d *daemon) settleReflection(now time.Time, record FrictionReflection) error {
 	if _, err := os.Stat(record.ReportPath); err == nil {
 		return d.settleReflectionReport(now, record)
@@ -200,8 +199,7 @@ func (d *daemon) settleReflectionReport(now time.Time, record FrictionReflection
 }
 
 // failReflection ends the agent of record, past its deadline with no report, and clears the record.
-// It counts a failed attempt before it stops the agent and clears the record,
-// so a failed write leaves the record to settle again.
+// It also counts a failed attempt.
 // The next start waits `loom.friction.timeout_min`, at least a minute, doubled for each further failure up to a day.
 // Settings that do not load make that wait a day, so the settle never depends on them.
 func (d *daemon) failReflection(now time.Time, record FrictionReflection) error {
@@ -220,6 +218,7 @@ func (d *daemon) failReflection(now time.Time, record FrictionReflection) error 
 		retry = current
 		return current, nil
 	}
+	// Counted before the record is cleared, so a failed write leaves the record to settle again.
 	err = state.UpdateJSON(retryPath, retryLock, count)
 	if errors.Is(err, state.ErrDecode) {
 		logger.Warn("dobbyengine: the friction reflection retry state does not decode and is replaced", "path", retryPath, "error", err)
@@ -240,7 +239,7 @@ func (d *daemon) failReflection(now time.Time, record FrictionReflection) error 
 }
 
 // reflectionBackoff returns the wait before the next reflection after failures failed attempts in a row:
-// timeout after the first, doubled after each further one, capped at reflectionBackoffCap.
+// timeout after the first, doubled after each further one, capped at a day.
 func reflectionBackoff(timeout time.Duration, failures int) time.Duration {
 	wait := timeout
 	for range failures - 1 {
@@ -256,7 +255,6 @@ func reflectionBackoff(timeout time.Duration, failures int) time.Duration {
 // It does so when the model is set and the retry state's next start has passed.
 // At least `loom.friction.reflect_every` run directories must hold notes too.
 // It returns the reflection to start, nil when none is due.
-// A record that cannot be written starts no agent.
 func (d *daemon) prepareReflection(now time.Time) (*pendingReflection, error) {
 	seams := d.deps.FrictionReflect
 	cfg, err := seams.Config()
@@ -334,8 +332,6 @@ func (d *daemon) prepareReflection(now time.Time) (*pendingReflection, error) {
 }
 
 // startReflectionAgent starts the agent of pending and adds its strand to the record.
-// A start that fails leaves the record with no strand, which its deadline settles as a failed attempt.
-// A record update that fails stops the strand again, so no unrecorded agent is left running.
 func (d *daemon) startReflectionAgent(now time.Time, pending pendingReflection) error {
 	guid, err := d.deps.FrictionReflect.Shuttle.Start(pending.spec)
 	if err != nil {
@@ -349,6 +345,7 @@ func (d *daemon) startReflectionAgent(now time.Time, pending pendingReflection) 
 		return current, nil
 	})
 	if err != nil {
+		// Stopped so that no unrecorded agent keeps running.
 		d.stopReflectionStrand(guid)
 		return fmt.Errorf("record the friction reflection agent's strand: %w", err)
 	}

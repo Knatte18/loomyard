@@ -1,5 +1,4 @@
-// pushlockwait.go retries a landing push that finds the push lock busy and keeps the record of that wait,
-// so `lym loom status` and the checklist pane can name the wait.
+// pushlockwait.go retries a landing push that finds the push lock busy, and keeps the record that names that wait.
 
 package loomcli
 
@@ -20,11 +19,11 @@ import (
 
 // landingPushRetryPauses are the growing pauses between the attempts of a landing push whose push lock stays held.
 // Another session's push holds the lock only while git runs,
-// so the attempts ride out such contention for minutes before the row halts.
+// so the attempts ride out such contention for minutes.
 var landingPushRetryPauses = []time.Duration{30 * time.Second, time.Minute, 2 * time.Minute}
 
-// pushRidingOutBusyLock runs push, and while its error wraps fabricengine.ErrPushLockBusy, retries it.
-// Each retry logs the error and sleeps the next of pauses first.
+// pushRidingOutBusyLock runs push, and while its error wraps fabricengine.ErrPushLockBusy,
+// retries it after the next of pauses.
 // It returns nil once a push lands, the first error that is no busy lock, and the last busy error once pauses run out.
 // From the first busy lock until the retry ends, a wait record at waitPath names the wait.
 // The record dates the wait from the start of the first push.

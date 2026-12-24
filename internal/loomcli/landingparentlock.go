@@ -23,7 +23,7 @@ import (
 	"github.com/Knatte18/loomyard/internal/state"
 )
 
-// pauseCovered returns the parent lock store's Covered seam: whether the hub's pause record covers a slug at call time.
+// pauseCovered returns the parent lock seam that reports whether the hub's pause record covers a slug at call time.
 // A geometry or record that cannot be read covers nothing, so a corrupt file never freezes the lock queue.
 func pauseCovered(l *lymcwd.Location) func(slug string) bool {
 	return func(slug string) bool {
@@ -41,13 +41,14 @@ func pauseCovered(l *lymcwd.Location) func(slug string) bool {
 	}
 }
 
-// parentLockDeps builds the parent lock seams for the run runID of the worktree l.
-// The store sits in the hub-level ephemeral tree, reached by path and never junctioned into a pair;
-// The wait record lives in the run's scratch directory.
-// The wait ends when the run status file's pause_after, read under its status lock, names the run's current producer:
+// parentLockDeps returns the parent lock seams for the run runID of the worktree l.
+// The lock store sits in the hub-level ephemeral tree,
+// and the wait record lives in the run's scratch directory.
+// statusPath is the run status file and statusLockPath its status lock.
+// The wait ends when that file's pause_after names the run's current producer:
 // the lock-taking row waiting in the queue.
-// The store reads the pause record to tell which slug a pause covers;
-// an unreadable record covers nothing and logs one Warn.
+// The hub's pause record tells the store which slug a pause covers;
+// an unreadable record covers nothing and only logs one Warn.
 func parentLockDeps(l *lymcwd.Location, runID, statusPath, statusLockPath string) landingshed.ParentLockDeps {
 	return landingshed.ParentLockDeps{
 		Store: &parentlock.Store{
@@ -67,8 +68,8 @@ func parentLockDeps(l *lymcwd.Location, runID, statusPath, statusLockPath string
 }
 
 // holdsParentLock returns the function that reports whether a live parent lock of store is owned by slug.
-// A verify hold reads it on every poll.
-// A nil store reads not held, and an error of the store reads not held, logged once per distinct error.
+// A nil store reads not held,
+// and an error of the store reads not held, logged once per distinct error.
 func holdsParentLock(store *parentlock.Store, slug string) func() bool {
 	var (
 		mutex     sync.Mutex
@@ -95,12 +96,12 @@ func holdsParentLock(store *parentlock.Store, slug string) func() bool {
 }
 
 // loopLockOwner returns the seam that names the parent lock's owner for the run runID of the worktree l.
-// When the run's pid record names a live loop, the process is the one that record names.
-// That is the waiter's own process for a loop run in its waiter.
+// The owner's process is the run's recorded loop while that loop is alive,
+// which is the waiter's own process for a loop run in its waiter.
 // The lock so follows the loop across its step children.
 // With no live loop recorded it is the calling step process.
 // A step run outside a loop therefore holds the lock only while it lives.
-// The teardown's mark in the pid file names no loop.
+// A teardown's mark in the loop record names no loop.
 func loopLockOwner(l *lymcwd.Location, runID string) func() (parentlock.Owner, error) {
 	return func() (parentlock.Owner, error) {
 		process := proc.SelfRecord()

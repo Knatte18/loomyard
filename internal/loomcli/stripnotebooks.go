@@ -1,6 +1,6 @@
 // stripnotebooks.go implements the `strip-notebooks` loom verb.
-// The verb clears the outputs of the notebooks the current change touches.
-// It calls `notebooklint.StripChanged`, whose notebooks are the ones the verify gate's notebook lint judges.
+// The verb clears the outputs of the notebooks the current change touches,
+// which are the ones the verify gate's notebook lint judges.
 
 package loomcli
 

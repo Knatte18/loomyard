@@ -36,8 +36,8 @@ type scriptedCall struct {
 }
 
 // fakePullRequestAPI is a pullrequest.API that records every call with its arguments.
-// It answers each method from a list of scripted results, one per call, and the last result repeats.
-// A method with no script answers the zero result.
+// It answers each method but RequiredChecks from a list of scripted results, one per call, and the last result repeats.
+// A method with no script answers the zero result, though Status still returns the title and body the fake holds.
 type fakePullRequestAPI struct {
 	mu      sync.Mutex
 	calls   []string
@@ -46,13 +46,15 @@ type fakePullRequestAPI struct {
 	// onCall, when set, is told each method's name as it is called.
 	onCall func(method string)
 	// title and body are the text the pull request holds on this fake's GitHub.
-	// A successful Create or Edit sets them, and a test may preset them.
+	// A successful Create or Edit sets them,
+	// and a test may preset them.
 	title string
 	body  string
 }
 
 var _ pullrequest.API = (*fakePullRequestAPI)(nil)
 
+// next records a call of method with the arguments in record, and returns the scripted result that answers it.
 func (f *fakePullRequestAPI) next(method, record string) scriptedCall {
 	f.mu.Lock()
 	defer f.mu.Unlock()
@@ -77,6 +79,7 @@ func (f *fakePullRequestAPI) FindOpen(_ context.Context, head, base string) (pul
 	return s.ref, s.found, s.err
 }
 
+// Create answers the scripted ref, and a successful call sets the title and body the fake holds.
 func (f *fakePullRequestAPI) Create(_ context.Context, head, base, title, body string) (pullrequest.Ref, error) {
 	s := f.next("Create", fmt.Sprintf("%s %s|%s|%s", head, base, title, body))
 	if s.err == nil {
@@ -85,6 +88,7 @@ func (f *fakePullRequestAPI) Create(_ context.Context, head, base, title, body s
 	return s.ref, s.err
 }
 
+// Edit answers the scripted error, and a successful call sets the title and body the fake holds.
 func (f *fakePullRequestAPI) Edit(_ context.Context, number int, title, body string) error {
 	s := f.next("Edit", fmt.Sprintf("%d|%s|%s", number, title, body))
 	if s.err == nil {
@@ -186,7 +190,8 @@ func TestPRReview_Call(t *testing.T) {
 		wantCalls   []string
 		wantPushes  int
 		wantRecord  *pullrequest.Record
-		// wantNoRecord asserts the record's file is gone; a case with neither it nor wantRecord leaves the record unchecked.
+		// wantNoRecord asserts the record's file is gone;
+		// a case with neither it nor wantRecord leaves the record unchecked.
 		wantNoRecord bool
 		// commitErr is what the CommitRecord seam fails with.
 		commitErr error
@@ -311,12 +316,13 @@ func TestPRReview_Call(t *testing.T) {
 	}
 }
 
-// githubErrorResponse is the error go-github returns for a response GitHub answered with status and message.
+// githubErrorResponse returns the error for a response GitHub answered with status and message.
 func githubErrorResponse(status int, message string) *github.ErrorResponse {
 	return &github.ErrorResponse{Response: &http.Response{StatusCode: status}, Message: message}
 }
 
-// prReviewFixture is the Deps a PR-Review test runs under, with the fake API, the push count and the dirty paths it reads back.
+// prReviewFixture is the Deps a PR-Review test runs under,
+// with the fake API, the push count and the dirty paths it reads back.
 type prReviewFixture struct {
 	deps   Deps
 	api    *fakePullRequestAPI
@@ -330,7 +336,7 @@ type prReviewFixture struct {
 // prReviewFixtureNow is the instant every fake clock of the PR-Review tests starts at.
 var prReviewFixtureNow = time.Date(2026, 10, 30, 12, 0, 0, 0, time.UTC)
 
-// wantPRBody is the pull request body prReviewTestDeps yields.
+// wantPRBody is the pull request body expected under the default test Deps.
 // It is the description's trimmed body, a blank line, and the credit block of the one engine that ran.
 const wantPRBody = "Change body\n\nCreated using\n - LoomYard\n - Claude <c@x>"
 
@@ -340,10 +346,9 @@ const wantPRBody = "Change body\n\nCreated using\n - LoomYard\n - Claude <c@x>"
 // Every PullRequest seam is filled.
 // The sessions run in a fresh session world.
 // The PR-Review model-spec is claude:fixture-model.
-// A mail to the session fails the test: the mail goes through creel, which this package cannot reach.
+// A mail to the session fails the test, since this package cannot deliver one.
 // The origin is a GitHub one, beam.pull_request is review, the task head is "head-new", and the worktree is clean.
 // No pause covers the run, and the clock moves only when the wait sleeps.
-// A test replaces the seams it scripts.
 func prReviewTestDeps(t *testing.T, api *fakePullRequestAPI) Deps {
 	t.Helper()
 	dir := t.TempDir()
@@ -399,8 +404,9 @@ func prReviewTestDeps(t *testing.T, api *fakePullRequestAPI) Deps {
 	return deps
 }
 
-// newPRReviewFixture builds a prReviewTestDeps Deps with the given mode, mode error, origin and push result.
-// record, when set, is written before the row runs; the task head reads "head-new".
+// newPRReviewFixture builds a fixture whose test Deps have the given mode, mode error, origin and push result.
+// record, when set, is written before the row runs;
+// the task head reads "head-new".
 func newPRReviewFixture(t *testing.T, mode string, modeErr error, origin Origin, record *pullrequest.Record, scripts map[string][]scriptedCall, pushErr error) *prReviewFixture {
 	t.Helper()
 	fx := &prReviewFixture{api: &fakePullRequestAPI{scripts: scripts}, commits: &commitRecorder{}}

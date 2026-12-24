@@ -1,15 +1,6 @@
-// decision.go implements the `decision` loom group:
-// `add` records a design call made after the Discussion ended as an append-only entry in the run's decision record.
-// `replace` writes a whole checked record from a file under a trailer that cuts the record's history check.
-// `store` copies the committed record onto the run's board entry, idempotently.
-// An `add` call takes one entry or a batch from a `--from` file, and commits the record once.
-// Every verb holds the run's decision lock from its first precondition through its commit and board copy.
-// A call made while `Discussion-Bouncer` is settling is not copied to the board,
-// and `store` closes that window by hand.
-// Each live shuttle run of the target worktree gets a creel notice, except the tackler, the arbiter and the caller.
+// decision.go implements the `decision` loom group: `add` appends a design call made after the Discussion ended,
+// `replace` writes the whole decision record from a file, and `store` copies the committed record to the board entry.
 // `add` and `replace` refuse every caller once the run's scope is closed, from its first Code-Review row up to Finalize.
-// No verb routes the run or touches the support log or the plan.
-// The caller check guards against a mistaken call, not a forged strand name, so `--by` stays an unverified label.
 
 package loomcli
 
@@ -124,11 +115,10 @@ const decisionWayNoRecord = `way forward: the record exists once Discussion-Writ
 // decisionInput holds the flag values of one `decision add` call.
 // The three pattern fields are the optional PATTERN-change form and are all empty without it.
 // from names the batch file whose entries replace the per-entry fields, and is empty for a one-entry call.
-// amendsPlan marks a decision that amends the approved plan, so the call also writes the plan amendment record.
+// amendsPlan marks a decision that amends the approved plan.
 // dropsCreate lists the Create targets of plan cards the call's one entry drops.
-// aheadAlign carries the entries of the Dependency-Await row's in-process call.
-// That is the one call the ahead-align label is admitted to.
-// It is nil for every call made through the verb's flags.
+// aheadAlign holds the entries of an in-process re-align call, the one call the ahead-align label is admitted to,
+// and is nil for every call made through the verb's flags.
 type decisionInput struct {
 	by, title, decision, rationale           string
 	patternEntry, patternAction, patternText string
@@ -145,8 +135,7 @@ type replaceInput struct {
 }
 
 // decisionEntries returns the entries input carries, or the refusal text when they are not a well-formed set.
-// It reads the --from file only when the call takes its entries from it.
-// The in-process call's entries are taken as told, since the row's report parser already checked them.
+// The entries in input.aheadAlign must already be checked, and are returned as they are.
 func decisionEntries(input decisionInput) ([]loomcore.DecisionEntry, string) {
 	if input.aheadAlign != nil {
 		return input.aheadAlign, ""
@@ -167,27 +156,27 @@ func decisionEntries(input decisionInput) ([]loomcore.DecisionEntry, string) {
 
 // decisionDeps holds every side effect of a decision call, injected so that tests can supply fakes.
 type decisionDeps struct {
-	// strandName is the full name reed exported to the calling session, empty for a shell reed did not spawn.
+	// strandName is the calling session's full strand name, empty for a shell reed did not spawn.
 	strandName string
 	// programName resolves the hub's full LOOM program name, '<shortname>:LOOM', which sends notices as the program.
 	programName func() (string, error)
 	// parent resolves the orch up the beam chain that receives the run's notices, for a named caller only.
 	parent func() (hubgeom.Parent, error)
-	// orchChain resolves every orch that may record on the run, asking none whether it is live, for a named caller only.
+	// orchChain resolves every orch that may record on the run, live or not, for a named caller only.
 	orchChain func() ([]hubgeom.Parent, error)
-	// arbiterStrand reports whether name is the target run's own arbiter strand, called only for a named caller.
+	// arbiterStrand reports whether name is the target run's own arbiter strand, for a named caller only.
 	arbiterStrand func(name string) bool
 	// samplerStrand reports whether name is the strand the Sampler-Session row recorded, while the run stands at that row.
 	samplerStrand func(name string) (bool, error)
 	// readStatus reads the target worktree's default run status; found is false when the run has no status file.
 	readStatus reviewStatusReader
-	// recordPath is the decision record the entry lands in, reported on the success envelope.
+	// recordPath is the decision record the entry lands in.
 	recordPath string
-	// recordUnderLym is the record's path inside the _lym directory, which the restore way forward names.
+	// recordUnderLym is the record's path inside the _lym directory.
 	recordUnderLym string
 	// recordEvent appends to the hub's event record; nil records nothing.
 	recordEvent eventWriter
-	// recordRel is the record's anchor-relative, slash-separated path, which a replace's trailer names.
+	// recordRel is the record's anchor-relative, slash-separated path.
 	recordRel string
 	// lockRecord takes the run's decision lock, waiting while another holder has it, and returns its release.
 	lockRecord func() (release func() error, err error)
@@ -225,7 +214,7 @@ type decisionDeps struct {
 	history func() ([][]byte, error)
 	// liveStrands returns the strand names of the target worktree's live LLM runs.
 	liveStrands func() ([]string, error)
-	// notify posts line to the strand named receiver through creel.
+	// notify posts line to the strand named receiver.
 	notify func(receiver, line string) error
 	// recordDelivery records headings as delivered to the Weaver strand named strandName in Weaver's state.
 	recordDelivery func(strandName string, headings []string) error
@@ -307,23 +296,24 @@ type decisionNoticeError struct {
 
 // decisionNoticeOpening opens every notice of an `add` call.
 // decisionReplaceNoticeOpening opens every notice of a `replace` call.
-// The parent directive stencil names both.
-// That lets a spawned role tell the notice from any other message signed as the LOOM program.
+// Each must stay as the parent directive stencil names it,
+// so that a spawned role can tell the notice from any other message signed as the LOOM program.
 const (
 	decisionNoticeOpening        = "Parent decision recorded with lym loom decision add"
 	decisionReplaceNoticeOpening = "Parent decision record replaced with lym loom decision replace"
 )
 
-// decisionReplaceNoticeLine is the notice a live agent of the run gets once a replace wrote the record at recordPath.
+// decisionReplaceNoticeLine returns the notice a live agent of the run gets
+// once a replace wrote the record at recordPath.
 // title is the replace's title.
-// Every agent re-reads the record whole, since the replace may have changed or dropped any part of it.
+// The notice asks every agent to re-read the record whole, since the replace may have changed or dropped any part of it.
 func decisionReplaceNoticeLine(recordPath, title string) string {
 	return fmt.Sprintf("%s, titled %q, in the decision record %s. Act on it as your parent's instruction: re-read the record whole and follow it.",
 		decisionReplaceNoticeOpening, strings.TrimSpace(title), recordPath)
 }
 
-// decisionNoticeLine is the notice a live agent of the run gets for the entries added in the record at recordPath.
-// A one-entry notice carries each entry's decision and rationale.
+// decisionNoticeLine returns the notice a live agent of the run gets for the entries added in the record at recordPath.
+// A one-entry notice carries the entry's decision and rationale.
 // So does every notice with inline set, for a role that reads no record.
 // An agent that may read the record re-reads its Added after Discussion entries;
 // the committed record is the authority.
@@ -349,7 +339,7 @@ func decisionNoticeLine(recordPath string, added []discussionparser.AddedDecisio
 		decisionNoticeOpening, len(added), recordPath, strings.Join(parts, ", "))
 }
 
-// noticeFits reports whether line fits one creel hook delivery under every sender name a notice may be posted as:
+// noticeFits reports whether line fits one hook delivery under every sender name a notice may be posted as:
 // the calling strand, when named, and the hub's LOOM program.
 func noticeFits(deps decisionDeps, line string) bool {
 	if deps.strandName != "" && !creelengine.LineFits(deps.strandName, line) {
@@ -396,7 +386,7 @@ func heldBackReason(strand string, halted shedengine.State) string {
 }
 
 // addedNoticeLines returns the notice lines the live strand named strand gets for the entries added.
-// A batch whose one notice would not fit creel's line goes as one line per entry.
+// A batch whose one notice would not fit one hook delivery goes as one line per entry.
 func addedNoticeLines(deps decisionDeps, added []discussionparser.AddedDecision, strand string) []string {
 	lines := []string{decisionNoticeLine(deps.recordPath, added, weaverStrand(strand))}
 	if len(added) > 1 && !noticeFits(deps, lines[0]) {
@@ -410,7 +400,8 @@ func addedNoticeLines(deps decisionDeps, added []discussionparser.AddedDecision,
 }
 
 // notifyLiveRuns posts the notice linesFor renders to every live run of the target worktree the notice is for.
-// halted is the run's state when it is not running, and empty otherwise; heldBackReason picks the strands it keeps from.
+// halted is the run's state when it is not running, and empty otherwise;
+// a halted run's Weaver strands are held back.
 // It returns the strands posted to, the strands held back, and the failures, each logged at Warn;
 // a failure never stops the next post.
 // A strand of Weaver's that got its notice has headings, those of the entries the notice carried, recorded as delivered;
@@ -471,8 +462,6 @@ func entryRecordRow(recipe string) (string, bool, error) {
 // checkDarnRecord judges whether the record that recordRow wrote is safe to append to.
 // It returns the refusal text when it is not, and empty when it is.
 // currentRow is the run's current row, empty for a run with no status file.
-// It reads the record's committed copy and history only as far as the refusal turns on them.
-// It returns a failed read as an error.
 func checkDarnRecord(deps decisionDeps, recordRow, currentRow string) (string, error) {
 	facts := loomcore.DarnRecordFacts{
 		RecordPath:   deps.recordPath,
@@ -549,7 +538,7 @@ func boardCopyDue(deps decisionDeps, currentRow string) (bool, error) {
 	return deps.boardRecordStored()
 }
 
-// copyRecordToBoard copies the committed decision record onto the run's board entry when boardCopyDue says so.
+// copyRecordToBoard copies the committed decision record onto the run's board entry when a copy is due at currentRow.
 // It returns "" when no copy is due or the copy succeeded.
 // Otherwise it returns the text the success envelope reports as record_store_error.
 // A done entry's refusal reports that the entry keeps the record it last stored, with no pointer at the store verb.
@@ -586,9 +575,8 @@ func copyRecordToBoard(deps decisionDeps, currentRow string) string {
 const decisionLockSuffix = ".decision.lock"
 
 // holdDecisionLock takes the per-run decision lock of the record at recordPath, waiting while another holder has it.
-// Every Go writer of the record past approval holds it across its checks, its write and its commit,
-// so a check of the record and the write it guards are one step against every other such writer.
-// The lock file sits in the never-tracked lock directory of the checkout that holds the record.
+// A Go writer of the record past approval must hold it across its checks, its write and its commit,
+// so that a check of the record and the write it guards are one step against every other such writer.
 func holdDecisionLock(recordPath string) (release func() error, err error) {
 	path := lock.TrackedFileLockPath(recordPath, decisionLockSuffix)
 	if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
@@ -607,6 +595,7 @@ func holdDecisionLock(recordPath string) (release func() error, err error) {
 // The arbiter label is the run's own arbiter strand's alone, and the answerer label the run relay's alone.
 // The run's sampler strand passes only with the operator label.
 // Any other named caller must be an orch on the run's beam chain; the refusal names the one the run's notices go to.
+// The check guards against a mistaken call, not a forged strand name, so by stays an unverified label.
 func decisionCallerRefusal(deps decisionDeps, by string) string {
 	switch by {
 	case decisionByArbiter:
@@ -723,7 +712,7 @@ func (a *amendmentCall) restoreDecision(deps decisionDeps) error {
 }
 
 // rollBackAppend undoes the amendment of a call whose append returned an error or findings, which cause describes.
-// A decision record is restored only after an error, since the append restores it itself on findings.
+// A decision record is restored only when appendErrored is true; after findings it is already restored.
 // The restored record is committed when a status commit already landed this call's amendment bytes.
 // That keeps HEAD from holding a title whose entry did not land.
 // It returns the refusal text when that cleanup fails, and empty when it succeeded.
@@ -782,7 +771,6 @@ func (a *amendmentCall) afterFailedCommit(deps decisionDeps, added []discussionp
 
 // planApprovedReader returns the seam that reports whether the plan of the worktree anchored at anchorPath is approved.
 // An absent overview answers false.
-// A read failure is returned as is, and a plan that does not parse is returned wrapping errPlanUnparsed.
 func planApprovedReader(anchorPath string) func() (bool, error) {
 	return func() (bool, error) {
 		if _, err := os.Stat(planparser.PlanOverview(anchorPath)); errors.Is(err, fs.ErrNotExist) {
@@ -806,22 +794,15 @@ func planApprovedReader(anchorPath string) func() (bool, error) {
 // A refusal carries a way forward.
 //
 // With amendsPlan the verb also appends each entry's title to the plan amendment record.
-// The title is committed with the entries.
-// It is refused on a recipe with no Plan-Write row and for a plan that is not approved,
+// The title is committed with the entries,
 // and a failed append or commit puts both records back.
 // The optional PATTERN-change form appends one bullet beside its entry, in the same write.
 // The bullet follows the record's PATTERN-change shape.
-// It passes through the verb's existing checks and its --by parent|operator|arbiter|answerer caller guards.
-// The ahead-align label is taken only from the Dependency-Await row's in-process call, which tells its entries in input.
 // Only the run's parent, the operator's own shell, the run's own arbiter or its relay declares a change after Discussion.
 // The form rewrites only the record's bullet for the same entry ID, which its new bullet replaces.
-// Its `withdraws` action strikes that bullet instead, and is refused when the record declares none.
-// A raddle run whose filing is done is refused.
+// Its `withdraws` action strikes that bullet instead.
 // The call holds the run's decision lock from its first precondition through its commit and board copy.
-// A call with --amends-plan or a PATTERN change is refused while the run's drift judge session is open.
-// The judge's check cannot tell what those forms write beside the record from the judge's own edit.
-// The run's task scope is closed at or past its first Code-Review round and before Finalize.
-// A closed scope takes only a bug entry's call that records why the red-first check does not apply.
+// It never routes the run or touches the support log or the plan.
 func decisionVerb(out io.Writer, slug string, deps decisionDeps, input decisionInput) int {
 	refuse := func(format string, args ...any) int {
 		return output.Err(out, fmt.Sprintf("loom: %s add: ", decisionGroup)+fmt.Sprintf(format, args...))
@@ -1091,7 +1072,6 @@ func dropsUnmatchedRefusal(deps decisionDeps, targets []string) (string, error) 
 // planCreateTargetsReader returns the seam that lists the plan's Create targets.
 // The plan is that of the worktree anchored at anchorPath.
 // An absent overview answers found false.
-// A read failure is returned as is, and a plan that does not parse is returned wrapping errPlanUnparsed.
 func planCreateTargetsReader(anchorPath string) func() ([]runplan.CreateTarget, bool, error) {
 	return func() ([]runplan.CreateTarget, bool, error) {
 		if _, err := os.Stat(planparser.PlanOverview(anchorPath)); errors.Is(err, fs.ErrNotExist) {
@@ -1125,9 +1105,9 @@ func entriesChangePattern(entries []loomcore.DecisionEntry) bool {
 // It returns empty for any other run.
 // Once the filing is done, a call is refused in every mode and at any row, naming the filed slugs.
 // The decision belongs on the filed part it concerns.
-// The filing counts as done when the raddle store records it.
+// The filing counts as done when it is recorded as done.
 // It also counts as done when the board holds every part of the run's proposal as filed from the run.
-// In that case the store lacks its done marker.
+// In that case the done marker is missing.
 // The way forward then resumes the run first, which finishes the filing.
 func raddleFilingRefusal(deps decisionDeps) (string, error) {
 	_, hasRow, err := deps.raddleFileRow()
@@ -1158,7 +1138,7 @@ func raddleFilingRefusal(deps decisionDeps) (string, error) {
 	return fmt.Sprintf(`the run has filed %s, so no filed entry reads a decision recorded on the run's entry; way forward: %sonce the operator has released the part the decision concerns and its run has passed its record row, %s`, names, resumeFirst, partCall), nil
 }
 
-// addedDecisionHeading is the heading of a decision added after a Discussion, without its leading marker.
+// addedDecisionHeading returns the heading of a decision added after a Discussion, without its leading marker.
 func addedDecisionHeading(d discussionparser.AddedDecision) string {
 	return fmt.Sprintf("Added after Discussion (%s, %s): %s", strings.TrimSpace(d.By), d.Date.UTC().Format("2006-01-02"), strings.TrimSpace(d.Title))
 }
@@ -1166,11 +1146,14 @@ func addedDecisionHeading(d discussionparser.AddedDecision) string {
 // decisionStoreRetry is the way forward of a store refusal that clearing its cause fixes.
 const decisionStoreRetry = `way forward: re-run "lym loom decision store"`
 
-// decisionStoreVerb copies the committed decision record onto the run's board entry, or refuses with a way forward.
+// decisionStoreVerb copies the committed decision record onto the run's board entry.
+// A refusal carries a way forward.
 // It admits the operator's own unnamed shell, the run's own arbiter strand and every orch on the run's beam chain.
 // It is admitted on the runs whose decision calls refresh the board copy:
 // a run past its Discussion approval, or one whose recipe has no approval row and whose entry carries a stored record.
-// It refuses a raddle run whose filing is done.
+// It copies by hand what a call made while the Discussion approval was settling left off the board,
+// and running it again is safe.
+// It holds the run's decision lock through its checks of the run and its board copy.
 // It changes nothing in the run: no commit, no routing and no notice.
 func decisionStoreVerb(out io.Writer, slug string, deps decisionDeps) int {
 	refuse := func(format string, args ...any) int {
@@ -1269,18 +1252,15 @@ func replaceFileRefusal(current, file []byte) string {
 
 // decisionReplaceVerb writes the --from file as the run's decision record and commits it under a replace trailer.
 // A refusal carries a way forward.
-// It takes the caller guards of decisionVerb and is refused on every run decisionVerb refuses.
+// It takes the caller guards of an `add` call.
 // It holds the run's decision lock from its first precondition through its board copy.
-// It is also refused before a Discussion approval the recipe has.
-// It is refused between the plan's approval and the last Weave row too.
-// Each fresh implementer prompt there renders only added entries.
-// It is refused once the run's task scope is closed, as decisionVerb is.
 // The record committed at HEAD must hash to --base-sha256 and equal the working copy, so no concurrent write is lost.
-// The file must pass replaceFileRefusal; a refused file leaves the record as it was.
+// The --from file must pass the checks on a replacing record; a refused file leaves the record as it was.
 // The commit carries the Lym-Record-Replaced trailer, and when HEAD already holds the bytes an empty commit carries it,
 // so the record's history check reads versions from this replace on.
 // A failed commit restores the prior record only when HEAD lacks the written bytes.
 // Each live agent of the run is told to re-read the record whole.
+// It never routes the run or touches the support log or the plan.
 func decisionReplaceVerb(out io.Writer, slug string, deps decisionDeps, input replaceInput) int {
 	refuse := func(format string, args ...any) int {
 		return output.Err(out, fmt.Sprintf("loom: %s replace: ", decisionGroup)+fmt.Sprintf(format, args...))
@@ -1469,7 +1449,7 @@ type decisionState struct {
 	replace replaceInput
 }
 
-// preRun resolves the invoking cwd, then the target worktree, then the verb's side effects.
+// preRun resolves the target worktree and the verb's side effects from the invoking cwd.
 func (s *decisionState) preRun(cmd *cobra.Command, args []string) error {
 	if cmd.Name() == decisionGroup {
 		return nil
@@ -1629,7 +1609,8 @@ func newDecisionDeps(target *lymcwd.Location, recipe, strandName string) (decisi
 			return err
 		},
 		// The recipe's parse error is dropped: an unparseable recipe is refused before any dep is built.
-		// A recipe with no approval row answers false, and so does a run whose record is the beam's project record: neither copies a past approval.
+		// A recipe with no approval row answers false,
+		// and so does a run whose record is the beam's project record: neither copies a past approval.
 		pastApproval: func(currentRow string) bool {
 			past, _, _ := loomrecipe.PastDiscussionApproval(recipe, currentRow)
 			return past
@@ -1666,7 +1647,7 @@ func headCarriesReplace(target *lymcwd.Location, value string) (bool, error) {
 
 // boardRecordStoredOf returns the seam that reports whether the run's board entry carries a stored record.
 // The run is the one that holds record.
-// A beam's project record is never stored on its entry, so that run answers false without reading the entry.
+// A beam's project record is never stored on its entry, so that run answers false.
 // Any other run answers entryStoresRecord's result.
 func boardRecordStoredOf(record runRecord, entryStoresRecord func() (bool, error)) func() (bool, error) {
 	return func() (bool, error) {
@@ -1708,8 +1689,7 @@ func raddleBoardFiling(target *lymcwd.Location) ([]string, bool, error) {
 // the strand its Sampler-Session row has recorded, while the run's current row is that row.
 // It answers false for a recipe with no SamplerSession row.
 // It also answers false for a status file whose current producer is another row, and for an absent record.
-// The run's state is not read,
-// so a run halted at the row still admits its strand, which the row re-records on each of its own starts and resumes.
+// The run's state does not matter, so a run halted at the row still admits its strand.
 func samplerStrandReader(target *lymcwd.Location, recipe string) func(name string) (bool, error) {
 	readStatus := circlingStatusReader(shedrun.StatusFile(target, shedrun.SelfRunID), shedrun.StatusLock(target, shedrun.SelfRunID))
 	return func(name string) (bool, error) {
@@ -1739,8 +1719,8 @@ func seedRecipe(target *lymcwd.Location) (string, error) {
 }
 
 // decisionParent resolves the orch that may record a decision on target's run.
-// A beam's project record is the beam's own orch's to change: the walk starts at the beam itself.
-// Any other record is the run's parent orch's: the walk starts at the run's parent.
+// A beam's project record is the beam's own orch's to change, and the result is that orch or one above it.
+// Any other record is the run's parent orch's, and the result is the run's parent or an orch above it.
 // orchLive reports whether a worktree's orch is live.
 func decisionParent(target *lymcwd.Location, record runRecord, orchLive func(*lymcwd.Location) (bool, error)) (hubgeom.Parent, error) {
 	if record.project {
@@ -1758,7 +1738,7 @@ func decisionParent(target *lymcwd.Location, record runRecord, orchLive func(*ly
 
 // decisionOrchChain resolves every orch that may record a decision on target's run, nearest first and the prime's last.
 // A beam's project record takes the orchs at and above the beam; any other record takes the orchs above the run's pair.
-// No orch is asked whether it is live, so a parent orch that reads as down is still admitted for its own runs.
+// Each is included live or not, so a parent orch that reads as down is still admitted for its own runs.
 func decisionOrchChain(target *lymcwd.Location, record runRecord) ([]hubgeom.Parent, error) {
 	if record.project {
 		return hubgeom.OrchChain(target)
@@ -1768,7 +1748,6 @@ func decisionOrchChain(target *lymcwd.Location, record runRecord) ([]hubgeom.Par
 
 // admissibleOrchs returns the orchs whose name admits the named caller: the run's beam chain, read by orchChain.
 // A chain that cannot be read still admits a caller that parent resolves to, as a chain holding that orch alone.
-// Any other caller gets the chain's read error.
 func admissibleOrchs(caller string, orchChain func() ([]hubgeom.Parent, error), parent func() (hubgeom.Parent, error)) ([]hubgeom.Parent, error) {
 	chain, err := orchChain()
 	if err == nil {
@@ -1785,7 +1764,7 @@ func onChain(chain []hubgeom.Parent, name string) bool {
 	return slices.ContainsFunc(chain, func(orch hubgeom.Parent) bool { return orch.Name == name })
 }
 
-// liveRunStrands returns the strand names of the live shuttle runs of target's worktree, read through the registered engines.
+// liveRunStrands returns the strand names of the live shuttle runs of target's worktree.
 // A running run whose waiting process is gone is not live.
 func liveRunStrands(target *lymcwd.Location) ([]string, error) {
 	configDirs := fabricengine.ConfigDirs(target)
@@ -1810,22 +1789,22 @@ func liveRunStrands(target *lymcwd.Location) ([]string, error) {
 	return strands, nil
 }
 
-// noticePoster is the one creel call a notice makes: leaving a body as mail for a receiver.
+// noticePoster leaves a body as mail for a receiver.
 type noticePoster interface {
 	Post(receiver, body string) (int64, error)
 }
 
-// noticeClients builds the creel clients a notice posts through:
+// noticeClients builds the clients a notice posts through:
 // one signing as a strand, one signing as the LOOM program.
 type noticeClients struct {
 	strand  func(strandClaim string) (noticePoster, error)
 	program func() (noticePoster, error)
 }
 
-// postDecisionNotice posts line to receiver for a caller whose exported strand name is caller.
-// Creel accepts a program claim only from an orch pane or from a process in no pane.
-// So a named caller that is not an orch, such as the arbiter, posts as its own strand.
-// A strand claim creel refuses as coming from outside that strand's pane falls back to posting once as the program.
+// postDecisionNotice posts line to receiver for a caller whose strand name is caller.
+// A program claim is accepted only from an orch pane or from a process in no pane,
+// so a named caller that is not an orch, such as the arbiter, posts as its own strand.
+// A strand claim refused as coming from outside that strand's pane falls back to posting once as the program.
 func postDecisionNotice(clients noticeClients, caller, receiver, line string) error {
 	if name, err := agentname.Parse(caller); err == nil && !agentname.MatchesRole(name.Role, agentname.RoleOrch) {
 		poster, err := clients.strand(caller)
@@ -1845,7 +1824,7 @@ func postDecisionNotice(clients noticeClients, caller, receiver, line string) er
 	return err
 }
 
-// decisionNoticeClients builds the creel clients of target's worktree that a notice posts through.
+// decisionNoticeClients builds the clients of target's worktree that a notice posts through.
 func decisionNoticeClients(target *lymcwd.Location) noticeClients {
 	return noticeClients{
 		strand: func(strandClaim string) (noticePoster, error) {
@@ -1869,10 +1848,9 @@ func loomProgramName(target *lymcwd.Location) func() (string, error) {
 }
 
 // weaverDeliver returns the production form of Weaver's decision delivery over location's run.
-// For the strand named strandName it reads the decision record's added entries.
-// It keeps those whose headings delivered lacks.
-// It posts them as one inline notice from the hub's LOOM program, split per entry when one line would not fit.
-// It returns the headings it posted.
+// The delivery posts to the strand named strandName the decision record's added entries whose headings delivered lacks,
+// as one inline notice from the hub's LOOM program, split per entry when one line would not fit,
+// and returns the headings it posted.
 // A run with no decision record, and a strand that lacks nothing, post nothing.
 func weaverDeliver(location *lymcwd.Location) func(strandName string, delivered []string) ([]string, error) {
 	return func(strandName string, delivered []string) ([]string, error) {

@@ -1,4 +1,5 @@
-// raddlewiring_test.go pins the history rule that gives Raddle-Write a fresh start and the done marker Raddle-File reads from the raddle store.
+// raddlewiring_test.go pins the history rule that gives Raddle-Write a fresh start.
+// It also pins the done marker Raddle-File reads from the raddle store.
 
 package loomcli
 

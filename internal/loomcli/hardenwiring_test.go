@@ -25,7 +25,6 @@ import (
 	"github.com/Knatte18/loomyard/internal/testkit/tiergate"
 )
 
-// TestHardenLiveGate pins the live gate call's arguments, environment, key and result reading.
 func TestHardenLiveGate(t *testing.T) {
 	tiergate.Require(t, 0)
 	t.Parallel()
@@ -116,9 +115,6 @@ func TestHardenLiveGate(t *testing.T) {
 	}
 }
 
-// TestHardenPreflight pins that a hub whose sparse gate.yaml sets no harden key passes the campaign check.
-// It passes with the template's harden keys, which the sparse file leaves to the template.
-// A package the worktree lacks, a board entry that cannot be read and a hub with no gate.yaml are each refused.
 func TestHardenPreflight(t *testing.T) {
 	tiergate.Require(t, 0)
 	t.Parallel()
@@ -127,6 +123,7 @@ func TestHardenPreflight(t *testing.T) {
 	if err := yaml.Unmarshal([]byte(hardenshed.ConfigTemplate()), &template); err != nil {
 		t.Fatalf("unmarshal the hardener template = %v; want nil", err)
 	}
+	// The sparse gate.yaml sets no harden key, which leaves the harden keys to the template.
 	const sparseGateConfig = "slots: 2\ngates:\n  card: {tiers: [0], scope: card}\n"
 	tests := []struct {
 		name         string

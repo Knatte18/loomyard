@@ -1,4 +1,4 @@
-// parentguard.go implements the guard that takes, frees and re-checks the parent lock for the rows that land on it.
+// parentguard.go implements the guard that takes, frees and re-checks the parent lock.
 
 package landingshed
 
@@ -46,10 +46,9 @@ func newParentGuard(deps Deps) parentGuard {
 //
 // It returns "" once the lock is held.
 // It returns a non-empty reason when the operator halted the wait or the lock record is unreadable,
-// and a caller returns it as a Stuck with Halt set.
+// to be returned as a Stuck with Halt set.
 // A wait the operator's pause ended returns its reason together with parentlock.ErrPaused,
 // so the caller's halt can spend the pause.
-// A cancellation and every other failure are returned as an error.
 // A guard with no lock store takes no lock.
 func (g parentGuard) ensure(ctx context.Context, producer string, front bool) (string, error) {
 	if g.lock.Store == nil {
@@ -134,7 +133,7 @@ func lockWaitKind(holder parentlock.Record) string {
 }
 
 // release frees the run's own parent lock record, leaving a record another process owns alone.
-// A failure is only logged, since release returns no error.
+// A failure is only logged.
 func (g parentGuard) release(producer string) {
 	if g.lock.Store == nil {
 		return
@@ -150,13 +149,11 @@ func (g parentGuard) release(producer string) {
 }
 
 // stillHeld re-reads the parent lock record just before a landing and returns "" when it still names this run.
-// A record that no longer names the run, or none, means something released the lock:
-// another machine's ownership of the run, whose hand-over releases it, or an operator's `lym batten lock release`.
+// A record that no longer names the run, or none, means something released the lock, and comes back as a reason.
 // An unreadable record is a reason too, not an error.
 // Both reasons open with LandingStopPrefix, so only the orch's `lym loom resume` lifts the halt they make,
 // and each comes with its landing-halt kind.
 // A guard with no lock store holds no lock and checks none.
-// Any other failure is returned as an error.
 func (g parentGuard) stillHeld(producer string) (HaltKind, string, error) {
 	if g.lock.Store == nil {
 		return "", "", nil
@@ -177,10 +174,9 @@ func (g parentGuard) stillHeld(producer string) (HaltKind, string, error) {
 	return HaltLockNotOwned, fmt.Sprintf("%sthe parent lock on %q no longer names this run, so something released it before the landing: another machine's ownership of the run, whose hand-over releases it, or an operator's `lym batten lock release`; nothing was landed; way forward: `lym loom resume` once the run is this machine's, which after an operator's release holds already", LandingStopPrefix, g.parentBranch), nil
 }
 
-// pauseRequested reads the told pause seam, which reports a `--after` naming the waiting row.
+// pauseRequested reports whether a `--after` pause names the waiting row.
 // A read error counts as not paused.
-// The wait polls it, so failures is the episode of its read errors:
-// a Warn at the first, Debug while it repeats and an Info at the next good read.
+// failures is the episode of the read errors, the same one for every call of one wait.
 func (g parentGuard) pauseRequested(failures *logger.Episode) bool {
 	if g.lock.PauseRequested == nil {
 		return false

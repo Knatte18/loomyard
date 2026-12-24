@@ -1,12 +1,6 @@
 // prcontinue.go implements the `pr-continue` loom verb, the ending of a pull request's review on the operator's word.
-// The verb sets Continue in the run's pull-request record and clears the head whose gate failure was mailed.
-// It then commits the record, so the flag reaches the pair's records.
-// The PR-Review row reads that flag, records the ending and ends the row, leaving the pull request open.
-// A cleared mailed head makes the row gate that head again, so a failure from outside the change is retried.
-// Finalize then merges the pull request on GitHub under its own gate and credit block.
-// The operator runs it from a shell, and the PR-Review session or an orch runs it on the operator's word.
-// It refuses every other lym agent session.
-// The check reads the strand name reed exports to a session's pane: a guardrail against a mistaken call, not a barrier.
+// The verb is for the operator, and for the run's PR-Review session or an orch acting on the operator's word.
+// Its check of the calling session is a guardrail against a mistaken call, not a barrier.
 
 package loomcli
 
@@ -36,9 +30,9 @@ const prContinueNoRecord = "loom: pr-continue: this run has no pull request reco
 const prContinueAgentRefusal = "loom: pr-continue: this call runs in the lym agent session %s, and only the operator, the run's PR-Review session or an orch ends a pull request's review; way forward: tell the operator the run's pull request waits for their review, which they end by approving or merging it on GitHub, or by telling the PR-Review session in the task's window to continue"
 
 // prContinueAdmitsStrand reports whether the session strand names may end a review on the operator's word.
-// The operator's shell, which reed did not spawn and which carries no strand name, is admitted.
+// The operator's shell, which carries no strand name, is admitted.
 // So is an orch, by the role its name carries.
-// A PR-Review session is admitted with runSessionOnly set: the caller admits it only as the run's own recorded session.
+// A PR-Review session is admitted with runSessionOnly set, which limits it to the run's own recorded session.
 // Any other strand is refused.
 func prContinueAdmitsStrand(strand string) (admitted, runSessionOnly bool) {
 	if strand == "" {
@@ -55,13 +49,10 @@ func prContinueAdmitsStrand(strand string) (admitted, runSessionOnly bool) {
 }
 
 // prContinueVerb sets Continue in the pull-request record at recordPath, under the lock at lockPath.
-// It also clears the record's mailed head, so the PR-Review row gates again a head whose gate failure it mailed.
-// strand is the caller's agent name as reed exported it, empty for a shell reed did not spawn.
+// It also clears the record's mailed head, so a head whose gate failure was mailed is gated again.
+// strand is the caller's agent name, empty for the operator's shell.
 // It reports a JSON envelope naming the pull request and returns the exit code.
-// A caller whose strand the verb does not admit is refused before anything is read.
-// A PR-Review session that is not the one the record names is refused once the record is read.
 // A record carrying ReviewEnded, or Continue with no mailed head, succeeds the same way and is not written again.
-// A run with no record is refused, and an unreadable or unwritable record is an error envelope carrying the error.
 func prContinueVerb(out io.Writer, strand, recordPath, lockPath string) int {
 	admitted, runSessionOnly := prContinueAdmitsStrand(strand)
 	if !admitted {

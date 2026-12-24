@@ -24,18 +24,17 @@ const (
 )
 
 // gatherBatch waits, with no lock held, for the other runs a landing batch of the caller's could take.
-// It waits for a run on the same parent branch that runs, has not passed Finalize and has no queue entry.
-// That run must also be past its recipe's last review row, and nothing may hold its landing.
-// It does so only while that run's estimated arrival at Finalize falls before the deadline.
+// It waits for a run on the same parent branch that runs, is past its recipe's last review row,
+// has not passed Finalize, has no held landing and has no queue entry, other than a held one whose owner is dead.
+// That run's estimated arrival at Finalize must also be no later than the deadline,
+// which lies the window, landing.batch_wait_min, after the wait begins.
 // A run already at Finalize counts as arriving now.
-// The deadline lies landing.batch_wait_min after the wait begins.
 // A run that entered its current row longer ago than that row's median plus the window is overdue and not waited for.
-// The wait ends once no run is waited for or the queue holds a full batch.
-// It also ends when a pause covers the caller or the deadline passes.
-// It ends too once the caller's entry is gone or has an outcome, as when another run's batch takes the caller.
+// The wait ends once no run is waited for, the queue holds a full batch, a pause covers the caller or the deadline passes,
+// or once the caller's entry is gone or has an outcome, as when another run's batch takes the caller.
 // It waits for none when the window is 0 or the batch size is 1.
 // A wait that lasted goes to the run's landing wait record when it ends.
-// A failed read ends the wait with a Warn, so the run lands without it.
+// A failed read is only logged and ends the wait.
 // It returns nil when the call goes on to the parent lock, and the ending of a cancelled wait otherwise.
 func (fz *Finalize) gatherBatch(ctx context.Context) *ending {
 	window := fz.deps.Config.BatchWait()
@@ -128,7 +127,8 @@ func (fz *Finalize) queueHoldsFullBatch() (bool, error) {
 }
 
 // runsDue returns, sorted, the slugs of the runs the batch wait waits for at now.
-// Each of them runs on the caller's parent branch, has no queue entry and is past its recipe's last review row.
+// Each of them runs on the caller's parent branch and is past its recipe's last review row.
+// None has a queue entry, other than a held one whose owner is dead.
 // Each is also estimated to reach Finalize no later than deadline, and is not overdue by more than window.
 // None of them has a held landing.
 func (fz *Finalize) runsDue(now, deadline time.Time, window time.Duration) ([]string, error) {
@@ -163,7 +163,8 @@ func (fz *Finalize) runsDue(now, deadline time.Time, window time.Duration) ([]st
 
 // pastLastReview reports whether run's current row lies after its recipe's last review row.
 // A review row can end in seconds or after several fix rounds,
-// so no estimate tells how far one run in it has come, and a run at one or before one is never waited for.
+// so no estimate tells how far one run in it has come,
+// and a run at one or before one is never waited for.
 // A run whose recipe has no review row is past it at every row.
 func pastLastReview(run GatherRun) bool {
 	return slices.Index(run.Rows, currentRow(run)) > slices.Index(run.Rows, run.LastReviewRow)

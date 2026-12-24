@@ -1,5 +1,4 @@
 // cli.go builds the cobra command tree for the loom module.
-// The parent "loom" command's pre-run resolves cwd into a *lymcwd.Location; wire builds the engine stack from it.
 // loom is hub-only: it has no standalone mode, because it commits its seed into a wired fabric.
 
 package loomcli
@@ -40,47 +39,37 @@ import (
 // loomCLI carries the state that every loom verb shares, filled in once per invocation.
 type loomCLI struct {
 	// location is the resolved *lymcwd.Location for this invocation.
-	// wire reads it to anchor every config load and to build the reed/weaver geometries; no verb needs it directly.
 	location *lymcwd.Location
-	// cwd is the resolved cwd string the pre-run reads via lymcwd.CwdFrom.
-	// It reaches the preflight row as Env.Cwd,
-	// and that row runs its checks over this exact cwd.
-	// That row is the only one that spawns git.
+	// cwd is the resolved cwd string of this invocation.
 	cwd string
 	// cfg is the loaded loom.yaml config.
-	// The start/bootstrap verb reads its Discussion and Plan role model-specs and timeout knobs.
 	cfg loomengine.Config
 	// reed is the constructed reed engine.
-	// The bootstrap spawn machinery reads it to add and resolve the driver's own strand.
 	reed *reedengine.Engine
-	// env is the assembled shedrecipe.Env that the recipe constructor loomrecipe.New takes with the shed paths.
+	// env is the assembled shedrecipe.Env.
 	env shedrecipe.Env
-	// shedPaths carries the shed paths that shedengine.Shed reads itself.
-	// loomrecipe.New takes it alongside env, and the shed verbs read it directly.
+	// shedPaths carries the shed paths.
 	shedPaths shedbuild.ShedPaths
-	// languageSkills are the hub's language skills that wire loads from language.yaml for the agent sessions.
+	// languageSkills are the hub's language skills from language.yaml for the agent sessions.
 	languageSkills []string
-	// language is the whole language.yaml wire loaded, whose rename tools the Weaver prompts render.
+	// language is the whole loaded language.yaml.
 	language languageconfig.Language
 	// runDeps is the assembled weaverengine.RunDeps, embedded verbatim as env.WeaverDeps.
-	// It is also kept here directly so the verbs read its geometry without unwrapping env.
 	runDeps weaverengine.RunDeps
 	// registry is the resolved model-spec registry.
-	// It is carried on the struct so run.go can pass it to landingDeps without a second modelspec.LoadRegistry call.
 	registry modelspec.Registry
 	// frictionDir is the absolute Tier 2 friction directory, resolved once in wire.
 	// It is empty when Tier 2 is off.
 	// It is carried on the struct, so start.go and run.go read it without re-resolving it or re-reading loom.yaml.
-	// Left at its zero value by wireLightweight, whose verbs are all read-only and load no module config.
+	// Left at its zero value by wireLightweight, whose verbs load no module config.
 	frictionDir string
 	// parentName is the name of the session that spawned this worktree's run.
-	// wire takes it from the reed geometry's origin record; it is empty when the worktree has no resolvable parent.
-	// Every role loom wires renders its parent directive from it.
+	// It is empty when the worktree has no resolvable parent.
 	parentName string
 	// lymBinary resolves this lym binary for the loop's step children; nil means selfexec.LymBinary.
-	// A test sets it to a stand-in path, since selfexec.LymBinary refuses a test binary.
+	// A test sets it to a stand-in path.
 	lymBinary func() (string, error)
-	// endFixers, when set, is what an admitted goto calls to end the pair's gate fixers; nil means endRunFixers.
+	// endFixers, when set, ends the pair's gate fixers on an admitted goto; nil means endRunFixers.
 	// Tests set it to record the call.
 	endFixers func() error
 	// stopRuns, when set, stops the shuttle runs of a shed step in place of the receiver's runner.
@@ -97,9 +86,8 @@ type loomCLI struct {
 	// A test sets it to record the call.
 	retireRuns func() (int, error)
 	// runner is the constructed shuttle runner.
-	// It is carried on the struct so run.go can pass it to landingDeps as the landing seam's Shuttle value.
 	runner *shuttleengine.Runner
-	// shuttleCfg is the loaded shuttle config; the loop's activity reading uses it to find live runs in the worktree.
+	// shuttleCfg is the loaded shuttle config.
 	// It is zero under the lightweight wiring, whose verbs never run the loop.
 	shuttleCfg shuttleengine.Config
 	// stepIdleTimeout is the window after which a --until-stop step showing no activity is killed.
@@ -107,7 +95,8 @@ type loomCLI struct {
 	// A step at a row waiting on the operator (Beam-Await, PR-Review, Sampler-Session) reads as active and is never killed.
 	stepIdleTimeout time.Duration
 	// landingCfg is the loaded landing.yaml configuration, loaded once in wire().
-	// Loading it there lets an unreconciled hub's absent-config error reach the operator's own terminal on every verb;
+	// Loading it there lets an unreconciled hub's absent-config error reach the operator's own terminal
+	// on every verb that takes the full wiring;
 	// otherwise it would show only in run's detached driver log.
 	landingCfg landingshed.Config
 	// suppressWatchdogSpawn, initialised from testing.Testing(), makes spawnWatchdog's call a no-op under a test binary.
@@ -118,73 +107,67 @@ type loomCLI struct {
 	// spawnWatchdog defaults to reedengine.SpawnWatchdog.
 	// It is an injection point,
 	// so a test can assert the call's arguments.
-	// Under go test the real call returns at once,
-	// and it leaves no process, no log line, and nothing else to assert against.
 	spawnWatchdog func(hubPath, tmuxPath, shellPath string, suppress bool)
-	// midMerge is the seam through which start reads the pair's merge state before spawning or resuming a driver.
+	// midMerge is the seam that reads the pair's merge state.
 	// The Test Tier Purity Invariant bars real mid-merge pairs in untagged tests; tests substitute a canned state or error.
 	midMerge func(*lymcwd.Location) (fabriclayout.MidMergeState, error)
-	// recordedParentBranch is the seam through which start and resume read the pair's recorded parent branch.
+	// recordedParentBranch is the seam that reads the pair's recorded parent branch.
 	// It tells a parked merge-in of that branch from any other merge state; a test substitutes a canned branch or error.
 	recordedParentBranch func(*lymcwd.Location) (string, error)
-	// parentCodeDirt is the seam through which the Finalize goto guard reads the parent pair's code checkout.
+	// parentCodeDirt is the seam that reads the parent pair's code checkout.
 	// It reports the tracked dirty paths and whether fabric holds a merge record; untagged tests substitute canned answers.
 	parentCodeDirt func() (checkout string, paths []string, mergeRecord bool, err error)
 	// progress names validate-plan's running stage on stderr once a run outlasts its quiet period.
-	// wireLightweight sets it; nil, as on a hand-populated receiver, keeps the verb silent.
+	// Nil, as on a hand-populated receiver, keeps the verb silent.
 	progress *stageReporter
-	// spec is the shedverbs.Spec that the pre-run fills in place (arm.go).
-	// The shedverbs verbs read it at run time.
-	// It is non-nil after newLoomCLI, so Command() can hand the same pointer to shedverbs.Verbs before the pre-run has run.
+	// spec is the shedverbs.Spec that the pre-run fills in place.
+	// It is non-nil after newLoomCLI, also before the pre-run has run.
 	spec *shedverbs.Spec
-	// parentFlag carries the --parent value of the run and step verbs.
+	// parentFlag carries the --parent value of the step verb.
 	// A closure cannot carry it, since the flag variable lives in Command().
 	// The PreStep hook that reads it is built inside arm, which sees only the cwd, verb and args.
 	// A PersistentPreRunE's args are positional only, never parsed flags.
 	parentFlag string
-	// runID is the run id that arm (arm.go) resolves from args[0] when present.
+	// runID is the run id resolved from args[0] when present.
 	// Otherwise it is shedrun.SelfRunID.
-	// arm records it here before either wiring call.
-	// wireLightweight and wire (wiring.go) read it back to build every shedrun.* path.
 	runID string
 	// recipe is the name of the recipe that the run's seed records.
-	// armAt reads it once, right after the run id, through resolveRecipe.
-	// It is shedrun.RecipeTapestry until the run has a seed; routing, the shed builder, wiring and landing read it.
+	// It is shedrun.RecipeTapestry until the run has a seed.
 	recipe string
 	// loomPath is true when the `lym loom` subtree armed the receiver, which serves loom runs only.
-	// The arming `lym shed` shares leaves it false, so a refusal of a non-loom recipe never sits in `lym shed`'s path.
+	// The arming `lym shed` shares leaves it false.
 	loomPath bool
-	// caller is the caller label armAt classifies from the strand variable and specFor copies onto the Spec;
+	// caller is the caller label classified from the strand variable;
 	// empty on a hand-populated receiver, which records none.
 	caller string
 	// strandName is the name of the strand the invocation runs in, empty outside every strand.
 	// A test sets it, since a parallel test cannot set the variable it comes from.
 	strandName string
-	// routing is the recipe's producer-graph projection, which armAt loads through loadRouting.
-	// specFor copies it onto the Spec; it is zero on a hand-populated receiver, which reports no progress.
+	// routing is the recipe's producer-graph projection.
+	// It is zero on a hand-populated receiver, which reports no progress.
 	routing shedengine.Routing
-	// driverStarter is the seam through which the llm arm starts the loom driver session's shuttle run.
+	// driverStarter is the seam that starts the loom driver session's shuttle run.
 	// It wraps a *shuttleengine.Runner.
 	// The seam exists because *shuttleengine.Runner is a concrete type.
 	// The Test Tier Purity Invariant bars a real spawn from an untagged file.
 	driverStarter driverStarter
-	// driverSender is the seam through which `start` types the resume line into a parked, live driver's pane.
+	// driverSender is the seam that types the resume line into a parked, live driver's pane.
 	driverSender driverSender
 	// driverResumeWait is the pause between resume send attempts;
 	// a test substitutes a counting fake so no real sleep happens.
 	// A nil value means no pause.
 	driverResumeWait func()
-	// driverPaneProbe is the seam through which the llm arm reads and removes driver strands.
+	// driverPaneProbe is the seam that reads and removes driver strands.
 	// It wraps the *reedengine.Engine that c.reed holds.
 	// The engine is a concrete type, and the Test Tier Purity Invariant bars a real reed call from an untagged file.
 	// The seam lets a test substitute a fake.
 	driverPaneProbe driverPaneProbe
-	// driverDirectory is the seam through which `resume` reads the driver strand from reed's sessionless directory.
+	// driverDirectory is the seam that reads the driver strand from reed's sessionless directory.
 	driverDirectory driverDirectoryProbe
-	// bouncerSubdir is the seam through which `resume` reads a row's run subdirectory and whether it is a Bouncer row.
+	// bouncerSubdir is the seam that reads a row's run subdirectory and whether it is a Bouncer row.
 	// It is loomrecipe.BouncerRunSubdir in production and a test substitutes a canned answer.
 	bouncerSubdir func(row string) (subdir string, isBouncer bool, err error)
-	// spawnGoDriver is the seam through which a Go-driver spawn starts a detached `lym loom drive` and returns its pid.
+	// spawnGoDriver is the seam that starts a detached `lym loom drive` and returns its pid.
 	// A test substitutes a counting fake, because the Test Tier Purity Invariant bars a real spawn from an untagged file.
 	spawnGoDriver func() (int, error)
 	// spawnGoDriverFrom starts a detached drive from the executable a caller resolved, for a handover after a deploy.
@@ -200,26 +183,25 @@ type loomCLI struct {
 	// notifyParent posts one line to the run's parent orch, signed as lym's loom program.
 	// A test substitutes a recorder.
 	notifyParent func(line string) error
-	// startPusher starts the pusher of the run's pair, which a resume does before it wakes a driver.
+	// startPusher starts the pusher of the run's pair.
 	// Nil starts nothing, which only a hand-populated receiver has.
 	startPusher func()
 	// restoreStatusPane brings the worktree's reed session up and keeps, replaces or adds its status strand.
-	// A resume runs it before it puts a driver to work, so a run resumed after a reboot gets its status pane back.
 	// Nil restores nothing, which only a hand-populated receiver has.
 	restoreStatusPane func() error
 	// pusherStart is the pusher start startPusher runs.
 	// Nil selects runpusher.Start.
 	pusherStart func(runpusher.Target) (bool, error)
-	// parkWait bounds how long start and resume wait for a driver over a halted run to park.
+	// parkWait bounds the wait for a driver over a halted run to park.
 	// Its zero value, which only a hand-populated receiver has, waits not at all.
 	parkWait parkWaitSeams
 	// planSlotDeadline is when the slot waits of one verb call's plan checks end, zero until the first one asks.
 	planSlotDeadline time.Time
 }
 
-// newLoomCLI is the only place production code may build a *loomCLI.
-// It sets suppressWatchdogSpawn and spawnWatchdog on every receiver it builds,
-// so that no constructor can forget one and leave a nil spawnWatchdog, which would panic rather than degrade.
+// newLoomCLI returns a *loomCLI with suppressWatchdogSpawn and spawnWatchdog set.
+// It is the only place production code may build one,
+// so that no constructor can forget one of the two and leave a nil spawnWatchdog, which would panic rather than degrade.
 func newLoomCLI() *loomCLI {
 	c := &loomCLI{
 		suppressWatchdogSpawn: testing.Testing(),
@@ -250,21 +232,18 @@ func newLoomCLI() *loomCLI {
 	return c
 }
 
-// resolvePersistentPreRun reads cwd through lymcwd.CwdFrom, arms the invoked verb, and stores the result on c.spec.
-// Arming resolves the location and builds the engine stack through c.wire (wiring.go).
-// The pre-run skips the loom group command, so a bare listing or an unknown subcommand needs no git repository.
-// It also skips the circling, decision, parent-review and peers groups and their verbs.
-// Those resolve their own target worktree in their own PersistentPreRunE.
-// cmd/lym sets cobra.EnableTraverseRunHooks, so cobra runs this pre-run for them too;
-// without the skip it would arm them and read a slug as a run-id.
-// The checklist pane verb is skipped as well, because arming refuses a missing seed and a pane must outlive one.
-// So is the pusher verb, which resolves the worktree its flag names and arms no run.
-// So is the output-paths verb, which resolves its worktree from any directory inside it and needs no loom run.
-// So are the description-rules and call-rules verbs, which read only the hub's specs directory.
+// resolvePersistentPreRun arms the invoked verb for the invocation's cwd and fills in the receiver's spec.
+// The loom group command is not armed, so a bare listing or an unknown subcommand needs no git repository.
+// The circling, decision, parent-review and peers groups and their verbs must not be armed:
+// each resolves its own target worktree in its own pre-run,
+// and this pre-run, which runs for them too, would read a slug as a run-id.
+// The checklist pane verb is not armed, since arming needs a seed and a pane must outlive a missing one.
+// Nor is pusher, which works on the worktree its flag names and arms no run.
+// Nor is output-paths, which resolves its worktree from any directory inside it and needs no loom run.
+// Nor are description-rules and call-rules, which read only the hub's specs directory.
 //
-// It reconciles the hub's config after a binary change, ahead of any config load.
-// The reconcile comes before the skip of the groups, output-paths, description-rules and call-rules,
-// so their verbs are covered too.
+// It reconciles the hub's config after a binary change, ahead of any config load,
+// also for the verbs of those groups, output-paths, description-rules and call-rules.
 // The bare group, checklist and pusher load no loom or arras config and reconcile nothing.
 // A cwd that is no git repository reconciles nothing either.
 func (c *loomCLI) resolvePersistentPreRun(cmd *cobra.Command, args []string) error {
@@ -302,7 +281,7 @@ func (c *loomCLI) resolvePersistentPreRun(cmd *cobra.Command, args []string) err
 	return nil
 }
 
-// reportArmFailure prints the refusal arm returned and gives the exit code.
+// reportArmFailure prints the refusal in err and gives the exit code.
 // A `step` with `--until-stop` and a resolved location is a loop stop, which writes the run's status file as failed.
 // Every other verb, a step without the flag, and a failed resolve, which names no run, get the plain arming refusal.
 func (c *loomCLI) reportArmFailure(out io.Writer, cmd *cobra.Command, args []string, err error) int {
@@ -342,9 +321,8 @@ func inReviewGroup(cmd *cobra.Command) bool {
 
 // verbUsesLightweightWiring reports whether the named loom subcommand needs only cheap path accessors.
 // Such a verb needs no module config, engine or producer, so a broken module config must not refuse it.
-// It reads only paths, never a loaded config.
-// Every other verb builds or drives a producer, so it keeps the full wire() and its early config refusal.
-// That includes `step`, which drives a producer through `shedengine.Shed.Step`.
+// Every other verb the pre-run arms, `step` included, builds or drives a producer,
+// so it keeps the full wiring and its early config refusal.
 func verbUsesLightweightWiring(name string) bool {
 	switch name {
 	case "status", "pause", "goto", "validate-discussion", "validate-plan", "validate-parts", validateDescriptionVerb, "lint-comments", "lint-pattern", "lint-tiers", "lint-limits", "strip-notebooks", "commit-records", "insert-card", "remove-card", "restore-renumber", "raddle-propose", "raddle-approve":
@@ -557,7 +535,7 @@ Example:
 	runVerb, stepVerb, statusVerb, pauseVerb, gotoVerb := verbs[0], verbs[1], verbs[2], verbs[3], verbs[4]
 	stepVerb.Flags().StringVar(&c.parentFlag, "parent", "", "write the pair's provenance record once for a worktree created before that record existed; refused when it disagrees with an already-recorded value")
 
-	// Each generic verb takes at most one positional argument, the run-id, which `resolveRunID` in arm.go reads.
+	// Each generic verb takes at most one positional argument, the run-id.
 	// Without that cap, cobra accepts a second positional and the verb silently ignores it.
 	// `lym loom start` takes no positional, since it takes no run-id.
 	runVerb.Args = cobra.MaximumNArgs(1)

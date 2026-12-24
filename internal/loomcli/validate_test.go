@@ -1,7 +1,5 @@
-// validate_test.go covers validate-discussion and validate-plan's clean, findings, and I/O-fault cases:
-// exit code, exactly-one-JSON-line output, and the decoded envelope's ok value and findings key presence.
-// Both verbs are driven directly, never through clihelp.ExecuteIn or wire.
-// They run the leaf command built by validateDiscussionCmd/validatePlanCmd on a hand-populated *loomCLI.
+// validate_test.go covers the validate-discussion, validate-plan and validate-description verbs on a hand-populated *loomCLI:
+// exit code, exactly-one-JSON-line output and the decoded envelope.
 // Every case is tier 1: it spawns no subprocess, opens no real hub fixture, and sleeps on no real clock.
 
 package loomcli
@@ -28,10 +26,6 @@ import (
 	"github.com/Knatte18/loomyard/internal/testkit/tiergate"
 )
 
-// TestPlanFindingsHaveBlocking_UnrecognizedSeverityFailsClosed pins the fail-closed classification of severities.
-// planglyph.Severity is an open string type.
-// An unrecognized value, or the zero value a hand-built Finding carries, must fail closed.
-//
 //testtiming:keep pins loomcli's half of the fail-closed severity classification: the zero value and an unrecognized severity block, informational passes; the gate parity test compares verdicts over fixtures with recognized severities only
 func TestPlanFindingsHaveBlocking_UnrecognizedSeverityFailsClosed(t *testing.T) {
 	tiergate.Require(t, 0)
@@ -57,9 +51,7 @@ func TestPlanFindingsHaveBlocking_UnrecognizedSeverityFailsClosed(t *testing.T) 
 	}
 }
 
-// requiredDiscussionSectionsForTest lists every heading a decision record must carry.
-// The discussion parser keeps its own list unexported, so this suite copies it.
-// The copy lets a fixture build a decision record with every required heading.
+// requiredDiscussionSectionsForTest lists every heading a decision record must carry, copied from an unexported list.
 var requiredDiscussionSectionsForTest = []string{
 	"## Goal",
 	"## Scope",
@@ -96,8 +88,7 @@ func decisionRecordFixture(t *testing.T, dir, decisionContent, supportContent st
 	}}
 }
 
-// writeStrayRelevant writes a relevant list holding one paragraph line to path.
-// `CheckRelevant` refuses such a line as a stray line.
+// writeStrayRelevant writes to path a relevant list holding one stray paragraph line.
 func writeStrayRelevant(t *testing.T, path string) {
 	t.Helper()
 	if err := os.WriteFile(path, []byte("a stray paragraph line\n"), 0o644); err != nil {
@@ -241,8 +232,8 @@ func TestValidateDiscussionCmd(t *testing.T) {
 			name: "IOFault_DecisionRecordIsDirectory",
 			build: func(dir string) *loomCLI {
 				c := decisionRecordFixture(t, dir, allDiscussionSectionsContent(), "support log body", true)
-				// Overwrite the decision record path with a directory, so os.ReadFile fails with a non-not-exist error.
-				// The validator must not treat that error as a missing file.
+				// A directory makes os.ReadFile fail with an error other than not-exist,
+				// which the validator must not treat as a missing file.
 				if err := os.Remove(c.env.DecisionRecordPath); err != nil {
 					t.Fatalf("remove decision record: %v", err)
 				}
@@ -346,9 +337,6 @@ func glyphPlanFixture(t *testing.T, anchorPath, worktreeRoot, createTarget strin
 	}}
 }
 
-// TestValidatePlanCmd drives validate-plan through its modes, refusals and faults.
-// It asserts the exit code and, per row, the envelope's ok value and findings, an error's text, or the output's checks.
-//
 //testtiming:keep pins a quarry-unavailable failure surfacing as an error envelope naming quarry rather than the plan, which no other case reaches, and the --rework verb printing the rework-first-card finding when first_card differs from the committed plan's next card number
 func TestValidatePlanCmd(t *testing.T) {
 	tiergate.Require(t, 0)
@@ -391,14 +379,14 @@ func TestValidatePlanCmd(t *testing.T) {
 	}{
 		{name: "Clean", build: approvedPlan, checkEnvelope: true, wantOK: true},
 		{name: "CleanRequireApproved", build: approvedPlan, args: requireApproved, checkEnvelope: true, wantOK: true},
-		// The default mode never runs the plan-unapproved check; --require-approved is the sole way to reach that finding.
+		// Only --require-approved reports the plan-unapproved finding.
 		// The finding carries its rendered severity.
 		{name: "Unapproved", build: unapprovedPlan, checkEnvelope: true, wantOK: true},
 		{
 			name: "UnapprovedRequireApproved", build: unapprovedPlan, args: requireApproved,
 			wantExit: 1, checkEnvelope: true, wantFindings: []string{"plan-unapproved[blocking]"},
 		},
-		// --require-approved validates through the wired index, whose type load a hub slots.
+		// --require-approved validates through the wired index.
 		{name: "WiredIndex", build: wiredIndexPlan, checkEnvelope: true, wantOK: true},
 		{
 			name: "RequireApprovedValidatesThroughTheWiredIndex", build: wiredIndexPlan, args: requireApproved,
@@ -468,8 +456,7 @@ func TestValidatePlanCmd(t *testing.T) {
 			},
 			notWantOut: []string{"verify-raw-command"},
 		},
-		// The same plan reports test-tier-unstated in the default mode.
-		// Under --require-approved it reports nothing, because that mode runs no context check.
+		// test-tier-unstated comes from a context check, which --require-approved does not run.
 		{name: "CreatedTestFileWithNoTierFlagAbsent", build: untieredTestPlan, wantExit: 1, wantOut: []string{"test-tier-unstated"}},
 		{name: "CreatedTestFileWithNoTierRequireApproved", build: untieredTestPlan, args: requireApproved, notWantOut: []string{"test-tier-unstated"}},
 		{
@@ -566,7 +553,7 @@ func envelopeContains(v any, substr string) bool {
 }
 
 // descriptionFixture writes content as summary.md under dir.
-// It returns a *loomCLI wired only with the DescriptionPath that validateDescriptionCmd's RunE reads.
+// It returns a *loomCLI wired only with DescriptionPath, naming that file.
 func descriptionFixture(t *testing.T, dir, content string) *loomCLI {
 	t.Helper()
 

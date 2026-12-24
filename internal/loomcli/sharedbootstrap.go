@@ -1,11 +1,6 @@
 // sharedbootstrap.go holds the bootstrap helpers that `start`, `step` and `resume` share.
-// Every helper here is lock-agnostic: none acquires or releases loomengine.LoomBootstrapLock.
-// Each verb wraps its own lock window around these calls, so no helper may assume any one window.
-// `start` holds the lock across the strand work, the driver spawn, and the run-lock handshake.
-// `step` holds it around reed Up alone and releases it before it calls the producer.
-// `resume` holds it across its status-pane restore and the driver wake or spawn.
-// ensureStatusStrand is called by `start` and by `resume`'s status-pane restore.
-// `step` never calls it, because `step` touches no strand.
+// Every helper here is lock-agnostic: none acquires or releases loomengine.LoomBootstrapLock,
+// so no helper may assume any one lock window.
 
 package loomcli
 
@@ -37,14 +32,12 @@ import (
 	"github.com/Knatte18/loomyard/internal/statuspane"
 )
 
-// bootstrapStage names the sub-step of seedAndCommitBootstrap where a failure occurred.
+// bootstrapStage names the sub-step of the session bootstrap where a failure occurred.
 // A caller classifies the failure from it without re-running the sub-steps.
-// `start` ignores the stage, and `step` maps it onto its own refusal-kind vocabulary.
 type bootstrapStage int
 
 const (
 	// bootstrapStageNone is the zero value, meaning no failure occurred.
-	// A caller that has not yet inspected the returned stage also sees this value.
 	bootstrapStageNone bootstrapStage = iota
 	// bootstrapStageOrigin means the failure occurred on the origin record:
 	// reading or writing it, or resolving the parent branch from it.
@@ -62,28 +55,21 @@ const (
 	bootstrapStageCommit
 )
 
-// seedAndCommitBootstrap resolves the parent branch and writes loom's own shedrun.Seed.
+// seedAndCommitBootstrap resolves the parent branch and writes loom's own seed.
 // It seeds the status file when absent and verifies that its seed belongs to this task.
 // It then commits the seed, the status file, the origin record, and the friction directory into the fabric.
 // The friction directory is committed only when it holds tracked or untracked content.
-// Both `start` and `step` call it, so they run the same sequence of steps.
 //
 // On success it returns the resolved parent branch, the run's effective driver, bootstrapStageNone,
 // and a nil error.
 // On failure it returns two empty strings, the stage that failed, and the error unwrapped.
 //
 // The effective driver is read from any already-recorded seed.
-// It is never taken from a flag, since the verbs declare no driver flag of their own.
+// It is never taken from a flag.
 // It falls back to the shed.driver_kind the loaded config resolves to (llm by default) only when no seed exists yet.
 // An operator who wants a driver on one run pre-seeds it with "lym shed seed self --recipe tapestry --driver go".
-// Without this read-through, a run already seeded for the llm driver would be refused here.
-// WriteSeed rejects a disagreeing existing seed.
-// Some recipes build only from a stored decision record.
-// With no status file yet, such a recipe refuses an entry that holds none.
-// That refusal comes at bootstrapStageSeed and before the status file is seeded.
 func (c *loomCLI) seedAndCommitBootstrap(slug, parentFlag string) (string, string, bootstrapStage, error) {
-	// Step 1: resolve the recorded parent branch, writing the provenance record only for a legacy
-	// worktree created before it existed.
+	// Step 1: only a legacy worktree, created before the provenance record existed, gets that record written here.
 	recorded, found, err := fabricengine.ReadOrigin(c.location)
 	if err != nil {
 		return "", "", bootstrapStageOrigin, err
@@ -101,14 +87,12 @@ func (c *loomCLI) seedAndCommitBootstrap(slug, parentFlag string) (string, strin
 		}
 	}
 
-	// Step 1b: write loom's own seed, the run's identity, before the status file it seeds next.
+	// Step 1b: loom's own seed, the run's identity, comes before the status file it seeds next.
 	// The status file must never exist without a seed beside it.
 	// The existing seed, if any, is read first so that its recorded driver survives this write unchanged.
-	// WriteSeed is already idempotent against a byte-identical seed, so a re-run needs no sentinel handling of its own.
-	// A disagreeing seed's refusal propagates as a returned error here, at bootstrapStageSeed.
+	// Writing a byte-identical seed is already idempotent, so a re-run needs no sentinel handling of its own.
 	// The parent in this seed is the run's recorded startup choice, not the durable record.
 	// fabriclayout.Origin.ParentBranch, written above, stays the durable record.
-	// resolveParentBranch refuses a disagreeing value.
 	existingSeed, seedFound, err := shedrun.ReadSeed(c.location, shedrun.SelfRunID)
 	if err != nil {
 		return "", "", bootstrapStageSeed, err
@@ -141,9 +125,8 @@ func (c *loomCLI) seedAndCommitBootstrap(slug, parentFlag string) (string, strin
 		return "", "", bootstrapStageSeed, err
 	}
 
-	// Step 2: seed the status file, tolerating exactly the already-seeded sentinel so a re-run works.
-	// A stat-then-seed probe would reintroduce the race that the seeder's single lock closes.
-	// ErrSeedExists is therefore the only accepted outcome.
+	// Step 2: the already-seeded sentinel ErrSeedExists is the only tolerated error, so that a re-run works.
+	// Never stat before seeding: that reintroduces the race that the seeder's single lock closes.
 	// seedErr is kept because step 2b needs to tell a first seed from an ErrSeedExists re-entry.
 	// Only here is that distinction visible.
 	seedErr := loomshed.Seed(c.shedPaths.StatusPath, c.shedPaths.StatusLockPath, slug, parent)
@@ -157,38 +140,33 @@ func (c *loomCLI) seedAndCommitBootstrap(slug, parentFlag string) (string, strin
 		return "", "", bootstrapStageOwnership, err
 	}
 
-	// Step 2b handles the once-per-task friction directory.
-	// It runs after the ownership check, because the first-seed branch deletes the directory,
+	// Step 2b runs after the ownership check, because a first seed deletes the once-per-task friction directory,
 	// and a status file that belongs to another task must never have its friction notes cleared by this worktree.
-	// Both `start` and `step` reach this step.
-	// `start` spawns `run`, which ensures the directory itself.
-	// `step` spawns no driver, so without this step it would leave the directory uncreated for its runs.
+	// Without this step, a run that spawns no driver would have its friction directory left uncreated.
 	ensureFrictionDirAfterSeed(c.frictionDir, seedErr)
 
-	// Step 2c writes the run's identity record for its cost report on the first seed only.
-	// A re-entry keeps the record already there.
+	// Step 2c: a re-entry keeps the identity record already there for the run's cost report.
 	wroteRunUsage := seedErr == nil && c.writeRunUsage(seedRecipe, slug)
 
-	// Step 2d pins the stencils the run may render on the first seed only,
-	// so a later resume can name each one that changed since the run started.
-	// A re-entry keeps the pins already there.
+	// Step 2d: a re-entry keeps the stencil pins already there,
+	// so a later resume can name each stencil the run may render that changed since the run started.
 	if seedErr == nil {
 		c.writeStencilPins()
 	}
 
-	// Step 3: commit the seed and the provenance record into the fabric on every invocation.
-	// The commit does not depend on whether this invocation wrote the origin record.
+	// Step 3: the commit into the fabric happens on every invocation,
+	// whether or not this invocation wrote the origin record.
 	// The origin record's path is always included.
-	// A prior invocation may have written it to disk and crashed before committing it.
-	// On the next call, resolveParentBranch finds the record present and reports write == false while it is untracked.
-	// The status file and the seed are included on every call for the same reason, since WriteSeed is idempotent.
+	// A prior invocation may have written it to disk and crashed before committing it,
+	// and on the next call the record is present, so it is not written again while it is untracked.
+	// The status file and the seed are included on every call for the same reason, since writing the seed is idempotent.
 	// The stencil pins record is included whenever it is on disk, not only when this call wrote it:
 	// a first seed whose commit failed or died left it untracked, and a re-entry must commit it.
-	// Committing a clean path is a no-op (StageAndCommit reports committed == false), so the ordinary path pays nothing.
+	// Committing a clean path is a no-op, so the ordinary path pays nothing.
 	// The commit must precede any producer call.
-	// The phase machine's first precondition row scans the fabric, including untracked files.
+	// The run's first precondition check scans the fabric, including untracked files.
 	// An uncommitted path fails that check.
-	// None of these three paths is on the scan's never-tracked exclude list.
+	// The scan does not exclude the origin record, the status file or the seed as never tracked.
 	// The friction directory is committed whenever it holds tracked or untracked content.
 	// A task worktree can branch from a fabric that carries committed notes, such as a beam pawl run's halt note.
 	// The first-seed clear in ensureFrictionDirAfterSeed deletes those notes;
@@ -220,9 +198,8 @@ func (c *loomCLI) seedAndCommitBootstrap(slug, parentFlag string) (string, strin
 }
 
 // writeRunUsage writes the run's identity record into its usage directory and reports whether it wrote one.
-// A failed read of the board entry or the run profiles is logged at Warn,
-// and the record is written with what was read;
-// a failed write is logged at Warn and reports false.
+// The record holds what could be read of the board entry and the run profiles.
+// A failure is only logged.
 func (c *loomCLI) writeRunUsage(recipe, slug string) bool {
 	var entry boardengine.Task
 	found := false
@@ -267,7 +244,7 @@ func runUsageRecord(recipe string, entry boardengine.Task, found bool, profile s
 // refuseMissingStoredRecord refuses the first start of the run of slug when a needed stored record is missing.
 // It is missing when the recipe builds only from a stored decision record and the board entry holds none.
 // An entry the board lacks holds none, so it is refused too.
-// A run with a status file passes, since its Record-Seed row guards an entry that lost its record later.
+// A run with a status file passes, since the run itself guards an entry that lost its record later.
 // A recipe that writes a record of its own passes too.
 // driver and parent are the run's recorded driver and parent branch, which the re-seed of the way forward keeps.
 func (c *loomCLI) refuseMissingStoredRecord(slug, recipe, driver, parent string) error {
@@ -319,9 +296,7 @@ func resolveSeedRecipe(existing shedrun.Seed, found bool) string {
 // loomSeedFor builds the shedrun.Seed that records a run's recipe, driver and parent branch.
 // The caller passes the recipe and the driver to record; this function never chooses them.
 // The parent branch is the seed's sole param.
-// It is a pure function, so a Tier 1 test can pin the seed's shape without a real fabric behind it.
-//
-// parent is the parent branch; the seed records no parent agent, which is resolved from fabric's origin record at use.
+// The seed records no parent agent.
 func loomSeedFor(recipe, parent, driver string) shedrun.Seed {
 	return shedrun.Seed{
 		Recipe: recipe,
@@ -346,15 +321,14 @@ func bootstrapCommitPaths(location *lymcwd.Location, withFriction bool) []string
 	})
 }
 
-// ensureFrictionDirAfterSeed performs the once-per-task clear-and-create split right after loomshed.Seed.
+// ensureFrictionDirAfterSeed performs the once-per-task clear-and-create split of the friction directory.
+// seedErr is what loomshed.Seed returned.
 // On a genuine first seed (seedErr is nil), the friction directory is cleared and then recreated.
 // A fresh task has no notes worth preserving.
 // On a loomshed.ErrSeedExists re-entry (any other seedErr value), the directory is only ensured to exist.
 // A resume's notes are the ones most worth reading, and they stay on disk.
-// The bootstrap's commit step still commits whatever the directory holds.
 // Both operations are skipped when frictionDir is empty.
-// A failed os.RemoveAll logs at Warn and never fails this call;
-// a failed friction.EnsureDir is handled entirely inside that function, which never returns an error either.
+// A failure is only logged.
 func ensureFrictionDirAfterSeed(frictionDir string, seedErr error) {
 	if frictionDir == "" {
 		return
@@ -372,12 +346,9 @@ func ensureFrictionDirAfterSeed(frictionDir string, seedErr error) {
 var errStatusStrandNotReplaced = errors.New("could not replace the status strand")
 
 // ensureStatusStrand keeps, replaces or adds the worktree's status strand.
-// The caller has brought reed up and holds the bootstrap lock, which this function neither acquires nor releases.
+// The caller has brought reed up and holds the bootstrap lock.
 //
-// It returns nil on success.
-// A failed replace returns an error wrapping errStatusStrandNotReplaced and the cause.
-// A caller treats that error as non-fatal.
-// Any other failure is returned unwrapped.
+// A failed replace is non-fatal: it returns an error wrapping errStatusStrandNotReplaced and the cause.
 func (c *loomCLI) ensureStatusStrand() error {
 	statusResult, err := c.reed.Status()
 	if err != nil {
@@ -427,18 +398,16 @@ func (c *loomCLI) statusStrandSpec(exe string) reedengine.AddSpec {
 }
 
 // statusWindowTitle returns the name of the status strand's window for a run of recipe in the worktree at location.
-// It reads the hub's shortname and the board at the call.
-// It gives the recipe the worktree's console title parts, such as `T4 [ly:P3] tapestry`.
+// The name is the recipe with the worktree's console title parts, such as `T4 [ly:P3] tapestry`,
+// as the hub's shortname and the board stand at the call.
 // A part the hub or board does not give is left out, so the recipe stands alone when none is given.
-// No prime name is passed, so the prime is never titled as the orch.
+// The prime is never titled as the orch.
 func statusWindowTitle(location *lymcwd.Location, recipe string) string {
 	return boardengine.RecipeWindowTitle(location.HubPath, location.WorktreeName, recipe)
 }
 
 // wireLanding assembles Env.Landing.
-// It opens the fabric, reads the landing branches, and passes the hub's language skills on.
-// It arms a detached task worktree too, so a run's resume reaches the restore of it.
-// It then sets the fixer's seat runner to the seat engine wire built.
+// A detached task worktree is armed too, so a run's resume reaches the restore of it.
 func (c *loomCLI) wireLanding() error {
 	handle, err := fabricengine.Open(c.location)
 	if err != nil {
@@ -465,16 +434,13 @@ func (c *loomCLI) wireLanding() error {
 		c.verifySource(),
 		parentLockDeps(c.location, c.runID, c.shedPaths.StatusPath, c.shedPaths.StatusLockPath),
 	)
-	// The PR-Review session's liveness and process registration read reed's strand table.
 	slug := seedSlug(c.location.WorktreeName)
 	registerPane := func(pid int) error {
 		return runproc.Register(fabriclayout.RunProcDir(c.location.HubPath), slug, runproc.ChildRecord(pid, runproc.RoleSession, nil))
 	}
 	c.env.Landing.PullRequest.SessionLive = reedengine.SessionLiveness(c.reed.Status)
 	c.env.Landing.PullRequest.RegisterSession = reedengine.SessionRegistrar(c.reed.Status, registerPane)
-	// The sampler run's session is checked for liveness and registered the same way,
-	// and its row wakes on its record's file event.
-	// The building paths pass through here; status and pause never do.
+	// The sampler's row wakes on its record's file event.
 	if recipeHasEngine(c.recipe, samplerSessionEngine) {
 		c.env.Sampler.Sessions = c.runner
 		c.env.Sampler.SessionLive = reedengine.SessionLiveness(c.reed.Status)
@@ -498,10 +464,7 @@ func (c *loomCLI) wireLanding() error {
 	return nil
 }
 
-// buildLoomShed builds the *shedengine.Shed that the run command runs.
-// It assembles Env.Landing, then constructs the shed with loomrecipe.New.
-//
-// It returns the constructed shed and a nil error, or a nil shed and the first error encountered, unwrapped.
+// buildLoomShed returns this run's shed, with Env.Landing assembled.
 func (c *loomCLI) buildLoomShed() (*shedengine.Shed, error) {
 	if err := c.wireLanding(); err != nil {
 		return nil, err

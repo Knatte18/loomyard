@@ -1,7 +1,6 @@
-// finalize_pr.go holds the landing's handling of the run's pull request.
-// It has the lock-free reading of whether a landing needs GitHub.
-// It has the decision made under the parent lock and the merge on GitHub before the parent-side merge.
-// Its halt texts for a failed beam.yaml read, push or GitHub call are shared with PR-Review.
+// finalize_pr.go holds the landing's handling of the run's pull request:
+// the lock-free reading of whether a landing needs GitHub, the decision made under the parent lock,
+// the merge on GitHub before the parent-side merge, and the halt texts for a failed beam.yaml read, push or GitHub call.
 
 package landingshed
 
@@ -50,28 +49,28 @@ type prLanding struct {
 	record pullrequest.Record
 }
 
-// beamModeUnreadableReason is the Stuck reason of a failed lookup of beam.pull_request for a landing.
+// beamModeUnreadableReason returns the Stuck reason of a failed lookup of beam.pull_request for a landing.
 // err is the lookup's error.
 func beamModeUnreadableReason(err error) string {
 	return fmt.Sprintf("%s for this landing could not be read: %v; way forward: fix the beam.yaml file the error names, with lym config beam --set pull_request=<%s> run in that worktree, or in the prime's worktree for every task that inherits the prime's value, then run lym loom resume; a run_settings change applies from the next run", beamPullRequestName(), err, strings.Join(beamsetting.PullRequestValues(), "|"))
 }
 
-// pushHaltReason is the Stuck reason of a push of the task branch that failed for a reason other than a transient one.
+// pushHaltReason returns the Stuck reason of a push of the task branch that failed for a reason other than a transient one.
 func pushHaltReason(worktreeRoot string, err error) string {
 	return fmt.Sprintf("pushing the task branch failed: %v; way forward: run lym fabric push in the task worktree %s, then run lym loom resume", err, worktreeRoot)
 }
 
 // tokenFailure reports whether err is a GitHub token that could not be resolved or that GitHub rejected.
-// The HTTP client wraps both in an error that reads as transient.
-// Callers therefore test for a token failure before they test for a transient one.
+// Such an error also reads as transient, so test for a token failure before testing for a transient one.
 func tokenFailure(err error) bool {
 	return errors.Is(err, githubclient.ErrTokenUnresolvable) || errors.Is(err, githubclient.ErrTokenRejected)
 }
 
-// githubHaltReason is the Stuck reason of a failed GitHub call named by action that is not transient.
+// githubHaltReason returns the Stuck reason of a failed GitHub call named by action that is not transient.
 // An unresolvable token names gh auth login;
 // a rejected token, or a 401 or 403 response, names the token and repository access.
-// A 422 says GitHub refused the request's content, and any other failure names GitHub's message.
+// A 422 says GitHub refused the request's content,
+// and any other failure names GitHub's message.
 func githubHaltReason(action string, err error) string {
 	if errors.Is(err, githubclient.ErrTokenUnresolvable) {
 		return fmt.Sprintf("no GitHub token is available to %s: %v; way forward: the operator runs gh auth login --hostname github.com, then lym loom resume", action, err)
@@ -89,8 +88,8 @@ func githubHaltReason(action string, err error) string {
 // noDriftVerdict stands in a prompt for the regression check when none ran for the task.
 const noDriftVerdict = "No regression check ran for this task."
 
-// driftVerdict returns the task's regression check section, read through the DriftVerdict seam.
-// It is the empty string when none ran or when the seam is nil.
+// driftVerdict returns the task's regression check section.
+// It is the empty string when none ran or when DriftVerdict is nil.
 func (d Deps) driftVerdict() (string, error) {
 	if d.DriftVerdict == nil {
 		return "", nil
@@ -158,9 +157,11 @@ func (d Deps) completeSummary(summary *summaryparser.Summary) (string, error) {
 }
 
 // githubFailure judges producer's failed GitHub call named by action, and returns how the call ends on it.
-// A token failure halts first, since the HTTP client wraps it in an error that reads as transient;
-// a transient failure is returned as an error for the driver to re-step, and any other failure halts.
-// Each halt reason opens with haltPrefix, and each halt names kind as its landing-halt kind, empty for none.
+// A token failure halts, even though its error also reads as transient;
+// any other transient failure is returned as an error to re-step,
+// and any other failure halts.
+// Each halt reason opens with haltPrefix,
+// and each halt names kind as its landing-halt kind, empty for none.
 func githubFailure(ctx context.Context, producer string, kind HaltKind, haltPrefix, action string, err error) *ending {
 	if !tokenFailure(err) {
 		if terr := transientFailure(ctx, producer, action, err); terr != nil {
@@ -192,13 +193,14 @@ func (fz *Finalize) parentPushBlocks(ctx context.Context) *ending {
 	return nil
 }
 
-// githubFailure judges Finalize's failed GitHub call named by action; each halt opens with LandingStopPrefix.
+// githubFailure judges Finalize's failed GitHub call named by action;
+// each halt opens with LandingStopPrefix.
 func (fz *Finalize) githubFailure(ctx context.Context, action string, err error) *ending {
 	return githubFailure(ctx, finalizeName, HaltGitHub, LandingStopPrefix, action, err)
 }
 
 // pushTask pushes the task branch for producer, and returns nil once the push has finished.
-// A transient failure is an error the driver re-steps;
+// A transient failure is returned as an error to re-step;
 // any other failure halts with haltPrefix and the push's way forward.
 // The halt names kind as its landing-halt kind, empty for none.
 func pushTask(ctx context.Context, deps Deps, producer string, kind HaltKind, haltPrefix string) *ending {
@@ -240,7 +242,8 @@ func closeIfOpen(ctx context.Context, pr PullRequestDeps, originURL string, numb
 }
 
 // findOrOpenPullRequest finds the open pull request from task into parent, or opens one carrying text.
-// It reports whether it found one; a failure returns the failed call's action beside its error.
+// It reports whether it found one;
+// a failure returns the failed call's action beside its error.
 func findOrOpenPullRequest(ctx context.Context, api pullrequest.API, task, parent string, text prText) (pullrequest.Ref, bool, string, error) {
 	ref, found, err := api.FindOpen(ctx, task, parent)
 	if err != nil {
@@ -255,7 +258,7 @@ func findOrOpenPullRequest(ctx context.Context, api pullrequest.API, task, paren
 	return ref, false, "", nil
 }
 
-// commitPRRecord commits and pushes the pull request record's last change through pr's told seam, for producer.
+// commitPRRecord commits and pushes the pull request record's last change, for producer.
 func commitPRRecord(pr PullRequestDeps, producer string) error {
 	if err := pr.CommitRecord(); err != nil {
 		return fmt.Errorf("landingshed: %s: commit the pull request record: %w", producer, err)
@@ -272,9 +275,9 @@ func removePRRecord(pr PullRequestDeps, producer string) error {
 }
 
 // needsGitHubOnDisk reports whether the landing needs GitHub, as read with no parent lock and no GitHub call.
-// A recorded pull request needs it, and so does a trail mode.
+// A recorded pull request needs it,
+// and so does a trail mode.
 // A review mode needs it when its origin and task branch let a pull request open.
-// A failed read is returned as the error, with false.
 func (fz *Finalize) needsGitHubOnDisk() (bool, error) {
 	pr := fz.deps.PullRequest
 	if pr.Mode == nil {
@@ -327,14 +330,15 @@ func (fz *Finalize) needsGitHubOnDisk() (bool, error) {
 // A yes marked MergeAtOnce has no review to end.
 // With no record, it marks the landing to open the pull request.
 // With a closed one, it marks the landing to reopen it.
-// So nothing is opened or reopened on GitHub before the owner checks.
-// A merged pull request lands through the parent-side merge's already-landed path;
+// So for such a yes, this call itself opens and reopens nothing on GitHub.
+// A merged pull request lands with no GitHub merge;
 // an open one is marked to merge on GitHub;
 // a closed one whose review the operator ended is reopened and marked to merge, since GitHub merges only open ones.
-// Without the Mode seam, the step is skipped and the landing is local.
+// With no PullRequest.Mode, the landing is local.
 // A beam's landing reads the beam's landing record beside the run's record.
-// In a beam with no pull request recorded, an open pull request in the run's record is merged as it stands;
-// the parent rule is not consulted for it, and a closed or merged one is decided as any other record is.
+// In a beam with no pull request recorded, an open pull request in the run's record is marked to merge as it stands,
+// whatever the parent rule says;
+// a closed or merged one is decided as any other record is.
 // A non-nil ending ends the call at once.
 func (fz *Finalize) pullRequestLanding(ctx context.Context) (prLanding, *ending) {
 	pr := fz.deps.PullRequest
@@ -375,9 +379,8 @@ func (fz *Finalize) pullRequestLanding(ctx context.Context) (prLanding, *ending)
 	}
 
 	if beam == BeamWithoutPullRequest && found {
-		// In a beam with no pull request recorded, an open pull request in the run's record is merged as it stands;
-		// it was opened before a halt, or left by PR-Review, and the parent rule is not consulted for it.
-		// A closed or merged one is decided below as any other record is.
+		// In a beam with no pull request recorded, an open one in the run's record was opened before a halt,
+		// or left by PR-Review, so it is merged as it stands, without consulting the parent rule.
 		api, status, action, err := pullRequestStatus(ctx, pr, origin.URL, rec.Number)
 		if err != nil {
 			return prLanding{}, fz.githubFailure(ctx, action, err)
@@ -455,7 +458,7 @@ func (fz *Finalize) landingForDecision(ctx context.Context, decision PullRequest
 // Where the decision says the landing goes through a pull request, the recorded one is handled as follows:
 // an open one is merged on GitHub, squashed, with its title and body left as they are;
 // a closed one halts for the operator to reopen it on GitHub.
-// A merged one lands through the already-landed path when it merged at the task head or has every task commit;
+// A merged one lands with no GitHub merge when it merged at the task head or has every task commit;
 // one that lacks a task commit is decided as with none recorded.
 // Otherwise the landing is local.
 // Every outcome but a halt marks the record to be dropped once the landing completed.
@@ -521,32 +524,29 @@ func (fz *Finalize) dropRecordedPullRequest(ctx context.Context, origin Origin, 
 	return nil
 }
 
-// pullRequestCommitTitle is the commit title of a pull request's merge: the title followed by ` (#<number>)`.
+// pullRequestCommitTitle returns the commit title of a pull request's merge: the title followed by ` (#<number>)`.
 // That is the form GitHub's own squash merge writes, so the landed commit names the pull request it came from.
 func pullRequestCommitTitle(title string, number int) string {
 	return fmt.Sprintf("%s (#%d)", title, number)
 }
 
-// mergeOnGitHub merges the run's pull request on GitHub, after the lock re-check and before the parent-side merge.
-// It pushes the task branch first.
+// mergeOnGitHub merges the run's pull request on GitHub, before the parent-side merge.
+// The caller must have re-checked the lock.
+// It pushes the task branch first, and the merge expects the pushed head.
 // It reopens the pull request when marked to reopen it, and finds or opens it when marked to open it.
-// For a recorded pull request of a run that is not a beam's, it then reads the pull request's status.
-// When GitHub holds other text, it sets the pull request's title and body to title and message.
-// It merges with the pushed head as the expected head.
+// Outside a beam, a recorded pull request's title and body are set to title and message when GitHub holds other text.
 // The merge squashes when landing.squash is set;
 // it always squashes for a parent that takes its pull request with no review.
 // The commit title is the title with the pull request's number in parentheses;
 // the commit message is the message passed in.
-// A merge that GitHub refuses as pending is retried for up to `prMergeRetryWindow`, on `PullRequest.Now`'s clock.
-// Any other refusal but a method one has GitHub's merge state read, waiting out a mergeability not yet computed;
-// the merge is retried while that state reports the pull request can merge.
-// A retry is scheduled only while the window has not passed.
-// Each merge-state reading can wait up to a further window.
-// A scheduled retry sleeps its backoff first.
-// So Finalize halts within about two and a half windows.
-// It then fetches the parent's upstream and fast-forwards the parent pair to it,
-// so the parent-side merge that follows finds the parent holding the task's work.
-// A transient failure of that fetch is an error the driver re-steps over its network waits;
+// A merge that GitHub refuses as pending is retried within the merge retry window, on `PullRequest.Now`'s clock.
+// Any other refusal but a method one is retried within that window while GitHub reports the pull request can merge,
+// after a wait for a mergeability GitHub has not yet computed.
+// Each such wait can last up to a further window,
+// so Finalize halts within about two and a half windows.
+// After the merge, it fast-forwards the parent pair to the parent's upstream,
+// so the parent-side merge finds the parent holding the task's work.
+// A transient failure to fetch that upstream is returned as an error to re-step;
 // the re-entry finds the pull request merged and lands.
 // It returns nil when the landing goes on; each halt opens with LandingStopPrefix.
 func (fz *Finalize) mergeOnGitHub(ctx context.Context, parentHandle parentMerger, landing prLanding, title, message string) *ending {
@@ -611,7 +611,8 @@ func (fz *Finalize) mergeOnGitHub(ctx context.Context, parentHandle parentMerger
 		return landingHalt(ctx, finalizeName, HaltPullRequest, LandingStopPrefix+fz.mergeRefusalReason(landing, refusal, state))
 	}
 
-	// The merge commit GitHub reports is the landing commit, and the parent-side merge that follows finds nothing to add.
+	// The merge commit GitHub reports is the landing commit,
+	// and the parent-side merge that follows finds nothing to add.
 	if mergedSHA != "" {
 		if err := fz.settleLanding(mergedSHA); err != nil {
 			return fz.keptRecordFailure(ctx, "keep the pull request's merge commit as the landing commit", err)
@@ -686,16 +687,14 @@ func (fz *Finalize) openAtOnce(ctx context.Context, api pullrequest.API, head, t
 	return rec, nil
 }
 
-// mergeRefusalReason is the Stuck reason for a merge GitHub refused for good.
-// It also covers a merge GitHub kept refusing as pending past the retry window.
+// mergeRefusalReason returns the Stuck reason for a merge GitHub refused for good,
+// or kept refusing as pending past the retry window.
 // A method refusal names the squash setting, or the repository's settings for a parent that always squashes.
-// A beam's refusal never names a cancel.
-// It names GitHub's message, the pull request's status verb and the resume.
-// The exception is a refusal outlasting the window while GitHub reports the pull request can merge.
-// That one names the resume alone.
+// A beam's refusal never names a cancel;
+// it names GitHub's message, `lym beam pr status` and the resume.
 // state is GitHub's merge state read after the refusal, nil when none was read;
 // each cause it names follows GitHub's message.
-// A state that can merge names the resume alone;
+// A state that can merge names the resume alone, for a beam too;
 // a state whose only cause is a mergeability GitHub has not computed names waiting for it, with no approval or cancel.
 func (fz *Finalize) mergeRefusalReason(landing prLanding, refusal *pullrequest.MergeRefusal, state *pullrequest.MergeState) string {
 	rec := landing.record
@@ -729,8 +728,8 @@ func (fz *Finalize) mergeRefusalReason(landing prLanding, refusal *pullrequest.M
 	return fmt.Sprintf("GitHub refused to merge pull request %s: %s%s; way forward: a second person approves the pull request again or settles the required check or conflict on GitHub, then runs lym loom resume; or the operator runs lym batten cancel %s", rec.URL, refusal.Message, reported, fz.deps.Slug)
 }
 
-// mergedButNotPulledReason is the Stuck reason for a pull request GitHub merged that the parent pair could not take in.
-// The re-entry finds the pull request merged and lands.
+// mergedButNotPulledReason returns the Stuck reason for a pull request GitHub merged
+// that the parent pair could not take in.
 func (fz *Finalize) mergedButNotPulledReason(rec pullrequest.Record, cause string) string {
 	return fmt.Sprintf("pull request %s was merged on GitHub, but %s; way forward: fix that, then run lym loom resume, which finds the pull request merged and lands", rec.URL, cause)
 }

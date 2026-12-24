@@ -12,8 +12,6 @@ import (
 	"github.com/Knatte18/loomyard/internal/testkit/tiergate"
 )
 
-// TestEnsureFrictionDirAfterSeed asserts that a first seed clears the notes and recreates the directory,
-// and that a re-entry over an existing seed, the crash-resume case, leaves them untouched.
 func TestEnsureFrictionDirAfterSeed(t *testing.T) {
 	tiergate.Require(t, 0)
 	t.Parallel()
@@ -23,6 +21,7 @@ func TestEnsureFrictionDirAfterSeed(t *testing.T) {
 		wantNote bool
 	}{
 		{"a first seed clears the notes then creates the directory", nil, false},
+		// The crash-resume case: a re-entry over an existing seed.
 		{"an ErrSeedExists re-entry leaves the notes untouched", loomshed.ErrSeedExists, true},
 	}
 	for _, tt := range tests {

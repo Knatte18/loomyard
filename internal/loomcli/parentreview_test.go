@@ -20,14 +20,14 @@ import (
 	"gopkg.in/yaml.v3"
 )
 
-// parentReviewNow is the clock the parent-review verb tests judge deadlines against.
+// parentReviewNow is the fixed test time, which deadlines are judged against.
 var parentReviewNow = time.Date(2026, 11, 11, 12, 0, 0, 0, time.UTC)
 
 // parentReviewParent is the run's parent orch as the fakes resolve it.
 const parentReviewParent = "ly:orch"
 
 // parentReviewFixture records asks into a fresh run's files and returns deps over them.
-// The parent resolves to parentReviewParent, the run's beam chain holds it alone,
+// The parent resolves to the fake parent orch, the run's beam chain holds it alone,
 // and the caller is the operator's unnamed shell until the test sets them.
 func parentReviewFixture(t *testing.T, asks ...burlerengine.ParentAsk) parentReviewDeps {
 	t.Helper()
@@ -45,13 +45,11 @@ func parentReviewFixture(t *testing.T, asks ...burlerengine.ParentAsk) parentRev
 	}
 }
 
-// openParentAsk is an open ask whose deadline is d past parentReviewNow.
+// openParentAsk returns an open ask whose deadline is d past the fixed test time.
 func openParentAsk(d time.Duration) burlerengine.ParentAsk {
 	return burlerengine.ParentAsk{State: burlerengine.ParentAskOpen, Strand: "ly:orch-asked", Deadline: parentReviewNow.Add(d)}
 }
 
-// TestParentReviewAnswerVerb verifies the answer verb records a well-formed answer from an admitted caller,
-// and that each refusal names its way forward and leaves the asks as stated.
 func TestParentReviewAnswerVerb(t *testing.T) {
 	tiergate.Require(t, 0)
 	t.Parallel()
@@ -273,9 +271,6 @@ func TestParentReviewAnswerVerb(t *testing.T) {
 	}
 }
 
-// TestParentReviewAwaitVerb verifies the await answers ready once the latest ask has ended or reaches its deadline.
-// The answer names the state, a not-sent or undelivered ask's reason and a done ask's report.
-// The await answers not ready once its cap runs out first.
 func TestParentReviewAwaitVerb(t *testing.T) {
 	tiergate.Require(t, 0)
 	t.Parallel()

@@ -30,11 +30,6 @@ const archiveTipHexLen = 12
 
 // shortPollBattenRecipe is the batten recipe with a one-second poll interval in the Run-Shed row.
 // It differs from the shipped recipe only in poll_interval_s, which is 1 here and 2 in the recipe.
-// That value reaches only the floor check.
-// The tier1 flows build their shed from this copy.
-// The integration tier exercises the assembled wiring:
-// the recipe's config value flows through shedbuild into innerRunEntry.
-// Battenshed's own untagged tests cover the InnerRun producer in isolation.
 const shortPollBattenRecipe = `
 version: 1
 entry: Worktree-Create
@@ -67,13 +62,6 @@ producers:
     on_done: ""
 `
 
-// TestRunShedFlow_FollowsOneChildFromRunningToItsArchivedTeardown follows one child over a re-anchored task pair.
-// PairDir names the task worktree root while the pair's anchor is a subdirectory.
-// Each state change of the child ends one Run-Shed pass Stuck, naming the change and staying running;
-// a pass over an unchanged running, paused or awaiting child yields and spawns nothing.
-// A halted child leaves the pair intact.
-// A done child goes on to Land and to a Worktree-Teardown that removes the pair.
-// The teardown archives the child's committed records on the records origin under the anchor-relative paths.
 func TestRunShedFlow_FollowsOneChildFromRunningToItsArchivedTeardown(t *testing.T) {
 	tiergate.Require(t, 1)
 	t.Parallel()
@@ -183,7 +171,6 @@ func TestRunShedFlow_FollowsOneChildFromRunningToItsArchivedTeardown(t *testing.
 		}
 	}
 
-	// Running: passes yield, leaving the run at Run-Shed, running, with nothing added to its history.
 	for pass := 0; pass < 3; pass++ {
 		result := step("running")
 		wantYield("running", result)
@@ -250,7 +237,7 @@ func TestRunShedFlow_FollowsOneChildFromRunningToItsArchivedTeardown(t *testing.
 		t.Fatalf("land step = producer %q outcome %q reason %q; want %q Done", landStep.Producer, landStep.Outcome, landStep.Reason, battenrecipe.NameLand)
 	}
 
-	// The teardown pushes nothing itself, so the pair's tips are brought to origin here, as the pair's pusher does.
+	// The teardown pushes nothing itself, so the pair's tips are brought to origin here.
 	if _, err := pairteardown.PushRun(h.Location, childLocation, slug, pairteardown.RunPush{LockWait: fabriclayout.LockWaitUnbounded}); err != nil {
 		t.Fatalf("push the task pair: %v", err)
 	}

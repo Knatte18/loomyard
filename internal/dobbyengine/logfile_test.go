@@ -1,4 +1,4 @@
-// logfile_test.go pins the per-line append and size-bound rotation of the dobby's log and output files, using temp files.
+// logfile_test.go pins the per-line append and size-bound rotation of the dobby's log and output files.
 
 package dobbyengine
 

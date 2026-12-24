@@ -1,7 +1,5 @@
 // overviewweave.go gathers the agents of the implementer row for the runs overview:
 // which session worked on which batch, how long it ran and the tokens it used.
-// The times come from the implementer's state file, and the tokens and spans come from the session transcripts.
-// A weaveSessions reads those at most once per refresh interval per task worktree.
 
 package battencli
 
@@ -65,7 +63,7 @@ func (s sessionFigures) all() weaveTokens {
 	return tokens
 }
 
-// sessionFiguresOf reads the figures of a session read.
+// sessionFiguresOf returns the figures of a session read.
 func sessionFiguresOf(read shuttleengine.SessionRead) sessionFigures {
 	figures := sessionFigures{Main: transcriptFiguresOf(read.Main)}
 	for _, fork := range read.Forks {
@@ -74,7 +72,8 @@ func sessionFiguresOf(read shuttleengine.SessionRead) sessionFigures {
 	return figures
 }
 
-// transcriptFiguresOf sums the usage of every message of read, and spans it from its start to its newest entry.
+// transcriptFiguresOf returns the figures of read, with the usage of every message summed
+// and a span from its start to its newest entry.
 // A transcript with no message carrying usage has unknown tokens.
 func transcriptFiguresOf(read shuttleengine.TranscriptRead) transcriptFigures {
 	figures := transcriptFigures{Name: read.Name, Started: read.Started, Last: read.Started}
@@ -112,8 +111,7 @@ type childWeave struct {
 }
 
 // weaverAgents returns the agents of each batch of a Weaver run: one per attempt, in attempt order.
-// A strand name is reused once no strand holds it.
-// An attempt's session is therefore the one with its strand name that started in the attempt's own window.
+// An attempt's session is the one with its strand name that started in the attempt's own window.
 // The window runs from the attempt's start up to the start of the next attempt.
 // No session serves two attempts, and an attempt's tokens count its session's forks.
 // An attempt with no session found keeps its start time alone.
@@ -183,9 +181,8 @@ func parseOverviewStamp(stamp string) time.Time {
 	return parsed
 }
 
-// weaveSessions reads the session figures recorded under task worktrees, through each engine's transcript reader.
+// weaveSessions reads the session figures recorded under task worktrees.
 // It reads a worktree's sessions again only once weaveRefresh has passed.
-// It then parses only new sessions, sessions whose transcript changed and sessions it is told are live.
 // It is not safe for concurrent use.
 type weaveSessions struct {
 	// readers holds each engine's transcript reader by engine name.

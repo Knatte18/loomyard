@@ -1,4 +1,4 @@
-// fixerrun.go implements the merge fixer loop that Finalize runs for one landing row.
+// fixerrun.go implements the merge fixer loop for one landing row.
 // It starts one cold session per row entry and holds it to a turn budget kept in the attempt record;
 // it judges each turn by what the session's report and the landing gate say after it.
 
@@ -24,8 +24,8 @@ import (
 	"github.com/Knatte18/loomyard/internal/verifytree"
 )
 
-// LandingStopPrefix opens the reason of every halt a landing row hands back to the orch,
-// so the hand-back check finds it.
+// LandingStopPrefix opens the reason of every halt a landing row hands back to the orch
+// and marks it as a hand-back.
 const LandingStopPrefix = "landing stop: "
 
 // EscalateStopPrefix opens the reason of a merge fixer's escalate halt when the arbiter judges the escalate first.
@@ -35,7 +35,7 @@ const EscalateStopPrefix = "landing escalate: "
 // fixerGateName labels the fixer session's one gate entry.
 const fixerGateName = "landing"
 
-// fixerSeats is the seat runner the fixer session runs on; the seat engine satisfies it.
+// fixerSeats is the seat runner the fixer session runs on.
 type fixerSeats interface {
 	// Run starts table's seats fresh and returns once the chair has ended.
 	Run(table seatengine.Table) (seatengine.Result, error)
@@ -109,7 +109,7 @@ type spentGate struct {
 }
 
 // spentGateOf returns the spent halt's view of result, the verify the row judged last, failed for reason.
-// The view is taken from result alone.
+// The view is taken from result and reason alone.
 // It never reads a landing failure record on disk, which an earlier failed verify may have left.
 func spentGateOf(result verifytree.Result, reason string) spentGate {
 	if result.Log == "" {
@@ -162,7 +162,7 @@ func newFixerRun(deps Deps, row string, gate verifyGate) fixerRun {
 // run spends the turns rec has left on one fixer session in mode.
 // It returns how the run ended and the attempt record as it stands then.
 // cap is the row's turn cap, and mergedTip is the tip the merge left on the task branch.
-// It is never called with no turn left, since a row takes its exhausted-entry path first.
+// rec must have at least one turn left under cap.
 // A turn is charged into the record when it starts, so a turn that never returns to the gate is still spent.
 // A session that charged a turn records the HEAD it ended at as the record's FixerHead, however it ended.
 // The first turn's charge is taken back when the session fails to start with an error marked transient.
@@ -171,7 +171,7 @@ func newFixerRun(deps Deps, row string, gate verifyGate) fixerRun {
 // A move of that ref does too, except to a commit the task head holds after the session.
 // Such a commit is in the task worktree: on a fixed end the landing gate passed over it,
 // and any other end halts the row on its own reason.
-// That holds for a commit older than the session and for one the session made and the branch's pusher sent.
+// That holds for a commit older than the session and for one the session made that was then pushed.
 func (f fixerRun) run(ctx context.Context, mode FixerMode, rec FixerAttempts, cap int, mergedTip string) (fixerOutcome, FixerAttempts, error) {
 	reportPath := filepath.Join(f.deps.ScratchDir, f.row+"-fixer-report.md")
 	attemptsPath := FixerAttemptsPath(f.deps.RecordsDir, f.row)
@@ -330,7 +330,7 @@ func keepLandingReport(deps Deps, row string, entry int, kind, reportPath string
 }
 
 // sessionRef names a finished session for a halt reason by its engine and session id.
-// Those outlive the run directory, which the session runner removes after a done outcome;
+// Those outlive the run directory, which is removed after a done outcome;
 // the run directory is named too while it still exists, as after a timeout.
 func sessionRef(chair shuttleengine.Result) string {
 	var parts []string
@@ -371,7 +371,7 @@ func markStartFailure(cause, err error) error {
 	return shedengine.MarkTransient(shedengine.TransientAgentStart, err)
 }
 
-// fixerSession is the state one fixer run shares with the gate closure the seat run calls after each turn.
+// fixerSession is the state one fixer run shares with the gate closure that runs after each turn.
 type fixerSession struct {
 	run          fixerRun
 	ctx          context.Context
@@ -410,8 +410,8 @@ func (s *fixerSession) halt(end fixerEnd, findings string) (shuttleengine.GateRe
 }
 
 // check is the gate run after every fixer turn.
-// It first records the HEAD the turn ended at as the attempt record's FixerHead.
-// It judges the turn's duration, then the tree, then the report, and when the report says fixed, the landing gate.
+// It records the HEAD the turn ended at as the attempt record's FixerHead.
+// It judges the turn's duration, the tree and the report, and the landing gate only when the report says fixed.
 // A dirty tree with a turn left charges that turn and re-prompts naming the paths,
 // so the fixer commits or deletes what it left; with none left, the run ends dirty.
 // A failing gate with a turn left charges that turn and re-prompts; with none left, the run ends spent.
@@ -427,6 +427,9 @@ func (s *fixerSession) check() (shuttleengine.GateResult, error) {
 	return result, nil
 }
 
+// judge returns the gate's answer for the fixer turn that just ended.
+// It updates the attempt record and the session to match.
+// Once an answer has ended the run, it returns that answer again and changes nothing.
 func (s *fixerSession) judge() (shuttleengine.GateResult, error) {
 	if s.decided != nil {
 		return *s.decided, nil
@@ -505,12 +508,12 @@ func (s *fixerSession) judge() (shuttleengine.GateResult, error) {
 // haltReason returns the reason the row halts with when its fixer run did not end fixed.
 // It returns the empty string for a fixed end, and for an end over a parent that has moved, which halts nothing.
 // Each reason is one line.
-// Every reason except a tapestry, arras, darn or sampler escalate opens with LandingStopPrefix.
+// Every reason except an escalate one with escalateJudgedFirst true opens with LandingStopPrefix.
 // Each of those reasons also ends with a way forward.
 // With escalateJudgedFirst true, an escalate end opens with EscalateStopPrefix instead;
 // it names `lym loom decision add` as its way forward,
 // and a board note with a fix on the task branch once the task's scope is closed.
-// With escalateJudgedFirst false, a pawl run's arbiter has no decision verb to settle it with;
+// With escalateJudgedFirst false, there is no decision verb to settle it with;
 // so the way forward is to settle the conflict on the task branch.
 // A gate-halt end's reason is the landing gate's own;
 // it already opens with LandingStopPrefix and names its way forward.
@@ -552,7 +555,7 @@ func (o fixerOutcome) haltReason(row string, escalateJudgedFirst bool) string {
 
 // haltKind returns the landing-halt kind of the halt the row makes when its fixer run did not end fixed.
 // It returns none for a fixed end and for an end over a parent that has moved.
-// Nor does it for an escalate end with escalateJudgedFirst true, which is no landing halt.
+// It also returns none for an escalate end with escalateJudgedFirst true, which is no landing halt.
 func (o fixerOutcome) haltKind(escalateJudgedFirst bool) HaltKind {
 	switch o.end {
 	case fixerEndGateHalt:

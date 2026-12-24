@@ -1,7 +1,6 @@
-// codetipsettle.go settles a missing code tip for a run this machine owns, once per dobby read of the run.
-// It pushes a tip the local code branch holds.
-// It gives up a tip no machine holds after the grace.
-// It brings a code branch that origin moved past level.
+// codetipsettle.go settles the code tip of a run this machine owns:
+// it pushes a missing tip the local code branch holds, gives up one that branch lacks after the grace,
+// and brings a code branch that origin moved past level.
 
 package battencli
 
@@ -19,10 +18,10 @@ import (
 )
 
 // codeTipSettling keeps one failure episode per run whose missing code tip cannot be settled on this machine yet.
-// It is keyed by slug, so a persistent failure logs one Warn, not one line per dobby tick.
+// It is keyed by slug, so a persistent failure logs one Warn.
 var codeTipSettling logger.EpisodeSet
 
-// codeTipDeps holds what settleCodeTip reads and does, so a tier0 test drives every branch with fakes.
+// codeTipDeps holds the reads and actions of a code-tip settle, each of which a test can replace with a fake.
 type codeTipDeps struct {
 	// Read reads the code tip the run's last transition on origin names, from the refs the last fetch left.
 	Read func(slug string) (fabriclayout.CodeTipReading, error)
@@ -98,21 +97,16 @@ func hubCodeTipDeps(prime *lymcwd.Location) codeTipDeps {
 	}
 }
 
-// settleCodeTip acts on the code tip of the run slug, which this machine owns, once its verdict is read.
-// It acts only for a code_tip verdict, or for a run whose code branch origin's fetched branch moved past.
-//
-// A code_tip verdict fetches the code and records branches first and reads the tip again.
-// A tip origin now holds is not missing: the local code branch is brought level and nothing is given up.
+// settleCodeTip acts on the code tip of the run slug, which this machine owns, according to the run's verdict.
+// A code_tip verdict fetches the code and records branches before the tip is judged.
+// Under any verdict, a tip that origin's fetched code branch holds and the local code branch lacks
+// brings the local branch level, and nothing is given up.
+// Only a code_tip verdict acts on a missing tip.
 // A tip still missing that the local code branch holds is pushed, inside the grace or past it, and never given up.
-// A tip still missing that the local code branch lacks waits while the transition is younger than runfsm.CodeTipGrace.
+// A tip still missing that the local code branch lacks waits while the transition is younger than the grace.
 // Past the grace the run returns to its previous transition.
 // A run with one transition logs the machine that owes the tip.
-// A failed push or give-up is logged and leaves the run for the next tick.
-//
-// Any other verdict is acted on only when origin's code branch holds the tip and the local branch lacks it.
-// The local branch is then brought level before the run's next pass.
-//
-// It returns the error of a failed read, fetch or fast-forward.
+// A failed push or give-up is only logged and leaves the run for the next tick.
 func settleCodeTip(deps codeTipDeps, slug string, verdict runfsm.Verdict, now time.Time) error {
 	reading, err := deps.Read(slug)
 	if err != nil {

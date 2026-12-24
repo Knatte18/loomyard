@@ -25,7 +25,7 @@ import (
 )
 
 // choiceEngineNamer is a gatefixer.Engines fake that names the engine a choice carries.
-// Only EngineName is implemented; a call to any other method panics.
+// Only EngineName is implemented.
 type choiceEngineNamer struct {
 	gatefixer.Engines
 }
@@ -62,9 +62,6 @@ func testGateFixerInputs(t *testing.T) gateFixerInputs {
 	}
 }
 
-// TestWriterFixerOn covers when a writer's prompt drops its validator loop.
-// It sets a pair slug, a gate element that names a fixer setting, and a non-empty value in that setting.
-// A failed lookup is returned.
 func TestWriterFixerOn(t *testing.T) {
 	tiergate.Require(t, 0)
 	t.Parallel()
@@ -107,8 +104,6 @@ func TestWriterFixerOn(t *testing.T) {
 	}
 }
 
-// TestRowVisitDir covers where a row visit's fixer records live:
-// the kept directory the run's archive keeps, and the visit directory a status history names.
 func TestRowVisitDir(t *testing.T) {
 	tiergate.Require(t, 0)
 	t.Parallel()

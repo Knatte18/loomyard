@@ -1,8 +1,5 @@
-// projectrecord.go places a run's decision record by its recipe.
-// A recipe with a Beam-Await row gets the beam's project record; any other recipe gets the discussion record.
-// It reads the record's history back to its newest replace.
-// It finds the project records that bind a member's run, read live from each enclosing beam's worktree.
-// It fills a member prompt's project directive from those records.
+// projectrecord.go places a run's decision record by its recipe and reads its history back to its newest replace.
+// It finds the project records that bind a member's run and fills the member prompt's project directive from them.
 // It also finds the member pairs a project decision reaches.
 
 package loomcli
@@ -61,7 +58,7 @@ func runRecordOf(location *lymcwd.Location, recipe string) runRecord {
 	}
 }
 
-// commitRunRecord commits record's directory in location's worktree through the fabric.
+// commitRunRecord commits record's directory in location's worktree.
 // The discussion record commits with the plan amendment record.
 // A repeat commit over an unchanged directory is a no-op.
 func commitRunRecord(location *lymcwd.Location, record runRecord) error {
@@ -78,9 +75,9 @@ func commitRunRecord(location *lymcwd.Location, record runRecord) error {
 const recordReplacedTrailerKey = "Lym-Record-Replaced"
 
 // recordHistory returns the seam that reads the committed versions of record in location's worktree, newest first.
-// They are the versions the dropped-entry check reads, cut at the newest replace trailer naming the record's path.
+// The versions are cut at the newest replace trailer naming the record's path.
 // An entry a replace dropped is so no longer held to the record.
-// Building it opens nothing: the fabric is read on each call.
+// Building it opens nothing: the history is read on each call.
 func recordHistory(location *lymcwd.Location, record runRecord) func() ([][]byte, error) {
 	return func() ([][]byte, error) {
 		commits, err := fabricengine.TrailerCommits(location, recordReplacedTrailerKey)
@@ -104,11 +101,10 @@ func recordHistory(location *lymcwd.Location, record runRecord) func() ([][]byte
 }
 
 // projectRecordPaths returns the project records that bind the run of the pair at location, nearest beam first.
-// It reads the record of each beam above the pair in that beam's own worktree.
-// The beams come from the board, read through ParentBeam, so a member's project links name them.
-// A beam whose worktree or record is absent here is left out, and a pair under no beam has none.
-// The paths name each beam's live record, never the copy a pair inherited when it forked,
+// The beams above the pair are those the members' project links on the board name.
+// Each path names the live record in that beam's own worktree, never the copy a pair inherited when it forked,
 // so a decision recorded on the beam after the fork is read too.
+// A beam whose worktree or record is absent here is left out, and a pair under no beam has none.
 func projectRecordPaths(location *lymcwd.Location) ([]string, error) {
 	tasks, err := boardengine.ReadTasks(fabriclayout.BoardDir(location.HubPath))
 	if err != nil {
@@ -181,7 +177,8 @@ func memberPairs(location *lymcwd.Location, slug string) ([]*lymcwd.Location, er
 
 // decisionReceivers returns the strand names of the live shuttle runs a decision on target's record reaches.
 // runStrands reads the live strand names of one worktree.
-// The worktrees reached are those loomcore.ReceiverWorktrees chooses.
+// The runs reached are those in target's worktree;
+// for a project record, those in each member pair under the beam are reached too.
 func decisionReceivers(target *lymcwd.Location, record runRecord, runStrands func(*lymcwd.Location) ([]string, error)) ([]string, error) {
 	worktrees := map[string]*lymcwd.Location{target.WorktreeName: target}
 	var members []string

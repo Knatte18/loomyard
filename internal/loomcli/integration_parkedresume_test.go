@@ -1,8 +1,6 @@
 // integration_parkedresume_test.go pins the reed down and the resume pass of a parked run, against a real tmux server.
-// The down a dobby takes meets a run whose batten state reads running, under the dobby's own live record.
-// It lets that run through only once its park mark is committed.
-// The built lym then runs `batten run --resume-parked` in the prime, which spawns the child's own start in the pair.
-// That start brings up the reed session the parked run no longer has.
+// The down a dobby takes lets a run whose batten state reads running through only once its park mark is committed,
+// and the resume pass brings up the reed session the parked run no longer has.
 
 package loomcli
 
@@ -32,13 +30,6 @@ import (
 	"github.com/Knatte18/loomyard/internal/weaverengine"
 )
 
-// TestIntegrationParkedRun_DownWaitsForTheMarkThenResumeReopens brings up the parked run's reed session.
-// The run's batten state reads running and a live dobby record stands under its parent.
-// With the park mark written but not committed, the down refuses the run as running and the session stays.
-// Once the mark is committed, the same down ends the session.
-// The resume pass then runs over the run parked at Ahead-Await with no session.
-// The dependency stays pending, so the resumed driver parks again without starting an agent.
-// The pass must leave the pair's reed session live.
 func TestIntegrationParkedRun_DownWaitsForTheMarkThenResumeReopens(t *testing.T) {
 	tiergate.Require(t, 2)
 	t.Parallel()
@@ -126,6 +117,7 @@ func TestIntegrationParkedRun_DownWaitsForTheMarkThenResumeReopens(t *testing.T)
 	// The held lock reads as a live dobby, so the pass starts none that could close the session again.
 	a.holdLock(geometry.LockPath)
 
+	// The dependency stays pending, so the resumed driver parks again without starting an agent.
 	output, code, err := lymbin.RunWithEnv(exe, filepath.Join(prime.WorktreePath(), prime.AnchorRel), skipWalkPush, 2*time.Minute,
 		"batten", "run", slug, "--"+shedrun.ResumeParkedFlag)
 	if err != nil || code != 0 {

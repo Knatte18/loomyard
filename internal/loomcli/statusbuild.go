@@ -11,7 +11,7 @@ import (
 // The file lives under .lym and never in tracked content.
 const statusSidecarFile = "status-strand.json"
 
-// statusSidecarPath is the sidecar's path under the worktree's loom scratch directory.
+// statusSidecarPath returns the sidecar's path under the worktree's loom scratch directory.
 func statusSidecarPath(l *lymcwd.Location) string {
 	return filepath.Join(loomengine.LoomScratchDir(l), statusSidecarFile)
 }

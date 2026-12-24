@@ -26,7 +26,7 @@ import (
 	"github.com/Knatte18/loomyard/internal/testkit/tiergate"
 )
 
-// ownLeftoverState is a fabric merge-in of main the Finalize row aborts and redoes itself.
+// ownLeftoverState is a fabric merge-in of main that counts as the Finalize row's own leftover.
 var ownLeftoverState = fabriclayout.MidMergeState{Kind: fabriclayout.MidMergeParked, Verb: fabriclayout.MergeVerbMergeIn, Source: "main", Conflicts: []string{"a.go"}}
 
 // parentBranchSeam answers the recorded parent branch main, or the failure err when it is non-nil.
@@ -39,7 +39,7 @@ func parentBranchSeam(err error) func(*lymcwd.Location) (string, error) {
 	}
 }
 
-// malformedStatusBody is a status file that does not parse, which the spawned driver's own read gate diagnoses.
+// malformedStatusBody is a status file that does not parse.
 const malformedStatusBody = `{not json`
 
 // fakeMidMerge records its calls and answers a canned state or error.
@@ -49,11 +49,14 @@ type fakeMidMerge struct {
 	err   error
 }
 
+// probe counts the call and returns the canned state and error.
 func (f *fakeMidMerge) probe(*lymcwd.Location) (fabriclayout.MidMergeState, error) {
 	f.calls++
 	return f.state, f.err
 }
 
+// midMergeEnvelope is a decoded JSON envelope with the fields of a mid-merge refusal.
+// Conflicts is nil when the envelope has no conflicts list.
 type midMergeEnvelope struct {
 	OK        bool      `json:"ok"`
 	Error     string    `json:"error"`
@@ -61,6 +64,7 @@ type midMergeEnvelope struct {
 	Conflicts *[]string `json:"conflicts"`
 }
 
+// decodeMidMergeEnvelope returns the envelope parsed from out.
 func decodeMidMergeEnvelope(t *testing.T, out string) midMergeEnvelope {
 	t.Helper()
 	var env midMergeEnvelope
@@ -104,10 +108,6 @@ func assertNothingPutToWork(t *testing.T, c *loomCLI, starter *fakeDriverStarter
 	}
 }
 
-// TestRunDriverSpawnAndWait_MidMerge_Refusals pins the refusals of a spawn or a resume over an unfinished merge.
-// A merge the probe finds refuses with its conflicts.
-// A failed probe, parent-branch read or status read refuses with a plain error naming the failure.
-// Neither puts a driver to work.
 func TestRunDriverSpawnAndWait_MidMerge_Refusals(t *testing.T) {
 	tiergate.Require(t, 0)
 	t.Parallel()

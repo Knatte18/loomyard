@@ -1,4 +1,4 @@
-// prfacts.go holds ReadPullRequestFacts, the read of a run's pull-request record for a reader that calls no GitHub.
+// prfacts.go reads what a run's pull-request record says about its pull request, without calling GitHub.
 
 package landingshed
 
@@ -6,7 +6,6 @@ import "github.com/Knatte18/loomyard/internal/pullrequest"
 
 // PullRequestFacts is what a run's pull-request record says about its pull request, read without GitHub.
 type PullRequestFacts struct {
-	// Number is the pull request's number.
 	Number int
 	// URL is the pull request's web address, empty on a record that names none.
 	URL string
@@ -16,7 +15,7 @@ type PullRequestFacts struct {
 }
 
 // ReadPullRequestFacts reads the run's pull-request record at path, guarded by lockPath.
-// It reads the record alone and calls no GitHub, so a view that refreshes often may call it.
+// It calls no GitHub, so it may be called often.
 // It reports false, with no error, when the run holds no record.
 func ReadPullRequestFacts(path, lockPath string) (PullRequestFacts, bool, error) {
 	record, found, err := pullrequest.ReadRecord(path, lockPath)

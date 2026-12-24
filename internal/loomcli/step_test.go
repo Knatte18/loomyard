@@ -1,8 +1,6 @@
 // step_test.go covers step's wiring: the bootstrap-stage classification and the busy refusal.
-// The refusal is driven end-to-end against a hand-populated receiver.
 // step's success envelope cannot be reached in an untagged test without a real fabric and a real reed session,
 // so the classification is tested directly instead.
-// The generic envelope, its interrupt policy and the refusal-kind vocabulary are tested in internal/shedverbs.
 
 package loomcli
 
@@ -52,15 +50,6 @@ func TestStepKindForBootstrapStage(t *testing.T) {
 	}
 }
 
-// TestStepCmd_BusyRefusal_BeforeBootstrap drives stepCmd()'s RunE against a hand-populated receiver.
-// Its shedPaths.LockPath points into a t.TempDir(), and the test acquires that lock first.
-// This mirrors the in-process capture idiom that TestVerbRefusals (cli_test.go) uses for run and pause.
-// It confirms the busy refusal reaches the envelope with its remedy text,
-// and that the refusal happened before the bootstrap and the entry observation.
-// seedAndCommitBootstrap would have written the loom seed.
-// Its absence afterwards proves the early probe fired first.
-// The status file is seeded to match the handoff voucher,
-// so an observation taken before the probe would consume that voucher and write a crash-resume note.
 func TestStepCmd_BusyRefusal_BeforeBootstrap(t *testing.T) {
 	tiergate.Require(t, 0)
 	t.Parallel()
@@ -82,6 +71,8 @@ func TestStepCmd_BusyRefusal_BeforeBootstrap(t *testing.T) {
 			StatusLockPath: filepath.Join(dir, "status.json.lock"),
 		},
 	}
+	// The status file is seeded to match the handoff voucher,
+	// so an observation taken before the probe would consume that voucher and write a crash-resume note.
 	handoffPath := loomengine.LoomHandoffVoucher(c.location)
 	if err := os.MkdirAll(filepath.Dir(handoffPath), 0o755); err != nil {
 		t.Fatalf("MkdirAll(%q) = %v; want nil", filepath.Dir(handoffPath), err)
@@ -112,6 +103,8 @@ func TestStepCmd_BusyRefusal_BeforeBootstrap(t *testing.T) {
 		t.Errorf("stepCmd() output missing the lym loom pause --after remedy; got: %q", out.String())
 	}
 
+	// seedAndCommitBootstrap would have written the loom seed.
+	// Its absence afterwards proves the early probe fired first.
 	if _, found, err := shedrun.ReadSeed(c.location, shedrun.SelfRunID); err != nil || found {
 		t.Errorf("shedrun.ReadSeed after a busy refusal = found %v, %v; want no seed (the bootstrap must not have run)", found, err)
 	}

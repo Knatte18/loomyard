@@ -11,17 +11,13 @@ import (
 	"github.com/Knatte18/loomyard/internal/testkit/tiergate"
 )
 
-// Compile-time assertions that the two production adapters, and shuttleengine.Run itself, satisfy
-// their interfaces.
+// Compile-time assertions that the production adapters and shuttleengine.Run satisfy their interfaces.
 var (
 	_ driverStarter   = runnerDriverStarter{}
 	_ driverPaneProbe = reedDriverPaneProbe{}
 	_ driverHandle    = (*shuttleengine.Run)(nil)
 )
 
-// TestReedDriverPaneProbe_RemoveDriverStrand_PassesFalseCascade asserts the reed adapter's remove
-// passes false for the cascade argument: a driver strand is parentless and childless, so the
-// recursive form is never the right one.
 func TestReedDriverPaneProbe_RemoveDriverStrand_PassesFalseCascade(t *testing.T) {
 	tiergate.Require(t, 0)
 	t.Parallel()
@@ -41,8 +37,6 @@ func TestReedDriverPaneProbe_RemoveDriverStrand_PassesFalseCascade(t *testing.T)
 	}
 }
 
-// TestReedDriverDirectory_DriverRow asserts DriverRow returns the first directory row naming a driver strand.
-// It reports none for a directory without one, and it passes a directory error through.
 func TestReedDriverDirectory_DriverRow(t *testing.T) {
 	tiergate.Require(t, 0)
 	t.Parallel()

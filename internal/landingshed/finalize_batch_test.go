@@ -166,11 +166,6 @@ func TestJudgeBatchGate_VerdictPerResult(t *testing.T) {
 	}
 }
 
-// TestLeadBatch_GatesTheChainAndActsOnItsVerdict drives a batch of two queued runs through scripted gate calls.
-// It pins the calls each verdict leads to, the waits between them and the halt that ends the pass.
-// It also pins whether the batch's gate mark stands during each call, and that no run of the batch gets an outcome.
-// A gate call that shows no failed run is repeated after a growing wait until a call judges code.
-// The leader's queue entry is then held and the orchestrator is told once.
 func TestLeadBatch_GatesTheChainAndActsOnItsVerdict(t *testing.T) {
 	tiergate.Require(t, 0)
 	t.Parallel()
@@ -206,7 +201,8 @@ func TestLeadBatch_GatesTheChainAndActsOnItsVerdict(t *testing.T) {
 		wantHeld   bool
 	}{
 		{
-			// The chain's gate and its rerun fail, the probe passes, and a crash of the prefix's whole gate ends the call there.
+			// The chain's gate and its rerun fail, the probe passes,
+			// and a crash of the prefix's whole gate ends the call there.
 			name:       "PrefixRunsTheWholeGateWhenTheProbeHoldsOnlyPartOfTheChainsFailures",
 			results:    []verifytree.Result{failing, failing, passing, crashed},
 			logs:       []string{bothTiers, failureReport(tier0Lines...), "", ""},
@@ -333,7 +329,8 @@ func TestChainBisection_FindsFirstFailingCommit(t *testing.T) {
 	tests := []struct {
 		name    string
 		commits int
-		// passes holds the prefix lengths the gate passes; every other prefix fails.
+		// passes holds the prefix lengths the gate passes;
+		// every other prefix fails.
 		passes []int
 		// leaderFirst makes the leader's own commit the first suspect.
 		leaderFirst  bool

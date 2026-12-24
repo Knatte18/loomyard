@@ -26,10 +26,7 @@ import (
 	"github.com/spf13/cobra"
 )
 
-// TestWiring_SerialSeamsOverAPairHub proves a stale stamp reconciles before a circling verb loads,
-// and that the decision deps' entry labels closure reads the board at each call.
-// Its hub is the pair hub.
-// It is serial because the first step sets cobra.EnableTraverseRunHooks as cmd/lym does,
+// TestWiring_SerialSeamsOverAPairHub is serial because the first step sets cobra.EnableTraverseRunHooks,
 // and the second sets the board skip variable; both are process-global.
 // The steps share the copy and run in order: the board entry the second writes stays out of the first.
 func TestWiring_SerialSeamsOverAPairHub(t *testing.T) {

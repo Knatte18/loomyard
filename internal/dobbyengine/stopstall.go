@@ -11,7 +11,7 @@ import (
 	"github.com/Knatte18/loomyard/internal/pauserecord"
 )
 
-// ArbiterAttemptReading is one arbiter attempt of a run, as the stall chase reads it.
+// ArbiterAttemptReading is one arbiter attempt of a run.
 type ArbiterAttemptReading struct {
 	// Number is the attempt's number within its run.
 	Number int
@@ -27,7 +27,7 @@ type ArbiterAttemptReading struct {
 	Deadline time.Time
 }
 
-// knockOffStop is the stop the knock-off posts and the stall chase read for one run.
+// knockOffStop is one run's stop, for its knock-off posts and its stall chase.
 type knockOffStop struct {
 	// reading is the stop's status and halt facts: the child's, or the batten run's own at one of its rows.
 	reading ChildReading
@@ -42,8 +42,8 @@ func haltedState(state string) bool {
 	return state == runStateBlocked || state == runStateFailed || state == runStateAwaiting
 }
 
-// readKnockOffStop returns the stop the knock-off posts and the stall chase read for run, and whether it read.
-// A run halted at one of its own batten rows reads as its own stop, its halt facts read through KnockOff.BattenHalt;
+// readKnockOffStop returns the stop of run for its knock-off posts and its stall chase, and whether it read.
+// A run halted at one of its own batten rows reads as its own stop;
 // any other run reads as its child.
 // An absent child reads false, and so does a child, a stop record or a batten halt that does not read.
 func (d *daemon) readKnockOffStop(slug string, run RunView) (knockOffStop, bool) {
@@ -84,7 +84,9 @@ func (d *daemon) readKnockOffStop(slug string, run RunView) (knockOffStop, bool)
 // An arbiter stall is a newest attempt at the stop left without its arbiter, with nothing at work to settle the stop.
 // An unsettled-halt stall is a stop whose halt carries no settle stamp, with nothing at work to settle it.
 // Each new stall begins now, so its interval counts only the time it was seen standing.
-// ok is false when a read it needs failed; a nil Arbiters, ArbiterLive or ChildDriverLock reads no stall.
+// ok is false when a read it needs failed.
+// It returns no stall, with ok true, when the daemon has no way to read arbiter attempts, live arbiters
+// or child driver locks.
 func (d *daemon) readStopStall(ctx context.Context, now time.Time, slug string, stop knockOffStop) ([]StallState, bool) {
 	seams := d.deps.KnockOff
 	if seams.Arbiters == nil || seams.ArbiterLive == nil || seams.ChildDriverLock == nil {
@@ -163,7 +165,7 @@ func stallElapsed(kind string, from, now time.Time, sleeps []pauserecord.Interva
 }
 
 // chaseDue returns how long a stall of kind stands before its chase.
-// An arbiter stall waits driverStartGrace.
+// An arbiter stall waits the driver start grace.
 // A gate or verify stall waits nothing past the bound that opened it.
 // Any other stall waits chaseAfter.
 // The grace is the gap between an arbiter's spawn and its strand's record.

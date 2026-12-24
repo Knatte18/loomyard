@@ -1,5 +1,5 @@
 // goto_test.go covers batten's PreGoto hook:
-// Worktree-Teardown is admitted only from Worktree-Teardown itself or once the child run reads done.
+// Worktree-Teardown and Land are each admitted only from that row itself or once the child run reads done.
 
 package battencli
 
@@ -15,6 +15,7 @@ import (
 	"github.com/Knatte18/loomyard/internal/testkit/tiergate"
 )
 
+// writeGotoStatus writes a status file in dir, at producer row in state st with an empty history, and returns its path.
 func writeGotoStatus(t *testing.T, dir, row string, st shedengine.State) string {
 	t.Helper()
 	path := filepath.Join(dir, "status.json")

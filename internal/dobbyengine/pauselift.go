@@ -65,7 +65,6 @@ func holdLiftedSince(run RunView, since time.Time) bool {
 
 // handedBackByPause reports whether run stands at a stop a pause hands back:
 // a paused stop, or a failed or blocked one batten marked as a pause refusal.
-// An awaiting hand-off, and a failure or block the pause did not cause, are left to whoever settles them.
 func handedBackByPause(run RunView) bool {
 	switch run.State {
 	case runStatePaused:
@@ -77,12 +76,10 @@ func handedBackByPause(run RunView) bool {
 }
 
 // nextPauseEpisode returns run's pause episode after this tick's listing, given the one the state record holds.
-// While a pause covers the run, a stop the pause hands back becomes the stretch's hand-back.
-// That holds for a stop other than the one the run stood at when the stretch began.
-// It also holds for the stop it stood at then, when its newest history entry is no older than the covering pause.
-// A stop the pause does not hand back leaves the stretch with no hand-back.
+// While a pause covers the run, a stop the pause hands back becomes the stretch's hand-back,
+// if the run did not stand at it when the stretch began or its newest history entry is no older than the covering pause.
+// A stop the pause does not hand back, or a run running again, leaves no hand-back.
 // A stretch that starts while an earlier lift's hand-back still stands keeps that hand-back.
-// A run running again has no hand-back.
 // Any entry carrying a hold reason marks the stretch held, a live one or one lifted since the stretch began.
 // Once nothing covers the run the episode is lifted.
 // A lifted episode is dropped once it is held, has no hand-back or the run moved off it, and so is a done run's.
@@ -129,7 +126,7 @@ func nextPauseEpisode(previous *PauseEpisode, run RunView) *PauseEpisode {
 	return &episode
 }
 
-// liftResumeOwed reports whether rs holds a lifted episode whose hand-back run still stands at.
+// liftResumeOwed reports whether rs holds a lifted, unheld episode whose hand-back run still stands at.
 func liftResumeOwed(run RunView, rs RunState) bool {
 	return rs.Pause != nil && rs.Pause.Lifted && !rs.Pause.Held && rs.Pause.HandBack != nil && sameStop(stopOf(run), rs.Pause.HandBack)
 }
@@ -150,7 +147,7 @@ func liftResumable(run RunView) bool {
 	return false
 }
 
-// planLiftPass returns a full pass for a run its lift owes a resume, and none otherwise.
+// planLiftPass returns a full pass for a resumable run its lift owes a resume, and none otherwise.
 // The pass goes at the lift itself, at the dobby's start and at each probe tick, and never while one is in flight.
 // So a resume the child's driver refused because it had not parked is tried again a probe interval later.
 func planLiftPass(run RunView, rs RunState, trigger passTrigger) passKind {

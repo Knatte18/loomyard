@@ -1,6 +1,4 @@
 // leftover.go tears down the pairs left on disk that no run's own teardown takes, and reports the pairs a cancel kept.
-// It picks those pairs and starts their teardown through Deps.TearDownLeftovers.
-// It reads how the teardown ended, with a wait per pair.
 
 package dobbyengine
 
@@ -18,12 +16,12 @@ const leftoverTeardownCeiling = time.Hour
 // errTeardownUnreported is the reason given for a slug the teardown's result left out.
 var errTeardownUnreported = errors.New("the teardown ended without reporting on the pair")
 
-// LeftoverKind names why a pair is left over, which decides how the hub wiring tears it down.
+// LeftoverKind names why a pair is left over, which decides how it is torn down.
 type LeftoverKind string
 
 // The kinds of leftover pair.
 const (
-	// LeftoverEnded is the pair of a run whose board entry ended while batten left the run short of its own teardown.
+	// LeftoverEnded is the pair of a run whose board entry ended while the run was left short of its own teardown.
 	LeftoverEnded LeftoverKind = "ended"
 	// LeftoverLanded is the pair of a run in the FSM state landed.
 	LeftoverLanded LeftoverKind = "landed"
@@ -42,7 +40,7 @@ const (
 	LeftoverOrphan LeftoverKind = "orphan"
 )
 
-// PairKeptError is the teardown result of a leftover pair the hub wiring left standing on purpose.
+// PairKeptError is the teardown result of a leftover pair left standing on purpose.
 // Reason says why the pair stays, such as a landing it carries that is still owed.
 // The dobby waits on such a pair as on a failed teardown, so a pair that keeps staying is retried with backoff.
 type PairKeptError struct {
@@ -54,7 +52,7 @@ func (e *PairKeptError) Error() string {
 	return e.Reason
 }
 
-// LeftoverPair is one pair the dobby asks the hub wiring to tear down.
+// LeftoverPair is one leftover pair to tear down.
 type LeftoverPair struct {
 	Slug string
 	Kind LeftoverKind
@@ -79,12 +77,12 @@ type leftoverRetry struct {
 // leftoverKind reports whether run's pair is left over, and its kind.
 // No pair is left over while it is absent, a pass of it is in flight, its driver lock is held or a cancel is under way.
 // The local pair of a run this machine handed over is left over while another machine owns the run.
-// That holds whatever pause or hold covers it, since its removal takes no origin step.
+// That holds whatever pause or hold covers it.
 // Every other kind needs no pause, no Bolt hold and no other machine owning the run.
 // A landed run's pair is left over, and so is a cancelled run's whose cancel did not keep it.
-// So is the pair of a run whose board entry ended while dobby gives it no pass:
-// batten's state is neither running, nor paused with its work on its parent, nor done.
-// A paused run whose work reached its parent is not, since its Land is unfinished.
+// So is the pair of a run whose board entry ended,
+// while its State is neither running, nor paused with its work on its parent, nor done.
+// A paused run whose work reached its parent is not, since its landing is unfinished.
 // A halted review run's pair is left over too, whether or not its board entry ended.
 func leftoverKind(run RunView, rs RunState, inFlight bool) (LeftoverKind, bool) {
 	if !run.PairPresent || inFlight || run.DriverLockHeld || run.CancelMarker {
@@ -117,17 +115,16 @@ func keptPair(run RunView) bool {
 	return run.Run == runfsm.Cancelled && run.PairKept && run.PairPresent
 }
 
-// tearDownLeftovers reads the teardown in flight once it ended.
-// It then starts one over the leftover pairs whose wait ran out.
+// tearDownLeftovers takes in the result of an ended teardown and starts one over the leftover pairs whose wait ran out.
 // The leftover pairs are those of the listed runs, done runs included, and the due orphan pairs.
 // A removed pair logs `teardown <slug>: pair removed`.
 // A pair whose teardown failed logs `teardown <slug> failing: <reason>` at the first failure of an episode.
 // A pair the teardown kept, by a PairKeptError, logs `teardown <slug> kept: <reason>` at the first keep of one.
 // Either waits one probe interval.
-// Each further failure or keep doubles its last wait, up to leftoverTeardownCeiling.
+// Each further failure or keep doubles its last wait, up to an hour.
 // A removed pair waits one probe interval too, since the listing of the tick that read the result still shows it.
 // A pair no longer left over forgets its wait.
-// A teardown in flight keeps the loop out of its idle backoff; a nil Deps.TearDownLeftovers starts none.
+// A teardown in flight keeps the dobby out of its idle backoff; a nil Deps.TearDownLeftovers starts none.
 func (d *daemon) tearDownLeftovers(ctx context.Context, now time.Time) error {
 	if d.deps.TearDownLeftovers == nil {
 		return nil
@@ -183,7 +180,7 @@ func (d *daemon) tearDownLeftovers(ctx context.Context, now time.Time) error {
 
 // readLeftoverTeardown logs each pair of a teardown that ended by its entry in results and sets the pair's next wait.
 // A removed orphan pair leaves the first-sight record.
-// A slug results leaves out, as a closed channel's nil map does, failed with errTeardownUnreported.
+// A slug results leaves out, as a closed channel's nil map does, failed as unreported.
 func (d *daemon) readLeftoverTeardown(now time.Time, pairs []LeftoverPair, results map[string]error) {
 	if d.leftoverRetries == nil {
 		d.leftoverRetries = map[string]leftoverRetry{}

@@ -2,7 +2,6 @@
 // The pair step reads a pair's committed config files through real branches.
 // It also reads its task branch against its parent, the orch strand state and the landed commit record.
 // The beam steps read a beam's member, a beam's merged head and the pull-request mode of a member of a beam.
-// Every step enters through landingDeps.
 
 package loomcli
 
@@ -34,10 +33,12 @@ func seamDeps(location *lymcwd.Location, recipe, branch, parentBranch string) la
 }
 
 // readsLandingSeamsStep asserts the seams the template pair's landing deps read over h.
-// ConfigChanges reports a per-worktree module's changed config file, never a hub-wide module's.
-// Notify posts nothing without a recorded orch strand, and fails with the notice line once one is recorded.
-// TaskHasCommits reads the task head against its parent once the task branch holds a commit the parent lacks.
-// RecordLanding writes where the dobby reads, and CommitRecord commits the run's pull-request record on the records side.
+// The config changes report a per-worktree module's changed config file, never a hub-wide module's.
+// A notice posts nothing without a recorded orch strand, and fails with the notice line once one is recorded.
+// The task-commits check reads the task head against its parent
+// once the task branch holds a commit the parent lacks.
+// The landed commit is written where the dobby reads,
+// and the run's pull-request record is committed on the records side.
 // The substeps share the hub and one prime orch state in order.
 func readsLandingSeamsStep(t *testing.T, h *hubforge.Hub) {
 	const slug = hubforge.TemplatePairSlug
@@ -86,7 +87,6 @@ func readsLandingSeamsStep(t *testing.T, h *hubforge.Hub) {
 	})
 
 	// RecordLanding writes the commit and its empty-diff flag into the prime's scratch of the run named for the pair.
-	// shedrun.ReadLandedCommit reads them there.
 	t.Run("RecordLandingWritesWhereTheDobbyReads", func(t *testing.T) {
 		if err := deps.RecordLanding("abc123", true); err != nil {
 			t.Fatalf("RecordLanding() error = %v; want nil", err)
@@ -98,7 +98,6 @@ func readsLandingSeamsStep(t *testing.T, h *hubforge.Hub) {
 		}
 	})
 
-	// A record written through the deps' paths is committed, and so is its removal; a clean call commits nothing.
 	// Each commit is pushed synchronously, so origin's records branch holds it once the committer returns.
 	t.Run("CommitRecordCommitsTheRunsRecordAndPushesEachCommit", func(t *testing.T) {
 		recordsBranch := gitkit.Git(t, taskRecords, "rev-parse", "--abbrev-ref", "HEAD")
@@ -157,11 +156,11 @@ func readsLandingSeamsStep(t *testing.T, h *hubforge.Hub) {
 
 // readsLandingBeamSteps asserts the landing seams of the beam hub's beams and their members.
 // The seams read its beam testBeam with the member beamMember forked from it.
-// The committer commits a run-records file left in the recorded parent beam's records and leaves the prime's untouched.
-// CommitsMissing of a pawl run lists the beam commits past a merged head.
-// It leaves out a merge that only brought the parent in.
-// So Finalize reads a merged pull request as lacking what `lym beam ready` reads it as lacking.
-// Mode reads beam.pull_request per task: a member with no value of its own reads its parent beam's.
+// A run-records file left in the recorded parent beam's records is committed, and the prime's stay untouched.
+// The missing commits of a pawl run are the beam commits past a merged head.
+// They leave out a merge that only brought the parent in.
+// So a merged pull request lacks here what `lym beam ready` reads it as lacking.
+// The pull-request mode reads beam.pull_request per task: a member with no value of its own reads its parent beam's.
 // The steps share the hub in order.
 func readsLandingBeamSteps(t *testing.T, h *hubforge.Hub, location func(name string) *lymcwd.Location) {
 	// The member is forked from the beam, whose orch is stopped.

@@ -27,11 +27,12 @@ const openWindowTimeout = 30 * time.Second
 const openWindowKey = "open_window"
 
 // rowSettings returns the setting lookup of the rows of slug's run, over the hub of prime.
-// Each setting is read when its row is reached, over the task worktree locateTask finds then,
+// A lookup reads its setting over the task worktree locateTask finds at that time,
 // so a task's run_settings in that worktree's local layer switch a row for that task alone.
 // batten.open_window reads as false for a root-driven beam, whatever its layers hold:
 // such a beam has no orch or dobby of its own, so nobody works in its session.
-// The board is read at each lookup, so a beam made self-driven since the run started reads its layers again.
+// Whether a beam is root-driven is judged at each lookup,
+// so a beam made self-driven since the run started reads its layers again.
 func rowSettings(prime *lymcwd.Location, slug string, locateTask func() (*lymcwd.Location, error)) func(module, key string) (any, error) {
 	return func(module, key string) (any, error) {
 		if module == "batten" && key == openWindowKey {
@@ -71,19 +72,15 @@ func ReopenRunWindow(ctx context.Context, prime *lymcwd.Location, slug string) e
 	return c.reopenWindow(ctx, status)
 }
 
-// reopenWindow runs the Open-Window row's command once for a resumed run past the row.
+// reopenWindow runs the Open-Window row's command, batten.open_window_command, once for a resumed run past the row.
 // It does so only when no client is attached to the task worktree's reed session:
 // the window the first run opened is gone with that client.
 // A status whose history holds no Open-Window entry opens nothing;
 // so does one whose current producer is still at or before the row, and so does an attached client.
-// A failed client check is warned about and opens nothing.
-// The client check runs before any setting is read.
-// The settings are read from the task worktree, and a teardown resume whose task worktree is gone must not fail on them.
-// With no client attached, it opens nothing for a run whose window is closed for good, as windowClosed reads it.
-// Nor does it when batten.open_window is off, read through Env.Setting as the row's entry gate reads it;
-// a forced run and a task's batten.open_window: false apply as in the row.
-// Otherwise it runs the batten.open_window_command command through a command producer.
-// A failed setting read and the command's own failure are returned as errors.
+// A failed client check only warns and opens nothing.
+// With no client attached, it also opens nothing for a run whose window is closed for good,
+// or when batten.open_window is off.
+// batten.open_window is read as the row reads it, so a forced run and a task's batten.open_window: false apply here too.
 func (c *battenCLI) reopenWindow(ctx context.Context, status shedengine.Status) error {
 	if c.clientAttached == nil {
 		return nil
@@ -98,6 +95,8 @@ func (c *battenCLI) reopenWindow(ctx context.Context, status shedengine.Status) 
 		}
 		attachChecked = err == nil
 	}
+	// The client check comes before any setting is read: the settings are read from the task worktree,
+	// and a teardown resume whose task worktree is gone must not fail on them.
 	if attachChecked && !attached {
 		var err error
 		if closed, err = c.windowClosed(status); err != nil {
@@ -126,8 +125,7 @@ func (c *battenCLI) reopenWindow(ctx context.Context, status shedengine.Status) 
 	return nil
 }
 
-// battenSwitch reads the bool batten setting key through Env.Setting, as a row's entry gate reads it.
-// A failed read and a value that is no bool are errors naming the key and the resume.
+// battenSwitch reads the bool batten setting key as the run's rows read it.
 func (c *battenCLI) battenSwitch(key string) (bool, error) {
 	value, err := c.env.Setting("batten", key)
 	if err != nil {
@@ -157,8 +155,8 @@ func pastOpenWindow(status shedengine.Status) bool {
 
 // windowClosed reports whether the run's window is closed for good:
 // batten.close_window is on and the run's current row is Close-Window or a later row.
-// It reads no history, since a goto back to Run-Shed or earlier only appends to it and the window must open again.
-// A failed read of the setting is an error naming the key and the resume.
+// History must not decide this, since a goto back to Run-Shed or earlier only appends to it
+// and the window must open again.
 func (c *battenCLI) windowClosed(status shedengine.Status) (bool, error) {
 	if !closesWindowAt(status.CurrentProducer) {
 		return false, nil

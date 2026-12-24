@@ -20,9 +20,11 @@ func TestJudgeAfterCodeTipFetch(t *testing.T) {
 
 	tests := []struct {
 		name string
-		// inputs are what each read answers in turn; the last repeats.
+		// inputs are what each read answers in turn;
+		// the last repeats.
 		inputs []runfsm.Inputs
-		// readErrs is what each read fails with in turn, nil for a read that succeeds; the last repeats.
+		// readErrs is what each read fails with in turn, nil for a read that succeeds;
+		// the last repeats.
 		readErrs   []error
 		fetchErr   error
 		wantAnswer runfsm.Answer

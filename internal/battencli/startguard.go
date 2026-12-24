@@ -1,10 +1,6 @@
-// startguard.go holds batten's pre-run guard.
-// It refuses a run a cancel is ending, a start over a dirty source, and a start over the left parts of an earlier pair.
-// They are all raised before the pre-run writes anything.
-// It refuses a fresh start of an entry whose recipe builds only from a stored decision record when the entry holds none.
-// It also judges a raddle entry's start over the done motif run under its own slug.
-// It treats that start as the fresh start the run's removal makes.
-// It removes the run only once the start's owner check has passed.
+// startguard.go holds batten's pre-run guard, which refuses a start before the pre-run writes anything,
+// such as over a cancel, a dirty source, an earlier pair's left parts or a missing stored decision record.
+// A raddle entry's start over its slug's done motif run is a fresh start, removing it only once the owner check passes.
 
 package battencli
 
@@ -28,13 +24,13 @@ import (
 	"github.com/Knatte18/loomyard/internal/state"
 )
 
-// startGuard carries the local reads the pre-run's guard refuses on, as function values.
-// A nil field checks nothing, which only a hand-populated receiver has.
+// startGuard carries the local reads the pre-run's guard refuses on.
+// A nil field checks nothing.
 type startGuard struct {
 	// Marker reads the slug's cancel intent in batten's record and the liveness of its writer.
 	Marker func() (cancelMarkerReading, error)
 	// Lock reads only the cancel's local lock.
-	// The pre-drive check reads it under batten's status lock, where a read of the record would wait on itself.
+	// It is safe to read under batten's status lock, where a read of the record would wait on itself.
 	Lock func() (cancelMarkerReading, error)
 	// SourceDirty lists the tracked uncommitted paths of the source worktree.
 	SourceDirty func() ([]string, error)
@@ -82,7 +78,6 @@ type startGuard struct {
 }
 
 // startRefusal reports that an entry cannot start, as opposed to a failed probe.
-// The guard returns it as it stands, and wraps any other probe error.
 type startRefusal struct {
 	message string
 }
@@ -90,9 +85,8 @@ type startRefusal struct {
 // Error returns the refusal's message.
 func (r startRefusal) Error() string { return r.message }
 
-// hubStartGuard builds the startGuard over the hub of location:
-// the cancel's intent and lock, the prime's tracked dirty paths, the slug's pair parts and its beam.
-// All these are local reads with no network call.
+// hubStartGuard returns the startGuard for slug over the hub of location.
+// Its reads are local, with no network call.
 func hubStartGuard(location *lymcwd.Location, slug string) startGuard {
 	return startGuard{
 		Marker:      func() (cancelMarkerReading, error) { return readCancelMarker(location, slug) },
@@ -167,8 +161,6 @@ func hubStartGuard(location *lymcwd.Location, slug string) startGuard {
 // startClearsMotifRun reports whether a start of task clears the done run under its slug instead of refusing it.
 // The hub board resolves the task's recipe to raddle, its own or the board's default, and that run's child ran motif.
 // Promoting a Sketch keeps the slug of the motif run that made it, so the raddle run always finds that done record.
-// A task with its own recipe field decides without opening the board.
-// Only an entry with no recipe, or a project, reads the board.
 // It removes nothing.
 func startClearsMotifRun(location *lymcwd.Location, task boardengine.Task) (bool, error) {
 	recipe := task.Recipe
@@ -246,7 +238,8 @@ func entryRecordStored(boardDir string, entry boardengine.Task) (bool, error) {
 
 // readStoredRecordStartRefusal reads the slug's board entry and judges its start.
 // Only an entry whose recipe builds solely from a stored decision record is refused.
-// An absent entry passes, and so does an entry whose recipe no task worktree runs, which the child seed refuses itself.
+// An absent entry passes.
+// An entry whose recipe no task worktree runs passes too, and is refused later, when its child is seeded.
 func readStoredRecordStartRefusal(location *lymcwd.Location, slug string) error {
 	boardDir := fabriclayout.BoardDir(location.HubPath)
 	tasks, err := boardengine.ReadTasks(boardDir)
@@ -277,8 +270,8 @@ func readStoredRecordStartRefusal(location *lymcwd.Location, slug string) error 
 	return storedRecordStartRefusal(slug)
 }
 
-// storedRecordStartRefusal refuses the start of slug, whose recipe builds from a stored decision record its entry lacks.
-// Its way forward sets the entry's recipe to motif, whose Discussion stores the record, and runs it again.
+// storedRecordStartRefusal words the refusal of a start of slug,
+// whose recipe builds from a stored decision record its entry lacks.
 func storedRecordStartRefusal(slug string) error {
 	return startRefusal{fmt.Sprintf("%s; way forward: run its Discussion first as %s: `lym board upsert '{\"slug\":\"%s\",\"recipe\":\"%s\"}'` "+
 		"(a bug or enhancement entry also needs \"motif_reason\":\"<reason>\" in that payload), then `lym batten run %s`",
@@ -312,7 +305,7 @@ func raddleStartRefusal(entry boardengine.Task, recordStored bool, store boarden
 	return startRefusal{fmt.Sprintf("the raddle store holds %s as a slug of the Sketch %s, so a run of %s would collide with what that Sketch filed; way forward: run `lym board rename %s %s`, then `lym batten run %s`", slug, held.Sketch, slug, slug, free, free)}
 }
 
-// refuse judges verb's start or resume of slug, in order.
+// refuse judges verb's start or resume of slug.
 // An unfinished cancel intent in batten's record, or a held cancel lock, refuses run, step and goto.
 // A run or step of a task whose pair carries the beam mark refuses, with or without a status file.
 // Only a stopped promote leaves the mark behind.
@@ -321,7 +314,8 @@ func raddleStartRefusal(entry boardengine.Task, recordStored bool, store boarden
 // So does one whose status is at Worktree-Create while the task worktree is absent.
 // A task that forks from a beam skips that check:
 // its pair forks from the beam's last commit, not from the source worktree.
-// A run or step of a project entry is judged by the project check.
+// A run or step of a grouping project refuses, since only a beam project runs.
+// So does one of a beam project not past Worktree-Create whose pair here has no readable origin record.
 // A resume past Worktree-Create passes over all the checks.
 // A marked beam pair passes over the dirty-source and left-pair checks.
 // A beam project with no marked pair here is left to the checks of a task.
@@ -334,7 +328,6 @@ func raddleStartRefusal(entry boardengine.Task, recordStored bool, store boarden
 // A run or step with no status file also checks recipes that build only from a stored decision record.
 // It refuses an entry of such a recipe that holds none, naming the re-run as tapestry.
 // A run or step with no status file refuses on a leftover task worktree, records worktree or local records branch.
-// A probe error refuses naming the probe and the verb's re-run.
 // found and status describe the run's status file.
 // taskWorktreePresent reports whether the task worktree is there, which only a status at Worktree-Create reads.
 func (g startGuard) refuse(slug, verb string, status shedengine.Status, found, taskWorktreePresent bool) error {
@@ -440,7 +433,7 @@ func (g startGuard) refuse(slug, verb string, status shedengine.Status, found, t
 	return nil
 }
 
-// refuseProject judges a run or step of a project entry, which only a beam project's pawl run makes claimable.
+// refuseProject judges a run or step of a project entry.
 // beam reports whether the entry is a beam project.
 // judged is false for an entry that is not a project, which the task checks then judge.
 // It is also false for a beam project with no marked pair here, which they judge as a fresh start.
@@ -495,7 +488,7 @@ func (g startGuard) forksFromPrime() (bool, error) {
 
 // leftPartNames names the parts of a pair that make a start refuse:
 // the task worktree, the records worktree and the local records branch.
-// A task branch left alone is not named, since the add refuses it and Worktree-Create halts on it.
+// A task branch left alone is not named, since a start halts on it at Worktree-Create.
 func leftPartNames(parts fabriclayout.PairParts) []string {
 	var names []string
 	if parts.TaskWorktree {
@@ -510,19 +503,18 @@ func leftPartNames(parts fabriclayout.PairParts) []string {
 	return names
 }
 
-// releaseCommandText words the command that releases the draft task slug.
-// The slug is filled in, so a way forward that names the command runs as typed.
+// releaseCommandText returns the command that releases the draft task slug.
+// The slug is filled in, so the command runs as typed.
 func releaseCommandText(slug string) string {
 	return fmt.Sprintf(`lym board set-status '{"slug":"%s","status":null}'`, slug)
 }
 
-// releaseCommand returns the release command for slug in double quotes, for a way forward that names it inline.
+// releaseCommand returns the command that releases the draft task slug, in double quotes to stand inline.
 func releaseCommand(slug string) string {
 	return `"` + releaseCommandText(slug) + `"`
 }
 
 // cancelledRunRefusal words the refusal of a start, step or resume over a cancelled batten record.
-// The cancel with --remove deletes the record and any pair, and the slug is released and run again after it.
 func cancelledRunRefusal(slug string) error {
 	return fmt.Errorf("%s was cancelled; way forward: run \"lym batten cancel %s --remove\", which removes its record and any pair, then %s and \"lym batten run %s\"", slug, slug, releaseCommandText(slug), slug)
 }
@@ -561,11 +553,11 @@ func (c *battenCLI) refuseCancelReading(read func() (cancelMarkerReading, error)
 	return nil
 }
 
-// refuseAtStart reads the run's status file and applies the guard to verb's start or resume.
-// A run or step over a done status asks the guard's `ClearsMotifRun`, which removes nothing.
-// A start it says clears the run is judged as the fresh start it will be, and its removal waits for `claimStart`.
+// refuseAtStart applies the guard to verb's start or resume, given the run's status file.
+// A run or step over a done motif run that the start clears is judged as the fresh start it will be.
+// That run is not removed here: its removal is left pending.
 // Verbs other than run, step and goto are not guarded.
-// Its reads create nothing except the status lock's ephemeral directory.
+// It creates nothing except the status lock's ephemeral directory.
 func (c *battenCLI) refuseAtStart(verb string) error {
 	if verb != "run" && verb != "step" && verb != "goto" {
 		return nil
@@ -605,9 +597,7 @@ func (c *battenCLI) refuseAtStart(verb string) error {
 // It also removes the done motif run that the start replaces.
 // A start with no status file, or one replacing a done motif run, is refused when another machine owns the task.
 // Nothing is written or removed before that check.
-// The owner check pulls the board, so the start is judged as replacing the run once more before the removal.
-// A start that the pulled board no longer shows as replacing the run removes nothing.
-// A failed removal refuses, naming the re-run, and leaves the removal pending.
+// A start that the board, as the owner check pulls it, no longer shows as replacing the run removes nothing.
 func (c *battenCLI) claimStart(verb string) error {
 	if verb != "run" && verb != "step" {
 		return nil
@@ -638,7 +628,6 @@ func (c *battenCLI) claimStart(verb string) error {
 
 // clearsMotifRun reports whether the start of verb replaces the slug's done motif run.
 // A nil `ClearsMotifRun` on the guard reads as false.
-// A failed read refuses, naming the re-run of verb.
 func (c *battenCLI) clearsMotifRun(verb string) (bool, error) {
 	if c.guard.ClearsMotifRun == nil {
 		return false, nil

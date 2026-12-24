@@ -1,4 +1,4 @@
-// landingdeps.go declares landingDeps, which builds a landingshed.Deps struct from every value run.go already resolved.
+// landingdeps.go declares landingDeps, which builds a landingshed.Deps struct from already resolved values.
 // landingDeps performs no I/O, so its drift-guard test in landingdeps_test.go needs no hubforge fixture.
 
 package loomcli
@@ -51,11 +51,7 @@ import (
 	"github.com/Knatte18/loomyard/internal/weaverengine"
 )
 
-// landingDeps assembles a landingshed.Deps from values already resolved by the caller (run.go).
-// Every argument arrives already resolved, so this function does no I/O and returns no error.
-//
-// runner assigns directly into the mergeresolve.Shuttle field.
-// *shuttleengine.Runner satisfies that interface, and internal/mergeresolve asserts it at compile time.
+// landingDeps returns the landingshed.Deps of the run of the worktree l, from values already resolved.
 func landingDeps(
 	l *lymcwd.Location,
 	recipe string,
@@ -128,14 +124,14 @@ func landingDeps(
 		OpenParentFabric: func() (*fabricengine.Fabric, error) {
 			return fabricengine.OpenParent(l, parentBranch)
 		},
-		// CommitStatus commits loom's own phase-machine status file, which Shed rewrites on every producer transition.
-		// The Shed.CommitStatus seam already keeps that file current on the ordinary path.
-		// Both landing producers call this before they merge, which protects the file only when a product wires that seam as nil.
+		// CommitStatus commits loom's own phase-machine status file, which is rewritten on every producer transition.
+		// It commits the kept directory too when that directory holds a file.
+		// A second call over an already-committed, clean path is a no-op.
 		//
-		// Only the commit's error is returned, so a second call over an already-committed, clean path is a no-op.
-		// The pathspec is shedrun.StatusRel(l, shedrun.SelfRunID).
-		// It gains shedrun.KeptDirRel() when the kept directory holds a file.
-		// It is never a hand-built join naming the _lym literal, which the Lymdirs Single-Declarer Invariant forbids.
+		// The ordinary path already keeps the status file current,
+		// so this commit protects the file only where a product leaves that path's commit unwired.
+		// Never hand-build the pathspec with a join naming the _lym literal:
+		// the Lymdirs Single-Declarer Invariant forbids it.
 		CommitStatus: func() error {
 			_, _, err := commitRunStatus(l, seedSlug(l.WorktreeName))
 			return err
@@ -143,7 +139,7 @@ func landingDeps(
 		CommitParentRecords: parentRecordsCommitter(l, seedSlug(l.WorktreeName)),
 		Reconcile:           runReconciler(context.Background(), l, seedSlug(l.WorktreeName)),
 		// RemoveFollowUp names the step that settles the run's batten record.
-		// A stopped reason uses it when it sends the operator to remove the pair, and it reads the prime at call time.
+		// It is for a stopped reason that sends the operator to remove the pair, and it reads the prime at call time.
 		RemoveFollowUp: func() string {
 			prime, err := primeOfHub(l)
 			if err != nil {
@@ -158,7 +154,7 @@ func landingDeps(
 			_, subject, err := ownerOfSubject(l, seedSlug(l.WorktreeName))
 			return subject, err
 		},
-		// ParentHoldsTaskWork marks a Finalize past its parent-side merge, read over the prime and this pair.
+		// ParentHoldsTaskWork marks a Finalize past its parent-side merge.
 		ParentHoldsTaskWork: func() (bool, error) {
 			prime, err := primeOfHub(l)
 			if err != nil {
@@ -193,8 +189,8 @@ func landingDeps(
 			}
 			return parentFailedPushWayForward(parent, true)
 		},
-		// The pre-merge step probes the pair's merge state.
-		// It aborts the row's own parked merge-in and stops the run's conflict sessions first.
+		// These seams read the pair's merge state, abort the row's own parked merge-in
+		// and stop the run's conflict sessions, for use before the merge.
 		MergeState: func() (fabriclayout.MidMergeState, error) {
 			return fabricengine.MidMerge(l)
 		},
@@ -259,8 +255,7 @@ func landingDeps(
 			},
 		},
 		// MarkTaskDone marks this worktree's board task done once its work has landed.
-		// The landing package names no board path; this closure opens the hub's board.
-		// The status is pushed before the closure returns, so the landing goes on only once origin holds the done mark.
+		// The status is pushed before it returns, so the landing goes on only once origin holds the done mark.
 		MarkTaskDone: func() error {
 			board, err := boardengine.OpenHub(l.HubPath)
 			if err != nil {
@@ -270,7 +265,6 @@ func landingDeps(
 			return board.SetStatusPushed(context.Background(), seedSlug(l.WorktreeName), &done)
 		},
 		// RecordLanding records the landing commit in the prime's scratch for the batten run of this worktree's slug.
-		// The run's dobby reads it there.
 		RecordLanding: func(commit string, emptyDiff bool) error {
 			prime, err := primeOfHub(l)
 			if err != nil {
@@ -434,7 +428,7 @@ func landingDeps(
 }
 
 // memberLandingDeps returns the builder of the landing seams of another run on this hub, from its pair's path.
-// The run's branches, recipe and parent lock are read from that pair, as the run's own wiring reads them.
+// The run's branches, recipe and parent lock are read from that pair.
 // Its reconcile judges alone, so a read of the run acts on nothing.
 // cfg, registry and runner are the caller's own, since the seams are only read through.
 func memberLandingDeps(l *lymcwd.Location, cfg landingshed.Config, registry modelspec.Registry, runner *shuttleengine.Runner) func(pairPath string) (landingshed.Deps, error) {
@@ -485,14 +479,14 @@ func beamLandingRecordSeams(l *lymcwd.Location, slug string) (read func() (landi
 	return read, drop
 }
 
-// pullRequestDeps assembles the PR-Review row's seams for the run of the worktree l.
+// pullRequestDeps returns the PR-Review row's seams for the run of the worktree l.
 // Each seam reads at call time, so a beam.yaml, run_settings or origin changed after bootstrap is read as it stands.
-// SessionLive and RegisterSession read reed's strand table, which only the run's wiring holds, so the wiring fills them.
+// SessionLive and RegisterSession need reed's strand table and are left unset, for the caller to fill.
 func pullRequestDeps(l *lymcwd.Location, parentBranch string, pushSkipped bool, runner *shuttleengine.Runner) landingshed.PullRequestDeps {
 	return pullRequestDepsGuardedBy(newPrePushCheck(l, shedrun.SelfRunID), l, parentBranch, pushSkipped, runner)
 }
 
-// pullRequestDepsGuardedBy builds the PR-Review row's seams for l, with check as the pre-push check.
+// pullRequestDepsGuardedBy returns the PR-Review row's seams for l, with check as the pre-push check.
 func pullRequestDepsGuardedBy(check prePushCheck, l *lymcwd.Location, parentBranch string, pushSkipped bool, runner *shuttleengine.Runner) landingshed.PullRequestDeps {
 	slug := seedSlug(l.WorktreeName)
 	return landingshed.PullRequestDeps{
@@ -532,7 +526,7 @@ func pullRequestDepsGuardedBy(check prePushCheck, l *lymcwd.Location, parentBran
 			}
 			return client, nil
 		},
-		// PushTask passes the run's pre-push check first, whose stop is returned as the push's error.
+		// PushTask passes the run's pre-push check first.
 		PushTask: check.guardedPush(func() error {
 			return pushRidingOutBusyLock(func() error {
 				prime, err := primeOfHub(l)
@@ -544,7 +538,7 @@ func pullRequestDepsGuardedBy(check prePushCheck, l *lymcwd.Location, parentBran
 			}, landingPushRetryPauses, time.Sleep, pushLockWaitPath(l), time.Now)
 		}),
 		// CommitsMissing reads over the task pair, whose repository holds the merged head once the pair has fetched it.
-		// A pawl run replaces it with the beam's own reading, which the beam's landing wiring sets.
+		// A pawl run replaces it with the beam's own reading.
 		CommitsMissing: func(merged, task string) ([]string, error) {
 			f, err := fabricengine.Open(l)
 			if err != nil {
@@ -561,7 +555,8 @@ func pullRequestDepsGuardedBy(check prePushCheck, l *lymcwd.Location, parentBran
 			return f.HeadHoldsCommitsNotIn(loomcore.LocalBranchRef(parentBranch))
 		},
 		DirtyPaths: func() ([]string, error) { return verifytree.DirtyPaths(l.WorktreePath()) },
-		// PauseCovered reports whether the pause record covers the slug; an unreadable record covers nothing.
+		// PauseCovered reports whether the pause record covers the slug;
+		// an unreadable record covers nothing.
 		PauseCovered: func() (bool, error) { return pauseCovered(l)(slug), nil },
 		Now:          time.Now,
 		Sleep:        sleepContext,
@@ -574,7 +569,7 @@ func pullRequestDepsGuardedBy(check prePushCheck, l *lymcwd.Location, parentBran
 // pullRequestRecordCommitter returns the seam that commits the run's pull request record to the pair's records.
 // The seam commits the record's removal the same way.
 // A change it commits is pushed with the pair's records and waits for the push.
-// A push that is owed is logged and leaves the commit for the pair's next push; any other failed push is returned.
+// A push that is owed is logged and leaves the commit for the pair's next push.
 // It commits nothing while neither the file nor a tracked copy of it exists.
 // A commit or push the pre-push check stops leaves the records local and returns nil.
 func pullRequestRecordCommitter(check prePushCheck, l *lymcwd.Location) func() error {
@@ -624,9 +619,10 @@ func pullRequestRecordCommitter(check prePushCheck, l *lymcwd.Location) func() e
 	}
 }
 
-// watchFileChanges returns a channel that delivers a value whenever the file at path is created, written, renamed or removed, with the function that ends the watch.
+// watchFileChanges returns a channel that delivers a value whenever the file at path is created, written,
+// renamed or removed, with the function that ends the watch.
 // A change that lands while an earlier one is still undelivered is merged into it.
-// When no watch can be opened it logs a Warn naming waiter and returns a nil channel, which leaves waiter on its timer.
+// The channel is nil when no watch can be opened, which is only logged as a Warn naming waiter.
 func watchFileChanges(path, waiter string) (<-chan struct{}, func()) {
 	dir := filepath.Dir(path)
 	watcher, err := fswatch.Watch(dir, filepath.Base(path))
@@ -652,9 +648,8 @@ func watchFileChanges(path, waiter string) (<-chan struct{}, func()) {
 }
 
 // pullRequestModeSeam returns the seam that reads beam.pull_request for the run of l, at call time.
-// The lookup runs up the board's project chain from the run's entry to the prime, then the template.
-// The run's own worktree's beam.yaml files and entry values apply first.
-// A failed lookup's error names the file to fix.
+// The run's own worktree's beam.yaml files and entry values apply first,
+// then the board's project chain from the run's entry to the prime, then the template.
 func pullRequestModeSeam(l *lymcwd.Location) func() (string, error) {
 	return func() (string, error) {
 		prime, err := primeOfHub(l)
@@ -669,7 +664,7 @@ func pullRequestModeSeam(l *lymcwd.Location) func() (string, error) {
 	}
 }
 
-// fixerPlanDir returns the plan directory the merge fixer reads.
+// fixerPlanDir returns the merge fixer's plan directory.
 // It is the run's plan directory on a recipe with a Plan-Write row, and "" on one with none.
 func fixerPlanDir(l *lymcwd.Location, recipe string) string {
 	if !recipeHasEngine(recipe, planWriteEngine) {
@@ -678,12 +673,12 @@ func fixerPlanDir(l *lymcwd.Location, recipe string) string {
 	return planparser.PlanDir(l.AnchorPath())
 }
 
-// fixerTestFileMatcher returns the test-file predicate the fixer's kind cap judges a path by.
-// A recipe with no Plan-Write row has no plan and so no language, and matches a test file of any language row.
-// A recipe with one parses the live plan at call time and matches a test file of the plan's language row.
+// fixerTestFileMatcher returns the test-file predicate of the fixer's kind cap.
+// On a recipe with no Plan-Write row, which has no plan and so no language,
+// the predicate matches a test file of any language row.
+// On a recipe with one, it matches a test file of the language row of the live plan, read at call time.
 // An absent `language:` reads as go.
-// A plan that does not parse counts every file a test file, as a row with no test-file pattern does.
-// The cap then over-covers.
+// A plan that does not parse counts every file a test file, so the cap then over-covers.
 func fixerTestFileMatcher(recipe, planDir string) func(path string) bool {
 	if !recipeHasEngine(recipe, planWriteEngine) {
 		return langtable.Shipped().IsAnyTestFile
@@ -703,7 +698,7 @@ func rowEntry(history []shedengine.HistoryEntry, row string) int {
 	return loomcore.RowEntryIndex(producers, row)
 }
 
-// verifySource pairs the readers of the gate calls one recipe tells its verify gate and landing producers.
+// verifySource holds the readers of one recipe's gate calls and gate settings.
 type verifySource struct {
 	// command returns the call of the gate key a landing row runs, read each time it is called.
 	command func(gateKey string) (string, error)
@@ -721,10 +716,9 @@ type verifySource struct {
 }
 
 // planVerifySource returns loom's verify source.
-// It holds the call of any gate key a landing row names, and the fix rows' `code-burler-fix` call as the base command.
-// Each reader loads the hub's gate config over the pair's config dirs each time it is called, never at construction:
-// landingDeps runs at bootstrap, so a gate.yaml edit between two steps must take effect.
-// A config or gate-key refusal is returned with its own way forward, not mapped to an empty command.
+// It holds the call of any gate key, with the `code-burler-fix` call as the base command.
+// Each reader loads the hub's gate config each time it is called, never at construction:
+// the source is built at bootstrap, and a gate.yaml edit between two steps must take effect.
 func planVerifySource(l *lymcwd.Location) verifySource {
 	dirs := fabricengine.ConfigDirs(l)
 	call := gateCallSource(dirs)
@@ -739,8 +733,7 @@ func planVerifySource(l *lymcwd.Location) verifySource {
 
 // parentRecordsCommitter returns the seam that commits the parent pair's own run records before the parent-side merge.
 // The parent pair is resolved at call time, so a parent that came or went after bootstrap is read as it stands.
-// A pair with no parent, and a parent whose run-records directory holds no file, commit nothing:
-// git refuses a pathspec that matches nothing.
+// A pair with no parent, and a parent whose run-records directory holds no file, commit nothing.
 // slug names the landing run in the commit message.
 func parentRecordsCommitter(l *lymcwd.Location, slug string) func() error {
 	return func() error {
@@ -756,6 +749,7 @@ func parentRecordsCommitter(l *lymcwd.Location, slug string) func() error {
 			return fmt.Errorf("locate the parent pair %q: %w", parent.Worktree, err)
 		}
 		runsRoot := shedrun.RunsRootRel()
+		// git refuses a pathspec that matches nothing.
 		if !shedrun.HoldsFile(filepath.Join(parentLocation.AnchorPath(), runsRoot)) {
 			return nil
 		}
@@ -764,8 +758,8 @@ func parentRecordsCommitter(l *lymcwd.Location, slug string) func() error {
 	}
 }
 
-// runReconciler returns the seam that judges the run slug against origin, by a run-scope origin reconcile under network.
-// The prime is resolved at call time, and the seams come from pairteardown over it with the hub's options.
+// runReconciler returns the seam that judges the run slug against origin and reconciles it, under the context network.
+// The prime is resolved at call time.
 func runReconciler(network context.Context, l *lymcwd.Location, slug string) func() (fabriclayout.OriginReport, error) {
 	return func() (fabriclayout.OriginReport, error) {
 		prime, err := primeOfHub(l)
@@ -799,8 +793,7 @@ func judgeOnlyReconciler(l *lymcwd.Location, slug string) func() (fabriclayout.O
 }
 
 // parentOwner returns the seam that reads the owner of the parent of the run slug.
-// The parent's slug is resolved from the pair's origin record,
-// and its owner is read from the local board the run's reconcile left:
+// The owner is read from the local board as the run's reconcile left it:
 // the prime owner for the prime, and the parent pair's effective owner otherwise.
 // A parent no other machine owns reads as owned here.
 func parentOwner(l *lymcwd.Location, slug string) func() (landingshed.ParentOwnership, error) {
@@ -854,7 +847,7 @@ func parentPairLocation(l *lymcwd.Location) (*lymcwd.Location, error) {
 // runHandOver returns the seam that hands the run slug over to the machine owner now holds it.
 // The takeover entry is the one origin's records hold for the run, or one made here when origin holds none yet.
 // The hand-over covers the parent pair the run merged into, so a merge not yet pushed is archived and reset.
-// The Finalize runs inside the task pair, so the hand-over leaves the pair for the parent's dobby to remove.
+// The hand-over runs inside the task pair, so it leaves the pair for the parent's dobby to remove.
 func runHandOver(l *lymcwd.Location, slug string) func(owner, subject string) error {
 	return func(owner, subject string) error {
 		prime, err := primeOfHub(l)
@@ -912,11 +905,9 @@ func parentLedgerKey(parent runpusher.Target) pushledger.Key {
 }
 
 // landLocally returns the seam that records the landing of the run slug, whose task pair is l, on its parent branch.
-// The seam takes the landing's tip from its caller.
-// It commits the run's status records and records the landing with that tip and the records commit it holds back.
-// It then asks the pushers of the parent branch and of the pair to push at once.
-// The pair's push lock is held across the commit and the record,
-// so no push of the pair sends the commit before it is held back.
+// The seam commits the run's status records and records the landing at tip, with the records commit it holds back.
+// It then asks for the parent branch and the pair to be pushed at once.
+// No push of the pair sends the records commit before it is held back.
 func landLocally(l *lymcwd.Location, slug string) func(tip string) error {
 	return func(tip string) error {
 		parent, err := landingParentTarget(l)
@@ -973,13 +964,12 @@ func recordHeldLanding(l *lymcwd.Location, slug string, parent runpusher.Target,
 // parent is the parent pair's pusher target.
 // tip is the commit the landing records on branch and records is the records commit it holds back from origin.
 // A standing landing of the run is replaced.
-// Every value is an argument, so a caller may record a run other than its own.
+// slug may name a run other than the caller's own.
 func writeLedgerLanding(parent runpusher.Target, branch, slug, tip, records string) error {
 	return runpusher.RecordLanding(parent, pushledger.Landing{Run: slug, Tip: tip, RecordsCommit: records, ParentBranch: branch, At: time.Now()})
 }
 
 // oldestHeldRecords returns the records commit a new landing of the run slug on parent must hold.
-// It reads the git facts of the run's standing landing and leaves the choice to loomcore.OldestHeldRecords.
 func oldestHeldRecords(l *lymcwd.Location, slug string, parent runpusher.Target, records string) (string, error) {
 	entry, _, err := pushledger.Read(l.HubPath, parentLedgerKey(parent))
 	if err != nil {

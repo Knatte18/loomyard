@@ -146,8 +146,7 @@ Example:
 
 // Cancel ends the batten run of slug for good in this process, on the hub of prime, with --remove when remove is set.
 // A cancel with nothing of the slug left returns an error matching ErrNothingLeft through errors.Is.
-// A cancel that could not reach origin only ends the run's processes;
-// it returns an error naming the cancel to run again, since it removed nothing.
+// A cancel that could not reach origin only ends the run's processes and removes nothing.
 // It skips the self-address and own-pair refusals, so its caller must not run inside the slug's task pair.
 func Cancel(ctx context.Context, prime *lymcwd.Location, slug string, remove bool) error {
 	deps, err := hubCancelDeps(prime, slug)
@@ -297,7 +296,7 @@ func hubCancelDeps(location *lymcwd.Location, slug string) (cancelDeps, error) {
 		GOOS: runtime.GOOS,
 		LiveRecords: func() ([]runproc.Record, error) {
 			records, err := runproc.List(runProcDir, slug)
-			// A caller may register the cancel process itself under the slug, and it is not a process of the run.
+			// The cancel process itself may be registered under the slug, and it is not a process of the run.
 			return slices.DeleteFunc(records, func(record runproc.Record) bool { return record.PID == os.Getpid() }), err
 		},
 		CreatedAt:    proc.CreationTime,
@@ -443,7 +442,7 @@ func hubCancelDeps(location *lymcwd.Location, slug string) (cancelDeps, error) {
 			if err != nil {
 				return err
 			}
-			// A pair the pawl run ended before its Beam-Up marked it runs no orch, which refuses an unmarked pair.
+			// A pair the pawl run ended before its Beam-Up marked it runs no orch, so it has none to stop.
 			origin, found, err := fabricengine.ReadOrigin(beamLocation)
 			if err != nil || !found || !origin.Beam {
 				return err
@@ -481,7 +480,6 @@ func readBattenStatus(location *lymcwd.Location, slug string) (shedengine.Status
 }
 
 // hubChildReachedParent returns a reader that reports whether the work of slug's run reached its parent.
-// The reader takes batten's status and reads the child's status from the task worktree.
 // A run that reached its parent is one only `lym batten run` finishes, so a cancel refuses it.
 func hubChildReachedParent(location *lymcwd.Location, slug string) func(batten shedengine.Status, battenFound bool) (bool, error) {
 	reader := &battenCLI{location: location, slug: slug}
@@ -515,9 +513,8 @@ func childRestepped(location *lymcwd.Location, slug string) func(shedengine.Stat
 }
 
 // childParentHolds returns a reader that reports whether the parent branch already holds the task worktree's work.
-// It reads origin's fetched parent branch, never the local one.
-// The landing's parent push is what makes the merge final.
-// Under the push skip nothing reaches origin, so it reads the local parent branch.
+// The parent branch is origin's as fetched, not the local one, since the landing's parent push makes the merge final.
+// Under the push skip nothing reaches origin, so the parent branch is then the local one.
 func childParentHolds(location *lymcwd.Location, slug string) func() (bool, error) {
 	return func() (bool, error) {
 		task, err := taskWorktreeLocation(location, slug)
@@ -557,9 +554,8 @@ func refuseWhileMergeActive(deps commitStatusDeps) error {
 }
 
 // commitCancelRecord commits batten's record with the run's other records and pushes the records side.
-// It refuses while a merge is in progress on the prime's records side, so no cancel goes on with its record uncommitted.
-// A push that is owed is logged and the commit stands, so the cancel goes on and its push stays owed;
-// any other push failure is returned with committed true.
+// A push that is owed is logged and the commit stands, and the push stays owed.
+// committed is true when the commit was made, also when the push then fails.
 func commitCancelRecord(deps commitStatusDeps, slug string) (committed bool, err error) {
 	if err := refuseWhileMergeActive(deps); err != nil {
 		return false, err
@@ -571,7 +567,8 @@ func commitCancelRecord(deps commitStatusDeps, slug string) (committed bool, err
 	return true, pushRecordsOrOwe(deps, slug)
 }
 
-// pairSessionLive reports whether the pair's reed session of slug is live on the hub's tmux server; a hub with no server has none.
+// pairSessionLive reports whether the pair's reed session of slug is live on the hub's tmux server;
+// a hub with no server has none.
 func pairSessionLive(location *lymcwd.Location, slug string) (bool, error) {
 	cfg, err := reedengine.LoadConfig(fabricengine.ConfigDirs(location), "reed")
 	if err != nil {
@@ -625,12 +622,11 @@ func primeShuttleRunner(location *lymcwd.Location) (*shuttleengine.Runner, error
 }
 
 // hubPauseLive reports whether record holds a live hub-scope entry, the one pause that refuses a cancel.
-// A live entry of any slug's own scope never does.
 func hubPauseLive(record pauserecord.Record) bool {
 	return slices.ContainsFunc(record.Live, func(entry pauserecord.Entry) bool { return entry.Scope == pauserecord.ScopeHub })
 }
 
-// slugPauseRefs returns the ref of each live entry of record whose scope is exactly slug, never a hub entry or another slug's.
+// slugPauseRefs returns the ref of each live entry of record whose scope is exactly slug.
 func slugPauseRefs(record pauserecord.Record, slug string) []tenderengine.EntryRef {
 	var refs []tenderengine.EntryRef
 	for _, entry := range record.Live {
@@ -642,7 +638,7 @@ func slugPauseRefs(record pauserecord.Record, slug string) []tenderengine.EntryR
 }
 
 // liftSlugPauses lifts the live pause entries of slug's own scope in the record at recordPath and returns their scopes.
-// The first failed lift ends the loop with its error, keeping the scopes lifted before it.
+// The scopes lifted before an error are returned with it.
 func liftSlugPauses(location *lymcwd.Location, slug, recordPath string) ([]string, error) {
 	record, err := pauserecord.Read(recordPath)
 	if err != nil {
@@ -667,8 +663,7 @@ func liftSlugPauses(location *lymcwd.Location, slug, recordPath string) ([]strin
 }
 
 // clearRunClaim releases the run's claim on a board entry.
-// It writes the draft status when read reports a run-form status,
-// and it writes nothing for any other status or for an absent entry.
+// It writes the draft status only when read reports a run-form status.
 // found reports whether the entry exists.
 func clearRunClaim(read func() (status *string, found bool, err error), write func(status *string) error) (cleared, found bool, err error) {
 	status, found, err := read()
@@ -687,7 +682,6 @@ func clearRunClaim(read func() (status *string, found bool, err error), write fu
 
 // stopRecordedTackler stops the tackler strand that the marker at markerPath names.
 // It returns the strand's guid, or "" when no marker is there.
-// An error from reading the marker or from the stop is returned with an empty guid.
 func stopRecordedTackler(markerPath string, stop func(guid string) error) (string, error) {
 	marker, found, err := sheddriver.ReadTacklerMarker(markerPath)
 	if err != nil || !found {
@@ -701,8 +695,6 @@ func stopRecordedTackler(markerPath string, stop func(guid string) error) (strin
 
 // takeBattenLocks takes batten's driver lock and then its run lock, each waited for at most wait.
 // A lock still held at the bound returns its path as busy with nothing held.
-// A busy run lock also releases the driver lock already taken,
-// so a retry does not find either lock held by this process.
 // The returned release drops both.
 func takeBattenLocks(driverLockPath, runLockPath string, wait time.Duration) (release func(), busy string, err error) {
 	driver, acquired, err := lock.AcquireWriteLockWithin(driverLockPath, wait)

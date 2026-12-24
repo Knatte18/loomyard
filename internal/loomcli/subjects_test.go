@@ -39,7 +39,6 @@ func writeSubjectFile(t *testing.T, path, body string) {
 }
 
 // documentSubjectOf returns the hash of the document subject of paths.
-// It fails the test on an error or a not-found answer.
 func documentSubjectOf(t *testing.T, location *lymcwd.Location, paths ...string) string {
 	t.Helper()
 	subject, found, err := documentSubject(location, paths)
@@ -49,9 +48,6 @@ func documentSubjectOf(t *testing.T, location *lymcwd.Location, paths ...string)
 	return subject.Hash
 }
 
-// TestDocumentSubject covers what documentSubject adds over the identity text it hashes.
-// The decision record's carry-over blocks and a plan directory's approval flag never change the subject.
-// Archived generations and lens review never change it either, and any other edit does.
 func TestDocumentSubject(t *testing.T) {
 	tiergate.Require(t, 0)
 	t.Parallel()

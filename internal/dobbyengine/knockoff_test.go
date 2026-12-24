@@ -1,5 +1,4 @@
 // knockoff_test.go pins the knock-off posts, the stall chase, their reminders and the Slack reach warning.
-// It drives them over the notice harness's fake child and fake Slack, orch and reach seams.
 
 package dobbyengine
 
@@ -166,7 +165,7 @@ func TestKnockOffs_OperatorVerdictIsPosted(t *testing.T) {
 			if diff := cmp.Diff(tt.want, s.slack); diff != "" {
 				t.Errorf("Slack posts mismatch (-want +got):\n%s", diff)
 			}
-			// The relay mentions the operator on this prefix alone.
+			// The operator is mentioned on this prefix alone.
 			for _, line := range s.slack {
 				if !strings.HasPrefix(line, slackengine.KnockOffPrefix) {
 					t.Errorf("post %q does not open with the relay's prefix %q", line, slackengine.KnockOffPrefix)
@@ -187,12 +186,12 @@ func TestKnockOffs_StallChase(t *testing.T) {
 	haltPost := func(t0 time.Time, minutes int) string {
 		return stallPost(t0, "Code-Review/k1", "blocked at Code-Review with settle: orch", minutes)
 	}
-	// again is line sent again as chase n, the stall standing minutes since it began, after its first chase at first.
+	// again returns line sent again as chase n, the stall standing minutes since it began, after its first chase at first.
 	again := func(line string, minutes, n int, first time.Time) string {
 		return strings.Replace(line, "for 11 minutes", fmt.Sprintf("for %d minutes", minutes), 1) +
 			fmt.Sprintf(rechaseTailFormat, n, first.UTC().Format(time.RFC3339))
 	}
-	// chased is when a stall that began at t0 was first chased by an act that opens with an eleven-minute probe.
+	// chased returns when a stall that began at t0 was first chased by an act that opens with an eleven-minute probe.
 	chased := func(t0 time.Time) time.Time { return t0.Add(11*time.Minute + 10*time.Second) }
 	// asked makes the child a running one with a live driver and one open question sent now.
 	asked := func(h *passHarness, f *noticeFake, s *knockOffFake) {
@@ -211,7 +210,8 @@ func TestKnockOffs_StallChase(t *testing.T) {
 
 	tests := []struct {
 		name string
-		// setup runs on the fresh harness; act then drives its clock and ticks.
+		// setup runs on the fresh harness;
+		// act then drives its clock and ticks.
 		setup     func(h *passHarness, f *noticeFake, s *knockOffFake)
 		act       func(h *passHarness, f *noticeFake, s *knockOffFake)
 		wantOrch  func(t0 time.Time) []string
@@ -560,16 +560,16 @@ func TestKnockOffs_StallChase(t *testing.T) {
 func TestKnockOffs_ArbiterStall(t *testing.T) {
 	tiergate.Require(t, 0)
 	t.Parallel()
-	// chase is the chase line of the arbiter stall key at row, first read seen after the harness clock's start.
+	// chase returns the chase line of the arbiter stall key at row, first read seen after the harness clock's start.
 	chase := func(key, row string, seen time.Duration, wayForward string) string {
 		return fmt.Sprintf("[dobby chase] task %s: blocked at %s with its arbiter missing since %s, no driver holding the run and no arbiter strand live; "+
 			"way forward: %s", key, row, newLoopClock().now().Add(seen).Format(time.RFC3339), wayForward)
 	}
-	// battenChase is chase's line for a stall at the batten run's own stop, which names the batten run as what stands.
+	// battenChase returns chase's line for a stall at the batten run's own stop, which names the batten run as what stands.
 	battenChase := func(key, row string, seen time.Duration) string {
 		return strings.Replace(chase(key, row, seen, battenStopWayForward), "blocked at "+row, "the batten run blocked at its own row "+row, 1)
 	}
-	// unspawned is attempt number at the child's Code-Review stop, with no strand recorded and its deadline an hour out.
+	// unspawned returns attempt number at the child's Code-Review stop, with no strand recorded and its deadline an hour out.
 	unspawned := func(t0 time.Time, number int) ArbiterAttemptReading {
 		return ArbiterAttemptReading{Number: number, Row: "Code-Review", HistoryLen: 4, State: "blocked", Deadline: t0.Add(time.Hour)}
 	}
@@ -581,7 +581,7 @@ func TestKnockOffs_ArbiterStall(t *testing.T) {
 
 	tests := []struct {
 		name string
-		// setup runs on a harness whose child is blocked at Code-Review with no stamp beside attempt 1 left unspawned.
+		// setup runs on a harness whose child is blocked at Code-Review, halt applied, beside attempt 1 left unspawned.
 		setup func(h *passHarness, s *knockOffFake, t0 time.Time)
 		// halt is the halt facts of the child, none when zero.
 		halt HaltReading
@@ -747,19 +747,20 @@ func TestKnockOffs_ArbiterStall(t *testing.T) {
 func TestKnockOffs_UnsettledHalt(t *testing.T) {
 	tiergate.Require(t, 0)
 	t.Parallel()
-	// unsettled is the chase line of the unsettled-halt stall key in state at row.
+	// unsettledWhat returns the chase line of the unsettled-halt stall key, where what says what stands.
 	// The stall is first read ten seconds after the clock's start.
 	unsettledWhat := func(key, what, wayForward string) string {
 		return fmt.Sprintf("[dobby chase] task %s: %s since %s with no settle stamp, no driver holding the run and no arbiter strand live; "+
 			"way forward: %s", key, what, newLoopClock().now().Add(10*time.Second).Format(time.RFC3339), wayForward)
 	}
+	// unsettled returns unsettledWhat's line for a stall in state at row.
 	unsettled := func(key, state, row, wayForward string) string {
 		return unsettledWhat(key, state+" at "+row, wayForward)
 	}
 	orchHalt := func(key, row string) string {
 		return fmt.Sprintf("[dobby chase] task %s: blocked at %s for 10 minutes with settle: orch, and nothing settled it; way forward: settle the halt", key, row)
 	}
-	// battenOrchHalt is the chase line of a halt handed to the orch at the batten run's own row.
+	// battenOrchHalt returns the chase line of a halt handed to the orch at the batten run's own row.
 	// It names the batten run and its verbs.
 	battenOrchHalt := func(key, row string) string {
 		return fmt.Sprintf("[dobby chase] task %s: the batten run blocked at its own row %s for 10 minutes with settle: orch, and nothing settled it; way forward: %s",
@@ -772,7 +773,7 @@ func TestKnockOffs_UnsettledHalt(t *testing.T) {
 	stamped := func(settle, key string) HaltReading {
 		return HaltReading{Class: "unnamed", Settle: settle, HaltsAtRow: 1, Key: key}
 	}
-	// pastTheInterval ticks to the first probe tick past beam.halt_chase_min after the first sight.
+	// pastTheInterval ticks to the first probe tick past the halt chase's interval after the first sight.
 	pastTheInterval := func(h *passHarness) {
 		h.probeAfter(0)
 		h.probeAfter(9 * time.Minute)
@@ -781,7 +782,8 @@ func TestKnockOffs_UnsettledHalt(t *testing.T) {
 
 	tests := []struct {
 		name string
-		// setup runs on a harness whose child is blocked at Code-Review with no stamp; act defaults to pastTheInterval.
+		// setup runs on a harness whose child is blocked at Code-Review with no stamp;
+		// act defaults to pastTheInterval.
 		setup     func(h *passHarness, f *noticeFake, s *knockOffFake)
 		act       func(h *passHarness)
 		wantOrch  []string
@@ -1023,7 +1025,7 @@ func TestKnockOffs_ChasePrecedence(t *testing.T) {
 		stoppedAt(h, f, "blocked", "Code-Review")
 		s.attempts = []ArbiterAttemptReading{{Number: 1, Row: "Code-Review", HistoryLen: 4, State: "blocked", Deadline: h.clock.now().Add(time.Hour)}}
 	}
-	// verifying makes the run's tree run a verify started now, past the harness's zero beam.gate_hold_min at once.
+	// verifying makes the run's tree run a verify started now, past the harness's zero gate hold minimum at once.
 	verifying := func(h *passHarness, st *stallFake) {
 		st.verify, st.verifyRunning = VerifyReading{Started: h.clock.now(), PID: 300}, true
 	}
@@ -1241,10 +1243,12 @@ func TestKnockOffs_ChaseWait(t *testing.T) {
 		t.Parallel()
 		tests := []struct {
 			name string
-			// chased opens a stall and ticks it to its chase, returning its key; later then opens a second stall at its place.
+			// chased opens a stall and ticks it to its chase, returning its key;
+			// later then opens a second stall at its place.
 			chased func(h *passHarness, f *noticeFake, st *stallFake) string
 			later  func(h *passHarness, s *knockOffFake)
-			// laterKey is the key the second stall's chase names; ticks drive the clock to that chase.
+			// laterKey is the key the second stall's chase names;
+			// ticks drive the clock to that chase.
 			laterKey string
 			ticks    []time.Duration
 		}{
@@ -1319,19 +1323,19 @@ func postKeys(lines []string) []string {
 	return keys
 }
 
-// driverChase is the chase line of a dead driver at Plan-Write keyed key, chased eleven minutes after it began.
+// driverChase returns the chase line of a dead driver at Plan-Write keyed key, chased eleven minutes after it began.
 func driverChase(key string) string {
 	return fmt.Sprintf("[dobby chase] task %s: the driver at Plan-Write is dead past its respawn cap for 11 minutes; way forward: %s", key, loomStartRemedy)
 }
 
-// stallPost is the knock-off post of a stall that began at t0 and was chased at its first probe tick past eleven minutes.
+// stallPost returns the knock-off post of a stall that began at t0 and was chased at its first probe tick past eleven minutes.
 func stallPost(t0 time.Time, key, what string, minutes int) string {
 	chased := t0.Add(11*time.Minute + 10*time.Second).UTC().Format(time.RFC3339)
 	return fmt.Sprintf("[operator] knock-off task %s: %s for %d minutes; nothing settled it since its chase fell due at %s; way forward: reply here with how to settle it",
 		key, what, minutes, chased)
 }
 
-// driverKey is the key of a dead driver at Plan-Write first read at the harness's first probe tick after t0.
+// driverKey returns the key of a dead driver at Plan-Write first read at the harness's first probe tick after t0.
 func driverKey(t0 time.Time) string {
 	return fmt.Sprintf("driver-Plan-Write-%d", t0.Add(10*time.Second).Unix())
 }

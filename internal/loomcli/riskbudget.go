@@ -21,7 +21,7 @@ import (
 // withHubRiskBudget returns cfg with the Code-Review settings of the task's risk level.
 // The level is ranked under the gate config the hub holds at the time of the call.
 // hardCapRaise is the way forward that raises a hard cap the level's run profile sets, and empty otherwise.
-// A hub with no gate.yaml names no risk profile, and any other load error is returned as is.
+// A hub with no gate.yaml names no risk profile.
 func withHubRiskBudget(location *lymcwd.Location, recipe string, cfg loomengine.Config) (loomengine.Config, string, error) {
 	gate, err := gateslot.LoadConfig(fabricengine.ConfigDirs(location))
 	if err != nil && !errors.Is(err, gateslot.ErrConfigAbsent) {
@@ -31,22 +31,13 @@ func withHubRiskBudget(location *lymcwd.Location, recipe string, cfg loomengine.
 }
 
 // withRiskBudget returns cfg with the Code-Review settings of the run profile gate names for the task's risk level.
-// The level ranks the task's committed change, its diff from the task's merge base to HEAD,
+// The level ranks the task's committed change, from its merge base to HEAD,
 // so a call made after a commit ranks that commit too.
 // The settings are every loom.code key of the profile's block for recipe, the bounce budget among them.
 // When that block sets the hard cap, hardCapRaise is the way forward that raises it, and it is empty otherwise.
-// cfg comes back unchanged in each of these cases:
-// a hub naming no risk profile;
-// a standalone run;
-// a change that cannot be read, which is logged at Warn;
-// an unranked change;
-// a level naming no profile;
-// a profile holding no block for recipe.
-// Each of these is an error naming the way forward:
-// an unknown profile;
-// a block under recipe's former name;
-// a loom.code value the loom config load would refuse;
-// a block that leaves the hard cap below the soft one.
+// cfg comes back unchanged when the hub names no risk profile, the run is standalone, the change is unranked,
+// the level names no profile or the profile holds no block for recipe.
+// It also comes back unchanged when the change cannot be read, and that failure is only logged, at Warn.
 func withRiskBudget(location *lymcwd.Location, recipe string, gate gateslot.Config, cfg loomengine.Config) (layered loomengine.Config, hardCapRaise string, err error) {
 	if gate.Risk.HighProfile == "" && gate.Risk.LowProfile == "" {
 		return cfg, "", nil

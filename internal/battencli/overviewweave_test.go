@@ -1,5 +1,4 @@
 // overviewweave_test.go pins how the overview attributes sessions to the implementer row's batches and agents.
-// The implementer's state is written by its own engine and read back before the attribution runs.
 
 package battencli
 
@@ -13,7 +12,7 @@ import (
 	"github.com/Knatte18/loomyard/internal/weaverengine"
 )
 
-// weaveTranscript is a transcript's figures: its span in minutes ago and the tokens it used.
+// weaveTranscript returns a transcript's figures: its span in minutes ago and the tokens it used.
 func weaveTranscript(name string, started, last int, fresh, cacheRead int64) transcriptFigures {
 	return transcriptFigures{
 		Name: name, Started: minutesAgo(started), Last: minutesAgo(last),
@@ -21,20 +20,19 @@ func weaveTranscript(name string, started, last int, fresh, cacheRead int64) tra
 	}
 }
 
-// weaveTokensOf is the known tokens of fresh and cacheRead.
+// weaveTokensOf returns the known tokens of fresh and cacheRead.
 func weaveTokensOf(fresh, cacheRead int64) weaveTokens {
 	return weaveTokens{Known: true, Fresh: fresh, CacheRead: cacheRead}
 }
 
-// TestImplementerAgents pins which session an attempt takes when several attempts reuse one strand name:
-// the one that started in its window.
 func TestImplementerAgents(t *testing.T) {
 	tiergate.Require(t, 0)
 	t.Parallel()
 
 	const reusedName = "ly:t:weaver"
 	sessions := []sessionFigures{
-		// Every session below carries one strand name, as reed gives it to each attempt once the last is gone.
+		// Every session below carries one strand name, which each attempt takes again once the last is gone,
+		// so an attempt takes the session that started in its window.
 		// This one started before the first attempt and fits no window.
 		{Main: weaveTranscript(reusedName, 70, 66, 7, 0)},
 		{

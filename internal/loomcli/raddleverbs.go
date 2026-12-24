@@ -1,8 +1,6 @@
-// raddleverbs.go implements the `raddle-propose` and `raddle-approve` loom verbs.
-// The first checks the raddle agent's proposal;
-// the second records its approval, by the operator or by the run's parent.
-// Both are role verbs of the Raddle-Write row and write the run's state record;
-// Raddle-File reads the approval it records.
+// raddleverbs.go implements `raddle-propose` and `raddle-approve`, loom role verbs of the Raddle-Write row.
+// The first checks the raddle agent's proposal and the second records its approval, by the operator or the run's parent;
+// both write the run's state record.
 
 package loomcli
 
@@ -101,15 +99,13 @@ func refuseOutsideRaddleWrite(out io.Writer, verb string, deps raddleVerbDeps) (
 }
 
 // raddleProposeVerb checks the proposal on disk and reports a JSON envelope naming the result, returning the exit code.
-// It refuses, each with its way forward, a recipe with no RaddleWrite row and a run whose current row is not that row.
 // Findings come back as an error envelope carrying them, and store nothing.
 // A passing call stores the proposal as the cold proposal when none is stored yet,
 // and it records the session as proposed.
 // On the first pass of a Raddle-Write session it also tells the parent orch that the operator's approval is awaited.
 // In parent mode it posts nothing:
 // the raddle agent's ask, which expects the parent's reply, is the parent's one item.
-// A failed notice leaves the session without one, so the next passing call posts it again;
-// raddle-approve refuses until it is posted.
+// A notice that failed to post is posted again by the next passing call.
 func raddleProposeVerb(out io.Writer, deps raddleVerbDeps) int {
 	const verb = "raddle-propose"
 	if code, refused := refuseOutsideRaddleWrite(out, verb, deps); refused {
@@ -157,15 +153,8 @@ func raddleProposeVerb(out io.Writer, deps raddleVerbDeps) int {
 
 // raddleApproveVerb approves the proposal on disk and reports a JSON envelope naming the approval.
 // It returns the exit code.
-// It refuses, each with its way forward:
-// a recipe with no RaddleWrite row;
-// a run whose current row is not that row;
-// a Raddle-Write session with no passing propose;
-// a session whose waiting notice was not posted, outside parent mode, which posts none;
-// a proposal that is not valid;
-// or a board that moved since the proposal was checked.
-// On success it records the hash of the proposal file with the session in the run's state;
-// then it writes the approval record, and names the board entries that landed meanwhile.
+// On success it records the hash of the proposal file with the session in the run's state,
+// writes the approval record, and names the board entries that landed since the proposal read them.
 // The verb cannot tell the operator or the parent from the agent,
 // so an approval its approver did not give is prevented only by the stencil.
 func raddleApproveVerb(out io.Writer, deps raddleVerbDeps) int {
@@ -230,7 +219,7 @@ func raddleApproveVerb(out io.Writer, deps raddleVerbDeps) int {
 }
 
 // raddleVerbDeps assembles the seams of the raddle verbs for the run that c has armed.
-// Every closure reads or writes on demand and opens nothing at build time.
+// It opens nothing itself: reading and writing happen when a seam is used.
 func (c *loomCLI) raddleVerbDeps() raddleVerbDeps {
 	return raddleVerbDeps{
 		row: func() (string, bool, error) { return loomrecipe.EngineRow(c.recipe, raddleWriteEngine) },

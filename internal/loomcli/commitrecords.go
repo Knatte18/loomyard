@@ -1,12 +1,6 @@
-// commitrecords.go implements the `commit-records` loom verb.
-// The verb commits the run's records at driver stop and starts the pair's pusher.
-// A park also records that the halted stop was handed to the run's parent.
-// The driver writes its stop report after its last `lym shed step`, so no transition commit can capture it,
-// and the Fabric Git Invariant forbids the agent committing it itself:
-// the agent triggers this verb, and the verb commits through fabricengine.
-//
-// The cobra shell is thin over commitRecordsVerb, which takes its fabric calls through commitStatusDeps,
-// so the disposition table is testable without git.
+// commitrecords.go implements the `commit-records` loom verb: it commits the run's records and starts the pair's pusher.
+// It serves a driver stop: no transition commit can capture a stop report written after the last `lym shed step`,
+// and the Fabric Git Invariant forbids an agent committing it itself.
 
 package loomcli
 
@@ -33,10 +27,9 @@ const commitRecordsMessage = "loom: commit run records"
 // commitRecordsVerb commits the run's records over d and starts the pair's pusher, which pushes them.
 // It reports a JSON envelope and returns the exit code.
 // A mid-merge sibling is a success with committed false and a skipped reason, and starts no pusher.
-// A probe error and a commit error are each an error envelope with a way forward.
-// Otherwise the envelope is ok.
-// Its committed field says whether the commit made one, and pusher_started is the value StartPush returned.
-// A clean tree is not an error: committing an already-clean pathspec is a no-op, and the pusher still starts.
+// When the records are committed or already clean, the envelope is ok:
+// its committed field says whether the commit made one, and pusher_started whether a pusher started.
+// A clean tree is not an error: it adds no commit, and the pusher still starts.
 func commitRecordsVerb(out io.Writer, d commitStatusDeps) int {
 	active, err := d.MergeActive()
 	if err != nil {
@@ -56,8 +49,8 @@ func commitRecordsVerb(out io.Writer, d commitStatusDeps) int {
 }
 
 // writeParkMarker writes the driver park marker at markerPath, holding reportPath, creating its directory.
-// The marker is what `lym loom start` reads to resume a parked driver by typing into its pane,
-// so writing it from Go, not leaving it to the driving agent, keeps a park from silently stalling the run.
+// `lym loom start` needs the marker to resume a parked driver, so a park without it silently stalls the run;
+// Go writes it so that this does not depend on the driving agent.
 func writeParkMarker(markerPath, reportPath string) error {
 	if err := os.MkdirAll(filepath.Dir(markerPath), 0o755); err != nil {
 		return err
@@ -67,7 +60,6 @@ func writeParkMarker(markerPath, reportPath string) error {
 
 // commitAndPark commits the run's records over d, then writes the park marker at markerPath holding reportPath.
 // The marker is written whatever the commit's outcome, because the session parks either way.
-// A failed write is the one thing that would stall the run, so it fails the call.
 // It returns the exit code and prints the envelope to out.
 func commitAndPark(out io.Writer, d commitStatusDeps, markerPath, reportPath string) int {
 	code := commitRecordsVerb(out, d)
@@ -79,7 +71,7 @@ func commitAndPark(out io.Writer, d commitStatusDeps, markerPath, reportPath str
 
 // recordParkHandBack records, at the time at, that the halted run runID at location was handed to its parent.
 // A run with no status, or one that is running or done, records nothing.
-// A status that does not read or a record that cannot be written is logged and otherwise ignored.
+// A failure is only logged.
 func recordParkHandBack(location *lymcwd.Location, runID string, at time.Time) {
 	status, found, err := state.ReadJSON[shedengine.Status](shedrun.StatusFile(location, runID), shedrun.StatusLock(location, runID))
 	if err != nil {

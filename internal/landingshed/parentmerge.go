@@ -1,8 +1,6 @@
-// parentmerge.go exports the parent merge step alone, with neither the landing gate nor the merge fixer.
-// It serves a row that merges the parent into a task branch holding no work of its own,
-// and a verify site that merges it into a branch holding work.
-// It holds the parent tip choice and the pre-merge reads that this step and Finalize's merges share.
-// It also holds the merge record's aligned-tip write and the branch point rule the drift capture readers share.
+// parentmerge.go implements the parent merge step alone, with neither the landing gate nor the merge fixer,
+// for a task branch with or without work of its own.
+// It also holds the parent tip choice, the pre-merge reads, the merge record's aligned-tip write and the branch point rule.
 
 package landingshed
 
@@ -18,7 +16,7 @@ import (
 	"github.com/Knatte18/loomyard/internal/parentlock"
 )
 
-// mergeBefore is what a landing row reads before it merges the parent into the task, which the merge record carries.
+// mergeBefore is what is read before the parent is merged into the task, for the merge record to carry.
 type mergeBefore struct {
 	// taskBase is the parent tip last merged into the task, empty when no merge-base read is wired.
 	taskBase string
@@ -58,10 +56,10 @@ func readMergeBefore(deps Deps, producer string) (mergeBefore, error) {
 // When takeOwedLocal is set, it also takes the local tip of a parent ahead of its upstream by owed landing tips alone.
 // Deps.ParentAheadByOwed reports that state.
 // A landing lands on top of those tips, so the local tip is the head it compares with.
-// It holds the parent lock through guard only to read the local tip, so the merge itself runs unlocked.
-// Under that lock it first finishes the records of a landing whose mover did not, when a queue is wired.
-// Under that lock it asks again about an owed-ahead parent.
-// It takes the upstream tip when a commit that is no owed landing has arrived since.
+// It takes the parent lock through guard only to read the local tip.
+// When a queue is wired, it first finishes, under that lock, the records of a landing whose mover did not.
+// It takes the upstream tip of an owed-ahead parent after all
+// when a commit that is no owed landing has arrived by the time the lock is held.
 // When front is set, the read waits for the lock at the front of the queue.
 // A paused lock wait and an unreadable lock record come back as the reason, for a halting Stuck.
 // A paused lock wait's reason comes with parentlock.ErrPaused.
@@ -134,10 +132,9 @@ func parentMergeTip(ctx context.Context, deps Deps, guard parentGuard, producer 
 // It commits the status file, then takes the parent's upstream tip after a fetch, never an owed local tip.
 // It refuses to merge when the task head is not an ancestor of that tip.
 // The refusal's reason names the commits the head holds and the tip lacks, with one way forward per kind of commit.
-// Otherwise it clears the row's own parked merge-in.
-// It then refuses a task worktree with uncommitted changes, naming the paths.
-// Otherwise it merges the tip in and writes the merge record.
-// That record keeps the earlier record's aligned tip.
+// When the head is an ancestor, it clears the row's own parked merge-in
+// and refuses a task worktree with uncommitted changes, naming the paths.
+// A merge writes the merge record, which keeps the earlier record's aligned tip.
 // It returns the tip merged, or the reason it did not merge.
 // That reason is a refusal above, a paused parent lock wait or the merge's Stuck.
 // A paused parent lock wait's reason comes with parentlock.ErrPaused.
@@ -162,29 +159,29 @@ func MergeParent(ctx context.Context, deps Deps, producer string) (mergedTip, st
 }
 
 // MergeParentIntoWork merges the parent into a task branch that holds work of its own, for the row producer.
-// It serves a verify site whose cost findings were judged against baselines set by landings the branch lacks.
+// It is for a branch whose cost findings were judged against baselines set by landings the branch lacks.
 // It commits the status file, then takes the parent's upstream tip after a fetch, never an owed local tip.
 // It clears the row's own parked merge-in and refuses a task worktree with uncommitted changes, naming the paths.
-// Otherwise it merges the tip in, clearing conflicts through a conflict-resolution session, and writes the merge record.
-// That record keeps the earlier record's aligned tip.
+// Conflicts are cleared through a conflict-resolution session.
+// A merge writes the merge record, which keeps the earlier record's aligned tip.
 // It returns the tip merged, or the reason it did not merge.
 // That reason is a refusal above, a paused parent lock wait or the merge's Stuck, which aborts the merge.
-// A paused parent lock wait comes back as its reason alone, with no error, so the caller halts on it as on a refusal.
-// Its caller spends no pause, so the reason says the pause still stands and names the step that clears it.
+// A paused parent lock wait comes back as its reason alone, with no error, to be halted on like a refusal.
+// That reason says the pause still stands and names the step that clears it.
 func MergeParentIntoWork(ctx context.Context, deps Deps, producer string) (mergedTip, stuckReason string, err error) {
 	return mergeIntoWork(ctx, deps, producer, false)
 }
 
-// MergeParentCleanIntoWork makes a conflict-free merge of the parent into a task branch holding work of its own.
-// It serves the row producer.
-// It serves a verify site whose commit checks accept a parent merge only when it is the conflict-free one.
+// MergeParentCleanIntoWork makes a conflict-free merge of the parent into a task branch holding work of its own,
+// for the row producer.
+// It is for use where commit checks accept a parent merge only when it is the conflict-free one.
 // A conflicting merge is aborted and comes back as its reason, and no session runs.
 // Every other outcome is as for a merge that resolves its conflicts.
 func MergeParentCleanIntoWork(ctx context.Context, deps Deps, producer string) (mergedTip, stuckReason string, err error) {
 	return mergeIntoWork(ctx, deps, producer, true)
 }
 
-// mergeIntoWork is the merge of the parent into a task branch holding work of its own.
+// mergeIntoWork merges the parent into a task branch holding work of its own.
 func mergeIntoWork(ctx context.Context, deps Deps, producer string, refuseConflicts bool) (mergedTip, stuckReason string, err error) {
 	tip, lockReason, err := commitStatusAndPickTip(ctx, deps, producer)
 	if errors.Is(err, parentlock.ErrPaused) {
@@ -224,7 +221,7 @@ func mergeTipIn(ctx context.Context, deps Deps, producer, tip string, refuseConf
 		return "", "", err
 	}
 	if len(dirty) > 0 {
-		// The merge guard refuses uncommitted changes, and a commit made here would mix them into the merge,
+		// Uncommitted changes block the merge, and a commit made here would mix them into the merge,
 		// so the way forward is removal.
 		return "", fmt.Sprintf("the task worktree has uncommitted changes before the merge-in: %s; way forward: remove them from the task worktree, keeping them elsewhere, then run \"lym loom resume\" in the task worktree", listShown(dirty)), nil
 	}
@@ -354,7 +351,6 @@ func owedLandingWayForward(deps Deps, producer string) (string, error) {
 }
 
 // SetAlignedTip sets the aligned tip of the merge record at path to tip.
-// An absent record is an error.
 func SetAlignedTip(path, tip string) error {
 	record, found, err := ReadMergeRecord(path)
 	if err != nil {
@@ -373,9 +369,8 @@ func SetAlignedTip(path, tip string) error {
 // BranchPoint returns the commit a task's drift capture is taken on.
 // It is the merged tip of the merge record at recordPath when that record names one.
 // Otherwise it is the answer of mergeBase, the merge base of the task with its local parent branch.
-// The merge takes the parent's upstream tip and moves no local parent ref, so that merge base can lag the task's head.
+// That merge base can lag the task's head after a merge of the parent's upstream tip, which moves no local parent ref.
 // An unreadable record is logged and read as absent, so it fails no read of the branch point.
-// The merge base answered then can lag the task's head, as it does for a lost record.
 func BranchPoint(recordPath string, mergeBase func() (string, error)) (string, error) {
 	record, found, err := ReadMergeRecord(recordPath)
 	if err != nil {

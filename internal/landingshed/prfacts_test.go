@@ -1,4 +1,4 @@
-// prfacts_test.go covers ReadPullRequestFacts over records the pull-request record's own writer writes.
+// prfacts_test.go covers ReadPullRequestFacts.
 
 package landingshed
 

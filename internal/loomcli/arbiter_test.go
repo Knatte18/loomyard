@@ -25,10 +25,6 @@ import (
 	"github.com/Knatte18/loomyard/internal/testkit/tiergate"
 )
 
-// TestArbiterVerb_RecordsNotesAndRulings pins what the verb writes before it prints a resume.
-// A resume over an accepted budget round at a closed scope files its note.
-// A resume carrying a ruling records it in the decision record and files its follow-up note.
-// A note or a record that cannot be written is an error carrying what doing it by hand needs.
 func TestArbiterVerb_RecordsNotesAndRulings(t *testing.T) {
 	tiergate.Require(t, 0)
 	t.Parallel()

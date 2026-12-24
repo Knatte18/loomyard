@@ -31,9 +31,6 @@ func seedLandingConfig(t *testing.T, baseDir, contents string) {
 	}
 }
 
-// TestLoadConfig_TemplateDefaults verifies the template's default values round-trip.
-// It covers the single-entry base-branch list, the squash default and the Describe-related keys.
-//
 //testtiming:keep pins the template default values and that a hub file holding the retired keys loads, which TestLoadConfig_InvalidKeys never asserts
 func TestLoadConfig_TemplateDefaults(t *testing.T) {
 	tiergate.Require(t, 0)
@@ -151,9 +148,6 @@ func TestLoadConfig_TemplateDefaults(t *testing.T) {
 	}
 }
 
-// TestLoadConfig_InvalidKeys verifies that LoadConfig fails loud at load time on a hand-edited landing.yaml:
-// an ungrammatical model spec, or a landing.credit_engines key naming no engine.
-// The error names the key, rather than the value being silently carried into the site that reads it.
 func TestLoadConfig_InvalidKeys(t *testing.T) {
 	tiergate.Require(t, 0)
 	t.Parallel()
@@ -197,7 +191,7 @@ func TestLoadConfig_InvalidKeys(t *testing.T) {
 }
 
 // writeLocalLandingConfig writes contents as anchor's local landing override and returns its path.
-// anchor gets its config and scratch directories so the layered load sees an initialised worktree.
+// It also creates anchor's config directory, so that anchor counts as an initialised worktree.
 func writeLocalLandingConfig(t *testing.T, anchor, contents string) string {
 	t.Helper()
 	for _, dir := range []string{configengine.ConfigDir(anchor), configengine.ScratchDir(anchor)} {

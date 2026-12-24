@@ -12,8 +12,6 @@ import (
 	"github.com/Knatte18/loomyard/internal/testkit/tiergate"
 )
 
-// TestDetachNotice_IsPostedOncePerDetach drives successive reads of one run over one receiver:
-// a pass's catch-up, a pass without one, and the hub's catch-up record, with seams that answer as each step says.
 func TestDetachNotice_IsPostedOncePerDetach(t *testing.T) {
 	tiergate.Require(t, 0)
 	t.Parallel()

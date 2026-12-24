@@ -1,6 +1,5 @@
 // samplerdone.go implements the `sampler-done` loom verb: the operator's flag that ends a sampler run's build.
 // The verb only writes the done flag into the Sampler-Session row's record, at the row's current entry stamp.
-// The row reads the flag, checks the worktree and the decision record, and ends itself Done.
 
 package loomcli
 
@@ -44,13 +43,8 @@ func samplerDoneReadFailure(out io.Writer, what string, err error) int {
 
 // samplerDoneVerb sets the done flag of the Sampler-Session row's record to the row's current entry stamp.
 // It reports a JSON envelope naming that stamp, and it returns the exit code.
-// It refuses, each with its way forward, a recipe with no SamplerSession row or a run standing at another row.
-// It also refuses a record that is absent or names no strand, and a task worktree with uncommitted paths.
-// A failed read of any seam is an error envelope carrying the error.
-// A refusal or a failed read leaves the record unchanged.
 // A repeat call writes the same stamp again.
 // The verb only writes the flag.
-// The row ends only on a flag at its current stamp, with a clean checkout and an intact decision record.
 func samplerDoneVerb(out io.Writer, deps samplerDoneDeps) int {
 	row, hasRow, err := deps.row()
 	if err != nil {

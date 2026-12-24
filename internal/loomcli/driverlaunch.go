@@ -1,4 +1,4 @@
-// driverlaunch.go defines the seam interfaces loomCLI uses to start the loom driver session.
+// driverlaunch.go defines the seam interfaces that start the loom driver session.
 // The seams also reach the session's strand in reed.
 // Its production adapters satisfy those seams over *shuttleengine.Runner and *reedengine.Engine.
 // The seams exist because the Test Tier Purity Invariant bars a real spawn from an untagged file,
@@ -12,10 +12,8 @@ import (
 	"github.com/Knatte18/loomyard/internal/shuttleengine"
 )
 
-// driverHandle is the surface of a started driver run that the bootstrap reads after launch.
-// It exposes the run's reed strand guid and its run directory.
-// Shuttle's Start blocks through the provider's startup gates before returning a handle,
-// so there is no startup await here.
+// driverHandle is a started driver run whose provider is past its startup gates,
+// so it offers no startup await.
 type driverHandle interface {
 	// StrandGUID returns the reed strand guid bound to this run.
 	StrandGUID() string
@@ -24,10 +22,9 @@ type driverHandle interface {
 }
 
 // driverStarter starts the loom driver session's shuttle run.
-// It also names the engine a model choice launches on, which the driver's prompt is rendered for.
+// It also names the engine a model choice launches on.
 type driverStarter interface {
-	// StartDriver returns only once the run's provider is past its startup gates;
-	// shuttle's Start blocks through them before it returns a handle.
+	// StartDriver starts a driver run and returns only once the run's provider is past its startup gates.
 	// A provider that never became ready is returned as an error wrapping shuttleengine.ErrNotStarted.
 	StartDriver(spec shuttleengine.Spec) (driverHandle, error)
 	shuttleengine.EngineNamer
@@ -54,7 +51,7 @@ type driverPaneProbe interface {
 
 // driverDirectoryProbe reads the driver strand's row from reed's sessionless directory.
 type driverDirectoryProbe interface {
-	// DriverRow returns the first row loomengine.IsDriverStrand accepts, and false when the directory holds none.
+	// DriverRow returns the first driver strand row of the directory, and false when the directory holds none.
 	// A session that died with the machine still lists its strands as dormant rows,
 	// so a dead driver is a row with Live false rather than an absent one.
 	DriverRow() (reedengine.DirectoryRow, bool, error)
@@ -65,8 +62,7 @@ type runnerDriverStarter struct {
 	runner *shuttleengine.Runner
 }
 
-// StartDriver implements driverStarter by delegating to the runner's Start.
-// The returned *shuttleengine.Run already satisfies driverHandle through its StrandGUID and RunDir methods.
+// StartDriver implements driverStarter.
 func (s runnerDriverStarter) StartDriver(spec shuttleengine.Spec) (driverHandle, error) {
 	run, err := s.runner.Start(spec)
 	if err != nil {
@@ -75,35 +71,31 @@ func (s runnerDriverStarter) StartDriver(spec shuttleengine.Spec) (driverHandle,
 	return run, nil
 }
 
-// EngineName implements shuttleengine.EngineNamer through the runner's engine set.
+// EngineName implements shuttleengine.EngineNamer.
 func (s runnerDriverStarter) EngineName(choice shuttleengine.ModelChoice) string {
 	return s.runner.EngineName(choice)
 }
 
-// SendDriver implements driverSender through the runner's Send.
-// Send waits for an idle session, verifies delivery, and fails with ErrSessionBusy when the session stays busy.
+// SendDriver implements driverSender.
 func (s runnerDriverStarter) SendDriver(guid, text string) error {
 	return s.runner.Send(guid, text)
 }
 
 // reedDriverPaneProbe adapts *reedengine.Engine to driverPaneProbe.
-//
-// It holds the two engine methods it wraps as plain function fields instead of the engine value.
-//
-// Both methods need a live tmux session to exercise for real,
-// so a test of the cascade argument this adapter passes to remove needs a seam narrower than the engine.
+// It holds the engine methods it wraps as plain function fields, so a test can substitute them:
+// the real ones need a live tmux session.
 type reedDriverPaneProbe struct {
 	status func() (reedengine.StatusResult, error)
 	remove func(guid string, recursive bool) (reedengine.Removed, error)
 }
 
-// newReedDriverPaneProbe builds a reedDriverPaneProbe wrapping the engine's Status and RemoveStrand methods.
+// newReedDriverPaneProbe builds a reedDriverPaneProbe over reed.
 // It is production code's only constructor, so no code outside this file may build one with different function values.
 func newReedDriverPaneProbe(reed *reedengine.Engine) reedDriverPaneProbe {
 	return reedDriverPaneProbe{status: reed.Status, remove: reed.RemoveStrand}
 }
 
-// Strands implements driverPaneProbe by delegating to the engine's Status and returning its strand slice.
+// Strands implements driverPaneProbe.
 func (p reedDriverPaneProbe) Strands() ([]reedengine.StrandStatus, error) {
 	result, err := p.status()
 	if err != nil {
@@ -112,8 +104,8 @@ func (p reedDriverPaneProbe) Strands() ([]reedengine.StrandStatus, error) {
 	return result.Strands, nil
 }
 
-// RemoveDriverStrand implements driverPaneProbe by delegating to the engine's remove with the cascade argument false.
-// A driver strand is parentless and childless, so the cascade is inert.
+// RemoveDriverStrand implements driverPaneProbe.
+// A driver strand is parentless and childless, so no cascade is asked for.
 func (p reedDriverPaneProbe) RemoveDriverStrand(guid string) error {
 	_, err := p.remove(guid, false)
 	return err
@@ -125,12 +117,12 @@ type reedDriverDirectory struct {
 	directory func() ([]reedengine.DirectoryRow, error)
 }
 
-// newReedDriverDirectory builds a reedDriverDirectory wrapping the engine's Directory method.
+// newReedDriverDirectory builds a reedDriverDirectory over reed.
 func newReedDriverDirectory(reed *reedengine.Engine) reedDriverDirectory {
 	return reedDriverDirectory{directory: reed.Directory}
 }
 
-// DriverRow implements driverDirectoryProbe over the engine's Directory.
+// DriverRow implements driverDirectoryProbe.
 func (d reedDriverDirectory) DriverRow() (reedengine.DirectoryRow, bool, error) {
 	rows, err := d.directory()
 	if err != nil {

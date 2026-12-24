@@ -8,18 +8,18 @@ import "fmt"
 type landEntry struct {
 	slug string
 	done bool
-	// task and beamProject tell the entry's kind; a grouping project sets neither.
+	// task and beamProject tell the entry's kind;
+	// a grouping project sets neither.
 	task, beamProject bool
 }
 
-// landCandidate reports whether entry can be a member that blocks the landing of the beam,
-// so that its parent is worth reading: an open task or beam project other than the beam itself.
+// landCandidate reports whether entry can be a member that blocks the landing of the beam:
+// an open task or beam project other than the beam itself.
 func landCandidate(beam string, entry landEntry) bool {
 	return entry.slug != beam && !entry.done && (entry.task || entry.beamProject)
 }
 
-// childPairCandidate reports whether the worktree name can be a pair forked from the beam,
-// so that its origin record is worth reading.
+// childPairCandidate reports whether the worktree name can be a pair forked from the beam.
 // The main worktree, a prunable one and the beam's own are not.
 func childPairCandidate(beam, name string, main, prunable bool) bool {
 	return !main && !prunable && name != beam

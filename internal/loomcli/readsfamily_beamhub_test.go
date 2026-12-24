@@ -1,6 +1,6 @@
 // readsfamily_beamhub_test.go holds the reads family's test over the beam hub.
 // It covers the beam landing seams, the decision verb's orch chain, parent and receivers, and the project record commit.
-// It also declares the beam hub's registration, shared with other tests of the package.
+// It also declares the beam hub's registration.
 
 package loomcli
 
@@ -51,12 +51,11 @@ var beamHubRegistration = &hubforge.Registration{
 	},
 }
 
-// beamHub copies the beam hub template into the test's own temp directory.
-// It adds a pair per member, forked from testBeam.
+// beamHub returns the test's own copy of the beam hub, with a pair per member forked from testBeam,
+// and a location lookup by worktree name.
 // The copy's board file lists the beam testBeam, the member beamMember and a member with no pair.
 // Its board also holds the shortname testShort.
 // Both files stay uncommitted.
-// It returns the hub and a location lookup by worktree name.
 func beamHub(t *testing.T, members ...string) (hub *hubforge.Hub, location func(name string) *lymcwd.Location) {
 	t.Helper()
 	hub = copyHubTemplate(t, beamHubRegistration)
@@ -81,20 +80,12 @@ func beamHub(t *testing.T, members ...string) (hub *hubforge.Hub, location func(
 	return hub, location
 }
 
-// TestReadsFamily_OverTheBeamHub drives the beam landing seams and the decision verb's seams over one beam hub copy.
-// The landing steps run first, in order; they are described with readsLandingBeamSteps.
-// The decision steps read the deps the decision verb builds.
-// The orch chain of a record follows the origin records:
-// a project record keeps the beam's own orch, and a task record leaves out the pair's own.
-// A project record reaches the live runs of the beam and its member, and a task record only the target's own.
-// A project record commit stages the project directory and leaves the discussion directory unstaged.
-// The hub's shortname is removed last, so the parent read is refused naming the way forward.
-// The steps share the hub in order, so they are not parallel.
 func TestReadsFamily_OverTheBeamHub(t *testing.T) {
 	tiergate.Require(t, 1)
 	t.Parallel()
 	hub, location := beamHub(t, beamMember)
 
+	// The steps share the hub in order, so they are not parallel.
 	t.Run("LandingSeams", func(t *testing.T) { readsLandingBeamSteps(t, hub, location) })
 
 	t.Run("DecisionSeamsAndTheProjectRecordCommit", func(t *testing.T) {
@@ -108,6 +99,7 @@ func TestReadsFamily_OverTheBeamHub(t *testing.T) {
 			t.Fatalf("newDecisionDeps(beamMember, tapestry) error = %v; want nil", err)
 		}
 
+		// The orch chain of a record follows the origin records.
 		beamOrch, rootOrch := testShort+":"+testBeam+":orch", testShort+":orch"
 		for _, tt := range []struct {
 			name string
@@ -130,7 +122,6 @@ func TestReadsFamily_OverTheBeamHub(t *testing.T) {
 			}
 		}
 
-		// A project record reaches the beam and every member pair, and a task record only the target's own runs.
 		startLiveRun(t, beam, "beam-run")
 		startLiveRun(t, location(beamMember), "member-run")
 		for _, tt := range []struct {

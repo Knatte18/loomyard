@@ -1,5 +1,4 @@
 // events_test.go pins the hub events the dobby records for its acts and readings.
-// It drives the daemon over the harnesses of the start, knock-off and intake tests, collecting the drafts it records.
 
 package dobbyengine
 
@@ -14,9 +13,6 @@ import (
 	"github.com/Knatte18/loomyard/internal/testkit/tiergate"
 )
 
-// TestRecordEvents_DobbyActs pins the kind and slug of the events each act of the dobby records.
-// A halt is recorded once, whatever the later ticks and a restart read, and carries its settle stamp.
-// A nil recorder records nothing and fails nothing.
 func TestRecordEvents_DobbyActs(t *testing.T) {
 	tiergate.Require(t, 0)
 	t.Parallel()

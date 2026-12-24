@@ -144,8 +144,7 @@ When it leaves a push unpushed it prints why, and logs it.`,
 }
 
 // exemptPusherFromPauseGate lets a pusher of kind pass the pause gate when it may, and returns the restore.
-// A hibernate's pause of the hub holds no such pusher either: a push in flight is marked, so hibernate waits it out.
-// A push started between hibernate's confirmation and the suspend may be cut, and is retried after wake.
+// A hibernate's pause of the hub holds no such pusher either.
 func exemptPusherFromPauseGate(kind runpusher.TargetKind) (restore func()) {
 	if !loomcore.PusherPassesPauseGate(kind == runpusher.KindBoard) {
 		return func() {}
@@ -154,7 +153,6 @@ func exemptPusherFromPauseGate(kind runpusher.TargetKind) (restore func()) {
 }
 
 // primeOfHubHolding returns the prime of the hub whose directory holds worktree, which may be the board directory.
-// It reads the prime from the board's own repository, whose main worktree is the prime's records.
 func primeOfHubHolding(worktree string) (*lymcwd.Location, error) {
 	abs, err := filepath.Abs(worktree)
 	if err != nil {
@@ -190,11 +188,11 @@ func markPushNow(deps runpusher.Deps, t runpusher.Target) error {
 	})
 }
 
-// HostPushersInProcess makes every pusher this process starts from then on run inside it, each on a goroutine of its own.
-// It serves the dobby, which would otherwise spawn a `lym loom pusher` process for each start.
+// HostPushersInProcess makes every pusher this process starts from then on run inside it, concurrently with its other work,
+// instead of spawning a `lym loom pusher` process for each start.
 // The pushers run until ctx ends.
-// Every push round this process opens from then on waits the pushers' round window for the round's other pushes.
-// A pusher process's rounds wait it too, and so do the rounds of the host's other work.
+// Every push round this process opens from then on, those of its other work included,
+// waits the pushers' round window for the round's other pushes.
 // It returns the function that makes the next starts spawn processes again.
 func HostPushersInProcess(ctx context.Context) (uninstall func()) {
 	gitrepo.SetPushRoundWindow(runpusher.RoundWindow)
@@ -210,7 +208,7 @@ func HostPushersInProcess(ctx context.Context) (uninstall func()) {
 }
 
 // startHostedBoardPusher starts the pusher of the board at boardPath when its start conditions hold.
-// It logs a failed start as well as returning it, since a board write discards the error.
+// It logs a failed start as well as returning it.
 func startHostedBoardPusher(boardPath string) (err error) {
 	defer func() {
 		if err != nil {
@@ -226,7 +224,7 @@ func startHostedBoardPusher(boardPath string) (err error) {
 }
 
 // startHostedWorktreePusher starts the pusher of the worktree flags name when its start conditions hold.
-// It logs a failed start as well as returning it, since a records commit discards the error.
+// It logs a failed start as well as returning it.
 func startHostedWorktreePusher(flags fabriclayout.PusherFlags) (err error) {
 	defer func() {
 		if err != nil {
@@ -247,9 +245,8 @@ func startHostedWorktreePusher(flags fabriclayout.PusherFlags) (err error) {
 
 // runPusherInProcess runs the pusher of t inside this process, as the pusher verb runs it in a process of its own.
 // Its network calls carry a pause gate of their own that lets each pause pass, and they end with ctx.
-// The board's gate holds under a pause of the hub instead,
-// and the board's pusher reads that pause before each attempt and stops while it stands.
-// A failure that ends it is logged, and the target's next start runs it again.
+// The board's gate holds under a pause of the hub instead, and the board's pusher stops while that pause stands.
+// A failure that ends it is logged.
 func runPusherInProcess(ctx context.Context, t runpusher.Target) {
 	prime := t.Location
 	if t.Kind == runpusher.KindRecords {
@@ -303,10 +300,10 @@ func pusherVerbDeps(prime *lymcwd.Location, t runpusher.Target, pushRun func(pri
 // Each push, fetch, refresh and done write goes out under network, whose gate comes ahead of the installed one.
 // The end of network ends such a call that runs.
 // A records target pushes through pushRun, with the owed push's failure left unrecorded since the pusher retries it.
-// A pair pushes its pair for its slug inside the pair, so a takeover leaves the pair for the parent's dobby.
+// A pair pushes its pair for its slug inside the pair, so a takeover leaves the pair for the parent.
 // The prime pushes its own records and names no run, so a takeover of any batten run is handed over.
 // A pair's push refused over a secret file pauses its run.
-// Guard, for a pair only, is the pre-push check: the run-scope origin reconcile, with its stops and its rescues.
+// Guard, for a pair only, is the pre-push check that check holds.
 // The board target commits and pushes the hub's board.
 // The landing target pushes nothing but the landing tips of its parent step, and a beam pair runs both.
 // Each push is one transport attempt, since the pusher retries on its own interval.

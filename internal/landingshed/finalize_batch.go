@@ -48,7 +48,6 @@ func memberStands(entry landingqueue.Entry, facts standFacts) bool {
 }
 
 // stands reports whether the run may land in a batch as far as its process, pauses, holds and task branch tell.
-// The reads end at the first fact that leaves the run out.
 // A failed read answers false.
 func (m batchMember) stands(queue *landingqueue.Store) bool {
 	facts := standFacts{gone: !queue.Live(m.entry)}
@@ -74,7 +73,8 @@ func (m batchMember) stands(queue *landingqueue.Store) bool {
 	return memberStands(m.entry, facts) && m.atEntryHead()
 }
 
-// atEntryHead reports whether the run's task branch is at the head its entry names; a failed read answers false.
+// atEntryHead reports whether the run's task branch is at the head its entry names;
+// a failed read answers false.
 func (m batchMember) atEntryHead() bool {
 	head, err := m.deps.TaskHead()
 	if err != nil {
@@ -86,9 +86,7 @@ func (m batchMember) atEntryHead() bool {
 
 // takeBatchEntries returns the queue entries one landing batch takes, own first, up to size entries in all.
 // The others are the entries of other runs with no outcome that stand, in the order of entries.
-// stands is asked of each such entry in turn until the batch is full;
-// one that does not stand is passed over and costs the others nothing.
-// An error from stands is returned.
+// An entry that does not stand is passed over and costs the others nothing.
 func takeBatchEntries(own landingqueue.Entry, entries []landingqueue.Entry, size int, stands func(landingqueue.Entry) (bool, error)) ([]landingqueue.Entry, error) {
 	taken := []landingqueue.Entry{own}
 	for _, entry := range entries {
@@ -176,7 +174,7 @@ type chainBisection struct {
 }
 
 // newChainBisection starts the bisection of a failed chain of the given number of landing commits.
-// With leaderFirst it gates the prefix of the first commit alone before it halves the chain.
+// With leaderFirst the chain's first commit is the first suspect.
 func newChainBisection(commits int, leaderFirst bool) chainBisection {
 	return chainBisection{failing: commits, leaderFirst: leaderFirst}
 }
@@ -215,7 +213,7 @@ func (b chainBisection) landable() int {
 }
 
 // leadFacts is what has been read about a run to decide whether it may lead a batch before its fixer record is read.
-// A field not yet read holds its zero value, which is never a reason to lead.
+// A field not yet read holds its zero value.
 type leadFacts struct {
 	action queueAction
 	// memberSeams marks that the seams to build the other runs' seams are wired.
@@ -261,12 +259,11 @@ func decideLead(action queueAction, fixerChange, judgedAtTaskHead bool) leadDeci
 
 // leadsBatch reports whether the run, holding the parent lock, leads a batch of the queued runs.
 // A run whose entry has no outcome leads one when its current Finalize entry holds no fixer change.
-// A run whose entry holds a fixer change leads one only when this pass's pre-verify passed at the task head.
-// That gate pass judged the change, and the run's entry then has its outcome cleared;
-// the outcome is restored when the lead frees the lock without landing.
+// A run whose current Finalize entry holds a fixer change leads one only when this pass's pre-verify passed
+// at the task head, and its queue entry then has its outcome cleared.
 // No run leads with no member seams or no lock held, nor for a landing that takes or drops a pull request.
 // A run whose pre-verify still stands leads one only while another live run with no outcome waits in the queue,
-// so its landing never leaves that run to merge and gate again; otherwise it lands alone on that pass.
+// so its landing never leaves that run to merge and gate again.
 func (fz *Finalize) leadsBatch(action queueAction, landing prLanding, parent parentMerger) (bool, error) {
 	facts := leadFacts{
 		action:          action,
@@ -346,7 +343,7 @@ func (c chainFacts) memberFate(slug string) (setsConflict, leftOut bool) {
 	return setsConflict, setsConflict || slices.Contains(c.held, slug)
 }
 
-// batchStep is what leadBatch does once a bisection of a failed chain has returned.
+// batchStep is what the batch does once a bisection of a failed chain has returned.
 type batchStep int
 
 const (
@@ -359,7 +356,6 @@ const (
 )
 
 // stepAfterBisection picks the step after a bisection.
-// It reads whether the bisection gave the batch up, whether it ended the call and whether it freed the parent lock.
 func stepAfterBisection(givenUp, ended, lockFreed bool) batchStep {
 	switch {
 	case givenUp:
@@ -389,7 +385,7 @@ func markRecords(read string, readFailed bool, entryRecords string) string {
 // freeLeaderLock frees the parent lock a leading run holds, for a pass that lands nothing.
 // A run whose attempt record holds a fixer change first gets its failed outcome back,
 // so no other leader takes the unjudged change into a batch while the lock is free.
-// It returns nil once the lock is freed, or the ending of a failed outcome write with the lock still held.
+// It returns nil once the lock is freed, or a non-nil ending with the lock still held.
 func (fz *Finalize) freeLeaderLock(ctx context.Context) *ending {
 	changed, err := fz.holdsFixerChange()
 	if err != nil {
@@ -404,16 +400,15 @@ func (fz *Finalize) freeLeaderLock(ctx context.Context) *ending {
 	return nil
 }
 
-// leadBatch lands members, the caller's own run first, under the parent lock the caller holds.
-// It builds a chain of one landing commit per run on the parent's head, gates the chain commit and lands it.
+// leadBatch lands members, the caller's own run first, under the parent lock the caller holds,
+// as a chain of one landing commit per run on the parent's head, gated as a whole.
 // A run whose work does not merge onto the chain gets the conflict outcome, and one whose work it holds is left out.
 // A run left out later, or a parent that moved, rebuilds and gates again, at most landing.batch_max times.
-// A failed gate is bisected to the run that fails it.
-// A chain gate whose call failed with no failed run blames no run and sets no outcome:
-// the same chain is gated again under the batch's gate mark, with the lock held, until a call judges code.
-// A gate failing only on test packages over their time budget, cost baseline or test count gives up the batch.
-// That holds at the chain and in the bisection.
-// Each run then lands alone, and its own Finalize judges its own touched set.
+// A run whose work fails the gate gets the failed outcome, and the runs before it are landed.
+// A chain gate whose call failed with no failed run sets no outcome:
+// the same chain is gated again, with the lock held, until a call judges code.
+// A gate of the chain or of a prefix of it that fails only on test packages over their time budget, cost baseline
+// or test count gives up the batch, and each run then lands alone.
 // A run that joins while the chain's gate is young stops it; the pass's join state says so, with a false answer.
 // It reports whether it settled the pass.
 // A false answer leaves the caller to land alone.
@@ -505,13 +500,9 @@ func (fz *Finalize) leadBatch(ctx context.Context, parent parentMerger, members 
 	return false, nil
 }
 
-// bisectBatch finds the run that fails the batch gate by gating prefixes of chain, whose whole failed with failed.
-// Each prefix first runs the failed tests of failed alone, when its log names them so they can:
-// a prefix where they fail again fails without its whole gate.
-// One where they pass passes without it when they are every failure the chain's gate had before any rerun.
-// chainFailures names those when that gate ran its failed tests once more.
-// That gate then already passed every other test over each prefix's work.
-// Otherwise the prefix runs its whole gate.
+// bisectBatch finds the run that fails the batch gate in chain, whose whole failed with failed.
+// chainFailures names what the chain's gate failed before any rerun, when that gate ran its failed tests once more,
+// and is zero otherwise.
 // The run whose commit first fails gets the failed outcome with that commit, and the runs after it get none.
 // The runs before it are landed.
 // A failing run that is the caller's own lands nothing, and goes on to its fixer.
@@ -520,7 +511,7 @@ func (fz *Finalize) leadBatch(ctx context.Context, parent parentMerger, members 
 // A prefix failing only on test packages over time budget, cost baseline or test count gives up the batch, landing none.
 // givenUp reports that.
 // A prefix whose call failed with no failed run is gated again, with the lock held, until a call judges code.
-// A leader that holds a fixer change is the first suspect, so its own commit is gated alone first.
+// A leader that holds a fixer change is the first suspect.
 func (fz *Finalize) bisectBatch(ctx context.Context, parent parentMerger, base string, chain []fabricengine.ChainCommit, members []batchMember, failed verifytree.Result, chainFailures gateFailures, notice string) (end *ending, givenUp bool) {
 	suspect, err := fz.holdsFixerChange()
 	if err != nil {
@@ -582,8 +573,9 @@ func logBatchGivenUp(result verifytree.Result) {
 }
 
 // failAsCulprit takes a run whose own work fails the batch gate on base to its fixer, without gating again.
-// It merges base into the task worktree under the lock, which gives the tree that failed.
-// It then writes the landing failure record from result and goes on as after a failing gate.
+// It merges base into the task worktree under the lock, which gives the tree that failed,
+// and records result as the landing failure.
+// The run is then treated as after a failing gate.
 // It returns nil when the fixer's change was let through, or when the run first merges a parent that has moved.
 func (fz *Finalize) failAsCulprit(ctx context.Context, base string, result verifytree.Result) *ending {
 	if end := fz.mergeParent(ctx, base); end != nil {
@@ -609,19 +601,15 @@ func (fz *Finalize) failAsCulprit(ctx context.Context, base string, result verif
 }
 
 // gateChainCommit runs the batch gate over commit, checked out with a detached HEAD in the caller's task worktree.
-// A probe, a run of failed tests alone, runs first when probe holds one.
-// When its failure report names a probed test again, its result and reason stand for the gate's,
-// and the whole gate does not run.
-// When it passes and probe covers the gate it stands in for, its result stands for the gate's as a pass,
-// and the whole gate does not run either.
-// Any other probe result, a failure that names no probed test included, leaves the whole gate to run.
+// When probe holds a run of failed tests alone, that run's result and reason stand for the gate's,
+// and the whole gate does not run, if its failure report names a probed test again,
+// or if it passes and probe covers the gate it stands in for.
 // It puts the worktree back on the task branch on every way out.
 // A run that joins while a watched gate is young stops it, and it then returns no verdict.
-// The detach marker is written before the checkout and left standing.
+// It writes the detach marker and leaves it standing.
 // It returns the gate's result and the reason it failed, empty for a pass.
 // When the gate ran its failed tests once more, firstRun names what its first run failed, and is zero otherwise.
 // A non-nil ending ends the call.
-// A worktree that cannot be put back is a halting Stuck naming its dirty paths.
 func (fz *Finalize) gateChainCommit(ctx context.Context, commit string, probe testsProbe) (result verifytree.Result, reason string, firstRun gateFailures, end *ending) {
 	failed := func(what string, err error) *ending {
 		return fail(ctx, finalizeName, fmt.Errorf("landingshed: %s: %s: %w", finalizeName, what, err))
@@ -737,7 +725,7 @@ func (fz *Finalize) removeDetachMarker() {
 
 // landPrefix moves the parent from base onto the last commit of prefix and records the landing of each of its runs.
 // The first commit of prefix is the caller's own, and members holds the runs of every commit.
-// It first runs the caller's owner checks and judges the other runs; it marks one that no longer lands left out.
+// It marks a run that no longer lands left out.
 // It reports false with a nil ending when it moved nothing and the chain must be built again:
 // for a run left out and for a parent that moved from base.
 // A true answer with a nil ending freed the lock for a hold on the caller's own landing.

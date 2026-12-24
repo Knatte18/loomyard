@@ -12,7 +12,6 @@ import (
 	"github.com/Knatte18/loomyard/internal/testkit/tiergate"
 )
 
-// TestLoomSeedFor asserts that the seed a run records carries the given recipe and driver and a single parent param.
 func TestLoomSeedFor(t *testing.T) {
 	tiergate.Require(t, 0)
 	t.Parallel()
@@ -25,14 +24,13 @@ func TestLoomSeedFor(t *testing.T) {
 	}
 }
 
-// TestNoStoredRecordStartRefusal pins the first start's refusal of an entry with no stored record, filled in.
-// Both of its ways forward must run as typed: the batten pair's cancel and re-run, and any other pair's re-seed.
 func TestNoStoredRecordStartRefusal(t *testing.T) {
 	tiergate.Require(t, 0)
 	t.Parallel()
 
 	got := noStoredRecordStartRefusal("t1", "/hub/t1/_lym/shed/self/seed.json", "go", "main").Error()
 
+	// Both ways forward must run as typed: the batten pair's cancel and re-run, and any other pair's re-seed.
 	want := `loom: t1 runs the arras recipe, which builds from a stored decision record, and it holds none; ` +
 		`way forward: run the task as motif, which discusses it first. ` +
 		`For a pair batten made, from the hub's prime worktree: "lym batten cancel t1 --remove", ` +
@@ -47,9 +45,6 @@ func TestNoStoredRecordStartRefusal(t *testing.T) {
 	}
 }
 
-// TestRunUsageRecord asserts the identity record of a run.
-// A found entry records the profile its run takes.
-// A discussed entry starts from its stored record, and an absent entry records neither profile nor stored record.
 func TestRunUsageRecord(t *testing.T) {
 	tiergate.Require(t, 0)
 	t.Parallel()

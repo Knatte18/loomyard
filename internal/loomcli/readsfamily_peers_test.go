@@ -22,12 +22,8 @@ import (
 )
 
 // readsPeersStep runs the peers verb over h, which holds the pairs peer and no-origin, and reads each peer's line.
-// A peer's rows are those of its own recipe:
-// its worktree's seed when it is on this machine, else the recipe the board entry seeds.
-// A peer's line lists the paths it committed against its merge base with its parent and flags its decision record.
-// The caller's parent commits are the parent's two new commits, newest first.
-// A board task with no pair directory lists the pair as unreadable.
-// A peer whose origin record is gone lists its branch as unreadable and is kept.
+// It replaces the hub's board entries, commits to the template pair, peer and the prime,
+// writes peer's decision record and no-origin's seed, and removes no-origin's origin record.
 func readsPeersStep(t *testing.T, h *hubforge.Hub) {
 	const caller = hubforge.TemplatePairSlug
 

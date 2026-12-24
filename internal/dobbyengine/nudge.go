@@ -1,8 +1,6 @@
 // nudge.go implements the dobby's own nudge of a stalled running run, sent before a piecer takes the stall.
-// The dobby asks the agent holding the row for its state through creel and waits nudgeReplyWait for the run to move.
-// It reads the reply itself, so no agent is spent reading the message journal.
-// A run that leaves its row visit after the nudge, before the stall goes on, records a lym-settle event.
-// A stall that stands goes on with the nudge's outcome in its line.
+// A run that leaves its row visit after the nudge, before the stall goes on, records a lym-settle event;
+// a stall that stands goes on with the nudge's outcome in its line.
 
 package dobbyengine
 
@@ -30,7 +28,7 @@ type NudgeReading struct {
 	// Replied reports whether the nudged agent replied, and Reply is the reply's text.
 	Replied bool
 	Reply   string
-	// Unanswered reports whether creel ended the nudge with no reply: recorded unanswered, or returned undelivered.
+	// Unanswered reports whether the nudge ended with no reply: recorded unanswered, or returned undelivered.
 	Unanswered bool
 }
 
@@ -61,10 +59,9 @@ func nudgeTakesStall(stall StallState) bool {
 }
 
 // nudgeTakesIdle reports whether the idle stall a quiet finding opens for the running run goes to the dobby's nudge.
-// child is the run's child, and agent the strand the run notices read with the newest activity, empty for none.
+// child is the run's child, and agent the strand of the run with the newest activity, empty for none.
 // The chase and both nudge seams must be wired, an agent read, and no declared wait may hold the idle stall off.
 // A batten run halted at its own row opens no idle stall, so its child's quiet notice is never held for a nudge.
-// Such a stall's chase spends a piecer only once the nudge has gone unheeded.
 // read is false when the declared wait does not read, and takes is then false.
 func (d *daemon) nudgeTakesIdle(run RunView, child ChildReading, agent string) (takes, read bool) {
 	seams := d.deps.KnockOff
@@ -78,9 +75,9 @@ func (d *daemon) nudgeTakesIdle(run RunView, child ChildReading, agent string) (
 // nudgeFirst runs the dobby's nudge for stall, whose chase is due, before the stall goes on.
 // It answers waiting while the nudge is sent or its wait runs, and the stall then goes nowhere this tick.
 // Otherwise it answers the nudge's outcome, which the stall's line carries, or "" when no nudge went.
-// No nudge goes where no seam is wired, or where the run notices of this tick read no agent of the run.
-// A nudge that does not send is logged, and the stall goes on with no outcome.
-// The wait counts time net of sleeps and paused, and ends early when creel ends the nudge with no reply.
+// No nudge goes where no seam is wired, or where no agent of the run was read this tick.
+// A nudge that does not send is only logged.
+// The wait counts time net of sleeps and paused, and ends early when the nudge ends with no reply.
 // A reply alone does not end it, since the run has to move.
 // place is the row visit the child is at now, which a new nudge records as its own.
 func (d *daemon) nudgeFirst(ctx context.Context, now time.Time, slug, place string, stall StallState, nudge *NudgeState, sleeps, paused []pauserecord.Interval) (waiting bool, outcome string) {

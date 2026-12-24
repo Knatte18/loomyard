@@ -16,9 +16,9 @@ import (
 	"github.com/Knatte18/loomyard/internal/runpusher"
 )
 
-// parentTipsReader returns the parent-tip reader the landing and the darn rows share:
-// it opens the task pair's fabric at call time and reads parentBranch's tips.
-// When fetch is true, it fetches the remotes first.
+// parentTipsReader returns the reader of the tips of parentBranch, over the task pair of l.
+// The pair is opened at call time.
+// When fetch is true, the reader fetches the remotes first.
 func parentTipsReader(l *lymcwd.Location, parentBranch string) func(fetch bool) (fabriclayout.ParentTips, error) {
 	return func(fetch bool) (fabriclayout.ParentTips, error) {
 		f, err := fabricengine.Open(l)
@@ -30,7 +30,7 @@ func parentTipsReader(l *lymcwd.Location, parentBranch string) func(fetch bool) 
 }
 
 // changedPathsReader returns the reader of the paths that differ between two commits of the task pair of l.
-// It opens the pair's fabric at call time.
+// The pair is opened at call time.
 func changedPathsReader(l *lymcwd.Location) func(from, to string) ([]string, error) {
 	return func(from, to string) ([]string, error) {
 		f, err := fabricengine.Open(l)
@@ -42,7 +42,7 @@ func changedPathsReader(l *lymcwd.Location) func(from, to string) ([]string, err
 }
 
 // pathsAtReader returns the reader of which of the given paths a commit's tree holds, over the task pair of l.
-// It opens the pair's fabric at call time.
+// The pair is opened at call time.
 func pathsAtReader(l *lymcwd.Location) func(commit string, paths []string) ([]string, error) {
 	return func(commit string, paths []string) ([]string, error) {
 		f, err := fabricengine.Open(l)

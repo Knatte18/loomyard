@@ -12,9 +12,6 @@ import (
 	"github.com/Knatte18/loomyard/internal/testkit/tiergate"
 )
 
-// TestAccountLines pins the block.
-// It shows each account by its letters and number on its first line, aligned, and a line per window.
-// It names an absent window and an active block, and marks a reading older than its window stale.
 func TestAccountLines(t *testing.T) {
 	tiergate.Require(t, 0)
 	t.Parallel()

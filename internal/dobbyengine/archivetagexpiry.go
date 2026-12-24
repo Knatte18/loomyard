@@ -78,12 +78,10 @@ func archiveTagExpiryDue(expiry ArchiveTagExpiryState, now time.Time) bool {
 }
 
 // expireArchiveTags finishes the attempt in flight once it ended, and starts the next attempt once one is due.
-// It runs only on the dobby wired with Deps.ArchiveTagExpiry.Expire, and never while an attempt is in flight.
+// It starts none while an attempt is still in flight, and without a verb to run it does nothing.
 // A due attempt starts only with the origin retention on, the root not owned by another machine and no hub pause.
-// The start is recorded before the verb runs on its own goroutine, so its network steps hold no tick.
-// The verb asks the hub pause again before its deletes, so a pause that begins mid-attempt stops them.
-// The loop's binary check waits for an attempt in flight, so a re-exec onto a changed binary never cuts one short.
-// An error reading or writing the state record, or reading a seam, starts no attempt.
+// It records the attempt's start and does not wait for the attempt, so the attempt's network steps hold no tick.
+// A hub pause that begins mid-attempt stops its deletes.
 func (d *daemon) expireArchiveTags(ctx context.Context, now time.Time) error {
 	deps := d.deps.ArchiveTagExpiry
 	if deps.Expire == nil {
@@ -159,10 +157,8 @@ func (d *daemon) proceedWithArchiveTagDeletes(ctx context.Context) error {
 
 // finishArchiveTagExpiry settles one finished attempt.
 // An attempt that listed origin's tags and branches and was not stopped ends the UTC day.
-// Any other leaves the day open to a retry.
 // It records one event when the outcome differs from the last attempt's or that one started on another day,
 // and it writes one dobby log line.
-// A failed state write still records the event and writes the line, then returns the error.
 func (d *daemon) finishArchiveTagExpiry(outcome archiveTagExpiryOutcome) error {
 	report := outcome.report
 	result := ArchiveTagExpiryFailed

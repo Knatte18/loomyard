@@ -31,7 +31,7 @@ func wiringTreeScope(t *testing.T, hub *hubforge.Hub, location *lymcwd.Location)
 
 	writeConfigFile(t, boardConfigFile(hub.Path, "darn"), darnConfig("3", "tree_scope: {}", `tree_scope: {"docs": "", "tools": "./tools/..."}`))
 
-	// scopedCall is the call a tree-scoped site runs: its row key's call followed by the touched trees' targets.
+	// scopedCall returns the call a tree-scoped site runs: its row key's call followed by the touched trees' targets.
 	scopedCall := func(gateKey, targets string) string {
 		return "lym gate test --wait --gate " + gateKey + " " + targets
 	}

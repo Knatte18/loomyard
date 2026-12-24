@@ -1,9 +1,6 @@
-// landnotice.go implements the landing notice: one creel line to the nearest live orch.
-// It goes out once a run seen ahead of its Land row lands or ends without landing.
-// It goes only when the run's beam.land_notice setting read on, as read ahead of Land or, when that never read, after it.
-// A landed motif run's line goes whatever beam.land_notice reads, since nothing else follows up the Sketch it leaves.
-// So does the line of a run whose landing changed nothing on its parent branch, since none of its work landed.
-// A landing line under the batched report is recorded as a batched event in place of its post.
+// landnotice.go implements the landing notice for a run seen ahead of its Land row that lands or ends without landing:
+// one line to the nearest live orch, or for a landing line under the batched report a batched event in its place.
+// It goes when beam.land_notice read on for the run, and whatever that reads for a landed motif run or an empty landing.
 
 package dobbyengine
 
@@ -46,7 +43,7 @@ func (s LandNoticeState) owed() bool {
 }
 
 // read reports whether beam.land_notice was read for the run.
-// This binary sets Read with each reading, and a memory an older binary wrote holds a reading once it holds a request.
+// A memory an older binary wrote holds a reading once it holds a request.
 func (s LandNoticeState) read() bool {
 	return s.Read || s.Requested
 }
@@ -73,10 +70,10 @@ func (d *daemon) landNotices(ctx context.Context, now time.Time, runs []RunView)
 	d.settleLandNotices(ctx, now)
 }
 
-// readLandNoticeRequests reads beam.land_notice through Deps.LandNotice for each run listed ahead of its Land row.
+// readLandNoticeRequests reads beam.land_notice for each run listed ahead of its Land row.
 // It reads it too for each run past that row which unread names.
 // It returns the readings that succeeded, by slug.
-// A nil seam reads every such run as off.
+// Without a reader for the setting, every such run reads as off.
 func (d *daemon) readLandNoticeRequests(runs []RunView, unread map[string]bool) map[string]bool {
 	requests := make(map[string]bool, len(runs))
 	for _, run := range runs {
@@ -99,8 +96,8 @@ func (d *daemon) readLandNoticeRequests(runs []RunView, unread map[string]bool) 
 }
 
 // unreadLandNoticeRuns returns the slugs of the listed runs past their Land row that dobby remembers.
-// Each has never had its beam.land_notice read, and no older binary had already posted a line for it.
-// An unreadable memory names none; settleLandNotices logs it.
+// Each has never had its beam.land_notice read, owes no line, and no older binary had already posted one for it.
+// An unreadable memory names none.
 func (d *daemon) unreadLandNoticeRuns(runs []RunView) map[string]bool {
 	record, _, err := ReadState(d.geom.StatePath)
 	if err != nil {
@@ -175,7 +172,7 @@ func rememberRuns(memory map[string]LandNoticeState, runs []RunView, requests ma
 // settleLandNotices settles each owed line and drops a memory once it owes nothing.
 // A landing line whose delivery reads batched is recorded as a batched landing event in place of a post;
 // an append that fails leaves it to the post.
-// Any other line is posted through Deps.Notice and recorded as a wake.
+// Any other line is posted and recorded as a wake.
 // A failed post keeps the line for the next tick, with no cap on the tries, and is logged once per episode.
 func (d *daemon) settleLandNotices(ctx context.Context, now time.Time) {
 	record, _, err := ReadState(d.geom.StatePath)
@@ -204,7 +201,7 @@ func (d *daemon) settleLandNotices(ctx context.Context, now time.Time) {
 	}
 }
 
-// landNoticeClass is the event class of a run's landing notice.
+// landNoticeClass returns the event class of a run's landing notice.
 // It is landing for a run that landed, and hand-back for one that ended without landing, which the orch must look at.
 func landNoticeClass(run RunView) string {
 	if run.Landed {
@@ -224,7 +221,7 @@ func (d *daemon) dropLandNotice(slug string) {
 	}
 }
 
-// landNoticeLine is the line a run's landing notice posts.
+// landNoticeLine returns the line a run's landing notice posts.
 // It names the slug and the outcome, and for a landing the head of its landing commit.
 // A landing that changed no code path on the parent branch says so in place of naming its commit as the landing.
 // Its line also names where the run's records hold its change description when that path is known,
@@ -247,7 +244,7 @@ func landNoticeLine(run RunView) string {
 	return fmt.Sprintf("%s %s: landed as %s", runNoticePrefix, run.Slug, commit)
 }
 
-// sketchNoticeLine is the line a landed motif run's notice posts.
+// sketchNoticeLine returns the line a landed motif run's notice posts.
 // It says the run's entry is now a Sketch, which runs only once it is promoted, so the orch follows it up.
 func sketchNoticeLine(run RunView) string {
 	return fmt.Sprintf("%s %s: the motif run landed and left its entry a Sketch, which runs only once promoted; lym board get %s shows it", runNoticePrefix, run.Slug, run.Slug)

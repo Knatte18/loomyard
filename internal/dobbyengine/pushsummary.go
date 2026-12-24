@@ -1,5 +1,5 @@
 // pushsummary.go posts the prime's one summary of what stayed owed to origin past the threshold.
-// It also posts one all-clear once everything is pushed.
+// It also posts one all-clear once everything is pushed and nothing waits on the network.
 
 package dobbyengine
 
@@ -181,7 +181,7 @@ func (d *daemon) recordPushPeriod(period *PushPeriod) error {
 	})
 }
 
-// owedSinceLayout is the clock time an owed line gives for when its push became owed.
+// owedSinceLayout is the layout of the time an owed line gives for when its push became owed.
 const owedSinceLayout = "2006-01-02 15:04 MST"
 
 // owedLine names one owed target, since when and how long it has been owed, and why its pusher does not push it.

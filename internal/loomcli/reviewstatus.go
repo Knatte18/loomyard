@@ -1,5 +1,4 @@
-// reviewstatus.go fills shedverbs.Hooks.Waiting for loom.
-// It makes `lym loom status` report what a run waits on:
+// reviewstatus.go makes `lym loom status` report what a run waits on:
 // a gate slot, the parent lock, the push lock, a verify or a shuttle.
 
 package loomcli
@@ -40,7 +39,7 @@ func formatElapsed(d time.Duration) string {
 }
 
 // timedNote builds a wait note whose one time-varying part is elapsed:
-// render receives elapsed formatted for the note's text and elapsedPlaceholder for its steady form.
+// render receives elapsed formatted for the note's text and a fixed placeholder for its steady form.
 func timedNote(render func(elapsed string) string, elapsed time.Duration) shedverbs.WaitNote {
 	return shedverbs.WaitNote{Text: render(formatElapsed(elapsed)), Steady: render(elapsedPlaceholder)}
 }
@@ -75,7 +74,7 @@ func readHolders(holders func() ([]gateslot.Holder, error)) string {
 	return formatHolders(held)
 }
 
-// gateWaiting returns the Waiting hook that reports each live gate wait record in waitDir, and appends next's note.
+// gateWaiting returns the Waiting hook that reports each live gate wait record in waitDir.
 // Each record renders as `<producer>: <site> waiting for a gate slot <elapsed>`, oldest first and joined with `; `.
 // When holders names any, `(holders: <worktree> <site>, ...)` follows the records once.
 // With no live record the note is next's; with one or more, next's non-empty note is appended after `; `.
@@ -119,9 +118,9 @@ func gateWaiting(waitDir string, holders func() ([]gateslot.Holder, error), now 
 // A running verify reads as `<producer>: verify running <elapsed> (<detail>)`.
 // A verify waiting for a gate slot reads as `<producer>: verify waiting for a gate slot <elapsed> (<site>)`.
 // When holders names any, a `; holders: <worktree> <site>, ...` clause is added to the detail.
+// The holders clause is also dropped when holders fails.
 // A verify held by a pause reads as `<producer>: verify held by a pause <elapsed> (<site>)`.
 // Elapsed counts from the run's start while it runs, and from the wait's or hold's start otherwise.
-// The holders clause is dropped when holders names none or fails.
 // The note names the run's current producer.
 // A marker whose pid is dead reads as absent, so a crashed verify never sticks in the status line.
 func verifyWaiting(markerPath string, holders func() ([]gateslot.Holder, error), now func() time.Time, next func(st shedengine.Status) (shedverbs.WaitNote, error)) func(st shedengine.Status) (shedverbs.WaitNote, error) {
@@ -158,8 +157,7 @@ func verifyWaiting(markerPath string, holders func() ([]gateslot.Holder, error),
 
 // shuttleWaiting returns the Waiting hook that reports a shuttle wait from the marker readMarker finds, and falls through to next otherwise.
 // The note names the run's current producer and the wait's kind, with no detail clause.
-// readMarker returns false for a marker whose pid is dead,
-// so a crashed wait never sticks in the status line.
+// A marker whose pid is dead reads as absent, so a crashed wait never sticks in the status line.
 func shuttleWaiting(readMarker func() (shuttleengine.WaitMarker, bool, error), now func() time.Time, next func(st shedengine.Status) (shedverbs.WaitNote, error)) func(st shedengine.Status) (shedverbs.WaitNote, error) {
 	return func(st shedengine.Status) (shedverbs.WaitNote, error) {
 		marker, live, err := readMarker()

@@ -1,4 +1,4 @@
-// dobbyviewreader.go builds the dobbyengine.View of the dobby of one worktree, as a reader outside its process sees it.
+// dobbyviewreader.go builds the view of the dobby of one worktree, as a reader outside its process sees it.
 
 package battencli
 
@@ -57,7 +57,7 @@ func NewDobbyViewReader(prime *lymcwd.Location, worktree string) (*DobbyViewRead
 	}, nil
 }
 
-// Label is the name the dobby's lines carry: dobbyengine.PrimeLabel for the prime, else the beam's slug.
+// Label returns the name the dobby's lines carry: dobbyengine.PrimeLabel for the prime, else the beam's slug.
 func (r *DobbyViewReader) Label() string {
 	if r.geom.Slug == "" {
 		return dobbyengine.PrimeLabel
@@ -68,7 +68,6 @@ func (r *DobbyViewReader) Label() string {
 // Read builds the dobby's View at now from its liveness, state record, beam.yaml, runs, board and pause record.
 // The view names whether its runs were built from the run files or drawn from the dobby's saved listing record.
 // A view drawn from the record also names the record's write time, when the record carries one.
-// A Debug line names the source of the runs, with the write time and age of a drawn record that carries one.
 // The view also carries beam.hub_max_runs and counts it against the runs the hub's other dobbies drive.
 // When those do not read, the view omits the hub cap and shows each task awaiting a turn as held on it, with one Warn.
 // It writes nothing and acts on no run;
@@ -138,7 +137,7 @@ func (r *DobbyViewReader) Read(now time.Time) (dobbyengine.View, error) {
 // runs returns the RunView of every run the dobby drives.
 // alive reports whether the dobby is live, and record is the dobby's state record, which names its process.
 // A live dobby's runs are those its listing record holds when the process record names wrote that record.
-// Each has its driver lock probed again, so no run is read and judged again here.
+// Their DriverLockHeld is current, and everything else about them is as the record holds it.
 // Every other dobby's runs are read from their files without acting on any.
 // That covers a dobby that is not live and a listing record that is absent, undecodable or written by another process.
 // It also covers every read of a reader told to ignore the record.

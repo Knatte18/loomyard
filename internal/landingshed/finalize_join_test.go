@@ -12,9 +12,6 @@ import (
 	"github.com/Knatte18/loomyard/internal/testkit/tiergate"
 )
 
-// TestJoiningRun_StopsTheGateForTheFirstNewLiveRunWithNoOutcome verifies which entry stops a young batch gate.
-// The batch's own runs, runs a gate was already stopped for, runs with an outcome and dead runs stop none.
-// Nothing joins a full batch.
 func TestJoiningRun_StopsTheGateForTheFirstNewLiveRunWithNoOutcome(t *testing.T) {
 	tiergate.Require(t, 0)
 	t.Parallel()
@@ -50,8 +47,6 @@ func TestJoiningRun_StopsTheGateForTheFirstNewLiveRunWithNoOutcome(t *testing.T)
 	}
 }
 
-// TestLeaderTakesRun_LeavesTheRunToAHoldersGateThatJudgesOrCanStillTakeIt verifies when a run gates on its own.
-// It leaves its gate to the lock holder when the holder's mark judges it or can still take a joining run.
 func TestLeaderTakesRun_LeavesTheRunToAHoldersGateThatJudgesOrCanStillTakeIt(t *testing.T) {
 	tiergate.Require(t, 0)
 	t.Parallel()

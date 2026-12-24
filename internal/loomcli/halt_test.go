@@ -31,6 +31,7 @@ import (
 	"github.com/Knatte18/loomyard/internal/testkit/tiergate"
 )
 
+// readNote returns the content of the file at path, and fails the test if it cannot be read.
 func readNote(t *testing.T, path string) string {
 	t.Helper()
 
@@ -50,9 +51,6 @@ func TestWriteHaltNote_EmptyDirectoryWritesNothing(t *testing.T) {
 	}
 }
 
-// TestLoomAfterStep asserts that each state that is no halt writes no halt note and reports skipped:
-// a busy shed, a stale failed status carrying a different error, an awaiting or paused hand-off, and a done run.
-// A halt whose friction directory cannot be made still reports a status.
 func TestLoomAfterStep(t *testing.T) {
 	tiergate.Require(t, 0)
 	t.Parallel()
@@ -235,8 +233,6 @@ func TestLoomPostRun_HaltNotes(t *testing.T) {
 	})
 }
 
-// TestLoomStatusExtras asserts the status under a held driver lock.
-// It carries a waiting key only once a drive-wait record stands.
 func TestLoomStatusExtras(t *testing.T) {
 	tiergate.Require(t, 0)
 	t.Parallel()
@@ -272,8 +268,9 @@ func (fn funcProducer) Call(ctx context.Context) (shedengine.Outcome, shedengine
 	return fn(ctx)
 }
 
-// stepEnvelopeOver drives the generic step body over f.c.specFor("step") with PreStep cleared.
-// BuildShed is replaced by a one-row shed whose Weave producer is p.
+// stepEnvelopeOver seeds a running status, runs the generic step verb over a one-row shed whose Weave producer is p,
+// and returns the envelope and exit code.
+// No pre-step hook runs.
 func (f *haltFixture) stepEnvelopeOver(t *testing.T, p shedengine.ShedProducer) (map[string]any, int) {
 	t.Helper()
 
@@ -281,8 +278,9 @@ func (f *haltFixture) stepEnvelopeOver(t *testing.T, p shedengine.ShedProducer) 
 	return f.stepOver(t, nil, []shedengine.ProducerDef{{Name: loomshed.NameWeave, Producer: p}})
 }
 
-// stepOver drives the generic step body over f.c.specFor("step") against the status file as it stands.
-// It sets PreStep to preStep (nil clears it) and replaces BuildShed with a shed over producers.
+// stepOver runs the generic step verb over a shed of producers against the status file as it stands,
+// and returns the envelope and exit code.
+// preStep is the pre-step hook; nil means none runs.
 func (f *haltFixture) stepOver(t *testing.T, preStep func(context.Context) (string, error), producers []shedengine.ProducerDef) (map[string]any, int) {
 	t.Helper()
 
@@ -316,21 +314,14 @@ func (f *haltFixture) stepOver(t *testing.T, preStep func(context.Context) (stri
 	return envelope, code
 }
 
-// TestStep_HaltWritesTheHaltNoteAndNoReflection drives step through a halt:
-// the envelope reports friction skipped and the halt note is on disk.
-// A producer that returns Stuck on a row with no OnStuck halts blocked as an escalation.
-// The note that producer wrote into the friction directory stays.
-// A producer that returns an error gets an error envelope, and the note names the error.
-// Its anomaly kind is a build skew for a board stencil a newer lym build wrote.
-// It is also a build skew for a config refusal of a hub such a build reconciled.
-// It is a transient stop for an error marked transient, and a producer failure otherwise.
 func TestStep_HaltWritesTheHaltNoteAndNoReflection(t *testing.T) {
 	tiergate.Require(t, 0)
 	t.Parallel()
 
 	tests := []struct {
 		name string
-		// err is the producer's error; nil makes it write a friction note and return Stuck.
+		// err is the producer's error; nil makes it write a friction note and return Stuck,
+		// which halts blocked as an escalation on a row with no OnStuck.
 		err         error
 		wantAnomaly string
 	}{
@@ -399,11 +390,6 @@ func TestStep_HaltWritesTheHaltNoteAndNoReflection(t *testing.T) {
 	}
 }
 
-// TestLoomAfterInterrupt_WritesTheHaltNoteAndNoReflection asserts the interrupt hook writes the `loom-halt` note.
-// The note is an interrupted stop with the cause as reason.
-// The envelope reports skipped.
-// The note records the status file's state after the stop: `failed` when there is none.
-// It also keeps any error in that file that the stop did not write.
 func TestLoomAfterInterrupt_WritesTheHaltNoteAndNoReflection(t *testing.T) {
 	tiergate.Require(t, 0)
 	t.Parallel()
@@ -501,8 +487,9 @@ var doneProducer = funcProducer(func(context.Context) (shedengine.Outcome, shede
 	return shedengine.Done, shedengine.OutputPointer{}, nil
 })
 
-// handoffSteps runs two generic steps over a shed whose first row returns Done and leaves the run running.
-// The status is seeded once, and PreStep takes the entry observation as the real hook does.
+// handoffSteps seeds a running status once
+// and runs two generic steps over a shed whose first row returns Done and leaves the run running.
+// Each step takes the entry observation before it runs, as the real pre-step hook does.
 // beforeSecond runs between the two steps.
 func (f *haltFixture) handoffSteps(t *testing.T, beforeSecond func()) {
 	t.Helper()
@@ -526,13 +513,13 @@ func TestStep_CrashResumeNoteFollowsTheHandoffVoucher(t *testing.T) {
 	tiergate.Require(t, 0)
 	t.Parallel()
 
+	// removeVoucher removes the handoff voucher.
 	removeVoucher := func(t *testing.T, f *haltFixture) {
 		if err := os.Remove(loomengine.LoomHandoffVoucher(f.c.location)); err != nil {
 			t.Fatalf("Remove(handoff voucher) = %v; want nil", err)
 		}
 	}
-	// longHistory removes the voucher and appends seven entries to the persisted history.
-	// This leaves the observed history with more than five entries.
+	// longHistory removes the voucher and grows the persisted history past five entries.
 	longHistory := func(t *testing.T, f *haltFixture) {
 		removeVoucher(t, f)
 		p := f.c.shedPaths

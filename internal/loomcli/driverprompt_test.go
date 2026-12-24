@@ -20,10 +20,6 @@ func seededStencils(t *testing.T) string {
 	return dir
 }
 
-// TestDriverPrompt asserts the rendered prompt carries every marker value and the parent directive for its parent.
-// A watched prompt tells the driver to message the parent only for a relay, a question or a failed friction,
-// and never that the run stopped; an unwatched prompt keeps the generic escalation line.
-// It leaves no marker unfilled, and it refuses a missing driver stencil rather than rendering it empty.
 func TestDriverPrompt(t *testing.T) {
 	tiergate.Require(t, 0)
 	t.Parallel()
@@ -114,8 +110,6 @@ func TestDriverPrompt(t *testing.T) {
 	}
 }
 
-// TestDriverWatched asserts that a marker holding a live pid reads as watched.
-// An absent marker, a garbage one and a dead pid read as unwatched.
 func TestDriverWatched(t *testing.T) {
 	tiergate.Require(t, 0)
 	t.Parallel()
@@ -149,4 +143,5 @@ func TestDriverWatched(t *testing.T) {
 	}
 }
 
+// ptr returns a pointer to a copy of s.
 func ptr(s string) *string { return &s }

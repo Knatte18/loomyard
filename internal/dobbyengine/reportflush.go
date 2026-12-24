@@ -21,16 +21,16 @@ import (
 // reportPrefix is the literal the report mail begins with, so the orch can tell the mail from operator input.
 const reportPrefix = "[dobby report]"
 
-// ReportDeps are the seams of the batched report, which the hub wiring gives to every dobby.
+// ReportDeps are the seams of the batched report.
 type ReportDeps struct {
 	// Post carries one report mail for the nearest live orch; a nil Post sends no report.
-	// The hub wiring hands the mail to the dobby's run relay, which sends it on to that orch.
 	Post func(ctx context.Context, mail string) error
 }
 
 // ReportMark is the batched report's memory, a never-tracked cache at Geometry.ReportMarkPath.
 type ReportMark struct {
-	// Since is when the mark was made, the dobby's start; the flush lists no event stamped before it.
+	// Since is the dobby's start, or when the mark was made if the start is unknown;
+	// the flush lists no event stamped before it.
 	Since time.Time `json:"since"`
 	// Flushed is when the last flush ended with nothing left to send.
 	Flushed time.Time `json:"flushed"`
@@ -40,7 +40,6 @@ type ReportMark struct {
 
 // batchEvent records the event of kind and class about the run slug as batched when its delivery reads batched.
 // It reports whether it did, so the caller sends no line for it.
-// An append that fails reports false, and the caller sends the line at once.
 func (d *daemon) batchEvent(kind, slug, what, class string) bool {
 	if !d.deliversBatched(class) {
 		return false
@@ -71,7 +70,7 @@ func (d *daemon) deliversBatched(class string) bool {
 // So is an event whose beam is a project the board holds as done.
 // Only that beam's own mark knows which of its events were mailed.
 // A sent mail records a flush event whose what names the ids of the events the mail listed.
-// The mark advances only once the mail went out, so a failed post is tried again on the next tick.
+// A failed post is tried again on the next tick.
 // A failure is logged once per episode.
 func (d *daemon) reportFlush(ctx context.Context, now time.Time) {
 	path := d.geom.ReportMarkPath
@@ -181,7 +180,7 @@ func reportScoped(event hubevents.Event, parents map[string]string, doneProjects
 	return event.Beam == worktree
 }
 
-// reportMail is the report mail: a head line counting the events, then one line per event, oldest first.
+// reportMail returns the report mail: a head line counting the events, then one line per event, oldest first.
 // Each line names the event's run, or its beam for an event about no run.
 // It also names the event's class, its actor and its why, which is the event's what when it records no why.
 func reportMail(events []hubevents.Event) string {

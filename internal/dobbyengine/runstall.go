@@ -18,7 +18,7 @@ import (
 
 // The row-overrun bound is overrunFactor times the median per-run time of the phase holding the row.
 // It is never under overrunFloor.
-// A phase with fewer than overrunSampleMin landed runs in the timingWindow takes overrunFallback.
+// A phase with fewer than overrunSampleMin landed runs in the timing window takes overrunFallback.
 // So do a recipe with no phases and a row no phase holds.
 const (
 	overrunFactor    = 3
@@ -39,7 +39,6 @@ const timingMediansRetry = 30 * time.Minute
 
 // VerifyReading is the running verify of a run's task worktree, read from its verify marker.
 type VerifyReading struct {
-	// Started is when the verify started.
 	Started time.Time
 	// PID is the process that holds the marker.
 	PID int
@@ -54,9 +53,8 @@ type PhaseMedianReading struct {
 }
 
 // TimingMediansState is the timing medians the dobby computed last, kept in the state record,
-// so a restarted dobby reads no run archive until they are timingMediansMaxAge old.
+// so a restarted dobby reads no run archive until they reach their maximum age.
 type TimingMediansState struct {
-	// ComputedAt is when they were computed.
 	ComputedAt time.Time `json:"computed_at"`
 	// Phases maps each recipe, then each of its phases, to its median.
 	Phases map[string]map[string]PhaseMedianReading `json:"phases,omitempty"`
@@ -72,7 +70,7 @@ type RowSight struct {
 	Since time.Time `json:"since,omitzero"`
 }
 
-// stallTick is what one probe tick's knock-off step reads once for every run.
+// stallTick is what one probe tick reads once for every run.
 type stallTick struct {
 	config Config
 	// sleeps are the machine sleeps the state record holds.
@@ -100,12 +98,10 @@ func (d *daemon) readStallHolds(config Config) (map[string][]GateHolder, bool) {
 	return holdsByKey(holders), true
 }
 
-// declaredWait reports whether the running run stands in a declared wait.
-// A declared wait holds the idle and row-overrun stalls off.
-// A wait is declared when the run is parked or its child runs at a wait-reminder row.
-// A child running at one of KnockOff.AwaitRows declares one too.
-// So does a child running at a row whose own records KnockOff.DeclaredWait reads as waiting.
-// ok is false when KnockOff.DeclaredWait fails.
+// declaredWait reports whether the running run stands in a declared wait, which holds the idle and row-overrun stalls off.
+// A wait is declared when the run is parked, when its child runs at a wait-reminder row or an await row,
+// or when its child runs at a row whose own records read as waiting.
+// ok reports whether the declared wait could be read.
 func (d *daemon) declaredWait(slug string, run RunView, child ChildReading) (waiting, ok bool) {
 	if run.Run == runfsm.Parked {
 		return true, true
@@ -131,17 +127,15 @@ func (d *daemon) declaredWait(slug string, run RunView, child ChildReading) (wai
 
 // readRunningStalls returns the stalls the running child of run stands in at now, and the row sight it measures from.
 // An idle stall opens when the quiet notice's condition holds this tick.
-// A row-overrun stall opens when the row has stood past its bound and the run notices found the run not at work.
-// A run is at work while a verify or gate process of the run is live, or while an agent is mid-turn.
-// The time at the row still counts while the run is at work, so the stall opens on the first tick the work has ended.
-// A row-overrun stall of the current row that was already chased is kept while the run is at work.
-// Its kind is then returned as unread, so it is neither chased nor posted.
-// A driver that reads dead leaves the work unjudged, which keeps the recorded row-overrun stall as a failed read does.
+// A row-overrun stall opens when the row has stood past its bound and the run is not at work.
+// A run is at work while a verify or gate process of the run is live, or while an agent is mid-turn;
+// that time still counts at the row, so the stall opens on the first tick the work has ended.
 // A gate stall opens for each hold of the run past its bound.
-// A verify stall opens for a running verify past beam.gate_hold_min.
+// A verify stall opens for a running verify past the gate-hold minimum.
 // A declared wait holds the idle and row-overrun stalls off.
-// A read that fails keeps the recorded stalls of the kinds it decides, and those kinds are returned as unread.
-// A kept stall carries no detail, so the caller chases no stall of an unread kind.
+// unread is the stall kinds left undecided: their recorded stalls are returned without detail, so none is chased.
+// They are a kind that cannot be read, row-overrun while a driver that reads dead leaves the work unjudged,
+// and row-overrun already chased at the current row while the run is at work, which is not posted either.
 // Each stall carries over the recorded one of its key.
 // One with no record takes the child's row as its place, and counts from lifted when it began before lifted.
 func (d *daemon) readRunningStalls(ctx context.Context, now time.Time, run RunView, child ChildReading, paused []pauserecord.Interval, recorded KnockOffState, tick stallTick, lifted time.Time) (stalls []StallState, sight RowSight, unread []string) {
@@ -217,7 +211,8 @@ func (d *daemon) readRunningStalls(ctx context.Context, now time.Time, run RunVi
 }
 
 // readGateStalls adds a gate stall for each hold under the task worktree of slug that is past its bound.
-// The stall begins at the hold's start, and its detail names the hold and its processes as the gate-hold notice does.
+// The stall begins at the hold's start,
+// and its detail names the hold and its processes.
 // A task worktree that does not resolve adds none and keeps the recorded gate stalls.
 func (d *daemon) readGateStalls(now time.Time, slug string, child ChildReading, tick stallTick, add func(StallState), keep func(kinds ...string)) {
 	worktree, err := d.deps.GateHolds.TaskWorktree(slug)
@@ -245,7 +240,8 @@ func (d *daemon) readGateStalls(now time.Time, slug string, child ChildReading, 
 }
 
 // readVerifyStall adds a verify stall when the task worktree of slug runs a verify past beam.gate_hold_min of awake time.
-// A nil KnockOff.VerifyMarker reads none; a failed read keeps the recorded verify stall.
+// A nil KnockOff.VerifyMarker reads none;
+// a failed read keeps the recorded verify stall.
 func (d *daemon) readVerifyStall(now time.Time, slug string, child ChildReading, tick stallTick, add func(StallState), keep func(kinds ...string)) {
 	if d.deps.KnockOff.VerifyMarker == nil {
 		return
@@ -269,8 +265,8 @@ func (d *daemon) readVerifyStall(now time.Time, slug string, child ChildReading,
 }
 
 // overrunBound returns how long a child of recipe may stand at row before its row-overrun stall.
-// It is overrunFactor times the median of the phase holding the row, never under overrunFloor.
-// It is overrunFallback when no median of enough landed runs reads.
+// It is a fixed multiple of the median of the phase holding the row, never under a fixed floor.
+// It is a fixed fallback when no median of enough landed runs reads.
 func (d *daemon) overrunBound(ctx context.Context, now time.Time, recipe, row string, kept *TimingMediansState) time.Duration {
 	var median PhaseMedianReading
 	var found, held bool
@@ -284,9 +280,9 @@ func (d *daemon) overrunBound(ctx context.Context, now time.Time, recipe, row st
 }
 
 // timingMedians returns the timing medians to bound a row with at now, nil when none reads.
-// It uses the medians this process holds, else the ones the state record keeps, while they are under timingMediansMaxAge.
-// Older ones are computed again through KnockOff.TimingMedians over timingWindow and written to the state record.
-// A failed computation keeps the older medians and waits timingMediansRetry before the next try.
+// Medians computed earlier are returned while they are under their maximum age.
+// Older ones are computed again over the timing window and written to the state record.
+// A failed computation keeps the older medians and waits out the retry gap before the next try.
 func (d *daemon) timingMedians(ctx context.Context, now time.Time, kept *TimingMediansState) map[string]map[string]PhaseMedianReading {
 	current := d.medians
 	if current == nil {

@@ -1,9 +1,6 @@
 // wiringfamily_pairhub_test.go holds the wiring family's broad test over the pair hub.
-// The steps drive seams that read the hub's config and records.
-// They cover the landing seams, the pusher start, the drift verdict, the Go driver deps and the circling verbs.
-// They also cover the row gate fixer, the arm of the worktree-file verbs and the owner verdict.
-// The hardener, plan-review and risk-budget steps sit in wiringfamily_pairbudget_test.go.
-// The tree-scope step sits in wiringfamily_treescope_test.go.
+// Its steps drive seams that read the hub's config and records; the hardener, plan-review, risk-budget
+// and tree-scope steps sit in wiringfamily_pairbudget_test.go and wiringfamily_treescope_test.go.
 
 package loomcli
 
@@ -68,18 +65,6 @@ func wiringRunCLI(t *testing.T, cwd string, args ...string) (int, string) {
 	return code, out.String()
 }
 
-// TestWiring_SeamsReadConfigAndRecordsOverAPairHub proves the seams loomcli wires carry the hub's config and records.
-// Its hub is the pair hub.
-// The steps run in order on one copy, each after the ones whose writes it must not see.
-// The row gate fixer, the arm of the worktree-file verbs and the circling target read first.
-// The landing, pusher, drift verdict and Go driver seams follow, then the circling accept.
-// The hardener, tree-scope, plan-review and risk-budget steps come next.
-// The detached pair comes last, since it leaves the template pair's checkout detached.
-// Three steps take a hub of their own.
-// The weaver parent branch step does, since it reads a fake hub of its own with no origin record.
-// The budget that follows the change does, since it commits and repoints the pair's parent.
-// The owner verdict does, since it pushes the board and repoints the origins.
-// No step is parallel: the steps share the repository and run in order.
 func TestWiring_SeamsReadConfigAndRecordsOverAPairHub(t *testing.T) {
 	tiergate.Require(t, 1)
 	t.Parallel()
@@ -87,6 +72,8 @@ func TestWiring_SeamsReadConfigAndRecordsOverAPairHub(t *testing.T) {
 	hub, location := wiringPairHub(t)
 	const slug = hubforge.TemplatePairSlug
 
+	// No step is parallel: the steps share the repository,
+	// and each runs after the ones whose writes it must not see.
 	t.Run("GateFixerActsOnAPairAndNotOnThePrime", func(t *testing.T) { wiringGateFixerNeedsAPair(t, hub, location) })
 
 	t.Run("ArmedWorktreeFileVerbsActFromTheRecordsSibling", func(t *testing.T) { wiringArmWorktreeFileVerbs(t, hub) })
@@ -222,7 +209,8 @@ func TestWiring_SeamsReadConfigAndRecordsOverAPairHub(t *testing.T) {
 			t.Error("PreconditionHaltsLeaveNoEntry = false; want true, since loom's shed restores before any row")
 		}
 
-		// Every arbiter spawn of the run went to stops already handed to the parent, and the run halts again at their key.
+		// Every arbiter spawn of the run went to stops already handed to the parent,
+		// and the run halts again at their key.
 		// The arbiter then refuses on its spent budget, and never answers with the question of an earlier stop.
 		shedConfig, err := sheddriver.LoadConfig(fabricengine.ConfigDirs(location))
 		if err != nil {
@@ -313,6 +301,7 @@ func TestWiring_SeamsReadConfigAndRecordsOverAPairHub(t *testing.T) {
 	t.Run("PlanReviewSkipFollowsTheGenerationClass", func(t *testing.T) { wiringPlanReviewSkip(t, location) })
 	t.Run("RiskBudgetReachesEveryReader", func(t *testing.T) { wiringRiskBudgetReachesEveryReader(t, hub, location) })
 
+	// This step comes last on the shared hub, since it leaves the template pair's checkout detached.
 	t.Run("DetachedPairReadsTheTaskBranchFromItsMarker", func(t *testing.T) {
 		branch := gitkit.CurrentBranch(t, location.WorktreePath())
 		gitkit.Git(t, hub.PairCodeWorktree(slug), "checkout", "-q", "--detach")
@@ -332,6 +321,7 @@ func TestWiring_SeamsReadConfigAndRecordsOverAPairHub(t *testing.T) {
 	})
 
 	t.Run("WeaverParentBranchReadsThePairsOriginRecord", wiringWeaverParentBranch)
+	// This step takes a hub of its own, since it commits and repoints the pair's parent.
 	t.Run("RiskBudgetFollowsTheTaskChange", wiringRiskBudgetFollowsTheChange)
 	t.Run("RunOwnerVerdictReadsTheOwnersRecorded", wiringRunOwnerVerdict)
 }
@@ -359,8 +349,8 @@ func wiringGateFixerNeedsAPair(t *testing.T, hub *hubforge.Hub, location *lymcwd
 
 // wiringWeaverParentBranch pins that the wired RunDeps.ParentBranch refuses without an origin record.
 // Once the pair has one, it returns the parent branch the record names.
-// It runs over a temp-dir location whose records sibling is a repository of its own.
-// The origin read seeds that repository's exclude file.
+// It runs over a temp-dir location whose records sibling is a repository of its own,
+// which the origin read needs for its exclude file.
 func wiringWeaverParentBranch(t *testing.T) {
 	loc := hubLocation(t, "pair", ".")
 
@@ -440,17 +430,16 @@ func wiringArmWorktreeFileVerbs(t *testing.T, hub *hubforge.Hub) {
 	}
 }
 
-// wiringRunOwnerVerdict covers the run owner verdict over a pair hub copy of its own.
-// The hub's Bolt origin records the owners.
-// The run's pair has a batten status file at the prime, so the reconcile judges it.
+// wiringRunOwnerVerdict covers the run owner verdict over a pair hub copy of its own,
+// since the step pushes the board and repoints the origins.
 // An origin's Bolt recording another machine as the prime's owner reads the run owned elsewhere with that owner.
 // With both origins unreachable, the local board's owner decides.
-// The copy is its own, since the step pushes the board and repoints the origins.
 func wiringRunOwnerVerdict(t *testing.T) {
 	boardkit.InstallReplay(t)
 
 	const slug = hubforge.TemplatePairSlug
 	h, taskLocation := wiringPairHub(t)
+	// The run is judged because its pair has a batten status file at the prime.
 	running := shedengine.Status{CurrentProducer: "Run-Shed", State: shedengine.StateRunning}
 	statusPath, statusLockPath := shedrun.StatusFile(h.Location, slug), shedrun.StatusLock(h.Location, slug)
 	for _, dir := range []string{filepath.Dir(statusPath), filepath.Dir(statusLockPath)} {
