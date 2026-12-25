@@ -593,18 +593,18 @@ func (p *BurlerFixProducer) fixerReportPasses(round int) bool {
 	return burlerengine.CheckFixerReport(report, findings, p.opts.DecisionsRouted) == nil
 }
 
-// terminalGateStop returns the first paragraph of a terminal gate's reason on one line, closed with the log's path.
-// That paragraph states the stop and its way forward; the paragraphs after it quote the log.
-// The path comes from the `Full log:` line among them, since the findings file dies with the run directory.
+// terminalGateStop returns, on one line, what a terminal gate's reason says ahead of its `Full log:` line.
+// The result closes with that log's path.
+// Every paragraph ahead of the line is kept: the stop and its way forward may follow a note on what the gate did first.
+// The text after the line quotes the log and is left out.
 func terminalGateStop(reason string) string {
-	first, rest, _ := strings.Cut(strings.TrimSpace(reason), "\n\n")
-	stop := strings.TrimSuffix(strings.Join(strings.Fields(first), " "), ".")
-	for _, line := range strings.Split(rest, "\n") {
-		if path, found := strings.CutPrefix(strings.TrimSpace(line), "Full log: "); found {
-			return stop + "; full log: " + path
-		}
+	lead, rest, hasLog := strings.Cut(reason, "\n\nFull log: ")
+	stop := strings.TrimSuffix(strings.Join(strings.Fields(lead), " "), ".")
+	if !hasLog {
+		return stop
 	}
-	return stop
+	path, _, _ := strings.Cut(rest, "\n")
+	return stop + "; full log: " + strings.TrimSpace(path)
 }
 
 // probeLiveFix resumes a previous session's fixer for round against digest, when that fixer is still live.

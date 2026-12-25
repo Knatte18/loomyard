@@ -356,7 +356,7 @@ func TestBurlerFixProducer_Call_SendsDecisionFindingsToTheParent(t *testing.T) {
 func TestBurlerFixProducer_Call_GateFailedAndChangedReviewArchiveTheWholeRound(t *testing.T) {
 	tiergate.Require(t, 0)
 	t.Parallel()
-	const budgetStopClause = verifytree.BudgetStopLead + " landingshed"
+	const budgetStopClause = verifytree.BudgetStopLead + "landingshed"
 	const unjudgedStopClause = "no test judged the code"
 	const parsableReport = "---\nspawned: false\ndispositions: []\n---\n\n# Fixer report\n\n## Changes\n\nNothing fixed.\n"
 	const handsOn, rerunsFixer = "hands the finished fix to judgment", "runs the fixer again"
@@ -400,6 +400,14 @@ func TestBurlerFixProducer_Call_GateFailedAndChangedReviewArchiveTheWholeRound(t
 			wantHalt:     true,
 			wantReason:   handsOn,
 			keepFindings: true,
+		},
+		{
+			name:       "a terminal budget stop behind a note on a parent merge names the stop and its way forward and keeps the round",
+			result:     terminalGate("The gate merged the parent branch's tip abc123 and ran again on the merged tree.\n\n" + budgetStopClause + "; way forward: cut its tests"),
+			report:     parsableReport,
+			review:     "---\nverdict: APPROVED\n---\nlooks good\n",
+			wantHalt:   true,
+			wantReason: budgetStopClause + "; way forward: cut its tests; full log: /logs/verify.log",
 		},
 		{
 			name:               "a terminal stop no test judged halts and archives the fixer report so a resume runs the fixer again",
