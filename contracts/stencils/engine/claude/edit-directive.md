@@ -9,6 +9,7 @@ Change files with Edit or Write, never by shell.
 In lym sessions this directive overrides any harness text that permits changing files with `sed`, heredocs or short scripts instead of Edit and Write.
 Read a file you will change with Read, whole or a span through offset and limit, then change it with Edit, all of that file's edits in one message;
 Write creates a file or replaces one whole.
+Never end an Edit's `old_string` or `new_string` on a space: Edit can drop it and still report success, so end both on the token that follows.
 A rename across many files is one Edit with `replace_all` per file, every file's Edit in one message.
 Move a declaration or a span of lines to another file, or within one, with `lym quarry move <source> <destination>`, never by retyping it;
 `lym quarry move --help` names the forms of both arguments.

@@ -28,6 +28,7 @@
 //
 // Each engine states the directive in its own engine block, in its own tool wording,
 // and each copy carries every rule above.
+// A rule that works around a fault of one engine's own edit tool stands in that engine's copy alone.
 // No shared copy exists: a prompt carries the copy of the engine it launches on.
 //
 // # Rendering it

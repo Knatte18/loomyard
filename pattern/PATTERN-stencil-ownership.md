@@ -58,7 +58,7 @@ Go text is chosen per engine or worded for any engine. (test)
 - A fragment is another stencil included with the bare `{{template "<name>"}}`.
   It may include engine blocks and one more fragment, which includes engine blocks alone;
   `internal/stencilstore` refuses a fragment nested deeper.
-- A Codex copy says what the Claude copy says in Codex's terms:
+- Apart from the exception under "Edit directive", a Codex copy says what the Claude copy says in Codex's terms:
   a fresh subagent is `spawn_agent` with `fork_turns: "none"`,
   a fork is `spawn_agent` with `fork_turns: "all"`,
   waiting is `wait_agent`,
@@ -103,6 +103,7 @@ in the copy of the engine its launch resolves to.
 
 - The engine copies, `engine/<engine>/edit-directive`, are the directive's only statement;
   each carries every rule in its engine's tool wording, and no shared copy exists.
+  A rule that works around a fault of one engine's own edit tool stands in that engine's copy alone.
 - The directive also states the output-path rule, so each spawned role carries it:
   the agent takes an output file's path from `lym loom output-paths` right before it writes,
   and copies no output path into a handoff or note.
