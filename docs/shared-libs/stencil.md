@@ -97,9 +97,8 @@ Every prompt-building call site fills its prompt through this leaf,
 such as the reviewer, fixer and judge prompts of the engines and the producer prompts of the planning modules.
 The templates live as `.md` assets, and the profiles supply the values.
 
-`burler` passes each half's thin orchestrator as a value.
-The instruction files that orchestrator names are written to a fresh `.lym`-anchored directory
-and read by the agent via tools.
+`burler` fills each half's thin seat stencil with the paths of its instruction and review files.
+The instruction files are written to a fresh `.lym`-anchored directory and read by the agent via tools.
 See the `internal/burlerengine` package documentation.
 
 ## Tests

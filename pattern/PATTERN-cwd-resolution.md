@@ -3,7 +3,7 @@
 `internal/lymcwd` owns cwd resolution alone — never weft, a junction path, or any per-module subdirectory.
 
 - `root` is the worktree or repo root and `cwd` is the current working directory; the two are never conflated.
-- `Resolve` requires cwd to be a git worktree root and to equal `Join(worktreeRoot, AnchorRel)`.
+- `Resolve` requires cwd to equal `Join(worktreeRoot, AnchorRel)`, which is the worktree root when the anchor is `"."`.
 - `ResolveWithin` accepts cwd at or below `Join(worktreeRoot, AnchorRel)` or anywhere in the records sibling.
   Only a verb a session runs from wherever its harness moved the cwd calls it,
   and only one that reads, or rewrites only files its caller names inside the worktree.

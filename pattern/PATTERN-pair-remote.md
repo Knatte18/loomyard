@@ -66,8 +66,9 @@ A teardown's push of a weft branch it archives and deletes goes with no code bra
 - An owed push is retried in the pusher with no record and no notice:
   one on an unreachable origin, a held teardown lock or a push lock still held after its bounded wait.
   A refused push leaves its record and notice and stops the pusher until the record's way forward clears it.
-- Nothing but a secret file in an unpushed code commit stops a run's commits from reaching origin.
-  The refusal of that push, or of a rescue of the code branch, pauses the run and names the commit and the file.
+- Nothing but another machine's ownership of the run, or a secret file in an unpushed code commit,
+  stops a run's commits from reaching origin.
+  A push or a rescue of the code branch refused over such a file pauses the run and names the commit and the file.
   A pair's pusher never forces the run's branch and never pauses the run for what origin did to it.
   Origin may move a branch of the pair past this machine's tip, rewind it or no longer have it, or end the run.
   The pre-push check of the pusher then pushes the tips of both the pair's branches to rescue branches on origin instead,
@@ -80,6 +81,7 @@ A teardown's push of a weft branch it archives and deletes goes with no code bra
   A refusal of those classes stops no pair's pusher.
 - A pair's pusher yields to a Bolt hold of its run alone, whose hand-over pushes the run's tips to origin.
   A pause of the hub or of the run holds no push but the board's.
+  Once the pre-push check has stopped a pair's push, such a pause also holds the start of its pusher.
   The other pushers pass a pause of the hub through the pause gate.
 - `lym fabric push` keeps the records-then-code order in `coalescePushSides`.
 - The prime's records pusher stays records-only.
@@ -140,7 +142,9 @@ a producer creating or destroying a task worktree never runs inside it. (test)
 Every teardown of a pair goes through `internal/pairteardown`.
 It ends the pair's owned processes and then its reed session before any worktree is removed.
 Its driver checks are skipped for a pair that is paused, ended or owned by another machine.
-They are also skipped for a pair done locally with batten no longer running.
+They are also skipped for a pair whose board entry reads done,
+or whose run finished Finalize with no batten still running,
+and under `Request.QuietAtQuestion` for one whose agents are idle at a question.
 Its run-lock wait is never skipped while the task worktree is present;
 it then runs before the owned processes are ended.
 A batten cancel's phase instead ends the owned processes and strands first and waits for the run lock after,
@@ -182,13 +186,12 @@ and its removal leaves the board claim to the cancel, which clears it.
   keeping the order owned processes, loop, session end, then worktree removal.
 - The composite copies the pair's trace and verify logs into the hub log archive.
   It does so after the run-lock wait and before the removal, and a failed copy never fails the teardown.
-- After a successful removal the composite settles the pair's board entry:
+- After a successful removal that is not local (`Request.Local`) the composite settles the pair's board entry:
   a landed run's entry, or a review pair's whose subject is gone, is marked done
   and an abandoned run's claim is cleared.
   A request marked landed, as a halted review's teardown is, marks the entry done whatever batten's state reads,
   as `settleClaim` in `internal/pairteardown/claim.go` does.
   Neither settlement read from batten's state happens while batten's run for the slug is `running`.
-  So every teardown route releases the claim.
   A `running` record with no live registered batten process means the run is gone.
   The composite keeps the claim and warns with `lym batten cancel <slug>`.
 - After a successful removal the composite drops the hub's unread creel mail tagged with the pair's slug as its run,

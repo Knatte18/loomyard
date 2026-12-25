@@ -158,7 +158,7 @@ Both consumers of that two-step pattern use it:
 
 | mill skill | Replaced by |
 |---|---|
-| mill:mill-setup | `lym fabric clone` / `lym init` |
+| mill:mill-setup | `lym fabric clone` |
 | mill:git-clone | `lym fabric clone` |
 | mill:mill-spawn | `lym fabric add` (+ loom) |
 | mill:mill-claim | `lym fabric add` / loom |
@@ -169,7 +169,7 @@ Both consumers of that two-step pattern use it:
 | mill:mill-merge | loom Finalize + `lym fabric cleanup` (conflict → `ly-git-resolve`) |
 | mill:mill-merge-in | loom / fabric merge (conflict → `ly-git-resolve`) |
 | mill:mill-cleanup | `lym fabric cleanup` |
-| mill:mill-abandon | `lym loom abandon` |
+| mill:mill-abandon | `lym batten cancel <slug>` |
 | mill:mill-pause | `lym tender pause <slug>` |
 | mill:mill-resume | loom resume + fabric-sync + session-sync |
 | mill:mill-status | `lym loom status` |

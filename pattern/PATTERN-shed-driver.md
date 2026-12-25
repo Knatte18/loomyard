@@ -41,7 +41,7 @@ is always handed back as the parent's run question.
 The arming module fills `Deps` and `TacklerDeps`;
 the optional groups are the recipe-specific part.
 
-- `Arbiter`, `Verify`, `HandOver` and `Tamper` are optional groups on `Deps`.
+- `Arbiter`, `HandOver` and `Tamper` are optional groups on `Deps`.
   `Watched`, `CommitRecords`, `WriteFrictionNote`, `Wait` and `BoardSync` are optional closures.
 - `TacklerDeps.Snapshot` and `GotoRoutedFrom` shape the tackler's tamper comparison and the rows its resume may name.
 - A nil group or closure, `Wait` excepted, only removes rows or agents from the rule table.
@@ -76,14 +76,12 @@ That body steps through `shedverbs`' `--until-stop` and goto bodies and restates
   and never joins, reads, writes or uses it to locate run state.
 - Every run-state path (`StatusPath`, `ScratchDir`, `FrictionDir`, …) stays told through `Spec`,
   and the `lymcwd` import stays denied.
-- The loop and its waiter behind `step --until-stop` live in `internal/shedverbs`:
-  `loop.go`, `loopwait.go`, `loopkeeper.go`, `looppid.go` and `loopenvelope.go`.
+- The loop and its waiter behind `step --until-stop` live in `internal/shedverbs`, in its `loop*.go` files.
   Its loop paths reach it told through `Spec.Loop`.
   A child's trace files reach it through the told `TraceFiles` and `StopFiles` closures.
   The loop reads and copies only the paths they tell it.
   `logger.TraceFile` and `logger.TraceDir` stay reported verbatim.
-- Its non-standard-library imports are an allowlist:
-  `buildvcs`, `clihelp`, `fswatch`, `lock`, `logger`, `output`, `proc`, `shedengine`, `state` and `cobra`.
+- Its non-standard-library imports are the allowlist `shedverbsAllowedImports`.
   From `proc` it takes the child record type, the tied start, the tree kill and the named job.
 - Enforced by `internal/shedverbs/seam_enforcement_test.go`.
 

@@ -198,6 +198,11 @@ Where the built view differs from the sketch:
 
 - One form is open at a time; opening another closes the first.
 - `Release` covers a draft and an entry whose status was set by hand.
+- A click on the handle, not the title, expands and folds an entry, and the title is not bold.
+- The `⋯` menu also holds `Queue before…`,
+  and its `Type…`, `Project…` and `Priority…` each open a form of their own,
+  so priority is no field of the edit form.
+- A queue move redraws the whole panel.
 
 ## Cost
 

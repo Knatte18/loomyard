@@ -80,7 +80,7 @@ The package-naming rule is in [PATTERN-cli-cobra](../pattern/PATTERN-cli-cobra.m
 
 `internal/lymcwd` exposes this contract:
 
-- `Getwd()` — the only permitted call to `os.Getwd` outside `cmd/lym/main.go`.
+- `Getwd()` — a thin wrapper over `os.Getwd`, for code the ban below covers.
 - `Resolve(cwd)` → `*Location` — resolves the current cwd into a legal worktree's coordinates,
   applying the strict cwd gate.
 - `ResolveWorktree(root)` — the ungated variant.
@@ -105,17 +105,19 @@ plus the derived accessors `WorktreePath()` and `AnchorPath()`.
 the module that owns a token builds it as a constructor on `Location`'s coordinates.
 The tokens are records paths, junctions, `_lym/<module>`, any other per-module subdirectory
 and the hub-reserved name set.
-See [PATTERN-cwd-resolution](../pattern/PATTERN-cwd-resolution.md) for the full per-token ownership map.
+`internal/lymcwd/enforcement_test.go` holds the per-token ownership map.
 
-`lymcwd.Resolve` proves that cwd is the root of a git worktree and nothing more.
+`lymcwd.Resolve` proves that cwd is the anchored directory of a git worktree,
+its root when no subdirectory anchor is recorded, and nothing more.
 It succeeds in any ordinary git repository run from its root;
 in that case the `HubPath` and `RepoName` it returns are fiction.
 Proving a worktree is lym-initialized and Fabric-wired is a different layer's job.
 See [PATTERN-cwd-resolution](../pattern/PATTERN-cwd-resolution.md) for the tier map.
 
-**Raw `os.Getwd` and `git rev-parse --show-toplevel` are banned** outside `internal/lymcwd` and `cmd/lym/main.go`.
+**Raw `os.Getwd` and `git rev-parse --show-toplevel` are banned** outside the paths in `enforcementAllowlist`,
+chiefly `internal/lymcwd` and `cmd/lym/main.go`.
 `internal/lymcwd/enforcement_test.go` fails `go test` / CI
-on either literal token in any non-test `.go` file outside those two places.
+on either literal token in any non-test `.go` file outside those paths.
 `TestEnforcement_GeometryLiterals` in the same file enforces the per-token ownership map itself:
 no policed geometry token may be constructed as a string literal outside its registered owner directory.
 `TestEnforcement_FabricVocabulary` enforces the separate Fabric Vocabulary Invariant,
@@ -424,7 +426,7 @@ github.com/Knatte18/loomyard/
 ├── internal/standalonestate/     target-path-to-hash8-and-state-directory derivation, also resolving the per-user config directory, a stdlib-only leaf
 ├── internal/segmentcolor/        the loom segments, lym's color palette and its tmux colors, a stdlib-only leaf
 ├── internal/selfexec/            the self-re-exec helper a long-lived pane process calls on a changed binary, and `LymBinary`, the one lookup of the running lym binary for a pinned or spawned command, which refuses a test binary; a leaf over the standard library and `internal/logger`
-├── internal/gopanic/             starts a goroutine whose panic goes to the catcher its context carries, so a panic in a pass a dobby runs in process ends that pass alone, or, for a group of goroutines, to the one that waits for them; a stdlib-only leaf
+├── internal/gopanic/             starts a goroutine whose panic goes to the catcher its context carries, so a panic in a pass a dobby runs in process halts that run and does not crash the dobby, or, for a group of goroutines, to the one that waits for them; a stdlib-only leaf
 ├── internal/runproc/             the owner record of a run's detached and long-lived processes, one file per process under the run's slug or the hub scope, and the one sequence that ends them, a leaf over the standard library, `internal/proc`, `internal/state` and `internal/logger`
 ├── internal/fswatch/             the one file-change event source over fsnotify, a leaf
 ├── internal/configengine/        shared config resolution
@@ -489,7 +491,6 @@ github.com/Knatte18/loomyard/
 
 `cmd/lym` is `package main`;
 everything else is in `internal/`.
-`main` is the only thing that imports a module.
 
 ## Module dispatch
 
@@ -2751,7 +2752,7 @@ User-facing modules each get one `lym <module>` namespace:
   A `lym batten pause` seen while `Land` waits does the same with no notice.
   The way back is `lym batten goto <slug> --to Land`, and then `lym batten run <slug>`.
   Batten does not notice the orch of a done child.
-  The `Worktree-Teardown` row notifies only on a failure, and the `Land` row also notifies every landing.
+  The `Worktree-Teardown` row notifies only on a failure.
   The `Open-Window`, `Seed-IDE` and `Open-IDE` rows own the terminal window and VS Code;
   `Run-Shed` opens neither.
   VS Code opens only when `batten.open_ide` is on or the operator runs `lym ide`.
@@ -3441,8 +3442,8 @@ It also reads a frame for a test that plays one end of a connection, and fails t
 - [benchmarks/](benchmarks/board-performance.md) — board performance, tracked across revisions.
 - [shared-libs/](shared-libs/README.md) — the shared infrastructure plumbing.
 - [research/](research/README.md) — measurement studies of LoomYard's own runs and tools, grouped by topic, with an index.
-- [reed-proposal.md](reed-proposal.md), [reed-exploration.md](reed-exploration.md),
-  [logging-inventory.md](logging-inventory.md) and [quarry-holistic-fix-log.md](quarry-holistic-fix-log.md) —
+- [reed-proposal.md](reed-proposal.md), [reed-exploration.md](reed-exploration.md)
+  and [quarry-holistic-fix-log.md](quarry-holistic-fix-log.md) —
   design notes and work logs.
 - [reference/weaving-glossary.md](reference/weaving-glossary.md) — weaving and textile terms that can serve as names in lym.
 - [reference/tmux_scripting.md](reference/tmux_scripting.md) — tmux command reference (vendored).

@@ -159,7 +159,7 @@ A fact every hub on the machine shares lives once, outside every hub, so no hub 
   On a farm machine in WSL it holds the farm window's script `netdirs.FarmWindowScriptName` too,
   which the window the logon task opens runs as the operator's user.
   The peer setup script's last step writes `netdirs.PeerSetupRecordName` into the root-owned `netdirs.FarmSetupRecordDir`,
-  with the script's revision, the boot it ran in and its SSH port.
+  with the script's revision, its SSH port and the release key it wrote.
   The Windows host script records itself there as `netdirs.WindowsSetupRecordName`.
 - The own-user farm server's directory `lymdirs.OwnFarmInstallDirName` holds its lock, pid file and logs.
   It also holds each peer's caches, which belong to that peer's subordinate id.
@@ -172,7 +172,7 @@ A fact every hub on the machine shares lives once, outside every hub, so no hub 
   since a reader of another user may make no lock file there.
 - What lives there is still a cache a fresh machine starts without, and an absent file reads as empty.
   Each record there is Go-written JSON read and rewritten through `internal/state`,
-  so an unknown key survives a rewrite.
+  or `lymnet/internal/records` for the network module's, so an unknown key survives a rewrite.
   The farm server's status record above is the one exception.
 - Each record's lock sits beside it, since the directory belongs to no checkout and holds no tracked file.
 - A cached status line is no record: it is a plain-text file, the due Unix second then the line.

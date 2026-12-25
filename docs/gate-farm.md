@@ -103,8 +103,8 @@ For a machine that runs tier runs it asks for administrator rights, and then:
   which takes up the farm user the script made, starts the peer service and prints the peer setup script to run;
   in a distribution that has not joined it refuses, and `lym peer join` there does the step.
 
-It ends with `Ready` when every step succeeded,
-and otherwise with `Setup failed`, below the messages of the failed step.
+Before that last step it prints `Ready` when every step succeeded,
+and otherwise `Setup failed`, below the messages of the failed step.
 It writes no SSH key, no sshd setting and no package:
 the peer setup script, run inside the distribution, installs the packages and opens the login.
 

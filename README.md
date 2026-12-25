@@ -76,8 +76,7 @@ After a set number of failed attempts the run halts.
 
 A halt goes to the orch, which settles what it can and brings you the rest.
 The `beam.autonomy` setting says how far it goes without you.
-At `off`, the default, it brings you every halt it is not allowed to settle.
-At `halts` it settles halts and run-level calls itself, and at `full` lym also turns notes into tasks.
+At `halts`, the default, it settles halts and run-level calls itself, and at `full` lym also turns notes into tasks.
 What a level does not hand over, such as a run that keeps stopping at the same step, still comes to you.
 `lym beam autonomy` prints what each level allows, and `beam.autonomy_cells` overrides single entries.
 
@@ -122,7 +121,7 @@ for the beam's own landing and for the tasks started after that.
 | `darn` | A change one writer can make, test and commit; it replaces discussion, plan and implementation with one writer. |
 | `arras` | A task whose decision record is already approved: the steps of `tapestry` after the discussion. |
 | `motif` | Settling a design in a decision record, with no code. The entry is then a **Sketch**. |
-| `raddle` | Splitting a Sketch into tasks, which are released to run. You approve the proposed split, or the orch does at `halts` and `full`. |
+| `raddle` | Splitting a Sketch into tasks, which are released to run. The run's parent approves the proposed split, unless `loom.raddle.auto_approve` is on. |
 | `sampler` | A change you work out live with an agent, or a review of someone else's branch. |
 | `hardener` | Running a module against throwaway hubs, or a project's own live tests or test command, round after round and fixing what breaks. |
 
@@ -153,13 +152,13 @@ You can ask the orch for most things, and these are the commands for doing them 
 | `lym report` | Report on landed runs, such as their `cost`, `timing` and gate `fixers`. |
 
 [`docs/getting-started.md`](docs/getting-started.md) walks through the first task,
-and `lym help index` lists every command meant for you.
+and `lym help index` lists the operator commands;
+`--audience role` lists those you share with agents, such as `lym loom pr-continue`.
 
 ## Beyond the run
 
 - **Mechanical gates.** Tests run in tiers the project declares, and a pool of slots limits how many run at once.
-  With `gate.scoper` set, most test runs cover only the code a change reaches,
-  in Go, .NET, Python and TypeScript projects.
+  With `gate.scoper` set, most test runs cover only the code a change reaches.
   A [gate farm](docs/gate-farm.md) can run tiers on a second machine over SSH.
   A project can add a regression check: a baseline is captured before the change,
   an agent writes down which values the task may change, and the result is checked against both.

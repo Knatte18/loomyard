@@ -28,7 +28,7 @@ so a landing in flight is never stranded.
   and its check stops no push but an owned-elsewhere one.
   The pusher runs it under a pause of the run too, since a pause of the run alone stops its agents and not its push.
   Of the pauses, only a Bolt hold of the run stops the pusher's push.
-  The commit runs no check.
+  The commit runs no check, bar that of the pull request record (`pullRequestRecordCommitter`).
   The exceptions are a run with git or pushes off, a run in the prime, and Finalize, which judges itself.
   The reconcile judges.
   The push also goes when the check itself fails.

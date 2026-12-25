@@ -15,8 +15,6 @@ at most once a second, backing off while nothing changes, and on a file event wh
 An unbounded wait is a loop that lives as long as a run or a session and has no deadline of its own:
 
 - the detached daemons `lym reed watchdog` and `lym orch watch`,
-- the resize watch loop's poll mode in `internal/reedengine/watchloop.go`:
-  its timer starts at a two-second base and backs off to a minute while nothing changes,
 - the watchdog's bar push in `internal/reedcli/barpush.go`:
   it computes the status bar's fields from five seconds, doubling to thirty while none changes;
   an `internal/fswatch` event on the bar refresh signal or the discover signal also wakes it, as does an entered session,
@@ -260,7 +258,7 @@ A bounded wait that ends within a minute is outside the rule.
   and it fails on an integer constant named `…MS` or `…Ms` below 1000.
 - A line that must keep one, such as a bounded retry, carries `//lym:one-shot <reason>`;
   a bare annotation without a reason does not let the line through.
-- It scans every production file under `internal/` and `cmd/`.
+- It scans every production file under `internal/`, `cmd/` and `lymnet/`.
   A `time.NewTicker` or `time.Tick` call outside the declared list fails it.
   List the loop or explain it in the same commit.
 

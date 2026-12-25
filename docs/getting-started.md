@@ -82,3 +82,4 @@ lym board set-status '{"slug":"fix-login","status":null}'   # clear the draft st
 the body that says in full what is wanted goes in with `--body-file`.
 Run `lym --help` for the full command list; every command takes `--help` and `--json`.
 Commands print a JSON envelope, `{"ok":true, ...}` or `{"ok":false,"error":"..."}`.
+On a terminal, an operator command shows it as a short summary instead, and `--envelope` keeps the JSON.

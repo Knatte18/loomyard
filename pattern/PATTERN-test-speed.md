@@ -34,6 +34,7 @@ The hub declares its tiers in `gate.yaml`, numbered `tier0` through `tier5`, and
   `cmd/lym/tiertags_test.go` enforces this over the whole tree at landing,
   and the `tiers` lint step over each card's changed test files when the hub lists it on its `card` key.
   Both call `internal/tierlint`'s one check of a file.
+  Bound: its `tierTagNames` stops at `tier3`, so a `tier4` or `tier5` tag passes it.
 - A `//lym:guard` test names its tier like any other test.
 - A test needing two substrates takes the higher tier.
 - `tier3` tests, and with them `internal/testkit/llmkit`, compile into every test binary of their package.
@@ -92,7 +93,8 @@ A change on GitHub's side shows at the next landing that reaches the verb.
 They matter when a release goes out,
 and their package imports `internal/testkit/lymbin`, which puts it in nearly every impacted set.
 
-- The package's tests name `tier5`, and no other package's do.
+- The package's tests name `tier5`, bar the contract test against the real Claude Code, which names `tier3`;
+  no other package's tests name `tier5`.
 - The hub sets `gate.tiers.tier5.manual`,
   and lists `tier5` on the task keys of scope `card`, `diff` and `own` it wants to prove a farm change,
   and on no key of scope `all` but `release`.
@@ -108,9 +110,10 @@ and their package imports `internal/testkit/lymbin`, which puts it in nearly eve
 
 Every gate build or test run holds slots of the hub's gate-slot pool,
 so the hub never runs more at once than its configured count.
-A tier run takes the slots its tier asks for, and the non-tier holders `internal/gateslot`'s doc lists each hold one.
+A tier run takes the slots its tier asks for, and a non-tier holder, as `internal/gateslot`'s doc describes it, holds one.
 An agent runs a module-wide or `tier2` test only through `lym gate test`, and never as a raw `go` run.
-A tagged gate run builds `lym` once and hands it to every package through the `LYM_PREBUILT_LYM` variable.
+A gate run of a tier with `prebuilt_lym` set builds `lym` once
+and hands it to every package through the `LYM_PREBUILT_LYM` variable.
 It builds only when a test it runs may use the binary:
 
 - a targeted package's test file imports `internal/testkit/lymbin`, or the kit's own directory is targeted;
@@ -119,7 +122,7 @@ It builds only when a test it runs may use the binary:
 - or the command takes no targets, so it runs whole.
 
 `lymbin` returns that binary instead of building.
-A tagged hub run exports a path named by the binary's content,
+Such a run in a hub exports a path named by the binary's content,
 and `lym gate test` strips the trace id from `go test`'s environment.
 Go keys a cached test result on every variable a test reads.
 Bound: a forged value misleads only an ungated raw run, since `lym gate test` sets or strips the variable itself.
@@ -215,7 +218,7 @@ Bound: a forged value misleads only an ungated raw run, since `lym gate test` se
   The `finalize` key runs them at landing, once over the whole tree
   or, at a landing `--diff` or `--tier0-base` narrows, through the guard step,
   which runs a watched one only on a change it watches.
-- `TestCLIForm_EveryCommand` and `TestOverview_RealFilePassesCheck` name every gate key but `upkeep`,
+- `TestCLIForm_EveryCommand` and `TestOverview_RealFilePassesCheck` name every gate key but `upkeep` and `release`,
   `darn-guards` among them.
   The guard pass reaches them without holding them back at the task gates or at `adopt`.
 - A test of `internal/gatecli` that runs over a live farm rig names `finalize` too.

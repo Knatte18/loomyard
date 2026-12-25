@@ -19,7 +19,7 @@ The extraction order is tracked on the board.
 - [lymcwd.md](lymcwd.md) — `internal/lymcwd`: entry gate that resolves cwd into a legal worktree's coordinates;
   sole owner of cwd resolution, nothing else
 - [yamlengine.md](yamlengine.md) — `internal/yamlengine`: pure YAML engine for env expansion and config reconciliation
-- [envsource.md](envsource.md) — `internal/envsource`: single source of truth for environment variable sourcing:
+- [envsource.md](envsource.md) — `internal/envsource`: single source of truth for the environment config expands from:
   `.env` plus an OS overlay
 - [configengine.md](configengine.md) — `internal/configengine`:
   strict YAML config loading backed by yamlengine and envsource
@@ -32,11 +32,12 @@ The following libraries ship in code and tests;
 their mechanics are documented there per the [doc-lifecycle convention](../overview.md#documentation-lifecycle):
 
 - `internal/fsx` — atomic file writes + relative-path guard
-- `internal/gitexec` — windowless git-spawn pair:
+- `internal/gitexec` — windowless git spawning:
   `Run` is the checked default;
-  `RunGit` is the raw form for sites where a non-zero exit is an answer, not a failure
+  `RunGit` is the raw form for sites where a non-zero exit is an answer, not a failure;
+  the package also has variants that take a context, stdin or extra env
 - `internal/lock` — cross-process file locking
-- `internal/logger` — thin log/slog wrapper (Debug/Info/Warn), silent by default;
+- `internal/logger` — thin log/slog wrapper (Debug/Info/Warn/Error), Warn and above to stderr by default;
   `-v`/`-vv` wires to it in `cmd/lym/main.go`;
   `LYM_LOG_LEVEL`/`LYM_LOG_FILE` env vars activate it for entry points (e.g. `go test`) that bypass CLI flag parsing;
   every line also carries a process trace ID (`TraceID()`);
@@ -45,7 +46,7 @@ their mechanics are documented there per the [doc-lifecycle convention](../overv
   the sink is opened, appended to and closed per record, not held open,
   and swept at exit by trace group and last activity;
   its bounds come from `logger.yaml`, with a per-file size cap;
-  under `go test` the sink requires the `LYM_TRACE=1` opt-in, alongside `LYM_LOG_LEVEL`/`LYM_LOG_FILE`, to activate
+  under `go test` the sink requires the `LYM_TRACE=1` opt-in
 - `internal/loggerconfig` — the `logger.yaml` loader for the trace-retention bounds;
   it lives outside `internal/logger` to avoid the `configengine` import cycle;
   `cmd/lym`'s exit hook loads it only after the sink has armed

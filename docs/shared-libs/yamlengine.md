@@ -53,7 +53,7 @@ a resolved value that contains text matching the marker pattern stays a literal 
 **Returns:** On success, the resolved YAML bytes.
 On failure, an error, e.g. for a missing required env var or invalid YAML syntax.
 
-### `Reconcile(template, existing []byte) (merged []byte, added, removed []string, err error)`
+### `Reconcile(template, existing []byte, perNameMaps []string, openMaps ...string) (merged []byte, added, removed, kept, dropped []string, err error)`
 
 Merges a template with existing user configuration:
 it overlays the user's values and keeps the template's structure, comments and key order.
@@ -68,6 +68,11 @@ it overlays the user's values and keeps the template's structure, comments and k
    - If the key-path is absent from `existing`, reports it in the `added` slice.
 5. For each key-path in `existing` but absent from `template`, reports it in the `removed` slice.
 6. Marshals the mutated template tree and returns the merged bytes.
+
+A list in `existing` replaces the template's list whole,
+and no list element is reported `added` or `removed` while both sides hold its list.
+`perNameMaps` and `openMaps` are dotted paths of maps the user owns entries of;
+the function's doc comment has their rules.
 
 **Key properties:**
 
@@ -91,22 +96,26 @@ yields no changes (zero `added` and `removed`).
 - `merged` — the merged YAML bytes.
 - `added` — sorted slice of key-paths present in template but absent from existing.
 - `removed` — sorted slice of key-paths present in existing but absent from template.
+- `kept` — sorted `P.<name>` paths of per-name map names only existing holds.
+- `dropped` — sorted `P.<name>` paths of template names existing held with the template's value, left out of `merged`.
 - `err` — an error if YAML parsing or marshaling fails.
 
-### `MissingKeys(template, existing []byte) ([]string, error)`
+### `MissingKeys(template, existing []byte, openMaps ...string) ([]string, error)`
 
 Returns the leaf key-paths present in the template but absent from the existing configuration.
 
 **Behavior:**
 
-Equivalent to the `added` set returned by `Reconcile`, without producing the merged bytes.
+Reports missing leaf key-paths without producing merged bytes.
+A list element such as `items[0]` is satisfied when `existing` holds its list,
+and a path under an `openMaps` key when `existing` holds that key.
 
 A key present with an empty value counts as present and is NOT reported missing.
 
 **Returns:** A sorted slice of missing key-paths,
 or an error if YAML parsing fails.
 
-### `FillMissing(template, existing []byte) (filled []byte, keys []string, err error)`
+### `FillMissing(template, existing []byte, openMaps ...string) (filled []byte, keys []string, err error)`
 
 Merges every mapping key the template holds and `existing` lacks into `existing`'s own document, in memory.
 It returns the merged bytes plus the sorted dotted key-paths it inserted.
@@ -119,6 +128,7 @@ It returns the merged bytes plus the sorted dotted key-paths it inserted.
   The reported path is the inserted key's own path, never its descendants:
   `selvage.height_rows`, or `segment_colors` for a whole missing mapping.
 - A template mapping whose file counterpart is also a mapping is recursed into.
+- A key at an `openMaps` path that the file holds is left as it is, whatever its shape.
 - A shape mismatch is an error naming the key-path and both shapes:
   a scalar or null where the template holds a mapping,
   a mapping where it holds a scalar, or a non-mapping document root.
@@ -145,7 +155,8 @@ and keeps every value the operator set.
 **Behavior:**
 
 - A unit is a mapping key.
-  The walk descends into a unit while the file, the template and the base each hold a mapping or nothing there.
+  The walk descends into a unit while the file and the template both hold a mapping,
+  and the base holds a mapping or nothing there.
   Otherwise a unit is compared whole, so a scalar or a sequence is always one unit.
 - With a base, a unit the file holds as the base does, absence included, takes the template's value:
   it gains, changes or loses it.
@@ -164,11 +175,11 @@ and keeps every value the operator set.
 **Returns:** the followed bytes and a `FollowReport`, or an error.
 The report lists the `Added`, `Updated` and `Removed` units and the kept `Differs`, each sorted.
 
-### `SetValues(template, existing []byte, pairs []KV) (SetResult, error)`
+### `SetValues(template, existing []byte, pairs []KV, perNameMaps []string, shapes map[string]*Shape, openMaps ...string) (SetResult, error)`
 
 Applies an explicit list of key=value pairs to a template-shaped YAML document.
 This is the write path of the non-interactive `lym config <module> --set key=value`.
-It mutates only the requested leaf keys, and it routes every write through the template-shaped working tree.
+It mutates only the requested keys, and it routes every write through the template-shaped working tree.
 
 **Behavior:**
 
@@ -178,8 +189,10 @@ It mutates only the requested leaf keys, and it routes every write through the t
 2. If `existing` is non-empty, layers its leaf values onto the matching template leaves.
    It then grafts onto the template's root mapping any of `existing`'s top-level keys that the template lacks;
    see "Orphan-key preservation" below.
-3. Validates every `pairs[i].Key` against the template's leaf-key set.
-   If any requested key is absent from that set, the whole call is rejected and no mutation occurs.
+3. Validates every `pairs[i].Key`.
+   A known key is a leaf or list key of the template, a declared open map or a key under one,
+   or a key a per-name map takes.
+   If any requested key is unknown, the whole call is rejected and no mutation occurs.
    The result then holds `SetResult.Unknown` and `SetResult.Known`, and `SetResult.Merged` is nil.
 4. Otherwise applies every pair to the working tree in order, so a later pair for a repeated key wins.
    It then marshals the mutated tree into `SetResult.Merged`.
@@ -203,11 +216,12 @@ calling `SetValues` again with the previous call's `Merged` as `existing` reprod
 - Only keys explicitly passed in `pairs` are validated:
   a key the user did not ask to touch is never subject to this check.
 - The `KV` struct holds a single requested `pairs` entry.
-  `Key` is a dotted leaf key-path such as `level1.level2.key`, and `Value` is the raw string to store.
+  `Key` is a dotted key-path such as `level1.level2.key`, and `Value` is the value's text.
 - The `SetResult` struct holds the outcome of a call:
   `Merged` is the new file bytes, valid only when `Unknown` is empty;
-  `Unknown` is the sorted, deduplicated list of requested keys absent from the template;
-  `Known` is the template's full sorted leaf-key set, for building a "known keys are..." error message;
+  `Unknown` is the sorted, deduplicated list of requested keys that are not known;
+  `Known` is the sorted set of keys the template knows, open-map and per-name keys included,
+  for building a "known keys are..." error message;
   `Preserved` is the sorted list of orphaned top-level keys carried through, nil or empty when none.
 
 **Returns:** A `SetResult`,
@@ -241,5 +255,5 @@ Typed wrappers unmarshal the resolved YAML into their own structs, enabling each
 
 `Resolve` takes env as a map parameter;
 the caller is responsible for populating it.
-`internal/envsource.Build()` is the single place that sources environment variables (`.env` plus OS overlay),
+`internal/envsource.Build()` is the single place that builds that map (`.env` plus OS overlay),
 which keeps env-sourcing policy central and swappable.

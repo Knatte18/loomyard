@@ -32,7 +32,8 @@ The derivation reads the string specifiers of `import ... from`, `export ... fro
 and `import(...)` and `require(...)` with one literal argument.
 A relative specifier resolves as TypeScript's `bundler` module resolution does,
 and a bare specifier that matches a `paths` pattern of the tier's `tsconfig.json` resolves through its targets.
-Any other bare specifier is a package and names no file.
+With `baseUrl` set, a bare specifier also resolves against it.
+A bare specifier that names no file either way is a package.
 The closure starts from the changed source files and adds every file that imports one in the set.
 A test file in the closure is selected.
 A narrowed tier run renders `{targets}` as the selected files' paths relative to the tier's `dir`.
@@ -307,4 +308,5 @@ The vitest JUnit file comes back from the farm when it is at most 32 MiB.
 A larger one leaves the farm attempt with no verdict, and the tier runs again as after any attempt with none.
 `beam.gate_host: local` keeps every call's runs on this machine,
 as does `gate.tiers.<tier>.farm` false on each vitest tier.
-Both are set from the prime, and `--host local` keeps one call's runs here.
+`--host farm`, and an `upkeep` gate call with no `--host`, override both.
+The two settings are set from the prime, and `--host local` keeps one call's runs here.

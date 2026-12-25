@@ -26,13 +26,9 @@ It also gives the kind of lym thing the term would fit and whether lym already h
   Row names include Discussion, Plan, Weave, Describe, Finalize, Land and the Beam rows.
 - The `lym` verbs of every module.
 - The role constants in Go code and the stencil families under the Bolt stencils directory.
-  Their seats are chair, advisor, writer, implementer, reviewer and fixer.
 - The board's statuses and layers (draft, running, ready, project, action, failed, done)
   and its kinds (task, note, project, action).
   Its handle letters and the labels from `lym board labels` count as taken.
-- Names that board entries and Go comments reserve:
-  - `cartoon`, kept for a later Plan block beside the `motif` recipe (the shed-sub-run-block task).
-  - `weaver` (the weaver note).
 
 ## Tools and loom parts
 
@@ -54,7 +50,7 @@ It also gives the kind of lym thing the term would fit and whether lym already h
 | cloth beam | tøystokk | sv tygbom; fr ensouple de devant; de Warenbaum | the roller that takes up the finished cloth | module, artifact | Close: `beam`, as above. |
 | breast beam | brystbom | sv bröstbom; fr poitrinière; de Brustbaum | the beam the cloth passes over at the weaver's chest | module | Close: `beam`, as above. |
 | batten | slagbom †, vevslag † | sv slagbom; fr battant; de Weblade | the swinging frame that holds the reed | module | Taken: `batten`, the module (`lym batten`) that drives one task worktree's whole lifecycle (create, seed the task's own run, run it to a terminal state, tear down) as a single shed run. |
-| creel | spolerame †, garnstativ † | sv spolram; fr cantre; de Schärgatter | the rack that holds the bobbins while warping | module | Taken: `creel`, the hub's message daemon and its verbs. An agent posts a message for a strand and the strand gets it in full at its next tool call or turn end, through hooks. |
+| creel | spolerame †, garnstativ † | sv spolram; fr cantre; de Schärgatter | the rack that holds the bobbins while warping | module | Taken: `creel`, the hub's message daemon and its verbs. An agent posts a message for a strand. A strand with creel's hooks gets it in full at its next tool call or turn end; any other has a line typed into its pane and reads mail with `lym creel read`. |
 | bobbin, spool | spole | sv spole; da spole; fr bobine; de Spule | holds the weft yarn inside the shuttle | artifact | – |
 | spindle | slire, spinnerokk † | sv slända; fr fuseau; de Spindel | the stick that twists fibre into yarn | module | – |
 | distaff | rokk | sv rock; da rok; fr quenouille; de Spinnrocken | holds the fibre while spinning | module | – |
@@ -86,7 +82,7 @@ It also gives the kind of lym thing the term would fit and whether lym already h
 | dyeing | farging | sv färgning; fr teinture; de Färben | colouring yarn or cloth | recipe, verb | – |
 | fulling, waulking | valking, å valke | sv valkning; fr foulage; de Walken | shrinking and thickening cloth with moisture and pressure | recipe, state | – |
 | finishing | etterbehandling † | fr apprêt; de Appreteur | the last treatment of woven cloth | recipe, state | – |
-| burling | – † | fr époutissage; de Noppen | picking knots and slubs from cloth before finishing | recipe | Taken: `burler`, the module (`lym burler`) that drives one review-and-fix round over an artifact with two sessions run one after the other. Its package doc says it is named for burling and mending. |
+| burling | – † | fr époutissage; de Noppen | picking knots and slubs from cloth before finishing | recipe | Taken: `burler`, the module (`lym burler`) that drives one review-and-fix round over an artifact with two sessions run one after the other. |
 | mending | å lappe †, å reparere | fr remaillage | repairing defects in woven cloth | recipe, verb | Taken: the fix half of a `burler` round, which repairs the findings of the review half. |
 | darning | stopping, å stoppe | sv stoppning; da stoppe; fr reprisage; de Stopfen | weaving new thread across a hole | recipe | Taken: `darn`, the recipe that makes the change a board entry asks for in one writer session, then verifies, reviews and lands it. Its hub-wide configuration is `darn.yaml`. |
 | tying a knot | å knyte | fr nouer | joining two thread ends | verb | – |
@@ -142,9 +138,9 @@ It also gives the kind of lym thing the term would fit and whether lym already h
 |---|---|---|---|---|---|
 | design | mønster †, utkast † | sv mönster; fr dessin; de Entwurf | the pattern to be woven | artifact | – |
 | draft | opptegning † | sv uppritning †; fr mise en carte; de Patrone | the written weaving pattern: threading, tie-up, treadling | artifact | Taken: `draft`, the board status of a task that is not released: every new task takes it, bar a task a write releases, such as the raddle promotion or a raddle filing, and a draft entry holds no run lock. The board layer `Draft` lists such tasks. |
-| cartoon | kartong | sv kartong; fr carton; de Karton | the full-size drawing placed behind the warp | artifact | Taken: `cartoon`, kept for a later Plan block by the shed-sub-run-block task. |
+| cartoon | kartong | sv kartong; fr carton; de Karton | the full-size drawing placed behind the warp | artifact | – |
 | sample, swatch | prøve, vevprøve † | sv provlapp; fr échantillon; de Muster, Probe | a small piece woven to test a design | artifact | Close: `sampler`, the recipe and agent role described above. |
-| motif | motiv | sv motiv; fr motif; de Motiv | a repeated unit of a design | artifact, recipe | Taken: `motif`, a recipe a board task may name, which runs Discussion alone. Tapestry runs it inline as its Motif block, a shed block that runs a whole sub-recipe as one producer. |
+| motif | motiv | sv motiv; fr motif; de Motiv | a repeated unit of a design | artifact, recipe | Taken: `motif`, a recipe a board task may name, which runs Discussion alone. Tapestry runs its rows inline, as its Motif block. |
 | raddle | renningskam † | sv –; fr râteau; de – | the comb that spaces the warp threads as they are wound onto the beam | artifact, recipe | Taken: `raddle`, a recipe a board task runs on a Sketch, whose agent proposes how the Sketch splits into a tapestry, tasks, a project or a beam, and which files the approved split on the board, each part under `arras` or `darn`. |
 | warp chain | renningskjede † | fr chaîne; de Kettfaden-Kette | the warp as a chain of ends after warping | artifact | – |
 | yarn | garn | sv garn; da garn; fr fil; de Garn | spun fibre ready to weave | artifact | – |
@@ -156,7 +152,7 @@ It also gives the kind of lym thing the term would fit and whether lym already h
 | piece, length | stykke † | fr pièce; de Stück | one finished length of cloth | artifact | – |
 | selvedge mark | – | – | a mark woven in the edge to identify a cloth | artifact | Close: `Selvage`, the console pane described above. |
 | label, mill mark | merke † | fr marque | identifies the maker | artifact | – |
-| note | – | – | not a weaving term | – | Taken: `note`, a board kind: an idea or observation. Unlike a task, it cannot be claimed or depend on other tasks. |
+| note | – | – | not a weaving term | – | Taken: `note`, a board kind: an idea or observation. Unlike a task, it cannot be claimed. |
 | perch | – | – | a frame on which cloth is inspected | state, artifact | Taken: `perch`, a named review stage of a loom recipe, such as the Code-Review perch with its bouncer, review and fix rows and its `loom.code.*` keys for models, fans and budget. |
 | pattern book, record | mønsterbok † | sv mönsterbok; de Musterbuch | a bound collection of drafts | artifact | Close: `PATTERN.md` and the `pattern` package, which hold the repository's cross-cutting rules and the directive text agents read about them. |
 
@@ -183,7 +179,7 @@ It also gives the kind of lym thing the term would fit and whether lym already h
 
 | English | Norwegian | Other | Meaning | Fits | In lym |
 |---|---|---|---|---|---|
-| weaver | vever | sv vävare; fr tisserand; de Weber | works the loom | agent role | Taken: `Weaver`, the board note described above. |
+| weaver | vever | sv vävare; fr tisserand; de Weber | works the loom | agent role | Taken: `Weaver`, the implementer described under Agent nouns. |
 | hand weaver | håndvever | sv handvävare; de Handweber | weaves on a hand loom | agent role | – |
 | master weaver | vevmester † | fr maître tisserand; de Webmeister | leads a weaving workshop | agent role | – |
 | journeyman | svenn | sv gesäll; da svend; de Geselle | a trained craftsperson who has finished apprenticeship | agent role | – |
@@ -218,6 +214,5 @@ They need a check against the references below before a term is adopted:
 
 The "taken" descriptions come from the package docs under `internal/` and each module's `lym <module> --help`.
 They also come from `lym board --help`, `lym board labels` and the stencil headers in the Bolt checkout.
-The board entries `shed-sub-run-block` and the weaver and hardener notes are sources too.
 The searches ran against this repository at the commit the document was written on.
 Rerun them before relying on a mark.

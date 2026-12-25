@@ -26,6 +26,7 @@ The server keeps its files in the `hub-view` directory under the per-user lym st
 | `server.log` | the log of every server `open` started |
 
 It binds `127.0.0.1`, on the port its state file names when that port is free, otherwise on a free one.
+A newly started [dev-mode](#dev-mode) server takes a free one.
 A new server draws a new token and keeps each handed hub that still resolves.
 When its binary is replaced, the server replaces itself with the new one and keeps its port and token,
 so open pages go on refreshing.
@@ -61,7 +62,8 @@ The bound is the one above: the token cookie, the Host check and the Origin chec
 which run before the route.
 A [dev-mode](#dev-mode) server answers the route 403.
 
-The view runs only the verbs of its action table, with the arguments its checks let through,
+Beside the `lym config` child of its [autonomy switch](#switches),
+the view runs only the verbs of its action table, with the arguments its checks let through,
 and each verb keeps every refusal it has.
 A process that holds the token runs each of them as the operator's own unnamed shell,
 since a verb's child is started without the session variables,
@@ -188,22 +190,23 @@ and its filter is part of the page's URL.
 | Panel | Smallest tile | Shows |
 |---|---|---|
 | `hubs` | 4×2 | every hub of the machine with its path, its run counts by state, one line per run in flight with halted runs in red, and the count of inbox items the operator settles, linked to the hub's `Now` layout; why a hub cannot be read; filters to the unreadable ones. A tile of two rows keeps one line per hub with its counts, drops the run lines and shows the path only on hover |
-| `gate-runs` | 4×2 | the tier runs of the page's hub, waiting or running here or on the farm, and the ten latest that ended in the last two hours, failed and blocked ones first, with their progress; on every hub's page, one group of the runs this machine runs for its peers; filters by state. A tile of two rows shows only the runs in flight |
-| `inbox` | 4×2 | the attention inbox of the page's hub, grouped by kind, oldest first; filters by kind. A tile smaller than 8×4 shows one line per item, which opens its kind in the full inbox |
-| `farm` | 4×2 | the farm of the page's hub: up, idle or down, its switches, its queue, and every farm machine of this machine, with its throttle, slots and holders when paired with the hub and how to pair it when not; below them this machine's peers. A tile of two rows shows the state, the farm switch, one line per machine and one line per peer |
+| `gate-runs` | 4×2 | the tier runs of the page's hub, waiting or running here or on the farm, and up to ten that ended in the last two hours, failed and blocked ones first and then the latest, with their progress; on every hub's page, one group of the runs this machine runs for its peers; filters by state. A tile of two rows shows only the runs in flight |
+| `inbox` | 4×2 | the attention inbox of the page's hub, grouped by kind, oldest first; filters by kind. A tile smaller than 8×4 shows one line per item, which filters the tile to its kind |
+| `farm` | 4×2 | the farm of the page's hub: up, idle or down, its switches, its queue, and every farm machine of this machine, with its throttle when paired with the hub and how to pair it when not; the connected farm's slots and holders; below them this machine's peers. A tile of two rows shows the state, the farm switch, one line per machine and one line per peer |
 | `runs` | 6×2 | the runs of the page's hub: state, name, title, recipe, beam, row strip, current row, time at that row and owner machine; filters by state, in flight by default, by recipe and by beam, and sorts by a column, time at row by default. A tile narrower than the grid or of two rows drops title, beam and machine and folds the state filter into a picker |
 | `run-rows` | 6×3 | the selected run's actions, its row strip, and one line per row it reached on a time axis from its start to now; the rows it has not reached. A tile smaller than 8×4 drops the time axis, folds all but the last four rows and folds the actions into a menu |
 | `run-halts` | 4×2 | the selected run's halts, newest first, with class, settler and how each ended |
 | `run-records` | 3×2 | the selected run's tracked records by kind, each opening as rendered markdown, and those a row of its recipe has yet to write, greyed with that row. A tile narrower than four columns shows one line per kind |
 | `board` | 6×4 | the page hub's actions in one table, then its open projects in README order, each under the project it stands in and the root's own entries last; a heading with the handle and title, the count of open members, the design file link, a beam mark, lane, age, owner and park, and the brief under it; one table per occupied section with that section's columns. A tile narrower than the grid or lower than six rows leaves out labels, recipe, owner, account, age and briefs; it also writes the board, see [Board writes](#board-writes) |
 | `cost-daily` | 4×2 | one stacked bar per UTC day of the window, a model to each segment, a day with no session left empty; each bar's tooltip gives the date, the total and the split, and links to the page with the day selected; today's bar is faded and outlined; chips pick the window; the subtitle gives the sum and says costs are API list prices; the legend names the models, the sessions of unknown cost and the sessions with no day. A tile narrower than eight columns or lower than three rows leaves out the totals over the bars and the legend |
-| `cost-live` | 3×2 | one line per run in flight, longest bar first, with its known cost so far and a dot while a session of the run lives; below them the window's sessions of unknown cost by engine and model, with their count and reason, each opening its sessions by run, row, role and day. A tile narrower than four columns or lower than three rows shows the count alone |
+| `cost-live` | 3×2 | one line per run in flight, longest bar first, with its known cost so far and a dot while a session of the run lives; below them the window's sessions of unknown cost by engine and model, with their count and reason, each opening its sessions by run, row, role and day. A tile narrower than four columns or lower than three rows shows those sessions as their count alone |
 | `cost-landed` | 5×2 | the window's landed runs, newest first: run, recipe and profile, landing time, cost, active hours, changed lines and dollars per 100 changed lines; a head sorts the table, a picker keeps one recipe, and the selected day keeps the runs landed on it, with a link that clears it; the subtitle gives the count and the sum of the known costs; a run costing more than 1.5 times the window's median per 100 lines is bold orange. A cost with a session of unknown cost shows its known sum with a `+`, and one with no known session a dash. A tile narrower than seven columns or lower than three rows leaves out recipe and lines and the picker |
-| `cost-run` | 4×2 | the run the page selects: its title linking to the run, known cost, sessions, active hours, changed lines and sessions of unknown cost; one line per row with a bar split into input, output, cache write and cache read tokens, each part's tooltip giving its count, the bar's length the row's share of the run's dearest row; a row opens its sessions by role, model, the four counts, cost and time. A tile narrower than five columns or lower than three rows leaves out the split and the sessions |
+| `cost-run` | 4×2 | the run the page selects: its slug, linked to the run on a hub with a `Runs` layout, known cost, sessions, active hours, changed lines and sessions of unknown cost; one line per row with a bar split into input, output, cache write and cache read tokens, each part's tooltip giving its count, the bar's length the row's share of the run's dearest row; a row opens its sessions by role, model, the four counts, cost and time. A tile narrower than five columns or lower than three rows leaves out the split and the sessions |
 
 A run is read from this machine's records.
-A run another machine owns is read from its pushed records only, as this machine last fetched them,
+A run another machine owns is read from its pushed records, as this machine last fetched them,
 whether or not its task worktree stands here.
+When those do not read or hold no child run, this machine's copy shows.
 Its inbox line shows the owner and how long ago the records were pushed.
 Its actions are disabled, with a tooltip that names the owner and `lym adopt`, which takes the run over to this machine.
 Its parent asks, pull request, dobby notices and asking sessions are not read, so its halt is its one inbox item.
@@ -376,8 +379,8 @@ A row ends with its next step, `Unpark`, `Release`, `Draft` or `Promote`,
 and a `⋯` menu with the other forms and steps and `Copy slug`.
 `Release` is disabled while the project the task stands under is parked.
 A task a run holds offers `Edit…`, `Labels…` and `Copy slug`, and a done entry `Copy slug` alone.
-An action offers `Unpark`, `Release` or `Draft`, `Edit…`, `After…`, `Park…` with a reason, and `Remove`;
-one whose script runs offers `Edit…` alone.
+An action offers `Unpark`, `Release` or `Draft`, `Edit…`, `After…`, `Park…` with a reason, `Remove` and `Copy slug`;
+one whose script runs offers `Edit…` and `Copy slug`.
 A released task that is no front task has the buttons `first`, `up`, `down` and `last` in its queue cell,
 and `Queue before…`.
 A [dev-mode](#dev-mode) panel draws no write control.

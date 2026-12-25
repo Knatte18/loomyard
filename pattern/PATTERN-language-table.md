@@ -62,7 +62,7 @@ and a tier's counting code behind the kind the tier names.
 
 Rule: A row's file-name facts are spelled only in the table and in the code behind its kinds.
 
-- A tier0 scan fails on a string literal, in a non-test Go file under `internal/` or `cmd/`,
+- A tier0 scan fails on a string literal, in a non-test Go file under a root of `scankit.SourceRoots()`,
   equal to a row's source extension, runner extension, shell guard extension,
   or build configuration base name or extension, such as `".go"`, `".cs"` or `"go.mod"`.
 - It matches whole literals only, and it scans no row name.
@@ -78,7 +78,7 @@ Rule: A branch on one of quarry's named glyph alphabets other than Go
 sits only in the alphabet registry or a plan kind's code.
 
 - A tier0 scan in `internal/planglyph` fails on a reference to one of quarry's alphabet constants other than Go's,
-  in a non-test Go file under `internal/` or `cmd/`.
+  in a non-test Go file under a root of `scankit.SourceRoots()`.
 - Its exempt set, each entry listed by path in the test, is `internal/planglyph/alphabet.go`
   and the files that implement a plan kind.
 - The scan fails when an alphabet a row names, other than Go, is missing from its list of scanned constants.

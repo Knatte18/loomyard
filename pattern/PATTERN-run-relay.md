@@ -15,6 +15,7 @@ The relay records a decision its answerer settles from the run's records, with `
 and the orch reads it in the batched report, with no wake.
 On a halt stamped `settle: operator` the relay holds the run and posts nothing to Slack;
 on one of class `operator-step` it also files one user note.
+A held run's post or notice still reaches the orch, for information.
 It files one too for an agent's question its answerer hands on as asking for such a step,
 and closes that note once the run moves on.
 A user note is the only board entry the board admits a write of from the relay's name.

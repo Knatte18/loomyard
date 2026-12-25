@@ -216,7 +216,7 @@ What a row cannot say as data sits behind a kind.
 `internal/langtable` declares each concern's closed set of kinds,
 and the package that owns the concern holds one registry of the code behind each, keyed by kind.
 A test fails on a row's extension or build configuration name spelled as a literal anywhere else,
-bar the scope kinds' packages, the test kits and lym's own Go tooling that runs only on lym's own repository.
+bar the exemptions listed in `internal/langtable/literalscan_enforcement_test.go`.
 
 | Concern | Kinds | Registry |
 |---|---|---|

@@ -44,6 +44,7 @@ at worktree creation at the latest, and at every launch.
 A hub-wide write of `claude.account_letters` is refused while the list lacks a letter that a board entry's `account`,
 the prime's own `beam.yaml` or a beam's own `beam.yaml` on this machine names,
 and the refusal names each such place.
+A `task_account` in a `beam.yaml` is not checked.
 
 ## Registering accounts on a machine
 
@@ -124,13 +125,15 @@ The row holds the resolved value, `auto` or a letter,
 and the pick record, the letter and the account number of the latest launch.
 For `auto` they are the account the latest pick took, and the first hub letter that maps to it.
 
-- Every worktree resolves its setting at each launch, and the launch writes the row's pick record.
+- A worktree resolves its setting at each launch, except a resume on a recorded account,
+  and a launch that resolves it writes the row's pick record.
   Under `auto` each fresh launch picks anew by the forecast order, so the row's account decides no fresh launch.
   A worktree's creation only checks that its setting resolves, and picks nothing.
 - A resume stays on the account recorded in the run directory of its session.
   A resume whose record names `default` or an unregistered account resolves an account afresh
   and carries the transcript there.
-- A row is read only for display, unless it carries the pin marker.
+- A row is read only for display, unless it carries the pin marker
+  or is the prime's or a beam's row, which the orch reserve reads.
   `lym claude account set <letter>` in a task worktree pins the row to the letter,
   which then wins over every place of the chain;
   `lym claude account set auto` there clears the pin and returns the task to the chain.
@@ -141,7 +144,7 @@ For `auto` they are the account the latest pick took, and the first hub letter t
 - A row an older build wrote, which names `default` as its account or holds no letter, reads as no row,
   and so does a usage record under `default`.
 
-Every launch resolves the setting afresh, so a letter follows the machine's map.
+A launch that resolves the setting does so afresh, so a letter follows the machine's map.
 A letter whose number the machine does not register refuses the launch, naming the ways forward.
 A number whose directory holds no login refuses the launch, naming the directory.
 No launch falls back to `~/.claude` or to another number.
@@ -197,7 +200,7 @@ A horizon of five hours spreads the forecast burn evenly to the reset instead.
 The burn is the summed rate of the sessions active on the account and its open reservations,
 with the new session's own.
 A reservation is dropped by its launch's first status line call that carries activity,
-or lapses ten minutes after it is made.
+or lapses ten minutes after it is made, or after a launch takes it.
 
 So at 50 % used with four hours to the five-hour reset and 8 points an hour per session,
 five sessions forecast 90 % and are admitted, and a sixth forecasts 98 % and is refused.
@@ -306,7 +309,7 @@ The factors:
 - `claude.pacing.weights.window_room`:
   the five-hour target less the five-hour forecast with the session, as a share of the target,
   over the horizon as a share of `claude.pacing.horizon`, taken as at most five hours.
-  An unused window whose reset lies past that horizon scores 1,
+  An unused window with no burn and no measured session rate, whose reset lies past that horizon, scores 1,
   and so does a five-hour window the account's plan lacks, since it never binds.
 
 Each factor scores about 1 at its even reference, so the default equal weights give each a like share of the total.
@@ -329,7 +332,9 @@ with a warning in the log and in the account overview naming the commands that r
 
 The retired `claude.registered_accounts`, the `claude.accounts` list and `claude.account_pins` read as absent,
 with a warning in the log naming the command that removes them.
-While the machine file holds the list, the next launch or account verb migrates it.
+While the machine file holds the list,
+the next launch, `lym claude account set` or `lym claude account show` migrates it;
+`account register`, `account unregister` and `account show --explain` leave it.
 Each entry of positive weight whose `config_dir` is `~/.claude-account<n>` registers n in the machine-wide registry,
 skipping one that resolves to `~/.claude`.
 The retired list is then removed, and so are the pins when the file held them.
@@ -345,7 +350,7 @@ A block an older build recorded in a hub's own usage record still counts until i
 A run whose resolved setting is `auto`, a pin included,
 switches to the first other unblocked logged-in account of the pick's order that the hub's letters map to,
 rewrites its run directory's account record and updates the row.
-The setting stays `auto`, and the switch never reuses an account the row already moved to.
+The setting stays `auto`.
 A run on a fixed letter waits out the limit's reset, as does an `auto` run with no other candidate.
 Neither falls back to `~/.claude` or to an unregistered number.
 
@@ -468,7 +473,7 @@ which carries the session's transcript into the new account's directory.
 A running task session keeps its account.
 It refuses a session of the task's own run:
 run it as the operator or an orch, for example with `env -C <worktree>`.
-In the prime or a beam it moves the orch instead, as the next section says.
+In the prime or a beam it moves the orch instead, as [The orch's account](#the-orchs-account) describes.
 
 No `CLAUDE_CONFIG_DIR` of the operator's own or of the `env` module reaches a Claude session lym starts:
 every launch sets it to the account's directory.

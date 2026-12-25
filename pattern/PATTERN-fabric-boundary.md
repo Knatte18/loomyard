@@ -34,6 +34,8 @@ Rule: Naming the wired composite: "fabric". (test)
   `lymcwd` names a worktree's own anchor marker through `weftname.SiblingPath`.
 - `TestEnforcement_FabricVocabulary` enforces the vocabulary,
   and `internal/lymcwd/vocabscan_test.go` backs it with fixtures.
+  The sets it scans by, `owners` in `internal/fabricvocab` and `weftnameImportOwners`,
+  are narrower than the owner set above.
 
 ## Git through fabric
 
@@ -42,7 +44,8 @@ destroying only in its `destroy.go`, hub writes via a hub `os.Root`,
 store gc, repack, reflog and archive-tag expiry only in `housekeeping.go`,
 the board branch's history rewrite only in `boltsquash.go`.
 
-Held by review alone; no test enforces it.
+No test enforces the whole rule, and review holds what these tests in `cmd/lym` leave:
+`rawgitmutation_test.go`, `boardguard_test.go` and `destructiveguard_test.go`.
 
 Every git op lym's own code performs on weft or warp goes through `internal/fabricengine` in Go, in-process.
 Raw git is never used.
@@ -96,8 +99,8 @@ The entry binds lym's own code only.
   Its detached child then pushes the tag to the weft origin before any delete on origin,
   so the run records stay reachable.
   A rolled-back `Add` is excepted, and `force` never skips the tag.
-  The child pushes the weft branch first when origin lacks the local tip, then the tag,
-  and a diverged or ahead origin tip gets a tag of its own;
+  The child of a `Remove` pushes the weft branch first when origin lacks the local tip.
+  The tag follows, and a diverged or ahead origin tip gets a tag of its own;
   only then does it delete on origin.
   Before those steps it pushes every `archive/<slug>/*` tag an earlier teardown left on this machine alone,
   so the re-run after a child that died deletes no branch on origin whose tip only a local tag holds.

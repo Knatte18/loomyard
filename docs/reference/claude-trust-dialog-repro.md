@@ -19,8 +19,9 @@ A repro that reuses an already-trusted path passes silently and proves nothing.
 1. Build `lym` from this branch: `go build ./cmd/lym` (cgo required).
 2. Choose a hub path containing a fresh UTC timestamp so it cannot have been trusted before,
    for example `$HOME/Code/r5sandbox/trust-repro-<YYYYMMDD-HHMMSS>-LYMHUB`.
-   Create a fixture hub there through lym's own clone flow (`lym clone`; pin the exact invocation from `lym clone --help`).
-   The fixture must not be hand-assembled (hubforge Fabric-Fixture Invariant spirit).
+   Create a fixture hub there through lym's own clone flow, `lym fabric clone`;
+   pin the exact invocation from `lym fabric clone --help`.
+   The fixture must not be hand-assembled, in the spirit of the `hubforge` fixture rule in `PATTERN-test-isolation`.
 3. Before launching, prove that the child worktree's absolute path is untrusted:
    `jq --arg p "<abs worktree path>" '.projects | has($p)' ~/.claude.json` must print `false`.
    If it prints `true`, pick a new timestamp.
@@ -46,7 +47,7 @@ A repro that reuses an already-trusted path passes silently and proves nothing.
    If the trust dialog never cleared, `start` refuses with shuttle's `ErrNotStarted` message instead of returning success,
    and `startup-capture.txt` is left in the driver's run dir as the diagnosis artifact
    (the last pane capture taken before the not-ready teardown).
-7. Tear the fixture down afterwards (`lym` teardown or removing the hub dir).
+7. Tear the fixture down afterwards by removing the hub directory.
    The `~/.claude.json` entry it leaves is harmless.
 
 ## Recording the outcome

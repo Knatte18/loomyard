@@ -193,7 +193,8 @@ It is importable from production code, not a kit.
 ## `internal/fswatch`
 
 Imports only the standard library and `github.com/fsnotify/fsnotify`.
-- Every lym process that waits on a file event goes through it, so fsnotify is imported nowhere else.
+- Every lym process that waits on a file event goes through it,
+  so fsnotify is imported nowhere else but the network module's owner, `lymnet/internal/watch`.
 - An fsnotify error after the watch opens is dropped unlogged,
   so every test binary's entry point can watch a directory without the logger.
 

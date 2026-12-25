@@ -37,7 +37,8 @@ A change runs every tier whole, naming the reason, in these cases:
 it touches `Cargo.toml`, `Cargo.lock` or `rust-toolchain.toml` at the workspace root;
 it touches a file no member owns, such as one under `.cargo`;
 a card target names no file;
-or `cargo metadata` fails.
+the base commit is missing or no ancestor of `HEAD`;
+or a git read or `cargo metadata` fails.
 A diff of only inert paths and files under the root's `target` directory runs nothing.
 A key of scope `all` narrows a tier that sets `gate.tiers.<tier>.diff_only` the same way.
 For a change `gate.risk` ranks low, `gate.gates.finalize` narrows every tier that way.

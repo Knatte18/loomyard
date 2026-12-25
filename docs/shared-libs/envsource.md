@@ -1,12 +1,11 @@
 # `internal/envsource`
 
-The **single source of truth** for how environment variables enter the system.
+The **single source of truth** for the environment that config values expand from.
 It reads the `.env` file and overlays the OS environment into one map.
 
 **Dependency direction (Go enforces it):** `internal/envsource` is a **stdlib-only leaf**:
 it imports no other internal package, `lymcwd` included.
 It computes the `.env` path itself (`DotEnv`, below).
-All modules that need env data call `envsource.Build()`.
 
 ## Exported functions
 
@@ -45,7 +44,7 @@ A real process environment variable can thus override `.env` for a single `lym` 
 # .env contains: HOME=/old/path
 # Running with an override:
 export HOME=/new/path
-lym board status          # uses /new/path from OS env, not .env
+lym board list            # uses /new/path from OS env, not .env
 ```
 
 **Eager evaluation:**
@@ -78,7 +77,7 @@ it has no knowledge of `.env`, the OS env or where variables come from.
 
 **Single policy entry point:**
 
-All I/O for environment variable sourcing happens in `Build()`,
+All I/O for sourcing that environment happens in `Build()`,
 so there is one place to change or extend that behavior
 (support for another file format, env-var prefixes, secrets stores, etc.).
 

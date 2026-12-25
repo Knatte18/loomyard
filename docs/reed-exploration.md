@@ -12,6 +12,12 @@ The exploration asks:
 
 This file is the committed log;
 the `internal/reedengine` package documentation is the as-built reference that draws from it.
+The built reed differs from this log:
+
+- each placed strand gets a window of its own, a group window or the overview, with no worktree columns;
+- reed renders no `window_layout` string, and the only layout it issues is the even layout of a group window;
+- `lym reed attach` attaches the operator's terminal in place and pops no window;
+- the Claude engine, not reed, passes `--session-id`.
 
 All probes use an isolated tmux server (`tmux -L lyxprobe …`), so the operator's real session is never touched.
 Scratch scripts live in `.scratch/reed-probe/` (gitignored).
@@ -27,7 +33,7 @@ Environment (verified 2026-06-11):
 
 ---
 
-## Landed decisions (current)
+## Landed decisions
 
 1. **Layout grunnform: columns.**
    One full-height vertical column per worktree.

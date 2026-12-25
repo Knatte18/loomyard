@@ -45,5 +45,5 @@ Enforcement has two tiers:
    The check is mechanical because the rule has no "except when load-bearing" carve-out:
    a hit is always a violation.
 
-Loading the skills does not depend on model discretion, and no stencil asks an agent to load a skill.
+Loading the skills does not depend on model discretion.
 The spawning module names the skills on the launch spec, and lym delivers them.

@@ -19,7 +19,7 @@ A tier whose command holds `{targets}` then runs once per selected test project.
 The project is `{targets}` and the selected classes are `{filter}`.
 A change the derivation cannot reason about runs whole, naming the reason on stderr:
 
-- a `.csproj`, `.props`, `.targets`, `.sln`, `global.json`, `nuget.config` or `.resx` change
+- a changed file that is neither inert nor a `.cs` file, such as a `.csproj` or `global.json`
 - a `.cs` file outside the tier's `dir`
 - a `.cs` file that declares no type
 - a test class with no single `.csproj` above it

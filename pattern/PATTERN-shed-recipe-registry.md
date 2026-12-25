@@ -36,7 +36,7 @@ A recipe row that config leaves out is left out by its `entry_gate`.
 It is never left out by a recipe rewrite or a switch inside the producer.
 
 A row whose off reads more than one config key decides it in its own call, never by a recipe rewrite.
-PR-Review's off reads the parent's anchor, a board field and the origin.
+PR-Review's off reads `beam.pull_request`, the origin, the task branch's commits and sometimes GitHub's rules.
 
 ## Loom contract
 

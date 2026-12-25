@@ -72,7 +72,7 @@ Review holds this rule.
 Rule: No production Go file outside `internal/stopclass` compares a level; it asks `stopclass.Decide`.
 
 `TestAutonomyLevels_ComparedOnlyInStopclass` in `internal/stopclass`
-walks the production Go files outside that package.
+walks the production Go files under `cmd/` and `internal/` outside that package.
 It parses each without type information,
 so it matches on syntax and names the file and line of each of three forms:
 

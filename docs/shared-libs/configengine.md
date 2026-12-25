@@ -33,13 +33,15 @@ Both are told, never derived.
 A per-worktree module stacks, lowest first, the template, the repo default, the worktree's tracked file
 and the untracked local override;
 a hub-wide module stacks the template, the hub file and the local override.
+In a hub, a module with a machine key also stacks a machine file just below the local one,
+and the prime has no worktree layer.
 The package doc lists the layers in full.
 
 **Two policies, one shared body:** `Load(dirs, spec)` is strict:
 an absent base layer, `_lym/` directory or config file, is an error.
 `LoadOrTemplate(dirs, spec)` degrades: either absence resolves the spec's template as the base.
 Both read the base layer, stack the upper layers present, validate against the template,
-and resolve environment variables whenever a base file is present.
+and resolve environment variables, in the template fallback too.
 
 **Flow (the strict path, shared by both entry points whenever a base file is present):**
 
@@ -52,7 +54,7 @@ and resolve environment variables whenever a base file is present.
    A shape mismatch or unparseable YAML returns an error naming the file and the key-path.
    A fill logs one `logger.Info` line (`configengine: filled missing keys from template`)
    with the module, the file and the filled key-paths;
-   a hub's sparse base logs no fill.
+   a hub's sparse base logs no fill, and neither does a name filled under a per-name map.
    No file is written;
    `lym config reconcile` stays the only writer of config files.
    Then run `yamlengine.MissingKeys(template, filled)` as a backstop:
@@ -70,10 +72,9 @@ and resolve environment variables whenever a base file is present.
 
 `LoadOrTemplate` diverges from the flow above at exactly two points, each only on *proven* absence:
 `errors.Is(err, ErrNotInitialized)` at step 1, and `os.IsNotExist(err)` at step 2.
-It then takes the template's bytes as the base and skips step 3's fill:
-neither `yamlengine.FillMissing` nor `yamlengine.MissingKeys` is run,
-since a template compared against itself is vacuously satisfied.
-It continues through steps 4-6 unchanged, still stacking the upper layers present.
+It then takes the template as the base.
+With upper layers present, it stacks them and runs steps 3-6 as under `Load`.
+With none, it skips step 3 and resolves the template through steps 4-6.
 Any other failure at either point, such as a stat error or a permission or IO read error,
 propagates unchanged, as under `Load`.
 A config file that exists but is invalid still errors as under `Load`;
@@ -83,7 +84,7 @@ only its *absence* degrades.
 
 - **All defaults live in the template YAML file**, not in code.
   The template is embedded via `//go:embed` and passed to `Load`/`LoadOrTemplate` as the spec's template.
-- **A key missing from the layer stack resolves to its template default and is logged.**
+- **A key missing from the layer stack resolves to its template default.**
   A key-path is filled only if it is in the template, only with the template's own value,
   and only where the stack lacks the key and every ancestor it holds is a mapping.
   The fill is in memory.
@@ -91,9 +92,10 @@ only its *absence* degrades.
   a template key missing inside a list element or an unset required env var
   is a hard error with a clear message naming the file and the problem.
   `LoadOrTemplate` errors on all of these except an absent base file, which resolves to the template.
-- **Extra/stale keys are tolerated** by both entry points and cleaned up by `lym config reconcile` (reconciliation).
-  A default- or worktree-layer file holding them is logged at Warn, once per file and key list in a process.
-  The warning names the reconcile that removes them:
+- **Extra/stale keys in a default- or worktree-layer file are tolerated** by both entry points;
+  the machine and local layers refuse them.
+  A tolerated key's file is logged at Warn, once per file and key list in a process.
+  The warning names how to remove the keys, for most keys a reconcile:
   `lym config reconcile --layer default --apply` from the hub's prime for a file under the board dir,
   `lym config reconcile --apply` for a worktree file.
 - **A key present with an empty value counts as present** and is not flagged missing.
@@ -224,8 +226,8 @@ On failure, an empty string and an error.
 **Note on error rewrapping:** Some strict callers of `Load` match the substring `"not initialized"` in the error text
 to rewrap it into a module-level message: `not initialized here; run "lym fabric reconcile"`.
 `boardengine.LoadConfig` instead detects absence with `errors.Is(err, configengine.ErrNotInitialized)`
-and an absent-file check, and names the hub's `board.yaml`:
-`board config <path> not initialized; run "lym fabric reconcile"`.
+and an absent-file check, and names the hub's `board.yaml`
+in a message that starts `board config <path> not initialized; run "lym fabric reconcile"`.
 Both the substring match and `errors.Is` against the `ErrNotInitialized` sentinel are supported.
 Do not conflate:
 - Raw `FindBaseDir` error: `not initialized: _lym/ directory not found`
@@ -251,8 +253,6 @@ A caller marks its own unmarshal and validation failures with `MarkInvalid`.
 - **Env build failure:** `config file <path>: build environment: <underlying error>`.
 - **YAML syntax error:** `config file <path>: <parse/marshal error>`.
 
-All error messages include the file path and context to guide the user.
-
 **Returns:** On success, the resolved YAML bytes.
 On error, nil bytes and an error message.
 
@@ -262,11 +262,11 @@ Takes the same arguments and returns the same results as `Load`.
 A provably absent base-layer `_lym/` directory or base file resolves the spec's template
 through `envsource.Build` then `yamlengine.Resolve`;
 see the "degrading path" under "Resolution model" above.
-The fill and `yamlengine.MissingKeys` are skipped on that path, since the bytes being resolved are the template.
+With no layer file present, the fill and `yamlengine.MissingKeys` are skipped,
+since the bytes being resolved are the template.
 
 **Error cases:** Those of `Load`, except that an absent config file or `_lym/` is no error.
-A fallback-path error is keyed on the module, not on a config-file path that does not exist:
-`<module> config template: <underlying error>`.
+With no layer file present, an error is keyed on the module: `<module> config template: <underlying error>`.
 
 **Returns:** On success, the resolved YAML bytes: the on-disk config, or the resolved template on proven absence.
 On error, nil bytes and an error message.
@@ -280,16 +280,19 @@ It is the non-interactive path of the `lym config <module> --set key=value` CLI,
 
 1. Checks that the layer applies and that `_lym/` exists at the layer's owner directory.
    Then scaffolds the file from the template when it is an absent standalone or seed-only base layer.
-2. Writes a standalone or seed-only base through `yamlengine.SetValues`,
-   which validates every requested pair's key against the template's leaf-key set.
+2. For a spec with `JSONEntries`, writes every layer through `yamlengine.SetEntries`, with no template key check.
+   Otherwise writes a standalone or seed-only base through `yamlengine.SetValues`,
+   which validates every requested pair's key against the keys the template knows.
    When all keys are known, it applies the pairs and marshals the merged result.
    A hub's base layer and every layer above the base are sparse:
    only the keys set are written, through `yamlengine.SetSparse`, and nothing is scaffolded.
-3. Rejects the whole call when any *requested* pair's key is absent from the template's leaf-key set,
+3. Through `SetValues` or `SetSparse`, rejects the whole call when any *requested* pair's key is unknown,
    removing a freshly scaffolded file and leaving an existing file untouched;
    see `internal/yamlengine`'s `SetValues` documentation for the full validation and preservation mechanism.
-4. Checks a write to the local layer with `ValidateLocal` and one to the machine layer with `ValidateMachine`;
-   a refused write writes nothing.
+4. Checks a write to the local layer with `ValidateLocal`, one to the machine layer with `ValidateMachine`
+   and one to a hub worktree file with `ValidateWorktree`.
+   A hub worktree write may also not give the overlay selector a value other than the default file's.
+   A refused write writes nothing.
 5. Removes a freshly scaffolded file before returning any error, as `Edit` does on abort:
    a failed `--set` never leaves a new default-valued file on disk.
 
@@ -329,7 +332,8 @@ the header for a hub's sparse base, the template for a standalone or seed-only o
 An absent layer above the base is scaffolded empty.
 On abort it removes any scaffolded file and returns `ErrAborted`.
 Validation is syntactic only,
-except that a saved local override must pass `ValidateLocal` and a saved machine override `ValidateMachine`.
+except that a saved local override must pass `ValidateLocal`, a saved machine override `ValidateMachine`
+and a saved hub worktree file `ValidateWorktree` and the overlay selector rule of `Set`.
 A refused save is put back to its previous bytes, or removed when the call created the file.
 
 ### `EditPath(path, template string, edit EditorFunc) error`

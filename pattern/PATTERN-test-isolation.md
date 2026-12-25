@@ -4,10 +4,12 @@ A test package never reaches the operator's global gitconfig or default tmux soc
 
 ## Hermetic git
 
-- `TestMain` calls `gitkit.HermeticGitEnv()` before `m.Run()`, or the package is allowlisted (`internal/proc`).
+- `TestMain` calls `gitkit.HermeticGitEnv()` before `m.Run()`,
+  or `cmd/lym/hermeticenv_test.go` allowlists the package.
 - A test package of the network module `lymnet`, which cannot import `internal/`,
   runs through `testmain.Main` of `lymnet/testkit/testmain` instead.
-- A package is git-spawning when a test file references a gitkit spawn, by the same definition `PATTERN-test-speed` uses.
+- The guard takes a package as git-spawning when a test file holds one of its `gitSpawnTokens`
+  or references a gitkit spawn, by the same definition `PATTERN-test-speed` uses.
 - Enforced by `cmd/lym/hermeticenv_test.go`.
 - `HermeticGitEnv` also lets git use only the file transport,
   and it refuses every credential prompt git or an askpass helper makes.
@@ -119,11 +121,12 @@ A test package never reaches the operator's global gitconfig or default tmux soc
   an earlier binary whose run directory had the same name left it, killed before its own sweep,
   and a later start's sweep of `internal/lymtemp` removed that directory.
   Off Linux the scan is skipped.
-- The probes behind the scan are `testmain` exports: `Pids`, `ProcArgv`, `ProcCwd`, `ProcExe` and `IsWatchdog`.
+- The probes behind the scan are `testmain` exports, in its `proc.go`.
   They read files only and start nothing.
 - Before the sweep, `Main` checks the sockets under its directory's per-user directory:
   in a run whose `LYM_TEST_TIER` selection holds neither `tier2` nor `tier3`, every socket is a finding;
-  in a run holding either, only a socket with an unregistered key is a finding.
+  in a run holding either, only a socket with an unregistered key is a finding,
+  and a reed capability-probe key is none.
   A test registers a key through `tmuxkit`'s `Socket`, `KillOnCleanup` or `PackageServer`.
   A finding fails the package with exit 1, naming the key and the way forward:
   make the test a `tier2` test, or register the key.
@@ -155,7 +158,7 @@ A test package never reaches the operator's global gitconfig or default tmux soc
 
 ## Hermetic servers
 
-- `Socket` and `KillOnCleanup` pre-start a server on the key before returning.
+- `Socket` and `KillOnCleanup` pre-start a server on the key before returning, except on Windows.
   The server starts from `tmux -f <config> -L <key> start-server`, so no pre-started server reads `~/.tmux.conf`.
   The kit writes the config once per test binary, with these options:
   - `default-shell` and an equal `default-command`:
@@ -168,10 +171,9 @@ A test package never reaches the operator's global gitconfig or default tmux soc
   so a test that exercises it sets `LYM_REED_TMUX_CONF` to a file it wrote
   and registers its key after reed's first boot.
 - The pre-start applies the environment hygiene reed's own server spawn applies:
-  the server's environment is the test process's, less these variables:
-  `CLAUDECODE`, `CLAUDE_CODE_*`, `LYM_TRACE_ID`, `LYM_STRAND_NAME` and `LYM_PARENT`.
+  the server's environment is the test process's, less the variables `tmuxkit.ServerEnviron` removes.
   Every session and pane on the key inherits from that server.
-  The Claude filter copies the scrub the engines declare.
+  `ServerEnviron` copies the scrub the engines declare.
   The kit cannot import that scrub, because reed's own tests import the kit.
   `tmuxkit`'s `TestServerEnviron_MatchesEveryEnginesScrub` pins `tmuxkit.ServerEnviron` to that scrub.
 - Reed's `sessionlessSocketHolderPersists` is the one production accommodation:
@@ -214,7 +216,7 @@ The kits that hold one, such as `shedfake`, predate it and last until a sweep re
     and starting an installed `lym` as the farm server, or its start script, ended at cleanup:
     in an unprivileged user and mount namespace, or as the test's own user with no capability.
     It builds `lym` at most once per test binary and per ldflags, or returns the binary `gateslot.PrebuiltLymEnv` names.
-    A gate run builds the `lym` binary once for every package of a tagged run.
+    A gate run of a tier with `prebuilt_lym` set builds the `lym` binary once for all its packages.
     A test of the root module starts a farm server or its start script only through `lymbin.StartFarm`
     or `lymbin.StartUnprivilegedFarm`.
     In `lymnet` a farm server starts only through `lymnet/testkit/farmstart`.
@@ -257,7 +259,7 @@ The kits that hold one, such as `shedfake`, predate it and last until a sweep re
 `internal/testkit/enforcement_test.go` enforces the import rules.
 Review discipline covers the rest: a kit starts no process, tmux server or agent beyond what its imports allow.
 A kit asserts nothing beyond `t.Fatalf` on its own setup, with two exceptions:
-the `shedfake` `Call` and `RequireOutcome` outcome check,
+the `shedfake` `CallOK` and `RequireOutcome` outcome check,
 and the `envelope` `RequireOK` and `RequireErr` shape check.
 `scankit` additionally asserts scan results.
 `plankit` and `stencilkit` assert nothing beyond `t.Fatalf` on their own setup.

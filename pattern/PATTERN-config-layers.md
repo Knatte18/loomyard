@@ -70,7 +70,7 @@ A key meeting no category is `CategoryNone` and the local layer may hold it.
 ### Machine layer
 
 - The open set is `configengine.MachineKeys`, the template keys classified `CategoryMachine`.
-- The layer applies only for a module with a `machine` key, hub-wide or per-worktree.
+- The layer applies only for a module with a `machine` key, a retired one included, hub-wide or per-worktree.
   It also needs the told `Dirs` to carry both `Board` and `Anchor`.
   It stacks below the local layer and above every tracked file: the hub file, or a per-worktree module's worktree file.
   A hub-file check loads `Dirs{Board}` and so never stacks it.
@@ -106,9 +106,10 @@ and its loader may warn of it with the unset as the way forward.
 A move across modules runs ahead of every module's own move and prune in the same reconcile.
 A retired module's hub base file then stays as a header-only stub
 until the operator's `lym config reconcile --layer default --apply`.
-Until then the load refuses it, naming that layer's reconcile command as the way forward,
+A load refuses a file that still holds a moved key's old name,
+naming that layer's reconcile command as the way forward,
 `lym config reconcile --apply` or `lym config reconcile --layer default --apply`,
-and `lym config <module> --unset <key>` removes it.
+and `lym config <module> --unset <key>` removes the key.
 `lym config reconcile` prunes every such key,
 and `lym config <module> --unset <key>`, through `configengine.Unset`, removes one by name.
 A key a module retired is such a key like any other: the load warns of it and no loader reads it.
@@ -138,10 +139,12 @@ and the newer binary's next walk adds the key back, since the older one wrote it
 `internal/configengine` offers `Load` (strict) and `LoadOrTemplate` (degrades to the embedded template);
 a caller adopts exactly one, except `runprofile` and the per-task lookup.
 
-- Degrading callers: `{shuttleengine, claudeengine, reedengine, weaverengine, batcher, orchengine, loggerconfig, battenshed, languageconfig, agentconfig, lenses, desktophook, heddleengine, hibernateconfig, viewconfig, ideconfig, envconfig, reportconfig, creelconfig, slackengine, actionconfig}`.
-- Strict callers: `{fabricengine, boardengine, loomengine, landingshed, gateslot, hardenshed, configcli, configreg}`.
-  `configcli` loads strictly only to validate a hub-wide module's file before committing it.
-  `configreg` loads strictly only to answer a recipe row's setting.
+- `cmd/lym/configstrictness_test.go` pins which packages call which:
+  a module degrades when it has, or is slated to have, a standalone entry point,
+  or when a hub with no base file for it must still load,
+  and is otherwise strict, since an absent config then means the hub is broken.
+- `configcli` loads strictly only to validate a hub-wide module's file before committing it.
+- `configreg` loads strictly only to answer a recipe row's setting.
 - `runprofile` is a third stance.
   It reads the stacked layers through `configengine.StackLayers` with no template fill.
   It reads the template only when no layer file exists.

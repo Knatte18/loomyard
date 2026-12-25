@@ -12,7 +12,8 @@ a hand `lym batten run` is one pass.
 
 The dobby runs each pass inside its own process, on a goroutine of its own, so its runs share one process's memory.
 A pass's own children (its step loop, its agents and its gate calls) are separate processes.
-A pass's panic or error ends that pass alone, and the dobby counts it as a failing pass of that run.
+A pass's error ends that pass alone, and the dobby counts it as a failing pass of that run.
+A pass's panic halts that run, and the dobby re-execs once no pass is in flight, starting none meanwhile.
 
 ## Dobby starts actions
 

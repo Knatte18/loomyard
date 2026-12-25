@@ -19,13 +19,11 @@ it either breaks its settings or stops.
 When a recovery needs a denied step, lym performs it behind a guarded verb and the text names that verb.
 An example is `lym weaver reset`.
 
-- The closed list of denied forms:
-  `git reset --hard`, `git push` with any flags, `rm -rf`, `python` and `python3`;
-  `systemctl sleep`, `systemctl hibernate` and `systemctl suspend`;
-  `systemctl hybrid-sleep` and `systemctl suspend-then-hibernate`.
+- The closed list of denied forms is `deniedRecoveryForms` in `cmd/lym/norecoverydeny_test.go`.
   `internal/shellguard`'s table owns lym's own denies, and the operator's permission set owns the rest;
-  the list in `cmd/lym/norecoverydeny_test.go` reads the table's forms and lists the operator's.
-- The raw `go` deny in `shellguard`'s table is pattern-shaped and stays outside this closed list and its token scan.
+  the list reads the table's forms and lists the operator's.
+- The `raw-go` row of `shellguard`'s table is pattern-shaped and stays outside this closed list and its token scan.
+  The `refuse-raw` row has forms, which the list takes, built there from `go test`.
   Specs legitimately describe the plan verify commands Go runs.
   No refusal, stencil or spec names a raw module-wide `go` run as a way forward; the way forward is `lym gate test`.
   The raw `go` deny also refuses a command naming the slot, strand or prebuilt-binary variable,

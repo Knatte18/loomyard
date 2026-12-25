@@ -135,10 +135,9 @@ It runs them in a checkout of the merge base.
 The checkout keeps the head's text of:
 
 - each changed test file and `conftest.py`;
-- each changed file in a test-side directory;
-- each changed pytest settings file: `pyproject.toml`, `pytest.ini`, `setup.cfg` and `tox.ini`.
+- each changed file in a test-side directory.
 
-A test-side directory is one that holds a test file and is not the tier's `dir`, with every directory below it.
+A test-side directory is one whose name ends in `tests`, with every directory below it.
 Every other changed file keeps the base's text.
 The worktree's `.venv` is linked into the checkout, so red-first runs no `gate.build` there.
 The tier needs `{targets}` in its command and `gate.tiers.<tier>.results` junit.
@@ -154,7 +153,7 @@ Bound:
 - The base runs with the head's dependencies, since the checkout uses the worktree's `.venv`.
 - A named test's file that fails to import on the base counts red, and stops the other files' named tests from running.
 - A change only to a fixture or helper names no test, so red-first finds none.
-- A source module in a test-side directory keeps the head's text, as in a layout that keeps tests beside their modules.
+- A source module in a test-side directory keeps the head's text.
   The fix then runs on the base, and red-first refuses the run.
 
 ## Inert paths and gate keys
@@ -234,6 +233,7 @@ so a new CPython patch or uv version provisions again.
 A farm run sets:
 
 - `UV_OFFLINE`;
+- `UV_PYTHON_DOWNLOADS=never`;
 - `UV_PYTHON` at the sent interpreter;
 - `UV_CACHE_DIR` in the run's temp directory;
 - `UV_FIND_LINKS` at the `uv-lock` dependency kind's wheel directory, below `deps/uv-lock` in the farm's RAM root.
@@ -248,7 +248,8 @@ lym fetches each package's wheels from the URLs `uv.lock` names and checks each 
 It keeps them in `.lym/farm/fetched/uv-lock` in the hub, and sends a farm those it lacks.
 A hub that kept them in `.lym/farm/wheels` fetches them again once, since a gate call removes that directory.
 Of a package's wheels it sends those whose tags fit the farm:
-a `py3` or older `pyNM` wheel, the toolchain's own `cpXY` wheel, or a stable-ABI `abi3` one of an older CPython,
+a `py3` wheel, the toolchain's own `cpXY` wheel,
+or a `pyNM` or stable-ABI `abi3` one of the same major version and no newer minor version,
 for platform `any` or a `manylinux` or `linux` platform of the machine's architecture.
 
 The farm never reaches PyPI.

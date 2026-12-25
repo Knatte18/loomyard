@@ -50,20 +50,22 @@ no bare push stands.
   push, lease, push result, upstream write and remote delete.
   `TestRefNamespace` holds the mapping.
 - Fabric hands the namespace to its push sites, its ls-remote listings and its fetch sources.
-  A code-store or two-repository call passes the zero value, so its behavior is unchanged.
+  A code-store or two-repository call passes the zero value, so its behavior is unchanged,
+  except that in a one-repository hub `archiveTagNamespaceAt` puts the code store's archive tags under `refs/lym/`.
 
 ## The clone
 
 Rule: `CloneHub` takes the one-URL form only after its check and refusals,
-and seeds the namespace by a leased, ordered push.
+and `PushCloneBoard` then seeds the namespace by a leased, ordered push.
 
-- A clone from one URL joins a hub whose origin already holds `refs/lym/`,
+- A clone from one URL joins a hub whose origin already holds the board under `refs/lym/`,
   and `--single-repo` seeds one from a code repository.
 - The check refuses an origin that holds the retired layout, naming its fixed `lym-bolt` branch,
   and every refusal names the way forward.
   Fabric defines that name and the board branch once each.
 - The seed pushes the records branch first and the board last, each leased on the tip observed before.
-  A failed seed removes what it pushed and leaves nothing behind.
+  A failed seed takes back what it pushed, moving a records branch origin already held back to its tip,
+  and removes the hub; it keeps the hub only while origin may still take a pushed ref.
 
 ## The pair lifecycle runs the two-repository paths
 

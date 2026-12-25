@@ -2,10 +2,8 @@
 
 The **entry gate** from "the process started somewhere" to the coordinates of a legal lym worktree.
 It returns those coordinates, or the reason the directory is not a lym worktree.
-It owns no geometry and constructs no path from a structural token.
 
 **Dependency direction (test-enforced):** the package's imports are capped at an allowlist.
-The allowlist is the standard library, `internal/dotgit` and the leaf that names a worktree's records sibling.
 With no `gitexec` import the package cannot spawn git: it finds the worktree root in-process.
 This cap keeps `fabricengine` → `logger` → `lymcwd` acyclic.
 A wider import set would risk a cycle back through a package `lymcwd` sits below.
@@ -23,10 +21,10 @@ A single, minimal resolver makes correctness structural, not a matter of discipl
 
 ### `Getwd() (string, error)`
 
-A thin wrapper over `os.Getwd`;
-the only permitted `os.Getwd` call outside `internal/lymcwd` and `cmd/lym/main.go`.
+A thin wrapper over `os.Getwd`,
+for code that the enforcement wall below bans from calling `os.Getwd` itself.
 
-**Returns:** On success, the cleaned absolute path of the cwd.
+**Returns:** On success, the cwd as `os.Getwd` reports it.
 On failure, an error (e.g. the cwd no longer exists).
 
 **Use case:** Pre-initialization (before a git repo is accessible), when a caller needs a cwd but no git root yet.
@@ -42,8 +40,9 @@ A hub reached through a symlinked path, to the root or below it,
 therefore gets the same `Location` as through its real path.
 
 **Returns:** On success, the resolved `*Location`.
-On failure, one of two errors:
+On failure, one of these errors:
 
+- `ErrAnchorNotRecorded`, described below, or an error naming an anchor file that cannot be read or is invalid.
 - `ErrNotAGitRepo` when `cwd` is outside a git repo;
   it is also returned for a pruned worktree and for one whose gitfile names a missing git dir.
 - `ErrCwdOutsideAnchor` when `cwd` is not exactly the anchored directory.
@@ -72,7 +71,7 @@ Builds the `Location` of the worktree `name` in the hub at `hubPath`.
 It reads that worktree's anchor in the order above.
 It applies no cwd gate and spawns no git.
 It needs neither the worktree nor its records sibling to exist:
-with both absent, the anchor is the board marker's value or `"."`.
+with both absent, the anchor is `"."`.
 It is how production code outside `lymcwd` gets the `Location` of a worktree other than the acting one.
 
 `NamedWorktreeForWrite(hubPath, name)` is the same for a caller that places files under the anchor:
@@ -137,7 +136,7 @@ Records-sibling paths and junction construction belong to `internal/fabricengine
 as do the prime and sibling-worktree lookups they are built from (for example `RecordsWorktree` and `WorktreePath`).
 Fabric config (`fabric.pathspec`) supplies the records-backed junction name-set;
 that too is `fabricengine`'s concern, never `lymcwd`'s.
-See [PATTERN-cwd-resolution](../../pattern/PATTERN-cwd-resolution.md) for the per-token ownership map.
+`internal/lymcwd/enforcement_test.go` holds the per-token ownership map.
 
 ## Design principles
 
@@ -162,7 +161,8 @@ That follow-up requires reworking `logger` initialization.
 `internal/lymcwd/enforcement_test.go` runs repo-wide AST scans on every `go test ./internal/lymcwd/...` run:
 
 **`TestEnforcement` (cwd/root primitives ban):**
-Raw `os.Getwd` and `git rev-parse --show-toplevel` are banned outside `internal/lymcwd` and `cmd/lym/main.go`.
+Raw `os.Getwd` and `git rev-parse --show-toplevel` are banned outside the paths in `enforcementAllowlist`,
+chiefly `internal/lymcwd` and `cmd/lym/main.go`.
 The scan is a substring check on the raw file bytes, after blanking comments.
 It fails the build if either token appears in a non-test `.go` file outside the allowlist.
 
@@ -186,5 +186,4 @@ A `scanned_non_empty` sub-test guards against a misconfigured walk that would si
 **`TestLeafInvariant_AllowlistOnly` (import cap):**
 It walks the package's own production `.go` files and fails on any import outside the allowlist.
 
-See [PATTERN.md](../../PATTERN.md) for the full invariant specification.
-It also holds the per-token ownership map and guidance for new code.
+See [PATTERN-cwd-resolution](../../pattern/PATTERN-cwd-resolution.md) for the full invariant specification.

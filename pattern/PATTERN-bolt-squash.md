@@ -25,4 +25,4 @@ a Bolt realigns onto a rewrite only from its last-held tip's twin or a folded da
 - `TestRealignVerdict` in `internal/fabriccore` pins the realign rule.
 - `TestBoltSquash_FoldsOriginAndRealignsBothClones` in `internal/fabricengine` drives the verb over both hub layouts.
 - `TestSquashBoardDaily` in `internal/dobbyengine` pins the daily job.
-- The destructive guard in `cmd/lym/destructiveguard_test.go` allows the leased push in `boltsquash.go` alone.
+- The destructive guard in `cmd/lym/destructiveguard_test.go` allowlists `boltsquash.go` for its leased push.

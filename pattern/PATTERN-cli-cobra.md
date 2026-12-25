@@ -74,7 +74,7 @@ Deviations:
   a shortcut is an alias stretched to a sequence of argvs, so the module guards skip its group.
 - `cleanupcli` has no engine package of its own.
   It calls the cleanup functions of `battencli`, `boardengine`, `orchengine`, `logger` and `lymtemp`.
-- `adoptcli` calls the functions of `fabricengine`, `pairteardown`, `boardengine`, `tenderengine`, `tendercli`,
+- `adoptcli` calls the functions of `fabricengine`, `boardengine`, `tenderengine`, `tendercli`,
   `battencli`, `battenshed`, `buildvcs` and `landingshed`,
   with no engine package of its own.
 - `beamcli` calls the functions of `fabricengine`, `boardengine`, `hubgeom` and `battencli`,
@@ -84,7 +84,7 @@ Deviations:
   with no engine package of its own.
 - `peercli` uses `lymnet/peerengine`
   and calls the functions of `netstate`, `farmcore`, `gateslot`, `fabricengine`, `machinename`, `agentname`,
-  `lymcwd`, `lymdirs`, `selfexec`, `gatecli`, `hubregistry`, `hubgeom`, `sshdest`, `slackengine`,
+  `lymcwd`, `lymdirs`, `selfexec`, `gatecli`, `hubregistry`, `hubgeom`, `slackengine`,
   `peerservice`, `tailnet` and `lymrelease`.
 - `reviewcli` uses `internal/reviewtask`, with no engine package of its own.
 - `sandboxcli` uses `internal/sandboxhub`, with no engine package of its own.
@@ -97,7 +97,7 @@ Deviations:
   `landingshed`, `reportcli`, `reportengine`, `hubboard`, `farmserve` and `peerengine`,
   with no `viewengine`.
 - `hardencli` calls the functions of `hardenshed`, `loomcli`, `fabriccli`, `fabricengine`, `configengine`,
-  `shedrun`, `buildvcs` and `selfexec`,
+  `shedrun` and `buildvcs`,
   with no engine package of its own.
 
 ## Sole wiring

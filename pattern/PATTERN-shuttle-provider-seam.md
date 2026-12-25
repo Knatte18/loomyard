@@ -119,7 +119,7 @@ It consults `allOutputFilesExist` over the run's `OutputFiles` first.
   So do an unreadable events file and an absent or undecodable `reed.json`.
   None answers "did this run finish".
   The run's output files are its return value.
-- Stated at length in `wait.go`'s own file doc comment, under the same heading.
+- Stated at length in `wait.go`'s own file doc comment, under "Completion Signal Invariant".
 
 ### The done-when list
 
@@ -137,7 +137,7 @@ and the relaunch types no prompt.
 ### Enforcement
 
 A tripwire, not a completeness proof (`internal/shuttleengine/completionsignal_enforcement_test.go`).
-AST scans pin two sets of sites in `wait.go`, `attach.go` and `stop.go`:
+AST scans pin two sets of sites in the files `completionSignalScannedFiles` lists:
 the audited negative-verdict return sites and the audited `allOutputFilesExist` call sites.
 Adding an exit or deleting a guard fails the test, so a human has to confirm the change.
 It is not a `shape.go`-style ledger, because that mechanism needs a closed value enum,

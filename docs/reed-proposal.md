@@ -1,6 +1,7 @@
 # Proposal: how to build `reed` (single-worktree agent stack)
 
 > **Status:** proposal. Reed is built as `internal/reedengine` (see its package documentation and [overview.md#modules](overview.md#modules)), which does not necessarily implement this design, and `mplex` is not built. The proposal builds on the findings in [`research/reed/reed-hooks-exploration.md`](research/reed/reed-hooks-exploration.md) and the primitives proven in the muxpoc prototype, and it adopts a **module split** (below).
+> The proposal writes the binary as `lyx`, which is `lym`, and not every `reed` verb it names exists; `lym reed --help` lists those that do.
 
 ## The module split (recommended)
 
@@ -155,4 +156,4 @@ Build only after `reed` is solid.
   is the evidence for decisions 1, 4–6, 8–9 and the §A-vs-§D split.
 - `internal/reedengine` (see its package documentation and [overview.md#modules](overview.md#modules))
   is the built module this proposal informed.
-  Its column-per-worktree part remains a candidate for a future `mplex`.
+  The proposal's column per worktree is not built and remains a candidate for a future `mplex`.

@@ -64,8 +64,9 @@ and a run's processes are ended or signalled only through `runproc`'s `End`, `En
   - `SuspendRole` ends like `EndRole`,
     and its end notices mark the end as one the ended runs' next driver resumes.
   - `EndRecord` ends one record under an owner by its pid the same way, so another record of the same role goes on.
-  - `EndSubject` ends every process this machine runs for a subject another machine owns,
-    its runs first and, when the caller asks, its dobby last.
+  - `EndSubject` ends the processes this machine runs for a subject another machine owns,
+    its runs first and, when the caller asks, its dobby last;
+    its doc comment names the roles it spares.
 - `QuitRecord` sends SIGQUIT to one record under an owner, that process alone,
   so a Go process prints its goroutine stacks and exits.
   Once the process has exited, it ends the group and the descendants the process left.
@@ -95,7 +96,7 @@ so the process is reparented out of the starter's tree (the Slack relay).
 The starter still waits on the intermediate.
 The released process is reaped by whatever it is reparented to.
 No lym process is a child subreaper.
-A Go test binary that runs through `tmuxkit.Main` is one on Linux, so it can count a daemon's cost:
+A Go test binary that runs through `testmain.Main` is one on Linux, so it can count a daemon's cost:
 `internal/testkit/costkit` keeps the main goroutine on the main thread, which the kernel hands every orphan to,
 and while it measures it reaps only the main thread's exited children,
 so a child a test started is left to its own Wait.

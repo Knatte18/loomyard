@@ -60,7 +60,8 @@ Rule: A run whose record holds another machine's takeover hands over, never repl
 
 A rejected records push reads the run's record at origin's fetched tip.
 Another machine's takeover entry hands the run over through `pairteardown.HandOver`:
-its processes end, its local tips go under owner archive tags, and its local pair is removed.
+its processes end, its local tips go under owner archive tags, and its local pair is removed,
+unless the call runs inside the pair or the run's landing is still owed.
 Nothing is replayed: a takeover re-runs from what origin holds.
 The pair's pusher hands its run over.
 The prime's pusher hands over each batten run its unpushed commits name, archiving them and replaying the rest.

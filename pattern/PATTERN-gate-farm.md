@@ -13,15 +13,7 @@ RAM, loopback only, no `/run`, no vsock, no root;
 forced-command logins; home masked; own-user: subuids. (test)
 
 - Only via `farmlisten` and `farmserve` over `farmwire`: `TestFarmRunRoute` in `cmd/lym` holds it.
-  Besides the two ends and `cmd/lym`, which runs the farm's modes,
-  its allowed list admits the packages that take part in the route:
-  - `internal/gatecli` asks for a run through the lease client that `lymnet/farmlisten` holds;
-  - `internal/gateslot` weighs the farm's queue reports for the hub's slots;
-  - `lymnet/farmcaller` provisions a farm from the calling machine;
-  - `lymnet/farmjob` declares the job a run's commands go in as;
-  - `lymnet/farmlang` lays out the dependencies the messages name;
-  - `lymnet/testkit/farmstart` starts the farm's modes in tests;
-  - `lymnet/testkit/farmkit` drives both ends in tests.
+  Its allowed list names each package that may import `farmwire`, with the reason.
 - `/run` masked: `TestFarmRunRoute` also holds that the runner's default mount steps mask `/run`.
 - Vsock refused and a run's caches and environment kept in the run:
   `TestRunnerMode` in `lymnet/farmserve`, which runs in `tier1`, holds them.

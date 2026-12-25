@@ -15,7 +15,7 @@ The slots keep the hub from running more gate builds and tests at once than its 
 - A gate build or test runs only holding `internal/gateslot` slots, in one of these places:
   - Inside a `lym gate test` tier run, holding the slots its tier asks for;
     the tier's config sets its parallelism and environment.
-  - In one of the non-tier holders `internal/gateslot`'s doc lists, holding one slot;
+  - In a non-tier holder, as `internal/gateslot`'s doc describes it, holding one slot;
     the holder sets its own `-trimpath` Go flag, plus `-p` from `tier0`'s parallel when the hub declares `tier0`.
 - Every Go gate build keeps `-trimpath`,
   so a fresh worktree reuses the build and test cache;
@@ -117,7 +117,8 @@ Every verify site runs the call rendered from a gate of the hub's `gate.yaml` th
 - Records are per command, each entry with its tree and its commit;
   a skip requires an entry of the same command naming HEAD's tree.
 - The record is written only by `Verify`, and only after a pass; no prompt names its path.
-- The sites are Weaver's gates, the Code-Burler-Fix, Darn-Write, Harden-Burler-Fix and Drift-Verify gates and Finalize.
+- The sites are Weaver's gates, the Code-Burler-Fix, Darn-Write, Harden-Burler-Fix, Drift-Verify and PR-Review gates
+  and Finalize.
 - The Darn-Write red-first gate is a site too:
   it runs the `lym gate red-first` call that `gateslot.RedFirstCall` renders for the `darn-write` key
   through `verifytree.Verify` under the verify hold.
@@ -129,8 +130,8 @@ Every verify site runs the call rendered from a gate of the hub's `gate.yaml` th
   It keeps its own record entries, so a pass on the same tree skips.
 - Weaver's plan-level verify, `runVerify`, is a site too:
   it runs the hub's `weave` call through `verifytree.Verify` under the geometry's pause hold.
-- Weaver's batch strand gates are sites too:
-  the `card` and `batch` entries of `batchGateSpec` each run their call
+- Weaver's batch strand gate is a site too:
+  the `batch` entry of `batchGateSpec` runs the `card` key's call
   through `verifytree.Verify` under the geometry's pause hold.
 - Code-Burler-Fix, Darn-Write and Harden-Burler-Fix each run their own gate key's call through `Verify`:
   the `code-burler-fix`, `darn-write` and `harden-burler-fix` keys.
@@ -146,9 +147,9 @@ Every verify site runs the call rendered from a gate of the hub's `gate.yaml` th
   The rerun the Finalize bullet below describes renders its call the same way.
 - PR-Review runs its own `pr-review` key's call through `Verify` over each clean head its agent commits,
   and it shares no pass with another site.
-- Finalize runs the `landing` call through `Verify` with `BaseCommand` set to the base command.
-  The base command is the `final` call in a tapestry run and the `landing` call in a darn run,
-  so a landing-list pass keeps the entry the next round diffs from.
+- Finalize runs the `finalize` key's call through `Verify` with `BaseCommand` set to the base command.
+  The base command is the `code-burler-fix` call,
+  so a `finalize` pass keeps the entry the next round diffs from.
   A darn Finalize runs its `finalize` key's call over the touched trees' targets instead, for a tree-scoped diff.
   When the key has scope `all`, Finalize runs the call with `--tier0-base`,
   through `gateslot.Tier0BaseCall`, naming the task's merge base with the parent before its merge-in:
@@ -171,9 +172,9 @@ Every verify site runs the call rendered from a gate of the hub's `gate.yaml` th
   After each such run, `Verify` keeps the newest logs up to its retention bound plus the one the failure record names,
   and it removes the rest.
 - The failure record in the verify directory is the landing failure record.
-  Finalize writes it when its `landing` call fails with a non-zero exit.
+  Finalize writes it when its `finalize` call exits non-zero, bar a timed-out, unjudged or budget-only run.
   It records the failing gate as kind, the failing tier, tests and run log, HEAD and the merge commit.
-  A pass or a skip of the gate removes it, and the other sites neither write nor remove it.
+  A pass, a skip or a failure that writes none removes it, and the other sites neither write nor remove it.
   A batch's chain gate writes none;
   a leader that is its own batch's culprit writes it from the prefix gate's result.
 - Every site tells `Site.Hold`, built by `verifytree.NewPauseHold` from its wiring's pause geometry.
@@ -190,8 +191,8 @@ Every verify site runs the call rendered from a gate of the hub's `gate.yaml` th
 
 `cmd/lym/verifiedtree_test.go`, a tripwire rather than a completeness proof.
 Each site names `verifytree.Verify` and also names a `Hold` it passes;
-no other production file calls `verifyrun.Run`,
-and none names the retired `verify-pending` marker.
+outside `internal/verifytree`, only the files `verifyRunAllowed` names there call `verifyrun.Run`,
+and no production file names the retired `verify-pending` marker.
 
 ## Gate fixer
 

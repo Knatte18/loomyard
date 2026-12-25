@@ -55,7 +55,8 @@ it is chosen when the token is made.
 else `$XDG_STATE_HOME/lym/lym-credentials` when that is absolute,
 else `~/.local/state/lym/lym-credentials`,
 or `%LOCALAPPDATA%\lym\lym-credentials` on Windows.
-A `slack.json` an older lym left in lym's config directory moves there the next time lym resolves the directory.
+A `slack.json` an older lym left in lym's config directory moves there the next time lym resolves the directory;
+it is removed instead when the one there is as new or newer.
 `lym slack login` refuses a token of any other prefix, and tokens of two different apps.
 Replacing a stored token ends the relay of each live hub of the machine;
 run `lym slack start` in each to bring it back.
@@ -83,4 +84,5 @@ and `lym status` shows which, with the machine's app id.
 The relay answers each in the channel and forwards none to the orch;
 a `lym away` or `lym back` that changes the state sends the orch a notice.
 Every other message goes to the orch as written, a bare `status` or `approve it` included.
+While the orch's slack button is off, the relay instead answers such a message in the channel and does not forward it.
 The relay commands need no change to the manifest above.

@@ -1,6 +1,6 @@
 # Scripting & Automation
 
-On Windows, tmux (the Windows port of tmux) is command-compatible.
+On Windows, lym runs `psmux`, which is command-compatible with tmux.
 
 ## Window & Pane Control
 

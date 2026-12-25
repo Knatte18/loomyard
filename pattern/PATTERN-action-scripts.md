@@ -32,7 +32,7 @@ the prime's dobby writes the entry, and only while the entry still names that ru
 - What is left of a dead runner's script is ended before the action settles.
 - A run started on another machine settles as failed, since its record is not on this one.
 - Nothing starts a failed run again by itself: a script may have changed something outside the hub before it failed.
-  A run that ended before its script started changed nothing, so its action stays released.
+  A run that gives way before its script starts, as to a pause, changed nothing, so its action stays released.
 - The success of a script with `replaces_lym` settles once the dobby runs the installed binary,
   so what waited for the new version starts from a dobby that runs it.
   Half an hour bounds that wait, and a dobby that cannot re-exec does not wait at all; its report asks for a restart.
