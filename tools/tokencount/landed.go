@@ -30,7 +30,7 @@ const (
 	noShedRecord          = "no shed record read"
 )
 
-// summaryRel is the change description's slash-separated path in an archived tree.
+// summaryRel is the change description's slash-separated path, relative to an archived tree's anchor.
 var summaryRel = path.Join(filepath.ToSlash(loomengine.LandingDirRel()), summaryparser.FileName)
 
 // landingRepo is the code repository runs land on: its commits found by subject, and the lines a commit changed.

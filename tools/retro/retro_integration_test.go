@@ -71,27 +71,32 @@ func readLines(t *testing.T, path string) []string {
 
 // buildRecords makes a records repository with an archive tag for run-a.
 // The tag holds four usage records of one row, one of them unpriced, a shed status and two review facts files.
-func buildRecords(t *testing.T, dir string) {
+// anchor is the directory of the repository its records directory lies in, "." for the root.
+func buildRecords(t *testing.T, dir, anchor string) {
 	t.Helper()
+	if err := os.MkdirAll(dir, 0o755); err != nil {
+		t.Fatal(err)
+	}
 	gitkit.Git(t, dir, "init", "-b", "main")
+	lymDir := filepath.Join(dir, anchor, lymdirs.LymDirName)
 	// s1 is an outlier on turns alone and s3 on cost alone, so the rule must be turns or cost.
-	writeFile(t, filepath.Join(dir, lymdirs.LymDirName, "usage", "session-s1.json"),
+	writeFile(t, filepath.Join(lymDir, "usage", "session-s1.json"),
 		`{"session_id":"s1","row":"Darn-Write","role":"darn","model":"claude-opus-5-5","cost_usd":0.6}`)
-	writeFile(t, filepath.Join(dir, lymdirs.LymDirName, "usage", "session-s2.json"),
+	writeFile(t, filepath.Join(lymDir, "usage", "session-s2.json"),
 		`{"session_id":"s2","row":"Darn-Write","role":"darn","model":"claude-opus-5-5","cost_usd":0.5}`)
-	writeFile(t, filepath.Join(dir, lymdirs.LymDirName, "usage", "session-s3.json"),
+	writeFile(t, filepath.Join(lymDir, "usage", "session-s3.json"),
 		`{"session_id":"s3","row":"Darn-Write","role":"darn","model":"claude-opus-5-5","cost_usd":1.2}`)
-	writeFile(t, filepath.Join(dir, lymdirs.LymDirName, "usage", "session-s5.json"),
+	writeFile(t, filepath.Join(lymDir, "usage", "session-s5.json"),
 		`{"session_id":"s5","row":"Darn-Write","role":"darn","model":"claude-new","cost_usd":null}`)
-	writeFile(t, filepath.Join(dir, lymdirs.LymDirName, "shed", "run-a", "status.json"), `{"history":[
+	writeFile(t, filepath.Join(lymDir, "shed", "run-a", "status.json"), `{"history":[
 		{"producer":"Darn-Write","outcome":"done","at":"2026-11-10T11:00:00Z","gate_attempts":2,"gate_spans":[
 			{"gate":"verify","kind":"gate","start":"2026-11-10T10:00:00Z","end":"2026-11-10T10:05:00Z"},
 			{"gate":"verify","kind":"rework","start":"2026-11-10T10:05:00Z","end":"2026-11-10T10:20:00Z"},
 			{"gate":"verify","kind":"gate","start":"2026-11-10T10:20:00Z","end":"2026-11-10T10:25:00Z"}]},
 		{"producer":"Finalize","outcome":"done","at":"2026-11-10T12:00:00Z"}]}`)
-	writeFile(t, filepath.Join(dir, lymdirs.LymDirName, "reviews", "code", "round-1-facts.md"), "# Round 1 facts\n\n"+
+	writeFile(t, filepath.Join(lymDir, "reviews", "code", "round-1-facts.md"), "# Round 1 facts\n\n"+
 		"| Round | Findings | BLOCKING | design | Gating |\n| --- | --- | --- | --- | --- |\n| 1 | 9 | 9 | 9 | 9 |\n")
-	writeFile(t, filepath.Join(dir, lymdirs.LymDirName, "reviews", "code", "round-2-facts.md"), "# Round 2 facts\n\n"+
+	writeFile(t, filepath.Join(lymDir, "reviews", "code", "round-2-facts.md"), "# Round 2 facts\n\n"+
 		"| Round | Findings | BLOCKING | design | Gating |\n| --- | --- | --- | --- | --- |\n"+
 		"| 1 | 3 | 1 | 2 | 1 |\n| 2 | 1 | 0 | 1 | 0 |\n\n"+
 		"## Recurring keys (ledger rounds each key was open in)\n\n- `stale-doc`: rounds 1, 2\n\n"+
@@ -133,10 +138,10 @@ func TestRetroScript_WritesTheFiguresOfEachRun(t *testing.T) {
 
 	root := t.TempDir()
 	records, home, hub, out := filepath.Join(root, "records"), filepath.Join(root, "home"), filepath.Join(root, "hub"), filepath.Join(root, "out")
-	if err := os.MkdirAll(records, 0o755); err != nil {
-		t.Fatal(err)
-	}
-	buildRecords(t, records)
+	buildRecords(t, records, ".")
+	anchored, anchoredOut := filepath.Join(root, "records-anchored"), filepath.Join(root, "out-anchored")
+	// The space and the non-ASCII letter make git quote the path and a shell split it, unless the script prevents both.
+	buildRecords(t, anchored, "back ände")
 	runDirName := strings.Map(func(r rune) rune {
 		if (r >= 'a' && r <= 'z') || (r >= 'A' && r <= 'Z') || (r >= '0' && r <= '9') {
 			return r
@@ -178,17 +183,20 @@ func TestRetroScript_WritesTheFiguresOfEachRun(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	retro := func(outDir string, slugs ...string) ([]byte, error) {
+	retro := func(recordsDir, outDir string, slugs ...string) ([]byte, error) {
 		cmd := execkit.Command("bash", append([]string{script, outDir}, slugs...)...)
 		cmd.Dir = root
-		cmd.Env = append(os.Environ(), "HOME="+home, "PROJECTS=", "HUB="+hub, "RECORDS="+records)
+		cmd.Env = append(os.Environ(), "HOME="+home, "PROJECTS=", "HUB="+hub, "RECORDS="+recordsDir)
 		return cmd.CombinedOutput()
 	}
-	if output, err := retro(out, "run-a", "run-gone"); err != nil {
+	if output, err := retro(records, out, "run-a", "run-gone"); err != nil {
 		t.Fatalf("retro.sh = %v; want success:\n%s", err, output)
 	}
+	if output, err := retro(anchored, anchoredOut, "run-a"); err != nil {
+		t.Fatalf("retro.sh over records anchored in a subdirectory = %v; want success:\n%s", err, output)
+	}
 	var exit *exec.ExitError
-	if output, err := retro(filepath.Join(root, "out-gone"), "run-gone"); !errors.As(err, &exit) || exit.ExitCode() != 1 {
+	if output, err := retro(records, filepath.Join(root, "out-gone"), "run-gone"); !errors.As(err, &exit) || exit.ExitCode() != 1 {
 		t.Errorf("retro.sh over a run with no transcript = %v; want exit 1:\n%s", err, output)
 	}
 
@@ -245,6 +253,12 @@ func TestRetroScript_WritesTheFiguresOfEachRun(t *testing.T) {
 	for _, table := range tables {
 		if got := readLines(t, filepath.Join(out, table.file)); !reflect.DeepEqual(got, table.want) {
 			t.Errorf("%s = %q; want %q", table.file, got, table.want)
+		}
+		switch table.file {
+		case "usage.jsonl", "rows.jsonl", "facts.jsonl", "keys.jsonl":
+			if got := readLines(t, filepath.Join(anchoredOut, table.file)); !reflect.DeepEqual(got, table.want) {
+				t.Errorf("anchored %s = %q; want %q", table.file, got, table.want)
+			}
 		}
 	}
 

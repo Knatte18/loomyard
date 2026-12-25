@@ -19,7 +19,7 @@ type RunRecordPaths struct {
 	Reserved func(runID string) bool
 	// StatusFile returns the path of one run's status record in the prime worktree.
 	StatusFile func(prime *lymcwd.Location, runID string) string
-	// TreeStatusRel returns the slash-separated path of one run's status record in a records tree.
+	// TreeStatusRel returns the slash-separated path of one run's status record, relative to a records tree's anchor.
 	TreeStatusRel func(runID string) (string, error)
 	// RunsRootRel returns the path of the directory every run's records sit under, relative to an anchor.
 	RunsRootRel func() string

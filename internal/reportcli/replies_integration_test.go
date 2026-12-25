@@ -5,6 +5,7 @@ package reportcli
 
 import (
 	"bytes"
+	"path/filepath"
 	"reflect"
 	"testing"
 
@@ -21,7 +22,7 @@ import (
 // It is a test of its own because the test that drives the other verbs over the same kind of hub runs in parallel.
 func TestRepliesVerb(t *testing.T) {
 	tiergate.Require(t, 1)
-	h := hubforge.CopyHub(t, hubforge.Shape{Anchor: ".", Pairs: []string{hubforge.TemplatePairSlug}})
+	h := hubforge.CopyHub(t, hubforge.Shape{Anchor: "backend", Pairs: []string{hubforge.TemplatePairSlug}})
 	primeName, err := fabricengine.PrimeName(h.Location)
 	if err != nil {
 		t.Fatalf("prime name: %v", err)
@@ -45,7 +46,7 @@ func TestRepliesVerb(t *testing.T) {
 		return entries, nil
 	}
 
-	out, code := run(h.PairCodeWorktree(hubforge.TemplatePairSlug))
+	out, code := run(filepath.Join(h.PairCodeWorktree(hubforge.TemplatePairSlug), h.Anchor))
 	if code != 1 {
 		t.Errorf("from the pair's worktree: exit %d, output %s; want a refusal with exit 1", code, out)
 	}
@@ -55,7 +56,7 @@ func TestRepliesVerb(t *testing.T) {
 		t.Errorf("the journal was read %d times for a refused call; want none", len(asked))
 	}
 
-	out, code = run(h.PrimeWorktree())
+	out, code = run(h.Location.AnchorPath())
 	counted := envelope.RequireOK(t, out)
 	if code != 0 {
 		t.Fatalf("from the prime: exit %d, output %s; want exit 0", code, out)

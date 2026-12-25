@@ -147,12 +147,12 @@ func readSlugFixers(location *lymcwd.Location, slugs []string, since time.Time) 
 	if err != nil {
 		return fixerSection{}, fmt.Errorf("list the archive tags of %s: %w", root, err)
 	}
-	repo := gitrepo.New(root)
-	branches, err := repo.BranchRefs()
+	branches, err := gitrepo.New(root).BranchRefs()
 	if err != nil {
 		return fixerSection{}, fmt.Errorf("list the branches of %s: %w", root, err)
 	}
-	tallies, findings, err := reportengine.ComputeSlugFixers(repo, tags, branches, slugs, since)
+	records := fabricengine.NewAnchoredRecords(root, location.AnchorRel)
+	tallies, findings, err := reportengine.ComputeSlugFixers(records, tags, branches, slugs, since)
 	if err != nil {
 		return fixerSection{}, err
 	}

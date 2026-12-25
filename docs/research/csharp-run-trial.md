@@ -4,9 +4,10 @@
 date: 2026-12-25
 commit: 357105926
 by: csharp-run-trial, darn writer on claude-sonnet-5-6
-status: open
+status: acted-on
 outcome: >-
-  open; nothing has yet acted on the study.
+  every report over landed runs now reads the runs of a hub anchored in a subdirectory;
+  the failing gate call over two .NET test projects is still open.
 ```
 
 No run stopped.

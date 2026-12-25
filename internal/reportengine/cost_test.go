@@ -26,7 +26,7 @@ import (
 // costTolerance is how far a computed figure may sit from its expected value.
 const costTolerance = 1e-9
 
-// usageFiles returns the files of a run's usage directory, keyed by tree-relative path.
+// usageFiles returns the files of a run's usage directory, keyed by anchor-relative path.
 // It holds one session file per entry of sessions, keyed by session id.
 // The run and landed-size records are included unless their text is empty.
 func usageFiles(sessions map[string]string, run, landed string) map[string]string {

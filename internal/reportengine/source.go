@@ -1,4 +1,4 @@
-// source.go declares the Geometry a caller passes in, the Reader interface, and the Sources snapshot of refs.
+// source.go declares the Geometry a caller passes in, the reader interfaces, and the Sources snapshot of refs.
 
 package reportengine
 
@@ -11,22 +11,29 @@ import (
 )
 
 // Geometry holds the absolute checkout paths and branch names a report reads, all supplied by the caller.
+// RecordsAnchor is the hub's anchor, relative to the root of RecordsRepo and "." for that root.
 type Geometry struct {
 	CodeRepo      string
 	RecordsRepo   string
+	RecordsAnchor string
 	BoardRepo     string
 	ParentBranch  string
 	RecordsBranch string
 	BoardBranch   string
 }
 
-// Reader reads one git repository: its files and directories at a revision, and its commit log and line blame.
+// Reader reads one git repository: its files and directories at a revision, and its commit log.
 type Reader interface {
 	FileAtRevision(rev, relPath string) ([]byte, error)
 	FilesInDirAtRevision(rev, dir string) ([]string, error)
 	FilesUnderDirAtRevision(rev, dir string) ([]string, error)
 	SubdirsAtRevision(rev, dir string) ([]string, error)
 	Log(tip string, q gitrepo.LogQuery) ([]gitrepo.LogCommit, error)
+}
+
+// CodeReader is a Reader that also reads the lines a commit replaced and the commits that wrote them.
+type CodeReader interface {
+	Reader
 	PreImageLines(sha string) (map[string][]int, error)
 	BlameLines(rev, relPath string, lines []int) (map[int]string, error)
 }
@@ -35,7 +42,8 @@ type Reader interface {
 // The tips and the archive tags are resolved once,
 // so every later read sees the same history while runs land concurrently.
 type Sources struct {
-	Code    Reader
+	Code CodeReader
+	// Records takes and returns paths relative to the anchor of the revision read.
 	Records Reader
 	Board   Reader
 
@@ -86,7 +94,7 @@ func Open(g Geometry) (Sources, error) {
 
 	return Sources{
 		Code:          code,
-		Records:       records,
+		Records:       fabricengine.NewAnchoredRecords(g.RecordsRepo, g.RecordsAnchor),
 		Board:         board,
 		ParentBranch:  g.ParentBranch,
 		RecordsBranch: g.RecordsBranch,

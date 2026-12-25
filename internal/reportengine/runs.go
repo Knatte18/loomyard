@@ -125,7 +125,7 @@ type RunRow struct {
 	parentRounds   []parentReviewRound
 	arbiterRecords []loomengine.ArbiterRecord
 
-	// alignmentAttempts are the alignment attempts that decoded, each with Dir set to its tree-relative directory.
+	// alignmentAttempts are the alignment attempts that decoded, each with Dir set to its anchor-relative directory.
 	alignmentAttempts []alignmentAttempt
 }
 

@@ -1,6 +1,6 @@
 // paths.go declares the shed run-directory path constructors.
 // They cover the durable paths under _lym and the ephemeral paths under .lym.
-// They also cover the anchor-relative paths for commit pathspecs and the tree-relative seed and status paths.
+// They also cover the anchor-relative paths for commit pathspecs and for reads of a git tree.
 // The hub-scoped locks and notice log sit above any single run-id.
 // Every constructor that returns an absolute path joins onto the given *lymcwd.Location's AnchorPath().
 // The *Rel constructors and TreeRunFileRels return relative paths, and none of them calls os.Getwd or any git command.
@@ -540,7 +540,8 @@ func RunDirRel(l *lymcwd.Location, runID string) string {
 	return filepath.Join(lymdirs.LymDirName, shedDirName, runSegment(l, runID))
 }
 
-// RunTreeRels holds the slash-separated, tree-relative paths of one run's records, as a git tree read takes them.
+// RunTreeRels holds the paths of one run's records in a git tree, slash-separated and relative to the tree's anchor.
+// On a hub anchored below its repository root they are not paths from the tree's root.
 type RunTreeRels struct {
 	Dir          string
 	Seed         string
@@ -552,7 +553,7 @@ type RunTreeRels struct {
 	SettleRecords string
 }
 
-// TreeRunRels returns the tree-relative record paths of runID.
+// TreeRunRels returns the record paths of runID, relative to a git tree's anchor.
 // It validates runID and applies no "self" alias:
 // a tree read from git has no disk to resolve against.
 func TreeRunRels(runID string) (RunTreeRels, error) {
@@ -571,8 +572,8 @@ func TreeRunRels(runID string) (RunTreeRels, error) {
 	}, nil
 }
 
-// TreeRunFileRels returns the tree-relative paths of a run's seed.json and status.json.
-// They are slash-separated, as a git tree read takes them.
+// TreeRunFileRels returns the paths of a run's seed.json and status.json, relative to a git tree's anchor.
+// They are slash-separated.
 // It validates runID and applies no "self" alias:
 // a tree read from git has no disk to resolve against.
 func TreeRunFileRels(runID string) (seedRel, statusRel string, err error) {

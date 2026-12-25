@@ -218,7 +218,7 @@ func TestListLanded(t *testing.T) {
 	}
 }
 
-// fakeTree is a TreeReader over literal entries keyed by directory and contents keyed by tree-relative path.
+// fakeTree is a TreeReader over literal entries keyed by directory and contents keyed by anchor-relative path.
 // A read of a path in failing returns an error.
 type fakeTree struct {
 	entries  map[string][]gitrepo.TreeEntry

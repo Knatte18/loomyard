@@ -22,7 +22,9 @@
 // The runs of each counted recipe over one period then stand side by side.
 // A run's pair is torn down when it ends, which leaves an archive/<slug>/<sha> tag in the prime's fabric repository.
 // -weft names that repository and defaults to the current worktree's weft sibling.
-// A torn-down run's seed.json and status.json are read at its newest tag.
+// A torn-down run's seed.json and status.json are read at its newest tag, under the anchor the tag's tree records.
+// A tree that records none is read at its root when -weft is given.
+// Otherwise it is read under the current worktree's anchor, or at its root when only the root holds a records directory.
 // It is finished when they name the tapestry, arras or darn recipe and status.json holds a Finalize history entry.
 // A run stopped partway, such as a bench pair parked after Discussion-Write, or a run of another recipe, is unfinished:
 // counted as one, its later steps would show no cost.
@@ -292,14 +294,15 @@ func run(args []string, stdout io.Writer, reads ReadSet) error {
 	}
 	readable, unreadable := reads.engines()
 	slugs := fs.Args()
+	anchor := "."
 	if *weft == "" {
 		loc, err := lymcwd.Resolve(wd)
 		if err != nil {
 			return err
 		}
-		*weft = fabricengine.RecordsWorktree(loc)
+		*weft, anchor = fabricengine.RecordsWorktree(loc), loc.AnchorRel
 	}
-	fabric := gitrepo.New(*weft)
+	fabric := fabricengine.NewAnchoredRecords(*weft, anchor)
 	finished, err := finishedRuns(*weft)
 	if err != nil {
 		return err

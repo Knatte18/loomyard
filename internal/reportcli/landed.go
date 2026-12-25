@@ -9,7 +9,7 @@ import (
 	"time"
 
 	"github.com/Knatte18/loomyard/internal/clihelp"
-	"github.com/Knatte18/loomyard/internal/gitrepo"
+	"github.com/Knatte18/loomyard/internal/fabricengine"
 	"github.com/Knatte18/loomyard/internal/lymcwd"
 	"github.com/Knatte18/loomyard/internal/output"
 	"github.com/Knatte18/loomyard/internal/reportengine"
@@ -149,7 +149,8 @@ Example:
 			if err != nil {
 				return fail(err)
 			}
-			result, err := reportengine.ExtractLanded(gitrepo.New(geometry.RecordsRepo), chosen[0], extract, cwd)
+			tree := fabricengine.NewAnchoredRecords(geometry.RecordsRepo, geometry.RecordsAnchor)
+			result, err := reportengine.ExtractLanded(tree, chosen[0], extract, cwd)
 			if err != nil {
 				return fail(err)
 			}

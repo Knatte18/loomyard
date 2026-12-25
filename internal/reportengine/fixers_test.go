@@ -16,7 +16,7 @@ import (
 	"github.com/Knatte18/loomyard/internal/testkit/tiergate"
 )
 
-// fixerRecordsFile returns the tree-relative path of the records file of entry under the row visit directory visit.
+// fixerRecordsFile returns the anchor-relative path of the records file of entry under the row visit directory visit.
 func fixerRecordsFile(visit, entry string) string {
 	return path.Join(filepath.ToSlash(shedrun.KeptGateFixerDirRel()), visit, entry, "records.json")
 }

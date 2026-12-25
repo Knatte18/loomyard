@@ -1,6 +1,7 @@
-// convergence_integration_test.go covers `lym report convergence` and `lym report timing` on a fixture hub.
+// convergence_integration_test.go covers the convergence, timing, cost and landed reports.
+// Its fixture hub is anchored in a subdirectory.
 // It covers the prime-only refusals and the empty report before any tag.
-// It also covers the report of one finished run, seeded the way a landing leaves it.
+// It also covers each report of one finished run, seeded the way a landing leaves it.
 
 package reportcli
 
@@ -57,8 +58,10 @@ func TestReportVerbs_RefuseOutsideThePrimeThenReportTheSeededRun(t *testing.T) {
 	tiergate.Require(t, 1)
 	t.Parallel()
 
-	h := hubforge.CopyHub(t, hubforge.Shape{Anchor: ".", Pairs: []string{hubforge.TemplatePairSlug}})
+	h := hubforge.CopyHub(t, hubforge.Shape{Anchor: "backend", Pairs: []string{hubforge.TemplatePairSlug}})
 	slug := hubforge.TemplatePairSlug
+	prime := h.Location.AnchorPath()
+	pair := filepath.Join(h.PairCodeWorktree(slug), h.Anchor)
 
 	// The seeded run's stamps lie an hour apart and end an hour before the test starts.
 	// They fall inside the timing verb's default window.
@@ -87,13 +90,13 @@ func TestReportVerbs_RefuseOutsideThePrimeThenReportTheSeededRun(t *testing.T) {
 	}
 	envelope.RequireErr(t, out, "prime")
 
-	out, code = run(h.PairCodeWorktree(slug))
+	out, code = run(pair)
 	if code != 1 {
 		t.Errorf("from the pair's worktree: exit %d, output %s; want a refusal with exit 1", code, out)
 	}
 	envelope.RequireErr(t, out, primeName)
 
-	out, code = run(h.PrimeWorktree())
+	out, code = run(prime)
 	empty := envelope.RequireOK(t, out)
 	if runs, _ := empty.Raw["runs"].([]any); code != 0 || len(runs) != 0 {
 		t.Fatalf("from the prime before any tag: exit %d, runs %v; want exit 0 and no runs", code, empty.Raw["runs"])
@@ -127,7 +130,7 @@ func TestReportVerbs_RefuseOutsideThePrimeThenReportTheSeededRun(t *testing.T) {
 	gitkit.Git(t, pairCode, "commit", "-m", "fix: repair the thing")
 	taskCommit := gitkit.Git(t, pairCode, "rev-parse", "HEAD")
 
-	pairLocation, err := lymcwd.Resolve(pairCode)
+	pairLocation, err := lymcwd.Resolve(pair)
 	if err != nil {
 		t.Fatalf("resolve the pair: %v", err)
 	}
@@ -135,12 +138,16 @@ func TestReportVerbs_RefuseOutsideThePrimeThenReportTheSeededRun(t *testing.T) {
 	writeFile(t, shedrun.SeedFile(pairLocation, slug), fmt.Sprintf(`{"recipe":%q,"driver":"go","started_at":%q}`, shedrun.RecipeTapestry, stamp(0)))
 	writeFile(t, shedrun.StatusFile(pairLocation, slug), marshalStatus(t, loomStatus))
 	writeFile(t, loomengine.DiscussionDecisionRecord(pairLocation), "# Decision record\n\n## Decisions\n\n### Added after Discussion (alice): a call with no date\n")
+	usageDir := shedrun.UsageDir(pairLocation)
+	writeFile(t, filepath.Join(usageDir, "run.json"), fmt.Sprintf(`{"recipe":%q,"profile":"light","stored_record":false}`, shedrun.RecipeTapestry))
+	writeFile(t, filepath.Join(usageDir, "landed.json"), `{"lines_added":1,"lines_deleted":0,"files_changed":1}`)
+	writeFile(t, filepath.Join(usageDir, "session-a.json"), fmt.Sprintf(`{"session_id":"a","row":"r","role":"x","cost_usd":2,"started":%q,"ended":%q}`, stamp(0), stamp(1)))
 	fabric, err := fabricengine.Open(pairLocation)
 	if err != nil {
 		t.Fatalf("open the pair's fabric: %v", err)
 	}
-	finished := []string{shedrun.SeedRel(pairLocation, slug), shedrun.StatusRel(pairLocation, slug), loomengine.DiscussionDecisionRecordRel()}
-	if _, err := fabric.Commit(finished, "records: the finished run", nil, fabricengine.SyncOptions{SkipPush: true}); err != nil {
+	finished := []string{shedrun.SeedRel(pairLocation, slug), shedrun.StatusRel(pairLocation, slug), loomengine.DiscussionDecisionRecordRel(), shedrun.UsageDirRel()}
+	if _, err := fabric.Commit(fabriclayout.ScopedPathspec(h.Anchor, finished), "records: the finished run", nil, fabricengine.SyncOptions{SkipPush: true}); err != nil {
 		t.Fatalf("commit the finished run: %v", err)
 	}
 
@@ -150,7 +157,7 @@ func TestReportVerbs_RefuseOutsideThePrimeThenReportTheSeededRun(t *testing.T) {
 	gitkit.Git(t, h.PrimeWorktree(), "merge", "--ff-only", taskCommit)
 
 	before := time.Now().UTC()
-	out, code = run(h.PrimeWorktree(), "--fresh-days", "1")
+	out, code = run(prime, "--fresh-days", "1")
 	after := time.Now().UTC()
 	report := envelope.RequireOK(t, out)
 	if code != 0 {
@@ -196,7 +203,7 @@ func TestReportVerbs_RefuseOutsideThePrimeThenReportTheSeededRun(t *testing.T) {
 		t.Errorf("findings = %v; want exactly one, naming the decision record", findings)
 	}
 
-	out, code = run(h.PrimeWorktree(), "--fresh-days", "1", "--format", "markdown")
+	out, code = run(prime, "--fresh-days", "1", "--format", "markdown")
 	if code != 0 {
 		t.Fatalf("markdown report: exit %d, output %s", code, out)
 	}
@@ -206,7 +213,7 @@ func TestReportVerbs_RefuseOutsideThePrimeThenReportTheSeededRun(t *testing.T) {
 		}
 	}
 
-	out, code = runVerb("timing", h.PairCodeWorktree(slug))
+	out, code = runVerb("timing", pair)
 	if code != 1 {
 		t.Errorf("timing from the pair's worktree: exit %d, output %s; want a refusal with exit 1", code, out)
 	}
@@ -214,7 +221,7 @@ func TestReportVerbs_RefuseOutsideThePrimeThenReportTheSeededRun(t *testing.T) {
 	envelope.RequireErr(t, out, "lym report timing")
 
 	// A resumed hub pause stands in for sleep when the machine's journal cannot be read here.
-	primeLocation, err := lymcwd.Resolve(h.PrimeWorktree())
+	primeLocation, err := lymcwd.Resolve(prime)
 	if err != nil {
 		t.Fatalf("resolve the prime: %v", err)
 	}
@@ -225,7 +232,7 @@ func TestReportVerbs_RefuseOutsideThePrimeThenReportTheSeededRun(t *testing.T) {
 	writeFile(t, pause.RecordPath, fmt.Sprintf(`{"resumed":[{"scope":"hub","paused_at":%q,"resumed_at":%q}]}`,
 		testStart.Add(-2*time.Hour).Format(time.RFC3339), testStart.Add(-time.Hour).Format(time.RFC3339)))
 
-	out, code = runVerb("timing", h.PrimeWorktree())
+	out, code = runVerb("timing", prime)
 	timing := envelope.RequireOK(t, out)
 	if code != 0 {
 		t.Fatalf("timing from the prime: exit %d, output %s", code, out)
@@ -254,7 +261,7 @@ func TestReportVerbs_RefuseOutsideThePrimeThenReportTheSeededRun(t *testing.T) {
 		}
 	}
 
-	out, code = runVerb("timing", h.PrimeWorktree(), "--since", "2999-01-01")
+	out, code = runVerb("timing", prime, "--since", "2999-01-01")
 	future := envelope.RequireOK(t, out)
 	futureRuns, _ := future.Raw["runs"].([]any)
 	futureBuckets, _ := future.Raw["buckets"].([]any)
@@ -262,7 +269,7 @@ func TestReportVerbs_RefuseOutsideThePrimeThenReportTheSeededRun(t *testing.T) {
 		t.Errorf("timing --since 2999-01-01: exit %d, runs %v, buckets %v; want exit 0 and neither", code, future.Raw["runs"], future.Raw["buckets"])
 	}
 
-	out, code = runVerb("timing", h.PrimeWorktree(), "--format", "markdown")
+	out, code = runVerb("timing", prime, "--format", "markdown")
 	if code != 0 {
 		t.Fatalf("timing markdown: exit %d, output %s", code, out)
 	}
@@ -270,5 +277,26 @@ func TestReportVerbs_RefuseOutsideThePrimeThenReportTheSeededRun(t *testing.T) {
 		if !strings.Contains(out, heading) {
 			t.Errorf("timing markdown lacks the heading %q:\n%s", heading, out)
 		}
+	}
+
+	out, code = runVerb("cost", prime)
+	cost := envelope.RequireOK(t, out)
+	cells, _ := cost.Raw["cells"].([]any)
+	costFindings, _ := cost.Raw["findings"].([]any)
+	if code != 0 || len(cells) != 1 || len(costFindings) != 0 {
+		t.Fatalf("cost: exit %d, cells %v, findings %v; want exit 0, one cell and no finding", code, cost.Raw["cells"], cost.Raw["findings"])
+	}
+	if cell, _ := cells[0].(map[string]any); cell["recipe"] != shedrun.RecipeTapestry || cell["runs"] != 1.0 {
+		t.Errorf("cost cell = %v; want the one %s run", cells[0], shedrun.RecipeTapestry)
+	}
+
+	out, code = runVerb("landed", prime, "--slug", slug)
+	listing := envelope.RequireOK(t, out)
+	landedRuns, _ := listing.Raw["runs"].([]any)
+	if code != 0 || len(landedRuns) != 1 {
+		t.Fatalf("landed: exit %d, runs %v; want exit 0 and the one seeded run", code, listing.Raw["runs"])
+	}
+	if listed, _ := landedRuns[0].(map[string]any); listed["state"] != landedStateDerived || listed["landing_commit"] != taskCommit {
+		t.Errorf("landed run = %v; want state %q and landing commit %s", listed, landedStateDerived, taskCommit)
 	}
 }

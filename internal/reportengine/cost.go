@@ -261,7 +261,7 @@ func readRunUsage(records Reader, tag gitrepo.TagRef) (shedrun.RunUsage, *Findin
 	return usage, nil, nil
 }
 
-// usageDirectory is the tree-relative slash path of a run's usage directory.
+// usageDirectory returns the anchor-relative slash path of a run's usage directory.
 func usageDirectory() string {
 	return filepath.ToSlash(shedrun.UsageDirRel())
 }

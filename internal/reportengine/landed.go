@@ -39,7 +39,7 @@ const (
 // Commit and Landed are set only for a derived run whose tag a landing commit matches.
 // NotLanded marks a tag that holds no landed run.
 // Reason says why a run has no row or no landing.
-// KeptRecords holds the tree-relative slash path of each file the tag holds in the kept directory.
+// KeptRecords holds the anchor-relative slash path of each file the tag holds in the kept directory.
 type LandedRun struct {
 	Tag         string
 	Slug        string
@@ -209,7 +209,8 @@ func keptRecordsAtTag(records Reader, tag gitrepo.TagRef) ([]string, error) {
 	return held, nil
 }
 
-// TreeReader is the read set over one git repository's tree entries and file contents at a revision.
+// TreeReader is the read set over the records repository's tree entries and file contents at a revision.
+// Its paths are relative to the anchor of the revision read.
 type TreeReader interface {
 	TreeEntriesUnderDirAtRevision(rev, dir string) ([]gitrepo.TreeEntry, error)
 	FileAtRevision(rev, relPath string) ([]byte, error)
@@ -223,7 +224,7 @@ type ExtractResult struct {
 	Skipped []string
 }
 
-// extractedSubtrees returns the tree-relative slash directories an extract writes, each where the tag holds it.
+// extractedSubtrees returns the anchor-relative slash directories an extract writes, each where the tag holds it.
 func extractedSubtrees() []string {
 	return []string{
 		filepath.ToSlash(loomengine.DiscussionDirRel()),
@@ -236,7 +237,7 @@ func extractedSubtrees() []string {
 }
 
 // ExtractLanded writes run's decision record, plan, reviews, landing, drift and kept records into dir.
-// Each lands at its path relative to the run's tree.
+// Each lands at its path relative to the run's anchor.
 // It writes regular and executable files only and lists the symlinks and submodules it left out.
 // A failure leaves dir as it was.
 // The one exception is a failed rename after an empty dir was removed, which leaves dir absent.

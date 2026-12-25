@@ -191,7 +191,7 @@ func entryStamp(entry shedengine.HistoryEntry) (time.Time, bool) {
 	return stamp.UTC(), true
 }
 
-// statusFileOf returns the tree-relative status file of slug, empty when the slug is no legal run id.
+// statusFileOf returns the anchor-relative status file of slug, empty when the slug is no legal run id.
 func statusFileOf(slug string) string {
 	rels, err := shedrun.TreeRunRels(slug)
 	if err != nil {

@@ -42,7 +42,7 @@ type Selection struct {
 	FreshDays     int       `json:"fresh_days"`
 }
 
-// Finding is one record that could not be read, identified by its run's tag and tree-relative file, with the error.
+// Finding is one record that could not be read, identified by its run's tag and anchor-relative file, with the error.
 type Finding struct {
 	Tag   string `json:"tag"`
 	File  string `json:"file"`

@@ -15,6 +15,7 @@ import (
 	"time"
 
 	"github.com/Knatte18/loomyard/internal/gitkit"
+	"github.com/Knatte18/loomyard/internal/lymcwd"
 	"github.com/Knatte18/loomyard/internal/shedrun"
 	"github.com/Knatte18/loomyard/internal/shuttleengine"
 	"github.com/Knatte18/loomyard/internal/testkit/tiergate"
@@ -122,16 +123,19 @@ func TestRunReadsArchivedShedStatus(t *testing.T) {
 		doneStatus: `{"history":[` + entry("OldProducer", "2026-01-01T09:30:00Z") + `]}`,
 		liveStatus: `{"history":[` + entry("OldLive", "2026-01-01T09:30:00Z") + `]}`,
 	})
+	// The newest tree is anchored in a subdirectory and still holds the older records at its root.
+	const anchor = "backend"
 	newest := commit("2026-01-01T12:00:00Z", map[string]string{
-		doneSeed:    `{"recipe":"tapestry","driver":"go","started_at":"2026-01-01T09:58:00Z"}`,
-		doneStatus:  `{"history":[` + entry("Plan", "2026-01-01T10:03:00Z") + `,` + entry("Publish", "2026-01-01T10:12:00Z") + `]}`,
-		liveStatus:  `{"history":[` + entry("Plan", "2026-01-01T10:03:00Z") + `]}`,
-		fullSeed:    `{"recipe":"tapestry","driver":"go","started_at":"2026-01-01T10:58:00Z"}`,
-		fullStatus:  `{"history":[` + entry("Plan", "2026-01-01T11:03:00Z") + `,` + entry("Finalize", "2026-01-01T11:12:00Z") + `]}`,
-		earlySeed:   `{"recipe":"tapestry","driver":"go","started_at":"2026-01-01T08:30:00Z"}`,
-		earlyStatus: `{"history":[` + entry("Plan", "2026-01-01T10:03:00Z") + `,` + entry("Publish", "2026-01-01T10:12:00Z") + `]}`,
+		lymcwd.AnchorFileName:      anchor + "\n",
+		anchor + "/" + doneSeed:    `{"recipe":"tapestry","driver":"go","started_at":"2026-01-01T09:58:00Z"}`,
+		anchor + "/" + doneStatus:  `{"history":[` + entry("Plan", "2026-01-01T10:03:00Z") + `,` + entry("Publish", "2026-01-01T10:12:00Z") + `]}`,
+		anchor + "/" + liveStatus:  `{"history":[` + entry("Plan", "2026-01-01T10:03:00Z") + `]}`,
+		anchor + "/" + fullSeed:    `{"recipe":"tapestry","driver":"go","started_at":"2026-01-01T10:58:00Z"}`,
+		anchor + "/" + fullStatus:  `{"history":[` + entry("Plan", "2026-01-01T11:03:00Z") + `,` + entry("Finalize", "2026-01-01T11:12:00Z") + `]}`,
+		anchor + "/" + earlySeed:   `{"recipe":"tapestry","driver":"go","started_at":"2026-01-01T08:30:00Z"}`,
+		anchor + "/" + earlyStatus: `{"history":[` + entry("Plan", "2026-01-01T10:03:00Z") + `,` + entry("Publish", "2026-01-01T10:12:00Z") + `]}`,
 		// Every slug tagged at this commit shares its change description; only the full run's span holds the landed commit.
-		summaryRel: "# " + landedTitle + "\n\nWhat changed.\n",
+		anchor + "/" + summaryRel: "# " + landedTitle + "\n\nWhat changed.\n",
 	})
 	// Archive tags are lightweight.
 	gitkit.Git(t, records, "tag", "archive/done/aaaaaaa", older)

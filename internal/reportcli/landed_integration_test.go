@@ -1,4 +1,5 @@
 // landed_integration_test.go drives `lym report landed` over a hub holding two real archive tags.
+// The hub is anchored in a subdirectory.
 
 package reportcli
 
@@ -54,10 +55,10 @@ func TestLandedVerb(t *testing.T) {
 	tiergate.Require(t, 1)
 	t.Parallel()
 
-	h := hubforge.CopyHub(t, hubforge.Shape{Anchor: ".", Pairs: []string{hubforge.TemplatePairSlug}})
+	h := hubforge.CopyHub(t, hubforge.Shape{Anchor: "backend", Pairs: []string{hubforge.TemplatePairSlug}})
 	slug := hubforge.TemplatePairSlug
-	pairRecords := h.PairRecordsSibling(slug)
-	prime := h.PrimeWorktree()
+	pairRecords := filepath.Join(h.PairRecordsSibling(slug), h.Anchor)
+	prime := h.Location.AnchorPath()
 
 	run := func(cwd string, args ...string) (string, int) {
 		var out bytes.Buffer

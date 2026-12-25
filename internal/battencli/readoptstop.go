@@ -37,7 +37,7 @@ func readoptPermanent(err error) bool {
 		errors.As(err, &taken)
 }
 
-// childStatusRel returns the tree-relative path of the child run's status file under the slug's run directory.
+// childStatusRel returns the anchor-relative path of the child run's status file under the slug's run directory.
 func childStatusRel(slug string) (string, error) {
 	_, statusRel, err := shedrun.TreeRunFileRels(slug)
 	return statusRel, err

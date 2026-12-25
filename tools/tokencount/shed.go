@@ -22,7 +22,7 @@ import (
 	"github.com/Knatte18/loomyard/internal/shedrun"
 )
 
-// ArchiveTrees reads a file as a commit's tree holds it.
+// ArchiveTrees reads a file as a commit's tree holds it, by its path relative to that tree's anchor.
 type ArchiveTrees interface {
 	FileAtRevision(rev, relPath string) ([]byte, error)
 }

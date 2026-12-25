@@ -484,7 +484,7 @@ func TestArchivedSlugs(t *testing.T) {
 	}
 }
 
-// fakeArchiveTrees is an in-memory set of archived trees, keyed by commit and tree-relative path.
+// fakeArchiveTrees is an in-memory set of archived trees, keyed by commit and anchor-relative path.
 type fakeArchiveTrees map[[2]string]string
 
 func (f fakeArchiveTrees) FileAtRevision(rev, relPath string) ([]byte, error) {

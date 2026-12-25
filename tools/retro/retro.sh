@@ -11,7 +11,7 @@
 #   missing.jsonl   one object per run with no archive tag or no transcript: slug what
 #   usage.jsonl     one object per usage record of a session: slug session row role model cost
 #   figures.md      the tables figures.jq renders from the files above
-# A run's records are read at its newest archive tag;
+# A run's records are read at its newest archive tag, under the shallowest _lym directory of its tree;
 # its transcripts from its worktree's directory under every transcript root, merged.
 # A transcript found under several roots is read once, as its most recently written copy.
 # The transcript layout is Claude Code's:
@@ -26,10 +26,10 @@
 # RECORDS the records repository holding the archive tags (default: the prime worktree's path with -weft appended).
 # Needs bash, jq, awk and git; writes only under <out-dir>.
 set -euo pipefail
-# The records' paths, inside an archive tag.
-USAGE_DIR=_lym/usage
-SHED_DIR=_lym/shed
-REVIEWS_DIR=_lym/reviews
+# The records' paths, relative to the records directory of an archive tag.
+USAGE_DIR=usage
+SHED_DIR=shed
+REVIEWS_DIR=reviews
 if [ $# -lt 2 ]; then
   echo "usage: retro.sh <out-dir> <slug>..." >&2
   exit 2
@@ -100,11 +100,15 @@ for slug in "$@"; do
   if [ -z "$tag" ]; then
     jq -cn --arg slug "$slug" '{slug: $slug, what: "archive tag"}' >> "$out/missing.jsonl"
   else
-    git -C "$records" ls-tree -r --name-only "$tag" -- "$USAGE_DIR" | { grep -E '/session-[^/]*\.json$' || true; } |
-      sed "s|^|$tag:|" | xargs -r git -C "$records" show |
+    # core.quotePath=false keeps git from quoting a path with a non-ASCII character.
+    lym_dir=$(git -C "$records" -c core.quotePath=false ls-tree -r -d --name-only "$tag" |
+      awk -F/ '$NF == "_lym" && (!depth || NF < depth) { depth = NF; dir = $0 } END { print (dir == "" ? "_lym" : dir) }')
+    git -C "$records" -c core.quotePath=false ls-tree -r --name-only "$tag" -- "$lym_dir/$USAGE_DIR" |
+      { grep -E '/session-[^/]*\.json$' || true; } |
+      while IFS= read -r path; do printf '%s\0' "$tag:$path"; done | xargs -0 -r git -C "$records" show |
       jq -c --arg slug "$slug" '{slug: $slug, session: .session_id, row: (.row // ""), role: (.role // ""), model: (.model // ""), cost: .cost_usd}' \
         >> "$out/usage.jsonl"
-    if status=$(git -C "$records" show "$tag:$SHED_DIR/$slug/status.json" 2>/dev/null); then
+    if status=$(git -C "$records" show "$tag:$lym_dir/$SHED_DIR/$slug/status.json" 2>/dev/null); then
       jq -c --arg slug "$slug" '
         [.history[]? | select(.at != null)] | to_entries[] | .key as $i | .value as $r
         | {slug: $slug, idx: $i, producer: $r.producer, outcome: $r.outcome, gate_attempts: ($r.gate_attempts // 0),
@@ -113,7 +117,7 @@ for slug in "$@"; do
            routed_to: ($r.routed_to // "")}' <<< "$status" >> "$out/rows.jsonl"
     fi
     # A facts file lists every round up to its own, so the newest file of a perch holds them all.
-    git -C "$records" ls-tree -r --name-only "$tag" -- "$REVIEWS_DIR" | { grep -E '/round-[0-9]+-facts\.md$' || true; } |
+    git -C "$records" -c core.quotePath=false ls-tree -r --name-only "$tag" -- "$lym_dir/$REVIEWS_DIR" | { grep -E '/round-[0-9]+-facts\.md$' || true; } |
       awk -F/ '{ dir = $0; sub(/\/[^\/]*$/, "", dir); n = $NF; gsub(/[^0-9]/, "", n); if (n + 0 >= best[dir] + 0) { best[dir] = n; path[dir] = $0 } } END { for (dir in path) print path[dir] }' |
       while read -r path; do
         perch=$(basename "$(dirname "$path")")

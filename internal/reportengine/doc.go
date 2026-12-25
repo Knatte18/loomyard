@@ -14,6 +14,10 @@
 //
 // The package never imports internal/lymcwd and derives no path of its own.
 // Geometry carries the absolute checkout paths of the code, records and board repositories, and their branch names.
+// It also carries the hub's anchor.
+// A run's records are read under the anchor the revision itself records.
+// A revision that records none is read under the hub's, or at its root when only the root holds a records directory.
+// Every record path a report gives, as in a Finding, is relative to that anchor.
 // The package's writes are Open's fetch of the commits of the archive tags only origin holds,
 // and the directory ExtractLanded fills through a temporary sibling;
 // it writes no other file or ref, takes no lock of its own and makes no commit.

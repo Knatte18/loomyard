@@ -140,13 +140,13 @@ func parseParentReviewRound(number int, files map[string][]byte) (parentReviewRo
 	return round, nil
 }
 
-// parentReviewDirRel returns the tree-relative directory that holds an archived run's parent-review rounds.
+// parentReviewDirRel returns the anchor-relative directory that holds an archived run's parent-review rounds.
 func parentReviewDirRel() string {
 	return filepath.Join(loomengine.LoomReviewsDirRel(), parentReviewDirName)
 }
 
 // alignmentAttempt is an archived alignment attempt's attempt.json.
-// Dir is the attempt's tree-relative directory, filled by the reader and never serialized.
+// Dir is the attempt's anchor-relative directory, filled by the reader and never serialized.
 type alignmentAttempt struct {
 	Number       int       `json:"number"`
 	Key          string    `json:"key"`

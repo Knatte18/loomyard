@@ -415,7 +415,7 @@ func addedDecision(author, title string) string {
 
 // taggedRun adds the archive tag of a full tapestry run of slug at hour.
 // The tagged tree holds the seed text, a done status over the loom history and the extra files.
-// The extra files are keyed by tree-relative path.
+// The extra files are keyed by anchor-relative path.
 // Each batten status is committed in the hours before hour.
 // The loom history must hold a Finalize entry for the tag to be a full run.
 func (w *world) taggedRun(slug, sha string, hour int, seed string, loom []shedengine.HistoryEntry, extra map[string]string, batten ...shedengine.Status) {
@@ -494,7 +494,7 @@ func seedText(recipe string) string {
 	return fmt.Sprintf(`{"recipe":%q,"driver":"go"}`, recipe)
 }
 
-// recordPaths returns the tree-relative run record paths of slug.
+// recordPaths returns the anchor-relative run record paths of slug.
 func recordPaths(t *testing.T, slug string) shedrun.RunTreeRels {
 	t.Helper()
 
@@ -625,7 +625,7 @@ func (w *world) tag(slug, sha string, when time.Time, seed, status string) {
 }
 
 // tagWith adds the archive tag of slug naming a commit off the main line at when.
-// It writes extra files, keyed by tree-relative path, into the tagged commit's tree.
+// It writes extra files, keyed by anchor-relative path, into the tagged commit's tree.
 func (w *world) tagWith(slug, sha string, when time.Time, seed, status string, extra map[string]string) {
 	w.tagOver(slug, sha, "", when, seed, status, extra)
 }
