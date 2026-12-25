@@ -25,7 +25,7 @@ func TestChangedPins(t *testing.T) {
 	tests := []struct {
 		name   string
 		change func(t *testing.T, dir string)
-		want   []string
+		want   []ChangedPin
 		// wantErrIn is a substring of the error ChangedPins must return;
 		// empty wants success.
 		wantErrIn string
@@ -33,12 +33,16 @@ func TestChangedPins(t *testing.T) {
 		{"UntouchedCopiesReportNothing", func(*testing.T, string) {}, nil, ""},
 		{"EditedBodyIsReported", func(t *testing.T, dir string) {
 			writeBoardCopy(t, dir, "loom-two", []byte("body two edited\n"))
-		}, []string{"loom-two"}, ""},
+		}, []ChangedPin{{Name: "loom-two", ByHand: true}}, ""},
+		{"CopyTheStoreRewroteIsNotByHand", func(t *testing.T, dir string) {
+			refreshed := []byte("body two refreshed\n")
+			writeBoardCopy(t, dir, "loom-two", ApplyStamp(refreshed, BodyHash(refreshed)))
+		}, []ChangedPin{{Name: "loom-two"}}, ""},
 		{"EveryEditedBodyIsReportedInNameOrder", func(t *testing.T, dir string) {
 			writeBoardCopy(t, dir, "loom-three", []byte("body three edited\n"))
 			writeBoardCopy(t, dir, "loom-two", []byte("body two edited\n"))
 			writeBoardCopy(t, dir, "loom-one", []byte("body one edited\n"))
-		}, []string{"loom-one", "loom-three", "loom-two"}, ""},
+		}, []ChangedPin{{"loom-one", true}, {"loom-three", true}, {"loom-two", true}}, ""},
 		{"RestampedBannerIsNotReported", func(t *testing.T, dir string) {
 			writeBoardCopy(t, dir, "loom-one", []byte(StampPrefix+"0000"+StampSuffix+"\nbody one\n"))
 		}, nil, ""},
@@ -46,7 +50,7 @@ func TestChangedPins(t *testing.T) {
 			if err := os.Remove(Path(dir, "loom-one")); err != nil {
 				t.Fatal(err)
 			}
-		}, []string{"loom-one"}, ""},
+		}, []ChangedPin{{Name: "loom-one", ByHand: true}}, ""},
 		{"StencilInstalledAfterThePinsIsNotReported", func(t *testing.T, dir string) {
 			writeBoardCopy(t, dir, "loom-four", []byte("body four\n"))
 		}, nil, ""},

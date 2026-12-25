@@ -1811,10 +1811,12 @@ User-facing modules each get one `lym <module>` namespace:
   an empty value resolves to identity, one card per batch.
   It is its own standalone configreg module, separate from Weaver's (`internal/batcher`).
 - **stencil** — the operator surface over the hub's producer-prompt stencils:
-  `lym stencil list|validate|diff|sync|promote`, in `internal/stencilcli` and `internal/stencilstore`.
+  `lym stencil list|validate|diff|changed|sync|promote`, in `internal/stencilcli` and `internal/stencilstore`.
   `list` reports every registered stencil's board-copy path and edit state.
   `validate` reports marker mismatches between a board copy and its shipped default.
   `diff` shows upstream changes not yet taken or, with `--all` or `--exit-code`, board edits not yet ported back.
+  `changed <slug>` lists the stencils whose board copies changed since that task's run started,
+  and tells a copy lym rewrote, as after an update, from one changed by hand.
   `sync` force-refreshes every stencil against the shipped registry, even from a `-dev` or unstamped build.
   It commits under its own `lym: sync <subtree> (...)` subject.
   `promote` copies a board-copy edit back into the worktree's `contracts/stencils/` source tree.
@@ -1822,7 +1824,8 @@ User-facing modules each get one `lym <module>` namespace:
   A hand-edited copy takes `promote`, and a source-ahead copy takes a production deploy.
   A copy that is both takes a manual reconcile, and a copy that is neither takes `lym stencil sync`.
   A behind copy, from a worktree whose HEAD lacks the binary's build commit, takes a sync of the worktree with main.
-  `list` and `sync` also cover the deployed `contracts/specs` registry; `validate`, `diff` and `promote` do not:
+  `list` and `sync` also cover the deployed `contracts/specs` registry; the other verbs do not:
+  a run's start records no spec for `changed` to compare,
   a spec declares no markers for `validate` to compare,
   and `diff` and `promote` both need the worktree source directory a deployed spec does not have.
   The root pre-run seeds both subtrees only when a write is due.

@@ -1,6 +1,6 @@
 // cli_integration_test.go drives the stencil module through clihelp.ExecuteIn against one real fabric hub.
 // internal/hubforge builds that hub.
-// It exercises list, validate, diff (both modes), sync, and the promote round trip.
+// It exercises list, validate, diff (both modes), changed, sync, and the promote round trip.
 // Its steps run end to end, serially, as TestStencilCLI_Scenario.
 // It is Tier 2: it builds a real hub and spawns git.
 // It needs gitkit.HermeticGitEnv() (see testmain_test.go) and the integration build tag.
@@ -13,6 +13,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"reflect"
 	"slices"
 	"strings"
 	"testing"
@@ -24,6 +25,8 @@ import (
 	"github.com/Knatte18/loomyard/internal/gitkit"
 	"github.com/Knatte18/loomyard/internal/hubforge"
 	"github.com/Knatte18/loomyard/internal/logger"
+	"github.com/Knatte18/loomyard/internal/lymcwd"
+	"github.com/Knatte18/loomyard/internal/shedrun"
 	"github.com/Knatte18/loomyard/internal/stencil"
 	"github.com/Knatte18/loomyard/internal/stencilstore"
 	"github.com/Knatte18/loomyard/internal/testkit/tiergate"
@@ -312,7 +315,7 @@ func stepUnstampedSyncRecordsNoWriter(t *testing.T, h *hubforge.Hub, worktree st
 	}
 }
 
-// stepDiffOne asserts both `diff <name>` outcomes.
+// stepDiffOne asserts both `diff <name>` outcomes, and that `changed` lists the one copy rewritten since the pins.
 // A recoverable base, here a fabricated revision committed to board history,
 // gives found:true and a non-empty diff against the real shipped default.
 // An unrecoverable one, an on-disk stamp that matches no board history revision,
@@ -322,6 +325,18 @@ func stepDiffOne(t *testing.T, h *hubforge.Hub, worktree string) {
 	stencilsDir := fabriclayout.StencilsDir(h.Path)
 
 	names := stencils.Registry().Names()
+
+	prime, err := lymcwd.ResolveWorktree(worktree)
+	if err != nil {
+		t.Fatalf("lymcwd.ResolveWorktree(%s) error: %v", worktree, err)
+	}
+	pins, err := stencilstore.Pins(stencilsDir, stencils.Registry())
+	if err != nil {
+		t.Fatalf("stencilstore.Pins() error: %v", err)
+	}
+	if err := shedrun.WriteStencilPins(prime, shedrun.SelfRunID, shedrun.StencilPins{Stencils: pins}); err != nil {
+		t.Fatalf("shedrun.WriteStencilPins() error: %v", err)
+	}
 
 	recoverName := names[2]
 	recoverPath := stencilstore.Path(stencilsDir, recoverName)
@@ -343,6 +358,12 @@ func stepDiffOne(t *testing.T, h *hubforge.Hub, worktree string) {
 	}
 	if diffText, _ := env["diff"].(string); diffText == "" {
 		t.Errorf("stencil diff %s produced an empty diff against a seeded-then-changed default; want non-empty", recoverName)
+	}
+
+	env, code, raw = runCLI(t, worktree, "changed", filepath.Base(worktree))
+	wantChanged := []any{map[string]any{"name": recoverName, "by_hand": false}}
+	if code != 0 || !reflect.DeepEqual(env["changed"], wantChanged) {
+		t.Errorf("stencil changed = %d, %s; want 0 and changed = %v", code, raw, wantChanged)
 	}
 
 	unrecoverName := names[3]

@@ -27,26 +27,36 @@ func Pins(baseDir string, registry Registry) (map[string]string, error) {
 	return pins, nil
 }
 
-// ChangedPins returns the names of the stencils in pins that changed, in name order.
+// ChangedPin is one pinned stencil that changed since the pins were taken.
+type ChangedPin struct {
+	Name string
+	// ByHand is false only for a copy whose body matches its own stamp, as every copy the store writes does.
+	ByHand bool
+}
+
+// ChangedPins returns the stencils in pins that changed, in name order.
 // A stencil changed when its board copy under baseDir no longer has its pinned BodyHash.
-// A pinned stencil whose board copy is gone counts as changed.
+// A pinned stencil whose board copy is gone counts as changed by hand.
 // A stencil installed after the pins were taken is not in pins, so it is never reported.
-func ChangedPins(baseDir string, pins map[string]string) ([]string, error) {
+func ChangedPins(baseDir string, pins map[string]string) ([]ChangedPin, error) {
 	names := make([]string, 0, len(pins))
 	for name := range pins {
 		names = append(names, name)
 	}
 	sort.Strings(names)
 
-	var changed []string
+	var changed []ChangedPin
 	for _, name := range names {
 		content, found, err := readBoardCopy(baseDir, name)
 		if err != nil {
 			return nil, err
 		}
-		if !found || BodyHash(content) != pins[name] {
-			changed = append(changed, name)
+		hash := BodyHash(content)
+		if found && hash == pins[name] {
+			continue
 		}
+		stamp, stamped := ParseStamp(content)
+		changed = append(changed, ChangedPin{Name: name, ByHand: !stamped || stamp != hash})
 	}
 	return changed, nil
 }

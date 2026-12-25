@@ -24,6 +24,7 @@
 //
 // Pins hashes each installed board copy's body, so a caller can record what a run may render when it starts.
 // ChangedPins reports the pinned stencils whose board copy changed or is gone since.
+// It tells a copy the store itself rewrote from one changed by hand.
 //
 // # Engine blocks
 //

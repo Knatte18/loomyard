@@ -162,9 +162,10 @@
 // It moves a viewer only when the restore replaces the status strand whose window they are viewing.
 // Waking a parked driver removes the park marker, and the envelope names the stop-report path.
 // A start or resume that spawns or wakes a driver compares the run's stencil pins with the installed stencils.
-// One notice to the run's parent orch names each changed or missing stencil,
-// and the envelope lists them under `stencils_changed`.
-// `lym stencil diff` compares each with its shipped default and its board copy.
+// The envelope lists each changed or missing stencil under `stencils_changed`.
+// When any was changed by hand, one notice to the run's parent orch gives the counts, never the names.
+// Changes that a lym update alone made send no notice.
+// `lym stencil changed <slug>` prints the list in either case.
 // A failed compare never fails the verb.
 // `lym loom circling continue` refuses at or past the perch's hard cap, naming `circling accept` or raising the cap.
 // Its `--in-scope <finding-id>` rules in scope a finding of a decision escalation that the parent rules on:

@@ -1,6 +1,6 @@
-// cli.go exposes the cobra command tree for the stencil module: list, validate, diff, sync, and promote.
+// cli.go exposes the cobra command tree for the stencil module: list, validate, diff, changed, sync, and promote.
 // A bare "lym stencil" listing never requires a git repo.
-// list, validate, and sync are declared here; diff.go and promote.go each add their own subcommand.
+// list, validate, and sync are declared here; diff.go, changed.go and promote.go each add their own subcommand.
 
 package stencilcli
 
@@ -40,6 +40,7 @@ Examples:
   lym stencil validate
   lym stencil diff loom-template-plan
   lym stencil diff --all --exit-code
+  lym stencil changed <slug>
   lym stencil sync
   lym stencil promote loom-template-plan`,
 		RunE: clihelp.GroupRunE,
@@ -203,17 +204,18 @@ Examples:
 
 	loc := func() *lymcwd.Location { return l }
 
-	cmd.AddCommand(listCmd, validateCmd, syncCmd, newDiffCmd(loc), newPromoteCmd(loc))
+	cmd.AddCommand(listCmd, validateCmd, syncCmd, newDiffCmd(loc), newChangedCmd(loc), newPromoteCmd(loc))
 	return cmd
 }
 
 // Kind labels distinguish list's two row classes:
 // kindStencil marks a stencil's row, and kindSpec marks a deployed spec's row.
 //
-// validate, diff, and promote do not run a specs pass.
+// validate, diff, changed, and promote do not run a specs pass.
 // validate compares top-level marker sets; a spec is not a template,
 // so both sides are empty and the pass would be a guaranteed no-op that falsely implies a check ran.
 // diff and promote both need a worktree sourceDir, which specs do not have.
+// changed compares what a run recorded at its start, which holds no spec.
 const (
 	kindStencil = "stencil"
 	kindSpec    = "spec"

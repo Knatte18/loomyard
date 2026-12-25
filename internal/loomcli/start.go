@@ -513,9 +513,8 @@ func (c *loomCLI) spawnOrAwaitPark(ctx context.Context, out io.Writer, driver, b
 }
 
 // startSuccessFields returns the fields of `start`'s success envelope.
-// Only when this start put a driver to work does it warn the parent orch of the stencils changed since the run started,
-// so the parent gets no duplicate notice.
-// It lists them in the envelope too.
+// Only when this start put a driver to work do they list the stencils changed since the run started.
+// Only then may it warn the parent orch of them, so the parent gets no duplicate notice.
 func (c *loomCLI) startSuccessFields(driver, slug string, putDriverToWork bool) map[string]any {
 	fields := startEnvelopeFields(driver, slug, shedrun.ResolveRunID(c.location, c.runID), c.shedPaths.StatusPath)
 	if !putDriverToWork {
