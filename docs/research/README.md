@@ -320,6 +320,8 @@ and leaves the rest of the report as it was.
 
 ## languages — hubs of a language
 
+- [hub-several-languages](hub-several-languages.md) — what one hub of several languages gets today, place by place, three designs for it, and the tasks the recommended one takes.
+  Outcome: open; nothing has yet acted on the study.
 - [csharp-run-trial](csharp-run-trial.md) — five real C# tasks on the sandbox hub `cs` from start to landing: time, cost and gate calls per run, and the faults they showed.
   Outcome: every report over landed runs now reads the runs of a hub anchored in a subdirectory; the failing gate call over two .NET test projects is still open.
 - [typescript-hub-trial](typescript-hub-trial.md) — a darn task on a new TypeScript hub: what its gate, test reach, landing and farm did, and one note per gap.
