@@ -5,6 +5,7 @@ package peerservice_test
 
 import (
 	"context"
+	"encoding/base64"
 	"errors"
 	"net"
 	"net/netip"
@@ -90,6 +91,55 @@ func (s localSeat) Close() error {
 	return nil
 }
 
+// windowsHost is the Windows host of a WSL distribution, on a localNet at its seat.
+type windowsHost struct {
+	seat localSeat
+	dirs peerengine.Dirs
+
+	mu    sync.Mutex
+	heard []string
+}
+
+// newWindowsHost returns the host of the distribution of dirs, listening at seat.
+func newWindowsHost(t *testing.T, seat localSeat, dirs peerengine.Dirs) *windowsHost {
+	t.Helper()
+	host := &windowsHost{seat: seat, dirs: dirs}
+	err := seat.Listen(func(from netip.Addr, packet []byte) {
+		host.mu.Lock()
+		defer host.mu.Unlock()
+		host.heard = append(host.heard, from.String()+","+base64.StdEncoding.EncodeToString(packet))
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	return host
+}
+
+// exchange hands the distribution what the host heard while port leads to it, and announces what it answers with.
+// It reports whether there was a packet to announce.
+func (h *windowsHost) exchange(t *testing.T, port string) bool {
+	t.Helper()
+	h.mu.Lock()
+	heard := h.heard
+	h.heard = nil
+	h.mu.Unlock()
+	answer, err := peerservice.ExchangeWithHost(h.dirs, port, heard, time.Now())
+	if err != nil {
+		t.Fatal(err)
+	}
+	packet, err := base64.StdEncoding.DecodeString(answer)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(packet) == 0 {
+		return false
+	}
+	if err := h.seat.Announce(packet); err != nil {
+		t.Fatal(err)
+	}
+	return true
+}
+
 // foundOn returns what the machine of dirs hears at now.
 func foundOn(t *testing.T, dirs peerengine.Dirs, now time.Time) peerservice.LocalFinding {
 	t.Helper()
@@ -115,14 +165,14 @@ func TestMachinesOnALocalNetworkFindEachOtherAndLinkByOneJoin(t *testing.T) {
 		if _, _, err := peerengine.Leave(gamma, true); err != nil {
 			t.Fatal(err)
 		}
-		// serve runs the service of a machine with no tailnet at address.
+		// serve runs the service of a machine with no tailnet on local.
 		// Its sessions over SSH reach beta's service, only while beta is at the address of the destination.
-		serve := func(dirs peerengine.Dirs, name, address, hostKey string) (*fakeAfter, func()) {
+		serve := func(dirs peerengine.Dirs, name string, local peerservice.LocalNetwork, hostKey string) (*fakeAfter, func()) {
 			after := newFakeAfter()
 			script := &statusScript{results: []statusResult{{status: recordedStatus(t, "", "127.0.0.9")}}}
 			stop := run(t, &peerservice.Discovery{
 				Dirs: dirs, Facts: netkit.StandInHubFacts{Set: "one"}, Machine: name, FarmUser: true, Operator: "operator",
-				Status: script.read, After: after.After, Local: network.at(address),
+				Status: script.read, After: after.After, Local: local,
 				HostKey: func() (string, error) { return hostKey, nil },
 				DialSSH: func(_ context.Context, _ peerengine.Dirs, peer peerengine.Peer) (net.Conn, error) {
 					host, ok := strings.CutPrefix(peer.SSHLink.Destination, "ssh://operator@")
@@ -135,11 +185,11 @@ func TestMachinesOnALocalNetworkFindEachOtherAndLinkByOneJoin(t *testing.T) {
 			})
 			return after, stop
 		}
-		alphaAfter, _ := serve(alpha, "alpha", "192.168.1.2", alphaKey)
+		alphaAfter, _ := serve(alpha, "alpha", network.at("192.168.1.2"), alphaKey)
 		alphaWaiting := alphaAfter.next(t)
-		_, stopGamma := serve(gamma, "gamma", "192.168.1.4", betaKey)
+		_, stopGamma := serve(gamma, "gamma", network.at("192.168.1.4"), betaKey)
 		stopGamma()
-		betaAfter, stopBeta := serve(beta, "beta", "192.168.1.3", betaKey)
+		betaAfter, stopBeta := serve(beta, "beta", network.at("192.168.1.3"), betaKey)
 		betaAfter.next(t)
 
 		// The record of the machines names an SSH port of 2222.
@@ -179,12 +229,48 @@ func TestMachinesOnALocalNetworkFindEachOtherAndLinkByOneJoin(t *testing.T) {
 
 		stopBeta()
 		awaitLinked(t, "beta left the network", alpha, "beta", false)
-		serve(beta, "beta", "192.168.7.30", betaKey)
 
-		awaitLinked(t, "beta announced itself at another address", alpha, "beta", true)
+		// At its next address beta is a WSL distribution, whose Windows host is on the network in its place.
+		host := newWindowsHost(t, network.at("192.168.7.30"), beta)
+		alphaWaiting = alphaAfter.next(t)
+		alphaWaiting.fire <- time.Time{}
+		alphaAfter.next(t)
+		betaAfter, _ = serve(beta, "beta", &peerservice.HostNetwork{Dirs: beta}, betaKey)
+		betaWaiting := betaAfter.next(t)
+		if cannot := foundOn(t, beta, time.Now()).CannotAnnounce; !strings.Contains(cannot, "Windows host") {
+			t.Errorf("why beta is not announced before its host's first exchange = %q; want the Windows host named", cannot)
+		}
+		if !host.exchange(t, "2222") {
+			t.Fatal("the host of beta got nothing to announce for the port beta names")
+		}
+
+		awaitLinked(t, "beta's host announced it at another address", alpha, "beta", true)
 		waitFor(t, "alpha records beta's new address", func() bool {
 			return peersOf(t, alpha)[0].SSHLink.Destination == "ssh://operator@192.168.7.30:2222"
 		})
+		betaWaiting.fire <- time.Time{}
+		betaWaiting = betaAfter.next(t)
+		heard := foundOn(t, beta, time.Now())
+		if len(heard.Machines) != 1 || heard.Machines[0].Machine != "alpha" ||
+			heard.Machines[0].Address != netip.MustParseAddrPort("192.168.1.2:2222") || heard.CannotAnnounce != "" || heard.CannotListen != "" {
+			t.Errorf("beta found %+v through its host; want alpha at 192.168.1.2:2222 and nothing it cannot do", heard)
+		}
+
+		// A login that no port of the host leads on is announced to no one, and neither is a machine that left.
+		if host.exchange(t, "0") {
+			t.Error("a host that points no SSH port at beta got an announcement of one")
+		}
+		betaWaiting.fire <- time.Time{}
+		betaAfter.next(t)
+		if cannot := foundOn(t, beta, time.Now()).CannotAnnounce; !strings.Contains(cannot, "points no SSH port") {
+			t.Errorf("why beta is not announced with no port = %q; want the missing port named", cannot)
+		}
+		if _, _, err := peerengine.Leave(beta, true); err != nil {
+			t.Fatal(err)
+		}
+		if host.exchange(t, "2222") {
+			t.Error("the host of a machine that left got an announcement of it")
+		}
 	})
 
 	t.Run("APacketThatIsNoAnnouncementOfTheLocalNetworkIsDropped", func(t *testing.T) {

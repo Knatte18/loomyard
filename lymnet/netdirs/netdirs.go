@@ -74,6 +74,14 @@ const PeerServiceStateName = "peer-service.json"
 // Its lock sits beside it.
 const PeerLocalStateName = "local-network.json"
 
+// PeerHostExchangeName is the record in the peers directory of a WSL distribution of what its Windows host last heard.
+// Its lock sits beside it.
+const PeerHostExchangeName = "host-exchange.json"
+
+// PeerHostAnnouncementName is the record in the peers directory of a WSL distribution that its Windows host announces.
+// Its lock sits beside it.
+const PeerHostAnnouncementName = "host-announcement.json"
+
 // PeerLinkSocketName is the unix socket in the peers directory that serves a session over SSH.
 // The running peer service listens on it.
 const PeerLinkSocketName = "link.sock"

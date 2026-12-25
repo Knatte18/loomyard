@@ -62,7 +62,11 @@ hearing an announcement links nothing and changes no peer record. (test)
   A name that two host keys claim is refused.
 - An announcement of a recorded host key gives only the address to log in at.
   The login takes the recorded host key and no other, and the connection proves the peer key as any does.
-- Packets on a real network are held by review alone.
+- In a WSL distribution the Windows host sends and hears the packets, in the scripts `lymnet/peerengine` renders.
+  The packet is the one any machine announces, and it goes out only while a port of the host leads to the SSH server it names.
+  What the host heard is stored and an announcement handed out only on a machine that joined,
+  and a host never starts a stopped distribution for either.
+- Packets on a real network are held by review alone, and so are the host scripts' sockets.
 
 Held by `TestMachinesOnALocalNetworkFindEachOtherAndLinkByOneJoin` in `lymnet/peerservice`
 and by `TestPeerJoin` in `internal/peercli`.

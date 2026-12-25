@@ -217,11 +217,13 @@ An unbounded wait is a loop that lives as long as a run or a session and has no 
   it spawns one `lym` and one `sleep` per try,
 - the status feed of a Windows host, in the host scripts that `lymnet/peerengine/windowshost.go` renders:
   on a farm it wakes once a minute while the farm window is open and ends with it,
-  and on another machine a scheduled task runs it once a minute;
+  and on another machine a scheduled task starts it once a minute unless it runs;
+  there it wakes once a minute, and ends after ten rounds or once the distribution is stopped;
   a round spawns `wsl.exe` to list the running distributions,
   and `cmd.exe`, `tailscale` and `wsl.exe` for the status only while the distribution runs;
   a round also spawns `tailscale` to read the host's address,
   and `netsh` and `wsl.exe` to check the discovery port while the distribution runs;
+  a round also spawns `wsl.exe` to exchange the announcements of the local network while the distribution runs;
   a round on a farm also spawns `wsl.exe` for the gaming mode's settings,
   and while they list a program the script wakes every 5 seconds to look at the running programs,
   which spawns nothing until the listed program that runs changes,

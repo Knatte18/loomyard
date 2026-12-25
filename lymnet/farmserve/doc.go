@@ -28,6 +28,8 @@
 // A second peer service ends with ErrRunning.
 // In a WSL distribution with no tailscale of its own the mode has discovery read the Windows host's status feed.
 // The tailnet-feed mode writes that feed.
+// In any WSL distribution the Windows host announces and listens on the local network for discovery.
+// The local-network mode is the host's exchange with it.
 //
 // # Server steps
 //

@@ -195,6 +195,12 @@ func ModeArgs(args []string) ([]string, bool) {
 // It takes no argument.
 // It exits 1 when it refuses what it read, which leaves the earlier status, or cannot write it.
 //
+// `lym farm local-network <port> [<address>,<packet>]...` keeps what the Windows host heard on its local networks.
+// Each packet is standard base64 and follows the address it came from.
+// The port is the host's that leads to this distribution's SSH server, 0 for none.
+// It prints the packet the host is to announce as standard base64, and nothing when there is none.
+// It exits 1 when it refuses an argument, or cannot keep or read what it needs.
+//
 // `lym farm gaming [<program>]` records which program, listed for gaming mode, runs on the Windows host.
 // The program is its file name as standard base64 of UTF-8, and without it none runs.
 // It prints what the host is to look for, a peerengine.GamingWatch as the base64 of its JSON.
@@ -263,6 +269,8 @@ func RunMode(host Host, args []string) int {
 		return runPeerServiceMode(host, args)
 	case len(args) == 1 && args[0] == peerengine.TailnetFeedMode:
 		return runTailnetFeedMode(host, args)
+	case len(args) > 1 && args[0] == peerengine.LocalNetworkMode:
+		return runLocalNetworkMode(host, args)
 	case (len(args) == 1 || len(args) == 2) && args[0] == peerengine.GamingMode:
 		return runGamingMode(host, args)
 	default:
@@ -280,11 +288,12 @@ func fail(code int, err ...any) int {
 func refuseUnknownMode(args []string) int {
 	fmt.Fprintf(os.Stderr, "lym farm: unknown mode %q; way forward: run `lym farm %s`, `lym farm %s`, "+
 		"`lym farm %s <run directory>`, `lym farm %s <run directory> <toolchain parent>`, `lym farm %s [%s] <cause>`, "+
-		"`lym farm %s`, `lym farm %s <user>`, `lym farm %s`, `lym farm %s`, `lym farm %s [<program>]` or `lym farm %s [%s]`; "+
+		"`lym farm %s`, `lym farm %s <user>`, `lym farm %s`, `lym farm %s`, `lym farm %s <port> [<address>,<packet>]...`, "+
+		"`lym farm %s [<program>]` or `lym farm %s [%s]`; "+
 		"the -test-listen, -test-peer and -test-recheck flags of `lym farm peer-service` exist for tests alone, "+
 		"as the serve mode's -test- flags do\n",
 		args, serveMode, probeMode, RunnerMode, CommandsMode, farmwire.RefuseReleaseMode, farmwire.RefusePreviousFlag,
-		entryMode, keysMode, peerServiceMode, peerengine.TailnetFeedMode, peerengine.GamingMode,
+		entryMode, keysMode, peerServiceMode, peerengine.TailnetFeedMode, peerengine.LocalNetworkMode, peerengine.GamingMode,
 		peerengine.FarmWatchMode, peerengine.FarmWindowFlag)
 	return exitUsage
 }
@@ -323,6 +332,23 @@ func runTailnetFeedMode(host Host, args []string) int {
 	}
 	if err := tailnet.WriteFeed(dirs.TailnetFeedPath(), os.Stdin); err != nil {
 		return fail(exitFailure, args[0]+":", err)
+	}
+	return 0
+}
+
+// runLocalNetworkMode runs the local network mode over args: the mode word, the port and what the Windows host heard.
+// It prints the packet the host is to announce.
+func runLocalNetworkMode(host Host, args []string) int {
+	dirs, err := host.Peers()
+	if err != nil {
+		return fail(exitFailure, err)
+	}
+	packet, err := peerservice.ExchangeWithHost(dirs, args[1], args[2:], time.Now())
+	if err != nil {
+		return fail(exitFailure, args[0]+":", err)
+	}
+	if packet != "" {
+		fmt.Println(packet)
 	}
 	return 0
 }

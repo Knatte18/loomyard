@@ -12,10 +12,6 @@ import (
 	"github.com/Knatte18/lymnet/netdirs"
 )
 
-// errHiddenByWindows says why a WSL distribution takes no part in finding machines on the local network.
-var errHiddenByWindows = errors.New("the Windows host hides this WSL distribution from the local network; " +
-	"way forward: link it with `lym peer join --ssh <destination>`")
-
 // errNoLocalNetwork says this machine is on no local network.
 var errNoLocalNetwork = errors.New("no interface of this machine that is up and multicasts has a private IPv4 address; " +
 	"way forward: connect it to the local network, or link it with `lym peer join --ssh <destination>`")
@@ -38,9 +34,6 @@ type localInterface struct {
 
 // localInterfaces returns the interfaces of this machine that are on a local network.
 func localInterfaces() ([]localInterface, error) {
-	if InWSL() {
-		return nil, errHiddenByWindows
-	}
 	interfaces, err := net.Interfaces()
 	if err != nil {
 		return nil, fmt.Errorf("list the network interfaces: %w", err)

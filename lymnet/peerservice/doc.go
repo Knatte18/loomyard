@@ -22,7 +22,7 @@
 // A proven key the record holds is served, and a blocked key is told of its block.
 // Any other caller is told that it is unlearned, and nothing is recorded of it.
 // While the feed of the status is stale it dials no one, ends no link and keeps every entry.
-// FeedWayForward words how to get the feed back.
+// FeedWayForward words how to get the feed, and the host's part on the local network, back.
 // Kick has each online peer of the current status dialled at once.
 // A change of the peer record calls for a Kick.
 //
@@ -135,6 +135,10 @@
 // An announcement holds a protocol label, the machine's name, its SSH port and the fingerprint of its host key.
 // It names no user, hub, role or repository.
 // A machine that has not joined neither announces nor listens.
+// In a WSL distribution the Local is a HostNetwork, whose Windows host sends and hears the packets for it.
+// ExchangeWithHost is the host's half: it stores what the host heard and returns the packet to announce.
+// It returns one only for the port of the host that leads to the distribution's SSH server.
+// A host that points none has the distribution hear others and announce nothing.
 // Nothing proves an announcement, so hearing one links nothing and changes no peer record.
 // ReadLocalFinding returns the machines heard within the last minutes, and why this one cannot announce or listen.
 // ReadHostKey returns the host key such a machine shows, once it matches the announced fingerprint.

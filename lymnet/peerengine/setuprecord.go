@@ -19,7 +19,7 @@ const (
 	PeerSetupRevision = 5
 	// WindowsSetupRevision is the revision the Windows script carries.
 	// It rises only when the script itself changes, never for a link, a block, a keep-off or a role.
-	WindowsSetupRevision = 6
+	WindowsSetupRevision = 7
 	// statusFeedRevision is the Windows script revision at which the script first sets up the status feed.
 	statusFeedRevision = 4
 )
@@ -36,7 +36,7 @@ type SetupRecord struct {
 	// It is empty when the script carried none, and in the Windows script's record.
 	ReleaseKey string `json:"release_key,omitempty"`
 	// Farm says the Windows script readied the machine as a farm.
-	// It is false in a record of the script that only feeds the tailnet status, and in the peer setup script's record.
+	// It is false in a record of the script that sets up the feed task alone, and in the peer setup script's record.
 	Farm bool `json:"farm,omitempty"`
 }
 

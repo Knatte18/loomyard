@@ -1,5 +1,6 @@
 // windowssetup.go renders the Windows script of a WSL distribution.
-// The script sets up the tailnet status feed, and for a farm the farm user and the way to turn the farm on and off.
+// The script sets up what the host hands WSL each minute.
+// For a farm it also sets up the farm user and the way to turn the farm on and off.
 
 package peerengine
 
@@ -39,8 +40,9 @@ const windowsSetupScript = farmScriptIntroduction + scriptElevation + taskRemova
 	farmStartStep + farmHostSteps + farmRecordStep + farmScriptEnding
 
 // windowsFeedScript is the Windows batch script of a WSL distribution that is no farm.
-// It has the host hand a running distribution the tailnet status and point the discovery port at it,
-// and it runs the start step there.
+// It has the host hand a running distribution the tailnet status and point the discovery port at it.
+// It also has the host hand over what it hears on the local network.
+// It runs the start step there.
 const windowsFeedScript = feedScriptIntroduction + scriptElevation + taskRemovalStep + hostScriptStep +
 	feedRecordStep + feedScriptEnding
 
@@ -50,6 +52,7 @@ rem Readies this Windows machine as a gate farm in its WSL distribution {distro}
 rem lym peer start writes this script. It holds no hub or peer and installs no package: the peer setup script, run inside the distribution, does both.
 rem It makes the desktop shortcut "{shortcut}", which turns the farm on and off. Turning it on opens the window "{window}",
 rem which holds WSL up and shows the farm's state, points the ports at WSL's address and hands WSL the tailnet status.
+rem While it is open this machine also announces the farm's SSH port on the local network and listens there for WSL.
 rem It registers no scheduled task: nothing starts WSL or the farm at a logon, at a start of Windows or on a timer.
 `
 
@@ -58,6 +61,7 @@ const feedScriptIntroduction = `@echo off
 rem Hands the WSL distribution {distro} this machine's tailnet status, so that it can link with other machines.
 rem lym writes this script. It holds no hub or peer and installs no package.
 rem Its task "{feedtask}" does so each minute while the distribution runs, and points the discovery port at WSL's address.
+rem It also listens on the local network for WSL, so that WSL can link with a machine there by name.
 rem The task never starts a stopped distribution.
 `
 
@@ -166,7 +170,7 @@ wsl.exe -d {distro} -u {user} -e "{lym}" peer start & pause
 
 // feedScriptEnding says how the script of a distribution that is no farm went and starts the peer service.
 const feedScriptEnding = `
-if defined failed (echo Setup failed; see the messages above.) else (echo Ready: WSL gets the tailnet status each minute while it runs.)
+if defined failed (echo Setup failed; see the messages above.) else (echo Ready: WSL gets the tailnet status and the machines of the local network each minute while it runs.)
 
 rem Start the peer service of a distribution that has joined, as the operator's user.
 wsl.exe -d {distro} -u {user} -e "{lym}" peer start & pause
@@ -199,7 +203,7 @@ func windowsHostPath(distro, linuxPath string) string {
 }
 
 // renderWindowsSetupScript returns the Windows script of a WSL distribution, with Windows line endings:
-// that of a farm when steps.Farm says so, else the one that only feeds the tailnet status.
+// that of a farm when steps.Farm says so, else the one that sets up the feed task alone.
 // The caller has checked the fields checkWindowsSteps names.
 func renderWindowsSetupScript(dirs Dirs, steps RootSteps) string {
 	template, hostScriptPurpose := windowsFeedScript, `register the task "`+TailnetFeedTask+`" that runs it`

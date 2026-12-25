@@ -395,7 +395,7 @@ func (l *loop) bindBehindProxy() bool {
 	return true
 }
 
-// FeedWayForward returns how a WSL distribution with no tailscale of its own gets a tailnet status again.
+// FeedWayForward returns the way forward for a WSL distribution that gets nothing from its Windows host.
 // ownUser says the machine serves under the operator's own user, which has no Windows script.
 func FeedWayForward(ownUser bool) string {
 	if ownUser {

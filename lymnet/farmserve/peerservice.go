@@ -400,9 +400,12 @@ func runPeerServiceMode(host Host, args []string) int {
 		Status:       tailnet.Reader(dirs.TailnetFeedPath(), hidden),
 		Release:      release,
 	}
-	if listen != "" {
+	switch {
+	case listen != "":
 		meetOnTestAddresses(discovery, listen, peer)
-	} else {
+	case peerservice.InWSL():
+		discovery.Local = &peerservice.HostNetwork{Dirs: dirs}
+	default:
 		discovery.Local = &peerservice.Multicast{}
 	}
 	if recheck > 0 {

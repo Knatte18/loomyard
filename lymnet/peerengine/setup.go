@@ -54,7 +54,9 @@ type RootSteps struct {
 	// WSL writes the Windows script, on a machine that runs in a WSL distribution.
 	WSL bool
 	// Farm has the Windows script ready the machine as a farm.
-	// Without it the script only hands the distribution the host's tailnet status and points the discovery port at it.
+	// Without it the script sets up the feed task alone.
+	// That task hands the distribution the host's tailnet status.
+	// It also points the discovery port at it and stands in for it on the local network.
 	Farm bool
 	// Distro is the name of the WSL distribution the Windows script is written for, required with WSL.
 	Distro string

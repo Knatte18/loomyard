@@ -156,6 +156,8 @@ A fact every hub on the machine shares lives once, outside every hub, so no hub 
   On any WSL machine that gets the Windows script it also holds that script, `netdirs.WindowsSetupScriptName`,
   which the operator runs from Windows,
   and the status feed `netdirs.PeerTailnetFeedName`, the host's tailnet status a script on the host hands it.
+  Beside them lie `netdirs.PeerHostExchangeName`, what that script heard on the local network,
+  and `netdirs.PeerHostAnnouncementName`, the packet it is to announce there, each with its lock.
   On a farm machine in WSL it holds the farm window's script `netdirs.FarmWindowScriptName` too,
   which the window that turning the farm on opens runs as the operator's user.
   The peer setup script's last step writes `netdirs.PeerSetupRecordName` into the root-owned `netdirs.FarmSetupRecordDir`,

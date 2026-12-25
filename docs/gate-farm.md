@@ -62,6 +62,7 @@ and ends with `lym peer start`.
 Each minute that task looks whether the distribution runs, and does nothing while it is stopped.
 While it runs, the task hands it the tailnet status, which Peers below describes,
 and points the discovery port, 42099, at WSL's address when that has changed.
+It also listens on the local network for the distribution, see Finding machines on the local network below.
 It appends an error, with its time, to `%ProgramData%\lymfarm\farm.log`,
 once until the same step fails in another way.
 This form creates no farm user and changes no memory, SSH port or window.
@@ -123,7 +124,9 @@ While the farm is off, the shortcut turns it on:
   which keeps the distribution running and shows the farm's state,
   see Watching what a machine runs for its peers below;
 - it hands WSL the host's tailnet status each minute for as long as that window is open,
-  and points the discovery port at WSL's address again when that has changed.
+  and points the discovery port at WSL's address again when that has changed;
+- for as long as that window is open it also announces the farm on the local network and listens there for WSL,
+  see Finding machines on the local network below.
 
 It runs nothing inside the distribution as root.
 Its own window closes once every step succeeded, and otherwise stays and shows the failed step.
@@ -337,7 +340,23 @@ can still hide that machine from a join by name; `--ssh` links it then.
   run `lym peer join --ssh <destination>` with the address of the right one.
 
 A machine with no SSH server has no host key and is not announced, but it hears others and can join them.
-Some networks stop multicast, and a Windows host hides its WSL distributions; use `--ssh` there.
+Some networks stop multicast; use `--ssh` there.
+
+A WSL distribution is not on the local network itself, so its Windows host announces and listens for it.
+What the host announces is what any machine does, at the host's own address.
+
+- On a farm this lasts while the farm window is open, and the announced port is the SSH port the host points at WSL.
+  `lym peer join <user>@<machine>` on another machine links with it as with any other.
+- On a machine that joins with `--send` alone the task `lym tailnet feed` does it while the distribution runs.
+  No SSH port of that host leads to WSL, so it hears others and is not announced:
+  run `lym peer join <machine>` there to link it.
+- An own-user WSL machine gets no Windows script, so it neither announces nor hears; use `--ssh` there.
+
+The host needs no `tailscale` for this.
+It hands over what it heard once a minute, so a machine shows up within some minutes.
+The Windows script of an earlier `lym` does none of this: run the new one when `lym peer list` names it.
+The host's script adds the firewall rule `lym local network`,
+which lets UDP port 42100 in from the local subnet.
 
 ### Linking over SSH
 

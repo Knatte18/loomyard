@@ -19,6 +19,11 @@ const FarmWindowWarning = "Keep this window open: closing it stops the farm."
 // A script on the host spells it and stays there across builds, so it never changes.
 const TailnetFeedMode = "tailnet-feed"
 
+// LocalNetworkMode is the farm mode word by which a Windows host hands its WSL distribution the announcements it heard.
+// The answer is the packet the host is to announce.
+// A script on the host spells it and stays there across builds, so it never changes.
+const LocalNetworkMode = "local-network"
+
 // GamingMode is the farm mode word by which a Windows host says which listed program runs and reads what to look for.
 // A script on the host spells it and stays there across builds, so it never changes.
 const GamingMode = "gaming"

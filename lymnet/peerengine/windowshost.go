@@ -1,5 +1,6 @@
 // windowshost.go renders the PowerShell scripts that stay on the Windows host of a WSL distribution.
-// One turns a farm on and off, and the other hands a distribution that is no farm the tailnet status.
+// One turns a farm on and off, and the other serves a distribution that is no farm.
+// Both hand the distribution the tailnet status and stand in for it on the local network.
 // It also renders the commands that put them there.
 
 package peerengine
@@ -26,14 +27,18 @@ const (
 	farmHostScriptName = "farm.ps1"
 	// feedHostScriptName is the file name of the script TailnetFeedTask runs.
 	feedHostScriptName = "feed.ps1"
-	// hostScriptLog is the file the host scripts append their errors to, as a path under the Windows ProgramData directory.
-	hostScriptLog = netdirs.FarmUserName + "\\farm.log"
+	// HostScriptLog is the file the host scripts append their errors to, as a path under the Windows ProgramData directory.
+	HostScriptLog = netdirs.FarmUserName + "\\farm.log"
 	// sshRulePrefix opens the name of the firewall rule of the SSH port, which the port ends.
 	// Farm machines hold rules of this name, by which the rule of an earlier port is found, so it never changes.
 	sshRulePrefix = "lym farm logon"
 	// farmWindowTitle is the title of the window that holds WSL up and shows the farm's state.
 	// It differs from the title of every window an earlier build opened, so none of those passes for it.
 	farmWindowTitle = "lym farm - keep open"
+	// localNetworkRule is the name of the firewall rule that lets announcements of the local network in.
+	localNetworkRule = "lym local network"
+	// noSSHPort is the port word of a host that points no SSH port at its distribution.
+	noSSHPort = "0"
 	// addressWaitSeconds bounds each wait of a farm's start: for WSL's address and for the host's tailnet address.
 	addressWaitSeconds = 30
 	// gamingPollSeconds is the wait between two looks at the running programs while gaming mode lists any.
@@ -46,21 +51,27 @@ const (
 // With no argument it turns the farm on, or asks and turns it off when the farm window is open.
 // With `on` it turns the farm on or points the ports of a running one anew, and never asks.
 // With `feed` it hands WSL the tailnet status each minute for as long as the farm window is open.
-// It then keeps the discovery port pointed too, and keeps gaming mode.
+// It then keeps the discovery port pointed too, stands in for WSL on the local network, and keeps gaming mode.
 const farmHostScript = `param([ValidateSet('switch','on','feed')][string]$Mode='switch')
-` + hostFunctions + farmFunctions + farmGamingFunctions + farmFeedMode + farmOffMode + farmOnMode
+` + hostFunctions + localNetworkFunctions + farmFunctions + farmGamingFunctions + farmFeedMode + farmOffMode + farmOnMode
 
 // feedHostScript is the script of a distribution that is no farm.
-// It does nothing while the distribution is stopped.
+// It ends once the distribution is stopped, and after ten rounds a minute apart.
+// Its socket on the local network so stays open between rounds, and a run that hangs is replaced before long.
 // It exits 1 when a step failed, and logs a step's failure once until that step fails in another way.
-const feedHostScript = hostFunctions + `function Write-NewFault($name,$fault){
+const feedHostScript = hostFunctions + localNetworkFunctions + `function Write-NewFault($name,$fault){
 $line=[string]$fault -replace '\s+',' '
 $previous=@(Get-Content $log -ea 0)|?{$_.Contains(' '+$name+': ')}|select -Last 1
 if(-not ($previous -and $previous.EndsWith(' '+$name+': '+$line))){Write-Fault $name $line}}
-if(-not (Get-Command tailscale -ea 0)){exit 0}
 $failed=$false
+for($round=1;;$round++){
+$next=(Get-Date).AddMinutes(1)
+if(-not (Test-Running)){break;}
 try{Send-Status}catch{$failed=$true;Write-NewFault 'Hand WSL the tailnet status' $_}
 try{Update-DiscoveryPort}catch{$failed=$true;Write-NewFault 'Point the discovery port at WSL' $_}
+try{Update-LocalNetwork}catch{$failed=$true;Write-NewFault 'Stand in for WSL on the local network' $_}
+if($round -ge 10){break;}
+Start-Sleep ([Math]::Max(1,[int]($next-(Get-Date)).TotalSeconds))}
 if($failed){exit 1}
 `
 
@@ -101,6 +112,57 @@ $feed=Start-Process cmd.exe -NoNewWindow -PassThru -ArgumentList '/d /c "tailsca
 $null=$feed.Handle
 if(-not $feed.WaitForExit(50000)){taskkill.exe /T /F /PID $feed.Id|Out-Null;throw 'the tailnet status was not handed over within 50 seconds'}
 if($feed.ExitCode -ne 0){throw ('handing over the tailnet status failed with exit code '+$feed.ExitCode)}}
+`
+
+// localNetworkFunctions are the functions by which both host scripts stand in for WSL on the local network.
+// Update-LocalNetwork hands a running distribution what the host heard since the last call.
+// It then announces the packet the distribution answers with.
+// The addresses are the private ones of the host, without that of the network WSL itself lies on.
+// The socket is opened anew at each call, which follows a change of networks,
+// and the system keeps the packets that arrive between two calls.
+// Read-LocalNetwork keeps a few packets of each address and stays below the length Windows allows a command line.
+// Invoke-EachAddress fails only when its body failed at every address.
+const localNetworkFunctions = `$lan=@{socket=$null;allowed=$false}
+function Get-LocalAddresses{
+Get-NetIPAddress -AddressFamily IPv4 -AddressState Preferred -ea 0|?{$_.InterfaceAlias -notlike 'vEthernet (WSL*' -and $_.IPAddress -match '^(10|192\.168|172\.(1[6-9]|2\d|3[01]))\.'}|%{$_.IPAddress}}
+function Invoke-EachAddress($addresses,$body){
+$fault=$null;$done=0
+foreach($address in $addresses){try{& $body $address;$done++}catch{$fault=$_}}
+if($fault -and -not $done){throw $fault}}
+function Read-LocalNetwork{
+if(-not $lan.socket){return}
+$heard=New-Object 'Collections.Generic.HashSet[string]'
+$counts=@{};$size=0
+for($read=0;$read -lt 1000 -and $lan.socket.Available;$read++){
+$from=New-Object Net.IPEndPoint([Net.IPAddress]::Any,0)
+$packet=$lan.socket.Receive([ref]$from)
+$source=[string]$from.Address
+$entry=$source+','+[Convert]::ToBase64String($packet)
+if($packet.Length -gt 512 -or $counts[$source] -ge 4 -or $size+$entry.Length -gt 24000){continue;}
+if($heard.Add($entry)){$counts[$source]++;$size+=$entry.Length+1}}
+$heard}
+function Open-LocalNetwork($addresses){
+if($lan.socket){$lan.socket.Close();$lan.socket=$null}
+if(-not $lan.allowed){
+if(-not (Get-NetFirewallRule -DisplayName '{lanrule}' -ea 0)){New-NetFirewallRule -DisplayName '{lanrule}' -Direction Inbound -Protocol UDP -LocalPort {lanport} -RemoteAddress LocalSubnet -Action Allow|Out-Null}
+$lan.allowed=$true}
+$lan.socket=New-Object Net.Sockets.UdpClient({lanport})
+Invoke-EachAddress $addresses {param($address) $lan.socket.JoinMulticastGroup([Net.IPAddress]'{langroup}',[Net.IPAddress]$address)}}
+function Send-LocalNetwork($addresses,$packet){
+Invoke-EachAddress $addresses {param($address)
+$sender=[Net.Sockets.UdpClient]::new([Net.IPEndPoint]::new([Net.IPAddress]$address,0))
+try{
+$sender.Client.SetSocketOption([Net.Sockets.SocketOptionLevel]::IP,[Net.Sockets.SocketOptionName]::MulticastInterface,[BitConverter]::ToInt32(([Net.IPAddress]$address).GetAddressBytes(),0))
+$null=$sender.Send($packet,$packet.Length,'{langroup}',{lanport})}finally{$sender.Close()}}}
+function Update-LocalNetwork{
+if(-not (Test-Running)){return}
+$addresses=@(Get-LocalAddresses)
+if(-not $addresses.Count){throw 'this host has no private IPv4 address, so it is on no local network'}
+try{$heard=@(Read-LocalNetwork)}finally{Open-LocalNetwork $addresses}
+if(-not (Test-Running)){return}
+$packet=wsl.exe -d {distro} -u {user} --exec '{lym}' farm {lanmode} {lansshport} $heard
+if($LASTEXITCODE -ne 0){throw ('handing WSL the announcements failed with exit code '+$LASTEXITCODE)}
+if($packet){Send-LocalNetwork $addresses ([Convert]::FromBase64String($packet))}}
 `
 
 // farmFunctions are the functions only the farm's script holds.
@@ -195,7 +257,7 @@ Set-Preference $cpus
 $gaming.held=$wanted}}
 `
 
-// farmFeedMode feeds the status, keeps the discovery port pointed and keeps gaming mode while the farm window is open.
+// farmFeedMode does the work of the feed mode while the farm window is open.
 // It looks at the running programs only while gaming mode lists any.
 // It logs a step's failure once until that step fails in another way.
 // It clears a CPU preference it set when it ends, since another window may still hold WSL up.
@@ -207,7 +269,8 @@ if($minutely){
 $due=[DateTime]::UtcNow.AddMinutes(1)
 Invoke-Logged 'Look for the farm window' {$gaming.open=[bool](Get-Window)}
 if(-not $gaming.open){break;}
-Invoke-Logged 'Feed the running farm' {try{Send-Status}finally{Update-DiscoveryPort}}}
+Invoke-Logged 'Feed the running farm' {try{Send-Status}finally{Update-DiscoveryPort}}
+Invoke-Logged 'Stand in for WSL on the local network' {Update-LocalNetwork}}
 Invoke-Logged 'Tell WSL of gaming mode' {Update-Playing $minutely}
 Invoke-Logged 'Set the CPUs the farm prefers' {Update-Preference}
 Start-Sleep $(if($gaming.settings -and $gaming.settings.programs.Count){{poll}}else{60})}
@@ -280,14 +343,15 @@ Write-Host 'Made the desktop shortcut {shortcut}, which turns the farm on and of
 
 // feedInstallCommand writes the feed's host script, registers the task that runs it and starts the task once.
 // The task runs in a console that shows no window, and with the rights netsh needs.
+// Its time limit leaves room for the script's ten rounds, and a trigger while it runs starts no second one.
 const feedInstallCommand = writeHostScriptCommand + `$user=[Security.Principal.WindowsIdentity]::GetCurrent().Name
 $action=New-ScheduledTaskAction -Execute 'conhost.exe' -Argument ('--headless powershell.exe -NoProfile -NonInteractive -ExecutionPolicy Bypass -File "'+$script+'"')
 $minutely=New-ScheduledTaskTrigger -Once -At (Get-Date) -RepetitionInterval (New-TimeSpan -Minutes 1)
 $principal=New-ScheduledTaskPrincipal -UserId $user -LogonType Interactive -RunLevel Highest
-$settings=New-ScheduledTaskSettingsSet -ExecutionTimeLimit (New-TimeSpan -Minutes 1) -AllowStartIfOnBatteries -DontStopIfGoingOnBatteries
+$settings=New-ScheduledTaskSettingsSet -MultipleInstances IgnoreNew -ExecutionTimeLimit (New-TimeSpan -Minutes 15) -AllowStartIfOnBatteries -DontStopIfGoingOnBatteries
 Register-ScheduledTask -TaskName '{feedtask}' -Action $action -Trigger $minutely -Principal $principal -Settings $settings -Force|Out-Null
 Start-ScheduledTask -TaskName '{feedtask}'
-Write-Host 'Registered the task {feedtask}, which hands WSL the tailnet status each minute while WSL runs'`
+Write-Host 'Registered the task {feedtask}, which hands WSL the tailnet status and the machines of the local network each minute while WSL runs'`
 
 // hostScript is a rendered host script with the command that puts it in place.
 type hostScript struct {
@@ -301,17 +365,19 @@ type hostScript struct {
 
 // renderHostScript returns the host script of the machine: the farm's when steps.Farm says so, else the feed's.
 func renderHostScript(dirs Dirs, steps RootSteps) hostScript {
-	file, script, install := feedHostScriptName, feedHostScript, feedInstallCommand
+	file, script, install, sshPort := feedHostScriptName, feedHostScript, feedInstallCommand, noSSHPort
 	if steps.Farm {
-		file, script, install = farmHostScriptName, farmHostScript, farmInstallCommand
+		file, script, install, sshPort = farmHostScriptName, farmHostScript, farmInstallCommand, steps.Port
 	}
 	// A path stands in a single-quoted PowerShell string, where a quote is written twice.
 	quoted := func(path string) string { return strings.ReplaceAll(path, "'", "''") }
 	values := strings.NewReplacer(
 		"{distro}", steps.Distro, "{user}", steps.User, "{port}", steps.Port, "{disc}", strconv.Itoa(netdirs.PeerDiscoveryPort),
 		"{lym}", quoted(dirs.Lym), "{mode}", TailnetFeedMode,
+		"{lanmode}", LocalNetworkMode, "{lansshport}", sshPort, "{lanrule}", localNetworkRule,
+		"{langroup}", netdirs.PeerLocalGroup, "{lanport}", strconv.Itoa(netdirs.PeerLocalPort),
 		"{gamingmode}", GamingMode, "{poll}", strconv.Itoa(gamingPollSeconds), "{windowscript}", quoted(dirs.FarmWindowScriptPath()),
-		"{window}", farmWindowTitle, "{rule}", sshRulePrefix, "{log}", hostScriptLog, "{seconds}", strconv.Itoa(addressWaitSeconds),
+		"{window}", farmWindowTitle, "{rule}", sshRulePrefix, "{log}", HostScriptLog, "{seconds}", strconv.Itoa(addressWaitSeconds),
 		"{hostdir}", hostScriptDir, "{scriptfile}", file, "{shortcut}", FarmShortcutName, "{feedtask}", TailnetFeedTask,
 	)
 	content := byteOrderMark + strings.ReplaceAll(values.Replace(script), "\n", "\r\n")

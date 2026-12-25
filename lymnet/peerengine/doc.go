@@ -116,14 +116,18 @@
 // The Windows script serves a WSL distribution.
 // It has the host hand the distribution the host's tailnet status each minute and point the discovery port at WSL.
 // The status goes through the farm mode TailnetFeedMode, into the file TailnetFeedPath names.
+// It also has the host announce and listen on the local network in the distribution's place.
+// Those announcements go through the farm mode LocalNetworkMode.
 // Nothing it leaves on the host starts WSL at a logon, at a start of Windows or on a timer,
 // and it removes the tasks by which an earlier revision did.
 // It ends by running the start step in the distribution, which starts the peer service of a machine that has joined.
-// Without RootSteps.Farm it registers the task TailnetFeedTask for the status and the port, and does nothing more.
+// Without RootSteps.Farm it only registers the task TailnetFeedTask for the status, the port and the local network.
+// It points no SSH port there, so the host then listens and announces nothing.
 // That task does nothing while the distribution is stopped.
 // For a farm it registers no task, and makes the desktop shortcut FarmShortcutName, which turns the farm on and off.
 // Turning it on starts WSL, points the SSH and discovery ports at it, and opens the farm window once the SSH port is set.
 // It hands over the status, and keeps the discovery port pointed, for as long as that window is open.
+// It announces the SSH port on the local network for as long too.
 // As long as the window is open it also keeps gaming mode, through the farm mode GamingMode:
 // it looks for the listed programs every few seconds, and sets the preferred CPUs on the process that runs WSL.
 // Turning it off shuts WSL down.

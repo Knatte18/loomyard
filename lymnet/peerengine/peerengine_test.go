@@ -141,6 +141,9 @@ func checkHostStartsNoWSLUnasked(t *testing.T, windows, script, install, distro,
 	if want := "if(-not (Test-Running)){return}\r\n$feed=Start-Process cmd.exe"; !strings.Contains(script, want) {
 		t.Errorf("the host script lacks %q, which keeps the feed from starting a stopped distribution", want)
 	}
+	if want := "if(-not (Test-Running)){return}\r\n$packet=wsl.exe"; !strings.Contains(script, want) {
+		t.Errorf("the host script lacks %q, which keeps an announcement from starting a stopped distribution", want)
+	}
 	for _, call := range strings.Split(script, "wsl.exe")[1:] {
 		if !strings.HasPrefix(call, " -d "+distro+" -u "+operator+" ") &&
 			!strings.HasPrefix(call, " --list --running --quiet") && !strings.HasPrefix(call, " --shutdown") {
@@ -377,6 +380,8 @@ func TestRootStepScriptsCarryNoPeerDataAndRunNoFarmUserFileAsRoot(t *testing.T) 
 			// A report of gaming mode never starts a stopped distribution.
 			"if(-not (Test-Running)){return}\r\n$gaming.settings=Send-Playing $gaming.program",
 			`--exec '/opt/operator''s/lym' farm gaming (`,
+			// The port the host points at WSL is the one it lets WSL announce.
+			`--exec '/opt/operator''s/lym' farm local-network 2222 $heard`, "{Update-LocalNetwork}",
 			"'/c title lym farm - keep open & wsl.exe -d " + distro + " -u " + operator + ` -e sh "` + dirs.FarmWindowScriptPath() + `"'`,
 		} {
 			if !strings.Contains(script, want) {
@@ -430,6 +435,9 @@ func TestRootStepScriptsCarryNoPeerDataAndRunNoFarmUserFileAsRoot(t *testing.T) 
 		if want := "if($tail -and (Test-Running)){\r\n$ip=Get-Address"; !strings.Contains(script, want) ||
 			!strings.Contains(script, "listenport=42099 listenaddress=$tail") || !strings.Contains(script, "try{Update-DiscoveryPort}") {
 			t.Errorf("the host script of no farm = %q; want the discovery port pointed behind %q", script, want)
+		}
+		if want := "farm local-network 0 $heard"; !strings.Contains(script, want) || !strings.Contains(script, "try{Update-LocalNetwork}") {
+			t.Errorf("the host script of no farm = %q; want it to listen for WSL and point no SSH port, by %q", script, want)
 		}
 		for _, unwanted := range []string{"useradd", ".wslconfig", "powercfg", "listenport=2222", "farm window"} {
 			if strings.Contains(windows+script+install, unwanted) {
