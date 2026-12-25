@@ -124,6 +124,9 @@ type WriteReport struct {
 	// A gate-call line gives two ways forward: name the package or the one test that is the proof,
 	// or move the call into the steps the operator or the hub orchestrator takes.
 	StepsWarning string
+	// ProjectNotice has one line per new note of a run's agent that named no project and got the run's.
+	// The line names that project and how to choose another.
+	ProjectNotice string
 	// RenderWarning is set when the write is saved but writing the board files failed;
 	// it names the cause and `lym board rerender`.
 	RenderWarning string
@@ -138,7 +141,9 @@ func (b *Board) report(before, after []Task) WriteReport {
 // It returns fn's result with the write's report, which describes the board the write saves.
 // The report also carries the warning of a render that failed after the save.
 // A refused write returns its error and an empty report; no warning in a report refuses a write.
-func (b *Board) writeReporting(fn func(store *Store) (any, error)) (any, WriteReport, error) {
+// payloads are the entries fn upserts, as the caller gave them.
+// A run agent's new note among them that names no project is placed in the run's project.
+func (b *Board) writeReporting(fn func(store *Store) (any, error), payloads ...map[string]any) (any, WriteReport, error) {
 	var report WriteReport
 	result, renderWarning, err := b.boardCriticalSectionRollingBack(func(store *Store) (any, error) {
 		loaded := cloneTasks(store.Tasks())
@@ -146,7 +151,9 @@ func (b *Board) writeReporting(fn func(store *Store) (any, error)) (any, WriteRe
 		if err != nil {
 			return nil, err
 		}
+		projectNotice := b.placeRunNotes(loaded, store, payloads)
 		report = b.report(loaded, store.Tasks())
+		report.ProjectNotice = projectNotice
 		return result, nil
 	}, nil, nil)
 	if err != nil {
@@ -172,6 +179,9 @@ type UpsertResult struct {
 	// The task must be new, have a changed body or not have warned of that kind before.
 	// It names the ways forward for each.
 	StepsWarning string
+	// ProjectNotice is set when the board chose the project of a run agent's new note that named none;
+	// it names that project and how to choose another.
+	ProjectNotice string
 	// RenderWarning is set when the write is saved but writing the board files failed;
 	// it names the cause and `lym board rerender`.
 	RenderWarning string
@@ -187,6 +197,7 @@ type UpsertResult struct {
 // and the task is new, its body changed or it did not warn before.
 // Such a step, cloning a hub for one, belongs among the steps taken before the run starts.
 // Its RenderWarning is set when the write is saved but writing the board files failed.
+// A new note from a run's agent that names no project goes into the run's project, and its ProjectNotice says so.
 // No warning refuses the write.
 func (b *Board) UpsertTaskReporting(fields map[string]any) (UpsertResult, error) {
 	var warning string
@@ -200,12 +211,12 @@ func (b *Board) UpsertTaskReporting(fields map[string]any) (UpsertResult, error)
 			warning = b.bodyEditRecordWarning(before, task)
 		}
 		return task, nil
-	})
+	}, fields)
 	if err != nil {
 		return UpsertResult{}, err
 	}
 	return UpsertResult{
-		Task: result.(Task), Siblings: report.Siblings,
+		Task: result.(Task), Siblings: report.Siblings, ProjectNotice: report.ProjectNotice,
 		RecordWarning: warning, StepsWarning: report.StepsWarning, RenderWarning: report.RenderWarning,
 	}, nil
 }

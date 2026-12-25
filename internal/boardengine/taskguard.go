@@ -114,12 +114,21 @@ func IsRunAgentSession(strandName string) bool {
 	return err == nil && name.Slug != "" && !agentname.MatchesRole(name.Role, agentname.RoleOrch)
 }
 
-// stampFiledBy stamps the notes a write adds when strandName names a session of a run of the hub hubShortname names.
-// Each note of after whose slug loaded lacks gets the slug strandName carries as its FiledBy.
-// A run of another hub is stamped nothing, since its slug names no entry of this board.
-func stampFiledBy(strandName, hubShortname string, loaded, after []Task) {
+// hubRunSlug returns the slug of the run whose agent strandName names, when it is a run of the hub hubShortname names.
+// It is "" for every other session, a run of another hub included, since that run's slug names no entry of this board.
+func hubRunSlug(strandName, hubShortname string) string {
 	name, err := agentname.Parse(strandName)
 	if err != nil || name.Shortname != hubShortname || !IsRunAgentSession(strandName) {
+		return ""
+	}
+	return name.Slug
+}
+
+// stampFiledBy stamps the notes a write adds when strandName names a session of a run of the hub hubShortname names.
+// Each note of after whose slug loaded lacks gets the slug strandName carries as its FiledBy.
+func stampFiledBy(strandName, hubShortname string, loaded, after []Task) {
+	run := hubRunSlug(strandName, hubShortname)
+	if run == "" {
 		return
 	}
 	existed := make(map[string]bool, len(loaded))
@@ -128,7 +137,7 @@ func stampFiledBy(strandName, hubShortname string, loaded, after []Task) {
 	}
 	for i := range after {
 		if after[i].Kind == KindNote && !existed[after[i].Slug] {
-			after[i].FiledBy = agentname.TaskSlug(strandName)
+			after[i].FiledBy = run
 		}
 	}
 }

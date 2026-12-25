@@ -2947,6 +2947,9 @@ decide when a beam's dobby sends its orch the notes it triages:
 - `beam.triage_batch_count` is the count of fresh covered notes that sends a `batch` line at once; 0 sets none.
 
 The board stamps a note that an agent of one of the hub's own runs files with the run's slug, as `filed_by`.
+When the write names no `project`, the note goes into the project of the run's task, or into the beam on the beam's own run,
+so the dobby that starts that project's tasks triages it.
+It stays in the root when there is no such project, or when that project is done or held by a run.
 Under every cadence but `off`, such a note of a driver run, one whose task takes run profile `driver`,
 waits until that run lands, halts, pauses or is cancelled.
 A note of any other run, and a note the operator or an orch files, follows its cadence alone.

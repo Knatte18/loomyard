@@ -69,6 +69,7 @@ type Config struct {
 	StrandName string `yaml:"-"`
 	// HubShortname is the shortname of the board's hub, "" for none.
 	// A note a run agent adds carries filed_by only when StrandName carries this shortname.
+	// Its run's project is its default only then too.
 	HubShortname string `yaml:"-"`
 	// SandboxOwnerRun reports whether the session is a run of another hub that owns this board's hub as a sandbox.
 	// Such a run may create and promote tasks; nil reports false.

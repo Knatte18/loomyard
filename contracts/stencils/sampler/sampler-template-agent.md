@@ -36,10 +36,10 @@ Do not ask the operator first unless the brief leaves open which step comes firs
   a stall, a dead session or a reboot then loses at most one step.
 - After each committed step, show the operator what you committed and go on to the next step.
   Stop only for a choice the brief leaves open, or when the operator stops you.
-- Write any board result with `lym board` as a note, within `## What a run is refused` below.
+- Write any board result with `lym board` as a note, in the project and within the limits `## What a run is refused` below gives.
 - Record each thing the operator settles that changes the task's scope with `lym loom decision add --by operator`.
   Once a Code-Review round has run on this task, the record takes no such call:
-  file it as a board note for a new task with `lym board upsert` and kind note.
+  file it as such a note, for a new task, with `lym board upsert` and kind note.
 
 ## Trying a build of lym
 

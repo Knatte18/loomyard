@@ -513,6 +513,14 @@
 // Only the write that adds the note stamps it, and no write changes it.
 // A payload naming it is refused as an unknown field, and the replay carries it with the added note.
 //
+// Such a note whose payload has no `project` key goes into the project of the run's entry:
+// the project a task names, or the entry itself when it is a project, as a beam is.
+// The upsert, the batch upsert and the merge do so, and their report names the project and how to choose another.
+// A payload that names a project keeps it, and an empty one leaves the note in the root;
+// a merge still gives the note the project of the first entry it removes.
+// The note stays in the root when the run's entry has no project.
+// It also does when that project is done, off the board or held by a run, since it then takes no new member.
+//
 // # The intake strand
 //
 // The intake agent's strand writes the board only within the four outcomes of its listing.

@@ -21,6 +21,9 @@ A step, decision, card or fix that crosses one is refused, and the one who acts 
   A follow-up goes on the board as a note, never as a task, and a run promotes no note:
   only the operator decides what becomes a task, and the board refuses a run's agent that creates or promotes one,
   except on the board of a hub its own hub lists in `creel.sandbox_hubs`.
+  A note written with no `project` goes into the project of the run's task, or into the beam on the beam's own run.
+  It stays in the root on another hub's board, when there is no such project, or when that project is done or held by a run.
+  When the finding is about something else, name its project in `project`, or give an empty one to leave the note in the root.
   A note that waits on another entry, this task included, names that wait in its `depends_on`, set with `lym board set-deps`, never in its body.
 - **A hub-wide config write.**
   A task session's write to a hub-wide config module, one `lym config --help` lists as hub-wide, is refused on its own hub,

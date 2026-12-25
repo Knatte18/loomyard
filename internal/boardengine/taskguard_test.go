@@ -2,6 +2,7 @@
 // The refusals live in `taskguard.go`.
 // A run agent may not create or promote a task, unless its hub owns the board's hub as a sandbox.
 // A run relay or the autonomy module may not write beyond its one write.
+// It also pins the project a run agent's new note goes into.
 
 package boardengine_test
 
@@ -22,9 +23,20 @@ func TestTaskCreationGuard(t *testing.T) {
 	t.Parallel()
 
 	const runAgent = "ly:some-task:weaver"
-	existingTask := map[string]any{"slug": "existing", "title": "Existing", "kind": "task", "labels": []string{"bug"}}
-	existingNote := map[string]any{"slug": "idea", "title": "Idea", "kind": "note", "labels": []string{"bug"}}
-	waiterOnNote := map[string]any{"slug": "waiter", "title": "Waiter", "kind": "task", "labels": []string{"bug"}, "depends_on": []string{"idea"}}
+	seeds := []map[string]any{
+		{"slug": "existing", "title": "Existing", "kind": "task", "labels": []string{"bug"}},
+		{"slug": "idea", "title": "Idea", "kind": "note", "labels": []string{"bug"}},
+		{"slug": "waiter", "title": "Waiter", "kind": "task", "labels": []string{"bug"}, "depends_on": []string{"idea"}},
+		{"slug": "home", "title": "Home", "kind": "project", "labels": []string{"bug"}},
+		{"slug": "other", "title": "Other", "kind": "project", "labels": []string{"bug"}},
+		{"slug": "closed", "title": "Closed", "kind": "project", "labels": []string{"bug"}},
+		{"slug": "home-task", "title": "Home task", "kind": "task", "labels": []string{"bug"}, "project": "home"},
+		{"slug": "closed-task", "title": "Closed task", "kind": "task", "labels": []string{"bug"}, "project": "closed"},
+	}
+	upsertFinding := func(b *boardengine.Board) error {
+		_, err := b.UpsertTask(map[string]any{"slug": "finding", "title": "Finding", "kind": "note", "labels": []string{"bug"}})
+		return err
+	}
 	newTask := map[string]any{"slug": "follow-up", "title": "Follow-up", "kind": "task", "labels": []string{"bug"}}
 	upsertNewTask := func(b *boardengine.Board) error {
 		_, err := b.UpsertTask(newTask)
@@ -43,6 +55,8 @@ func TestTaskCreationGuard(t *testing.T) {
 		moduleRefusal bool
 		// filedBy maps the slug of each entry a passed write leaves to the filed_by it must carry.
 		filedBy map[string]string
+		// projects maps the slug of each entry a passed write leaves to the project it must name, "" for the root.
+		projects map[string]string
 	}{
 		{name: "a run of a hub that does not own this hub upserts a new task", strandName: runAgent, refused: "follow-up",
 			sandboxOwnerRun: func() (bool, error) { return false, nil }, act: upsertNewTask},
@@ -78,18 +92,27 @@ func TestTaskCreationGuard(t *testing.T) {
 			_, err := b.UpsertTask(map[string]any{"slug": "finding", "title": "Finding", "kind": "note", "labels": []string{"bug"}})
 			return err
 		}},
-		{name: "a run of another hub files a note", strandName: "ab:some-task:weaver", filedBy: map[string]string{"finding": ""}, act: func(b *boardengine.Board) error {
-			_, err := b.UpsertTask(map[string]any{"slug": "finding", "title": "Finding", "kind": "note", "labels": []string{"bug"}})
-			return err
-		}},
+		{name: "a run of another hub files a note", strandName: "ab:home-task:weaver",
+			filedBy: map[string]string{"finding": ""}, projects: map[string]string{"finding": ""}, act: upsertFinding},
 		{name: "a run agent edits an existing note", strandName: runAgent, filedBy: map[string]string{"idea": ""}, act: func(b *boardengine.Board) error {
 			_, err := b.UpsertTask(map[string]any{"slug": "idea", "body": "new"})
 			return err
 		}},
-		{name: "an orch thread files a note", strandName: "ly:some-task:orch", filedBy: map[string]string{"finding": ""}, act: func(b *boardengine.Board) error {
-			_, err := b.UpsertTask(map[string]any{"slug": "finding", "title": "Finding", "kind": "note", "labels": []string{"bug"}})
-			return err
-		}},
+		{name: "an orch thread files a note", strandName: "ly:home-task:orch",
+			filedBy: map[string]string{"finding": ""}, projects: map[string]string{"finding": ""}, act: upsertFinding},
+		{name: "a run of a task in a project batches notes with, without and with an empty project", strandName: "ly:home-task:weaver",
+			projects: map[string]string{"unnamed": "home", "named": "other", "emptied": "", "idea": ""},
+			act: func(b *boardengine.Board) error {
+				_, err := b.UpsertTasksBatch([]map[string]any{
+					{"slug": "unnamed", "title": "Unnamed", "labels": []string{"bug"}},
+					{"slug": "named", "title": "Named", "labels": []string{"bug"}, "project": "other"},
+					{"slug": "emptied", "title": "Emptied", "labels": []string{"bug"}, "project": ""},
+					{"slug": "idea", "body": "new"},
+				})
+				return err
+			}},
+		{name: "a run on a project's own entry files a note", strandName: "ly:home:weaver", projects: map[string]string{"finding": "home"}, act: upsertFinding},
+		{name: "a run of a task in a done project files a note", strandName: "ly:closed-task:weaver", projects: map[string]string{"finding": ""}, act: upsertFinding},
 		{name: "a run agent edits an existing task", strandName: runAgent, act: func(b *boardengine.Board) error {
 			_, err := b.UpsertTask(map[string]any{"slug": "existing", "body": "new"})
 			return err
@@ -181,9 +204,12 @@ func TestTaskCreationGuard(t *testing.T) {
 			types := append(slices.Clone(testTypes), boardengine.Label{Name: boardengine.UserType})
 			config := boardengine.Config{Path: boardPath, Readme: "Home.md", DesignPrefix: "proposal-", Types: types, Labels: testLabels, SkipGit: true}
 			seeder := boardengine.New(config)
-			for _, seed := range []map[string]any{existingTask, existingNote, waiterOnNote} {
-				if _, err := seeder.UpsertTask(seed); err != nil {
-					t.Fatalf("seed %v: %v", seed["slug"], err)
+			if _, err := seeder.UpsertTasksBatch(seeds); err != nil {
+				t.Fatalf("seed the board: %v", err)
+			}
+			if tt.projects != nil {
+				if _, err := seeder.UpsertTask(map[string]any{"slug": "closed", "status": "done"}); err != nil {
+					t.Fatalf("close the project: %v", err)
 				}
 			}
 			before, err := os.ReadFile(filepath.Join(boardPath, "board.json"))
@@ -206,6 +232,9 @@ func TestTaskCreationGuard(t *testing.T) {
 				for _, task := range tasks {
 					if want, checked := tt.filedBy[task.Slug]; checked && task.FiledBy != want {
 						t.Errorf("%s filed_by = %q; want %q", task.Slug, task.FiledBy, want)
+					}
+					if want, checked := tt.projects[task.Slug]; checked && task.Project != want {
+						t.Errorf("%s project = %q; want %q", task.Slug, task.Project, want)
 					}
 				}
 				return

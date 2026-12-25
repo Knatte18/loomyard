@@ -609,7 +609,8 @@ func RemoveCommand(slug string) string {
 // A status update that targets a missing task fails the entire merge.
 // A merge that would leave a decision id of a removed raddle part in no part's record is refused.
 // It also returns the merge's report: the siblings it created and the steps warning of the task it upserted.
-// The report also carries the warning of a render that failed after the save.
+// The report also carries the warning of a render that failed after the save,
+// and the project the board chose for a run agent's new note that neither names one nor takes a removed entry's.
 func (b *Board) MergeTasks(removeSlugs []string, upsert map[string]any, setStatus *MergeStatusUpdate) (Task, WriteReport, error) {
 	result, report, err := b.writeReporting(func(store *Store) (any, error) {
 		if kept, ok := upsert["slug"].(string); ok {
@@ -619,7 +620,7 @@ func (b *Board) MergeTasks(removeSlugs []string, upsert map[string]any, setStatu
 		}
 		task, err := store.MergeTasks(removeSlugs, upsert, setStatus)
 		return mergeResult{task: task}, err
-	})
+	}, upsert)
 	if err != nil {
 		return Task{}, WriteReport{}, err
 	}
@@ -641,11 +642,12 @@ func (b *Board) SetDeps(selector any, dependsOn []string) (WriteReport, error) {
 
 // UpsertTasksBatch upserts every task in tasks in one write under the write lock.
 // It returns the write's report: the siblings it created and the steps warning of each task it left warning.
-// The report also carries the warning of a render that failed after the save.
+// The report also carries the warning of a render that failed after the save,
+// and the project the board chose for each new note of a run's agent that names none.
 func (b *Board) UpsertTasksBatch(tasks []map[string]any) (WriteReport, error) {
 	_, report, err := b.writeReporting(func(store *Store) (any, error) {
 		return nil, store.UpsertTasksBatch(tasks)
-	})
+	}, tasks...)
 	return report, err
 }
 

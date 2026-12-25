@@ -54,7 +54,9 @@ and leaves the rest of the report as it was.
   and a run with no API-error re-sends re-sends a standing stall once and ends when that does not clear it (`step-loop-idle-stalled-unbounded`);
   such a run waits out a stall on the usage limit and sends the turn once more at the reset.
 - [goal-driven-research](goal-driven-research.md) — what it takes for agents to work for hours towards one stated goal, from published experiments, papers and Claude Code's own features, what lym has of it, each gap with options and a size, and the smallest trial worth running.
-  Outcome: open; nothing has yet acted on the study.
+  Outcome: open; gap 9 is acted on (`run-note-default-project`):
+  a run agent's note that names no project now goes into the project of the run's entry,
+  and the sampler's prompt follows that rule; the study's other gaps stand as written.
 
 ## board — the rendered board and the policy for keeping it
 

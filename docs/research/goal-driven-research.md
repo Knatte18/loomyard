@@ -6,7 +6,9 @@ commit: 0b7a5fca5
 by: goal-driven-research, darn writer on claude-opus-5-6
 status: open
 outcome: >-
-  open; nothing has yet acted on the study.
+  open; gap 9 is acted on (`run-note-default-project`):
+  a run agent's note that names no project now goes into the project of the run's entry,
+  and the sampler's prompt follows that rule; the study's other gaps stand as written.
 ```
 
 What does it take for a set of agents to work by itself, for hours, from one prompt to a stated goal such as a small game?

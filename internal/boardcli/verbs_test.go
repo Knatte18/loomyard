@@ -166,7 +166,11 @@ func stepRaddle(t *testing.T, f *cliFixture) {
 }
 
 // stepTaskSessionFilesNotesOnly pins that the verbs carry the caller's strand name to the board: a run agent's new task is refused and its note is accepted.
+// It also pins that each verb that adds a note answers with the project the board chose for it.
 func stepTaskSessionFilesNotesOnly(t *testing.T, f *cliFixture) {
+	mustUpsertBatch(t,
+		`{"slug":"home","title":"H","kind":"project","labels":["enhancement"]}`,
+		`{"slug":"task-a","title":"A","kind":"task","labels":["bug"],"project":"home"}`)
 	t.Setenv(agentname.StrandNameEnv, "ly:task-a:loom")
 	// The session's shortname is the hub's own, so the note it files is stamped with its run's slug.
 	boltDir := fabriclayout.BoltDir(filepath.Dir(f.cwd))
@@ -186,9 +190,20 @@ func stepTaskSessionFilesNotesOnly(t *testing.T, f *cliFixture) {
 	if message, _ := result["error"].(string); !strings.Contains(message, "ly:task-a:loom") || !strings.Contains(message, `"kind":"note"`) {
 		t.Errorf("error %q does not name the session and the note way forward", message)
 	}
-	runJSON(t, 0, "upsert", `{"slug":"follow-up","title":"F","kind":"note","labels":["bug"]}`)
-	if note, _ := runJSON(t, 0, "get", `{"slug":"follow-up"}`)["task"].(map[string]any); note["filed_by"] != "task-a" {
-		t.Errorf("stored note = %v; want filed_by task-a", note)
+	for _, write := range []struct{ verb, slug, payload string }{
+		{"upsert", "follow-up", `{"slug":"follow-up","title":"F","kind":"note","labels":["bug"]}`},
+		{"upsert-batch", "batched", `{"tasks":[{"slug":"batched","title":"B","labels":["bug"]}]}`},
+		{"merge", "merged", `{"upsert":{"slug":"merged","title":"M","labels":["bug"]}}`},
+	} {
+		notice, _ := runJSON(t, 0, write.verb, write.payload)["notice"].(string)
+		for _, want := range []string{`"home"`, `{"slug":"` + write.slug + `","project":"<project>"}`} {
+			if !strings.Contains(notice, want) {
+				t.Errorf("%s notice %q lacks %q", write.verb, notice, want)
+			}
+		}
+	}
+	if note, _ := runJSON(t, 0, "get", `{"slug":"follow-up"}`)["task"].(map[string]any); note["filed_by"] != "task-a" || note["project"] != "home" {
+		t.Errorf("stored note = %v; want filed_by task-a and project home", note)
 	}
 }
 

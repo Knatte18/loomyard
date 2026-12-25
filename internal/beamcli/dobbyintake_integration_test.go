@@ -168,7 +168,7 @@ func TestHubIntakeDeps_ReadsTheBoard(t *testing.T) {
 	template := dobbyengine.TriageSetting{Cadence: "batch", Types: []string{"bug"}, QuietMin: 5, BatchMin: 240, BatchCount: 10}
 	want := []dobbyengine.NoteView{
 		{Slug: "bad-level", Title: "Bad level", Labels: []string{"bug"}, Level: dobbyengine.AutonomyOff, ChainUnread: true},
-		{Slug: "beam-filed", Title: "Beam filed", Labels: []string{"bug"}, Level: dobbyengine.AutonomyOn, Triage: template},
+		{Slug: "beam-filed", Title: "Beam filed", ParentBeam: beam, Labels:[]string{"bug"}, Level: dobbyengine.AutonomyOn, Triage: template},
 		{Slug: "beam-note", Title: "Beam note", ParentBeam: beam, Labels: []string{"bug"}, Level: dobbyengine.AutonomyOn, Triage: template},
 		{
 			Slug: "idea-note", Title: "Idea note", Labels: []string{"enhancement", "dobby"}, ModuleLabels: []string{"dobby"}, ModuleWaits: []string{"bug-task"},

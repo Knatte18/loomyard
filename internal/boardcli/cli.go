@@ -699,7 +699,7 @@ Example:
 					return outputError(out, err.Error())
 				}
 				return outputOkWithNoticeAndWarning(out, map[string]any{"task": result.Task},
-					joinNotices(notice, siblingNotice(result.Siblings)), joinNotices(result.RecordWarning, result.StepsWarning, result.RenderWarning))
+					joinNotices(notice, result.ProjectNotice, siblingNotice(result.Siblings)), joinNotices(result.RecordWarning, result.StepsWarning, result.RenderWarning))
 			})(cmd, args)
 		},
 	}
@@ -715,7 +715,7 @@ Example:
 		Long: `Create or update multiple tasks in one atomic write.
 An absent or empty "tasks" array is an error. Each task element uses the same fields as
 "lym board upsert" ("slug" required per element).
-The "notice" names siblings sharing a new depends_on and paths, or labels where touches are missing; a "warning" names, per task, steps left to the operator or orch.
+The "notice" names the project chosen for a run agent's new note, and siblings sharing a new depends_on and paths, or labels where touches are missing; a "warning" names, per task, steps left to the operator or orch.
 
 Required wrapper field:
   "tasks" array — one or more task objects (each with "slug" required)
@@ -775,7 +775,7 @@ Example:
 				return outputError(out, err.Error())
 			}
 			return outputOkWithNoticeAndWarning(out, map[string]any{"count": len(tasks)},
-				joinNotices(append(notices, siblingNotice(report.Siblings))...), joinNotices(report.StepsWarning, report.RenderWarning))
+				joinNotices(append(notices, report.ProjectNotice, siblingNotice(report.Siblings))...), joinNotices(report.StepsWarning, report.RenderWarning))
 		}),
 	}
 
@@ -1060,7 +1060,7 @@ Examples:
 		Annotations: map[string]string{clihelp.AudienceAnnotation: clihelp.AudienceOperator},
 		Long: `Remove tasks, upsert a task, and optionally set status in one atomic write.
 The inner "set_status" object takes what the standalone "set-status" command takes.
-The "notice" names siblings sharing a new depends_on and paths, or labels where touches are missing; a "warning" names steps left to the operator or orch.
+The "notice" names the project chosen for a run agent's new note, and siblings sharing a new depends_on and paths, or labels where touches are missing; a "warning" names steps left to the operator or orch.
 
 Fields:
   "remove_slugs" array  — slug strings to remove (optional; omit to skip)
@@ -1170,7 +1170,7 @@ Example:
 					return outputError(out, err.Error())
 				}
 				return outputOkWithNoticeAndWarning(out, map[string]any{"task": task},
-					joinNotices(notice, siblingNotice(report.Siblings)), joinNotices(report.StepsWarning, report.RenderWarning))
+					joinNotices(notice, report.ProjectNotice, siblingNotice(report.Siblings)), joinNotices(report.StepsWarning, report.RenderWarning))
 			})(cmd, args)
 		},
 	}
