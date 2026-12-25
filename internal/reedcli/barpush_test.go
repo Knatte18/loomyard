@@ -16,28 +16,39 @@ import (
 
 	"github.com/Knatte18/loomyard/internal/dobbyengine"
 	"github.com/Knatte18/loomyard/internal/fswatch"
+	"github.com/Knatte18/loomyard/internal/hubgeom"
 	"github.com/Knatte18/loomyard/internal/reedengine"
+	"github.com/Knatte18/loomyard/internal/stopclass"
 	"github.com/Knatte18/loomyard/internal/testkit/tiergate"
 )
 
-func TestAutonomyStateWords_TellEachLevel(t *testing.T) {
+func TestAutonomyStateWords_TellTheLevelAndWhereItComesFrom(t *testing.T) {
 	tiergate.Require(t, 0)
 	t.Parallel()
 
 	// The bar's auto toggle reads these words.
 	tests := []struct {
-		name  string
-		level dobbyengine.AutonomyLevel
-		want  string
+		name     string
+		level    dobbyengine.AutonomyLevel
+		worktree string
+		from     string
+		isPrime  bool
+		want     string
 	}{
-		{"Off", dobbyengine.AutonomyOff, "autonomy-off"},
-		{"On", dobbyengine.AutonomyOn, "autonomy-on"},
+		{"PrimeOff", dobbyengine.AutonomyOff, "main", "main", true, "autonomy-off"},
+		{"PrimeOn", dobbyengine.AutonomyOn, "main", "main", true, "autonomy-on"},
+		{"BeamOwn", dobbyengine.AutonomyOn, "beam-b", "beam-b", false, "autonomy-on autonomy-beam"},
+		{"BeamInherited", dobbyengine.AutonomyOff, "beam-b", "main", false, "autonomy-off autonomy-beam autonomy-inherited"},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			t.Parallel()
-			if got := autonomyStateWords[tt.level]; got != tt.want {
-				t.Errorf("autonomyStateWords[%v] = %q; want %q", tt.level, got, tt.want)
+			state := hubgeom.AutonomyState{
+				Reading:  stopclass.Reading{Level: tt.level, Read: true},
+				Worktree: tt.worktree, From: tt.from, IsPrime: tt.isPrime,
+			}
+			if got := autonomyStateWordsOf(state); got != tt.want {
+				t.Errorf("autonomyStateWordsOf(%+v) = %q; want %q", state, got, tt.want)
 			}
 		})
 	}

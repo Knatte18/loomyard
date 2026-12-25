@@ -23,6 +23,11 @@ type autonomyView struct {
 	// Read reports whether the level read;
 	// when it did not, every row is taken at its off cell.
 	Read bool `json:"read"`
+	// Inherited reports whether the level comes from above the worktree rather than from its own files.
+	Inherited bool `json:"inherited"`
+	// From names the place the level comes from, the worktree itself for a level of its own.
+	// It is empty when the level did not read.
+	From string `json:"from,omitempty"`
 	// Table is the settlement table's resolved action rows as one markdown table, every config key named in full.
 	Table string `json:"table"`
 	// Cells holds every row's resolved cell at every level, in the order of the table.
@@ -86,7 +91,8 @@ verdict, and a cell narrowed because a place did not read names that place.
 A refused override and an unread place are listed after the table with their ways
 forward. The last column names what enforces each row: code, or the text that
 holds it. A level that did not read prints off with read false.
-It writes nothing.
+"inherited" says whether the level comes from above the worktree or is its own,
+and "from" names the place it comes from. It writes nothing.
 
 It runs from the prime or a beam.
 
@@ -104,17 +110,20 @@ Example:
 // readAutonomy returns the autonomy reading of the worktree named acting in the hub of prime, with the resolved table.
 // A level that did not read reads as off.
 func readAutonomy(prime *lymcwd.Location, acting string) (*autonomyView, error) {
-	reading, refusal := hubgeom.AutonomyWithRefusal(prime, acting)
-	return autonomyViewOf(acting, reading), refusal
+	state, refusal := hubgeom.ReadAutonomyState(prime, acting)
+	return autonomyViewOf(state), refusal
 }
 
-// autonomyViewOf builds the view of the worktree named acting from its reading.
-func autonomyViewOf(acting string, reading stopclass.Reading) *autonomyView {
+// autonomyViewOf builds the view of a worktree from its autonomy state.
+func autonomyViewOf(state hubgeom.AutonomyState) *autonomyView {
+	reading := state.Reading
 	view := &autonomyView{
-		Worktree: acting,
-		Level:    string(reading.Level),
-		Read:     reading.Read,
-		Table:    autonomyTable(reading),
+		Worktree:  state.Worktree,
+		Level:     string(reading.Level),
+		Read:      reading.Read,
+		Inherited: state.Inherited(),
+		From:      state.From,
+		Table:     autonomyTable(reading),
 	}
 	for _, cell := range stopclass.ResolveCells(reading) {
 		view.Cells = append(view.Cells, autonomyCellView{

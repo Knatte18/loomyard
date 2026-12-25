@@ -17,14 +17,16 @@
 // so the agent names burler forms match the names reed gives the strands.
 // hubgeom is the only reader of the parent: no engine resolves one, per the Told-Geometry Invariant.
 // The tellers spawn nothing.
-// The package's spawns are the hub reconcile, DobbyStart and SetAutonomy.
+// The package's spawns are the hub reconcile, DobbyStart, SetAutonomy and InheritAutonomy.
 //
 // The package also offers what is no teller.
 // PrimeOfHub resolves a hub path to its prime's location.
 // ReconcileBeforeLoad serves a verb about to load a reconciled config, and its hub reconcile writes, commits and spawns.
 // ParentOf is the one parent resolver, and DriverOf, ParentOrchName and ResolveParent answer who parents an entry or pair.
 // NearestLiveOrch, OrchChain and OrchChainAbove answer the orchs up the beam chain.
-// Autonomy, AutonomyWithRefusal, SetAutonomy and AutonomyTableKeys read, set and name the autonomy settings.
+// Autonomy and AutonomyWithRefusal read the autonomy settings, and AutonomyTableKeys names them.
+// ReadAutonomyState also tells whether a worktree's level is its own or inherited, and from where.
+// SetAutonomy gives a worktree a level of its own, and InheritAutonomy takes a beam's away.
 // TaskSettingChain and TaskSettingChainFromBoard build the chain a per-task setting is looked up through.
 // BeamModes, BoardSettingKeys and ReadAccountOverview serve the settings and accounts the board shows.
 // HubConfigChecks holds the checks of a hub-wide config write.

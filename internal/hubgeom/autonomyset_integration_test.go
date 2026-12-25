@@ -17,11 +17,13 @@ import (
 	"github.com/Knatte18/loomyard/internal/testkit/tiergate"
 )
 
-// TestSetAutonomy_WritesTheLevelOfTheBeamItRunsIn pins the write behind an autonomy switch.
-// At a beam's location each set writes the beam's level, where the level read looks, and hands on the child's pid.
+// TestSetAutonomy_WritesTheLevelOfTheBeamItRunsIn pins the writes behind an autonomy switch.
+// At a beam's location each set writes the beam's own level, where the level read looks, and hands on the child's pid.
 // It leaves the prime's level alone.
-// A set of the level the beam already reads keeps it and starts no child.
-// A local override that wins over the write makes the set an error naming the way forward.
+// A set of the level the beam only inherits writes it, and one of the beam's own level starts no child.
+// An inherit takes the beam's own level away, so the beam reads the prime's, and a second one changes nothing.
+// A local override that wins over the write makes either an error naming the way forward.
+// The prime cannot inherit.
 func TestSetAutonomy_WritesTheLevelOfTheBeamItRunsIn(t *testing.T) {
 	tiergate.Require(t, 1)
 	t.Parallel()
@@ -47,9 +49,9 @@ func TestSetAutonomy_WritesTheLevelOfTheBeamItRunsIn(t *testing.T) {
 		level  dobbyengine.AutonomyLevel
 		writes bool
 	}{
-		{dobbyengine.AutonomyOn, true},
-		{dobbyengine.AutonomyOn, false},
 		{dobbyengine.AutonomyOff, true},
+		{dobbyengine.AutonomyOff, false},
+		{dobbyengine.AutonomyOn, true},
 	}
 	for _, set := range sets {
 		var pids []int
@@ -63,12 +65,25 @@ func TestSetAutonomy_WritesTheLevelOfTheBeamItRunsIn(t *testing.T) {
 		if !set.writes && len(pids) != 0 {
 			t.Errorf("SetAutonomy(%q) of the level already set handed started %v; want no call", set.level, pids)
 		}
-		if got := hubgeom.Autonomy(beam, beam.WorktreeName); got != set.level {
-			t.Errorf("the beam's autonomy = %q after a set of %q; want %q", got, set.level, set.level)
+		if got, _ := hubgeom.ReadAutonomyState(beam, beam.WorktreeName); got.Reading.Level != set.level || got.From != beam.WorktreeName {
+			t.Errorf("the beam's autonomy = %q from %q after a set of %q; want %q from the beam", got.Reading.Level, got.From, set.level, set.level)
 		}
 		if got := hubgeom.Autonomy(prime, prime.WorktreeName); got != dobbyengine.AutonomyOff {
 			t.Errorf("the prime's autonomy = %q after the beam's set of %q; want %q", got, set.level, dobbyengine.AutonomyOff)
 		}
+	}
+
+	for call := 1; call <= 2; call++ {
+		got, err := hubgeom.InheritAutonomy(beam, "a test", lymBinary, env)
+		if err != nil {
+			t.Fatalf("InheritAutonomy() call %d = %v; want nil", call, err)
+		}
+		if got.Reading.Level != dobbyengine.AutonomyOff || got.From != prime.WorktreeName {
+			t.Errorf("InheritAutonomy() call %d = %q from %q; want %q from %q", call, got.Reading.Level, got.From, dobbyengine.AutonomyOff, prime.WorktreeName)
+		}
+	}
+	if _, err := hubgeom.InheritAutonomy(prime, "a test", lymBinary, env); err == nil {
+		t.Error("InheritAutonomy() of the prime = nil; want an error")
 	}
 
 	override := execkit.Command(lym, "config", "beam", "--layer", "local", "--set", "autonomy="+string(dobbyengine.AutonomyOff))
@@ -81,5 +96,8 @@ func TestSetAutonomy_WritesTheLevelOfTheBeamItRunsIn(t *testing.T) {
 	const wayForward = "lym config beam --layer local --unset autonomy"
 	if err == nil || !strings.Contains(err.Error(), wayForward) {
 		t.Errorf("SetAutonomy() under a local override = %v; want an error naming %q", err, wayForward)
+	}
+	if _, err := hubgeom.InheritAutonomy(beam, "a test", lymBinary, env); err == nil || !strings.Contains(err.Error(), wayForward) {
+		t.Errorf("InheritAutonomy() under a local override = %v; want an error naming %q", err, wayForward)
 	}
 }

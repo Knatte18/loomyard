@@ -50,7 +50,7 @@ type barSources struct {
 	// slack returns the Slack state line of a session whose orch runs in the worktree at orchDir.
 	// An empty orchDir is a session with no orch.
 	slack func(orchDir string) string
-	// autonomy returns the autonomy word of the orch that runs in the worktree at orchDir, empty for no orch.
+	// autonomy returns the autonomy state line of the orch that runs in the worktree at orchDir, empty for no orch.
 	autonomy func(orchDir string) string
 }
 
@@ -65,7 +65,20 @@ var autonomyStateWords = map[dobbyengine.AutonomyLevel]string{
 	dobbyengine.AutonomyOn:  reedengine.AutonomyOnWord,
 }
 
-// autonomyStateLine returns the word of the beam.autonomy level of the orch that runs in the worktree at orchDir.
+// autonomyStateWordsOf returns the autonomy state line of state, whose level must have read.
+// The line holds the level's word, a beam's word and the word of an inherited level.
+func autonomyStateWordsOf(state hubgeom.AutonomyState) string {
+	line := autonomyStateWords[state.Reading.Level]
+	if !state.IsPrime {
+		line += " " + reedengine.AutonomyBeamWord
+	}
+	if state.Inherited() {
+		line += " " + reedengine.AutonomyInheritedWord
+	}
+	return line
+}
+
+// autonomyStateLine returns the autonomy state line of the orch that runs in the worktree at orchDir.
 // It returns the empty line, which draws no auto toggle, for an empty orchDir or a directory that is no worktree.
 // It does the same for a level that cannot be read.
 func autonomyStateLine(orchDir string) string {
@@ -76,11 +89,11 @@ func autonomyStateLine(orchDir string) string {
 	if err != nil {
 		return ""
 	}
-	level, read := hubgeom.AutonomyQuietly(location, location.WorktreeName)
-	if !read {
+	state := hubgeom.AutonomyQuietly(location, location.WorktreeName)
+	if !state.Reading.Read {
 		return ""
 	}
-	return autonomyStateWords[level]
+	return autonomyStateWordsOf(state)
 }
 
 // barRoster is the set of sessions whose fields the bar push computes, each with the directory of its orch.

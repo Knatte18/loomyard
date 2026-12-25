@@ -263,11 +263,11 @@ func composeRemoteControlClickCommand(sh shell.Shell, executablePath func() (str
 // composeAutonomyClickCommand returns the shell line the click binding runs for the auto toggle, on sh's dialect.
 // The line changes into the session's orch directory, the worktree whose level the toggle shows,
 // then runs the level-setting `beam` verb on the absolute path of this binary.
-// The click's expansion picks the level: off while the toggle shows on, else on.
-// Naming the level keeps a second click, made before the bar shows the first one's level, from switching back.
+// The click's expansion picks the value after the one the toggle shows: off, on and, in a beam, inherit.
+// Naming the value keeps a second click, made before the bar shows the first one's value, from going one further.
 // The line also carries the told socket and tmux paths and the clicking client, so the verb can redraw its bar.
 // Every pinned token is quoted once and then has each # doubled, since the click format-expands the line.
-// The level's condition and #{q:client_name} are left for that expansion, each as its own word.
+// The value's condition and #{q:client_name} are left for that expansion, each as its own word.
 // A failed directory change ends the line before the verb, which writes the level of whatever worktree it starts in.
 // The output of both steps is discarded and the line ends with status zero, so tmux opens no view mode.
 // It returns false when the executable path does not resolve or names the running test binary.
@@ -280,7 +280,7 @@ func composeAutonomyClickCommand(sh shell.Shell, executablePath func() (string, 
 	pinned := func(token string) string { return strings.ReplaceAll(token, "#", "##") }
 	words := []string{
 		pinned(sh.Invoke(exe)), "beam", AutonomySetVerb,
-		"#{?" + autonomyOnCondition + "," + autonomyOffLevel + "," + autonomyOnLevel + "}",
+		autonomyNextValue,
 		"--socket", pinned(sh.Quote(socketPath)),
 		"--tmux", pinned(sh.Quote(tmuxPath)),
 		"--client", "#{q:client_name}",

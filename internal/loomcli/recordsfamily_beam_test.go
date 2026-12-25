@@ -35,7 +35,7 @@ func TestRecordsFamily_BeamPairClosuresWriteTheirRecords(t *testing.T) {
 	// The beam testBeam sees a hub with no beam config of its own.
 	// The pair recordsMarkedPair is added after the hub's beam config is seeded, so it forks holding that config.
 	// Each step works on a pair of its own, so the steps share the hub and not a pair's state.
-	hubforge.SeedConfig(t, h, map[string]string{beamsetting.Module: "account: A\ntask_account: B\npull_request: trail\nmax_runs: 3\n"})
+	hubforge.SeedConfig(t, h, map[string]string{beamsetting.Module: "account: A\ntask_account: B\nautonomy: \"on\"\npull_request: trail\nmax_runs: 3\n"})
 	hubforge.AddPair(t, h, recordsMarkedPair)
 	resolve := func(t *testing.T, slug string) *lymcwd.Location {
 		t.Helper()
@@ -46,8 +46,8 @@ func TestRecordsFamily_BeamPairClosuresWriteTheirRecords(t *testing.T) {
 		return location
 	}
 
-	// The first mark of a new beam keeps neither account key its parent's beam.yaml set.
-	// It follows the account set above it.
+	// The first mark of a new beam keeps neither the account keys nor the autonomy level its parent's beam.yaml set.
+	// It follows the account and the level set above it.
 	// Its pull_request is off whatever its parent set, its other keys stay, and the file is committed.
 	// A pull_request set on the marked beam survives a second call, as a resumed run makes.
 	t.Run("MarkBeamGivesANewBeamItsStartSettingsOnce", func(t *testing.T) {
@@ -62,9 +62,9 @@ func TestRecordsFamily_BeamPairClosuresWriteTheirRecords(t *testing.T) {
 			t.Fatalf("MarkBeam() error = %v; want nil", err)
 		}
 
-		for _, key := range []string{beamsetting.AccountKey, beamsetting.TaskAccountKey} {
-			if file, err := dobbyengine.OwnAccountFile(configengine.Dirs{Anchor: anchor}, key); err != nil || file != "" {
-				t.Errorf("OwnAccountFile(%s, %s) = %q, %v after the first mark; want no file of the beam's setting it", recordsMarkedPair, key, file, err)
+		for _, key := range []string{beamsetting.AccountKey, beamsetting.TaskAccountKey, beamsetting.AutonomyKey} {
+			if file, err := dobbyengine.OwnSettingFile(configengine.Dirs{Anchor: anchor}, key); err != nil || file != "" {
+				t.Errorf("OwnSettingFile(%s, %s) = %q, %v after the first mark; want no file of the beam's setting it", recordsMarkedPair, key, file, err)
 			}
 		}
 		if value, _, set, err := configengine.TopLevelValue(configengine.Dirs{Anchor: anchor}, dobbyengine.ConfigSpec(), dobbyengine.MaxRunsKey); err != nil || !set || value != 3 {

@@ -1216,8 +1216,8 @@ User-facing modules each get one `lym <module>` namespace:
   `lym beam stop [slug] [--all]` takes a beam's orch and dobby down,
   and with `--all` the whole hub down on this machine from a detached process.
   `lym beam status` runs from the prime and from any beam.
-  `lym beam autonomy`, also from either, prints the worktree's `beam.autonomy` level
-  beside the settlement table's action rows.
+  `lym beam autonomy`, also from either, prints the worktree's `beam.autonomy` level,
+  whether it is the worktree's own or inherited and from where, beside the settlement table's action rows.
   With `lym beam chase-wait <slug> <stall-key> --until <time>`
   the orch answers a `[dobby chase]` with a wait that keeps that stall quiet until the time.
   `lym beam dobby` and `lym beam autonomy-set` are hidden;
@@ -1228,6 +1228,7 @@ User-facing modules each get one `lym <module>` namespace:
   That run's Worktree-Create makes the pair, forked from the parent beam of a nested beam,
   its Record-Write writes the project record from the project entry's body under `_lym/project/<slug>/`,
   and its Beam-Up sets `beam.pull_request: off` in the new beam's own `beam.yaml`, whatever its parent has set,
+  removes the accounts and the `beam.autonomy` that file forked with, so the beam inherits them,
   and marks it.
   The create envelope names how the beam gets an orch of its own:
   for a root-driven beam `lym adopt <slug>` and then `lym beam start <slug>`,
@@ -1606,7 +1607,8 @@ User-facing modules each get one `lym <module>` namespace:
   A click on `slack` flips the session orch's button,
   and one on `away` switches between away and present for that orch.
   `auto` is lit red while the orch's `beam.autonomy` is `on` and unlit while it is `off`,
-  and a click on it switches to the other level through `lym config beam`.
+  and reads `[auto]` while a beam inherits the level.
+  A click on it goes on to the next of off, on and, in a beam, inherit, through `lym config beam`.
   A click that fails shows why on the bar, and in the trace log when the click runs in a lym worktree.
   While the operator is away from its orch,
   each worktree's dobby leaves `SLACK` one line for a run waiting at PR-Review,
@@ -2917,8 +2919,11 @@ A level that does not read answers the `off` cell.
 A notice stamped `halts`, `true` or `false` reads as `off`, and `full` or `unattended` as `on`.
 A stored `halts` or `full` still reads as `off` or `on`, and the config reconcile rewrites it.
 "Full auto" names auto on while the operator is away, which no key stores.
-Reed's status bar shows the level as the `auto` toggle, lit with auto on;
-a click on it switches between the two levels at once.
+A beam that sets no level of its own inherits the nearest one set above it, up to the prime's,
+and a new beam starts that way.
+Reed's status bar shows the level as the `auto` toggle, lit with auto on and in brackets while it is inherited.
+A click on it goes through off, on and inherit in a beam, and through off and on in the prime, at once;
+inherit removes the beam's own level, so a later change above reaches the beam.
 
 `beam.autonomy_cells` overrides single cells of the table, keyed by a row id and a level joined by `@`,
 as in `queue-move@on: operator`.
@@ -3239,7 +3244,7 @@ and each of its rules that leaves a step to the operator names the table row by 
 | `project-or-wide` | make a project, or set profile `wide` | operator | orch, reports | text: contracts/orchrole/orch-role.md |
 | `profile-or-project` | give an entry, when making it or later, a profile or a project, or take it out of a project, whose block or project chain sets beam.autonomy | operator | operator | text: contracts/orchrole/orch-role.md |
 | `profile-triage-keys` | give an entry, when making it or later, a profile or a project, or take it out of a project, whose block or project chain sets beam.triage_cadence, beam.triage_types, beam.triage_quiet_min, beam.triage_batch_min or beam.triage_batch_count | operator | orch, reports | text: contracts/orchrole/orch-role.md |
-| `set-autonomy` | set beam.autonomy in a worktree's beam.yaml or a task's `run_settings`, or beam.autonomy_cells in a beam's or the prime's beam.yaml | operator | operator | text: contracts/orchrole/orch-role.md |
+| `set-autonomy` | set or unset beam.autonomy in a worktree's beam.yaml or a task's `run_settings`, or beam.autonomy_cells in a beam's or the prime's beam.yaml | operator | operator | text: contracts/orchrole/orch-role.md |
 | `set-triage-keys` | set beam.triage_cadence, beam.triage_types, beam.triage_quiet_min, beam.triage_batch_min or beam.triage_batch_count, in a worktree's beam.yaml or a task's `run_settings`, or beam.orch_wake_batched or beam.report_batch_min in a worktree's beam.yaml | operator | orch, reports | text: contracts/orchrole/orch-role.md |
 | `set-other-key` | set any other per-worktree config key or `run_settings` key | orch | orch | text: contracts/orchrole/orch-role.md |
 | `set-capacity` | set a capacity key, such as beam.max_runs or beam.gate_host | orch, reports | orch, reports | text: contracts/orchrole/orch-role.md |

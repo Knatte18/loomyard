@@ -28,26 +28,34 @@ const (
 	AwayToggleUnlit  = "away-off"
 )
 
-// The beam.autonomy levels a click on the auto toggle switches between.
+// The values a click on the auto toggle goes through, in this order.
+// The first two are the beam.autonomy levels.
 const (
 	autonomyOffLevel = "off"
 	autonomyOnLevel  = "on"
+	// AutonomyInherit takes a beam's own level away, so it follows the level above it.
+	// The prime's toggle leaves it out.
+	AutonomyInherit = "inherit"
 )
 
-// The words of the autonomy state line the auto toggle reads, one per beam.autonomy level.
+// The words of the autonomy state line the auto toggle reads.
 // AutonomyOnWord draws the toggle lit and AutonomyOffWord draws it unlit.
 // A line with neither draws no auto toggle.
 // The state line is pushed into @lym_autonomy_state.
 const (
 	AutonomyOffWord = "autonomy-" + autonomyOffLevel
 	AutonomyOnWord  = "autonomy-" + autonomyOnLevel
+	// AutonomyBeamWord says the worktree has a level above it to inherit.
+	AutonomyBeamWord = "autonomy-beam"
+	// AutonomyInheritedWord says the level in force is inherited, and draws the toggle's name in brackets.
+	AutonomyInheritedWord = "autonomy-inherited"
 )
 
 // RemoteControlOnVerb is the name of the `orch` verb a click on the RC button runs.
 const RemoteControlOnVerb = "rc-on"
 
 // AutonomySetVerb is the name of the hidden `beam` verb a click on the auto toggle runs.
-// The click hands it the level the toggle does not show.
+// The click hands it the value after the one the toggle shows.
 const AutonomySetVerb = "autonomy-set"
 
 // The `gate farm` verb a click on the farm field runs, and its two leaves.
@@ -221,19 +229,32 @@ const (
 	// It is only matched, never drawn.
 	autonomyState = "#{" + autonomyStateOption + "}"
 
-	// autonomyToggleRange names the user range of the auto toggle, which a click dispatches on, and is its label.
+	// autonomyToggleRange names the user range of the auto toggle, which a click dispatches on, and is its name on the bar.
 	autonomyToggleRange = "auto"
 
 	// autonomyOnCondition is true while the state line holds AutonomyOnWord.
 	autonomyOnCondition = "#{m:*" + AutonomyOnWord + "*," + autonomyState + "}"
 
-	// autonomyShownCondition is true while the state line holds any autonomy word:
+	// autonomyShownCondition is true while the state line holds a level's word:
 	// the session is the prime's or a beam's, whose orch reads beam.autonomy.
 	autonomyShownCondition = "#{||:#{m:*" + AutonomyOffWord + "*," + autonomyState + "}," + autonomyOnCondition + "}"
 
+	// autonomyBeamCondition is true while the state line holds AutonomyBeamWord.
+	autonomyBeamCondition = "#{m:*" + AutonomyBeamWord + "*," + autonomyState + "}"
+
+	// autonomyInheritedCondition is true while the state line holds AutonomyInheritedWord.
+	autonomyInheritedCondition = "#{m:*" + AutonomyInheritedWord + "*," + autonomyState + "}"
+
+	// autonomyNextValue expands to the value after the one the toggle shows: off, on and, in a beam, inherit.
+	autonomyNextValue = "#{?" + autonomyInheritedCondition + "," + autonomyOffLevel +
+		",#{?" + autonomyOnCondition + ",#{?" + autonomyBeamCondition + "," + AutonomyInherit + "," + autonomyOffLevel + "}," + autonomyOnLevel + "}}"
+
+	// autonomyLabelFormat is the text drawn on the auto toggle, in brackets while the level is inherited.
+	autonomyLabelFormat = "#{?" + autonomyInheritedCondition + ",[" + autonomyToggleRange + "]," + autonomyToggleRange + "}"
+
 	// autonomyButtonFormat is the drawn auto toggle: a user range labelled auto.
 	// It is lit red while the state line holds AutonomyOnWord, so an orch left with auto on stands out.
-	autonomyButtonFormat = "#[range=user|" + autonomyToggleRange + " #{?" + autonomyOnCondition + ",bg=red fg=white bold," + unlitButtonStyle + "}] " + autonomyToggleRange + " #[norange list=on default] "
+	autonomyButtonFormat = "#[range=user|" + autonomyToggleRange + " #{?" + autonomyOnCondition + ",bg=red fg=white bold," + unlitButtonStyle + "}] " + autonomyLabelFormat + " #[norange list=on default] "
 
 	// autonomyToggleFormat is the auto toggle of the session's orch.
 	// It is drawn only while the state line holds AutonomyOffWord or AutonomyOnWord.

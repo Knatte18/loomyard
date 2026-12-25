@@ -41,7 +41,7 @@ const (
 	// ActionProfileTriageKeys is giving an entry a profile or a project, or taking it out of a project.
 	// It counts only when the profile's block or the project's chain sets a triage key.
 	ActionProfileTriageKeys Action = "profile-triage-keys"
-	// ActionSetAutonomy is setting the autonomy key, in a worktree's beam.yaml or a task's run_settings.
+	// ActionSetAutonomy is setting or unsetting the autonomy key, in a worktree's beam.yaml or a task's run_settings.
 	ActionSetAutonomy Action = "set-autonomy"
 	// ActionSetTriageKeys is setting a triage key, in a worktree's beam.yaml or a task's run_settings.
 	ActionSetTriageKeys Action = "set-triage-keys"
@@ -229,7 +229,7 @@ var actionTable = map[Action]actionRow{
 		enforcedBy: enforcedByOrchRole,
 	},
 	ActionSetAutonomy: {
-		text:  "set %s in a worktree's beam.yaml or a task's `run_settings`, or %s in a beam's or the prime's beam.yaml",
+		text:  "set or unset %s in a worktree's beam.yaml or a task's `run_settings`, or %s in a beam's or the prime's beam.yaml",
 		keys:  []SettingKey{KeyAutonomy, KeyAutonomyCells},
 		atOff: VerdictOperator, atOn: VerdictOperator, noOverride: true,
 		enforcedBy: enforcedByOrchRole,

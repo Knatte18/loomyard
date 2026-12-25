@@ -210,14 +210,13 @@ func OwnTaskAccount(dirs configengine.Dirs) (value string, set bool, err error) 
 	return value, set && value != "", err
 }
 
-// OwnAccountFile returns the own file of the prime or a beam that decides key.
+// OwnSettingFile returns the own file of the prime or a beam that decides the per-task setting key.
 // dirs names those files: a beam's tells its anchor alone,
 // and the prime's tells its anchor, the board dir and Prime.
-// The key is AccountKey or TaskAccountKey.
 // The file is the local one when that holds the key, whatever the value, else the tracked file.
 // It is "" when neither holds the key.
 // A value the key does not take still names its file.
-func OwnAccountFile(dirs configengine.Dirs, key string) (string, error) {
+func OwnSettingFile(dirs configengine.Dirs, key string) (string, error) {
 	_, path, _, err := fileTaskSetting(dirs, key)
 	if path != "" {
 		return path, nil

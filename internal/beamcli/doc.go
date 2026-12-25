@@ -11,6 +11,7 @@
 //   - `lym beam status` shows every local dobby and orch;
 //   - `lym beam autonomy` prints the worktree's `beam.autonomy` level and the resolved settlement table's action rows,
 //     which say what each level lets the orch decide.
+//     It says whether the level is the worktree's own or inherited, and from where.
 //     An overridden cell names its place, a refused override and an unread place are listed with their ways forward,
 //     and the last column names what enforces each row;
 //   - `lym beam chase-wait <slug> <stall-key> --until <time>` answers a `[dobby chase]` with a wait:
@@ -20,7 +21,7 @@
 //     and runs from any worktree of the hub;
 //   - the hidden `lym beam dobby` is the dobby process itself;
 //   - the hidden `lym beam autonomy-set <level>` sets the orch's `beam.autonomy` level to the one given,
-//     as a hand edit through `lym config beam --set` would.
+//     as a hand edit through `lym config beam --set` would, or with `inherit` removes a beam's own level.
 //
 // Every dobby posts the board's covered open notes for triage, one line per post, to its own worktree's orch alone.
 // While that orch is not live, the notes stay fresh for later.
@@ -62,7 +63,8 @@
 // A done run of the motif recipe whose pair is gone is cleared.
 // The verb makes, marks and pushes no pair itself: the run does.
 // A new beam starts with `beam.pull_request: off` in its own beam.yaml, whatever its parent has set.
-// It is written once, so a value set on the beam later stays.
+// It starts with no `beam.autonomy` of its own, so it inherits the level above it.
+// Both are written once, so a value set on the beam later stays.
 // `--anchor <dir>` is recorded in the run's seed on the first pass only, and a resume keeps it.
 // Dobby never starts a beam project; only this verb or a hand pass starts or resumes its run.
 //

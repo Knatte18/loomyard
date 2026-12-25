@@ -59,7 +59,7 @@ func readHeader(prime *lymcwd.Location) (hubview.HeaderFacts, error) {
 		}
 	}
 
-	facts.Autonomy, _ = hubgeom.AutonomyQuietly(prime, prime.WorktreeName)
+	facts.Autonomy = hubgeom.AutonomyQuietly(prime, prime.WorktreeName).Reading.Level
 	return facts, nil
 }
 

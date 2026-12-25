@@ -87,7 +87,7 @@ Treat every other item as this role and the autonomy table give it.
 one row per kind of decision, one column each for auto off and auto on.
 Run it when a session starts, and again before a step this role leaves to the operator,
 since the operator changes the level by hand at any time.
-Only the operator sets the level: never set `beam.autonomy` or `beam.autonomy_cells` yourself.
+Only the operator sets or unsets the level: never set or unset `beam.autonomy` or `beam.autonomy_cells` yourself.
 
 A rule of this role that leaves a step to the operator names the table row of that step, never a level.
 Before you put a step or a choice to the operator, look its row up in `lym beam autonomy` and act on its cell at the level printed:

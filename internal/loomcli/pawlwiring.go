@@ -267,7 +267,8 @@ func landingDobbyStartCommand(prime *lymcwd.Location, slug string) string {
 }
 
 // writeNewBeamSettings gives a new beam's tracked beam.yaml the settings a beam starts with, and commits the file.
-// It sets beam.pull_request to off and removes beam.account and beam.task_account, whatever values the file forked with.
+// It sets beam.pull_request to off, whatever value the file forked with.
+// It removes the beam.account, beam.task_account and beam.autonomy the file forked with.
 // It acts on the beam slug at location only while the pair has an origin record and is not yet marked a beam.
 // A value set in the unmarked pair is replaced as well.
 // A key the worktree's local file holds is left, and wins over the tracked file.
@@ -282,8 +283,8 @@ func writeNewBeamSettings(hub, location *lymcwd.Location, slug string) error {
 	anchor := location.AnchorPath()
 	worktreeFile := configengine.ConfigFile(anchor, beamsetting.Module)
 	var forked []string
-	for _, key := range []string{beamsetting.AccountKey, beamsetting.TaskAccountKey} {
-		file, err := dobbyengine.OwnAccountFile(configengine.Dirs{Anchor: anchor}, key)
+	for _, key := range []string{beamsetting.AccountKey, beamsetting.TaskAccountKey, beamsetting.AutonomyKey} {
+		file, err := dobbyengine.OwnSettingFile(configengine.Dirs{Anchor: anchor}, key)
 		if err != nil {
 			return fmt.Errorf("read where %s is set in the beam %s: %w", configengine.KeyName(beamsetting.Module, key), slug, err)
 		}
@@ -293,7 +294,7 @@ func writeNewBeamSettings(hub, location *lymcwd.Location, slug string) error {
 	}
 	if len(forked) > 0 {
 		if err := configengine.Unset(fabricengine.ConfigDirs(location), dobbyengine.ConfigSpec(), configengine.LayerWorktree, forked); err != nil {
-			return fmt.Errorf("drop the accounts the beam %s forked with: %w", slug, err)
+			return fmt.Errorf("drop the accounts and autonomy level the beam %s forked with: %w", slug, err)
 		}
 	}
 	pullRequestOff := []yamlengine.KV{{Key: beamsetting.PullRequestKey, Value: beamsetting.PullRequestOff}}

@@ -10,6 +10,7 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/Knatte18/loomyard/internal/hubgeom"
 	"github.com/Knatte18/loomyard/internal/stopclass"
 	"github.com/Knatte18/loomyard/internal/testkit/scankit"
 	"github.com/Knatte18/loomyard/internal/testkit/tiergate"
@@ -56,13 +57,17 @@ func TestAutonomyView_CarriesTheResolvedCells(t *testing.T) {
 		},
 	}
 
-	encoded, err := json.Marshal(autonomyViewOf("main", reading))
+	encoded, err := json.Marshal(autonomyViewOf(hubgeom.AutonomyState{Reading: reading, Worktree: "alpha-child", From: "main"}))
 	if err != nil {
 		t.Fatal(err)
 	}
 	var view map[string]any
 	if err := json.Unmarshal(encoded, &view); err != nil {
 		t.Fatal(err)
+	}
+
+	if view["worktree"] != "alpha-child" || view["inherited"] != true || view["from"] != "main" {
+		t.Errorf("worktree, inherited, from = %v, %v, %v; want alpha-child, true, main", view["worktree"], view["inherited"], view["from"])
 	}
 
 	cell := func(row, level string) map[string]any {

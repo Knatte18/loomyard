@@ -10,6 +10,7 @@
 // Beam-Up marks the pair a beam, spawns its push and regenerates the hub workspace.
 // Before the first mark, the pair's beam.yaml drops the beam.account and beam.task_account it forked with,
 // so a new beam follows the account set above it until one is set for it.
+// It drops the beam.autonomy it forked with for the same reason, so a new beam inherits its level.
 // The file also gets beam.pull_request off then, whatever it forked with,
 // so a new beam's tasks land with no pull request until another value is set for it.
 // It removes a land request and the await marker a run before left, and runs the beam steps, each idempotent.

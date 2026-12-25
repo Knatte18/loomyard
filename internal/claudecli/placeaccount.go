@@ -69,7 +69,7 @@ func setPlaceAccount(location *lymcwd.Location, keeper shuttleengine.AccountKeep
 func refuseLocalAccount(location *lymcwd.Location, key string) error {
 	anchor := location.AnchorPath()
 	name := configengine.KeyName(beamsetting.Module, key)
-	file, err := dobbyengine.OwnAccountFile(hubgeom.OwnSettingDirs(location), key)
+	file, err := dobbyengine.OwnSettingFile(hubgeom.OwnSettingDirs(location), key)
 	if err != nil {
 		return fmt.Errorf("read where %s is set in %s: %w", name, location.WorktreeName, err)
 	}

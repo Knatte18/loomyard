@@ -88,25 +88,28 @@ func TestAutonomy(t *testing.T) {
 		// slug is the worktree the reader is named.
 		slug string
 		want dobbyengine.AutonomyLevel
+		// wantFrom is the place the level comes from.
+		wantFrom string
 		// wantCell is the cell the reading must carry as an operator override; the zero cell wants no override.
 		// fromBeam says the beam's file sets it, otherwise the Bolt file does.
 		wantCell stopclass.Cell
 		fromBeam bool
 	}{
-		{name: "a task with auto off under a beam with auto on reads off", taskValue: "off", beamValue: "on", slug: task, want: dobbyengine.AutonomyOff},
-		{name: "a task that sets nothing under a beam with auto off reads off", beamValue: "off", slug: task, want: dobbyengine.AutonomyOff},
-		{name: "a task with auto on under a beam with auto off reads on", taskValue: "on", beamValue: "off", slug: task, want: dobbyengine.AutonomyOn},
-		{name: "a task under a beam that sets nothing reads the Bolt file's value", primeValue: "on", slug: task, want: dobbyengine.AutonomyOn},
-		{name: "the beam's own name starts at the beam, not at its parent", beamValue: "off", primeValue: "on", slug: beamPair, want: dobbyengine.AutonomyOff},
-		{name: "the prime's own name reads the prime's chain", primeValue: "off", slug: l.WorktreeName, want: dobbyengine.AutonomyOff},
+		{name: "a task with auto off under a beam with auto on reads off", taskValue: "off", beamValue: "on", slug: task, want: dobbyengine.AutonomyOff, wantFrom: task},
+		{name: "a task that sets nothing under a beam with auto off reads off", beamValue: "off", slug: task, want: dobbyengine.AutonomyOff, wantFrom: beamPair},
+		{name: "a task with auto on under a beam with auto off reads on", taskValue: "on", beamValue: "off", slug: task, want: dobbyengine.AutonomyOn, wantFrom: task},
+		{name: "a task under a beam that sets nothing reads the Bolt file's value", primeValue: "on", slug: task, want: dobbyengine.AutonomyOn, wantFrom: l.WorktreeName},
+		{name: "the beam's own name starts at the beam, not at its parent", beamValue: "off", primeValue: "on", slug: beamPair, want: dobbyengine.AutonomyOff, wantFrom: beamPair},
+		{name: "a beam reads the template's level as the prime's when no place sets one", slug: beamPair, want: dobbyengine.AutonomyOff, wantFrom: l.WorktreeName},
+		{name: "the prime's own name reads the prime's chain", primeValue: "off", slug: l.WorktreeName, want: dobbyengine.AutonomyOff, wantFrom: l.WorktreeName},
 		{
 			name: "the Bolt file's override reaches the prime's reading with the Bolt file as its source", primeValue: "off",
-			primeCells: "{queue-move@off: operator}", slug: l.WorktreeName, want: dobbyengine.AutonomyOff,
+			primeCells: "{queue-move@off: operator}", slug: l.WorktreeName, want: dobbyengine.AutonomyOff, wantFrom: l.WorktreeName,
 			wantCell: stopclass.Cell{Action: "queue-move", Level: stopclass.LevelOff},
 		},
 		{
 			name: "a beam's override reaches its task's reading with the beam's file as its source", beamValue: "off",
-			beamCells: "{cancel@on: operator}", slug: task, want: dobbyengine.AutonomyOff,
+			beamCells: "{cancel@on: operator}", slug: task, want: dobbyengine.AutonomyOff, wantFrom: beamPair,
 			wantCell: stopclass.Cell{Action: "cancel", Level: stopclass.LevelOn}, fromBeam: true,
 		},
 	}
@@ -118,13 +121,17 @@ func TestAutonomy(t *testing.T) {
 			writeAutonomy(t, h.BoardDir(), tt.primeValue)
 			writeCells(t, beamAnchor, tt.beamCells)
 			writeCells(t, h.BoardDir(), tt.primeCells)
-			reading, refusal := hubgeom.AutonomyWithRefusal(l, tt.slug)
+			state, refusal := hubgeom.ReadAutonomyState(l, tt.slug)
+			reading := state.Reading
 			if reading.Level != tt.want || refusal != nil || !reading.Read {
-				t.Errorf("AutonomyWithRefusal(%q) = %q, %v, %v; want %q, nil, true", tt.slug, reading.Level, refusal, reading.Read, tt.want)
+				t.Errorf("ReadAutonomyState(%q) = %q, %v, %v; want %q, nil, true", tt.slug, reading.Level, refusal, reading.Read, tt.want)
+			}
+			if state.From != tt.wantFrom || state.Inherited() != (tt.wantFrom != tt.slug) {
+				t.Errorf("ReadAutonomyState(%q) level from %q, inherited %v; want from %q", tt.slug, state.From, state.Inherited(), tt.wantFrom)
 			}
 			if tt.wantCell == (stopclass.Cell{}) {
 				if len(reading.Overrides) != 0 {
-					t.Errorf("AutonomyWithRefusal(%q) overrides = %v; want none", tt.slug, reading.Overrides)
+					t.Errorf("ReadAutonomyState(%q) overrides = %v; want none", tt.slug, reading.Overrides)
 				}
 				return
 			}
@@ -134,7 +141,7 @@ func TestAutonomy(t *testing.T) {
 			}
 			want := stopclass.Override{Verdict: stopclass.VerdictOperator, Source: configengine.ConfigFile(sourceAnchor, "beam")}
 			if got := reading.Overrides[tt.wantCell]; got != want {
-				t.Errorf("AutonomyWithRefusal(%q) override of %s = %+v; want %+v", tt.slug, tt.wantCell.Name(), got, want)
+				t.Errorf("ReadAutonomyState(%q) override of %s = %+v; want %+v", tt.slug, tt.wantCell.Name(), got, want)
 			}
 		})
 	}

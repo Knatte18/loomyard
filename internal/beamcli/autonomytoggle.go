@@ -35,6 +35,43 @@ func autonomyLevelNamed(name string) (dobbyengine.AutonomyLevel, bool) {
 	return stopclass.RenamedLevel(name)
 }
 
+// switchAutonomy gives the worktree at location the autonomy value a click names, a level or inherit.
+// It returns what the bar shows of the level then in force.
+func switchAutonomy(location *lymcwd.Location, value string) (outcome string, err error) {
+	subject := autonomyName() + " of " + location.WorktreeName
+	if value == reedengine.AutonomyInherit {
+		state, err := hubgeom.InheritAutonomy(location, autonomySetWhy, selfexec.LymBinary, nil)
+		if err != nil {
+			return "", err
+		}
+		return fmt.Sprintf("%s is now inherited: %s, from %s", subject, state.Reading.Level, state.From), nil
+	}
+	level, known := autonomyLevelNamed(value)
+	if !known {
+		return "", fmt.Errorf("beam: no autonomy level %q; way forward: click auto on the bar of the prime's or a beam's session", value)
+	}
+	if err := hubgeom.SetAutonomy(location, level, autonomySetWhy, selfexec.LymBinary, nil, nil); err != nil {
+		return "", err
+	}
+	return subject + " is now " + string(level), nil
+}
+
+// switchAutonomyHere runs switchAutonomy in the worktree of the working directory.
+// It then asks for a refresh of the hub's bar.
+func switchAutonomyHere(value string) (outcome string, err error) {
+	dir, err := lymcwd.Getwd()
+	if err != nil {
+		return "", err
+	}
+	location, err := lymcwd.ResolveWorktree(dir)
+	if err != nil {
+		return "", fmt.Errorf("beam: %s is no lym worktree: %w; way forward: click auto on the bar of the prime's or a beam's session", dir, err)
+	}
+	outcome, err = switchAutonomy(location, value)
+	reedengine.RequestBarRefresh(location.HubPath)
+	return outcome, err
+}
+
 // autonomySetCmd returns the hidden `beam autonomy-set` verb.
 func autonomySetCmd() *cobra.Command {
 	var socketPath, tmuxPath, client string
@@ -44,14 +81,17 @@ func autonomySetCmd() *cobra.Command {
 		Hidden:      true,
 		Annotations: map[string]string{clihelp.AudienceAnnotation: clihelp.AudienceInternal},
 		Long: `autonomy-set is what a click on the auto toggle of reed's bar runs, from the
-clicked session's orch worktree, the prime's or a beam's. <level> is off or
-on, the one the toggle does not show. The verb sets the orch's level to it
-through "lym config beam --set autonomy=<level>", the same write a hand edit
-makes, so the change is committed and the orch reads it at its next decision.
-A level the orch already runs at writes nothing.
+clicked session's orch worktree, the prime's or a beam's. <level> is off, on or,
+in a beam, inherit: the one after the toggle's own in that order. For off and on
+the verb writes the worktree's own level through "lym config beam --set
+autonomy=<level>", and for inherit it removes that level through "lym config beam
+--unset autonomy", so the beam follows the level above it. Both are the writes a
+hand edit makes, so the change is committed and the orch reads it at its next
+decision. A value the worktree already holds writes nothing.
 
 It then asks reed's watchdog to push the level to the bar at once, and shows the
-level, or the failure, on the clicking client's status bar on the server at
+level, with the worktree an inherited one comes from, or the failure, on the
+clicking client's status bar on the server at
 --socket and redraws it. The click discards what the verb prints, so the bar and
 the lym log are the only places the outcome shows.`,
 		Args: cobra.ExactArgs(1),
@@ -59,31 +99,12 @@ the lym log are the only places the outcome shows.`,
 			if clihelp.ShouldAbort(cmd.Context()) {
 				return nil
 			}
-			var worktree, hubPath string
-			level, known := autonomyLevelNamed(args[0])
-			err := fmt.Errorf("beam: no autonomy level %q; way forward: click auto on the bar of the prime's or a beam's session", args[0])
-			if known {
-				var dir string
-				dir, err = lymcwd.Getwd()
-				if err == nil {
-					location, resolveErr := lymcwd.ResolveWorktree(dir)
-					if resolveErr != nil {
-						err = fmt.Errorf("beam: %s is no lym worktree: %w; way forward: click auto on the bar of the prime's or a beam's session", dir, resolveErr)
-					} else {
-						worktree, hubPath = location.WorktreeName, location.HubPath
-						err = hubgeom.SetAutonomy(location, level, autonomySetWhy, selfexec.LymBinary, nil, nil)
-					}
-				}
-			}
-			if hubPath != "" {
-				reedengine.RequestBarRefresh(hubPath)
-			}
-			message := "lym: " + autonomyName() + " of " + worktree + " is now " + string(level)
+			message, err := switchAutonomyHere(args[0])
 			if err != nil {
 				logger.Warn("beam: a click on the auto toggle failed", "err", err)
-				message = "lym: " + err.Error()
+				message = err.Error()
 			}
-			reedengine.ShowToggleOutcome(tmuxPath, socketPath, client, message)
+			reedengine.ShowToggleOutcome(tmuxPath, socketPath, client, "lym: "+message)
 			return nil
 		},
 	}

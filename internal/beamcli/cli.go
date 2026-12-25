@@ -748,6 +748,7 @@ It runs from the beam's parent worktree, the prime or a nested beam's parent bea
 and refuses elsewhere naming that path and the same command there.
 
 A new beam starts with beam.pull_request off, whatever its parent sets.
+It starts with no beam.autonomy of its own, so it inherits the level above it.
 
 Steps, in order, each skipped when its result is there, so a re-run finishes a
 stopped create:
@@ -764,8 +765,7 @@ naming "lym batten cleanup --apply", until the parent's dobby removes it.
 A pawl run in flight is reported live and starts nothing. A first pass a covering
 pause refused leaves no run, and the same "lym beam create <slug> [--anchor <dir>]"
 after the lift starts it. A flagged beam left by a first pass that died takes the same
---anchor again. Dobby never starts a beam project, so only this verb or a hand pass
-starts or resumes its run.
+--anchor again.
 
 With --anchor <dir> the new pair takes <dir> of the code checkout as its anchor
 instead of its parent's; the directory must be tracked in the commit the beam forks
