@@ -81,7 +81,7 @@ type NoteView struct {
 	Triage TriageSetting
 	// ChainUnread reports that the note's chain did not read, so Level and Triage say nothing about it.
 	ChainUnread bool
-	// TriageSkip is the reason full autonomy's triage leaves the note out, empty when the note is not skipped.
+	// TriageSkip is the reason the triage with auto on leaves the note out, empty when the note is not skipped.
 	TriageSkip string
 	// Issues are the numbers of the GitHub issues the note records.
 	Issues []int
@@ -339,7 +339,7 @@ func (d *daemon) triageStep(ctx context.Context, now time.Time) (TriageTick, err
 const decisionNoteTitlePrefix = "Decision for "
 
 // sweepStep hands the autonomy module a sweep line over the notes triage did not take, while no triage record stands.
-// It makes one only while the module runs, so no sweep line goes out at halts.
+// It makes one only while the module runs, so no sweep line goes out with auto off.
 // The line lists the candidates of the first level, in the order of the levels, that holds any, each marked due.
 // A note the triage agent's start leaves out is recorded as swept now.
 // So is every note of a line the module mailed the orch, such as one whose start was refused, so it goes once a wait.

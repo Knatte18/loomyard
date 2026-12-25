@@ -23,10 +23,10 @@ import (
 	"github.com/Knatte18/loomyard/internal/testkit/tiergate"
 )
 
-// bugNoteAt returns a covered note of the prime's own beam at full, created at, with the batch cadence and type bug.
+// bugNoteAt returns a covered note of the prime's own beam with auto on, created at, with the batch cadence and type bug.
 func bugNoteAt(slug, handle string, at time.Time) NoteView {
 	return NoteView{
-		Slug: slug, Handle: handle, Created: at, Labels: []string{"bug", "board"}, Level: AutonomyFull,
+		Slug: slug, Handle: handle, Created: at, Labels: []string{"bug", "board"}, Level: AutonomyOn,
 		Triage: TriageSetting{Cadence: beamsetting.TriageCadenceBatch, Types: []string{"bug"}, QuietMin: 5, BatchMin: 60, BatchCount: 10},
 	}
 }
@@ -39,10 +39,10 @@ func TestIntakeStep_ConcludesAtEveryLevel(t *testing.T) {
 		level      AutonomyLevel
 		moduleRuns bool
 	}{
-		{"AtFullWhileTheModuleRuns", AutonomyFull, true},
-		{"AtHaltsWhileTheModuleRuns", AutonomyHalts, true},
-		{"AtFullWhileTheModuleDoesNotRun", AutonomyFull, false},
-		{"AtHaltsWhileTheModuleDoesNotRun", AutonomyHalts, false},
+		{"WithAutoOnWhileTheModuleRuns", AutonomyOn, true},
+		{"WithAutoOffWhileTheModuleRuns", AutonomyOff, true},
+		{"WithAutoOnWhileTheModuleDoesNotRun", AutonomyOn, false},
+		{"WithAutoOffWhileTheModuleDoesNotRun", AutonomyOff, false},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
@@ -194,7 +194,7 @@ func TestTriageStep_ListsCoveredNotesByCadenceAndLevel(t *testing.T) {
 
 	t.Run("OnlyCoveredNotesOfItsOwnBeam", func(t *testing.T) {
 		t.Parallel()
-		h := started(t, AutonomyHalts)
+		h := started(t, AutonomyOff)
 		filed := minute(0).Add(30 * time.Second)
 		elsewhere := immediate(bugNoteAt("elsewhere", "B2", filed))
 		elsewhere.ParentBeam = "bm-other"
@@ -207,8 +207,8 @@ func TestTriageStep_ListsCoveredNotesByCadenceAndLevel(t *testing.T) {
 		h.tick(minute(1), false)
 
 		lines := h.postsWith(triageLinePrefix)
-		if len(lines) != 1 || !lists(lines[0], "mine") || lines[0].level != AutonomyFull {
-			t.Fatalf("triage lines = %+v; want one listing mine, stamped full", lines)
+		if len(lines) != 1 || !lists(lines[0], "mine") || lines[0].level != AutonomyOn {
+			t.Fatalf("triage lines = %+v; want one listing mine, stamped on", lines)
 		}
 		for _, slug := range []string{"elsewhere", "wrong-type", "cadence-off"} {
 			if lists(lines[0], slug) {
@@ -219,7 +219,7 @@ func TestTriageStep_ListsCoveredNotesByCadenceAndLevel(t *testing.T) {
 
 	t.Run("OrchDownPostsNothingAndALaterTickListsOnce", func(t *testing.T) {
 		t.Parallel()
-		h := started(t, AutonomyHalts)
+		h := started(t, AutonomyOff)
 		h.notes = []NoteView{immediate(bugNoteAt("mine", "B1", minute(0).Add(30*time.Second)))}
 		h.orchDown = true
 
@@ -239,7 +239,7 @@ func TestTriageStep_ListsCoveredNotesByCadenceAndLevel(t *testing.T) {
 
 	t.Run("BatchWaitsForAQuietPeriod", func(t *testing.T) {
 		t.Parallel()
-		h := started(t, AutonomyHalts)
+		h := started(t, AutonomyOff)
 		h.notes = []NoteView{bugNoteAt("first", "B1", minute(0).Add(30*time.Second))}
 		tickEachMinute(h, 1, 3)
 		h.notes = append(h.notes, bugNoteAt("second", "B2", minute(3).Add(30*time.Second)))
@@ -257,7 +257,7 @@ func TestTriageStep_ListsCoveredNotesByCadenceAndLevel(t *testing.T) {
 
 	t.Run("ABurstThatNeverGoesQuietGoesAtItsCap", func(t *testing.T) {
 		t.Parallel()
-		h := started(t, AutonomyHalts)
+		h := started(t, AutonomyOff)
 		// A note filed every four minutes keeps the five-minute quiet period from passing.
 		for m := 1; m <= 61; m++ {
 			if (m-1)%4 == 0 {
@@ -278,7 +278,7 @@ func TestTriageStep_ListsCoveredNotesByCadenceAndLevel(t *testing.T) {
 
 	t.Run("ANoteOfARunInFlightWaitsForTheRunThenGoesAtOnceOrAtItsCap", func(t *testing.T) {
 		t.Parallel()
-		h := started(t, AutonomyHalts)
+		h := started(t, AutonomyOff)
 		filed := minute(0).Add(30 * time.Second)
 		fromRun := func(note NoteView) NoteView {
 			note.FiledByRun, note.FilerInFlight = true, true
@@ -314,7 +314,7 @@ func TestTriageStep_ListsCoveredNotesByCadenceAndLevel(t *testing.T) {
 
 	t.Run("AnIntakeAgentsNotesWaitForItsConclusionThenGoAsOneLine", func(t *testing.T) {
 		t.Parallel()
-		h := started(t, AutonomyHalts)
+		h := started(t, AutonomyOff)
 		h.startAgent(minute(0))
 		fromIntake := func(note NoteView) NoteView {
 			note.Issues = []int{5}
@@ -342,7 +342,7 @@ func TestTriageStep_ListsCoveredNotesByCadenceAndLevel(t *testing.T) {
 
 	t.Run("AnUnreadableIntakeRecordStillListsNotes", func(t *testing.T) {
 		t.Parallel()
-		h := started(t, AutonomyHalts)
+		h := started(t, AutonomyOff)
 		if err := os.WriteFile(h.d.geom.IntakeRecord, []byte("{"), 0o644); err != nil {
 			t.Fatalf("WriteFile(%s) = %v; want nil", h.d.geom.IntakeRecord, err)
 		}
@@ -357,7 +357,7 @@ func TestTriageStep_ListsCoveredNotesByCadenceAndLevel(t *testing.T) {
 
 	t.Run("BatchCountSendsBeforeAnyNoteHasWaited", func(t *testing.T) {
 		t.Parallel()
-		h := started(t, AutonomyHalts)
+		h := started(t, AutonomyOff)
 		filed := minute(0).Add(30 * time.Second)
 		counted := func(slug string) NoteView {
 			note := bugNoteAt(slug, "B-"+slug, filed)
@@ -382,7 +382,7 @@ func TestTriageStep_ListsCoveredNotesByCadenceAndLevel(t *testing.T) {
 	t.Run("DueLineOnAProbeTickAndHeldNotesNeverListed", func(t *testing.T) {
 		t.Parallel()
 		h := newIntakeHarness(t, 60)
-		h.level = AutonomyHalts
+		h.level = AutonomyOff
 		h.notes = []NoteView{bugNoteAt("pre-existing", "B0", minute(-60))}
 		h.tick(minute(0), true)
 		h.notes = append(h.notes, immediate(bugNoteAt("mine", "B1", minute(0).Add(30*time.Second))))
@@ -407,7 +407,7 @@ func TestTriageStep_ListsCoveredNotesByCadenceAndLevel(t *testing.T) {
 
 	t.Run("ANoteFiledWhileItsCadenceWasOffIsHeld", func(t *testing.T) {
 		t.Parallel()
-		h := started(t, AutonomyHalts)
+		h := started(t, AutonomyOff)
 		note := immediate(bugNoteAt("was-off", "B1", minute(0).Add(30*time.Second)))
 		note.Triage.Cadence = beamsetting.TriageCadenceOff
 		h.notes = []NoteView{note}
@@ -424,7 +424,7 @@ func TestTriageStep_ListsCoveredNotesByCadenceAndLevel(t *testing.T) {
 
 	t.Run("ANoteFiledAcrossAGapIsHeld", func(t *testing.T) {
 		t.Parallel()
-		h := started(t, AutonomyHalts)
+		h := started(t, AutonomyOff)
 		h.tick(minute(1), false)
 		h.notes = []NoteView{immediate(bugNoteAt("while-down", "B1", minute(10)))}
 		h.restart()
@@ -439,12 +439,12 @@ func TestTriageStep_ListsCoveredNotesByCadenceAndLevel(t *testing.T) {
 	t.Run("ARecordOfAnOlderBuildCountsAsNoTriageYet", func(t *testing.T) {
 		t.Parallel()
 		h := newIntakeHarness(t, 60)
-		h.level = AutonomyHalts
+		h.level = AutonomyOff
 		if err := os.WriteFile(h.d.geom.StatePath, []byte(oldTriageRecord), 0o644); err != nil {
 			t.Fatalf("WriteFile(state record) = %v; want nil", err)
 		}
-		if last := h.state().Triage.LastTick; last == nil || last.Level != AutonomyHalts {
-			t.Fatalf("the old record's last tick = %+v; want one at level halts, read through the alias reader", last)
+		if last := h.state().Triage.LastTick; last == nil || last.Level != AutonomyOff {
+			t.Fatalf("the old record's last tick = %+v; want one at level off, read through the alias reader", last)
 		}
 		h.notes = []NoteView{immediate(bugNoteAt("before-upgrade", "B1", minute(-30)))}
 
@@ -466,22 +466,22 @@ func TestTriageStep_ListsCoveredNotesByCadenceAndLevel(t *testing.T) {
 
 	t.Run("AnIntakeConclusionOwesALineOnlyWhileANoteIsFresh", func(t *testing.T) {
 		t.Parallel()
-		withNote := started(t, AutonomyHalts)
+		withNote := started(t, AutonomyOff)
 		withNote.startAgent(minute(0))
 		withNote.writeReport("#5 closed noise\ndone\n")
-		halted := bugNoteAt("fresh", "B1", minute(0).Add(30*time.Second))
-		halted.Level = AutonomyHalts
-		withNote.notes = []NoteView{halted}
+		offNote := bugNoteAt("fresh", "B1", minute(0).Add(30*time.Second))
+		offNote.Level = AutonomyOff
+		withNote.notes = []NoteView{offNote}
 
 		withNote.tick(minute(1), false)
 
 		lines := withNote.postsWith(triageLinePrefix)
 		if len(withNote.postsWith(intakeLinePrefix)) != 1 || len(lines) != 1 || !lists(lines[0], "fresh") ||
-			lines[0].level != AutonomyHalts || !strings.Contains(lines[0].line, "propose") {
-			t.Errorf("posts %+v; want the intake line and one triage line proposing fresh, stamped halts", withNote.posts)
+			lines[0].level != AutonomyOff || !strings.Contains(lines[0].line, "propose") {
+			t.Errorf("posts %+v; want the intake line and one triage line proposing fresh, stamped off", withNote.posts)
 		}
 
-		noNote := started(t, AutonomyHalts)
+		noNote := started(t, AutonomyOff)
 		noNote.startAgent(minute(0))
 		noNote.writeReport("#5 closed noise\ndone\n")
 		noNote.tick(minute(1), false)
@@ -494,10 +494,10 @@ func TestTriageStep_ListsCoveredNotesByCadenceAndLevel(t *testing.T) {
 			t.Errorf("triage lines = %+v; want none before the batch minutes", lines)
 		}
 
-		unreadLevel := started(t, AutonomyHalts)
+		unreadLevel := started(t, AutonomyOff)
 		unreadLevel.startAgent(minute(0))
 		unreadLevel.writeReport("#5 closed noise\ndone\n")
-		unreadLevel.notes = []NoteView{halted}
+		unreadLevel.notes = []NoteView{offNote}
 		errLevel := errors.New("the level is unreadable")
 		readLevel := unreadLevel.d.deps.Intake.Level
 		unreadLevel.d.deps.Intake.Level = func() (AutonomyLevel, error) { return "", errLevel }
@@ -517,9 +517,9 @@ func TestTriageStep_ListsCoveredNotesByCadenceAndLevel(t *testing.T) {
 		}
 	})
 
-	t.Run("AtFullTheSkipFlagAndTheFeatureLabelLeaveANoteOutAndEnhancementNotesComeIn", func(t *testing.T) {
+	t.Run("WithAutoOnTheSkipFlagAndTheFeatureLabelLeaveANoteOutAndEnhancementNotesComeIn", func(t *testing.T) {
 		t.Parallel()
-		h := started(t, AutonomyFull)
+		h := started(t, AutonomyOn)
 		filed := minute(0).Add(30 * time.Second)
 		skipped := immediate(bugNoteAt("skipped", "B1", filed))
 		skipped.TriageSkip = "needs the operator"
@@ -533,7 +533,7 @@ func TestTriageStep_ListsCoveredNotesByCadenceAndLevel(t *testing.T) {
 		operatorStudy := orchStudy
 		operatorStudy.Slug, operatorStudy.Handle = "operator-study", "B5"
 		operatorStudy.Cells.Overrides = map[stopclass.Cell]stopclass.Override{
-			{Action: stopclass.ActionResearchNote, Level: stopclass.LevelFull}: {Verdict: stopclass.VerdictOperator},
+			{Action: stopclass.ActionResearchNote, Level: stopclass.LevelOn}: {Verdict: stopclass.VerdictOperator},
 		}
 		decision := immediate(bugNoteAt("decision-note", "B6", filed))
 		decision.Title = "Decision for x: keep it narrow"
@@ -551,16 +551,16 @@ func TestTriageStep_ListsCoveredNotesByCadenceAndLevel(t *testing.T) {
 		}
 	})
 
-	t.Run("BelowFullTheSkipFlagIsIgnoredAndEnhancementNotesStayOut", func(t *testing.T) {
+	t.Run("WithAutoOffTheSkipFlagIsIgnoredAndEnhancementNotesStayOut", func(t *testing.T) {
 		t.Parallel()
-		h := started(t, AutonomyHalts)
+		h := started(t, AutonomyOff)
 		filed := minute(0).Add(30 * time.Second)
 		skipped := immediate(bugNoteAt("skipped", "B1", filed))
 		skipped.TriageSkip = "needs the operator"
-		skipped.Level = AutonomyHalts
+		skipped.Level = AutonomyOff
 		enhancement := immediate(bugNoteAt("enhancement-note", "B2", filed))
 		enhancement.Labels = []string{"enhancement"}
-		enhancement.Level = AutonomyHalts
+		enhancement.Level = AutonomyOff
 		h.notes = []NoteView{skipped, enhancement}
 
 		h.tick(minute(1), false)
@@ -573,16 +573,16 @@ func TestTriageStep_ListsCoveredNotesByCadenceAndLevel(t *testing.T) {
 
 	t.Run("OneLinePerLevelEachAskingItsOwn", func(t *testing.T) {
 		t.Parallel()
-		h := started(t, AutonomyHalts)
+		h := started(t, AutonomyOff)
 		h.wireTriageModule()
 		filed := minute(0).Add(30 * time.Second)
-		atHalts := immediate(bugNoteAt("at-halts", "B2", filed))
-		atHalts.Level = AutonomyHalts
-		atFull := immediate(bugNoteAt("at-full", "B1", filed))
-		atFull.ModuleLabels, atFull.ModuleWaits = []string{"board"}, []string{"running-task"}
+		atOff := immediate(bugNoteAt("at-off", "B2", filed))
+		atOff.Level = AutonomyOff
+		atOn := immediate(bugNoteAt("at-on", "B1", filed))
+		atOn.ModuleLabels, atOn.ModuleWaits = []string{"board"}, []string{"running-task"}
 		sameModule := immediate(bugNoteAt("same-module", "B3", filed.Add(time.Second)))
 		sameModule.ModuleLabels = []string{"board"}
-		h.notes = []NoteView{sameModule, atFull, atHalts}
+		h.notes = []NoteView{sameModule, atOn, atOff}
 
 		h.tick(minute(1), false)
 
@@ -590,12 +590,12 @@ func TestTriageStep_ListsCoveredNotesByCadenceAndLevel(t *testing.T) {
 		for _, post := range h.handedTriage() {
 			byLevel[post.level] = post
 		}
-		full, halts := byLevel[AutonomyFull], byLevel[AutonomyHalts]
-		if len(byLevel) != 2 || !lists(full, "at-full") || !lists(full, "same-module") || lists(full, "at-halts") ||
-			!strings.Contains(full.line, releaseAsk) || !strings.Contains(full.line, "`at-full` (board) 0m old new, waits on `running-task`; ") ||
-			!strings.HasSuffix(full.line, "`same-module` (board) 0m old new, waits on the task made from `at-full`") ||
-			!lists(halts, "at-halts") || lists(halts, "at-full") || !strings.Contains(halts.line, "propose") {
-			t.Errorf("triage lines by level = %+v; want a full line releasing at-full and same-module with their waits, and a halts line proposing at-halts", byLevel)
+		on, off := byLevel[AutonomyOn], byLevel[AutonomyOff]
+		if len(byLevel) != 2 || !lists(on, "at-on") || !lists(on, "same-module") || lists(on, "at-off") ||
+			!strings.Contains(on.line, releaseAsk) || !strings.Contains(on.line, "`at-on` (board) 0m old new, waits on `running-task`; ") ||
+			!strings.HasSuffix(on.line, "`same-module` (board) 0m old new, waits on the task made from `at-on`") ||
+			!lists(off, "at-off") || lists(off, "at-on") || !strings.Contains(off.line, "propose") {
+			t.Errorf("triage lines by level = %+v; want an on line releasing at-on and same-module with their waits, and an off line proposing at-off", byLevel)
 		}
 	})
 
@@ -606,12 +606,12 @@ func TestTriageStep_ListsCoveredNotesByCadenceAndLevel(t *testing.T) {
 		held := free
 		held.Slug, held.Handle = "held", "B1"
 		held.Cells.Overrides = map[stopclass.Cell]stopclass.Override{
-			{Action: stopclass.ActionReleaseDraft, Level: stopclass.LevelFull}: {Verdict: stopclass.VerdictOperator},
+			{Action: stopclass.ActionReleaseDraft, Level: stopclass.LevelOn}: {Verdict: stopclass.VerdictOperator},
 		}
-		bundledAtHalts := free
-		bundledAtHalts.BundledFixesReading = &stopclass.Reading{Level: stopclass.LevelHalts, Read: true}
-		otherBundledAtHalts := bundledAtHalts
-		otherBundledAtHalts.Slug, otherBundledAtHalts.Handle = "other", "B3"
+		bundledAtOff := free
+		bundledAtOff.BundledFixesReading = &stopclass.Reading{Level: stopclass.LevelOff, Read: true}
+		otherBundledAtOff := bundledAtOff
+		otherBundledAtOff.Slug, otherBundledAtOff.Handle = "other", "B3"
 
 		tests := []struct {
 			name     string
@@ -619,13 +619,13 @@ func TestTriageStep_ListsCoveredNotesByCadenceAndLevel(t *testing.T) {
 			releases bool
 		}{
 			{"OneNoteOfTheLineHeld", []NoteView{held, free}, false},
-			{"BundledFixesProjectBelowFull", []NoteView{bundledAtHalts, otherBundledAtHalts}, false},
-			{"LoneNoteNeverBundles", []NoteView{bundledAtHalts}, true},
+			{"BundledFixesProjectWithAutoOff", []NoteView{bundledAtOff, otherBundledAtOff}, false},
+			{"LoneNoteNeverBundles", []NoteView{bundledAtOff}, true},
 		}
 		for _, tt := range tests {
 			t.Run(tt.name, func(t *testing.T) {
 				t.Parallel()
-				h := started(t, AutonomyHalts)
+				h := started(t, AutonomyOff)
 				h.wireTriageModule()
 				h.notes = tt.notes
 
@@ -643,21 +643,21 @@ func TestTriageStep_ListsCoveredNotesByCadenceAndLevel(t *testing.T) {
 
 	t.Run("AFailedPostKeepsTheFlagAndTheNoteFresh", func(t *testing.T) {
 		t.Parallel()
-		h := started(t, AutonomyFull)
+		h := started(t, AutonomyOn)
 		h.startAgent(minute(0))
 		h.writeReport("#5 closed noise\ndone\n")
 		filed := minute(0).Add(30 * time.Second)
-		atHalts := bugNoteAt("at-halts", "B2", filed)
-		atHalts.Level = AutonomyHalts
-		h.notes = []NoteView{bugNoteAt("at-full", "B1", filed), atHalts}
-		h.failLevel = AutonomyHalts
+		atOff := bugNoteAt("at-off", "B2", filed)
+		atOff.Level = AutonomyOff
+		h.notes = []NoteView{bugNoteAt("at-on", "B1", filed), atOff}
+		h.failLevel = AutonomyOff
 
 		h.tick(minute(1), false)
 
 		memory := h.state().Triage
-		if lines := h.postsWith(triageLinePrefix); len(lines) != 1 || lines[0].level != AutonomyFull ||
-			!memory.LineOwed || !reflect.DeepEqual(memory.Seen, []string{"at-full"}) {
-			t.Fatalf("after the failed halts post: triage lines %+v, owed %t, seen %v; want the full line alone, owed, [at-full]",
+		if lines := h.postsWith(triageLinePrefix); len(lines) != 1 || lines[0].level != AutonomyOn ||
+			!memory.LineOwed || !reflect.DeepEqual(memory.Seen, []string{"at-on"}) {
+			t.Fatalf("after the failed off post: triage lines %+v, owed %t, seen %v; want the on line alone, owed, [at-on]",
 				h.postsWith(triageLinePrefix), memory.LineOwed, memory.Seen)
 		}
 		h.failLevel = ""
@@ -665,15 +665,15 @@ func TestTriageStep_ListsCoveredNotesByCadenceAndLevel(t *testing.T) {
 
 		memory = h.state().Triage
 		lines := h.postsWith(triageLinePrefix)
-		if len(lines) != 2 || lines[1].level != AutonomyHalts || !lists(lines[1], "at-halts") || memory.LineOwed || len(memory.Seen) != 2 {
-			t.Errorf("after the retry: triage lines %+v, owed %t, seen %v; want the halts line posted, the flag cleared, both seen",
+		if len(lines) != 2 || lines[1].level != AutonomyOff || !lists(lines[1], "at-off") || memory.LineOwed || len(memory.Seen) != 2 {
+			t.Errorf("after the retry: triage lines %+v, owed %t, seen %v; want the off line posted, the flag cleared, both seen",
 				lines, memory.LineOwed, memory.Seen)
 		}
 	})
 
 	t.Run("AnUnreadChainIsNeitherListedNorHeld", func(t *testing.T) {
 		t.Parallel()
-		h := started(t, AutonomyHalts)
+		h := started(t, AutonomyOff)
 		flaky := immediate(bugNoteAt("flaky", "B1", minute(0).Add(30*time.Second)))
 		unread := flaky
 		unread.ChainUnread = true
@@ -709,7 +709,7 @@ func TestTriageStep_ListsCoveredNotesByCadenceAndLevel(t *testing.T) {
 
 	t.Run("ANoteFirstReadAfterATickDatedLaterThanItsCreationIsFresh", func(t *testing.T) {
 		t.Parallel()
-		h := started(t, AutonomyHalts)
+		h := started(t, AutonomyOff)
 		h.tick(minute(10), false)
 		h.notes = []NoteView{immediate(bugNoteAt("fetched", "B1", minute(5)))}
 

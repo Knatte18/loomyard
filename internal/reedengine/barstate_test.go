@@ -14,12 +14,12 @@ func TestBarStatePushes_SetOnlyTheFieldsThatChanged(t *testing.T) {
 	tiergate.Require(t, 0)
 	t.Parallel()
 
-	prime := SessionBarState{Slack: "slack-on away-off", Autonomy: "autonomy-full"}
+	prime := SessionBarState{Slack: "slack-on away-off", Autonomy: "autonomy-on"}
 	task := SessionBarState{}
 	known := BarState{Sync: "sync: 2m · 60s", Farm: "farm up · auto", Sessions: map[string]SessionBarState{"loomyard": prime, "task-a": task}}
 	primeArgv := []string{
 		"set-option", "-t", "=loomyard:", "@lym_slack_state", "slack-on away-off", ";",
-		"set-option", "-t", "=loomyard:", "@lym_autonomy_state", "autonomy-full",
+		"set-option", "-t", "=loomyard:", "@lym_autonomy_state", "autonomy-on",
 	}
 	taskArgv := []string{
 		"set-option", "-t", "=task-a:", "@lym_slack_state", "", ";",
@@ -63,10 +63,10 @@ func TestBarStatePushes_SetOnlyTheFieldsThatChanged(t *testing.T) {
 			name:   "AChangedAutonomyLineSetsItAlone",
 			pushed: &known,
 			next: BarState{Sync: known.Sync, Farm: known.Farm, Sessions: map[string]SessionBarState{
-				"loomyard": {Slack: prime.Slack, Autonomy: "autonomy-halts"},
+				"loomyard": {Slack: prime.Slack, Autonomy: "autonomy-off"},
 				"task-a":   task,
 			}},
-			want: []barPush{{session: "loomyard", argv: []string{"set-option", "-t", "=loomyard:", "@lym_autonomy_state", "autonomy-halts"}}},
+			want: []barPush{{session: "loomyard", argv: []string{"set-option", "-t", "=loomyard:", "@lym_autonomy_state", "autonomy-off"}}},
 		},
 		{
 			name:   "ANewSessionGetsBothLinesAndALeftOneNone",

@@ -14,6 +14,7 @@ import (
 	"github.com/Knatte18/loomyard/internal/lymcwd"
 	"github.com/Knatte18/loomyard/internal/reedengine"
 	"github.com/Knatte18/loomyard/internal/selfexec"
+	"github.com/Knatte18/loomyard/internal/stopclass"
 )
 
 // autonomySetWhy is the reason the click's config write records in the hub's event record.
@@ -21,8 +22,17 @@ const autonomySetWhy = "the auto toggle on reed's status bar"
 
 // autonomyLevelsByName maps the name of each autonomy level a click can ask for to the level.
 var autonomyLevelsByName = map[string]dobbyengine.AutonomyLevel{
-	string(dobbyengine.AutonomyHalts): dobbyengine.AutonomyHalts,
-	string(dobbyengine.AutonomyFull):  dobbyengine.AutonomyFull,
+	string(dobbyengine.AutonomyOff): dobbyengine.AutonomyOff,
+	string(dobbyengine.AutonomyOn):  dobbyengine.AutonomyOn,
+}
+
+// autonomyLevelNamed returns the autonomy level a click's argument names, and reports whether it names one.
+// It also takes a level's former name, which a status bar not yet redrawn still passes.
+func autonomyLevelNamed(name string) (dobbyengine.AutonomyLevel, bool) {
+	if level, known := autonomyLevelsByName[name]; known {
+		return level, true
+	}
+	return stopclass.RenamedLevel(name)
 }
 
 // autonomySetCmd returns the hidden `beam autonomy-set` verb.
@@ -34,8 +44,8 @@ func autonomySetCmd() *cobra.Command {
 		Hidden:      true,
 		Annotations: map[string]string{clihelp.AudienceAnnotation: clihelp.AudienceInternal},
 		Long: `autonomy-set is what a click on the auto toggle of reed's bar runs, from the
-clicked session's orch worktree, the prime's or a beam's. <level> is halts or
-full, the one the toggle does not show. The verb sets the orch's level to it
+clicked session's orch worktree, the prime's or a beam's. <level> is off or
+on, the one the toggle does not show. The verb sets the orch's level to it
 through "lym config beam --set autonomy=<level>", the same write a hand edit
 makes, so the change is committed and the orch reads it at its next decision.
 A level the orch already runs at writes nothing.
@@ -50,7 +60,7 @@ the lym log are the only places the outcome shows.`,
 				return nil
 			}
 			var worktree, hubPath string
-			level, known := autonomyLevelsByName[args[0]]
+			level, known := autonomyLevelNamed(args[0])
 			err := fmt.Errorf("beam: no autonomy level %q; way forward: click auto on the bar of the prime's or a beam's session", args[0])
 			if known {
 				var dir string

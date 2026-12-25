@@ -24,7 +24,7 @@ To start one:
 - Any other error envelope is handled as a lym bug under Where a finding goes in `role-findings.md`.
 
 The intake report reaches you as the dobby's `[dobby intake]` line through the run relay,
-or at `full` as the autonomy module's `[autonomy]` mail:
+or with auto on as the autonomy module's `[autonomy]` mail:
 once the agent is concluded, and, from the module's intake timer,
 when a listing finds only issues that wait for the operator's vetting, or a flood of them.
 

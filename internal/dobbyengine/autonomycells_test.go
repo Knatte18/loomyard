@@ -24,22 +24,26 @@ func TestLookupAutonomyCells(t *testing.T) {
 		chain := buildChain(t, []placeSpec{
 			{
 				name: "task", entry: true, worktree: true,
-				file:        "autonomy_cells:\n  heddle-rule@full: operator\n",
-				runSettings: beamRunSettings(beamsetting.AutonomyCellsKey, map[string]any{"heddle-rule@full": "operator"}),
+				file:        "autonomy_cells:\n  heddle-rule@on: operator\n",
+				runSettings: beamRunSettings(beamsetting.AutonomyCellsKey, map[string]any{"heddle-rule@on": "operator"}),
 			},
 			{
+				// The file is not carried to the current level names yet: its halts and full read as off and on,
+				// and its off is of the earlier level off, so other-hub is left to the Bolt file.
+				// Of the two names of cancel at on, the stricter verdict counts.
 				name: "beam", worktree: true,
-				file:  "autonomy_cells:\n  queue-move@halts: operator\n  adopt@full: operator\n",
-				local: "autonomy_cells:\n  cancel@full: operator\n",
+				file:  "autonomy_cells:\n  queue-move@halts: operator\n  adopt@full: operator\n  other-hub@off: operator\n  cancel@full: orch\n  cancel@on: operator\n",
+				local: "autonomy_cells:\n  cancel@on: operator\n",
 			},
 			{
-				// The accept-held, hard-cap-extend, resume and task-from-note rows are retired, and so is the off level.
-				// A halts release-draft does not take the orch, so each leftover is skipped, whatever its verdict.
-				// A cancel at full takes no module, so it is refused.
-				board: true,
-				file: "autonomy_cells:\n  queue-move@halts: orch\n  other-hub@halts: orch\n  queue-move@off: orch\n  cancel@full: module\n" +
-					"  accept-held@full: held\n  hard-cap-extend@full: none\n  resume@off: orch\n" +
-					"  task-from-note@full: operator\n  release-draft@halts: orch\n",
+				// The accept-held, hard-cap-extend, resume and task-from-note rows are retired,
+				// and an off release-draft does not take the orch, so each leftover is skipped, whatever its verdict.
+				// The off entry of other-hub wins over the one under its earlier name.
+				// A cancel at on takes no module, so it is refused.
+				board: true, currentCells: true,
+				file: "autonomy_cells:\n  queue-move@off: orch\n  other-hub@halts: operator\n  other-hub@off: orch\n  cancel@on: module\n" +
+					"  accept-held@on: held\n  hard-cap-extend@on: none\n  resume@off: orch\n" +
+					"  task-from-note@on: operator\n  release-draft@off: orch\n",
 			},
 		})
 		beamFile := configengine.ConfigFile(chain.Places[1].Anchor, beamsetting.Module)
@@ -48,23 +52,24 @@ func TestLookupAutonomyCells(t *testing.T) {
 		got := LookupAutonomyCells(chain)
 
 		wantOverrides := map[stopclass.Cell]stopclass.Override{
-			{Action: stopclass.ActionQueueMove, Level: stopclass.LevelHalts}: {Verdict: stopclass.VerdictOperator, Source: beamFile},
-			{Action: stopclass.ActionAdopt, Level: stopclass.LevelFull}:      {Verdict: stopclass.VerdictOperator, Source: beamFile},
-			{Action: stopclass.ActionOtherHub, Level: stopclass.LevelHalts}:  {Verdict: stopclass.VerdictOrch, Source: boltFile},
+			{Action: stopclass.ActionQueueMove, Level: stopclass.LevelOff}: {Verdict: stopclass.VerdictOperator, Source: beamFile},
+			{Action: stopclass.ActionAdopt, Level: stopclass.LevelOn}:      {Verdict: stopclass.VerdictOperator, Source: beamFile},
+			{Action: stopclass.ActionCancel, Level: stopclass.LevelOn}:     {Verdict: stopclass.VerdictOperator, Source: beamFile},
+			{Action: stopclass.ActionOtherHub, Level: stopclass.LevelOff}:  {Verdict: stopclass.VerdictOrch, Source: boltFile},
 		}
 		if !reflect.DeepEqual(got.Overrides, wantOverrides) {
 			t.Errorf("LookupAutonomyCells().Overrides = %v; want %v", got.Overrides, wantOverrides)
 		}
-		reading := got.Reading(AutonomyHalts, true)
-		if reading.Level != stopclass.LevelHalts || !reading.Read || !reflect.DeepEqual(reading.Overrides, wantOverrides) {
-			t.Errorf("Reading(halts, true) = %+v; want level halts, read, with the overrides", reading)
+		reading := got.Reading(AutonomyOff, true)
+		if reading.Level != stopclass.LevelOff || !reading.Read || !reflect.DeepEqual(reading.Overrides, wantOverrides) {
+			t.Errorf("Reading(off, true) = %+v; want level off, read, with the overrides", reading)
 		}
 		if len(got.Refused) != 1 {
 			t.Fatalf("LookupAutonomyCells().Refused = %v; want one entry", got.Refused)
 		}
 		refused := got.Refused[0]
-		if refused.Name != "cancel@full" || refused.Value != "module" || refused.Source != boltFile {
-			t.Errorf("Refused[0] = %+v; want cancel@full = module from %s", refused, boltFile)
+		if refused.Name != "cancel@on" || refused.Value != "module" || refused.Source != boltFile {
+			t.Errorf("Refused[0] = %+v; want cancel@on = module from %s", refused, boltFile)
 		}
 		for _, want := range []string{"operator", "orch", "--layer default"} {
 			if !strings.Contains(refused.WayForward, want) {
@@ -106,14 +111,14 @@ func TestLookupAutonomyCells(t *testing.T) {
 		if len(got.Overrides) != 0 {
 			t.Errorf("LookupAutonomyCells().Overrides = %v; want none", got.Overrides)
 		}
-		if unread := got.Reading(AutonomyHalts, true).Unread; len(unread) != len(wantPlaces) {
-			t.Errorf("Reading(halts, true).Unread = %v; want places %q", unread, wantPlaces)
+		if unread := got.Reading(AutonomyOff, true).Unread; len(unread) != len(wantPlaces) {
+			t.Errorf("Reading(off, true).Unread = %v; want places %q", unread, wantPlaces)
 		}
 	})
 
 	t.Run("LocalLayerRefusesTheKey", func(t *testing.T) {
 		t.Parallel()
-		document := []byte("autonomy_cells:\n  queue-move@full: operator\n")
+		document := []byte("autonomy_cells:\n  queue-move@on: operator\n")
 		if err := configengine.ValidateLocal(ConfigSpec(), document); err == nil {
 			t.Errorf("ValidateLocal(ConfigSpec(), %q) = nil; want a refusal", document)
 		}
@@ -128,16 +133,24 @@ func TestCheckAutonomyCells(t *testing.T) {
 		name string
 		// document is the worktree layer's beam.yaml.
 		document string
-		wantErr  []string
+		// currentCells marks that layer as naming its cells by the current level names.
+		currentCells bool
+		wantErr      []string
 	}{
 		{
 			name:     "entries a build retired are skipped, whatever their verdict",
-			document: "autonomy_cells:\n  task-from-note@full: operator\n  queue-move@off: orch\n  release-draft@halts: orch\n",
+			document: "autonomy_cells:\n  task-from-note@full: operator\n  queue-move@off: module\n  release-draft@halts: orch\n",
 		},
 		{
-			name:     "a verdict its cell does not allow is refused",
+			name:     "a verdict its cell does not allow is refused under the name the file holds",
 			document: "autonomy_cells:\n  cancel@full: module\n",
 			wantErr:  []string{"cancel@full", "module", "operator, orch"},
+		},
+		{
+			name:         "an off entry of a file that uses the current names is checked",
+			document:     "autonomy_cells:\n  queue-move@off: module\n",
+			currentCells: true,
+			wantErr:      []string{"queue-move@off", "module", "operator, orch"},
 		},
 	}
 	for _, tt := range tests {
@@ -146,6 +159,9 @@ func TestCheckAutonomyCells(t *testing.T) {
 			board, anchor := t.TempDir(), t.TempDir()
 			writeBeamLayer(t, board, ConfigTemplate())
 			writeBeamLayer(t, anchor, tt.document)
+			if tt.currentCells {
+				markCellsCurrent(t, anchor)
+			}
 
 			err := CheckAutonomyCells(configengine.Dirs{Anchor: anchor, Board: board})
 

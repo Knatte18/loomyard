@@ -135,9 +135,9 @@ func requireBeamModesOfEverySource(t *testing.T, h *hubforge.Hub, beamLocation *
 	l := h.Location
 	beam := beamLocation.WorktreeName
 	listBeamOnBoard(t, h.BoardDir(), beam)
-	writeBeamFile(t, h.BoardDir(), "autonomy: halts\npull_request: \"off\"\ntriage_cadence: immediate\nwindow_placement: same\nmax_runs: 5\nhub_max_runs: 6\ngate_host: farm-first\n")
-	writeBeamFile(t, l.AnchorPath(), "autonomy: halts\npull_request: \"review\"\ntriage_cadence: off\nwindow_placement: next\nmax_runs: 9\n")
-	writeBeamFile(t, beamLocation.AnchorPath(), "autonomy: full\npull_request: \"trail\"\nwindow_placement: \"\"\nmax_runs: 2\nhub_max_runs: 1\n")
+	writeBeamFile(t, h.BoardDir(), "autonomy: off\npull_request: \"off\"\ntriage_cadence: immediate\nwindow_placement: same\nmax_runs: 5\nhub_max_runs: 6\ngate_host: farm-first\n")
+	writeBeamFile(t, l.AnchorPath(), "autonomy: off\npull_request: \"review\"\ntriage_cadence: off\nwindow_placement: next\nmax_runs: 9\n")
+	writeBeamFile(t, beamLocation.AnchorPath(), "autonomy: on\npull_request: \"trail\"\nwindow_placement: \"\"\nmax_runs: 2\nhub_max_runs: 1\n")
 	writeMachineFile(t, l, desktophook.ConfigSpec(), "window_placement: next\n")
 	enableFarm := []yamlengine.KV{{Key: gateslot.FarmEnabledKey, Value: "true"}}
 	if _, err := configengine.Set(fabricengine.ConfigDirs(l), gateslot.ConfigSpec(), configengine.LayerDefault, enableFarm); err != nil {
@@ -167,7 +167,7 @@ func requireBeamModesOfEverySource(t *testing.T, h *hubforge.Hub, beamLocation *
 	want := boardengine.BeamModes{
 		Machine: machine,
 		Root: boardengine.BeamMode{
-			Autonomy:        boardengine.SettingValue{Value: "halts", SetBy: boardengine.RootSubject},
+			Autonomy:        boardengine.SettingValue{Value: "off", SetBy: boardengine.RootSubject},
 			TriageCadence:   boardengine.SettingValue{Value: "immediate", SetBy: boardengine.RootSubject},
 			TriageTypes:     boardengine.SettingValue{Value: "bug"},
 			PullRequest:     boardengine.SettingValue{Value: "off", SetBy: boardengine.RootSubject},
@@ -177,7 +177,7 @@ func requireBeamModesOfEverySource(t *testing.T, h *hubforge.Hub, beamLocation *
 			TaskAccount:     boardengine.SettingValue{Value: "auto"},
 		},
 		Beams: map[string]boardengine.BeamMode{beam: {
-			Autonomy:          boardengine.SettingValue{Value: "full", SetBy: beam},
+			Autonomy:          boardengine.SettingValue{Value: "on", SetBy: beam},
 			TriageCadence:     boardengine.SettingValue{Value: "immediate", SetBy: boardengine.RootSubject},
 			TriageTypes:       boardengine.SettingValue{Value: "bug"},
 			PullRequest:       boardengine.SettingValue{Value: "trail", SetBy: beam},
@@ -198,7 +198,7 @@ func requireBeamModesOfEverySource(t *testing.T, h *hubforge.Hub, beamLocation *
 			TriageWaitH:       boardengine.SettingValue{Value: "24"},
 		},
 		Accounts:  map[string]boardengine.ListedAccount{},
-		RootCells: stopclass.Reading{Level: stopclass.LevelHalts, Read: true, Overrides: map[stopclass.Cell]stopclass.Override{}},
+		RootCells: stopclass.Reading{Level: stopclass.LevelOff, Read: true, Overrides: map[stopclass.Cell]stopclass.Override{}},
 		TableKeys: hubgeom.AutonomyTableKeys(),
 	}
 	if diff := cmp.Diff(want, got); diff != "" {
@@ -211,7 +211,7 @@ func requireBeamModesOfEverySource(t *testing.T, h *hubforge.Hub, beamLocation *
 func requireAccountOfAbsentBeamUnread(t *testing.T, h *hubforge.Hub, beamLocation *lymcwd.Location) {
 	t.Helper()
 	beam := beamLocation.WorktreeName
-	writeBeamFile(t, beamLocation.AnchorPath(), "autonomy: full\n")
+	writeBeamFile(t, beamLocation.AnchorPath(), "autonomy: on\n")
 	writeFile(t, filepath.Join(h.BoardDir(), "board.json"), `{"version":1,"entries":[`+
 		`{"id":0,"slug":"far-beam","title":"Far","kind":"project","labels":["bug"],"beam":true},`+
 		`{"id":1,"slug":"`+beam+`","title":"Beam","kind":"project","labels":["bug"],"beam":true,"project":"far-beam"}]}`)
@@ -225,7 +225,7 @@ func requireAccountOfAbsentBeamUnread(t *testing.T, h *hubforge.Hub, beamLocatio
 	if want := (boardengine.SettingValue{Unread: true}); mode.Account != want {
 		t.Errorf("BeamModes() account = %+v; want %+v", mode.Account, want)
 	}
-	if want := (boardengine.SettingValue{Value: "full", SetBy: beam}); mode.Autonomy != want {
+	if want := (boardengine.SettingValue{Value: "on", SetBy: beam}); mode.Autonomy != want {
 		t.Errorf("BeamModes() autonomy = %+v; want %+v", mode.Autonomy, want)
 	}
 	if !strings.Contains(logs.String(), "the account reaches a beam not on this machine") || strings.Contains(logs.String(), "a beam setting did not read") {
@@ -241,8 +241,8 @@ func requireFailedReadsCostTheirOwnValue(t *testing.T, h *hubforge.Hub, beamLoca
 	l := h.Location
 	beam := beamLocation.WorktreeName
 	listBeamOnBoard(t, h.BoardDir(), beam)
-	writeBeamFile(t, h.BoardDir(), "autonomy: halts\npull_request: \"off\"\nwindow_placement: same\nmax_runs: 5\n")
-	writeBeamFile(t, l.AnchorPath(), "autonomy: halts\npull_request: \"review\"\nwindow_placement: next\nmax_runs: 9\n")
+	writeBeamFile(t, h.BoardDir(), "autonomy: off\npull_request: \"off\"\nwindow_placement: same\nmax_runs: 5\n")
+	writeBeamFile(t, l.AnchorPath(), "autonomy: off\npull_request: \"review\"\nwindow_placement: next\nmax_runs: 9\n")
 	writeBeamFile(t, beamLocation.AnchorPath(), "autonomy: bogus\npull_request: \"trail\"\nwindow_placement: \"\"\n")
 	writeMachineFile(t, l, desktophook.ConfigSpec(), "window_placement: bogus\n")
 	writeMachineFile(t, l, gateslot.ConfigSpec(), "slots: 0\n")
@@ -262,7 +262,7 @@ func requireFailedReadsCostTheirOwnValue(t *testing.T, h *hubforge.Hub, beamLoca
 	want := boardengine.BeamModes{
 		Machine: machine,
 		Root: boardengine.BeamMode{
-			Autonomy:        boardengine.SettingValue{Value: "halts", SetBy: boardengine.RootSubject},
+			Autonomy:        boardengine.SettingValue{Value: "off", SetBy: boardengine.RootSubject},
 			TriageCadence:   boardengine.SettingValue{Value: "batch"},
 			TriageTypes:     boardengine.SettingValue{Value: "bug"},
 			PullRequest:     boardengine.SettingValue{Value: "off", SetBy: boardengine.RootSubject},
@@ -291,7 +291,7 @@ func requireFailedReadsCostTheirOwnValue(t *testing.T, h *hubforge.Hub, beamLoca
 			DefaultProfilesUnread: true,
 		},
 		Accounts:  map[string]boardengine.ListedAccount{},
-		RootCells: stopclass.Reading{Level: stopclass.LevelHalts, Read: true, Overrides: map[stopclass.Cell]stopclass.Override{}},
+		RootCells: stopclass.Reading{Level: stopclass.LevelOff, Read: true, Overrides: map[stopclass.Cell]stopclass.Override{}},
 		TableKeys: hubgeom.AutonomyTableKeys(),
 	}
 	if diff := cmp.Diff(want, got); diff != "" {

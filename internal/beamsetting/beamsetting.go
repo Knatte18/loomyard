@@ -285,10 +285,10 @@ const (
 
 // The values of beam.autonomy, each the name of a level.
 const (
-	// AutonomyHalts gives the orch the start queue and the runs' own settings, and leaves the board's notes to the operator.
-	AutonomyHalts = string(stopclass.LevelHalts)
-	// AutonomyFull has the autonomy module and the orch take every step they may; only a knock-off reaches the operator.
-	AutonomyFull = string(stopclass.LevelFull)
+	// AutonomyOff gives the orch the start queue and the runs' own settings, and leaves the board's notes to the operator.
+	AutonomyOff = string(stopclass.LevelOff)
+	// AutonomyOn has the autonomy module and the orch take every step they may; only a knock-off reaches the operator.
+	AutonomyOn = string(stopclass.LevelOn)
 )
 
 // AutonomyValues returns every value beam.autonomy takes.

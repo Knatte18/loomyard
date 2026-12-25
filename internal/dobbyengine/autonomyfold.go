@@ -1,12 +1,15 @@
-// autonomyfold.go carries a hub across the move of beam.autonomy to two levels, halts and full.
-// It renames the retired level off to halts in the hub's beam.yaml and its run profiles,
-// folds the beam.autonomy_cells entries of retired rows and levels, and words the notice of what changes for the hub.
+// autonomyfold.go carries a hub across the renames of beam.autonomy's levels to off and on.
+// It words the notice of what the move to two levels changes for the hub.
+// It renames the levels in the hub's beam.yaml and its run profiles.
+// It folds the beam.autonomy_cells entries of retired rows and level names.
 
 package dobbyengine
 
 import (
 	"fmt"
 	"maps"
+	"os"
+	"path/filepath"
 	"slices"
 	"strings"
 
@@ -18,11 +21,57 @@ import (
 	"github.com/Knatte18/loomyard/internal/yamlengine"
 )
 
-// AutonomyTwoLevelsReinterpretationID names the change that retired beam.autonomy's off and folded the note rows.
+// AutonomyTwoLevelsReinterpretationID names the change that left beam.autonomy with two levels.
 const AutonomyTwoLevelsReinterpretationID = "beam-autonomy-two-levels"
 
-// ProfileAutonomyTwoLevelsReinterpretationID names the retirement of beam.autonomy's off for the hub's run profiles.
+// ProfileAutonomyTwoLevelsReinterpretationID names the change to two levels for the hub's run profiles.
 const ProfileAutonomyTwoLevelsReinterpretationID = "profiles-autonomy-two-levels"
+
+// AutonomyOffOnReinterpretationID names the change that renamed beam.autonomy's halts to off and full to on.
+// Its marker beside a beam.yaml says that the file's beam.autonomy_cells entries use the current level names.
+const AutonomyOffOnReinterpretationID = "beam-autonomy-off-on"
+
+// ProfileAutonomyOffOnReinterpretationID names that rename for the hub's run profiles.
+const ProfileAutonomyOffOnReinterpretationID = "profiles-autonomy-off-on"
+
+// earlierOff is the level an earlier build had below the current off, and the ending of its cells' names.
+const earlierOff = "off"
+
+// renamedAutonomyNames maps each earlier name of a beam.autonomy level to its current name.
+func renamedAutonomyNames() map[string]map[string]string {
+	return map[string]map[string]string{
+		AutonomyKey: {"halts": beamsetting.AutonomyOff, "full": beamsetting.AutonomyOn},
+	}
+}
+
+// cellNamesCurrent reports whether the beam.autonomy_cells entries of the beam.yaml at path use the current level names.
+func cellNamesCurrent(path string) bool {
+	marker := filepath.Base(configengine.ReinterpretedMarkerRel(AutonomyOffOnReinterpretationID))
+	_, err := os.Stat(filepath.Join(filepath.Dir(path), marker))
+	return err == nil
+}
+
+// currentCellName returns the name the entry name of a beam.autonomy_cells map reads as.
+// An entry at a level's earlier name reads as the cell at its current name.
+// current says that the map uses the current level names.
+// gone reports an entry that names no cell of its own any more:
+// one of the earlier level off, or one whose current name entries holds too in a map that uses the current names.
+func currentCellName(name string, entries map[string]any, current bool) (cellName string, gone bool) {
+	action, level, found := strings.Cut(name, stopclass.CellSeparator)
+	if !found {
+		return name, false
+	}
+	if level == earlierOff && !current {
+		return name, true
+	}
+	renamed, isEarlier := stopclass.RenamedLevel(level)
+	if !isEarlier {
+		return name, false
+	}
+	cellName = action + stopclass.CellSeparator + string(renamed)
+	_, held := entries[cellName]
+	return cellName, held && current
+}
 
 // foldedNoteRows are the rows the note-to-task row took the place of.
 var foldedNoteRows = []stopclass.Action{
@@ -41,7 +90,7 @@ const heldVerdict = "held"
 // verdictStrictness ranks the verdicts a fold weighs, strictest first: the operator, then the orch, then the module.
 var verdictStrictness = []stopclass.Verdict{stopclass.VerdictOperator, stopclass.VerdictOrch, stopclass.VerdictModule}
 
-// cellFold is what a fold does to one beam.autonomy_cells map.
+// cellFold is what a fold does to one beam.autonomy_cells map: unset first, then set, since a name may be in both.
 type cellFold struct {
 	// set maps each entry name the fold writes to its verdict.
 	set map[string]string
@@ -59,23 +108,30 @@ func (f cellFold) changed() bool {
 }
 
 // planCellFold plans the fold of the beam.autonomy_cells entries of one file.
+// current says that the file uses the current level names, so an entry at off is one of the current level.
+// Otherwise an entry at off is of the earlier level off, and goes.
+// An entry at a level's earlier name moves to the current name, or goes where the current name is set in a current file.
 // An entry of a row the note-to-task row took the place of moves to note-to-task at its level.
 // Where several meet, the strictest verdict wins: the operator over the orch over the module.
-// An entry at the level off, or of any other removed row, goes,
+// An entry of any other removed row goes,
 // and an operator or held entry of a run-stop row is listed as a step the orch now takes.
 // An entry whose verdict its cell no longer allows goes too, the folded ones included.
 // An entry whose name holds no cell separator is left as it is.
-func planCellFold(entries map[string]any) cellFold {
+func planCellFold(entries map[string]any, current bool) cellFold {
 	fold := cellFold{set: map[string]string{}}
 	result := map[string]string{}
 	for _, name := range slices.Sorted(maps.Keys(entries)) {
 		value := fmt.Sprint(entries[name])
-		action, level, found := strings.Cut(name, stopclass.CellSeparator)
+		cellName, gone := currentCellName(name, entries, current)
+		action, level, found := strings.Cut(cellName, stopclass.CellSeparator)
 		switch {
 		case !found:
-		case removedAutonomyLevels[stopclass.Level(level)]:
+		case gone && cellName == name:
 			fold.unset = append(fold.unset, name)
-			fold.lines = append(fold.lines, fmt.Sprintf("%s: %s goes, since the level off is gone", name, value))
+			fold.lines = append(fold.lines, fmt.Sprintf("%s: %s goes, since it is of an earlier level off that is gone", name, value))
+		case gone:
+			fold.unset = append(fold.unset, name)
+			fold.lines = append(fold.lines, fmt.Sprintf("%s: %s goes, since %s is set", name, value, cellName))
 		case slices.Contains(foldedNoteRows, stopclass.Action(action)):
 			fold.unset = append(fold.unset, name)
 			if !slices.Contains(verdictStrictness, stopclass.Verdict(value)) {
@@ -93,13 +149,18 @@ func planCellFold(entries map[string]any) cellFold {
 			}
 			fold.lines = append(fold.lines, fmt.Sprintf("%s: %s goes, since its row is gone", name, value))
 		default:
-			result[name] = stricterVerdict(result[name], value)
+			if cellName != name {
+				fold.unset = append(fold.unset, name)
+				fold.lines = append(fold.lines, fmt.Sprintf("%s: %s moves to %s", name, value, cellName))
+			}
+			result[cellName] = stricterVerdict(result[cellName], value)
 		}
 	}
 	for _, name := range slices.Sorted(maps.Keys(result)) {
 		value := result[name]
 		cell, parsed := stopclass.ParseCell(name)
 		_, held := entries[name]
+		held = held && !slices.Contains(fold.unset, name)
 		if parsed && !slices.Contains(stopclass.AllowedOverrides(cell), stopclass.Verdict(value)) &&
 			slices.Contains(verdictStrictness, stopclass.Verdict(value)) {
 			if held {
@@ -121,7 +182,7 @@ func closedCellWayForward(cell stopclass.Cell) string {
 	if stopclass.Decide(cell.Action, stopclass.Reading{Level: cell.Level, Read: true}) == stopclass.VerdictModule {
 		return "the autonomy module takes it there, and an override may give it only to the operator"
 	}
-	return "the operator keeps it at that level, since the autonomy module, which hands the orch such a step, runs only at full"
+	return "the operator keeps it at that level, since the autonomy module, which hands the orch such a step, runs only at on"
 }
 
 // stricterVerdict returns the stricter of two verdicts, the operator over the orch over the module;
@@ -153,16 +214,21 @@ func (f cellFold) foldLines(where string) []string {
 	return lines
 }
 
+// autonomyOffWidening says what off does where the earlier level off stood.
+// The three rows that read the operator there now read the orch.
+const autonomyOffWidening = "which hands the orch the start queue's moves, the per-worktree and run_settings keys and the capacity keys " +
+	"the operator took at an earlier level off; the orch still reports each queue move and capacity change"
+
 // The fixed lines of the notice, each a change a hub gets with no key set.
 const (
-	// haltsChangesLine names what a hub at halts that sets none of the keys gets.
-	haltsChangesLine = "at halts with none of the keys set, lym settles go to the batched report instead of waking the orch at once, " +
+	// offChangesLine names what a hub at off that sets none of the keys gets.
+	offChangesLine = "at off with none of the keys set, lym settles go to the batched report instead of waking the orch at once, " +
 		"since beam.orch_wake_batched ships as lym-settle and now applies at every level; " +
 		"the answerer, the nudge, the piecer, the knock-off post, the landing re-run, the arbiter's rulings, " +
 		"the escalation to the arbiter of a round past its budget with an open BLOCKING finding, the hard cap's extra round, " +
 		"the tackler's hand-back and the hold on a settle: operator halt now run there"
-	// fullChangesLine names what a hub at full gets as new.
-	fullChangesLine = "at full, the arbiter now accepts a round past its budget with a green gate and readable inputs " +
+	// onChangesLine names what a hub at on gets as new.
+	onChangesLine = "at on, the arbiter now accepts a round past its budget with a green gate and readable inputs " +
 		"whose every open BLOCKING finding the current fixer report defers"
 	// operatorStepLine names what both levels do with a step only the operator can take.
 	operatorStepLine = "at both levels, a run waiting on a step only the operator can take is held, " +
@@ -170,18 +236,52 @@ const (
 		"the run relay files one user note on the board naming the step and the commands that close the note, " +
 		"lift the hold and resume the run, and nothing goes to Slack"
 	// noLevelSetLine names the widening a hub whose beam.yaml sets no level gets.
-	noLevelSetLine = "sets no beam.autonomy, so the template default moves from off to halts with no value rewritten, " + autonomyOffWidening
+	noLevelSetLine = "sets no beam.autonomy, so it runs on the template's off, " + autonomyOffWidening
 )
 
-// ReinterpretAutonomyTwoLevels carries a hub's beam config across the move of beam.autonomy to halts and full.
-// An off in the hub file becomes halts, which hands the orch the start queue's moves,
-// the per-worktree and run_settings keys and the capacity keys the operator took at off.
-// The file's beam.autonomy_cells entries of retired rows and levels are folded, comments outside that map kept.
-// An off in a told worktree's own files is only flagged.
+// ReinterpretAutonomyTwoLevels reports what the move of beam.autonomy to two levels changes for a hub.
+// An off in the hub file or in a told worktree's own files is flagged with the steps it now hands the orch.
 // It also flags the changes a hub gets with no key set, and a hub file that sets no level gets a line on that widening.
 // A failed read of a worktree's files is only flagged.
+// The hub file's bytes come back unchanged.
 func ReinterpretAutonomyTwoLevels(existing []byte, worktrees []configengine.HubWorktree) (rewritten []byte, rewrote, flagged []string, err error) {
-	rewritten, rewrote, flagged, err = rewriteHubFile(existing, renamedAutonomyOff())
+	rewritten, _, flagged, err = flagSetBeamValues(existing, worktrees, AutonomyKey,
+		func(value any) bool { return value == any(earlierOff) },
+		func(bool, string) string { return autonomyOffWidening })
+	if err != nil {
+		return nil, nil, nil, err
+	}
+	var keys map[string]any
+	if err := yaml.Unmarshal(existing, &keys); err != nil {
+		return nil, nil, nil, fmt.Errorf("parse the beam config: %w", err)
+	}
+	if _, setsLevel := keys[AutonomyKey]; !setsLevel {
+		flagged = append(flagged, noLevelSetLine)
+	}
+	return rewritten, nil, append(flagged, offChangesLine, onChangesLine, operatorStepLine), nil
+}
+
+// ReinterpretProfileAutonomyTwoLevels flags each block of a hub profiles.yaml that sets beam.autonomy to off.
+// Each line names its block and the steps the level now hands the orch, and the bytes come back unchanged.
+// The worktrees argument is unused, as the judgement reads the file alone.
+func ReinterpretProfileAutonomyTwoLevels(existing []byte, _ []configengine.HubWorktree) (rewritten []byte, rewrote, flagged []string, err error) {
+	return flagProfileBeamValues(existing, AutonomyKey, func(value string) bool { return value == earlierOff },
+		func(profile, recipe, value string) string {
+			return fmt.Sprintf("%s.%s sets %s: %s, %s", profile, recipe, keyName(AutonomyKey), value, autonomyOffWidening)
+		})
+}
+
+// ReinterpretAutonomyOffOn renames beam.autonomy's halts to off and full to on in the bytes of a hub's beam.yaml.
+// The rename keeps what each value meant.
+// The file's beam.autonomy_cells entries are folded too.
+// An entry at halts or full moves to off or on.
+// One at off goes, since it is of an earlier level that is gone.
+// One of a retired row moves to the row that took its place or goes.
+// Comments outside that map stay.
+// The worktrees argument is unused: an earlier name in a worktree's files still reads,
+// and the reconcile walk of the worktree rewrites it.
+func ReinterpretAutonomyOffOn(existing []byte, _ []configengine.HubWorktree) (rewritten []byte, rewrote, flagged []string, err error) {
+	rewritten, rewrote, flagged, err = rewriteHubFile(existing, renamedAutonomyNames())
 	if err != nil {
 		return nil, nil, nil, err
 	}
@@ -189,46 +289,38 @@ func ReinterpretAutonomyTwoLevels(existing []byte, worktrees []configengine.HubW
 	if err := yaml.Unmarshal(rewritten, &document); err != nil {
 		return nil, nil, nil, fmt.Errorf("parse the beam config: %w", err)
 	}
-	var mapping *yaml.Node
-	if document.Kind == yaml.DocumentNode && len(document.Content) > 0 && document.Content[0].Kind == yaml.MappingNode {
-		mapping = document.Content[0]
+	if document.Kind != yaml.DocumentNode || len(document.Content) == 0 {
+		return rewritten, rewrote, flagged, nil
 	}
-	if cells := mappingValue(mapping, beamsetting.AutonomyCellsKey); cells != nil && cells.Kind == yaml.MappingNode {
-		entries := map[string]any{}
-		for name, value := range mappingEntries(cells) {
-			entries[name] = value.Value
+	cells := mappingValue(document.Content[0], beamsetting.AutonomyCellsKey)
+	if cells == nil || cells.Kind != yaml.MappingNode {
+		return rewritten, rewrote, flagged, nil
+	}
+	entries := map[string]any{}
+	for name, value := range mappingEntries(cells) {
+		entries[name] = value.Value
+	}
+	fold := planCellFold(entries, false)
+	rewrote = append(rewrote, fold.foldLines("the hub file's")...)
+	if fold.changed() {
+		applyCellFold(cells, fold)
+		if rewritten, err = encodeDocument(&document); err != nil {
+			return nil, nil, nil, fmt.Errorf("write the beam config: %w", err)
 		}
-		fold := planCellFold(entries)
-		rewrote = append(rewrote, fold.foldLines("the hub file's")...)
-		if fold.changed() {
-			applyCellFold(cells, fold)
-			if rewritten, err = encodeDocument(&document); err != nil {
-				return nil, nil, nil, fmt.Errorf("write the beam config: %w", err)
-			}
-		}
 	}
-	if mappingValue(mapping, AutonomyKey) == nil {
-		flagged = append(flagged, noLevelSetLine)
-	}
-	worktreeFlags, _ := flagRetiredValues(worktrees, renamedAutonomyOff())
-	flagged = append(flagged, worktreeFlags...)
-	flagged = append(flagged, haltsChangesLine, fullChangesLine, operatorStepLine)
 	return rewritten, rewrote, flagged, nil
 }
 
-// ReinterpretProfileAutonomyTwoLevels renames beam.autonomy's retired off to halts in the bytes of a hub profiles.yaml.
+// ReinterpretProfileAutonomyOffOn renames beam.autonomy's halts to off and full to on in a hub profiles.yaml's bytes.
 // The values sit in the beam settings of each `<profile>.<recipe>` block.
 // It keeps comments and every other key, and returns one rewrote line per replaced value, naming its block.
 // The worktrees argument is unused, as the rewrite judges the file alone.
-func ReinterpretProfileAutonomyTwoLevels(existing []byte, _ []configengine.HubWorktree) (rewritten []byte, rewrote, flagged []string, err error) {
-	return renameProfileValues(existing, renamedAutonomyOff())
+func ReinterpretProfileAutonomyOffOn(existing []byte, _ []configengine.HubWorktree) (rewritten []byte, rewrote, flagged []string, err error) {
+	return renameProfileValues(existing, renamedAutonomyNames())
 }
 
-// mappingValue returns the value node of key in mapping, nil when mapping is nil or holds no key.
+// mappingValue returns the value node of key in mapping, nil when mapping is no mapping or holds no key.
 func mappingValue(mapping *yaml.Node, key string) *yaml.Node {
-	if mapping == nil {
-		return nil
-	}
 	for name, value := range mappingEntries(mapping) {
 		if name == key {
 			return value
@@ -269,7 +361,7 @@ func foldWorktreeCells(values map[string]any, path string) (pairs []yamlengine.K
 	if !isMap {
 		return nil, nil, nil
 	}
-	fold := planCellFold(entries)
+	fold := planCellFold(entries, cellNamesCurrent(path))
 	for _, name := range slices.Sorted(maps.Keys(fold.set)) {
 		pairs = append(pairs, yamlengine.KV{Key: beamsetting.AutonomyCellsKey + "." + name, Value: fold.set[name]})
 	}

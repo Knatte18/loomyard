@@ -22,7 +22,7 @@ import (
 	"github.com/Knatte18/loomyard/internal/triageagent"
 )
 
-// immediateNote returns a covered note at full with the immediate cadence, filed half a minute after the start.
+// immediateNote returns a covered note with auto on and the immediate cadence, filed half a minute after the start.
 func immediateNote(slug string) NoteView {
 	note := bugNoteAt(slug, "N-"+slug, triageMinute(0).Add(30*time.Second))
 	note.Triage.Cadence = beamsetting.TriageCadenceImmediate
@@ -74,14 +74,14 @@ func TestTriageAgent(t *testing.T) {
 	tiergate.Require(t, 0)
 	t.Parallel()
 
-	t.Run("ALineAtFullRunsTheStartVerbOnceAndHoldsTheNextLine", func(t *testing.T) {
+	t.Run("ALineWithAutoOnRunsTheStartVerbOnceAndHoldsTheNextLine", func(t *testing.T) {
 		t.Parallel()
 		h, f := newTriageAgentHarness(t)
 		h.notes = []NoteView{immediateNote("alpha"), immediateNote("beta")}
 
 		triageTick(h, triageMinute(1))
 
-		want := triageagent.StartPayload{Level: AutonomyFull, Notes: []triageagent.PayloadNote{{Slug: "alpha", New: true}, {Slug: "beta", New: true}}}
+		want := triageagent.StartPayload{Level: AutonomyOn, Notes: []triageagent.PayloadNote{{Slug: "alpha", New: true}, {Slug: "beta", New: true}}}
 		if len(f.payloads) != 1 || !slices.Equal(f.payloads[0].Notes, want.Notes) || f.payloads[0].Level != want.Level || f.payloads[0].Sweep {
 			t.Fatalf("start payloads = %+v; want one, %+v", f.payloads, want)
 		}
@@ -89,9 +89,9 @@ func TestTriageAgent(t *testing.T) {
 			t.Errorf("posts = %+v; want none", h.posts)
 		}
 		record, _ := standingRecord(t, h)
-		if !slices.Equal(record.Listing, []string{"alpha", "beta"}) || !record.Releases || record.Level != AutonomyFull ||
+		if !slices.Equal(record.Listing, []string{"alpha", "beta"}) || !record.Releases || record.Level != AutonomyOn ||
 			!record.Deadline.Equal(triageMinute(21)) {
-			t.Errorf("triage record = %+v; want alpha and beta listed, the release write open, at full, due at minute 21", record)
+			t.Errorf("triage record = %+v; want alpha and beta listed, the release write open, with auto on, due at minute 21", record)
 		}
 		if triage := f.eventsOf(hubevents.KindTriage); len(triage) != 1 {
 			t.Errorf("triage events = %+v; want one", triage)
@@ -186,7 +186,7 @@ func TestTriageAgent(t *testing.T) {
 			h.notes[0].ModuleWaits = []string{"running-task"}
 			if tt.held {
 				h.notes[0].Cells.Overrides = map[stopclass.Cell]stopclass.Override{
-					{Action: stopclass.ActionReleaseDraft, Level: stopclass.LevelFull}: {Verdict: stopclass.VerdictOperator},
+					{Action: stopclass.ActionReleaseDraft, Level: stopclass.LevelOn}: {Verdict: stopclass.VerdictOperator},
 				}
 			}
 			triageTick(h, triageMinute(1))
@@ -214,8 +214,8 @@ func TestTriageAgent(t *testing.T) {
 			case tt.prefix == "" && len(h.posts) != 0:
 				t.Errorf("posts = %+v; want none", h.posts)
 			case tt.prefix != "" && (len(h.posts) != 1 || !strings.HasPrefix(h.posts[0].line, tt.prefix) ||
-				!strings.Contains(h.posts[0].line, tt.contains) || strings.Contains(h.posts[0].line, "N-gamma") || h.posts[0].level != AutonomyFull):
-				t.Errorf("posts = %+v; want one at full opening %q and holding %q, gamma not listed", h.posts, tt.prefix, tt.contains)
+				!strings.Contains(h.posts[0].line, tt.contains) || strings.Contains(h.posts[0].line, "N-gamma") || h.posts[0].level != AutonomyOn):
+				t.Errorf("posts = %+v; want one with auto on opening %q and holding %q, gamma not listed", h.posts, tt.prefix, tt.contains)
 			}
 			if len(h.posts) == 1 && strings.Contains(h.posts[0].line, releaseAsk) != tt.asks {
 				t.Errorf("posts = %+v; want the release asked: %t", h.posts, tt.asks)
@@ -370,8 +370,8 @@ func TestTriageAgent(t *testing.T) {
 				case tt.posted == "" && len(lines) != 0:
 					t.Errorf("triage lines = %+v; want none", lines)
 				case tt.posted != "" && (len(lines) != 1 || !strings.HasSuffix(lines[0].line, tt.posted) ||
-					!strings.Contains(lines[0].line, releaseAsk) || lines[0].level != AutonomyFull):
-					t.Errorf("triage lines = %+v; want one at full asking for the release and ending %q", lines, tt.posted)
+					!strings.Contains(lines[0].line, releaseAsk) || lines[0].level != AutonomyOn):
+					t.Errorf("triage lines = %+v; want one with auto on asking for the release and ending %q", lines, tt.posted)
 				}
 				if seen := slices.Contains(h.state().Triage.Seen, "alpha"); seen != (tt.posted != "") {
 					t.Errorf("alpha seen = %t; want %t", seen, tt.posted != "")
@@ -398,12 +398,12 @@ func TestTriageAgent(t *testing.T) {
 			change    func(note *NoteView)
 			wantLevel AutonomyLevel
 		}{
-			{"AtHalts", func(note *NoteView) { note.Level = AutonomyHalts }, AutonomyHalts},
-			{"AtFullWithTheRowOverriddenToOperator", func(note *NoteView) {
+			{"WithAutoOff", func(note *NoteView) { note.Level = AutonomyOff }, AutonomyOff},
+			{"WithAutoOnAndTheRowOverriddenToOperator", func(note *NoteView) {
 				note.Cells.Overrides = map[stopclass.Cell]stopclass.Override{
-					{Action: stopclass.ActionNoteToTask, Level: stopclass.LevelFull}: {Verdict: stopclass.VerdictOperator},
+					{Action: stopclass.ActionNoteToTask, Level: stopclass.LevelOn}: {Verdict: stopclass.VerdictOperator},
 				}
-			}, AutonomyFull},
+			}, AutonomyOn},
 		}
 		for _, tt := range tests {
 			t.Run(tt.name, func(t *testing.T) {
@@ -610,11 +610,11 @@ func TestTriageAgent(t *testing.T) {
 			concluded bool
 		}{
 			{name: "AnAgentTheStateRecordKeepsIsConcludedFromThatEntry", record: bare, concluded: true, kept: &triageagent.Record{
-				StrandGUID: "strand-9", Strand: triageAgentStrand, Level: AutonomyFull, Listing: []string{"alpha"}, New: []string{"alpha"},
+				StrandGUID: "strand-9", Strand: triageAgentStrand, Level: AutonomyOn, Listing: []string{"alpha"}, New: []string{"alpha"},
 				Started: triageMinute(0), Deadline: triageMinute(20),
 			}},
 			{name: "AKeptAgentReplacesARecordThatDoesNotDecode", record: `{"strand":`, concluded: true, kept: &triageagent.Record{
-				StrandGUID: "strand-9", Strand: triageAgentStrand, Level: AutonomyFull, Listing: []string{"alpha"}, New: []string{"alpha"},
+				StrandGUID: "strand-9", Strand: triageAgentStrand, Level: AutonomyOn, Listing: []string{"alpha"}, New: []string{"alpha"},
 				Started: triageMinute(0), Deadline: triageMinute(20),
 			}},
 			{name: "ABareRecordWithNoEntryIsRemovedWithNoMail", record: bare},

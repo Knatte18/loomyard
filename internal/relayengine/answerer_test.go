@@ -97,7 +97,7 @@ func TestRelay_AnswersAQuestionAtEveryLevel(t *testing.T) {
 		questionPrefix = "[relay] question p: "
 		runPostPrefix  = "[relay] run-post p: "
 	)
-	w := newRelayWorld(t, stopclass.LevelHalts)
+	w := newRelayWorld(t, stopclass.LevelOff)
 	shuttle := &shuttleFake{}
 	w.withAnswerer(shuttle)
 	module := w.newRelay()

@@ -32,7 +32,7 @@ func TestRenderToDisk_ShowsTheAccounts(t *testing.T) {
 	reader := func(string, []string) (boardengine.BeamModes, error) {
 		return boardengine.BeamModes{
 			Machine: "box",
-			Root: boardengine.BeamMode{Autonomy: rootSet("halts"), PullRequest: rootSet("merge"), WindowPlacement: rootSet("same"),
+			Root: boardengine.BeamMode{Autonomy: rootSet("off"), PullRequest: rootSet("merge"), WindowPlacement: rootSet("same"),
 				MaxRuns: rootSet("3"), Account: rootSet("A"), TaskAccount: rootSet("C")},
 			Hub: boardengine.HubSettings{MaxRuns: rootSet("4")},
 			Accounts: map[string]boardengine.ListedAccount{
@@ -104,50 +104,50 @@ func TestRenderToDisk_ShowsTheHubSettingsRows(t *testing.T) {
 		wantPage string
 	}{
 		{
-			name:     "IntakeUnderFull",
-			autonomy: "full",
-			want:     "| Intake | every `60` min, triage wait `24` h; automatic, since the root's autonomy is full |",
-			cells:    stopclass.Reading{Level: stopclass.LevelFull, Read: true},
+			name:     "IntakeWithAutoOn",
+			autonomy: "on",
+			want:     "| Intake | every `60` min, triage wait `24` h; automatic, since the root has auto on |",
+			cells:    stopclass.Reading{Level: stopclass.LevelOn, Read: true},
 		},
 		{
-			name:     "IntakeUnderFullWithUnreadCells",
-			autonomy: "full",
+			name:     "IntakeWithAutoOnAndUnreadCells",
+			autonomy: "on",
 			want:     "| Intake | every `60` min, triage wait `24` h; on the operator's word |",
 		},
-		{name: "IntakeUnderHalts", autonomy: "halts", want: "| Intake | every `60` min, triage wait `24` h; on the operator's word |"},
-		{name: "IntakeUnderNoLevel", autonomy: "on", want: "| Intake | every `60` min, triage wait `24` h; on the operator's word |"},
+		{name: "IntakeWithAutoOff", autonomy: "off", want: "| Intake | every `60` min, triage wait `24` h; on the operator's word |"},
+		{name: "IntakeUnderNoLevel", autonomy: "bogus", want: "| Intake | every `60` min, triage wait `24` h; on the operator's word |"},
 		{
-			name:     "IntakeUnderFullWithAnOperatorOverride",
-			autonomy: "full",
+			name:     "IntakeWithAutoOnAndAnOperatorOverride",
+			autonomy: "on",
 			want:     "| Intake | every `60` min, triage wait `24` h; on the operator's word |",
 			cells: stopclass.Reading{
-				Level: stopclass.LevelFull, Read: true,
+				Level: stopclass.LevelOn, Read: true,
 				Overrides: map[stopclass.Cell]stopclass.Override{
-					{Action: stopclass.ActionIntake, Level: stopclass.LevelFull}: {Verdict: stopclass.VerdictOperator, Source: "/bolt/beam.yaml"},
+					{Action: stopclass.ActionIntake, Level: stopclass.LevelOn}: {Verdict: stopclass.VerdictOperator, Source: "/bolt/beam.yaml"},
 				},
 			},
 		},
-		{name: "FarmDisabledByDefault", autonomy: "halts", farm: boardengine.SettingValue{Value: "off"}, want: "| Farm | _off_ (default) |"},
-		{name: "FarmDisabledOnThisMachine", autonomy: "halts", farm: boardengine.SettingValue{Value: "off", SetBy: boardengine.MachineSubject}, want: "| Farm | _off_ (machine) |"},
-		{name: "FarmEnabledShowsTheRootsGateHost", autonomy: "halts", farm: boardengine.SettingValue{Value: "farm-first", SetBy: boardengine.RootSubject}, want: "| Farm | **farm-first** |"},
-		{name: "FarmEnabledShowsTheTemplatesGateHost", autonomy: "halts", farm: boardengine.SettingValue{Value: "auto"}, want: "| Farm | _auto_ (default) |"},
-		{name: "FarmNotRead", autonomy: "halts", farm: boardengine.SettingValue{Unread: true}, want: "| Farm | not read |"},
+		{name: "FarmDisabledByDefault", autonomy: "off", farm: boardengine.SettingValue{Value: "off"}, want: "| Farm | _off_ (default) |"},
+		{name: "FarmDisabledOnThisMachine", autonomy: "off", farm: boardengine.SettingValue{Value: "off", SetBy: boardengine.MachineSubject}, want: "| Farm | _off_ (machine) |"},
+		{name: "FarmEnabledShowsTheRootsGateHost", autonomy: "off", farm: boardengine.SettingValue{Value: "farm-first", SetBy: boardengine.RootSubject}, want: "| Farm | **farm-first** |"},
+		{name: "FarmEnabledShowsTheTemplatesGateHost", autonomy: "off", farm: boardengine.SettingValue{Value: "auto"}, want: "| Farm | _auto_ (default) |"},
+		{name: "FarmNotRead", autonomy: "off", farm: boardengine.SettingValue{Unread: true}, want: "| Farm | not read |"},
 		{
 			name:     "AutonomyPageShowsTheRootsOverrideAndTheReadmeLinksIt",
-			autonomy: "full",
-			want:     "**full** · [table](AUTONOMY.md) |",
+			autonomy: "on",
+			want:     "**on** · [table](AUTONOMY.md) |",
 			cells: stopclass.Reading{
-				Level: stopclass.LevelFull, Read: true,
+				Level: stopclass.LevelOn, Read: true,
 				Overrides: map[stopclass.Cell]stopclass.Override{
-					{Action: stopclass.ActionQueueMove, Level: stopclass.LevelFull}: {Verdict: stopclass.VerdictOperator, Source: "/bolt/beam.yaml"},
+					{Action: stopclass.ActionQueueMove, Level: stopclass.LevelOn}: {Verdict: stopclass.VerdictOperator, Source: "/bolt/beam.yaml"},
 				},
 			},
 			wantPage: "| operator (set in /bolt/beam.yaml; shipped orch) |",
 		},
 		{
 			name:     "AutonomyPageSaysTheRootsLevelDidNotRead",
-			autonomy: "full",
-			want:     "**full** · [table](AUTONOMY.md) |",
+			autonomy: "on",
+			want:     "**on** · [table](AUTONOMY.md) |",
 			cells:    stopclass.Reading{},
 			wantPage: "The root's autonomy level did not read, so the table below is the shipped one.",
 		},

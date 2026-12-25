@@ -43,7 +43,7 @@ type BeamModes struct {
 
 // BeamMode is how one beam, or the root, runs its members.
 type BeamMode struct {
-	// Autonomy is the members' beam.autonomy level as the board shows it: halts or full.
+	// Autonomy is the members' beam.autonomy level as the board shows it: off or on.
 	Autonomy SettingValue
 	// TriageCadence is the members' beam.triage_cadence as the board shows it: immediate, batch or off.
 	TriageCadence SettingValue
@@ -218,7 +218,7 @@ const (
 // The texts of the intake row saying whether intake runs on its own.
 const (
 	// intakeAutomaticText says intake starts on its own, without the operator's asking.
-	intakeAutomaticText = "automatic, since the root's autonomy is full"
+	intakeAutomaticText = "automatic, since the root has auto on"
 	// intakeManualText says intake runs only when the operator asks.
 	intakeManualText = "on the operator's word"
 )
@@ -375,7 +375,7 @@ func (b boardView) hubSettingsTable() []string {
 // It shows the minutes between two issue listings and the hours a bug note waits for triage.
 // It also shows whether intake runs on its own.
 // It does while the root's autonomy, with its cell overrides, gives intake to the autonomy module.
-// Without cell readings, the verdict is the narrowest the cell allows: the operator at full.
+// Without cell readings, the verdict is the narrowest the cell allows: the operator with auto on.
 func (b boardView) intakeText() string {
 	hub := b.modes.Hub
 	interval, wait, mode := "interval "+unreadText, "triage wait "+unreadText, intakeManualText

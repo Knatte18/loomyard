@@ -1,4 +1,4 @@
-// handover_test.go pins the module's board path at full: the lines its dobby hands it and its intake timer.
+// handover_test.go pins the module's board path with auto on: the lines its dobby hands it and its intake timer.
 // The board's get and remove run in process over a real board;
 // the triage and intake starts answer as their verbs print.
 
@@ -51,8 +51,8 @@ func (v *pathVerbs) run(_ context.Context, envelope any, args ...string) error {
 	var printed map[string]any
 	switch {
 	case slices.Equal(args, []string{"board", "release-offers"}):
-		full := func(string) stopclass.Reading { return stopclass.Reading{Level: stopclass.LevelFull, Read: true} }
-		plan, err := boardengine.PlanReleases(v.board, v.config, "", full)
+		autoOn := func(string) stopclass.Reading { return stopclass.Reading{Level: stopclass.LevelOn, Read: true} }
+		plan, err := boardengine.PlanReleases(v.board, v.config, "", autoOn)
 		if err != nil {
 			v.t.Fatalf("PlanReleases() = %v; want nil", err)
 		}
@@ -150,7 +150,7 @@ func forwardOf(t *testing.T, line string) (header, forward string) {
 	return header, string(raw)
 }
 
-func TestModule_CarriesTheBoardPathAtFull(t *testing.T) {
+func TestModule_CarriesTheBoardPathWithAutoOn(t *testing.T) {
 	tiergate.Require(t, 1)
 	t.Parallel()
 
@@ -185,7 +185,7 @@ func TestModule_CarriesTheBoardPathAtFull(t *testing.T) {
 	}
 	const ownOrchStrand = "ly:own:orch"
 	var mailed, receivers []string
-	worktreeLevel := stopclass.LevelFull
+	worktreeLevel := stopclass.LevelOn
 	module := autonomyengine.New(autonomyengine.Deps{
 		Sender: moduleSender,
 		Mail: func(receiver, line string) error {
@@ -202,10 +202,10 @@ func TestModule_CarriesTheBoardPathAtFull(t *testing.T) {
 		Paths:       autonomyengine.PathsAt(filepath.Join(root, "worktree")),
 	})
 	ctx := context.Background()
-	full := stopclass.Reading{Level: stopclass.LevelFull, Read: true}
+	autoOn := stopclass.Reading{Level: stopclass.LevelOn, Read: true}
 	operatorCell := func(action stopclass.Action) stopclass.Reading {
-		reading := full
-		reading.Overrides = map[stopclass.Cell]stopclass.Override{{Action: action, Level: stopclass.LevelFull}: {Verdict: stopclass.VerdictOperator}}
+		reading := autoOn
+		reading.Overrides = map[stopclass.Cell]stopclass.Override{{Action: action, Level: stopclass.LevelOn}: {Verdict: stopclass.VerdictOperator}}
 		return reading
 	}
 	triageLine := func(reading stopclass.Reading, slugs ...string) autonomyengine.Line {
@@ -226,13 +226,13 @@ func TestModule_CarriesTheBoardPathAtFull(t *testing.T) {
 	// A line of notes the module takes starts the agent;
 	// the next, while the agent lives, is dropped.
 	// One whose start leaves out every note is dropped too, and none of them is mailed.
-	hand(triageLine(full, "fresh-a", "decided"), autonomyengine.Outcome{Kind: autonomyengine.OutcomeStarted, LeftOut: []string{"decided"}})
-	hand(triageLine(full, "fresh-b"), autonomyengine.Outcome{Kind: autonomyengine.OutcomeDroppedAgentLive})
-	hand(triageLine(full, "gone"), autonomyengine.Outcome{Kind: autonomyengine.OutcomeDroppedNoNote, LeftOut: []string{"gone"}})
+	hand(triageLine(autoOn, "fresh-a", "decided"), autonomyengine.Outcome{Kind: autonomyengine.OutcomeStarted, LeftOut: []string{"decided"}})
+	hand(triageLine(autoOn, "fresh-b"), autonomyengine.Outcome{Kind: autonomyengine.OutcomeDroppedAgentLive})
+	hand(triageLine(autoOn, "gone"), autonomyengine.Outcome{Kind: autonomyengine.OutcomeDroppedNoNote, LeftOut: []string{"gone"}})
 	wantTriage := []string{
-		`{"notes":[{"slug":"fresh-a","new":true},{"slug":"decided","new":true}],"level":"full"}`,
-		`{"notes":[{"slug":"fresh-b","new":true}],"level":"full"}`,
-		`{"notes":[{"slug":"gone","new":true}],"level":"full"}`,
+		`{"notes":[{"slug":"fresh-a","new":true},{"slug":"decided","new":true}],"level":"on"}`,
+		`{"notes":[{"slug":"fresh-b","new":true}],"level":"on"}`,
+		`{"notes":[{"slug":"gone","new":true}],"level":"on"}`,
 	}
 	if !slices.Equal(verbs.payloads["triage"], wantTriage) {
 		t.Errorf("the triage starts' payloads = %v; want %v", verbs.payloads["triage"], wantTriage)
@@ -241,7 +241,7 @@ func TestModule_CarriesTheBoardPathAtFull(t *testing.T) {
 		t.Errorf("the module mailed %v over the started and dropped lines; want nothing", mailed)
 	}
 	// A line whose start is refused over the worktree's own level is put to the operator, worded for the operator.
-	refused := triageLine(full, "alpha")
+	refused := triageLine(autoOn, "alpha")
 	refused.OperatorText = "[dobby triage] propose alpha to the operator"
 	hand(refused, autonomyengine.Outcome{Kind: autonomyengine.OutcomeMailed})
 	// A line of notes whose note-to-task cell reads operator runs no start.
@@ -326,7 +326,7 @@ func TestModule_CarriesTheBoardPathAtFull(t *testing.T) {
 		t.Fatalf("os.WriteFile(%s) = %v; want nil", report, err)
 	}
 	readings := map[string]stopclass.Reading{
-		"done-note": full, "sketchy": full, "parked-note": full, "edited": full,
+		"done-note": autoOn, "sketchy": autoOn, "parked-note": autoOn, "edited": autoOn,
 		"kept-by-cell": operatorCell(stopclass.ActionTidyRemoveNote),
 	}
 	tidyLine := autonomyengine.Line{Kind: autonomyengine.LineTidy, Text: "board tidy after 3 landings: report " + report, ReportPath: report, NoteReadings: readings}
@@ -379,18 +379,18 @@ func TestModule_CarriesTheBoardPathAtFull(t *testing.T) {
 			t.Errorf("mail %d reads:\n%s\nwant header %q, the quote %q and the module as its sender", i, forward, want.header, want.quoted)
 		}
 		if i == 0 && !strings.Contains(forward, strings.TrimSpace(stencil.StripLeadingComment(string(reach)))) {
-			t.Errorf("the operator mail reads:\n%s\nwant it to name the board-and-slack channel full gives", forward)
+			t.Errorf("the operator mail reads:\n%s\nwant it to name the board-and-slack channel auto on gives", forward)
 		}
 	}
 
-	// At halts the module runs no child, mails nothing and leaves each line not sent.
-	worktreeLevel = stopclass.LevelHalts
+	// With auto off the module runs no child, mails nothing and leaves each line not sent.
+	worktreeLevel = stopclass.LevelOff
 	calls, mails := len(verbs.calls), len(mailed)
-	if got := module.Hand(ctx, triageLine(full, "fresh-c")); got.Kind != autonomyengine.OutcomeNotSent {
-		t.Errorf("Hand(triage) at halts = %+v; want not sent", got)
+	if got := module.Hand(ctx, triageLine(autoOn, "fresh-c")); got.Kind != autonomyengine.OutcomeNotSent {
+		t.Errorf("Hand(triage) with auto off = %+v; want not sent", got)
 	}
 	tick(start.Add(12*interval), false)
 	if len(verbs.calls) != calls || len(mailed) != mails {
-		t.Errorf("at halts the module ran %v and mailed %v; want nothing", verbs.calls[calls:], mailed[mails:])
+		t.Errorf("with auto off the module ran %v and mailed %v; want nothing", verbs.calls[calls:], mailed[mails:])
 	}
 }

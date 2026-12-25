@@ -235,11 +235,11 @@ func (p verdictProducer) Call(context.Context) (shedengine.Outcome, shedengine.O
 }
 
 // seedHaltedRun gives h a batten run of slug whose child halted at Code-Review with a halt of class.
-// The hub's autonomy level is halts, so the class says who settles the halt.
+// The hub's autonomy level is off, so the class says who settles the halt.
 // It returns the name the run shows under: its board entry's handle, or its slug when the entry has none.
 func seedHaltedRun(t *testing.T, h *hubforge.Hub, slug string, class stopclass.Class) string {
 	t.Helper()
-	level := []yamlengine.KV{{Key: dobbyengine.AutonomyKey, Value: beamsetting.AutonomyHalts}}
+	level := []yamlengine.KV{{Key: dobbyengine.AutonomyKey, Value: beamsetting.AutonomyOff}}
 	if _, err := configengine.Set(fabricengine.ConfigDirs(h.Location), dobbyengine.ConfigSpec(), configengine.LayerDefault, level); err != nil {
 		t.Fatal(err)
 	}

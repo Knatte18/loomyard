@@ -65,6 +65,15 @@
 // so its value resolves from the layers below; a key the template lacks, a retired key included, is removed the same way.
 // It takes the guard and the commit or sync `--set` takes.
 //
+// A `--set` or `--unset` of a `beam.autonomy_cells` entry needs files that use the current autonomy level names.
+// It first reconciles the hub's config and the worktree's where they do not.
+// It refuses the write while a reconcile cannot reach them.
+// Either may name an entry by a level's earlier name.
+// Where the file does not hold that name, the write acts on the entry under the current one.
+// An editor save reconciles nothing, so that it can repair a file a reconcile cannot read.
+// No reader counts an entry at `off` in a file that does not yet use the current names.
+// A save that adds such an entry there, or changes its verdict, is refused.
+//
 // A `--set` or `--unset` write on any layer and a hub-wide editor save are then checked by the module's own loader.
 // A hub-wide write of some modules is also checked against the hub's places.
 //

@@ -21,10 +21,10 @@ func TestIntakeTriageRules(t *testing.T) {
 			level      AutonomyLevel
 			moduleRuns bool
 		}{
-			{"AtFullWhileTheModuleRuns", AutonomyFull, true},
-			{"AtHaltsWhileTheModuleRuns", AutonomyHalts, true},
-			{"AtFullWhileTheModuleDoesNotRun", AutonomyFull, false},
-			{"AtHaltsWhileTheModuleDoesNotRun", AutonomyHalts, false},
+			{"WithAutoOnWhileTheModuleRuns", AutonomyOn, true},
+			{"WithAutoOffWhileTheModuleRuns", AutonomyOff, true},
+			{"WithAutoOnWhileTheModuleDoesNotRun", AutonomyOn, false},
+			{"WithAutoOffWhileTheModuleDoesNotRun", AutonomyOff, false},
 		}
 		for _, tt := range tests {
 			got := concludeIntakeAt([]int{2, 7}, []int{7, 9}, tt.level, tt.moduleRuns)

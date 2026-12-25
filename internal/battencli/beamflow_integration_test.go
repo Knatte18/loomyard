@@ -731,8 +731,8 @@ func TestBeamFlow_ParentsVerbsAndNoticesFollowTheBeam(t *testing.T) {
 	t.Run("NotifyRunParentCarriesTheRunsAutonomy", func(t *testing.T) {
 		// The prime's orch state the rows above left is overwritten here with the strand the daemon knows.
 		startBeamFlowNoticeOrch(t, h)
-		writeBeamFlowAutonomy(t, fabriclayout.BoltDir(h.Path), "full")
-		writeBeamFlowAutonomy(t, resolvePair(t, h, "p").AnchorPath(), "halts")
+		writeBeamFlowAutonomy(t, fabriclayout.BoltDir(h.Path), "on")
+		writeBeamFlowAutonomy(t, resolvePair(t, h, "p").AnchorPath(), "off")
 
 		for _, run := range []string{"p", "gone"} {
 			if posted, err := notifyRunParent(h.Location, run, "notice of "+run); err != nil || !posted {
@@ -740,7 +740,7 @@ func TestBeamFlow_ParentsVerbsAndNoticesFollowTheBeam(t *testing.T) {
 			}
 		}
 
-		want := []string{"notice of p; autonomy: halts", "notice of gone; autonomy: full"}
+		want := []string{"notice of p; autonomy: off", "notice of gone; autonomy: on"}
 		if got := beamFlowPostedSubjects(t, h); !slices.Equal(got, want) {
 			t.Errorf("posted subjects = %q; want %q", got, want)
 		}

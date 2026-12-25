@@ -18,7 +18,7 @@ func TestRelay_MailsTheOrchNothingForAnAgentWaitingOnItsAnswer(t *testing.T) {
 	tiergate.Require(t, 0)
 	t.Parallel()
 
-	w := newRelayWorld(t, stopclass.LevelFull)
+	w := newRelayWorld(t, stopclass.LevelOn)
 	module := w.newRelay()
 	// A first tick reads the relay's mailbox, which makes its program a receiver creel knows.
 	w.tick(module)

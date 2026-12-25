@@ -286,8 +286,8 @@ func TestDropRunSettingsJudgeAskParentFalse(t *testing.T) {
 		},
 		{
 			name:      "FalseAloneDropsTheEmptiedDriftMap",
-			settings:  map[string]any{"beam": map[string]any{"autonomy": "halts"}, "drift": map[string]any{"judge_ask_parent": false}},
-			want:      map[string]any{"beam": map[string]any{"autonomy": "halts"}},
+			settings:  map[string]any{"beam": map[string]any{"autonomy": "off"}, "drift": map[string]any{"judge_ask_parent": false}},
+			want:      map[string]any{"beam": map[string]any{"autonomy": "off"}},
 			wantLines: 1,
 		},
 		{
@@ -297,8 +297,8 @@ func TestDropRunSettingsJudgeAskParentFalse(t *testing.T) {
 		},
 		{
 			name:     "SettingsWithNoDriftMapAreLeft",
-			settings: map[string]any{"beam": map[string]any{"autonomy": "halts"}},
-			want:     map[string]any{"beam": map[string]any{"autonomy": "halts"}},
+			settings: map[string]any{"beam": map[string]any{"autonomy": "off"}},
+			want:     map[string]any{"beam": map[string]any{"autonomy": "off"}},
 		},
 	}
 	for _, tt := range tests {

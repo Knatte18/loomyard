@@ -1,5 +1,5 @@
 // stopclass_test.go pins each class's verdicts and bound per halt count, and Settle's reading order.
-// It also pins every action row's verdicts and overrides, and the halts cell an unread level answers.
+// It also pins every action row's verdicts and overrides, and the off cell an unread level answers.
 // It pins the strings of the levels and verdicts, the level set, and the stamps that read as a level.
 
 package stopclass_test
@@ -99,23 +99,23 @@ func TestDecide_ActionRows(t *testing.T) {
 		closedCells = map[stopclass.Level][]stopclass.Verdict{}
 		// openCells are cells each level lets an override move to the operator or the orch.
 		openCells = map[stopclass.Level][]stopclass.Verdict{
-			stopclass.LevelHalts: {operator, orch},
-			stopclass.LevelFull:  {operator, orch},
+			stopclass.LevelOff: {operator, orch},
+			stopclass.LevelOn:  {operator, orch},
 		}
-		// moduleCells are the cells of a row the autonomy module takes at full: an override only gives the operator the step.
+		// moduleCells are the cells of a row the autonomy module takes at on: an override only gives the operator the step.
 		moduleCells = map[stopclass.Level][]stopclass.Verdict{
-			stopclass.LevelHalts: {operator},
-			stopclass.LevelFull:  {operator},
+			stopclass.LevelOff: {operator},
+			stopclass.LevelOn:  {operator},
 		}
-		// releaseCells are release-draft's cells: its halts cell takes no orch, since drafts are offered only at full.
+		// releaseCells are release-draft's cells: its off cell takes no orch, since drafts are offered only at on.
 		releaseCells = map[stopclass.Level][]stopclass.Verdict{
-			stopclass.LevelHalts: {operator},
-			stopclass.LevelFull:  {operator, orch},
+			stopclass.LevelOff: {operator},
+			stopclass.LevelOn:  {operator, orch},
 		}
 	)
 	tests := []struct {
 		action      stopclass.Action
-		halts, full stopclass.Verdict
+		atOff, atOn stopclass.Verdict
 		allowed     map[stopclass.Level][]stopclass.Verdict
 		// reports is whether the orch reports the action to the operator once it takes it.
 		reports bool
@@ -153,8 +153,8 @@ func TestDecide_ActionRows(t *testing.T) {
 				t.Errorf("RowReports(%s) = %t; want %t", tt.action, got, tt.reports)
 			}
 			byLevel := map[stopclass.Level]stopclass.Verdict{
-				stopclass.LevelHalts: tt.halts,
-				stopclass.LevelFull:  tt.full,
+				stopclass.LevelOff: tt.atOff,
+				stopclass.LevelOn:  tt.atOn,
 			}
 			for level, shipped := range byLevel {
 				cell := stopclass.Cell{Action: tt.action, Level: level}
@@ -196,8 +196,8 @@ func TestDecide_ActionRows(t *testing.T) {
 					},
 					Unread: []stopclass.UnreadPlace{{Place: "beam.yaml", WayForward: "fix the file"}},
 				}
-				if got := stopclass.Decide(tt.action, unreadLevel); got != tt.halts {
-					t.Errorf("Decide(%s, %s unread) = %s; want the halts cell %s", tt.action, level, got, tt.halts)
+				if got := stopclass.Decide(tt.action, unreadLevel); got != tt.atOff {
+					t.Errorf("Decide(%s, %s unread) = %s; want the off cell %s", tt.action, level, got, tt.atOff)
 				}
 			}
 		})
@@ -214,10 +214,10 @@ func TestDecide_ActionRows(t *testing.T) {
 			}
 		}
 		removed := []string{
-			"cancel", "nope@full", "cancel@on", "cancel@off",
-			"task-from-note@full", "darn-from-triage@full", "darn-from-note@full", "motif-from-note@full",
-			"triage-agent-start@full", "triage-agent-darn@full", "triage-agent-skip@full",
-			"discussion@halts", "raddle-proposal@halts", "drift-judge@halts", "orch-wake@full",
+			"cancel", "nope@on", "cancel@halts", "cancel@full",
+			"task-from-note@on", "darn-from-triage@on", "darn-from-note@on", "motif-from-note@on",
+			"triage-agent-start@on", "triage-agent-darn@on", "triage-agent-skip@on",
+			"discussion@off", "raddle-proposal@off", "drift-judge@off", "orch-wake@on",
 		}
 		for _, name := range removed {
 			if got, ok := stopclass.ParseCell(name); ok {
@@ -270,13 +270,13 @@ func TestReadStampedLevel(t *testing.T) {
 		want      stopclass.Level
 		wantNamed bool
 	}{
-		{"Halts", "halts", stopclass.LevelHalts, true},
-		{"Full", "full", stopclass.LevelFull, true},
-		{"EarlierOff", "off", stopclass.LevelHalts, true},
-		{"EarlierFalse", "false", stopclass.LevelHalts, true},
-		{"EarlierTrue", "true", stopclass.LevelHalts, true},
-		{"EarlierUnattended", "unattended", stopclass.LevelFull, true},
-		{"On", "on", "", false},
+		{"Off", "off", stopclass.LevelOff, true},
+		{"On", "on", stopclass.LevelOn, true},
+		{"EarlierHalts", "halts", stopclass.LevelOff, true},
+		{"EarlierFull", "full", stopclass.LevelOn, true},
+		{"EarlierFalse", "false", stopclass.LevelOff, true},
+		{"EarlierTrue", "true", stopclass.LevelOff, true},
+		{"EarlierUnattended", "unattended", stopclass.LevelOn, true},
 		{"Empty", "", "", false},
 		{"Unknown", "maybe", "", false},
 	}
@@ -291,7 +291,7 @@ func TestReadStampedLevel(t *testing.T) {
 	}
 }
 
-func TestOperatorReach_BoardAndSlackOnlyAtAReadFull(t *testing.T) {
+func TestOperatorReach_BoardAndSlackOnlyAtAReadOn(t *testing.T) {
 	tiergate.Require(t, 0)
 	t.Parallel()
 
@@ -300,9 +300,9 @@ func TestOperatorReach_BoardAndSlackOnlyAtAReadFull(t *testing.T) {
 		reading stopclass.Reading
 		want    stopclass.Reach
 	}{
-		{"Full", stopclass.Reading{Level: stopclass.LevelFull, Read: true}, "board-and-slack"},
-		{"Halts", stopclass.Reading{Level: stopclass.LevelHalts, Read: true}, "pane"},
-		{"FullUnread", stopclass.Reading{Level: stopclass.LevelFull}, "pane"},
+		{"On", stopclass.Reading{Level: stopclass.LevelOn, Read: true}, "board-and-slack"},
+		{"Off", stopclass.Reading{Level: stopclass.LevelOff, Read: true}, "pane"},
+		{"OnUnread", stopclass.Reading{Level: stopclass.LevelOn}, "pane"},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
@@ -323,8 +323,8 @@ func TestLevelAndVerdict_HoldTheirRecordedStrings(t *testing.T) {
 		got  string
 		want string
 	}{
-		{"LevelHalts", string(stopclass.LevelHalts), "halts"},
-		{"LevelFull", string(stopclass.LevelFull), "full"},
+		{"LevelOff", string(stopclass.LevelOff), "off"},
+		{"LevelOn", string(stopclass.LevelOn), "on"},
 		{"VerdictLym", string(stopclass.VerdictLym), "lym"},
 		{"VerdictOrch", string(stopclass.VerdictOrch), "orch"},
 		{"VerdictOperator", string(stopclass.VerdictOperator), "operator"},
@@ -338,7 +338,7 @@ func TestLevelAndVerdict_HoldTheirRecordedStrings(t *testing.T) {
 			}
 		})
 	}
-	if got, want := stopclass.Levels(), []stopclass.Level{"halts", "full"}; !slices.Equal(got, want) {
+	if got, want := stopclass.Levels(), []stopclass.Level{"off", "on"}; !slices.Equal(got, want) {
 		t.Errorf("Levels() = %v; want %v", got, want)
 	}
 }

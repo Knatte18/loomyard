@@ -49,7 +49,7 @@ func TestStatusFormatToggles_TogglesFollowTheFollowButton(t *testing.T) {
 	for _, toggle := range []struct{ shownWhen, rangeName, litWhen, litStyle, label string }{
 		{"#{&&:#{@lym_strand_name},#{&&:#{@lym_rc_click_command},#{@lym_button_dir}}}", "rc", "#{@lym_rc}", green, "RC"},
 		{either(slackHolds("slack-on"), slackHolds("slack-off")), "slack", slackHolds("slack-on"), green, "slack"},
-		{either(autonomyHolds("autonomy-halts"), autonomyHolds("autonomy-full")), "auto", autonomyHolds("autonomy-full"), red, "auto"},
+		{either(autonomyHolds("autonomy-off"), autonomyHolds("autonomy-on")), "auto", autonomyHolds("autonomy-on"), red, "auto"},
 		{either(slackHolds("away-on"), slackHolds("away-off")), "away", slackHolds("away-on"), green, "away"},
 	} {
 		want += "#{?" + toggle.shownWhen + ",#[range=user|" + toggle.rangeName + " #{?" + toggle.litWhen + "," + toggle.litStyle +

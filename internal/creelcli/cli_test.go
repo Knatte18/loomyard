@@ -918,7 +918,7 @@ func TestCreelCLI(t *testing.T) {
 		if err := os.MkdirAll(filepath.Dir(levelPath), 0o755); err != nil {
 			t.Fatalf("MkdirAll(%q) = %v", filepath.Dir(levelPath), err)
 		}
-		if err := os.WriteFile(levelPath, []byte("autonomy: halts\n"), 0o644); err != nil {
+		if err := os.WriteFile(levelPath, []byte("autonomy: off\n"), 0o644); err != nil {
 			t.Fatalf("WriteFile(%q) = %v", levelPath, err)
 		}
 		prime := r.hub.Location
@@ -969,7 +969,7 @@ func TestCreelCLI(t *testing.T) {
 		r.delivery.SetStrands(workerPane)
 		post := runCreel(taskDir, "post", "--parent", "--expect-reply", "which schema?")
 		if post.code != 0 || post.fields["receiver"] != module {
-			t.Fatalf("creel post --parent from a run at halts = (%d, %q); want exit 0 with receiver %q", post.code, post.raw, module)
+			t.Fatalf("creel post --parent from a run with auto off = (%d, %q); want exit 0 with receiver %q", post.code, post.raw, module)
 		}
 		r.delivery.SetStrands(orchPane)
 		var got []string

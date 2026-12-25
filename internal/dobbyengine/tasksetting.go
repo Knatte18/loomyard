@@ -111,13 +111,13 @@ func LookupLandNotice(chain TaskSettingChain) (bool, error) {
 	return value == LandNoticeOn, err
 }
 
-// LookupAutonomy returns the beam.autonomy level of the task at the chain's head: halts or full.
+// LookupAutonomy returns the beam.autonomy level of the task at the chain's head: off or on.
 // It decides which steps about the task's work lym and the orch take without the operator.
-// A level that does not read comes back as AutonomyHalts.
+// A level that does not read comes back as AutonomyOff.
 func LookupAutonomy(chain TaskSettingChain) (AutonomyLevel, error) {
 	value, err := lookupTaskSetting(chain, AutonomyKey)
 	if err != nil {
-		return AutonomyHalts, err
+		return AutonomyOff, err
 	}
 	return AutonomyLevel(value), nil
 }
@@ -299,7 +299,7 @@ const templatePlace = "beam.yaml's template"
 // beam.account answers the account of a session in the worktree at the chain's head,
 // and beam.task_account the account the tasks at the chain's head run under.
 // An environment marker in a file's winning value is expanded the way a load of beam.yaml expands it.
-// beam.autonomy answers "off", "halts" or "full".
+// beam.autonomy answers "off" or "on", also where an older build wrote "halts" or "full".
 func LookupWithSource(chain TaskSettingChain, key string) (value string, source int, err error) {
 	value, source, _, err = lookupWithPlace(chain, key)
 	return value, source, err

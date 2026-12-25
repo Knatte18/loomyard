@@ -45,7 +45,7 @@ type BriefTask struct {
 	Parked string `json:"parked,omitempty"`
 	// ParkedBy is the slug of the entry carrying that park, the entry's own slug for its own park; empty for none.
 	ParkedBy string `json:"parked_by,omitempty"`
-	// TriageSkip is the reason full autonomy's triage leaves the note out; empty when the note is not skipped.
+	// TriageSkip is the reason the triage with auto on leaves the note out; empty when the note is not skipped.
 	TriageSkip string `json:"triage_skip,omitempty"`
 	// Recur is the period a recurring note files a task for; empty for every other entry.
 	Recur string `json:"recur,omitempty"`

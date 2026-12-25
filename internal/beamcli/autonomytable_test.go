@@ -43,13 +43,13 @@ func TestAutonomyView_CarriesTheResolvedCells(t *testing.T) {
 
 	const boltFile = "/bolt/beam.yaml"
 	reading := stopclass.Reading{
-		Level: stopclass.LevelFull,
+		Level: stopclass.LevelOn,
 		Read:  true,
 		Overrides: map[stopclass.Cell]stopclass.Override{
-			{Action: stopclass.ActionCancel, Level: stopclass.LevelFull}: {Verdict: stopclass.VerdictOperator, Source: boltFile},
+			{Action: stopclass.ActionCancel, Level: stopclass.LevelOn}: {Verdict: stopclass.VerdictOperator, Source: boltFile},
 		},
 		Refused: []stopclass.RefusedOverride{
-			{Name: "adopt@full", Value: "lym", Source: boltFile, WayForward: "give adopt@full operator or orch"},
+			{Name: "adopt@on", Value: "lym", Source: boltFile, WayForward: "give adopt@on operator or orch"},
 		},
 		Unread: []stopclass.UnreadPlace{
 			{Place: "the beam \"alpha\"", WayForward: "make the worktree of \"alpha\" on this machine"},
@@ -77,20 +77,20 @@ func TestAutonomyView_CarriesTheResolvedCells(t *testing.T) {
 		return nil
 	}
 
-	cancelRun := cell("cancel", "full")
+	cancelRun := cell("cancel", "on")
 	if cancelRun["verdict"] != "operator" || cancelRun["shipped"] != "orch" || cancelRun["unread_place"] != "the beam \"alpha\"" {
-		t.Errorf("cancel@full = %v; want verdict operator, shipped orch, the unread place", cancelRun)
+		t.Errorf("cancel@on = %v; want verdict operator, shipped orch, the unread place", cancelRun)
 	}
 	if source, set := cancelRun["source"]; set && source != "" {
-		t.Errorf("cancel@full source = %v; want none while a place is unread, since the unread place decided the verdict", source)
+		t.Errorf("cancel@on source = %v; want none while a place is unread, since the unread place decided the verdict", source)
 	}
-	queueMove := cell("queue-move", "halts")
+	queueMove := cell("queue-move", "off")
 	if queueMove["verdict"] != "operator" || queueMove["shipped"] != "orch" || queueMove["unread_place"] != "the beam \"alpha\"" {
-		t.Errorf("queue-move@halts = %v; want the narrowest verdict operator, shipped orch, the unread place", queueMove)
+		t.Errorf("queue-move@off = %v; want the narrowest verdict operator, shipped orch, the unread place", queueMove)
 	}
 
 	refused := view["refused"].([]any)
-	if len(refused) != 1 || refused[0].(map[string]any)["way_forward"] != "give adopt@full operator or orch" {
+	if len(refused) != 1 || refused[0].(map[string]any)["way_forward"] != "give adopt@on operator or orch" {
 		t.Errorf("refused = %v; want the one refused override with its way forward", refused)
 	}
 	unread := view["unread_places"].([]any)

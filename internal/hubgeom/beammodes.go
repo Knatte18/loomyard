@@ -173,7 +173,7 @@ func readBeamMode(prime *lymcwd.Location, slug string, desktop boardengine.Setti
 // readBeamSettings reads each beam setting over chain.
 // beam.account is the orch's account, and beam.task_account the account of the tasks directly below.
 // Each value carries the place that set it.
-// Autonomy reads as halts or full.
+// Autonomy reads as off or on.
 // A window placement of "" hands the decision to this machine's desktop placement, which desktop holds.
 func readBeamSettings(chain dobbyengine.TaskSettingChain, desktop boardengine.SettingValue) boardengine.BeamMode {
 	window := readBeamSetting(chain, dobbyengine.WindowPlacementKey)

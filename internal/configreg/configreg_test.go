@@ -23,7 +23,8 @@ import (
 
 // TestLookup_BeamCarriesThePullRequestModesReinterpretationAfterThePerTaskOne pins a registration of the beam module.
 // The reinterpretation of beam.pull_request's renamed on and merge comes after the per-task one.
-// The one of beam.autonomy's renamed unattended comes last.
+// The one that flags a beam.autonomy of off comes before the one that rewrites the booleans to off,
+// and the one that folds the autonomy cells comes after both.
 // Dropping either leaves a hub's beam.yaml holding a renamed value unloadable.
 // Only the two triage changes, the batch cap's and the filer wait's, judge the board's entries too.
 //
@@ -45,7 +46,7 @@ func TestLookup_BeamCarriesThePullRequestModesReinterpretationAfterThePerTaskOne
 			t.Errorf("reinterpretation %q has FlagEntries set %t; want %t", change.ID, judges, want)
 		}
 	}
-	want := []string{"beam-per-task-settings", "beam-pull-request-modes", "beam-autonomy-full", "beam-autonomy-levels", "beam-autonomy-two-levels", "beam-pull-request-merge-in", "beam-triage-batch-cap", "beam-triage-filer-wait"}
+	want := []string{"beam-per-task-settings", "beam-pull-request-modes", "beam-autonomy-full", "beam-autonomy-two-levels", "beam-autonomy-levels", "beam-autonomy-off-on", "beam-pull-request-merge-in", "beam-triage-batch-cap", "beam-triage-filer-wait"}
 	if !slices.Equal(ids, want) {
 		t.Errorf("Lookup(beam).Reinterpretations IDs = %q; want %q", ids, want)
 	}
@@ -114,7 +115,7 @@ func TestLookup_ProfilesMovesTheJacquardBlocksLast(t *testing.T) {
 		}
 	}
 	// The per-recipe blocks change runs first, so every later change reads profiles of one block per recipe.
-	want := []string{"profiles-per-recipe-blocks", "profiles-pull-request-modes", "profiles-autonomy-full", "profiles-autonomy-levels", "profiles-autonomy-two-levels", "profiles-drift-judge-ask-parent-default", "profiles-arras-dropped", "profiles-pawl-default-dropped", "profiles-jacquard-blocks", "profiles-jacquard-renamed-arras", "profiles-triage-batch-cap", "profiles-triage-filer-wait"}
+	want := []string{"profiles-per-recipe-blocks", "profiles-pull-request-modes", "profiles-autonomy-full", "profiles-autonomy-two-levels", "profiles-autonomy-levels", "profiles-autonomy-off-on", "profiles-drift-judge-ask-parent-default", "profiles-arras-dropped", "profiles-pawl-default-dropped", "profiles-jacquard-blocks", "profiles-jacquard-renamed-arras", "profiles-triage-batch-cap", "profiles-triage-filer-wait"}
 	if !slices.Equal(ids, want) {
 		t.Errorf("Lookup(profiles).Reinterpretations IDs = %q; want %q", ids, want)
 	}

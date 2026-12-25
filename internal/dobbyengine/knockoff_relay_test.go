@@ -1,4 +1,4 @@
-// knockoff_relay_test.go pins a halt on an operator's step at autonomy full across the dobby and its run relay:
+// knockoff_relay_test.go pins a halt on an operator's step with auto on across the dobby and its run relay:
 // the hold and the user note, and that no Slack post, chase, nudge or piecer follows.
 
 package dobbyengine_test
@@ -68,7 +68,7 @@ func TestOperatorStepHalt_HoldsTheRunAndNotesTheStepOnce(t *testing.T) {
 				Creel:       quietCreel{},
 				Sender:      "ly:RELAY",
 				Orch:        func() (string, bool) { return "ly:orch", true },
-				Level:       func(string) stopclass.Reading { return stopclass.Reading{Level: stopclass.LevelFull, Read: true} },
+				Level:       func(string) stopclass.Reading { return stopclass.Reading{Level: stopclass.LevelOn, Read: true} },
 				Runs:        func() ([]string, bool) { return []string{"task"}, true },
 				StencilsDir: root,
 				Paths:       relayengine.PathsAt(t.TempDir()),

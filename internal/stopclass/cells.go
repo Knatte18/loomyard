@@ -75,7 +75,7 @@ type Reading struct {
 	// Level is the autonomy level read.
 	Level Level
 	// Read reports whether the level was read.
-	// When it is false, Decide answers the row's halts cell whatever else the reading holds.
+	// When it is false, Decide answers the row's off cell whatever else the reading holds.
 	Read bool
 	// Overrides holds the allowed or disallowed override read for each cell; Decide applies an allowed one.
 	Overrides map[Cell]Override
@@ -141,13 +141,13 @@ func ResolveCells(reading Reading) []ResolvedCell {
 // It returns nil for a cell closed to overrides: a cell of a row marked as taking none, or of an unknown row or level.
 // An operator or orch cell allows both, and a module cell allows the operator alone,
 // so an override can take a step from the autonomy module and give it to the operator, never give the module a step.
-// The halts cell of a row whose item the module carries at full allows the operator alone too.
+// The off cell of a row whose item the module carries at on allows the operator alone too.
 func AllowedOverrides(cell Cell) []Verdict {
 	row, ok := actionTable[cell.Action]
 	if !ok || row.noOverride || !slices.Contains(Levels(), cell.Level) {
 		return nil
 	}
-	if row.shipped(cell.Level) == VerdictModule || (row.moduleItem && cell.Level == LevelHalts) {
+	if row.shipped(cell.Level) == VerdictModule || (row.moduleItem && cell.Level == LevelOff) {
 		return []Verdict{VerdictOperator}
 	}
 	return []Verdict{VerdictOperator, VerdictOrch}

@@ -10,7 +10,7 @@ Go asks the resolved cell, and the orch reads `lym beam autonomy`.
 Rule: Who takes a step at an autonomy level, the operator, the orch or the autonomy module,
 is decided only by `internal/stopclass`'s settlement table and the cell overrides it allows.
 
-The levels are `halts` and `full`.
+The levels are `off` and `on`.
 The table has one row per action and one verdict per level, `operator`, `orch` or `module`,
 and `stopclass.Decide` answers a row at a reading.
 The reading holds the level, whether it read, the overrides read with it,
@@ -34,7 +34,7 @@ as does the orch's settling of the stops of the runs it parents.
 A step that a config key decides at every level has no row either,
 such as the batched report's classes or the Drift judge's ask.
 A refusal that a verdict causes names that verdict and its way forward.
-A level a site could not read answers the row's `halts` cell, never a comparison against an empty level.
+A level a site could not read answers the row's `off` cell, never a comparison against an empty level.
 It reads no cell override, since no level reads to key one on.
 
 ## Go asks the resolved cell and the overviews render it
@@ -62,7 +62,7 @@ The prompt stays the same at every level and under every override,
 so a level or override change reaches the orch at its next read and no prompt goes stale.
 A role or skill rule that says "only on the operator's word" with no row
 is a second copy of the table's operator cells,
-and at `full` it overrides the table the orch was meant to follow.
+and with auto on it overrides the table the orch was meant to follow.
 A rule that names the levels it holds at is a copy of the table's cells, which an override changes.
 
 Review holds this rule.
@@ -77,10 +77,10 @@ It parses each without type information,
 so it matches on syntax and names the file and line of each of three forms:
 
 - a `==` or `!=`, or a `switch` case expression, with an operand naming a level constant:
-  `stopclass`'s `LevelHalts` or `LevelFull`,
-  or `beamsetting`'s or `dobbyengine`'s `AutonomyHalts` or `AutonomyFull`;
+  `stopclass`'s `LevelOff` or `LevelOn`,
+  or `beamsetting`'s or `dobbyengine`'s `AutonomyOff` or `AutonomyOn`;
 - a `==` or `!=`, or a `switch` case expression, with a string literal naming a level, current or earlier
-  (`halts`, `full`, `true`, `false` or `unattended`)
+  (`off`, `on`, `halts`, `full`, `true`, `false` or `unattended`)
   against a conversion to `stopclass.Level` or `dobbyengine.AutonomyLevel`,
   or against an identifier or a selector's last name that is `level`, `Level`, `autonomy` or `Autonomy`
   or ends in `Level` or `Autonomy`;
@@ -97,7 +97,5 @@ The toggle, the launch lines and the config check therefore pass.
   - a comparison of a constant the first form does not list;
   - a comparison of a level string literal with an operand not named for a level;
   - a comparison of a level with a call result;
-  - a comparison with the retired `off`, which many other keys take as a value,
-    so a match on it would flag them all;
   - a `slices.Contains` or `slices.Index` over a list holding none of the listed constants;
   - a call such as `strings.EqualFold`.

@@ -55,7 +55,7 @@ func TestStart(t *testing.T) {
 	request := triageagent.StartRequest{
 		RecordPath: filepath.Join(root, "beam", "triage.json"), AttemptsDir: filepath.Join(root, "beam", "triage-agent"),
 		StencilsDir: stencils, Parent: "ly:orch", Model: shuttleengine.ModelChoice{Engine: "claude"}, Timeout: 20 * time.Minute,
-		Starter: "operator", Level: stopclass.LevelFull, Releases: true, Now: now, New: []string{"beta"}, Due: []string{"alpha"},
+		Starter: "operator", Level: stopclass.LevelOn, Releases: true, Now: now, New: []string{"beta"}, Due: []string{"alpha"},
 		Notes: []triageagent.Note{
 			{Slug: "beta", Handle: "B2", Created: now.Add(-time.Hour), Labels: []string{"bug", "board"}, TriageTypes: []string{"bug"},
 				ModuleLabels: []string{"board"}},
@@ -70,7 +70,7 @@ func TestStart(t *testing.T) {
 		t.Fatalf("Start() = %v; want nil", err)
 	}
 	want := triageagent.Record{
-		StrandGUID: "strand-1", Strand: "ly:triage", Starter: "operator", Level: stopclass.LevelFull, Listing: []string{"beta", "alpha"},
+		StrandGUID: "strand-1", Strand: "ly:triage", Starter: "operator", Level: stopclass.LevelOn, Listing: []string{"beta", "alpha"},
 		New: []string{"beta"}, Due: []string{"alpha"}, Dir: filepath.Join(request.AttemptsDir, "20261202T120000Z"), Started: now,
 		Deadline: now.Add(20 * time.Minute), Releases: true,
 		Waits: map[string]string{"alpha": ", waits on `running-task`", "beta": ", waits on the task made from `alpha`"},
@@ -84,6 +84,14 @@ func TestStart(t *testing.T) {
 	}
 	if diff := cmp.Diff(want, stored); diff != "" {
 		t.Errorf("ReadRecord() mismatch (-want +got):\n%s", diff)
+	}
+	// A record an earlier build wrote under its name for a level reads under the current name.
+	earlier := filepath.Join(root, "earlier", "triage.json")
+	if err := triageagent.Write(earlier, triageagent.Record{Level: "full"}); err != nil {
+		t.Fatalf("Write(an earlier build's record) = %v; want nil", err)
+	}
+	if got, _, err := triageagent.ReadRecord(earlier); err != nil || got.Level != stopclass.LevelOn {
+		t.Errorf("ReadRecord(an earlier build's record) = level %q, %v; want %q", got.Level, err, stopclass.LevelOn)
 	}
 	if info, err := os.Stat(record.Dir); err != nil || !info.IsDir() {
 		t.Errorf("the attempt directory %s: %v; want it made", record.Dir, err)

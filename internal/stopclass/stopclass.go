@@ -55,21 +55,33 @@ type Level string
 
 // The autonomy levels.
 const (
-	// LevelHalts gives the orch the everyday steps of a hub, such as a queue move or a config key.
+	// LevelOff is auto off: the orch takes the everyday steps of a hub, such as a queue move or a config key.
 	// It leaves the board's notes, drafts and other hub-wide steps to the operator.
-	LevelHalts Level = "halts"
-	// LevelFull gives the orch and the autonomy module every step a row does not keep for the operator.
-	LevelFull Level = "full"
+	LevelOff Level = "off"
+	// LevelOn is auto on: the orch and the autonomy module take every step a row does not keep for the operator.
+	LevelOn Level = "on"
 )
 
 // Levels returns every autonomy level, in the order a toggle steps through them.
 func Levels() []Level {
-	return []Level{LevelHalts, LevelFull}
+	return []Level{LevelOff, LevelOn}
 }
 
-// RunsModule reports whether the autonomy module runs at reading: at the level full, read.
+// RenamedLevel returns the level that name, a level's earlier name, stands for: halts for off and full for on.
+// It reports false for any other name, a current level's included.
+func RenamedLevel(name string) (Level, bool) {
+	switch name {
+	case "halts":
+		return LevelOff, true
+	case "full":
+		return LevelOn, true
+	}
+	return "", false
+}
+
+// RunsModule reports whether the autonomy module runs at reading: at the level on, read.
 func RunsModule(reading Reading) bool {
-	return reading.Read && reading.Level == LevelFull
+	return reading.Read && reading.Level == LevelOn
 }
 
 // Reach names the channel through which an instruction has the orch put an item to the operator.
@@ -87,9 +99,9 @@ const (
 )
 
 // OperatorReach answers the channel that puts an item to the operator at reading:
-// the board and Slack at the level full, read, and the orch's pane otherwise.
+// the board and Slack at the level on, read, and the orch's pane otherwise.
 func OperatorReach(reading Reading) Reach {
-	if reading.Read && reading.Level == LevelFull {
+	if reading.Read && reading.Level == LevelOn {
 		return ReachBoardAndSlack
 	}
 	return ReachPane
@@ -98,16 +110,16 @@ func OperatorReach(reading Reading) Reach {
 // ReadStampedLevel returns the level that stamp, read from a stored record, names, and reports whether it names one.
 // Each level's name reads as itself.
 // The names an earlier build stamped read as the level that now means the same:
-// off, false and true as halts, and unattended as full.
+// halts, false and true as off, and full and unattended as on.
 // It serves stamped records alone, never a config layer, a run_settings value or a value `lym config` is told to set.
 func ReadStampedLevel(stamp string) (Level, bool) {
 	switch stamp {
-	case string(LevelHalts), "off", "false", "true":
-		return LevelHalts, true
-	case string(LevelFull), "unattended":
-		return LevelFull, true
+	case string(LevelOff), "false", "true":
+		return LevelOff, true
+	case string(LevelOn), "unattended":
+		return LevelOn, true
 	}
-	return "", false
+	return RenamedLevel(stamp)
 }
 
 // Verdict names who settles a stop or takes an action.
@@ -125,7 +137,7 @@ const (
 	// VerdictOperator makes the stop wait for the operator.
 	// An action on it is taken only on the operator's word, the orch proposing or relaying,
 	// and a verb run on it acts on that word.
-	// At the level full it is no ask: the orch leaves the entry.
+	// At the level on it is no ask: the orch leaves the entry.
 	VerdictOperator Verdict = "operator"
 	// VerdictModule has the autonomy module take the action and mail the orch what needs the orch's judgement.
 	VerdictModule Verdict = "module"

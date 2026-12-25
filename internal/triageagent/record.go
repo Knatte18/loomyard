@@ -74,10 +74,20 @@ func lockPath(path string) string {
 	return lock.TrackedFileLockPath(path, lockSuffix)
 }
 
+// adoptStampedLevel gives r's level the current name of the level it was stored as, and leaves an unknown value.
+func (r *Record) adoptStampedLevel() {
+	if level, named := stopclass.ReadStampedLevel(string(r.Level)); named {
+		r.Level = level
+	}
+}
+
 // ReadRecord reads the record at path under its lock, reporting false when none stands.
+// The record's level reads as the current name of the level it was stored as, and an unknown value stays.
 // A record that does not decode returns an error wrapping state.ErrDecode.
 func ReadRecord(path string) (Record, bool, error) {
-	return state.ReadJSON[Record](path, lockPath(path))
+	record, found, err := state.ReadJSON[Record](path, lockPath(path))
+	record.adoptStampedLevel()
+	return record, found, err
 }
 
 // Write writes record at path under its lock, in place of whatever stands there.
@@ -87,11 +97,13 @@ func Write(path string, record Record) error {
 
 // Update applies mutate to the record at path under its lock while the record names the strand guid.
 // It writes nothing when no record stands or the record names another strand.
+// mutate sees the level under its current name, and that name is written; an unknown value stays.
 func Update(path, guid string, mutate func(*Record)) error {
 	err := state.UpdateJSON(path, lockPath(path), func(current Record, found bool) (Record, error) {
 		if !found || current.StrandGUID != guid {
 			return current, errOtherStrand
 		}
+		current.adoptStampedLevel()
 		mutate(&current)
 		return current, nil
 	})

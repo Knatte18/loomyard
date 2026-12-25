@@ -1,4 +1,4 @@
-// stallchain_test.go drives one stall of a running run through the whole chain at the level halts:
+// stallchain_test.go drives one stall of a running run through the whole chain with auto off:
 // the dobby's nudge, the piecer, the chases and the knock-off post.
 // It also pins when a run's time at a row, a gate hold or a verify opens a stall.
 

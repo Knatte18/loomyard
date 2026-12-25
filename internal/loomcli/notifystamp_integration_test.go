@@ -180,10 +180,10 @@ func TestNoticeFamily_OverAPairHub(t *testing.T) {
 			autonomy string
 			post     func(line string) error
 		}{
-			{"HandBackHalts", "halts", func(line string) error { _, err := handBack(sheddriver.Stop{}, line); return err }},
-			{"HandBackFull", "full", func(line string) error { _, err := handBack(sheddriver.Stop{}, line); return err }},
-			{"PrePushHalts", "halts", prePush},
-			{"PrePushFull", "full", prePush},
+			{"HandBackOff", "off", func(line string) error { _, err := handBack(sheddriver.Stop{}, line); return err }},
+			{"HandBackOn", "on", func(line string) error { _, err := handBack(sheddriver.Stop{}, line); return err }},
+			{"PrePushOff", "off", prePush},
+			{"PrePushOn", "on", prePush},
 		}
 		for _, tt := range tests {
 			// The stamp is the autonomy the pair's beam.yaml holds when each line is built.
@@ -199,7 +199,7 @@ func TestNoticeFamily_OverAPairHub(t *testing.T) {
 			t.Fatalf("posted subjects = %q; want one per post", got)
 		}
 		for i, tt := range tests {
-			if !strings.Contains(got[i], tt.name) || !strings.Contains(got[i], tt.autonomy) {
+			if !strings.Contains(got[i], tt.name) || !strings.Contains(got[i], "autonomy: "+tt.autonomy) {
 				t.Errorf("%s: posted subject = %q; want its line and the autonomy %q", tt.name, got[i], tt.autonomy)
 			}
 		}

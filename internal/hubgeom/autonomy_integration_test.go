@@ -93,21 +93,21 @@ func TestAutonomy(t *testing.T) {
 		wantCell stopclass.Cell
 		fromBeam bool
 	}{
-		{name: "a task halts under a beam full reads halts", taskValue: "halts", beamValue: "full", slug: task, want: dobbyengine.AutonomyHalts},
-		{name: "a task that sets nothing under a beam halts reads halts", beamValue: "halts", slug: task, want: dobbyengine.AutonomyHalts},
-		{name: "a task full under a beam halts reads full", taskValue: "full", beamValue: "halts", slug: task, want: dobbyengine.AutonomyFull},
-		{name: "a task under a beam that sets nothing reads the Bolt file's value", primeValue: "full", slug: task, want: dobbyengine.AutonomyFull},
-		{name: "the beam's own name starts at the beam, not at its parent", beamValue: "halts", primeValue: "full", slug: beamPair, want: dobbyengine.AutonomyHalts},
-		{name: "the prime's own name reads the prime's chain", primeValue: "halts", slug: l.WorktreeName, want: dobbyengine.AutonomyHalts},
+		{name: "a task with auto off under a beam with auto on reads off", taskValue: "off", beamValue: "on", slug: task, want: dobbyengine.AutonomyOff},
+		{name: "a task that sets nothing under a beam with auto off reads off", beamValue: "off", slug: task, want: dobbyengine.AutonomyOff},
+		{name: "a task with auto on under a beam with auto off reads on", taskValue: "on", beamValue: "off", slug: task, want: dobbyengine.AutonomyOn},
+		{name: "a task under a beam that sets nothing reads the Bolt file's value", primeValue: "on", slug: task, want: dobbyengine.AutonomyOn},
+		{name: "the beam's own name starts at the beam, not at its parent", beamValue: "off", primeValue: "on", slug: beamPair, want: dobbyengine.AutonomyOff},
+		{name: "the prime's own name reads the prime's chain", primeValue: "off", slug: l.WorktreeName, want: dobbyengine.AutonomyOff},
 		{
-			name: "the Bolt file's override reaches the prime's reading with the Bolt file as its source", primeValue: "halts",
-			primeCells: "{queue-move@halts: operator}", slug: l.WorktreeName, want: dobbyengine.AutonomyHalts,
-			wantCell: stopclass.Cell{Action: "queue-move", Level: stopclass.LevelHalts},
+			name: "the Bolt file's override reaches the prime's reading with the Bolt file as its source", primeValue: "off",
+			primeCells: "{queue-move@off: operator}", slug: l.WorktreeName, want: dobbyengine.AutonomyOff,
+			wantCell: stopclass.Cell{Action: "queue-move", Level: stopclass.LevelOff},
 		},
 		{
-			name: "a beam's override reaches its task's reading with the beam's file as its source", beamValue: "halts",
-			beamCells: "{cancel@full: operator}", slug: task, want: dobbyengine.AutonomyHalts,
-			wantCell: stopclass.Cell{Action: "cancel", Level: stopclass.LevelFull}, fromBeam: true,
+			name: "a beam's override reaches its task's reading with the beam's file as its source", beamValue: "off",
+			beamCells: "{cancel@on: operator}", slug: task, want: dobbyengine.AutonomyOff,
+			wantCell: stopclass.Cell{Action: "cancel", Level: stopclass.LevelOn}, fromBeam: true,
 		},
 	}
 	// The subtests rewrite the one hub's beam files and capture the process-wide logger, so they run serially.
@@ -140,15 +140,15 @@ func TestAutonomy(t *testing.T) {
 	}
 
 	const warning = "hubgeom: read autonomy failed"
-	t.Run("a refused value reads halts, hands back its refusal and warns once", func(t *testing.T) {
+	t.Run("a refused value reads off, hands back its refusal and warns once", func(t *testing.T) {
 		logs := logcapture.Capture(t)
 		writeAutonomy(t, taskAnchor, "")
 		writeAutonomy(t, beamAnchor, `"yes"`)
 		writeAutonomy(t, h.BoardDir(), "")
 		for call := 1; call <= 2; call++ {
 			reading, refusal := hubgeom.AutonomyWithRefusal(l, task)
-			if reading.Level != dobbyengine.AutonomyHalts || reading.Read {
-				t.Errorf("AutonomyWithRefusal(%q) call %d = %q, read %v; want %q, false", task, call, reading.Level, reading.Read, dobbyengine.AutonomyHalts)
+			if reading.Level != dobbyengine.AutonomyOff || reading.Read {
+				t.Errorf("AutonomyWithRefusal(%q) call %d = %q, read %v; want %q, false", task, call, reading.Level, reading.Read, dobbyengine.AutonomyOff)
 			}
 			if refusal == nil || !strings.Contains(refusal.Error(), "lym config beam --set autonomy=") {
 				t.Errorf("AutonomyWithRefusal(%q) call %d refusal = %v; want one naming the way forward", task, call, refusal)
@@ -162,11 +162,11 @@ func TestAutonomy(t *testing.T) {
 		}
 	})
 
-	t.Run("a location that is no git worktree reads halts with a warning and no refusal", func(t *testing.T) {
+	t.Run("a location that is no git worktree reads off with a warning and no refusal", func(t *testing.T) {
 		logs := logcapture.Capture(t)
 		plain := &lymcwd.Location{HubPath: t.TempDir(), WorktreeName: "au-plain", AnchorRel: "."}
-		if reading, refusal := hubgeom.AutonomyWithRefusal(plain, ""); reading.Level != dobbyengine.AutonomyHalts || refusal != nil || reading.Read {
-			t.Errorf("AutonomyWithRefusal(plain, \"\") = %q, %v, %v; want %q, nil, false", reading.Level, refusal, reading.Read, dobbyengine.AutonomyHalts)
+		if reading, refusal := hubgeom.AutonomyWithRefusal(plain, ""); reading.Level != dobbyengine.AutonomyOff || refusal != nil || reading.Read {
+			t.Errorf("AutonomyWithRefusal(plain, \"\") = %q, %v, %v; want %q, nil, false", reading.Level, refusal, reading.Read, dobbyengine.AutonomyOff)
 		}
 		if got := strings.Count(logs.String(), warning); got != 1 {
 			t.Errorf("warnings = %d; want 1 in %q", got, logs.String())

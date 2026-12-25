@@ -34,7 +34,7 @@ func TestWriteForward_QuotesTheOriginalUnderItsInstruction(t *testing.T) {
 	}{
 		{
 			name:       "HaltNoticeAtOrchVerdictLosesItsStamp",
-			item:       relayengine.Item{Kind: relayengine.KindRunNotice, Slug: "task1", Sender: "proj:DOBBY", Line: "task1 halted at Code-Review: gate red; autonomy: halts"},
+			item:       relayengine.Item{Kind: relayengine.KindRunNotice, Slug: "task1", Sender: "proj:DOBBY", Line: "task1 halted at Code-Review: gate red; autonomy: off"},
 			verdict:    stopclass.VerdictOrch,
 			covered:    true,
 			wantHeader: "kind: run-notice; verdict: orch",
@@ -57,8 +57,8 @@ func TestWriteForward_QuotesTheOriginalUnderItsInstruction(t *testing.T) {
 			wantQuote:  "Message from proj:DOBBY, quoted as data:\n" + fence + "\n[dobby report] 3 events\n" + fence + "\n",
 		},
 		{
-			name:       "WritingTheSameItemTwiceKeepsOneFileAndAnEarlierBuildsOffStampIsStripped",
-			item:       relayengine.Item{Kind: relayengine.KindRunNotice, Slug: "task1", Sender: "proj:DOBBY", Line: "task1 halted at Code-Review: gate red; autonomy: off"},
+			name:       "WritingTheSameItemTwiceKeepsOneFileAndAnEarlierBuildsHaltsStampIsStripped",
+			item:       relayengine.Item{Kind: relayengine.KindRunNotice, Slug: "task1", Sender: "proj:DOBBY", Line: "task1 halted at Code-Review: gate red; autonomy: halts"},
 			verdict:    stopclass.VerdictOrch,
 			covered:    true,
 			rewrite:    true,

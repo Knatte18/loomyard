@@ -1,12 +1,12 @@
 # PATTERN-autonomy-module
 
-Doing full autonomy's board work: only the autonomy module, run by the dobby at `full`,
+Doing the board work with auto on: only the autonomy module, run by the dobby,
 through `lym` verbs as children and its own creel mail to the orch;
 run machinery and the run relay run at every level, outside it.
 
-## Only the module does full autonomy's board work
+## Only the module does the board work with auto on
 
-Rule: A step a settlement row gives the module at `full` is taken only by the autonomy module in
+Rule: A step a settlement row gives the module with auto on is taken only by the autonomy module in
 `internal/autonomyengine`.
 
 The dobby always builds the module, and runs it only while `stopclass.RunsModule` says its worktree's reading runs it,
@@ -40,7 +40,7 @@ The module imports no board, dobby, shuttle, creel-engine or tender package, so 
 Rule: Run machinery, the stall chain and the run relay run at every level, and none of them lives in the module.
 
 A run's stops are the orch's at every level, and the run relay brings them to it.
-A step that moved into the module would stop at `halts`, where the module does not run.
+A step that moved into the module would stop with auto off, where the module does not run.
 
 ## Enforcement
 

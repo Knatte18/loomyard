@@ -355,7 +355,7 @@ func TestRelay_ChaseLeavesAStandingStallOpen(t *testing.T) {
 		prefix = "[relay] chase p: "
 		want   = "Leave a stall you find no settling action for open"
 	)
-	w := newRelayWorld(t, stopclass.LevelHalts)
+	w := newRelayWorld(t, stopclass.LevelOff)
 	module := w.newRelay()
 	w.tick(module)
 	item := relayengine.Item{Kind: relayengine.KindChase, Slug: runSlug, Line: "[dobby chase] p driver: dead", Sender: "ly:DOBBY"}
@@ -371,7 +371,7 @@ func TestRelay_RelaysAQuestionThroughTheOrch(t *testing.T) {
 	tiergate.Require(t, 0)
 	t.Parallel()
 
-	w := newRelayWorld(t, stopclass.LevelHalts)
+	w := newRelayWorld(t, stopclass.LevelOff)
 	store, del := w.store, w.del
 	module := w.newRelay()
 
@@ -401,7 +401,7 @@ func TestRelay_RelaysAQuestionThroughTheOrch(t *testing.T) {
 		t.Errorf("forward file lacks the question: %q", raw)
 	}
 	if !strings.Contains(string(raw), "with the narrower reading") {
-		t.Errorf("forward file at halts does not ask for the narrower reading: %q", raw)
+		t.Errorf("forward file with auto off does not ask for the narrower reading: %q", raw)
 	}
 
 	// A second module over the same paths stands for a restart and relays the orch's reply.
@@ -592,7 +592,7 @@ func TestRelay_DropsAForwardWhoseRunLeftItsStop(t *testing.T) {
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			t.Parallel()
-			w := newRelayWorld(t, stopclass.LevelHalts)
+			w := newRelayWorld(t, stopclass.LevelOff)
 			w.runState = func(slug string) (relayengine.RunStatus, bool, error) {
 				if slug != runSlug {
 					t.Errorf("RunState(%q); want the run %q", slug, runSlug)
@@ -630,7 +630,7 @@ func TestRelay_DropsAMailboxMessageThatKeepsFailing(t *testing.T) {
 	tiergate.Require(t, 0)
 	t.Parallel()
 
-	w := newRelayWorld(t, stopclass.LevelHalts)
+	w := newRelayWorld(t, stopclass.LevelOff)
 	module := w.newRelay()
 	start := w.clock.Now()
 	w.tickAt(module, start)
@@ -742,7 +742,7 @@ func TestRelay_TakesOverTheOldModulesRecordAndMailbox(t *testing.T) {
 	tiergate.Require(t, 0)
 	t.Parallel()
 
-	w := newRelayWorld(t, stopclass.LevelHalts)
+	w := newRelayWorld(t, stopclass.LevelOff)
 	w.takeOver = relayengine.TakeOverPathsAt(filepath.Join(t.TempDir(), "worktree"))
 	var handedOffered []string
 	var handedPending map[string]time.Time
@@ -838,7 +838,7 @@ func TestRelay_TakesOverTheOldModulesRecordAndMailbox(t *testing.T) {
 	}
 
 	// A worktree whose old module left no relay record still has the run post waiting in its mailbox forwarded.
-	bare := newRelayWorld(t, stopclass.LevelHalts)
+	bare := newRelayWorld(t, stopclass.LevelOff)
 	bare.takeOver = relayengine.TakeOverPathsAt(filepath.Join(t.TempDir(), "worktree"))
 	readOldMailbox(bare)
 	if _, err := bare.store.PostWith(creelengine.StrandSender(askerStrand), oldModuleSender, "p finished its batch",

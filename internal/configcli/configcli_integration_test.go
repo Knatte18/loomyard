@@ -185,11 +185,11 @@ func TestConfigOverRealHub(t *testing.T) {
 		{name: "prime under the hub orch's name is refused setting the logins intake trusts", module: "board", set: "intake_trusted_logins=[work-login]", cwd: primeWorktreePath, strand: "ly:orch", wantCode: 1, wantErr: "outside any lym session"},
 		{name: "prime under no strand name is allowed setting the logins intake trusts", module: "board", set: "intake_trusted_logins=[work-login]", cwd: primeWorktreePath, wantWritten: "work-login"},
 		{name: "task pair is refused writing a machine file naming the prime", module: "gate", layer: "machine", set: "tier_parallel.tier0=8", cwd: codeWorktreePath, wantCode: 1, wantErr: "prime worktree"},
-		{name: "an autonomy_cells verdict its row does not allow is refused naming the allowed verdicts", module: "beam", layer: "default", set: "autonomy_cells.queue-move@halts=lym", cwd: primeWorktreePath, wantCode: 1, wantErr: "operator, orch"},
-		{name: "a task strand's worktree-layer autonomy_cells write is refused naming the beam's orch", module: "beam", layer: "worktree", set: "autonomy_cells.queue-move@halts=operator", cwd: codeWorktreePath, strand: "ly:" + slug + ":weaver", wantCode: 1, wantErr: "the beam's orch"},
-		{name: "a beam orch's worktree-layer autonomy_cells write is allowed", module: "beam", layer: "worktree", set: "autonomy_cells.queue-move@halts=operator", cwd: codeWorktreePath, strand: "ly:" + slug + ":orch", wantWritten: "queue-move@halts: operator"},
+		{name: "an autonomy_cells verdict its row does not allow is refused naming the allowed verdicts", module: "beam", layer: "default", set: "autonomy_cells.queue-move@off=lym", cwd: primeWorktreePath, wantCode: 1, wantErr: "operator, orch"},
+		{name: "a task strand's worktree-layer autonomy_cells write is refused naming the beam's orch", module: "beam", layer: "worktree", set: "autonomy_cells.queue-move@off=operator", cwd: codeWorktreePath, strand: "ly:" + slug + ":weaver", wantCode: 1, wantErr: "the beam's orch"},
+		{name: "a beam orch's worktree-layer autonomy_cells write is allowed", module: "beam", layer: "worktree", set: "autonomy_cells.queue-move@off=operator", cwd: codeWorktreePath, strand: "ly:" + slug + ":orch", wantWritten: "queue-move@off: operator"},
 		// The entry of the removed deploy row sorts first and is skipped, so the refusal is the one of the second entry.
-		{name: "a write over a file holding a refused autonomy_cells verdict is refused", module: "beam", layer: "default", set: "autonomy=full", seed: "autonomy_cells: {deploy@full: operator, queue-move@full: lym}\n", cwd: primeWorktreePath, wantCode: 1, wantErr: "operator, orch"},
+		{name: "a write over a file holding a refused autonomy_cells verdict is refused", module: "beam", layer: "default", set: "autonomy=on", seed: "autonomy_cells: {deploy@on: operator, queue-move@on: lym}\n", cwd: primeWorktreePath, wantCode: 1, wantErr: "operator, orch"},
 	}
 	for _, row := range guardRows {
 		t.Run("hub-wide write guard: "+row.name, func(t *testing.T) {
@@ -873,7 +873,7 @@ func TestConfigOverRealHub(t *testing.T) {
 			{name: "the default recipe", args: []string{"board", "--layer", "default", "--set", "default_recipe=darn"}, wantRender: true},
 			{
 				name:       "an autonomy override, which also renders the autonomy page",
-				args:       []string{"beam", "--set", "autonomy_cells.queue-move@halts=operator"},
+				args:       []string{"beam", "--set", "autonomy_cells.queue-move@off=operator"},
 				wantRender: true,
 				wantPage:   "operator (set in ",
 			},

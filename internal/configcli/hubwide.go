@@ -108,28 +108,81 @@ func hubWriteRefusal(l *lymcwd.Location, module, strandName string, sandboxWrite
 	return "", nil
 }
 
+// touchesAutonomyCells reports whether keys of module hold beam.autonomy_cells or an entry under it.
+func touchesAutonomyCells(module string, keys []string) bool {
+	return module == beamsetting.Module && slices.ContainsFunc(keys, func(key string) bool {
+		return key == beamsetting.AutonomyCellsKey || strings.HasPrefix(key, beamsetting.AutonomyCellsKey+".")
+	})
+}
+
+// admitCellWrite prepares a write of keys of module that touches beam.autonomy_cells, and does nothing for any other.
+// It carries the hub's and the worktree's beam.yaml to the current names of the autonomy levels.
+// A write the calling session may not make is refused first.
+// It returns the file such a write addresses, and "" for keys that do not touch the cells.
+func admitCellWrite(dirs configDirs, module string, keys []string) (path string, err error) {
+	if !touchesAutonomyCells(module, keys) {
+		return "", nil
+	}
+	if err := refuseTaskStrandCellWrite(dirs, module); err != nil {
+		return "", err
+	}
+	// The module is the beam's, which is registered.
+	mod, _ := configreg.Lookup(module)
+	path, layer, err := dirs.layerFile(mod)
+	if err != nil {
+		return "", err
+	}
+	hubWide := layer == configengine.LayerDefault || layer == configengine.LayerMachine
+	if hubWide && dirs.hubWriteGuard != nil {
+		refusal, err := dirs.hubWriteGuard(module)
+		if err != nil {
+			return "", err
+		}
+		if refusal != "" {
+			return "", errors.New(refusal)
+		}
+	}
+	return path, hubgeom.ReconcileCellNames(dirs.location)
+}
+
+// refuseUncarriedOffCells refuses an editor save that adds or changes an autonomy cell no reader would count:
+// one at off in a beam module file that does not use the current level names.
+// dir is the board dir or the anchor that holds the file.
+// before and after are the file's bytes around the save.
+// A save of another module, or in a worktree with no board, passes.
+func refuseUncarriedOffCells(dirs configDirs, module, dir string, before, after []byte) error {
+	if module != beamsetting.Module || dirs.board == "" {
+		return nil
+	}
+	names := hubgeom.FindUncarriedOffCells(dir, before, after)
+	if len(names) == 0 {
+		return nil
+	}
+	layerFlag := ""
+	if dir == dirs.board {
+		layerFlag = " --layer default"
+	}
+	commands := make([]string, 0, len(names))
+	for _, name := range names {
+		commands = append(commands, fmt.Sprintf(`"lym config %s%s --set %s.%s=<verdict>"`, module, layerFlag, beamsetting.AutonomyCellsKey, name))
+	}
+	return fmt.Errorf("%s would not count, since the file does not yet use the current autonomy level names; way forward: set it with %s, which carries the file first",
+		strings.Join(names, ", "), strings.Join(commands, " and "))
+}
+
 // refuseTaskStrandCellWrite refuses a worktree-layer write of beam.autonomy_cells from a task strand.
 // The beam's tracked beam.yaml decides cells for the runs below it,
 // so a run's agents must not widen their own calls there.
-// It refuses when module is beam and a written key is beam.autonomy_cells or an entry under it.
-// The write must also land in the worktree layer,
-// and the strand name in the environment must carry a slug and be no orch strand.
+// The keys must be ones of beam.autonomy_cells.
+// It refuses when the write lands in the worktree layer,
+// and the strand name in the environment carries a slug and is no orch strand.
 // The refusal guards a mistaken write, not a determined agent: it reads the strand name the environment holds.
-func refuseTaskStrandCellWrite(dirs configDirs, module string, keys []string) error {
-	if module != beamsetting.Module {
-		return nil
-	}
-	touchesCells := slices.ContainsFunc(keys, func(key string) bool {
-		return key == beamsetting.AutonomyCellsKey || strings.HasPrefix(key, beamsetting.AutonomyCellsKey+".")
-	})
-	if !touchesCells {
-		return nil
-	}
+func refuseTaskStrandCellWrite(dirs configDirs, module string) error {
 	mod, ok := configreg.Lookup(module)
 	if !ok {
 		return nil
 	}
-	// A layer that does not resolve is refused by the write itself, with its own way forward.
+	// A layer that does not resolve is no worktree layer; resolving it refuses with its own way forward.
 	_, layer, err := dirs.layerFile(mod)
 	if err != nil || layer != configengine.LayerWorktree {
 		return nil
@@ -259,6 +312,9 @@ var errHubFileChanged = errors.New("hub config file changed while the editor was
 
 // errHubFileLoad marks an editor edit refused because the module's loader rejects the hub file with the edit.
 var errHubFileLoad = errors.New("hub config file would not load with the edit")
+
+// errHubUncarriedCells marks an editor edit refused because it adds autonomy cells the hub file would not count.
+var errHubUncarriedCells = errors.New("hub config file would not count the edit's autonomy cells")
 
 // newHubCommit returns the hub-commit seam over the board repo at boardDir:
 // a scoped commit of the module file under the board write lock.
@@ -617,6 +673,10 @@ func editHubWide(dirs configDirs, out io.Writer, module configreg.Module, edit c
 	if errors.Is(writeErr, errHubFileLoad) {
 		return output.Err(out, hubFileLoadRefusal(writeErr, module, path, staging))
 	}
+	if errors.Is(writeErr, errHubUncarriedCells) {
+		return output.Err(out, fmt.Sprintf("%v; %s unchanged; your edit is kept at %s; copy it out of that path before you re-open the editor, and re-apply only your other changes, since the cells at off in the copy are of an earlier level that is gone",
+			writeErr, path, staging))
+	}
 	_ = os.Remove(staging)
 	if writeErr == nil {
 		dirs.layerEvents(module.Name, configengine.LayerDefault).record(snap, path)
@@ -647,6 +707,9 @@ func copyStagedToHub(path, staging string, base []byte, template string, dirs co
 	}
 	if err := refuseMovedAwayEdit(module.Spec(), staged); err != nil {
 		return fmt.Errorf("%w: %w", errHubFileLoad, err)
+	}
+	if err := refuseUncarriedOffCells(dirs, module.Name, dirs.board, current, staged); err != nil {
+		return fmt.Errorf("%w: %w", errHubUncarriedCells, err)
 	}
 	before := checkHubModule(dirs, module)
 	if err := fsx.AtomicWriteBytes(path, staged); err != nil {

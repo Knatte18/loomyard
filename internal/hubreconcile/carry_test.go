@@ -104,13 +104,14 @@ func TestCarryMovedRunSettings_RenamedBeamValuesAreRewritten(t *testing.T) {
 	}{
 		{"pull_request_on", `"pull_request":"on"`, map[string]any{"pull_request": "review"}, []string{"pull_request: on"}},
 		{"pull_request_merge", `"pull_request":"merge"`, map[string]any{"pull_request": "trail"}, []string{"pull_request: merge"}},
-		{"autonomy_unattended", `"autonomy":"unattended"`, map[string]any{"autonomy": "full"}, []string{"autonomy: unattended"}},
-		{"autonomy_off", `"autonomy":"off"`, map[string]any{"autonomy": "halts"}, []string{"autonomy: off"}},
-		{"autonomy_false", `"autonomy":false`, map[string]any{"autonomy": "halts"}, []string{"autonomy: false"}},
-		{"autonomy_true", `"autonomy":true`, map[string]any{"autonomy": "halts"}, []string{"autonomy: true"}},
+		{"autonomy_unattended", `"autonomy":"unattended"`, map[string]any{"autonomy": "on"}, []string{"autonomy: unattended"}},
+		{"autonomy_halts", `"autonomy":"halts"`, map[string]any{"autonomy": "off"}, []string{"autonomy: halts"}},
+		{"autonomy_full", `"autonomy":"full"`, map[string]any{"autonomy": "on"}, []string{"autonomy: full"}},
+		{"autonomy_false", `"autonomy":false`, map[string]any{"autonomy": "off"}, []string{"autonomy: false"}},
+		{"autonomy_true", `"autonomy":true`, map[string]any{"autonomy": "off"}, []string{"autonomy: true"}},
 		{
 			"pull_request_merge_in_is_dropped", `"autonomy":"unattended","pull_request":"merge-in"`,
-			map[string]any{"autonomy": "full"},
+			map[string]any{"autonomy": "on"},
 			[]string{"autonomy: unattended", "pull_request: merge-in"},
 		},
 		{
@@ -120,7 +121,7 @@ func TestCarryMovedRunSettings_RenamedBeamValuesAreRewritten(t *testing.T) {
 		},
 		{
 			"both_keys", `"autonomy":"unattended","pull_request":"merge"`,
-			map[string]any{"pull_request": "trail", "autonomy": "full"},
+			map[string]any{"pull_request": "trail", "autonomy": "on"},
 			[]string{"pull_request: merge", "autonomy: unattended"},
 		},
 	}

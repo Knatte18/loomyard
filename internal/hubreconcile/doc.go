@@ -30,6 +30,7 @@
 // A worktree's step that fails after its reconcile returned restores only the files its own walk wrote.
 // It restores a file only while no one has written it since.
 // A config file another process writes meanwhile, such as an operator's local override, keeps its bytes.
+// Where that file is a worktree's beam.yaml, the marker of its autonomy cells' level names stays beside it.
 // A failure inside the reconcile restores every config file of the step.
 // Steps that already committed keep their commits.
 //
@@ -92,17 +93,23 @@
 // It runs once per machine, guarded by the untracked marker `.lym/config/carried-<id>` beside the build stamp,
 // and a walk that skips leaves it for the next walk.
 //
-// Another per-machine step renames beam.autonomy's unattended to full in local beam.yaml files.
+// Another per-machine step renames beam.autonomy's unattended to on in local beam.yaml files.
 // Its marker and its skip rule are of the same kind.
 // It rewrites that file in each worktree but the prime.
 // It flags each worktree where unattended still decides the value.
 //
-// Another step renames beam.autonomy's retired off, false and true to halts in those files on every walk, with no marker,
-// so a value an older build writes there later is carried too.
+// Another step renames beam.autonomy's halts, false and true to off and its full to on in those files.
+// It runs on every walk, with no marker, so a value an older build writes there later is carried too.
 // It matches a YAML boolean as it matches text, and flags a file it cannot rewrite with the command that sets the level.
 //
 // A reinterpretation that also carries the local layers runs that carry once per machine.
 // The untracked marker `.lym/config/carried-<id>` of its own ID guards it.
+//
+// The change that renamed beam.autonomy's levels to off and on also marks each worktree but the prime.
+// The marker has the name of the board's and stands beside the worktree's beam.yaml, tracked with it.
+// It says that the file's beam.autonomy_cells entries use the current level names,
+// so an entry at off without it is one of an earlier level off that is gone.
+// The walk carries a worktree's entries and marks it in one commit, and only once the board is marked.
 //
 // # The prime's config
 //

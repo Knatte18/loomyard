@@ -68,10 +68,10 @@ func TestTriageStart(t *testing.T) {
 	}
 	cfg.Path = h.BoardDir()
 	board := boardengine.New(cfg)
-	halts := map[string]any{"beam": map[string]any{dobbyengine.AutonomyKey: string(stopclass.LevelHalts)}}
+	off := map[string]any{"beam": map[string]any{dobbyengine.AutonomyKey: string(stopclass.LevelOff)}}
 	for _, entry := range []map[string]any{
 		{"slug": "alpha", "title": "Alpha", "kind": "note", "labels": []string{"bug"}},
-		{"slug": "held-note", "title": "Held", "kind": "note", "labels": []string{"bug"}, "run_settings": halts},
+		{"slug": "held-note", "title": "Held", "kind": "note", "labels": []string{"bug"}, "run_settings": off},
 		{"slug": "decision-note", "title": "Decision for alpha: keep it narrow", "kind": "note", "labels": []string{"bug"}},
 	} {
 		if _, err := board.UpsertTask(entry); err != nil {
@@ -117,8 +117,8 @@ func TestTriageStart(t *testing.T) {
 		refused(t, code, envelope, triageagent.RefusalWorktreeLevel, "gives the autonomy module no note-to-task step")
 	})
 
-	full := []yamlengine.KV{{Key: dobbyengine.AutonomyKey, Value: string(stopclass.LevelFull)}}
-	if _, err := configengine.Set(fabricengine.ConfigDirs(prime), dobbyengine.ConfigSpec(), configengine.LayerDefault, full); err != nil {
+	on := []yamlengine.KV{{Key: dobbyengine.AutonomyKey, Value: string(stopclass.LevelOn)}}
+	if _, err := configengine.Set(fabricengine.ConfigDirs(prime), dobbyengine.ConfigSpec(), configengine.LayerDefault, on); err != nil {
 		t.Fatalf("set the prime's %s: %v", dobbyengine.AutonomyKey, err)
 	}
 
@@ -153,9 +153,9 @@ func TestTriageStart(t *testing.T) {
 			t.Fatalf("ReadRecord() = found %t, %v; want the record", found, err)
 		}
 		if record.Strand != "ly:triage" || !slices.Equal(record.Listing, []string{"alpha"}) || !slices.Equal(record.New, []string{"alpha"}) ||
-			len(record.Due) != 0 || record.Level != stopclass.LevelFull || record.Starter != "operator" ||
+			len(record.Due) != 0 || record.Level != stopclass.LevelOn || record.Starter != "operator" ||
 			!record.Deadline.Equal(now.Add(20*time.Minute)) || len(shuttle.started) != 1 {
-			t.Errorf("record = %+v after %d starts; want ly:triage over alpha, new, at full, started by the operator, due in 20m, one start",
+			t.Errorf("record = %+v after %d starts; want ly:triage over alpha, new, with auto on, started by the operator, due in 20m, one start",
 				record, len(shuttle.started))
 		}
 	})

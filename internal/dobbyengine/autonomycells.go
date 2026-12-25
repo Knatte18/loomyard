@@ -7,6 +7,7 @@ import (
 	"errors"
 	"fmt"
 	"io/fs"
+	"maps"
 	"os"
 	"slices"
 	"strings"
@@ -44,7 +45,13 @@ func (c AutonomyCells) Reading(level AutonomyLevel, read bool) stopclass.Reading
 // or its worktree file when the prime has no Bolt directory.
 // It never reads a board entry's place, a local file or a run_settings value.
 // The first place that sets a cell with an accepted verdict decides it; a refused entry reads as unset.
-// An entry a build retired, of a removed row or level or with a verdict its cell no longer allows, is skipped.
+// An entry a build retired, of a removed row or with a verdict its cell no longer allows, is skipped.
+// An entry at a level's earlier name reads as the cell at its current name.
+// One file may set a cell under both names.
+// The current name then counts in a file that is carried to the current level names.
+// In any other file the stricter verdict of the two counts.
+// An entry at off in a file not yet carried to the current level names is skipped:
+// it is of an earlier level off that is gone.
 // A beam whose worktree is not on this machine, a parent the chain lists as absent
 // and a file that does not read or parse are unread places.
 // A file that does not exist sets nothing.
@@ -101,22 +108,23 @@ func (c *AutonomyCells) readFile(path string, hubFile bool) {
 		c.markUnread(path, fmt.Errorf("%s is no map of cell names to verdicts", beamsetting.AutonomyCellsKey))
 		return
 	}
-	names := make([]string, 0, len(entries))
-	for name := range entries {
-		names = append(names, name)
-	}
-	slices.Sort(names)
-	for _, name := range names {
-		if retiredAutonomyCell(name, entries[name]) {
+	current := cellNamesCurrent(path)
+	inFile := map[stopclass.Cell]stopclass.Verdict{}
+	for _, name := range slices.Sorted(maps.Keys(entries)) {
+		cellName, gone := currentCellName(name, entries, current)
+		if gone || retiredAutonomyCell(cellName, entries[name]) {
 			continue
 		}
-		cell, verdict, err := checkAutonomyCell(name, entries[name], path, hubFile)
+		cell, verdict, err := checkAutonomyCell(name, cellName, entries[name], path, hubFile)
 		if err != nil {
 			c.Refused = append(c.Refused, stopclass.RefusedOverride{
 				Name: name, Value: fmt.Sprint(entries[name]), Source: path, WayForward: err.Error(),
 			})
 			continue
 		}
+		inFile[cell] = stopclass.Verdict(stricterVerdict(string(inFile[cell]), string(verdict)))
+	}
+	for cell, verdict := range inFile {
 		if _, decided := c.Overrides[cell]; !decided {
 			c.Overrides[cell] = stopclass.Override{Verdict: verdict, Source: path}
 		}
@@ -194,41 +202,39 @@ var removedAutonomyRows = map[stopclass.Action]bool{
 	"triage-agent-start": true,
 }
 
-// removedAutonomyLevels holds the autonomy levels a build has dropped; a cell at one is ignored like a removed row's.
-var removedAutonomyLevels = map[stopclass.Level]bool{"off": true}
-
 // narrowedAutonomyCells maps each cell whose allowed overrides a build narrowed to the verdicts it took away.
 // Such an override is ignored like a removed row's, since it once was allowed and a hub may still hold it.
 var narrowedAutonomyCells = map[string][]stopclass.Verdict{
-	"note-to-task@halts":  {stopclass.VerdictOrch},
-	"note-to-task@full":   {stopclass.VerdictOrch},
-	"release-draft@halts": {stopclass.VerdictOrch},
+	"note-to-task@off":  {stopclass.VerdictOrch},
+	"note-to-task@on":   {stopclass.VerdictOrch},
+	"release-draft@off": {stopclass.VerdictOrch},
 }
 
-// retiredAutonomyCell reports whether the entry name with value is an override a build retired:
-// a cell of a removed row or level, or a verdict a narrowed cell no longer allows.
+// retiredAutonomyCell reports whether the entry of the cell name with value is an override a build retired:
+// a cell of a removed row, or a verdict a narrowed cell no longer allows.
 func retiredAutonomyCell(name string, value any) bool {
-	action, level, found := strings.Cut(name, stopclass.CellSeparator)
+	action, _, found := strings.Cut(name, stopclass.CellSeparator)
 	if !found {
 		return false
 	}
-	if removedAutonomyRows[stopclass.Action(action)] || removedAutonomyLevels[stopclass.Level(level)] {
+	if removedAutonomyRows[stopclass.Action(action)] {
 		return true
 	}
 	text, isText := value.(string)
 	return isText && slices.Contains(narrowedAutonomyCells[name], stopclass.Verdict(text))
 }
 
-// checkAutonomyCell reads one entry of beam.autonomy_cells: the cell its name spells and the verdict its value gives it.
+// checkAutonomyCell reads one entry of beam.autonomy_cells: the cell cellName spells and the verdict its value gives it.
+// name is the entry's name as the file writes it, which cellName differs from where the file uses a level's earlier name.
 // where names the file the entry was read from, and hubFile says it is the prime's Bolt file.
 // A refusal is marked [configengine.ErrInvalid] and names the full key, where it was read and the way forward.
-func checkAutonomyCell(name string, value any, where string, hubFile bool) (stopclass.Cell, stopclass.Verdict, error) {
+func checkAutonomyCell(name, cellName string, value any, where string, hubFile bool) (stopclass.Cell, stopclass.Verdict, error) {
 	key := configengine.KeyName(beamsetting.Module, beamsetting.AutonomyCellsKey+"."+name)
 	setCommand, unsetCommand := autonomyCellCommands(name, hubFile)
-	cell, parsed := stopclass.ParseCell(name)
+	cell, parsed := stopclass.ParseCell(cellName)
 	if !parsed {
 		return stopclass.Cell{}, "", configengine.MarkInvalid(fmt.Errorf(
-			"config key %q in %s names no cell; way forward: unset it with `%s`, and name a row id `lym beam autonomy` prints and a level, %s, joined by %s, as in queue-move@full",
+			"config key %q in %s names no cell; way forward: unset it with `%s`, and name a row id `lym beam autonomy` prints and a level, %s, joined by %s, as in queue-move@on",
 			key, where, unsetCommand, strings.Join(levelNames(), ", "), stopclass.CellSeparator))
 	}
 	allowed := stopclass.AllowedOverrides(cell)
@@ -271,7 +277,8 @@ func verdictNames(verdicts []stopclass.Verdict) string {
 // CheckAutonomyCells refuses a stack of beam.yaml layers under dirs that holds an override its row does not allow.
 // It checks every layer's beam.autonomy_cells map, so a write over a file already holding a refused entry is refused too.
 // The refusal of an entry names the file that holds it.
-// An entry a build retired, of a removed row or level or with a verdict its cell no longer allows, is skipped.
+// An entry a build retired, of a removed row or with a verdict its cell no longer allows, is skipped.
+// So is one at off in a file not yet carried to the current level names.
 // The default layer's file is the prime's Bolt beam.yaml, whose way forward is a default-layer write from the prime.
 func CheckAutonomyCells(dirs configengine.Dirs) error {
 	stack, err := configengine.StackLayers(dirs, ConfigSpec())
@@ -293,16 +300,13 @@ func CheckAutonomyCells(dirs configengine.Dirs) error {
 			return configengine.MarkInvalid(fmt.Errorf("config key %q in %s is %v: must be a map of `<action>@<level>` names to verdicts; way forward: replace it with `%s: {}` in that file",
 				key, layer.Path, raw, beamsetting.AutonomyCellsKey))
 		}
-		names := make([]string, 0, len(cells))
-		for name := range cells {
-			names = append(names, name)
-		}
-		slices.Sort(names)
-		for _, name := range names {
-			if retiredAutonomyCell(name, cells[name]) {
+		current := cellNamesCurrent(layer.Path)
+		for _, name := range slices.Sorted(maps.Keys(cells)) {
+			cellName, gone := currentCellName(name, cells, current)
+			if gone || retiredAutonomyCell(cellName, cells[name]) {
 				continue
 			}
-			if _, _, err := checkAutonomyCell(name, cells[name], layer.Path, layer.Layer == configengine.LayerDefault); err != nil {
+			if _, _, err := checkAutonomyCell(name, cellName, cells[name], layer.Path, layer.Layer == configengine.LayerDefault); err != nil {
 				return err
 			}
 		}

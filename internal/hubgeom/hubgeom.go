@@ -49,6 +49,35 @@ func ReconcileBeforeLoad(l *lymcwd.Location) {
 	}
 }
 
+// ReconcileCellNames carries the hub's beam.yaml and that of the worktree l to the current names of the autonomy levels.
+// It reconciles only what is not carried yet, and does nothing outside a hub.
+// Call it before a write of an autonomy cell, since an entry at off counts only in a file that is carried.
+func ReconcileCellNames(l *lymcwd.Location) error {
+	geometry, inHub := ReconcileGeometry(l)
+	if !inHub {
+		return nil
+	}
+	if !hubreconcile.CellNamesCurrent(geometry.BoardDir) {
+		if err := hubreconcile.Ensure(geometry, hubreconcile.Options{}); err != nil {
+			return err
+		}
+	}
+	prime, err := IsPrime(l)
+	if err != nil {
+		return err
+	}
+	if !prime && !hubreconcile.CellNamesCurrent(l.AnchorPath()) {
+		if err := hubreconcile.Ensure(geometry, hubreconcile.Options{Pair: l.WorktreePath()}); err != nil {
+			return err
+		}
+	}
+	if !hubreconcile.CellNamesCurrent(geometry.BoardDir) || !prime && !hubreconcile.CellNamesCurrent(l.AnchorPath()) {
+		return errors.New("the autonomy cells of the hub or of this worktree still use the earlier level names, since the config reconcile skipped them; " +
+			"way forward: finish any merge in progress here, check that the hub's records remote answers, then run the command again")
+	}
+	return nil
+}
+
 // ReedGeometry builds a reedengine.Geometry for l, passing the resolved Location's paths through untouched.
 // It also fills the shortname and parent name that strand names are formed from.
 //

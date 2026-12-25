@@ -22,7 +22,7 @@ A user note is the only board entry the board admits a write of from the relay's
 
 - Bound: the dobby's own refusal of a run's mistyped level goes to the orch by the dobby's own post,
   since it says that a level did not read.
-- Bound: the lines the autonomy module takes at `full` go to the module instead,
+- Bound: the lines the autonomy module takes with auto on go to the module instead,
   which mails the orch on its own.
 
 ## Stale means the orch

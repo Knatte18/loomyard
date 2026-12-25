@@ -142,7 +142,7 @@ type runAutonomyLevels struct {
 
 // readLevelInTick reads the autonomy level of the run slug from the tick's board reading.
 // It reports whether the read succeeded, and tells the orch of a refused value first.
-// A failed read answers halts, which is not the run's own level.
+// A failed read answers off, which is not the run's own level.
 // A level read between ticks may be one tick old.
 func (s *runAutonomyLevels) readLevelInTick(slug string) (dobbyengine.AutonomyLevel, bool) {
 	reading, refusal := hubgeom.AutonomyWithRefusalFromBoard(s.worktree, slug, func() ([]boardengine.Task, error) {
@@ -169,7 +169,7 @@ func (s *runAutonomyLevels) tellRefusal(slug string, refusal error, read bool) {
 		s.mu.Unlock()
 		return
 	}
-	line := fmt.Sprintf("the %s of run %s is refused, so its notices carry autonomy: %s until it is fixed: %v", autonomyName(), slug, dobbyengine.AutonomyHalts, refusal)
+	line := fmt.Sprintf("the %s of run %s is refused, so its notices carry autonomy: %s until it is fixed: %v", autonomyName(), slug, dobbyengine.AutonomyOff, refusal)
 	if s.told == nil {
 		s.told = map[string]*string{}
 	}

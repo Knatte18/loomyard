@@ -194,7 +194,7 @@ func walkHub(geom Geometry, revision string, hooks walkHooks) (skipped bool, err
 		if !foundNew {
 			if outcome.runsMachineCarries() {
 				carryBeamTaskSettings(geom, worktrees, fabricengine.BinaryLabel())
-				carryAutonomyFull(geom, worktrees, fabricengine.BinaryLabel())
+				carryAutonomyUnattended(geom, worktrees, fabricengine.BinaryLabel())
 				carryAutonomyLevels(geom, worktrees, fabricengine.BinaryLabel())
 				carryLocalLayers(geom, worktrees, fabricengine.BinaryLabel())
 			}
@@ -401,6 +401,7 @@ const WorktreeCommitSubjectPrefix = "lym: reconcile config for build "
 // A failure after the reconcile returned restores the files the walk wrote to their prior bytes.
 // Nothing written is then left uncommitted.
 // A file another process wrote meanwhile, such as an operator's local override, keeps its bytes.
+// Where that file is the worktree's beam.yaml, the marker of its autonomy cells' level names stays beside it.
 // A failure inside the reconcile names no file it wrote, so it restores every config file under the worktree's anchor.
 // Files in a commit that landed keep their new bytes, even when a later step of the commit fails.
 // A renamed per-task value in the worktree's own beam.yaml is rewritten to the value that now means the same,
@@ -408,6 +409,7 @@ const WorktreeCommitSubjectPrefix = "lym: reconcile config for build "
 // So is an older build's account value there, except a number whose letter the hub's account letter list lacks,
 // and every number while the board file holding that list has uncommitted changes.
 // Such a number stays, and the worktree is reported skipped so a later walk renames it.
+// The commit also carries the marker that the file's autonomy cells use the current level names, where it is absent.
 // moved lists the lines of the old keys moved and the values renamed in files that keep their new bytes.
 // A restore leaves none.
 func reconcileWorktree(boardDir string, w fabriclayout.CodeWorktree, revision string, hooks walkHooks) (skipped bool, moved []string, err error) {
@@ -507,6 +509,14 @@ func reconcileWorktree(boardDir string, w fabriclayout.CodeWorktree, revision st
 			files = append(files, beamRel)
 		}
 	}
+	markerRel, err := markCellNames(boardDir, w)
+	if err == nil && markerRel != "" {
+		files = append(files, filepath.Join(anchorRel, markerRel))
+		err = snapshotFile(written, filepath.Join(w.Anchor, markerRel))
+	}
+	if err != nil {
+		return false, nil, failRestoringConfig(ownWritesKeepingCellMarker(prior, written, w.Anchor), &WorktreeError{Worktree: w.Path, Err: err})
+	}
 
 	// The commit can take long, and another process may write a config file of the worktree meanwhile.
 	// Such a file may be an operator's local override.
@@ -525,13 +535,13 @@ func reconcileWorktree(boardDir string, w fabriclayout.CodeWorktree, revision st
 			recordConfigChanges(boardDir, w.Anchor, configengine.LayerWorktree, prior)
 			return false, moved, &WorktreeError{Worktree: w.Path, Err: err}
 		case restoreAndSkip:
-			if restoreErr := restoreConfig(ownWrites(prior, written)); restoreErr != nil {
+			if restoreErr := restoreConfig(ownWritesKeepingCellMarker(prior, written, w.Anchor)); restoreErr != nil {
 				return false, nil, &WorktreeError{Worktree: w.Path, Err: restoreErr}
 			}
 			logger.Info("hubreconcile: a merge began before the commit, so the config was restored", "worktree", w.Path)
 			return true, nil, nil
 		}
-		return false, nil, failRestoringConfig(ownWrites(prior, written), &WorktreeError{Worktree: w.Path, Err: err})
+		return false, nil, failRestoringConfig(ownWritesKeepingCellMarker(prior, written, w.Anchor), &WorktreeError{Worktree: w.Path, Err: err})
 	}
 	recordConfigChanges(boardDir, w.Anchor, configengine.LayerWorktree, prior)
 	return held, moved, nil
@@ -811,6 +821,25 @@ func ownWrites(prior, written map[string][]byte) map[string][]byte {
 		if err == nil && sameSnapshotBytes(current, left) {
 			own[path] = before
 		}
+	}
+	return own
+}
+
+// ownWritesKeepingCellMarker returns the part of prior that ownWrites returns for the worktree at anchor.
+// It leaves out the marker of the cell names when another process has changed the worktree's beam.yaml.
+// A cell that process set at off counts only beside the marker.
+func ownWritesKeepingCellMarker(prior, written map[string][]byte, anchor string) map[string][]byte {
+	own := ownWrites(prior, written)
+	beamFile := configengine.ConfigFile(anchor, dobbyengine.ConfigSpec().Name)
+	if _, restored := own[beamFile]; restored {
+		return own
+	}
+	current, err := os.ReadFile(beamFile)
+	if errors.Is(err, fs.ErrNotExist) {
+		current, err = nil, nil
+	}
+	if err == nil && !sameSnapshotBytes(current, prior[beamFile]) {
+		delete(own, configengine.ReinterpretedMarker(anchor, dobbyengine.AutonomyOffOnReinterpretationID))
 	}
 	return own
 }

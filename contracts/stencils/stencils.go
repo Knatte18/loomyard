@@ -1202,12 +1202,12 @@ var AutonomyActionOperatorRelease []byte
 //go:embed autonomy/autonomy-kind-tidy.md
 var AutonomyKindTidy []byte
 
-// AutonomyReachBoardAndSlack is the channel an instruction names for putting an item to the operator at full.
+// AutonomyReachBoardAndSlack is the channel an instruction names for putting an item to the operator with auto on.
 //
 //go:embed autonomy/autonomy-reach-board-and-slack.md
 var AutonomyReachBoardAndSlack []byte
 
-// AutonomyReachPane is the channel an instruction names for putting an item to the operator at halts.
+// AutonomyReachPane is the channel an instruction names for putting an item to the operator with auto off.
 //
 //go:embed autonomy/autonomy-reach-pane.md
 var AutonomyReachPane []byte

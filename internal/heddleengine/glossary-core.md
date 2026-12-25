@@ -23,8 +23,11 @@ Add a settled term it lacks to `internal/heddleengine/glossary.md` in lym's repo
 - **peer**: a machine linked with this one after both were opted in, which exchanges gate tier runs with it as their roles allow. Never: node, cluster member, mesh member.
 - **peer service**: the operator's process on an opted-in machine that finds peers, holds the links and carries gate runs, releases and mail over them. Never: daemon, agent.
 - **release**: the signed lym build a deploy sends to linked machines.
-- **autonomy module**: the dobby's module at `full` that carries the board path, intake and board tidying, mailing the orch as `<shortname>:AUTONOMY`.
+- **autonomy module**: the dobby's module with auto on that carries the board path, intake and board tidying, mailing the orch as `<shortname>:AUTONOMY`.
 - **run relay**: the core part of each dobby that takes the runs' posts and the dobby's lines to the orch as `<shortname>:RELAY`.
-- **autonomy**: how far a worktree's or a task's orch and autonomy module act without the operator, `halts` or `full`.
-  Never: autopilot; for `full`, never unattended mode or overnight mode.
+- **autonomy**: how far a worktree's or a task's orch and autonomy module act without the operator, `off` or `on`.
+  Never: autopilot.
+- **auto off**: `beam.autonomy: off`, the auto button is off. Never: `halts`.
+- **auto on**: `beam.autonomy: on`, the auto button is on, which runs the autonomy module. Never: `full autonomy`, `auto full`, full auto.
+- **full auto**: auto on while the operator is away, the most automatic mode; not stored. Never: unattended mode, overnight mode.
 - **knock-off**: an item that waits for the operator's word, however long, holding only itself; one that needs a step at the machine is a user note instead; posted to Slack when the slack button is on, as a line opening `[operator]` and its kind. Never: severe halt, critical halt, blocker.

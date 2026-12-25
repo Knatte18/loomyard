@@ -477,18 +477,15 @@
 //     A board entry's worktree files never set either key.
 //     A beam not on this machine stops either lookup with an AccountBeamAbsentError naming the beam and the ways forward.
 //     Each lookup also names the place that set the value: the pin, a file, a board entry, or the template.
-//   - LookupAutonomy answers an AutonomyLevel: halts or full.
-//     An earlier binary had a level off, and wrote it as false and halts as true;
-//     each of the three is refused with halts written in its place.
-//     A binary before full called that level unattended; ReinterpretAutonomyFull, ReinterpretProfileAutonomyFull,
-//     RenameRunSettingsValues and CarryAutonomyFull carry a hub's files, board entries and local layers across that rename.
-//     ReinterpretAutonomyLevels, ReinterpretAutonomyTwoLevels, their profile counterparts, RenameRunSettingsValues
-//     and CarryAutonomyLevels carry them across the rename of off, false and true to halts the same way,
-//     and match a YAML or JSON boolean as they match text.
-//     ReinterpretAutonomyTwoLevels and RenameWorktreeValues also fold the beam.autonomy_cells entries
-//     of the rows the note-to-task row replaced, and drop those of removed rows, of the level off,
-//     and of verdicts their cells no longer allow.
-//     RenameWorktreeValues rewrites a value of any per-task renaming in a worktree's own beam.yaml.
+//   - LookupAutonomy answers an AutonomyLevel: off or on. An older build's halts and full read as off and on everywhere.
+//     Its unattended, false and true are refused, naming the level to write in their place.
+//     The ReinterpretAutonomy and ReinterpretProfileAutonomy functions carry a hub's files to the current names,
+//     RenameRunSettingsValues the board entries, RenameWorktreeValues a worktree's own beam.yaml,
+//     and CarryAutonomyUnattended and CarryAutonomyLevels the local layers.
+//     ReinterpretAutonomyOffOn and RenameWorktreeValues also fold the beam.autonomy_cells entries:
+//     they rename halts and full cells, and drop those of removed rows and of verdicts their cells no longer allow.
+//     The reinterpretation marker of AutonomyOffOnReinterpretationID beside a beam.yaml says its cells use the current names.
+//     Without it, an off cell is one of an earlier level off that is gone, and it is ignored and dropped.
 //     Every path that checks the key takes the two levels alike and refuses any other value, naming them.
 //   - RenameWorktreeValues and RenameEntryAccount rename an older build's account value,
 //     in a worktree's own beam.yaml and in a board entry's account field:

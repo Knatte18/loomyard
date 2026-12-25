@@ -30,8 +30,8 @@ func TestAutonomyStateWords_TellEachLevel(t *testing.T) {
 		level dobbyengine.AutonomyLevel
 		want  string
 	}{
-		{"Halts", dobbyengine.AutonomyHalts, "autonomy-halts"},
-		{"Full", dobbyengine.AutonomyFull, "autonomy-full"},
+		{"Off", dobbyengine.AutonomyOff, "autonomy-off"},
+		{"On", dobbyengine.AutonomyOn, "autonomy-on"},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
@@ -49,7 +49,7 @@ func TestRunBarPush_PushesOnItsCadenceAndAtOnceOnASignal(t *testing.T) {
 
 	synctest.Test(t, func(t *testing.T) {
 		var mu sync.Mutex
-		autonomy := reedengine.AutonomyHaltsWord
+		autonomy := reedengine.AutonomyOffWord
 		sources := barSources{
 			sync: func(hubPath string, _ time.Time) string { return "sync of " + hubPath },
 			farm: func(hubPath string, _ time.Time) string { return "farm of " + hubPath },
@@ -113,7 +113,7 @@ func TestRunBarPush_PushesOnItsCadenceAndAtOnceOnASignal(t *testing.T) {
 		time.Sleep(16 * time.Second)
 		synctest.Wait()
 		mu.Lock()
-		autonomy = reedengine.AutonomyFullWord
+		autonomy = reedengine.AutonomyOnWord
 		mu.Unlock()
 		// A signal a second after the 15s run runs it at once, at 16s, and the base brings the next to 21s.
 		events <- fswatch.Event{Name: reedengine.BarSignalFileName, Op: "write"}
@@ -142,29 +142,29 @@ func TestRunBarPush_PushesOnItsCadenceAndAtOnceOnASignal(t *testing.T) {
 		cancel()
 		<-done
 
-		halts := reedengine.BarState{Sync: "sync of /hub", Farm: "farm of /hub", Sessions: map[string]reedengine.SessionBarState{
-			"loomyard": {Slack: "slack-on away-off", Autonomy: reedengine.AutonomyHaltsWord},
+		off := reedengine.BarState{Sync: "sync of /hub", Farm: "farm of /hub", Sessions: map[string]reedengine.SessionBarState{
+			"loomyard": {Slack: "slack-on away-off", Autonomy: reedengine.AutonomyOffWord},
 			"task-a":   {},
 		}}
-		full := reedengine.BarState{Sync: "sync of /hub", Farm: "farm of /hub", Sessions: map[string]reedengine.SessionBarState{
-			"loomyard": {Slack: "slack-on away-off", Autonomy: reedengine.AutonomyFullWord},
+		on := reedengine.BarState{Sync: "sync of /hub", Farm: "farm of /hub", Sessions: map[string]reedengine.SessionBarState{
+			"loomyard": {Slack: "slack-on away-off", Autonomy: reedengine.AutonomyOnWord},
 			"task-a":   {},
 		}}
 		withBeam := reedengine.BarState{Sync: "sync of /hub", Farm: "farm of /hub", Sessions: map[string]reedengine.SessionBarState{
-			"beam-b":   {Slack: "slack-on away-off", Autonomy: reedengine.AutonomyFullWord},
-			"loomyard": {Slack: "slack-on away-off", Autonomy: reedengine.AutonomyFullWord},
+			"beam-b":   {Slack: "slack-on away-off", Autonomy: reedengine.AutonomyOnWord},
+			"loomyard": {Slack: "slack-on away-off", Autonomy: reedengine.AutonomyOnWord},
 			"task-a":   {},
 		}}
 		both := []string{"loomyard", "task-a"}
 		want := []pushCall{
-			{at: 0, knew: false, next: halts},
-			{at: 5 * time.Second, knew: true, held: both, next: halts},
-			{at: 15 * time.Second, knew: true, held: both, next: halts},
-			{at: 16 * time.Second, knew: true, held: both, next: full},
-			{at: 21 * time.Second, knew: true, held: both, next: full},
-			{at: 22 * time.Second, knew: true, held: both, next: full},
-			{at: 23 * time.Second, knew: false, next: full},
-			{at: 24500 * time.Millisecond, knew: true, held: []string{"loomyard"}, next: full},
+			{at: 0, knew: false, next: off},
+			{at: 5 * time.Second, knew: true, held: both, next: off},
+			{at: 15 * time.Second, knew: true, held: both, next: off},
+			{at: 16 * time.Second, knew: true, held: both, next: on},
+			{at: 21 * time.Second, knew: true, held: both, next: on},
+			{at: 22 * time.Second, knew: true, held: both, next: on},
+			{at: 23 * time.Second, knew: false, next: on},
+			{at: 24500 * time.Millisecond, knew: true, held: []string{"loomyard"}, next: on},
 			{at: 30 * time.Second, knew: true, held: both, next: withBeam},
 		}
 		if diff := cmp.Diff(want, calls, cmp.AllowUnexported(pushCall{})); diff != "" {

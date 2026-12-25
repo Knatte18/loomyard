@@ -61,8 +61,8 @@ func productionBarSources() barSources {
 
 // autonomyStateWords maps each beam.autonomy level to its word of the autonomy state line.
 var autonomyStateWords = map[dobbyengine.AutonomyLevel]string{
-	dobbyengine.AutonomyHalts: reedengine.AutonomyHaltsWord,
-	dobbyengine.AutonomyFull:  reedengine.AutonomyFullWord,
+	dobbyengine.AutonomyOff: reedengine.AutonomyOffWord,
+	dobbyengine.AutonomyOn:  reedengine.AutonomyOnWord,
 }
 
 // autonomyStateLine returns the word of the beam.autonomy level of the orch that runs in the worktree at orchDir.

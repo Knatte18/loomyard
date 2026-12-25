@@ -97,9 +97,8 @@
   <rect x="362" y="36" width="44" height="2" fill="#63b3ed"/>
   <text x="426" y="30" class="tab">Cost</text>
   <text x="940" y="30" class="hl">autonomy</text>
-  <rect x="998" y="16" width="30" height="20" rx="3" class="seg"/><text x="1013" y="30" text-anchor="middle" class="sgt">off</text>
-  <rect x="1028" y="16" width="40" height="20" rx="3" class="segon"/><text x="1048" y="30" text-anchor="middle" class="sgton">halts</text>
-  <rect x="1068" y="16" width="32" height="20" rx="3" class="seg"/><text x="1084" y="30" text-anchor="middle" class="sgt">full</text>
+  <rect x="1028" y="16" width="40" height="20" rx="3" class="segon"/><text x="1048" y="30" text-anchor="middle" class="sgton">off</text>
+  <rect x="1068" y="16" width="32" height="20" rx="3" class="seg"/><text x="1084" y="30" text-anchor="middle" class="sgt">on</text>
   <rect x="1268" y="12" width="124" height="28" rx="14" fill="#e53e3e"/>
   <text x="1330" y="31" text-anchor="middle" class="hb">Attention 7</text>
   <circle cx="42" cy="60" r="5" fill="#4299e1"/><text x="51" y="64" class="hv">running <tspan class="hb">5</tspan></text>

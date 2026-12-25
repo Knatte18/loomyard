@@ -20,11 +20,11 @@
 // Its action rows cover the steps around a hub's runs: the board, the config, landings and other hubs.
 // What drives a run or settles one of its stops has no row, since it goes the same way at every level.
 // Neither has a step a config key decides at every level.
-// The levels are halts and full.
+// The levels are off and on, called auto off and auto on.
 // Each action row gives one verdict per level: operator, orch or module.
 // Decide is the one reader of a row's verdict for a branch.
 // Decide takes a Reading: the level, whether it read, the overrides read with it and the places that did not read.
-// A level that did not read answers the row's halts cell, whatever overrides the reading holds.
+// A level that did not read answers the row's off cell, whatever overrides the reading holds.
 // An operator may override a cell, but only to a verdict AllowedOverrides lists for it:
 // operator or orch on an operator or orch cell, and operator alone on a module cell,
 // so an override never gives the autonomy module a step.
@@ -40,7 +40,7 @@
 // It has a column for what enforces each row, and each config key's display name is taken from its caller.
 // An overridden cell names the place that set it, and a cell an unread place narrowed names that place.
 // OperatorReach answers the channel through which an instruction has the orch put an item to the operator at a reading:
-// the board and Slack at full, the orch's pane otherwise.
+// the board and Slack at on, the orch's pane otherwise.
 //
 // The package does no I/O.
 package stopclass

@@ -1,7 +1,7 @@
 // outbound.go is the relay's read of its own mailbox: it posts each message to its sender's channel.
 // Each message for `<shortname>:SLACK` is posted at least once.
 // Once Slack accepted a message, the relay posts it no more within one relay process.
-// At an orch's autonomy halts or full, it refuses an orch strand's message that is no knock-off and no hook's reply.
+// At an orch's autonomy off or on, it refuses an orch strand's message that is no knock-off and no hook's reply.
 
 package slackengine
 

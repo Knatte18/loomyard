@@ -96,7 +96,7 @@ func TestRelay_HoldsAHaltOnlyTheOperatorSettles(t *testing.T) {
 		Sender:   relaySender,
 		TakeOver: takeOver,
 		Orch:     func() (string, bool) { return orchStrand, orchRecorded },
-		Level:    func(string) stopclass.Reading { return stopclass.Reading{Level: stopclass.LevelHalts, Read: true} },
+		Level:    func(string) stopclass.Reading { return stopclass.Reading{Level: stopclass.LevelOff, Read: true} },
 		Runs:     func() ([]string, bool) { return []string{runSlug}, true },
 		RunState: func(string) (relayengine.RunStatus, bool, error) {
 			if err := stateErr; err != nil {
@@ -124,7 +124,7 @@ func TestRelay_HoldsAHaltOnlyTheOperatorSettles(t *testing.T) {
 		}
 	}
 	haltLine := func(class, settle, halt string) string {
-		return fmt.Sprintf("p halted; class: %s; settle: %s; halts_at_row: 1; halt: %s; autonomy: halts", class, settle, halt)
+		return fmt.Sprintf("p halted; class: %s; settle: %s; halts_at_row: 1; halt: %s; autonomy: off", class, settle, halt)
 	}
 
 	tick := func() {

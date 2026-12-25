@@ -1507,12 +1507,12 @@ func (f *triageAgentFake) eventsOf(kind string) []hubevents.Draft {
 	return slices.DeleteFunc(slices.Clone(f.events), func(draft hubevents.Draft) bool { return draft.Kind != kind })
 }
 
-// newTriageAgentHarness returns a prime's dobby at full, wired with the triage agent's seams.
+// newTriageAgentHarness returns a prime's dobby with auto on, wired with the triage agent's seams.
 // Its first triage ran with no note on the board.
 func newTriageAgentHarness(t *testing.T) (*intakeHarness, *triageAgentFake) {
 	t.Helper()
 	h := newIntakeHarness(t, 60)
-	h.level = AutonomyFull
+	h.level = AutonomyOn
 	root := t.TempDir()
 	h.d.geom.TriageRecord = filepath.Join(root, "triage.json")
 	h.d.geom.TriageAgentDir = filepath.Join(root, TriageAgentDirName)

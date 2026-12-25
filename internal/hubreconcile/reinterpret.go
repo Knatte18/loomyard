@@ -127,9 +127,10 @@ func MarkReinterpretationsOnFirstWrite(boardDir string) (written []string, err e
 	return written, nil
 }
 
-// writeReinterpretedMarker writes the board marker of the reinterpretation named id and returns its board-relative path.
-func writeReinterpretedMarker(boardDir, id string) (string, error) {
-	marker := configengine.ReinterpretedMarker(boardDir, id)
+// writeReinterpretedMarker writes the marker of the reinterpretation named id under dir, a board dir or an anchor.
+// It returns the marker's path relative to dir.
+func writeReinterpretedMarker(dir, id string) (string, error) {
+	marker := configengine.ReinterpretedMarker(dir, id)
 	if err := fsx.AtomicWriteBytes(marker, nil); err != nil {
 		return "", fmt.Errorf("write reinterpretation marker %s: %w", marker, err)
 	}
@@ -182,26 +183,27 @@ func carryBeamTaskSettings(geom Geometry, worktrees []fabriclayout.CodeWorktree,
 	notifyCarried(geom.BoardDir, label, "carried the beam settings of the board's entries into this machine's worktrees", append(carried, flagged...))
 }
 
-// carryAutonomyFull renames beam.autonomy's unattended to full in this machine's local beam.yaml files, once per machine.
+// carryAutonomyUnattended renames beam.autonomy's unattended to on in this machine's local beam.yaml files.
+// It runs once per machine.
 // Those files are untracked, so the board's shared reinterpretation marker cannot guard the rename,
 // and a marker beside the build stamp guards it instead.
 // What it rewrote or flagged goes to the hub's orch.
-func carryAutonomyFull(geom Geometry, worktrees []fabriclayout.CodeWorktree, label string) {
-	marker := geom.carriedMarker(dobbyengine.AutonomyFullReinterpretationID)
+func carryAutonomyUnattended(geom Geometry, worktrees []fabriclayout.CodeWorktree, label string) {
+	marker := geom.carriedMarker(dobbyengine.AutonomyUnattendedReinterpretationID)
 	if fileExists(marker) {
 		return
 	}
 	before := snapshotAnchors(worktrees)
-	carried, flagged := dobbyengine.CarryAutonomyFull(hubWorktrees(worktrees))
+	carried, flagged := dobbyengine.CarryAutonomyUnattended(hubWorktrees(worktrees))
 	recordAnchorChanges(geom.BoardDir, before)
 	if err := fsx.AtomicWriteBytes(marker, nil); err != nil {
 		logger.Warn("hubreconcile: the marker of the renamed autonomy level was not written, so the next walk renames it again", "marker", marker, "error", err)
 	}
-	notifyCarried(geom.BoardDir, label, "carried the renaming of beam.autonomy's unattended to full into this machine's worktrees,"+
+	notifyCarried(geom.BoardDir, label, "carried the renaming of beam.autonomy's unattended to on into this machine's worktrees,"+
 		" so an earlier notice's flag on a file rewritten here needs no step", append(carried, flagged...))
 }
 
-// carryAutonomyLevels renames beam.autonomy's retired off, false and true to halts.
+// carryAutonomyLevels renames beam.autonomy's halts, false and true to off and its full to on.
 // It rewrites this machine's local beam.yaml files.
 // It runs on every walk with no marker, so a value an older build writes into a local file later is carried too.
 // What it rewrote or flagged goes to the hub's orch.
@@ -209,7 +211,7 @@ func carryAutonomyLevels(geom Geometry, worktrees []fabriclayout.CodeWorktree, l
 	before := snapshotAnchors(worktrees)
 	carried, flagged := dobbyengine.CarryAutonomyLevels(hubWorktrees(worktrees))
 	recordAnchorChanges(geom.BoardDir, before)
-	notifyCarried(geom.BoardDir, label, "carried the renaming of beam.autonomy's off, false and true to halts into this machine's worktrees,"+
+	notifyCarried(geom.BoardDir, label, "carried the renaming of beam.autonomy's halts, false and true to off and its full to on into this machine's worktrees,"+
 		" so an earlier notice's flag on a file rewritten here needs no step", append(carried, flagged...))
 }
 

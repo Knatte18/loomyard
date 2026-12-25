@@ -30,7 +30,7 @@ const (
 // There wiringBeamPair holds the beam, and wiringTaskPair is a task pair added to the copy from it.
 // The task sets nothing itself.
 // The layers hold the values that the four keys that decide at every level would not take by default.
-// With beam.autonomy full for the beam, every reader of one of them reads its layered value,
+// With beam.autonomy on for the beam, every reader of one of them reads its layered value,
 // and a raddle run's mode follows loom.raddle.auto_approve.
 func TestWiring_RunAutonomyLeavesTheRunsKeysToTheirLayersOverABeamAndItsTask(t *testing.T) {
 	tiergate.Require(t, 1)
@@ -53,7 +53,7 @@ func TestWiring_RunAutonomyLeavesTheRunsKeysToTheirLayersOverABeamAndItsTask(t *
 	writeConfigFile(t, configengine.ConfigFile(h.BoardDir(), "drift"), "judge_ask_parent: false\njudge_interactive: true\n")
 	writeConfigFile(t, configengine.LocalFile(taskAnchor, "motif"), "discussion: {interactive: true}\n")
 	writeConfigFile(t, configengine.LocalFile(taskAnchor, "loom"), "raddle: {auto_approve: true}\n")
-	writeConfigFile(t, configengine.ConfigFile(fabricengine.WorktreePath(l, wiringBeamPair), "beam"), "autonomy: full\n")
+	writeConfigFile(t, configengine.ConfigFile(fabricengine.WorktreePath(l, wiringBeamPair), "beam"), "autonomy: on\n")
 
 	drift, err := driftDeps(taskLocation, "", "", driftTables{}).Config()
 	if err != nil || drift.JudgeAskParent || !drift.JudgeInteractive {

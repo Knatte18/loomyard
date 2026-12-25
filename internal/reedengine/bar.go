@@ -30,17 +30,17 @@ const (
 
 // The beam.autonomy levels a click on the auto toggle switches between.
 const (
-	autonomyHaltsLevel = "halts"
-	autonomyFullLevel  = "full"
+	autonomyOffLevel = "off"
+	autonomyOnLevel  = "on"
 )
 
 // The words of the autonomy state line the auto toggle reads, one per beam.autonomy level.
-// AutonomyFullWord draws the toggle lit and AutonomyHaltsWord draws it unlit.
+// AutonomyOnWord draws the toggle lit and AutonomyOffWord draws it unlit.
 // A line with neither draws no auto toggle.
 // The state line is pushed into @lym_autonomy_state.
 const (
-	AutonomyHaltsWord = "autonomy-" + autonomyHaltsLevel
-	AutonomyFullWord  = "autonomy-" + autonomyFullLevel
+	AutonomyOffWord = "autonomy-" + autonomyOffLevel
+	AutonomyOnWord  = "autonomy-" + autonomyOnLevel
 )
 
 // RemoteControlOnVerb is the name of the `orch` verb a click on the RC button runs.
@@ -224,19 +224,19 @@ const (
 	// autonomyToggleRange names the user range of the auto toggle, which a click dispatches on, and is its label.
 	autonomyToggleRange = "auto"
 
-	// autonomyFullCondition is true while the state line holds AutonomyFullWord.
-	autonomyFullCondition = "#{m:*" + AutonomyFullWord + "*," + autonomyState + "}"
+	// autonomyOnCondition is true while the state line holds AutonomyOnWord.
+	autonomyOnCondition = "#{m:*" + AutonomyOnWord + "*," + autonomyState + "}"
 
 	// autonomyShownCondition is true while the state line holds any autonomy word:
 	// the session is the prime's or a beam's, whose orch reads beam.autonomy.
-	autonomyShownCondition = "#{||:#{m:*" + AutonomyHaltsWord + "*," + autonomyState + "}," + autonomyFullCondition + "}"
+	autonomyShownCondition = "#{||:#{m:*" + AutonomyOffWord + "*," + autonomyState + "}," + autonomyOnCondition + "}"
 
 	// autonomyButtonFormat is the drawn auto toggle: a user range labelled auto.
-	// It is lit red while the state line holds AutonomyFullWord, so an orch left at full stands out.
-	autonomyButtonFormat = "#[range=user|" + autonomyToggleRange + " #{?" + autonomyFullCondition + ",bg=red fg=white bold," + unlitButtonStyle + "}] " + autonomyToggleRange + " #[norange list=on default] "
+	// It is lit red while the state line holds AutonomyOnWord, so an orch left with auto on stands out.
+	autonomyButtonFormat = "#[range=user|" + autonomyToggleRange + " #{?" + autonomyOnCondition + ",bg=red fg=white bold," + unlitButtonStyle + "}] " + autonomyToggleRange + " #[norange list=on default] "
 
 	// autonomyToggleFormat is the auto toggle of the session's orch.
-	// It is drawn only while the state line holds AutonomyHaltsWord or AutonomyFullWord.
+	// It is drawn only while the state line holds AutonomyOffWord or AutonomyOnWord.
 	autonomyToggleFormat = "#{?" + autonomyShownCondition + "," + autonomyButtonFormat + ",}"
 
 	// remoteControlRange names the user range of the RC button, which a click dispatches on.

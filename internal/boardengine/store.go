@@ -411,7 +411,7 @@ type MergeStatusUpdate struct {
 // "outsider_text" is output only too: a merge and a recurring filing carry it over from an entry that holds it.
 // "filed_by" is output only as well: the write that adds a note from one of the hub's own run agents stamps it.
 // "parked" and "motif_reason" are accepted, and which sessions may change each is limited.
-// "triage_skip" is accepted from any session: a note's reason full autonomy's triage leaves it out, "" clearing it.
+// "triage_skip" is accepted from any session: a note's reason the triage with auto on leaves it out, "" clearing it.
 // "recur" is accepted on a note alone: the period it files a task for, "" clearing it.
 // "recur_filed" is output only as well: the write that files a recurring note's task stamps it.
 // "script" and "holds" are accepted on an action alone:

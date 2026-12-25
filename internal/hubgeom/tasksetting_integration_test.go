@@ -63,7 +63,7 @@ func TestTaskSettingChain(t *testing.T) {
 	entry := func(fields string) string { return `{` + fields + `,"title":"T","labels":["bug"]}` }
 	board := `{"version":1,"entries":[` + strings.Join([]string{
 		entry(`"id":0,"slug":"` + beam + `","kind":"project","beam":true`),
-		entry(`"id":1,"slug":"` + plain + `","kind":"project","project":"` + beam + `","account":"2","run_settings":{"beam":{"autonomy":"halts"}}`),
+		entry(`"id":1,"slug":"` + plain + `","kind":"project","project":"` + beam + `","account":"2","run_settings":{"beam":{"autonomy":"off"}}`),
 		entry(`"id":2,"slug":"` + task + `","kind":"task","project":"` + plain + `"`),
 		entry(`"id":3,"slug":"` + unspawned + `","kind":"task","project":"` + plain + `","account":"auto"`),
 		entry(`"id":4,"slug":"` + doneBeam + `","kind":"project","beam":true,"status":"done"`),
@@ -124,13 +124,13 @@ func TestTaskSettingChain(t *testing.T) {
 
 		t.Run("BeamNotOnThisMachineIsPassedOverForAutonomyAndStopsTheAccount", func(t *testing.T) {
 			t.Parallel()
-			writeConfigFile(t, configengine.LocalFile(l.AnchorPath(), "beam"), "autonomy: full\n")
+			writeConfigFile(t, configengine.LocalFile(l.AnchorPath(), "beam"), "autonomy: on\n")
 			chain, err := hubgeom.TaskSettingChain(l, underDone)
 			if err != nil {
 				t.Fatalf("TaskSettingChain(%q) error = %v; want nil", underDone, err)
 			}
-			if got, err := dobbyengine.LookupAutonomy(chain); err != nil || got != dobbyengine.AutonomyFull {
-				t.Errorf("LookupAutonomy(%q) = %q, %v; want %q", underDone, got, err, dobbyengine.AutonomyFull)
+			if got, err := dobbyengine.LookupAutonomy(chain); err != nil || got != dobbyengine.AutonomyOn {
+				t.Errorf("LookupAutonomy(%q) = %q, %v; want %q", underDone, got, err, dobbyengine.AutonomyOn)
 			}
 			_, _, err = dobbyengine.LookupAccount(chain)
 			if beam, absent := dobbyengine.IsAccountBeamAbsent(err); !absent || beam != doneBeam {

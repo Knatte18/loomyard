@@ -22,7 +22,7 @@
 // `upsert` takes `parked`, the operator's reason for a park, from the operator or an orch strand alone.
 // `list` carries the park each entry stands under as `parked` and the entry carrying it as `parked_by`;
 // `--text` shows both.
-// `upsert` takes `triage_skip` on a note, the reason full autonomy's triage leaves it out, from any session.
+// `upsert` takes `triage_skip` on a note, the reason the triage with auto on leaves it out, from any session.
 // `list` carries it too.
 // `upsert` takes `motif_reason`, why a bug or enhancement task runs the motif recipe; a run's agent may not set it.
 //

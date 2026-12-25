@@ -81,7 +81,7 @@ the prime or a beam, whose dobby concludes the agent.
 Fields:
   "notes" array  — the line's notes, each {"slug", "new"?, "due"?}, new and due marking the note so (required)
   "sweep" bool   — the line is a sweep line, over notes triage did not take (optional)
-  "level" string — the line's autonomy level, ` + string(stopclass.LevelHalts) + ` or ` + string(stopclass.LevelFull) + `; defaults to the worktree's own (optional)
+  "level" string — the line's autonomy level, ` + string(stopclass.LevelOff) + ` or ` + string(stopclass.LevelOn) + `; defaults to the worktree's own (optional)
 
 It reads each note again and leaves out one whose note-to-task row, at the note's own level and cell overrides,
 gives the autonomy module no step, one under another beam or no longer an open note, a Sketch, a parked note,
@@ -101,7 +101,7 @@ It refuses when it left out every note, "refusal" naming no-note.
 
 Examples:
   lym board triage start '{"notes":[{"slug":"retry-backoff","new":true}]}'
-  lym board triage start '{"notes":[{"slug":"docs-gap","due":true}],"sweep":true,"level":"full"}'`,
+  lym board triage start '{"notes":[{"slug":"docs-gap","due":true}],"sweep":true,"level":"on"}'`,
 		RunE: clihelp.WrapRun(func(out io.Writer, args []string) int {
 			if len(args) == 0 {
 				return outputError(out, "json payload required")
@@ -179,7 +179,7 @@ func triageStart(out io.Writer, location *lymcwd.Location, strand, payload strin
 	if request.Level != "" {
 		stamped, known := stopclass.ReadStampedLevel(string(request.Level))
 		if !known {
-			return outputError(out, fmt.Sprintf("the level %q is neither %s nor %s", request.Level, stopclass.LevelHalts, stopclass.LevelFull))
+			return outputError(out, fmt.Sprintf("the level %q is neither %s nor %s", request.Level, stopclass.LevelOff, stopclass.LevelOn))
 		}
 		level = stamped
 	}

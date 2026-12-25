@@ -47,9 +47,9 @@ func TestSetAutonomy_WritesTheLevelOfTheBeamItRunsIn(t *testing.T) {
 		level  dobbyengine.AutonomyLevel
 		writes bool
 	}{
-		{dobbyengine.AutonomyFull, true},
-		{dobbyengine.AutonomyFull, false},
-		{dobbyengine.AutonomyHalts, true},
+		{dobbyengine.AutonomyOn, true},
+		{dobbyengine.AutonomyOn, false},
+		{dobbyengine.AutonomyOff, true},
 	}
 	for _, set := range sets {
 		var pids []int
@@ -66,18 +66,18 @@ func TestSetAutonomy_WritesTheLevelOfTheBeamItRunsIn(t *testing.T) {
 		if got := hubgeom.Autonomy(beam, beam.WorktreeName); got != set.level {
 			t.Errorf("the beam's autonomy = %q after a set of %q; want %q", got, set.level, set.level)
 		}
-		if got := hubgeom.Autonomy(prime, prime.WorktreeName); got != dobbyengine.AutonomyHalts {
-			t.Errorf("the prime's autonomy = %q after the beam's set of %q; want %q", got, set.level, dobbyengine.AutonomyHalts)
+		if got := hubgeom.Autonomy(prime, prime.WorktreeName); got != dobbyengine.AutonomyOff {
+			t.Errorf("the prime's autonomy = %q after the beam's set of %q; want %q", got, set.level, dobbyengine.AutonomyOff)
 		}
 	}
 
-	override := execkit.Command(lym, "config", "beam", "--layer", "local", "--set", "autonomy="+string(dobbyengine.AutonomyHalts))
+	override := execkit.Command(lym, "config", "beam", "--layer", "local", "--set", "autonomy="+string(dobbyengine.AutonomyOff))
 	override.Dir = beam.AnchorPath()
 	override.Env = env
 	if out, err := override.CombinedOutput(); err != nil {
 		t.Fatalf("set the local override: %v\n%s", err, out)
 	}
-	err = hubgeom.SetAutonomy(beam, dobbyengine.AutonomyFull, "a test", lymBinary, env, nil)
+	err = hubgeom.SetAutonomy(beam, dobbyengine.AutonomyOn, "a test", lymBinary, env, nil)
 	const wayForward = "lym config beam --layer local --unset autonomy"
 	if err == nil || !strings.Contains(err.Error(), wayForward) {
 		t.Errorf("SetAutonomy() under a local override = %v; want an error naming %q", err, wayForward)

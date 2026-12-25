@@ -598,10 +598,10 @@ func TestDecideHubBaseFile_SeedsFromHubPrimeOrTemplate(t *testing.T) {
 		{
 			name:         "beam default absent is seeded from the prime with its per-task keys",
 			module:       "beam",
-			primeFile:    "autonomy: full\nmax_runs: 5\n",
+			primeFile:    "autonomy: on\nmax_runs: 5\n",
 			seedDefaults: true,
 			wantSeed:     SeedPrime,
-			wantContains: []string{"max_runs: 5", "autonomy: full"},
+			wantContains: []string{"max_runs: 5", "autonomy: on"},
 		},
 		{
 			name:         "beam default absent seeded from a prime holding only per-task keys keeps them",

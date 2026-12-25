@@ -318,7 +318,7 @@ github.com/Knatte18/loomyard/
 ├── internal/adoptcli/            the adopt CLI command (`lym adopt`, the takeover of beam projects or root, and the runs under them, from another machine)
 ├── internal/agentconfig/         the hub-wide `agents.yaml` config: the skills each role lym starts loads, and the effort of its Claude sessions and their subagents by role and model, a leaf
 ├── internal/agentname/           the sole former, parser and validator of agent names (`<shortname>:<slug>:<role>`), a stdlib-only leaf
-├── internal/autonomyengine/      the autonomy module each dobby runs at `full`, acting through `lym` verbs as children: the triage agent's start over the triage lines its dobby hands it, the timed intake, the board tidy's note removals and the draft offers
+├── internal/autonomyengine/      the autonomy module each dobby runs with auto on, acting through `lym` verbs as children: the triage agent's start over the triage lines its dobby hands it, the timed intake, the board tidy's note removals and the draft offers
 ├── internal/beamcli/             the beam CLI command (`lym beam`, the making and starting of beams from board project entries, and the wiring of their dobby, the prime's carrying the hibernate request and bringing back the Slack relay)
 ├── internal/dobbyengine/         dobby, the daemon of a self-driven beam worktree: it starts released tasks, its own and those of each root-driven beam it drives, drives their batten runs in passes, asks those beams' landings and spawns the board-tidy agent and a beam's describer agent, and one dobby of the machine at a time reflects over the friction notes several runs handed on; the prime's also concludes the intake agent and trims the hub scoper's build cache and squashes the board branch's history daily behind `fabric.bolt_squash`, expires the records store's archive tags on origin daily behind `fabric.origin_archive_tag_retention_days`, and tells the orch of an account whose login runs out within two days, and every dobby sends its own orch triage lines for the covered notes under its beam, or at full hands each line, and its intake and tidy lines, to the autonomy module
 ├── internal/boardcli/            the board CLI command
@@ -554,7 +554,7 @@ User-facing modules each get one `lym <module>` namespace:
   Once the operator has vetted it, the operator or the orch imports it as an ordinary note,
   with `"vetted_comments"` set to the number of comments the operator read.
   The import is refused when the issue now holds another number, so a comment added after the vetting is read first.
-  While the prime's `beam.autonomy` is full, the prime's dobby lists the open issues every `beam.intake_interval_min`
+  While the prime's `beam.autonomy` is on, the prime's dobby lists the open issues every `beam.intake_interval_min`
   and starts the agent when one was written wholly by trusted accounts; at every level it concludes the agent.
   A listing with more untrusted open issues than one intake takes, those already named included, is a flood:
   it starts no agent, trusted issues included, and the orch hears of the flood once.
@@ -1296,7 +1296,7 @@ User-facing modules each get one `lym <module>` namespace:
   with a `[login]` line naming `lym claude login` for it.
   Every dobby sends its own orch `[dobby triage]` lines on its beam's cadence,
   listing the covered notes under its beam, one line per level:
-  at `full` the line asks for tasks, and below it the orch proposes the tasks.
+  with auto on the line asks for tasks, and with auto off the orch proposes the tasks.
   Where the `release-draft` row also gives the orch the release, the line asks it to release each task in the same step;
   a line of two or more notes asks so only where the row also gives it
   at the level of the project `board.bundled_fixes_project` names.
@@ -1305,7 +1305,7 @@ User-facing modules each get one `lym <module>` namespace:
   or share a module label with it where either has none,
   and the task made from each older note of the line that overlaps it the same way.
   Otherwise each task stays a draft and reaches the orch as the autonomy module's draft offer.
-  At `full` the triage also covers enhancement notes, and leaves out a note whose `triage_skip` holds a reason,
+  With auto on the triage also covers enhancement notes, and leaves out a note whose `triage_skip` holds a reason,
   a `feature` note, which the `feature-note` row keeps for the operator, and a note titled `Decision for <slug>:`.
   While the autonomy module runs, the line goes to it in place of the orch, as the Autonomy section says.
   A line never walks up to an ancestor orch:
@@ -1602,7 +1602,7 @@ User-facing modules each get one `lym <module>` namespace:
   the last three only in a prime's or a beam's session.
   A click on `slack` flips the session orch's button,
   and one on `away` switches between away and present for that orch.
-  `auto` is lit red while the orch's `beam.autonomy` is `full` and unlit while it is `halts`,
+  `auto` is lit red while the orch's `beam.autonomy` is `on` and unlit while it is `off`,
   and a click on it switches to the other level through `lym config beam`.
   A click that fails shows why on the bar, and in the trace log when the click runs in a lym worktree.
   While the operator is away from its orch,
@@ -1852,7 +1852,7 @@ User-facing modules each get one `lym <module>` namespace:
   The verbs are `lym loom start|resume|run|step|status|pause|commit-records|validate-discussion|validate-plan|validate-parts|join-parts|insert-card|remove-card|restore-renumber|validate-description|description-rules|call-rules|output-paths|lint-comments|lint-pattern|lint-tiers|lint-limits|fmt|circling accept|continue|decision add|decision replace|decision rule|decision store|parent-review answer|parent-review await|peers|peers show|raddle-propose|raddle-approve`.
   `lym loom raddle-propose` checks the raddle agent's proposal against the format checks.
   `lym loom raddle-approve` records the approval of a proposal that passed:
-  the operator's, or under `beam.autonomy` halts or full the run's parent's,
+  the operator's, or under `beam.autonomy` off or on the run's parent's,
   which the raddle agent asks for with a creel post that expects a reply.
   That post is the parent's one item about the waiting proposal:
   `raddle-propose` posts its waiting notice only outside parent mode.
@@ -2886,7 +2886,7 @@ No caller composes `internal/preflight.Check` itself.
 
 ### Autonomy
 
-`beam.autonomy` has two levels, `halts`, the default, and `full`,
+`beam.autonomy` has two levels, `off`, the default, and `on`,
 and a worktree's or a task's level says which steps lym and its orch take without the operator.
 The level is separate from whether the operator is there: the slack module keeps that as each orch's away state,
 and away widens no right a level gives.
@@ -2899,20 +2899,22 @@ run at every level too.
 A halt stamped `settle: operator` stays the operator's.
 The dobby chases the orch about a stall, and posts one line to Slack
 only when the orch is down or leaves its mail unread.
-At `halts` the orch moves the start queue and sets the runs' own settings,
+With auto off the orch moves the start queue and sets the runs' own settings,
 and asks the operator in chat about new directions, hub config, heddle and deploy.
-At `full` the orch decides every action the table at the end of this section gives it,
+With auto on the orch decides every action the table at the end of this section gives it,
 reporting afterwards where the table says so.
 Only the operator sets the level or an override, by hand:
 a message from the operator, on Slack or in the pane, never changes the level,
 lym never changes it on its own, and the table gives the orch no level change.
-A level that does not read answers the `halts` cell.
-A notice stamped `true` or `false` reads as `halts` and `unattended` as `full`.
-Reed's status bar shows the level as the `auto` toggle, lit at `full`;
+A level that does not read answers the `off` cell.
+A notice stamped `halts`, `true` or `false` reads as `off`, and `full` or `unattended` as `on`.
+A stored `halts` or `full` still reads as `off` or `on`, and the config reconcile rewrites it.
+"Full auto" names auto on while the operator is away, which no key stores.
+Reed's status bar shows the level as the `auto` toggle, lit with auto on;
 a click on it switches between the two levels at once.
 
 `beam.autonomy_cells` overrides single cells of the table, keyed by a row id and a level joined by `@`,
-as in `queue-move@full: operator`.
+as in `queue-move@on: operator`.
 Each cell reads the nearest place that sets it: the beam's own tracked `beam.yaml` first,
 then the beams above it, then the prime's Bolt file.
 A task's worktree, a board entry's `run_settings`, a run profile and the local and machine layers are never read for it.
@@ -2946,7 +2948,7 @@ in the prime's dobby, which alone runs the intake.
 No quiet period counts a waiting note, and `beam.triage_batch_min` still bounds its wait.
 Once its filer ends, the filer's notes go to triage together on one line at once, whatever the quiet period.
 
-At `full` autonomy triage also covers bug and enhancement notes, whatever `beam.triage_types` holds.
+With auto on, triage also covers bug and enhancement notes, whatever `beam.triage_types` holds.
 It leaves out a note whose `triage_skip` holds a reason,
 a `feature` note while the table's `feature-note` row reads `operator`,
 and a `research` note while the `research-note` row gives the orch its promotion.
@@ -2959,8 +2961,8 @@ The worktree-wide `beam.triage_wait_h` is the age at which a dobby lists a cover
 and past which a sweep line takes it.
 Neither happens while the note waits for the agent that filed it.
 It never holds back a note a line lists:
-at `full` each package group on a line, a lone note too, becomes one task on that line,
-and below `full` one proposal, bar the notes that stay notes.
+with auto on each package group on a line, a lone note too, becomes one task on that line,
+and with auto off one proposal, bar the notes that stay notes.
 
 The hand-backs, chases, run notices, landing notices and lym settles a dobby sends its orch each carry an event class:
 `hand-back`, `chase`, `run-notice`, `landing` or `lym-settle`.
@@ -3035,7 +3037,7 @@ at once for a mailed line, and never for a dropped one.
 While the module does not run, every line goes to the orch through the run relay,
 and a line of notes the module would take asks the orch to put them to the operator.
 The triage agent is a cold agent, at most one per dobby, counting one whose line still owes the orch its hand-on;
-while its record stands, the verb refuses and a further line at `full` waits, its notes fresh.
+while its record stands, the verb refuses and a further line with auto on waits, its notes fresh.
 Its model is the worktree-wide `beam.triage_agent`, `sonnet` by default, read at each start,
 and `beam.triage_agent_timeout_min`, 20 by default, bounds its run.
 The settlement table's `note-to-task` row opens its board writes:
@@ -3102,7 +3104,7 @@ the newest one kept.
 It goes to the orch, ahead of the question, only when the answerer hands the question on.
 A relayed answer drops it, as does an answerer ended with no hand-on or a post or question of the agent's own.
 
-Each dobby also builds the autonomy module (`internal/autonomyengine`), which runs only while its worktree reads `full`,
+Each dobby also builds the autonomy module (`internal/autonomyengine`), which runs only while its worktree reads `on`,
 read at each call.
 It acts only by running `lym` verbs as children under the unscoped `<shortname>:AUTONOMY`,
 and mails the orch `[autonomy]` lines signed `<shortname>:AUTONOMY` or `<shortname>:<slug>:AUTONOMY`
@@ -3115,10 +3117,10 @@ It decides each item with `stopclass.Decide` at the item's own level:
 on `module` it takes the step through its verbs, on `orch` it mails the orch the item,
 and on `operator` it mails the orch the item with the instruction to put it to the operator.
 Such an instruction names the channel `stopclass.OperatorReach` answers for the item's level:
-at `full` a user note on the board per entry,
+with auto on a user note on the board per entry,
 and one keyless knock-off line `[operator] knock-off <slug>:` posted to Slack
 for what a text reply can settle, both naming the exact commands, the orch's chat not counting;
-at `halts` the orch's pane.
+with auto off the orch's pane.
 The run relay's instruction for a triage line names the channel the same way.
 Its intake timer replaces the dobby's own: on a probe tick of the prime's dobby that schedules,
 once each `beam.intake_interval_min` and where the `intake` row reads `module`, it runs `lym board intake start`.
@@ -3129,12 +3131,12 @@ A listing that started no agent owes triage its line.
 The module mails the orch each new waiting issue once,
 and mails it once about a flood of such issues, which starts no agent until it is gone.
 The dobby hands it each intake conclusion with its failed and waiting issues, which it mails the orch and remembers.
-At `full`, each dobby's autonomy module offers the orch every draft task under its worktree that stands under no park,
+With auto on, each dobby's autonomy module offers the orch every draft task under its worktree that stands under no park,
 bar one the raddle store lists as filed
 and a draft task labelled `feature` while the `feature-note` row reads `operator`,
 and releases none itself: a draft stands as a draft for a reason, so the orch judges each release.
 A task of a project other than a done project, a beam or the project `board.bundled_fixes_project` names
-is offered only through its project, once every draft member qualifies and the project's own level reads `full`.
+is offered only through its project, once every draft member qualifies and the project's own level reads `on`.
 A draft is offered only once no waiting draft's entries have changed for a quiet window,
 as the module's ticks read them,
 so a draft the orch edits or releases soon after writing it gets one offer or none,
@@ -3152,7 +3154,7 @@ A draft the orch leaves is offered again only once the board revises it,
 or, for a project, the project or a draft member.
 The module reads each draft with `lym board get` just before it mails the offer,
 and drops an offer naming a task no longer in draft.
-The drafts triage makes at `full` reach the orch through the same offers.
+The drafts triage makes with auto on reach the orch through the same offers.
 At every level the run relay holds a run, with `lym tender pause --hold`, over a halt stamped `settle: operator`,
 and the dobby posts the halt to Slack.
 A halt that waits on a step only the operator can take gets no post:
@@ -3163,7 +3165,7 @@ The note names the step and the commands that close the note, lift the hold and 
 The board-tidy agent removes no note: at every level its report lists, under `## Removals`,
 each note whose whole work a landed task's commit already did,
 with the note's `revised` time as it read it and the commit.
-At `full` the dobby hands the module the report, and the module reads each listed note again with `lym board get`.
+With auto on the dobby hands the module the report, and the module reads each listed note again with `lym board get`.
 It removes one with `lym board remove`, its why naming the commit,
 only where the `tidy-remove-note` row at the note's own level gives it the removal,
 and only while the note is no Sketch, unparked, with no `outsider_text`,
@@ -3173,7 +3175,7 @@ The module keeps each removal and skip in its cache as it goes,
 then mails the orch the report with what it removed and skipped,
 and the orch takes the rest of the report;
 a timed-out tidy and a removal list that does not read go to the orch with no removal.
-At `halts` the report goes to the orch through the run relay, with each removal for the operator.
+With auto off the report goes to the orch through the run relay, with each removal for the operator.
 
 The run relay starts one cold answerer for each question a run agent posts with `--expect-reply` to its parent,
 in place of the orch.
@@ -3214,7 +3216,7 @@ The orch's prompt does not carry the table: it points at `lym beam autonomy`,
 and each of its rules that leaves a step to the operator names the table row by id.
 
 <!-- lym:autonomy-table -->
-| Row | Action | halts | full | Enforcement |
+| Row | Action | auto off | auto on | Enforcement |
 | --- | --- | --- | --- | --- |
 | `cancel` | give a run up with `lym batten cancel` | operator | orch, reports | text: contracts/orchrole/orch-role.md |
 | `note-to-task` | carry a triage line's notes to tasks: start the triage agent, which bundles them into darn or motif tasks and skips notes with a reason, and mail the orch what it hands on, with the instruction that gives the orch that step; the orch bundles, promotes or skips a note this row covers only on such a mail; a `feature` note is the `feature-note` row's | operator | module | code |

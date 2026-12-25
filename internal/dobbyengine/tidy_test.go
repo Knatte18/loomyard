@@ -197,7 +197,7 @@ func TestCountLandingsAndTidy(t *testing.T) {
 			},
 		}
 		h.d.deps.Triage.Notes = func() ([]NoteView, error) {
-			return []NoteView{{Slug: "alpha", Level: AutonomyFull}, {Slug: "beta", Level: AutonomyHalts}, {Slug: "unread", ChainUnread: true}}, nil
+			return []NoteView{{Slug: "alpha", Level: AutonomyOn}, {Slug: "beta", Level: AutonomyOff}, {Slug: "unread", ChainUnread: true}}, nil
 		}
 		h.step()
 		h.landed = five
@@ -218,8 +218,8 @@ func TestCountLandingsAndTidy(t *testing.T) {
 		want := autonomyengine.Line{
 			Kind: autonomyengine.LineTidy, Text: "board tidy after 5 landings: report " + reportPath, ReportPath: reportPath,
 			NoteReadings: map[string]stopclass.Reading{
-				"alpha": {Level: stopclass.LevelFull, Read: true},
-				"beta":  {Level: stopclass.LevelHalts, Read: true},
+				"alpha": {Level: stopclass.LevelOn, Read: true},
+				"beta":  {Level: stopclass.LevelOff, Read: true},
 			},
 		}
 		if len(handed) != 2 || !reflect.DeepEqual(handed[1], want) {

@@ -1,5 +1,5 @@
 // passflow_test.go drives whole ticks: the plan pass with its starts, holds, notices and reminders,
-// and the intake and triage steps at the levels halts and full.
+// and the intake and triage steps with auto off and on.
 
 package dobbyengine
 
@@ -200,31 +200,31 @@ func TestIntakeTriageFlow_ConcludesAndListsAtEachLevel(t *testing.T) {
 		return note
 	}
 
-	t.Run("AtHaltsTheLinesGoToTheOrch", func(t *testing.T) {
+	t.Run("WithAutoOffTheLinesGoToTheOrch", func(t *testing.T) {
 		t.Parallel()
-		r, handed := start(t, AutonomyHalts, true)
-		r.intake.notes = []NoteView{freshNote(r, AutonomyHalts)}
+		r, handed := start(t, AutonomyOff, true)
+		r.intake.notes = []NoteView{freshNote(r, AutonomyOff)}
 
 		r.tick(false)
 
 		if len(*handed) != 0 {
 			t.Errorf("handed to the module = %+v; want nothing while it does not run", *handed)
 		}
-		if got := r.intake.postsWith(triageLinePrefix); len(got) != 1 || got[0].level != AutonomyHalts {
-			t.Errorf("triage lines = %+v; want one stamped halts", got)
+		if got := r.intake.postsWith(triageLinePrefix); len(got) != 1 || got[0].level != AutonomyOff {
+			t.Errorf("triage lines = %+v; want one stamped off", got)
 		}
 		if seen := r.stateRecord().Triage.Seen; !slices.Equal(seen, []string{"fresh"}) {
 			t.Errorf("seen = %v; want [fresh]", seen)
 		}
 	})
 
-	t.Run("AtFullTheModuleTakesThemAndTheAgentSettles", func(t *testing.T) {
+	t.Run("WithAutoOnTheModuleTakesThemAndTheAgentSettles", func(t *testing.T) {
 		t.Parallel()
-		r, handed := start(t, AutonomyFull, false)
+		r, handed := start(t, AutonomyOn, false)
 		if len(*handed) != 1 || (*handed)[0].Kind != autonomyengine.LineIntakeConclusion {
 			t.Fatalf("handed to the module = %+v; want the intake conclusion", *handed)
 		}
-		r.intake.notes = []NoteView{freshNote(r, AutonomyFull)}
+		r.intake.notes = []NoteView{freshNote(r, AutonomyOn)}
 
 		r.tick(false)
 

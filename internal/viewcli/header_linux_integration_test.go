@@ -37,8 +37,8 @@ func pollUntil(t *testing.T, what string, done func() bool) {
 
 // checkHeaderSwitches flips the autonomy switch of the header of a server of its own, handed hub.
 // It then replaces the server's binary while the switch's write waits on the hub's board lock.
-// hub's shortname is halts, its autonomy level halts, and it holds one halt the operator settles and one others do.
-// It leaves the level at halts.
+// hub's shortname is halts, its autonomy level off, and it holds one halt the operator settles and one others do.
+// It leaves the hub with auto off.
 func checkHeaderSwitches(t *testing.T, hub *hubforge.Hub) {
 	t.Helper()
 
@@ -118,12 +118,12 @@ func checkHeaderSwitches(t *testing.T, hub *hubforge.Hub) {
 		t.Errorf("header = %s; want an inbox count of 1, the operator's halt alone", body)
 	}
 
-	if status, body := setLevel("full"); status != http.StatusOK {
-		t.Fatalf("level full = %d, %s", status, body)
+	if status, body := setLevel("on"); status != http.StatusOK {
+		t.Fatalf("level on = %d, %s", status, body)
 	}
-	settled(`value="full" class="current"`)
-	if got := hubgeom.Autonomy(hub.Location, hub.Location.WorktreeName); got != stopclass.LevelFull {
-		t.Errorf("Autonomy() = %s; want full", got)
+	settled(`value="on" class="current"`)
+	if got := hubgeom.Autonomy(hub.Location, hub.Location.WorktreeName); got != stopclass.LevelOn {
+		t.Errorf("Autonomy() = %s; want on", got)
 	}
 	span, err := hubevents.ReadSpan(fabriclayout.BoltDir(hub.Path), time.Time{})
 	if err != nil {
@@ -157,28 +157,28 @@ func checkHeaderSwitches(t *testing.T, hub *hubforge.Hub) {
 
 	started := serves()
 	release := holdBoardLock()
-	status, body := setLevel("halts")
+	status, body := setLevel("off")
 	named := regexp.MustCompile(`as pid (\d+)`).FindStringSubmatch(body)
 	if status != http.StatusOK || named == nil {
-		t.Fatalf("level halts under the held lock = %d, %s; want 200, still running with its pid", status, body)
+		t.Fatalf("level off under the held lock = %d, %s; want 200, still running with its pid", status, body)
 	}
 	pid := "pid " + named[1]
 	cmdline, err := os.ReadFile("/proc/" + named[1] + "/cmdline")
-	if err != nil || !strings.Contains(string(cmdline), "autonomy=halts") {
+	if err != nil || !strings.Contains(string(cmdline), "autonomy=off") {
 		t.Errorf("process %s = %q, %v; want the autonomy write", named[1], cmdline, err)
 	}
-	if status, body := setLevel("full"); status != http.StatusUnprocessableEntity || !strings.Contains(body, pid) {
+	if status, body := setLevel("on"); status != http.StatusUnprocessableEntity || !strings.Contains(body, pid) {
 		t.Errorf("second level post = %d, %s; want 422 naming %s", status, body, pid)
 	}
 	replaceBinary()
 	pollUntil(t, "closing refusal naming the write", func() bool {
-		status, body := setLevel("full")
+		status, body := setLevel("on")
 		return status == http.StatusConflict && strings.Contains(body, pid)
 	})
 	heldAcrossWakes(started)
 	release()
 	sameServer(started + 1)
-	if got := hubgeom.Autonomy(hub.Location, hub.Location.WorktreeName); got != stopclass.LevelHalts {
-		t.Errorf("Autonomy() = %s; want halts", got)
+	if got := hubgeom.Autonomy(hub.Location, hub.Location.WorktreeName); got != stopclass.LevelOff {
+		t.Errorf("Autonomy() = %s; want off", got)
 	}
 }

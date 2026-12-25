@@ -111,18 +111,19 @@ const SparseBaseHeader = "# This file holds the hub's tuned values over lym's te
 // one comment line, so the file is never zero-length.
 const emptyLayerComment = "# This file holds no key; the layers below and the template supply every value.\n"
 
-// reinterpretedMarkerPrefix opens the name of a board marker that records one applied reinterpretation.
+// reinterpretedMarkerPrefix opens the name of a marker that records one applied reinterpretation.
 // The name has no .yaml suffix, so it is not taken for a module file.
 const reinterpretedMarkerPrefix = "reinterpreted-"
 
-// ReinterpretedMarker returns the tracked marker file under boardDir for the reinterpretation named id.
-// It records that id was applied to the hub's base files.
-func ReinterpretedMarker(boardDir, id string) string {
-	return filepath.Join(ConfigDir(boardDir), reinterpretedMarkerPrefix+id)
+// ReinterpretedMarker returns the tracked marker file under dir for the reinterpretation named id.
+// Under a board dir it records that id was applied to the hub's base files.
+// Under a worktree's anchor it records that id was applied to the worktree's own files.
+func ReinterpretedMarker(dir, id string) string {
+	return filepath.Join(ConfigDir(dir), reinterpretedMarkerPrefix+id)
 }
 
-// ReinterpretedMarkerRel returns the marker of the reinterpretation named id relative to the board dir.
-// It is the form a board commit lists.
+// ReinterpretedMarkerRel returns the marker of the reinterpretation named id relative to the board dir or anchor.
+// It is the form a commit by relative path lists.
 func ReinterpretedMarkerRel(id string) string {
 	return filepath.Join(lymdirs.LymDirName, configDirName, reinterpretedMarkerPrefix+id)
 }

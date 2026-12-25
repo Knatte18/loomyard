@@ -1,4 +1,4 @@
-// Package autonomyengine is the autonomy module: the plain Go module that does full autonomy's board work.
+// Package autonomyengine is the autonomy module: the plain Go module that does the board work with auto on.
 // A Module runs only while its worktree's autonomy reading runs the module, read at each call,
 // so a level change takes effect at the next call with no restart.
 // A Module is built with New over its Deps and driven through Hand and Tick.

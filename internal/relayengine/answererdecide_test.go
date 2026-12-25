@@ -110,7 +110,7 @@ func TestRelay_RecordsTheAnswerersDecision(t *testing.T) {
 	const childTimeout = 2 * time.Minute
 	child := &lymChild{exe: lymbin.Build(t), dir: hub.Location.AnchorPath(), caller: caller, timeout: childTimeout}
 
-	w := newRelayWorld(t, stopclass.LevelHalts)
+	w := newRelayWorld(t, stopclass.LevelOff)
 	shuttle := &shuttleFake{}
 	w.withAnswerer(shuttle)
 	w.verb = child.run

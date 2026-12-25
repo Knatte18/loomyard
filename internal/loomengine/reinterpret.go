@@ -28,7 +28,7 @@ const DiscussionInteractiveEveryLevelReinterpretationID = "motif-discussion-inte
 // It reads the hub file's bytes and each told worktree's own and local files, and every value is kept.
 func FlagRaddleAutoApprove(existing []byte, worktrees []configengine.HubWorktree) (rewritten []byte, rewrote, flagged []string, err error) {
 	return flagTrueKey(existing, worktrees, LoomModule, RaddleAutoApproveKey,
-		"which now files a raddle proposal with no approval at both autonomy levels, where halts and full had the run's parent approve it")
+		"which now files a raddle proposal with no approval at both autonomy levels, where both levels had the run's parent approve it")
 }
 
 // FlagDiscussionInteractive flags each motif.yaml in the hub that sets motif.discussion.interactive to true.
@@ -36,7 +36,7 @@ func FlagRaddleAutoApprove(existing []byte, worktrees []configengine.HubWorktree
 // It reads the hub file's bytes and each told worktree's own and local files, and every value is kept.
 func FlagDiscussionInteractive(existing []byte, worktrees []configengine.HubWorktree) (rewritten []byte, rewrote, flagged []string, err error) {
 	return flagTrueKey(existing, worktrees, MotifModule, DiscussionInteractiveKey,
-		"which now has every Discussion interview the operator at both autonomy levels, where halts and full ran it with no interview")
+		"which now has every Discussion interview the operator at both autonomy levels, where both levels ran it with no interview")
 }
 
 // flagTrueKey returns one flag line per file of module that sets the key at the dotted path to true, saying meaning.

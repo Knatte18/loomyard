@@ -26,12 +26,12 @@
 // While that orch is not live, the notes stay fresh for later.
 // Each open note falls to the dobby of one self-driven beam.
 // A covered note is one whose type label `beam.triage_types` names and whose `beam.triage_cadence` is not `off`.
-// At `full`, a bug or enhancement note is covered whatever the key names,
+// With auto on, a bug or enhancement note is covered whatever the key names,
 // and a feature note is not covered while the feature-note row keeps it for the operator.
 // Nor is a research note the research-note row gives the orch.
 // A note with a `triage_skip` reason is not covered.
 // A recurring note, one carrying `recur`, is not listed.
-// At `full`, the triage agent takes a line in place of the orch.
+// With auto on, the triage agent takes a line in place of the orch.
 // Only the prime's dobby takes in the hub repository's open issues.
 // The module is hub-only.
 // Every verb but `start`, `stop` and `triage-rules` runs from the hub's prime and from any beam,

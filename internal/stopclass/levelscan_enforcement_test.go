@@ -37,10 +37,10 @@ const (
 )
 
 // levelConstantNames are the names of the constants that name a level, in whichever package declares them.
-var levelConstantNames = []string{"LevelHalts", "LevelFull", "AutonomyHalts", "AutonomyFull"}
+var levelConstantNames = []string{"LevelOff", "LevelOn", "AutonomyOff", "AutonomyOn"}
 
-// levelWords are the strings that read as a level, current and old, bar the retired off, which many other keys take.
-var levelWords = []string{"halts", "full", "true", "false", "unattended"}
+// levelWords are the strings that read as a level, current and old.
+var levelWords = []string{"off", "on", "halts", "full", "true", "false", "unattended"}
 
 // levelComparison is one place a source file compares a level.
 type levelComparison struct {
@@ -167,21 +167,21 @@ func TestAutonomyLevels_ComparedOnlyInStopclass(t *testing.T) {
 			body string
 			want []string
 		}{
-			{"ConstantEqual", `if level == stopclass.LevelFull {}`, []string{formConstant}},
-			{"ConstantNotEqualOnField", `if a.Level != beamsetting.AutonomyHalts {}`, []string{formConstant}},
-			{"ConstantConverted", `if string(stopclass.LevelHalts) == raw {}`, []string{formConstant}},
-			{"ConstantSwitchCase", `switch x { case dobbyengine.AutonomyFull: }`, []string{formConstant}},
-			{"LiteralAgainstLevelName", `if autonomy == "full" {}`, []string{formLiteral}},
-			{"LiteralOnTheLeft", `if "halts" != cfg.TickLevel {}`, []string{formLiteral}},
-			{"LiteralAgainstConversion", `if stopclass.Level(raw) == "full" {}`, []string{formLiteral}},
-			{"RetiredLevelWord", `if level == "off" {}`, nil},
+			{"ConstantEqual", `if level == stopclass.LevelOn {}`, []string{formConstant}},
+			{"ConstantNotEqualOnField", `if a.Level != beamsetting.AutonomyOff {}`, []string{formConstant}},
+			{"ConstantConverted", `if string(stopclass.LevelOff) == raw {}`, []string{formConstant}},
+			{"ConstantSwitchCase", `switch x { case dobbyengine.AutonomyOn: }`, []string{formConstant}},
+			{"LiteralAgainstLevelName", `if autonomy == "on" {}`, []string{formLiteral}},
+			{"LiteralOnTheLeft", `if "off" != cfg.TickLevel {}`, []string{formLiteral}},
+			{"LiteralAgainstConversion", `if stopclass.Level(raw) == "on" {}`, []string{formLiteral}},
+			{"EarlierLevelWord", `if level == "halts" {}`, []string{formLiteral}},
 			{"LiteralSwitchCase", `switch level { case "true": }`, []string{formLiteral}},
-			{"ListSearchHoldingConstant", `_ = slices.Contains([]stopclass.Level{stopclass.LevelHalts, stopclass.LevelFull}, level)`, []string{formList}},
-			{"OtherName", `if name == "full" {}`, nil},
+			{"ListSearchHoldingConstant", `_ = slices.Contains([]stopclass.Level{stopclass.LevelOff, stopclass.LevelOn}, level)`, []string{formList}},
+			{"OtherName", `if name == "on" {}`, nil},
 			{"TwoVariables", `if level == other {}`, nil},
 			{"NilCheck", `if level == nil {}`, nil},
 			{"SearchOverTheLevels", `_ = slices.Index(stopclass.Levels(), level)`, nil},
-			{"MapKeyedByLevel", `_ = map[stopclass.Level]int{stopclass.LevelHalts: 1}[level]`, nil},
+			{"MapKeyedByLevel", `_ = map[stopclass.Level]int{stopclass.LevelOff: 1}[level]`, nil},
 		}
 		for _, tt := range tests {
 			t.Run(tt.name, func(t *testing.T) {

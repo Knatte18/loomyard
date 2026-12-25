@@ -76,22 +76,23 @@ After a set number of failed attempts the run halts.
 
 A halt goes to the orch, which settles what it can and brings you the rest.
 The `beam.autonomy` setting says how far it goes without you.
-At `halts`, the default, it settles halts and run-level calls itself, and at `full` lym also turns notes into tasks.
+With auto off, the default, it settles halts and run-level calls itself, and with auto on lym also turns notes into tasks.
 What a level does not hand over, such as a run that keeps stopping at the same step, still comes to you.
 `lym beam autonomy` prints what each level allows, and `beam.autonomy_cells` overrides single entries.
 
 Each dobby also tells its orch of new notes to triage.
-Below `full` the orch proposes tasks from them to you.
-At `full` a triage agent makes tasks from them and releases them where the autonomy table and its rules allow;
+With auto off the orch proposes tasks from them to you.
+With auto on a triage agent makes tasks from them and releases them where the autonomy table and its rules allow;
 a `feature` task stays yours.
-At `full` each group of notes on one package becomes one task as soon as a triage line lists it, a lone note included,
-and below `full` one proposal.
+With auto on each group of notes on one package becomes one task as soon as a triage line lists it,
+a lone note included,
+and with auto off one proposal.
 The triage agent leaves only a note that waits on another note out of these groups,
 and a note waiting on a task becomes a task that carries that wait.
 These settings decide which notes and when:
 
 - `beam.triage_cadence` is `immediate`, `batch` (the default) or `off`.
-- `beam.triage_types` names the type labels triage covers, `bug` by default, with enhancement added at `full`.
+- `beam.triage_types` names the type labels triage covers, `bug` by default, with enhancement added with auto on.
 - `beam.triage_quiet_min` is the minutes with no new note after which a batch goes.
 - `beam.triage_batch_min` is the most minutes a note waits before a batch lists it.
 - `beam.triage_batch_count` is how many fresh notes send a batch at once.
@@ -100,7 +101,7 @@ Under every cadence but `off`, a note a run of profile `driver` files
 waits until that run lands, halts, pauses or is cancelled,
 and a note the intake agent files waits until that agent concludes.
 `beam.triage_batch_min` bounds both waits, and the filer's notes then reach triage together, at once.
-At `full`, a later sweep also takes up notes these settings left out, so park a note to keep it unbuilt.
+With auto on, a later sweep also takes up notes these settings left out, so park a note to keep it unbuilt.
 A feature note waits for you at every level.
 
 By default a landing on a GitHub repository goes through a pull request,

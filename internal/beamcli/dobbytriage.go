@@ -84,7 +84,7 @@ func triageNotes(prime *lymcwd.Location, boardDir string, vocabulary boardengine
 		if !noteTriaged(noteFacts{kind: task.Kind, status: task.Status, recur: task.Recur}) {
 			continue
 		}
-		level := dobbyengine.AutonomyHalts
+		level := dobbyengine.AutonomyOff
 		var triage dobbyengine.TriageSetting
 		var cells dobbyengine.AutonomyCells
 		chain, err := hubgeom.TaskSettingChainFromBoard(prime, tasks, task.Slug)
@@ -174,7 +174,7 @@ func bundledFixesReading(prime *lymcwd.Location, tasks []boardengine.Task, slug 
 	if slug == "" {
 		return nil
 	}
-	level := dobbyengine.AutonomyHalts
+	level := dobbyengine.AutonomyOff
 	var cells dobbyengine.AutonomyCells
 	chain, err := hubgeom.TaskSettingChainFromBoard(prime, tasks, slug)
 	if err == nil {

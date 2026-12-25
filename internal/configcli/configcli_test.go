@@ -122,6 +122,14 @@ func TestEditOne(t *testing.T) {
 			wantFile: "# temp\n",
 		},
 		{
+			name:     "an editor save adding an off cell to a file without the current level names is refused and restores the file",
+			module:   "beam",
+			editor:   fakeEditor("autonomy_cells:\n  queue-move@off: operator\n", nil),
+			wantCode: 1,
+			wantErr:  []string{"lym config beam --set autonomy_cells.queue-move@off=<verdict>", "unchanged"},
+			wantFile: "# temp\n",
+		},
+		{
 			name:         "valid edit is synced and reported",
 			module:       "loom",
 			editor:       fakeEditor("friction:\n  timeout_min: 1\n", nil),
@@ -161,6 +169,7 @@ func TestEditOne(t *testing.T) {
 			t.Parallel()
 			baseDir := t.TempDir()
 			seedModuleConfig(t, baseDir, "loom", "# temp\n")
+			seedModuleConfig(t, baseDir, "beam", "# temp\n")
 
 			var out bytes.Buffer
 			synced := false
@@ -192,8 +201,8 @@ func TestEditOne(t *testing.T) {
 				assertJSONErrContains(t, out.String(), want)
 			}
 			if tt.wantFile != "" {
-				if got, err := os.ReadFile(configengine.ConfigFile(baseDir, "loom")); err != nil || string(got) != tt.wantFile {
-					t.Errorf("worktree loom.yaml = %q, %v; want %q", got, err, tt.wantFile)
+				if got, err := os.ReadFile(configengine.ConfigFile(baseDir, tt.module)); err != nil || string(got) != tt.wantFile {
+					t.Errorf("worktree %s.yaml = %q, %v; want %q", tt.module, got, err, tt.wantFile)
 				}
 			}
 		})
@@ -555,9 +564,9 @@ func TestDispatchSet(t *testing.T) {
 			module:     "beam",
 			seed:       "pull_request: review\n",
 			args:       []string{"beam"},
-			setFlags:   []string{"autonomy=full"},
+			setFlags:   []string{"autonomy=on"},
 			wantSyncs:  1,
-			wantValues: map[string]any{"autonomy": "full"},
+			wantValues: map[string]any{"autonomy": "on"},
 		},
 		{
 			name:     "a fraction set on an integer key is refused",
@@ -640,6 +649,24 @@ func TestDispatchSet(t *testing.T) {
 			args:       []string{"loom"},
 			unsetFlags: []string{"code_max_bounces", "code_judge"},
 			wantGone:   "code_",
+		},
+		{
+			name:       "unset of a cell by its earlier level name removes it under the current one",
+			module:     "beam",
+			seed:       "autonomy_cells:\n  queue-move@off: operator\n",
+			args:       []string{"beam"},
+			unsetFlags: []string{"autonomy_cells.queue-move@halts"},
+			wantSyncs:  1,
+			wantGone:   "queue-move",
+		},
+		{
+			name:       "set of a cell by its earlier level name writes it under the current one",
+			module:     "beam",
+			seed:       "autonomy_cells:\n  queue-move@off: operator\n",
+			args:       []string{"beam"},
+			setFlags:   []string{"autonomy_cells.queue-move@halts=orch"},
+			wantSyncs:  1,
+			wantValues: map[string]any{"autonomy_cells": map[string]any{"queue-move@off": "orch"}},
 		},
 		{
 			name:       "unset with no module is refused",
@@ -737,12 +764,12 @@ func TestDispatchSet(t *testing.T) {
 				}
 			}
 			if tt.wantGone != "" {
-				data, err := os.ReadFile(configengine.ConfigFile(baseDir, "loom"))
+				data, err := os.ReadFile(configengine.ConfigFile(baseDir, module))
 				if err != nil && !os.IsNotExist(err) {
-					t.Fatalf("read loom.yaml: %v", err)
+					t.Fatalf("read %s.yaml: %v", module, err)
 				}
 				if strings.Contains(string(data), tt.wantGone) {
-					t.Errorf("loom.yaml = %q; want %q removed", data, tt.wantGone)
+					t.Errorf("%s.yaml = %q; want %q removed", module, data, tt.wantGone)
 				}
 			}
 
@@ -1227,6 +1254,21 @@ func TestDispatchHubWideBoard(t *testing.T) {
 			check: func(t *testing.T, fx hubFixture, hubFile, out string) {
 				assertSaveRefused(t, fx, "loom", hubFile, out, loomRival, "discussion: {max_bounces: 1}\n",
 					[]string{"motif.discussion.max_bounces"}, nil)
+			},
+		},
+		{
+			name:   "beam editor save at the default layer adding an off cell to a file without the current level names is refused and the staging copy kept",
+			module: "beam",
+			seed:   "max_runs: 3\n",
+			layer:  "default",
+			editor: func(fx hubFixture) configengine.EditorFunc {
+				return fakeEditor("max_runs: 3\nautonomy_cells:\n  queue-move@off: operator\n", nil)
+			},
+			wantCode:    1,
+			wantCommits: 1,
+			check: func(t *testing.T, fx hubFixture, hubFile, out string) {
+				assertSaveRefused(t, fx, "beam", hubFile, out, "max_runs: 3\n", "max_runs: 3\nautonomy_cells:\n  queue-move@off: operator\n",
+					[]string{"lym config beam --layer default --set autonomy_cells.queue-move@off=<verdict>"}, nil)
 			},
 		},
 		{
@@ -1753,11 +1795,11 @@ func TestDispatchLayers(t *testing.T) {
 		},
 		{
 			name: "default layer writes a per-task beam key, which the prime reads from the board file", module: "beam", layer: "default",
-			setFlags: []string{"autonomy=halts"}, seedBoard: "max_runs: 3\n", wantCommits: 1,
+			setFlags: []string{"autonomy=off"}, seedBoard: "max_runs: 3\n", wantCommits: 1,
 			check: func(t *testing.T, fx hubFixture, out string) {
 				data, err := os.ReadFile(configengine.ConfigFile(fx.board, "beam"))
-				if err != nil || !strings.Contains(string(data), "autonomy: halts") || !strings.Contains(string(data), "max_runs: 3") {
-					t.Errorf("board beam.yaml = %q, %v; want autonomy: halts beside max_runs: 3", data, err)
+				if err != nil || !strings.Contains(string(data), "autonomy: off") || !strings.Contains(string(data), "max_runs: 3") {
+					t.Errorf("board beam.yaml = %q, %v; want autonomy: off beside max_runs: 3", data, err)
 				}
 			},
 		},

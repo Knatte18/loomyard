@@ -85,7 +85,7 @@ func (v *boardVerbs) run(_ context.Context, envelope any, args ...string) error 
 	return json.Unmarshal(raw, envelope)
 }
 
-func TestModule_OffersTheReleasableDraftTasksToTheOrchAtFull(t *testing.T) {
+func TestModule_OffersTheReleasableDraftTasksToTheOrchWithAutoOn(t *testing.T) {
 	tiergate.Require(t, 1)
 	t.Parallel()
 
@@ -110,7 +110,7 @@ func TestModule_OffersTheReleasableDraftTasksToTheOrchAtFull(t *testing.T) {
 		`{"id":13,"slug":"split","title":"Split","kind":"task","labels":["bug"],"depends_on":[],"status":"draft"}`,
 		`{"id":14,"slug":"pieces","title":"Pieces","kind":"project","labels":["bug"],"depends_on":[]}`,
 		`{"id":15,"slug":"piece","title":"Piece","kind":"task","labels":["bug"],"depends_on":[],"status":"draft","project":"pieces"}`,
-		// A draft feature is the operator's to release, so it is not offered at full.
+		// A draft feature is the operator's to release, so it is not offered with auto on.
 		`{"id":16,"slug":"novel","title":"Novel","kind":"task","labels":["feature"],"depends_on":[],"status":"draft"}`,
 		// standing is taken over as already offered, so it is never offered again.
 		`{"id":17,"slug":"standing","title":"Standing","kind":"task","labels":["bug"],"depends_on":[],"status":"draft"}`,
@@ -131,17 +131,17 @@ func TestModule_OffersTheReleasableDraftTasksToTheOrchAtFull(t *testing.T) {
 
 	stencilsDir := filepath.Join(root, "stencils")
 	stencilkit.SeedInto(t, stencilsDir)
-	// second's and slow's own levels read halts, so each waits until its level reads full.
-	levels := map[string]stopclass.Level{"second": stopclass.LevelHalts, "slow": stopclass.LevelHalts}
+	// second's and slow's own levels read off, so each waits until its level reads on.
+	levels := map[string]stopclass.Level{"second": stopclass.LevelOff, "slow": stopclass.LevelOff}
 	level := func(slug string) stopclass.Reading {
 		if level, set := levels[slug]; set {
 			return stopclass.Reading{Level: level, Read: true}
 		}
-		return stopclass.Reading{Level: stopclass.LevelFull, Read: true}
+		return stopclass.Reading{Level: stopclass.LevelOn, Read: true}
 	}
 	verbs := &boardVerbs{t: t, board: board, config: config, level: level}
 	var mailed []string
-	worktreeLevel := stopclass.LevelHalts
+	worktreeLevel := stopclass.LevelOff
 	paths := autonomyengine.PathsAt(filepath.Join(root, "worktree"))
 	module := autonomyengine.New(autonomyengine.Deps{
 		Sender: moduleSender,
@@ -188,13 +188,13 @@ func TestModule_OffersTheReleasableDraftTasksToTheOrchAtFull(t *testing.T) {
 	}
 	window := autonomyengine.OfferQuietWindow
 
-	// The module does not run while the dobby's worktree reads halts, and reads no plan.
+	// The module does not run while the dobby's worktree reads off, and reads no plan.
 	start := now
 	tickAt(start.Add(-window))
 	if verbs.plans != 0 {
-		t.Fatalf("the module read %d plans at halts; want none", verbs.plans)
+		t.Fatalf("the module read %d plans with auto off; want none", verbs.plans)
 	}
-	worktreeLevel = stopclass.LevelFull
+	worktreeLevel = stopclass.LevelOn
 	tickAt(start)
 	// A second tick within the minute reads no plan.
 	tickAt(start.Add(30 * time.Second))
@@ -209,10 +209,10 @@ func TestModule_OffersTheReleasableDraftTasksToTheOrchAtFull(t *testing.T) {
 	// The offers stand, so a later tick over an unchanged board offers nothing again.
 	tickAt(now.Add(time.Minute))
 	setDeps("draft", []string{})
-	levels["second"] = stopclass.LevelFull
-	levels["slow"] = stopclass.LevelFull
-	// Every member of proj qualifies, yet proj waits until its own level reads full too.
-	levels["proj"] = stopclass.LevelHalts
+	levels["second"] = stopclass.LevelOn
+	levels["slow"] = stopclass.LevelOn
+	// Every member of proj qualifies, yet proj waits until its own level reads on too.
+	levels["proj"] = stopclass.LevelOff
 	changed := now.Add(time.Minute)
 	tickAt(changed)
 	delete(levels, "proj")
@@ -221,7 +221,7 @@ func TestModule_OffersTheReleasableDraftTasksToTheOrchAtFull(t *testing.T) {
 	tickAt(changed.Add(window))
 	tickAt(changed.Add(time.Minute + window))
 	// An unchanged draft that stops qualifying for a tick is not offered again when it returns.
-	levels["lone"] = stopclass.LevelHalts
+	levels["lone"] = stopclass.LevelOff
 	tickAt(now.Add(time.Minute))
 	delete(levels, "lone")
 	tickAt(now.Add(time.Minute))

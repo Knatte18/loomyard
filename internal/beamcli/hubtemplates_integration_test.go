@@ -167,7 +167,7 @@ func landingHub(t *testing.T) (*hubforge.Hub, dobbyengine.Deps) {
 
 // refusalPrefix opens the dobby's mail telling its orch of run task1's refused value.
 // The rest names the setting file's path, so the mail is matched by its opening alone.
-const refusalPrefix = "the beam.autonomy of run task1 is refused, so its notices carry autonomy: halts"
+const refusalPrefix = "the beam.autonomy of run task1 is refused, so its notices carry autonomy: off"
 
 // relayMailPrefix opens a run relay's mail about a line.
 // The line's kind and slug follow, then a colon and the path of the forward file that holds the line.

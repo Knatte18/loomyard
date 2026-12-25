@@ -67,7 +67,7 @@ func TestSnapshotConfig_RestoresTheWalksOwnWritesAndKeepsAnotherProcesss(t *test
 		t.Fatalf("Remove(%q) = %v; want nil", retiredLocal, err)
 	}
 	writeConfigFile(t, movedToLocal, oldRetired)
-	writeConfigFile(t, override, "autonomy: halts\n")
+	writeConfigFile(t, override, "autonomy: on\n")
 	written := map[string][]byte{}
 	for _, path := range []string{loom, retiredLocal, movedToLocal, override} {
 		if err := snapshotFile(written, path); err != nil {
@@ -113,4 +113,36 @@ func TestSnapshotConfig_RestoresTheWalksOwnWritesAndKeepsAnotherProcesss(t *test
 	} {
 		assertConfigFile(t, tt.path, tt.want, "after restoring the whole snapshot,")
 	}
+
+	// The marker of the cell names goes with a restore, unless another process wrote beam.yaml.
+	worktree := t.TempDir()
+	beam := configengine.ConfigFile(worktree, "beam")
+	cellMarker := configengine.ReinterpretedMarker(worktree, dobbyengine.AutonomyOffOnReinterpretationID)
+	const rivalBeam = "autonomy_cells: {queue-move@off: operator}\n"
+	writeConfigFile(t, beam, "autonomy_cells: {}\n")
+	prior, err = snapshotConfig(worktree)
+	if err != nil {
+		t.Fatalf("snapshotConfig() = %v; want nil", err)
+	}
+	for _, tt := range []struct {
+		rival      string
+		wantMarker []byte
+	}{
+		{"", nil},
+		{rivalBeam, []byte{}},
+	} {
+		writeConfigFile(t, cellMarker, "")
+		written = map[string][]byte{}
+		if err := snapshotFile(written, cellMarker); err != nil {
+			t.Fatalf("snapshotFile(%q) = %v; want nil", cellMarker, err)
+		}
+		if tt.rival != "" {
+			writeConfigFile(t, beam, tt.rival)
+		}
+		if err := restoreConfig(ownWritesKeepingCellMarker(prior, written, worktree)); err != nil {
+			t.Fatalf("restoreConfig(ownWritesKeepingCellMarker()) = %v; want nil", err)
+		}
+		assertConfigFile(t, cellMarker, tt.wantMarker, "after a restore with another process's beam.yaml "+tt.rival+",")
+	}
+	assertConfigFile(t, beam, []byte(rivalBeam), "after the restores,")
 }

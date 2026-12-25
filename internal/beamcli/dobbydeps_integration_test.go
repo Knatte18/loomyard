@@ -517,7 +517,7 @@ func TestHubDobbyDeps_TickFlow(t *testing.T) {
 			scope       string
 			wantRefusal bool
 		}{
-			{"PrimeDobbyHalts", primeDeps, "halts", shortname + ":", false},
+			{"PrimeDobbyWithAutoOff", primeDeps, "off", shortname + ":", false},
 			{"BeamDobbyRefused", beamDeps, "maybe", shortname + ":task1:", true},
 		}
 		postedBefore := len(postedMails(t, prime))
@@ -562,7 +562,7 @@ func TestHubDobbyDeps_TickFlow(t *testing.T) {
 				autonomy, line string
 				wantRefusal    bool
 			}{
-				{"halts", tt.name + ": the value is fixed", false},
+				{"off", tt.name + ": the value is fixed", false},
 				{tt.autonomy, tt.name + ": the value is refused again", true},
 			} {
 				writeAutonomy(t, task, later.autonomy)
@@ -670,7 +670,7 @@ func TestHubDobbyDeps_TickFlow(t *testing.T) {
 		}
 		boardOf := func(memberFields string) string {
 			return `{"version":1,"entries":[` +
-				`{"id":0,"slug":"p","title":"p","kind":"project","labels":["bug"],"run_settings":{"beam":{"land_notice":"on","run_watch":"rows","autonomy":"full"}}},` +
+				`{"id":0,"slug":"p","title":"p","kind":"project","labels":["bug"],"run_settings":{"beam":{"land_notice":"on","run_watch":"rows","autonomy":"on"}}},` +
 				`{"id":1,"slug":"task1","title":"task1","kind":"project","labels":["bug"],"beam":true,"project":"p"},` +
 				`{"id":2,"slug":"m","title":"m","kind":"task","labels":["bug"]` + memberFields + `}]}`
 		}

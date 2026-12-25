@@ -187,13 +187,13 @@ func haltNoticesCarryTheRunsAutonomy(t *testing.T) {
 	if err != nil {
 		t.Fatalf("ResolveWorktree(task): %v", err)
 	}
-	writeBeamAutonomy(t, beam.AnchorPath(), "full")
-	writeBeamAutonomy(t, task.AnchorPath(), "halts")
+	writeBeamAutonomy(t, beam.AnchorPath(), "on")
+	writeBeamAutonomy(t, task.AnchorPath(), "off")
 
 	if posted, err := NotifyParentHalt(task, "CHECK", "the run halted"); err != nil || !posted {
 		t.Fatalf("NotifyParentHalt() = %v, %v; want posted", posted, err)
 	}
-	writeBeamAutonomy(t, task.AnchorPath(), "full")
+	writeBeamAutonomy(t, task.AnchorPath(), "on")
 	if posted, err := NotifyParentHalt(task, "CHECK", "the run halted again"); err != nil || !posted {
 		t.Fatalf("NotifyParentHalt() after the hand edit = %v, %v; want posted", posted, err)
 	}
@@ -204,9 +204,9 @@ func haltNoticesCarryTheRunsAutonomy(t *testing.T) {
 
 	signer := hubforge.TestShortname + ":CHECK"
 	assertHeldMails(t, h,
-		heldMail{receiver, signer, "the run halted; autonomy: halts"},
-		heldMail{receiver, signer, "the run halted again; autonomy: full"},
-		heldMail{receiver, signer, "the run halted from the beam; autonomy: full"},
+		heldMail{receiver, signer, "the run halted; autonomy: off"},
+		heldMail{receiver, signer, "the run halted again; autonomy: on"},
+		heldMail{receiver, signer, "the run halted from the beam; autonomy: on"},
 	)
 	if dropped, err := dropRunMail(h.Location, "halt-task"); err != nil || dropped != 3 {
 		t.Errorf("dropRunMail(halt-task) = %d, %v; want the three notices dropped", dropped, err)
@@ -257,7 +257,7 @@ func haltNoticesCarryTheRunsAutonomy(t *testing.T) {
 	}
 
 	// At either level every notice reaches the module, with the beam's orch as fallback.
-	for _, level := range []string{"halts", "full"} {
+	for _, level := range []string{"off", "on"} {
 		writeBeamAutonomy(t, task.AnchorPath(), level)
 		for _, notice := range notices {
 			if posted, err := notice.post(); err != nil || !posted {

@@ -48,12 +48,12 @@ type AutonomyLevel = stopclass.Level
 
 // The levels of beam.autonomy.
 const (
-	// AutonomyHalts gives the orch the start queue and the runs' own settings.
+	// AutonomyOff gives the orch the start queue and the runs' own settings.
 	// It leaves the board's notes and drafts and the hub-wide steps to the operator.
-	AutonomyHalts AutonomyLevel = stopclass.LevelHalts
-	// AutonomyFull has the autonomy module and the orch take every step they may without asking;
+	AutonomyOff AutonomyLevel = stopclass.LevelOff
+	// AutonomyOn has the autonomy module and the orch take every step they may without asking;
 	// only a knock-off reaches the operator.
-	AutonomyFull AutonomyLevel = stopclass.LevelFull
+	AutonomyOn AutonomyLevel = stopclass.LevelOn
 )
 
 // moduleActs reports whether the settlement table gives the autonomy module action at reading.
@@ -242,7 +242,8 @@ func ConfigSpec() configengine.Spec {
 
 // LoadConfig resolves beam.yaml strictly from the layer stack under dirs, since dobby only ever runs inside a hub.
 // beam.pull_request takes review, off or trail, and beam.land_notice takes on or off.
-// beam.run_watch takes stops, rows or off, and beam.autonomy takes halts or full.
+// beam.run_watch takes stops, rows or off, and beam.autonomy takes off or on.
+// An older build's halts and full read as off and on.
 // beam.window_placement takes "", off, same or next, and beam.plan_ahead takes true or false.
 // beam.gate_host takes auto, local, farm or farm-first, and beam.account takes auto or a letter A to Z.
 // beam.account also takes an older build's default, which reads as auto.
@@ -366,7 +367,7 @@ func CheckLocalValues(document []byte) error {
 // where names the file or layer the value was read from, for the refusal.
 // local says a worktree's local file holds the value.
 // A refusal is marked [configengine.ErrInvalid] and names the key, the values it takes and the way forward.
-// beam.autonomy takes the text halts or full.
+// beam.autonomy takes the text off or on, and what an older build wrote, halts and full, answered as off and on.
 // beam.plan_ahead takes a YAML boolean alone, answered "true" or "false".
 // beam.account takes auto or a letter A to Z, answered as auto or the letter.
 // It also takes what an older build wrote: default, answered as auto.
@@ -414,10 +415,13 @@ func checkTaskSetting(key string, value any, where string, local bool) (string, 
 		if isText && slices.Contains(levels, text) {
 			return text, nil
 		}
+		if level, renamed := stopclass.RenamedLevel(text); renamed {
+			return string(level), nil
+		}
 		if flag, isBool := value.(bool); isBool {
 			text = strconv.FormatBool(flag)
 		}
-		for _, renames := range []map[string]map[string]string{renamedAutonomyBooleans(), renamedAutonomyLevels(), renamedAutonomyOff()} {
+		for _, renames := range []map[string]map[string]string{renamedAutonomyBooleans(), renamedAutonomyUnattended()} {
 			if level, renamed := renames[key][text]; renamed {
 				return "", configengine.MarkInvalid(fmt.Errorf("config key %q in %s is %v, a level renamed %s; way forward: write %s in its place in %s, with `%s --set %s=%s` for a worktree's file",
 					keyName(key), where, value, level, level, where, beamSetCommand(local), key, level))

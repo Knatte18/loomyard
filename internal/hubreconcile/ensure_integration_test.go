@@ -212,7 +212,8 @@ func markForeignMerge(t *testing.T, codeDir string) {
 }
 
 // staleHub is a hub with the pair pair-a and no build stamp.
-// A test whose rules concern the prime alone walks the pair too, as a pair holding the template's config moves nothing.
+// A test whose rules concern the prime alone walks the pair too.
+// In a pair holding the template's config the walk only commits the marker of the current autonomy cell names.
 var staleHub = &hubforge.Registration{
 	Key:  "hubreconcile-stale",
 	Base: hubforge.Shape{Anchor: ".", Pairs: []string{"pair-a"}},
@@ -453,10 +454,10 @@ func TestEnsure_StaleWalk(t *testing.T) {
 	gitkit.CommitFile(t, primeRecords, loomDefaultRel, oldLoomKey, "fixture: the prime's loom.yaml holds an old key")
 	writeFile(t, pairLoomLocal, oldLoomKey)
 	gitkit.CommitFile(t, primeRecords, beamRel, "pull_request: \"off\"\n", "fixture: the prime's beam.yaml sets pull_request")
-	gitkit.CommitFile(t, pairRecords, beamRel, "autonomy: false\nmax_runs: 3\nautonomy_cells:\n  task-from-note@full: operator\n",
-		"fixture: the pair's beam.yaml sets a renamed value and a cell of a folded row")
+	gitkit.CommitFile(t, pairRecords, beamRel, "autonomy: false\nmax_runs: 3\nautonomy_cells:\n  task-from-note@full: operator\n  queue-move@off: orch\n",
+		"fixture: the pair's beam.yaml sets a renamed value, a cell of a folded row and one of the earlier level off")
 	// The copied hub's board tracks the markers of the reinterpretations under test.
-	// They move the hub to two autonomy levels and carry drift.judge_ask_parent's new default.
+	// They move the hub to the autonomy levels off and on and carry drift.judge_ask_parent's new default.
 	// They also flag the settings that now apply at every level, and rename scribe's skills.
 	// This machine has carried the default change into its local drift files.
 	// Every one of those steps is made pending again, so the walk carries each file kind.
@@ -464,6 +465,7 @@ func TestEnsure_StaleWalk(t *testing.T) {
 	for _, id := range []string{
 		dobbyengine.AutonomyLevelsReinterpretationID, dobbyengine.ProfileAutonomyLevelsReinterpretationID,
 		dobbyengine.AutonomyTwoLevelsReinterpretationID, dobbyengine.ProfileAutonomyTwoLevelsReinterpretationID,
+		dobbyengine.AutonomyOffOnReinterpretationID, dobbyengine.ProfileAutonomyOffOnReinterpretationID,
 		driftengine.JudgeAskParentDefaultReinterpretationID, driftengine.ProfileJudgeAskParentDefaultReinterpretationID,
 		loomengine.RaddleAutoApproveEveryLevelReinterpretationID, loomengine.DiscussionInteractiveEveryLevelReinterpretationID,
 		languageconfig.ScribeCodeSkillsReinterpretationID,
@@ -476,9 +478,9 @@ func TestEnsure_StaleWalk(t *testing.T) {
 		t.Fatalf("remove the machine's carried marker: %v", err)
 	}
 	pairBeamLocal := configengine.LocalFile(pair, "beam")
-	writeFile(t, pairBeamLocal, "autonomy: off\n")
-	gitkit.CommitFile(t, board, beamRel, "autonomy: off\nautonomy_cells:\n  task-from-note@full: operator\n  release-draft@halts: orch\n  resume@halts: operator\n",
-		"fixture: the hub's beam.yaml holds the retired level off and cells of folded and removed rows")
+	writeFile(t, pairBeamLocal, "autonomy: full\n")
+	gitkit.CommitFile(t, board, beamRel, "autonomy: halts\nautonomy_cells:\n  task-from-note@full: operator\n  release-draft@halts: orch\n  resume@halts: operator\n  cancel@off: operator\n",
+		"fixture: the hub's beam.yaml holds the earlier level name halts and cells of folded and removed rows and of the earlier level off")
 	driftRel, motifRel := configengine.ConfigFileRel("drift"), configengine.ConfigFileRel("motif")
 	pairDriftLocal := configengine.LocalFile(pair, "drift")
 	gitkit.CommitFile(t, board, driftRel, "judge_ask_parent: false\njudge_interactive: true\n", "fixture: the hub's drift.yaml holds an explicit judge_ask_parent false")
@@ -488,7 +490,7 @@ func TestEnsure_StaleWalk(t *testing.T) {
 		"fixture: the hub's language.yaml names scribe's old skills beside a new one")
 	writeFile(t, pairDriftLocal, "judge_ask_parent: false\n")
 	gitkit.CommitFile(t, board, "board.json", `{"version":1,"entries":[{"id":0,"slug":"rs","title":"RS","kind":"task","labels":["bug"],`+
-		`"run_settings":{"beam":{"autonomy":"off"},"drift":{"judge_ask_parent":false}}}]}`, "fixture: an entry whose run_settings hold the level off and a judge_ask_parent false")
+		`"run_settings":{"beam":{"autonomy":"halts"},"drift":{"judge_ask_parent":false}}}]}`, "fixture: an entry whose run_settings hold the level halts and a judge_ask_parent false")
 	gitkit.CommitFile(t, board, slackRel, "remind_after_min: 10\n", "fixture: slack.yaml holding the value the reinterpretation rewrites")
 	unmarkReinterpretation(t, board)
 	const lightDarn = "  darn:\n    loom: {code: {max_bounces: 1, hard_max_bounces: 2, reviewer_model: \"opus[medium]\"}}\n"
@@ -499,7 +501,7 @@ func TestEnsure_StaleWalk(t *testing.T) {
 	const solidDarnFollowed = "  darn:\n    loom: {code: {max_bounces: 5, hard_max_bounces: 3, reviewer_model: \"opus[medium]\"}}\n"
 	olderTemplate := strings.Replace(strings.Replace(runprofile.ConfigTemplate(), lightDarn, lightDarnSolo, 1), solidDarn, solidDarnBase, 1)
 	hubProfiles := strings.Replace(olderTemplate, solidDarnBase, solidDarnTuned, 1) +
-		"mine:\n  darn:\n    loom: {code_max_bounces: 3}\n    beam: {autonomy: off}\n    drift: {judge_ask_parent: false}\n"
+		"mine:\n  darn:\n    loom: {code_max_bounces: 3}\n    beam: {autonomy: halts}\n    drift: {judge_ask_parent: false}\n"
 	gitkit.CommitFile(t, board, configengine.ConfigFileRel("profiles"), hubProfiles, "fixture: profiles seeded from an older template, with solid's darn rounds tuned")
 	gitkit.CommitFile(t, board, configengine.TemplateBaseFileRel("profiles"), olderTemplate, "fixture: the older template as the profiles' base")
 	// The stamp names the running build, but the deleted repo default makes it stale.
@@ -565,18 +567,19 @@ func TestEnsure_StaleWalk(t *testing.T) {
 			t.Errorf("%s: stat error = %v; want the prime's file folded into the board's and removed", folded, err)
 		}
 	}
-	noteToTaskCells := map[string]any{"note-to-task@full": "operator"}
-	wantPairBeam := map[string]any{"autonomy": "halts", "max_runs": 3, "autonomy_cells": noteToTaskCells}
+	noteToTaskCells := map[string]any{"note-to-task@on": "operator"}
+	wantPairBeam := map[string]any{"autonomy": "off", "max_runs": 3, "autonomy_cells": noteToTaskCells}
 	for _, tt := range []struct {
 		file string
 		want map[string]any
 	}{
 		// The prime's pull_request is folded into the board's file.
-		// That file holds the level off, which the reinterpretation rewrites to halts.
-		// It also holds cells of folded and removed rows, which the reinterpretation folds into the one note-to-task cell.
-		{configengine.ConfigFile(board, "beam"), map[string]any{"pull_request": "off", "autonomy": "halts", "autonomy_cells": noteToTaskCells}},
+		// That file holds the level halts, which the reinterpretation rewrites to off.
+		// It also holds cells of folded and removed rows and of the earlier level off.
+		// The reinterpretation leaves the one note-to-task cell of them.
+		{configengine.ConfigFile(board, "beam"), map[string]any{"pull_request": "off", "autonomy": "off", "autonomy_cells": noteToTaskCells}},
 		{filepath.Join(pairRecords, beamRel), wantPairBeam},
-		{pairBeamLocal, map[string]any{"autonomy": "halts"}},
+		{pairBeamLocal, map[string]any{"autonomy": "on"}},
 		// The hub's drift.yaml loses the false that once had a meaning at the level off only, and keeps judge_interactive.
 		{configengine.ConfigFile(board, "drift"), map[string]any{"judge_interactive": true}},
 		// The hub's motif.yaml is only flagged.
@@ -596,12 +599,12 @@ func TestEnsure_StaleWalk(t *testing.T) {
 	if got := readOrEmpty(t, configengine.ConfigFile(board, "slack")); got != "remind_after_min: 600\n" {
 		t.Errorf("board slack.yaml = %q after the walk; want the value rewritten to 600", got)
 	}
-	if got := boardRunSettings(t, h); got != `{"beam":{"autonomy":"halts"}}` {
-		t.Errorf("board entry run_settings = %s after the walk; want the level off rewritten to halts and the judge_ask_parent false dropped", got)
+	if got := boardRunSettings(t, h); got != `{"beam":{"autonomy":"off"}}` {
+		t.Errorf("board entry run_settings = %s after the walk; want the level halts rewritten to off and the judge_ask_parent false dropped", got)
 	}
 	profiles := readOrEmpty(t, configengine.ConfigFile(board, "profiles"))
-	if !strings.Contains(profiles, "autonomy: \"halts\"") {
-		t.Errorf("board profiles.yaml = %q; want the operator's added profile's level off rewritten to halts", profiles)
+	if !strings.Contains(profiles, "autonomy: \"off\"") {
+		t.Errorf("board profiles.yaml = %q; want the operator's added profile's level halts rewritten to off", profiles)
 	}
 	if strings.Contains(profiles, "judge_ask_parent") {
 		t.Errorf("board profiles.yaml = %q; want the operator's added profile's judge_ask_parent false dropped", profiles)
@@ -631,8 +634,10 @@ func TestEnsure_StaleWalk(t *testing.T) {
 			t.Errorf("the prime's fold commit holds %q; want it to remove %s", foldedFiles, rel)
 		}
 	}
-	if got := gitkit.Git(t, pairRecords, "show", "--name-only", "--format=", "HEAD"); got != filepath.ToSlash(beamRel) {
-		t.Errorf("the pair's reconcile commit holds %q; want %s alone, the newer binary's logger.yaml left as it is", got, beamRel)
+	cellNamesMarker := filepath.ToSlash(configengine.ReinterpretedMarkerRel(dobbyengine.AutonomyOffOnReinterpretationID))
+	wantPairFiles := []string{filepath.ToSlash(beamRel), cellNamesMarker}
+	if got := strings.Fields(gitkit.Git(t, pairRecords, "show", "--name-only", "--format=", "HEAD")); !slices.Equal(got, wantPairFiles) {
+		t.Errorf("the pair's reconcile commit holds %q; want %q alone, the newer binary's logger.yaml left as it is", got, wantPairFiles)
 	}
 	if got := yamlValues(t, gitkit.Git(t, pairRecords, "show", "HEAD:"+filepath.ToSlash(beamRel))); !reflect.DeepEqual(got, wantPairBeam) {
 		t.Errorf("the pair's committed beam.yaml = %v; want %v", got, wantPairBeam)
@@ -645,8 +650,8 @@ func TestEnsure_StaleWalk(t *testing.T) {
 	assertMailed(t, board,
 		boardLoom+movedLoomKey, pairLoomLocal+movedLoomKey,
 		foldNotice(h, "loom"), foldNotice(h, "beam"),
-		configengine.ConfigFile(pair, "beam")+" beam.autonomy: false is retired; it now reads halts",
-		pairBeamLocal+" beam.autonomy: off is retired; it now reads halts",
+		configengine.ConfigFile(pair, "beam")+" beam.autonomy: false is retired; it now reads off",
+		pairBeamLocal+" beam.autonomy: full is retired; it now reads on",
 		"profiles.yaml removed light.darn.loom.code.reviewer_fan",
 		"profiles.yaml updated solid.darn.loom.code.hard_max_bounces: 4 -> 3",
 		"profiles.yaml kept the hub's solid.darn.loom.code.max_bounces: file 5, template 2",
@@ -660,9 +665,9 @@ func TestEnsure_StaleWalk(t *testing.T) {
 	} else {
 		for _, want := range []string{
 			"slack.yaml remind_after_min 10 rewritten to 600",
-			"beam.yaml beam.autonomy: off is retired; it now reads halts",
-			"profiles.yaml mine.darn beam.autonomy: off is retired; it now reads halts",
-			"note-to-task@full", "release-draft@halts", "resume@halts: operator",
+			"beam.yaml beam.autonomy: halts is retired; it now reads off",
+			"profiles.yaml mine.darn beam.autonomy: halts is retired; it now reads off",
+			"note-to-task@on", "release-draft@halts", "resume@halts: operator", "cancel@off: operator goes",
 			"judge_ask_parent", "judge_interactive", "discussion.interactive",
 			"language.yaml renamed scribe:<language>-comments", "language.yaml dropped scribe:<language>-build",
 		} {
@@ -671,7 +676,7 @@ func TestEnsure_StaleWalk(t *testing.T) {
 			}
 		}
 	}
-	if carries := linesHolding(board, "carried the renaming of beam.autonomy's off, false and true"); len(carries) != 1 || !strings.Contains(carries[0], pairBeamLocal) {
+	if carries := linesHolding(board, "carried the renaming of beam.autonomy's halts, false and true"); len(carries) != 1 || !strings.Contains(carries[0], pairBeamLocal) {
 		t.Errorf("carry notices = %q; want one naming %s", carries, pairBeamLocal)
 	}
 	if carries := linesHolding(board, "carried the change "+driftengine.JudgeAskParentDefaultReinterpretationID); len(carries) != 1 || !strings.Contains(carries[0], pairDriftLocal) {
@@ -682,6 +687,8 @@ func TestEnsure_StaleWalk(t *testing.T) {
 	// A second walk lands no commit, leaves every per-worktree file byte-identical and mails nothing.
 	// The reinterpretation's marker is in place, so slack.yaml's old value, committed again, is left alone.
 	gitkit.CommitFile(t, board, slackRel, "remind_after_min: 10\n", "fixture: the old value again after the marker")
+	// A cell at off set after the pair's marker is one of the current level, so the walk keeps it.
+	gitkit.CommitFile(t, pairRecords, beamRel, "autonomy_cells:\n  queue-move@off: operator\n", "fixture: a cell of the current level off")
 	// A judge_ask_parent false set after the carries is a choice, so the walk keeps it in the hub file and the local one.
 	gitkit.CommitFile(t, board, driftRel, "judge_ask_parent: false\njudge_interactive: true\n", "fixture: the judge_ask_parent false again after the marker")
 	writeFile(t, pairDriftLocal, "judge_ask_parent: false\n")
@@ -871,7 +878,7 @@ func TestEnsure_WalksPairsThatComeAndGo(t *testing.T) {
 }
 
 // boardBeamSettings is a board beam.yaml holding one per-task beam setting and one worktree-wide key.
-const boardBeamSettings = "autonomy: halts\nmax_runs: 5\n"
+const boardBeamSettings = "autonomy: on\nmax_runs: 5\n"
 
 // commitBoardBeamSettings gives the hub a board beam.yaml for the prime's to be folded into, and no board remote.
 // It returns the beam.yaml path relative to a records or board checkout.
@@ -980,7 +987,7 @@ func TestEnsure_AFailedBoardWriteIsRestoredAndCommittedLater(t *testing.T) {
 	if carries := linesHolding(board, "run_settings keys to their new names"); len(carries) != 1 || !strings.Contains(carries[0], "rs"+movedLoomKey) {
 		t.Errorf("run_settings notices = %q; want one holding %q", carries, "rs"+movedLoomKey)
 	}
-	if got, want := yamlValues(t, readOrEmpty(t, boardBeam)), map[string]any{"autonomy": "halts", "max_runs": 5, "pull_request": "off"}; !maps.Equal(got, want) {
+	if got, want := yamlValues(t, readOrEmpty(t, boardBeam)), map[string]any{"autonomy": "on", "max_runs": 5, "pull_request": "off"}; !maps.Equal(got, want) {
 		t.Errorf("board beam.yaml = %v; want %v, the prime's pull_request folded in", got, want)
 	}
 	if _, statErr := os.Stat(primeBeam); !errors.Is(statErr, os.ErrNotExist) {
@@ -1028,7 +1035,7 @@ func TestEnsure_FoldsThePrimesConfigIntoTheBoard(t *testing.T) {
 		t.Fatalf("Ensure: %v", err)
 	}
 
-	if got, want := yamlValues(t, readOrEmpty(t, filepath.Join(board, beamRel))), map[string]any{"autonomy": "halts", "pull_request": "off", "max_runs": 6}; !maps.Equal(got, want) {
+	if got, want := yamlValues(t, readOrEmpty(t, filepath.Join(board, beamRel))), map[string]any{"autonomy": "on", "pull_request": "off", "max_runs": 6}; !maps.Equal(got, want) {
 		t.Errorf("board beam.yaml = %v; want %v, the prime's max_runs winning", got, want)
 	}
 	if got, found := yamlValueAt(t, []byte(readOrEmpty(t, filepath.Join(board, loomRel))), "code.max_bounces"); !found || got != 2 {
@@ -1085,7 +1092,7 @@ func TestEnsure_FoldsThePrimesConfigIntoTheBoard(t *testing.T) {
 	if err := hubreconcile.Ensure(primeGeom, hubreconcile.Options{}); err != nil {
 		t.Fatalf("Ensure with the prime's beam.yaml restored: %v", err)
 	}
-	if got, want := yamlValues(t, readOrEmpty(t, filepath.Join(board, beamRel))), map[string]any{"autonomy": "halts", "pull_request": "off", "max_runs": 7}; !maps.Equal(got, want) {
+	if got, want := yamlValues(t, readOrEmpty(t, filepath.Join(board, beamRel))), map[string]any{"autonomy": "on", "pull_request": "off", "max_runs": 7}; !maps.Equal(got, want) {
 		t.Errorf("board beam.yaml after the restored file's walk = %v; want %v, the restored max_runs folded in", got, want)
 	}
 	if _, err := os.Stat(filepath.Join(records, beamRel)); !errors.Is(err, os.ErrNotExist) {
@@ -1205,7 +1212,7 @@ func TestEnsure_CommitsAPrimeFoldOnTheNextWalkWhenItsCommitIsRejected(t *testing
 		t.Fatalf("Ensure with the prime's commit rejected: %v", err)
 	}
 
-	if got, want := yamlValues(t, readOrEmpty(t, filepath.Join(h.BoardDir(), beamRel))), map[string]any{"autonomy": "halts", "max_runs": 2}; !maps.Equal(got, want) {
+	if got, want := yamlValues(t, readOrEmpty(t, filepath.Join(h.BoardDir(), beamRel))), map[string]any{"autonomy": "on", "max_runs": 2}; !maps.Equal(got, want) {
 		t.Errorf("board beam.yaml = %v; want %v, the prime's max_runs folded in", got, want)
 	}
 	if _, err := os.Stat(filepath.Join(records, beamRel)); !errors.Is(err, os.ErrNotExist) {

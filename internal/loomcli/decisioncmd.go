@@ -65,7 +65,7 @@ Record no call, and rule no finding in scope, that asks the run's agents for a
 whole run of the tmux tier on a hub under the go scoper: "lym gate test"
 refuses a run agent's --tier or --upto call of that tier that names no
 package, on the farm too. Ask the operator for that run, or name the package's
-or the one test's run that counts as the proof; under autonomy full, always
+or the one test's run that counts as the proof; with auto on, always
 name that narrower run.
 
 From the first Code-Review round until Finalize only a bug's "No test seam" or

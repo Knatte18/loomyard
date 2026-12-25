@@ -45,11 +45,11 @@ type IntakeDeps struct {
 }
 
 // intakeStep runs one tick of the prime's dobby's intake: it concludes an intake agent the record names, at every level.
-// A conclusion owes the triage a line, also when the level could not be read and counts as halts.
+// A conclusion owes the triage a line, also when the level could not be read and counts as off.
 func (d *daemon) intakeStep(ctx context.Context, now time.Time) error {
 	level, levelErr := d.deps.Intake.Level()
 	if levelErr != nil {
-		level = AutonomyHalts
+		level = AutonomyOff
 		levelErr = fmt.Errorf("read the prime's %s: %w", keyName(AutonomyKey), levelErr)
 	}
 	if !d.concludeIntake(ctx, now, level) {

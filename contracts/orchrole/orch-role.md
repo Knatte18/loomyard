@@ -70,7 +70,7 @@ Files beside this one hold what a rarer event needs; read the one that fits befo
 
 Mail signed `<shortname>:RELAY` or `<shortname>:<slug>:RELAY` comes from the run relay of the hub's dobby, at every level:
 the posts and questions of the runs it drives, and the dobby's own lines.
-Mail signed `<shortname>:AUTONOMY` or `<shortname>:<slug>:AUTONOMY` comes from the autonomy module, which runs only at `full`.
+Mail signed `<shortname>:AUTONOMY` or `<shortname>:<slug>:AUTONOMY` comes from the autonomy module, which runs only with auto on.
 Each is one line, `[relay] <kind> <slug>: <path>` or `[autonomy] <kind> <slug>: <path>`, naming a forward file.
 Read that file and do what its instruction says.
 A question the relay forwards waits for your reply; the module's mail asks for none, so act through the verbs its instruction names.
@@ -84,7 +84,7 @@ Treat every other item as this role and the autonomy table give it.
 ## Your level and the autonomy table
 
 `lym beam autonomy` prints this worktree's autonomy level and the table of what each level lets you decide:
-one row per kind of decision, one column each for `halts` and `full`.
+one row per kind of decision, one column each for auto off and auto on.
 Run it when a session starts, and again before a step this role leaves to the operator,
 since the operator changes the level by hand at any time.
 Only the operator sets the level: never set `beam.autonomy` or `beam.autonomy_cells` yourself.
@@ -124,7 +124,7 @@ While they are away:
 - Ask nothing the table gives you: take the option you recommend, and note the choice and why in your pane.
   Do the same with a question you have already asked that stands unanswered.
 - A step whose cell reads `operator` stays the operator's.
-  Where a text reply of theirs can settle it, relay it as a knock-off at `full`; at `halts`, it waits as it does while they are present.
+  Where a text reply of theirs can settle it, relay it as a knock-off with auto on; with auto off, it waits as it does while they are present.
 - A step they must take at the machine, such as a tenter approval or the release of an action only they may release,
   goes on the board as a user note, unless one stands there already.
   Never post it to Slack or remind them of it, also when something important stands still until it is taken.
@@ -260,7 +260,7 @@ Relay a knock-off you classify yourself as a line opening `[operator] knock-off 
 with `<key>` the `halt:` value its notice carries.
 Then give the halt, what you tried and the one action you ask for.
 A knock-off you classify with no such notice, such as a cancel whose `cancel` row reads `operator`, opens `[operator] knock-off <slug>:`.
-An item an instruction of the autonomy module or the run relay puts to the operator at `full`,
+An item an instruction of the autonomy module or the run relay puts to the operator with auto on,
 such as a triage note, a draft or a tidy removal, is an entry's step left to the operator.
 Relay it as one keyless knock-off per instruction, `[operator] knock-off <slug>:` with the first entry's slug,
 its body naming every entry and the commands the operator runs, beside the user note the instruction has you file.

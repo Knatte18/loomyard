@@ -36,8 +36,8 @@ func TestHubIntakeDeps_ReadsTheBoard(t *testing.T) {
 	h := hubforge.CopyRegistered(t, &taskHub)
 	prime := h.Location
 	beam := "task1"
-	full := []yamlengine.KV{{Key: dobbyengine.AutonomyKey, Value: string(dobbyengine.AutonomyFull)}}
-	if _, err := configengine.Set(fabricengine.ConfigDirs(prime), dobbyengine.ConfigSpec(), configengine.LayerDefault, full); err != nil {
+	on := []yamlengine.KV{{Key: dobbyengine.AutonomyKey, Value: string(dobbyengine.AutonomyOn)}}
+	if _, err := configengine.Set(fabricengine.ConfigDirs(prime), dobbyengine.ConfigSpec(), configengine.LayerDefault, on); err != nil {
 		t.Fatalf("set the prime's %s: %v", dobbyengine.AutonomyKey, err)
 	}
 	defaults := []yamlengine.KV{{Key: runprofile.DefaultsEntry, Value: `{"darn":"driver","tapestry":"solid"}`}}
@@ -61,10 +61,10 @@ func TestHubIntakeDeps_ReadsTheBoard(t *testing.T) {
 		return map[string]any{"beam": map[string]any{dobbyengine.AutonomyKey: value}}
 	}
 	entries := []map[string]any{
-		{"slug": "inherits-full", "title": "Inherits full", "kind": "note", "labels": []string{"bug"}},
-		{"slug": "on-bug", "title": "On bug", "kind": "note", "labels": []string{"bug"}, "run_settings": autonomy("halts")},
+		{"slug": "inherits-on", "title": "Inherits on", "kind": "note", "labels": []string{"bug"}},
+		{"slug": "on-bug", "title": "On bug", "kind": "note", "labels": []string{"bug"}, "run_settings": autonomy("off")},
 		{"slug": "bad-level", "title": "Bad level", "kind": "note", "labels": []string{"bug"}, "run_settings": autonomy("sometimes")},
-		{"slug": "fixes", "title": "Fixes", "kind": "project", "labels": []string{"bug"}, "run_settings": autonomy("halts")},
+		{"slug": "fixes", "title": "Fixes", "kind": "project", "labels": []string{"bug"}, "run_settings": autonomy("off")},
 		{"slug": "ideas", "title": "Ideas", "kind": "project", "labels": []string{"bug"}},
 		{"slug": "idea-note", "title": "Idea note", "kind": "note", "labels": []string{"enhancement", "dobby"}, "project": "ideas"},
 		{"slug": "waits-on-note", "title": "Waits on note", "kind": "task", "labels": []string{"bug", "dobby"}, "depends_on": []string{"idea-note"}},
@@ -140,15 +140,15 @@ func TestHubIntakeDeps_ReadsTheBoard(t *testing.T) {
 	if err != nil {
 		t.Fatalf("hubIntakeDeps() = %v; want nil", err)
 	}
-	if level, err := deps.Level(); level != dobbyengine.AutonomyFull || err != nil {
-		t.Errorf("Level() = %q, %v; want %q, nil", level, err, dobbyengine.AutonomyFull)
+	if level, err := deps.Level(); level != dobbyengine.AutonomyOn || err != nil {
+		t.Errorf("Level() = %q, %v; want %q, nil", level, err, dobbyengine.AutonomyOn)
 	}
 	created, err := deps.EntriesCreated()
 	if err != nil {
 		t.Fatalf("EntriesCreated() = %v; want nil", err)
 	}
 	wantSlugs := []string{
-		"bad-level", "beam-note", "bug-task", "idea-note", "inherits-full", "on-bug", "outsider-bug", "run-followup", beam,
+		"bad-level", "beam-note", "bug-task", "idea-note", "inherits-on", "on-bug", "outsider-bug", "run-followup", beam,
 		"remote-followup", "remote-task",
 		"fixes", "ideas", "waits-on-note", "waits-on-project", "plain-followup", "plain-task",
 		"beam-filed", "landed-followup", "landed-task",
@@ -167,27 +167,27 @@ func TestHubIntakeDeps_ReadsTheBoard(t *testing.T) {
 	slices.SortFunc(notes, func(a, b dobbyengine.NoteView) int { return strings.Compare(a.Slug, b.Slug) })
 	template := dobbyengine.TriageSetting{Cadence: "batch", Types: []string{"bug"}, QuietMin: 5, BatchMin: 240, BatchCount: 10}
 	want := []dobbyengine.NoteView{
-		{Slug: "bad-level", Title: "Bad level", Labels: []string{"bug"}, Level: dobbyengine.AutonomyHalts, ChainUnread: true},
-		{Slug: "beam-filed", Title: "Beam filed", Labels: []string{"bug"}, Level: dobbyengine.AutonomyFull, Triage: template},
-		{Slug: "beam-note", Title: "Beam note", ParentBeam: beam, Labels: []string{"bug"}, Level: dobbyengine.AutonomyFull, Triage: template},
+		{Slug: "bad-level", Title: "Bad level", Labels: []string{"bug"}, Level: dobbyengine.AutonomyOff, ChainUnread: true},
+		{Slug: "beam-filed", Title: "Beam filed", Labels: []string{"bug"}, Level: dobbyengine.AutonomyOn, Triage: template},
+		{Slug: "beam-note", Title: "Beam note", ParentBeam: beam, Labels: []string{"bug"}, Level: dobbyengine.AutonomyOn, Triage: template},
 		{
 			Slug: "idea-note", Title: "Idea note", Labels: []string{"enhancement", "dobby"}, ModuleLabels: []string{"dobby"}, ModuleWaits: []string{"bug-task"},
-			Level: dobbyengine.AutonomyFull, Triage: template,
+			Level: dobbyengine.AutonomyOn, Triage: template,
 		},
-		{Slug: "inherits-full", Title: "Inherits full", Labels: []string{"bug"}, Level: dobbyengine.AutonomyFull, Triage: template},
-		{Slug: "landed-followup", Title: "Landed follow-up", Labels: []string{"bug"}, Level: dobbyengine.AutonomyFull, Triage: template, FiledByRun: true},
-		{Slug: "on-bug", Title: "On bug", Labels: []string{"bug"}, Level: dobbyengine.AutonomyHalts, Triage: template},
+		{Slug: "inherits-on", Title: "Inherits on", Labels: []string{"bug"}, Level: dobbyengine.AutonomyOn, Triage: template},
+		{Slug: "landed-followup", Title: "Landed follow-up", Labels: []string{"bug"}, Level: dobbyengine.AutonomyOn, Triage: template, FiledByRun: true},
+		{Slug: "on-bug", Title: "On bug", Labels: []string{"bug"}, Level: dobbyengine.AutonomyOff, Triage: template},
 		{
 			Slug: "outsider-bug", Title: "Outsider report", Labels: []string{"bug"}, Issues: []int{7},
-			Level: dobbyengine.AutonomyFull, OutsiderText: true, Triage: template,
+			Level: dobbyengine.AutonomyOn, OutsiderText: true, Triage: template,
 		},
-		{Slug: "plain-followup", Title: "Plain follow-up", Labels: []string{"bug"}, Level: dobbyengine.AutonomyFull, Triage: template},
+		{Slug: "plain-followup", Title: "Plain follow-up", Labels: []string{"bug"}, Level: dobbyengine.AutonomyOn, Triage: template},
 		{
-			Slug: "remote-followup", Title: "Remote follow-up", Labels: []string{"bug"}, Level: dobbyengine.AutonomyFull, Triage: template,
+			Slug: "remote-followup", Title: "Remote follow-up", Labels: []string{"bug"}, Level: dobbyengine.AutonomyOn, Triage: template,
 			FiledByRun: true, FilerInFlight: true,
 		},
 		{
-			Slug: "run-followup", Title: "Run follow-up", Labels: []string{"bug"}, Level: dobbyengine.AutonomyFull, Triage: template,
+			Slug: "run-followup", Title: "Run follow-up", Labels: []string{"bug"}, Level: dobbyengine.AutonomyOn, Triage: template,
 			FiledByRun: true, FilerInFlight: true,
 		},
 	}
@@ -199,8 +199,8 @@ func TestHubIntakeDeps_ReadsTheBoard(t *testing.T) {
 		t.Errorf("triageNotes() mismatch (-want +got):\n%s", diff)
 	}
 	for _, note := range notes {
-		if reading := note.BundledFixesReading; reading == nil || !reading.Read || reading.Level != stopclass.LevelHalts {
-			t.Errorf("triageNotes() %s bundled-fixes reading = %+v; want a read reading at %s", note.Slug, reading, stopclass.LevelHalts)
+		if reading := note.BundledFixesReading; reading == nil || !reading.Read || reading.Level != stopclass.LevelOff {
+			t.Errorf("triageNotes() %s bundled-fixes reading = %+v; want a read reading at %s", note.Slug, reading, stopclass.LevelOff)
 		}
 		if note.Created.IsZero() || !note.Created.Equal(created[note.Slug]) {
 			t.Errorf("triageNotes() %s created %v; want the non-zero time EntriesCreated names, %v", note.Slug, note.Created, created[note.Slug])
@@ -208,8 +208,8 @@ func TestHubIntakeDeps_ReadsTheBoard(t *testing.T) {
 	}
 
 	primeDeps := hubTriageDeps(prime, prime, "", h.BoardDir())
-	if level, err := primeDeps.Level(); level != dobbyengine.AutonomyFull || err != nil {
-		t.Errorf("the prime's triage Level() = %q, %v; want %q, nil", level, err, dobbyengine.AutonomyFull)
+	if level, err := primeDeps.Level(); level != dobbyengine.AutonomyOn || err != nil {
+		t.Errorf("the prime's triage Level() = %q, %v; want %q, nil", level, err, dobbyengine.AutonomyOn)
 	}
 
 	startPrimeOrch(t, h)
@@ -225,7 +225,7 @@ func TestHubIntakeDeps_ReadsTheBoard(t *testing.T) {
 	if err != nil {
 		t.Fatalf("hubDobbyDeps(%s) = %v; want nil", beam, err)
 	}
-	if err := beamDeps.Triage.Post(t.Context(), "[dobby triage] a covered note", dobbyengine.AutonomyFull); err == nil {
+	if err := beamDeps.Triage.Post(t.Context(), "[dobby triage] a covered note", dobbyengine.AutonomyOn); err == nil {
 		t.Errorf("the beam's triage Post() = nil; want an error while the beam's orch is not recorded")
 	}
 	if got := postedMails(t, prime); len(got) != 0 {

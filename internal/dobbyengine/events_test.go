@@ -68,7 +68,7 @@ func TestRecordEvents_DobbyActs(t *testing.T) {
 			drive: func(t *testing.T, record EventRecorder) {
 				h := newIntakeHarness(t, 60)
 				h.d.deps.RecordEvents = record
-				h.level = AutonomyFull
+				h.level = AutonomyOn
 				h.notes = []NoteView{bugNoteAt("old-note", "B1", intakeStart.Add(-48*time.Hour))}
 				h.tick(intakeStart, true)
 				h.startAgent(intakeStart)

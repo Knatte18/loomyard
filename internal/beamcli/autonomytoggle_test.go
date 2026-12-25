@@ -9,7 +9,7 @@ import (
 	"github.com/Knatte18/loomyard/internal/testkit/tiergate"
 )
 
-func TestAutonomyLevelsByName_HoldTheTwoLevelsAlone(t *testing.T) {
+func TestAutonomyLevelNamed_TakesTheTwoLevelsAndTheirFormerNames(t *testing.T) {
 	tiergate.Require(t, 0)
 	t.Parallel()
 
@@ -19,16 +19,17 @@ func TestAutonomyLevelsByName_HoldTheTwoLevelsAlone(t *testing.T) {
 		wantLevel dobbyengine.AutonomyLevel
 		wantKnown bool
 	}{
-		{"Halts", "halts", dobbyengine.AutonomyHalts, true},
-		{"Full", "full", dobbyengine.AutonomyFull, true},
-		{"RetiredOffIsNoLevel", "off", "", false},
-		{"AStateWordIsNoLevel", "autonomy-full", "", false},
+		{"Off", "off", dobbyengine.AutonomyOff, true},
+		{"On", "on", dobbyengine.AutonomyOn, true},
+		{"FormerNameOfOff", "halts", dobbyengine.AutonomyOff, true},
+		{"FormerNameOfOn", "full", dobbyengine.AutonomyOn, true},
+		{"AStateWordIsNoLevel", "autonomy-on", "", false},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			t.Parallel()
-			if got, known := autonomyLevelsByName[tt.level]; got != tt.wantLevel || known != tt.wantKnown {
-				t.Errorf("autonomyLevelsByName[%q] = %q, %v; want %q, %v", tt.level, got, known, tt.wantLevel, tt.wantKnown)
+			if got, known := autonomyLevelNamed(tt.level); got != tt.wantLevel || known != tt.wantKnown {
+				t.Errorf("autonomyLevelNamed(%q) = %q, %v; want %q, %v", tt.level, got, known, tt.wantLevel, tt.wantKnown)
 			}
 		})
 	}

@@ -118,7 +118,7 @@ type Task struct {
 	// No write releases a parked task or a task of a parked project, and no run of one starts;
 	// the operator sets or clears it, or an orch on the operator's word.
 	Parked string `json:"parked,omitempty"`
-	// TriageSkip is the reason full autonomy's triage leaves the note out, empty when the note is not skipped.
+	// TriageSkip is the reason the triage with auto on leaves the note out, empty when the note is not skipped.
 	// Only a note carries it, and any session may set or clear it.
 	TriageSkip string `json:"triage_skip,omitempty"`
 	// MotifReason is the stated reason a bug or enhancement task runs the motif recipe, empty when none is stated.

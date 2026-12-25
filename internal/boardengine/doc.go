@@ -431,7 +431,7 @@
 // While that store is unreadable, the replay releases none and logs a warning.
 // A merge that upserts a removed slug again keeps its park unless the payload names `parked`.
 // `lym board list` carries the park each entry stands under as `parked` and the entry carrying it as `parked_by`.
-// The triage_skip field holds a note's reason full autonomy's triage leaves it out; empty means none.
+// The triage_skip field holds a note's reason the triage with auto on leaves it out; empty means none.
 // Any session sets or clears it, and a write that makes the entry a task or a project drops it.
 // The replay merges it as a field.
 // The motif_reason field holds the stated reason a bug or enhancement task runs the motif recipe; empty means none.

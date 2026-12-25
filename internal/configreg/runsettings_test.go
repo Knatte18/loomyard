@@ -116,8 +116,8 @@ func TestPrepareRunSettings(t *testing.T) {
 		},
 		{
 			name:     "a beam autonomy level is admitted into a beam local document",
-			settings: map[string]any{"beam": map[string]any{"autonomy": "halts"}},
-			wantDocs: map[string]string{"beam": "autonomy: halts\n"},
+			settings: map[string]any{"beam": map[string]any{"autonomy": "off"}},
+			wantDocs: map[string]string{"beam": "autonomy: \"off\"\n"},
 		},
 		{
 			name:        "a beam autonomy the lookup refuses is refused at the run settings",

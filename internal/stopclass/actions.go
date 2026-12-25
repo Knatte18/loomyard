@@ -139,15 +139,15 @@ type actionRow struct {
 	text string
 	// keys are the setting keys text names, in placeholder order.
 	keys []SettingKey
-	// halts and full are the row's verdicts at each level.
-	halts, full Verdict
+	// atOff and atOn are the row's verdicts at each level.
+	atOff, atOn Verdict
 	// reports has the orch report the action to the operator after it takes it, at each level whose verdict is the orch:
 	// the operator stays told of what the orch decided in their place.
 	reports bool
 	// noOverride closes every cell of the row to overrides, though each verdict is one an override could give.
 	noOverride bool
-	// moduleItem marks a row whose item the autonomy module carries at full.
-	// Its halts cell takes no orch override: the module runs only at full, so no one would hand the orch the item there.
+	// moduleItem marks a row whose item the autonomy module carries at on.
+	// Its off cell takes no orch override: the module runs only at on, so no one would hand the orch the item there.
 	moduleItem bool
 }
 
@@ -165,7 +165,7 @@ var actionOrder = []Action{
 var actionTable = map[Action]actionRow{
 	ActionCancel: {
 		text:  "give a run up with `lym batten cancel`",
-		halts: VerdictOperator, full: VerdictOrch, reports: true,
+		atOff: VerdictOperator, atOn: VerdictOrch, reports: true,
 		enforcedBy: enforcedByOrchRole,
 	},
 	ActionNoteToTask: {
@@ -173,7 +173,7 @@ var actionTable = map[Action]actionRow{
 			"and skips notes with a reason, and mail the orch what it hands on, with the instruction that gives the orch that step; " +
 			"the orch bundles, promotes or skips a note this row covers only on such a mail; " +
 			"a `feature` note is the `feature-note` row's",
-		halts: VerdictOperator, full: VerdictModule, moduleItem: true,
+		atOff: VerdictOperator, atOn: VerdictModule, moduleItem: true,
 		enforcedBy: enforcedByCode,
 	},
 	ActionReleaseDraft: {
@@ -181,105 +181,105 @@ var actionTable = map[Action]actionRow{
 			"when its body records no operator hold and it carries no `feature` label, " +
 			"or a draft action whose script does not leave the release to the operator; " +
 			"a triage agent that takes the line releases the tasks it makes itself",
-		halts: VerdictOperator, full: VerdictOrch, reports: true, moduleItem: true,
+		atOff: VerdictOperator, atOn: VerdictOrch, reports: true, moduleItem: true,
 		enforcedBy: enforcedByBoardOperatorWord,
 	},
 	ActionQueueMove: {
 		text:  "move a task in the start queue",
-		halts: VerdictOrch, full: VerdictOrch, reports: true,
+		atOff: VerdictOrch, atOn: VerdictOrch, reports: true,
 		enforcedBy: enforcedByOrchRole,
 	},
 	ActionFeatureNote: {
 		text:  "make a task of a `feature` note, by triage or by hand, or release a draft task labelled `feature`",
-		halts: VerdictOperator, full: VerdictOperator, noOverride: true,
+		atOff: VerdictOperator, atOn: VerdictOperator, noOverride: true,
 		enforcedBy: enforcedByBoardTasks,
 	},
 	ActionResearchNote: {
 		text:  "promote a `research` note whose `depends_on` names no open entry to a task, and release that task",
-		halts: VerdictOperator, full: VerdictOrch, reports: true,
+		atOff: VerdictOperator, atOn: VerdictOrch, reports: true,
 		enforcedBy: enforcedByBoardTasks,
 	},
 	ActionNoteRemoveMerge: {
 		text:  "remove a note or an action, or merge notes into one entry",
-		halts: VerdictOperator, full: VerdictOrch, reports: true,
+		atOff: VerdictOperator, atOn: VerdictOrch, reports: true,
 		enforcedBy: enforcedByBoardOperatorWord,
 	},
 	ActionTidyRemoveNote: {
 		text:  "remove a note the board-tidy agent reports as done by a landed task's commit, with a why naming the commit",
-		halts: VerdictOperator, full: VerdictModule, moduleItem: true,
+		atOff: VerdictOperator, atOn: VerdictModule, moduleItem: true,
 		enforcedBy: enforcedByCode,
 	},
 	ActionProjectOrWide: {
 		text:  "make a project, or set profile `wide`",
-		halts: VerdictOperator, full: VerdictOrch, reports: true,
+		atOff: VerdictOperator, atOn: VerdictOrch, reports: true,
 		enforcedBy: enforcedByOrchRole,
 	},
 	ActionProfileOrProject: {
 		text: "give an entry, when making it or later, a profile or a project, or take it out of a project, " +
 			"whose block or project chain sets %s",
 		keys:  []SettingKey{KeyAutonomy},
-		halts: VerdictOperator, full: VerdictOperator, noOverride: true,
+		atOff: VerdictOperator, atOn: VerdictOperator, noOverride: true,
 		enforcedBy: enforcedByOrchRole,
 	},
 	ActionProfileTriageKeys: {
 		text: "give an entry, when making it or later, a profile or a project, or take it out of a project, " +
 			"whose block or project chain sets %s, %s, %s, %s or %s",
 		keys:  []SettingKey{KeyTriageCadence, KeyTriageTypes, KeyTriageQuietMin, KeyTriageBatchMin, KeyTriageBatchCount},
-		halts: VerdictOperator, full: VerdictOrch, reports: true,
+		atOff: VerdictOperator, atOn: VerdictOrch, reports: true,
 		enforcedBy: enforcedByOrchRole,
 	},
 	ActionSetAutonomy: {
 		text:  "set %s in a worktree's beam.yaml or a task's `run_settings`, or %s in a beam's or the prime's beam.yaml",
 		keys:  []SettingKey{KeyAutonomy, KeyAutonomyCells},
-		halts: VerdictOperator, full: VerdictOperator, noOverride: true,
+		atOff: VerdictOperator, atOn: VerdictOperator, noOverride: true,
 		enforcedBy: enforcedByOrchRole,
 	},
 	ActionSetTriageKeys: {
 		text:  "set %s, %s, %s, %s or %s, in a worktree's beam.yaml or a task's `run_settings`, or %s or %s in a worktree's beam.yaml",
 		keys:  []SettingKey{KeyTriageCadence, KeyTriageTypes, KeyTriageQuietMin, KeyTriageBatchMin, KeyTriageBatchCount, KeyOrchWakeBatched, KeyReportBatchMin},
-		halts: VerdictOperator, full: VerdictOrch, reports: true,
+		atOff: VerdictOperator, atOn: VerdictOrch, reports: true,
 		enforcedBy: enforcedByOrchRole,
 	},
 	ActionSetOtherKey: {
 		text:  "set any other per-worktree config key or `run_settings` key",
-		halts: VerdictOrch, full: VerdictOrch,
+		atOff: VerdictOrch, atOn: VerdictOrch,
 		enforcedBy: enforcedByOrchRole,
 	},
 	ActionSetCapacity: {
 		text:  "set a capacity key, such as %s or %s",
 		keys:  []SettingKey{KeyMaxRuns, KeyGateHost},
-		halts: VerdictOrch, full: VerdictOrch, reports: true,
+		atOff: VerdictOrch, atOn: VerdictOrch, reports: true,
 		enforcedBy: enforcedByOrchRole,
 	},
 	ActionSetHubWideKey: {
 		text:  "set any other hub-wide config key",
-		halts: VerdictOperator, full: VerdictOrch, reports: true,
+		atOff: VerdictOperator, atOn: VerdictOrch, reports: true,
 		enforcedBy: enforcedByOrchRole,
 	},
 	ActionSetActionScript: {
 		text:  "set or unset %s, which names the scripts an action may run, or any other key of that module",
 		keys:  []SettingKey{KeyActionScripts},
-		halts: VerdictOperator, full: VerdictOperator, noOverride: true,
+		atOff: VerdictOperator, atOn: VerdictOperator, noOverride: true,
 		enforcedBy: enforcedByOrchRole,
 	},
 	ActionHeddleRule: {
 		text:  "set or remove a heddle instruction entry",
-		halts: VerdictOperator, full: VerdictOrch, reports: true,
+		atOff: VerdictOperator, atOn: VerdictOrch, reports: true,
 		enforcedBy: enforcedByOrchRole,
 	},
 	ActionEndReview: {
 		text:  "end a pull request's review, or land a beam",
-		halts: VerdictOperator, full: VerdictOperator, noOverride: true,
+		atOff: VerdictOperator, atOn: VerdictOperator, noOverride: true,
 		enforcedBy: enforcedByRoleBeams,
 	},
 	ActionAdopt: {
 		text:  "take runs over from another machine with `lym adopt`, never `--take-hold`",
-		halts: VerdictOperator, full: VerdictOrch, reports: true,
+		atOff: VerdictOperator, atOn: VerdictOrch, reports: true,
 		enforcedBy: enforcedByOrchRole,
 	},
 	ActionOtherHub: {
 		text:  "set up another hub, write its board, or ask its orch by mail to start work",
-		halts: VerdictOperator, full: VerdictOrch, reports: true,
+		atOff: VerdictOperator, atOn: VerdictOrch, reports: true,
 		enforcedBy: enforcedByOrchRole,
 	},
 	ActionOrchChoice: {
@@ -288,23 +288,23 @@ var actionTable = map[Action]actionRow{
 			"and take a step no other row covers; never a step that needs the operator's terminal or hands, " +
 			"such as `lym peer join`, the release of a task that runs in the operator's own pane, " +
 			"or a choice that widens what an agent may reach, such as a grant or a weaker start guard",
-		halts: VerdictOperator, full: VerdictOrch, reports: true,
+		atOff: VerdictOperator, atOn: VerdictOrch, reports: true,
 		enforcedBy: enforcedByOrchRole,
 	},
 	ActionIntake: {
 		text:  "list the hub's open issues and start the intake agent on a timer",
-		halts: VerdictOperator, full: VerdictModule, moduleItem: true,
+		atOff: VerdictOperator, atOn: VerdictModule, moduleItem: true,
 		enforcedBy: enforcedByCode,
 	},
 	ActionIntakeByOrch: {
 		text:  "the orch starts the intake agent over the hub's open issues",
-		halts: VerdictOperator, full: VerdictOrch, reports: true,
+		atOff: VerdictOperator, atOn: VerdictOrch, reports: true,
 		enforcedBy: enforcedByRoleIntake,
 	},
 	ActionVetIssue: {
 		text:  "vet an issue an account the hub does not trust wrote to, which lets intake import it, or set %s, which trusts an account",
 		keys:  []SettingKey{KeyIntakeTrustedLogins},
-		halts: VerdictOperator, full: VerdictOperator, noOverride: true,
+		atOff: VerdictOperator, atOn: VerdictOperator, noOverride: true,
 		enforcedBy: enforcedByBoardIntake,
 	},
 }
@@ -312,16 +312,16 @@ var actionTable = map[Action]actionRow{
 // shipped returns the row's verdict at level.
 func (r actionRow) shipped(level Level) Verdict {
 	switch level {
-	case LevelHalts:
-		return r.halts
-	case LevelFull:
-		return r.full
+	case LevelOff:
+		return r.atOff
+	case LevelOn:
+		return r.atOn
 	}
 	panic(fmt.Sprintf("stopclass: unknown level %q", level))
 }
 
 // Decide answers the verdict of action's row for the reading.
-// A level that did not read gives the row's halts cell, whatever overrides the reading holds.
+// A level that did not read gives the row's off cell, whatever overrides the reading holds.
 // At a level that read, a cell closed to overrides gives the shipped cell.
 // Any other cell gives the narrowest verdict an override may give it while the reading holds an unread place,
 // and otherwise the override's verdict when the reading holds one for the cell and the cell allows it.
@@ -332,7 +332,7 @@ func Decide(action Action, reading Reading) Verdict {
 		panic(fmt.Sprintf("stopclass: unknown action %q", action))
 	}
 	if !reading.Read {
-		return row.halts
+		return row.atOff
 	}
 	shipped := row.shipped(reading.Level)
 	cell := Cell{Action: action, Level: reading.Level}
@@ -350,7 +350,7 @@ func Decide(action Action, reading Reading) Verdict {
 }
 
 // RenderActions renders the action rows as one markdown table, in the order of the table's rows.
-// The header reads `| Row | Action | halts | full | Enforcement |`.
+// The header reads `| Row | Action | auto off | auto on | Enforcement |`.
 // Each row holds its id in a code span, its text, its resolved verdict at each level and what enforces it:
 // `code`, or `text: <path>` of the shipped file that holds it.
 // Each %s of a row's text is filled with the display name keys maps its setting key to.
@@ -361,7 +361,7 @@ func Decide(action Action, reading Reading) Verdict {
 func RenderActions(keys map[SettingKey]string, reading Reading) string {
 	names := rowNames{keys: keys}
 	lines := []string{
-		"| Row | Action | halts | full | Enforcement |",
+		"| Row | Action | auto off | auto on | Enforcement |",
 		"| --- | --- | --- | --- | --- |",
 	}
 	resolved := ResolveCells(reading)

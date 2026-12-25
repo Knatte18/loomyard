@@ -1,5 +1,5 @@
 <!-- This is the channel a forward file's instruction names for putting an item to the operator
-     where stopclass.OperatorReach answers board-and-slack: at full, where the operator is not assumed present.
+     where stopclass.OperatorReach answers board-and-slack: with auto on, where the operator is not assumed present.
      It holds no markers, and is read whole into the instruction's {{.reach}} marker
      by internal/relayengine and internal/autonomyengine. -->
 

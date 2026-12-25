@@ -1,5 +1,5 @@
 // askparentcarry.go carries a hub across the change of drift.judge_ask_parent's default to true.
-// An explicit false once had a meaning only at the level off, which is gone,
+// An explicit false once had a meaning only at an earlier level that is gone,
 // so each place that holds one drops it once, and a false set after the carry is a choice it keeps.
 // It also flags each place that sets drift.judge_interactive to true, which now applies at every level.
 
@@ -29,13 +29,13 @@ const ProfileJudgeAskParentDefaultReinterpretationID = "profiles-drift-judge-ask
 const keyJudgeInteractive = "judge_interactive"
 
 // askParentDropped says what the carry of an explicit false did and why.
-const askParentDropped = "is dropped, since an explicit false had a meaning only at the level off, which is gone; " +
+const askParentDropped = "is dropped, since an explicit false had a meaning only at an earlier level that is gone; " +
 	"the key now defaults to true, so the judge asks the run's parent and an ask that ends unanswered halts the run; " +
 	"to keep the judge from asking, set it to false again"
 
 // judgeInteractiveMeaning says what a true drift.judge_interactive now does.
 const judgeInteractiveMeaning = "which now has every Drift judge rule in a session with the operator in its pane at both autonomy levels, " +
-	"where halts and full had it rule with the run's parent"
+	"where both levels had it rule with the run's parent"
 
 // DropJudgeAskParentFalse removes a top-level `judge_ask_parent: false` from a hub drift.yaml,
 // keeping other keys and comments, and reports each removal.

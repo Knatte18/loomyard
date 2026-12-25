@@ -1389,7 +1389,7 @@ func stepRunSettings(t *testing.T, f *cliFixture) {
 	t.Run("a run of a hub owning this hub as a sandbox sets a profile alone, bar one setting beam.autonomy", func(t *testing.T) {
 		f.reset(t)
 		hub := filepath.Dir(f.cwd)
-		profiles := "plain:\n  darn: {}\nsecond:\n  darn: {}\nauto:\n  darn:\n    beam: {autonomy: full}\n"
+		profiles := "plain:\n  darn: {}\nsecond:\n  darn: {}\nauto:\n  darn:\n    beam: {autonomy: on}\n"
 		if err := os.WriteFile(configengine.ConfigFile(fabriclayout.BoardDir(hub), "profiles"), []byte(profiles), 0o644); err != nil {
 			t.Fatal(err)
 		}

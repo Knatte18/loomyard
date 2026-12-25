@@ -623,13 +623,13 @@ func TestReinterpretPullRequestModes(t *testing.T) {
 	}
 }
 
-func TestReinterpretAutonomyFull(t *testing.T) {
+func TestReinterpretAutonomyUnattended(t *testing.T) {
 	tiergate.Require(t, 0)
 	t.Parallel()
 
 	tests := []struct {
 		name string
-		// levels runs ReinterpretAutonomyLevels, which renames the booleans, in place of ReinterpretAutonomyFull.
+		// levels runs ReinterpretAutonomyLevels, which renames the booleans, in place of ReinterpretAutonomyUnattended.
 		levels   bool
 		existing string
 		// worktreeFile and localFile are the own files of a worktree called beam-a, written when set.
@@ -645,20 +645,20 @@ func TestReinterpretAutonomyFull(t *testing.T) {
 		wantKept []string
 	}{
 		{
-			name:        "a boolean true in the hub file becomes halts and comments stay",
+			name:        "a boolean true in the hub file becomes off and comments stay",
 			levels:      true,
 			existing:    "# the beam's settings\nautonomy: true  # operator settles\nmax_runs: 3\n",
-			wantValues:  map[string]any{"autonomy": "halts", "max_runs": 3},
-			wantRewrote: []string{"beam.autonomy: true is retired; it now reads halts, which keeps what it meant"},
+			wantValues:  map[string]any{"autonomy": "off", "max_runs": 3},
+			wantRewrote: []string{"beam.autonomy: true is retired; it now reads off, which keeps what it meant"},
 			wantKept:    []string{"# the beam's settings", "# operator settles"},
 		},
 		{
-			name:       "a boolean false in the hub file becomes halts with the widening meaning",
+			name:       "a boolean false in the hub file becomes off with the widening meaning",
 			levels:     true,
 			existing:   "autonomy: false\n",
-			wantValues: map[string]any{"autonomy": "halts"},
-			wantRewrote: []string{"beam.autonomy: false is retired; it now reads halts, which hands the orch the start queue's moves, " +
-				"the per-worktree and run_settings keys and the capacity keys the operator took at off; the orch still reports each queue move and capacity change"},
+			wantValues: map[string]any{"autonomy": "off"},
+			wantRewrote: []string{"beam.autonomy: false is retired; it now reads off, which hands the orch the start queue's moves, " +
+				"the per-worktree and run_settings keys and the capacity keys the operator took at an earlier level off; the orch still reports each queue move and capacity change"},
 		},
 		{
 			name:       "the current levels and an unattended come back unchanged under the boolean rename",
@@ -674,7 +674,7 @@ func TestReinterpretAutonomyFull(t *testing.T) {
 			wantValues:   map[string]any{"max_runs": 3},
 			wantFlagged: []string{
 				"{worktree} sets beam.autonomy: false, which is retired; " +
-					"the reconcile walk of the worktree beam-a rewrites it to halts and commits the file",
+					"the reconcile walk of the worktree beam-a rewrites it to off and commits the file",
 			},
 		},
 		{
@@ -685,14 +685,14 @@ func TestReinterpretAutonomyFull(t *testing.T) {
 			wantValues: map[string]any{"max_runs": 3},
 			wantFlagged: []string{
 				"{local} sets beam.autonomy: true, which is retired, so beam.yaml stops loading there; " +
-					"way forward: run `lym config beam --layer local --set autonomy=halts` in the worktree beam-a, which keeps what it meant",
+					"way forward: run `lym config beam --layer local --set autonomy=off` in the worktree beam-a, which keeps what it meant",
 			},
 		},
 		{
-			name:        "an unattended autonomy in the hub file becomes full and comments stay",
+			name:        "an unattended autonomy in the hub file becomes on and comments stay",
 			existing:    "# the beam's settings\nautonomy: unattended  # no operator\nmax_runs: 3\n",
-			wantValues:  map[string]any{"autonomy": "full", "max_runs": 3},
-			wantRewrote: []string{"beam.autonomy: unattended is retired; it now reads full, which keeps what it meant"},
+			wantValues:  map[string]any{"autonomy": "on", "max_runs": 3},
+			wantRewrote: []string{"beam.autonomy: unattended is retired; it now reads on, which keeps what it meant"},
 			wantKept:    []string{"# the beam's settings", "# no operator"},
 		},
 		{
@@ -707,7 +707,7 @@ func TestReinterpretAutonomyFull(t *testing.T) {
 			wantValues:   map[string]any{"max_runs": 3},
 			wantFlagged: []string{
 				"{worktree} sets beam.autonomy: unattended, which is retired; " +
-					"the reconcile walk of the worktree beam-a rewrites it to full and commits the file",
+					"the reconcile walk of the worktree beam-a rewrites it to on and commits the file",
 			},
 		},
 		{
@@ -717,13 +717,13 @@ func TestReinterpretAutonomyFull(t *testing.T) {
 			wantValues: map[string]any{"max_runs": 3},
 			wantFlagged: []string{
 				"{local} sets beam.autonomy: unattended, which is retired, so beam.yaml stops loading there; " +
-					"way forward: run `lym config beam --layer local --set autonomy=full` in the worktree beam-a, which keeps what it meant",
+					"way forward: run `lym config beam --layer local --set autonomy=on` in the worktree beam-a, which keeps what it meant",
 			},
 		},
 		{
 			name:         "current values and a renamed pull_request in a worktree's files raise no flag",
 			existing:     "max_runs: 3\n",
-			worktreeFile: "autonomy: full\npull_request: merge\n",
+			worktreeFile: "autonomy: \"on\"\npull_request: merge\n",
 			localFile:    "autonomy: true\n",
 			wantValues:   map[string]any{"max_runs": 3},
 		},
@@ -744,7 +744,7 @@ func TestReinterpretAutonomyFull(t *testing.T) {
 				}
 			}
 
-			reinterpret := ReinterpretAutonomyFull
+			reinterpret := ReinterpretAutonomyUnattended
 			if tt.levels {
 				reinterpret = ReinterpretAutonomyLevels
 			}
@@ -813,37 +813,37 @@ func TestReinterpretProfileRenamedValues(t *testing.T) {
 			want:        "fast:\n  darn:\n    beam: {pull_request: review, autonomy: unattended}\n",
 		},
 		{
-			name:        "an unattended autonomy of a block becomes full",
-			reinterpret: ReinterpretProfileAutonomyFull,
+			name:        "an unattended autonomy of a block becomes on",
+			reinterpret: ReinterpretProfileAutonomyUnattended,
 			existing:    "fast:\n  darn:\n    beam:\n      autonomy: unattended\n",
-			want:        "fast:\n  darn:\n    beam:\n      autonomy: \"full\"\n",
-			wantRewrote: []string{"fast.darn beam.autonomy: unattended is retired; it now reads full, which keeps what it meant"},
+			want:        "fast:\n  darn:\n    beam:\n      autonomy: \"on\"\n",
+			wantRewrote: []string{"fast.darn beam.autonomy: unattended is retired; it now reads on, which keeps what it meant"},
 		},
 		{
 			name:        "a file with only current autonomy values comes back unchanged",
-			reinterpret: ReinterpretProfileAutonomyFull,
+			reinterpret: ReinterpretProfileAutonomyUnattended,
 			existing:    "fast:\n  darn:\n    beam: {autonomy: true, pull_request: merge}\n",
 			want:        "fast:\n  darn:\n    beam: {autonomy: true, pull_request: merge}\n",
 		},
 		{
-			name:        "a boolean true and false of two blocks become halts",
+			name:        "a boolean true and false of two blocks become off",
 			reinterpret: ReinterpretProfileAutonomyLevels,
 			existing:    "fast:\n  darn:\n    beam:\n      autonomy: true\n  tapestry:\n    beam:\n      autonomy: false\n",
-			want:        "fast:\n  darn:\n    beam:\n      autonomy: \"halts\"\n  tapestry:\n    beam:\n      autonomy: \"halts\"\n",
-			wantRewrote: []string{"fast.darn beam.autonomy: true is retired; it now reads halts", "fast.tapestry beam.autonomy: false is retired; it now reads halts"},
+			want:        "fast:\n  darn:\n    beam:\n      autonomy: \"off\"\n  tapestry:\n    beam:\n      autonomy: \"off\"\n",
+			wantRewrote: []string{"fast.darn beam.autonomy: true is retired; it now reads off", "fast.tapestry beam.autonomy: false is retired; it now reads off"},
 		},
 		{
-			name:        "a retired off autonomy of a block becomes halts",
-			reinterpret: ReinterpretProfileAutonomyTwoLevels,
-			existing:    "fast:\n  darn:\n    beam:\n      autonomy: off\n",
-			want:        "fast:\n  darn:\n    beam:\n      autonomy: \"halts\"\n",
-			wantRewrote: []string{"fast.darn beam.autonomy: off is retired; it now reads halts"},
+			name:        "a halts and a full of two blocks become off and on",
+			reinterpret: ReinterpretProfileAutonomyOffOn,
+			existing:    "fast:\n  darn:\n    beam:\n      autonomy: halts\n  tapestry:\n    beam:\n      autonomy: full\n",
+			want:        "fast:\n  darn:\n    beam:\n      autonomy: \"off\"\n  tapestry:\n    beam:\n      autonomy: \"on\"\n",
+			wantRewrote: []string{"fast.darn beam.autonomy: halts is retired; it now reads off", "fast.tapestry beam.autonomy: full is retired; it now reads on"},
 		},
 		{
 			name:        "a file with only current levels comes back unchanged under the boolean rename",
 			reinterpret: ReinterpretProfileAutonomyLevels,
-			existing:    "fast:\n  darn:\n    beam: {autonomy: full, pull_request: merge}\n",
-			want:        "fast:\n  darn:\n    beam: {autonomy: full, pull_request: merge}\n",
+			existing:    "fast:\n  darn:\n    beam: {autonomy: on, pull_request: merge}\n",
+			want:        "fast:\n  darn:\n    beam: {autonomy: on, pull_request: merge}\n",
 		},
 	}
 	for _, tt := range tests {
@@ -999,62 +999,65 @@ func TestCarryBeamTaskSettings_UnreadableBoard(t *testing.T) {
 	}
 }
 
-func TestCarryAutonomyFull(t *testing.T) {
+func TestCarryAutonomyUnattended(t *testing.T) {
 	tiergate.Require(t, 0)
 	t.Parallel()
 
-	_, worktrees := carryHub(t, []string{"local-holder", "file-holder", "current", "off-holder"}, `{}`)
+	_, worktrees := carryHub(t, []string{"local-holder", "file-holder", "boolean-holder", "halts-holder"}, `{}`)
 	prime := anchorOf(t, worktrees, "prime")
 	localHolder := anchorOf(t, worktrees, "local-holder")
 	fileHolder := anchorOf(t, worktrees, "file-holder")
-	current := anchorOf(t, worktrees, "current")
-	offHolder := anchorOf(t, worktrees, "off-holder")
+	booleanHolder := anchorOf(t, worktrees, "boolean-holder")
+	haltsHolder := anchorOf(t, worktrees, "halts-holder")
 	writeBeamLocalLayer(t, prime, "autonomy: unattended\n")
 	writeBeamLocalLayer(t, localHolder, "autonomy: unattended\n")
 	writeBeamLayer(t, fileHolder, "autonomy: unattended\n")
-	writeBeamLocalLayer(t, current, "autonomy: true\n")
-	writeBeamLocalLayer(t, offHolder, "autonomy: off\n")
+	writeBeamLocalLayer(t, booleanHolder, "autonomy: true\n")
+	writeBeamLocalLayer(t, haltsHolder, "autonomy: halts\n")
 
-	carried, flagged := CarryAutonomyFull(worktrees)
+	carried, flagged := CarryAutonomyUnattended(worktrees)
 
-	wantCarried := []string{configengine.LocalFile(localHolder, "beam") + " beam.autonomy: unattended is retired; it now reads full, which keeps what it meant"}
+	wantCarried := []string{configengine.LocalFile(localHolder, "beam") + " beam.autonomy: unattended is retired; it now reads on, which keeps what it meant"}
 	if !slices.Equal(carried, wantCarried) {
-		t.Errorf("CarryAutonomyFull() carried = %q; want %q", carried, wantCarried)
+		t.Errorf("CarryAutonomyUnattended() carried = %q; want %q", carried, wantCarried)
 	}
 	wantFlagged := []string{
 		configengine.LocalFile(prime, "beam") + " sets beam.autonomy: unattended, which is retired, so beam.yaml stops loading there; " +
-			"way forward: run `lym config beam --layer local --set autonomy=full` in the prime, which keeps what it meant",
+			"way forward: run `lym config beam --layer local --set autonomy=on` in the prime, which keeps what it meant",
 		configengine.ConfigFile(fileHolder, "beam") + " sets beam.autonomy: unattended, which is retired; " +
-			"the reconcile walk of the worktree file-holder rewrites it to full and commits the file",
+			"the reconcile walk of the worktree file-holder rewrites it to on and commits the file",
 	}
 	if !slices.Equal(flagged, wantFlagged) {
-		t.Errorf("CarryAutonomyFull() flagged = %q; want %q", flagged, wantFlagged)
+		t.Errorf("CarryAutonomyUnattended() flagged = %q; want %q", flagged, wantFlagged)
 	}
 	for _, want := range []struct {
 		anchor string
 		value  any
-	}{{prime, "unattended"}, {localHolder, "full"}, {fileHolder, "unattended"}, {current, true}, {offHolder, "off"}} {
+	}{{prime, "unattended"}, {localHolder, "on"}, {fileHolder, "unattended"}, {booleanHolder, true}, {haltsHolder, "halts"}} {
 		value, _, _, err := ownTaskSetting(configengine.Dirs{Anchor: want.anchor}, AutonomyKey)
 		if err != nil || value != want.value {
 			t.Errorf("own autonomy of %s = %v, %v; want %v", want.anchor, value, err, want.value)
 		}
 	}
 
+	writeBeamLocalLayer(t, prime, "autonomy: full\n")
+
 	carriedLevels, flaggedLevels := CarryAutonomyLevels(worktrees)
 
 	wantCarriedLevels := []string{
-		configengine.LocalFile(current, "beam") + " beam.autonomy: true is retired; it now reads halts, which keeps what it meant",
-		configengine.LocalFile(offHolder, "beam") + " beam.autonomy: off is retired; it now reads halts, which hands the orch the start queue's moves",
+		configengine.LocalFile(prime, "beam") + " beam.autonomy: full is retired; it now reads on, which keeps what it meant",
+		configengine.LocalFile(haltsHolder, "beam") + " beam.autonomy: halts is retired; it now reads off, which keeps what it meant",
+		configengine.LocalFile(booleanHolder, "beam") + " beam.autonomy: true is retired; it now reads off, which keeps what it meant",
 	}
-	if !slices.EqualFunc(carriedLevels, wantCarriedLevels, strings.HasPrefix) {
-		t.Errorf("CarryAutonomyLevels() carried = %q; want lines opening %q", carriedLevels, wantCarriedLevels)
+	if !slices.Equal(carriedLevels, wantCarriedLevels) {
+		t.Errorf("CarryAutonomyLevels() carried = %q; want %q", carriedLevels, wantCarriedLevels)
 	}
 	if len(flaggedLevels) != 0 {
 		t.Errorf("CarryAutonomyLevels() flagged = %q; want none", flaggedLevels)
 	}
-	for _, anchor := range []string{current, offHolder} {
-		if value, _, _, err := ownTaskSetting(configengine.Dirs{Anchor: anchor}, AutonomyKey); err != nil || value != "halts" {
-			t.Errorf("own autonomy of %s = %v, %v; want halts", anchor, value, err)
+	for anchor, want := range map[string]string{prime: "on", booleanHolder: "off", haltsHolder: "off"} {
+		if value, _, _, err := ownTaskSetting(configengine.Dirs{Anchor: anchor}, AutonomyKey); err != nil || value != want {
+			t.Errorf("own autonomy of %s = %v, %v; want %s", anchor, value, err, want)
 		}
 	}
 }
@@ -1067,6 +1070,8 @@ func TestRenameWorktreeValues(t *testing.T) {
 		name string
 		// worktree is the worktree file's document; empty writes no file.
 		worktree string
+		// currentCells marks the worktree file as naming its autonomy cells by the current level names.
+		currentCells bool
 		// letters is the hub's account letter list; nil sets none.
 		letters     AccountLetterList
 		holdNumbers bool
@@ -1120,10 +1125,10 @@ func TestRenameWorktreeValues(t *testing.T) {
 		{
 			name:     "each renamed value is rewritten and every other key kept",
 			worktree: "autonomy: unattended\npull_request: \"on\"\nmax_runs: 3\n",
-			want:     map[string]any{AutonomyKey: "full", PullRequestKey: PullRequestReview, MaxRunsKey: 3},
+			want:     map[string]any{AutonomyKey: "on", PullRequestKey: PullRequestReview, MaxRunsKey: 3},
 			wantRenamed: [][4]string{
 				{PullRequestKey, "on", PullRequestReview, "which keeps what on meant"},
-				{AutonomyKey, "unattended", "full", "which keeps what it meant"},
+				{AutonomyKey, "unattended", "on", "which keeps what it meant"},
 			},
 		},
 		{
@@ -1133,33 +1138,44 @@ func TestRenameWorktreeValues(t *testing.T) {
 			wantRenamed: [][4]string{{PullRequestKey, "merge", PullRequestTrail, "which keeps what it meant"}},
 		},
 		{
-			name:        "a boolean true becomes halts",
+			name:        "a boolean true becomes off",
 			worktree:    "autonomy: true\n",
-			want:        map[string]any{AutonomyKey: "halts"},
-			wantRenamed: [][4]string{{AutonomyKey, "true", "halts", "which keeps what it meant"}},
+			want:        map[string]any{AutonomyKey: "off"},
+			wantRenamed: [][4]string{{AutonomyKey, "true", "off", "which keeps what it meant"}},
 		},
 		{
-			name:        "a boolean false becomes halts with the widening meaning",
+			name:        "a boolean false becomes off with the widening meaning",
 			worktree:    "autonomy: false\nmax_runs: 3\n",
-			want:        map[string]any{AutonomyKey: "halts", MaxRunsKey: 3},
-			wantRenamed: [][4]string{{AutonomyKey, "false", "halts", "which hands the orch the start queue's moves"}},
+			want:        map[string]any{AutonomyKey: "off", MaxRunsKey: 3},
+			wantRenamed: [][4]string{{AutonomyKey, "false", "off", "which hands the orch the start queue's moves"}},
 		},
 		{
-			name:        "a retired off becomes halts with the widening meaning",
-			worktree:    "autonomy: off\n",
-			want:        map[string]any{AutonomyKey: "halts"},
-			wantRenamed: [][4]string{{AutonomyKey, "off", "halts", "which hands the orch the start queue's moves"}},
+			name:        "a halts becomes off",
+			worktree:    "autonomy: halts\n",
+			want:        map[string]any{AutonomyKey: "off"},
+			wantRenamed: [][4]string{{AutonomyKey, "halts", "off", "which keeps what it meant"}},
 		},
 		{
-			name:       "a task-from-note cell at full folds into note-to-task",
-			worktree:   "autonomy_cells:\n  task-from-note@full: operator\n",
-			want:       map[string]any{"autonomy_cells": map[string]any{"note-to-task@full": "operator"}},
-			wantFolded: []string{"task-from-note@full: operator moves to note-to-task@full"},
+			name:     "cells not carried yet move to the current names, and one of the earlier level off goes",
+			worktree: "autonomy_cells:\n  cancel@halts: operator\n  cancel@off: orch\n  task-from-note@full: operator\n",
+			want:     map[string]any{"autonomy_cells": map[string]any{"cancel@off": "operator", "note-to-task@on": "operator"}},
+			wantFolded: []string{
+				"cancel@halts: operator moves to cancel@off",
+				"cancel@off: orch goes",
+				"task-from-note@full: operator moves to note-to-task@on",
+			},
+		},
+		{
+			name:         "a carried file keeps its off cell and drops an entry whose current name is set",
+			worktree:     "autonomy_cells:\n  cancel@full: operator\n  cancel@on: orch\n  queue-move@off: operator\n",
+			currentCells: true,
+			want:         map[string]any{"autonomy_cells": map[string]any{"cancel@on": "orch", "queue-move@off": "operator"}},
+			wantFolded:   []string{"cancel@full: operator goes, since cancel@on is set"},
 		},
 		{
 			name:     "a file with no renamed value is left as it is",
-			worktree: "autonomy: full\npull_request: maybe\n",
-			want:     map[string]any{AutonomyKey: "full", PullRequestKey: "maybe"},
+			worktree: "autonomy: on\npull_request: maybe\n",
+			want:     map[string]any{AutonomyKey: "on", PullRequestKey: "maybe"},
 		},
 		{
 			name: "an absent file stays absent",
@@ -1171,8 +1187,12 @@ func TestRenameWorktreeValues(t *testing.T) {
 			t.Parallel()
 			board, anchor := t.TempDir(), t.TempDir()
 			writeBeamLayer(t, board, "max_runs: 5\n")
+			markCellsCurrent(t, board)
 			if tt.worktree != "" {
 				writeBeamLayer(t, anchor, tt.worktree)
+			}
+			if tt.currentCells {
+				markCellsCurrent(t, anchor)
 			}
 
 			lines, held, err := RenameWorktreeValues(board, anchor, tt.letters, tt.holdNumbers)
@@ -1221,14 +1241,14 @@ func TestRenameRunSettingsValues(t *testing.T) {
 		wantLine string
 	}{
 		{
-			name: "a retired off becomes halts with the widening meaning", autonomy: "off", want: "halts",
-			wantLine: "beam.autonomy: off is retired; it now reads halts, which hands the orch the start queue's moves",
+			name: "a full becomes on", autonomy: "full", want: "on",
+			wantLine: "beam.autonomy: full is retired; it now reads on, which keeps what it meant",
 		},
 		{
-			name: "a boolean true becomes halts", autonomy: true, want: "halts",
-			wantLine: "beam.autonomy: true is retired; it now reads halts, which keeps what it meant",
+			name: "a boolean true becomes off", autonomy: true, want: "off",
+			wantLine: "beam.autonomy: true is retired; it now reads off, which keeps what it meant",
 		},
-		{name: "a current level comes back as it was with no line", autonomy: "full", want: "full"},
+		{name: "a current level comes back as it was with no line", autonomy: "off", want: "off"},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {

@@ -173,6 +173,9 @@ func editOne(dirs configDirs, out io.Writer, module string, edit configengine.Ed
 	if err := refuseMovedAwayEdit(mod.Spec(), saved); err != nil {
 		return output.Err(out, rollBack(path, snap, fmt.Errorf("%w; %s unchanged", err, path)).Error())
 	}
+	if err := refuseUncarriedOffCells(dirs, module, dirs.worktree, snap.data, saved); err != nil {
+		return output.Err(out, rollBack(path, snap, fmt.Errorf("%w; %s unchanged", err, path)).Error())
+	}
 	dirs.layerEvents(module, configengine.LayerWorktree).record(snap, path)
 
 	// A worktree with no board is no hub's, so there is nothing to sync.
@@ -548,16 +551,29 @@ func dispatch(l *lymcwd.Location, out io.Writer, args []string, edit configengin
 		if err != nil {
 			return output.Err(out, err.Error())
 		}
-		if err := refuseTaskStrandCellWrite(dirs, args[0], writtenKeys(setFlags, nil)); err != nil {
+		keys := writtenKeys(setFlags, nil)
+		cellFile, err := admitCellWrite(dirs, args[0], keys)
+		if err != nil {
 			return output.Err(out, err.Error())
 		}
-		return setModule(dirs, out, args[0], setPairs(pairs), writtenKeys(setFlags, nil), sync, commit)
+		if cellFile != "" {
+			keys = hubgeom.CurrentCellKeys(cellFile, keys)
+			for i := range pairs {
+				pairs[i].Key = keys[i]
+			}
+		}
+		return setModule(dirs, out, args[0], setPairs(pairs), keys, sync, commit)
 	}
 	if len(unsetFlags) > 0 {
-		if err := refuseTaskStrandCellWrite(dirs, args[0], writtenKeys(nil, unsetFlags)); err != nil {
+		cellFile, err := admitCellWrite(dirs, args[0], writtenKeys(nil, unsetFlags))
+		if err != nil {
 			return output.Err(out, err.Error())
 		}
-		return setModule(dirs, out, args[0], unsetKeys(unsetFlags), nil, sync, commit)
+		keys := unsetFlags
+		if cellFile != "" {
+			keys = hubgeom.CurrentCellKeys(cellFile, unsetFlags)
+		}
+		return setModule(dirs, out, args[0], unsetKeys(keys), nil, sync, commit)
 	}
 
 	if printOnly {

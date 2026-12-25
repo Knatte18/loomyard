@@ -27,40 +27,40 @@ func TestDisposition_ByKindAndLevel(t *testing.T) {
 		// action is the row of an item the autonomy module takes itself, and each of its cells is the row's verdict.
 		// Under `module` that module acts,
 		// and under the other cells the item reaches the orch or nobody.
-		action              stopclass.Action
-		halts, full, unread string
+		action          stopclass.Action
+		off, on, unread string
 	}{
 		{
-			name:  "HaltNotice",
-			item:  &relayengine.Item{Kind: relayengine.KindRunNotice, Slug: "p", Sender: "ly:DOBBY", Line: "p halted at Code-Review"},
-			halts: "orch", full: "orch", unread: "orch",
+			name: "HaltNotice",
+			item: &relayengine.Item{Kind: relayengine.KindRunNotice, Slug: "p", Sender: "ly:DOBBY", Line: "p halted at Code-Review"},
+			off:  "orch", on: "orch", unread: "orch",
 		},
 		{
-			name:  "Question",
-			item:  &relayengine.Item{Kind: relayengine.KindQuestion, Slug: "p", Sender: "ly:p:darn", ID: 4, Line: "which schema?"},
-			halts: "orch", full: "orch", unread: "orch",
+			name: "Question",
+			item: &relayengine.Item{Kind: relayengine.KindQuestion, Slug: "p", Sender: "ly:p:darn", ID: 4, Line: "which schema?"},
+			off:  "orch", on: "orch", unread: "orch",
 		},
 		{
-			name:  "HandOn",
-			item:  &relayengine.Item{Kind: relayengine.KindQuestion, Slug: "p", Sender: "ly:p:darn", ID: 5, Line: "which index?", HandOn: "the answerer escalated: open"},
-			halts: "orch", full: "orch", unread: "orch",
+			name: "HandOn",
+			item: &relayengine.Item{Kind: relayengine.KindQuestion, Slug: "p", Sender: "ly:p:darn", ID: 5, Line: "which index?", HandOn: "the answerer escalated: open"},
+			off:  "orch", on: "orch", unread: "orch",
 		},
 		{
-			name:  "FailedAction",
-			item:  &relayengine.Item{Kind: relayengine.KindActionFailed, Sender: "ly:DOBBY", Line: "[dobby action] A1 ship failed"},
-			halts: "orch", full: "orch", unread: "orch",
+			name: "FailedAction",
+			item: &relayengine.Item{Kind: relayengine.KindActionFailed, Sender: "ly:DOBBY", Line: "[dobby action] A1 ship failed"},
+			off:  "orch", on: "orch", unread: "orch",
 		},
 		{
-			name:  "RunWatchNotice",
-			item:  &relayengine.Item{Kind: relayengine.KindRunWatch, Slug: "p", Sender: "ly:DOBBY", Line: "[run watch] p: Plan-Write"},
-			halts: "info", full: "info", unread: "info",
+			name: "RunWatchNotice",
+			item: &relayengine.Item{Kind: relayengine.KindRunWatch, Slug: "p", Sender: "ly:DOBBY", Line: "[run watch] p: Plan-Write"},
+			off:  "info", on: "info", unread: "info",
 		},
 		{
-			name:  "PlainReport",
-			item:  &relayengine.Item{Kind: relayengine.KindReport, Sender: "ly:DOBBY", Line: "[dobby report] 3 events"},
-			halts: "info", full: "info", unread: "info",
+			name: "PlainReport",
+			item: &relayengine.Item{Kind: relayengine.KindReport, Sender: "ly:DOBBY", Line: "[dobby report] 3 events"},
+			off:  "info", on: "info", unread: "info",
 		},
-		{name: "StaleRulingNote", action: stopclass.ActionTidyRemoveNote, halts: "operator", full: "module", unread: "operator"},
+		{name: "StaleRulingNote", action: stopclass.ActionTidyRemoveNote, off: "operator", on: "module", unread: "operator"},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
@@ -70,9 +70,9 @@ func TestDisposition_ByKindAndLevel(t *testing.T) {
 				read  bool
 				want  string
 			}{
-				{stopclass.LevelHalts, true, tt.halts},
-				{stopclass.LevelFull, true, tt.full},
-				{stopclass.LevelFull, false, tt.unread},
+				{stopclass.LevelOff, true, tt.off},
+				{stopclass.LevelOn, true, tt.on},
+				{stopclass.LevelOn, false, tt.unread},
 			}
 			for _, c := range cases {
 				if got := disposition(t, stencilsDir, tt.item, tt.action, c.level, c.read); got != c.want {

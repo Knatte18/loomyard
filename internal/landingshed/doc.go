@@ -141,7 +141,7 @@
 // A gate whose only failures are test packages over time, cost or test count halts the same way, with no rerun:
 // cutting tests to a time is the writer's design call, which the run's parent settles by sending the run back.
 // Its way forward names that call or a stated cost rise, then the goto to the halted row and the resume.
-// A run whose `beam.autonomy` is `full` takes one re-run of such a halt, as of a memory pressure stop, before that:
+// A run whose `beam.autonomy` is `on` takes one re-run of such a halt, as of a memory pressure stop, before that:
 // the row is resumed once per visit, and a package over budget on both runs still goes to the parent.
 // A failure of test runs takes one flaky rerun of its failed tests alone on the same head before any fixer.
 // A package failed outside any test takes it only when its one failure there is a process its tests left running;

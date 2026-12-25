@@ -16,7 +16,7 @@ func TestJudgeRunSettingsCaller(t *testing.T) {
 
 	const taskSession, beamOrch = "ly:task-a:loom", "ly:area:orch"
 	quiet := &profileWrite{name: "light", profile: runprofile.Profile{"darn": {"beam": map[string]any{"pull_request": "review"}}}}
-	loud := &profileWrite{name: "wild", profile: runprofile.Profile{"darn": {"beam": map[string]any{"autonomy": "full"}}}}
+	loud := &profileWrite{name: "wild", profile: runprofile.Profile{"darn": {"beam": map[string]any{"autonomy": "on"}}}}
 	const refused = "a run_settings, profile or account change is refused from the session ly:task-a:loom, which is no orch of the entry's beam; " +
 		"way forward: the operator, the hub orch or the orch of the entry's beam makes the change"
 	const outside = "a run_settings, profile or account change is refused from the session ly:area:orch: a beam's orch writes only under its own beam \"area\"; " +

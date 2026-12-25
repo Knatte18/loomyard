@@ -24,7 +24,7 @@ func TestNamedConfigKeys(t *testing.T) {
 	}{
 		{name: "AChangedKeyIsNamed", module: "beam", key: "max_runs", base: "3", beamLanding: true, want: true},
 		{name: "ABeamKeyTheWorktreeOwnsIsLeftOut", module: "beam", key: "autonomy", base: "off"},
-		{name: "AnAutonomyCellIsLeftOut", module: "beam", key: "autonomy_cells.queue-move@full", base: absent},
+		{name: "AnAutonomyCellIsLeftOut", module: "beam", key: "autonomy_cells.queue-move@on", base: absent},
 		{name: "AnAccountKeyIsLeftOutForABeam", module: "beam", key: "account", base: "A", beamLanding: true},
 		{name: "AnAccountKeyIsNamedForATask", module: "beam", key: "account", base: "A", want: true},
 		{name: "AKeyOnlyTheBeamAddedIsLeftOut", module: "shuttle", key: "model", base: absent, beamLanding: true},

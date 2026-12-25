@@ -287,7 +287,7 @@ func TestJudgeSnapshot(t *testing.T) {
 				f.recordsAt = map[string]string{testConfigRel: "autonomy: true\n"}
 			},
 			func(t *testing.T, f *judgeFixture) {
-				writeTestFile(t, f.records.Root, testConfigRel, "autonomy: halts\n")
+				writeTestFile(t, f.records.Root, testConfigRel, "autonomy: off\n")
 				f.records.Head, f.recordsChanged = "records-2", []string{testConfigRel}
 				f.recordsCommits = []RecordsCommit{{Paths: []string{testConfigRel}, ConfigReconcile: true}}
 			},
@@ -300,7 +300,7 @@ func TestJudgeSnapshot(t *testing.T) {
 				f.recordsAt = map[string]string{testConfigRel: "autonomy: true\n"}
 			},
 			func(t *testing.T, f *judgeFixture) {
-				writeTestFile(t, f.records.Root, testConfigRel, "autonomy: full\n")
+				writeTestFile(t, f.records.Root, testConfigRel, "autonomy: on\n")
 				f.records.Head, f.recordsChanged = "records-2", []string{testConfigRel}
 				f.recordsCommits = []RecordsCommit{{Paths: []string{testConfigRel}}, {Paths: []string{testConfigRel}, ConfigReconcile: true}}
 			},
@@ -313,7 +313,7 @@ func TestJudgeSnapshot(t *testing.T) {
 				f.recordsAt = map[string]string{testConfigRel: "autonomy: true\n"}
 			},
 			func(t *testing.T, f *judgeFixture) {
-				writeTestFile(t, f.records.Root, testConfigRel, "autonomy: full\n")
+				writeTestFile(t, f.records.Root, testConfigRel, "autonomy: on\n")
 				f.records.Head, f.records.Changed, f.recordsChanged = "records-2", []string{testConfigRel}, []string{testConfigRel}
 				f.recordsCommits = []RecordsCommit{{Paths: []string{testConfigRel}, ConfigReconcile: true}}
 			},

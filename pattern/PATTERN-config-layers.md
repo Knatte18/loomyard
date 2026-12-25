@@ -257,7 +257,7 @@ before its first config write,
 and the walk and `fabric reconcile` do the same for such a board, so none is applied or mailed.
 A table may move a key across modules, as [Keys the template lacks](#keys-the-template-lacks) describes.
 
-A value no layer admits any more is renamed in the board's `run_settings` by that walk too,
+A renamed `beam.pull_request` or `beam.autonomy` value is rewritten in the board's `run_settings` by that walk too,
 on every walk, with no marker,
 and in each walked worktree's own tracked file, committed with that worktree's reconcile.
 The same value-rename step renames an older build's account value, `default` to `auto` and a number 1 to 26
@@ -268,6 +268,10 @@ On a hub that sets `claude.account_letters`, the hub-wide step first adds each l
 and a rename whose letter the committed list lacks waits for a later walk,
 as does every number rename while the board's `claude.yaml` has uncommitted changes.
 No machine file is touched.
+A name that comes back with another meaning needs a mark that tells its old uses from its new ones.
+`beam.autonomy` once had another level `off`, so a `beam.autonomy_cells` entry at `off` counts
+only where the marker of the change to `off` and `on` stands beside its `beam.yaml`:
+the board's for the hub file, and one the walk commits in each worktree but the prime for that worktree's file.
 The fold of a config file the prime's anchor still holds into the Bolt file is `hubreconcile`'s own walk step
 on every walk, with no marker.
 

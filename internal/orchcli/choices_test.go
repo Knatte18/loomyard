@@ -69,8 +69,8 @@ func TestOrchChoices(t *testing.T) {
 
 	t.Run("StampAutonomy", func(t *testing.T) {
 		t.Parallel()
-		const want = "the run halted; autonomy: full"
-		if got := StampAutonomy("the run halted", dobbyengine.AutonomyLevel("full")); got != want {
+		const want = "the run halted; autonomy: on"
+		if got := StampAutonomy("the run halted", dobbyengine.AutonomyLevel("on")); got != want {
 			t.Errorf("StampAutonomy() = %q; want %q", got, want)
 		}
 	})
