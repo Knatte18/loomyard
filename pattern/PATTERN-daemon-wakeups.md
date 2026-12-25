@@ -215,10 +215,13 @@ An unbounded wait is a loop that lives as long as a run or a session and has no 
   it runs `lym farm watch` again after each failure, from 5 seconds doubling to 60 seconds,
   and a second after a watch that Ctrl-C ended;
   it spawns one `lym` and one `sleep` per try,
-- the logon task's read of the host's tailnet address
-  in the Windows script that `lymnet/peerengine/windowssetup.go` renders:
-  it tries again after each failure for up to ten minutes, from 5 seconds doubling to 60 seconds,
-  and spawns one `tailscale` per try,
+- the status feed of a Windows host, in the host scripts that `lymnet/peerengine/windowshost.go` renders:
+  on a farm it wakes once a minute while the farm window is open and ends with it,
+  and on another machine a scheduled task runs it once a minute;
+  a round spawns `wsl.exe` to list the running distributions,
+  and `cmd.exe`, `tailscale` and `wsl.exe` for the status only while the distribution runs;
+  a round also spawns `tailscale` to read the host's address,
+  and `netsh` and `wsl.exe` to check the discovery port while the distribution runs,
 - the wait for a replaced farm listener's drain in `internal/gatecli/farmlistenerstart.go`:
   it wakes only while that listener drains,
   from one second doubling to eight seconds while the listener's lock stays held;

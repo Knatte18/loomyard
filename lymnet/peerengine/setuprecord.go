@@ -19,8 +19,8 @@ const (
 	PeerSetupRevision = 5
 	// WindowsSetupRevision is the revision the Windows script carries.
 	// It rises only when the script itself changes, never for a link, a block, a keep-off or a role.
-	WindowsSetupRevision = 4
-	// statusFeedRevision is the Windows script revision at which the script first registers the status feed.
+	WindowsSetupRevision = 5
+	// statusFeedRevision is the Windows script revision at which the script first sets up the status feed.
 	statusFeedRevision = 4
 )
 
@@ -49,7 +49,7 @@ type SetupRecords struct {
 	Windows *SetupRecord
 }
 
-// FeedsStatus reports whether the Windows script on record registered the feed of the host's tailnet status.
+// FeedsStatus reports whether the Windows script on record set up the feed of the host's tailnet status.
 func (s SetupRecords) FeedsStatus() bool {
 	return s.Windows != nil && s.Windows.Revision >= statusFeedRevision
 }

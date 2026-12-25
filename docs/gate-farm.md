@@ -55,10 +55,17 @@ the path `lym peer start` prints.
 Run it from Windows when `lym peer start` or `lym peer join` asks for it.
 
 The script has two forms.
-On a machine that joins with `--send` alone it holds only the status feed, which Peers below describes,
-and the step that points the discovery port at WSL, at once and at every logon, and it ends with `lym peer start`.
-It then creates no farm user and changes no memory, SSH port or window.
-For a machine that runs tier runs it asks for administrator rights, and then:
+Both ask for administrator rights and first remove the scheduled tasks `lym farm logon` and `lym tailnet feed`
+of an earlier setup, which started WSL unasked.
+On a machine that joins with `--send` alone it then registers the task `lym tailnet feed` anew
+and ends with `lym peer start`.
+Each minute that task looks whether the distribution runs, and does nothing while it is stopped.
+While it runs, the task hands it the tailnet status, which Peers below describes,
+and points the discovery port, 42099, at WSL's address when that has changed.
+It appends an error, with its time, to `%ProgramData%\lymfarm\farm.log`,
+once until the same step fails in another way.
+This form creates no farm user and changes no memory, SSH port or window.
+For a machine that runs tier runs the script registers no task, and:
 
 - in `%UserProfile%\.wslconfig`, under `[wsl2]`,
   adds `networkingMode=nat`, `vmIdleTimeout=-1` and `swap=0` where the key is missing;
@@ -80,21 +87,9 @@ For a machine that runs tier runs it asks for administrator rights, and then:
 - removes what earlier setups left: every scheduled task whose action runs a `lymfarm-setup.cmd`,
   the boot task `lymfarm SSH` with the keeper it ran, and the proxy and firewall rule of its ports,
   and names each task it removed;
-- registers the scheduled task `lym farm logon`, which runs at the operator's logon with the highest privileges.
-  The task opens the window `lym farm - keep open`, which keeps the distribution running and shows the farm's state,
-  see Watching what a machine runs for its peers below.
-  It points the SSH port, on every Windows address, at WSL's current NAT address
-  and allows it inbound in the Windows firewall,
-  and points the discovery port, 42099, at that address too.
-  The discovery port listens on the host's tailnet address alone, read from the host's `tailscale`,
-  with its firewall rule scoped to that address.
-  After the SSH port is up the task retries that read for up to ten minutes,
-  and skips it on a host with no `tailscale`.
-  The task runs nothing inside the distribution as root;
-- runs the task's steps once itself;
-- registers the scheduled task `lym tailnet feed` and starts it once.
-  It runs at the operator's logon and then each minute, shows no window, and is stopped after one minute:
-  it pipes the host's `tailscale status --json` into `lym farm tailnet-feed` in the distribution;
+- writes `%ProgramFiles%\lym-farm\farm.ps1` and makes the desktop shortcut `Farm on-off`, which runs it as administrator,
+  see Turning a WSL farm on and off below;
+- turns the farm on once itself;
 - turns hibernation off, which also turns fast startup off;
 - closes the windows `lymfarm SSH` and `lymfarm watch` of an earlier setup,
   once the window that replaces both is open;
@@ -108,15 +103,39 @@ and otherwise `Setup failed`, below the messages of the failed step.
 It writes no SSH key, no sshd setting and no package:
 the peer setup script, run inside the distribution, installs the packages and opens the login.
 
-The farm comes back after a reboot once the operator signs in, through the `lym farm logon` task.
-The task appends its errors, each with its time, to `%ProgramData%\lymfarm\logon.log`.
-Should the farm not answer after a reboot, read that log.
-A Windows farm that reboots to the sign-in screen serves nothing until the operator signs in.
-Whether the task sets the port proxy with no prompt is unobserved:
-where it cannot, a hub's farm call finds the farm unreachable that boot
-until the operator runs `lym-farm-setup.cmd` again as administrator.
-A machine whose disk asks for a PIN at boot needs someone at its keyboard to enter it before the task starts.
 The scripts never hold the farm token, so they may be copied over any channel.
+
+### Turning a WSL farm on and off
+
+Double-click the desktop shortcut `Farm on-off` on the Windows host and accept the administrator prompt.
+Nothing else starts WSL or the farm: neither a logon, a start of Windows nor a timer does.
+After a reboot the farm is off until the operator turns it on.
+
+While the farm is off, the shortcut turns it on:
+
+- it starts the distribution and waits up to 30 seconds for its NAT address;
+- it points the SSH port, on every Windows address, at that address
+  and allows it inbound in the Windows firewall;
+- it points the discovery port, 42099, at WSL's address too.
+  That port listens on the host's tailnet address alone, with its firewall rule scoped to that address.
+  The shortcut waits up to 30 seconds for the host's `tailscale` to name it, and skips the port on a host with no `tailscale`;
+- once the SSH port is set, it opens the window `lym farm - keep open`,
+  which keeps the distribution running and shows the farm's state,
+  see Watching what a machine runs for its peers below;
+- it hands WSL the host's tailnet status each minute for as long as that window is open,
+  and points the discovery port at WSL's address again when that has changed.
+
+It runs nothing inside the distribution as root.
+Its own window closes once every step succeeded, and otherwise stays and shows the failed step.
+When the SSH port could not be set, the farm window does not open: mend the cause shown and double-click the shortcut again.
+When the discovery port could not be set, as while `tailscale` is not connected, the farm window opens all the same,
+and the port is set once `tailscale` names an address.
+It appends its errors, each with its time, to `%ProgramData%\lymfarm\farm.log`.
+
+While the farm is on, which is while the window `lym farm - keep open` is open,
+the shortcut asks and then runs `wsl --shutdown`.
+That stops every WSL distribution of the machine, and the farm stays off until the shortcut turns it on again.
+Starting the distribution another way, as with a WSL terminal, starts its peer service but points no port at it.
 
 ### The farm machine's peer service keeps the server
 
@@ -219,7 +238,9 @@ It dials that port on each online peer of the operator's own tailnet user, skips
 and answers only a connection from an address the status lists for such a peer.
 
 A WSL distribution with no `tailscale` of its own reads its Windows host's status from the feed,
-which the `lym tailnet feed` task writes each minute, and dials its peers as any machine does.
+and dials its peers as any machine does.
+The host writes the feed each minute while the distribution runs, and never starts it for that:
+on a farm while the farm window is open, and on another machine through the task `lym tailnet feed`.
 It listens behind the Windows host's port proxy, which hands it every connection from the host's address,
 so no connection it accepts tells it who called:
 it serves a caller whose key it holds, and over the tailnet learns a peer only by dialling it.
@@ -378,9 +399,9 @@ The root steps run once per machine: for a new or changed peer they never run ag
 since the script holds the packages of every accepted hub.
 They run again only for a package a hub adds later, a changed SSH port, or a later `lym` whose root step changed:
 `lym peer start` names the step as lacking then, and `--ssh-port <port>` changes the port.
-After a reboot the peer service comes back through its user unit and has the farm server run again.
-After `wsl --shutdown`, run `schtasks /run /tn "lym farm logon"` on the Windows host,
-which holds WSL up again and points the ports at it.
+When the machine or its distribution starts, the peer service comes back through its user unit
+and has the farm server run again.
+A WSL farm's distribution starts only when the operator turns the farm on, see Turning a WSL farm on and off above.
 The farm connections of a dropped peer end with its link.
 
 In WSL, a distribution with neither a farm user nor a recorded mode records no mode:
@@ -477,13 +498,13 @@ It redraws at most once a second and ends with Ctrl-C.
 The hub view shows the same runs on every hub's page, as one group of its `gate-runs` panel,
 and its `farm` panel lists this machine's peers, see [hub-view.md](hub-view.md).
 
-On a WSL farm machine the `lym farm logon` task opens one window at every logon, titled `lym farm - keep open`.
+On a WSL farm machine, turning the farm on opens one window, titled `lym farm - keep open`.
 It holds WSL up and shows the same view, and its first line also says that closing the window stops the farm.
 While the farm does not run, the view names the step that is missing:
 the join, the farm role or the setup script to run.
 When the view fails, the window shows the cause and tries again, and it holds WSL up all the while.
 Ctrl-C in it only draws the view anew.
-After the window was closed, `schtasks /run /tn "lym farm logon"` on the Windows host opens it again.
+After the window was closed, the desktop shortcut `Farm on-off` opens it again.
 The window runs `peers/farm-window.sh` under the per-user lym state directory,
 which `lym peer start` writes, with the operator's `lym`.
 On a machine set up by an earlier `lym`, `lym peer start` names the Windows script as lacking,
@@ -705,7 +726,7 @@ The RAM root follows it and never goes below its least size.
 `guiApplications=false` stays the operator's own too; it leaves out the GUI layer a farm never uses.
 
 Run `wsl --shutdown` from Windows after a change, so the next start reads the file,
-and then `schtasks /run /tn "lym farm logon"`, which holds WSL up again and points the ports at it.
+and then turn the farm on with the desktop shortcut `Farm on-off`.
 
 A sleeping Windows host also suspends the VM, so the farm is unreachable until it wakes.
 A farm machine that is shut down when not in use needs no other handling:
@@ -1152,7 +1173,7 @@ The cause and its way forward print in the start's log, `/var/lib/lymfarm/start.
 or `farm-own-user/start.log` under the per-user lym state directory on a machine that serves as your own user.
 Fix each cause named there.
 When the cause is a `.wslconfig` or `wsl.conf` setting, run `wsl --shutdown` from Windows
-and then `schtasks /run /tn "lym farm logon"`.
+and then turn the farm on with the desktop shortcut `Farm on-off`.
 On a machine outside WSL, turn swap off with `sudo swapoff -a`,
 and remove what turns each swap on at boot: its line in `/etc/fstab`, or its systemd swap or zram unit.
 Then run `lym peer start` on the farm machine, which has its peer service start the server at once.

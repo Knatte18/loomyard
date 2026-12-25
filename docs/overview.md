@@ -1668,7 +1668,8 @@ User-facing modules each get one `lym <module>` namespace:
   A gate call in a hub with the farm on and a live peer creates the hub's farm token and starts the listener.
   The farm machine's own `lym` writes both root steps:
   `lym peer start` writes and prints the Windows script and the peer setup script.
-  The Windows script creates the farm user and its RAM root and registers the logon task.
+  The Windows script creates the farm user and its RAM root and makes the desktop shortcut that turns the farm on and off;
+  nothing on the Windows host starts WSL or the farm by itself.
   The peer setup script installs the base packages and writes the login, the keys command and sshd's settings.
   The farm server runs as the farm user and refuses to start as root.
   The farm machine's own peer service starts the farm server while the machine has a farm role,

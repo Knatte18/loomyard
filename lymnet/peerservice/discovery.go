@@ -402,8 +402,9 @@ func FeedWayForward(ownUser bool) string {
 		return "way forward: the operator, from a shell outside any lym session, runs `lym peer join --ssh <destination>`, " +
 			"or installs tailscale in this distribution and runs `systemctl --user restart " + netdirs.PeerServiceUnitName + "`"
 	}
-	return "way forward: on the Windows host run `schtasks /run /tn \"" + peerengine.TailnetFeedTask + "\"`, " +
-		"and when that task is missing or does not help, run the Windows script, which `lym peer start` writes"
+	return "way forward: on the Windows host of a farm turn the farm on with the desktop shortcut `" + peerengine.FarmShortcutName + "`, " +
+		"on another run `schtasks /run /tn \"" + peerengine.TailnetFeedTask + "\"`, " +
+		"and when that is missing or does not help, run the Windows script, which `lym peer start` writes"
 }
 
 // bind closes the listeners on addresses that are no longer wanted and listens on each wanted address that has none.

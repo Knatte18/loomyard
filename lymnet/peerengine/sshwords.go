@@ -16,7 +16,7 @@ const FarmWindowFlag = "-window"
 const FarmWindowWarning = "Keep this window open: closing it stops the farm."
 
 // TailnetFeedMode is the farm mode word by which a Windows host hands its WSL distribution the tailnet status.
-// The host's scheduled task spells it and stays on that host across builds, so it never changes.
+// A script on the host spells it and stays there across builds, so it never changes.
 const TailnetFeedMode = "tailnet-feed"
 
 // FarmEntryMode is the farm mode word the farm user's login runs, as in `lym farm entry`.

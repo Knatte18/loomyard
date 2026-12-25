@@ -100,27 +100,62 @@ func joinFarm(t *testing.T, dirs peerengine.Dirs) {
 	join(t, dirs, peerengine.JoinRequest{FarmFor: &peerengine.FarmFor{All: true}, FarmUser: true})
 }
 
-// decodeCommands returns the PowerShell commands the Windows script hands -EncodedCommand, in order:
-// the logon command and then the registration of the status feed.
-func decodeCommands(t *testing.T, windows string) (logon, feed string) {
+// decodeHostScript returns the PowerShell script the Windows script puts on the host, and the command that puts it there.
+func decodeHostScript(t *testing.T, windows string) (script, install string) {
 	t.Helper()
-	matches := regexp.MustCompile(`-EncodedCommand ([A-Za-z0-9+/=]+)`).FindAllStringSubmatch(windows, -1)
-	if len(matches) != 2 {
-		t.Fatalf("the Windows script holds %d encoded commands; want the logon steps and the feed's registration", len(matches))
-	}
-	var commands [2]string
-	for at, match := range matches {
-		raw, err := base64.StdEncoding.DecodeString(match[1])
+	decode := func(pattern string) []byte {
+		t.Helper()
+		matches := regexp.MustCompile(pattern).FindAllStringSubmatch(windows, -1)
+		if len(matches) != 1 {
+			t.Fatalf("the Windows script matches %q %d times; want once", pattern, len(matches))
+		}
+		raw, err := base64.StdEncoding.DecodeString(strings.Join(matches[0][1:], ""))
 		if err != nil {
-			t.Fatalf("decode an encoded command: %v", err)
+			t.Fatalf("decode the match of %q: %v", pattern, err)
 		}
-		units := make([]uint16, len(raw)/2)
-		for i := range units {
-			units[i] = binary.LittleEndian.Uint16(raw[2*i:])
-		}
-		commands[at] = string(utf16.Decode(units))
+		return raw
 	}
-	return commands[0], commands[1]
+	script = string(decode(`set "lymscript1=([A-Za-z0-9+/=]+)"\r\nset "lymscript2=([A-Za-z0-9+/=]+)"`))
+	raw := decode(`-EncodedCommand ([A-Za-z0-9+/=]+)`)
+	units := make([]uint16, len(raw)/2)
+	for i := range units {
+		units[i] = binary.LittleEndian.Uint16(raw[2*i:])
+	}
+	return script, string(utf16.Decode(units))
+}
+
+// checkHostStartsNoWSLUnasked fails the test when what the Windows script leaves on the host can start WSL unasked.
+// It also fails when the script keeps a task of an earlier setup, or a wsl.exe call runs as another user than operator.
+func checkHostStartsNoWSLUnasked(t *testing.T, windows, script, install, distro, operator string) {
+	t.Helper()
+	for _, trigger := range []string{"-AtLogOn", "-AtStartup"} {
+		if strings.Contains(windows+script+install, trigger) {
+			t.Errorf("the Windows script registers a task with the trigger %s; want none", trigger)
+		}
+	}
+	removal := strings.Index(windows, "Get-ScheduledTask -TaskName 'lym farm logon','lym tailnet feed'")
+	if put := strings.Index(windows, "-EncodedCommand"); removal < 0 || removal > put {
+		t.Errorf("the earlier tasks are removed at %d and the host script put in place at %d; want the removal first", removal, put)
+	}
+	if want := "if(-not (Test-Running)){return}\r\n$feed=Start-Process cmd.exe"; !strings.Contains(script, want) {
+		t.Errorf("the host script lacks %q, which keeps the feed from starting a stopped distribution", want)
+	}
+	for _, call := range strings.Split(script, "wsl.exe")[1:] {
+		if !strings.HasPrefix(call, " -d "+distro+" -u "+operator+" ") &&
+			!strings.HasPrefix(call, " --list --running --quiet") && !strings.HasPrefix(call, " --shutdown") {
+			t.Errorf("a wsl.exe call of the host script continues %q; want it to run as the operator's user %s", call[:min(len(call), 40)], operator)
+		}
+	}
+	fed := `tailscale status --json | wsl.exe -d ` + distro + ` -u ` + operator + ` --exec "/opt/operator''s/lym" farm tailnet-feed`
+	if !strings.Contains(script, fed) {
+		t.Errorf("the host script lacks %q", fed)
+	}
+	// Every placeholder has three letters or more, and a variable of the shell steps, such as ${s}, has one.
+	// {return} is a PowerShell block of that shape.
+	filled := strings.ReplaceAll(windows+script+install, "{return}", "")
+	if match := regexp.MustCompile(`\{[a-z]{3,}[0-9]?\}`).FindString(filled); match != "" {
+		t.Errorf("the Windows script or what it puts on the host still holds the placeholder %s", match)
+	}
 }
 
 func TestSeveralSendersShareTheMachinesOnePool(t *testing.T) {
@@ -297,17 +332,16 @@ func TestRootStepScriptsCarryNoPeerDataAndRunNoFarmUserFileAsRoot(t *testing.T) 
 		if regexp.MustCompile(`\bgit\b`).MatchString(windows) {
 			t.Error("the Windows script names the package git; want no package")
 		}
-		logon, feed := decodeCommands(t, windows)
-		if got := strings.Count(windows+feed, "Register-ScheduledTask"); got != 2 ||
-			!strings.Contains(windows, "-TaskName 'lym farm logon'") || !strings.Contains(feed, "-TaskName 'lym tailnet feed'") {
-			t.Errorf("the Windows script registers %d tasks; want 'lym farm logon' and 'lym tailnet feed'", got)
+		script, install := decodeHostScript(t, windows)
+		checkHostStartsNoWSLUnasked(t, windows, script, install, distro, operator)
+		if strings.Contains(windows+script+install, "Register-ScheduledTask ") {
+			t.Error("the script of a farm registers a scheduled task; want none")
 		}
-		fed := `tailscale status --json | wsl.exe -d ` + distro + ` -u ` + operator + ` --exec "/opt/operator''s/lym" farm tailnet-feed`
-		if !strings.Contains(feed, fed) {
-			t.Errorf("the feed's registration %q lacks %q", feed, fed)
+		if want := `Join-Path ([Environment]::GetFolderPath('Desktop')) 'Farm on-off.lnk'`; !strings.Contains(install, want) {
+			t.Errorf("the command that puts the farm's script in place lacks %q, the desktop shortcut", want)
 		}
 		for _, want := range []string{
-			"Unregister-ScheduledTask", "lymfarm-setup.cmd", "lymfarm SSH", "-LogonType Interactive", "-RunLevel Highest",
+			"Unregister-ScheduledTask", "lymfarm-setup.cmd", "lymfarm SSH", `"%ProgramFiles%\lym-farm\farm.ps1" on`,
 			// A RAM root of the least 16384 MB beside 4 slots of 2048 MB and 4096 MB for the distribution: 28 GB.
 			// Windows keeps 8192 MB of the host's memory.
 			"$gb=[Math]::Max([int64]28,[int64][Math]::Floor(($hostmb-8192)/1024))", "'vmIdleTimeout=-1','swap=0'",
@@ -338,11 +372,27 @@ func TestRootStepScriptsCarryNoPeerDataAndRunNoFarmUserFileAsRoot(t *testing.T) 
 
 		for _, want := range []string{
 			"tailscale ip -4", "listenport=42099 listenaddress=$tail", "listenport=2222 listenaddress=0.0.0.0",
+			"try{Send-Status}finally{Update-DiscoveryPort}",
 			"'/c title lym farm - keep open & wsl.exe -d " + distro + " -u " + operator + ` -e sh "` + dirs.FarmWindowScriptPath() + `"'`,
 		} {
-			if !strings.Contains(logon, want) {
-				t.Errorf("the logon command lacks %q", want)
+			if !strings.Contains(script, want) {
+				t.Errorf("the farm's host script lacks %q", want)
 			}
+		}
+		// Right after a start of Windows neither address may be there yet,
+		// and a window opened before the SSH port is set would pass an unreachable farm for a running one.
+		// The discovery port does not hold the window back, so the gate is read before that port's step.
+		from := 0
+		for _, step := range []string{
+			"AddSeconds(30)", "Wait-Address 'WSL' {Get-Address}", "listenport=2222 listenaddress=0.0.0.0 connectport=2222",
+			"$ready=-not $global:failed", "Wait-Address 'tailscale' {Get-TailnetAddress}", "Set-DiscoveryPort $tail $global:ip",
+			"if($ready){", "Start-Process cmd.exe -ArgumentList '/c title lym farm - keep open",
+		} {
+			at := strings.Index(script[from:], step)
+			if at < 0 {
+				t.Fatalf("the farm's host script lacks %q after the steps before it", step)
+			}
+			from += at + len(step)
 		}
 		// The windows an earlier script opened are closed,
 		// and the one window that replaces them is not.
@@ -350,25 +400,8 @@ func TestRootStepScriptsCarryNoPeerDataAndRunNoFarmUserFileAsRoot(t *testing.T) 
 		if !strings.Contains(windows, "$_.CommandLine -match '"+earlier+"'") {
 			t.Errorf("the Windows script closes no window by %q", earlier)
 		}
-		if match := regexp.MustCompile(earlier).FindString(logon); match != "" {
-			t.Errorf("the logon command holds %q, by which the Windows script closes earlier windows; want its own window kept", match)
-		}
-		for _, name := range []string{"distro", "user", "farmuser", "port", "disc", "task", "log", "window", "windowscript",
-			"minutes", "earlier", "keeper", "keeperhold", "logon", "earlierwindows", "install", "toolchains",
-			"ramroot", "ramsize", "override", "least", "runsmb", "rootmb", "slots", "wslgb", "windowsreservemb", "meminfo",
-			"recorddir", "recordfile", "revision", "lym", "feedtask", "feedregister", "logonpurpose", "mode"} {
-			if placeholder := "{" + name + "}"; strings.Contains(windows, placeholder) || strings.Contains(logon, placeholder) {
-				t.Errorf("the Windows script or its logon command still holds the placeholder %s", placeholder)
-			}
-		}
-		calls := strings.Split(logon, "wsl.exe")[1:]
-		if len(calls) == 0 {
-			t.Error("the logon command calls no wsl.exe")
-		}
-		for _, call := range calls {
-			if !strings.HasPrefix(call, " -d "+distro+" -u "+operator+" ") {
-				t.Errorf("a wsl.exe call of the logon command continues %q; want it to run as the operator's user %s", call[:min(len(call), 40)], operator)
-			}
+		if match := regexp.MustCompile(earlier).FindString(script); match != "" {
+			t.Errorf("the farm's host script holds %q, by which the Windows script closes earlier windows; want its own window kept", match)
 		}
 	})
 
@@ -384,15 +417,18 @@ func TestRootStepScriptsCarryNoPeerDataAndRunNoFarmUserFileAsRoot(t *testing.T) 
 		}
 		windows := readScript(t, written.Windows)
 
-		logon, feed := decodeCommands(t, windows)
-		if got := strings.Count(windows+feed, "Register-ScheduledTask"); got != 2 {
-			t.Errorf("the script of no farm registers %d tasks; want both", got)
+		script, install := decodeHostScript(t, windows)
+		checkHostStartsNoWSLUnasked(t, windows, script, install, distro, operator)
+		if want := "Register-ScheduledTask -TaskName 'lym tailnet feed' -Action $action -Trigger $minutely "; !strings.Contains(install, want) ||
+			!strings.Contains(install, "-LogonType Interactive -RunLevel Highest") {
+			t.Errorf("the command that puts the feed's script in place = %q; want the elevated task by %q", install, want)
 		}
-		if !strings.Contains(logon, "listenport=42099 listenaddress=$tail") {
-			t.Error("the logon command of no farm points no discovery port")
+		if want := "if($tail -and (Test-Running)){\r\n$ip=Get-Address"; !strings.Contains(script, want) ||
+			!strings.Contains(script, "listenport=42099 listenaddress=$tail") || !strings.Contains(script, "try{Update-DiscoveryPort}") {
+			t.Errorf("the host script of no farm = %q; want the discovery port pointed behind %q", script, want)
 		}
 		for _, unwanted := range []string{"useradd", ".wslconfig", "powercfg", "listenport=2222", "farm window"} {
-			if strings.Contains(windows+logon, unwanted) {
+			if strings.Contains(windows+script+install, unwanted) {
 				t.Errorf("the script of no farm holds %q; want no farm user, memory, SSH port or window step", unwanted)
 			}
 		}

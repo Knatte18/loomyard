@@ -30,8 +30,9 @@ import (
 )
 
 // restartWSLStep ends the way forward of a probe that a WSL setting failed.
-// The shutdown has WSL read its settings anew, and nothing but the logon task starts the farm's distribution again.
-const restartWSLStep = "run `wsl --shutdown` and then `schtasks /run /tn \"" + peerengine.FarmLogonTask + "\"` from Windows"
+// The shutdown has WSL read its settings anew, and nothing but the operator starts the farm's distribution again.
+const restartWSLStep = "run `wsl --shutdown` from Windows and then turn the farm on with the desktop shortcut `" +
+	peerengine.FarmShortcutName + "` there"
 
 // The files the start probes read on a farm machine.
 const (

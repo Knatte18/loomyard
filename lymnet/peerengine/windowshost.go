@@ -1,0 +1,250 @@
+// windowshost.go renders the PowerShell scripts that stay on the Windows host of a WSL distribution.
+// One turns a farm on and off, and the other hands a distribution that is no farm the tailnet status.
+// It also renders the commands that put them there.
+
+package peerengine
+
+import (
+	"encoding/base64"
+	"encoding/binary"
+	"strconv"
+	"strings"
+	"unicode/utf16"
+
+	"github.com/Knatte18/lymnet/netdirs"
+)
+
+const (
+	// FarmShortcutName is the shortcut on the operator's Windows desktop that turns a farm on and off.
+	FarmShortcutName = "Farm on-off"
+	// TailnetFeedTask is the scheduled task that hands a distribution that is no farm the tailnet status while it runs.
+	TailnetFeedTask = "lym tailnet feed"
+	// hostScriptDir is the directory of the host scripts under the Windows Program Files directory.
+	// Only an administrator writes there, and both scripts run with an administrator's rights.
+	hostScriptDir = "lym-farm"
+	// farmHostScriptName is the file name of the script that turns a farm on and off.
+	farmHostScriptName = "farm.ps1"
+	// feedHostScriptName is the file name of the script TailnetFeedTask runs.
+	feedHostScriptName = "feed.ps1"
+	// hostScriptLog is the file the host scripts append their errors to, as a path under the Windows ProgramData directory.
+	hostScriptLog = netdirs.FarmUserName + "\\farm.log"
+	// sshRulePrefix opens the name of the firewall rule of the SSH port, which the port ends.
+	// Farm machines hold rules of this name, by which the rule of an earlier port is found, so it never changes.
+	sshRulePrefix = "lym farm logon"
+	// farmWindowTitle is the title of the window that holds WSL up and shows the farm's state.
+	// It differs from the title of every window an earlier build opened, so none of those passes for it.
+	farmWindowTitle = "lym farm - keep open"
+	// addressWaitSeconds bounds each wait of a farm's start: for WSL's address and for the host's tailnet address.
+	addressWaitSeconds = 30
+	// byteOrderMark has Windows PowerShell read a script file as UTF-8.
+	byteOrderMark = "\ufeff"
+)
+
+// farmHostScript is the script that turns a farm on and off.
+// With no argument it turns the farm on, or asks and turns it off when the farm window is open.
+// With `on` it turns the farm on or points the ports of a running one anew, and never asks.
+// With `feed` it hands WSL the tailnet status each minute for as long as the farm window is open.
+// It then keeps the discovery port pointed too.
+const farmHostScript = `param([ValidateSet('switch','on','feed')][string]$Mode='switch')
+` + hostFunctions + farmFunctions + farmFeedMode + farmOffMode + farmOnMode
+
+// feedHostScript is the script of a distribution that is no farm.
+// It does nothing while the distribution is stopped.
+// It exits 1 when a step failed, and logs a step's failure once until that step fails in another way.
+const feedHostScript = hostFunctions + `function Write-NewFault($name,$fault){
+$line=[string]$fault -replace '\s+',' '
+$previous=@(Get-Content $log -ea 0)|?{$_.Contains(' '+$name+': ')}|select -Last 1
+if(-not ($previous -and $previous.EndsWith(' '+$name+': '+$line))){Write-Fault $name $line}}
+if(-not (Get-Command tailscale -ea 0)){exit 0}
+$failed=$false
+try{Send-Status}catch{$failed=$true;Write-NewFault 'Hand WSL the tailnet status' $_}
+try{Update-DiscoveryPort}catch{$failed=$true;Write-NewFault 'Point the discovery port at WSL' $_}
+if($failed){exit 1}
+`
+
+// hostFunctions are the functions both host scripts hold.
+// Write-Fault appends an error to the scripts' log with its time.
+// Test-Running reads the list of running distributions, which starts none.
+// Update-DiscoveryPort points the discovery port of a running distribution anew when its row is missing.
+// Send-Status hands the status through cmd's own pipe, which leaves the bytes as they are.
+const hostFunctions = `$ErrorActionPreference='Stop'
+$env:WSL_UTF8='1'
+$log=Join-Path $env:ProgramData '{log}'
+function Write-Fault($name,$fault){
+New-Item -ItemType Directory -Force -Path (Split-Path $log) -ea 0|Out-Null
+Add-Content -Path $log -Value ((Get-Date -Format o)+' '+$name+': '+$fault) -ea 0}
+function Test-Running{@(wsl.exe --list --running --quiet|%{$_.Replace([string][char]0,'').Trim()}) -contains '{distro}'}
+function Get-Address{
+$ip=([string](wsl.exe -d {distro} -u {user} -e hostname -I)) -split '\s+'|?{$_ -match '^\d{1,3}(\.\d{1,3}){3}$'}|select -First 1
+if(-not $ip){throw 'WSL has no address'}
+$ip}
+function Get-TailnetAddress{
+try{([string](&{$ErrorActionPreference='Continue';tailscale ip -4 2>$null})) -split '\s+'|?{$_ -match '^\d{1,3}(\.\d{1,3}){3}$'}|select -First 1}catch{''}}
+function Set-DiscoveryPort($tail,$ip){
+netsh interface portproxy delete v4tov4 listenport={disc} listenaddress=$tail|Out-Null
+netsh interface portproxy add v4tov4 listenport={disc} listenaddress=$tail connectport={disc} connectaddress=$ip|Out-Null
+if($LASTEXITCODE -ne 0){throw 'netsh did not point port {disc} at WSL'}
+Get-NetFirewallRule -DisplayName 'lym farm discovery {disc}' -ea 0|Remove-NetFirewallRule
+New-NetFirewallRule -DisplayName 'lym farm discovery {disc}' -Direction Inbound -Protocol TCP -LocalPort {disc} -LocalAddress $tail -Action Allow|Out-Null}
+function Update-DiscoveryPort{
+$tail=Get-TailnetAddress
+if($tail -and (Test-Running)){
+$ip=Get-Address
+$row='^'+[regex]::Escape($tail)+'\s+{disc}\s+'+[regex]::Escape($ip)+'\s+{disc}\s*$'
+if(-not (@(netsh interface portproxy show v4tov4) -match $row)){Set-DiscoveryPort $tail $ip}}}
+function Send-Status{
+if(-not (Get-Command tailscale -ea 0)){return}
+if(-not (Test-Running)){return}
+$feed=Start-Process cmd.exe -NoNewWindow -PassThru -ArgumentList '/d /c "tailscale status --json | wsl.exe -d {distro} -u {user} --exec "{lym}" farm {mode}"'
+$null=$feed.Handle
+if(-not $feed.WaitForExit(50000)){taskkill.exe /T /F /PID $feed.Id|Out-Null;throw 'the tailnet status was not handed over within 50 seconds'}
+if($feed.ExitCode -ne 0){throw ('handing over the tailnet status failed with exit code '+$feed.ExitCode)}}
+`
+
+// farmFunctions are the functions only the farm's script holds.
+// Get-Window returns the farm window's process, and Stop-Feeder ends an earlier run of the feed mode.
+// Wait-Address reads an address until there is one: right after a start of Windows, WSL and tailscale may have none yet.
+const farmFunctions = `$global:failed=$false
+function Invoke-Step($name,$body){
+Write-Host $name
+try{& $body}catch{$global:failed=$true;Write-Host ('Failed: '+$_);Write-Fault $name $_}}
+function Wait-Address($source,$read){
+$deadline=(Get-Date).AddSeconds({seconds})
+while($true){
+try{$address=&$read}catch{$address=''}
+if($address){return $address}
+if((Get-Date) -ge $deadline){throw ($source+' gave no IPv4 address within {seconds} seconds')}
+Start-Sleep 2}}
+function Get-Window{Get-CimInstance Win32_Process -Filter "Name='cmd.exe'"|?{$_.CommandLine -match '{window}'}}
+function Stop-Feeder{Get-CimInstance Win32_Process -Filter "Name='powershell.exe'"|?{$_.ProcessId -ne $PID -and $_.CommandLine -match '{scriptfile}" feed'}|%{taskkill.exe /T /F /PID $_.ProcessId|Out-Null}}
+`
+
+// farmFeedMode feeds the status and keeps the discovery port pointed while the farm window is open.
+// It logs a failure once until another follows it.
+const farmFeedMode = `if($Mode -eq 'feed'){
+$last=''
+while($true){
+try{
+if(-not (Get-Window)){break;}
+try{Send-Status}finally{Update-DiscoveryPort}
+$last=''}catch{if([string]$_ -ne $last){$last=[string]$_;Write-Fault 'Feed the running farm' $last}}
+Start-Sleep 60}
+exit 0}
+`
+
+// farmOffMode turns off a farm whose window is open, once the operator agrees.
+// It ends the feed first, which could otherwise start WSL again.
+const farmOffMode = `if($Mode -eq 'switch' -and (Get-Window)){
+if((Read-Host 'The farm is on. Turn it off and stop WSL? (y/n)') -ne 'y'){exit 0}
+Stop-Feeder
+wsl.exe --shutdown
+if($LASTEXITCODE -ne 0){Read-Host 'WSL did not stop, and the farm gets no tailnet status now. Press Enter to close, and double-click the shortcut to try again'|Out-Null;exit 1}
+exit 0}
+`
+
+// farmOnMode turns the farm on.
+// Each step records its error, and the script exits 1 when a step failed.
+// The farm window opens only once WSL has an address and the SSH port points at it,
+// so a farm whose window is open can be reached over SSH, and a run after one that opened none tries the start again.
+// A failure to point the discovery port does not hold the window back.
+// The address read after the window opens holds the feed back until the distribution runs.
+const farmOnMode = `Invoke-Step 'Read the WSL address' {$global:ip=Wait-Address 'WSL' {Get-Address}}
+Invoke-Step 'Point the SSH port at WSL' {
+if(-not $global:ip){throw 'no WSL address to point at'}
+Get-NetFirewallRule -DisplayName '{rule} *' -ea 0|?{$_.DisplayName -ne '{rule} {port}'}|%{$stale=$_.DisplayName.Substring('{rule} '.Length);netsh interface portproxy delete v4tov4 listenport=$stale listenaddress=0.0.0.0|Out-Null;Remove-NetFirewallRule -Name $_.Name}
+netsh interface portproxy delete v4tov4 listenport={port} listenaddress=0.0.0.0|Out-Null
+netsh interface portproxy add v4tov4 listenport={port} listenaddress=0.0.0.0 connectport={port} connectaddress=$global:ip|Out-Null
+if($LASTEXITCODE -ne 0){throw 'netsh did not point port {port} at WSL'}
+if(-not (Get-NetFirewallRule -DisplayName '{rule} {port}' -ea 0)){New-NetFirewallRule -DisplayName '{rule} {port}' -Direction Inbound -Protocol TCP -LocalPort {port} -Action Allow|Out-Null}}
+$ready=-not $global:failed
+Invoke-Step 'Point the discovery port at WSL' {
+if(-not (Get-Command tailscale -ea 0)){return}
+if(-not $global:ip){throw 'no WSL address to point at'}
+$tail=Wait-Address 'tailscale' {Get-TailnetAddress}
+Set-DiscoveryPort $tail $global:ip}
+if($ready){
+Invoke-Step 'Open the farm window' {
+if(-not (Get-Window)){Start-Process cmd.exe -ArgumentList '/c title {window} & wsl.exe -d {distro} -u {user} -e sh "{windowscript}"'}
+$null=Wait-Address 'WSL' {Get-Address}}
+Invoke-Step 'Start handing WSL the tailnet status' {
+Stop-Feeder
+Start-Process powershell.exe -WindowStyle Hidden -ArgumentList ('-NoProfile -ExecutionPolicy Bypass -File "'+$PSCommandPath+'" feed')}}
+if($global:failed){
+if($Mode -eq 'switch'){Read-Host 'A step failed, see above. Press Enter to close'|Out-Null}
+exit 1}
+`
+
+// writeHostScriptCommand is the PowerShell command that writes the host script to its file.
+// The script comes in the variables lymscript1 and lymscript2.
+const writeHostScriptCommand = `$ErrorActionPreference='Stop'
+$dir=Join-Path $env:ProgramFiles '{hostdir}'
+New-Item -ItemType Directory -Force -Path $dir|Out-Null
+$script=Join-Path $dir '{scriptfile}'
+[IO.File]::WriteAllBytes($script,[Convert]::FromBase64String($env:lymscript1+$env:lymscript2))
+`
+
+// farmInstallCommand writes the farm's host script and makes the desktop shortcut that runs it.
+// Bit 0x20 of a shortcut file's byte 0x15 has Windows run it as administrator.
+const farmInstallCommand = writeHostScriptCommand + `$link=Join-Path ([Environment]::GetFolderPath('Desktop')) '{shortcut}.lnk'
+$shortcut=(New-Object -ComObject WScript.Shell).CreateShortcut($link)
+$shortcut.TargetPath=Join-Path $PSHOME 'powershell.exe'
+$shortcut.Arguments='-NoProfile -ExecutionPolicy Bypass -File "'+$script+'"'
+$shortcut.Save()
+$bytes=[IO.File]::ReadAllBytes($link)
+$bytes[0x15]=$bytes[0x15] -bor 0x20
+[IO.File]::WriteAllBytes($link,$bytes)
+Write-Host 'Made the desktop shortcut {shortcut}, which turns the farm on and off'`
+
+// feedInstallCommand writes the feed's host script, registers the task that runs it and starts the task once.
+// The task runs in a console that shows no window, and with the rights netsh needs.
+const feedInstallCommand = writeHostScriptCommand + `$user=[Security.Principal.WindowsIdentity]::GetCurrent().Name
+$action=New-ScheduledTaskAction -Execute 'conhost.exe' -Argument ('--headless powershell.exe -NoProfile -NonInteractive -ExecutionPolicy Bypass -File "'+$script+'"')
+$minutely=New-ScheduledTaskTrigger -Once -At (Get-Date) -RepetitionInterval (New-TimeSpan -Minutes 1)
+$principal=New-ScheduledTaskPrincipal -UserId $user -LogonType Interactive -RunLevel Highest
+$settings=New-ScheduledTaskSettingsSet -ExecutionTimeLimit (New-TimeSpan -Minutes 1) -AllowStartIfOnBatteries -DontStopIfGoingOnBatteries
+Register-ScheduledTask -TaskName '{feedtask}' -Action $action -Trigger $minutely -Principal $principal -Settings $settings -Force|Out-Null
+Start-ScheduledTask -TaskName '{feedtask}'
+Write-Host 'Registered the task {feedtask}, which hands WSL the tailnet status each minute while WSL runs'`
+
+// hostScript is a rendered host script with the command that puts it in place.
+type hostScript struct {
+	// file is the script's file name.
+	file string
+	// content is the script as standard base64 of its UTF-8 bytes.
+	content string
+	// install is the command that puts it in place, as PowerShell's -EncodedCommand takes it.
+	install string
+}
+
+// renderHostScript returns the host script of the machine: the farm's when steps.Farm says so, else the feed's.
+func renderHostScript(dirs Dirs, steps RootSteps) hostScript {
+	file, script, install := feedHostScriptName, feedHostScript, feedInstallCommand
+	if steps.Farm {
+		file, script, install = farmHostScriptName, farmHostScript, farmInstallCommand
+	}
+	// A path stands in a single-quoted PowerShell string, where a quote is written twice.
+	quoted := func(path string) string { return strings.ReplaceAll(path, "'", "''") }
+	values := strings.NewReplacer(
+		"{distro}", steps.Distro, "{user}", steps.User, "{port}", steps.Port, "{disc}", strconv.Itoa(netdirs.PeerDiscoveryPort),
+		"{lym}", quoted(dirs.Lym), "{mode}", TailnetFeedMode, "{windowscript}", quoted(dirs.FarmWindowScriptPath()),
+		"{window}", farmWindowTitle, "{rule}", sshRulePrefix, "{log}", hostScriptLog, "{seconds}", strconv.Itoa(addressWaitSeconds),
+		"{hostdir}", hostScriptDir, "{scriptfile}", file, "{shortcut}", FarmShortcutName, "{feedtask}", TailnetFeedTask,
+	)
+	content := byteOrderMark + strings.ReplaceAll(values.Replace(script), "\n", "\r\n")
+	return hostScript{
+		file:    file,
+		content: base64.StdEncoding.EncodeToString([]byte(content)),
+		install: encodePowerShellCommand(values.Replace(install)),
+	}
+}
+
+// encodePowerShellCommand returns command as PowerShell's -EncodedCommand takes it: the base64 of its UTF-16LE bytes.
+// The encoding carries the command through the quoting of a batch line unchanged.
+func encodePowerShellCommand(command string) string {
+	units := utf16.Encode([]rune(command))
+	encoded := make([]byte, 0, 2*len(units))
+	for _, unit := range units {
+		encoded = binary.LittleEndian.AppendUint16(encoded, unit)
+	}
+	return base64.StdEncoding.EncodeToString(encoded)
+}

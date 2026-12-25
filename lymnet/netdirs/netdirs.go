@@ -101,7 +101,7 @@ const PeerSetupScriptName = "peer-setup.sh"
 const WindowsSetupScriptName = "lym-farm-setup.cmd"
 
 // FarmWindowScriptName is the shell script the farm window of a WSL farm machine runs, in the peers directory.
-// The logon task opens that window, and `lym peer start` alone writes the script.
+// Turning the farm on opens that window, and `lym peer start` alone writes the script.
 const FarmWindowScriptName = "farm-window.sh"
 
 // PeerTailnetFeedName is the file in the peers directory of a WSL distribution that holds its host's tailnet status.
@@ -127,7 +127,7 @@ const MemInfoFile = "/proc/meminfo"
 const PeerKeyPrefix = "peer-"
 
 // PeerDiscoveryPort is the port the peer discovery of a farm machine listens on.
-// The Windows logon task proxies it on the host's tailnet address alone.
+// The Windows host of a WSL distribution proxies it on the host's tailnet address alone.
 const PeerDiscoveryPort = 42099
 
 // PeerLocalGroup is the multicast group joined machines announce themselves to on a local network.

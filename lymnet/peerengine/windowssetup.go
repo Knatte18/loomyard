@@ -1,16 +1,13 @@
 // windowssetup.go renders the Windows script of a WSL distribution.
-// The script sets up the logon task and the tailnet status feed, and for a farm the farm user.
+// The script sets up the tailnet status feed, and for a farm the farm user and the way to turn the farm on and off.
 
 package peerengine
 
 import (
-	"encoding/base64"
-	"encoding/binary"
 	"fmt"
 	"path"
 	"strconv"
 	"strings"
-	"unicode/utf16"
 
 	"github.com/Knatte18/lymnet/netdirs"
 )
@@ -18,13 +15,8 @@ import (
 const (
 	// windowsScriptMode lets the Windows host read the script, which holds no secret, through the distribution's file share.
 	windowsScriptMode = 0o644
-	// FarmLogonTask is the scheduled task the Windows script registers for the logon steps.
-	// It runs them at the operator's logon: they point the ports at WSL and, on a farm, hold it up.
-	FarmLogonTask = "lym farm logon"
-	// TailnetFeedTask is the scheduled task the Windows script registers to hand the distribution the tailnet status.
-	TailnetFeedTask = "lym tailnet feed"
-	// farmLogonLog is the file the logon steps append their errors to, as a path under the Windows ProgramData directory.
-	farmLogonLog = netdirs.FarmUserName + "\\logon.log"
+	// earlierLogonTask is the task by which an earlier build's script started WSL at the operator's logon.
+	earlierLogonTask = "lym farm logon"
 	// earlierSetupScriptName is the file name of the setup script an earlier build wrote.
 	// The Windows script removes the scheduled tasks that run it.
 	earlierSetupScriptName = "lymfarm-setup.cmd"
@@ -34,113 +26,39 @@ const (
 	earlierHoldCommand = "sleep infinity"
 	// earlierKeeperHoldArgs are the wsl.exe arguments by which an earlier keeper held WSL up as root.
 	earlierKeeperHoldArgs = "-u root -e " + earlierHoldCommand
-	// farmWindowTitle is the title of the window that holds WSL up and shows the farm's state.
-	// It differs from the title of every window an earlier build opened, so none of those passes for it.
-	farmWindowTitle = "lym farm - keep open"
-	// tailnetWaitMinutes bounds how long the logon steps wait for the host's tailnet address.
-	tailnetWaitMinutes = 10
 )
-
-// farmLogonCommand is the PowerShell command the logon task of a farm runs,
-// and the Windows script runs once itself.
-// Each step records its error in the log and leaves the later steps running, and the command exits 1 when a step failed.
-// Every wsl.exe call names the operator's user, since a call without one runs as the distribution's default user.
-// {distro}, {user}, {port}, {disc}, {task}, {log}, {window}, {windowscript} and {minutes} stand for the script's values.
-const farmLogonCommand = logonOpening + openWindowStep + readAddressStep + pointSSHStep + pointDiscoveryStep + logonExit
-
-// feedLogonCommand is the logon command of a distribution that is no farm: it points the discovery port alone.
-const feedLogonCommand = logonOpening + readAddressStep + pointDiscoveryStep + logonExit
-
-// logonOpening declares how a logon step runs and records its failure.
-const logonOpening = `$ErrorActionPreference='Stop'
-$global:failed=$false
-function Invoke-Step($name,$body){try{& $body}catch{$global:failed=$true;$log=Join-Path $env:ProgramData '{log}';New-Item -ItemType Directory -Force -Path (Split-Path $log) -ea 0|Out-Null;Add-Content -Path $log -Value ((Get-Date -Format o)+' '+$name+': '+$_) -ea 0}}
-`
-
-// openWindowStep opens the farm window unless it is open.
-const openWindowStep = `Invoke-Step 'open the farm window' {
-$open=Get-CimInstance Win32_Process -Filter "Name='cmd.exe'"|?{$_.CommandLine -match '{window}'}
-if(-not $open){Start-Process cmd.exe -ArgumentList '/c title {window} & wsl.exe -d {distro} -u {user} -e sh "{windowscript}"'}}
-`
-
-// readAddressStep reads WSL's address.
-const readAddressStep = `Invoke-Step 'read the WSL address' {
-$global:ip=([string](wsl.exe -d {distro} -u {user} -e hostname -I)).Trim().Split(' ')[0]
-if(-not $global:ip){throw 'WSL has no address'}}
-`
-
-// pointSSHStep points the SSH port on every Windows address at WSL.
-const pointSSHStep = `Invoke-Step 'point the SSH port at WSL' {
-if(-not $global:ip){throw 'no WSL address to point at'}
-Get-NetFirewallRule -DisplayName '{task} *' -ea 0|?{$_.DisplayName -ne '{task} {port}'}|%{$stale=$_.DisplayName.Substring('{task} '.Length);netsh interface portproxy delete v4tov4 listenport=$stale listenaddress=0.0.0.0|Out-Null;Remove-NetFirewallRule -Name $_.Name}
-netsh interface portproxy delete v4tov4 listenport={port} listenaddress=0.0.0.0|Out-Null
-netsh interface portproxy add v4tov4 listenport={port} listenaddress=0.0.0.0 connectport={port} connectaddress=$global:ip
-if($LASTEXITCODE -ne 0){throw 'netsh did not point port {port} at WSL'}
-if(-not (Get-NetFirewallRule -DisplayName '{task} {port}' -ea 0)){New-NetFirewallRule -DisplayName '{task} {port}' -Direction Inbound -Protocol TCP -LocalPort {port} -Action Allow|Out-Null}}
-`
-
-// pointDiscoveryStep points the discovery port on the host's tailnet address at WSL.
-const pointDiscoveryStep = `Invoke-Step 'point the discovery port at WSL' {
-if(-not (Get-Command tailscale -ea 0)){return}
-if(-not $global:ip){throw 'no WSL address to point at'}
-$deadline=(Get-Date).AddMinutes({minutes});$wait=5;$tail=''
-while($true){
-try{$tail=([string](&{$ErrorActionPreference='Continue';tailscale ip -4 2>$null})) -split '\s+'|?{$_}|select -First 1}catch{$tail=''}
-if($tail -match '^\d{1,3}(\.\d{1,3}){3}$'){break}
-if((Get-Date) -ge $deadline){throw 'tailscale gave no IPv4 address within {minutes} minutes'}
-Start-Sleep $wait;$wait=[Math]::Min($wait*2,60)}
-netsh interface portproxy delete v4tov4 listenport={disc} listenaddress=$tail|Out-Null
-netsh interface portproxy add v4tov4 listenport={disc} listenaddress=$tail connectport={disc} connectaddress=$global:ip
-if($LASTEXITCODE -ne 0){throw 'netsh did not point port {disc} at WSL'}
-Get-NetFirewallRule -DisplayName 'lym farm discovery {disc}' -ea 0|Remove-NetFirewallRule
-New-NetFirewallRule -DisplayName 'lym farm discovery {disc}' -Direction Inbound -Protocol TCP -LocalPort {disc} -LocalAddress $tail -Action Allow|Out-Null}
-`
-
-// logonExit ends a logon command, exiting 1 when a step failed.
-const logonExit = `if($global:failed){exit 1}`
-
-// feedRegisterCommand is the PowerShell command that registers the status feed task and starts it once.
-// The task hands the distribution the host's status through cmd's own pipe, which leaves the bytes as they are.
-// It runs in a console that shows no window.
-// {distro}, {user}, {lym}, {mode} and {feedtask} stand for the script's values.
-const feedRegisterCommand = `$ErrorActionPreference='Stop'
-$user=[Security.Principal.WindowsIdentity]::GetCurrent().Name
-$action=New-ScheduledTaskAction -Execute 'conhost.exe' -Argument '--headless cmd.exe /d /c "tailscale status --json | wsl.exe -d {distro} -u {user} --exec "{lym}" farm {mode}"'
-$logon=New-ScheduledTaskTrigger -AtLogOn -User $user
-$minutely=New-ScheduledTaskTrigger -Once -At (Get-Date) -RepetitionInterval (New-TimeSpan -Minutes 1)
-$principal=New-ScheduledTaskPrincipal -UserId $user -LogonType Interactive
-$settings=New-ScheduledTaskSettingsSet -ExecutionTimeLimit (New-TimeSpan -Minutes 1) -AllowStartIfOnBatteries -DontStopIfGoingOnBatteries
-Register-ScheduledTask -TaskName '{feedtask}' -Action $action -Trigger $logon,$minutely -Principal $principal -Settings $settings -Force|Out-Null
-Start-ScheduledTask -TaskName '{feedtask}'
-Write-Host 'Registered the task {feedtask}, which hands WSL the tailnet status each minute'`
 
 // windowsSetupScript is the Windows batch script of a WSL farm machine.
 // It readies the distribution for the farm's server, which runs as the unprivileged farm user.
 // It asks for administrator rights, and it holds no hub, peer or package data.
 // Run from a network path, such as the distribution's file share, it first copies itself to %TEMP% and runs the copy:
 // it shuts WSL down while it runs, and cmd reads a batch file anew at each line.
+// It registers no scheduled task, so WSL and the farm start only when the operator starts them.
 // The words in braces stand for the values the script fills in.
-const windowsSetupScript = farmScriptIntroduction + scriptElevation + farmPreparationSteps + logonTaskSteps + feedTaskStep +
-	farmHostSteps + farmRecordStep + farmScriptEnding
+const windowsSetupScript = farmScriptIntroduction + scriptElevation + taskRemovalStep + farmPreparationSteps + hostScriptStep +
+	farmStartStep + farmHostSteps + farmRecordStep + farmScriptEnding
 
 // windowsFeedScript is the Windows batch script of a WSL distribution that is no farm.
-// It hands the distribution the host's tailnet status, points the discovery port at it and runs the start step there.
-const windowsFeedScript = feedScriptIntroduction + scriptElevation + logonTaskSteps + feedTaskStep +
+// It has the host hand a running distribution the tailnet status and point the discovery port at it,
+// and it runs the start step there.
+const windowsFeedScript = feedScriptIntroduction + scriptElevation + taskRemovalStep + hostScriptStep +
 	feedRecordStep + feedScriptEnding
 
 // farmScriptIntroduction says what the farm's script does.
 const farmScriptIntroduction = `@echo off
 rem Readies this Windows machine as a gate farm in its WSL distribution {distro}: SSH on port {port}, the farm user {farmuser}.
 rem lym peer start writes this script. It holds no hub or peer and installs no package: the peer setup script, run inside the distribution, does both.
-rem Its scheduled task "{task}" runs at the operator's logon: it opens the window "{window}", which holds WSL up and shows
-rem the farm's state, and it points the ports at WSL's address. Its task "{feedtask}" hands WSL the tailnet status.
+rem It makes the desktop shortcut "{shortcut}", which turns the farm on and off. Turning it on opens the window "{window}",
+rem which holds WSL up and shows the farm's state, points the ports at WSL's address and hands WSL the tailnet status.
+rem It registers no scheduled task: nothing starts WSL or the farm at a logon, at a start of Windows or on a timer.
 `
 
 // feedScriptIntroduction says what the script of a distribution that is no farm does.
 const feedScriptIntroduction = `@echo off
 rem Hands the WSL distribution {distro} this machine's tailnet status, so that it can link with other machines.
 rem lym writes this script. It holds no hub or peer and installs no package.
-rem Its task "{feedtask}" hands WSL the status each minute, and its task "{task}" points the discovery port at WSL's address.
+rem Its task "{feedtask}" does so each minute while the distribution runs, and points the discovery port at WSL's address.
+rem The task never starts a stopped distribution.
 `
 
 // scriptElevation copies a script run from a network path and asks for administrator rights.
@@ -151,6 +69,30 @@ echo Setup failed: the script could not be copied to %TEMP%. & pause & exit /b 1
 :run
 net session >nul 2>&1 || (powershell -NoProfile -Command "Start-Process -Verb RunAs -FilePath '%~f0'" & exit /b)
 set failed=
+`
+
+// taskRemovalStep removes the scheduled tasks by which an earlier build's script started WSL.
+const taskRemovalStep = `
+rem Remove the scheduled tasks "{logontask}" and "{feedtask}" of an earlier setup, which started WSL unasked.
+powershell -NoProfile -ExecutionPolicy Bypass -Command "$ErrorActionPreference='Stop'; foreach ($task in @(Get-ScheduledTask -TaskName '{logontask}','{feedtask}' -ErrorAction SilentlyContinue)) { Stop-ScheduledTask -TaskName $task.TaskName -TaskPath $task.TaskPath -ErrorAction SilentlyContinue; Unregister-ScheduledTask -TaskName $task.TaskName -TaskPath $task.TaskPath -Confirm:$false; Write-Host ('Removed the scheduled task ' + $task.TaskPath + $task.TaskName) }"
+if %errorlevel% neq 0 set failed=1
+`
+
+// hostScriptStep puts the machine's host script in place, with the shortcut or the task that runs it.
+const hostScriptStep = `
+rem Write {scriptfile} under Program Files, and {hostscriptpurpose}.
+rem    The script passes through two variables, since it may exceed the length cmd reads of a line.
+set "lymscript1={hostscript1}"
+set "lymscript2={hostscript2}"
+powershell -NoProfile -ExecutionPolicy Bypass -EncodedCommand {hostinstall}
+if %errorlevel% neq 0 set failed=1
+`
+
+// farmStartStep turns the farm on, or points the ports of a running one anew.
+const farmStartStep = `
+rem Turn the farm on now.
+powershell -NoProfile -ExecutionPolicy Bypass -File "%ProgramFiles%\{hostdir}\{scriptfile}" on
+if %errorlevel% neq 0 set failed=1
 `
 
 // farmPreparationSteps sets up WSL and the farm user and removes what earlier setups left.
@@ -184,26 +126,6 @@ powershell -NoProfile -ExecutionPolicy Bypass -Command "$ErrorActionPreference='
 if %errorlevel% neq 0 set failed=1
 `
 
-// logonTaskSteps registers the logon task and runs its steps once.
-const logonTaskSteps = `
-rem Register the task "{task}", which runs the logon steps at the operator's logon.
-rem    The encoded steps pass through a variable: they and the registration together exceed the length cmd reads of a line.
-set "lymlogon={logon}"
-powershell -NoProfile -ExecutionPolicy Bypass -Command "$ErrorActionPreference='Stop'; $user=[Security.Principal.WindowsIdentity]::GetCurrent().Name; $action=New-ScheduledTaskAction -Execute 'powershell.exe' -Argument ('-NoProfile -NonInteractive -WindowStyle Hidden -ExecutionPolicy Bypass -EncodedCommand ' + $env:lymlogon); $trigger=New-ScheduledTaskTrigger -AtLogOn -User $user; $principal=New-ScheduledTaskPrincipal -UserId $user -LogonType Interactive -RunLevel Highest; $settings=New-ScheduledTaskSettingsSet -ExecutionTimeLimit ([TimeSpan]::Zero) -AllowStartIfOnBatteries -DontStopIfGoingOnBatteries; Register-ScheduledTask -TaskName '{task}' -Action $action -Trigger $trigger -Principal $principal -Settings $settings -Force | Out-Null; Write-Host 'Registered the task {task}, which {logonpurpose} at every logon'"
-if %errorlevel% neq 0 set failed=1
-
-rem Run the task's steps once now.
-powershell -NoProfile -ExecutionPolicy Bypass -EncodedCommand {logon}
-if %errorlevel% neq 0 set failed=1
-`
-
-// feedTaskStep registers the status feed task and starts it once.
-const feedTaskStep = `
-rem Register the task "{feedtask}" and start it once: it hands WSL this machine's tailnet status each minute.
-powershell -NoProfile -ExecutionPolicy Bypass -EncodedCommand {feedregister}
-if %errorlevel% neq 0 set failed=1
-`
-
 // farmHostSteps readies the Windows host of a farm itself.
 const farmHostSteps = `
 rem Keep Windows from writing the VM's memory to disk; turning hibernation off also turns fast startup off.
@@ -211,7 +133,7 @@ powercfg /hibernate off
 if %errorlevel% neq 0 set failed=1
 
 rem Close the windows an earlier setup opened, one that held WSL up and one that showed the farm's runs.
-rem    The window "{window}" that the logon steps opened does both, and while it is not open the earlier ones stay.
+rem    The window "{window}" of the farm turned on above does both, and while it is not open the earlier ones stay.
 powershell -NoProfile -ExecutionPolicy Bypass -Command "$ErrorActionPreference='Stop'; $all=@(Get-CimInstance Win32_Process); if (-not ($all | Where-Object { $_.Name -eq 'cmd.exe' -and $_.CommandLine -match '{window}' })) { throw 'The window {window} is not open, so the windows of an earlier setup stay open' }; $all | Where-Object { $_.ProcessId -ne $PID -and @('cmd.exe','powershell.exe','wsl.exe') -contains $_.Name -and $_.CommandLine -match '{earlierwindows}' } | ForEach-Object { Stop-Process -Id $_.ProcessId -Force -ErrorAction SilentlyContinue; Write-Host ('Closed the earlier window process ' + $_.ProcessId) }"
 if %errorlevel% neq 0 set failed=1
 `
@@ -235,7 +157,7 @@ if %errorlevel% neq 0 set failed=1
 
 // farmScriptEnding says how the farm's script went and takes up the farm user.
 const farmScriptEnding = `
-if defined failed (echo Setup failed; see the messages above.) else (echo Ready: at every logon the task {task} points port {port} at WSL and opens the window {window}, which must stay open.)
+if defined failed (echo Setup failed; see the messages above.) else (echo Ready: the farm is on while the window {window} is open. The desktop shortcut {shortcut} turns it off and on.)
 
 rem Take up the farm user this script made, as the operator's user, and print the peer setup script to run.
 wsl.exe -d {distro} -u {user} -e "{lym}" peer start & pause
@@ -243,7 +165,7 @@ wsl.exe -d {distro} -u {user} -e "{lym}" peer start & pause
 
 // feedScriptEnding says how the script of a distribution that is no farm went and starts the peer service.
 const feedScriptEnding = `
-if defined failed (echo Setup failed; see the messages above.) else (echo Ready: WSL gets the tailnet status each minute.)
+if defined failed (echo Setup failed; see the messages above.) else (echo Ready: WSL gets the tailnet status each minute while it runs.)
 
 rem Start the peer service of a distribution that has joined, as the operator's user.
 wsl.exe -d {distro} -u {user} -e "{lym}" peer start & pause
@@ -263,7 +185,7 @@ func checkWindowsSteps(dirs Dirs, steps RootSteps) error {
 			return fmt.Errorf("write the root steps: Dirs.%s %q holds a quote or a line break the Windows script cannot carry, a wiring fault", path.name, path.value)
 		}
 	}
-	// The feed task hands lym's path to cmd, which reads '%' as a variable even between quotes.
+	// The feed hands lym's path to cmd, which reads '%' as a variable even between quotes.
 	if strings.Contains(dirs.Lym, "%") {
 		return fmt.Errorf("write the root steps: Dirs.Lym %q holds a '%%' the Windows script cannot carry, a wiring fault", dirs.Lym)
 	}
@@ -279,21 +201,12 @@ func windowsHostPath(distro, linuxPath string) string {
 // that of a farm when steps.Farm says so, else the one that only feeds the tailnet status.
 // The caller has checked the fields checkWindowsSteps names.
 func renderWindowsSetupScript(dirs Dirs, steps RootSteps) string {
-	template, logonTemplate, logonPurpose := windowsFeedScript, feedLogonCommand, "points the discovery port at WSL"
+	template, hostScriptPurpose := windowsFeedScript, `register the task "`+TailnetFeedTask+`" that runs it`
 	if steps.Farm {
-		template, logonTemplate, logonPurpose = windowsSetupScript, farmLogonCommand, "holds WSL up and points the ports at it"
+		template, hostScriptPurpose = windowsSetupScript, `make the desktop shortcut "`+FarmShortcutName+`" that runs it`
 	}
-	feedRegister := strings.NewReplacer(
-		"{distro}", steps.Distro, "{user}", steps.User, "{mode}", TailnetFeedMode, "{feedtask}", TailnetFeedTask,
-		// The path stands in a single-quoted PowerShell string, where a quote is written twice.
-		"{lym}", strings.ReplaceAll(dirs.Lym, "'", "''"),
-	).Replace(feedRegisterCommand)
-	logon := strings.NewReplacer(
-		"{distro}", steps.Distro, "{user}", steps.User, "{port}", steps.Port, "{disc}", strconv.Itoa(netdirs.PeerDiscoveryPort),
-		"{task}", FarmLogonTask, "{log}", farmLogonLog, "{minutes}", strconv.Itoa(tailnetWaitMinutes),
-		// The path stands in a single-quoted PowerShell string, where a quote is written twice.
-		"{window}", farmWindowTitle, "{windowscript}", strings.ReplaceAll(dirs.FarmWindowScriptPath(), "'", "''"),
-	).Replace(logonTemplate)
+	host := renderHostScript(dirs, steps)
+	half := len(host.content) / 2
 
 	earlierWatch := strings.Join([]string{path.Join(netdirs.FarmInstallDir, netdirs.FarmServerName), farmVerb, FarmWatchMode}, " ")
 	earlierWindows := "-d " + steps.Distro + " -u " + steps.User + " -e " + earlierHoldCommand +
@@ -308,8 +221,10 @@ func renderWindowsSetupScript(dirs Dirs, steps RootSteps) string {
 	needMB := MemoryNeedMB(rootMB, steps.Slots)
 	script := strings.NewReplacer(
 		"{distro}", steps.Distro, "{user}", steps.User, "{farmuser}", netdirs.FarmUserName, "{port}", steps.Port,
-		"{task}", FarmLogonTask, "{earlier}", earlierSetupScriptName, "{keeper}", earlierKeeperTask,
-		"{keeperhold}", earlierKeeperHoldArgs, "{logon}", encodePowerShellCommand(logon),
+		"{logontask}", earlierLogonTask, "{feedtask}", TailnetFeedTask,
+		"{earlier}", earlierSetupScriptName, "{keeper}", earlierKeeperTask, "{keeperhold}", earlierKeeperHoldArgs,
+		"{hostdir}", hostScriptDir, "{scriptfile}", host.file, "{hostinstall}", host.install,
+		"{hostscript1}", host.content[:half], "{hostscript2}", host.content[half:], "{hostscriptpurpose}", hostScriptPurpose, "{shortcut}", FarmShortcutName,
 		"{window}", farmWindowTitle, "{earlierwindows}", earlierWindows,
 		"{install}", netdirs.FarmInstallDir, "{toolchains}", netdirs.FarmToolchainParent,
 		"{ramroot}", netdirs.FarmRAMRootDir, "{ramsize}", strconv.FormatInt(steps.RAMRootMB, 10),
@@ -318,20 +233,7 @@ func renderWindowsSetupScript(dirs Dirs, steps RootSteps) string {
 		"{wslgb}", strconv.FormatInt((needMB+1023)/1024, 10), "{windowsreservemb}", strconv.Itoa(windowsReserveMB),
 		"{meminfo}", netdirs.MemInfoFile,
 		"{recorddir}", netdirs.FarmSetupRecordDir, "{recordfile}", netdirs.WindowsSetupRecordName,
-		"{revision}", strconv.Itoa(WindowsSetupRevision),
-		"{feedtask}", TailnetFeedTask, "{feedregister}", encodePowerShellCommand(feedRegister),
-		"{logonpurpose}", logonPurpose, "{lym}", dirs.Lym,
+		"{revision}", strconv.Itoa(WindowsSetupRevision), "{lym}", dirs.Lym,
 	).Replace(template)
 	return strings.ReplaceAll(script, "\n", "\r\n")
-}
-
-// encodePowerShellCommand returns command as PowerShell's -EncodedCommand takes it: the base64 of its UTF-16LE bytes.
-// The encoding carries the command through the quoting of a batch line and a scheduled task's arguments unchanged.
-func encodePowerShellCommand(command string) string {
-	units := utf16.Encode([]rune(command))
-	encoded := make([]byte, 0, 2*len(units))
-	for _, unit := range units {
-		encoded = binary.LittleEndian.AppendUint16(encoded, unit)
-	}
-	return base64.StdEncoding.EncodeToString(encoded)
 }

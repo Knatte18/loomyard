@@ -37,7 +37,8 @@ In a WSL distribution with no `tailscale` of its own,
 the Windows host's port proxy hands every connection to the service from the host's address,
 so the user check on the connecting address does not hold there.
 The service listens on the distribution's address
-and reads its host's status from a file a scheduled task writes each minute.
+and reads its host's status from a file that a script on the host writes each minute
+while the distribution runs and, on a farm, while the farm window is open.
 Over the tailnet it learns a peer only by dialling it: a connection it accepts there never vouches for its caller.
 A connection through a relay is learned on either side, on the relay's introduction.
 There a proven key the record holds is served, a blocked key is told of its block,

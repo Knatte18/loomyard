@@ -45,6 +45,10 @@ forced-command logins; home masked; own-user: subuids. (test)
   what needs root is a step of one of them,
   such as installing OS packages, creating the farm user, mounting its RAM root and writing sshd's settings.
   The operator runs that script on the farm machine; held by review alone.
+- Started by the operator alone on a Windows host: nothing the Windows script leaves there starts WSL or the farm
+  at a logon, at a start of Windows or on a timer.
+  A farm gets no scheduled task, and the feed task of another machine acts only on a running distribution.
+  `TestRootStepScriptsCarryNoPeerDataAndRunNoFarmUserFileAsRoot` in `lymnet/peerengine` holds it.
 - Carried by the two peer services: the listener and the server serve no TCP port and dial no other machine.
   The server's start probe alone touches TCP:
   it binds a free loopback port, closes it at once and checks that a connect to it is refused.

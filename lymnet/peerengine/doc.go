@@ -108,19 +108,24 @@
 // It also makes the directory the farm user's server keeps its status record in.
 // It makes the release share too, owned by the operator's user, for a copy of the machine's release.
 // The Windows script serves a WSL distribution.
-// It registers the task TailnetFeedTask, which hands the distribution the host's tailnet status each minute.
-// The task goes through the farm mode TailnetFeedMode, into the file TailnetFeedPath names.
-// It registers the logon task too, which points the discovery port at WSL.
+// It has the host hand the distribution the host's tailnet status each minute and point the discovery port at WSL.
+// The status goes through the farm mode TailnetFeedMode, into the file TailnetFeedPath names.
+// Nothing it leaves on the host starts WSL at a logon, at a start of Windows or on a timer,
+// and it removes the tasks by which an earlier revision did.
 // It ends by running the start step in the distribution, which starts the peer service of a machine that has joined.
-// Without RootSteps.Farm it does nothing more.
+// Without RootSteps.Farm it registers the task TailnetFeedTask for the status and the port, and does nothing more.
+// That task does nothing while the distribution is stopped.
+// For a farm it registers no task, and makes the desktop shortcut FarmShortcutName, which turns the farm on and off.
+// Turning it on starts WSL, points the SSH and discovery ports at it, and opens the farm window once the SSH port is set.
+// It hands over the status, and keeps the discovery port pointed, for as long as that window is open.
+// Turning it off shuts WSL down.
 // For a farm it also creates the farm user and its directories, and installs no package.
 // Where the operator set no memory for WSL, it raises that to the Windows host's memory less a reserve for Windows.
 // That target is never under what the least RAM root, or the one the operator set, needs beside the slots.
 // A memory the operator set stays,
 // and the script names the target beside a smaller one.
 // It sizes the RAM root from WSL's memory as it runs, writes its line in /etc/fstab and mounts it again at that size.
-// Its logon task then also opens the farm window and points the SSH port at WSL.
-// Its start step then takes up the farm user.
+// It turns the farm on once itself, and its start step then takes up the farm user.
 // The farm window runs a script of its own, which WriteRootSteps writes beside a farm's Windows script.
 // That script holds WSL up for as long as the window is open, and draws the farm's state in it with the operator's lym.
 // A failure to draw the state is tried again and never ends the hold.
@@ -130,7 +135,7 @@
 // It also holds the release key the script wrote into the farm user's login.
 // The Windows script's record holds its revision and the SSH port it set.
 // For a farm it also holds that the script set one up, and the size of the RAM root it mounted.
-// FeedsStatus reports whether that record is of a script that registers the status feed.
+// FeedsStatus reports whether that record is of a script that sets up the status feed.
 // PeerSetupRevision and WindowsSetupRevision name the revisions, which rise only when a script itself changes.
 //
 // Start is a machine's start step.

@@ -607,8 +607,8 @@ func TestPeerJoin(t *testing.T) {
 					t.Errorf("join of an unread name = exit %d, %+v, questions %q; want no join and to join again", code, got, neve.asked)
 				}
 
-				// The script of an earlier revision feeds no tailnet status.
-				ranWindows(peerengine.WindowsSetupRevision - 1)
+				// The scripts below revision 4 feed no tailnet status.
+				ranWindows(3)
 				code, got = neve.join(t, tt.args...)
 
 				joined := neve.record(t)
