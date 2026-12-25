@@ -471,7 +471,19 @@ func ValidateWorktree(spec Spec, doc []byte) error {
 // machineRemoval is the way forward of a refusal whose key belongs in no machine override.
 const machineRemoval = "; way forward: remove it from the machine override"
 
+// machineMoveWayForward returns the way forward for a machine override holding oldKey, which moved to newPath.
+// The new name goes to the machine layer when newPath is a machine key, and to the hub's default layer otherwise.
+func machineMoveWayForward(spec Spec, oldKey, newPath string) string {
+	setNew := defaultLayerWayForward(spec.Name, newPath)
+	if category, _ := CoveringCategory(spec, newPath); category == CategoryMachine {
+		setNew = fmt.Sprintf(`set it with "lym config %s --layer machine --set %s=<value>" there%s`, spec.Name, newPath, boardDirWayForwardClause)
+	}
+	return fmt.Sprintf(`remove it with "lym config %s --layer machine --unset %s" from the hub's prime worktree, then %s`,
+		spec.Name, oldKey, setNew)
+}
+
 // ValidateMachine checks a machine override document against the spec.
+// An old key name of the spec's MovedKeys is refused first, naming its new path.
 // A unit a retired key covers is admitted only when that key's category is CategoryMachine;
 // its value shape is never checked.
 // Every other unit path must exist in the template and match its shape.
@@ -488,6 +500,13 @@ func ValidateMachine(spec Spec, doc []byte) error {
 	}
 	if len(paths) == 0 {
 		return nil
+	}
+	oldKey, newPath, moved, err := MovedKeyIn(spec, doc)
+	if err != nil {
+		return MarkInvalid(fmt.Errorf("%w%s", err, machineRemoval))
+	}
+	if moved {
+		return MarkInvalid(movedKeyError(spec.Name, oldKey, newPath, machineMoveWayForward(spec, oldKey, newPath)))
 	}
 	var docNode, templateNode yaml.Node
 	if err := yaml.Unmarshal(doc, &docNode); err != nil {

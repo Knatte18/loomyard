@@ -93,7 +93,7 @@ func planCellFold(entries map[string]any) cellFold {
 			}
 			fold.lines = append(fold.lines, fmt.Sprintf("%s: %s goes, since its row is gone", name, value))
 		default:
-			result[name] = value
+			result[name] = stricterVerdict(result[name], value)
 		}
 	}
 	for _, name := range slices.Sorted(maps.Keys(result)) {
@@ -126,10 +126,13 @@ func closedCellWayForward(cell stopclass.Cell) string {
 
 // stricterVerdict returns the stricter of two verdicts, the operator over the orch over the module;
 // an empty one yields to the other.
-// Both verdicts must be the operator, the orch, the module or empty.
+// A verdict that is none of these wins over one that is, so an unknown entry stays as the file wrote it.
 func stricterVerdict(a, b string) string {
 	if a == "" {
 		return b
+	}
+	if b == "" {
+		return a
 	}
 	if slices.Index(verdictStrictness, stopclass.Verdict(b)) < slices.Index(verdictStrictness, stopclass.Verdict(a)) {
 		return b

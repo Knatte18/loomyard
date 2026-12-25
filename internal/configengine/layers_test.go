@@ -668,6 +668,12 @@ func TestValidateLocal(t *testing.T) {
 
 	moved := configengine.Spec{Name: "mod", Template: []byte(areaTemplate), MovedKeys: areaMoves()}
 
+	machineMoved := moved
+	machineMoved.Categories = map[string]configengine.Category{
+		"area.key":   configengine.CategoryMachine,
+		"area.model": configengine.CategoryGuard,
+	}
+
 	sourced := layerSpec()
 	sourced.Categories["port"] = configengine.CategorySourcedFile
 
@@ -702,6 +708,8 @@ func TestValidateLocal(t *testing.T) {
 		{name: "machine refuses an unparseable document", spec: machine, validator: "machine", doc: "port: [unclosed\n", wantErr: "parse", wantMore: []string{removal}},
 		{name: "machine admits a retired machine key", spec: machine, validator: "machine", doc: "gone_machine: 1\n"},
 		{name: "machine refuses a retired guard key", spec: machine, validator: "machine", doc: "gone_guard: 1\n", wantErr: "retired", wantMore: []string{removal}},
+		{name: "machine refuses a moved key and points at its new machine key", spec: machineMoved, validator: "machine", doc: "old_key: 2\n", wantErr: "mod.old_key was moved to mod.area.key", wantMore: []string{`"lym config mod --layer machine --unset old_key"`, `"lym config mod --layer machine --set area.key=<value>"`}},
+		{name: "machine refuses a key moved to no machine key and points at the hub file", spec: machineMoved, validator: "machine", doc: "area: x\n", wantErr: "mod.area was moved to mod.area.model", wantMore: []string{`"lym config mod --layer machine --unset area"`, `"lym config mod --layer default --set area.model=<value>"`}},
 		{name: "local still refuses a machine key", spec: machine, doc: "port: 8\n", wantErr: "port"},
 		{name: "worktree refuses an executable key", spec: sourced, validator: "worktree", doc: "run: evil\n", wantErr: `"mod.run" is executable`, wantMore: []string{`"lym config mod --layer worktree --unset run"`, `"lym config mod --layer default --set run=<value>"`}},
 		{name: "worktree refuses a sourced-file key", spec: sourced, validator: "worktree", doc: "port: 1\n", wantErr: `"mod.port" is sourced-file`},

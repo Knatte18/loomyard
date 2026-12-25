@@ -4,6 +4,7 @@ package dobbyengine
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"maps"
 	"slices"
@@ -44,20 +45,18 @@ type IntakeDeps struct {
 }
 
 // intakeStep runs one tick of the prime's dobby's intake: it concludes an intake agent the record names, at every level.
-// A conclusion at a level that was read owes the triage a line.
+// A conclusion owes the triage a line, also when the level could not be read and counts as halts.
 func (d *daemon) intakeStep(ctx context.Context, now time.Time) error {
 	level, levelErr := d.deps.Intake.Level()
 	if levelErr != nil {
 		level = AutonomyHalts
+		levelErr = fmt.Errorf("read the prime's %s: %w", keyName(AutonomyKey), levelErr)
 	}
-	owesLine := d.concludeIntake(ctx, now, level)
-	if levelErr != nil {
-		return fmt.Errorf("read the prime's %s: %w", keyName(AutonomyKey), levelErr)
+	if !d.concludeIntake(ctx, now, level) {
+		return levelErr
 	}
-	if !owesLine {
-		return nil
-	}
-	return UpdateState(d.geom.StatePath, func(s *State) error { s.Triage.LineOwed = true; return nil })
+	oweErr := UpdateState(d.geom.StatePath, func(s *State) error { s.Triage.LineOwed = true; return nil })
+	return errors.Join(levelErr, oweErr)
 }
 
 // concludeIntake concludes the intake agent the record names, and reports whether it concluded one.

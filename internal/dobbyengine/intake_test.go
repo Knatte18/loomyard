@@ -7,6 +7,7 @@ package dobbyengine
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"os"
 	"reflect"
@@ -491,6 +492,28 @@ func TestTriageStep_ListsCoveredNotesByCadenceAndLevel(t *testing.T) {
 		noNote.tick(minute(2), false)
 		if lines := noNote.postsWith(triageLinePrefix); len(lines) != 0 {
 			t.Errorf("triage lines = %+v; want none before the batch minutes", lines)
+		}
+
+		unreadLevel := started(t, AutonomyHalts)
+		unreadLevel.startAgent(minute(0))
+		unreadLevel.writeReport("#5 closed noise\ndone\n")
+		unreadLevel.notes = []NoteView{halted}
+		errLevel := errors.New("the level is unreadable")
+		readLevel := unreadLevel.d.deps.Intake.Level
+		unreadLevel.d.deps.Intake.Level = func() (AutonomyLevel, error) { return "", errLevel }
+		if err := unreadLevel.d.intakeStep(context.Background(), minute(1)); !errors.Is(err, errLevel) {
+			t.Errorf("intakeStep() = %v; want the level error", err)
+		}
+		if len(unreadLevel.postsWith(intakeLinePrefix)) != 1 || !unreadLevel.state().Triage.LineOwed {
+			t.Errorf("posts %+v, line owed %t; want the intake line and a line owed",
+				unreadLevel.posts, unreadLevel.state().Triage.LineOwed)
+		}
+
+		unreadLevel.d.deps.Intake.Level = readLevel
+		unreadLevel.tick(minute(1), false)
+
+		if lines := unreadLevel.postsWith(triageLinePrefix); len(lines) != 1 || !lists(lines[0], "fresh") {
+			t.Errorf("triage lines = %+v; want the owed line, listing fresh", lines)
 		}
 	})
 

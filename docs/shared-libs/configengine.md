@@ -102,10 +102,13 @@ only its *absence* degrades.
 
 A module that moves a key lists it in its `Spec.MovedKeys` table, the old name mapped to the new dotted path.
 A layer holding an old name is refused on load as `key <module>.<old> was moved to <module>.<new>`,
-with the way forward naming that layer's reconcile command,
 and `Set` refuses to write one.
-Every reconcile moves such a key in the file, or drops it when it is null or its new path is set,
+In every layer but the machine layer, the load refusal's way forward names that layer's reconcile command,
+every reconcile moves such a key in the file, or drops it when it is null or its new path is set,
 and `lym config <module> --unset <key>` removes it.
+No reconcile touches a machine file.
+The refusal there names `lym config <module> --layer machine --unset <old>` and then a `--set` of the new path,
+in the machine layer when the new path is a machine key and in the hub's default layer otherwise.
 [PATTERN-config-layers](../../pattern/PATTERN-config-layers.md) holds the rule for the move.
 
 ## Key names

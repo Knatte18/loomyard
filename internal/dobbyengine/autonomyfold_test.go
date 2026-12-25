@@ -44,6 +44,13 @@ func TestReinterpretAutonomyTwoLevels(t *testing.T) {
 			},
 		},
 		{
+			name:         "a stricter folded cell wins over a note-to-task entry whose name sorts after it",
+			existing:     "autonomy: full\nautonomy_cells:\n  darn-from-note@full: operator\n  note-to-task@full: orch\n",
+			wantAutonomy: "full",
+			wantCells:    map[string]string{"note-to-task@full": "operator"},
+			wantRewrote:  [][]string{{"darn-from-note@full: operator moves to note-to-task@full"}},
+		},
+		{
 			name:         "a folded note cell whose verdict no cell takes goes and leaves the others' fold alone",
 			existing:     "autonomy: full\nautonomy_cells:\n  darn-from-triage@full: lym\n  task-from-note@full: operator\n",
 			wantAutonomy: "full",

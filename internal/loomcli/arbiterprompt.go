@@ -41,7 +41,7 @@ func arbiterRecipeDescription(recipe, implementerNote string) string {
 	}
 	// Keep this case above the no-Finalize one, which this kind of recipe would otherwise match.
 	if recipeHasEngine(recipe, raddleFileEngine) {
-		return "This is a " + recipeLabel(recipe) + " run that splits a Sketch's stored decision record into board entries it files once approved; the run lands no code." + arbiterRepairVerbs
+		return "This is a " + recipeLabel(recipe) + " run that splits a Sketch's stored decision record into board entries it files once approved; the run lands no code. " + arbiterRepairVerbs
 	}
 	if !recipeHasEngine(recipe, shedrecipe.LoomFinalizeEngine) {
 		return "This is a " + recipeLabel(recipe) + " run, a task's Discussion: its decision record is written, reviewed and stored on the board entry, and the run lands no code. " + arbiterRepairVerbs
