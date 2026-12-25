@@ -14,6 +14,7 @@ import (
 	"os/signal"
 	"os/user"
 	"path/filepath"
+	"reflect"
 	"sync"
 	"syscall"
 	"time"
@@ -71,6 +72,7 @@ type PeerService struct {
 // A failed sync or share is logged once per episode and never ends the service.
 // After each sync it has the farm server run, or not, as the record's role and mode want it, when Server is set.
 // It also runs the service's Discovery, and has it look again at each change of the record.
+// A new gaming report alone does not have discovery look again.
 // A discovery that returns an error is logged once per episode and run again after the recheck period.
 // A discovery that returns peerservice.ErrInstalled or peerservice.ErrNotJoined ends the service.
 // The service then returns that error.
@@ -131,6 +133,7 @@ func RunPeerService(ctx context.Context, service PeerService) error {
 		beside.Go(func() { keeper.keep(besideCtx) })
 	}
 
+	record, recordErr := peerengine.ReadRecord(service.Dirs)
 	warned, shareWarned := false, false
 	for {
 		hasFarmUser := farmUser()
@@ -167,6 +170,11 @@ func RunPeerService(ctx context.Context, service PeerService) error {
 					continue
 				}
 				woken = true
+				before, beforeErr := record, recordErr
+				record, recordErr = peerengine.ReadRecord(service.Dirs)
+				if beforeErr == nil && recordErr == nil && differsInGamingReportAlone(before, record) {
+					continue
+				}
 				if service.Discovery != nil {
 					service.Discovery.Kick()
 				}
@@ -183,6 +191,16 @@ func RunPeerService(ctx context.Context, service PeerService) error {
 		case <-floor:
 		}
 	}
+}
+
+// differsInGamingReportAlone reports whether the two records hold different gaming reports and are otherwise equal.
+// It is false for two equal records.
+func differsInGamingReportAlone(before, after peerengine.Record) bool {
+	if reflect.DeepEqual(before.GamingOn, after.GamingOn) {
+		return false
+	}
+	before.GamingOn, after.GamingOn = nil, nil
+	return reflect.DeepEqual(before, after)
 }
 
 // shareRelease shares the release service's machine holds with the farm user's server, and reports whether it failed.

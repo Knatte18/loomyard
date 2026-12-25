@@ -115,6 +115,8 @@ no strand joins, and no exchange opts a machine in or widens its role. (test)
 - A run needs `--farm-for` on the farm and `--send` on the sender.
 - A change of the pool of run slots alone goes through `lym peer slots`, which changes no key and no hub.
   It takes the yes at a terminal, or `--yes` in its place, and refuses a strand, `--yes` or not.
+- What gaming mode does to the farm's CPUs and slots changes only through `lym peer gaming`, which refuses a strand.
+  It never raises the pool.
 - Before its question a join asks the machines of the tailnet who they are.
   The answering side records nothing but the key it made for the asker's name.
   A join on a WSL machine that reads the tailnet only once its Windows script has run asks no one,

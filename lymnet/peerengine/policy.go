@@ -13,6 +13,7 @@ import (
 	"os/user"
 	"path/filepath"
 	"slices"
+	"time"
 
 	"github.com/Knatte18/lymnet/internal/records"
 	"github.com/Knatte18/lymnet/lymrelease"
@@ -47,6 +48,13 @@ type PolicyPeer struct {
 	Hubs []AcceptedHub `json:"hubs"`
 }
 
+// PolicyGaming is a report that gaming mode is on, with what it changes for a serving process.
+type PolicyGaming struct {
+	GamingState
+	// Slots are the run slots offered at most meanwhile, 0 for no change.
+	Slots int `json:"slots,omitempty"`
+}
+
 // Policy states which peers a serving process takes work from.
 // The zero Policy covers no peer.
 type Policy struct {
@@ -58,6 +66,8 @@ type Policy struct {
 	FarmAll bool `json:"farm_all,omitempty"`
 	// Slots is the machine's pool of run slots, which every peer's runs share.
 	Slots int `json:"slots,omitempty"`
+	// Gaming is the last report that gaming mode is on, nil for none.
+	Gaming *PolicyGaming `json:"gaming,omitempty"`
 	// KeptOff are the language rows whose gates never run on this machine; the entry "all" keeps every row off.
 	KeptOff []string `json:"kept_off,omitempty"`
 	// Blocked are the names of the machines this machine keeps out.
@@ -115,18 +125,31 @@ func (p Policy) Accepts(peer string) (PolicyPeer, bool) {
 	return p.Peers[index], true
 }
 
-// Pool returns the run slots a farm server serving under the policy offers, 0 while it covers no peer.
+// GamingProgram returns the file name of the program that has gaming mode on at now, and "" while it is off.
+func (p Policy) GamingProgram(now time.Time) string {
+	if p.Gaming == nil || !now.Before(p.Gaming.Until) {
+		return ""
+	}
+	return p.Gaming.Program
+}
+
+// Pool returns the run slots a farm server serving under the policy offers at now, 0 while it covers no peer.
 // With a peer it is Slots, and a count below 1 counts as 1.
-func (p Policy) Pool() int {
+// Gaming mode lowers it to its own count and never raises it.
+func (p Policy) Pool(now time.Time) int {
 	if len(p.Peers) == 0 {
 		return 0
 	}
-	return max(p.Slots, 1)
+	pool := max(p.Slots, 1)
+	if p.GamingProgram(now) != "" && p.Gaming.Slots > 0 {
+		pool = min(pool, p.Gaming.Slots)
+	}
+	return pool
 }
 
-// Pool returns the run slots a farm server serving under the record's policy offers.
-func (r Record) Pool() int {
-	return policyOf(r).Pool()
+// Pool returns the run slots a farm server serving under the record's policy offers at now.
+func (r Record) Pool(now time.Time) int {
+	return policyOf(r).Pool(now)
 }
 
 // policyOf returns the policy the record states.
@@ -134,6 +157,9 @@ func policyOf(record Record) Policy {
 	policy := Policy{
 		ServingOff: !record.Farms(), FarmAll: record.Joined && record.FarmAll, Peers: make([]PolicyPeer, 0, len(record.Peers)),
 		Slots: record.Slots, KeptOff: record.KeptOff,
+	}
+	if record.GamingOn != nil {
+		policy.Gaming = &PolicyGaming{GamingState: *record.GamingOn, Slots: record.Gaming.Slots}
 	}
 	for _, blocked := range record.Blocked {
 		policy.Blocked = append(policy.Blocked, blocked.Name)

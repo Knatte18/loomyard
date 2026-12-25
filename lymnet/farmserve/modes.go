@@ -5,6 +5,8 @@ package farmserve
 import (
 	"bytes"
 	"context"
+	"encoding/base64"
+	"encoding/json"
 	"errors"
 	"flag"
 	"fmt"
@@ -193,8 +195,14 @@ func ModeArgs(args []string) ([]string, bool) {
 // It takes no argument.
 // It exits 1 when it refuses what it read, which leaves the earlier status, or cannot write it.
 //
+// `lym farm gaming [<program>]` records which program, listed for gaming mode, runs on the Windows host.
+// The program is its file name as standard base64 of UTF-8, and without it none runs.
+// It prints what the host is to look for, a peerengine.GamingWatch as the base64 of its JSON.
+// It exits 1 when it cannot record the report, and 2 when the program is no base64.
+//
 // `lym farm watch` shows in a terminal whether this machine's farm server runs and which peers are connected to it.
 // It also shows what that server runs for them, one row per run.
+// While gaming mode is on it names the program that has it on.
 // While the farm does not run it also names the setup step this machine lacks.
 // It reads the server's status record, in either serving mode, and runs until SIGINT or SIGTERM, when it exits 0.
 // It redraws at most once a second, and less often while nothing runs.
@@ -255,6 +263,8 @@ func RunMode(host Host, args []string) int {
 		return runPeerServiceMode(host, args)
 	case len(args) == 1 && args[0] == peerengine.TailnetFeedMode:
 		return runTailnetFeedMode(host, args)
+	case (len(args) == 1 || len(args) == 2) && args[0] == peerengine.GamingMode:
+		return runGamingMode(host, args)
 	default:
 		return refuseUnknownMode(args)
 	}
@@ -270,12 +280,39 @@ func fail(code int, err ...any) int {
 func refuseUnknownMode(args []string) int {
 	fmt.Fprintf(os.Stderr, "lym farm: unknown mode %q; way forward: run `lym farm %s`, `lym farm %s`, "+
 		"`lym farm %s <run directory>`, `lym farm %s <run directory> <toolchain parent>`, `lym farm %s [%s] <cause>`, "+
-		"`lym farm %s`, `lym farm %s <user>`, `lym farm %s`, `lym farm %s` or `lym farm %s [%s]`; "+
+		"`lym farm %s`, `lym farm %s <user>`, `lym farm %s`, `lym farm %s`, `lym farm %s [<program>]` or `lym farm %s [%s]`; "+
 		"the -test-listen, -test-peer and -test-recheck flags of `lym farm peer-service` exist for tests alone, "+
 		"as the serve mode's -test- flags do\n",
 		args, serveMode, probeMode, RunnerMode, CommandsMode, farmwire.RefuseReleaseMode, farmwire.RefusePreviousFlag,
-		entryMode, keysMode, peerServiceMode, peerengine.TailnetFeedMode, peerengine.FarmWatchMode, peerengine.FarmWindowFlag)
+		entryMode, keysMode, peerServiceMode, peerengine.TailnetFeedMode, peerengine.GamingMode,
+		peerengine.FarmWatchMode, peerengine.FarmWindowFlag)
 	return exitUsage
+}
+
+// runGamingMode runs the gaming mode over args: the mode word and, while a listed program runs, its name in base64.
+// It prints what the Windows host is to look for.
+func runGamingMode(host Host, args []string) int {
+	var program []byte
+	if len(args) == 2 {
+		var err error
+		if program, err = base64.StdEncoding.DecodeString(args[1]); err != nil {
+			return fail(exitUsage, args[0]+": the program's name is no base64:", err)
+		}
+	}
+	dirs, err := host.Peers()
+	if err != nil {
+		return fail(exitFailure, err)
+	}
+	watch, err := peerengine.ReportGaming(dirs, string(program), time.Now(), peerengine.HasFarmUser())
+	if err != nil {
+		return fail(exitFailure, args[0]+":", err)
+	}
+	answer, err := json.Marshal(watch)
+	if err != nil {
+		panic(err)
+	}
+	fmt.Println(base64.StdEncoding.EncodeToString(answer))
+	return 0
 }
 
 // runTailnetFeedMode runs the status feed mode over args, the mode word alone: it keeps the status on stdin.

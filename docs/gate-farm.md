@@ -137,6 +137,37 @@ the shortcut asks and then runs `wsl --shutdown`.
 That stops every WSL distribution of the machine, and the farm stays off until the shortcut turns it on again.
 Starting the distribution another way, as with a WSL terminal, starts its peer service but points no port at it.
 
+### Gaming mode on a WSL farm
+
+On a farm machine that is also used for games, the farm can keep to some of the CPUs and offer fewer run slots
+while a chosen program runs.
+The operator sets it on the farm machine, in the distribution, from a shell outside any lym session:
+
+```
+lym peer gaming --program game.exe --program 'D:\Games' --cpus 16-31 --slots 1
+```
+
+- `--program` names a program by its file name, or a folder for every program under it.
+  Gaming mode is on while one of them runs.
+  The flags of one call replace the list, and `--program ""` empties it.
+- `--cpus` are the CPUs the farm prefers meanwhile, as Windows numbers them; `""`, the default, means every CPU.
+  A list naming a CPU the machine does not have is not applied at all,
+  and the script then writes the cause to `%ProgramData%\lymfarm\farm.log`.
+- `--slots` is the most run slots the farm offers meanwhile; 0, the default, changes nothing.
+
+`lym peer gaming` alone shows the settings and the program that has gaming mode on.
+A farm set up by an earlier `lym` first needs its Windows script run again, which the verb then names.
+
+The script behind the shortcut `Farm on-off` keeps gaming mode for as long as the farm window is open.
+It reads the settings each minute, looks at the running programs every 5 seconds, and with an empty list looks at none.
+Runs that hold a slot when gaming mode starts finish.
+Once no listed program runs, the farm gets every CPU and its slots back.
+The farm window names the program that has gaming mode on.
+When the script stops without a word, the farm's slots come back after three minutes.
+
+The CPUs are a preference on the Windows process `vmmemWSL`, so they hold for every WSL distribution of the machine.
+Another tool with a CPU rule on `vmmemWSL`, such as Process Lasso, overrides them.
+
 ### The farm machine's peer service keeps the server
 
 While the machine has joined with `--farm-for`, its peer service keeps the farm server running.
@@ -493,6 +524,7 @@ A farm server that starts removes the pairings an earlier build stored.
 Below that it names the connected machines and shows what the farm server runs for them, one row per run:
 the sending machine, its hub, the tier, the run slot, the start,
 and the time run against the time the sender expects.
+While gaming mode is on, it names the program that has it on.
 It redraws at most once a second and ends with Ctrl-C.
 
 The hub view shows the same runs on every hub's page, as one group of its `gate-runs` panel,
@@ -1073,6 +1105,7 @@ The server reads the pool again at every lease and resizes while it runs,
 so a change that raises it takes effect with no restart, and its queue report names the current pool.
 A pool that shrinks leaves the runs that hold slots alone, and grants nothing new until enough of them end.
 A pool above the machine's threads is named in the output of both verbs and never refused.
+Gaming mode lowers the pool for a while, see Gaming mode on a WSL farm above.
 No hub's config names a count.
 
 ## RAM root size

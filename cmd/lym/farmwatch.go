@@ -5,6 +5,7 @@ package main
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"os"
 	"os/signal"
@@ -24,6 +25,7 @@ const showCursor = "\x1b[?25h"
 
 // farmWatchCommand draws the farm server's status record until a signal ends it, and returns the exit code.
 // While the farm does not run the view also names the setup step this machine lacks.
+// While gaming mode is on it names the program that has it on.
 // window says the view stands in the farm window, whose first line also says what closing it does.
 func farmWatchCommand(window bool) int {
 	dirs, err := netstate.PeerDirs()
@@ -42,15 +44,20 @@ func farmWatchCommand(window bool) int {
 	}
 	pane.Run(ctx, func() statuspane.Frame {
 		status, err := farmserve.ReadPeerStatus(statusDirs...)
+		now := time.Now()
 		missing := ""
-		if !status.Serving {
+		if status.Serving {
+			policy, policyErr := peerengine.ReadRecordPolicy(dirs.RecordPath())
+			status.Gaming = policy.GamingProgram(now)
+			err = errors.Join(err, policyErr)
+		} else {
 			var stepErr error
 			missing, stepErr = peerengine.MissingFarmStep(dirs, peerengine.HasFarmUser(), distro)
 			if stepErr != nil {
 				missing = "The step this machine lacks cannot be read: " + stepErr.Error()
 			}
 		}
-		return statuspane.Frame{Lines: farmserve.WatchLines(status, err, missing, window, time.Now())}
+		return statuspane.Frame{Lines: farmserve.WatchLines(status, err, missing, window, now)}
 	})
 	fmt.Println(showCursor)
 	return 0

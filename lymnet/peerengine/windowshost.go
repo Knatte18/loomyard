@@ -36,6 +36,8 @@ const (
 	farmWindowTitle = "lym farm - keep open"
 	// addressWaitSeconds bounds each wait of a farm's start: for WSL's address and for the host's tailnet address.
 	addressWaitSeconds = 30
+	// gamingPollSeconds is the wait between two looks at the running programs while gaming mode lists any.
+	gamingPollSeconds = 5
 	// byteOrderMark has Windows PowerShell read a script file as UTF-8.
 	byteOrderMark = "\ufeff"
 )
@@ -44,9 +46,9 @@ const (
 // With no argument it turns the farm on, or asks and turns it off when the farm window is open.
 // With `on` it turns the farm on or points the ports of a running one anew, and never asks.
 // With `feed` it hands WSL the tailnet status each minute for as long as the farm window is open.
-// It then keeps the discovery port pointed too.
+// It then keeps the discovery port pointed too, and keeps gaming mode.
 const farmHostScript = `param([ValidateSet('switch','on','feed')][string]$Mode='switch')
-` + hostFunctions + farmFunctions + farmFeedMode + farmOffMode + farmOnMode
+` + hostFunctions + farmFunctions + farmGamingFunctions + farmFeedMode + farmOffMode + farmOnMode
 
 // feedHostScript is the script of a distribution that is no farm.
 // It does nothing while the distribution is stopped.
@@ -119,16 +121,97 @@ function Get-Window{Get-CimInstance Win32_Process -Filter "Name='cmd.exe'"|?{$_.
 function Stop-Feeder{Get-CimInstance Win32_Process -Filter "Name='powershell.exe'"|?{$_.ProcessId -ne $PID -and $_.CommandLine -match '{scriptfile}" feed'}|%{taskkill.exe /T /F /PID $_.ProcessId|Out-Null}}
 `
 
-// farmFeedMode feeds the status and keeps the discovery port pointed while the farm window is open.
-// It logs a failure once until another follows it.
+// farmGamingFunctions are the functions by which the feed mode keeps gaming mode.
+// Get-Playing returns the file name of a running program that is listed or lies under a listed folder, empty for none.
+// Send-Playing tells WSL that name and returns the settings; both cross as base64, which no quoting or code page changes.
+// Update-Playing does so at each change and each minute, which keeps the report from running out.
+// A report that fails is tried again at the next minute.
+// Update-Preference sets the CPUs at a change only.
+// With no CPUs set it touches no preference, unless it set one itself.
+// While the settings name CPUs, its first call clears a preference that an earlier run of the feed may have left.
+// The C# class sets the default CPU sets of a process, which no PowerShell command does.
+const farmGamingFunctions = `$faults=@{}
+$gaming=@{open=$true;settings=$null;program='';told=$null;held=$null}
+$cpuPreference=@'
+using System;
+using System.Collections.Generic;
+using System.ComponentModel;
+using System.Runtime.InteropServices;
+public static class CpuPreference {
+[DllImport("kernel32.dll",SetLastError=true)] static extern IntPtr OpenProcess(uint access,bool inherit,int id);
+[DllImport("kernel32.dll",SetLastError=true)] static extern bool CloseHandle(IntPtr handle);
+[DllImport("kernel32.dll",SetLastError=true)] static extern bool SetProcessDefaultCpuSets(IntPtr process,uint[] ids,uint count);
+[DllImport("kernel32.dll",SetLastError=true)] static extern bool GetSystemCpuSetInformation(IntPtr info,uint length,out uint needed,IntPtr process,uint flags);
+static Dictionary<int,uint> Ids() {
+uint needed; GetSystemCpuSetInformation(IntPtr.Zero,0,out needed,IntPtr.Zero,0);
+IntPtr info=Marshal.AllocHGlobal((int)needed);
+try {
+if (!GetSystemCpuSetInformation(info,needed,out needed,IntPtr.Zero,0)) throw new Win32Exception();
+var ids=new Dictionary<int,uint>();
+for (int at=0; at<needed; at+=Marshal.ReadInt32(info,at)) ids[Marshal.ReadInt16(info,at+12)*64+Marshal.ReadByte(info,at+14)]=(uint)Marshal.ReadInt32(info,at+8);
+return ids;
+} finally { Marshal.FreeHGlobal(info); }
+}
+public static void Set(int id,int[] cpus) {
+var known=Ids(); var sets=new uint[cpus.Length];
+for (int i=0; i<cpus.Length; i++) if (!known.TryGetValue(cpus[i],out sets[i])) throw new ArgumentException("this machine has no CPU "+cpus[i]);
+IntPtr process=OpenProcess(0x2000,false,id);
+if (process==IntPtr.Zero) throw new Win32Exception();
+try { if (!SetProcessDefaultCpuSets(process,sets.Length==0 ? null : sets,(uint)sets.Length)) throw new Win32Exception(); }
+finally { CloseHandle(process); }
+}
+}
+'@
+function Invoke-Logged($name,$body){
+try{& $body;$faults[$name]=''}catch{if([string]$_ -ne $faults[$name]){$faults[$name]=[string]$_;Write-Fault $name $_}}}
+function Get-Playing($programs){
+if(-not $programs.Count){return ''}
+foreach($process in Get-CimInstance Win32_Process -Property Name,ExecutablePath){
+foreach($entry in $programs){
+if($entry.Contains(':')){$listed=([string]$process.ExecutablePath).StartsWith($entry+'\',[StringComparison]::OrdinalIgnoreCase)}else{$listed=$process.Name -eq $entry}
+if($listed){return $process.Name}}}
+''}
+function Send-Playing($program){
+$answer=wsl.exe -d {distro} -u {user} --exec '{lym}' farm {gamingmode} ([Convert]::ToBase64String([Text.Encoding]::UTF8.GetBytes($program)))
+if($LASTEXITCODE -ne 0){throw ('telling WSL of gaming mode failed with exit code '+$LASTEXITCODE)}
+[Text.Encoding]::UTF8.GetString([Convert]::FromBase64String($answer))|ConvertFrom-Json}
+function Update-Playing($minutely){
+if($gaming.settings){$gaming.program=Get-Playing $gaming.settings.programs}
+if($minutely -or $gaming.program -ne $gaming.told){
+$gaming.told=$gaming.program
+if(-not (Test-Running)){return}
+$gaming.settings=Send-Playing $gaming.program}}
+function Set-Preference($cpus){
+if(-not ('CpuPreference' -as [type])){Add-Type -TypeDefinition $cpuPreference}
+$machines=@(Get-Process vmmemWSL -ea 0)
+if($cpus.Count -and -not $machines.Count){throw 'the process vmmemWSL is not there'}
+foreach($machine in $machines){[CpuPreference]::Set($machine.Id,[int[]]$cpus)}}
+function Update-Preference{
+if(-not $gaming.settings){return}
+$cpus=@(if($gaming.program){$gaming.settings.cpus})
+$wanted=$cpus -join ','
+if($wanted -ne $gaming.held -and ($gaming.settings.cpus.Count -or $gaming.held)){
+Set-Preference $cpus
+$gaming.held=$wanted}}
+`
+
+// farmFeedMode feeds the status, keeps the discovery port pointed and keeps gaming mode while the farm window is open.
+// It looks at the running programs only while gaming mode lists any.
+// It logs a step's failure once until that step fails in another way.
+// It clears a CPU preference it set when it ends, since another window may still hold WSL up.
 const farmFeedMode = `if($Mode -eq 'feed'){
-$last=''
+$due=[DateTime]::UtcNow
 while($true){
-try{
-if(-not (Get-Window)){break;}
-try{Send-Status}finally{Update-DiscoveryPort}
-$last=''}catch{if([string]$_ -ne $last){$last=[string]$_;Write-Fault 'Feed the running farm' $last}}
-Start-Sleep 60}
+$minutely=[DateTime]::UtcNow -ge $due
+if($minutely){
+$due=[DateTime]::UtcNow.AddMinutes(1)
+Invoke-Logged 'Look for the farm window' {$gaming.open=[bool](Get-Window)}
+if(-not $gaming.open){break;}
+Invoke-Logged 'Feed the running farm' {try{Send-Status}finally{Update-DiscoveryPort}}}
+Invoke-Logged 'Tell WSL of gaming mode' {Update-Playing $minutely}
+Invoke-Logged 'Set the CPUs the farm prefers' {Update-Preference}
+Start-Sleep $(if($gaming.settings -and $gaming.settings.programs.Count){{poll}}else{60})}
+if($gaming.held){Invoke-Logged 'Give the farm every CPU back' {Set-Preference @()}}
 exit 0}
 `
 
@@ -175,12 +258,12 @@ exit 1}
 `
 
 // writeHostScriptCommand is the PowerShell command that writes the host script to its file.
-// The script comes in the variables lymscript1 and lymscript2.
+// The script comes in the variables lymscript1, lymscript2 and lymscript3.
 const writeHostScriptCommand = `$ErrorActionPreference='Stop'
 $dir=Join-Path $env:ProgramFiles '{hostdir}'
 New-Item -ItemType Directory -Force -Path $dir|Out-Null
 $script=Join-Path $dir '{scriptfile}'
-[IO.File]::WriteAllBytes($script,[Convert]::FromBase64String($env:lymscript1+$env:lymscript2))
+[IO.File]::WriteAllBytes($script,[Convert]::FromBase64String($env:lymscript1+$env:lymscript2+$env:lymscript3))
 `
 
 // farmInstallCommand writes the farm's host script and makes the desktop shortcut that runs it.
@@ -226,7 +309,8 @@ func renderHostScript(dirs Dirs, steps RootSteps) hostScript {
 	quoted := func(path string) string { return strings.ReplaceAll(path, "'", "''") }
 	values := strings.NewReplacer(
 		"{distro}", steps.Distro, "{user}", steps.User, "{port}", steps.Port, "{disc}", strconv.Itoa(netdirs.PeerDiscoveryPort),
-		"{lym}", quoted(dirs.Lym), "{mode}", TailnetFeedMode, "{windowscript}", quoted(dirs.FarmWindowScriptPath()),
+		"{lym}", quoted(dirs.Lym), "{mode}", TailnetFeedMode,
+		"{gamingmode}", GamingMode, "{poll}", strconv.Itoa(gamingPollSeconds), "{windowscript}", quoted(dirs.FarmWindowScriptPath()),
 		"{window}", farmWindowTitle, "{rule}", sshRulePrefix, "{log}", hostScriptLog, "{seconds}", strconv.Itoa(addressWaitSeconds),
 		"{hostdir}", hostScriptDir, "{scriptfile}", file, "{shortcut}", FarmShortcutName, "{feedtask}", TailnetFeedTask,
 	)

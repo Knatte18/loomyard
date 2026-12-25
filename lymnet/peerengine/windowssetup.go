@@ -81,9 +81,10 @@ if %errorlevel% neq 0 set failed=1
 // hostScriptStep puts the machine's host script in place, with the shortcut or the task that runs it.
 const hostScriptStep = `
 rem Write {scriptfile} under Program Files, and {hostscriptpurpose}.
-rem    The script passes through two variables, since it may exceed the length cmd reads of a line.
+rem    The script passes through three variables, since it may exceed the length cmd reads of a line.
 set "lymscript1={hostscript1}"
 set "lymscript2={hostscript2}"
+set "lymscript3={hostscript3}"
 powershell -NoProfile -ExecutionPolicy Bypass -EncodedCommand {hostinstall}
 if %errorlevel% neq 0 set failed=1
 `
@@ -206,7 +207,7 @@ func renderWindowsSetupScript(dirs Dirs, steps RootSteps) string {
 		template, hostScriptPurpose = windowsSetupScript, `make the desktop shortcut "`+FarmShortcutName+`" that runs it`
 	}
 	host := renderHostScript(dirs, steps)
-	half := len(host.content) / 2
+	third := len(host.content) / 3
 
 	earlierWatch := strings.Join([]string{path.Join(netdirs.FarmInstallDir, netdirs.FarmServerName), farmVerb, FarmWatchMode}, " ")
 	earlierWindows := "-d " + steps.Distro + " -u " + steps.User + " -e " + earlierHoldCommand +
@@ -224,7 +225,8 @@ func renderWindowsSetupScript(dirs Dirs, steps RootSteps) string {
 		"{logontask}", earlierLogonTask, "{feedtask}", TailnetFeedTask,
 		"{earlier}", earlierSetupScriptName, "{keeper}", earlierKeeperTask, "{keeperhold}", earlierKeeperHoldArgs,
 		"{hostdir}", hostScriptDir, "{scriptfile}", host.file, "{hostinstall}", host.install,
-		"{hostscript1}", host.content[:half], "{hostscript2}", host.content[half:], "{hostscriptpurpose}", hostScriptPurpose, "{shortcut}", FarmShortcutName,
+		"{hostscript1}", host.content[:third], "{hostscript2}", host.content[third:2*third], "{hostscript3}", host.content[2*third:],
+		"{hostscriptpurpose}", hostScriptPurpose, "{shortcut}", FarmShortcutName,
 		"{window}", farmWindowTitle, "{earlierwindows}", earlierWindows,
 		"{install}", netdirs.FarmInstallDir, "{toolchains}", netdirs.FarmToolchainParent,
 		"{ramroot}", netdirs.FarmRAMRootDir, "{ramsize}", strconv.FormatInt(steps.RAMRootMB, 10),

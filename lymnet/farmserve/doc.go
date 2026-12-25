@@ -264,6 +264,7 @@
 // A peer the policy blocks is refused before anything else, and the refusal says so.
 // A lease already granted keeps its grant.
 // The farm's pool is the policy's slot count while it covers a peer, a count below 1 counting as 1.
+// While the policy says gaming mode is on, the pool is at most the slot count it names for that.
 // Every peer's runs share it, and no peer has a share of its own.
 // Every admission and every Hello reads it again and resizes the pool,
 // so a change that raises it grows it at once.

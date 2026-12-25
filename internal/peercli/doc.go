@@ -1,5 +1,6 @@
 // Package peercli builds the `lym peer` group with its verbs.
-// The operator's verbs are `join`, `start`, `slots`, `ram-root`, `leave`, `block`, `forget`, `list` and `keep-off`.
+// The operator's verbs that set up this machine are `join`, `start`, `slots`, `ram-root`, `gaming` and `leave`.
+// Those for its peers and their work are `block`, `forget`, `list` and `keep-off`.
 // An SSH login runs `admit` and `link`.
 // A peer is a machine linked with this one after both were opted in;
 // the verbs keep this machine's side in the peer record.
@@ -45,6 +46,11 @@
 // The least size is recorded even above that bound.
 // That upper bound does not hold on a WSL machine outside own-user mode, whose Windows script may raise WSL's memory.
 // After a change its `note` names the root steps the machine lacks, such as a Windows script whose RAM root differs.
+//
+// `gaming` shows what gaming mode means on this machine as `programs`, `cpus` and `slots`.
+// Its `running` is the program that has it on, empty while it is off.
+// `--program`, `--cpus` and `--slots` each set their value alone.
+// It refuses a change on a machine with no Windows script that could keep gaming mode.
 //
 // `leave`, `block` and `forget` also keep the operator's own `authorized_keys` matching the record:
 // a peer this machine admitted over SSH has one relay key line there, and no other has any.
@@ -120,7 +126,8 @@
 // and the hubs each sender names decide which hubs those are.
 // A join that drops an own-user machine's last sender says before its yes that the farm server stops with its runs.
 //
-// `leave` opts the machine out: it clears the join, the roles and every peer, and keeps blocks and kept-off rows.
+// `leave` opts the machine out: it clears the join, the roles and every peer.
+// It keeps blocks, kept-off rows and settings.
 // It stops and disables the units of the peer service and the farm server.
 // It names the command that ends a process outside its unit, which on a farm-user machine is a root command.
 // It works on a machine that has not joined, and run again it finishes a stop that failed.
@@ -139,14 +146,14 @@
 //
 // # Granting verbs
 //
-// `join` opts the machine in and sets what it grants, and `slots` sets how much.
+// `join` opts the machine in and sets what it grants, and `slots` and a change by `gaming` set how much.
 // `admit` lets a machine in.
 // `keep-off` changes which work this machine hands out.
 // `forget` and `block --remove` let a machine in again.
 // All of these are the operator's to decide.
 // They refuse in a process whose environment names a lym strand.
 // `keep-off` refuses in both forms, since `--remove` lets a row run here again, and `slots` refuses with `--yes` too.
-// `list`, `ram-root`, `leave` and a plain `block` grant nothing and refuse neither.
+// `list`, `ram-root`, `leave`, a plain `block` and `gaming` with no flag grant nothing and refuse neither.
 //
 // # Seams
 //

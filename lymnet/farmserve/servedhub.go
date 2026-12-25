@@ -157,7 +157,7 @@ func (h *servedHub) serve(ctx context.Context, conn *farmwire.Conn, pairing farm
 	defer stop()
 
 	state := h.machine.state(h.namedPackages())
-	h.sched.resize(readPolicy(h.opts).Pool())
+	h.sched.resize(readPolicy(h.opts).Pool(h.opts.Now()))
 	state.BuildID, state.Protocol, state.Slots, state.Machine = h.opts.BuildID, farmwire.ProtocolVersion, h.sched.pool(), h.opts.Machine
 	state.Threads = h.opts.Threads
 	state.PeerName = pairing.Farm

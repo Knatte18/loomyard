@@ -13,6 +13,7 @@ import (
 	"strings"
 	"sync"
 	"testing"
+	"time"
 	"unicode/utf16"
 
 	"github.com/google/go-cmp/cmp"
@@ -115,7 +116,7 @@ func decodeHostScript(t *testing.T, windows string) (script, install string) {
 		}
 		return raw
 	}
-	script = string(decode(`set "lymscript1=([A-Za-z0-9+/=]+)"\r\nset "lymscript2=([A-Za-z0-9+/=]+)"`))
+	script = string(decode(`set "lymscript1=([A-Za-z0-9+/=]+)"\r\nset "lymscript2=([A-Za-z0-9+/=]+)"\r\nset "lymscript3=([A-Za-z0-9+/=]+)"`))
 	raw := decode(`-EncodedCommand ([A-Za-z0-9+/=]+)`)
 	units := make([]uint16, len(raw)/2)
 	for i := range units {
@@ -176,10 +177,10 @@ func TestSeveralSendersShareTheMachinesOnePool(t *testing.T) {
 			t.Parallel()
 			policy := peerengine.Policy{Slots: tt.slots, Peers: make([]peerengine.PolicyPeer, tt.peers)}
 			record := peerengine.Record{Joined: true, FarmAll: true, Slots: tt.slots, Peers: make([]peerengine.Peer, tt.peers)}
-			if got := policy.Pool(); got != tt.want {
+			if got := policy.Pool(time.Time{}); got != tt.want {
 				t.Errorf("Policy.Pool() of %d peers and %d slots = %d; want %d", tt.peers, tt.slots, got, tt.want)
 			}
-			if got := record.Pool(); got != tt.want {
+			if got := record.Pool(time.Time{}); got != tt.want {
 				t.Errorf("Record.Pool() of %d peers and %d slots = %d; want %d", tt.peers, tt.slots, got, tt.want)
 			}
 		})
@@ -373,6 +374,9 @@ func TestRootStepScriptsCarryNoPeerDataAndRunNoFarmUserFileAsRoot(t *testing.T) 
 		for _, want := range []string{
 			"tailscale ip -4", "listenport=42099 listenaddress=$tail", "listenport=2222 listenaddress=0.0.0.0",
 			"try{Send-Status}finally{Update-DiscoveryPort}",
+			// A report of gaming mode never starts a stopped distribution.
+			"if(-not (Test-Running)){return}\r\n$gaming.settings=Send-Playing $gaming.program",
+			`--exec '/opt/operator''s/lym' farm gaming (`,
 			"'/c title lym farm - keep open & wsl.exe -d " + distro + " -u " + operator + ` -e sh "` + dirs.FarmWindowScriptPath() + `"'`,
 		} {
 			if !strings.Contains(script, want) {

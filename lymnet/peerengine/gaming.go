@@ -1,0 +1,180 @@
+// gaming.go holds the machine's gaming mode: what the operator set it to mean here, and whether it is on.
+// It checks and stores the settings, and takes the report of the host script that sees the running programs.
+
+package peerengine
+
+import (
+	"errors"
+	"fmt"
+	"regexp"
+	"slices"
+	"strconv"
+	"strings"
+	"time"
+)
+
+const (
+	// gamingReportAge is how long a report that gaming mode is on counts.
+	// The host script repeats it each minute, so gaming mode ends by itself once that script is gone.
+	gamingReportAge = 3 * time.Minute
+	// highestCPU is the highest CPU number a gaming mode's setting may name.
+	highestCPU = 1023
+	// programSuffix ends the file name of a Windows program.
+	programSuffix = ".exe"
+)
+
+// drivePathPattern matches a full Windows path on a drive, with no backslash at its end.
+var drivePathPattern = regexp.MustCompile(`^[A-Za-z]:(\\[^\\]+)*$`)
+
+// GamingSettings is what gaming mode means on this machine.
+// The zero GamingSettings lists no program, so gaming mode is never on.
+type GamingSettings struct {
+	// Programs are the file names and the folders, as full Windows paths, of the programs that turn gaming mode on.
+	Programs []string `json:"programs,omitempty"`
+	// CPUs are the CPUs the farm prefers while gaming mode is on, as in `0-7,16`; empty means every CPU.
+	CPUs string `json:"cpus,omitempty"`
+	// Slots are the run slots the farm offers at most while gaming mode is on; 0 changes nothing.
+	Slots int `json:"slots,omitempty"`
+}
+
+// GamingState is a report that gaming mode is on.
+type GamingState struct {
+	// Program is the file name of the running program.
+	Program string `json:"program"`
+	// Until is when the report stops counting.
+	Until time.Time `json:"until"`
+}
+
+// GamingChange is a change of the settings; a nil field leaves its setting as it is.
+type GamingChange struct {
+	// Programs replaces the whole list, and empty entries in it are dropped.
+	Programs *[]string
+	CPUs     *string
+	Slots    *int
+}
+
+// GamingWatch is what the host script looks for and does.
+type GamingWatch struct {
+	// Programs are the listed programs and folders, empty when there is nothing to look for.
+	Programs []string `json:"programs"`
+	// CPUs are the numbers of the preferred CPUs, empty for every CPU and whenever Programs is empty.
+	CPUs []int `json:"cpus"`
+}
+
+// SetGaming changes the gaming mode's settings and rewrites the policy in the same step.
+// A list left empty also turns gaming mode off.
+// It returns the record as this call wrote it.
+func SetGaming(dirs Dirs, change GamingChange, farmUser bool) (Record, PolicyWrite, error) {
+	return updateRecordAndPolicy(dirs, farmUser, func(record *Record) error {
+		if change.Programs != nil {
+			programs, err := gamingPrograms(*change.Programs)
+			if err != nil {
+				return err
+			}
+			record.Gaming.Programs = programs
+		}
+		if change.CPUs != nil {
+			text := strings.TrimSpace(*change.CPUs)
+			if _, err := parseCPUs(text); err != nil {
+				return err
+			}
+			record.Gaming.CPUs = text
+		}
+		if change.Slots != nil {
+			if *change.Slots < 0 {
+				return fmt.Errorf("the slot count %d is below 0; way forward: name a count of 1 or more, or 0 to leave the pool as it is", *change.Slots)
+			}
+			record.Gaming.Slots = *change.Slots
+		}
+		if len(record.Gaming.Programs) == 0 {
+			record.GamingOn = nil
+		}
+		return nil
+	})
+}
+
+// ReportGaming records that program, a listed one, runs at now, or with an empty program that none does.
+// It rewrites the policy in the same step and returns what to look for from now on.
+func ReportGaming(dirs Dirs, program string, now time.Time, farmUser bool) (GamingWatch, error) {
+	var settings GamingSettings
+	_, _, err := updateRecordAndPolicy(dirs, farmUser, func(record *Record) error {
+		settings = record.Gaming
+		on := program != "" && len(settings.Programs) > 0
+		if !on && record.GamingOn == nil {
+			return errRecordUnchanged
+		}
+		record.GamingOn = nil
+		if on {
+			record.GamingOn = &GamingState{Program: program, Until: now.Add(gamingReportAge).UTC()}
+		}
+		return nil
+	})
+	if err != nil && !errors.Is(err, errRecordUnchanged) {
+		return GamingWatch{}, err
+	}
+	watch := GamingWatch{Programs: append([]string{}, settings.Programs...), CPUs: []int{}}
+	if len(watch.Programs) == 0 {
+		return watch, nil
+	}
+	cpus, err := parseCPUs(settings.CPUs)
+	if err != nil {
+		return GamingWatch{}, err
+	}
+	watch.CPUs = append(watch.CPUs, cpus...)
+	return watch, nil
+}
+
+// gamingPrograms returns entries as the settings hold them, each once.
+// A program name ends in .exe, and a folder is a full path with no backslash at its end.
+func gamingPrograms(entries []string) ([]string, error) {
+	var programs []string
+	for _, entry := range entries {
+		entry = strings.TrimSpace(entry)
+		if entry == "" {
+			continue
+		}
+		if strings.ContainsAny(entry, `<>"|?*`) {
+			return nil, fmt.Errorf("the entry %q holds a character no Windows file name has; "+
+				"way forward: name each program or its folder in full, since no pattern is read", entry)
+		}
+		isProgram := strings.HasSuffix(strings.ToLower(entry), programSuffix)
+		if strings.ContainsAny(entry, `\/:`) {
+			entry = strings.TrimRight(strings.ReplaceAll(entry, "/", `\`), `\`)
+			if isProgram || !drivePathPattern.MatchString(entry) {
+				return nil, fmt.Errorf("the entry %q is no program name and no folder on a drive; "+
+					`way forward: name a program as in game.exe, or a folder as in D:\Games`, entry)
+			}
+		} else if !isProgram {
+			entry += programSuffix
+		}
+		if !slices.ContainsFunc(programs, func(held string) bool { return strings.EqualFold(held, entry) }) {
+			programs = append(programs, entry)
+		}
+	}
+	return programs, nil
+}
+
+// parseCPUs returns the CPU numbers text names, sorted and each once; an empty text names none.
+// Text is a comma-separated list of numbers and ranges, as in `0-7,16`.
+func parseCPUs(text string) ([]int, error) {
+	if text == "" {
+		return nil, nil
+	}
+	var cpus []int
+	for _, part := range strings.Split(text, ",") {
+		first, last, isRange := strings.Cut(strings.TrimSpace(part), "-")
+		if !isRange {
+			last = first
+		}
+		from, fromErr := strconv.Atoi(first)
+		to, toErr := strconv.Atoi(last)
+		if fromErr != nil || toErr != nil || from < 0 || from > to || to > highestCPU {
+			return nil, fmt.Errorf("%q names no CPUs; way forward: list numbers and ranges of Windows' CPUs, counted from 0, as in 0-7,16", text)
+		}
+		for cpu := from; cpu <= to; cpu++ {
+			cpus = append(cpus, cpu)
+		}
+	}
+	slices.Sort(cpus)
+	return slices.Compact(cpus), nil
+}

@@ -16,6 +16,12 @@
 // and the policy carries the same rows.
 // It also holds the size the operator set for the farm's RAM root, which SetRAMRoot sets or drops.
 //
+// It also holds what gaming mode means on this machine, which SetGaming changes.
+// That is the programs that turn it on, the CPUs the farm then prefers and the run slots it then offers.
+// The Windows host sees the programs, and ReportGaming takes its report and returns the settings.
+// A report that gaming mode is on counts for three minutes, and the policy carries it.
+// Policy.Pool so lowers the pool while it is on, and the recorded pool stays as it is.
+//
 // The record also holds whether the operator joined the machine, and the role the join gave it.
 // The machine's own half is that its hubs may send tier runs, that it runs them for every sender, and its pool.
 // Per peer it holds whether this machine runs that peer's tier runs and whether it trusts that peer's orch.
@@ -118,6 +124,8 @@
 // For a farm it registers no task, and makes the desktop shortcut FarmShortcutName, which turns the farm on and off.
 // Turning it on starts WSL, points the SSH and discovery ports at it, and opens the farm window once the SSH port is set.
 // It hands over the status, and keeps the discovery port pointed, for as long as that window is open.
+// As long as the window is open it also keeps gaming mode, through the farm mode GamingMode:
+// it looks for the listed programs every few seconds, and sets the preferred CPUs on the process that runs WSL.
 // Turning it off shuts WSL down.
 // For a farm it also creates the farm user and its directories, and installs no package.
 // Where the operator set no memory for WSL, it raises that to the Windows host's memory less a reserve for Windows.

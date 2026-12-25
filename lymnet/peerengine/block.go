@@ -39,7 +39,8 @@ type Dropped struct {
 }
 
 // Leave takes this machine out: it clears the join, every role and every peer.
-// Blocks, kept-off rows, the pool, the mode and the SSH port stay, and so does every key of this machine.
+// Blocks, kept-off rows, the pool, the mode, the SSH port, the RAM root size and the gaming settings stay.
+// Every key of this machine stays too.
 // It rewrites the policy in the same step and removes every key line and confirmed host key.
 // An error from a step after the record changed comes with the changed record.
 func Leave(dirs Dirs, farmUser bool) (Record, PolicyWrite, error) {

@@ -221,7 +221,10 @@ An unbounded wait is a loop that lives as long as a run or a session and has no 
   a round spawns `wsl.exe` to list the running distributions,
   and `cmd.exe`, `tailscale` and `wsl.exe` for the status only while the distribution runs;
   a round also spawns `tailscale` to read the host's address,
-  and `netsh` and `wsl.exe` to check the discovery port while the distribution runs,
+  and `netsh` and `wsl.exe` to check the discovery port while the distribution runs;
+  a round on a farm also spawns `wsl.exe` for the gaming mode's settings,
+  and while they list a program the script wakes every 5 seconds to look at the running programs,
+  which spawns nothing until the listed program that runs changes,
 - the wait for a replaced farm listener's drain in `internal/gatecli/farmlistenerstart.go`:
   it wakes only while that listener drains,
   from one second doubling to eight seconds while the listener's lock stays held;

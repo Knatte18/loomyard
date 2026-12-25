@@ -65,7 +65,7 @@ func readPeers(stateDir string) ([]hubview.FarmPeerRow, int, error) {
 		}
 		rows = append(rows, hubview.FarmPeerRow{Name: peer.Name, Serves: serves, RunsHere: record.FarmsFor(peer.Name)})
 	}
-	return rows, record.Pool(), nil
+	return rows, record.Pool(time.Now()), nil
 }
 
 // readFarm reads the farm settings of the hub whose prime is prime and every farm machine and peer under stateDir.

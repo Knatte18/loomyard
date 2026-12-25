@@ -324,7 +324,7 @@ func serveHubs(ctx context.Context, opts Options, root *ramRoot, listener net.Li
 	serving, stop := context.WithCancel(ctx)
 	defer stop()
 	s := &server{
-		opts: opts, sched: newScheduler(readPolicy(opts).Pool(), gauge, opts.Now), root: root,
+		opts: opts, sched: newScheduler(readPolicy(opts).Pool(opts.Now()), gauge, opts.Now), root: root,
 		machine: &machine{
 			toolchains: opts.ToolchainParent, dpkgStatus: opts.DpkgStatus, readTools: opts.ToolLines, ownUser: opts.OwnUser != nil,
 			floors: opts.Floors,

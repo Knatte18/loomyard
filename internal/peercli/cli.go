@@ -29,7 +29,7 @@ import (
 )
 
 const (
-	// slotsFlag is the join verb's flag that sets the pool of run slots.
+	// slotsFlag is the flag of the join verb that sets the pool of run slots, and of the gaming verb for its own count.
 	slotsFlag = "slots"
 	// ownUserFlag is the join verb's flag that serves under the operator's own user.
 	ownUserFlag = "own-user"
@@ -305,6 +305,42 @@ Example:
 	}
 	peer.AddCommand(ramRoot)
 
+	gaming := &cobra.Command{
+		Use:         "gaming",
+		Short:       "show or set which programs hold a WSL farm to chosen CPUs and fewer run slots while they run",
+		Annotations: map[string]string{clihelp.AudienceAnnotation: clihelp.AudienceOperator},
+		Long: `gaming shows this farm machine's gaming mode, with the program that has it on as
+running. Each flag sets one value and leaves the others. --program names a
+program by its file name, or a folder for every program under it; the flags of
+one call replace the list, and --program "" empties it, which turns gaming mode
+off. --cpus are the CPUs, as Windows numbers them, the farm prefers while a listed program
+runs, and "" means every CPU. --slots is the most run slots it offers meanwhile,
+and 0 changes nothing. Runs that hold a slot finish.
+A --cpus list naming a CPU the machine lacks is not applied, and the farm's
+script writes the cause to %ProgramData%\lymfarm\farm.log on Windows.
+
+The farm's script on Windows reads a change within a minute while the farm is on.
+A change refuses in a process whose environment names a lym strand, and on a
+machine that is no WSL farm with a farm user.
+
+Example:
+  lym peer gaming --program game.exe --program 'D:\Games' --cpus 16-31 --slots 1
+  lym peer gaming --program ""`,
+		Args: cobra.NoArgs,
+		RunE: func(cmd *cobra.Command, _ []string) error {
+			if clihelp.ShouldAbort(cmd.Context()) {
+				return nil
+			}
+			change, changed := gamingChangeOf(cmd.Flags())
+			clihelp.SetExit(cmd.Context(), runGaming(cmd.OutOrStdout(), d, change, changed))
+			return nil
+		},
+	}
+	gaming.Flags().StringArray(programFlag, nil, "a `program` name or a folder that turns gaming mode on; repeat it for each entry")
+	gaming.Flags().String(cpusFlag, "", "the `cpus` the farm prefers meanwhile, as in 0-7,16")
+	gaming.Flags().Int(slotsFlag, 0, "the most run `slots` the farm offers meanwhile")
+	peer.AddCommand(gaming)
+
 	join := &cobra.Command{
 		Use:         "join [<machine>]",
 		Short:       "opt this machine in and set its role, or link it with a machine on its local network",
@@ -396,10 +432,10 @@ Example:
 		Annotations: map[string]string{clihelp.AudienceAnnotation: clihelp.AudienceOperator},
 		Long: `leave opts this machine out. It drops the join, the role and every peer, removes
 their relay key lines from the operator's authorized_keys, and stops and disables
-the units of the peer service and the farm server. Blocks, kept-off rows and the
-pool stay, and so do this machine's keys. On a machine with the farm user it names
-the root command that ends the farm server. lym peer join opts the machine in
-again. Run again, it finishes a stop or a disable that failed.
+the units of the peer service and the farm server. Blocks, kept-off rows, the pool
+and the gaming settings stay, and so do this machine's keys. On a machine with the
+farm user it names the root command that ends the farm server. lym peer join opts
+the machine in again. Run again, it finishes a stop or a disable that failed.
 
 Example:
   lym peer leave`,

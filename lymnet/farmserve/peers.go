@@ -114,7 +114,7 @@ func (c *connection) admit() (farmcore.Admission, string) {
 	pairing := c.served.current()
 	policy := readPolicy(c.served.opts)
 	entry, covered := policy.Accepts(pairing.Peer)
-	c.served.sched.resize(policy.Pool())
+	c.served.sched.resize(policy.Pool(c.served.opts.Now()))
 	origins := make([]string, 0, len(entry.Hubs))
 	for _, hub := range entry.Hubs {
 		origins = append(origins, hub.Origin)

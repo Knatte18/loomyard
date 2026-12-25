@@ -11,6 +11,7 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/google/go-cmp/cmp"
 
@@ -185,6 +186,7 @@ func TestPeerVerbs(t *testing.T) {
 		}{
 			{"slots under a strand", []string{"slots", "4"}},
 			{"slots with --yes under a strand", []string{"slots", "4", "--yes"}},
+			{"gaming change under a strand", []string{"gaming", "--slots", "1"}},
 			{"keep-off under a strand", []string{"keep-off", "all"}},
 			{"keep-off remove under a strand", []string{"keep-off", "all", "--remove"}},
 			{"forget under a strand", []string{"forget", "septim"}},
@@ -423,6 +425,76 @@ func TestPeerVerbs(t *testing.T) {
 		if code, out := neve.run(t, "slots", "3", "--yes"); code != 0 || len(neve.asked) != asked || neve.record(t).Slots != 3 {
 			t.Errorf("slots --yes with no terminal exit = %d, output %q, %d new questions; want 0, no question and 3 slots",
 				code, out, len(neve.asked)-asked)
+		}
+	})
+
+	t.Run("gaming sets what the host looks for, lowers the pool while a listed program runs and gives it back", func(t *testing.T) {
+		t.Parallel()
+		septim := newHarness(t, "septim", true)
+		septim.link(t, newHarness(t, "neve", false), peerengine.ModeOwnUser, "", peerengine.OfferHub{Origin: peerHub})
+		septim.joinAs(t, peerengine.JoinRequest{Slots: 4})
+		if code, out := septim.run(t, "gaming", "--slots", "1"); code == 0 || !strings.Contains(out, "lym peer slots") {
+			t.Errorf("gaming outside WSL exit = %d, output %q; want a refusal naming `lym peer slots`", code, out)
+		}
+		septim.d.wsl = func() (string, bool) { return "Ubuntu", true }
+		idle := newUnjoinedHarness(t, "idle", true)
+		idle.d.wsl = septim.d.wsl
+		if code, out := idle.run(t, "gaming", "--slots", "1"); code == 0 || !strings.Contains(out, "lym peer join --farm-for all") {
+			t.Errorf("gaming with no farm role exit = %d, output %q; want a refusal naming `lym peer join --farm-for all`", code, out)
+		}
+
+		code, out := septim.run(t, "gaming", "--program", "Game", "--program", "d:/Games/", "--program", "game.EXE", "--cpus", "16-18,2", "--slots", "1")
+		if code != 0 {
+			t.Fatalf("gaming exit = %d, output %q; want 0", code, out)
+		}
+		set := septim.record(t)
+		for _, refused := range [][]string{
+			{"--program", `Games\game`}, {"--program", `D:\Games\game.exe`}, {"--program", "game*"}, {"--cpus", "4-2"}, {"--cpus", "all"}, {"--slots", "-1"},
+		} {
+			if code, out := septim.run(t, append([]string{"gaming"}, refused...)...); code == 0 || !strings.Contains(out, "way forward") {
+				t.Errorf("gaming %q exit = %d, output %q; want a refusal with its way forward", refused, code, out)
+			}
+			if diff := cmp.Diff(set, septim.record(t)); diff != "" {
+				t.Errorf("record after the refusal of %q mismatch (-want +got):\n%s", refused, diff)
+			}
+		}
+
+		now := time.Now()
+		// report tells which program runs, and returns what the host is to look for and the pool the policy file then offers.
+		report := func(program string) (peerengine.GamingWatch, peerengine.Policy) {
+			t.Helper()
+			watch, err := peerengine.ReportGaming(septim.dirs, program, now, true)
+			if err != nil {
+				t.Fatal(err)
+			}
+			policy, err := peerengine.ReadPolicy(septim.dirs.PolicyFile)
+			if err != nil {
+				t.Fatal(err)
+			}
+			return watch, policy
+		}
+		watch, policy := report("game.exe")
+		want := peerengine.GamingWatch{Programs: []string{"Game.exe", `d:\Games`}, CPUs: []int{2, 16, 17, 18}}
+		if diff := cmp.Diff(want, watch); diff != "" {
+			t.Errorf("ReportGaming() mismatch (-want +got):\n%s", diff)
+		}
+		if during, after := policy.Pool(now), policy.Pool(now.Add(3*time.Minute)); during != 1 || after != 4 {
+			t.Errorf("the pool while a listed program runs = %d, and once the report ran out %d; want 1 and 4", during, after)
+		}
+		if code, out := septim.run(t, "gaming"); code != 0 || !strings.Contains(out, `"running":"game.exe"`) {
+			t.Errorf("gaming exit = %d, output %q; want game.exe as running", code, out)
+		}
+		if _, policy := report(""); policy.Pool(now) != 4 {
+			t.Errorf("the pool once no listed program runs = %d; want 4", policy.Pool(now))
+		}
+
+		report("game.exe")
+		if code, out := septim.run(t, "gaming", "--program", ""); code != 0 {
+			t.Fatalf("gaming with an empty list exit = %d, output %q; want 0", code, out)
+		}
+		watch, policy = report("game.exe")
+		if diff := cmp.Diff(peerengine.GamingWatch{Programs: []string{}, CPUs: []int{}}, watch); diff != "" || policy.Pool(now) != 4 {
+			t.Errorf("with an empty list the pool = %d, want 4, and ReportGaming() mismatch (-want +got):\n%s", policy.Pool(now), diff)
 		}
 	})
 
