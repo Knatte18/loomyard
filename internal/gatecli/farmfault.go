@@ -4,10 +4,13 @@
 package gatecli
 
 import (
+	"fmt"
+	"io"
 	"slices"
 	"strings"
 	"time"
 
+	"github.com/Knatte18/loomyard/internal/gateslot"
 	"github.com/Knatte18/lymnet/farmcore"
 )
 
@@ -66,7 +69,7 @@ func (e *execution) awaitPeersAhead(plan []tierRun) (run tierRun, end runEnd, ha
 // needsPeer reports whether run is known, before it starts, to need a farm.
 // A guard step is judged by the guard tests the call's scope holds for its tier.
 // A run the green record holds green whole needs none.
-// Neither does a guard step that cannot be built.
+// Neither does a guard step that cannot be built, nor a run with no command left once the green record is taken out.
 func (e *execution) needsPeer(run tierRun) bool {
 	if len(run.invocations) == 0 {
 		return false
@@ -82,5 +85,37 @@ func (e *execution) needsPeer(run tierRun) bool {
 	if bar, _ := farmBar(e.cfg, run, e); bar != "" {
 		return false
 	}
-	return e.green == nil || len(e.green.subtract(e.ctx, run, e.env).invocations) > 0
+	if e.green == nil {
+		return true
+	}
+	run.invocations = e.green.subtract(e.ctx, run, e.env).invocations
+	return len(run.invocations) > 0 && !e.holdsNoTierTest(run)
+}
+
+// holdsNoTierTest reports whether no command of run would start on any machine:
+// its tier's command takes only the packages holding a test of the tier, and none of run's packages holds one.
+// It is false for a run that starts the hub's build first.
+func (e *execution) holdsNoTierTest(run tierRun) bool {
+	if len(run.invocations) == 0 || buildsFirst(run) || e.request.tierTestsUnread ||
+		!strings.Contains(run.tier.Command, gateslot.TestTargetsPlaceholder) {
+		return false
+	}
+	env := tierCommandEnv(run, e.env, e.request)
+	return !slices.ContainsFunc(run.invocations, func(call invocation) bool {
+		return len(tierTestTargets(e.ctx, e.request.goBinary, resolveRunDir(e.request.root, call.dir), run, call.targets, env)) > 0
+	})
+}
+
+// judgeRepeatedCrash turns result, a rerun of run, into a failure of the code under test.
+// A Go toolchain program crashed in it on the farm machine again, as one did on the farm machine first before it.
+// The line saying so replaces the causes, and goes to stderr and the log.
+func judgeRepeatedCrash(result *tierResult, stderr io.Writer, run tierRun, first, again string) {
+	line := fmt.Sprintf("gate test: %s fails: a Go toolchain program crashed on the farm machines %s and %s alike, so the code under test is what it crashes on",
+		runLabel(run), first, again)
+	printLine(stderr, line)
+	result.log = append(result.log, line+"\n"...)
+	result.causes = []string{line}
+	result.noVerdict = ""
+	result.record.Outcome = "failed"
+	result.record.ToolchainCrash = false
 }

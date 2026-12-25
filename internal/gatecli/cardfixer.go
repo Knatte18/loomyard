@@ -64,6 +64,8 @@ type cardFixerKit struct {
 	// so the fixer sees what the plan's earlier cards moved.
 	// It reads git on each call, so it is called only when a fixer is spawned.
 	earlierCommits func() string
+	// content reads what the worktree holds now.
+	content func() (worktreeContent, error)
 	// format formats the files the fixer left, given the trees before and after it.
 	// It reports whether it rewrote any, or left changed a file a program rewrote without being asked.
 	// It is nil when the hub turns formatting off.
@@ -232,6 +234,7 @@ func newCardFixer(request detachRequest) (cardFixerKit, bool, error) {
 		skills:         language.Skills,
 		engine:         rig.engines.EngineName(model),
 		earlierCommits: func() string { return earlierCommitList(location) },
+		content:        func() (worktreeContent, error) { return readWorktreeContent(location.WorktreePath()) },
 		format:         format,
 	}, true, nil
 }

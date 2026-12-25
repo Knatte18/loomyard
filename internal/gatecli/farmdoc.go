@@ -97,6 +97,9 @@
 // Another call that waits on peers alone waits for that release
 // while a production deploy installs and signs on this machine.
 // A call that waits on peers alone, or a `farm-first` call, also waits for a farm connecting to a new listener.
+// So a run whose lease a draining listener withdrew asks for one again once the listener is back, or on another peer.
+// A connected peer that refuses runs, such as one of another build, is passed over, and a line names it and its cause.
+// A run whose packages hold no test of its tier has no command to run and needs no peer.
 // For a language this machine is kept off, once a peer grants a run, only the tests the farm skips take local slots.
 // A tier run that is barred from the farm, such as one whose dependencies cannot be sent,
 // runs on this machine's slots;
@@ -112,13 +115,17 @@
 // A farm attempt with no verdict, or one that failed on a shortage, a runner crash or slice pressure,
 // is rerun once on local slots.
 // A call that never falls back here reruns it on a connected peer instead.
+// That is the machine that failed it only while no other peer is up.
+// A rerun that ran nothing on one peer goes to the next.
 // A rerun with no farm verdict is a farm fault, except when its command failed on its own on the farm
 // and sent back no whole results file.
 // A run no peer could take is a farm fault too.
 // A farm fault is no verdict on the code.
 // A call in which no failed run judged the code ends with a line saying so when one was a farm fault.
-// A Go toolchain crash on the farm, with no failing test, judges no code; its record carries `toolchain_crash`.
-// So does a build step that read a damaged file of the farm's build cache.
+// A Go toolchain crash on the farm, a compiler panic included, with no failing test, judges no code.
+// Its record carries `toolchain_crash`, and a line names the machine and its toolchain.
+// A crash that the rerun repeats on another machine is a failure of the code.
+// A build step that read a damaged file of the farm's build cache judges no code.
 //
 // A passing farm run whose tests skipped for a capability the farm host lacks,
 // such as Landlock or the user bus, stands for its other tests.

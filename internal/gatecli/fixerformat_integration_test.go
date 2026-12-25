@@ -27,7 +27,20 @@ func TestFormatFixerEdits_KeepsTheCardsWorkUncommitted(t *testing.T) {
 	gitkit.CommitFile(t, root, "tidy.go", "package a\n", "a file the card edits and leaves formatted")
 	plankit.WriteTree(t, root, map[string]string{"card.go": unformatted, "new/card.go": unformatted, "tidy.go": formatted})
 	before := treeIdentityAt(root)
+	contentBefore, err := readWorktreeContent(root)
+	if err != nil {
+		t.Fatal(err)
+	}
 	gitkit.CommitFile(t, root, "fixed_test.go", unformatted, "fix: the fixer's own commit")
+	plankit.WriteTree(t, root, map[string]string{"new/card.go": unformatted + "\nvar y = 2\n"})
+	contentAfter, err := readWorktreeContent(root)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if changed, err := changedFiles(root, contentBefore, contentAfter); err != nil || !slices.Equal(changed, []string{"fixed_test.go", "new/card.go"}) {
+		t.Errorf("changedFiles() = %q, %v; want the committed file and the card's file edited again", changed, err)
+	}
+	plankit.WriteTree(t, root, map[string]string{"new/card.go": unformatted})
 
 	if !formatFixerEdits(context.Background(), root, t.TempDir(), before, treeIdentityAt(root)) {
 		t.Error("formatFixerEdits() = false; want true for rewritten files")

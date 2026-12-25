@@ -139,6 +139,7 @@ type RunRecord struct {
 	RunnerCrash string `json:"runner_crash,omitempty"`
 	// ToolchainCrash is set on the record of a farm attempt in which a Go toolchain program, such as the compiler, crashed.
 	// Such a run judged no code, and its Host names the machine that faulted.
+	// It is unset on a rerun whose crash repeats one on another machine, which is a failed run.
 	ToolchainCrash bool `json:"toolchain_crash,omitempty"`
 	// MemoryPressure is set on the record of a tier run, the first or the rerun, that judged no code.
 	// The memory guard's only stops of such a run were for a memory limit other load filled.

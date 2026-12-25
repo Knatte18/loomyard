@@ -97,7 +97,8 @@ func fileLengthFailures(lengths, ratchet map[string]int) []string {
 // A walk that yields no file under lymnet/ fails it too.
 //
 //lym:guard
-//lym:only darn-guards finalize
+//lym:watch *.go
+//lym:only card batch darn-guards finalize
 func TestFileLength_ProductionFilesKeepToTheCapAndTheRatchet(t *testing.T) {
 	tiergate.Require(t, 0)
 	t.Parallel()

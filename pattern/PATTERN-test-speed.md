@@ -221,6 +221,10 @@ Bound: a forged value misleads only an ungated raw run, since `lym gate test` se
 - `TestCLIForm_EveryCommand` and `TestOverview_RealFilePassesCheck` name every gate key but `upkeep` and `release`,
   `darn-guards` among them.
   The guard pass reaches them without holding them back at the task gates or at `adopt`.
+- The file length guard of [PATTERN-file-length](PATTERN-file-length.md) names `card` and `batch` beside `darn-guards finalize`,
+  and carries `//lym:watch *.go`.
+  A card that takes a file past the cap so fails its own gate, where splitting the file is still the card's work,
+  and a card that touches no Go file does not run it.
 - A test of `internal/gatecli` that runs over a live farm rig names `finalize` too.
   Each rig holds a large share of the package's bound on heavy process trees,
   so in a task gate the light tests would queue behind the rigs.
@@ -275,7 +279,8 @@ Bound: a forged value misleads only an ungated raw run, since `lym gate test` se
   Its patterns cover every file that can change its outcome:
   the files it scans, a package declaring a value it names, and a helper in another file, `scankit` included.
   A recursive walk's patterns reach one directory level below the deepest file it scans today.
-- A guard that scans all the Go code of the module, or of `internal/` and `cmd/`, stays unmarked.
+- A guard that scans all the Go code of the module, or of `internal/` and `cmd/`, stays unmarked,
+  bar the file length guard, whose result only a change to a Go file can alter.
   So does one whose inputs no pattern set bounds, such as a link check whose targets come from the link text.
 - A narrowed gate runs the test only when a changed file matches a pattern or the test's own file changed.
   A diff-scoped key narrows over its diff, and a `card` key over the diff from the merge base with the parent branch.
@@ -413,7 +418,8 @@ which depends on the machine but little on its load.
   That of CPU time is `gate.package_cpu_factor` times its baseline on the same machine,
   plus a second of slack for the noise of a shared host.
   A finding says whether the re-run measured each rise again.
-  The sleep time is sampled, so its floor grows with the square root of the baseline.
+  The sleep time is sampled, so its floor is 6 seconds at a baseline of none
+  and grows with the square root of a large baseline.
   An untouched package passes with a notice, and a package with no baseline is judged by its time budget alone.
   Both keys are guard keys.
 - A baseline names the landing commit that last lowered its counts, and each machine's CPU time.

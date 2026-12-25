@@ -519,6 +519,11 @@ type execution struct {
 	// keptOff are the entries of this machine's peer record that keep the hub's language row off it, empty for none.
 	// A run of such a row that may leave this machine waits for a peer and never runs here.
 	keptOff []string
+	// faultedMachine is the farm machine that gave the attempt a rerun repeats no standing result, empty outside a rerun.
+	// It takes that rerun only while no other peer can.
+	faultedMachine string
+	// passedOver holds the refusing peers the call has named as passed over, each with the cause it named.
+	passedOver map[string]string
 	// startListener starts the hub's farm listener again once a drain has ended; nil means the default start.
 	startListener func(location *lymcwd.Location) error
 	// reportLag is how long a failed lease request waits for its farm's queue report to show a refusal.

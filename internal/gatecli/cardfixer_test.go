@@ -203,6 +203,9 @@ type fixerRig struct {
 	treeDirs     []string
 	// callsAtFormat holds how many gate calls had run each time the fixer's files were formatted.
 	callsAtFormat []int32
+	// contentReads counts the reads of the worktree's content.
+	// The first finds `card.go` uncommitted, and later ones find it changed beside a new `fixed.go`.
+	contentReads int
 }
 
 var identityAfterFix = treeRecord{Tree: "tree-after-fix", Dirty: []string{"fixed.go"}}
@@ -257,7 +260,14 @@ func (r *fixerRig) seams() detachSeams {
 				r.callsAtFormat = append(r.callsAtFormat, r.calls.Load())
 				return true
 			}
-			return cardFixerKit{fixer: r.fixer, timeout: time.Minute, worktreeRoot: "/work", stencilsDir: r.stencil, engine: r.engine, earlierCommits: func() string { return earlierCommitsOfRig }, format: format}, true, nil
+			content := func() (worktreeContent, error) {
+				r.contentReads++
+				if r.contentReads == 1 {
+					return worktreeContent{Tree: "head", Uncommitted: map[string]string{"card.go": "by the card", "kept.go": "by the card"}}, nil
+				}
+				return worktreeContent{Tree: "head", Uncommitted: map[string]string{"card.go": "by the fixer", "kept.go": "by the card", "fixed.go": "by the fixer"}}, nil
+			}
+			return cardFixerKit{fixer: r.fixer, timeout: time.Minute, worktreeRoot: "/work", stencilsDir: r.stencil, engine: r.engine, earlierCommits: func() string { return earlierCommitsOfRig }, content: content, format: format}, true, nil
 		},
 		fixerStopper: func(detachRequest) (func(string) error, error) {
 			return func(guid string) error {
@@ -358,6 +368,9 @@ func TestRunWithFixer(t *testing.T) {
 		_, afterReport, _ := strings.Cut(stderr, "## Cold fixer reply\n")
 		if mark, _, found := strings.Cut(afterReport, "FIXER REPLY"); !found || !strings.Contains(mark, "earlier, failed run") {
 			t.Errorf("stderr = %q; want the fixer's reply after the report, marked as describing the earlier run", stderr)
+		}
+		if line := "the files the cold fixer changed, read from the worktree: `card.go`, `fixed.go`\n"; !strings.Contains(stderr, line) {
+			t.Errorf("stderr = %q; want it to hold %q", stderr, line)
 		}
 		if got := rig.treeAtCall[1]; got.Tree != identityAfterFix.Tree || len(got.Dirty) != 1 || got.Dirty[0] != "fixed.go" {
 			t.Errorf("tree record at the re-run = %+v; want the identity the seam answered", got)
@@ -590,11 +603,18 @@ func TestRunWithFixer(t *testing.T) {
 			rig := newFixerRig(t, 0)
 			rig.on = tt.on
 			rig.fixer.awaitErr = tt.awaitErr
-			if err := rig.store.Save(liveRecord); err != nil {
+			record := *liveRecord
+			record.ReportPath = filepath.Join(rig.keyDir, "run-0", fixerReportFile)
+			if err := rig.store.Save(&record); err != nil {
 				t.Fatal(err)
 			}
 			if exit := rig.runRequest(request); exit != (detachExit{}) {
 				t.Errorf("exit = %+v; want a pass", exit)
+			}
+			// The files are named only with a card fixer, which holds the worktree they are in.
+			line := "the files changed since the cold fixer of an earlier run started"
+			if got := strings.Contains(rig.stderr(), line); got != tt.on {
+				t.Errorf("stderr holds %q = %v; want %v:\n%s", line, got, tt.on, rig.stderr())
 			}
 			if len(rig.stoppedGuids) != 1 || rig.stoppedGuids[0] != "old-strand" {
 				t.Errorf("stopped %v; want the old strand through the stopper", rig.stoppedGuids)

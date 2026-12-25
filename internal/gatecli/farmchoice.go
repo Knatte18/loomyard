@@ -139,6 +139,7 @@ func (e *execution) placeTier(run tierRun, failed map[string]string, spent *time
 		}
 		return placement{cause: cause}
 	}
+	e.namePassedOver(run, farms, decision)
 	dependencies, cause := e.farmDependencies(run)
 	if cause != "" {
 		return placement{cause: cause}
@@ -186,7 +187,7 @@ func (e *execution) placeTier(run tierRun, failed map[string]string, spent *time
 					if moved {
 						printLine(e.request.stderr, moveLine(run, choice, current.farm.view.machine, len(decision.Candidates) > 0, e.placeOn == beamsetting.GateHostFarm))
 					} else {
-						logger.Info("gate test: the farm machine is now throttled, so the run asks the farm again", "tier", tierName(run.number), "machine", current.farm.view.machine)
+						logger.Info("gate test: the farm machine is now throttled, so the run asks the farm again", "tier", runLabel(run), "machine", current.farm.view.machine)
 					}
 				}
 				throttle := activeThrottle{}
@@ -226,7 +227,9 @@ func (e *execution) placeTier(run tierRun, failed map[string]string, spent *time
 				return place(grant, last, farm)
 			}
 			if marked {
-				printLine(e.request.stderr, fmt.Sprintf("gate test: %s's request to the peer %s failed: %v; it tries the next connected peer", tierName(run.number), farm.peer, grant.err))
+				printLine(e.request.stderr, fmt.Sprintf("gate test: %s's request to the peer %s failed: %v; it tries the next connected peer", runLabel(run), farm.peer, grant.err))
+			} else {
+				e.namePassedOver(run, farms, decision)
 			}
 		case <-ticker.C:
 			readFarms(farms)
@@ -246,6 +249,29 @@ func (e *execution) placeTier(run tierRun, failed map[string]string, spent *time
 				return e.failPlacement(run, farms, failed, decision)
 			}
 		}
+	}
+}
+
+// namePassedOver prints one line for each peer of farms that refuses run, as run goes to another host.
+// A peer of another build is one such.
+// A peer is named only while decision holds another host that can take the run.
+// A peer is named again in the same call only once its cause has changed.
+func (e *execution) namePassedOver(run tierRun, farms []peerFarm, decision farmcore.RouteDecision) {
+	for _, farm := range farms {
+		var refusal *farmRefusal
+		if !errors.As(farm.err, &refusal) || e.passedOver[farm.peer] == refusal.cause {
+			continue
+		}
+		another := func(name string) bool { return name != farm.peer }
+		if !decision.LocalCandidate && !slices.ContainsFunc(decision.Candidates, another) {
+			continue
+		}
+		if e.passedOver == nil {
+			e.passedOver = map[string]string{}
+		}
+		e.passedOver[farm.peer] = refusal.cause
+		printLine(e.request.stderr, fmt.Sprintf("gate test: %s passes over the peer %s, which takes no run now: %s; it goes to another host",
+			runLabel(run), farm.peer, refusal.cause))
 	}
 }
 
@@ -407,6 +433,7 @@ func candidateFarms(farms []peerFarm, decision farmcore.RouteDecision) []peerFar
 // A listener that is draining or not yet running counts as a peer expected to connect.
 // A run with no local candidate waits for such a peer.
 // So does a farm-first run while waited, the time it has waited for one, is under farmcore.FarmFirstWait.
+// A rerun leaves out the machine that failed its first attempt while another peer is up.
 func (e *execution) decideRoute(farms []peerFarm, failed map[string]string, keep string, waited time.Duration) farmcore.RouteDecision {
 	now := time.Now()
 	standings := make([]farmcore.PeerStanding, 0, len(farms))
@@ -432,10 +459,21 @@ func (e *execution) decideRoute(farms []peerFarm, failed map[string]string, keep
 		}
 		standings = append(standings, standing)
 	}
-	return farmcore.DecideRoute(farmcore.RouteFacts{
+	facts := farmcore.RouteFacts{
 		KeptOff: len(e.keptOff) > 0, FarmAsked: e.farmPinned(), FarmFirst: e.farmFirst(),
 		ReleaseGate: e.request.gate == gateslot.ReleaseGateKey, Waited: waited, Peers: standings,
-	})
+	}
+	if e.faultedMachine != "" {
+		others := facts
+		others.Peers = slices.Clone(standings)
+		for i, farm := range farms {
+			others.Peers[i].Failed = others.Peers[i].Failed || farm.view.machine == e.faultedMachine
+		}
+		if decision := farmcore.DecideRoute(others); len(decision.Candidates) > 0 {
+			return decision
+		}
+	}
+	return farmcore.DecideRoute(facts)
 }
 
 // waitsOutRelease reports whether the call waits up to farmcore.ReleaseWait for a peer that refusal keeps from it.
@@ -467,7 +505,7 @@ func (e *execution) awaitPeers(run tierRun, farms []peerFarm, failed map[string]
 	if decision.Route != farmcore.RouteWait {
 		return decision, false
 	}
-	printLine(e.request.stderr, fmt.Sprintf("gate test: %s waits for a linked peer that can take it: %s", tierName(run.number), farmsCause(farms)))
+	printLine(e.request.stderr, fmt.Sprintf("gate test: %s waits for a linked peer that can take it: %s", runLabel(run), farmsCause(farms)))
 	ticker := time.NewTicker(e.choiceEvery())
 	defer ticker.Stop()
 	started := time.Now()
@@ -548,17 +586,17 @@ func (e *execution) failPlacement(run tierRun, farms []peerFarm, failed map[stri
 		}
 		causes = append(causes, fmt.Sprintf("the peer %s: %s", name, cause))
 	}
-	lead := fmt.Sprintf("the call's host is farm, and no linked peer can take %s", tierName(run.number))
+	lead := fmt.Sprintf("the call's host is farm, and no linked peer can take %s", runLabel(run))
 	way := "way forward: wait until `lym gate status` shows that a linked peer takes runs, as once a release its cause waits for has reached it, " +
 		"then re-run the same command; when none comes to, the operator takes the step each peer's cause names on that peer, " +
 		"such as `lym peer join --farm-for`, its link with this machine or its own keep-off removal"
 	if len(e.keptOff) == 0 && e.finalizeOnFarm() && e.placeOn != beamsetting.GateHostFarm {
 		lead = fmt.Sprintf("a --gate %s call never falls back to this machine, and no linked peer can take %s",
-			gateslot.FinalizeGateKey, tierName(run.number))
+			gateslot.FinalizeGateKey, runLabel(run))
 	}
 	if len(e.keptOff) > 0 {
 		lead = fmt.Sprintf("this machine keeps the %s language row off itself, so %s runs on a linked peer alone, and none can take it",
-			e.cfg.Scoper, tierName(run.number))
+			e.cfg.Scoper, runLabel(run))
 		removals := make([]string, len(e.keptOff))
 		for i, entry := range e.keptOff {
 			removals[i] = "`lym peer keep-off --remove " + entry + "`"
@@ -809,26 +847,26 @@ func (e *execution) placed(grant machineGrant, farm peerFarm, choice *gateslot.C
 // Nor does a move a farm-first run makes to a farm's free slots.
 func moveLine(run tierRun, choice gateslot.Choice, fromFarm string, farmUp, pinned bool) string {
 	if !farmUp {
-		return fmt.Sprintf("gate test: %s moves its wait to this machine, since the farm %s is no longer up", tierName(run.number), fromFarm)
+		return fmt.Sprintf("gate test: %s moves its wait to this machine, since the farm %s is no longer up", runLabel(run), fromFarm)
 	}
 	if fromFarm != "" && choice.Machine == gateslot.MachineFarm {
 		return fmt.Sprintf("gate test: %s moves its wait from the farm %s to the farm %s, which is expected to finish it in %s",
-			tierName(run.number), fromFarm, choice.FarmHost, choice.FarmFinish.Round(time.Second))
+			runLabel(run), fromFarm, choice.FarmHost, choice.FarmFinish.Round(time.Second))
 	}
 	if pinned && choice.Machine == gateslot.MachineFarm {
 		return fmt.Sprintf("gate test: %s moves its wait from this machine back to the farm %s, which is up again, since the call's host is farm",
-			tierName(run.number), choice.FarmHost)
+			runLabel(run), choice.FarmHost)
 	}
 	if choice.FarmFirst {
 		return fmt.Sprintf("gate test: %s moves its wait from this machine to the farm %s, which has free slots for it, since the call's host is %s",
-			tierName(run.number), choice.FarmHost, beamsetting.GateHostFarmFirst)
+			runLabel(run), choice.FarmHost, beamsetting.GateHostFarmFirst)
 	}
 	to, from, finish, left := "this machine", "the farm "+fromFarm, choice.LocalFinish, choice.FarmFinish
 	if choice.Machine == gateslot.MachineFarm {
 		to, from, finish, left = "the farm "+choice.FarmHost, "this machine", choice.FarmFinish, choice.LocalFinish
 	}
 	return fmt.Sprintf("gate test: %s moves its wait from %s to %s, which is expected to finish it in %s instead of %s",
-		tierName(run.number), from, to, finish.Round(time.Second), left.Round(time.Second))
+		runLabel(run), from, to, finish.Round(time.Second), left.Round(time.Second))
 }
 
 // stayLine renders the line that says run takes slots on this machine and not the farm, for cause.

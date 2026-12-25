@@ -436,6 +436,42 @@ func onEnabledFarms(septim, osl46 farmLeaser) placementArrange {
 	}
 }
 
+// withdrawnByADrain arranges a kept-off run whose one peer grants two leases that run nothing.
+// The peer's listener drains for a few readings after the first.
+func withdrawnByADrain(_ *testing.T, e *execution, requests *[2]atomic.Int32) {
+	var readsAfterGrant atomic.Int32
+	e.cfg.Farm, e.paired = gateslot.FarmConfig{Enabled: true}, true
+	e.keptOff = []string{"go"}
+	e.peer = farmcore.PeerChoice{Name: "septim", OwnUser: true, Live: []farmcore.PeerEntry{{Name: "septim", OwnUser: true}}}
+	e.farmLeaser = scriptedLeaser{
+		farm: func() (farmView, error) {
+			if requests[0].Load() == 1 && readsAfterGrant.Add(1) <= 3 {
+				return farmView{}, fmt.Errorf("the farm listener is draining: a new binary: %w", errListenerPending)
+			}
+			return upFarm("septim")()
+		},
+		request: func() (farmLease, error) {
+			requests[0].Add(1)
+			return droppedLease{}, nil
+		},
+	}
+}
+
+// backBeforeTheHandOver arranges a kept-off run whose one peer grants two leases that run nothing.
+// After the first grant its farm reads up on a newer connection, so no reading finds it down.
+func backBeforeTheHandOver(t *testing.T, e *execution, requests *[2]atomic.Int32) {
+	withdrawnByADrain(t, e, requests)
+	leaser := e.farmLeaser.(scriptedLeaser)
+	leaser.farm = func() (farmView, error) {
+		view, err := upFarm("septim")()
+		if requests[0].Load() > 0 {
+			view.since = time.Now().Add(time.Millisecond)
+		}
+		return view, err
+	}
+	e.farmLeaser = leaser
+}
+
 // The throttle row sets the process's environment, so it and this test do not run in parallel.
 func TestPlacement(t *testing.T) {
 	tiergate.Require(t, 0)
@@ -470,6 +506,10 @@ func TestPlacement(t *testing.T) {
 		keptOffFarm bool
 		// guardStep makes the later run of an awaitPeersAhead row the guard step of its tier.
 		guardStep bool
+		// testless gives the later run of an awaitPeersAhead row a package that holds no test of its tier.
+		testless bool
+		// faulted is the machine that failed the attempt the run repeats, empty for a first attempt.
+		faulted string
 		// picked is the machine a placed row's kept weighing picked, and farmUp says the farm was up when the grant arrived.
 		picked string
 		farmUp bool
@@ -549,7 +589,26 @@ func TestPlacement(t *testing.T) {
 		{name: "ACallWhoseLaterGuardStepNoPeerTakesHaltsBeforeItsFirstRun", call: callAhead, tier: 1, placeOn: beamsetting.GateHostFarm,
 			guardStep: true, arrange: onEnabledFarms(refused, refused),
 			wantHalt: true,
-			wantOut:  []string{"the peer septim: the farm on septim takes no run"}},
+			wantOut:  []string{"no linked peer can take guard tier1", "the peer septim: the farm on septim takes no run"}},
+		{name: "ACallWhoseLaterRunHoldsNoTestOfItsTierNeedsNoPeer", call: callAhead, tier: 1, placeOn: beamsetting.GateHostFarm,
+			testless: true, arrange: onEnabledFarms(refused, refused), wantSilent: true},
+		{name: "ARefusingPeerIsNamedAsTheRunGoesToAnother", call: callPlaceTier, tier: 1,
+			arrange:  acrossPeers(refused, grantingOsl46, "go"),
+			wantFarm: true, wantPeer: "osl46", wantLine: "tier1 passes over the peer septim, which takes no run now: the farm on septim takes no run"},
+		{name: "ALeaseADrainingListenerWithdrewIsAskedForAgainOnceTheListenerIsBack", call: callPlaceRun, tier: 1,
+			arrange:  withdrawnByADrain,
+			wantHalt: true, wantRequests: [2]int32{2, 0},
+			wantOut: []string{"the peer septim"}, wantLine: "waits for that peer to take runs again"},
+		{name: "ALeaseWithdrawnByAListenerAlreadyReplacedIsAskedForAgain", call: callPlaceRun, tier: 1,
+			arrange:  backBeforeTheHandOver,
+			wantHalt: true, wantRequests: [2]int32{2, 0},
+			wantOut: []string{"the peer septim"}, wantLine: "waits for that peer to take runs again"},
+		{name: "ARerunLeavesOutTheMachineThatFailedItsFirstAttempt", call: callPlaceTier, tier: 1, faulted: "septim",
+			arrange:  acrossPeers(grantingSeptim, grantingOsl46, "go"),
+			wantFarm: true, wantPeer: "osl46"},
+		{name: "ARerunTakesTheMachineThatFailedItsFirstAttemptWhenNoOtherIsUp", call: callPlaceTier, tier: 1, faulted: "septim",
+			arrange:  acrossPeers(grantingSeptim, refused, "go"),
+			wantFarm: true, wantPeer: "septim"},
 		{name: "ACallWhoseLaterRunAPeerTakesStarts", call: callAhead, tier: 1, placeOn: beamsetting.GateHostFarm,
 			arrange: onEnabledFarms(refused, grantingOsl46), wantSilent: true},
 		{name: "AThrottleSetDuringAFarmWaitAsksAgainUnderIt", call: callPlaceTier, serial: true, tier: 1,
@@ -621,7 +680,8 @@ func TestPlacement(t *testing.T) {
 				choicePeriod: time.Millisecond,
 				reportLag:    time.Millisecond,
 				// A draining row would otherwise start a real listener.
-				startListener: func(*lymcwd.Location) error { return nil },
+				startListener:  func(*lymcwd.Location) error { return nil },
+				faultedMachine: tt.faulted,
 			}
 			var requests [2]atomic.Int32
 			if tt.arrange != nil {
@@ -663,6 +723,13 @@ func TestPlacement(t *testing.T) {
 					run.guardStep = true
 					e.cfg.Tiers = map[string]gateslot.Tier{"tier1": {Slots: 1, Command: "go test {targets} {args}"}}
 					e.guards = map[int]map[string][]string{1: {".": {"TestGuard"}}}
+				}
+				if tt.testless {
+					if err := os.Mkdir(filepath.Join(e.request.root, "a"), 0o755); err != nil {
+						t.Fatal(err)
+					}
+					run.tier.Command = "go test {test_targets} {args}"
+					run.invocations = []invocation{{dir: ".", targets: []string{"./a"}}}
 				}
 				named, end, halted := e.awaitPeersAhead([]tierRun{{number: 0}, run})
 				if halted != tt.wantHalt || (tt.wantHalt && (named.number != tt.tier || !end.halt || !end.farmFault || end.code == 0)) {

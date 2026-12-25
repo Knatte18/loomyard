@@ -993,6 +993,16 @@ A run a bar keeps on the hub's machine still runs there, on a hub with the farm 
 So does a run that cannot be sent to any farm, the skipped tests of a passing farm run
 and the tests the farm is expected to skip.
 A call placed by `--host farm` or `beam.gate_host: farm` keeps off the hub's machine the same way.
+Its rerun of a failed farm attempt goes to another peer than the one that failed it while one is up.
+A run whose lease a draining listener withdrew waits for the new listener, or goes to another peer.
+A peer that refuses runs, as after a build mismatch, is passed over, and the call's output names the peer and the cause.
+A refusal names the step no peer could take, such as `guard tier0` or `vet tier0`.
+
+A crash of a Go toolchain program on a farm machine, such as a compiler panic, judges no code.
+The run is repeated before any fixer runs, and the output names the machine and its toolchain.
+The repeat goes to another host, or to the same farm machine when the call keeps off the hub's machine and no other peer is up.
+A crash repeated on that same machine is a farm fault.
+A crash that a second farm machine repeats counts as a failed run.
 
 A run the farm gave no verdict, in its attempt and its one rerun, is a farm fault and no test failure.
 So is a run that no peer could take.

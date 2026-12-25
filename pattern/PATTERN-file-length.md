@@ -16,7 +16,8 @@ A production Go file stays short, since an agent reads a file whole and a long o
 `cmd/lym/filelength_test.go` counts the lines of every production Go file under `internal/`, `cmd/` and `lymnet/`.
 It fails for a file past the cap that the ratchet does not list, and for a listed file past its entry.
 It also fails for an entry whose file shrank below it, reached the cap, or is gone, naming the edit to the list.
-The guard runs at landing, so a break fails the landing that brings it.
+The guard runs in the `card` and `batch` gates of a change that touches a Go file, and at landing,
+so a break fails the card that brings it.
 
 - Bound: a test file, a file under `testdata` and a Go file outside `internal/`, `cmd/` and `lymnet/` are not counted.
 - Bound: the guard cannot tell a new ratchet entry from one listed when the cap came in,

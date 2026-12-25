@@ -365,6 +365,18 @@ func TestBudgetJudgment(t *testing.T) {
 			wantPackageCosts: []gateslot.PackageCost{{Package: pkgA, Cost: costOf(30, 6.1)}},
 		},
 		{
+			name: "a touched package that slept for a few samples over a baseline of none passes, with no re-run",
+			first: []string{
+				goPackageEvent(pkgA, "start", "", 0, 0),
+				goPackageEvent(pkgA, "output", `lym test cost: {"processes":40,"git_calls":30,"tmux_servers":0,"sleep_seconds":4,"user_seconds":4,"system_seconds":0}`+"\n", 0, 0),
+				goPackageEvent(pkgA, "pass", "", 0, 0.5),
+			},
+			seeds: seedsA,
+			wantPackageCosts: []gateslot.PackageCost{{Package: pkgA, Cost: testcost.Cost{
+				Counts: testcost.Counts{Processes: 40, GitCalls: 30, SleepSeconds: 4}, UserSeconds: 4,
+			}}},
+		},
+		{
 			name: "a package with no baseline is judged by its time budget alone", first: costed(pkgA, 400, 70),
 			wantPackageCosts: []gateslot.PackageCost{{Package: pkgA, Cost: costOf(400, 70)}},
 		},

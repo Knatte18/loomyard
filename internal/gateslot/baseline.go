@@ -138,8 +138,10 @@ type PendingMeasurement struct {
 }
 
 // SleepSlack returns how far a sampled sleep time may differ from base, in seconds, by sampling error alone.
+// base is itself a sampled value, so a small base says little of the package's usual sleep.
+// The slack is 6 seconds at a base of 0, and grows with the square root of a large base.
 func SleepSlack(base float64) float64 {
-	return 3 * math.Sqrt(base+1)
+	return 3 * math.Sqrt(base+4)
 }
 
 // BaselinesPath returns the path of the cost baseline record in the hub's gate directory gateDir.

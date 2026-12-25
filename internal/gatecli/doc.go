@@ -816,6 +816,7 @@
 // A fixer that cannot be set up ends the same way, after the runner logs why.
 //
 // Before the gate runs, a live fixer an earlier run left is waited on, and its files are formatted as described below.
+// With the card fixer on, stderr names the files changed since that fixer started, also when a failed wait stopped it.
 //
 // On a red verdict, once the slots are released, the runner writes the phase `fixing`.
 // It writes the stderr report to `fixer-report.md` and spawns one fixer with the shared cold frame and the card body.
@@ -826,6 +827,8 @@
 // It then runs the gate again.
 // It appends the fixer's reply or the dead note to the re-run's stderr under `## Cold fixer reply`.
 // A line above the reply says it is older than the re-run and describes the earlier, failed run.
+// A line below it names every file the fixer changed, committed or not, as the worktree shows them and not the reply.
+// `fixer-start.json` holds the worktree's content from before the fixer, which that line compares with.
 // The fixer commits its edits outside the caller's uncommitted card work, so the card's commit holds only the card.
 // An edit it left uncommitted there, a path dirty after it that the red run's tree had clean, fails the call:
 // a line names the paths and the way forward, and the exit is the re-run's or 1 when the re-run passed.

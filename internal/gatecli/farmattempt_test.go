@@ -51,7 +51,7 @@ func (s sourcedTree) Dependencies(ctx context.Context, language farmwire.Languag
 
 // Toolchain returns the Go toolchain.
 func (sourcedTree) Toolchain(context.Context) (farmwire.Toolchain, error) {
-	return farmwire.Toolchain{Language: farmwire.LanguageGo}, nil
+	return farmwire.Toolchain{Language: farmwire.LanguageGo, Version: "go1.99.0"}, nil
 }
 
 // stalledTree is a farm tree whose dependency gathering of language stalls until its context ends;
@@ -193,7 +193,7 @@ func TestRunFarmAttemptJudgesOnTheCallersSide(t *testing.T) {
 			},
 		},
 		{
-			name: "a Go toolchain crash is no verdict and names the machine",
+			name: "a Go toolchain crash is no verdict and names the machine and its toolchain, and one a second machine repeats is a failure",
 			lease: endedLease{
 				output: `{"Action":"pass","Package":"example.com/m/a","Test":"TestA"}` + "\n" +
 					"unexpected fault address 0x0\nfatal error: fault\ncmd/compile/internal/gc.dumpLinkerObj(...)\n",
@@ -204,6 +204,14 @@ func TestRunFarmAttemptJudgesOnTheCallersSide(t *testing.T) {
 				record := got.record
 				if !record.ToolchainCrash || record.Discovered != 0 || record.Passed != 0 || record.Skipped != 0 || record.Launches != nil {
 					t.Errorf("record = %+v; want a toolchain crash with no test count and no launches", record)
+				}
+				if !strings.Contains(got.noVerdict, "go1.99.0") {
+					t.Errorf("noVerdict = %q; want it to name the toolchain go1.99.0", got.noVerdict)
+				}
+
+				judgeRepeatedCrash(&got, io.Discard, tierRun{number: 6}, "osl46", "septim")
+				if faultedOnFarm(got) || got.record.Outcome != "failed" || got.record.ExitCode != 1 || len(got.causes) != 1 || !strings.Contains(got.causes[0], "osl46 and septim") {
+					t.Errorf("after a repeated crash: record %+v, causes %q; want a failed run whose one cause names both machines", got.record, got.causes)
 				}
 			},
 		},
@@ -441,6 +449,14 @@ func TestToolchainCrash(t *testing.T) {
 		{"a linker's fatal signal is a toolchain crash",
 			tierResult{record: gateslot.RunRecord{ExitCode: 1}, log: []byte("fatal error: unexpected signal during runtime execution\ncmd/link/internal/ld.Main(...)\n")},
 			"unexpected signal during runtime execution"},
+		{"a compiler panic reported at a source position is a toolchain crash",
+			tierResult{record: gateslot.RunRecord{ExitCode: 1}, log: []byte("# example.com/m/a\n" +
+				"a/sockets.go:49:6: internal compiler error: 'Dial': panic during prove while compiling Dial:\n\nruntime error: index out of range [5] with length 3\n")},
+			"internal compiler error: 'Dial': panic"},
+		{"a compiler panic with its own stack is a toolchain crash",
+			tierResult{record: gateslot.RunRecord{ExitCode: 1}, log: []byte("panic: runtime error: index out of range [5] with length 3\n\n" +
+				"goroutine 1 [running]:\ncmd/compile/internal/noder.LoadPackage(...)\n")},
+			"panic: "},
 		{"a test binary's own fault is no toolchain crash",
 			tierResult{record: gateslot.RunRecord{ExitCode: 1}, log: []byte(testBinaryFault)}, ""},
 		{"a compile error that names a toolchain frame but no fault is no toolchain crash",

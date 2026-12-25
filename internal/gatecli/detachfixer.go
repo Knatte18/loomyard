@@ -42,6 +42,9 @@ type fixerOutcome struct {
 	reply      string
 }
 
+// earlierFixerChanges describes the files a report names for the fixer an earlier run left.
+const earlierFixerChanges = "the files changed since the cold fixer of an earlier run started"
+
 // earlierReplyLine opens a fixer's reply where it follows the output of the gate's re-run.
 const earlierReplyLine = "The cold fixer wrote this reply before the run reported above: " +
 	"it describes the earlier, failed run and the tree of that time, not the run above."
@@ -115,6 +118,7 @@ func (d detachRun) watchPhase(ctx context.Context, leaseRead time.Duration) (con
 // a memory-guard stop, a lost prebuilt binary or a test farm fault.
 // It also ends the call when the only failures are over-budget test packages: time, cost or test count.
 // It also ends the call for a request that is not `test`, and for a request the seam turns down or errors on.
+// With the card fixer on, stderr names the files changed since an earlier run's fixer, unless the call is abandoned.
 func (d detachRun) runWithFixer(ctx context.Context, request detachRequest, gateTree func() *cobra.Command, seams detachSeams) detachExit {
 	if request.Verb != verbTest {
 		return d.runRequest(ctx, request, gateTree, seams.leaseRead())
@@ -125,14 +129,18 @@ func (d detachRun) runWithFixer(ctx context.Context, request detachRequest, gate
 		on = false
 	}
 	store := keyFixerStore{dir: filepath.Dir(d.dir)}
-	if exit, ended := d.settleLiveFixer(ctx, request, seams, kit, on, store); ended {
+	exit, earlierChanges, ended := d.settleLiveFixer(ctx, request, seams, kit, on, store)
+	if ended {
 		return exit
 	}
-	first := d.runRequest(ctx, request, gateTree, seams.leaseRead())
-	if !on || first.Abandoned || first.Code == 0 || !d.holdsFailureReport() || d.endedUnjudged() || d.endedBudgetOnly() {
-		return first
+	exit = d.runRequest(ctx, request, gateTree, seams.leaseRead())
+	if on && !exit.Abandoned && exit.Code != 0 && d.holdsFailureReport() && !d.endedUnjudged() && !d.endedBudgetOnly() {
+		exit = d.fixAndRerun(ctx, request, gateTree, seams, kit, store, exit)
 	}
-	return d.fixAndRerun(ctx, request, gateTree, seams, kit, store, first)
+	if earlierChanges != "" && !exit.Abandoned {
+		d.appendStderr(earlierChanges)
+	}
+	return exit
 }
 
 // Reports whether the run's stderr file holds text, which a red gate verdict writes and a refusal does not.
@@ -169,7 +177,9 @@ func (d detachRun) endedBudgetOnly() bool {
 }
 
 // settleLiveFixer settles the live fixer record of an earlier run before the gate runs.
-// It reports whether the call ends there, and the exit to write when it does.
+// ended reports whether the call ends there, and exit is what to write when it does.
+// changes is the text naming the files changed since that fixer started, for the caller to append to stderr.
+// It is empty when the call ends there, when the card fixer is off, or when the record has no report path.
 // The run's phase is fixing while the record is settled.
 // A record that cannot be read is only logged, and the gate runs without a wait.
 // A wait that succeeds marks the record terminal.
@@ -179,14 +189,14 @@ func (d detachRun) endedBudgetOnly() bool {
 // When the card fixer is off or the wait fails, the record's strand is stopped,
 // and the record is marked dead only once the stop succeeds.
 // When the stop fails, the call ends with exit 1 and a stderr line giving the way forward, and the record stays live.
-func (d detachRun) settleLiveFixer(ctx context.Context, request detachRequest, seams detachSeams, kit cardFixerKit, on bool, store keyFixerStore) (detachExit, bool) {
+func (d detachRun) settleLiveFixer(ctx context.Context, request detachRequest, seams detachSeams, kit cardFixerKit, on bool, store keyFixerStore) (exit detachExit, changes string, ended bool) {
 	live, err := store.Live()
 	if err != nil {
 		logger.Warn("gate run-detached: could not read the fixer record, so the gate runs without waiting on a fixer", "dir", d.dir, "cause", err)
-		return detachExit{}, false
+		return detachExit{}, "", false
 	}
 	if live == nil {
-		return detachExit{}, false
+		return detachExit{}, "", false
 	}
 	d.writePhase(runPhase{State: phaseFixing})
 	waitCtx, closeWatch := d.watchPhase(ctx, seams.leaseRead())
@@ -196,22 +206,25 @@ func (d detachRun) settleLiveFixer(ctx context.Context, request detachRequest, s
 		outcome, waitErr = awaitFixer(waitCtx, kit, live)
 	}
 	if exit, abandoned := closeWatch(); abandoned {
-		return exit, true
+		return exit, "", true
 	}
 	if on && waitErr == nil {
 		if err := store.markTerminal(outcome.status, outcome.deadReason); err != nil {
 			logger.Warn("gate run-detached: could not mark the fixer record terminal", "dir", d.dir, "cause", err)
 		}
 		if live.ReportPath != "" {
-			before, _ := readRunFile[treeRecord](filepath.Join(filepath.Dir(live.ReportPath), treeFile))
+			earlier := detachRun{dir: filepath.Dir(live.ReportPath)}
+			changes = earlier.fixerChangesText(kit, earlierFixerChanges)
+			before, _ := readRunFile[treeRecord](earlier.path(treeFile))
 			left, settled := kit.settledTree(ctx, seams.treeIdentity, before)
 			if d.appendFixerTreeFindings(before, left, settled) {
-				return detachExit{Code: 1}, true
+				d.appendStderr(changes)
+				return detachExit{Code: 1}, "", true
 			}
 			d.rewriteTreeIdentity(settled)
 		}
 		d.writePhase(runPhase{State: phaseStarting})
-		return detachExit{}, false
+		return detachExit{}, changes, false
 	}
 
 	stop, err := seams.fixerStopper(request)
@@ -223,10 +236,13 @@ func (d detachRun) settleLiveFixer(ctx context.Context, request detachRequest, s
 	}
 	if err != nil {
 		d.appendStderr(fmt.Sprintf("gate test: the cold fixer strand %s of an earlier run could not be stopped and recorded dead: %v; way forward: run the same gate call again, which retries the stop\n", live.StrandGUID, err))
-		return detachExit{Code: 1}, true
+		return detachExit{Code: 1}, "", true
+	}
+	if on && live.ReportPath != "" {
+		changes = detachRun{dir: filepath.Dir(live.ReportPath)}.fixerChangesText(kit, earlierFixerChanges)
 	}
 	d.writePhase(runPhase{State: phaseStarting})
-	return detachExit{}, false
+	return detachExit{}, changes, false
 }
 
 // fixAndRerun hands a red verdict to a cold fixer, then runs request again over the tree the fixer left.
@@ -236,6 +252,7 @@ func (d detachRun) settleLiveFixer(ctx context.Context, request detachRequest, s
 // the card's commit would otherwise take that edit in.
 // The same holds for a path of the card's uncommitted work that the fixer committed or reverted.
 // When the kit formats, the files the fixer left are formatted before the re-run.
+// The re-run's stderr names every file the fixer changed, committed or not, whatever its reply says.
 // If no fixer runs, the call ends with the first run's exit and a stderr line saying no cold fixer ran,
 // unless the call was abandoned first.
 // A passed lease or a terminating signal during the phase stops a started fixer and ends the call as abandoned.
@@ -255,6 +272,7 @@ func (d detachRun) fixAndRerun(ctx context.Context, request detachRequest, gateT
 		return d.endUnfixed(first, "the fixer's prompt could not be built", err)
 	}
 
+	d.recordFixerStart(kit)
 	waitCtx, closeWatch := d.watchPhase(ctx, seams.leaseRead())
 	rec, _, spawnErr := kit.fixer.SpawnOrAttach(store, spec)
 	var outcome fixerOutcome
@@ -279,6 +297,7 @@ func (d detachRun) fixAndRerun(ctx context.Context, request detachRequest, gateT
 		outcome = fixerOutcome{status: gatefixer.StatusDead, deadReason: gatefixer.DeadReasonDied}
 	}
 
+	changes := d.fixerChangesText(kit, "the files the cold fixer changed")
 	before, _ := readRunFile[treeRecord](d.path(treeFile))
 	left, settled := kit.settledTree(ctx, seams.treeIdentity, before)
 	d.rewriteTreeIdentity(settled)
@@ -292,7 +311,7 @@ func (d detachRun) fixAndRerun(ctx context.Context, request detachRequest, gateT
 	if rerun.Abandoned {
 		return rerun
 	}
-	d.appendStderr("\n## Cold fixer reply\n\n" + outcome.note() + "\n")
+	d.appendStderr("\n## Cold fixer reply\n\n" + outcome.note() + "\n" + changes)
 	if d.appendFixerTreeFindings(before, left, settled) {
 		rerun.Code = max(rerun.Code, 1)
 	}

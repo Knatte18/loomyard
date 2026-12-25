@@ -15,6 +15,7 @@ import (
 	"os"
 	"path"
 	"path/filepath"
+	"regexp"
 	"slices"
 	"strconv"
 	"strings"
@@ -748,8 +749,9 @@ func runFarmAttempt(ctx context.Context, out io.Writer, run tierRun, env []strin
 			}
 		}
 		if marker := toolchainCrash(farm); marker != "" {
-			logger.Warn("gate test: a Go toolchain program crashed on the farm machine", "tier", tierName(run.number), "machine", answer.Machine, "marker", marker)
-			markToolchainCrash(&farm, request.stderr, tierName(run.number), answer.Machine, marker)
+			logger.Warn("gate test: a Go toolchain program crashed on the farm machine", "tier", runLabel(run), "machine", answer.Machine,
+				"toolchain", farmRequest.Toolchain.Version, "marker", marker)
+			markToolchainCrash(&farm, request.stderr, runLabel(run), answer.Machine, farmRequest.Toolchain, marker)
 		}
 	}
 	if len(result.CrashReports) > 0 {
@@ -813,7 +815,12 @@ var goFaultMarkers = []string{
 	"unexpected signal during runtime execution",
 	"[signal SIGSEGV",
 	"[signal SIGBUS",
+	"panic: ",
 }
+
+// compilerPanic finds the error the Go compiler reports at a source position when it panicked while compiling there.
+// An internal compiler error that names no panic is the compiler's own refusal of the code.
+var compilerPanic = regexp.MustCompile(`internal compiler error: [^\n]*\bpanic\b`)
 
 // toolchainFrames are fragments of the stack frames of the Go compiler, linker and assembler.
 // Their packages are internal to the Go distribution, so no frame of the code under test holds one.
@@ -821,14 +828,18 @@ var toolchainFrames = []string{"cmd/compile/internal/", "cmd/link/internal/", "c
 
 // toolchainCrash returns the fault marker of a run that failed because a Go toolchain program crashed.
 // Such a run failed without timing out and failed no test,
-// and its log holds a Go runtime fault line whose own trace holds a stack frame of the compiler, linker or assembler.
-// A fault there is one of the machine or its toolchain, never of the code under test.
+// and its log holds a panic the compiler reports of itself,
+// or a Go runtime fault or panic line whose own trace holds a stack frame of the compiler, linker or assembler.
+// Such a crash on one machine says nothing of the code under test.
 // It returns "" for any other result, a test binary's own fault included.
 func toolchainCrash(result tierResult) string {
 	if result.refusal != "" || result.record.ExitCode == 0 || result.record.TimedOut || result.record.Failed > 0 || len(result.record.Failures) > 0 {
 		return ""
 	}
 	log := string(result.log)
+	if panicked := compilerPanic.FindString(log); panicked != "" {
+		return panicked
+	}
 	for _, marker := range goFaultMarkers {
 		for offset := 0; ; {
 			found := strings.Index(log[offset:], marker)
@@ -860,12 +871,13 @@ func faultTrace(text string) string {
 }
 
 // markToolchainCrash turns farm into a result that judged no code, whose record carries ToolchainCrash and no test count.
-// farm is a run of tier on the farm machine machine in which a Go toolchain program crashed.
-// marker is the fault line its log holds.
-// The line naming the machine goes to stderr, the log and the causes.
-func markToolchainCrash(farm *tierResult, stderr io.Writer, tier, machine, marker string) {
-	line := fmt.Sprintf("gate test: %s on the farm has no verdict: a Go toolchain program crashed on the farm machine %s (%q in its output), "+
-		"a fault of that machine or its toolchain and not of the code under test", tier, machine, marker)
+// farm is a run of tier on the farm machine machine in which a program of the Go toolchain toolchain crashed.
+// An empty toolchain version is the machine's own.
+// marker is the crash line its log holds.
+// The line naming the machine and the toolchain goes to stderr, the log and the causes.
+func markToolchainCrash(farm *tierResult, stderr io.Writer, tier, machine string, toolchain farmwire.Toolchain, marker string) {
+	line := fmt.Sprintf("gate test: %s on the farm has no verdict: a Go toolchain program crashed on the farm machine %s under the toolchain %s (%q in its output), "+
+		"which one machine alone does not show to be a fault of the code under test", tier, machine, cmp.Or(toolchain.Version, "that machine has on its PATH"), marker)
 	printLine(stderr, line)
 	farm.log = append(farm.log, line+"\n"...)
 	farm.causes = append(farm.causes, line)
