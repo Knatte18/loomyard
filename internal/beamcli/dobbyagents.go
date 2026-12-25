@@ -139,6 +139,15 @@ func (s *runnerAgentShuttle) StopStrand(guid string) error {
 	return s.runner.StopStrand(guid)
 }
 
+// CutOffStarts lists the open sessions of roles in the worktree whose start was cut off.
+func (s *runnerAgentShuttle) CutOffStarts(roles []string) ([]shuttleengine.CutOffStart, error) {
+	s.once.Do(func() { s.runner, s.err = battencli.ShuttleRunner(s.worktree) })
+	if s.err != nil {
+		return nil, s.err
+	}
+	return s.runner.CutOffStarts(roles)
+}
+
 // UsageLimitWaitWithin reads the usage-limit waits the run of strand guid recorded inside the window from to.
 func (s *runnerAgentShuttle) UsageLimitWaitWithin(guid string, from, to time.Time) (time.Duration, error) {
 	s.once.Do(func() { s.runner, s.err = battencli.ShuttleRunner(s.worktree) })

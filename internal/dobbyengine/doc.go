@@ -840,6 +840,10 @@
 //     The dobby gives that timer `beam.intake_interval_min` only on a probe tick of the prime's dobby that schedules.
 //   - A conclusion owes the triage a line at every level, and so does a timed listing that started no agent.
 //
+// The cut-off starts: a scheduling probe tick names each cold agent whose start was killed midway in one line.
+// It ends the agent's session once that line has gone out.
+// It looks in the dobby's own worktree and in that of each root-driven beam Deps.DrivenBeams lists.
+//
 // The recurring filing:
 //
 //   - Only the dobby wired with Deps.FileRecurring, the prime's, runs it, before the start step of a scheduling tick.

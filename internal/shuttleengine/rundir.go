@@ -124,6 +124,10 @@ type RunState struct {
 	// A re-attached run may skip the startup probe only when this is true.
 	// False is the safe default: it costs one extra probe rather than silently skipping one never earned.
 	Started bool `json:"started"`
+	// StartPending is true from the record's first write until the start has finished.
+	// A session whose launch line carries the prompt has its task while this is still true.
+	// An attach clears it too, since the attaching process then answers for the run.
+	StartPending bool `json:"startPending,omitempty"`
 	// StrandName is the reed name of the run's strand, which a hold notice gives its parent to answer by.
 	// Empty when unknown, where the notice names the strand guid instead.
 	StrandName string `json:"strandName,omitempty"`

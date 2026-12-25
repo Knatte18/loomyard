@@ -40,6 +40,9 @@ type SamplerSessions interface {
 	StartSession(spec shuttleengine.Spec) (shuttleengine.OpenResult, error)
 	// StopStrand ends the strand guid names and records the stop.
 	StopStrand(guid string) error
+	// CutOffStarts lists the open sessions of roles whose start was cut off.
+	// The sessions returned beside an error are cut off too.
+	CutOffStarts(roles []string) ([]shuttleengine.CutOffStart, error)
 }
 
 var _ SamplerSessions = (*shuttleengine.Runner)(nil)
@@ -270,6 +273,7 @@ func (r *samplerRun) ensureSession(ctx context.Context, rec samplerengine.Record
 		spec.ResumeRunDir = rec.RunDir
 	}
 	spec.RowName = r.name
+	r.endCutOffSessions()
 	result, err := r.deps.Sessions.StartSession(spec)
 	if err != nil {
 		if terr := r.transientFailure(ctx, "start the sampler session", err); terr != nil {
@@ -294,6 +298,21 @@ func (r *samplerRun) ensureSession(ctx context.Context, rec samplerengine.Record
 		return rec, fmt.Errorf("loomshed: %s: record the sampler session: %w", r.name, err)
 	}
 	return rec, nil
+}
+
+// endCutOffSessions ends each session of the row whose start was cut off, which no record names.
+// A failure is logged and holds no start back.
+func (r *samplerRun) endCutOffSessions() {
+	cut, err := r.deps.Sessions.CutOffStarts([]string{samplerengine.Role})
+	if err != nil {
+		logger.Warn("loomshed: could not list every sampler session whose start was cut off", "row", r.name, "cause", err)
+	}
+	for _, start := range cut {
+		logger.Warn("loomshed: ending a sampler session whose start was cut off", "row", r.name, "strand", start.StrandName, "strandGUID", start.StrandGUID)
+		if err := r.deps.Sessions.StopStrand(start.StrandGUID); err != nil {
+			logger.Warn("loomshed: could not stop the sampler session whose start was cut off", "row", r.name, "strandGUID", start.StrandGUID, "cause", err)
+		}
+	}
 }
 
 // stopLive stops the strand guid names when it is live, and reports whether it stopped one.

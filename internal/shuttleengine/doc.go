@@ -203,6 +203,14 @@
 // so a step that died between its skill-load turns and its prompt delivery still gets its task.
 // Runner.PromptTaken tells a caller that does not wait on the run whether such a turn has started.
 //
+// # Cut-off starts
+//
+// A start holds a lock in the run directory, and its record reads `startPending`, until the start has finished.
+// A session may have its task before then, since a launch line can carry the prompt.
+// A pending record whose lock is free belongs to a start that ended without finishing, such as one killed midway.
+// Runner.CutOffStarts lists such runs of the roles it is told, for a caller to end with StopStrand.
+// A run whose strand a teardown or a stop failed to remove is listed too, whatever outcome its record holds.
+//
 // # Sending
 //
 // Every send into a session is verified: it waits for an idle session and types nothing until then;

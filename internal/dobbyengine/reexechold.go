@@ -1,10 +1,15 @@
 // reexechold.go bounds how long a replaced lym binary holds every pass while the re-exec waits for the passes in flight.
+// It also posts the notice of a re-exec that could not take its lock.
 
 package dobbyengine
 
 import (
+	"context"
 	"fmt"
+	"os"
 	"time"
+
+	"github.com/Knatte18/loomyard/internal/logger"
 )
 
 // reexecHoldBound is how long one hold of a replaced lym binary on every pass lasts at most.
@@ -43,4 +48,17 @@ func (d *daemon) holdsPassesForReexec(now time.Time) bool {
 		d.logOwn(now, fmt.Sprintf("passes start again: the hold for the re-exec stood %s; the re-exec waits for a moment with no pass in flight", now.Sub(d.reexecHeldSince).Round(time.Second)))
 	}
 	return held
+}
+
+// postRefusedReexec posts the notice for a re-exec that could not take its lock.
+// It posts nothing when the state record no longer holds this pid, which means another dobby runs.
+func (d *daemon) postRefusedReexec(ctx context.Context) {
+	record, found, err := ReadState(d.geom.StatePath)
+	if err != nil {
+		logger.Warn("dobbyengine: the state record is unreadable after a refused re-exec; no notice is posted", "worktree", d.geom.WorktreeName, "error", err)
+		return
+	}
+	if found && record.PID == os.Getpid() {
+		d.post(ctx, d.geom.WorktreeName+": the dobby could not take its lock after a re-exec; way forward: run lym beam status, and once it shows the dobby not alive, run lym beam start")
+	}
 }

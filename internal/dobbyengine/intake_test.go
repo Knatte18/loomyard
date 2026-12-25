@@ -1,5 +1,6 @@
 // intake_test.go pins the prime's dobby's conclusion of the intake agent and its call of the module's timers.
 // It also pins every dobby's triage over a temp state record.
+// It also pins the end of an agent session whose start was cut off.
 // The intake agent runs through a real runner over a fake engine and a fake reed;
 // the board's notes, the orch's mail and the autonomy module are stand-ins.
 
@@ -11,6 +12,7 @@ import (
 	"fmt"
 	"os"
 	"reflect"
+	"runtime"
 	"slices"
 	"strings"
 	"testing"
@@ -19,6 +21,7 @@ import (
 	"github.com/Knatte18/loomyard/internal/autonomyengine"
 	"github.com/Knatte18/loomyard/internal/beamsetting"
 	"github.com/Knatte18/loomyard/internal/intakeagent"
+	"github.com/Knatte18/loomyard/internal/shuttleengine"
 	"github.com/Knatte18/loomyard/internal/stopclass"
 	"github.com/Knatte18/loomyard/internal/testkit/tiergate"
 )
@@ -107,6 +110,61 @@ func TestIntakeStep_ConcludesAtEveryLevel(t *testing.T) {
 				t.Errorf("the intake record stands after the second conclusion; want it cleared")
 			}
 		})
+	}
+}
+
+func TestCutOffStartStep_NamesAndEndsOnlyASessionWhoseStartWasCutOff(t *testing.T) {
+	tiergate.Require(t, 0)
+	t.Parallel()
+	h := newIntakeHarness(t, 60)
+	h.d.deps.CutOffStarts = h.runner
+	h.d.deps.Notice = func(_ context.Context, line string) error { return h.post(line, AutonomyOff) }
+	h.d.probeDue = true
+	step := func() error { return h.d.cutOffStartStep(context.Background(), intakeStart) }
+
+	// Goexit unwinds the start where a kill would stop it: its lock is freed, and nothing after it runs.
+	var duringStart error
+	cutOff := make(chan struct{})
+	h.engine.StartupFn = func(string) shuttleengine.StartupState {
+		duringStart = step()
+		runtime.Goexit()
+		return shuttleengine.StartupReady
+	}
+	go func() {
+		defer close(cutOff)
+		h.startAgent(intakeStart)
+	}()
+	<-cutOff
+	h.engine.StartupFn = nil
+	if duringStart != nil || len(h.posts) != 0 || len(h.reed.RemovedGUIDs) != 0 || len(h.reed.Strands) != 1 {
+		t.Fatalf("while the start went on: step %v, posts %+v, removed %v, strands %+v; want one strand left alone",
+			duringStart, h.posts, h.reed.RemovedGUIDs, h.reed.Strands)
+	}
+	idle := h.reed.Strands[0]
+
+	h.failPosts = 1
+	if err := step(); err == nil || len(h.reed.RemovedGUIDs) != 0 {
+		t.Errorf("with the line not sent: step %v, removed %v; want an error and the session kept", err, h.reed.RemovedGUIDs)
+	}
+	h.reed.RemoveErr = errors.New("remove refused")
+	if err := step(); err == nil || len(h.reed.Strands) != 1 {
+		t.Errorf("with the removal failing: step %v, strands %+v; want an error and the session kept", err, h.reed.Strands)
+	}
+	h.reed.RemoveErr = nil
+	if err := step(); err != nil {
+		t.Errorf("cutOffStartStep() = %v; want nil", err)
+	}
+	lines := h.postsWith(cutOffStartLinePrefix)
+	if len(lines) != 1 || !strings.Contains(lines[0].line, idle.Name) || !strings.Contains(lines[0].line, intakeStartVerb) {
+		t.Errorf("posts = %+v; want one line naming %s and `%s`", h.posts, idle.Name, intakeStartVerb)
+	}
+	if !slices.Equal(h.reed.RemovedGUIDs, []string{idle.GUID}) {
+		t.Errorf("removed strands = %v; want %s alone", h.reed.RemovedGUIDs, idle.GUID)
+	}
+
+	h.startAgent(intakeStart.Add(time.Minute))
+	if err := step(); err != nil || len(h.posts) != 1 || len(h.reed.RemovedGUIDs) != 1 {
+		t.Errorf("after a finished start: step %v, posts %+v, removed %v; want the new agent left at work", err, h.posts, h.reed.RemovedGUIDs)
 	}
 }
 

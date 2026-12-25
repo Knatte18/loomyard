@@ -1284,6 +1284,9 @@ User-facing modules each get one `lym <module>` namespace:
   Where the settlement table's intake row gives the autonomy module the step, the module's timer starts the agent,
   and mails the orch once each issue waiting for the operator's vetting that a listing finds with no agent started,
   and once a flood of such issues, which starts no agent until it is gone.
+  Every dobby also ends the session of a cold agent whose start was cut off,
+  in its own worktree and in that of each root-driven beam it drives,
+  after one `[dobby cut-off start]` line to the nearest live orch naming the agent and the way forward.
   The prime's dobby also trims the build cache of the hub's scoper daily,
   and after a landing into any beam on the machine once six hours have passed since the last trim.
   It also squashes the board branch's history once a day, behind the default-off `fabric.bolt_squash`,

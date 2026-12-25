@@ -32,6 +32,9 @@ type prSessions interface {
 	StartSession(spec shuttleengine.Spec) (shuttleengine.OpenResult, error)
 	// StopStrand ends the strand guid names and records the stop.
 	StopStrand(guid string) error
+	// CutOffStarts lists the open sessions of roles whose start was cut off.
+	// The sessions returned beside an error are cut off too.
+	CutOffStarts(roles []string) ([]shuttleengine.CutOffStart, error)
 }
 
 var _ prSessions = (*shuttleengine.Runner)(nil)
@@ -80,6 +83,7 @@ func (p *PRReview) ensureSession(ctx context.Context, rec pullrequest.Record) (p
 	if _, statErr := os.Stat(rec.RunDir); statErr == nil {
 		spec.ResumeRunDir = rec.RunDir
 	}
+	p.endCutOffSessions()
 	result, err := pr.Sessions.StartSession(spec)
 	if err != nil {
 		if terr := transientFailure(ctx, p.name, "start the PR-Review session", err); terr != nil {
@@ -101,6 +105,22 @@ func (p *PRReview) ensureSession(ctx context.Context, rec pullrequest.Record) (p
 		}
 	}
 	return rec, err
+}
+
+// endCutOffSessions ends each PR-Review session whose start was cut off, which no record names.
+// A failure is logged and holds no start back.
+func (p *PRReview) endCutOffSessions() {
+	sessions := p.deps.PullRequest.Sessions
+	cut, err := sessions.CutOffStarts([]string{string(agentconfig.RolePRReviewer)})
+	if err != nil {
+		logger.Warn("landingshed: could not list every PR-Review session whose start was cut off", "row", p.name, "cause", err)
+	}
+	for _, start := range cut {
+		logger.Warn("landingshed: ending a PR-Review session whose start was cut off", "row", p.name, "strand", start.StrandName, "strandGUID", start.StrandGUID)
+		if err := sessions.StopStrand(start.StrandGUID); err != nil {
+			logger.Warn("landingshed: could not stop the PR-Review session whose start was cut off", "row", p.name, "strandGUID", start.StrandGUID, "cause", err)
+		}
+	}
 }
 
 // RenderPRReviewPrompt renders the PR-Review session's opening prompt for the pull request at prURL.

@@ -51,6 +51,10 @@ func (noopSamplerSessions) StartSession(shuttleengine.Spec) (shuttleengine.OpenR
 
 func (noopSamplerSessions) StopStrand(string) error { return nil }
 
+func (noopSamplerSessions) CutOffStarts([]string) ([]shuttleengine.CutOffStart, error) {
+	return nil, nil
+}
+
 // validSamplerDeps returns a loomshed.SamplerDeps with every required seam filled with a no-op and its record paths under dir; Watch is left nil.
 func validSamplerDeps(dir string) loomshed.SamplerDeps {
 	return loomshed.SamplerDeps{

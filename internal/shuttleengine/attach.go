@@ -257,14 +257,14 @@ func (r *Runner) reconstruct(candidate attachCandidate, normalized Spec, gate Ga
 	}
 
 	// The attaching process now waits on the run, so liveness readers must see its pid.
-	// Write only the pid over an existing record, since another process may have changed it since the scan.
+	// Another process may have changed the record since the scan, so write only the pid and the start mark over it.
 	state := candidate.state
-	state.PID = os.Getpid()
+	state.PID, state.StartPending = os.Getpid(), false
 	err = updateRunState(candidate.runDir, func(rs RunState, found bool) (RunState, error) {
 		if !found {
 			rs = candidate.state
 		}
-		rs.PID = state.PID
+		rs.PID, rs.StartPending = state.PID, false
 		return rs, nil
 	})
 	if err != nil {

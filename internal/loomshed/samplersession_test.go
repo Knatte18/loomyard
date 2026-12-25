@@ -36,6 +36,8 @@ type fakeSamplerSessions struct {
 	started       int
 	startErr      error
 	onStart       func()
+	// cutOff holds the sessions whose start was cut off.
+	cutOff []shuttleengine.CutOffStart
 }
 
 var _ SamplerSessions = (*fakeSamplerSessions)(nil)
@@ -67,6 +69,19 @@ func (f *fakeSamplerSessions) StopStrand(guid string) error {
 	f.stops = append(f.stops, guid)
 	f.live[guid] = false
 	return nil
+}
+
+// CutOffStarts returns the cut-off sessions of roles.
+func (f *fakeSamplerSessions) CutOffStarts(roles []string) ([]shuttleengine.CutOffStart, error) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	var cut []shuttleengine.CutOffStart
+	for _, start := range f.cutOff {
+		if slices.Contains(roles, start.Role) {
+			cut = append(cut, start)
+		}
+	}
+	return cut, nil
 }
 
 // isLive reports whether the strand guid is live.
@@ -261,6 +276,18 @@ func TestSamplerSession(t *testing.T) {
 					t.Errorf("started row names = %q; want the Sampler-Session row's name", w.sessions.rowNames)
 				}
 			},
+		},
+		{
+			name: "a session whose start was cut off is ended before the next one starts",
+			setup: func(w *samplerWorld) {
+				w.sessions.cutOff = []shuttleengine.CutOffStart{{StrandGUID: "guid-cut", Role: samplerengine.Role}}
+				w.sessions.onStart = func() {
+					if !slices.Equal(w.sessions.stops, []string{"guid-cut"}) {
+						w.t.Errorf("stops at the start = %q; want the cut-off session ended first", w.sessions.stops)
+					}
+				}
+			},
+			wantErr: "cancelled", wantResumes: []string{""}, wantStops: []string{"guid-cut"},
 		},
 		{
 			name:    "a live recorded strand is reused with no start",

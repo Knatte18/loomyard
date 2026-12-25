@@ -592,7 +592,7 @@ func hubDobbyDepsStarting(prime *lymcwd.Location, geom dobbyengine.Geometry, sta
 		}
 	}
 	deps.CanLand, deps.Land, deps.DrivenBeams = hubLandSeams(prime, geom)
-	deps.RunParent, deps.DrivenDescribe = parents.Of, drivenDescriber(prime)
+	deps.RunParent, deps.DrivenDescribe, deps.CutOffStarts = parents.Of, drivenDescriber(prime), &dobbyCutOffStarts{prime: prime, own: &runnerAgentShuttle{worktree: worktree}, driven: deps.DrivenBeams}
 	if geom.Slug != "" {
 		// The removed worktree's config is gone by the time this stops a strand, so the runner is built over the prime.
 		deps.PrimeTidyShuttle = &runnerAgentShuttle{worktree: prime}

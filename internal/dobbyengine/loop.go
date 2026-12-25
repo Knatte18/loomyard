@@ -298,6 +298,10 @@ type Deps struct {
 	// Intake are the seams of the issue intake, set on the prime's dobby alone.
 	// A nil Intake.Level runs none.
 	Intake IntakeDeps
+	// CutOffStarts finds and ends the sessions of cold agents whose start was cut off.
+	// It looks in the dobby's own worktree and in that of each beam DrivenBeams lists.
+	// A nil CutOffStarts looks for none.
+	CutOffStarts CutOffStartShuttle
 	// Module are the seams of the autonomy module, which takes the lines a module row covers while it runs.
 	Module ModuleDeps
 	// FileRecurring has the board file the task each recurring note owes the period at now, and returns the tasks filed.
@@ -704,6 +708,7 @@ type daemon struct {
 	reexecHeldSince time.Time
 	// panicRecovery is what the dobby keeps of the passes that panicked.
 	panicRecovery
+	cutOffStartMemory
 	// heldExits holds, by slug, the exit of a pass whose run's next pass a hold refused, until that run is given a pass.
 	heldExits map[string]passEnd
 }
@@ -734,19 +739,6 @@ func (d *daemon) post(ctx context.Context, line string) bool {
 		return false
 	}
 	return true
-}
-
-// postRefusedReexec posts the notice for a re-exec that could not take its lock.
-// It posts nothing when the state record no longer holds this pid, which means another dobby runs.
-func (d *daemon) postRefusedReexec(ctx context.Context) {
-	record, found, err := ReadState(d.geom.StatePath)
-	if err != nil {
-		logger.Warn("dobbyengine: the state record is unreadable after a refused re-exec; no notice is posted", "worktree", d.geom.WorktreeName, "error", err)
-		return
-	}
-	if found && record.PID == os.Getpid() {
-		d.post(ctx, d.geom.WorktreeName+": the dobby could not take its lock after a re-exec; way forward: run lym beam status, and once it shows the dobby not alive, run lym beam start")
-	}
 }
 
 // recordStart reads the state record under the held lock and records this process as the dobby.
@@ -973,6 +965,7 @@ func (d *daemon) tick(ctx context.Context, now time.Time) error {
 			d.tidyFailures.Recover("dobbyengine: the board-tidy step succeeds again", "worktree", d.geom.WorktreeName)
 		}
 		stepFailed(&d.reflectFailures, d.geom.WorktreeName, "run the friction reflection step", d.frictionReflectStep(now))
+		stepFailed(&d.cutOffFailures, d.geom.WorktreeName, "end the cut-off starts", d.cutOffStartStep(ctx, now))
 	}
 	if d.deps.Intake.Level != nil && !d.adoptHolds {
 		stepFailed(&d.intakeReads, d.geom.WorktreeName, "run the intake step", d.intakeStep(ctx, now))
