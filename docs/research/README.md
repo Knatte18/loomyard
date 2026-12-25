@@ -299,7 +299,7 @@ and leaves the rest of the report as it was.
 - [peer-machines-live-trial](peer-machines-live-trial.md) — the peer link on Neve and Septim under WSL2: start, approval both ways and one tier 1 run on Septim, which passed 47 of 47 once Septim's approval named the hub, and a call after a revoke, refused for a release deploy instead.
   Outcome: open; the own-user probe's failure on native Linux, on a WSL-only interop check and a swap check whose way forward is WSL-only, is filed (`farm-probe-wsl-only-on-wsl`); the silent hub-less re-approve and the missing version verb are not acted on.
 - [farm-new-cpu-gate-times](farm-new-cpu-gate-times.md) — a landing gate's `tier2` on Septim's Ryzen 9 9950X3D against the 9800X3D on the same two commits, at 16 and at 32 threads: 28 and 39 % less wall time at 32, of which the step from 16 gave 6 to 9 %, two gates at once, whose failures at 32 came from a limit on file watches, and what `internal/gatecli`, the longest package, waits for.
-  Outcome: open; WSL on Septim now has all 32 threads and a file-watch limit of 512, up from 128, and nothing has yet acted on the figures measured there.
+  Outcome: open; the hub view's two restart tests now hold their port across a restart (step 5); WSL on Septim now has all 32 threads and a file-watch limit of 512, up from 128, and nothing has yet acted on the other next steps.
 - [farm-skips-run-b-followup-0332a0](farm-skips-run-b-followup-0332a0.md) — the first two landing gates that start the tests Septim's farm skips beside the farm run: the local tests started 84 s before the farm part ended in the second, and each gate started 48 of them against 154 before.
   Outcome: open; nothing has yet acted on the study.
 

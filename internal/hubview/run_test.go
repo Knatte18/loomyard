@@ -20,6 +20,7 @@ import (
 	"strconv"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -84,6 +85,69 @@ func (c *fakeClock) wake(timer fakeTimer, d time.Duration) {
 	now := c.now
 	c.mu.Unlock()
 	timer.fire <- now
+}
+
+// heldPorts opens loopback listeners whose ports stay bound until the test ends,
+// so that no other process can take one between two servers.
+// A port is free to the servers again once the listener on it is closed.
+// It serves one server at a time.
+type heldPorts struct {
+	listeners map[string]*heldListener
+}
+
+// newHeldPorts returns a heldPorts with no port bound, which lets go of its ports after the servers t starts later end.
+func newHeldPorts(t *testing.T) *heldPorts {
+	t.Helper()
+	ports := &heldPorts{listeners: map[string]*heldListener{}}
+	t.Cleanup(func() {
+		for _, listener := range ports.listeners {
+			_ = listener.TCPListener.Close()
+		}
+	})
+	return ports
+}
+
+// Listen opens a listener as net.Listen does, and takes a port it holds as free once its last listener is closed.
+func (p *heldPorts) Listen(network, address string) (net.Listener, error) {
+	if last, held := p.listeners[address]; held {
+		if !last.closed.Load() {
+			return nil, fmt.Errorf("listen on %s: a server still listens there", address)
+		}
+		if err := last.SetDeadline(time.Time{}); err != nil {
+			return nil, err
+		}
+		next := &heldListener{TCPListener: last.TCPListener}
+		p.listeners[address] = next
+		return next, nil
+	}
+	bound, err := net.Listen(network, address)
+	if err != nil {
+		return nil, err
+	}
+	listener := &heldListener{TCPListener: bound.(*net.TCPListener)}
+	p.listeners[bound.Addr().String()] = listener
+	return listener, nil
+}
+
+// heldListener is a listener whose Close ends its Accept calls and leaves the port bound.
+type heldListener struct {
+	*net.TCPListener
+	closed atomic.Bool
+}
+
+// Accept implements net.Listener.
+func (l *heldListener) Accept() (net.Conn, error) {
+	conn, err := l.TCPListener.Accept()
+	if err != nil && l.closed.Load() {
+		return nil, net.ErrClosed
+	}
+	return conn, err
+}
+
+// Close implements net.Listener.
+func (l *heldListener) Close() error {
+	l.closed.Store(true)
+	return l.SetDeadline(time.Unix(1, 0))
 }
 
 // runOptions returns the options of a server over a temporary state directory that accepts every hub.
@@ -291,6 +355,7 @@ func TestRun(t *testing.T) {
 		clock := newFakeClock()
 		opts := runOptions(t, clock)
 		opts.DevDir = t.TempDir()
+		opts.Listen = newHeldPorts(t).Listen
 		paths := opts.Paths
 
 		free, err := net.Listen("tcp", "127.0.0.1:0")
@@ -340,7 +405,7 @@ func TestRun(t *testing.T) {
 		}
 
 		again := runOptionsOver(t, clock, paths)
-		again.DevDir, again.KeepIdentity = opts.DevDir, true
+		again.DevDir, again.KeepIdentity, again.Listen = opts.DevDir, true, opts.Listen
 		startRun(t, again)
 		clock.next(t)
 		got := readState(t, paths)
@@ -354,6 +419,7 @@ func TestRun(t *testing.T) {
 		clock := newFakeClock()
 		opts := runOptions(t, clock)
 		paths := opts.Paths
+		opts.Listen = newHeldPorts(t).Listen
 		var environment []string
 		opts.Setenv = func(key, value string) error {
 			environment = append(environment, key+"="+value)
@@ -396,7 +462,7 @@ func TestRun(t *testing.T) {
 		}
 
 		again := runOptionsOver(t, clock, paths)
-		again.KeepIdentity = true
+		again.KeepIdentity, again.Listen = true, opts.Listen
 		again.ListHubs = func([]string) []hubview.Hub {
 			return []hubview.Hub{{Shortname: "aa", Path: "/hubs/aa", ReadRuns: func() ([]hubview.HubRun, error) {
 				return []hubview.HubRun{{Slug: "alpha", State: runfsm.Halted, Row: "Plan", Halt: &hubview.Halt{

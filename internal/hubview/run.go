@@ -80,6 +80,9 @@ type Options struct {
 	// Setenv sets a variable of the environment the replacement starts with;
 	// nil is os.Setenv.
 	Setenv func(key, value string) error
+	// Listen opens the server's listener, whose address is a *net.TCPAddr;
+	// nil is net.Listen.
+	Listen func(network, address string) (net.Listener, error)
 	// Log receives the server's log lines.
 	Log io.Writer
 	// Now is the clock the idle exit and the request stamp read.
@@ -101,6 +104,9 @@ type Options struct {
 func Run(ctx context.Context, opts Options) error {
 	if opts.Setenv == nil {
 		opts.Setenv = os.Setenv
+	}
+	if opts.Listen == nil {
+		opts.Listen = net.Listen
 	}
 	if err := os.MkdirAll(opts.Paths.Dir, stateDirPerm); err != nil {
 		return fmt.Errorf("create the hub view state directory: %w", err)
@@ -253,7 +259,7 @@ func listenForMode(opts Options, previous State, starting *State) (net.Listener,
 			wanted = previous.DevPort
 		}
 	}
-	listener, err := listenLoopback(wanted, excluded)
+	listener, err := listenLoopback(opts.Listen, wanted, excluded)
 	if err != nil {
 		return nil, err
 	}
@@ -269,11 +275,13 @@ func listenForMode(opts Options, previous State, starting *State) (net.Listener,
 	return listener, nil
 }
 
-// listenLoopback listens on the loopback port previous when it is free and not excluded.
-// Otherwise it listens on a free port that is not excluded.
-func listenLoopback(previous int, excluded []int) (net.Listener, error) {
+// listenLoopback returns a listener that listen opened on the loopback port previous when it is free and not excluded.
+// Otherwise the listener is on a free port that is not excluded.
+func listenLoopback(
+	listen func(network, address string) (net.Listener, error), previous int, excluded []int,
+) (net.Listener, error) {
 	if previous != 0 && !slices.Contains(excluded, previous) {
-		if listener, err := net.Listen("tcp", net.JoinHostPort(loopbackHost, strconv.Itoa(previous))); err == nil {
+		if listener, err := listen("tcp", net.JoinHostPort(loopbackHost, strconv.Itoa(previous))); err == nil {
 			return listener, nil
 		}
 	}
@@ -285,7 +293,7 @@ func listenLoopback(previous int, excluded []int) (net.Listener, error) {
 		}
 	}()
 	for {
-		listener, err := net.Listen("tcp", net.JoinHostPort(loopbackHost, "0"))
+		listener, err := listen("tcp", net.JoinHostPort(loopbackHost, "0"))
 		if err != nil {
 			return nil, fmt.Errorf("listen on the loopback address: %w", err)
 		}
