@@ -13,7 +13,6 @@ import (
 	"github.com/Knatte18/loomyard/internal/testkit/tiergate"
 )
 
-// TestMentionWindow_ReadsRemindAfterMin pins which key the relay's mention window is read from.
 func TestMentionWindow_ReadsRemindAfterMin(t *testing.T) {
 	tiergate.Require(t, 0)
 	t.Parallel()

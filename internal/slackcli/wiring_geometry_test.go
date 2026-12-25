@@ -20,14 +20,13 @@ import (
 	"github.com/Knatte18/loomyard/internal/testkit/tiergate"
 )
 
-// TestLiveHubGeometries reads the machine record of hubs from a temp per-user state directory.
-// It is not parallel: it points the process environment at that directory, which t.Setenv forbids a parallel test.
+// The test is not parallel: it points the process environment at a temp per-user state directory,
+// which t.Setenv forbids a parallel test.
 func TestLiveHubGeometries(t *testing.T) {
 	tiergate.Require(t, 0)
 
 	// machineWithHub points the per-user state and config directories at temp ones.
 	// It records one live hub in the state directory.
-	// It returns the state directory and the hub's path.
 	machineWithHub := func(t *testing.T) (stateDir, hubPath string) {
 		t.Helper()
 		base := t.TempDir()

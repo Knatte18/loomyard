@@ -23,7 +23,7 @@ import (
 // minScannedLevelFiles is the fewest production Go files the level scan must read to be other than vacuous.
 const minScannedLevelFiles = 500
 
-// enforcedByCode is the enforcement a row declares when production Go asks Decide for it.
+// enforcedByCode is the enforcement a row declares when production Go, rather than a shipped file, enforces it.
 const enforcedByCode = "code"
 
 // tableRendererFile is the production file that references every action to render the table, so it holds none of them.
@@ -36,7 +36,7 @@ const (
 	formList     = "list"
 )
 
-// levelConstantNames are the constants that name a level, in stopclass, beamsetting and dobbyengine.
+// levelConstantNames are the names of the constants that name a level, in whichever package declares them.
 var levelConstantNames = []string{"LevelHalts", "LevelFull", "AutonomyHalts", "AutonomyFull"}
 
 // levelWords are the strings that read as a level, current and old, bar the retired off, which many other keys take.
@@ -155,13 +155,6 @@ func levelComparisons(file *ast.File) []levelComparison {
 	return found
 }
 
-// TestAutonomyLevels_ComparedOnlyInStopclass fails on a production file outside internal/stopclass that compares a level.
-// A comparison of a level is a second copy of the settlement table's answer, which drifts from it.
-// It also holds that every action row declares an enforcement:
-// a row of code is referenced by a production file outside internal/stopclass and the table renderer,
-// and any other row names a shipped file that exists.
-// A reference is not proof the site asks Decide, which review holds.
-//
 //lym:guard
 func TestAutonomyLevels_ComparedOnlyInStopclass(t *testing.T) {
 	tiergate.Require(t, 0)
@@ -215,6 +208,7 @@ func TestAutonomyLevels_ComparedOnlyInStopclass(t *testing.T) {
 			return
 		}
 		file := f.AST(t, parser.SkipObjectResolution)
+		// A comparison of a level is a second copy of the settlement table's answer, which drifts from it.
 		for _, comparison := range levelComparisons(file) {
 			t.Errorf("%s:%d: compares an autonomy level (%s form); ask stopclass.Decide for the action's verdict instead,"+
 				" and add the action's row to the settlement table when it has none",
@@ -239,6 +233,7 @@ func TestAutonomyLevels_ComparedOnlyInStopclass(t *testing.T) {
 		case enforcement == "":
 			t.Errorf("RowEnforcement(%q) is empty; declare \"code\" or the file that holds the row", action)
 		case enforcement == enforcedByCode:
+			// A reference is not proof the site asks Decide, which review holds.
 			if identifier, ok := identifiers[action]; !ok || !referenced[identifier] {
 				t.Errorf("row %q declares code enforcement, but no production file outside internal/stopclass and the"+
 					" table renderer references stopclass.%s", action, identifier)

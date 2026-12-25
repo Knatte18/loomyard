@@ -69,7 +69,8 @@ func ReadMeasurements(anchor string) ([]Measurement, error) {
 }
 
 // StorePeak stores peak as the measurement of a block of plan in the worktree anchored at anchor.
-// The peak is above zero, and it takes the place of the block's earlier measurement.
+// The peak is above zero,
+// and it takes the place of the block's earlier measurement.
 func StorePeak(anchor string, plan Plan, block Block, peak int) error {
 	file := measurementsPath(anchor)
 	err := state.UpdateJSON(file, file+".lock", func(record measurementRecord, _ bool) (measurementRecord, error) {

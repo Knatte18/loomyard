@@ -33,8 +33,6 @@ var (
 	operatorOnly = verdictRow{operator, operator, operator}
 )
 
-// TestSettle_TableRows pins each class's verdicts and bound.
-// The nth halt at a row is settled with lym's n-1 earlier settles counted, as when lym settled every earlier halt.
 func TestSettle_TableRows(t *testing.T) {
 	tiergate.Require(t, 0)
 	t.Parallel()
@@ -66,6 +64,7 @@ func TestSettle_TableRows(t *testing.T) {
 			t.Parallel()
 			for index, want := range tt.want {
 				halts := index + 1
+				// The nth halt at a row counts n-1 settles by lym, as when lym settled every earlier halt.
 				got := stopclass.Settle(tt.class, halts, halts-1)
 				if got.Verdict != want || got.Bound != tt.bound {
 					t.Errorf("Settle(%s, %d, %d) = %+v; want {Verdict:%s Bound:%d}", tt.class, halts, halts-1, got, want, tt.bound)
@@ -91,10 +90,6 @@ func TestSettle_TableRows(t *testing.T) {
 	}
 }
 
-// TestDecide_ActionRows pins every action row's verdict at each level and the verdicts an override may give each cell.
-// It also pins how overrides and unread places change the answer, and that an unread level answers the halts cell.
-// It pins that every cell holds operator, orch or module, and that no removed row reads as a cell.
-// It fails on an action the table holds that tests lacks, and on one tests lists that the table lacks.
 func TestDecide_ActionRows(t *testing.T) {
 	tiergate.Require(t, 0)
 	t.Parallel()
@@ -112,7 +107,7 @@ func TestDecide_ActionRows(t *testing.T) {
 			stopclass.LevelHalts: {operator},
 			stopclass.LevelFull:  {operator},
 		}
-		// releaseCells are release-draft's cells: its halts cell takes no orch, since the module offers drafts only at full.
+		// releaseCells are release-draft's cells: its halts cell takes no orch, since drafts are offered only at full.
 		releaseCells = map[stopclass.Level][]stopclass.Verdict{
 			stopclass.LevelHalts: {operator},
 			stopclass.LevelFull:  {operator, orch},
@@ -265,7 +260,6 @@ func TestDecide_ActionRows(t *testing.T) {
 	}
 }
 
-// TestReadStampedLevel pins the stamps a stored record reads as a level: each level's name and each earlier name.
 func TestReadStampedLevel(t *testing.T) {
 	tiergate.Require(t, 0)
 	t.Parallel()
@@ -297,7 +291,6 @@ func TestReadStampedLevel(t *testing.T) {
 	}
 }
 
-// TestOperatorReach_BoardAndSlackOnlyAtAReadFull pins the channel an item reaches the operator through at each reading.
 func TestOperatorReach_BoardAndSlackOnlyAtAReadFull(t *testing.T) {
 	tiergate.Require(t, 0)
 	t.Parallel()
@@ -321,8 +314,6 @@ func TestOperatorReach_BoardAndSlackOnlyAtAReadFull(t *testing.T) {
 	}
 }
 
-// TestLevelAndVerdict_HoldTheirRecordedStrings pins the strings a config level converts from and a halt records.
-// It also pins the level set as halts and full, in the order a toggle steps through them.
 func TestLevelAndVerdict_HoldTheirRecordedStrings(t *testing.T) {
 	tiergate.Require(t, 0)
 	t.Parallel()
@@ -352,8 +343,6 @@ func TestLevelAndVerdict_HoldTheirRecordedStrings(t *testing.T) {
 	}
 }
 
-// TestSettle_GivesARepeatingStopToTheOrch pins the order Settle reads a row in:
-// a repeating stop is the orch's before lym's bound, lym's bound comes before the orch, and a wait stays lym's.
 func TestSettle_GivesARepeatingStopToTheOrch(t *testing.T) {
 	tiergate.Require(t, 0)
 	t.Parallel()

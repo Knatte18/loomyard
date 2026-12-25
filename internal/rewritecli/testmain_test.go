@@ -1,4 +1,4 @@
-// testmain_test.go runs the package's tests under the hermetic git environment and testmain.Main.
+// testmain_test.go runs the package's tests under the hermetic git environment and the shared test entry point.
 
 package rewritecli_test
 

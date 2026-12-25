@@ -30,12 +30,12 @@ func hookJSON(fields map[string]any) string {
 	return string(payload)
 }
 
-// promptInput is the payload of a UserPromptSubmit hook.
+// promptInput returns the payload of a UserPromptSubmit hook.
 func promptInput(prompt string) string {
 	return hookJSON(map[string]any{"hook_event_name": "UserPromptSubmit", "prompt": prompt})
 }
 
-// stopInput is the payload of a Stop hook.
+// stopInput returns the payload of a Stop hook.
 func stopInput(reply string) string {
 	return hookJSON(map[string]any{"hook_event_name": "Stop", "last_assistant_message": reply})
 }
@@ -56,13 +56,11 @@ func transcribed(payload, promptID string) string {
 	return hookJSON(fields)
 }
 
-// readEntry is the creel log's entry of by reading the message id with subject from the hub's SLACK program.
+// readEntry returns the creel log's entry of by reading the message id with subject from the hub's SLACK program.
 func readEntry(id int64, by, subject string) creelengine.LogEntry {
 	return creelengine.LogEntry{Event: "read", ID: id, By: by, From: "hub:SLACK", Subject: subject, At: fixedClock{}.Now()}
 }
 
-// TestHook covers a prompt and a turn end of an orch the operator is away from, unless a row says present.
-// The operator is also away from a second orch, whose state no row may change.
 func TestHook(t *testing.T) {
 	tiergate.Require(t, 0)
 	t.Parallel()

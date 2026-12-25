@@ -1,4 +1,4 @@
-// records.go reads the credential and relay records and changes the away record for the verbs.
+// records.go reads the credential and relay records and changes the away record.
 
 package slackcli
 
@@ -20,14 +20,13 @@ type relayReading struct {
 	LastHealthy time.Time
 }
 
-// requireConfigured fails when the machine lacks a token or the hub names no operator, naming the way forward.
+// requireConfigured checks that the machine lacks no token and that the hub names an operator.
 func (c *slackCLI) requireConfigured() error {
 	_, _, err := slackengine.RequireConfigured(c.geom)
 	return err
 }
 
-// awayOrch returns the creel name of the orch in the verb's worktree whose away state the verbs change.
-// It refuses a worktree whose orch has no away toggle.
+// awayOrch returns the creel name of the orch with an away toggle in the verb's worktree.
 func (c *slackCLI) awayOrch() (string, error) {
 	orch, err := c.worktreeOrch()
 	if err != nil {
@@ -40,7 +39,7 @@ func (c *slackCLI) awayOrch() (string, error) {
 }
 
 // setAway records whether the operator is away from orch and mails that orch alone when that changed.
-// It returns the fields the verb reports.
+// It returns the fields to report.
 func (c *slackCLI) setAway(orch string, on bool) (map[string]any, error) {
 	away, changed, err := slackengine.WriteAway(c.geom.AwayPath, orch, on, c.clock.Now())
 	if err != nil {
@@ -59,8 +58,7 @@ func (c *slackCLI) setAway(orch string, on bool) (map[string]any, error) {
 	return map[string]any{"orch": orch, "away": on, "changed": changed}, nil
 }
 
-// readRelay returns what is known of the hub's relay:
-// whether it is live, whether the machine is connected and its last-healthy time.
+// readRelay returns what is known of the hub's relay.
 func (c *slackCLI) readRelay() (relayReading, error) {
 	var reading relayReading
 	var err error

@@ -1,4 +1,4 @@
-// pane.go is the pane check every state-changing verb runs first.
+// pane.go is the pane check of the state-changing verbs.
 // It decides which strand's pane the process sits in and whether that strand may run the verb.
 
 package slackcli
@@ -11,7 +11,7 @@ import (
 )
 
 // ancestryPlatform is the GOOS on which a process is placed in a pane by its process ancestry;
-// elsewhere creel places it by environment.
+// elsewhere by its environment.
 const ancestryPlatform = "linux"
 
 // paneCaller is what the pane check knows of the process that runs a verb.
@@ -49,8 +49,8 @@ func paneRefusal(caller paneCaller, allowOrch bool, wayForward string) error {
 
 // callerPane returns the strand whose pane the caller sits in, empty when it sits in none.
 // It also returns what keeps a caller in no known pane from being told apart from a strand's process.
-// On Linux the strand comes from the process ancestry, creel's own walk.
-// Elsewhere it is the strand $LYM_STRAND_NAME names among the hub's, as creel resolves a sender there.
+// On Linux the strand comes from the process ancestry.
+// Elsewhere it is the strand $LYM_STRAND_NAME names among the hub's.
 // The unreadable result is always empty there.
 func callerPane(caller paneCaller) (strand, unreadable string) {
 	if caller.GOOS == ancestryPlatform {

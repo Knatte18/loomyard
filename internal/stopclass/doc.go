@@ -2,12 +2,9 @@
 // Settle takes a class, the halt count at the stop's row and lym's settles of the class there.
 // It answers lym, the orch or the operator, with lym's bound for the class, the same at every autonomy level.
 //
-// The verdict is read in a fixed order:
-//
-//  1. The operator, for the classes only the operator settles.
-//  2. The orch, at the third halt at the row and after, for every class but a wait lym always settles.
-//  3. lym, while lym's settles of the class at the row are within its bound.
-//  4. The orch otherwise.
+// The classes only the operator settles get the operator.
+// Every other class but a wait lym always settles gets the orch at the third halt at the row and after.
+// Short of that, it gets lym while lym's settles of the class at the row are within its bound, and the orch otherwise.
 //
 // A bound of one grants lym one settle of its own, such as a fresh start or a re-step, per class at the row.
 // An unlimited bound marks a wait lym always settles, such as a pause that lifts.
@@ -37,7 +34,6 @@
 // A disallowed override leaves the shipped cell.
 // Each row declares its enforcement: "code" where production Go outside the package asks Decide for the row,
 // or the shipped file whose rule points the orch or an agent at the table.
-// A table renderer shows the declaration beside the row's cells.
 // A row may mark its orch cells as reported: the orch takes the action and then reports it to the operator.
 // ResolveCells answers each cell as a reading resolves it, with the place of the override or unread place behind it.
 // RenderActions renders the resolved action rows as one markdown table.
@@ -46,6 +42,5 @@
 // OperatorReach answers the channel through which an instruction has the orch put an item to the operator at a reading:
 // the board and Slack at full, the orch's pane otherwise.
 //
-// The package imports only the standard library and does no I/O,
-// so every reader of a stop's verdict reads the same table.
+// The package does no I/O.
 package stopclass

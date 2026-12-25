@@ -20,21 +20,13 @@ const (
 	// ActionCancel is giving a run up with `lym batten cancel`.
 	ActionCancel Action = "cancel"
 	// ActionNoteToTask is carrying a triage line's notes to tasks end to end.
-	// Where the autonomy module takes it, the module starts the triage agent over the line's notes:
-	// the agent bundles them into darn or motif tasks and skips notes with a reason,
-	// and the module mails the orch what the agent hands on, with the instruction that gives the orch that step.
 	ActionNoteToTask Action = "note-to-task"
 	// ActionReleaseDraft is releasing a draft task, or a draft action whose script leaves the release to the row.
-	// Where the orch takes it, the autonomy module offers it each releasable draft task, and the orch judges the release.
-	// A triage line there also asks the orch to release each task it makes in the same step,
-	// and a triage agent that takes the line releases the tasks it makes itself.
-	// A line of several notes asks so only where the orch takes it for the project bundled fixes go to as well.
 	ActionReleaseDraft Action = "release-draft"
 	// ActionQueueMove is moving a task in the start queue.
 	ActionQueueMove Action = "queue-move"
 	// ActionFeatureNote is making a task of a note labelled `feature`, or releasing a draft task so labelled.
 	// A feature needs design and the operator's input.
-	// Where the row reads operator, the triage leaves such a note out.
 	ActionFeatureNote Action = "feature-note"
 	// ActionResearchNote is the orch promoting a note labelled `research` that waits on no open entry.
 	// It also covers releasing the task the note becomes.
@@ -140,7 +132,6 @@ const (
 )
 
 // actionRow is one action row.
-// It holds the row's text, the keys the text names, a verdict per level and what enforces the row.
 type actionRow struct {
 	// enforcedBy is what holds the row's cells: enforcedByCode, or the shipped file whose rule points at the table.
 	enforcedBy enforcement
@@ -319,7 +310,6 @@ var actionTable = map[Action]actionRow{
 }
 
 // shipped returns the row's verdict at level.
-// It panics on a level outside its constants, which only a caller's own bug produces.
 func (r actionRow) shipped(level Level) Verdict {
 	switch level {
 	case LevelHalts:
@@ -330,13 +320,12 @@ func (r actionRow) shipped(level Level) Verdict {
 	panic(fmt.Sprintf("stopclass: unknown level %q", level))
 }
 
-// Decide answers the verdict of action's row for the reading, in this order:
-// the row's halts cell when the level did not read, whatever overrides the reading holds;
-// the shipped cell when the cell is closed to overrides;
-// the narrowest verdict an override may give the cell while the reading holds an unread place;
-// the override's verdict when the reading holds one for the cell and the cell allows it;
-// the shipped cell otherwise, a disallowed override included.
-// It panics on an action outside its constants, or a read level outside them, which only a caller's own bug produces.
+// Decide answers the verdict of action's row for the reading.
+// A level that did not read gives the row's halts cell, whatever overrides the reading holds.
+// At a level that read, a cell closed to overrides gives the shipped cell.
+// Any other cell gives the narrowest verdict an override may give it while the reading holds an unread place,
+// and otherwise the override's verdict when the reading holds one for the cell and the cell allows it.
+// In every other case, a disallowed override included, it gives the shipped cell.
 func Decide(action Action, reading Reading) Verdict {
 	row, ok := actionTable[action]
 	if !ok {
@@ -369,7 +358,6 @@ func Decide(action Action, reading Reading) Verdict {
 // A cell an override decided also names the place that set it and its shipped verdict,
 // and a cell narrowed by an unread place names that place and its shipped verdict.
 // A reading holding no override and no unread place renders the shipped table, whatever its level.
-// It panics when keys lacks a key a row names, which only a caller's own bug produces.
 func RenderActions(keys map[SettingKey]string, reading Reading) string {
 	names := rowNames{keys: keys}
 	lines := []string{
@@ -403,7 +391,7 @@ type rowNames struct {
 	keys map[SettingKey]string
 }
 
-// name returns the display name of key, and panics when keys lacks it, which only a caller's own bug produces.
+// name returns the display name of key.
 func (n rowNames) name(key SettingKey) string {
 	name, ok := n.keys[key]
 	if !ok {

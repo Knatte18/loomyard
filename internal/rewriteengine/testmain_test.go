@@ -1,4 +1,4 @@
-// testmain_test.go runs the package's tests under testmain.Main.
+// testmain_test.go holds the entry point of the package's tests.
 
 package rewriteengine_test
 

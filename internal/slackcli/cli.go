@@ -29,7 +29,7 @@ import (
 const (
 	// relayVerb is the name of the hidden verb that a started relay process runs.
 	relayVerb = "relay"
-	// botScopes names the scopes the app needs and the document that lists them, in the words the way-forward messages use.
+	// botScopes names the scopes the app needs and the document that lists them.
 	botScopes = "the bot scopes channels:history, channels:join, channels:manage, channels:read, chat:write, chat:write.customize and users:read " +
 		"and the app-level scope connections:write, as docs/slack-app.md lists them"
 	// noTokenMessage is the refusal of a verb that needs the machine's tokens when none is stored.
@@ -39,7 +39,7 @@ const (
 	missingScopeCode = "missing_scope"
 	// tokenPrompt is what `login` prints on a terminal before it reads each token with echo off.
 	tokenPrompt = "Paste one Slack token, the bot token (xoxb-…) or the app-level token (xapp-…), and press Enter: "
-	// botTokenKind and appTokenKind name the two kinds of token `login` takes, in the words the messages use.
+	// botTokenKind and appTokenKind name the two kinds of token `login` takes.
 	botTokenKind = "bot token (xoxb-)"
 	appTokenKind = "app-level token (xapp-)"
 	// botTokenPrefix and appTokenPrefix are the prefixes by which `login` files a token under its kind.
@@ -49,7 +49,7 @@ const (
 	tokensPerLogin = 2
 )
 
-// slackChecks is the Slack calls that `login` and `setup` make to check the tokens and a user.
+// slackChecks is the Slack calls that check the tokens and a user.
 type slackChecks interface {
 	// AuthTest checks the token and tells who it belongs to.
 	AuthTest(ctx context.Context) (slackengine.Identity, error)
@@ -74,17 +74,16 @@ type slackCLI struct {
 	// wire fills the seams below for the verb about to run; location is nil for relay, which runs from no worktree.
 	wire func(c *slackCLI, location *lymcwd.Location) error
 
-	// pane describes the process the verb runs in, which the pane check reads to decide whether the verb may run.
+	// pane describes the process the verb runs in, which decides whether the verb may run.
 	pane func() paneCaller
 	// readHiddenLine prints prompt and reads one line with echo off when in is a terminal, reporting onTerminal;
 	// it reads nothing from any other input.
 	readHiddenLine func(in io.Reader, prompt string) (line string, onTerminal bool, err error)
-	// newSlack builds the Slack calls that `login` and `setup` make, against baseURL with token.
+	// newSlack builds the Slack calls that check the tokens and a user, against baseURL with token.
 	newSlack func(baseURL, token string) slackChecks
-	// newDialer builds the Socket Mode dial that `login` makes with the app-level token, against baseURL.
+	// newDialer builds the Socket Mode dial with the app-level token, against baseURL.
 	newDialer func(baseURL, appToken string) slackengine.Dialer
 	// liveHubs lists the Slack geometries of the machine's live hubs.
-	// `login` ends their relays when it replaces a token.
 	liveHubs slackengine.LiveHubs
 	// worktreeOrch returns the creel name of the orch that runs in the verb's worktree and has a slack button:
 	// the hub's own orch in the prime and a beam's orch in a beam, and the empty string in any other worktree.
@@ -95,7 +94,7 @@ type slackCLI struct {
 	strandName func() string
 	// getenv reads the environment `hook` runs in, which tells whether the session has remote control.
 	getenv func(name string) string
-	// newStrandClient builds the creel client of the strand named strand, which `hook` reads the log and posts as.
+	// newStrandClient builds the creel client that reads the log and posts as the strand named strand.
 	newStrandClient func(strand string) (strandClient, error)
 	// showToggle redraws the clicking client's status bar, showing message on it first when message is not empty.
 	// It needs no hub, so it is set before any wiring and serves a toggle whose wiring failed.
@@ -175,7 +174,7 @@ orch's button and its away state as the slack and away toggles.`,
 var worktreeFreeVerbs = []string{relayVerb}
 
 // preRun fills the seams the verb about to run reads.
-// A verb of a hub first resolves the worktree it runs in; a verb of worktreeFreeVerbs resolves none.
+// A verb of a hub first resolves the worktree it runs in; a worktree-free verb resolves none.
 // A failure is written as a refusal and aborts the verb.
 // A failed `toggle` also reports the refusal on the clicked bar, since its click discards what it prints.
 // A failed `hook` writes it to standard error, since its standard output is the session's.
@@ -231,12 +230,12 @@ func operatorAnnotations() map[string]string {
 	return map[string]string{clihelp.AudienceAnnotation: clihelp.AudienceOperator}
 }
 
-// terminalWayForward is the way forward of a verb only the operator's terminal may run.
+// terminalWayForward returns the way forward of a verb only the operator's terminal may run.
 func terminalWayForward(verb string) string {
 	return fmt.Sprintf("run `lym slack %s` from the operator's terminal", verb)
 }
 
-// orchWayForward is the way forward of a verb the operator's terminal or an orch's pane may run.
+// orchWayForward returns the way forward of a verb the operator's terminal or an orch's pane may run.
 // It adds the Slack text that does the same when slackText is not empty.
 func orchWayForward(verb, slackText string) string {
 	way := fmt.Sprintf("run `lym slack %s` from the operator's terminal or an orch's pane", verb)
@@ -335,7 +334,7 @@ func (c *slackCLI) login(cmd *cobra.Command) (map[string]any, error) {
 	return fields, c.endLiveRelays(fields)
 }
 
-// appIDMissingRefusal is the refusal of a login whose token of the given kind came back from Slack without an app id.
+// appIDMissingRefusal returns the refusal of a login whose token of the given kind came back from Slack without an app id.
 // Without it the two tokens cannot be proven to belong to one app.
 func appIDMissingRefusal(kind string) error {
 	return fmt.Errorf("slack: Slack gave no app id for the %s, so the two tokens cannot be shown to belong to one app; nothing was stored; way forward: run `lym slack login` again with tokens of the app made from docs/slack-app.md",
@@ -349,9 +348,8 @@ func replacesToken(stored, token string) bool {
 
 // endLiveRelays ends the relay of each hub the records of hubs list.
 // When every relay ended, it names those hubs under relays_ended in fields.
-// The tokens are stored by now, so every refusal says so and names how to bring the relays back.
-// A hub whose relay will not end does not stop the others from being ended;
-// the one refusal names every hub not ended with its error, and every hub ended.
+// The caller must have stored the tokens.
+// A hub whose relay will not end does not stop the others from being ended.
 // The bound: a hub absent from the records of hubs keeps its older relay until its own `lym slack stop`.
 func (c *slackCLI) endLiveRelays(fields map[string]any) error {
 	hubs, err := c.liveHubs()
@@ -384,7 +382,6 @@ func (c *slackCLI) endLiveRelays(fields map[string]any) error {
 
 // readTokens reads the trimmed tokens from in:
 // one hidden line per token after a prompt on a terminal, and all of in split at white space otherwise.
-// An empty token is refused, so no empty token reaches Slack.
 func (c *slackCLI) readTokens(in io.Reader) ([]string, error) {
 	line, onTerminal, err := c.readHiddenLine(in, tokenPrompt)
 	if err == nil && !onTerminal {
@@ -416,9 +413,6 @@ func (c *slackCLI) readTokens(in io.Reader) ([]string, error) {
 }
 
 // fileTokens files each token under its kind by its prefix.
-// It refuses a token of any other prefix,
-// and a run that does not give exactly one token of each kind.
-// The refusal names neither token.
 func fileTokens(tokens []string) (slackengine.Credentials, error) {
 	var credentials slackengine.Credentials
 	var bots, apps int
@@ -440,13 +434,13 @@ func fileTokens(tokens []string) (slackengine.Credentials, error) {
 	return credentials, nil
 }
 
-// tokenKindsRefusal is the refusal of a login run that did not give one token of each kind.
+// tokenKindsRefusal returns the refusal of a login run that did not give one token of each kind.
 func tokenKindsRefusal() error {
 	return fmt.Errorf("slack: `lym slack login` takes exactly one %s and one %s in one run, and no token of another kind; nothing was stored; way forward: run `lym slack login` again with both, the bot token from the app's OAuth & Permissions page and the app-level token from its Basic Information page",
 		botTokenKind, appTokenKind)
 }
 
-// tokenRefusal is the refusal of a token of the given kind that Slack's check failed on.
+// tokenRefusal returns the refusal of a token of the given kind that Slack's check failed on.
 func tokenRefusal(kind string, err error) error {
 	var refused *slackengine.APIError
 	if !errors.As(err, &refused) {
@@ -498,7 +492,6 @@ func (c *slackCLI) setup(ctx context.Context, operator string) (map[string]any, 
 }
 
 // recordOperator records operator in the setup file of the hub in geom once Slack confirms the user exists.
-// Each refusal of the check names command as the one to run again.
 func recordOperator(ctx context.Context, c *slackCLI, geom slackengine.Geometry, command, operator string) (map[string]any, error) {
 	credentials, err := slackengine.ReadCredentials(geom.TokenPath)
 	if err != nil {
@@ -516,7 +509,7 @@ func recordOperator(ctx context.Context, c *slackCLI, geom slackengine.Geometry,
 	return map[string]any{"operator": operator}, nil
 }
 
-// userRefusal is the refusal of an operator Slack's user check failed on, with the command to run again.
+// userRefusal returns the refusal of an operator Slack's user check failed on, with the command to run again.
 func userRefusal(command, operator string, err error) error {
 	var refused *slackengine.APIError
 	if !errors.As(err, &refused) {
@@ -531,7 +524,7 @@ func userRefusal(command, operator string, err error) error {
 	return fmt.Errorf("slack: Slack refused the check of user %s with %s; way forward: fix what that code names, then run `%s` again", operator, refused.Code, command)
 }
 
-// scopeRefusal is the refusal of a check the token's scopes do not cover, with the command to run again.
+// scopeRefusal returns the refusal of a check the token's scopes do not cover, with the command to run again.
 func scopeRefusal(command string) error {
 	return fmt.Errorf("slack: the token lacks a scope (%s); way forward: give the app %s on its OAuth & Permissions page, reinstall the app, then run `%s` again", missingScopeCode, botScopes, command)
 }
@@ -634,7 +627,6 @@ Example:
 
 // away sets the operator away from the worktree's orch.
 // When that orch's slack button is on, it then starts the relay and waits for it to read creel.
-// The operator stays away when the relay does not get that far.
 func (c *slackCLI) away() (map[string]any, error) {
 	if err := paneRefusal(c.pane(), true, orchWayForward("away", "lym away")); err != nil {
 		return nil, err
@@ -788,7 +780,7 @@ func (c *slackCLI) status() (map[string]any, error) {
 	return fields, nil
 }
 
-// relayCmd returns the hidden `slack relay` verb, which the relay's start runs.
+// relayCmd returns the hidden `slack relay` verb.
 func (c *slackCLI) relayCmd() *cobra.Command {
 	var (
 		hubPath string
@@ -823,7 +815,7 @@ ends it.`,
 }
 
 // relay runs the double fork's intermediate when fork is set, and otherwise the relay itself.
-// A relay told afterGiven first waits for its start process to exit, and exits with the wait's error when it does not.
+// A relay told afterGiven first waits for its start process to exit.
 func (c *slackCLI) relay(cmd *cobra.Command, hubPath, prime string, fork bool, after int, afterGiven bool) (map[string]any, error) {
 	if !filepath.IsAbs(hubPath) {
 		return nil, fmt.Errorf("slack: --hub-path %q is not an absolute path; way forward: pass the hub's absolute path", hubPath)

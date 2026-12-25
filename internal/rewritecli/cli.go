@@ -1,4 +1,4 @@
-// cli.go builds the `lym rewrite` subtree and its three verbs.
+// cli.go builds the `lym rewrite` subtree and its verbs.
 
 // Package rewritecli provides `lym rewrite`, the tools of a rewrite of a repository's comments and doc files.
 // `new` files the draft task whose agent coordinates the rewrite.
@@ -315,7 +315,7 @@ func agentSettings(dirs configengine.Dirs, round rewriteengine.Round, workerMode
 	return settings, nil
 }
 
-// agentChoice resolves the model spec of a block's agent, refusing one whose runs could not be checked against it.
+// agentChoice resolves the model spec of a block's agent.
 func agentChoice(dirs configengine.Dirs, spec string) (none shuttleengine.ModelChoice, err error) {
 	parsed, err := modelspec.Parse(spec)
 	if err != nil {

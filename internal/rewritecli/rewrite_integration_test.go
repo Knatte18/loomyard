@@ -1,4 +1,4 @@
-// rewrite_integration_test.go drives `lym rewrite` over a hubforge hub, with the agents' transcripts written by the test.
+// rewrite_integration_test.go drives `lym rewrite` over a fixture hub, with the agents' transcripts written by the test.
 
 package rewritecli_test
 
@@ -26,6 +26,7 @@ import (
 	"github.com/Knatte18/loomyard/internal/testkit/tiergate"
 )
 
+// writeFile writes content to the file at path, creating its parent directories as needed.
 func writeFile(t *testing.T, path, content string) {
 	t.Helper()
 	if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
@@ -36,6 +37,7 @@ func writeFile(t *testing.T, path, content string) {
 	}
 }
 
+// run returns the output of the rewrite command run with args in the directory cwd.
 func run(cwd string, args ...string) string {
 	var out bytes.Buffer
 	clihelp.ExecuteIn(rewritecli.Command(), cwd, &out, args)

@@ -2,7 +2,8 @@
 
 Loomyard is a multi-agent orchestration system for software development.
 It takes a task from a written request to a reviewed change merged into the project.
-Its core is **`lym`**, one Go binary that decides what happens next, keeps the state, runs git and checks each agent's output files.
+Its core is **`lym`**, one Go binary that decides what happens next,
+keeps the state, runs git and checks each agent's output files.
 Agents do the work that needs judgment, such as writing a plan or reviewing a diff.
 The [README](../README.md) introduces the workflow and its main commands.
 
@@ -11,36 +12,32 @@ They include **board**, the task list;
 **loom**, which drives one task's run through the steps of its recipe;
 **fabric**, the git-coordination module over the code and its records;
 and **reed**, the tmux overlay that hosts the agent sessions.
-A command runs in its own process, writes its result to stdout and exits.
 Work that outlives a command runs in background processes,
 such as **dobby**, which starts and drives runs, and the **creel** daemon, which delivers messages between sessions.
-State lives on disk, and file locks coordinate the `lym` processes of a machine.
 
 Loomyard grew out of [Millhouse](https://github.com/Knatte18/millhouse),
 a set of Claude Code skills and Python tools for running parallel sessions.
 See [Principles](#principles).
 
-[loomyard-overview.svg](loomyard-overview.svg) is a conceptual figure of how a board task becomes a landed commit.
-It runs from the dobby that starts the run to the landing, and it carries a glossary of the weaving terms.
+[loomyard-overview.svg](loomyard-overview.svg) is a conceptual figure of how a board task becomes a landed commit,
+with a glossary of the weaving terms.
 
 Module path: `github.com/Knatte18/loomyard`
 
 ## Naming: `lym` (binary) · `loom` (orchestrator module) · `ly` (skills)
 
-Three distinct names for three layers, non-overlapping so that no name means two things:
-
 - **`lym`** — the binary/CLI, **L**oom**Y**ard e**X**ecutable.
-  It is one binary with a namespaced subcommand tree (`lym board`, `lym fabric`, `lym loom`, …).
-  It is the analog of millhouse's `millpy` backend.
 - **`loom`** — the orchestrator *module* (`lym loom start`, `lym loom status`):
-  the domain that drives the phased run, a module like `board` or `fabric`.
+  the domain that drives the phased run.
   See the `internal/loomengine` and `internal/loomcli` package documentation.
-- **`ly`** — the skill / orchestration plugin (the analog of `mill`);
+- **`ly`** — the skill / orchestration plugin;
   skills are `/ly-*`.
 
 **Never name skills `lym-*` or `loom-*`.**
-Skills are `ly-*`, distinct from both the binary (`lym`) and every module (`loom`, `burler`, …), so no name is shared between a skill and a script or module.
-Internal Go feature packages follow the `<module>cli` / `<module>engine` split, e.g. `internal/boardcli` + `internal/boardengine`.
+Skills are `ly-*`, distinct from both the binary (`lym`) and every module (`loom`, `burler`, …),
+so no name is shared between a skill and a script or module.
+Internal Go feature packages follow the `<module>cli` / `<module>engine` split,
+e.g. `internal/boardcli` + `internal/boardengine`.
 The package-naming rule is in [PATTERN-cli-cobra](../pattern/PATTERN-cli-cobra.md).
 
 ## Principles
@@ -61,46 +58,53 @@ The package-naming rule is in [PATTERN-cli-cobra](../pattern/PATTERN-cli-cobra.m
    Land one milestone at a time;
    refactors are behaviour-preserving with the existing test suite as guardrail.
 6. **Correctness by tool-design, not by recall.**
-   A `lym` command makes the *correct* path the path of least resistance.
-   It makes drift *detectable* (`status` / a future `doctor`) instead of relying on an agent or operator remembering a rule.
+   A `lym` command makes the *correct* path the path of least resistance,
+   and makes drift *detectable* (`status` / a future `doctor`)
+   instead of relying on an agent or operator remembering a rule.
    No on-disk operation is un-bypassable when a shell is available.
    The achievable bar is "right path is easiest + mistakes are detectable," **not** "wrong path impossible."
    Hard blocks (hooks, permission rules) are brittle and out of scope.
-   Example: `lym fabric` owns the overlay's git so raw `git -C` is never *needed* (it would be more work),
-   and `lym fabric status` flags drift — but it is a friction asymmetry, not a wall.
+   Example: `lym fabric` owns the overlay's git so raw `git -C` is never *needed*,
+   and `lym fabric status` flags drift.
 7. **Go where it can be; LLM only for judgment.**
    Everything deterministic — verbs, control-flow, parsing, distillation, geometry, git — is Go.
    An LLM handles only the judgment a program can't:
    review verdicts, triage, batch implementation, an orchestrator's recovery decisions.
-   The seam is consistent everywhere: **fat Go verbs** (`lym <module> <verb>`) are the callable surface;
+   **Fat Go verbs** (`lym <module> <verb>`) are the callable surface;
    an LLM session *drives* them and consumes **Go-distilled digests, never raw prose**;
    any **skill is a thin human wrapper** over those verbs, never where logic lives.
 
 ## Cwd Resolution Invariant
 
 **All cwd resolution goes through `internal/lymcwd`, and nothing else.**
-`lymcwd` owns cwd resolution alone, never a records path, a junction path, or any per-module subdirectory;
-the module that constructs each of those owns it.
 
 `internal/lymcwd` exposes this contract:
 
 - `Getwd()` — the only permitted call to `os.Getwd` outside `cmd/lym/main.go`.
-- `Resolve(cwd)` → `*Location` — resolves the current cwd into a legal worktree's coordinates, applying the strict cwd gate.
+- `Resolve(cwd)` → `*Location` — resolves the current cwd into a legal worktree's coordinates,
+  applying the strict cwd gate.
 - `ResolveWorktree(root)` — the ungated variant.
-  It serves callers that hold a worktree root rather than an acting cwd; see `docs/shared-libs/lymcwd.md`.
+  It serves callers that hold a worktree root rather than an acting cwd;
+  see `docs/shared-libs/lymcwd.md`.
 - `ResolveWithin(cwd)` — accepts a cwd anywhere under the anchored directory or in the records sibling.
-  It serves a verb that only reads, or rewrites only files its caller names, which a session runs from wherever its harness moved the cwd.
-- `ResolveInside(cwd)` — accepts a cwd anywhere in the worktree, above a subdirectory anchor too, or in the records sibling.
+  It serves a verb that only reads, or rewrites only files its caller names,
+  which a session runs from wherever its harness moved the cwd.
+- `ResolveInside(cwd)` — accepts a cwd anywhere in the worktree, above a subdirectory anchor too,
+  or in the records sibling.
   It serves a verb that only reads lym's records and takes no path from its caller.
-- `NamedWorktree(hubPath, name)` → `*Location` — the coordinates of another worktree of the hub, at that worktree's own anchor.
+- `NamedWorktree(hubPath, name)` → `*Location` — the coordinates of another worktree of the hub,
+  at that worktree's own anchor.
 - `NamedWorktreeForWrite(hubPath, name)` — the same for a caller that places files under the anchor;
   it refuses a worktree on disk with no marker on a subdirectory-anchored hub.
 - `ResolveForCleanup(root)` — `ResolveWorktree` for a caller that reports or removes a pair;
   it also takes a pair whose records sibling is missing.
 
-`Location` carries `RepoName`, `HubPath`, `WorktreeName` and `AnchorRel`, plus the derived accessors `WorktreePath()` and `AnchorPath()`.
-Every other geometry token is a per-module constructor, joined onto `Location`'s coordinates by the module that owns it.
-The tokens are records paths, junctions, `_lym/<module>` and the hub-reserved name set.
+`Location` carries `RepoName`, `HubPath`, `WorktreeName` and `AnchorRel`,
+plus the derived accessors `WorktreePath()` and `AnchorPath()`.
+`lymcwd` never owns any other geometry token:
+the module that owns a token builds it as a constructor on `Location`'s coordinates.
+The tokens are records paths, junctions, `_lym/<module>`, any other per-module subdirectory
+and the hub-reserved name set.
 See [PATTERN-cwd-resolution](../pattern/PATTERN-cwd-resolution.md) for the full per-token ownership map.
 
 `lymcwd.Resolve` proves that cwd is the root of a git worktree and nothing more.
@@ -110,42 +114,42 @@ Proving a worktree is lym-initialized and Fabric-wired is a different layer's jo
 See [PATTERN-cwd-resolution](../pattern/PATTERN-cwd-resolution.md) for the tier map.
 
 **Raw `os.Getwd` and `git rev-parse --show-toplevel` are banned** outside `internal/lymcwd` and `cmd/lym/main.go`.
-`internal/lymcwd/enforcement_test.go` enforces the ban at `go test` / CI time.
-It walks the entire source tree.
-It fails the build if either literal token is found in any non-test `.go` file outside the allowlist.
+`internal/lymcwd/enforcement_test.go` fails `go test` / CI
+on either literal token in any non-test `.go` file outside those two places.
 `TestEnforcement_GeometryLiterals` in the same file enforces the per-token ownership map itself:
 no policed geometry token may be constructed as a string literal outside its registered owner directory.
-`TestEnforcement_FabricVocabulary` enforces the separate Fabric Vocabulary Invariant, which bars the two side names outside the owner set it names.
-They may not appear in identifiers, string literals, or comments in production `.go` files.
-They may not appear in the embedded agent prompt templates either.
+`TestEnforcement_FabricVocabulary` enforces the separate Fabric Vocabulary Invariant,
+which bars the two side names outside the owner set it names.
+They may not appear in identifiers, string literals, or comments in production `.go` files,
+or in the embedded agent prompt templates.
 The fabric-sense phrase form of `host` is banned everywhere this test reaches, including inside the owner set.
-Examples are `host repo` and `hostBranch`; the bare word is not banned.
-The test sits in this file as a walk-helper convenience, not because the vocabulary rule is `lymcwd`'s to own; see [PATTERN-fabric-boundary](../pattern/PATTERN-fabric-boundary.md).
+Examples are `host repo` and `hostBranch`;
+the bare word is not banned.
+See [PATTERN-fabric-boundary](../pattern/PATTERN-fabric-boundary.md).
 
 See [PATTERN.md](../PATTERN.md) for details.
 
 ## Documentation lifecycle
 
-Two doc classes, opposite lifecycles:
-
 - **Module designs** for **planned, not-yet-built** modules live in their board entry's body.
   The task building the module writes the design into the package's `doc.go`,
   and it leaves its own entry's body and scope unchanged.
-  The landing marks the entry done and the board prune removes it; the implementation and tests then become the source of truth.
+  The landing marks the entry done and the board prune removes it;
+  the implementation and tests then become the source of truth.
   A module's purpose and key design rationale live in its Go package header comment, next to the code it documents.
 - **Durable Go-to-Go contract docs** (`contracts/specs/`) pin cross-module schemas a real consumer honors.
-  They are **kept**, not deleted on landing.
+  They are **kept** on landing.
   `loom-plan-spec.md` has by-need companions, such as `loom-plan-checks-spec.md` (the validation-check catalogue).
   LLM-facing producer format contracts live in the producer's own stencil under `contracts/stencils/`.
   Examples are what `Discussion-Write` and `Plan-Write` must write.
 
-The other durable documentation is this `overview.md`:
+This `overview.md` is durable too, and holds
 principles, naming, the module and shared-lib map, the records contract, and this lifecycle convention.
 
 ## Records overlay model
 
-lym organizes overlay artifacts (configuration, task state, raddle docs, and the board) into a **records repo**.
-The records repo is a companion git repository, separate from the project's own repo, which stays pristine.
+lym keeps its overlay artifacts (configuration, task state, raddle docs, and the board) in a **records repo**,
+a companion git repository.
 The two-sided design is documented in `internal/fabricengine`'s package doc.
 
 ### Topology
@@ -161,15 +165,16 @@ The two-sided design is documented in `internal/fabricengine`'s package doc.
   └── <RepoName>.code-workspace     (the hub's VS Code workspace; lym-owned)
 ```
 
-`_bolt` is hub geometry, and `_portals` and `_launchers` are names no verb writes, so none of them can be claimed as a worktree slug.
+`_bolt` is hub geometry, and `_portals` and `_launchers` are names no verb writes,
+so none of them can be claimed as a worktree slug.
 The check is `fabriclayout.IsReservedHubName`.
 `.lym` is slug-reserved too, but via `fabriclayout.StructuralNeverCommittedDirs` rather than as hub geometry.
-It has no hub-level presence of its own.
 
 ### Git ownership
 
-The **code repo** is the project's source of truth, maintained by developers.
-All lym-specific artifacts live in the **records repo**, a separate git repository that lym controls.
+The **code repo** is the project's source of truth, maintained by developers, and stays pristine.
+All lym-specific artifacts live in the **records repo**,
+a separate git repository that lym controls.
 This separation keeps code commits focused on project code and delegates lym infrastructure to the records.
 
 ### Artifacts location
@@ -186,8 +191,6 @@ This separation keeps code commits focused on project code and delegates lym inf
 
 ### Durable vs ephemeral state (`_lym/` vs `.lym/`)
 
-Two state roots with opposite lifecycles:
-
 - **`_lym/`** — **durable, synced, portable.**
   Lives in the records repo (git-synced), so it survives a machine and transfers to another.
   Config, raddle, the board, and loom's orchestration **status** go here.
@@ -198,13 +201,6 @@ Two state roots with opposite lifecycles:
   Each repo lists it in its own `.git/info/exclude`, never in a committed `.gitignore`.
   The live tmux runtime state goes here, because a pane ID or the tmux socket is meaningless on another machine.
   That is `reed`'s `.lym/reed.json`, described in the `internal/reedengine` package documentation.
-  It holds the socket and session names and the strand table.
-  The strand table lists each managed process with its session, parent, ephemeral pane id, and display spec.
-  It is rebuilt by reconciling against live tmux on startup, never synced.
-  A pane id is meaningless even on the same machine once the tmux server has restarted.
-  Ids are server-global and restart at `%0`.
-  So `reed.json` records the *pane generation*, the identity of the session incarnation its pane ids were bound against.
-  It discards every binding minted against a different generation.
 
 The test: **would this state mean anything on a different machine?**
 Orchestration progress yes → `_lym/`.
@@ -212,25 +208,23 @@ A pane handle no → `.lym/`.
 
 ### Junction model
 
-Each code worktree has a sibling records worktree.
-Code worktrees use **junctions** (Windows) or symlinks to route writes into the sibling records worktree.
-Worktrees are wired at `lym fabric clone` and `lym fabric add` time, with no separate setup step.
-Each of them materializes junctions, `_lym`, and config in one call.
+**Junctions** (Windows) or symlinks in each code worktree route writes into its sibling records worktree.
+`lym fabric clone` and `lym fabric add` wire them, with `_lym` and config, in one call.
 
-The wired junction set is not hardcoded, and it is not purely the repo-wide `fabric.pathspec` list.
-It is `fabriclayout.StructuralCommittedDirs` ∪ `fabriclayout.StructuralNeverCommittedDirs` ∪ the hub-reserved-filtered config names, deduplicated.
+The wired junction set is `fabriclayout.StructuralCommittedDirs` ∪ `fabriclayout.StructuralNeverCommittedDirs`
+∪ the hub-reserved-filtered config names, deduplicated.
 The two structural sets, `_lym` and `.lym`, are injected in code and never read from `fabric.yaml`.
-The third piece comes from the **repo-wide** `fabric.pathspec` list, recorded once at `<BoltDir>/_lym/config/fabric.yaml`.
-It is read from the records main branch in the Bolt checkout, via `fabriclayout.BoltDir`.
-It is filtered against `fabriclayout.HubReservedNames()`.
-Those are the hub-structural tokens `_bolt` (the Bolt checkout), `_portals` and `_launchers`, which can never be a per-worktree junction.
-`board.yaml` is hub-wide too: it is read and written at `<BoltDir>/_lym/config/board.yaml`, never in a worktree's `_lym/config/`.
-A hub-wide module skips the worktree file in its layer stack, which [internal/configengine](../internal/configengine/doc.go) describes.
-Because the pathspec is repo-wide, `lym fabric reconcile` converges **every** worktree to the same recorded set.
-It adds a junction missing on disk, removes one absent from the wired set, and leaves one already correct alone.
-No worktree carries its own drift-prone copy.
-`lymcwd` itself stays config-blind;
-it only resolves the cwd coordinates that `fabricengine` builds the junction records onto.
+The config names come from the **repo-wide** `fabric.pathspec` list,
+recorded once at `<BoltDir>/_lym/config/fabric.yaml`
+and read from the records main branch in the Bolt checkout, via `fabriclayout.BoltDir`.
+`fabriclayout.HubReservedNames()` filters out `_bolt`, `_portals` and `_launchers`,
+which can never be a per-worktree junction.
+`board.yaml` is hub-wide too:
+it is read and written at `<BoltDir>/_lym/config/board.yaml`, never in a worktree's `_lym/config/`.
+[internal/configengine](../internal/configengine/doc.go) describes a hub-wide module's layer stack.
+`lym fabric reconcile` converges **every** worktree to the recorded set:
+it adds a junction missing on disk and removes one absent from the wired set.
+`lymcwd` itself stays config-blind.
 The junctions this repo ships with are placed at the repo's lym-anchor, `<code>/<anchor>/…`.
 That is `<code>/` itself at the default `.` anchor:
 - `<anchor>/_lym` → `<hub>/<slug>-<records>/<anchor>/_lym` (config junction, structural)
@@ -241,61 +235,55 @@ The link is excluded as `/<anchor>/.scratch` and is no junction of the wired set
 At a subpath anchor nothing is wired or excluded at the repository root.
 `lym fabric reconcile` removes a root `.scratch` link and its `/.scratch` exclude line.
 
-[PATTERN-cwd-resolution](../pattern/PATTERN-cwd-resolution.md) holds the rule that no hub-level container is ever junctioned into a worktree.
-The Bolt checkout (`<hub>/_bolt`) is one such container.
+No hub-level container, such as the Bolt checkout (`<hub>/_bolt`), is ever junctioned into a worktree;
+[PATTERN-cwd-resolution](../pattern/PATTERN-cwd-resolution.md) holds the rule.
 
 The optional `fabric.pathspec` default is empty.
-A records-backed module is wired by appending its directory name to `fabric.pathspec`'s template default, with no `fabric`/`lymcwd` code change;
+A records-backed module is wired by appending its directory name to `fabric.pathspec`'s template default,
+with no `fabric`/`lymcwd` code change;
 that mechanism applies to *optional* directories only.
-A structural directory is never sourced from `fabric.pathspec`.
 
-A raddle run's directory is anchor-level by design.
-It lives at `_lym/raddle/`, reached through the `_lym` junction, with no `_raddle` junction of its own.
+A raddle run's directory, `_lym/raddle/`, is anchor-level by design, with no `_raddle` junction of its own.
 
 Every junction is listed in the code worktree's own `.git/info/exclude`, never in a committed `.gitignore`.
 A tracked entry in the user's repo would advertise that LYM is in use.
 The entry is the junction's own anchored path (`/backend/_lym`, or `/_lym` at a root anchor), never a bare name.
-A slash-free gitignore pattern matches at any depth.
-On a subpath-anchored monorepo it would silently untrack same-named directories lym never wired.
-`.lym` additionally seeds `.lym/` into the **records** repo's own `.git/info/exclude` at wiring time.
-Records-side scratch then never shows as untracked dirt.
-It seeds the kept directory's `.tmp-*` temp names there too, as `**/_lym/kept/**/.tmp-*`,
+A slash-free gitignore pattern matches at any depth,
+so on a subpath-anchored monorepo a bare name would silently untrack same-named directories lym never wired.
+Wiring also adds `**/_lym/kept/**/.tmp-*` to the **records** repo's `.git/info/exclude`,
 so a status commit never stages an atomic write's temp file.
-Reads and writes through a junction are transparent to the CLI.
-Code that writes to `_lym/config/loom.yaml` writes into the records repo without awareness of the indirection.
 
-A real `.lym` directory already in a worktree is adopted rather than refused.
-The first `lym fabric reconcile` moves its content into the records-side target and replaces it with the junction.
-Several lym subsystems write `.lym` unconditionally, so such a directory is common.
-`_lym` keeps the hard refusal (fabric never moves or deletes what might be the user's hand-authored content);
-`.lym` is the one exception because its content is always lym's own machine-local scratch.
+The first `lym fabric reconcile` adopts a real `.lym` directory already in a worktree:
+it moves the content into the records-side target and replaces the directory with the junction.
+A real `_lym` directory is refused,
+because fabric never moves or deletes what might be the user's hand-authored content.
+`.lym` is the one exception, because its content is always lym's own machine-local scratch.
 
 ### Branch model
 
-Records branches mirror code-repo branching.
-A new records worktree's branch forks from the records branch named after the code worktree's branch at spawn time.
-This guarantees subtasks (spawned from non-main branches) inherit the correct fork point:
-branch isolation is **not** orphan-based but **merge-base-preserving** (each on its parent's timeline).
-`_lym` is isolated by pathspec rather than by orphan topology:
-junctions route it into the records, and the code repo's `.git/info/exclude` hides it.
+Records branches mirror code-repo branching:
+a new records worktree's branch forks from the records branch named after the code worktree's branch at spawn time.
+A subtask spawned from a non-main branch therefore inherits its parent's fork point,
+and branch isolation is **merge-base-preserving**.
 
 ### Records suffix convention
 
-The records worktree for any code worktree is deterministic:
+Records paths are computed from geometry, with no registry:
 - Code: `<hub>/<slug>/` → Records: `<hub>/<slug>-<records>/`
 - Code: `<prime>/` → Records: `<prime>-<records>/` (prime is the name of the main worktree)
 
-The suffix is fixed and non-configurable, and `internal/fabricengine`'s package doc names it.
-Records paths are computed on demand from geometry and do not require a registry.
+The suffix is fixed and non-configurable,
+and `internal/fabricengine`'s package doc names it.
 
 ### Status
 
 - **Go implementation** (paths geometry, paired spawn, `lym fabric` command): implemented.
-  `fabric` (paths geometry, paired `lym fabric add` spawn, and `lym fabric status|commit|push|pull|sync|diff|merge-in|merge|merge-stage`)
+  `fabric` (paths geometry, paired `lym fabric add` spawn,
+  and `lym fabric status|commit|push|pull|sync|diff|merge-in|merge|merge-stage`)
   is the sole git-coordination module.
   `status` is the unified both-sides uncommitted-change view.
   It also reports `merge_in_progress`, whether this pair has a fabric merge parked.
-  Paired `lym fabric add` requires a records repo, which `lym fabric clone` builds; there is no separate hub-creator tool.
+  Paired `lym fabric add` requires a records repo, which `lym fabric clone` builds.
 - **`lym config` command**: implemented.
   Bare `lym config` lists modules and verbs.
   `lym config menu` is the interactive picker, `lym config <module>` edits, and `lym config reconcile` reconciles.
@@ -515,8 +503,9 @@ Adding a module takes three steps:
 import the package, add `<module>.Command()` to `root.AddCommand(...)` in `newRoot()`, and append the module name to `root.Long`.
 Every invocable command also carries an `audience` annotation (`operator`, `role` or `internal`).
 `lym help index` renders the operator commands as a one-line-per-command index of the running binary.
-The `ly:cli` skill carries that index, and the orch's role file points at it.
-Which commands count as invocable, and so carry one, is the audience bullet of [PATTERN-cli-cobra](../pattern/PATTERN-cli-cobra.md).
+The `ly:cli` skill carries that index.
+Which commands count as invocable, and so carry one,
+is the audience bullet of [PATTERN-cli-cobra](../pattern/PATTERN-cli-cobra.md).
 A tree walk in `cmd/lym/clitree_test.go` pins the form of `Use`, `Short` and `Long` beside the audience.
 
 `main` and the tests share `run(args, stdout, stderr)`.
@@ -524,20 +513,14 @@ It builds a fresh root, runs it through `clihelp.RunRoot` and returns the exit c
 a test passes one buffer as both writers, so it neither spawns a binary nor traps `os.Exit`.
 A test drives one module without the cobra root through `clihelp.Execute(<module>.Command(), out, args)`,
 or through `clihelp.ExecuteIn(<module>.Command(), cwd, out, args)` at an explicit working directory.
-`ExecuteIn` seeds `cwd` into the execution context.
-The module's handlers read it back via `lymcwd.CwdFrom(cmd.Context())` instead of the process working directory.
-`clihelp.ExecuteIn`, `clihelp.RunRootCtx` and `clihelp.WrapRunCtx` carry a context into a command's execution.
-They seed an explicit cwd or propagate an existing context instead of relying on the process working directory.
-A handler reads the cwd back via `lymcwd.CwdFrom(cmd.Context())`.
-`cmd/lym/main.go` uses `RunRoot`.
+`clihelp.ExecuteIn`, `clihelp.RunRootCtx` and `clihelp.WrapRunCtx` carry an explicit cwd or an existing context
+into a command's execution,
+and a handler reads the cwd back via `lymcwd.CwdFrom(cmd.Context())` instead of the process working directory.
 
 All commands print JSON: `{"ok":true, ...}` on success, `{"ok":false,"error":"..."}` on failure (exit code 1).
 On a terminal, an `operator` command prints each envelope line as a short summary, rendered by `output.Summary`.
-The summary gives the outcome, the fields, and each error, warning and way forward on one line each.
-Long lists collapse to a count.
 The global `--envelope` flag keeps the JSON on a terminal,
 and output that is no terminal, such as an agent's or a script's, always gets it.
-`clihelp.UseReadableOutput` makes the choice in the root's pre-run.
 
 ## Modules
 
@@ -550,21 +533,15 @@ User-facing modules each get one `lym <module>` namespace:
   `board.default_recipe` names the recipe a task with no recipe field runs, `darn` in the template.
   `board.bundled_fixes_project` names the project bundled fixes go to, none in the template;
   the autonomy module offers the orch each draft task in it on its own.
-  A Sketch, or any discussed note whose decision record is stored, becomes a task only as a raddle run's entry.
-  A plain `lym board promote` of it makes that entry.
+  A Sketch, or any discussed note whose decision record is stored, becomes a task only as a raddle run's entry,
+  which a plain `lym board promote` of it makes.
   `lym board raddle <slug>` prints the approved proposal from the raddle store on the Bolt.
-  The store keeps a filed Sketch's proposal until prune leaves neither the Sketch nor any entry it filed on the board,
-  and then removes the store; `lym report raddle` still reads it from the board branch's history.
-  Once `fabric.bolt_squash` has folded the days, the history read misses some removed stores.
-  It misses a store added and removed within one folded group, or removed before the baseline.
-  It also misses an earlier group's store whose slug a later group removes and files again,
-  and the new store then takes the missed store's filing time.
-  Any other store takes the commit time of the group that added it as its filing time.
-  A store added in the baseline has no filing time, so it counts every tag before the next store of the part was filed.
+  Prune removes the store once neither the Sketch nor any entry it filed is on the board.
+  `lym report raddle` still reads it from the board branch's history,
+  but once `fabric.bolt_squash` has folded the days, that read can miss a removed store or give a wrong filing time.
   `lym board intake` lists the open issues of the hub's own GitHub repository not yet on the board.
   It imports one as a note or folds it into an entry, and it closes noise with a stated reason.
-  The hub's repository is the one its recorded binding names, else its origin remote,
-  so only the loomyard hub's intake reads LoomYard's issues.
+  The hub's repository is the one its recorded binding names, else its origin remote.
   Intake never goes through selfreport.
   `lym board intake start` starts the intake agent, which triages every open issue in its own window.
   `lym board triage start` starts the triage agent over one triage line's notes, as the Autonomy section says.
@@ -578,8 +555,6 @@ User-facing modules each get one `lym <module>` namespace:
   The import is refused when the issue now holds another number, so a comment added after the vetting is read first.
   While the prime's `beam.autonomy` is full, the prime's dobby lists the open issues every `beam.intake_interval_min`
   and starts the agent when one was written wholly by trusted accounts; at every level it concludes the agent.
-  Where a line to the orch names issues as waiting for vetting, it gives their count and first numbers once there are more than a few;
-  a flood's listing prints only the first of them.
   A listing with more untrusted open issues than one intake takes, those already named included, is a flood:
   it starts no agent, trusted issues included, and the orch hears of the flood once.
   A note whose `recur` names a period, `daily`, `weekly` or `monthly`, is a recurring note.
@@ -589,21 +564,21 @@ User-facing modules each get one `lym <module>` namespace:
   Only the operator or an orch sets `recur`, reopens a done recurring note or changes what one files.
   Any session clears `recur`.
   An action names one script of `action.scripts` in its `script` field and waits on other entries through `depends_on`.
-  It stands outside every project, in the README's, the hub view's and the board page's Actions section.
+  It stands outside every project, in the Actions section of the README, the hub view and the board page.
   Only the operator and an orch write one, and it is released as a task is.
   The prime's dobby starts a released action once what it waits on is done, one at a time and in release order,
   on the machine that owns the prime.
   A pause of the hub, an adopt hold and an open front task of the prime each hold that start; no run cap does.
-  A detached runner takes the land lock and then the parent lock of the prime's branch, so no landing moves the prime meanwhile.
-  Every landing into the prime's branch, every batten `Land` row, a hibernate and a hub pause wait while the script runs.
-  A script that needs hours, such as a long measurement, is better run as a task in a worktree of its own.
-  It pulls the prime, waits until origin holds its tip, runs the script there with `timeout_min` as its limit
-  and records the outcome, with the script's log beside it, under `.lym/action/` in the Bolt checkout.
-  The dobby settles the action from that record: `done` with the commit it ran at when the script exits 0 and leaves HEAD alone,
-  and otherwise `failed` with the step and the reason.
+  While the script runs, every landing into the prime's branch, every batten `Land` row, a hibernate and a hub pause wait,
+  so a script that needs hours, such as a long measurement, is better run as a task in a worktree of its own.
+  A detached runner pulls the prime, waits until origin holds its tip and runs the script there with `timeout_min` as its limit.
+  It records the outcome, with the script's log beside it, under `.lym/action/` in the Bolt checkout.
+  The action settles as `done`, with the commit it ran at, when the script exits 0 and leaves HEAD alone,
+  and otherwise as `failed` with the step and the reason.
   A pause, an adopt hold or a front task that comes before the script starts leaves the action released.
   A failed action holds what depends on it until someone releases it again, since nothing runs a script twice by itself.
-  `lym action stop <slug>` ends a running action's script on the machine it runs on, and the action settles as `failed`, naming the caller;
+  `lym action stop <slug>` ends a running action's script on the machine it runs on,
+  and the action settles as `failed`, naming the caller;
   only the operator and an orch may run it.
   Set `replaces_lym: true` on a script that installs lym: its action is `done` only once the prime's dobby runs the installed binary,
   or 30 minutes after the script succeeded, and at once where the dobby cannot re-exec; the report then asks for a restart.
@@ -617,14 +592,16 @@ User-facing modules each get one `lym <module>` namespace:
   A lym call the script makes passes as the operator's, so without that setting such code could release another action or write this config.
   A script must call no lym verb that waits for the land lock or for the parent lock of the prime's branch:
   its own runner holds both, so the call waits until `timeout_min` ends the script.
-  An action whose script has `holds_landings: true` may name tasks in its `holds` field, and none of them lands before the action is done.
+  An action whose script has `holds_landings: true` may name tasks in its `holds` field,
+  and none of them lands before the action is done.
   The hold stands from that write until the action is done or removed, or the task is taken off the list;
   a draft, parked or failed action holds too.
   A held run works as usual up to `Finalize` and waits there with no lock held, outside the landing queue and every batch.
-  Its board status shows the action's handle, and it takes no run place, so the tasks the action waits on can start.
-  It keeps its worktree, its driver and its session meanwhile.
-  `Finalize` reads the holds again under the parent lock right before it lands, and a board that does not read holds the landing until it does.
-  A hold written after that read does not stop the landing, and no hold stops a pull request the operator merges on GitHub.
+  It keeps its worktree, its driver and its session, and its board status shows the action's handle.
+  It takes no run place, so the tasks the action waits on can start.
+  A board that does not read holds the landing until it does.
+  A hold written after `Finalize` last reads the holds, right before it lands, does not stop the landing,
+  and no hold stops a pull request the operator merges on GitHub.
   A held task whose parent is a beam on another machine is held once that machine has pulled the board.
   An older lym does not see the holds, and a run's driver started before the update can land a held run.
   Before you make the first action with `holds`, update lym on every machine of the hub
@@ -641,23 +618,25 @@ User-facing modules each get one `lym <module>` namespace:
       replaces_lym: true
   ```
 
-  An action that names `deploy`, waits on the tasks to ship and holds the tasks that need the new version installs lym between the two.
+  An action that names `deploy`, waits on the tasks to ship and holds the tasks that need the new version
+  installs lym between the two.
   Its `timeout_min` must cover the release gate that the script runs.
   Keep the prime free of untracked files that git does not ignore, since the script refuses a dirty tree and the action then fails.
   For a command after every landing, use `landing.deploy` instead; an action runs a script at one chosen moment.
-  The README renders tasks in sections by Running, Ready (waiting on nothing open) and dependency layer.
-  The entries of one dependency layer can run in parallel.
+  The README renders tasks in sections by Running, Ready (waiting on nothing open) and dependency layer;
+  the entries of one layer can run in parallel.
   It then renders one section per note type label, Operator steps and then Sketches first,
   and leaves out every section with no entry.
   No done entry stands in the README or a project's file; `lym board list`, `get` and `find` still show it until a prune.
   Each section is one numbered table that links each slug to its design doc.
   A discussed entry's row also carries a `Sketch` link to the decision record `decision-<slug>.md`.
-  Every project, the root included as `P0` with its file `project-root.md`, renders through one project section.
-  A section nests the projects under it, each with its own slug, age, owner and entries.
-  The README therefore shows every open project's entries split the same way, with the root's section last.
+  Every open project, the root included as `P0` with its file `project-root.md`,
+  has a section that splits its entries the same way and nests the projects under it,
+  each with its own slug, age, owner and entries.
+  The root's section comes last.
   A beam project's heading ends in `BEAM`, then `root-driven` or `self-driven`;
   `lym board list --text` shows the same word in a column of its own, and `lym board get` prints it as `driven`.
-  The README's Settings section shows, as read on the machine it names, the settings an operator acts on:
+  The README's Settings section shows the settings an operator acts on, as read on the machine it names:
   the root's and each open beam's autonomy, pull-request setting, window mode and max runs,
   beside each the hub's max runs across the prime and every beam on that machine,
   and under them a hub settings table.
@@ -676,10 +655,9 @@ User-facing modules each get one `lym <module>` namespace:
   The five-hour window's forecast refuses a session close to its limit, and a seven-day window refuses one only at its limit.
   An account the hub's orchs run on keeps the seven-day room the orch sessions on it are forecast to need until the reset:
   a task session takes it past that only when no other account admits the session.
-  The kept room shrinks as the reset nears, and `claude.pacing.orch_reserve` is the least percentage the account is kept past.
-  The forecast counts the burn over the next hour by default, so a fresh five-hour window is spent from its start.
-  Of the admitting accounts, the pick weighs the five-hour room against the weekly headroom per hour to the weekly reset.
-  Each scores about 1 at its even reference, so the account with more of its week left takes more sessions.
+  `claude.pacing.orch_reserve` is the least percentage the account is kept past.
+  Of the admitting accounts, the pick weighs the five-hour room against the weekly headroom per hour to the weekly reset,
+  so the account with more of its week left takes more sessions.
   A five-hour window an account's plan lacks never binds, and counts as full room.
   The forecast is tuned by `claude.pacing.five_hour_target`, `claude.pacing.orch_reserve`, `claude.pacing.rate_span`,
   `claude.pacing.minimum_active_time`, `claude.pacing.fallback_cap`, `claude.pacing.fallback_from`, `claude.pacing.horizon`
@@ -702,18 +680,17 @@ User-facing modules each get one `lym <module>` namespace:
   The board refuses a `bug` or `enhancement` task on recipe `motif` with no `motif_reason`.
   Agents use the board through the `ly:board` skill.
   A session keeping it for the operator follows the `board-policy` skill:
-  every role that works on the board's entries, the orch among them, and the board agent the prime's `board` status-bar button opens for a short talk about one or a few entries.
+  every role that works on the board's entries, the orch among them,
+  and the board agent the prime's `board` status-bar button opens for a short talk about one or a few entries.
   Heddle renders that skill into every worktree from lym's own policy and the rules the hub adds with `lym heddle set`.
-  lym's policy is an index: each kind of step's rules stand in a spec that `lym board policy <topic>` prints,
-  so a stencil and the orch read the text the skill points at, and `lym board intake rules` prints intake's.
-  ✅ Implemented.
+  The skill is an index: `lym board policy <topic>` prints the rules for each kind of step,
+  and `lym board intake rules` prints intake's.
 - **view** — every hub of the machine on one page in the browser (`internal/viewcli` + `internal/hubview`).
   `lym view open`, run from a hub's worktree, starts the machine's server when none runs and opens that hub's page;
   `lym view serve` is that server.
   Its page has four layouts: Now, Runs, Board and Cost.
   `lym board open` opens the Board layout of that page.
   See [the hub view](hub-view.md).
-  ✅ Implemented.
 - **config** — bare `lym config` lists modules and verbs.
   `lym config menu` picks a module to edit interactively, and `lym config <module>` edits that module's config.
   `lym config preset <language>`, run from the prime, writes the language row's preset into the hub's default layer.
@@ -727,8 +704,7 @@ User-facing modules each get one `lym <module>` namespace:
   For a seed-only board file such as `profiles.yaml`, it carries a template change in and keeps the operator's values.
   The change is made against the template base `<module>.template-base` beside the file.
   With `--apply`, run from the prime, it commits the changes in the Bolt checkout.
-  `lym config <module> --set key=value` (repeatable) writes one or more config values directly with no editor invocation.
-  It gives scripts and agents a non-interactive path.
+  `lym config <module> --set key=value` (repeatable) writes config values with no editor, for scripts and agents.
   A key under a module's declared open map adds or rewrites one entry.
   For example, `lym config board --set labels.quarry="glyphs and the quarry index"`.
   A key that takes one value or a per-round list is written as a list when its value starts with `[`.
@@ -737,13 +713,13 @@ User-facing modules each get one `lym <module>` namespace:
   A bracketed value that is not a list of scalars is refused.
   `lym config <module> --unset key` (repeatable) removes a key, or one entry of a map, from the layer's file the same way.
   For example, `lym config gate --unset gates.harden-live-copies` removes a retired gate key.
-  Every `--set` and `--unset` write is loaded through the module's own loader.
-  A value the loader refuses, such as a list given to the single-model `arras.plan.model`, is refused with the key named.
-  The file is left as it was.
+  A `--set` or `--unset` value the module's own loader refuses, such as a list given to the single-model `arras.plan.model`,
+  is refused with the key named, and the file is left as it was.
   A module resolves key by key through its layers.
   The embedded template comes first, then the repo default at `<BoltDir>/_lym/config/<module>.yaml`.
   The worktree's sparse file follows, and the untracked local override at `<anchor>/.lym/config/<module>.local.yaml` is last.
-  The prime has no worktree file: the repo default is its tracked config, P0's, so `lym config <module>` in the prime writes that file.
+  The prime has no worktree file: the repo default is its tracked config, P0's,
+  so `lym config <module>` in the prime writes that file.
   See [internal/configengine](../internal/configengine/doc.go).
   A module's machine keys also take a machine override.
   Examples are `gate.slots`, `gate.tier_parallel`, `gate.farm.tier_parallel`, `codex.sandbox_mode` and `fabric.branch_prefix`.
@@ -755,14 +731,18 @@ User-facing modules each get one `lym <module>` namespace:
   `configreg`'s `LocalKeys` and `LocalDenied` bound them.
   A task's `profile` names a run profile in the hub-wide, seed-only `profiles.yaml`.
   Seed-Child writes the profile's block for the task's recipe under the task's `run_settings`.
-  A task naming no profile takes its recipe's default profile, or `light` when its Discussion was approved and `light` holds a block for the recipe.
-  The starting profiles are the ladder `speed`, `light`, `solid` and `wide`, plus the darn-only `docs` for documentation changes, `research` for studies, whose writer commits a report under `docs/research`, and `driver` for trials, walks and test drives against a real hub, whose Sonnet writer commits a report of what it ran and recorded there.
-  No starting profile or default covers `pawl`, a beam's run, whose rows hold no review perch a block could tune.
+  A task naming no profile takes its recipe's default profile,
+  or `light` when its Discussion was approved and `light` holds a block for the recipe.
+  The starting profiles are the ladder `speed`, `light`, `solid` and `wide`, plus three darn-only ones:
+  `docs` for documentation changes,
+  `research` for studies, whose writer commits a report under `docs/research`,
+  and `driver` for trials, walks and test drives against a real hub,
+  whose Sonnet writer commits a report of what it ran and recorded there.
+  No starting profile or default covers `pawl`, a beam's run.
   `lym config profiles --set <name>='<json object>'` adds or replaces one whole profile,
   and a dotted key such as `docs.darn.loom.code.max_bounces=0` sets one value inside it.
-  See [internal/runprofile](../internal/runprofile/doc.go). ✅ Implemented.
+  See [internal/runprofile](../internal/runprofile/doc.go).
 - **fabric** — the sole git-coordination module over the code and its records (`internal/fabriccli` + `internal/fabricengine`).
-  It unifies two `internal/gitrepo.Repo` instances in one command tree.
   It covers clone (the hub creator), dual-worktree add/remove, reconcile, status, prune and cleanup.
   Coordinated checkout switches code and records together and re-points junctions.
   Records content-sync is commit, push, pull, sync and diff;
@@ -777,11 +757,10 @@ User-facing modules each get one `lym <module>` namespace:
   When omitted, the code URL is derived from the code binding recorded on the records main branch.
   `clone` also takes `--shortname` to record the repo's shortname as `.lym-shortname` on the records main branch,
   and `shortname [<shortname>]` prints the recorded shortname or records one on a hub that has none.
-  `status` is the unified both-sides uncommitted-change view (`Fabric.Status`);
+  `status` shows the uncommitted changes of both sides (`Fabric.Status`);
   `diff` reports the side-labelled changes since a given code SHA (`Fabric.Diff`).
-  `pull` is unified across code and records:
-  it fast-forwards the records first, then fetches and inspects the code.
-  It detects a rebased or force-pushed code remote via ancestry and re-anchors the records' correspondence to it when that is safe.
+  `pull` fast-forwards the records first, then fetches and inspects the code.
+  When the code remote was rebased or force-pushed, it re-anchors the records' correspondence to it where that is safe.
   `remove` also deletes the pair's local task branch once both worktrees are gone.
   It deletes the branch only when its work is pushed or landed on the recorded parent;
   otherwise it keeps the branch and gives a reason in the result.
@@ -789,9 +768,9 @@ User-facing modules each get one `lym <module>` namespace:
   `--force` never overrides that check.
   A pair a checkout left on another branch also loses the slug's own code and records branches,
   which the envelope reports as `own_branch`, `own_branch_kept_reason` and `own_sibling_branch_kept_reason`.
-  ✅ Implemented.
 - **ide** — one-shot VS Code launcher with interactive menu.
-  `lym ide spawn <prime>` opens the hub workspace `<hub>/<RepoName>.code-workspace` (the prime, `Bolt` and every pair, those under beams included).
+  `lym ide spawn <prime>` opens the hub workspace `<hub>/<RepoName>.code-workspace`
+  (the prime, `Bolt` and every pair, those under beams included).
   A pair whose board entry belongs to a project is named `<P#>: <slug>` there, from the board at regeneration.
   Its `settings` carry the prime's `.vscode/settings.json`.
   `lym ide spawn <beam>` opens the beam's workspace `<hub>/<RepoName>-<beam>.code-workspace` the same way.
@@ -807,25 +786,24 @@ User-facing modules each get one `lym <module>` namespace:
   With it on, a seed points the `*.md` entry of `workbench.editorAssociations` at the markdown preview,
   so a markdown file opens rendered.
   The entry lives in the worktree's `settings.json`, and a setting the operator holds in its array form is left as it is.
-  The generated `tasks.json` holds an on-demand `reed attach` task and a `board open` task.
-  The `lym` path in them is stamped absolute at generation time.
-  The tasks are reached through "Tasks: Run Task" or the seeded key bindings:
-  `ctrl+alt+a` runs `reed attach` and `alt+shift+9` runs `board open`;
-  no task runs on folder open, so opening a worktree in VS Code starts no session and no `claude`.
+  The generated `tasks.json` holds an on-demand `reed attach` task and a `board open` task,
+  reached through "Tasks: Run Task" or the seeded key bindings.
+  No task runs on folder open, so opening a worktree in VS Code starts no session and no `claude`.
   lym launches `code` with no flag and records no workspace trust,
   so a task window opens in VS Code's restricted mode, which runs no workspace task and applies no restricted workspace setting.
   An agent can rewrite a task worktree's `.vscode/` files, so the operator declines VS Code's trust prompt there.
   Trusting the hub's or a beam's workspace marks every folder it lists trusted, its task worktrees included.
-  `lym ide spawn` and batten's Seed-IDE row write this config through one shared path.
+  `lym ide spawn` and batten's Seed-IDE row write this config.
   `lym ide spawn` regenerates `tasks.json` on every spawn, overwriting an untracked one.
   In an existing `settings.json` it sets only the window title and colour keys lym owns.
   The title bar takes the project's colour:
   green for the prime and a task under it, and a beam's recorded `beam_color` for the beam and a task under it.
-  The activity bar takes the worktree's own colour, which a task picks avoiding its siblings';
+  The activity bar takes the worktree's own colour, which a task picks avoiding its siblings'.
   `window.title` is the console title, read from the board when the config is written:
   `<T#> [<hub shortname>:<P#>] <slug>` for a task, and the orch's `ORCH [<hub shortname>:<P#>] <slug>` for a beam.
   The prime's is the orch's `ORCH [<hub shortname>:P0] root`, naming the root project rather than the worktree.
-  The shortname is lower case, and `<P#>` is the handle of the beam above the task, else of its project, else the root project's `P0`;
+  The shortname is lower case,
+  and `<P#>` is the handle of the beam above the task, else of its project, else the root project's `P0`;
   a part that does not exist is left out.
   A terminal window `lym reed window` opens takes the same title.
   A beam's own `<RepoName>-<beam>.code-workspace` carries the beam's settings, as the hub's carries the prime's.
@@ -840,196 +818,293 @@ User-facing modules each get one `lym <module>` namespace:
   It leaves a tracked `tasks.json` alone with a warning.
   `lym ide spawn` and `lym ide seed` also seed a `// lym:begin` … `// lym:end` block in the user's `keybindings.json`.
   The block forwards the Alt keys of reed's tmux bindings through VS Code's integrated terminal.
-  It also binds `ctrl+alt+a` to run the `reed attach` task, `alt+shift+9` to run `board open` and `alt+shift+0` to run `beam start`.
+  It also binds `ctrl+alt+a` to run the `reed attach` task, `alt+shift+9` to run `board open`
+  and `alt+shift+0` to run `beam start`.
   Both verbs report the outcome in their JSON result.
   A user-level binding applies in every VS Code window, so the keys reach reed in any hub.
-  It writes only between its own markers,
-  and a file it cannot merge safely is skipped with a reason and never fails the verb.
-  Batten does not open it: VS Code opens only when the operator runs `lym ide`. ✅ Implemented.
+  They write only between their own markers,
+  and a file they cannot merge safely is skipped with a reason and never fails the verb.
+  VS Code opens only when the operator runs `lym ide`, never from batten.
 - **selfreport** — files bugs and enhancements against `Knatte18/loomyard` via go-github through `internal/githubclient`.
   `lym selfreport create <title>` files one, run by the operator or by an agent;
   its one automatic caller is a dobby's friction reflection agent over the notes runs handed on,
   and no Go code files an issue itself.
   It files LoomYard bugs only, from whatever hub lym runs in;
   an issue about another repository is filed to that repository's own issues.
-  Credentials resolve from `GH_TOKEN`/`GITHUB_TOKEN` first.
-  The `gh` CLI (`gh auth token`) is a bounded, non-blocking fallback token source, not a hard prerequisite.
-  Target repo is hardcoded;
-  supports `--body` text, `--body-file` (either takes `-` for stdin), `--attach` and `--label`;
-  `--attach` appends a file's contents under its base name, so evidence from a run directory outlives its worktree;
-  `--body` text that is one line naming an existing file is refused with `--body-file` as the way forward;
-  defaults to `bug`.
-  Callable from any sandbox agent context with no config. ✅ Implemented.
+  Credentials resolve from `GH_TOKEN`/`GITHUB_TOKEN` first, then from the `gh` CLI (`gh auth token`), which is optional.
+  `create` takes `--body` text or `--body-file` (either takes `-` for stdin), `--attach` and `--label`, which defaults to `bug`.
+  `--attach` appends a file's contents under its base name, so evidence from a run directory outlives its worktree.
+  `--body` text that is one line naming an existing file is refused; use `--body-file`.
+  Callable from any sandbox agent context with no config.
 - **reed** — **the window to the world**:
   tmux overlay + **strand** bookkeeping + render.
   Its packages are `internal/reedcli`, `internal/reedengine` and `internal/reedengine/render`.
   It hosts every managed process as a strand in a window of its own or its group's.
   It persists to `.lym/reed.json` (`lym reed up|add|remove|status|list|attach|switch|resume|watchdog|down`);
-  `lym reed add` places a strand `--anchor own-window` by default. Every strand carries a hierarchical full name (see the `internal/agentname` package documentation).
-  The name is mirrored into its pane title and Claude session name, and exported to its process as `LYM_STRAND_NAME` and `LYM_PARENT`;
-  the watchdog repairs drift.
-  `list` is the hub-wide name directory. `reed attach` and `reed watchdog` are this module's registered interactive-handoff exceptions ([PATTERN-cli-cobra](../pattern/PATTERN-cli-cobra.md)):
-  `attach` hands the operator's stdio to a `tmux attach-session` child in place, pre-flighting through checking tmux's floor version,
-  booting the session if cold and checking server/session liveness,
-  and `watchdog` is the detached per-hub name-repair and reap daemon that blocks for its process lifetime.
-  The watchdog also computes the status bar's sync and farm fields and each session's Slack and autonomy state in its own process,
-  and sets each in tmux user options when it changes or a fresh session may lack it;
-  the bar draws only those options, so a redraw starts no process.
-  In both cases every fallible step runs pre-flight, on the envelope, and only the terminal-handover/daemon tail itself is exempt from emitting JSON.
-  `add` and `attach` boot this worktree's session when none is up, instead of refusing.
-  The boot has `up`'s own semantics: a bare substrate, with no persisted strand relaunched.
-  Every other reed verb still refuses on a cold worktree.
-  ✅ Implemented.
+  `lym reed add` places a strand `--anchor own-window` by default.
+  Every strand carries a hierarchical full name (see the `internal/agentname` package documentation).
+  The name is mirrored into its pane title and Claude session name,
+  and exported to its process as `LYM_STRAND_NAME` and `LYM_PARENT`.
+  `list` is the hub-wide name directory.
+  `reed attach` and `reed watchdog` are this module's registered interactive-handoff exceptions
+  ([PATTERN-cli-cobra](../pattern/PATTERN-cli-cobra.md)):
+  `attach` hands the operator's stdio to a `tmux attach-session` child,
+  and `watchdog` is the detached per-hub daemon that repairs name drift and reaps.
+  Every fallible step of either runs pre-flight, on the envelope,
+  and only the terminal-handover or daemon tail is exempt from emitting JSON.
+  The watchdog also keeps the status bar's sync and farm fields and each session's Slack and autonomy state.
+  `add` and `attach` boot this worktree's session when none is up, as `up` does, with no persisted strand relaunched.
+  Every other reed verb refuses on a cold worktree.
   See the `internal/reedengine` package documentation.
-- **shuttle** — run **one** LLM agent as an interactive tmux strand over the file contract (`internal/shuttleengine` + `internal/shuttleengine/claudeengine` + `internal/shuttleengine/codexengine` + `internal/shuttleengine/bashlookup` + `internal/shuttleengines` + `internal/shuttlecli` + `internal/shuttleparity`; `lym shuttle run|open|agent|manifest|state|await|await-forks`).
-  `lym shuttle agent --name <name>` starts the agent session a status-bar agent button opens: an unawaited interactive run session whose opening prompt names its hub, its worktree and the board entry it serves or the prime, with the agents.yaml skills of the agent role and the hub's language skills;
-  its window closes when the session exits, it is refused under a pause, and it carries no operator instructions over from an earlier session;
-  it and `lym shuttle open --role` join a typed name's words with dashes and lower them, and refuse a name still outside the role grammar, naming the rule.
-  `lym shuttle manifest <seat>` prints the launch manifest each engine writes for one seat of the seat catalog and exits non-zero when the Codex manifest lacks a compared item of Claude's;
+- **shuttle** — run **one** LLM agent as an interactive tmux strand over the file contract
+  (`internal/shuttleengine` + `internal/shuttleengine/claudeengine` + `internal/shuttleengine/codexengine` +
+  `internal/shuttleengine/bashlookup` + `internal/shuttleengines` + `internal/shuttlecli` + `internal/shuttleparity`;
+  `lym shuttle run|open|agent|manifest|state|await|await-forks`).
+  `lym shuttle agent --name <name>` starts the agent session a status-bar agent button opens,
+  an unawaited interactive run session.
+  Its opening prompt names its hub, its worktree and the board entry it serves or the prime,
+  with the agents.yaml skills of the agent role and the hub's language skills.
+  Its window closes when the session exits, it is refused under a pause,
+  and it carries no operator instructions over from an earlier session.
+  It and `lym shuttle open --role` join a typed name's words with dashes and lower them,
+  and refuse a name still outside the role grammar, naming the rule.
+  `lym shuttle manifest <seat>` prints the launch manifest each engine writes for one seat of the seat catalog
+  and exits non-zero when the Codex manifest lacks a compared item of Claude's;
   it starts no session, runs no plugin hook or sandbox probe, and keeps no manifest copy.
   `lym shuttle open` starts a named session with no turn in its own window, which closes when the session exits,
-  and each repeatable `--skill` is loaded in its one first turn;
-  in a hub an opened Claude session carries creel's hook delivery and the creel trust sentence as a run session does,
+  and each repeatable `--skill` is loaded in its one first turn.
+  In a hub an opened Claude session carries creel's hook delivery and the creel trust sentence,
   so mail reaches it through its hooks,
-  and an opened Codex session runs under the lym Codex home with no shell guard and no creel hooks;
+  and an opened Codex session runs under the lym Codex home with no shell guard and no creel hooks.
   `--model` takes a model spec naming the engine, model and effort;
   `--list-models` prints the model registry's aliases with their engine, model and default effort,
   and the output names the engine, model and effort the session got.
-  Every session shuttle launches, run or opened, starts in its engine's bypass mode unless the caller passes `prompt`, which an interactive session accepts.
+  Every session shuttle launches, run or opened, starts in its engine's bypass mode unless the caller passes `prompt`,
+  which an interactive session accepts.
   lym's tokens live in `lym-credentials` under its per-user state directory.
-  `lym shuttle run --advisor <model>` gives that one run Claude Code's advisor tool with the named model, an alias such as `opus` or a full model id;
+  `lym shuttle run --advisor <model>` gives that one run Claude Code's advisor tool with the named model,
+  an alias such as `opus` or a full model id;
   no lym config key sets an advisor, and the codex engine refuses one.
   A launch spec's context cap bounds the session's context in tokens:
-  the claude engine writes it as Claude Code's `autoCompactWindow` setting and refuses a cap below 100k, the smallest window Claude Code enforces,
+  the claude engine writes it as Claude Code's `autoCompactWindow` setting
+  and refuses a cap below 100k, the smallest window Claude Code enforces,
   and the codex engine passes a compaction limit below the cap as `model_auto_compact_token_limit` on the launch line.
-  `lym shuttle await <path>... [--cap]` is the read-only capped wait on one or more files, the keep-cache-warm wait any agent can run, needing no hub or git repository;
+  `lym shuttle await <path>... [--cap]` is the read-only capped wait on one or more files,
+  which any agent can run to keep its cache warm, with no hub or git repository;
   its cap defaults to the caller role's keep-warm cap from `claude.yaml`.
-  `lym shuttle await-forks [--cap]` is the same capped wait over the forks the calling agent session spawned, read from its transcript through the engine:
-  a reviewer, fixer or writer that waits inside it takes every fork's result in one turn instead of waking once per fork.
-  A run whose spec names a `ForkTargetDir` records that worktree's git state before its forks start, through a `PreToolUse` hook on the Claude engine that runs the hidden `lym shuttle hook-fork-target`, and again when this wait ends;
-  its fork audit then names what changed in between.
+  `lym shuttle await-forks [--cap]` is the same wait over the forks the calling agent session spawned:
+  a reviewer, fixer or writer that waits inside it takes every fork's result in one turn.
+  For a run whose spec names a `ForkTargetDir`, the fork audit names what changed in that worktree's git state
+  between the forks' start and the end of this wait;
+  the Claude engine records the start through the hidden `lym shuttle hook-fork-target`.
   `lym shuttle state` is read-only:
-  it lists the session state of each running run (busy, idle-done, idle-stalled, idle-fresh, asking, dead or unknown, with its cause, since and history), read from the run's files, in shadow mode where no stop or notice depends on it.
-  `Stop`-hook completion is read off an events file and classified into the outcomes `done`/`died`/`timeout` and `api-error`.
-  A spec with `APIErrorRetries` re-sends a turn the provider's API ended on an error that many times, then ends the run `api-error`;
+  it lists the session state of each running run
+  (busy, idle-done, idle-stalled, idle-fresh, asking, dead or unknown, with its cause, since and history),
+  in shadow mode where no stop or notice depends on it.
+  A run ends with the outcome `done`, `died`, `timeout` or `api-error`.
+  A spec with `APIErrorRetries` re-sends a turn the provider's API ended on an error that many times,
+  then ends the run `api-error`;
   a spec without it re-sends such a turn once after the stall has stood for a fixed bound,
-  then ends the run `api-error` when the re-send does not clear it;
-  it hands a usage-limit stall to the account switch instead, as it does a held turn end's limit,
-  so the session is relaunched under another account or waits for the limit's reset and gets the turn once more;
-  a turn end the engine reads as a model the provider does not know, Claude's `model_not_found`, ends the run `api-error` at once;
-  a start whose skill-load hold read its cap of API errors ends `api-error` too, after the hold's back-offs.
-  Any other turn end without every output file never ends a run:
-  `Wait` holds it and keeps polling the same agent until the outputs exist, the pane dies or the deadline passes, whatever the agent's reason (a question, a status report, a live `AskUserQuestion` call).
-  A turn end that would end a run, or start its gate's evaluation, is held too while creel's `awaits-reply` reports the run's strand awaiting the reply to a question it asked, so the reply starts a turn in a live session; every runner that notifies a parent asks it.
-  An autonomous run notifies its parent once per held turn end as creel mail to the orch,
-  and once per permission or input dialog its pane shows past 60 s,
-  and once per edit loop, one file edited back to content an earlier edit of it undid `shuttle.edit_loop_edits` times within `shuttle.edit_loop_window_s`,
-  where an edit back to content the file held earlier, such as a restored break, undoes the edits since and never counts,
-  and an interactive run is answered in its pane;
-  a line typed into a run's pane goes through `lym creel post`, `lym creel inject` or `lym creel interrupt`, never a shuttle verb.
-  A run whose spec sets a deadline notice, which has a lead time, also notifies its parent when the run deadline is that lead away,
-  and types one line into its session asking it to commit and write down its state;
+  then ends the run `api-error` when the re-send does not clear it.
+  A usage-limit stall, like a held turn end's limit, goes to the account switch instead:
+  the session is relaunched under another account or waits for the limit's reset, and gets the turn once more.
+  A turn end the engine reads as a model the provider does not know, Claude's `model_not_found`,
+  ends the run `api-error` at once,
+  and so does a start whose skill-load hold read its cap of API errors, after the hold's back-offs.
+  Any other turn end without every output file never ends a run, whatever the agent's reason:
+  `Wait` holds it and keeps polling the same agent until the outputs exist, the pane dies or the deadline passes.
+  A turn end that would end a run, or start its gate's evaluation, is held too
+  while creel's `awaits-reply` reports the run's strand awaiting the reply to a question it asked,
+  so the reply starts a turn in a live session.
+  An autonomous run notifies its parent, as creel mail to the orch,
+  once per held turn end, once per permission or input dialog its pane shows past 60 s, and once per edit loop.
+  An edit loop is one file edited back to content an earlier edit of it undid
+  `shuttle.edit_loop_edits` times within `shuttle.edit_loop_window_s`;
+  an edit back to content the file held earlier, such as a restored break, undoes the edits since and never counts.
+  An interactive run is answered in its pane.
+  A line typed into a run's pane goes through `lym creel post`, `lym creel inject` or `lym creel interrupt`,
+  never a shuttle verb.
+  A run whose spec sets a deadline notice also notifies its parent when the run deadline is the notice's lead time away,
+  and asks its session to commit and write down its state;
   a deadline that then moves out by more than the lead is warned about again.
-  Background work is read off the Stop payload's `background_tasks` first, with the transcript as the fallback when the payload carries no list;
-  a turn end with outstanding work is waiting, not held, unless its only outstanding work is non-awaited shells, which a gated run holds at once with an output file missing, a gated run with every output file present counts done once they pass the shell wait bound after telling the agent to read them,
-  and an ungated run holds once they pass the shell wait bound.
+  A turn end with outstanding work is waiting, not held, unless its only outstanding work is non-awaited shells.
+  A gated run holds those at once with an output file missing;
+  with every output file present it counts done once they pass the shell wait bound,
+  after telling the agent to read them.
+  An ungated run holds them once they pass the shell wait bound.
   `Attach` waits on a held run instead of respawning beside it.
   `died` is narrow:
-  it means a strand reed still tracks has a pane that is not alive, the provider never came up inside the startup window, or the provider's process is proven gone behind a live pane shell (by the process registry, or a process-ending `SessionEnd` line past the wait's first liveness tick), with `done` instead when every output file exists.
-  Reed's strand table losing the strand entirely — a `reed down`/`remove`, a deleted or rebuilt `reed.json`, a worktree renamed under an in-flight run — is reported as a mechanism failure carrying the run's identity, never as `died`, because reed's bookkeeping going away says nothing about the agent, whose process is often still working in its pane;
-  the exception is a handle whose own `Stop` removed the strand, which ends `died` and is recorded as stopped unless the files show the run done.
-  The one guardrail on the in-process `Agent` tool, installed in every run mode with no switch, denies a call that sets `isolation: "worktree"`,
-  so a subagent works in its session's worktree and Claude Code makes no git worktree under the worktree's `.claude/worktrees/`;
-  every other subagent or fork runs, shows in the session's own pane, and lym reads its transcript under the session's `subagents` directory.
-  The dobby's orphan scan skips a worktree under a `.claude/worktrees/` directory, so one made by hand is never torn down as a lym pair.
-  A `PreToolUse` guardrail denies `AskUserQuestion` when the run is autonomous (`Interactive: false`, the default);
-  a `PreToolUse(Bash)` guardrail denies `python`, `python3` and `python3.<minor>` in command position in every run mode, a version check included (on by default, switchable off via `shuttle.deny_python`, which the hook reads on each matching call through the hidden `lym shuttle hook-python-allowed`, so a change reaches running sessions; the notice sentence follows the value at launch; switching it off does not lift the refusal a run session of a hub whose `gate.scoper` names a row, other than `python`, that lists source extensions gets from the `foreign-script` guardrail),
-  and a second `PreToolUse(Bash)` guardrail, installed in every run mode with no switch, denies a raw module-wide `go test`, `go build` or `go vet`, a raw `go test` over the `tmux` or `llm` tier, and any command naming the gate-slot or strand-name environment variable, steering the session to `lym gate test`, and to a package-scoped compile check the hub's `gate.refuse_raw` does not refuse,
-  and a third `PreToolUse(Bash)` guardrail, installed in every run mode with no switch, denies an `rm` on a computed path (a command substitution or a variable expansion among the rm command's own arguments) so no permission dialog stalls the run,
-  and a fourth `PreToolUse(Bash)` guardrail, installed in every run mode with no switch, denies `sed -i`, `perl -i`, `ruby -i`, a redirect, heredoc or `tee` into a source file, and a python, perl, ruby, node or php script given inline or by heredoc whose text holds a file write call, steering the session to read a file with Read and change it with Edit or Write,
-  and a fifth `PreToolUse(Bash)` guardrail, installed in every run mode with no switch, denies a headless `claude` launch with `-p` or `--print`, whose work shows in no pane, steering the session to a subagent through the `Agent` tool;
-  the python deny's steer carries the same edit rule.
+  it means a strand reed still tracks has a pane that is not alive,
+  the provider never came up inside the startup window,
+  or the provider's process is proven gone behind a live pane shell,
+  where the run is `done` instead when every output file exists.
+  A strand gone from reed's table, as after `reed down`/`remove`, a deleted or rebuilt `reed.json` or a renamed worktree,
+  is reported as a mechanism failure carrying the run's identity, never as `died`,
+  because the agent's process is often still working in its pane.
+  The exception is a handle whose own `Stop` removed the strand,
+  which ends `died` and is recorded as stopped unless the files show the run done.
+
+  The engine's guardrails hold in every run mode with no switch, except where stated:
+
+  - On the in-process `Agent` tool, the one guardrail denies a call that sets `isolation: "worktree"`,
+    so Claude Code makes no git worktree under the worktree's `.claude/worktrees/`.
+    Every other subagent or fork runs and shows in the session's own pane.
+    The dobby's orphan scan skips a worktree under a `.claude/worktrees/` directory,
+    so one made by hand is never torn down as a lym pair.
+  - `AskUserQuestion` is denied when the run is autonomous (`Interactive: false`, the default).
+  - `python`, `python3` and `python3.<minor>` in command position are denied, a version check included.
+    `shuttle.deny_python` (on by default) switches this off, also for running sessions,
+    since the hook reads it on each matching call through the hidden `lym shuttle hook-python-allowed`.
+    Switching it off does not lift the refusal from the `foreign-script` guardrail in a run session of a hub
+    whose `gate.scoper` names a row, other than `python`, that lists source extensions.
+  - A raw module-wide `go test`, `go build` or `go vet`, a raw `go test` over the `tmux` or `llm` tier,
+    and any command naming the gate-slot or strand-name environment variable are denied.
+    The session is steered to `lym gate test`, and to a package-scoped compile check `gate.refuse_raw` does not refuse.
+  - An `rm` on a computed path (a command substitution or a variable expansion among its own arguments) is denied,
+    so no permission dialog stalls the run.
+  - `sed -i`, `perl -i`, `ruby -i`, a redirect, heredoc or `tee` into a source file,
+    and an inline or heredoc python, perl, ruby, node or php script that holds a file write call are denied.
+    The steer, which the python deny also carries, is to read a file with Read and change it with Edit or Write.
+  - A headless `claude` launch with `-p` or `--print`, whose work shows in no pane, is denied;
+    the session is steered to a subagent through the `Agent` tool.
+
   The engine announces each deny it installs to the session's system prompt,
   and every Claude session it launches with a run directory also gets the creel trust sentence,
-  through one `append-system-prompt.txt` file named by `--append-system-prompt-file` on launch and resume,
-  so a session knows the tool is unavailable before it tries one and follows `[creel]` mail from its hooks.
-  Every settings document the Claude engine writes, a run's and an opened session's alike, holds only what differs per session or role.
+  so it follows `[creel]` mail from its hooks.
+  Both arrive through one `append-system-prompt.txt` file, named by `--append-system-prompt-file` on launch and resume.
   What every session of a worktree shares comes from the worktree's heddle-rendered `.claude/settings.local.json`:
-  Claude Code's `attribution` with empty commit and pull-request texts, so no session lym launches credits itself and a landing's credit block stays the one credit,
-  prompt suggestions off, which the idle read needs, and claude.ai connectors, Claude Code's bundled skills and its `Workflow` tool off.
-  While the `claude.session_scope` block is on, the documents scope what each session loads, over the user's and the repository's settings:
-  an installed plugin is on only when the session preloads one of its skills, so the orch and the board session get the `ly` plugin in every hub and a writer does not, the `claude.session_scope.skills_off` list is off, the `board-policy` project skill is off in a session that does not preload it, a plugin that is on lists all of its skills, since no setting hides one skill of it,
-  and every session but the orch's gets no auto-memory and no git status block, and is denied each agent type of `claude.session_scope.agents_off`, so its Agent tool lists none of them.
-  Every agent keeps the same tool set: the Agent tool stays in every session, though its listing drops the denied agent types.
-  The skills a session loads come from the hub's `agents.skills`, by the config role its spec names, followed by `language.skills` for a code role;
+  Claude Code's `attribution` with empty commit and pull-request texts,
+  so a landing's credit block stays the one credit,
+  prompt suggestions off, which the idle read needs,
+  and claude.ai connectors, Claude Code's bundled skills and its `Workflow` tool off.
+  Every settings document the Claude engine writes, a run's and an opened session's alike,
+  holds only what differs per session or role.
+  While the `claude.session_scope` block is on, it scopes what the session loads, over the user's and the repository's settings:
+
+  - An installed plugin is on only when the session preloads one of its skills,
+    so the orch and the board session get the `ly` plugin in every hub and a writer does not.
+    A plugin that is on lists all of its skills.
+  - The `claude.session_scope.skills_off` list is off,
+    and so is the `board-policy` project skill in a session that does not preload it.
+  - Every session but the orch's gets no auto-memory and no git status block,
+    and is denied each agent type of `claude.session_scope.agents_off`, so its Agent tool lists none of them.
+
+  Every agent keeps the same tool set, the Agent tool included.
+  The skills a session loads come from the hub's `agents.skills`, by the config role its spec names,
+  followed by `language.skills` for a code role;
   a launch whose model-spec names no effort takes `--effort` from the `agents.efforts` table by role and model.
-  The appended prompt tells the session the explicit `effort` each Agent tool call takes and the skills a subagent's brief names;
-  it also has each fresh subagent's brief forbid `cd`, and the settings set `CLAUDE_CODE_SUBAGENT_EFFORT`, so a subagent whose call names no effort still runs at the role's.
+  The appended prompt tells the session the explicit `effort` each Agent tool call takes,
+  the skills a subagent's brief names, and that each fresh subagent's brief forbids `cd`.
+  The settings set `CLAUDE_CODE_SUBAGENT_EFFORT`, so a subagent whose call names no effort still runs at the role's.
   The worktree's `.claude/settings.local.json` carries the efforts table's default as `effortLevel` and as that variable,
   so a session started by hand in the worktree runs at it.
-  The engine sets the main conversation's prompt-cache TTL per role on launch, resume and open from `claude.prompt_cache_ttl` and `claude.prompt_cache_ttl_roles` (template: 5 minutes for `driver`, 1 hour for `orch`, 5 minutes for every other role).
+  The engine sets the prompt-cache TTL per role on launch, resume and open
+  from `claude.prompt_cache_ttl` and `claude.prompt_cache_ttl_roles`
+  (template: 5 minutes for `driver`, 1 hour for `orch`, 5 minutes for every other role).
   `claude.keep_warm_cap` (template 250s) and `claude.keep_warm_cap_roles` set the per-role keep-warm cap beside them.
-  The subagent, fork and helper requests take the same prompt-cache TTL as the role's main conversation, so a fork reads its parent's cache.
-  Since Claude Code backgrounds a subagent's foreground Bash call after 180 seconds unless its cache is one hour,
-  a role under one hour is told in its appended prompt to keep gate calls out of its subagents and forks;
+  Subagent, fork and helper requests take the role's TTL too, so a fork reads its parent's cache.
+  Claude Code backgrounds a subagent's foreground Bash call after 180 seconds unless its cache is one hour,
+  so a role under one hour is told in its appended prompt to keep gate calls out of its subagents and forks;
   an opened session in a hub with no board carries no appended prompt and is not told.
-  While the `claude.batching_nudge` block is on, a `PostToolUse` hook after each `Read`, `Grep`, `Glob`, `Bash`, `Edit` or `Write` call runs the hidden `lym shuttle hook-batching`, which adds one line naming the breach and quoting the rule to a session above the block's context threshold whose recent messages make a chain of single lookups (a Bash call with a read-only lookup command such as `grep`, `find` or a git read counting as one), a sliced read of a short or already-read file, or a chain of edit-only messages;
-  a subagent's or fork's call is judged against that agent's own transcript, context and nudge count;
-  it never denies a call, and the block's switches and thresholds are config.
-  While `shuttle.edit_loop_edits` is above 0, an autonomous run's file edits, `Edit` and `Write` on claude and `apply_patch` on codex, run the hidden `lym shuttle hook-edit`, which records each edited file and a hash of its content for the edit-loop notice.
-  Every Claude run, and every opened session in a hub, carries a background `PreToolUse` hook on `WebSearch` and `WebFetch` that runs the hidden `lym shuttle hook-web`, which logs the query or URL with the strand, its task and the session id in the hub's web log beside the event record; it never holds up or denies the call, and Codex sessions carry no such hook.
+  While the `claude.batching_nudge` block is on, the hidden `lym shuttle hook-batching` runs
+  after each `Read`, `Grep`, `Glob`, `Bash`, `Edit` or `Write` call.
+  Above the block's context threshold it adds one line naming the breach and quoting the rule
+  on a chain of single lookups, a sliced read of a short or already-read file, or a chain of edit-only messages.
+  A subagent or fork is judged on its own transcript, context and nudge count.
+  The hook never denies a call, and the block's switches and thresholds are config.
+  While `shuttle.edit_loop_edits` is above 0, an autonomous run's file edits,
+  `Edit` and `Write` on claude and `apply_patch` on codex, run the hidden `lym shuttle hook-edit` for the edit-loop notice.
+  Every Claude run, and every opened session in a hub, runs the hidden `lym shuttle hook-web`
+  on `WebSearch` and `WebFetch`, which logs the query or URL with the strand, its task and the session id
+  in the hub's web log beside the event record;
+  it never holds up or denies the call, and Codex sessions carry no such hook.
+
   The provider is swappable behind an **engine** seam;
   the engine is picked from the registry by the `shuttle.engine` key, or per run by a model-spec naming it.
   The registered engines are `claude` and `codex`.
-  `codex` drives the Codex CLI's TUI under one shared lym Codex home (`codex.home`, linked to the operator's own login and sessions, its folder trust rendered by lym), with `-a never -s` and the mode `codex.sandbox_mode` settles (`auto`, the template's, probes Codex's sandbox at each launch and runs `workspace-write` when it starts, `danger-full-access` with a warning when it refuses to start, as on a machine whose bubblewrap cannot create a user namespace, and refuses the launch when the probe itself cannot run; an explicit `workspace-write` refuses the launch there, naming the cause; a machine key the hub's machine override may pin) and, under `workspace-write`, as writable roots, the records checkout it is told through its config dirs (none outside a hub), the checkout's git dir and the common git dir it links to, so a session in a linked worktree can commit, and the folders of `codex.writable_roots` that exist (template: the host's Go build cache);
-  it loads skills as SKILL.md files the model reads by absolute path under `codex.skill_roots`, and installs the shell guard rows of the `shellguard` table as `PreToolUse` hooks matching `Bash` with Codex's own steer and notice texts (`apply_patch` in place of Read, Edit and Write), the python row in every launch, asking the hidden `lym shuttle hook-python-allowed` on a match, with its notice following `shuttle.deny_python` at launch, the publish and push rows following their switches, the refuse-raw row a non-empty `gate.refuse_raw` list and the `lym-dir-outside-anchor` row an anchor that is a subdirectory of the worktree root, while the `foreign-script` row is installed and announced in every launch that is not interactive when the hub's gate config names a language row that lists source extensions;
-  an autonomous Codex launch also denies `request_user_input` and `request_user_input_async` through a `*`-matcher `PreToolUse` entry,
-  and while the `codex.batching_nudge` block is on, a `*`-matcher `PostToolUse` hook runs `lym shuttle hook-batching codex`,
-  which judges the thread's exec cells by Claude's rules, keys its counts by the payload's `transcript_path` and hands the line over as additional context, never a block;
-  while `shuttle.edit_loop_edits` is above 0 an autonomous Codex launch also carries an `apply_patch`-matcher `PostToolUse` hook running `lym shuttle hook-edit codex`, which records each file a patch touches;
-  a Codex run in a hub carries creel's hook delivery, the mail handed over as a hook block after a tool call and at a turn end, an idle session woken by its async waiter hook through `codex queue`, and the creel trust sentence in its developer instructions, while an opened Codex session stays a pane-mail strand;
-  the launch line carries the standing items as `developer_instructions`: the deny notice with the creel trust sentence, the subagent passage, the heddle passages, the user's Claude instruction files, the instruction-file pointers, the skill listing and the plugin contexts, in that order, and a launch whose setting reaches the 128 KiB argument cap is refused naming the largest item;
-  the subagent passage always has each fresh subagent's brief forbid `cd`;
-  it and `agents.default_subagent_reasoning_effort` carry the effort `agents.efforts` gives the role when `codex.efforts` lists it, and `agents.max_concurrent_threads_per_session` carries `codex.max_subagent_threads`;
-  the user's Claude setup comes through the claude engine's user-setup source: the global `CLAUDE.md` and each `CLAUDE.md` above the repository root with its `@` imports expanded, the skills the session scope turns on, and the context of each plugin `SessionStart` command hook of a plugin it turns on, each hook bounded by its own timeout, or by `codex.plugin_hook_timeout` when it sets none;
-  `project_doc_max_bytes` is raised to the size of the files Codex reads from the checkout root down to its anchor, never below Codex's own default, and `CLAUDE.md` is a fallback instruction file;
-  heddle's `codex-file` render writes `AGENTS.override.md` opening with `AGENTS.md` and never carrying `CLAUDE.md`, and the pointers name each `CLAUDE.md` Codex does not read itself, bar the one beside that render;
-  it has no fork audit, and the model registry's `sol`, `astra` and `luna` aliases name it.
+  `codex` drives the Codex CLI's TUI:
+
+  - It runs under one shared lym Codex home
+    (`codex.home`, linked to the operator's own login and sessions, its folder trust rendered by lym),
+    with `-a never -s` and the mode `codex.sandbox_mode` settles.
+  - `codex.sandbox_mode` is a machine key the hub's machine override may pin.
+    `auto`, the template's, probes Codex's sandbox at each launch and runs `workspace-write` when it starts,
+    `danger-full-access` with a warning when it refuses to start,
+    as on a machine whose bubblewrap cannot create a user namespace,
+    and refuses the launch when the probe itself cannot run.
+    An explicit `workspace-write` refuses the launch where the sandbox cannot start, naming the cause.
+  - Under `workspace-write` the writable roots are the records checkout (none outside a hub),
+    the checkout's git dir and the common git dir it links to, so a session in a linked worktree can commit,
+    and the folders of `codex.writable_roots` that exist (template: the host's Go build cache).
+  - It loads skills as SKILL.md files the model reads by absolute path under `codex.skill_roots`.
+  - It installs the shell guard rows of the `shellguard` table with Codex's own steer and notice texts
+    (`apply_patch` in place of Read, Edit and Write).
+    The python row is in every launch and asks the hidden `lym shuttle hook-python-allowed` on a match,
+    its notice following `shuttle.deny_python` at launch.
+    The publish and push rows follow their switches, the refuse-raw row a non-empty `gate.refuse_raw` list,
+    and the `lym-dir-outside-anchor` row an anchor that is a subdirectory of the worktree root.
+    The `foreign-script` row is installed and announced in every launch that is not interactive
+    when the hub's gate config names a language row that lists source extensions.
+  - An autonomous launch also denies `request_user_input` and `request_user_input_async`.
+  - While the `codex.batching_nudge` block is on, `lym shuttle hook-batching codex`
+    judges the thread's exec cells by Claude's rules and hands the line over as context, never a block.
+  - While `shuttle.edit_loop_edits` is above 0, an autonomous launch runs `lym shuttle hook-edit codex` on `apply_patch`.
+  - A run in a hub carries creel's hook delivery and the creel trust sentence:
+    mail arrives after a tool call and at a turn end, and an idle session is woken through `codex queue`.
+    An opened session stays a pane-mail strand.
+  - The launch line carries as `developer_instructions`, in this order,
+    the deny notice with the creel trust sentence, the subagent passage, the heddle passages,
+    the user's Claude instruction files, the instruction-file pointers, the skill listing and the plugin contexts.
+    A launch whose setting reaches the 128 KiB argument cap is refused naming the largest item.
+  - The subagent passage always has each fresh subagent's brief forbid `cd`.
+    It and `agents.default_subagent_reasoning_effort` carry the effort `agents.efforts` gives the role
+    when `codex.efforts` lists it, and `agents.max_concurrent_threads_per_session` carries `codex.max_subagent_threads`.
+  - The user's Claude setup is the global `CLAUDE.md` and each `CLAUDE.md` above the repository root
+    with its `@` imports expanded, the skills the session scope turns on,
+    and the context of each plugin `SessionStart` command hook of a plugin it turns on,
+    each hook bounded by its own timeout, or by `codex.plugin_hook_timeout` when it sets none.
+  - `project_doc_max_bytes` is raised to the size of the files Codex reads from the checkout root down to its anchor,
+    never below Codex's own default, and `CLAUDE.md` is a fallback instruction file.
+  - heddle's `codex-file` render writes `AGENTS.override.md` opening with `AGENTS.md` and never carrying `CLAUDE.md`,
+    and the pointers name each `CLAUDE.md` Codex does not read itself, bar the one beside that render.
+  - It has no fork audit, and the model registry's `sol`, `astra` and `luna` aliases name it.
+
   `lym shuttle run --model` takes the model spec `lym shuttle open` takes,
   so an alias picks its engine from the model registry and the bracket the effort;
-  the model and effort are engine-validated, not policed by `Spec.validate`.
+  the engine validates both.
   `lym shuttle run --skill`, repeatable as on `lym shuttle open`, sets `Spec.Skills`,
   so a run started by hand preloads skills, and under the session scope turns their plugins on.
-  `Spec.Version` is a programmatic engine-validated version pin (claudeengine composes the pinned model id; no CLI flag — consumers drive it via the model-spec notation's `v=` param).
-  A prompt deferred behind the skill-load turn is typed again at a held turn end, or when `Attach` takes over the run, while no turn start carries it,
-  so an agent that sat idle without its task gets it.
-  Starting a run returns only once its provider is past its startup gates,
-  and a provider that never comes up is torn down (run dir and last pane capture kept) and reported as an error from `Start`, or as `died`/`timeout` from `Run`.
-  ✅ Implemented.
+  `Spec.Version` is an engine-validated version pin with no CLI flag; set it with the model-spec notation's `v=` param.
+  A prompt deferred behind the skill-load turn that no turn start carries is typed again
+  at a held turn end, or when `Attach` takes over the run.
+  Starting a run returns only once its provider is past its startup gates.
+  A provider that never comes up is torn down (run dir and last pane capture kept)
+  and reported as an error from `Start`, or as `died`/`timeout` from `Run`.
   See the `internal/shuttleengine` package documentation.
-- **orch** — the hub orchestrator hosted as an interactive Claude session in a reed strand of the prime worktree or of a beam, cycled before its context fills (`internal/orchcli` + `internal/orchengine`; `lym orch stop|status|refresh|distill|withdraw|rules`, in the prime and in any beam).
-  `lym beam start` first ensures the worktree's `runs` strand, which runs `lym batten overview` as the beam's window, named `beam: prime` or `beam: <slug>` opened with the beam's board handle as in `P1: beam: <slug>`,
-  and `stop` leaves it;
-  ensuring it adds the runs strand beside a `loom-status` strand a pawl run's `lym loom start` put in an overview window first,
-  as the session's first overview window,
-  and a failure to add, replace or record it is a warning on the bring-up report naming `lym beam start`, never a stop;
-  the orchestrator has a window of its own,
+- **orch** — the hub orchestrator hosted as an interactive Claude session
+  in a reed strand of the prime worktree or of a beam, cycled before its context fills
+  (`internal/orchcli` + `internal/orchengine`; `lym orch stop|status|refresh|distill|withdraw|rules`,
+  in the prime and in any beam).
+  `lym beam start` first ensures the worktree's `runs` strand, which runs `lym batten overview` as the beam's window,
+  named `beam: prime` or `beam: <slug>` opened with the beam's board handle as in `P1: beam: <slug>`;
+  `stop` leaves it.
+  A failure to add, replace or record it is a warning on the bring-up report naming `lym beam start`, never a stop.
+  The orchestrator has a window of its own,
   and the session's windows run the beam window, agents, shell.
-  A detached watcher has the session write a handoff, then clears it and resumes it from that handoff (`refresh`) or compacts it in place (`distill`), never clearing or compacting without one.
-  ✅ Implemented.
+  A detached watcher has the session write a handoff,
+  then clears it and resumes it from that handoff (`refresh`) or compacts it in place (`distill`),
+  never clearing or compacting without one.
   See the `internal/orchengine` package documentation, and Autonomy below for the levels the orch works under.
 - **weaver** — the implementer module (`internal/weaverengine` + `internal/weavercli`; `lym weaver reset`):
   loom's `Weave` row runs it, building each batch as one cold reed strand per attempt
   and climbing the `weaver.ladder` model ladder when an attempt fails.
-  Consumes the flat card-list plan (pinned in the plan-format blocks `contracts/stencils/loom/loom-block-plan-*.md`, which `contracts/stencils/loom/loom-template-plan.md`, the Plan producer's own stencil, includes) via its own sole parser, `internal/planparser`.
-  It groups cards into execution batches via `internal/batcher`, a separate registry module
-  (the `batcher.profiles` entry `weaver.batch_profile` names, by default the `dag` profile,
-  the dependency-graph batchifier with each batch priced as a cold session),
-  then runs those batches in the order the batchifier returns them.
-  It records the partition in `state.json`.
-  The run-plan part of `state.json` and the batch machinery around it
-  (report contract, plan fingerprint and conflict refusal, post-batch checks, digest, card gates and verify-failure record)
-  live in `internal/runplan`, which Weaver's `State` embeds.
+  It consumes the flat card-list plan through `internal/planparser`;
+  the plan format is pinned in the blocks `contracts/stencils/loom/loom-block-plan-*.md`,
+  which the Plan producer's stencil `contracts/stencils/loom/loom-template-plan.md` includes.
+  `internal/batcher` groups the cards into batches by the `batcher.profiles` entry `weaver.batch_profile` names,
+  by default the `dag` profile, the dependency-graph batchifier with each batch priced as a cold session.
+  Weaver runs the batches in the order returned and records the partition in `state.json`;
+  `internal/runplan` holds the run-plan part of that file and the batch machinery.
   After the last batch, the plan-level verify runs the `weaver.verify_gate` key's call through `internal/verifytree`:
   a failure is rerun once, and one that survives goes to a cold verify fixer on the next ladder rung.
   `lym weaver reset` starts a stopped run over from its start commit and the plan it started with.
@@ -1040,86 +1115,186 @@ User-facing modules each get one `lym <module>` namespace:
   then each batch with its card count, its cards and whether it is done, running or waits,
   with how long it took or has run and its tokens.
   Under each batch come Weaver's attempts, each with its state, time and tokens.
-  Times come from Weaver's state file.
-  Tokens, fresh beside cache reads, come from the session transcripts, read every 30 seconds.
-  ✅ Implemented.
+  Tokens show fresh beside cache reads, and are read every 30 seconds.
   See the `internal/weaverengine` and `internal/weavercli` package documentation,
   and [implementer-spec.md](../contracts/specs/implementer-spec.md), the contract of that row.
-- **planparser** — the sole parser of the on-disk flat card-list plan format (`_lym/plan/`, see [loom-plan-spec.md](../contracts/specs/loom-plan-spec.md));
+- **planparser** — the sole parser of the on-disk flat card-list plan format
+  (`_lym/plan/`, see [loom-plan-spec.md](../contracts/specs/loom-plan-spec.md));
   no other package reads that tree directly,
   and it also declares where that tree *is*:
-  the worktree-relative form (`PlanDirName`/`PlanDirRel`) and the absolute told-anchor form (`PlanDir`/`PlanOverview`), with the caller supplying the anchor path (`internal/planparser`).
-  ✅ Implemented.
-- **planglyph** — the sole owner of every `quarry.Repo` call (`Open`, `Resolve`, `EncloseAt`, `DeltaGit`) and of the package-level `quarry.Name`, plus the resolve-backed validation pass layered on top of `planparser`'s pure checks:
-  planglyph's plan gates call `planparser.ValidateFormat`/`Validate` and append only resolve findings, composing rather than reimplementing (`internal/planglyph`).
+  the worktree-relative form (`PlanDirName`/`PlanDirRel`)
+  and the absolute told-anchor form (`PlanDir`/`PlanOverview`), with the caller supplying the anchor path
+  (`internal/planparser`).
+- **planglyph** — the sole owner of every `quarry.Repo` call (`Open`, `Resolve`, `EncloseAt`, `DeltaGit`)
+  and of the package-level `quarry.Name`, plus the resolve-backed validation pass:
+  its plan gates call `planparser.ValidateFormat`/`Validate` and append only resolve findings (`internal/planglyph`).
   Every quarry repository it opens runs its git through `gitexec`.
-  ✅ Implemented.
 - **planindex** — the cgo-free seam over `planglyph`:
-  the plan gates' finding types, `ErrQuarryUnavailable` and the `Index` and `Delta` interfaces a package receives instead of importing the package that links tree-sitter (`internal/planindex`).
-  ✅ Implemented.
+  the plan gates' finding types, `ErrQuarryUnavailable` and the `Index` and `Delta` interfaces
+  a package receives instead of importing the package that links tree-sitter (`internal/planindex`).
 - **help** — cobra's help command, replaced:
   `lym help [<command>...]` prints a command's help and refuses a word that names no subcommand,
-  and `lym help index [--audience <audience>]` prints a generated one-line-per-command index of the running binary, filtered by the `audience` annotation every invocable command carries (`internal/helpcli`; the renderer is `clihelp.RenderIndex`).
-  ✅ Implemented.
+  and `lym help index [--audience <audience>]` prints a one-line-per-command index of the running binary,
+  filtered by the `audience` annotation every invocable command carries
+  (`internal/helpcli`; the renderer is `clihelp.RenderIndex`).
   See the `internal/helpcli` package documentation.
-- **shortcuts** — `lym a` (`lym reed attach`), `lym s` (`lym adopt --here --no-orch`, then `lym beam start`, then `lym reed attach`), `lym p` (`lym tender pause`) and `lym r` (`lym tender resume`) are top-level operator shortcuts declared in `internal/shortcutcli/shortcuts.yaml`, embedded in the binary and added only by a commit to that file;
-  global verbosity flags reach every expanded command and other words the last;
-  they are not modules.
+- **shortcuts** — `lym a` (`lym reed attach`),
+  `lym s` (`lym adopt --here --no-orch`, then `lym beam start`, then `lym reed attach`),
+  `lym p` (`lym tender pause`) and `lym r` (`lym tender resume`) are top-level operator shortcuts, not modules.
+  They are declared in `internal/shortcutcli/shortcuts.yaml` and added only by a commit to that file.
+  Global verbosity flags reach every expanded command, and other words the last.
   See the `internal/shortcutcli` package documentation.
-- **cleanup** — the routine cleanups of the hub prime's leftover state, as one verb (`internal/cleanupcli`; `lym cleanup [--apply]`, from the prime and from any beam).
+- **cleanup** — the routine cleanups of the hub prime's leftover state, as one verb
+  (`internal/cleanupcli`; `lym cleanup [--apply]`, from the prime and from any beam).
   Without `--apply` it is a dry run that lists, per segment, what `--apply` would remove.
   The segments run in order and each calls its owner's own cleanup in-process:
-  `lym batten cleanup`, `lym board prune`, the orch's handoff cleanup, the `.scratch/` children at the prime's anchor older than 14 days that no open board entry cites, logger's trace retention sweep with the gate run log's sweep, the trim of the hub scoper's build cache, and the temp root's sweep of dead owners' run directories and of session directories whose owner path is gone.
+  `lym batten cleanup`,
+  `lym board prune`,
+  the orch's handoff cleanup,
+  the `.scratch/` children at the prime's anchor older than 14 days that no open board entry cites,
+  logger's trace retention sweep with the gate run log's sweep,
+  the trim of the hub scoper's build cache,
+  and the temp root's sweep of dead owners' run directories and of session directories whose owner path is gone.
   A failing segment never stops the later ones.
-  ✅ Implemented. See the `internal/cleanupcli` package documentation.
-- **adopt** — the takeover of beam projects, or of root, and of the runs under them from another machine of the operator, as one verb (`internal/adoptcli`; `lym adopt <beam>...`, `lym adopt root` and `lym adopt --all`, from the prime and from any beam).
-  The call runs every step in its own process over tracked state and prints each step as it ends; nothing is detached and no record is written, so a re-run goes on from the tracked state.
-  `lym adopt --here` adopts the subject of the worktree it runs in, `root` in the prime and the beam in a beam: it pulls Bolt and ends `owned_here` when no other machine owns the subject; `lym s` runs it with `--no-orch` before `lym beam start`.
-  `lym adopt --archives <subject>...` lists the `archive-owner/` tags the old owner pushed whose commit the slug's branch on origin lacks, and the adopt's end envelope names that call.
-  The steps run in order: one pushed Bolt commit writes the hold, this machine as the owner of the beams and of the prime, and this machine's registry entry.
-  Each adopted beam's pair is added from origin, and each run the other machine left is taken over from origin with a pushed takeover entry, judged by its record on origin and by the hold's prior owners.
-  The catch-up over the hub follows, then the landing deploy when the call adopts the prime, the landing config deploys into the prime's branch and the prime's head is ahead of the running lym's build, then the workspace.
-  Before each of those steps the call pulls Bolt and reads the hold again: a hold another machine took, or one that cleared, ends the adopt and starts nothing.
-  The hub's `adopt` gate then runs in the foreground in each subject's worktree, reports each tier to the subject's orch, shows its tier in flight, time, tiers done and result on the prime's reed status bar, and shows in `lym beam status`,
-  so a break this machine brings to the landed code shows at adopt time.
-  A green check clears the hold, and a failing one files a fix task and keeps the hold, with its try counts, as an adopt-fix hold, so the call exits non-zero.
-  The beam steps then start each dobby and its orch, on green and on red, and `--no-orch` leaves the orch down; a call from an orch session passes it by default.
+  See the `internal/cleanupcli` package documentation.
+- **adopt** — the takeover of beam projects, or of root, and of the runs under them from another machine
+  of the operator, as one verb (`internal/adoptcli`; `lym adopt <beam>...`, `lym adopt root` and `lym adopt --all`,
+  from the prime and from any beam).
+  The call prints each step as it ends;
+  nothing is detached and no record is written, so a re-run goes on from the tracked state.
+  `lym adopt --here` adopts the subject of the worktree it runs in, `root` in the prime and the beam in a beam:
+  it pulls Bolt and ends `owned_here` when no other machine owns the subject;
+  `lym s` runs it with `--no-orch` before `lym beam start`.
+  `lym adopt --archives <subject>...` lists the `archive-owner/` tags the old owner pushed
+  whose commit the slug's branch on origin lacks, and the adopt's end envelope names that call.
+  The steps run in order.
+  One pushed Bolt commit writes the hold, this machine as the owner of the beams and of the prime,
+  and this machine's registry entry.
+  Each adopted beam's pair is added from origin,
+  and each run the other machine left is taken over from origin with a pushed takeover entry,
+  judged by its record on origin and by the hold's prior owners.
+  The catch-up over the hub follows,
+  then the landing deploy when the call adopts the prime, the landing config deploys into the prime's branch
+  and the prime's head is ahead of the running lym's build, then the workspace.
+  Before each of those steps the call pulls Bolt and reads the hold again:
+  a hold another machine took, or one that cleared, ends the adopt and starts nothing.
+  The hub's `adopt` gate then runs in the foreground in each subject's worktree, reports each tier to the subject's orch,
+  shows its tier in flight, time, tiers done and result on the prime's reed status bar, and shows in `lym beam status`.
+  A green check clears the hold,
+  and a failing one files a fix task and keeps the hold, with its try counts, as an adopt-fix hold,
+  so the call exits non-zero.
+  The beam steps then start each dobby and its orch, on green and on red,
+  and `--no-orch` leaves the orch down;
+  a call from an orch session passes it by default.
   The end envelope then names `lym beam start <subject>` for each subject whose orch is down.
   `--take-hold` moves another machine's hold over the same subjects here and is denied to agents.
-  It calls each owning module's function in-process and has no engine package of its own.
-  ✅ Implemented. See the `internal/adoptcli` package documentation.
-- **beam** — the making, landing, starting and stopping of a beam, a long-lived pair that groups board work, and dobby, the daemon every self-driven beam and the prime run (`internal/beamcli` + `internal/dobbyengine`; `lym beam create <slug>`, which makes a root-driven beam, whose tasks and landing the dobby and orch of the nearest self-driven worktree above it drive, the prime's at the top, while `lym adopt <slug>` makes it self-driven with its own, `lym beam root-drive <slug>`, which makes a self-driven beam root-driven again, `lym beam ready <slug>`, which flags the beam ready to merge so the dobby that drives it writes the land request once nothing works under it, under `beam.pull_request: review` only after the operator approves or merges the beam's pull request, which the verb opens or updates, and is final: no verb takes the flag back, `lym beam land <slug>`, which writes the land request the beam's pawl run consumes at Beam-Await, so the beam merges into its parent at once and any wait for the operator's review ends, and refuses a beam not flagged ready, `lym beam merge-parent <slug>`, which files a darn task in the beam, its Code-Review perch on only when the merge conflicts, whose run merges the beam's parent branch into the beam, `lym beam start [slug] [--all]`, `lym beam stop [slug] [--all]`, whose `--all` takes the whole hub down on this machine from a detached process, `lym beam status`, from the prime and from any beam, `lym beam autonomy`, which prints the worktree's `beam.autonomy` level beside the settlement table's action rows, from the prime and from any beam, `lym beam chase-wait <slug> <stall-key> --until <time>`, by which the orch answers a `[dobby chase]` with a wait that keeps that stall quiet until the time, and the hidden `lym beam dobby` and `lym beam autonomy-set`, which a click on the `auto` toggle on reed's status bar runs).
-  Create runs from the beam's parent worktree, claims the root when none is recorded, records this machine as a board project's owner with the beam flag and the pawl recipe, and starts the beam's pawl run as a detached first pass, whose Worktree-Create makes the pair, forked from the parent beam of a nested beam, whose Record-Write writes the project record from the project entry's body under `_lym/project/<slug>/`, and whose Beam-Up sets `beam.pull_request: off` in the new beam's own `beam.yaml`, whatever its parent has set, and marks it.
-  Its envelope names how the beam gets an orch of its own: for a root-driven beam `lym adopt <slug>` and then `lym beam start <slug>`, and for a self-driven beam that is up with its orch down `lym beam start <slug>` alone.
-  Before it starts that run, create removes a done batten run under the same slug whose pair is gone and whose child ran motif, reporting `motif_run_cleared`;
+  See the `internal/adoptcli` package documentation.
+- **beam** — the making, landing, starting and stopping of a beam, a long-lived pair that groups board work,
+  and dobby, the daemon every self-driven beam and the prime run (`internal/beamcli` + `internal/dobbyengine`).
+  `lym beam create <slug>` makes a root-driven beam, whose tasks and landing the dobby and orch
+  of the nearest self-driven worktree above it drive, the prime's at the top.
+  `lym adopt <slug>` makes it self-driven, with a dobby and orch of its own.
+  `lym beam root-drive <slug>` makes a self-driven beam root-driven again, on the machine that owns the beam:
+  it takes the beam's orch and dobby down, clears its owner and sets its root-driven mark,
+  and the dobby and orch of the nearest self-driven worktree above it then drive its tasks,
+  its runs in flight and its landing.
+  `lym beam ready <slug>` flags the beam ready to merge,
+  so the dobby that drives it writes the land request once nothing works under it,
+  under `beam.pull_request: review` only after the operator approves or merges the beam's pull request,
+  which the verb opens or updates.
+  The flag is final: no verb takes it back.
+  `lym beam land <slug>` writes the land request the beam's pawl run consumes at Beam-Await,
+  so the beam merges into its parent at once and any wait for the operator's review ends.
+  It refuses a beam not flagged ready, and a beam with members or forked pairs remaining under it,
+  Otherwise it starts a short batten run over the `beam` recipe.
+  `lym beam merge-parent <slug>` files a darn task in the beam, its Code-Review perch on only when the merge conflicts,
+  whose run merges the beam's parent branch into the beam.
+  `lym beam start [slug] [--all]` brings up a beam's dobby and orch,
+  the one the acting worktree is or the one a slug names,
+  or with `--all` the prime and every self-driven beam this machine owns, each part only when it is not live.
+  `lym beam stop [slug] [--all]` takes a beam's orch and dobby down,
+  and with `--all` the whole hub down on this machine from a detached process.
+  `lym beam status` runs from the prime and from any beam.
+  `lym beam autonomy`, also from either, prints the worktree's `beam.autonomy` level
+  beside the settlement table's action rows.
+  With `lym beam chase-wait <slug> <stall-key> --until <time>`
+  the orch answers a `[dobby chase]` with a wait that keeps that stall quiet until the time.
+  `lym beam dobby` and `lym beam autonomy-set` are hidden;
+  a click on the `auto` toggle on reed's status bar runs the latter.
+  Create runs from the beam's parent worktree, claims the root when none is recorded,
+  records this machine as a board project's owner with the beam flag and the pawl recipe,
+  and starts the beam's pawl run as a detached first pass.
+  That run's Worktree-Create makes the pair, forked from the parent beam of a nested beam,
+  its Record-Write writes the project record from the project entry's body under `_lym/project/<slug>/`,
+  and its Beam-Up sets `beam.pull_request: off` in the new beam's own `beam.yaml`, whatever its parent has set,
+  and marks it.
+  The create envelope names how the beam gets an orch of its own:
+  for a root-driven beam `lym adopt <slug>` and then `lym beam start <slug>`,
+  and for a self-driven beam that is up with its orch down `lym beam start <slug>` alone.
+  Before it starts that run, create removes a done batten run under the same slug
+  whose pair is gone and whose child ran motif, reporting `motif_run_cleared`;
   any other done run is refused, naming `lym batten cleanup --apply`, until the parent's dobby removes it.
-  The dobby does so once its landing is counted, its notice decided, no `[run watch]` line of it is owed and its `beam.run_watch` has been read.
+  The dobby does so once its landing is counted, its notice decided, no `[run watch]` line of it is owed
+  and its `beam.run_watch` has been read.
   The project record binds every member:
   a member's Discussion-Write lead and darn writer read each enclosing beam's record from that beam's worktree.
-  Once the record exists and until the run reaches Finalize, the board takes an edit of the project's body only from the operator or an orch, as a correction of its wording that never reaches the record,
-  and `lym loom decision add <beam-slug>` or `lym loom decision replace <beam-slug>`, run by the orch that drives the beam, are the only ways its scope changes, its notice reaching every live member run under the beam.
-  The pawl recipe is a loom recipe whose rows are Preflight, Record-Write, Beam-Up, Beam-Await, Finalize and Beam-Down, with Beam-Await as its build row and no review round of its own.
-  At Beam-Await the beam's orch works the landing with the operator through `lym beam describe`, which records the change description the orch writes, the end result and every member pull request, never the record's added entries, and updates a recorded pull request, `lym beam pr open`, `update`, `status` and `close`, and `lym beam ready`, which is final;
-  Finalize then merges the beam into its parent, through the pull request the beam's landing record names when one is recorded, and keeps that pull request's text.
-  Once GitHub merged that pull request into the beam's parent with every beam commit, the dobby flags the beam ready by itself, and Finalize records the landing with no merge-in and no gate.
-  While a pull request is recorded, a describer agent rewrites the description after each member landing.
-  The beam's dobby spawns it and records its draft as `lym beam describe` records the orch's text.
-  A beam's Beam-Await row posts one `[beam drained]` line to its orch once the beam holds commits beyond its parent and no member, child pair or ready record stands.
-  Land starts a short batten run over the `beam` recipe, after a refusal that stops it while members or forked pairs remain under the beam.
-  Start brings up a beam's dobby and orch, the one the acting worktree is or the one a slug names, or with `--all` the prime and every self-driven beam this machine owns, each part only when it is not live.
-  Stop takes a beam's orch and dobby down.
-  Root-drive takes a self-driven beam's orch and dobby down, then clears its owner and sets its root-driven mark, on the machine that owns the beam; the dobby and orch of the nearest self-driven worktree above it then drive its tasks, its runs in flight and its landing.
+  Once the record exists and until the run reaches Finalize,
+  the board takes an edit of the project's body only from the operator or an orch,
+  as a correction of its wording that never reaches the record,
+  and `lym loom decision add <beam-slug>` or `lym loom decision replace <beam-slug>`,
+  run by the orch that drives the beam, are the only ways its scope changes,
+  its notice reaching every live member run under the beam.
+  The pawl recipe is a loom recipe whose rows are Preflight, Record-Write, Beam-Up, Beam-Await, Finalize and Beam-Down,
+  with Beam-Await as its build row and no review round of its own.
+  At Beam-Await the beam's orch works the landing with the operator through these verbs:
+  `lym beam describe`, which records the change description the orch writes, the end result and every member pull request,
+  never the record's added entries, and updates a recorded pull request;
+  `lym beam pr open`, `update`, `status` and `close`;
+  and `lym beam ready`.
+  Finalize then merges the beam into its parent,
+  through the pull request the beam's landing record names when one is recorded, and keeps that pull request's text.
+  Once GitHub merged that pull request into the beam's parent with every beam commit,
+  the dobby flags the beam ready by itself,
+  and Finalize records the landing with no merge-in and no gate.
+  While a pull request is recorded, the beam's dobby spawns a describer agent after each member landing
+  to rewrite the description, and records its draft as `lym beam describe` records the orch's text.
+  A beam's Beam-Await row posts one `[beam drained]` line to its orch
+  once the beam holds commits beyond its parent and no member, child pair or ready record stands.
   Status prints, once, the dobby section a beam's window draws, for the prime and for each local beam:
-  alive or not, the runs it drives with their state, stage, time in stage and last pass, under a run at the implementer row its batches, and each released task it has not started with what the task waits on, and the beam's orch: strand live, watcher live and the recorded session, then the same accounts block the window draws, then one adopt check item per subject, shown only when the hub holds a record of it: the subject, its state, the tier in flight, the tiers done and the paths of its log and output.
-  Dobby starts the beam's released tasks from an empty status, drives their batten runs in short passes, sends its beam's orch, or while that orch is not started or is stopped the nearest live orch above, its own notices, the `[dobby notice]` lines of a running child (a dead driver, an API-error stall, a usage limit, idle agents) and the `[run watch]` lines of every run it drives, one per stop or, under `beam.run_watch: rows`, one per change, a landing excepted and a stop told only once the run's arbiter no longer holds it and a stop of batten's own only once its live batten driver lets go of the run, unless a pause or a cancel covers it, and a `[dobby notice]` for a gate slot a driven run holds past its bound, spawns the board-tidy agent every few landings, and, while a beam's pull request is recorded, spawns a describer agent after each member landing to rewrite the beam's change description.
+  alive or not;
+  the runs it drives with their state, stage, time in stage and last pass,
+  under a run at the implementer row its batches;
+  each released task it has not started with what the task waits on;
+  the beam's orch (strand live, watcher live and the recorded session);
+  then the same accounts block the window draws;
+  then one adopt check item per subject, shown only when the hub holds a record of it:
+  the subject, its state, the tier in flight, the tiers done and the paths of its log and output.
+  Dobby starts the beam's released tasks from an empty status and drives their batten runs in short passes.
+  It sends its beam's orch, or while that orch is not started or is stopped the nearest live orch above, these lines:
+  its own notices;
+  the `[dobby notice]` lines of a running child (a dead driver, an API-error stall, a usage limit, idle agents);
+  a `[dobby notice]` for a gate slot a driven run holds past its bound;
+  and the `[run watch]` lines of every run it drives, one per stop or, under `beam.run_watch: rows`, one per change.
+  A landing gets no `[run watch]` line.
+  A stop is told only once the run's arbiter no longer holds it,
+  and a stop of batten's own only once its live batten driver lets go of the run, unless a pause or a cancel covers it.
+  Dobby also spawns the board-tidy agent every few landings.
   The prime's dobby also concludes the intake agent with a `[dobby intake]` line.
-  Where the settlement table's intake row gives the autonomy module the step, the module's timer starts the agent, and mails the orch once each issue waiting for the operator's vetting that a listing finds with no agent started, and once a flood of such issues, which starts no agent until it is gone.
-  The prime's dobby also trims the build cache of the hub's scoper daily, and after a landing into any beam on the machine once six hours have passed since the last trim.
-  The prime's dobby also squashes the board branch's history once a day, behind the default-off `fabric.bolt_squash`, where this machine does not read the root as owned elsewhere and no hub pause stands, and records each changed outcome as a hub event.
-  The prime's dobby also expires the records store's archive tags on origin once a day past the default-off `fabric.origin_archive_tag_retention_days`, under the same owner and pause gates, and records each changed outcome as a hub event.
-  The prime's dobby also tells the orch once per account whose login runs out within two days,
+  Where the settlement table's intake row gives the autonomy module the step, the module's timer starts the agent,
+  and mails the orch once each issue waiting for the operator's vetting that a listing finds with no agent started,
+  and once a flood of such issues, which starts no agent until it is gone.
+  The prime's dobby also trims the build cache of the hub's scoper daily,
+  and after a landing into any beam on the machine once six hours have passed since the last trim.
+  It also squashes the board branch's history once a day, behind the default-off `fabric.bolt_squash`,
+  where this machine does not read the root as owned elsewhere and no hub pause stands,
+  and records each changed outcome as a hub event.
+  It also expires the records store's archive tags on origin once a day
+  past the default-off `fabric.origin_archive_tag_retention_days`, under the same owner and pause gates,
+  and records each changed outcome as a hub event.
+  It also tells the orch once per account whose login runs out within two days,
   with a `[login]` line naming `lym claude login` for it.
-  Every dobby sends its own orch `[dobby triage]` lines on its beam's cadence, listing the covered notes under its beam, one line per level:
+  Every dobby sends its own orch `[dobby triage]` lines on its beam's cadence,
+  listing the covered notes under its beam, one line per level:
   at `full` the line asks for tasks, and below it the orch proposes the tasks.
   Where the `release-draft` row also gives the orch the release, the line asks it to release each task in the same step;
   a line of two or more notes asks so only where the row also gives it
@@ -1132,239 +1307,384 @@ User-facing modules each get one `lym <module>` namespace:
   At `full` the triage also covers enhancement notes, and leaves out a note whose `triage_skip` holds a reason,
   a `feature` note, which the `feature-note` row keeps for the operator, and a note titled `Decision for <slug>:`.
   While the autonomy module runs, the line goes to it in place of the orch, as the Autonomy section says.
-  A line never walks up to an ancestor orch: it fails while the dobby's own orch is not live, and the notes stay fresh for a later tick.
-  Every dobby on a machine shares the hub friction directory, where each run's `Land` hands on its friction notes, one directory per run slug.
-  Once at least `loom.friction.reflect_every` runs have handed on notes, the first dobby to take the directory's lock without waiting
-  copies them into an attempt directory under its own worktree's `.lym/beam/` and starts one friction reflection agent over the copies,
+  A line never walks up to an ancestor orch:
+  it fails while the dobby's own orch is not live, and the notes stay fresh for a later tick.
+  Every dobby on a machine shares the hub friction directory, where each run's `Land` hands on its friction notes,
+  one directory per run slug.
+  Once at least `loom.friction.reflect_every` runs have handed on notes,
+  the first dobby to take the directory's lock without waiting copies them into an attempt directory
+  under its own worktree's `.lym/beam/` and starts one friction reflection agent over the copies,
   on its worktree's `loom.friction.model` for at most `loom.friction.timeout_min` plus its waits at a usage limit.
   The agent files each distinct lym problem once, through `lym selfreport create`.
-  A covered-notes record beside the runs directory names the starting worktree, the notes it covers and the agent, so at most one reflection runs per hub and machine.
-  The starter's dobby alone settles it: on the agent's report it deletes the covered notes, and on a passed deadline it keeps them and backs off,
-  waiting `loom.friction.timeout_min`, doubled per further failure up to a day, before the next attempt.
-  Any dobby clears a record whose starting worktree is gone or whose deadline passed a day ago, keeping every note.
-  The step posts nothing to the orch.
-  It logs to its `dobby.log` the changes it sees, such as a task start, a run changing state and a failing pass episode, plus a heartbeat line every ten minutes.
-  A front task, filed through `internal/fronttask`, is the one open task of its worktree that dobby starts first, past `beam.max_runs`, while no other task of that worktree starts.
+  At most one reflection runs per hub and machine.
+  The starter's dobby alone settles it:
+  on the agent's report it deletes the covered notes,
+  and on a passed deadline it keeps them and backs off, waiting `loom.friction.timeout_min`,
+  doubled per further failure up to a day, before the next attempt.
+  Any dobby clears a reflection whose starting worktree is gone or whose deadline passed a day ago, keeping every note.
+  Friction reflection posts nothing to the orch.
+  Dobby logs to its `dobby.log` the changes it sees, such as a task start, a run changing state
+  and a failing pass episode, plus a heartbeat line every ten minutes.
+  A front task, filed through `internal/fronttask`, is the one open task of its worktree that dobby starts first,
+  past `beam.max_runs`, while no other task of that worktree starts.
   A front task that would start ahead of its dependencies still waits while the plan-ahead runs number `beam.max_runs`.
-  A project whose board entry carries `lane: fast` is a fast-lane project: while it has no run going, its ready tasks take the first free slot ahead of the rest of the release queue, never past `beam.max_runs`.
-  A fast-lane project left with no released task that can start, even while a run of it goes, gets one dry notice to the orch, naming the member runs going and the released tasks waiting with what they wait on, and the orch proposes its next task to the operator.
-  Its `on_land` action runs once it lands or its entry is removed by hand with `lym board remove`, from a closed action table and on the subject's owner machine only.
-  The verbs call each owning module's function in-process, and `internal/dobbyengine` holds the daemon.
-  ✅ Implemented. See the `internal/beamcli` package documentation.
-- **report** — the convergence, timing, cost, raddle, replies, fixers and digest reports (`internal/reportcli` + `internal/reportengine` + `internal/reportconfig`; `lym report convergence [--since <date>] [--fresh-days <n>] [--format json|markdown]`, `lym report timing [--since <date>] [--by day|week] [--format json|markdown]`, `lym report cost [--since <date>] [--format json|markdown]`, `lym report raddle [--format json|markdown]`, `lym report replies`, `lym report landed [--slug <slug>] [--tag <tag>] [--extract <dir>]`, `lym report fixers [--since <date>] [--format json|markdown]` and `lym report digest [--since <time|duration>] [--important] [--format json|markdown]`, prime only).
-  The convergence report says, per finished run and per ISO week, what woke the orch, what stopped and repaired runs, how many review rounds each segment took and how landings fared,
-  and per stop class how many stops the orch settled, how many took longer than `beam.halt_chase_min` and the median settle time.
-  The timing report says where run time went, per run, per phase and per day or week, with machine sleep, waits and the time a run stood paused apart, and who settled each stop.
-  The cost report says, per recipe, profile and stored-record flag, what landed runs cost in dollars and hours, read from the usage records each run keeps, with a fixed cost and a cost per 100 changed lines fitted over the runs that landed code;
+  A project whose board entry carries `lane: fast` is a fast-lane project:
+  while it has no run going, its ready tasks take the first free slot ahead of the rest of the release queue,
+  never past `beam.max_runs`.
+  A fast-lane project left with no released task that can start, even while a run of it goes,
+  gets one dry notice to the orch, naming the member runs going and the released tasks waiting with what they wait on,
+  and the orch proposes its next task to the operator.
+  A front task's `on_land` action runs once it lands or its entry is removed by hand with `lym board remove`,
+  from a closed action table and on the subject's owner machine only.
+  See the `internal/beamcli` package documentation.
+- **report** — the convergence, timing, cost, raddle, replies, fixers and digest reports
+  (`internal/reportcli` + `internal/reportengine` + `internal/reportconfig`;
+  `lym report convergence [--since <date>] [--fresh-days <n>] [--format json|markdown]`,
+  `lym report timing [--since <date>] [--by day|week] [--format json|markdown]`,
+  `lym report cost [--since <date>] [--format json|markdown]`,
+  `lym report raddle [--format json|markdown]`,
+  `lym report replies`,
+  `lym report landed [--slug <slug>] [--tag <tag>] [--extract <dir>]`,
+  `lym report fixers [--since <date>] [--format json|markdown]`
+  and `lym report digest [--since <time|duration>] [--important] [--format json|markdown]`, prime only).
+  The convergence report says, per finished run and per ISO week, what woke the orch, what stopped and repaired runs,
+  how many review rounds each segment took and how landings fared,
+  and per stop class how many stops the orch settled, how many took longer than `beam.halt_chase_min`
+  and the median settle time.
+  The timing report says where run time went, per run, per phase and per day or week,
+  with machine sleep, waits and the time a run stood paused apart, and who settled each stop.
+  The cost report says, per recipe, profile and stored-record flag, what landed runs cost in dollars and hours,
+  with a fixed cost and a cost per 100 changed lines fitted over the runs that landed code;
   a cell under `report.cost_min_runs` reads "too few runs".
   It also splits the same runs' spend by session role, by model and by role and model together.
   Each model with sessions of unknown cost gives a warning.
-  Each fork or subagent a session's usage record lists counts there under its own role, the session's role with `-fork` or `-subagent`.
+  Each fork or subagent a session's usage record lists counts there under its own role,
+  the session's role with `-fork` or `-subagent`.
   A session with no role gives them the roles `fork` and `subagent`.
   The digest summarizes a span of the hub's event record, grouped by entry.
-  The raddle report says, per Sketch a raddle run filed, the cost its approved proposal predicted against the summed cost of its filed parts' runs, the parts not yet landed and whether its approver changed the proposal, read from the raddle store on the board branch and, for a store a prune removed, from the branch's history.
+  The raddle report says, per Sketch a raddle run filed,
+  the cost its approved proposal predicted against the summed cost of its filed parts' runs,
+  the parts not yet landed and whether its approver changed the proposal,
+  read from the raddle store on the board branch and, for a store a prune removed, from the branch's history.
   Once `fabric.bolt_squash` has folded the days, the history read misses some removed stores.
   It misses a store added and removed within one folded group, or removed before the baseline.
   It also misses an earlier group's store whose slug a later group removes and files again,
   and the new store then takes the missed store's filing time.
   Any other store takes the commit time of the group that added it as its filing time.
   A store added in the baseline has no filing time, so it counts every tag before the next store of the part was filed.
-  The replies report counts, per receiver role over the creel journal's seven days, the replies creel was asked for, the replies it got, the chases it sent and the messages left unanswered.
-  Convergence and timing cover tapestry, arras, darn and hardener runs, each tagged with its recipe, and read records lym already writes.
-  ✅ Implemented. See the `internal/reportengine` package documentation.
-- **rewrite** — the tools of a rewrite of a repository's docstrings, comments and doc files by agents (`internal/rewritecli` + `internal/rewriteengine`; `lym rewrite new|divide|check`).
-  `new` files a draft sampler task whose agent coordinates the rewrite with the operator by the `rewrite-coordinator-spec` text.
-  `divide` packs the files of a round into blocks, one per worker, and the blocks into areas, one per lead, and stores the plan under the worktree's `.lym/rewrite`.
-  A source file too large for the round's workers gets a block of its own, for one worker on a larger model that takes the text of `short` and `long` in one pass.
+  The replies report counts, per receiver role over the creel journal's seven days,
+  the replies creel was asked for, the replies it got, the chases it sent and the messages left unanswered.
+  Convergence and timing cover tapestry, arras, darn and hardener runs, each tagged with its recipe.
+  See the `internal/reportengine` package documentation.
+- **rewrite** — the tools of a rewrite of a repository's docstrings, comments and doc files by agents
+  (`internal/rewritecli` + `internal/rewriteengine`; `lym rewrite new|divide|check`).
+  `new` files a draft sampler task whose agent coordinates the rewrite with the operator
+  by the `rewrite-coordinator-spec` text.
+  `divide` packs the files of a round into blocks, one per worker, and the blocks into areas, one per lead,
+  and stores the plan under the worktree's `.lym/rewrite`.
+  A source file too large for the round's workers gets a block of its own,
+  for one worker on a larger model that takes the text of `short` and `long` in one pass.
   Every other block of those two rounds gets a reviewer after its worker.
   The plan holds a short prompt for each agent, which names the file beside the plan that holds its full one.
-  `check` judges a finished block by the transcripts of its worker and reviewer and by whether only comments and docstrings changed.
+  `check` judges a finished block by the transcripts of its worker and reviewer
+  and by whether only comments and docstrings changed.
   It formats the block's source files with their language's formatter, unless `gate.format` is false.
-  It stores the peak context of a block that passes, and `divide` sizes later blocks of the same round, model and effort from the stored peaks.
-  ✅ Implemented. See the `internal/rewriteengine` package documentation.
-- **retro** — one command that audits recent runs and proposes fixes (`internal/retrocli` + `internal/retroengine`; `lym retro [<slug>...] [--since <date>] [--until <date>] [--max-runs <n>]`, prime only).
-  It files one darn task on the `research` profile from the `retro-template-task` stencil, with its writer set to Opus through `run_settings`, and releases it.
-  With no slug it covers the runs landed since the last retro, the newest stamp among the report directories under `docs/research/retro` and the retro tasks on the board, up to a cap of runs;
+  It stores the peak context of a block that passes,
+  and `divide` sizes later blocks of the same round, model and effort from the stored peaks.
+  See the `internal/rewriteengine` package documentation.
+- **retro** — one command that audits recent runs and proposes fixes (`internal/retrocli` + `internal/retroengine`;
+  `lym retro [<slug>...] [--since <date>] [--until <date>] [--max-runs <n>]`, prime only).
+  It files one darn task on the `research` profile from the `retro-template-task` stencil,
+  with its writer set to Opus through `run_settings`, and releases it.
+  With no slug it covers the runs landed since the last retro,
+  the newest stamp among the report directories under `docs/research/retro` and the retro tasks on the board,
+  up to a cap of runs;
   past the cap it keeps the oldest, and the next retro starts after them.
   The task's writer runs `tools/retro/retro.sh` and `tools/tokencount` over the runs' records and transcripts,
   reads at most a fixed number of moments the figures point at,
-  and writes a report under `docs/research/retro/<slug>/` of proposals, most severe first, each routed to a check, a rubric line or a deletion.
+  and writes a report under `docs/research/retro/<slug>/` of proposals, most severe first,
+  each routed to a check, a rubric line or a deletion.
   The run files nothing on the board: the operator picks which proposals become notes.
-  The retro files no lym issue from the notes agents chose to write: a dobby's friction reflection agent files those, once several runs handed theirs on.
-  ✅ Implemented. See the `internal/retrocli` package documentation.
-- **tender** — the one ordered pause that makes the hub safe to suspend within seconds (`internal/tendercli` + `internal/tenderengine`; `lym tender pause [<slug>] [--grace <seconds>] [--hold <reason>]`, `lym tender resume [<slug>]`, `lym tender revive [<slug>]`, `lym tender status`, `lym tender held` and `lym tender reap`, from any worktree of the hub; `lym p` and `lym r` are shortcuts for the first two verbs).
-  `lym tender pause` records an entry, waits a short grace for busy agent sessions and network operations to finish, interrupts every covered session still in a running turn with Esc and holds every path that would start agent or network work;
+  The retro files no lym issue from the notes agents chose to write:
+  a dobby's friction reflection agent files those.
+  See the `internal/retrocli` package documentation.
+- **tender** — the one ordered pause that makes the hub safe to suspend within seconds
+  (`internal/tendercli` + `internal/tenderengine`; `lym tender pause [<slug>] [--grace <seconds>] [--hold <reason>]`,
+  `lym tender resume [<slug>]`, `lym tender revive [<slug>]`, `lym tender status`, `lym tender held`
+  and `lym tender reap`, from any worktree of the hub;
+  `lym p` and `lym r` are shortcuts for the first two verbs).
+  `lym tender pause` records an entry, waits a short grace for busy agent sessions and network operations to finish,
+  interrupts every covered session still in a running turn with Esc
+  and holds every path that would start agent or network work;
   a pair with no reed session is reported under `skipped` and the pause goes on;
   the orchestrator is interrupted by its own watcher at the grace end.
   `lym tender resume` lifts the entry and gives each interrupted session one line to carry on.
-  `lym tender revive [<slug>]` gives one fixed carry-on line to each session stalled on an API error, and the orch a checked creel inject, reported with its id;
-  each send runs under the pause record's write lock, one at a time,
-  so it types only while the session still reads stalled, sends no key and kills nothing.
-  A session it leaves stopped, as behind a draft or on an unanswered question, is listed under `stopped` with the reason and the way out, and the orch above its run is told by creel mail.
-  `lym tender status` lists the live entries, the network operations in flight and the parent locks held, every live session in the hub with its state, cause and whether an entry covers it, each pair with no reed session under `skipped`, the lym processes running a replaced binary, the processes registered to runs with their orphans, and each pair's owner machine with the run-held entries owned by another machine;
+  `lym tender revive [<slug>]` gives one fixed carry-on line to each session stalled on an API error,
+  and the orch a checked creel inject, reported with its id.
+  Revive types only while the session still reads stalled, sends no key and kills nothing.
+  A session it leaves stopped, as behind a draft or on an unanswered question,
+  is listed under `stopped` with the reason and the way out, and the orch above its run is told by creel mail.
+  `lym tender status` lists the live entries, the network operations in flight and the parent locks held,
+  every live session in the hub with its state, cause and whether an entry covers it,
+  each pair with no reed session under `skipped`, the lym processes running a replaced binary,
+  the processes registered to runs with their orphans,
+  and each pair's owner machine with the run-held entries owned by another machine;
   it changes nothing, and any caller may run it.
-  When the dobby starts, after a re-exec too, each run paused or held since before then gets its reed session back with a window named `paused`, and its terminal window with it.
-  That window runs `lym tender held`, which shows the pause with its reason and closes once the pause lifts, and no agent starts before then.
-  `lym tender reap` ends the orphans of one fresh reading of that processes part, which are the processes of a slug with no pair and no running batten and the unregistered lym processes in a deleted hub directory, never a hub-owner process or one working inside a registered worktree;
+  When the dobby starts, after a re-exec too,
+  each run paused or held since before then gets its reed session back with a window named `paused`,
+  and its terminal window with it.
+  That window runs `lym tender held`, which shows the pause with its reason and closes once the pause lifts,
+  and no agent starts before then.
+  `lym tender reap` ends the orphans of one fresh reading of that processes part,
+  which are the processes of a slug with no pair and no running batten
+  and the unregistered lym processes in a deleted hub directory,
+  never a hub-owner process or one working inside a registered worktree;
   the prime's orch and an external caller may run it,
   and a survivor makes it exit non-zero naming the pid and role.
-  An agent may pause, resume or revive only its own pair; the orchestrator and an external caller may do each for the hub or any pair.
-  A piecer may pause, hold, resume or revive only the run it was started for, which the check reads from the state record of the dobby that started it.
-  A beam's orch may pause, resume or revive its beam and every pair under it, but not the whole hub or another pair, and it may not reap.
-  A run session of another hub whose `creel.sandbox_hubs` lists this hub may pause, resume or revive any pair or the whole hub, unless it is a piecer.
+  An agent may pause, resume or revive only its own pair;
+  the orchestrator and an external caller may do each for the hub or any pair.
+  A piecer may pause, hold, resume or revive only the run it was started for,
+  which the check reads from the state record of the dobby that started it.
+  A beam's orch may pause, resume or revive its beam and every pair under it,
+  but not the whole hub or another pair, and it may not reap.
+  A run session of another hub whose `creel.sandbox_hubs` lists this hub may pause, resume or revive any pair
+  or the whole hub, unless it is a piecer.
   Every lym process in a hub runs its network git and GitHub calls under a gate that waits while a pause covers it,
   and every reader that reacts to an unexpected stop or to idle time consults the record (`internal/pauserecord`).
-  ✅ Implemented. See the `internal/tenderengine` and `internal/tendercli` package documentation.
-- **hibernate** — a queued hibernate of the machine that lym's own Go code carries out once every session in the hub is safely paused, so no LLM session runs it (`internal/hibernatecli` + `internal/hibernateengine` + `internal/hibernateconfig`; `lym hibernate request [--after <slug>] [--after-all] [--resume-on-wake]`, `lym hibernate cancel` and `lym hibernate status`, from any worktree of the hub; Linux only).
+  See the `internal/tenderengine` and `internal/tendercli` package documentation.
+- **hibernate** — a queued hibernate of the machine that lym's own Go code carries out
+  once every session in the hub is safely paused, so no LLM session runs it
+  (`internal/hibernatecli` + `internal/hibernateengine` + `internal/hibernateconfig`;
+  `lym hibernate request [--after <slug>] [--after-all] [--resume-on-wake]`, `lym hibernate cancel`
+  and `lym hibernate status`, from any worktree of the hub; Linux only).
   `request` records the hub's one request and returns;
   the trigger is at once, the end of one batten run's Land row, or no batten run in flight.
   The prime's dobby carries the request, and no beam's dobby does:
-  it takes the request up from disk, again after a restart, waits for its trigger, pauses the hub through tender's engine, confirms every session paused, hibernates the machine, detects the wake and reconciles the hub with origin, then posts creel mail to the orch when it is done or failed.
-  The wake lifts the request's own pause entry by identity only when the request resumes on wake, chosen by `--resume-on-wake` or else the hub-wide `hibernate.resume_on_wake`, off by default;
+  it waits for the trigger, also after a restart, pauses the hub through tender's engine,
+  confirms every session paused, hibernates the machine, detects the wake and reconciles the hub with origin,
+  then posts creel mail to the orch when it is done or failed.
+  The wake lifts the request's own pause entry only when the request resumes on wake,
+  chosen by `--resume-on-wake` or else the hub-wide `hibernate.resume_on_wake`, off by default;
   otherwise the hub stays paused until `lym tender resume` or `lym hibernate cancel` lifts it,
   and a new request is refused meanwhile.
   `cancel` ends the request and lifts the entry, and is refused while the machine is going into hibernation;
   `status` changes nothing and any caller may run it.
   Only the orch or an external caller may request or cancel; an agent asks its parent session.
-  Bounds: the sequence waits a fixed window for the pause to confirm and for the wake, and fails the request, leaving its reason in the file, when either runs out.
-  ✅ Implemented. See the `internal/hibernateengine` and `internal/hibernatecli` package documentation.
-- **machine** — this machine's name (`internal/machinecli` + `internal/machinename`; `lym machine name [<name>]`: show, or set and sweep owners on every live hub and the hub of the working directory, from any directory).
-  The show gives the name, whether it comes from the machine file or the hostname rule, the file's path and the former names the file records.
-  The set writes the machine file and rewrites the owners recorded under the former names, on each swept hub, to the new name.
-  `lym machine start [<shortname>]` brings back what this machine owns in every live hub, or the one named, from any directory:
-  it starts the owned prime and beams through `lym beam start` in each hub's prime, skipping and naming what another machine owns or no owner claims,
+  The sequence waits a fixed window for the pause to confirm and for the wake,
+  and fails the request, leaving its reason in the file, when either runs out.
+  See the `internal/hibernateengine` and `internal/hibernatecli` package documentation.
+- **machine** — this machine's name (`internal/machinecli` + `internal/machinename`; `lym machine name [<name>]`:
+  show, or set and sweep owners on every live hub and the hub of the working directory, from any directory).
+  The show gives the name, whether it comes from the machine file or the hostname rule,
+  the file's path and the former names the file records.
+  The set writes the machine file
+  and rewrites the owners recorded under the former names, on each swept hub, to the new name.
+  `lym machine start [<shortname>]` brings back what this machine owns in every live hub, or the one named,
+  from any directory:
+  it starts the owned prime and beams through `lym beam start` in each hub's prime,
+  skipping and naming what another machine owns or no owner claims,
   then opens the hub's workspace file and a terminal per started worktree, and prints a standing adopt hold.
   Under placement each terminal window opens on the desktop planned for it before its launch,
   and the placement child runs `desktop.window_command` for those of the terminal windows it did not move;
   otherwise they run none.
-  The desktop launchers that run it, one per hub and one for every hub, are written by `internal/desktoplauncher`:
-  a dobby start adds a hub's launcher for a worktree this machine owns, and the verb or a catch-up removes it once this machine owns nothing there.
-  A hub's launcher shows the name of the hub's repository, followed by the shortname when another live hub has the same name.
-  The verb also keeps one launcher per Claude account the machine-wide registry holds, adding a missing one and removing an unregistered one.
-  `lym machine setup [--language <row>]...` reports what this machine lacks for lym and its live hubs, one line per item with the hubs that need it and its fix,
-  shows the commands that install what has a route, and runs them only at a terminal after the operator answers y or yes.
+  `internal/desktoplauncher` writes the desktop launchers that run it, one per hub and one for every hub:
+  a dobby start adds a hub's launcher for a worktree this machine owns,
+  and the verb or a catch-up removes it once this machine owns nothing there.
+  A hub's launcher shows the name of the hub's repository,
+  followed by the shortname when another live hub has the same name.
+  The verb also keeps one launcher per Claude account the machine-wide registry holds,
+  adding a missing one and removing an unregistered one.
+  `lym machine setup [--language <row>]...` reports what this machine lacks for lym and its live hubs,
+  one line per item with the hubs that need it and its fix,
+  shows the commands that install what has a route,
+  and runs them only at a terminal after the operator answers y or yes.
   After an install it checks every item again,
   and it exits non-zero while an item of its last check is missing, below its floor or refused (`internal/machinesetup`).
   `lym machine release key` creates this machine's release key when it has none and prints its public key,
-  and `lym machine release trust <machine> <public-key>` pins another machine's key, which `--clear` removes (`lymnet/lymrelease`).
-  ✅ Implemented. See the `internal/machinecli` package documentation.
-- **creel** — the per-hub message daemon, the one way to reach an agent:
-  mail to a Claude strand shuttle launched with creel's hooks arrives in full through those hooks, while every other strand, a hand-added one or a session launched without those hooks included, gets a typed notice or reminder and pulls its mail with `lym creel read`, and lines are injected into a pane, each opening with its sender unless it is a slash command with no argument whose name holds only ASCII letters, digits, `-`, `_` and `:` (`internal/creelcli` + `internal/creelengine` + `internal/creelconfig`; `lym creel post`, `inject`, `interrupt`, `forward`, `read`, `inbox`, `log`, `hold`, `release` and `hubs`, from any worktree of the hub, and the hidden `lym creel daemon`, `lym creel hook-read` and `lym creel hook-wait`).
-  A hook strand gets each post in full, quoted with its sender, at its next tool call in the `PostToolUse` hook's additional context and at its turn end in the `Stop` hook's additional context, which continues the turn and records no turn end, at most 6 a turn;
-  the hooks test the strand's flag file, which creel keeps while the strand holds unread mail,
-  and only the main thread takes mail,
+  and `lym machine release trust <machine> <public-key>` pins another machine's key,
+  which `--clear` removes (`lymnet/lymrelease`).
+  See the `internal/machinecli` package documentation.
+- **creel** — the per-hub message daemon, the one way to reach an agent
+  (`internal/creelcli` + `internal/creelengine` + `internal/creelconfig`;
+  `lym creel post`, `inject`, `interrupt`, `forward`, `read`, `inbox`, `log`, `hold`, `release` and `hubs`,
+  from any worktree of the hub,
+  and the hidden `lym creel daemon`, `lym creel hook-read` and `lym creel hook-wait`).
+  Mail to a Claude strand shuttle launched with creel's hooks arrives in full through those hooks,
+  while every other strand, a hand-added one or a session launched without those hooks included,
+  gets a typed notice or reminder and pulls its mail with `lym creel read`.
+  Lines are injected into a pane, each opening with its sender
+  unless it is a slash command with no argument whose name holds only ASCII letters, digits, `-`, `_` and `:`.
+  A hook strand gets each post in full, quoted with its sender,
+  at its next tool call in the `PostToolUse` hook's additional context
+  and at its turn end in the `Stop` hook's additional context, which continues the turn and records no turn end,
+  at most 6 a turn.
+  Only the main thread takes mail,
   so a subagent's hook claims nothing.
-  An idle hook strand is woken by an `asyncRewake` waiter the daemon rings once per claimable set, which wakes it with the mail itself, or by a typed fixed bell line where no waiter reaches,
+  An idle hook strand is woken by an `asyncRewake` waiter the daemon rings once per claimable set,
+  which wakes it with the mail itself, or by a typed fixed bell line where no waiter reaches,
   and the woken turn's hooks hand it the mail.
   Every line a claim hands out fits one hook field,
-  so `lym creel post` refuses a longer one with the way forward of writing the text to a file and posting its path,
-  and `lym creel post --interrupt` stops the receiver's running turn and then posts.
+  so `lym creel post` refuses a longer one with the way forward of writing the text to a file and posting its path.
+  `lym creel post --interrupt` stops the receiver's running turn and then posts.
   The daemon also carries mail from a strand to a strand of another hub on the machine:
-  the sending daemon queues the post, the receiving daemon confirms it with the sending one before any agent sees it,
+  the receiving daemon confirms the post with the sending one before any agent sees it,
   and the orch of a hub `creel.trusted_hubs` lists is obeyed.
   Mail from the orch of another machine is obeyed over the Slack relay when `lym approve` let that machine through,
   and over a peer link only when `lym peer join --trust-orch` named it.
-  A hub's run sessions may write the hub-wide config of, create tasks on and set a task's profile on the board of, and pause, resume and revive the runs of,
+  A hub's run sessions may write the hub-wide config of, create tasks on and set a task's profile on the board of,
+  and pause, resume and revive the runs of,
   each hub of the machine its `creel.sandbox_hubs` lists,
   as `internal/sandboxhub` decides, while every other hub refuses them those writes.
   The listed hub still refuses them a write of its `creel` config, whose hub lists would let them reach their own hub.
   A run drives such a hub with `lym sandbox <shortname> <verb path>`, through one row of a closed verb table.
-  Every Claude session shuttle launches gets the sentence that tells it to follow `[creel]` mail and how to reply through one `append-system-prompt.txt` file;
+  Every Claude session shuttle launches gets, through one `append-system-prompt.txt` file,
+  the sentence that tells it to follow `[creel]` mail and how to reply;
   it names the session's own hub and the stamps of mail from another hub.
-  The first verb of a hub starts its daemon, which folds its pool from an append-only journal, names a sender from the connecting process's ancestry, and delivers through shuttle only into a pane that reads idle.
-  A post that expects a reply (`post --expect-reply`, or `--wait-reply`) is chased when its holder read it and did not answer:
-  two content-free `CREEL` chases a quarter of an hour of the holder's running time apart, then a journaled `unanswered` outcome that answers a waiting `--wait-reply` and, for a sender that will read it, a notice.
-  Notices and the orch's typed lines go through creel: batten, loom, burler and hibernate post their notices as mail to the orch strand, signed as their own program.
-  ✅ Implemented. See the `internal/creelengine` and `internal/creelcli` package documentation.
-- **slack** — the per-hub relay between the operator's Slack channels and the hub's orchs (`internal/slackcli` + `internal/slackengine`; `lym slack login`, `setup`, `start`, `stop`, `away`, `back` and `status`, and the hidden `lym slack relay`, `hook`, `bar` and `toggle`).
-  `login` stores the app's bot token and app-level token in a machine credential file in one run and `setup` records the hub's one operator, each after Slack confirms it;
+  The first verb of a hub starts its daemon, which delivers through shuttle only into a pane that reads idle.
+  A post that expects a reply (`post --expect-reply`, or `--wait-reply`)
+  is chased when its holder read it and did not answer:
+  two content-free `CREEL` chases a quarter of an hour of the holder's running time apart,
+  then a journaled `unanswered` outcome that answers a waiting `--wait-reply` and, for a sender that will read it,
+  a notice.
+  Notices and the orch's typed lines go through creel:
+  batten, loom, burler and hibernate post their notices as mail to the orch strand, signed as their own program.
+  See the `internal/creelengine` and `internal/creelcli` package documentation.
+- **slack** — the per-hub relay between the operator's Slack channels and the hub's orchs
+  (`internal/slackcli` + `internal/slackengine`;
+  `lym slack login`, `setup`, `start`, `stop`, `away`, `back` and `status`,
+  and the hidden `lym slack relay`, `hook`, `bar` and `toggle`).
+  `login` stores the app's bot token and app-level token in a machine credential file in one run
+  and `setup` records the hub's one operator, each after Slack confirms it;
   only the operator's terminal may run them,
   and an orch's pane may run `start`, `stop`, `away` and `back`.
   The app's scopes and events are the manifest in `docs/slack-app.md`.
-  Each orch with a status bar, the prime's and each beam's, has its own `slack` button there, kept in the hub's forwarding file;
-  the first press gives the orch a channel of its own, `<machine>-<shortname>-<project handle>-<project slug>` such as `laptop-ly-p0-root`,
+  Each orch with a status bar, the prime's and each beam's, has its own `slack` button there,
+  kept in the hub's forwarding file;
+  the first press gives the orch a channel of its own,
+  `<machine>-<shortname>-<project handle>-<project slug>` such as `laptop-ly-p0-root`,
   which the relay makes, adopts when the bot made it, and joins,
   and a second press switches the orch's forwarding off and leaves the channel in place.
-  The relay runs only while some orch of the hub has its button on, so the machine's connection follows the buttons.
-  One relay of the machine holds the Socket Mode connection, and each event it receives wakes the relay of the hub whose channel it belongs to.
-  The relay forwards the operator's messages in an orch's channel to that orch as creel mail from `<shortname>:SLACK` that carries their text alone, answers the relay commands `lym away`, `lym back`, `lym status`, `lym approve` and `lym revoke` in the channel, and posts the mail the orchs and programs leave for `SLACK` to their own channel, at least once, and a message Slack accepted is not posted again within one relay process.
+  The relay runs only while some orch of the hub has its button on.
+  One relay of the machine holds the Socket Mode connection,
+  and each event it receives wakes the relay of the hub whose channel it belongs to.
+  The relay forwards the operator's messages in an orch's channel to that orch
+  as creel mail from `<shortname>:SLACK` that carries their text alone,
+  answers the relay commands `lym away`, `lym back`, `lym status`, `lym approve` and `lym revoke` in the channel,
+  and posts the mail the orchs and programs leave for `SLACK` to their own channel, at least once,
+  and a message Slack accepted is not posted again within one relay process.
   Each post goes under its sender's name in the cross-machine address form `<machine>::<sender>`.
   A channel is archived only when its orch retires, under a dated name, and `lym slack stop` archives nothing.
-  It starts through a double fork, so no pane's tree holds it, and its files sit in the hub's `.lym/slack/` directory.
-  Away is a state of each orch with a status bar, kept in the hub's `.lym/slack/` directory, and it works with no Slack setup:
+  The relay's files sit in the hub's `.lym/slack/` directory.
+  Away is a state of each orch with a status bar, kept in the hub's `.lym/slack/` directory,
+  and it works with no Slack setup:
   the operator is away from an orch or present at it, and a change for one orch neither changes nor tells another.
-  The operator's message to an orch in Slack makes them away from it, and a line they type in its pane ends that, through the orch's prompt hook (`lym slack hook`), which tells those lines from the ones lym types.
+  The operator's message to an orch in Slack makes them away from it,
+  and a line they type in its pane ends that, through the orch's prompt hook (`lym slack hook`),
+  which tells those lines from the ones lym types.
   A message sent through Remote Control does not end it, since its sender is not at the machine;
-  the hook reads the message's origin from the session's transcript, at the turn's end when the transcript does not hold it before.
-  A slash command typed there does not end it,
+  the hook reads the message's origin from the session's transcript,
+  at the turn's end when the transcript does not hold it before.
+  A slash command typed in the pane does not end it,
   since the hook cannot tell the operator's from one typed by lym or by `lym creel inject`.
   A message written before they came back changes nothing.
-  A click on the `away` toggle, `lym slack away` and `back`, and `lym away` and `lym back` in the orch's channel change it too, and send that orch one mail saying so.
-  While the operator is away, the prompt hook adds one line saying so to each turn that starts for another reason, such as mail, and wakes no idle orch.
-  The pointer an orch reads after a start, a restart, a compaction or a reload always states whether the operator is away or present.
-  While the operator is away from an orch whose button is on, its turn-end hook posts the reply that answers the operator's own Slack message, and no other turn's.
-  reed's status bar shows the toggles `RC`, `slack`, `auto` and `away` in that order, the last three only in a prime's or a beam's session.
-  A click on `slack` flips the session orch's button, and one on `away` switches between away and present for that orch.
-  `auto` is lit red while the orch's `beam.autonomy` is `full` and unlit while it is `halts`, and a click on it switches to the other level through `lym config beam`.
+  A click on the `away` toggle, `lym slack away` and `back`,
+  and `lym away` and `lym back` in the orch's channel change it too,
+  and send that orch one mail saying so.
+  While the operator is away,
+  the prompt hook adds one line saying so to each turn that starts for another reason, such as mail,
+  and wakes no idle orch.
+  The pointer an orch reads after a start, a restart, a compaction or a reload
+  always states whether the operator is away or present.
+  While the operator is away from an orch whose button is on,
+  its turn-end hook posts the reply that answers the operator's own Slack message, and no other turn's.
+  reed's status bar shows the toggles `RC`, `slack`, `auto` and `away` in that order,
+  the last three only in a prime's or a beam's session.
+  A click on `slack` flips the session orch's button,
+  and one on `away` switches between away and present for that orch.
+  `auto` is lit red while the orch's `beam.autonomy` is `full` and unlit while it is `halts`,
+  and a click on it switches to the other level through `lym config beam`.
   A click that fails shows why on the bar, and in the trace log when the click runs in a lym worktree.
-  While the operator is away from its orch, each worktree's dobby leaves `SLACK` one line for a run waiting at PR-Review, every `slack.remind_after_min` minutes of the wait.
-  It reminds the same way of each knock-off open on its runs, its own of a halt and those another sender posted to `SLACK`, such as a `held` line, until the event that settles it.
+  While the operator is away from its orch,
+  each worktree's dobby leaves `SLACK` one line for a run waiting at PR-Review,
+  every `slack.remind_after_min` minutes of the wait.
+  It reminds the same way of each knock-off open on its runs, its own of a halt and those another sender posted to `SLACK`,
+  such as a `held` line, until the event that settles it.
   No step the operator must take at the machine is posted or reminded of: it stands as a user note on the board.
   A run waiting at Sampler-Session gets such a note too, which the dobby closes once the run has left the row.
-  A thread reply under a knock-off or a reminder line reaches the orch with that line quoted first, and the relay reads the thread of an open knock-off past a day.
-  ✅ Implemented. See the `internal/slackengine` and `internal/slackcli` package documentation.
+  A thread reply under a knock-off or a reminder line reaches the orch with that line quoted first,
+  and the relay reads the thread of an open knock-off past a day.
+  See the `internal/slackengine` and `internal/slackcli` package documentation.
 - **gate** — the tier runner:
-  `lym gate test` runs the numbered tiers the hub declares in `gate.tiers` over explicit targets or `--all`, each tier taking the hub-wide gate slots it asks for, bounded by its `gate.tiers.<tier>.timeout_min`, counted by its counter, of a counter kind `internal/langtable` declares, and logged with a summary line and a run record under the board;
-  a `--card` scope under the `go` scoper takes the cards' packages and every package whose build or tests reach one of them,
+  `lym gate test` runs the numbered tiers the hub declares in `gate.tiers` over explicit targets or `--all`.
+  Each tier takes the hub-wide gate slots it asks for, is bounded by its `gate.tiers.<tier>.timeout_min`,
+  is counted by its counter, of a counter kind `internal/langtable` declares,
+  and is logged with a summary line and a run record under the board.
+  A `--card` scope under the `go` scoper takes the cards' packages
+  and every package whose build or tests reach one of them,
   and it also vets those packages under each other tier tag that adds a file to one of them,
   so a tag-set compile break fails at the card;
   a failing tier stops no later tier, vet or guard run;
   the gate key's lint steps run after the tiers;
-  a failure report lists every failure with its package, test and first lines, the files the change touches and each failed run's log;
+  a failure report lists every failure with its package, test and first lines,
+  the files the change touches and each failed run's log;
   a closing line names every failed run,
   and the call exits with the first failing run's code.
-  A call from an agent strand without `--wait` runs in a detached runner it starts or joins, answers `done: false` and exits 75, which is no failure, when the caller's keep-warm cap passes before the run ended,
+  A call from an agent strand without `--wait` runs in a detached runner it starts or joins.
+  When the caller's keep-warm cap passes before the run ended, it answers `done: false` and exits 75,
+  which is no failure,
   and the same command again prints the run's result once it ended;
-  that call joins a run still going even after an edit to the tree, saying its result is for the tree the run started over, and `--restart` starts over;
-  once a run has ended, a call over a changed tree starts a fresh one;
-  `--wait`, and a call with no strand, run in-process and block until the slots free and the tiers end (`internal/gatecli`; `lym gate test [-C <dir>] [--gate <key>] [--tier N]... [--all] [--guards] [--wait] [<targets>...] [-- <args>]`;
+  that call joins a run still going even after an edit to the tree,
+  saying its result is for the tree the run started over,
+  and `--restart` starts over;
+  once a run has ended, a call over a changed tree starts a fresh one.
+  `--wait`, and a call with no strand, run in-process and block until the slots free and the tiers end
+  (`internal/gatecli`;
+  `lym gate test [-C <dir>] [--gate <key>] [--tier N]... [--all] [--guards] [--wait] [<targets>...] [-- <args>]`).
   `--gate <key>` runs the tiers and scope `gate.yaml`'s gate key names,
-  and with `--guards` the verb also runs every `//lym:guard` test of the module under the command of the tier its file belongs to;
-  beside explicit targets, `--guards` also compiles the packages the branch's change reaches and runs their recording replays).
-  `lym gate card-verify <card id>` runs a plan card's `**Verify:**` line through the shared `internal/cardverify` runner and exits with the line's code.
+  and with `--guards` the verb also runs every `//lym:guard` test of the module
+  under the command of the tier its file belongs to;
+  beside explicit targets, `--guards` also compiles the packages the branch's change reaches
+  and runs their recording replays.
+  `lym gate card-verify <card id>` runs a plan card's `**Verify:**` line through the shared `internal/cardverify` runner
+  and exits with the line's code.
   `lym gate timed-host-rule` prints the hub's rule on the `--host` value of the gate calls whose times a run compares.
   `gate.farm.enabled`, false in the hub's template, is the hub's one farm switch:
-  while it is true, tier runs may go to every linked peer that runs tier runs for this machine, and equal peers are taken by machine name.
-  The two machines' peer services carry every farm connection, over the tailnet, over SSH or through a relay, and the listener opens no TCP port.
-  A tier run on the farm takes the tier's `gate.farm.tier_parallel.<farm machine>` count, or else the farm machine's thread count, as its parallel and as the `GOMAXPROCS` its env sets.
+  while it is true, tier runs may go to every linked peer that runs tier runs for this machine,
+  and equal peers are taken by machine name.
+  The two machines' peer services carry every farm connection, over the tailnet, over SSH or through a relay,
+  and the listener opens no TCP port.
+  A tier run on the farm takes the tier's `gate.farm.tier_parallel.<farm machine>` count,
+  or else the farm machine's thread count, as its parallel and as the `GOMAXPROCS` its env sets.
   The farm's server offers one pool of run slots its machine keeps, shared by every sender,
   read again at every lease and resized live.
-  `lym gate farm throttle on [--for <duration>] [<farm-machine>]` holds a farm machine, named by its machine name, at one slot and a parallel of 2 for every hub on this machine
-  until the duration, 4h by default, runs out or `lym gate farm throttle off` ends it; `lym gate farm throttle status` lists each paired farm machine's throttle.
-  The throttle is machine state in the farm machine's directory, never a config edit, and a gate call placed under it says so in its placement record and summary line.
+  `lym gate farm throttle on [--for <duration>] [<farm-machine>]` holds a farm machine, named by its machine name,
+  at one slot and a parallel of 2 for every hub on this machine
+  until the duration, 4h by default, runs out or `lym gate farm throttle off` ends it;
+  `lym gate farm throttle status` lists each paired farm machine's throttle.
+  The throttle is machine state in the farm machine's directory, never a config edit,
+  and a gate call placed under it says so in its placement record and summary line.
   The operator's one-time setup of a farm machine on the tailnet, over SSH or in WSL is in [gate-farm.md](gate-farm.md).
   A gate call in a hub with the farm on and a live peer creates the hub's farm token and starts the listener.
-  The farm machine's own `lym` writes both root steps: `lym peer start` writes and prints the Windows script and the peer setup script.
+  The farm machine's own `lym` writes both root steps:
+  `lym peer start` writes and prints the Windows script and the peer setup script.
   The Windows script creates the farm user and its RAM root and registers the logon task.
   The peer setup script installs the base packages and writes the login, the keys command and sshd's settings.
   The farm server runs as the farm user and refuses to start as root.
-  The farm machine's own peer service starts the farm server while the machine has a farm role, and stops it once the role goes.
+  The farm machine's own peer service starts the farm server while the machine has a farm role,
+  and stops it once the role goes.
   It reaches the farm user over the machine's own loopback sshd, and no other machine logs in there.
   The farm swaps its server only to a release signed by the key its own machine trusts and newer than the one it runs.
-  A release the server does not take itself, the peer service puts in through that login,
-  and one whose server fails to start is recorded as failed until a newer release or `lym peer start`,
-  or until a server serves it after all.
   [gate-farm.md](gate-farm.md) states the swap rule in full.
   `lym gate farm listen` serves the hub's farm on a unix socket in the hub, holding one connection per live peer,
   or one farm of any machine with none live, each of a farm that proves it holds the hub's token,
-  and relaying gate calls' runs to it over another unix socket there,
+  and relaying gate calls' runs to it,
   and `lym gate status` shows each held slot's host and whether that farm is up.
   `lym gate farm replace-listener` brings the listener onto the installed `lym`:
   it ends a live listener of another binary or farm config that records no active run and starts another,
   and leaves one with an active run to drain.
   It also replaces a listener that records a farm lacking only a release of this machine's own `lym`,
-  so the farm connects again and is offered that release.
-  Such a listener with an active run it leaves as it is, and that farm is offered the release at its next connection.
+  so the farm is offered that release;
+  such a listener with an active run it leaves as it is, and that farm is offered the release at its next connection.
   A production deploy (`go run ./tools/deploy`) on a machine that holds a release key first runs the hub's `release`
   gate key, `lym gate test --wait --gate release`, with the `lym` already installed.
   Only when that call passes does it sync the plugins, install the new `lym`, write a signed release
@@ -1375,9 +1695,12 @@ User-facing modules each get one `lym <module>` namespace:
   A linked machine that trusts that key has its listener install the release its farm offers.
   Each peer link carries releases both ways, so a deploy reaches a machine through any peer that holds its release.
   The listener provisions the farm it holds for the hub's language, Go, .NET or Python as `gate.scoper` names it:
-  it sends its own toolchain distribution when the farm lacks its version, a Go distribution, a .NET SDK or a uv-managed CPython,
-  and names the OS packages of `gate.farm.packages` with the libraries the toolchains load, such as the .NET runtime's:
-  the peer link carries them into the peer setup script that `lym peer start` prints on the farm machine; a farm that lacks one serves without it.
+  it sends its own toolchain distribution when the farm lacks its version,
+  a Go distribution, a .NET SDK or a uv-managed CPython,
+  and names the OS packages of `gate.farm.packages` with the libraries the toolchains load,
+  such as the .NET runtime's:
+  the peer link carries them into the peer setup script that `lym peer start` prints on the farm machine;
+  a farm that lacks one serves without it.
   `gate.farm.toolchains` names languages besides the hub's own, such as `[dotnet]` for a Go hub whose tests run `dotnet`;
   the farm then also gets this machine's toolchain of each, with its libraries,
   and a run gets each on PATH and the dependencies the worktree's lock files name in it,
@@ -1388,13 +1711,22 @@ User-facing modules each get one `lym <module>` namespace:
   `docs/python-hub.md` sets such a hub up.
   An attempt whose worktree toolchain the farm neither holds nor is provisioned with runs here before it sends.
   The listener drains once the anchor worktree's toolchain changes.
-  `lym gate red-first --gate <key> [--base <rev>]` runs the tests the worktree's diff adds or changes, which `internal/testreach` names, once under the key's tiers,
-  with a Go overlay that puts the base's production files and the non-Go files they embed back, and exits 0 when one of them fails there;
-  under the `dotnet` scoper it runs the changed C# test methods, which `internal/dotnetimpact` names, by fully qualified name in a checkout of the base
-  where the changed files of their test projects keep their working-tree text, and a test that does not build there counts as failing;
+  `lym gate red-first --gate <key> [--base <rev>]` runs the tests the worktree's diff adds or changes,
+  which `internal/testreach` names, once under the key's tiers,
+  with a Go overlay that puts the base's production files and the non-Go files they embed back,
+  and exits 0 when one of them fails there;
+  under the `dotnet` scoper it runs the changed C# test methods, which `internal/dotnetimpact` names,
+  by fully qualified name in a checkout of the base
+  where the changed files of their test projects keep their working-tree text,
+  and a test that does not build there counts as failing;
   under the `python` scoper it runs the changed pytest test functions by node id in a checkout of the base,
   with the worktree's `.venv` linked in, judged from each tier run's JUnit file;
-  a run in which every one passes, a diff with no test, and a run the check cannot judge (a hub whose language row names the red-first kind none, C# tests no filter or tier can reach, a C# test file whose project cannot be told, a C# run that discovered no test, a Python key with no tier that holds `{targets}` and sets results `junit`, or a Python run in which a changed test ran in no tier) each exit with their own code from `internal/gateslot`.
+  a run in which every one passes, a diff with no test, and a run the check cannot judge
+  each exit with their own code from `internal/gateslot`.
+  The check cannot judge a hub whose language row names the red-first kind none, C# tests no filter or tier can reach,
+  a C# test file whose project cannot be told, a C# run that discovered no test,
+  a Python key with no tier that holds `{targets}` and sets results `junit`,
+  or a Python run in which a changed test ran in no tier.
   A run inside a slot an enclosing gate run holds takes no second one,
   and a git worktree outside every hub runs unslotted under its own `gate.yaml`.
   A Go test binary that keeps a core busy past `gate.busy_quit_sec` gets one SIGQUIT,
@@ -1402,14 +1734,23 @@ User-facing modules each get one `lym <module>` namespace:
   A memory guard kills a Go test binary whose process tree holds more than `gate.memory_quit_mb`,
   or the largest one once the memory limit lym sits under runs short, and names its package;
   a tier's `memory_mb` runs its whole command under a kernel memory cap.
-  Each `gate.scoper` value names a row of lym's language table in `internal/langtable`, which every choice that differs by the hub's language reads;
+  Each `gate.scoper` value names a row of lym's language table in `internal/langtable`,
+  which every choice that differs by the hub's language reads;
   `docs/languages.md` says what a row holds and how a language is added.
-  The `dotnet` scoper narrows a C# hub's computed, `--base` and `--card` scopes to the test projects and classes that name a changed type, rendered into the tier's `{filter}` placeholder (`internal/dotnetimpact`),
-  the `python` scoper narrows a computed, `--base` or `--card` scope to the pytest test files the diff's imports reach, a `--card` scope starting from the cards' Python files and modules (`internal/pythonimpact` over `internal/importimpact`),
-  the `typescript` scoper narrows them to the vitest test files the diff's imports reach, a `--card` scope starting from the files the cards name (`internal/typescriptimpact` over `internal/importimpact`),
-  the `rust` scoper narrows them to the Cargo workspace crates the change touches and the crates depending on them, read from `cargo metadata` (`internal/rustimpact`),
-  and a hub's `build` step runs once per call inside the slots of the first tier that sets `shared_build`, with its own summary line and run record,
-  and once per call on the farm, as the first command of the call's first such tier run sent there, whose built tree the farm keeps for the call's later runs.
+  The `dotnet` scoper narrows a C# hub's computed, `--base` and `--card` scopes
+  to the test projects and classes that name a changed type,
+  rendered into the tier's `{filter}` placeholder (`internal/dotnetimpact`),
+  the `python` scoper narrows a computed, `--base` or `--card` scope
+  to the pytest test files the diff's imports reach, a `--card` scope starting from the cards' Python files and modules
+  (`internal/pythonimpact` over `internal/importimpact`),
+  the `typescript` scoper narrows them to the vitest test files the diff's imports reach,
+  a `--card` scope starting from the files the cards name (`internal/typescriptimpact` over `internal/importimpact`),
+  and the `rust` scoper narrows them to the Cargo workspace crates the change touches and the crates depending on them,
+  read from `cargo metadata` (`internal/rustimpact`).
+  A hub's `build` step runs once per call inside the slots of the first tier that sets `shared_build`,
+  with its own summary line and run record,
+  and once per call on the farm, as the first command of the call's first such tier run sent there,
+  whose built tree the farm keeps for the call's later runs.
   A build on this machine that crashes runs once more.
   A repository that holds no code of the hub's language yet gives a tier nothing to run, so the tier passes and says so.
   `gate.inert_paths` makes a diff of files no test reads run no tier,
@@ -1423,51 +1764,50 @@ User-facing modules each get one `lym <module>` namespace:
   a high-risk change runs a `gate.tiers.<tier>.diff_only` tier whole and keeps Finalize from narrowing its gate call,
   and each level may name the run profile whose Code-Review settings, every `loom.code` key of its block, the run takes.
   [dotnet-hub.md](dotnet-hub.md) sets a .NET hub up.
-  ✅ Implemented.
   See the `internal/gatecli` package documentation.
 - **quarry** — the planner's only source of glyph spellings:
-  read-only repository queries over the current worktree's own glyph alphabet, plus one verb that writes (`internal/quarrycli`; `lym quarry toc|glyphs|resolve|expand|move`).
-  Each query delegates to a `planglyph` wrapper and emits quarry's own rendering verbatim, with no repository-path flag on any of them.
-  Beside these queries, the internal `lym quarry probe` checks that the binary parses a source file it carries and prints the build's commit;
+  read-only repository queries over the current worktree's own glyph alphabet, plus one verb that writes
+  (`internal/quarrycli`; `lym quarry toc|glyphs|resolve|expand|move`).
+  Each query delegates to a `planglyph` wrapper and emits quarry's own rendering verbatim,
+  with no repository-path flag on any of them.
+  The internal `lym quarry probe` checks that the binary parses a source file it carries and prints the build's commit;
   an install runs it on a new `lym`.
   `toc` answers a table-of-contents query for a path;
-  `glyphs` answers the same query under quarry's frozen depth-all/symbols-on preset, projected into a flat, depth-first index — the spelling the planner copies verbatim, and with `--text` quarry's own one-line-per-symbol view, which a line filter can cut whole symbols from;
-  `resolve` checks that one or more copied spellings, given positionally in one call, name something real, answering each glyph separately:
+  `glyphs` answers the same query under quarry's frozen depth-all/symbols-on preset,
+  projected into a flat, depth-first index — the spelling the planner copies verbatim,
+  and with `--text` quarry's own one-line-per-symbol view, which a line filter can cut whole symbols from;
+  `resolve` checks that one or more copied spellings, given positionally in one call, name something real,
+  answering each glyph separately:
   it prints every answer and exits non-zero when any glyph is negative;
   `expand` reports a type glyph's own head plus every member whose owner chain begins with it.
-  `lym quarry move` is no query:
-  it moves a declaration, named by glyph, or a `path:start-end` line span to another file or within one, byte for byte,
-  so an agent whose shell edits are refused never retypes a block to move it;
-  the pure line splicing lives in `internal/linemove`.
+  `lym quarry move` moves a declaration, named by glyph,
+  or a `path:start-end` line span to another file or within one, byte for byte,
+  so an agent whose shell edits are refused never retypes a block to move it.
   `delta` and `name` are absent:
   both are pipeline-internal,
   and `name` in an agent's hands is a glyph-spelling machine, the one thing the copied-verbatim rule exists to prevent.
   `quarrycli` is a named CLI/Cobra Invariant package-naming deviation:
   it imports `internal/planglyph` and `internal/linemove`, not a `quarryengine`.
-  ✅ Implemented.
 - **discussionparser** (`internal/discussionparser`) — the sole reader of `_lym/discussion/`'s on-disk format;
   it reads the decision record's required sections, the support log's existence and the relevant list's format.
-  It takes told absolute paths and declares no location of its own, unlike `planparser`:
-  `loomengine`'s accessors take a `*lymcwd.Location`, which this stdlib-only leaf may not import.
+  This stdlib-only leaf takes told absolute paths and declares no location of its own.
   `loomshed.ValidateDiscussion` consumes it, and through it `loomshed.NewDiscussionGate`:
   the own gates of the Discussion-Write and Discussion-Burler-Fix rows.
   The Darn-Write row's post-session guard and `lym loom validate-discussion` read it too.
-  ✅ Implemented.
-- **summaryparser** (`internal/summaryparser`) — parses the final-summary artifact and declares its filename.
-  It is the sole parser of that format and the sole declarer of that filename.
+- **summaryparser** (`internal/summaryparser`) — the sole parser of the final-summary artifact's format
+  and the sole declarer of its filename.
   The format is defined in [loom-final-summary-spec.md](../contracts/specs/loom-final-summary-spec.md).
   It takes told paths and declares no directory of its own.
-  It is stdlib-only, so no consumer depends on a producer.
+  It is stdlib-only.
   `internal/landingshed`'s `Finalize` and `internal/weaverengine` consume it;
   so do the `description` gate on loom's `Describe` row and the `lym loom validate-description` verb.
-  ✅ Implemented.
 - **batcher** — the batchifier registry that groups a plan's flat card list into an implementer's execution batches.
   The named `batcher.profiles` define the groupings, and Weaver picks one in its own config:
   `weaver.batch_profile` defaults to `dag`.
-  `dag` uses the dependency-graph batchifier, which groups cards that share code, out of plan order where no dependency forbids it, within a budget priced per cold session;
+  `dag` uses the dependency-graph batchifier, which groups cards that share code,
+  out of plan order where no dependency forbids it, within a budget priced per cold session;
   an empty value resolves to identity, one card per batch.
   It is its own standalone configreg module, separate from Weaver's (`internal/batcher`).
-  ✅ Implemented.
 - **stencil** — the operator surface over the hub's producer-prompt stencils:
   `lym stencil list|validate|diff|sync|promote`, in `internal/stencilcli` and `internal/stencilstore`.
   `list` reports every registered stencil's board-copy path and edit state.
@@ -1489,13 +1829,13 @@ User-facing modules each get one `lym <module>` namespace:
   an unstamped or dev build seeds an absent file and warns instead of refreshing.
   A due write pulls Bolt first and writes nothing when Bolt cannot be brought up to date.
   Each seed commit is labelled `lym: seed <subtree> (<revision> <channel> <executable>)`.
-  The label names the binary that made it.
   A seed commit that conflicts at push is dropped and regenerated.
-  ✅ Implemented.
 - **loom** — phased orchestrator: drives its flat, ordered producer list, each row gated by a `Bouncer` review segment.
   The list is `contracts/recipes/tapestry-recipe.yaml`, assembled by `internal/loomrecipe`:
-  its `Motif` block runs `motif-recipe.yaml`'s Discussion rows and its `Arras` block runs `arras-recipe.yaml`'s rows after them.
-  Arras's `Ahead-Check` row, after `Record-Seed`, decides before any plan is written whether the run plans ahead of its unlanded dependencies.
+  its `Motif` block runs `motif-recipe.yaml`'s Discussion rows
+  and its `Arras` block runs `arras-recipe.yaml`'s rows after them.
+  Arras's `Ahead-Check` row, after `Record-Seed`,
+  decides before any plan is written whether the run plans ahead of its unlanded dependencies.
   It snapshots each dependency's decision record and plan into `_lym/loom/ahead/<slug>/`, has one session judge them,
   and records the verdict in `_lym/loom/plan-ahead.json` and the board entry's `ahead_of`.
   On a `wait` verdict, `Ahead-Await` parks the run before it plans; a run that planned ahead parks at `Dependency-Await`,
@@ -1506,20 +1846,23 @@ User-facing modules each get one `lym <module>` namespace:
   Its ahead-align fixer proposes decision entries that re-align the plan onto what landed.
   Go records them as plan amendments while they change at most `arras.plan_ahead.realign_cap` cards,
   and the run reroutes to the Plan-Review ring to carry them.
-  The packages are `internal/loomcli` + `internal/loomengine` + `internal/loomshed`.
-  Two more packages serve it: `internal/loomrecipe` and `internal/shedverbs`.
+  The packages are `internal/loomcli`, `internal/loomengine`, `internal/loomshed`, `internal/loomrecipe`
+  and `internal/shedverbs`.
   The verbs are `lym loom start|resume|run|step|status|pause|commit-records|validate-discussion|validate-plan|validate-parts|join-parts|insert-card|remove-card|restore-renumber|validate-description|description-rules|call-rules|output-paths|lint-comments|lint-pattern|lint-tiers|lint-limits|fmt|circling accept|continue|decision add|decision replace|decision rule|decision store|parent-review answer|parent-review await|peers|peers show|raddle-propose|raddle-approve`.
   `lym loom raddle-propose` checks the raddle agent's proposal against the format checks.
   `lym loom raddle-approve` records the approval of a proposal that passed:
-  the operator's, or under `beam.autonomy` halts or full the run's parent's, which the raddle agent asks for with a creel post that expects a reply.
-  That post is the parent's one item about the waiting proposal: `raddle-propose` posts its waiting notice only outside parent mode.
+  the operator's, or under `beam.autonomy` halts or full the run's parent's,
+  which the raddle agent asks for with a creel post that expects a reply.
+  That post is the parent's one item about the waiting proposal:
+  `raddle-propose` posts its waiting notice only outside parent mode.
   `internal/shedverbs` owns the generic `run`/`step`/`status`/`pause` verb bodies that `loomcli` arms;
   `internal/loomcli` hosts only `start` and the arming glue.
   `insert-card`, `remove-card` and `restore-renumber` are the plan-editing verbs.
   They add or drop one card and renumber the cards after it through `internal/planparser`.
   A journal makes an interrupted call restorable.
   They refuse a position at or before the last card Weaver has begun.
-  They leave card references in done cards, and in the overview outside its Card Index once a batch has begun, as they are.
+  They leave card references in done cards,
+  and in the overview outside its Card Index once a batch has begun, as they are.
   They hold Weaver's state-mutation lease while they run.
   A second embedded recipe, `contracts/recipes/darn-recipe.yaml`, drives a darn run.
   `Record-Write` writes the decision record and support log from the board entry, with no agent.
@@ -1528,17 +1871,22 @@ User-facing modules each get one `lym <module>` namespace:
   `Drift-Expect` seals the changes the task is expected to make.
   One gated `Darn-Write` writer reads the record as its scope, edits, tests and commits;
   its `drift` gate entry checks the code's changes against that expectation.
-  For an entry labelled `bug`, its `red-first` gate entry runs `lym gate red-first` and holds the handoff until a test the diff adds or changes fails on the merge base,
-  unless the parent or the run relay's answerer recorded an added decision titled `No test seam`, or the parent one titled `No bug fixed` for a change that only adds tests pinning existing behaviour;
+  For an entry labelled `bug`, its `red-first` gate entry runs `lym gate red-first`
+  and holds the handoff until a test the diff adds or changes fails on the merge base,
+  unless the parent or the run relay's answerer recorded an added decision titled `No test seam`,
+  or the parent one titled `No bug fixed` for a change that only adds tests pinning existing behaviour;
   a diff from the merge base that changes only prose, every path a `.md` file, passes with no decision;
   a diff with no test holds the handoff without spending an attempt until a new commit or that record;
   the check judges the tests by the red-first kind of the hub's language row,
   and a hub whose row names the kind `none` passes the gate, since the check cannot judge the tests there;
   the fix's commit carries a `Root-Cause:` trailer that the `Code-Review` perch checks.
   `Drift-Verify` checks the writer's code by containment and has a judge rule on the expected changes.
-  The judge also rules on each loosened check, an assertion, tolerance or limit widened or removed in a test existing at the review base, as caused or uncaused.
+  The judge also rules on each loosened check,
+  an assertion, tolerance or limit widened or removed in a test existing at the review base,
+  as caused or uncaused.
   A removed assertion that another test still holds, no looser, is no loosened check.
-  An uncaused one makes the row Stuck until a `Loosened-Check` trailer commit, a revert or a commit adding the dropped checks to a test, then `lym loom resume`.
+  An uncaused one makes the row Stuck until a `Loosened-Check` trailer commit, a revert
+  or a commit adding the dropped checks to a test, then `lym loom resume`.
   A change to a file of the review range has the judge rule on the uncaused file again.
   The `Code-Review` perch (`Code-Bouncer`, `Code-Burler-Review` and `Code-Burler-Fix`) reviews the committed diff.
   It carries its open findings into the record.
@@ -1565,8 +1913,10 @@ User-facing modules each get one `lym <module>` namespace:
   Its `Record-Write` row is as in darn.
   Darn's Drift rows sit around the build row as they sit around darn's writer, off by default:
   each carries the entry gate `drift.enabled` and `drift.scope == full`,
-  so a task switches them on with `{"drift": {"scope": "full"}}` in its `run_settings`, and otherwise each is recorded skipped.
-  With them on, the `lym drift` verbs serve the run's worktree, and a Drift Stuck routes the code fix to `Sampler-Session`.
+  so a task switches them on with `{"drift": {"scope": "full"}}` in its `run_settings`,
+  and otherwise each is recorded skipped.
+  With them on, the `lym drift` verbs serve the run's worktree,
+  and a Drift Stuck routes the code fix to `Sampler-Session`.
   Then one `Sampler-Session` row keeps a single interactive agent session in the run's worktree.
   The agent works with the operator and commits as it goes.
   The operator ends the build with `lym loom sampler-done`.
@@ -1574,9 +1924,8 @@ User-facing modules each get one `lym <module>` namespace:
   `lym loom sampler-done` writes the done flag that ends the row, at the row's current entry stamp.
   The operator or the agent runs it on a committed worktree.
   The verb refuses, by the recipe's rows, on a recipe with no `SamplerSession` row.
-  The `Code-Review` perch follows, left out unless `sampler.code_review` holds:
-  its rows carry that entry gate, so with it off each is recorded skipped and the run goes on to `Describe`.
-  `Describe` runs whether the perch did or not, because the agent writes no description.
+  The `Code-Review` perch follows; its rows are recorded skipped unless `sampler.code_review` holds.
+  `Describe` runs either way.
   Then PR-Review and Finalize, with no discussion, plan or Weave rows.
   The build row runs no verify gate, and Finalize's gate checks any code the run lands.
   `Describe`, PR-Review and Finalize carry the entry gate `sampler.land`.
@@ -1610,7 +1959,8 @@ User-facing modules each get one `lym <module>` namespace:
   it resolves the recorded parent branch and seeds and commits the status file with the records when it is absent.
   It ensures the worktree's tmux session is up, and it keeps or adds the status strand.
   The status strand runs the hidden `lym loom checklist` verb in an overview window named for the run's recipe.
-  The window is opened with the worktree's console title, the recipe standing where the slug does, as in `T4 [ly:P3] tapestry`, on either driver.
+  The window is opened with the worktree's console title,
+  the recipe standing where the slug does, as in `T4 [ly:P3] tapestry`, on either driver.
   In a beam's session the window sits right after the `runs` strand's.
   It then spawns the per-hub watchdog daemon, best-effort.
   It reads this run's seed and, unless a driver is already alive, spawns the driver the recorded choice selects:
@@ -1619,7 +1969,6 @@ User-facing modules each get one `lym <module>` namespace:
   That strand has a window of its own after the overview and before the shell.
   It prints the success envelope and never attaches a tmux client (`lym reed attach` shows the session);
   the operator's terminal is Selvage, not a strand.
-  `step` brings the tmux session up and never adds or removes the status strand.
   `start` and `resume` are the sites that read a recorded seed's driver value.
   The `internal/loomcli` package documentation covers this.
   `start` resumes a parked loom driver by typing one line into its pane.
@@ -1657,7 +2006,7 @@ User-facing modules each get one `lym <module>` namespace:
   It refuses every other state with its way forward.
   [refusal-spec.md](../contracts/specs/refusal-spec.md) defines a way forward.
   `run` is the no-tmux escape hatch that runs the phase machine in the foreground, for debugging and CI.
-  `step` bootstraps idempotently, as `start` does.
+  `step` bootstraps idempotently, as `start` does, but never adds or removes the status strand.
   It drives one producer through `shedengine.Shed`'s own `Step` and emits a JSON envelope.
   It spawns no detached driver, which makes it the single-producer primitive an external supervisor drives.
   `step --until-stop` runs one child step after another in a loop.
@@ -1665,7 +2014,7 @@ User-facing modules each get one `lym <module>` namespace:
   A step at a row that waits on the operator reads as active to the loop's watchdog and as a live wait to dobby.
   Those rows are Beam-Await, PR-Review and Sampler-Session.
   `status` reports the current phase as a single JSON envelope and, with `--watch`, tails it.
-  It prints a line only when the composed activity changes, rather than once per poll;
+  It prints a line only when the composed activity changes;
   a wait's growing elapsed time alone is no change.
   On a terminal `status` renders a human view instead, and `--json` forces the envelope there;
   `--watch --json` is refused.
@@ -1676,7 +2025,8 @@ User-facing modules each get one `lym <module>` namespace:
   `last_step` is the record `lym shed step` keeps under `.lym`.
   It also carries the build identity (`vcs_revision`, `vcs_modified`) of the `lym` that ran that step.
   `binary_changed` is true when the running `lym` is a different known build.
-  `idle_gaps`, an `idle` line each in the human view, names every stretch of the history of five minutes or more in which no step ran.
+  `idle_gaps`, an `idle` line each in the human view,
+  names every stretch of the history of five minutes or more in which no step ran.
   Each history entry a producer call writes records the call's start in `started_at` beside its `at`.
   A routed `stuck` reads as `bounced to <row>` in `activity.last`.
   The run directory is named by the worktree slug (`_lym/shed/<slug>/`).
@@ -1684,8 +2034,7 @@ User-facing modules each get one `lym <module>` namespace:
   `pause` records a `--before` or `--after` condition and refuses bare.
   The refusal names `lym tender pause` for stopping the agents.
   `validate-discussion` runs the same checks Discussion-Write's and Discussion-Burler-Fix's own gates run, standalone.
-  It exits 0 on a clean gate and 1 otherwise, with findings in the failure envelope,
-  so a writer agent can self-check before handing off.
+  It exits 0 on a clean gate and 1 otherwise, with findings in the failure envelope.
   It also checks every loom record's history.
   The checks find dropped `Added after Discussion` entries and appended PATTERN bullets.
   It commits nothing.
@@ -1697,30 +2046,37 @@ User-facing modules each get one `lym <module>` namespace:
   The call goes under an `Added after Discussion` heading.
   It re-runs the discussion check, restoring the record on a finding, and commits the record.
   It and `decision replace` refuse every caller once the task's scope is closed, from the recipe's first Code-Review row,
-  or once that segment has run, until its Finalize row; a later call on how the run goes on becomes a ruling recorded with `decision rule`,
+  or once that segment has run, until its Finalize row;
+  a later call on how the run goes on becomes a ruling recorded with `decision rule`,
   and work outside the run becomes a board note in the task's project.
   `decision rule` sends each live agent one notice quoting the ruling.
-  At the Describe row, where no agent can change the work any more, it takes only a call with `--no-change`, and sends no notice.
+  At the Describe row, where no agent can change the work any more,
+  it takes only a call with `--no-change`, and sends no notice.
   `decision add` still takes a `bug` entry's record titled `No test seam` or `No bug fixed` that changes nothing else.
-  At a Code-Review decision escalation, `lym loom circling continue --in-scope <finding-id>` rules a finding the record already asks for in scope,
+  At a Code-Review decision escalation,
+  `lym loom circling continue --in-scope <finding-id>` rules a finding the record already asks for in scope,
   and the next round's fixer takes it.
   `--pattern-entry <id> --pattern-action adds|changes|removes|withdraws` writes the entry's bullet too.
   The bullet goes under `## PATTERN changes`; for `withdraws`, the call strikes it in the same commit.
   `--from <file>` in place of the per-entry flags records a JSON array of such calls in one write and one commit.
   Each live agent gets one notice naming the new headings.
-  Weaver's strands, which read no whole record, get every entry's text inline.
   The verb also works on a Record-Write run once Record-Write has committed the record, under these checks:
   the record equals its committed copy;
   it holds every `Added after Discussion` entry its history held;
   and the committed record holds the appended entry afterwards.
   `decision replace` takes `[<slug>] --by parent|operator|arbiter --from <file> --title <t> --base-sha256 <hex>`.
-  It writes the file as the record, changing or withdrawing earlier calls and folding added entries, and commits it with a `Lym-Record-Replaced` trailer.
+  It writes the file as the record, changing or withdrawing earlier calls and folding added entries,
+  and commits it with a `Lym-Record-Replaced` trailer.
   The dropped-entry check reads the record's history back to the newest replace only.
   It is refused unless the record at HEAD hashes to the base,
-  and refuses a file that changes a carry-over block, drops or changes a ruling block, or inserts or rewrites an added entry.
-  Before the Discussion approval, and between the plan's approval and the last Weave row, it is refused and `add` records the call.
-  `add`, `replace`, `store`, `rule`, the arbiter's ruling writer and the review carry-over writer hold one per-run decision lock.
-  `add` and `replace` refresh the board copy of every stored record, a raddle run's included, and `store` makes that copy by hand;
+  and refuses a file that changes a carry-over block, drops or changes a ruling block,
+  or inserts or rewrites an added entry.
+  Before the Discussion approval, and between the plan's approval and the last Weave row,
+  it is refused and `add` records the call.
+  `add`, `replace`, `store`, `rule`, the arbiter's ruling writer and the review carry-over writer
+  hold one per-run decision lock.
+  `add` and `replace` refresh the board copy of every stored record, a raddle run's included,
+  and `store` makes that copy by hand;
   all three are refused on a raddle run whose filing is done.
   A Sketch's stored record is folded with `lym board upsert --record-file`.
   Each refusal names its way forward by the run's current row.
@@ -1736,7 +2092,8 @@ User-facing modules each get one `lym <module>` namespace:
   The line names the record and the heading of each entry.
   The tackler, the arbiter and the caller get no line.
   It reports the strands told under `notified` and any failed notice under `notice_errors`, without failing.
-  A Weaver strand gets every entry's text inline too, and the verb records each such notice in Weaver's state.
+  A Weaver strand, which reads no whole record, gets every entry's text inline,
+  and the verb records each such notice in Weaver's state.
   A Weaver strand of a run that is not running gets no notice and is named under `notice_held_back`.
   `validate-plan` runs the same checks a non-twill Plan-Write run's and Plan-Burler-Fix's own gates run, standalone.
   The exit-code and findings-envelope contract is the same as `validate-discussion`'s.
@@ -1747,7 +2104,7 @@ User-facing modules each get one `lym <module>` namespace:
   the flag-less checks plus a check that the plan directory's `lens-review.md` holds a recorded lens review.
   `validate-plan --overlay` runs the flag-less checks over the plan with proposed file contents laid over it in memory.
   The contents are for its existing plan files and come from stdin as one JSON object.
-  A fix is thus checked before any file is edited, and no plan file is written.
+  It writes no plan file, so a fix can be checked before any file is edited.
   `validate-plan --part <name>` runs the check a part writer's own gate runs over the named part's plan.
   The part's external exports are in scope.
   It refuses on a recipe with no Parts-Plan-Write row.
@@ -1775,17 +2132,21 @@ User-facing modules each get one `lym <module>` namespace:
   It compares the working tree with HEAD, or with `--base` when given.
   `lint-limits` checks two limits that the source alone can break, and is no lint step of a gate key.
   It runs `internal/helplint` for the help texts over the cap the repository declares,
-  and the test count check of `lym gate test` for the packages that declare more tests than at the merge base with the parent branch.
+  and the test count check of `lym gate test`
+  for the packages that declare more tests than at the merge base with the parent branch.
   A repository without a cap or without Go tests passes that part.
   The lints only read git and files.
   `strip-notebooks [--base <commit>]` runs `internal/notebooklint` over the worktree:
-  it clears the outputs and execution counts of each `.ipynb` file the working tree changes against HEAD, or against `--base`,
+  it clears the outputs and execution counts of each `.ipynb` file the working tree changes against HEAD,
+  or against `--base`,
   untracked files included, and never rewrites a notebook the change leaves alone.
   The row verify gate refuses a notebook the branch changed that still holds them.
-  The functions of `lint-comments`, `lint-pattern` and `lint-tiers` run as the lint steps that a `gate.yaml` gate key lists,
+  The functions of `lint-comments`, `lint-pattern` and `lint-tiers`
+  run as the lint steps that a `gate.yaml` gate key lists,
   such as the template's `card` key.
   They run inside that key's `lym gate test` call.
-  `lint-comments` and `lint-limits` run from the anchored directory, any directory below it, or anywhere in the records sibling,
+  `lint-comments` and `lint-limits` run from the anchored directory, any directory below it,
+  or anywhere in the records sibling,
   and from each they act on the same worktree's code checkout.
   `output-paths` prints the output files of the caller's run as absolute paths, by name, from the run's shuttle record.
   An agent asks it right before it writes an output file, from any directory of the worktree,
@@ -1799,9 +2160,9 @@ User-facing modules each get one `lym <module>` namespace:
   A review segment's escalation to the run's parent halts the run `awaiting`, the planned hand-off state:
   it behaves like `blocked` for resume.
   It spends no bounce budget, triggers no friction reflection and raises no anomaly.
-  A `blocked` or `failed` halt writes a Go halt note and starts no reflection;
-  no row of the run runs one either,
-  and a dobby reflects over the note once the run's `Land` hands it on.
+  A `blocked` or `failed` halt writes a Go halt note.
+  Neither the halt nor any row of the run starts a reflection;
+  a dobby reflects over the note once the run's `Land` hands it on.
   The note quotes a producer's own report, such as an agent's stop report, with its line breaks kept,
   in a fence longer than any fence inside it.
   A review segment settles a spent bounce budget by the soft-cap rule.
@@ -1831,7 +2192,8 @@ User-facing modules each get one `lym <module>` namespace:
   `Plan-Bouncer` skips its judge only for an exempt generation:
   one whose live cards are all `Prosa` on non-source files.
   The `Weave` row commits the plan directory alongside its run record.
-  `commit-records` commits the run's records through fabric and starts the pair's pusher, which pushes them and the task branch.
+  `commit-records` commits the run's records through fabric and starts the pair's pusher,
+  which pushes them and the task branch.
   The records are the status file, the review round record, friction notes and drive reports.
   The loom driver's end-of-session command runs it after the driver writes its stop report.
   A loom-launched driver runs it at a hand-back, before it parks until `lym loom start` resumes it.
@@ -1841,7 +2203,6 @@ User-facing modules each get one `lym <module>` namespace:
   Both are committed with the run.
   Every `lym loom start` or `step` commits whatever the friction directory holds along with the seed.
   A task's first one clears the directory first.
-  Notes inherited from the fabric it branched from thus never dirty its Preflight.
   Besides the agents' notes, the friction directory holds the Go-written halt notes, which name their anomaly kind.
   It holds the crash-resume notes written at a `run` or `step` entry too.
   The driver's repair records are there as well.
@@ -1856,9 +2217,8 @@ User-facing modules each get one `lym <module>` namespace:
   and its Stuck goes through the stop chain to the parent, with no route back to `Drift-Verify`.
   It rules on each loosened check as `Drift-Verify` does, and an uncaused one makes it Stuck the same way.
   The regression rows are `Drift-Baseline`, `Drift-Await`, `Drift-Expect`, `Drift-Verify` and `Drift-Recheck`.
-  Each carries the entry gate `drift.enabled` of the hub-wide `drift.yaml`;
-  a sampler run's rows also need `drift.scope` set to `full`.
-  A hub that fails either gate records each of them skipped and spawns or runs nothing for them.
+  Each carries the entry gate `drift.enabled` of the hub-wide `drift.yaml`.
+  A row whose entry gate fails is recorded skipped, and nothing is spawned or run for it.
   `Drift-Baseline` comes before `Parts-Write` in loom and before `Drift-Await` in darn.
   `Drift-Await` comes before `Drift-Expect`.
   `Drift-Expect` comes before `Weave` in loom, before `Darn-Write` in darn and before `Sampler-Session` in sampler.
@@ -1877,13 +2237,15 @@ User-facing modules each get one `lym <module>` namespace:
   It sets the pull request's title and body from the change description, records it and waits on it.
   When the resolver does not say so, the row passes.
   The wait takes no parent lock.
-  `beam.pull_request: review` waits for the operator; `trail` passes, and `Finalize` opens the pull request and merges it at once.
+  `beam.pull_request: review` waits for the operator;
+  `trail` passes, and `Finalize` opens the pull request and merges it at once.
   Under `review` the row keeps one interactive PR-Review session in the task's window, whatever the run's autonomy,
   on `landing.pr_reviewer`'s model and under the publish shell guard.
   The operator works the pull request with its agent, which answers comments and commits fixes.
   The row stops the session at every verdict and around each read that may end the review, and resumes it after;
   a session that ends while the review is open halts the row, and the resume resumes it.
-  The wait gates and pushes a commit made in the task worktree through the `pr-review` gate key, never onto a merged pull request.
+  The wait gates and pushes a commit made in the task worktree through the `pr-review` gate key,
+  never onto a merged pull request.
   It mails a failure to the session once per head;
   a failure it cannot mail, and one in an ended review, halts the row.
   A failure outside the change, such as a file another process held open, is retried with `lym loom pr-continue`.
@@ -1891,7 +2253,8 @@ User-facing modules each get one `lym <module>` namespace:
   It reads the pull request at most once a minute and before each gate.
   It ends Done when the pull request is merged or approved at the gated head.
   It also ends Done when `lym loom pr-continue` ends the review on the operator's word.
-  The operator runs the verb, or the session or an orch runs it when the operator says so; it refuses any other lym agent session.
+  The operator runs the verb, or the session or an orch runs it when the operator says so;
+  it refuses any other lym agent session.
   That ending leaves the pull request for `Finalize` to merge on GitHub.
   A commit pushed to the pull request's branch on GitHub by hand, which the task worktree lacks, halts the row.
   A re-entry on a review not ended, with the pull request open, halts on it before any push.
@@ -1901,9 +2264,11 @@ User-facing modules each get one `lym <module>` namespace:
   `Finalize` merges the parent's tip into the task in place with no parent lock held.
   It runs its owner checks before that merge, and again under the lock.
   It resolves a conflict with the conflict session.
-  After each merge of the parent it halts a change that adds or changes a file an editor or direnv runs on open, as `internal/autorunfiles` lists them,
+  After each merge of the parent it halts a change that adds or changes a file an editor or direnv runs on open,
+  as `internal/autorunfiles` lists them,
   until the operator approves those files as they stand with `lym loom autorun-approve` from a host shell.
-  When the anchor is a subdirectory of the worktree root, it also halts a change that adds a path under the `_lym` or `.lym` directory at that root,
+  When the anchor is a subdirectory of the worktree root,
+  it also halts a change that adds a path under the `_lym` or `.lym` directory at that root,
   and the way forward is to remove the path from the task branch and then run `lym loom resume`.
   While another live run holds the parent lock, it then gates its lock-free merge with no lock held,
   unless that run's batch gates it or its gate is young enough to take it.
@@ -1911,7 +2276,8 @@ User-facing modules each get one `lym <module>` namespace:
   Unless that gate passed, it then waits up to `landing.batch_wait_min`, with no lock held, for other runs on its parent.
   Those are the runs past their recipe's last review row and at `Finalize` or estimated to reach it within that time.
   A run whose landing an action holds is not waited for: it waits for that action before its own lock-free merge.
-  It then waits in the parent lock's queue, and the lock's holder gates and lands up to `landing.batch_max` queued runs together.
+  It then waits in the parent lock's queue,
+  and the lock's holder gates and lands up to `landing.batch_max` queued runs together.
   A run that joins the queue early in the holder's gate stops that gate,
   and the holder gates again with the run in its batch.
   That holds for the holder's first gate after each take of its batch, within `landing.batch_restart_min` of its start.
@@ -1921,15 +2287,18 @@ User-facing modules each get one `lym <module>` namespace:
   only while another run waits, and otherwise runs no gate and lands alone.
   A landing that takes or drops a pull request, or holds a fixer change no gate has passed, cannot share a batch.
   It frees the lock once and waits for the runs already queued to land first.
-  Any other run merges the parent again under the lock, then runs the `finalize` gate key and the merge fixer in finalize mode.
-  When a gate fails and the parent has moved since the gated merge, it merges the parent and gates again before a fixer turn.
+  Any other run merges the parent again under the lock,
+  then runs the `finalize` gate key and the merge fixer in finalize mode.
+  When a gate fails and the parent has moved since the gated merge,
+  it merges the parent and gates again before a fixer turn.
   It lands on the parent with the credit block and releases the lock on every exit.
   It frees the lock while its fixer or fix review works.
   It then runs both passes again and retakes the lock at the front of the queue.
   It merges the parent anew and verifies under the lock before it lands; a tree already verified skips the verify.
   Finalize never reroutes.
   A fixer change over the caps goes to its fix review, which reads only the fixer's commits.
-  A rejection hands the findings back to the fixer to fix in place, for up to `landing.finalize_fix_review_rounds` reviews.
+  A rejection hands the findings back to the fixer to fix in place,
+  for up to `landing.finalize_fix_review_rounds` reviews.
   An approval lands the change.
   The last review that does not approve halts for the operator.
   The operator's `lym loom circling accept` lands the change with the open findings in the change description.
@@ -1943,12 +2312,14 @@ User-facing modules each get one `lym <module>` namespace:
   Code-Review raises no finding about that text, since `Describe` writes it anew after the review.
   `Describe` is told the changed tests a passing verify call left unrun and no later one ran,
   and the description names them.
-  Its `description` gate, `validate-description` and `lym beam describe` refuse each line that matches a `landing.describe_forbidden_terms` pattern.
+  Its `description` gate, `validate-description` and `lym beam describe`
+  refuse each line that matches a `landing.describe_forbidden_terms` pattern.
   The template's patterns name LoomYard's own vocabulary, which a repository's reader never sees;
   a hub whose repository owns those names, as LoomYard's own hub does, sets the key to `[]`.
   A reviewer assistant on `landing.describe_review`'s model checks the description against the diff and the scope.
   Once the description passes that gate, the reviewer is released to read it,
-  and the writer's turn end waits for the reviewer's report, at most `landing.describe_review_timeout_min` without a break.
+  and the writer's turn end waits for the reviewer's report,
+  at most `landing.describe_review_timeout_min` without a break.
   While a reviewer runs, the writer's run and the reviewer's are each limited to
   `landing.describe_timeout_min` plus `landing.describe_review_timeout_min`.
   The writer gets the findings once and fixes the description; an empty `landing.describe_review` runs no reviewer.
@@ -1972,12 +2343,11 @@ User-facing modules each get one `lym <module>` namespace:
   A pending-verify marker keeps the gate armed across a resume until a verify passes.
   The `landing.fixer` model-spec and `landing.fixer_timeout_min` govern the merge fixer.
   They also govern the fix review session `Finalize` runs over an over-cap fixer change.
-  `landing.finalize_fix_attempts` and `landing.finalize_fix_max_lines` are landing keys too.
-  `landing.finalize_fix_review_rounds` is a landing key as well.
   `landing.deploy_branches` lists the base branches whose landing runs `landing.deploy`.
   That command runs after every such landing; for a script at one chosen moment, use an action.
-  `landing.describe` (the `Describe` row's model), `landing.describe_timeout_min` and the `landing.credit*` keys
-  are there too.
+  The other landing keys include `landing.finalize_fix_attempts`, `landing.finalize_fix_max_lines`,
+  `landing.finalize_fix_review_rounds`, `landing.describe` (the `Describe` row's model),
+  `landing.describe_timeout_min` and the `landing.credit*` keys.
   An existing hub takes their template defaults until `lym config reconcile --apply` writes them.
   That run also prunes the retired `landing.co_authored_by`, `landing.trailer_text`
   and `landing.engine_trailers` keys.
@@ -1985,9 +2355,8 @@ User-facing modules each get one `lym <module>` namespace:
   [PATTERN-cli-cobra](../pattern/PATTERN-cli-cobra.md) defines the exception.
   It self-displays the polled status line, then blocks forever as its own keepalive tail.
   Every fallible step runs pre-flight, on the envelope, and only that tail is exempt from emitting JSON.
-  ✅ Implemented.
-  loom's config module is `loom.yaml`, which holds what every loom recipe shares.
-  It holds the `loom.review.judge` role model-spec
+  loom's config module is `loom.yaml`, which holds what every loom recipe shares,
+  such as the `loom.review.judge` role model-spec
   and the shared `loom.review.reviewer_model` and `loom.review.fixer_model`.
   `loom.review.reviewer_model` and `loom.review.fixer_model` each take one model-spec or a per-round list.
   `loom.review.seed` names the Bouncer seed pass model.
@@ -1996,7 +2365,8 @@ User-facing modules each get one `lym <module>` namespace:
   An empty one takes its fallback.
   `loom.code.reviewer_model`/`loom.code.fixer_model` and `motif.discussion.reviewer_model`/`motif.discussion.fixer_model`
   override them per review segment, Code and Discussion.
-  `motif.yaml` is the motif recipe's module and holds the Discussion keys, including the `motif.discussion.model` role model-spec.
+  `motif.yaml` is the motif recipe's module and holds the Discussion keys,
+  including the `motif.discussion.model` role model-spec.
   `motif.discussion.reviewer_fan`/`loom.code.reviewer_fan` cluster-review Discussion-Review or Code-Review.
   Each names a `lenses.yaml` fan, or lists one per round.
   `motif.discussion.fixer_fan`/`loom.code.fixer_fan` do the same for the fixer, an empty entry running the single fixer.
@@ -2008,10 +2378,7 @@ User-facing modules each get one `lym <module>` namespace:
   `motif.discussion.assist_reviewer_fan`/`loom.code.assist_reviewer_fan` name the `lenses.yaml` fan the assistant runs.
   `loom.review.assist_reviewer_timeout_min` is the assistant's run bound,
   capped to end before the chair's own timeout.
-  `motif.discussion.timeout_min`/`loom.review.timeout_min` are timeouts,
-  and `motif.discussion.interactive` selects the Discussion mode.
-  `motif.discussion.advisors` lists the Discussion-Write advisors, one `{name, model}` entry each.
-  An empty list runs the lead alone, deciding each question itself.
+  `motif.discussion.timeout_min`/`loom.review.timeout_min` are timeouts.
   `loom.raddle.model` is the raddle agent's model-spec.
   `loom.raddle.auto_approve` files a raddle proposal once its gate passes, with no operator approval.
   The key decides at every `beam.autonomy` level; at `false` the run's parent approves the proposal.
@@ -2019,7 +2386,8 @@ User-facing modules each get one `lym <module>` namespace:
   `motif.discussion.review_parent_timeout_min` sets the minutes from that ask to its deadline,
   capped so the reviewer keeps room to consolidate before `loom.review.timeout_min`; both are open to `run_settings`.
   The parent answers with `lym loom parent-review answer`, and the reviewer waits with `lym loom parent-review await`.
-  A round asks when the record is new to the parent or rewritten since its last ask, or to confirm the fixes of its findings.
+  A round asks when the record is new to the parent or rewritten since its last ask,
+  or to confirm the fixes of its findings.
   The reviewer keeps every parent finding as `origin: parent`, and a gate entry holds the review to each report id.
   `loom.code.review_ask_parent` has every Code-Review round ask the parent orch to review the task's code change,
   once the round's fixer report exists and before its Bouncer judges the round.
@@ -2031,8 +2399,6 @@ User-facing modules each get one `lym <module>` namespace:
   `loom.notify_parent_on` lists recipe rows whose start lym mails the parent orch as a `[row reached]` line,
   once each time the run reaches the row and again on a re-call after an escalation's answer or a resumed halt,
   so the parent can brief the row's agent; it is open to `run_settings`.
-  `motif.discussion.lenses` names the `lenses.yaml` fan whose lenses the Discussion-Write lead forks itself for.
-  Empty turns the forks off, and the key is closed to the local layer.
   `loom.subagent_model` names the model of the fresh subagents
   that Plan, Discussion-Write and darn writers hand lookups to.
   `loom.review.circling_checkpoint` and `loom.review.max_bounces` are review budget keys too.
@@ -2048,9 +2414,11 @@ User-facing modules each get one `lym <module>` namespace:
   A per-perch 0 takes `loom.review.hard_max_bounces`, and a hard cap below its perch's budget is refused at load.
   `motif.discussion.auto_accept`/`loom.code.auto_accept` make a perch accept a harvested round at a spent budget.
   The perch then skips the soft-cap rule.
-  A round with an open BLOCKING finding escalates instead of being accepted, unless its Bouncer row sets `blocking_escalates: false`,
+  A round with an open BLOCKING finding escalates instead of being accepted,
+  unless its Bouncer row sets `blocking_escalates: false`,
   and the arbiter settles it by its budget rules or hands it on to the run's parent.
-  A verifier pass first checks each such finding the fixer reported fixed against the fix commits, and closes the ones it confirms.
+  A verifier pass first checks each such finding the fixer reported fixed against the fix commits,
+  and closes the ones it confirms.
   `arras.yaml` is the arras recipe's module, per-worktree, and holds the plan perch's own keys.
   Those are the `arras.plan.model` model-spec, `arras.plan.timeout_min`
   and `arras.plan.lenses`.
@@ -2060,25 +2428,19 @@ User-facing modules each get one `lym <module>` namespace:
   and `arras.plan.judge`/`arras.plan.seed` are plan keys too.
   So are `arras.plan.max_bounces`, `arras.plan.hard_max_bounces` and `arras.plan.auto_accept`.
   An unset model list, judge or seed, a null budget and a hard cap of 0 take `loom.yaml`'s value.
-  Both modules exist and reconcile via `lym config reconcile --apply`.
+  Both modules reconcile via `lym config reconcile --apply`.
   The bare verb is a dry run that only reports added and removed keys and writes nothing.
-  Reconcile drops the retired `merge_*` perch keys and `rework`.
-  It also drops `alignment_pr_approve`, `alignment`, `alignment_timeout_min` and `skip_alignment`.
-  `parent_review_wait_min` is dropped too.
+  Reconcile drops the retired `merge_*` perch keys, `rework`, `alignment_pr_approve`, `alignment`,
+  `alignment_timeout_min`, `skip_alignment` and `parent_review_wait_min`.
   The driver, tackler and arbiter keys live in `shed.yaml` alone.
   A loom recipe that needs other values sets them in its profile block's `shed` object.
   That object lands in the pair's local `shed.yaml` layer like any run setting.
-  The reviewer and fixer model keys and `loom.review.timeout_min` are the review segments' own models and timeout.
-  They live here rather than in the recipe because the recipe is embedded in the binary,
-  and a recipe-literal model would be untunable without a rebuild.
-  The Discussion producer is a seat table run on `MultiLLMProducer`.
-  `internal/loomengine`'s `DiscussionTable` builds it in Go.
-  `DiscussionTable` lives in `discussiontable.go`.
-  Its prompt is `contracts/stencils/loom/loom-template-discussion.md`.
-  The prompt ships as an embedded default in the top-level `contracts/stencils` package.
-  It is read at call time from the hub's stencils directory.
+  The Discussion producer is a seat table run on `MultiLLMProducer`,
+  built by `DiscussionTable` in `internal/loomengine`'s `discussiontable.go`.
+  Its prompt is `contracts/stencils/loom/loom-template-discussion.md`,
+  an embedded default in the top-level `contracts/stencils` package, read at call time from the hub's stencils directory.
   The producer runs in one of two modes, selected by `motif.discussion.interactive`.
-  Interactive mode, set by the key, lets an operator interview the agent from its pane.
+  Interactive mode lets an operator interview the agent from its pane.
   Autonomous mode, the default, has the agent self-judge every answer.
   Both prompt renderings ship in the same stencil, selected by the `{{.mode_rules}}` marker.
   Two independent axes shape the table, both set in `motif.yaml`.
@@ -2090,15 +2452,15 @@ User-facing modules each get one `lym <module>` namespace:
   Each advisor is a seat named by its entry, and it answers the chair over the session message channel.
   It writes a notes file `advisor-<name>.md` beside the discussion files.
   The second is the lens forks.
-  With `motif.discussion.lenses` naming a `lenses.yaml` fan, the lead settles its design and writes and self-checks the record.
+  With `motif.discussion.lenses` naming a `lenses.yaml` fan,
+  the lead settles its design and writes and self-checks the record.
   It then forks itself once per lens of that fan, takes the forks' findings in and finalises.
   The forks review the record their inherited context holds, without reading it again.
   Only the lead forks, never an advisor.
-  Both axes together are valid: advisors with the lead's lens forks.
-  The lead's session may spawn fork subagents when `motif.discussion.lenses` is set.
+  An empty `motif.discussion.lenses` turns the forks off, and the key is closed to the local layer.
   The lead opens with `contracts/stencils/loom/loom-template-discussion-chair.md`.
   That stencil includes the discussion stencil whole and adds the advisors section.
-  The section also covers a lead with no advisors, so a table without advisors runs the lead alone.
+  The section also covers a lead with no advisors.
   Each advisor opens with `contracts/stencils/loom/loom-template-discussion-advisor.md`.
   The row keeps its name, gates and routing whatever the two keys hold.
   The Planner producer is built the same way.
@@ -2111,18 +2473,18 @@ User-facing modules each get one `lym <module>` namespace:
   It records each disposition in `lens-review.md`.
   Every lens fan's writer saves each fork's final message verbatim in a lens report, `<record stem>.lens-<lens>.md`.
   The report sits beside the file its lens review is recorded in.
-  `contracts/specs/twill-lens-report-spec.md` pins its format, so an audit reads every report from the run records.
+  `contracts/specs/twill-lens-report-spec.md` pins its format.
   The plan writer runs `validate-plan --lens-review` as its last self-check.
   Its gate refuses Done until `lens-review.md` holds the lens review.
-  The row keeps its name, `gates` key and routing;
-  a fork-authorized run's plan gate also requires the lens review.
+  The row keeps its name, `gates` key and routing.
   With `arras.plan.lenses` empty, the plan writer writes the plan alone with no forks.
-  The key is open to the local layer, so a run profile or a task's `run_settings` can name another fan or turn the forks off.
+  The key is open to the local layer,
+  so a run profile or a task's `run_settings` can name another fan or turn the forks off.
   Plan has no advisor key.
   With `arras.plan.split` true, the plan is written in two steps by the `Parts-Write` and `Parts-Plan-Write` rows.
   They sit between `Drift-Baseline` and `Plan-Write`.
   Each carries the entry gate `arras.plan.split`, and `Plan-Write` carries `arras.plan.split != true`.
-  With the flag off, both new rows are recorded skipped and `Plan-Write` runs as before;
+  With the flag off, both rows are recorded skipped and `Plan-Write` runs;
   with it on, `Parts-Plan-Write`'s Done enters `Plan-Write`, whose gate skips it to `Plan-Bouncer`.
   `Parts-Write` splits the task into parts with contracts in `_lym/parts/parts.md`, guarded by the `parts` gate.
   `Parts-Plan-Write` runs one writer seat per part, each guarded by the `plan-part` gate of its `part_gates` key.
@@ -2133,28 +2495,22 @@ User-facing modules each get one `lym <module>` namespace:
 - **shed** — the generic outer phase-FSM under `loom` and its `hardener` recipe (`internal/shedengine`).
   It is a Go engine that walks one flat, ordered producer list with no predefined slots.
   It honors resume, crash-recovery and pause uniformly at producer granularity.
-  The shipped engine adapters live in one package, `internal/shedadapters`.
-  The package also holds their shared context and archive helpers.
-  They are the `Weaver` adapter, the Burler review row and fix row producers and `MultiLLMProducer` over `seatengine`.
+  `internal/shedadapters` holds the engine adapters with their shared context and archive helpers:
+  the `Weaver` adapter, the Burler review row and fix row producers and `MultiLLMProducer` over `seatengine`.
   The Bouncer, the generic review-gate producer, is not a wrapper over an engine.
-  The engine itself has no `lym shed` verb.
-  A product's own CLI constructs a `Shed` with its own producer list and calls `Run`.
-  A bare verb would be a command with no list to walk; the `lym shed` subtree below arms named recipes.
-  The skeleton (the loop, the status file, the `ShedProducer` interface) is ✅ **implemented**.
-  So are the engine adapters.
-  `internal/testkit/shedcheckkit` is the structural checker over an assembled producer list.
-  A `go test` invariant enforces it over loom's own list; no production code calls it.
+  The engine has no `lym shed` verb:
+  a product's own CLI constructs a `Shed` with its own producer list and calls `Run`.
+  `internal/testkit/shedcheckkit` is the structural checker over an assembled producer list,
+  and a `go test` invariant enforces it over loom's own list.
   Its package documentation lists the finding kinds it reports.
-  The Shed recipe group's engine registry is ✅ **implemented** as `internal/shedrecipe`.
-  Its `registry` map literal declares every engine name a recipe row may use.
+  The `registry` map literal of `internal/shedrecipe` declares every engine name a recipe row may use.
   The recipe file format and the loader/builder are `internal/shedbuild`.
   Loom's own recipe is `contracts/recipes/tapestry-recipe.yaml`.
   `internal/loomrecipe` assembles it into the `*shedengine.Shed` that `internal/loomcli` runs.
-  The generic verb set is ✅ **implemented** as `internal/shedverbs`.
-  It holds the `run`/`step`/`status`/`pause` cobra bodies every arming module builds its own subtree from.
+  `internal/shedverbs` holds the `run`/`step`/`status`/`pause` cobra bodies
+  every arming module builds its own subtree from.
   It owns no path of its own and derives nothing.
-  The named-recipe `lym shed` subtree is ✅ **implemented** as `internal/shedcli`.
-  It arms `tapestry`, `darn` or `batten` by run-id rather than by an explicit recipe name.
+  The named-recipe `lym shed` subtree, `internal/shedcli`, arms `tapestry`, `darn` or `batten` by run-id.
   Each verb, `lym shed run|step|status|pause [<run-id>]`, defaults to run-id `self`.
   It reads the addressed run's own `seed.json` and looks its `recipe` field up in the table.
   `lym shed seed <run-id> --recipe <name> [--driver <name>] [--param k=v]` writes that first seed.
@@ -2163,16 +2519,15 @@ User-facing modules each get one `lym <module>` namespace:
   The seed verb refuses fabric's own checkouts, the Board checkout and a pair's other side, where no run is ever driven.
   It also refuses a recipe's seed wherever that recipe's own verbs would refuse to drive it:
   a batten seed anywhere but the hub's prime worktree.
-  The generic `step` envelope printed on stdout names the durable `trace_file` the invocation wrote.
-  It also names the `envelope_path` of the full envelope.
-  The full envelope holds the run's `friction_dir` and `scratch_dir`.
-  It also holds the `friction` key when non-empty, which every loom step reports as `skipped`,
-  since no run reflects its friction notes itself: a dobby reflects over the notes several runs handed on.
+  The generic `step` envelope printed on stdout names the durable `trace_file` the invocation wrote,
+  and the `envelope_path` of the full envelope.
+  The full envelope holds the run's `friction_dir` and `scratch_dir`,
+  and the `friction` key when non-empty, which every loom step reports as `skipped`.
   `status` names `trace_dir`, and fabric writes every recorded mutation to that trace.
   The driver stencil is `contracts/stencils/shed/shed-template-driver.md`.
   It launches a session that drives any seeded run recipe-blind.
-  The session drives through one background job, `lym shed step <run-id> --until-stop`.
-  The job's envelope at a stop is the only thing the session reads.
+  The session drives through one background job, `lym shed step <run-id> --until-stop`,
+  and reads only the job's envelope at a stop.
   At an `error` or `interrupted` stop the driver spawns exactly one fork of itself.
   The fork reads the traces and the repair guide.
   The guide is `contracts/stencils/shed/shed-template-driver-guide.md`, deployed beside the stencils.
@@ -2197,16 +2552,18 @@ User-facing modules each get one `lym <module>` namespace:
   See the package documentation of each `internal/shed*` package and of `internal/loomrecipe`,
   and [the recipe format](../contracts/specs/shed-recipe-spec.md).
 - **burler** — one review+fix round (`internal/burlerengine` and `internal/burlercli`).
-  It runs two fresh sessions, a reviewer and then a fixer, with no self-grading, over the shuttle file contract.
+  It runs two fresh sessions, a reviewer and a fixer, with no self-grading, over the shuttle file contract.
   Each is the unnamed lead of its own one-seat table on the seats engine, in strands `burler-review` and `burler-fix`.
   Each review perch's fan key turns the lens fan on for it, and its fix fan key turns on the twill fixer.
   Both are per round and off by default.
-  The keys are `motif.discussion.reviewer_fan` and `loom.code.reviewer_fan`.
-  The third is `arras.plan.reviewer_fan`.
-  Their partners are `motif.discussion.fixer_fan`, `loom.code.fixer_fan` and `arras.plan.fixer_fan`, and the last pair serves a darn run's Code-Review too.
-  The `motif.discussion.assist_reviewer_fan`, `loom.code.assist_reviewer_fan` and `arras.plan.assist_reviewer_fan` keys name the fan that perch's assistant reviewer runs.
+  The keys are `motif.discussion.reviewer_fan`, `loom.code.reviewer_fan` and `arras.plan.reviewer_fan`.
+  Their partners are `motif.discussion.fixer_fan`, `loom.code.fixer_fan` and `arras.plan.fixer_fan`,
+  and the `arras.plan` pair serves a darn run's Code-Review too.
+  The `motif.discussion.assist_reviewer_fan`, `loom.code.assist_reviewer_fan` and `arras.plan.assist_reviewer_fan` keys
+  name the fan that perch's assistant reviewer runs.
   The forks of a code perch reach the diff through read-only git.
-  A round fails when the repository's git state changed while its forks ran, whatever their commands look like, or when a fork tried to push from it.
+  A round fails when the repository's git state changed while its forks ran, whatever their commands look like,
+  or when a fork tried to push from it.
   The `lenses.fans.review-code` and `lenses.fans.fix-code` fans carry lenses for a committed diff.
   The reviewer writes the review, Go accepts it and records its digest, and only then does a fixer start.
   The fixer validates and fixes the findings.
@@ -2221,13 +2578,17 @@ User-facing modules each get one `lym <module>` namespace:
   It is never on by default.
   The verdict parse of the frontmatter is strict.
   `lym burler run` is the debug CLI.
-  `lym burler validate-review <review-file>` is the read-only review-gate self-check. ✅ Implemented.
+  `lym burler validate-review <review-file>` is the read-only review-gate self-check.
   See the `internal/burlerengine` package documentation.
 - **hardener** — the `hardener` loom recipe, an autonomous behaviour-review campaign.
-  It *runs* a live-substrate module on the substrate `hardener.substrate` names, throwaway lym sandbox hubs by default, round after round,
-  through the Bouncer, the `burler` review row and a fix row gated by a Go-run live gate, and lands the fixes through Finalize.
-  The Bouncer's seed pass reads the modules and writes the campaign's charter, so a task needs only the modules and an optional focus.
-  On the `lym-hub` substrate, `lym harden sandbox new` builds the sandbox hubs, two-repository or, with `--single-repo`, one-repository.
+  It *runs* a live-substrate module on the substrate `hardener.substrate` names,
+  throwaway lym sandbox hubs by default, round after round,
+  through the Bouncer, the `burler` review row and a fix row gated by a Go-run live gate,
+  and lands the fixes through Finalize.
+  The Bouncer's seed pass reads the modules and writes the campaign's charter,
+  so a task needs only the modules and an optional focus.
+  On the `lym-hub` substrate, `lym harden sandbox new` builds the sandbox hubs,
+  two-repository or, with `--single-repo`, one-repository.
   See the `internal/hardenshed` package documentation, which also holds the campaign's method.
 - **batten** — drives one task worktree's whole lifecycle as a single Shed run from the hub's prime worktree.
   The lifecycle is to create the worktree, seed the child's own inner run from the Board task's own `recipe`,
@@ -2235,22 +2596,24 @@ User-facing modules each get one `lym <module>` namespace:
   The `recipe` is one of `tapestry`, `arras`, `motif`, `raddle`, `darn` and `sampler`.
   An empty `recipe` means `board.default_recipe`.
   `tapestry` runs the `Motif` block and then the `Arras` block.
-  `arras` is for a child whose entry holds a stored decision record, such as a part raddle files: it runs tapestry's rows after Discussion.
+  `arras` is for a child whose entry holds a stored decision record, such as a part raddle files:
+  it runs tapestry's rows after Discussion.
   `motif` is for a Discussion-only child that lands no code.
   `raddle` is for a child that files a Sketch's split on the board, each part under `arras` or `darn`.
   `darn` is for a darn child, and `sampler` for a sampler child.
-  Once the child's run is done, the `Close-Window` row runs `batten.close_window_command`, by default `lym reed detach` on the task worktree,
+  Once the child's run is done, the `Close-Window` row runs `batten.close_window_command`,
+  by default `lym reed detach` on the task worktree,
   so the task window closes while `Land` still runs.
   A run at `Close-Window` or a later row opens no window again while `batten.close_window` is on.
-  No `Close-IDE` row exists, since VS Code's command line offers no way to close a window.
-  A run's place under `beam.max_runs` frees when its board entry ends, so the next start does not wait for a window to close.
+  A run's place under `beam.max_runs` frees when its board entry ends.
   `Land` first copies the child's friction notes into the hub friction directory under the Bolt checkout's `.lym`,
   when the task's `loom.friction.model` is set; a failed copy only warns.
   A dobby reflects over the notes there once enough runs have handed theirs on, as the dobby section says.
   The code is `internal/battenshed`, `internal/battenrecipe` and `internal/battencli`.
   Its verbs are `lym batten run|step|status|pause|goto|cancel <run-id>` and `lym batten cleanup [--apply]`.
   `lym batten lock list|release` lists and releases the hub's parent locks.
-  A start claims its board entry before it makes a worktree, and gives way when the task was set to `draft` before that claim.
+  A start claims its board entry before it makes a worktree,
+  and gives way when the task was set to `draft` before that claim.
   The Worktree-Create row claims again after it pulls the board,
   and refuses the row when the pulled entry is a draft from another machine.
   From the claim on, the board refuses to set the entry to `draft` and names the pause and the cancel.
@@ -2272,7 +2635,10 @@ User-facing modules each get one `lym <module>` namespace:
   The stage cell carries the stage's entry number, such as `8. Land`.
   A child stage under Run-Shed carries one like `6.5 Plan-Write`.
   A run a live pause covers shows `paused <minutes>` in its state cell.
-  Below the dobby come the hub's Claude accounts registered on the machine, each by its letters and number with its windows' use, reset, reading age and forecast, an absent window, a stale reading and a block named; below them the orch lines of the worktree's own orch and of every beam below it.
+  Below the dobby come the hub's Claude accounts registered on the machine,
+  each by its letters and number with its windows' use, reset, reading age and forecast,
+  an absent window, a stale reading and a block named;
+  below them the orch lines of the worktree's own orch and of every beam below it.
   The prime's window shows every orch.
   It reads files, taking the dobby's and each driver's lock for an instant to learn whether it is held.
   `lym batten cleanup` is a dry run unless given `--apply`.
@@ -2280,7 +2646,8 @@ User-facing modules each get one `lym <module>` namespace:
   It also empties that run's scratch beside its lock files, and any orphan scratch older than a day.
   A done motif run is also cleared by `lym beam create` and by the start of a raddle run under its slug.
   The parent worktree's dobby removes any done run itself, with its task branch.
-  It does so once its landing is counted, its notice decided, no `[run watch]` line of it is owed and its `beam.run_watch` has been read.
+  It does so once its landing is counted, its notice decided, no `[run watch]` line of it is owed
+  and its `beam.run_watch` has been read.
   A run is one pass after another.
   The dobby that drives the run runs each pass inside its own process, one goroutine per pass.
   A pass carries a network gate of its own on its context, set before its start's owner check.
@@ -2288,7 +2655,7 @@ User-facing modules each get one `lym <module>` namespace:
   It also holds the Land row's pull, a review's default-branch fetch and the bench pairs' archive pushes at teardown.
   It holds the origin reconcile of a run whose pair is gone too.
   It marks them in flight under its run's slug.
-  The dobby's own loop carries none and stays ungated.
+  The dobby's own loop carries no gate.
   `lym batten run <slug>` runs one pass by hand, in a process of its own, and exits.
   A hand pass makes sure that dobby is live once it is over.
   `lym beam land <slug>` starts no pass:
@@ -2297,7 +2664,7 @@ User-facing modules each get one `lym <module>` namespace:
   `Worktree-Create` forks a task's pair from its beam, whichever worktree started the run.
   The beam is the nearest open beam up the task's board project chain.
   A task outside any beam forks from the prime.
-  A beam member's start checks no tracked dirt of the prime, since its pair forks from the beam's last commit.
+  A beam member's start checks no tracked dirt of the prime.
   A beam whose pair is absent here or whose own landing holds it stops the create.
   The stop is a precondition naming the way forward.
   A beam project runs the same way, its pair forked unmarked at the anchor its seed records.
@@ -2307,58 +2674,56 @@ User-facing modules each get one `lym <module>` namespace:
   `lym batten run` drives its own run through the same driver body in-process, over the loop `step --until-stop` runs.
   An unexpected stop meets the driver's rule table.
   A stop no rule settles meets a cold tackler agent in the prime's reed session, before it is handed to the orch.
-  `batten.tackler`, `batten.tackler_timeout_min` and `batten.tackler_max_spawns` set the tackler.
-  They override `shed.yaml`'s keys of the same names.
-  A stop the tackler escalates meets the arbiter next, wired in batten's driver after the tackler.
-  `batten.arbiter`, `batten.arbiter_timeout_min` and `batten.arbiter_max_spawns` set the arbiter.
-  They override `shed.yaml`'s keys of the same names.
+  A stop the tackler escalates meets the arbiter next.
+  `batten.tackler`, `batten.tackler_timeout_min` and `batten.tackler_max_spawns` set the tackler,
+  and `batten.arbiter`, `batten.arbiter_timeout_min` and `batten.arbiter_max_spawns` set the arbiter.
+  All of them override `shed.yaml`'s keys of the same names.
   The arbiter's goto is held to the halted row.
   The process holds the run's driver lock for its life, so a second `lym batten run` for the slug is refused.
   The `Command` rows `Open-Window`, `Seed-IDE` and `Open-IDE` sit between `Seed-Child` and `Run-Shed`.
   Each runs one shell command through `internal/shedadapters`' `Command` producer.
   Each runs only when its entry gate's `batten.yaml` setting is on, and a task's `run_settings` may set that setting.
-  `Open-Window` (`batten.open_window`, on by default, command `batten.open_window_command`) opens one desktop terminal window.
+  `Open-Window` (`batten.open_window`, on by default, command `batten.open_window_command`)
+  opens one desktop terminal window.
   The window opens on the task worktree through `lym reed window`.
   A root-driven beam's own run opens none, at the row or at a resume, whatever `batten.open_window` holds;
   `lym reed window` and `lym reed attach` still open one there.
-  The window is titled with the task's console title, `<T#> [<hub shortname>:<P#>] <slug>`, through the command's `{title}` placeholder.
+  The window is titled with the task's console title, `<T#> [<hub shortname>:<P#>] <slug>`,
+  through the command's `{title}` placeholder.
   A part the hub or board does not give is left out.
   `Seed-IDE` (`batten.seed_ide`, on, command `batten.seed_ide_command`) runs `lym ide seed`.
   `lym ide seed` writes the task worktree's VS Code title, colours and `.vscode/` config and the user's key bindings.
   `lym ide spawn` writes the same.
   `Open-IDE` (`batten.open_ide`, off, command `batten.open_ide_command`) runs `lym ide open`, which opens VS Code on it.
   After the window opens, `lym reed window`, `lym ide spawn` and `lym ide open` each wait `desktop.window_wait_ms`.
-  They then run the machine's `desktop.window_command`.
+  They then run the machine's `desktop.window_command`,
+  for example a script that snaps the new window into the desktop's tiling.
   Under placement, the placement child runs `desktop.window_command` with no wait.
   It does so only for a window it did not move, and never when it is ended by SIGTERM.
-  Placement opens the window straight on its target desktop and puts it into a free tile of the tiling the operator set there in KWin.
+  Placement opens the window straight on its target desktop
+  and puts it into a free tile of the tiling the operator set there in KWin.
   It never builds, splits or changes a tiling and never creates a desktop:
-  a full desktop passes the window on to the next, and with every desktop from there on full the window goes untiled onto the last one.
+  a full desktop passes the window on to the next,
+  and with every desktop from there on full the window goes untiled onto the last one.
   A closed window's tile stays free for the next window.
-  An example is a script that snaps the new window into the desktop's tiling.
-  Both are machine keys, set per machine with `lym config desktop --layer machine --set <key>=<value>` from the prime.
+  `desktop.window_wait_ms` and `desktop.window_command` are machine keys,
+  set per machine with `lym config desktop --layer machine --set <key>=<value>` from the prime.
   With the command empty, the default, nothing runs.
   A command key is read from the template and the board default layer only.
   `lym config batten --layer default --set <key>=<value>` from the prime changes one.
   A different value in the task worktree's own layers is ignored with a warning.
   A failed command only warns, and the row passes on.
-  The Board task's `recipe` must be one that the task worktree's `lym loom start` bootstraps, such as `tapestry`, `arras` or `darn`, or empty.
+  The Board task's `recipe` must be empty or one that the task worktree's `lym loom start` bootstraps,
+  such as `tapestry`, `arras` or `darn`.
   `Run-Shed` starts `lym loom start` inside the task worktree,
   so `Seed-Child` refuses any other registered recipe before writing a seed.
-  That avoids committing a seed the child's own bootstrap would refuse.
-  `Seed-Child` halts `blocked` with a named `stuck_reason`, not a hard failure, for each refusal `WriteSeed` can make.
-  A refusal is an unknown recipe, a recipe the task worktree cannot bootstrap, or a disagreeing pre-existing child seed.
+  `Seed-Child` halts `blocked` with a named `stuck_reason` for each refusal `WriteSeed` can make:
+  an unknown recipe, a recipe the task worktree cannot bootstrap, or a disagreeing pre-existing child seed.
   A disagreeing seed surfaces as `shedrun.ErrDisagreeingSeed` or `battenshed.ErrDisagreeingChildSeed`.
-  All get the same business-judgment treatment, since none is a path-resolution or write failure.
-  `Worktree-Create` is idempotent against its own post-condition.
-  The post-condition is the whole pair fabric's `Add` builds, not merely the task worktree directory.
-  A process killed inside `Add`'s multi-step sequence never runs `Add`'s in-process rollback,
-  so a bare directory check would pass after the sequence's first step alone.
-  The row instead checks that the pair is fully materialised before reporting done:
+  `Worktree-Create` is idempotent: it reports done only once the whole pair fabric's `Add` builds is there:
   the task worktree's sibling exists, its junctions are wired,
   and its origin record names the parent branch `Seed-Child` passes to the child's bootstrap.
   A worktree present but not yet complete halts `blocked`, naming a manual cleanup from prime.
-  It does not silently skip the create.
   The cleanup is `lym fabric remove --force <slug>`, which removes whatever part of the pair `Add` reached.
   It deletes the local task branch itself when its work is pushed or landed.
   A create refused on a leftover branch halts `blocked` with batten's own remedy.
@@ -2387,13 +2752,13 @@ User-facing modules each get one `lym <module>` namespace:
   The way back is `lym batten goto <slug> --to Land`, and then `lym batten run <slug>`.
   Batten does not notice the orch of a done child.
   The `Worktree-Teardown` row notifies only on a failure, and the `Land` row also notifies every landing.
-  The `Open-Window`, `Seed-IDE` and `Open-IDE` rows own the terminal window and VS Code; `Run-Shed` opens neither.
+  The `Open-Window`, `Seed-IDE` and `Open-IDE` rows own the terminal window and VS Code;
+  `Run-Shed` opens neither.
   VS Code opens only when `batten.open_ide` is on or the operator runs `lym ide`.
   A run resumed past `Open-Window` runs that command again when no client is attached to the pair's reed session.
   A restore of a paused run, at a dobby start or re-exec, runs it again too, under the same conditions as a resume.
-  The re-run needs `batten.open_window` on, and a resume with a client attached opens none.
-  A run at `Close-Window` or a later row opens none while `batten.close_window` is on.
-  That window closes when the run's session ends or its worktree is removed.
+  The re-run needs `batten.open_window` on.
+  The window `Open-Window` opens closes when the run's session ends or its worktree is removed.
   It closes at once when the attach exits 0, which includes an operator detach and an ended pair session.
   After any other exit it closes as soon as the worktree is gone within thirty seconds;
   otherwise it stays open as a shell.
@@ -2410,21 +2775,16 @@ User-facing modules each get one `lym <module>` namespace:
   That brings the parked driver back with its own session and leaves the run halted and the park marker in place,
   so a later `lym loom resume` wakes that driver.
   A retiring strand is left to `lym loom start`.
-  `Run-Shed` spawns the child's bootstrap while the task worktree has no status file.
-  It spawns it again while that status is `running` and its spawn was not confirmed by this batten process.
-  The confirmation marker holds the pid of the process that wrote it, so a restarted batten spawns the bootstrap again.
-  A bootstrap that failed or was killed after seeding is thus retried on resume.
-  It is not watched as running for the whole budget.
+  `Run-Shed` spawns the child's bootstrap while the task worktree has no status file,
+  and again while that status is `running` and this batten process has not confirmed the spawn.
+  A restarted batten thus retries a bootstrap that failed or was killed after seeding.
   A running child with a live or retiring driver strand in its reed state, or a held run lock, is adopted instead.
   Batten records the confirmation for itself and spawns nothing.
   The bootstrap itself launches no driver beside a live driver strand, a held run lock or a held driver lock.
   A live Go driver that holds neither lock yet may get a second driver process started beside it,
   and the one that loses the driver lock exits.
-  `Worktree-Teardown` is idempotent against its own post-condition.
-  Re-entered after its removal already succeeded, it finds the pair gone and reports done.
-  That happens when a process is killed before the transition persists.
-  The post-condition is the pair's, not the task worktree's alone:
-  fabric removes the task worktree before its sibling,
+  `Worktree-Teardown` is idempotent: re-entered after its removal succeeded, it finds the pair gone and reports done.
+  Fabric removes the task worktree before its sibling,
   so a removal interrupted between the two halves leaves the sibling and both branches behind.
   Re-entered there, the row halts `blocked`, naming the leftover and `lym fabric prune --apply` as the remedy.
   It never reports done over the debris.
@@ -2432,18 +2792,16 @@ User-facing modules each get one `lym <module>` namespace:
   A detached child then pushes the tag to its remote.
   The run's committed records thus stay reachable after the branch is gone.
   That child also deletes the branch on the remote.
-  With `fabric.origin_archive_tag_retention_days` on, origin deletes a records store's archive tag once it is past that retention,
+  With `fabric.origin_archive_tag_retention_days` on,
+  origin deletes a records store's archive tag once it is past that retention,
   and a machine's records store drops its copy at a later compaction.
-  The task branch stays on the remote, and locally unless `remove` proved its work pushed or landed.
-  A re-entered row whose worktrees are already gone finishes that deletion.
+  A re-entered row whose worktrees are already gone finishes the deletion of the other-side branch.
   It does not report done over a surviving copy.
   A surviving copy would make a later create of the slug refuse its push.
   A failed remote deletion halts the row `blocked`.
   `lym batten run <slug>` retries it on any machine that owns the run once the remote is reachable.
-  That works because a resume at this row whose task worktree is gone runs no origin reconcile.
-  It judges the owner on the local board alone.
   A failed archive push halts the row the same way before anything is removed, and its reason names the resume.
-  Teardown is one row that sequences session shutdown before worktree removal, and it never forces.
+  Teardown shuts the session down before it removes the worktree, and it never forces.
   Anything an agent left uncommitted or untracked in the child blocks the row after the session is already down.
   A build artefact or a note is an example.
   Fabric's own refusal is the `stuck_reason`.
@@ -2460,104 +2818,118 @@ User-facing modules each get one `lym <module>` namespace:
   They halt `blocked` only once that wait runs out.
   `Worktree-Create` holds it only while fabric's `add` reads the fork point and writes the hub's worktree registry.
   It never holds it over the board claim, the config reconcile or the pair's push,
-  and it holds it over origin's probes only for the time they still need once the pre-flight reads are done,
-  so runs started together create their pairs side by side.
-  `step` drives exactly one producer forward from the run's persisted current producer, seeding a fresh run first when none is persisted yet.
+  and it holds it over origin's probes only for the time they still need once the pre-flight reads are done.
+  `step` drives exactly one producer forward from the run's persisted current producer,
+  seeding a fresh run first when none is persisted yet.
   `lym loom step` is the single-producer primitive of the same shape over a run that is already seeded.
   `run` and `step` carry `--driver` and `--child-driver`.
   `--driver` is batten's own and `go`-only: batten has no bootstrap verb, so `llm` is refused by name.
-  `--child-driver` is the driver the task worktree's own inner run uses, `llm` or `go`; unset, it is `shed.driver_kind`, `go` by default.
+  `--child-driver` is the driver the task worktree's own inner run uses, `llm` or `go`;
+  unset, it is `shed.driver_kind`, `go` by default.
   `--driver` is recorded into the run's write-once seed at first seeding, and `--child-driver` only when typed.
   An explicitly typed flag that disagrees with an already-seeded run is refused rather than silently dropped.
   `Run-Shed` checks its child once per call, and a call that ends nothing yields instead of waiting.
-  Its memory between calls rides in a per-run record, and the scheduling dobby runs the next pass.
-  A pass returns a verdict only for a state change, an arm event, a pause or a failed status stat, each a budget-exempt `Stuck` that is its own history entry.
+  The scheduling dobby runs the next pass.
+  A pass returns a verdict only for a state change, an arm event, a pause or a failed status stat,
+  each a budget-exempt `Stuck` that is its own history entry.
   Anything costing a process or a multiplexer round trip runs at most once per `notice_probe_s` (30 s).
-  A running child is checked without a time limit; `lym batten pause`, honoured at the next pass, cancellation and the scheduling dobby's run notices bound it.
-  The history writes of those returns rewrite the run's durable `status.json` without committing it.
-  The status commit skips a transition it has already committed, so the write stays uncommitted.
-  So prime's own pair carries an uncommitted change at `_lym/shed/<slug>/status.json` while a watch goes between them.
-  The scheduling dobby keeps the episode keys of the run notices it sent in `_lym/shed/<slug>/notice-episode`.
-  The next status commit carries that file, which avoids one identical commit per bounce.
-  Its operator-visible consequence is that `lym fabric checkout` refuses hub-wide while a batten run is watching.
-  Checkout requires a clean pair.
-  `status` bounds the history it reports to the most recent entries.
-  It reports the true `history_length` and a `history_truncated` flag alongside.
-  The history grows only on a state change, a pause or a failed status stat.
+  A running child is checked without a time limit;
+  `lym batten pause`, honoured at the next pass, cancellation and the scheduling dobby's run notices bound it.
+  The history writes of those returns rewrite the run's durable `status.json` without committing it,
+  because the status commit skips a transition it has already committed.
+  So prime's own pair carries an uncommitted change at `_lym/shed/<slug>/status.json` while a watch goes between them,
+  and `lym fabric checkout`, which requires a clean pair, refuses hub-wide while a batten run is watching.
+  The scheduling dobby keeps the episode keys of the run notices it sent in `_lym/shed/<slug>/notice-episode`,
+  and the next status commit carries that file.
+  `status` bounds the history it reports to the most recent entries,
+  with the true `history_length` and a `history_truncated` flag alongside.
   `status` also surfaces the blocked run's own producer-supplied `stuck_reason`.
   It is kept for the `Run-Shed` block through the budget arm, whose persisted `error` stays the fixed budget literal;
   the other rows carry no `on_stuck`, so their own reason is the persisted `error`.
-  It also surfaces the teardown row's `abandonedSession`, recorded by the producer rather than only returned,
-  so a `step`-driven lifecycle reports it as well as a `run`-driven one.
-  ✅ Implemented. See the `internal/battenshed` and `internal/battenrecipe` package documentation.
+  It also surfaces the teardown row's `abandonedSession`, for a `step`-driven lifecycle as for a `run`-driven one.
+  See the `internal/battenshed` and `internal/battenrecipe` package documentation.
 
-The cross-OS spawn primitive **proc** and the generic outer phase-FSM **shed** are internal (non-CLI) layers.
-Proc is the base of the stack; shed is the generic engine `loom` configures rather than a stack layer of its own.
+The cross-OS spawn primitive **proc** and **shed** are internal (non-CLI) layers.
+Proc is the base of the stack;
+shed is not a stack layer of its own.
 See the [Execution stack](#execution-stack-orchestration-layers) section below for how proc / reed / shuttle fit together.
 
 The user-facing modules sit on a thin layer of shared infrastructure, defined in [shared-libs/README.md](shared-libs/README.md).
-`internal/pattern` is the leaf that inlines the `PATTERN.md` overview into the prompts of the agents that design, plan, edit or judge.
-It reads the overview at the worktree's anchor, and at the worktree root for a repository that has not moved it there yet.
+`internal/pattern` is the leaf that inlines the `PATTERN.md` overview
+into the prompts of the agents that design, plan, edit or judge.
+It reads the overview at the worktree's anchor,
+and at the worktree root for a repository that has not moved it there yet.
+The package's own doc lists the roles,
+and the package also ships a format checker for `PATTERN.md`.
 A repository that keeps its rules out of git holds them as heddle entries aimed at `pattern-file` instead,
 which render into a git-excluded `PATTERN.local.md` at the anchor.
 With both there, both are inlined, and the committed text wins for an entry both hold.
 `lym heddle import-pattern` copies a committed PATTERN into heddle.
-The roles are listed in its own doc, and it also ships a format checker for `PATTERN.md`.
-`internal/friction` is the leaf that returns the role-appropriate friction-note directive.
-The directive is injected into the agent prompts when Tier 2 is enabled.
-`internal/friction` composes the note path with its own non-clobbering `NotePath`.
-Above the engines sits a separate precondition-and-geometry layer, distinct from the shared infrastructure.
-`internal/preflight` is the tier-1/tier-2 precondition layer (worktree geometry, worktree-pair cleanliness, Fabric readiness/sync).
-`internal/hubgeom` and `internal/standalonegeom` are its hub-mode and told-mode constructors of the `Geometry` struct each engine is handed.
+`internal/friction` is the leaf that returns the role-appropriate friction-note directive,
+which is injected into the agent prompts when Tier 2 is enabled.
+Its `NotePath` composes a non-clobbering note path.
+Above the engines sits a separate precondition-and-geometry layer.
+`internal/preflight` is the tier-1/tier-2 precondition layer
+(worktree geometry, worktree-pair cleanliness, Fabric readiness/sync).
+`internal/hubgeom` and `internal/standalonegeom` are its hub-mode and told-mode constructors
+of the `Geometry` struct each engine is handed.
 See [PATTERN-cwd-resolution](../pattern/PATTERN-cwd-resolution.md).
 `internal/cliwire` sits between the two.
 It is the CLI-boundary resolver of a standalone-capable CLI.
 The CLI calls it once `preflight.ResolveMode` has chosen hub or standalone mode.
 It hands each CLI the told strings:
 the resolved target, the derived standalone state directory, and the resolved stencils and plan directories.
-`internal/hubgeom` and `internal/standalonegeom` then build those strings into a `Geometry` struct.
-`internal/preflightshed` sits alongside these as the producer-shaped wrapper around that same layer.
-It lets a `Shed` producer list name the layer as a single row.
+`internal/preflightshed` is the producer-shaped wrapper around the precondition layer,
+so a `Shed` producer list can name it as a single row.
 No caller composes `internal/preflight.Check` itself.
 
 ### Autonomy
 
-`beam.autonomy` has two levels, `halts`, the default, and `full`, and a worktree's or a task's level says which steps lym and its orch take without the operator.
+`beam.autonomy` has two levels, `halts`, the default, and `full`,
+and a worktree's or a task's level says which steps lym and its orch take without the operator.
 The level is separate from whether the operator is there: the slack module keeps that as each orch's away state,
 and away widens no right a level gives.
 No level decides what keeps a run going.
 At every level the orch settles the stops of the runs it parents in the operator's place,
 and reports in its pane each accept over an open BLOCKING finding, a red gate or an unreadable input, and each hold.
-The arbiter, the re-run of a landing halted on transient failures, the stall chain, the knock-off post and the autonomy module's relay
+The arbiter, the re-run of a landing halted on transient failures,
+the stall chain, the knock-off post and the autonomy module's relay
 run at every level too.
-A halt stamped `settle: operator` stays the operator's:
-the relay holds the run, and the dobby posts the halt to Slack.
-A halt that waits on a step only the operator can take gets a user note on the board and no post.
-The dobby chases the orch about a stall, and posts one line to Slack only when the orch is down or leaves its mail unread.
+A halt stamped `settle: operator` stays the operator's.
+The dobby chases the orch about a stall, and posts one line to Slack
+only when the orch is down or leaves its mail unread.
 At `halts` the orch moves the start queue and sets the runs' own settings,
 and asks the operator in chat about new directions, hub config, heddle and deploy.
 At `full` the orch decides every action the table at the end of this section gives it,
 reporting afterwards where the table says so.
-Only the operator sets the level or an override, by hand: a message from the operator, on Slack or in the pane, never changes the level,
+Only the operator sets the level or an override, by hand:
+a message from the operator, on Slack or in the pane, never changes the level,
 lym never changes it on its own, and the table gives the orch no level change.
 A level that does not read answers the `halts` cell.
 A notice stamped `true` or `false` reads as `halts` and `unattended` as `full`.
 Reed's status bar shows the level as the `auto` toggle, lit at `full`;
 a click on it switches between the two levels at once.
 
-`beam.autonomy_cells` overrides single cells of the table, keyed by a row id and a level joined by `@`, as in `queue-move@full: operator`.
-Each cell reads the nearest place that sets it: the beam's own tracked `beam.yaml` first, then the beams above it, then the prime's Bolt file.
+`beam.autonomy_cells` overrides single cells of the table, keyed by a row id and a level joined by `@`,
+as in `queue-move@full: operator`.
+Each cell reads the nearest place that sets it: the beam's own tracked `beam.yaml` first,
+then the beams above it, then the prime's Bolt file.
 A task's worktree, a board entry's `run_settings`, a run profile and the local and machine layers are never read for it.
 A row allows operator and orch on a cell reading either, and operator on a cell reading module;
 a row marked closed takes no override.
-A write that names no cell, a closed row or a verdict the cell does not allow is refused, naming the verdicts allowed and the write that lands in its own file.
+A write that names no cell, a closed row or a verdict the cell does not allow is refused,
+naming the verdicts allowed and the write that lands in its own file.
 A cell whose override reads as refused answers its shipped verdict.
-A place that may hold overrides but did not read, a file that fails to parse or a beam absent from this machine, makes the cell answer the narrowest verdict.
-A run's agents cannot set an override: the key is closed to a task worktree's file, the local layer and `run_settings`.
+A place that may hold overrides but did not read,
+a file that fails to parse or a beam absent from this machine, makes the cell answer the narrowest verdict.
+A run's agents cannot set an override:
+the key is closed to a task worktree's file, the local layer and `run_settings`.
 
-These per-task settings, read up a note's board chain as `beam.autonomy` is, decide when a beam's dobby sends its orch the notes it triages:
+These per-task settings, read up a note's board chain as `beam.autonomy` is,
+decide when a beam's dobby sends its orch the notes it triages:
 
-- `beam.triage_cadence` is `immediate`, `batch` or `off`: a covered note is listed at once, with the other fresh notes, or never.
+- `beam.triage_cadence` is `immediate`, `batch` or `off`:
+  a covered note is listed at once, with the other fresh notes, or never.
 - `beam.triage_types` holds the type labels triage covers, comma-separated, such as `bug,enhancement`.
 - `beam.triage_quiet_min` is the minutes with no fresh covered note filed after which a `batch` line goes.
 - `beam.triage_batch_min` is the most minutes a covered note waits from its creation before a `batch` line lists it,
@@ -2567,22 +2939,23 @@ These per-task settings, read up a note's board chain as `beam.autonomy` is, dec
 The board stamps a note that an agent of one of the hub's own runs files with the run's slug, as `filed_by`.
 Under every cadence but `off`, such a note of a driver run, one whose task takes run profile `driver`,
 waits until that run lands, halts, pauses or is cancelled.
-A note of any other run follows its cadence alone.
+A note of any other run, and a note the operator or an orch files, follows its cadence alone.
 A note the intake agent files, one naming an issue of its listing, waits the same way until the agent concludes,
 in the prime's dobby, which alone runs the intake.
 No quiet period counts a waiting note, and `beam.triage_batch_min` still bounds its wait.
 Once its filer ends, the filer's notes go to triage together on one line at once, whatever the quiet period.
-A note the operator or an orch files follows its cadence alone.
 
 At `full` autonomy triage also covers bug and enhancement notes, whatever `beam.triage_types` holds.
-It leaves out a note whose `triage_skip` holds a reason, a `feature` note while the table's `feature-note` row reads `operator`,
+It leaves out a note whose `triage_skip` holds a reason,
+a `feature` note while the table's `feature-note` row reads `operator`,
 and a `research` note while the `research-note` row gives the orch its promotion.
 A darn run whose profile sets `darn.report_dir`, such as profile `research`,
 files one follow-up note of type `feature` for a task labelled `research`,
 naming its report and the findings that ask for a decision, and makes the note wait on the task until it lands,
 so its result reaches the operator instead of drowning among the run lines.
 
-The worktree-wide `beam.triage_wait_h` is the age at which a dobby lists a covered note still a note due, and past which a sweep line takes it.
+The worktree-wide `beam.triage_wait_h` is the age at which a dobby lists a covered note still a note due,
+and past which a sweep line takes it.
 Neither happens while the note waits for the agent that filed it.
 It never holds back a note a line lists:
 at `full` each package group on a line, a lone note too, becomes one task on that line,
@@ -2591,49 +2964,60 @@ and below `full` one proposal, bar the notes that stay notes.
 The hand-backs, chases, run notices, landing notices and lym settles a dobby sends its orch each carry an event class:
 `hand-back`, `chase`, `run-notice`, `landing` or `lym-settle`.
 A hand-back and a chase always wake the orch.
-The line of a run that ended without landing, a motif run's Sketch line and the line of a landing that changed no file of its parent branch are hand-backs.
+The line of a run that ended without landing, a motif run's Sketch line
+and the line of a landing that changed no file of its parent branch are hand-backs.
 The gate-hold notice is a run notice that always wakes the orch.
 At every level, the worktree-wide `beam.orch_wake_batched` of the run's parent worktree lists the batchable classes,
-`run-notice`, `landing` and `lym-settle`, that go to the dobby's batched report in place of a wake; its default is `lym-settle`,
+`run-notice`, `landing` and `lym-settle`, that go to the dobby's batched report in place of a wake;
+its default is `lym-settle`,
 so the landing notice of a task whose `beam.land_notice` reads on wakes the orch at once.
-A batched event is recorded in the hub's event record with its class, its beam and the delivery `batched`, and no line goes.
+A batched event is recorded in the hub's event record with its class, its beam and the delivery `batched`,
+and no line goes.
 Once per `beam.report_batch_min`, 60 by default, each dobby sends its orch one `[dobby report]` mail
-listing every batched event of its runs not yet reported, one line each with its run, class, actor and why, and sends nothing while there is none.
+listing every batched event of its runs not yet reported, one line each with its run, class, actor and why,
+and sends nothing while there is none.
 Its mark of the reported event ids is a never-tracked cache under `.lym/beam/`.
 
 The dobby gives each run notice, bar a quiet one whose idle stall its nudge takes,
 and each chase of an operational stall of the run's child, to a piecer in place of waking the orch.
 The piecer is a cold agent, one per stop, so stops settle in parallel.
-Its model is the worktree-wide `beam.piecer`, `haiku` by default, read at each start, so a change to `sonnet` takes effect on the next stop.
+Its model is the worktree-wide `beam.piecer`, `haiku` by default, read at each start.
 `beam.piecer_timeout_min`, 10 by default, bounds its run.
 Its creel nudge waits for the agent's reply and prints it,
 for half of `beam.piecer_timeout_min`, capped at the piecer's keep-warm cap and at 55 minutes.
-Its launch caps its context at 100k tokens, whatever the model:
-Claude Code compacts the session before it fills that auto-compact window, and Codex compacts at a limit below the cap.
-Its verbs are `lym loom resume`, `lym loom start` or `lym tender revive`, a creel nudge, `lym loom goto` and `lym tender pause --hold`.
+Its launch caps its context at 100k tokens, whatever the model.
+Its verbs are `lym loom resume`, `lym loom start` or `lym tender revive`,
+a creel nudge, `lym loom goto` and `lym tender pause --hold`.
 The piecer takes no content or design call and no stop the arbiter or the tackler could not settle:
-a halt handed to the orch and an agent's open question are chased to the orch as before, and so is a batten run's own stop.
+a halt handed to the orch and an agent's open question are chased to the orch as before,
+and so is a batten run's own stop.
 It writes a verdict file: `settled` with the last verb it ran and its why, or `escalate` with a question for the orch.
 A settled stop records a `lym-settle` event whose actor is `piecer`, batched as `beam.orch_wake_batched` decides.
-An escalate, an unreadable verdict and a piecer past its deadline send the stop's own line on to the orch, ending with the piecer's reason;
-a chased stall's next chase then counts from that hand-on, and no chase or knock-off post goes while the piecer works.
-Before a piecer starts, and again before its stop goes on, the dobby drops a stop whose run's child has moved on from where it stood.
+An escalate, an unreadable verdict and a piecer past its deadline send the stop's own line on to the orch,
+ending with the piecer's reason;
+a chased stall's next chase then counts from that hand-on,
+and no chase or knock-off post goes while the piecer works.
+Before a piecer starts, and again before its stop goes on,
+the dobby drops a stop whose run's child has moved on from where it stood.
 
 The chase of an idle or row-overrun stall first goes to the dobby's own nudge.
-The dobby asks the agent it read with the newest activity for its state, as a creel question from its own program name tagged with the run.
-On each probe tick it reads what came of the question itself, through creel's wait for the reply, and gives the run ten minutes, net of machine sleeps and pauses, to move.
+The dobby asks the agent it read with the newest activity for its state, as a creel question,
+and gives the run ten minutes, net of machine sleeps and pauses, to move.
 A run that leaves the row visit after the nudge, before its stall goes on, records a `lym-settle` event,
 batched as `beam.orch_wake_batched` decides.
-A stall that stands after that time, or whose question creel records unanswered or returns, goes on to the piecer, or the orch,
+A stall that stands after that time, or whose question creel records unanswered or returns,
+goes on to the piecer, or the orch,
 with its line ending in the reply or its lack of one, so neither reads the creel journal for it.
-A row visit gets one nudge: a later stall at the same visit goes on with the first nudge's outcome once that nudge's wait has ended.
+A row visit gets one nudge: a later stall at the same visit
+goes on with the first nudge's outcome once that nudge's wait has ended.
 The quiet run notice of an idle episode the nudge takes goes to no piecer and wakes no orch,
 so the episode spends a piecer only once the nudge has gone unheeded.
 
 While the autonomy module runs, a dobby hands it each `[dobby triage]` line in place of posting it to the orch,
 split so each line's notes share one level and one `note-to-task` verdict under their own cell overrides.
 The module asks `stopclass.Decide` per line.
-On `module` it runs `lym board triage start` as a child with the line's notes, their new and due marks and the line's level;
+On `module` it runs `lym board triage start` as a child with the line's notes,
+their new and due marks and the line's level;
 on `operator` it mails the orch the line with the instruction to put its notes to the operator.
 The verb reads each note again and leaves out, naming it, one the agent may not take:
 a note whose `note-to-task` row at its own level and cell overrides gives the module no step,
@@ -2644,8 +3028,9 @@ and a worktree whose own level gives the module no `note-to-task` step.
 A line whose every note is left out is dropped with its notes kept fresh, and so is a line refused over a live agent;
 any other refusal has the module mail the orch the line with the refusal quoted,
 and a refusal over the worktree's own level puts it to the operator.
-The hand-over returns its outcome within the dobby's tick, and the dobby marks the line's notes by it:
-once the agent settles or its hand-on is mailed for a started line, at once for a mailed line, and never for a dropped one.
+The dobby marks the line's notes by the outcome of the hand-over:
+once the agent settles or its hand-on is mailed for a started line,
+at once for a mailed line, and never for a dropped one.
 While the module does not run, every line goes to the orch through the run relay,
 and a line of notes the module would take asks the orch to put them to the operator.
 The triage agent is a cold agent, at most one per dobby, counting one whose line still owes the orch its hand-on;
@@ -2660,54 +3045,52 @@ a note that waits on an open note stays out of every group.
 Where the `release-draft` row gives the release for the line's notes, a release write opens too:
 the agent sets each task's `depends_on`, the waits its notes name and the chains a write's notice asks for,
 and releases it, bar a `feature` task.
-While the module runs and no triage agent is in flight, the dobby also hands it a sweep line over the notes triage did not take,
+While the module runs and no triage agent is in flight, the dobby also hands it
+a sweep line over the notes triage did not take,
 which starts one: a note triage does not cover, and a covered note still a note past `beam.triage_wait_h`.
-No sweep line goes while the module does not run.
 A sweep line skips a Sketch, a note carrying `outsider_text`, a parked note, a note whose `triage_skip` holds a reason,
 a `feature` note the `feature-note` row keeps for the operator,
 a `research` note the `research-note` row gives the orch, and a note titled `Decision for <slug>:`.
 It also skips a note that waits for the agent that filed it, one triage does not cover included.
 A note still a note `beam.triage_wait_h` after a sweep line listed it is listed again.
 A sweep line the module mails the orch, as on a start the verb refuses other than over a live agent, counts as listed.
-The board's guard holds its strand to those writes over the notes of its record, `.lym/beam/triage.json`,
-which the verb writes at the start and the dobby removes once it has concluded the agent.
+The board's guard holds its strand to those writes over the notes of its record, `.lym/beam/triage.json`.
 The dobby marks the record ended before it stops the strand, and the board refuses the strand's writes from then on.
-A settled line records a `lym-settle` event whose actor is the triage agent, batched as `beam.orch_wake_batched` decides,
+A settled line records a `lym-settle` event whose actor is the triage agent,
+batched as `beam.orch_wake_batched` decides,
 or else sent as a `[dobby triage-agent]` line: through the module while it runs, and the run relay while it does not,
 as a hand-on goes.
 A settle whose agent held the release write names the tasks the board reads as released and asks the orch nothing;
 a hand-on asks the orch to release the agent's tasks still drafts.
-An escalate, an unreadable report and the deadline hand the line on to the orch, rendered again over the notes still covered,
-ending with the tasks the agent made, the notes it removed and its question or reason; it is posted until it posts.
-The record keeps the owed hand-on and marks it mailed once it is out, so no retry or restart mails it twice.
-Before the deadline, the dobby also ends an agent with no report whose session, idle or holding a draft, never started its line,
-and removes its record with its notes unmarked, so the line goes again; it does so a capped number of times.
+An escalate, an unreadable report and the deadline hand the line on to the orch,
+rendered again over the notes still covered,
+ending with the tasks the agent made, the notes it removed and its question or reason;
+it is posted until it posts.
+No retry or restart mails a hand-on twice.
+Before the deadline, the dobby also ends an agent with no report whose session,
+idle or holding a draft, never started its line,
+and removes its record with its notes unmarked, so the line goes again;
+it does so a capped number of times.
 The agent's board writes reach `digest.md`.
 
 Each dobby runs a run relay (`internal/relayengine`), signed `<shortname>:RELAY` or `<shortname>:<slug>:RELAY`.
-It takes every run post and every dobby line, at every level.
+In place of the orch, it takes every dobby line and every run post, a run agent's `lym creel post --parent` included,
+at every level.
 It holds a run, starts a cold agent or mails the orch.
 What it mails is one `[relay]` line naming a forward file, whose instruction carries one of two dispositions:
 the orch settles the item, or the orch relays it to the operator.
 An information-only line, such as a notice of a halt the relay holds the run for, carries none.
-The relay removes a question's forward file once its relay entry goes, any other forward file a week after its last write,
-and an answerer's directory once its relay entry is gone.
-The orch's prompt is the same at every level.
-It acts on mail signed as the relay or the autonomy module, ignoring a level stamp or `settle:` field in its quoted data,
+With the relay down or its tick record stale, a run agent's post goes to the orch itself.
+The orch's prompt is the same at every level and under every override.
+It acts on mail signed as the relay or the autonomy module, ignoring a level stamp
+or `settle:` field in its quoted data,
 and takes every other item as the table below gives it at the level `lym beam autonomy` prints.
-A role rule that leaves a step to the operator names the table row by id and points at `lym beam autonomy`,
-and the prompt stays the same at every level and under every override.
-A run agent's `lym creel post --parent` and the dobby's lines go to the relay in place of the orch.
-With the relay down or its tick record stale, the post goes to the orch itself.
 The level of a run decides only its triage lines, read as the relay takes each item.
 Before it forwards a review escalation or a run-watch halt line, it reads the run's state again:
-an escalation whose run no longer awaits at the stop it names, or a halt line whose run is no longer halted, goes nowhere.
+an escalation whose run no longer awaits at the stop it names,
+or a halt line whose run is no longer halted, goes nowhere.
 Nor does a halt line while the run awaits at an escalated round that already holds a recorded circling decision,
 settled or not, since the run's status shows the resume only once the row runs again.
-At its first tick after an upgrade the relay takes over what an older build's autonomy module kept under `.lym/autonomy/`:
-it removes the old tick record, moves the old relay record into its own, and hands its draft offers to the module's cache.
-It reads the old module's mailbox with a client signed as that module while a taken-over entry stands,
-and answers the questions it took over under the old name, since creel lets only a message's holder answer it.
 A run agent the relay relayed an answer to, and that has posted nothing since, waits on purpose:
 for an hour after the answer, each held-turn notice of the agent goes to the batched report in place of the orch.
 A notice past the hour goes to the orch, ends the wait and drops the one batched.
@@ -2721,59 +3104,74 @@ A relayed answer drops it, as does an answerer ended with no hand-on or a post o
 Each dobby also builds the autonomy module (`internal/autonomyengine`), which runs only while its worktree reads `full`,
 read at each call.
 It acts only by running `lym` verbs as children under the unscoped `<shortname>:AUTONOMY`,
-and mails the orch `[autonomy]` lines signed `<shortname>:AUTONOMY` or `<shortname>:<slug>:AUTONOMY` that ask for no reply.
+and mails the orch `[autonomy]` lines signed `<shortname>:AUTONOMY` or `<shortname>:<slug>:AUTONOMY`
+that ask for no reply.
 The board admits from that name the removal of a note alone.
 It imports no board, dobby, shuttle, creel-engine or tender package.
 It carries the board path from note to released task, intake and the board tidy's removals,
-through the lines its dobby hands it within the dobby's tick and through its own timers on each probe tick.
+through the lines its dobby hands it and through its own timers.
 It decides each item with `stopclass.Decide` at the item's own level:
 on `module` it takes the step through its verbs, on `orch` it mails the orch the item,
 and on `operator` it mails the orch the item with the instruction to put it to the operator.
 Such an instruction names the channel `stopclass.OperatorReach` answers for the item's level:
-at `full` a user note on the board per entry, and one keyless knock-off line `[operator] knock-off <slug>:` posted to Slack
-for what a text reply can settle, both naming the exact commands, the orch's chat not counting; at `halts` the orch's pane.
+at `full` a user note on the board per entry,
+and one keyless knock-off line `[operator] knock-off <slug>:` posted to Slack
+for what a text reply can settle, both naming the exact commands, the orch's chat not counting;
+at `halts` the orch's pane.
 The run relay's instruction for a triage line names the channel the same way.
 Its intake timer replaces the dobby's own: on a probe tick of the prime's dobby that schedules,
 once each `beam.intake_interval_min` and where the `intake` row reads `module`, it runs `lym board intake start`.
 It passes the verb the issues an earlier agent reported failed, left out while open,
 and the waiting issues already named, left out while they read untrusted.
 Its never-tracked cache keeps both lists, each issue dropped once the verb's left-out list shows it closed or trusted.
-A listing that started no agent owes triage its line, and the module mails the orch each new waiting issue once, and once a flood of such issues, which starts no agent until it is gone.
+A listing that started no agent owes triage its line.
+The module mails the orch each new waiting issue once,
+and mails it once about a flood of such issues, which starts no agent until it is gone.
 The dobby hands it each intake conclusion with its failed and waiting issues, which it mails the orch and remembers.
 At `full`, each dobby's autonomy module offers the orch every draft task under its worktree that stands under no park,
-bar one the raddle store lists as filed and a draft task labelled `feature` while the `feature-note` row reads `operator`,
+bar one the raddle store lists as filed
+and a draft task labelled `feature` while the `feature-note` row reads `operator`,
 and releases none itself: a draft stands as a draft for a reason, so the orch judges each release.
 A task of a project other than a done project, a beam or the project `board.bundled_fixes_project` names
 is offered only through its project, once every draft member qualifies and the project's own level reads `full`.
 A draft is offered only once no waiting draft's entries have changed for a quiet window,
-as the module's ticks read them, so a draft the orch edits or releases soon after writing it gets one offer or none,
+as the module's ticks read them,
+so a draft the orch edits or releases soon after writing it gets one offer or none,
 and drafts written minutes apart go out together.
 Once a draft has waited three windows, every draft whose own entries have stood a window goes out,
 so a draft edited without end holds back no other.
-Every draft due at one tick goes out in one `[autonomy] draft-offer` line, which names the slug when it offers one draft.
+Every draft due at one tick goes out in one `[autonomy] draft-offer` line,
+which names the slug when it offers one draft.
 Its forward file holds one line per draft, naming what each task depends on
 and the running or released tasks overlapping it by paths, or sharing one of its module labels where either has none.
 Its instruction has the orch release the draft only when its body records no operator hold:
 an `Operator decision` passage that keeps it waiting, a wait on the farm or another machine, or a disabled tool.
-The module learns the drafts from `lym board release-offers`, a read-only verb it runs as a child at most once a minute,
-which prints each release it would offer with the `revised` time of the draft, or of the project and each draft member.
-A draft the orch leaves is offered again only once the board revises one of those entries.
+The module learns the drafts from `lym board release-offers`, a read-only verb it runs at most once a minute.
+A draft the orch leaves is offered again only once the board revises it,
+or, for a project, the project or a draft member.
 The module reads each draft with `lym board get` just before it mails the offer,
-and drops an offer naming a task no longer in draft; the next tick plans what is left of it.
+and drops an offer naming a task no longer in draft.
 The drafts triage makes at `full` reach the orch through the same offers.
-At every level the run relay holds a run, with `lym tender pause --hold`, over a halt stamped `settle: operator`.
-The hold's reason names the step when the halt waits on one only the operator can take.
-For such a step the relay also files one user note on the board, which the board admits from the relay alone.
+At every level the run relay holds a run, with `lym tender pause --hold`, over a halt stamped `settle: operator`,
+and the dobby posts the halt to Slack.
+A halt that waits on a step only the operator can take gets no post:
+the hold's reason names the step,
+and the relay files one user note on the board, which the board admits from the relay alone.
 The dobby has the relay take up such a halt on each probe tick too, so a hand-back that never reached it files the note.
 The note names the step and the commands that close the note, lift the hold and resume the run.
-The board-tidy agent stays core and removes no note: at every level its report lists, under `## Removals`,
-each note whose whole work a landed task's commit already did, with the note's `revised` time as it read it and the commit.
+The board-tidy agent removes no note: at every level its report lists, under `## Removals`,
+each note whose whole work a landed task's commit already did,
+with the note's `revised` time as it read it and the commit.
 At `full` the dobby hands the module the report, and the module reads each listed note again with `lym board get`.
-It removes one with `lym board remove`, its why naming the commit, only where the `tidy-remove-note` row at the note's own level gives it the removal,
-and only while the note is no Sketch, unparked, with no `outsider_text`, no `recur` and the `revised` time the agent read.
+It removes one with `lym board remove`, its why naming the commit,
+only where the `tidy-remove-note` row at the note's own level gives it the removal,
+and only while the note is no Sketch, unparked, with no `outsider_text`,
+no `recur` and the `revised` time the agent read.
 The agent's reading alone stands behind the commit, and the board's history is the way back from a wrong removal.
-The module keeps each removal and skip in its cache as it goes, then mails the orch the report with what it removed and skipped,
-and the orch takes the rest of the report; a timed-out tidy and a removal list that does not read go to the orch with no removal.
+The module keeps each removal and skip in its cache as it goes,
+then mails the orch the report with what it removed and skipped,
+and the orch takes the rest of the report;
+a timed-out tidy and a removal list that does not read go to the orch with no removal.
 At `halts` the report goes to the orch through the run relay, with each removal for the operator.
 
 The run relay starts one cold answerer for each question a run agent posts with `--expect-reply` to its parent,
@@ -2786,7 +3184,8 @@ Its launch carries a read-only shell guard and edit denies outside its verdict f
 an answer, a decision for lym to record, or a hand-on with its reason.
 A read-only launch runs on Claude alone, so a `beam.answerer` of another engine leaves each question to the orch.
 The relay relays an answer to the asker as a reply signed as the question's holder.
-Its instruction names the answer the answerer's reading of the run's records, granting nothing the entry or record does not state.
+Its instruction names the answer the answerer's reading of the run's records,
+granting nothing the entry or record does not state.
 The answerer gives a decision only when it follows from the entry or the record:
 it resolves a contradiction inside them toward their stated Question or Goal,
 or records a `No test seam` whose reason the answerer confirmed in the run's diff.
@@ -2805,7 +3204,8 @@ The settlement table in `internal/stopclass` decides, per stop class, who settle
 and, per action and level, who takes the action.
 Go branches ask it through `stopclass.Settle` and `stopclass.Decide`.
 The table is resolved: `lym beam autonomy` prints the worktree's resolved action rows beside its level,
-with the place of each overridden cell and an enforcement column naming what holds each row, `code` or the shipped file a `text` row names.
+with the place of each overridden cell and an enforcement column naming what holds each row,
+`code` or the shipped file a `text` row names.
 The Bolt checkout's page `AUTONOMY.md` shows the root's resolved table the same way.
 The block below holds the shipped rendering, with no override, which a test keeps equal.
 A cell reading `orch, reports` has the orch take the action and then report it to the operator.
@@ -2844,10 +3244,10 @@ and each of its rules that leaves a step to the operator names the table row by 
 
 ## Execution stack (orchestration layers)
 
-The orchestrator is not one module but a **layered stack**, each layer knowing only the one below it.
-It exists in this shape for one reason: agents must run as **interactive tmux sessions, never headless `claude -p`**.
-The constraint is economic; see the `internal/shuttleengine` package documentation.
-So spawning an agent is not a plain `exec` but "place a pane, launch a provider in it, drive it, detect completion."
+The orchestrator is a **layered stack**, each layer knowing only the one below it.
+It has this shape for one reason: agents must run as **interactive tmux sessions, never headless `claude -p`**;
+the constraint is economic, see the `internal/shuttleengine` package documentation.
+So spawning an agent means "place a pane, launch a provider in it, drive it, detect completion."
 
 ```
 internal/proc     spawn any OS process (windowless / detached), cross-OS      [OS primitive]
@@ -2873,34 +3273,35 @@ See [internal/driftengine](../internal/driftengine/doc.go).
 
 The batten Shed nests loom's, as its own recipe.
 Its `Run-Shed` row seeds a task's run, tapestry, arras, motif, raddle, darn, sampler or hardener,
-and drives it as a child process,
-and it polls that run's own persisted status for the verdict.
+drives it as a child process,
+and polls that run's own persisted status for the verdict.
 There are two status files by design:
 the task's, committed on the task branch, and batten's own, durable under prime's own `_lym/shed/<slug>/`.
 Each resumes independently.
 See [PATTERN-pair-remote](../pattern/PATTERN-pair-remote.md).
 
-**Landing preconditions.** The relocation of run state requires no `lifecycle` or `loom` run in flight at landing.
-No migration reads or moves the old `.lym/lifecycle/<slug>/`/`_lym/loom/status.json` layouts.
-A run left in flight under either old layout therefore resumes nowhere afterward.
+**Landing preconditions.** The relocation of run state requires no `lifecycle` or `loom` run in flight at landing:
+no migration reads or moves the old `.lym/lifecycle/<slug>/`/`_lym/loom/status.json` layouts,
+so a run left in flight under either one resumes nowhere afterward.
 It also requires deleting any already-deployed copy of `contracts/specs/loom-status-spec.md` by hand.
 `internal/stencilstore` never overwrites a hash-mismatched file and has no force-sync carve-out for specs,
 so a deployed copy predating the path rename never refreshes on its own.
-Delete it, and the next run re-seeds it fresh.
+The next run re-seeds a deleted copy fresh.
 
 The whole stack runs **headless** (auto mode):
 strands exist (the interactive-session requirement), agents run, output files are read, nobody need watch.
 
 The stack has two entry modes: every layer from `reed` up is **told** its geometry rather than deriving it.
-`internal/hubgeom` and `internal/standalonegeom` are the two constructors that tell it, for hub mode and told mode respectively.
+`internal/hubgeom` and `internal/standalonegeom` are the two constructors that tell it,
+for hub mode and told mode respectively.
 `preflight.ResolveMode` selects between them at a standalone-capable CLI's pre-run.
-A producer verb therefore runs in a directory that is not a git repository.
-It needs no hub, no fabric, and no orchestrator status seed.
+A producer verb therefore runs in a directory that is not a git repository,
+with no hub, no fabric, and no orchestrator status seed.
 See [PATTERN-cwd-resolution](../pattern/PATTERN-cwd-resolution.md) for the rule.
 
 - **reed is three things, and it is built.**
-  It is an **overlay** over tmux, **strand bookkeeping**, and a **render** sub-package.
-  The render sub-package is `internal/reedengine/render`, the closed display vocabulary.
+  It is an **overlay** over tmux, **strand bookkeeping**,
+  and a **render** sub-package, `internal/reedengine/render`, the closed display vocabulary.
   A strand is one tracked process: a metadata record with a `guid`, `name`, worktree slug, parent, and a generic display spec.
   Callers hand reed `{cmd, name, display}`, where `display` is generic (an anchor, focus and an optional window group).
   Reed never learns what a "phase" or "cluster" is, because `display` carries no domain `type`.
@@ -2924,25 +3325,26 @@ See [PATTERN-cwd-resolution](../pattern/PATTERN-cwd-resolution.md) for the rule.
   It also spawns the per-hub watchdog daemon (best-effort).
   On either driver it keeps or adds the `lym loom checklist` status strand.
   The strand sits in an overview window named for the run's recipe.
-  The window opens with the worktree's console title, the recipe standing where the slug does, right after the `runs` strand's in a beam's session.
-  The strand shows one frame of the recipe's rows in order, with their visit lines under them.
-  Then come the state and wait lines.
+  The window is titled with the worktree's console title, the recipe standing where the slug does,
+  and in a beam's session it opens right after the `runs` strand's window.
+  The strand shows the recipe's rows in order with their visit lines under them, then the state and wait lines.
   Bootstrap replaces the strand in its slot when the live one was launched from a different `lym` build.
-  It spawns the driver the run's own seed selects.
-  That is the Go driver **detached** (via `proc`, no TTY).
-  For the `llm` driver it is a Claude strand running the loom driver in this same reed session.
-  When the `llm` driver is live and parked at a hand-back, it spawns nothing.
-  It types one resume line into that driver's pane instead.
+  It spawns the driver the run's own seed selects:
+  the Go driver **detached** (via `proc`, no TTY),
+  or, for the `llm` driver, a Claude strand running the loom driver in this same reed session.
+  When the `llm` driver is live and parked at a hand-back, bootstrap spawns nothing
+  and types one resume line into that driver's pane instead.
   It then returns the success envelope and never attaches or switches a tmux client;
   `lym reed attach` shows the session.
   Selvage is the operator's terminal, not a strand.
   A Go-driven tapestry run runs in the background;
   the reed view takes the foreground.
   A `.lym/lymrun.cmd` launcher makes it one click.
-- `reed`, `shuttle`, and `loom` each get a user-facing `lym <module>` CLI.
-  `lym shuttle run|open|agent|join|manifest|state|await|await-forks` lets an operator or another process drive one agent standalone.
+- `reed`, `shuttle`, and `loom` each have a user-facing `lym <module>` CLI.
+  `lym shuttle run|open|agent|join|manifest|state|await|await-forks`
+  lets an operator or another process drive one agent standalone.
   `burler` is composed by loom's own review segments (`lym burler run` is a debug-only wrapper, not a product verb),
-  and `proc` alone stays an internal library with no CLI of its own.
+  and `proc` alone is an internal library with no CLI of its own.
 
 ### Following one spawn down the stack
 
@@ -2975,7 +3377,8 @@ loom wants a plan-reviewer for worktree `feature-x`:
 ## Tests
 
 Per-file unit tests sit next to the source they test (`store.go` ↔ `store_test.go`).
-The cross-cutting suites — benchmarks, concurrency stress, and git-backed integration — live in the black-box `internal/boardengine/boardtest` package.
+The cross-cutting suites — benchmarks, concurrency stress, and git-backed integration —
+live in the black-box `internal/boardengine/boardtest` package.
 
 Fabric's engine tests follow the same black-box convention.
 They are a few broad `tier1` tests in `package fabricengine_test` files inside `internal/fabricengine/`,
@@ -2986,16 +3389,16 @@ Fabric's rules are tested as table rows in `internal/fabriccore`, which runs no 
 `internal/gitkit` is the below-fabric leaf and the home of test git plumbing.
 It holds spawn, query and commit helpers, the hermetic git environment, and the primitive repo fixture `CopyRepo`.
 It asserts nothing itself, and it never imports fabric.
-`internal/hubforge` is the repo-wide real-hub fixture factory.
-It builds every hub fixture in the repo through `fabriccli.CloneAndWire`, never a hand-assembled stand-in.
+`internal/hubforge` is the real-hub fixture factory:
+it builds every hub fixture in the repo through `fabriccli.CloneAndWire`, never a hand-assembled stand-in.
 It asserts nothing about fabric either.
-`internal/testkit` holds the shared test kits, one package per kit, for test support used by two or more packages.
-That support covers builders, fixtures, the scan harness and stand-ins.
+`internal/testkit` holds the shared test kits, one package per kit, for test support used by two or more packages:
+builders, fixtures, the scan harness and stand-ins.
 [PATTERN-test-isolation](../pattern/PATTERN-test-isolation.md) states what a kit may import and assert.
 [PATTERN-test-stand-ins](../pattern/PATTERN-test-stand-ins.md) states what a test may stand in for.
 `internal/testkit/scankit` is the harness every invariant scan runs on.
-It provides module-root lookup, file walk and allowlists that report stale entries.
-It also provides a vacuity floor and an import-allowlist assertion.
+It provides module-root lookup, file walk, allowlists that report stale entries,
+a vacuity floor and an import-allowlist assertion.
 `internal/testkit/plankit` is the one test-side writer of valid plans, rendering through `planparser`'s format constant.
 It also holds the file-tree fixture glyph resolution needs.
 `internal/testkit/testmain` is the entry point every test package's `TestMain` runs through.
@@ -3038,7 +3441,9 @@ It also reads a frame for a test that plays one end of a connection, and fails t
 - [benchmarks/](benchmarks/board-performance.md) — board performance, tracked across revisions.
 - [shared-libs/](shared-libs/README.md) — the shared infrastructure plumbing.
 - [research/](research/README.md) — measurement studies of LoomYard's own runs and tools, grouped by topic, with an index.
-- [reed-proposal.md](reed-proposal.md), [reed-exploration.md](reed-exploration.md), [logging-inventory.md](logging-inventory.md) and [quarry-holistic-fix-log.md](quarry-holistic-fix-log.md) — design notes and work logs.
+- [reed-proposal.md](reed-proposal.md), [reed-exploration.md](reed-exploration.md),
+  [logging-inventory.md](logging-inventory.md) and [quarry-holistic-fix-log.md](quarry-holistic-fix-log.md) —
+  design notes and work logs.
 - [reference/weaving-glossary.md](reference/weaving-glossary.md) — weaving and textile terms that can serve as names in lym.
 - [reference/tmux_scripting.md](reference/tmux_scripting.md) — tmux command reference (vendored).
-- The board — tasks and notes, the single home for unscheduled ideas too (no separate long-term-ideas file).
+- The board — tasks and notes, and the single home for unscheduled ideas.

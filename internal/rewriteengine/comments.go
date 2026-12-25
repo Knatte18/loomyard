@@ -38,7 +38,8 @@ type lineSpan struct{ first, last int }
 type reading struct {
 	// code is the text's code in a form that no comment or layout changes.
 	code string
-	// comments are the comment blocks in order; comments on consecutive lines form one block.
+	// comments are the comment blocks in order;
+	// comments on consecutive lines form one block.
 	comments []lineSpan
 	// undocumented is true when a declaration has no docstring.
 	undocumented bool

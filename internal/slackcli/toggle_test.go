@@ -1,4 +1,4 @@
-// toggle_test.go covers the Slack state line and the hidden toggle verb behind reed's slack and away toggles.
+// toggle_test.go covers the Slack state line and the hidden toggle verb behind the status bar's slack and away toggles.
 
 package slackcli
 
@@ -79,12 +79,12 @@ func TestBarLine(t *testing.T) {
 	}
 }
 
-// toggleArgs is the argument list of a click on the named toggle, with the redraw target wantRedraw names.
+// toggleArgs returns the argument list of a click on the named toggle, with a fixed redraw target.
 func toggleArgs(name string) []string {
 	return []string{"toggle", name, "--tmux", "/bin/tmux", "--socket", "/tmp/reed.sock", "--client", "client-1"}
 }
 
-// wantRedraw is the redraw a toggle run asks for, showing message.
+// wantRedraw returns the redraw a toggle run asks for, showing message.
 func wantRedraw(message string) []toggleRedraw {
 	return []toggleRedraw{{tmuxPath: "/bin/tmux", socketPath: "/tmp/reed.sock", client: "client-1", message: message}}
 }

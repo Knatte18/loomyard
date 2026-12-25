@@ -111,8 +111,10 @@ type File struct {
 // SelectFiles returns, in path order, those of paths that hold text of the round,
 // and for a large file text of any source round.
 // The paths are slash-separated and start at worktree.
-// An include or exclude names a file or a directory; no include takes every path.
-// largeFiles holds the round that took each large file whole, and a file another round took is left out.
+// An include or exclude names a file or a directory;
+// no include takes every path.
+// largeFiles holds the round that took each large file whole,
+// and a file another round took is left out.
 // Generated files, symbolic links and files gone from the worktree are left out too.
 func SelectFiles(worktree string, paths []string, round Round, include, exclude []string, largeFiles map[string]string) ([]File, error) {
 	var files []File
@@ -136,7 +138,8 @@ func SelectFiles(worktree string, paths []string, round Round, include, exclude 
 		if err != nil {
 			return nil, err
 		}
-		// The mark stands at the top of a file; further down it is a generator's own text.
+		// The mark stands at the top of a file;
+		// further down it is a generator's own text.
 		if generatedPattern.Match(source[:min(len(source), 2000)]) {
 			continue
 		}
@@ -157,7 +160,8 @@ func (r Round) takesFile(found reading, large bool) bool {
 	return r.takes(found)
 }
 
-// isIncluded reports whether include takes file, as an empty one takes every file, and exclude does not leave it out.
+// isIncluded reports whether include takes file, as an empty one takes every file,
+// and exclude does not leave it out.
 func isIncluded(file string, include, exclude []string) bool {
 	return (len(include) == 0 || isUnderAny(file, include)) && !isUnderAny(file, exclude)
 }
@@ -173,7 +177,8 @@ func isUnderAny(file string, roots []string) bool {
 // Plan is one round divided among workers and leads.
 type Plan struct {
 	Round string `json:"round"`
-	// Created is when the plan was made; a worker of the plan starts after it.
+	// Created is when the plan was made;
+	// a worker of the plan starts after it.
 	Created time.Time `json:"created"`
 	Engine  string    `json:"engine"`
 	Areas   []Area    `json:"areas"`
@@ -241,7 +246,8 @@ type Settings struct {
 }
 
 // Divide packs files, in their order, into blocks and the blocks into areas.
-// A large file gets a block of its own, and so does a file that alone passes the target.
+// A large file gets a block of its own,
+// and so does a file that alone passes the target.
 func Divide(files []File, settings Settings) (Plan, error) {
 	round := settings.Round
 	var blocks []Block
@@ -341,10 +347,10 @@ func shortPrompt(opening, file string) string {
 		"Read it whole with your file-read tool before anything else, and do what it says.\n"
 }
 
-// openingLine is the first line of the prompt of the block's worker, by which its transcript is found.
+// openingLine returns the first line of the prompt of the block's worker, by which its transcript is found.
 func openingLine(block string) string { return "Rewrite block " + block + "." }
 
-// reviewOpeningLine is the first line of the prompt of the block's reviewer, by which its transcript is found.
+// reviewOpeningLine returns the first line of the prompt of the block's reviewer, by which its transcript is found.
 func reviewOpeningLine(block string) string {
 	return "Review the rewritten comments of block " + block + "."
 }

@@ -1,4 +1,4 @@
-// hook.go implements the hidden `hook` verb that an orch session's prompt and turn-end hooks run.
+// hook.go implements the hidden `hook` verb for an orch session's prompt and turn-end hooks.
 // It ends the operator's away on a line they typed at the machine.
 // At every other turn's start it tells the orch of an away operator.
 // It also forwards the answer to the operator's Slack message while away.
@@ -23,13 +23,13 @@ import (
 )
 
 const (
-	// hookVerb is the hidden verb's name, which slackengine.HookCommand spells.
+	// hookVerb is the hidden verb's name.
 	hookVerb = "hook"
-	// replyLimit is the most bytes of a reply the hook forwards, under creel's 8 KiB cap on a message's line.
+	// replyLimit is the most bytes of a reply the hook forwards, under the 8 KiB cap on a message's line.
 	replyLimit = 7000
 	// replyCutNote closes a reply cut to replyLimit.
 	replyCutNote = "\n… (cut here; the whole reply is in the terminal)"
-	// lymLinePrefix opens every line lym's own modules type into a pane without creel.
+	// lymLinePrefix opens every line that lym itself types into a pane, other than a mail's line.
 	// The bracket closes after a module's name in some of them, such as `[lym orch]`.
 	lymLinePrefix = "[lym"
 )
@@ -136,9 +136,8 @@ type originReader func(promptID string) shuttleengine.PromptOrigin
 // promptLine returns the line that tells the orch where the operator is as the turn of input's prompt starts.
 // The line is empty while the operator is present, and for a prompt that already carries it.
 // A prompt the operator typed at the machine into the orch's pane ends their away.
-// One whose origin is not recorded yet leaves the away on and is remembered,
-// and a call from the pane of the orch strand settles an earlier prompt so remembered first.
-// A typed prompt is refused from a process outside the pane of the orch strand it claims.
+// One whose origin is not recorded yet leaves the away on and stays undecided;
+// a call from the pane of the orch strand settles an earlier undecided prompt first.
 func (c *slackCLI) promptLine(input shuttleengine.HookInput, origin originReader) (string, error) {
 	prompt := input.Prompt
 	strand, orch, err := c.hookOrch()
@@ -182,7 +181,7 @@ func (c *slackCLI) promptLine(input shuttleengine.HookInput, origin originReader
 // runsInPane reports whether the process sits in the pane of the strand it claims.
 // Another process's transcript does not hold the orch's prompts, so only that pane settles a remembered one.
 func (c *slackCLI) runsInPane(strand string) bool {
-	// creel places a caller only when the caller calls it, which a hook never does.
+	// A hook never makes the call that would place it in a pane.
 	pane, _ := callerPane(c.pane())
 	return pane == strand
 }
@@ -224,11 +223,12 @@ func typedByOperator(prompt string) bool {
 }
 
 // replyHook acts on the end of a turn whose final text is reply.
-// It first settles a prompt whose origin was not recorded as its turn started, and stops when that ends the away.
+// A call from the orch's pane settles a prompt whose origin was not recorded as its turn started,
+// and nothing is posted when that ends the away.
 // A turn end while the operator is away and the slack button is on takes one Slack message of the operator.
 // That is the latest one the session has read and no earlier turn end took.
 // It posts reply to the relay as the orch, marked as its reply, only when it takes such a message and reply is not empty.
-// The message stays taken when the post fails.
+// The message is taken whether or not the reply reaches Slack.
 func (c *slackCLI) replyHook(reply string, origin originReader) error {
 	strand, orch, err := c.hookOrch()
 	if err != nil {
@@ -299,14 +299,13 @@ func latestUnanswered(client strandClient, strand, relay string, away slackengin
 }
 
 // warnHookFailure logs a hook step's failure and returns err unchanged.
-// The turn hook discards the verb's errors, so the log is the only place the failure shows.
+// At a turn end the log is the only place the failure shows.
 func warnHookFailure(message, strand string, err error) error {
 	logger.Warn("slack: hook: "+message, "strand", strand, "error", err)
 	return err
 }
 
 // hookOrch returns the name of the orch strand the process runs in and the creel name of its orch.
-// It refuses a process whose strand name names no orch.
 func (c *slackCLI) hookOrch() (strand, orch string, err error) {
 	strand = c.strandName()
 	if !creelengine.IsOrchStrand(strand) {

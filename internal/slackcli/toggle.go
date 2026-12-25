@@ -1,4 +1,4 @@
-// toggle.go implements the Slack state line reed's status bar draws for its two Slack toggles,
+// toggle.go implements the status bar's Slack state line, with its two Slack toggles,
 // and the hidden `toggle` verb a click on one of them runs.
 
 package slackcli
@@ -17,22 +17,22 @@ import (
 )
 
 const (
-	// toggleVerb is the name of the hidden verb a click on one of reed's Slack toggles runs.
+	// toggleVerb is the name of the hidden verb a click on one of the Slack toggles runs.
 	toggleVerb = "toggle"
 	// toggleSocketFlag, toggleTmuxFlag and toggleClientFlag name the flags of `toggle` that name the clicked bar:
 	// the tmux server's socket path, the tmux binary and the clicking client.
 	toggleSocketFlag = "socket"
 	toggleTmuxFlag   = "tmux"
 	toggleClientFlag = "client"
-	// toggleSlack and toggleAway are the toggles `toggle` takes, named as reed's ranges name them.
+	// toggleSlack and toggleAway are the toggles `toggle` takes, named as the status bar's ranges are.
 	toggleSlack = "slack"
 	toggleAway  = "away"
 )
 
-// BarLine returns the Slack state line reed's status bar draws for the session whose orch runs in the worktree at dir.
+// BarLine returns the status bar's Slack state line for the session whose orch runs in the worktree at dir.
 // It holds the slack word, lit while the orch's slack button is on.
 // It also holds the away word, lit while the operator is away from that orch.
-// An empty dir, as a task's session has, or a directory that runs no orch with these toggles gives the empty line.
+// An empty dir or a directory that runs no orch with these toggles gives the empty line.
 // A state that cannot be read reads as off.
 func BarLine(dir string) string {
 	return productionCLI().barLine(dir)
@@ -110,11 +110,9 @@ trace log.`,
 }
 
 // reportToggle ends a click on the named Slack toggle.
-// When the hub is known, it asks reed's watchdog to push the new state into the bars.
-// It then redraws the status bar of the client that cmd's flags name.
-// When err is not nil it first shows err on that bar and logs it at Warn.
-// The click line discards the verb's output.
-// The bar, and the trace log in a lym worktree, are therefore the only places a failed click shows.
+// When the hub is known, it has the new state pushed into the bars.
+// It redraws the status bar of the client that cmd's flags name.
+// When err is not nil it shows err on that bar and logs it at Warn.
 func (c *slackCLI) reportToggle(cmd *cobra.Command, toggle string, err error) {
 	message := ""
 	if err != nil {
@@ -154,7 +152,6 @@ func (c *slackCLI) toggle(name string) (map[string]any, error) {
 }
 
 // toggleForwarding flips the slack button of the orch that runs in the verb's worktree.
-// A worktree whose orch has no button, a pair's or a task's, is refused.
 func (c *slackCLI) toggleForwarding() (map[string]any, error) {
 	if err := paneRefusal(c.pane(), true, orchWayForward("toggle slack", "")); err != nil {
 		return nil, err
@@ -177,7 +174,7 @@ func (c *slackCLI) toggleForwarding() (map[string]any, error) {
 }
 
 // forwardingOn switches the orch's button on once login and setup are done, and starts the hub's relay.
-// The relay makes the orch's channel at its start or its next wake.
+// It does not make the orch's channel itself.
 func (c *slackCLI) forwardingOn(orch string) (map[string]any, error) {
 	if err := c.requireConfigured(); err != nil {
 		return nil, err
@@ -193,7 +190,7 @@ func (c *slackCLI) forwardingOn(orch string) (map[string]any, error) {
 }
 
 // forwardingOff switches the orch's button off and leaves its channel in place.
-// Once no orch of the hub has its button on, it ends the hub's relay, so the machine's connection follows the buttons.
+// Once no orch of the hub has its button on, it ends the hub's relay.
 func (c *slackCLI) forwardingOff(orch string) (map[string]any, error) {
 	if _, err := slackengine.WriteForwarding(c.geom.ForwardingPath, orch, false, c.clock.Now()); err != nil {
 		return nil, err

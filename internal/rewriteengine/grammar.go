@@ -1,4 +1,4 @@
-// grammar.go reads the comments of C#, Python, TypeScript and Rust with one walk over their tree-sitter grammars.
+// grammar.go holds the comment reader of C#, Python, TypeScript and Rust.
 
 package rewriteengine
 
@@ -15,7 +15,8 @@ import (
 	typescript "github.com/tree-sitter/tree-sitter-typescript/bindings/go"
 )
 
-// grammar is what the walk needs to know of one language; every string is a node kind of its grammar.
+// grammar describes one language to its comment reader;
+// every string is a node kind of its grammar.
 type grammar struct {
 	// languages are the parsers to try in order: the first that parses a text without an error reads it, else the last.
 	languages []func() unsafe.Pointer
@@ -134,7 +135,8 @@ func (w *grammarWalk) visit(node *treesitter.Node) {
 	if node.ChildCount() == 0 {
 		w.code.WriteString(node.Utf8Text(w.source))
 	}
-	// Blank text between two nodes is layout, but inside a string literal it is part of the value.
+	// Blank text between two nodes is layout,
+	// but inside a string literal it is part of the value.
 	keepBlank := strings.Contains(node.Kind(), "string") && node.Kind() != "concatenated_string"
 	writeBetween := func(start, end uint) {
 		if text := string(w.source[start:end]); keepBlank || strings.TrimSpace(text) != "" {

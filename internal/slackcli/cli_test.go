@@ -61,7 +61,8 @@ type slackRequest struct {
 // requestOptions compare the requests the fake Slack saw, an absent form equal to an empty one.
 var requestOptions = []cmp.Option{cmp.AllowUnexported(slackRequest{}), cmpopts.EquateEmpty()}
 
-// fakeLoginSocket is the Socket Mode connection login opens and closes at once; it answers nothing and records its Close.
+// fakeLoginSocket is a fake Socket Mode connection;
+// it answers nothing and records its Close.
 type fakeLoginSocket struct {
 	closed bool
 }
@@ -120,7 +121,7 @@ func (fake *fakeSlack) seen() []slackRequest {
 	return append([]slackRequest(nil), fake.requests...)
 }
 
-// sentPost is one post a fake strand client was asked to make, and whether it carried the turn-end hook's reply mark.
+// sentPost is one post a fake strand client was asked to make, and whether it carried the turn-reply mark.
 type sentPost struct {
 	receiver, body string
 	turnReply      bool
@@ -230,7 +231,7 @@ type harness struct {
 	wired         []bool
 }
 
-// noParent reads every process as having no parent, which ends the ancestry walk.
+// noParent reads every process as having no parent.
 func noParent(int) (int, bool) { return 0, false }
 
 // paneIn describes a process that sits in the pane of the live strand name.
@@ -427,7 +428,7 @@ func (h *harness) forwarding() []string {
 	return orchs
 }
 
-// holdSocketLock holds the machine's socket lock until the test ends, as the relay that holds the connection does.
+// holdSocketLock holds the machine's socket lock until the test ends.
 func (h *harness) holdSocketLock() {
 	h.t.Helper()
 	if err := os.MkdirAll(filepath.Dir(h.geom.SocketLockPath), 0o700); err != nil {
@@ -464,7 +465,8 @@ func (h *harness) runRaw(stdin string, args ...string) (int, string) {
 	return code, out.String()
 }
 
-// run executes the slack command like runRaw and decodes the envelope the command printed.
+// run executes the slack command with args and standard input stdin, from the harness's directory.
+// It returns the exit code and the decoded envelope the command printed.
 func (h *harness) run(stdin string, args ...string) (int, envelope.Envelope) {
 	h.t.Helper()
 	code, out := h.runRaw(stdin, args...)
@@ -537,7 +539,6 @@ var paneCallers = []struct {
 	},
 }
 
-// TestSlackCLI drives every verb of the slack module over fakes.
 func TestSlackCLI(t *testing.T) {
 	tiergate.Require(t, 0)
 	t.Parallel()

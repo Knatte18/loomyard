@@ -47,7 +47,7 @@ const relayReexecLockWait = 10 * time.Second
 // rootProjectHandle is the handle of the board's root project, which no board project takes.
 const rootProjectHandle = "P0"
 
-// productionCLI returns the slackCLI whose seams PersistentPreRunE fills over a real hub.
+// productionCLI returns a slackCLI for a real hub, with only the seams that need no wiring filled.
 func productionCLI() *slackCLI {
 	return &slackCLI{
 		slackBaseURL:      slackengine.DefaultBaseURL,
@@ -62,7 +62,7 @@ func productionCLI() *slackCLI {
 
 // readHiddenTerminalLine prints prompt to standard error and reads one line with echo off when in is a terminal.
 // Any other input is left unread and reported as no terminal.
-// An interrupt or termination signal during the read restores the terminal's echo and ends the read with an error,
+// An interrupt or termination signal during the read restores the terminal's echo and ends the read,
 // so the operator's shell is never left with echo off.
 func readHiddenTerminalLine(in io.Reader, prompt string) (string, bool, error) {
 	file, ok := in.(*os.File)
@@ -153,8 +153,6 @@ func wireProduction(c *slackCLI, location *lymcwd.Location) error {
 
 // liveHubGeometries lists the Slack geometry of each hub the records of hubs list as live.
 // Each geometry uses the shortname its entry holds.
-// The records already settled each shortname, so no hub's Bolt record is read.
-// A failed read of the records keeps its own message in the chain, and a hub whose geometry fails is named by its path.
 func liveHubGeometries() ([]slackengine.Geometry, error) {
 	dir, err := standalonestate.UserStateDir()
 	if err != nil {
@@ -253,8 +251,7 @@ func orchPaused(location *lymcwd.Location) (bool, error) {
 }
 
 // programMailbox is the relay's creel mailbox, a program client signing as `<shortname>:SLACK`.
-// The client is built on the first call and kept, so a creel that cannot be reached fails the call that needs it;
-// it is safe for concurrent use.
+// It is safe for concurrent use.
 type programMailbox struct {
 	newClient func() (*creelcli.GoClient, error)
 	once      sync.Once
@@ -269,7 +266,7 @@ func newProgramMailbox(prime *lymcwd.Location) *programMailbox {
 	}}
 }
 
-// resolve returns the program client, building it on the first call.
+// resolve returns the program client.
 func (m *programMailbox) resolve() (*creelcli.GoClient, error) {
 	m.once.Do(func() { m.client, m.err = m.newClient() })
 	return m.client, m.err
@@ -347,7 +344,7 @@ func (m *programMailbox) DeliverMachine(mail creelengine.MachineMail) (int64, er
 	return client.DeliverMachine(mail)
 }
 
-// spawnIntermediate is the double fork's intermediate step for the hub at hubPath.
+// spawnIntermediate runs the double fork's intermediate step for the hub at hubPath.
 func spawnIntermediate(hubPath, primeName string) error {
 	geom, err := hubgeom.SlackGeometry(hubPath)
 	if err != nil {
@@ -367,7 +364,7 @@ func awaitReparent(clock slackengine.Clock, intermediate int) error {
 }
 
 // runRelay runs the relay of the hub at hubPath, whose prime worktree is primeName, until ctx ends.
-// It reads the credentials without refusing a missing token: the relay itself tells the operator which one is missing.
+// A missing token is not refused: the operator is told which one is missing.
 func runRelay(ctx context.Context, hubPath, primeName string) error {
 	geom, err := hubgeom.SlackGeometry(hubPath)
 	if err != nil {

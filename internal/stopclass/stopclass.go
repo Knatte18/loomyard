@@ -68,7 +68,6 @@ func Levels() []Level {
 }
 
 // RunsModule reports whether the autonomy module runs at reading: at the level full, read.
-// A level that did not read answers every row's halts cell, so it runs no module.
 func RunsModule(reading Reading) bool {
 	return reading.Read && reading.Level == LevelFull
 }
@@ -89,7 +88,6 @@ const (
 
 // OperatorReach answers the channel that puts an item to the operator at reading:
 // the board and Slack at the level full, read, and the orch's pane otherwise.
-// A level that did not read answers the pane, as every row's halts cell does.
 func OperatorReach(reading Reading) Reach {
 	if reading.Read && reading.Level == LevelFull {
 		return ReachBoardAndSlack
@@ -114,8 +112,8 @@ func ReadStampedLevel(stamp string) (Level, bool) {
 
 // Verdict names who settles a stop or takes an action.
 // Its value is the stamp a halt records as its settler.
-// Every site that asks a row gives a verdict one behaviour, whatever the row.
-// An action row's cells hold operator, orch or module; lym is Settle's verdict alone.
+// A verdict means the same in every row.
+// An action row's cells hold operator, orch or module; lym is a verdict on a stop only.
 type Verdict string
 
 // The verdicts.
@@ -175,7 +173,7 @@ var table = map[Class]settlement{
 }
 
 // Known reports whether class has a row in the settlement table.
-// A caller that reads a class from a stored record asks it, since another build may have written the record.
+// A class read from a stored record may have none, since another build may have written the record.
 func Known(class Class) bool {
 	_, known := table[class]
 	return known
@@ -191,7 +189,6 @@ func RepeatingStop(haltsAtRow int) bool {
 // A repeating stop of any other class is the orch's.
 // Short of that it answers lym while lymSettles is within the class's bound, and the orch after that.
 // The answer is the same at every autonomy level.
-// It panics on a class outside its constants, which only a caller's own bug produces.
 func Settle(class Class, haltsAtRow, lymSettles int) Decision {
 	row, ok := table[class]
 	if !ok {

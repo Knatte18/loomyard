@@ -15,7 +15,7 @@ import (
 	"github.com/Knatte18/loomyard/internal/shuttleengine"
 )
 
-// Verdict is what Check found of one block.
+// Verdict is what the check of one block found.
 type Verdict struct {
 	// Reasons say why the block fails; a block with none passes.
 	Reasons []string
