@@ -116,24 +116,33 @@ func batchGateCall(geom Geometry, cards []planparser.Card) (string, error) {
 	return cfg.GateCall(gateslot.CardGateKey, ids...)
 }
 
-// batchGateSpec returns the must-pass gates of one batch attempt's strand.
-// The batch's own gate comes first, with batchGateAttempts re-prompts, and rowGates follow.
-// Of rowGates, only the entry named driftGate changes:
-// its failure becomes terminal once the report at reportPath asks the parent for a drift amendment.
+// batchGateSpec returns the must-pass gates of one batch attempt's strand, whose report is at reportPath.
+// The batch's own gate comes first, with batchGateAttempts re-prompts, and the row's own gate entries follow.
+// Of those, only the row's drift gate entry changes:
+// its failure becomes terminal once the report asks the parent for a drift amendment.
 // A pass_on_cap entry may not fail terminally, so it is left as it is.
-func batchGateSpec(geom Geometry, cards []planparser.Card, rowGates shuttleengine.GateSpec, driftGate, reportPath string) (shuttleengine.GateSpec, error) {
-	call, err := batchGateCall(geom, cards)
+// The returned unmergedParent follows the batch's own gate from arrival to arrival.
+func batchGateSpec(deps RunDeps, cards []planparser.Card, reportPath string) (shuttleengine.GateSpec, *unmergedParent, error) {
+	call, err := batchGateCall(deps.Geom, cards)
 	if err != nil {
-		return nil, err
+		return nil, nil, err
 	}
-	spec := shuttleengine.GateSpec{{Name: batchGateName, Gate: batchGateClosure(geom, batchGateName, call), Attempts: batchGateAttempts}}
-	for _, entry := range rowGates {
-		if driftGate != "" && entry.Name == driftGate && entry.Gate != nil && !entry.PassOnCap {
+	unmerged := &unmergedParent{}
+	spec := shuttleengine.GateSpec{{Name: batchGateName, Gate: batchGateClosure(deps, batchGateName, call, reportPath, unmerged), Attempts: batchGateAttempts}}
+	for _, entry := range deps.Gate {
+		if deps.DriftGate != "" && entry.Name == deps.DriftGate && entry.Gate != nil && !entry.PassOnCap {
 			entry.Gate = driftGateHandedToParent(entry.Gate, reportPath)
 		}
 		spec = append(spec, entry)
 	}
-	return spec, nil
+	return spec, unmerged, nil
+}
+
+// unmergedParent holds the note of a batch gate's parent merge that left cost baselines missing.
+// It speaks of the gate's latest arrival alone.
+// Its note is empty when that arrival tried no merge, or when the merge brought in what the result lacked.
+type unmergedParent struct {
+	note string
 }
 
 // asksForDriftAmend reports whether report is a NEEDS_PARENT report whose need names the drift amendment.
@@ -163,36 +172,92 @@ func driftGateHandedToParent(gate shuttleengine.Gate, reportPath string) shuttle
 	}
 }
 
-// batchGateClosure returns the gate that runs call at each arrival.
-func batchGateClosure(geom Geometry, name, call string) shuttleengine.Gate {
+// batchGateClosure returns the gate that runs call at each arrival of the attempt whose report is at reportPath.
+// A result that fails only on cost baselines the branch lacks merges the parent once and is judged on the merged tree.
+// Without a merge that moves the tree, such as on a conflict, that result fails terminally.
+// When the result still lacks those baselines, the merge's note is kept in unmerged, which every arrival clears first.
+func batchGateClosure(deps RunDeps, name, call, reportPath string, unmerged *unmergedParent) shuttleengine.Gate {
+	geom := deps.Geom
 	paths := verifytree.NewPaths(geom.PaneCwd, geom.VerifyDir)
 	attempt := 0
-	return func() (shuttleengine.GateResult, error) {
-		attempt++
+	verify := func() (verifytree.Result, error) {
 		site := verifytree.Site{Label: batchGateSite, Attempt: attempt, Hold: geom.VerifyHold}
 		res, err := verifytree.Verify(context.Background(), paths, site, call)
 		if err != nil {
-			return shuttleengine.GateResult{}, fmt.Errorf("weaver: batch gate %s: %w", name, err)
+			return res, fmt.Errorf("weaver: batch gate %s: %w", name, err)
 		}
-		switch res.Status {
-		case verifytree.StatusPassed, verifytree.StatusSkipped:
-			return shuttleengine.GateResult{Passed: true}, nil
-		case verifytree.StatusDirty:
-			return shuttleengine.GateResult{Findings: verifytree.UncommittedFindings(res.Dirty)}, nil
-		}
-		if res.Unjudged() {
-			return shuttleengine.GateResult{Terminal: true, Findings: unjudgedFindings(res)}, nil
-		}
-		if res.BudgetOnly() {
-			return shuttleengine.GateResult{Terminal: true, Findings: budgetFindings(res)}, nil
-		}
-		output, err := readVerifyLog(res.Log)
+		return res, nil
+	}
+	return func() (shuttleengine.GateResult, error) {
+		attempt++
+		unmerged.note = ""
+		res, err := verify()
 		if err != nil {
 			return shuttleengine.GateResult{}, err
 		}
-		report := failureReport(call, attempt, batchGateAttempts, res, output)
-		return shuttleengine.GateResult{Findings: runplan.RenderVerifyGateFindings(report, batchGateWayForward)}, nil
+		if deps.MergeParent == nil || !res.BudgetOnly() || res.Unjudged() || res.BudgetBaselinesBehind == "" {
+			return judgeBatchGate(res, call, attempt)
+		}
+		moved, note, err := verifytree.MergeForBaselines(geom.WorktreeRoot, batchGateSite, attempt, deps.MergeParent)
+		if err != nil {
+			return shuttleengine.GateResult{}, fmt.Errorf("weaver: batch gate %s: %w", name, err)
+		}
+		note = strings.TrimSpace(note)
+		if moved {
+			if res, err = verify(); err != nil {
+				return shuttleengine.GateResult{}, err
+			}
+		}
+		if res.BudgetOnly() && res.BudgetBaselinesBehind != "" {
+			unmerged.note = note
+		}
+		result, err := judgeBatchGate(res, call, attempt)
+		if err != nil {
+			return shuttleengine.GateResult{}, err
+		}
+		if result.Passed {
+			return reportAfterMerge(reportPath, note), nil
+		}
+		result.Findings += "\n\n" + note
+		return result, nil
 	}
+}
+
+// judgeBatchGate returns the gate result of res, the result of running call at arrival number attempt.
+func judgeBatchGate(res verifytree.Result, call string, attempt int) (shuttleengine.GateResult, error) {
+	switch res.Status {
+	case verifytree.StatusPassed, verifytree.StatusSkipped:
+		return shuttleengine.GateResult{Passed: true}, nil
+	case verifytree.StatusDirty:
+		return shuttleengine.GateResult{Findings: verifytree.UncommittedFindings(res.Dirty)}, nil
+	}
+	if res.Unjudged() {
+		return shuttleengine.GateResult{Terminal: true, Findings: unjudgedFindings(res)}, nil
+	}
+	if res.BudgetOnly() {
+		return shuttleengine.GateResult{Terminal: true, Findings: budgetFindings(res)}, nil
+	}
+	output, err := readVerifyLog(res.Log)
+	if err != nil {
+		return shuttleengine.GateResult{}, err
+	}
+	report := failureReport(call, attempt, batchGateAttempts, res, output)
+	return shuttleengine.GateResult{Findings: runplan.RenderVerifyGateFindings(report, batchGateWayForward)}, nil
+}
+
+// reportAfterMerge returns the result of a gate that passed once it had merged the parent branch, as note says.
+// A report of any status but OK may have been written over the findings that merge cleared.
+// The attempt is then asked once to write it anew.
+// A report that does not parse is left to the reading of the attempt's end.
+func reportAfterMerge(reportPath, note string) shuttleengine.GateResult {
+	report, err := runplan.ParseReport(reportPath)
+	if err != nil || report.Status == runplan.ReportStatusOK {
+		return shuttleengine.GateResult{Passed: true}
+	}
+	return shuttleengine.GateResult{Findings: fmt.Sprintf("%s\n\nThe batch gate passes on the merged tree, but the report at %s says %s.\n"+
+		"When only that merge or the cost findings it cleared held you back, finish any card still open and commit it, rewrite the report with status OK and no need, and end your turn.\n"+
+		"Keep the head_sha the report holds when you have committed nothing since you wrote it; otherwise write what `git rev-parse HEAD` then prints.\n"+
+		"When something else holds you back, leave the report as it is and end your turn.", note, reportPath, report.Status)}
 }
 
 // unjudgedFindings words a verify that judged no code, which no code change mends.
@@ -217,7 +282,7 @@ func readVerifyLog(path string) (string, error) {
 
 // failureReport builds the verify-failure record of a failed run of command.
 // A timed-out run carries its timeout and the log tail.
-// A failure that names no test carries the log tail alone, and any other carries its failing identities.
+// A failure that names no test carries its failed step and the log tail, and any other carries its failing identities.
 func failureReport(command string, attempt, budget int, res verifytree.Result, output string) runplan.VerifyGateReport {
 	report := runplan.VerifyGateReport{Attempt: attempt, Cap: budget, Command: command, ExitCode: res.ExitCode, LogPath: res.Log}
 	if res.TimedOut {
@@ -227,6 +292,7 @@ func failureReport(command string, attempt, budget int, res verifytree.Result, o
 	}
 	failures := runplan.ParseVerifyRun(output, false)
 	if len(failures) == 1 && failures[0].Kind == runplan.FailureKindOpaque {
+		report.FailedStep = failedStep(output)
 		report.LogTail = runplan.LogTail(output)
 		return report
 	}
@@ -250,7 +316,9 @@ type attemptVerdict struct {
 }
 
 // classifyAttempt returns the verdict of one waited attempt.
-func classifyAttempt(result shuttleengine.Result, waitErr error, reportPath, driftGate string) attemptVerdict {
+// unmerged is the note of a parent merge that did not bring the batch gate what it lacked, empty when there is none.
+// With such a note a failed batch gate leaves the merge to the run's parent, whatever a FAILED or OK report says.
+func classifyAttempt(result shuttleengine.Result, waitErr error, reportPath, driftGate, unmerged string) attemptVerdict {
 	if waitErr != nil {
 		return attemptVerdict{Kind: verdictLost, Cause: fmt.Sprintf("waiting on the strand failed: %v", waitErr)}
 	}
@@ -273,10 +341,13 @@ func classifyAttempt(result shuttleengine.Result, waitErr error, reportPath, dri
 	if err != nil {
 		return attemptVerdict{Kind: verdictFailed, Cause: fmt.Sprintf("the attempt's report does not parse: %v", err)}
 	}
-	switch report.Status {
-	case runplan.ReportStatusNeedsParent:
+	if report.Status == runplan.ReportStatusNeedsParent {
 		return attemptVerdict{Kind: verdictNeedsParent, Need: report.Need, DriftGateFailed: asksForDriftAmend(report) && entryFailed(result.Gate, driftGate), Report: report}
-	case runplan.ReportStatusFailed:
+	}
+	if unmerged != "" && entryFailed(result.Gate, batchGateName) {
+		return attemptVerdict{Kind: verdictNeedsParent, Need: "merge the local parent branch into the task branch. " + unmerged, Report: report}
+	}
+	if report.Status == runplan.ReportStatusFailed {
 		return attemptVerdict{Kind: verdictFailed, Cause: "the attempt reported status FAILED", Report: report}
 	}
 	if result.Gate != nil && !result.Gate.Passed {

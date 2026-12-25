@@ -877,7 +877,7 @@ func TestRun(t *testing.T) {
 		}
 	})
 
-	t.Run("RunnerCrashStopsTheRowWithNoFixerAndNoRecord", func(t *testing.T) {
+	t.Run("VerifyNoSourceEditCanFixStopsTheRowWithNoFixerAndNoRecord_RunnerCrash", func(t *testing.T) {
 		t.Parallel()
 		fx := newRunFixture(t, 1, "one")
 		fx.verify.scripts = []verifyScript{{crash: true}}
@@ -885,10 +885,10 @@ func TestRun(t *testing.T) {
 		requireStuck(t, mustRun(t, fx), "test runner crashed")
 
 		if len(fx.fixer.specs) != 0 {
-			t.Errorf("fixers spawned = %d; want none for a runner crash", len(fx.fixer.specs))
+			t.Errorf("fixers spawned = %d; want none", len(fx.fixer.specs))
 		}
 		if _, err := os.Stat(runplan.VerifyGateReportPath(fx.deps.Geom.ReportsDir)); !errors.Is(err, os.ErrNotExist) {
-			t.Errorf("stat verify-failure record = %v; want none for a runner crash", err)
+			t.Errorf("stat verify-failure record = %v; want none", err)
 		}
 		if st := fx.loadState(); st.Stop == nil || st.Stop.Kind != "verify" {
 			t.Errorf("Stop = %+v; want a verify stop", st.Stop)
@@ -931,24 +931,27 @@ func TestRun(t *testing.T) {
 		})
 	}
 
-	t.Run("BudgetFindingsBesideAFailureNamingNoTestStayOutOfTheFixersReport", func(t *testing.T) {
+	t.Run("FailureNamingNoTestIsNamedToTheFixerWithNoBudgetFindingsAndInTheStop", func(t *testing.T) {
 		t.Parallel()
 		fx := newRunFixture(t, 1, "one")
-		fx.verify.scripts = []verifyScript{
-			{failing: "TestFlaky", budget: "example.test/slow", othersStand: true},
-			{rawLog: "build failed: boom\nbudget findings: example.test/slow; other failures: stand; way forward: cut the tests\n"},
+		const want = "build failed: boom"
+		log := strings.Repeat("a line of the build\n", 100) + want + "\n"
+		noTest := verifyScript{rawLog: log + gateslot.BudgetLine([]string{"example.test/slow"}, nil, nil, true) + "\n"}
+		fx.verify.scripts = []verifyScript{{failing: "TestFlaky", budget: "example.test/slow", othersStand: true}}
+		for range 7 {
+			fx.verify.scripts = append(fx.verify.scripts, noTest)
 		}
-		fx.fixer.scripts = []fixerScript{{commit: "fix: repair the build"}}
 
-		requireDone(t, mustRun(t, fx), 1)
+		lastLog := filepath.Join(fx.verify.dir, "verify-7.log")
+		requireStuck(t, mustRun(t, fx), "every verify fixer is spent (3 ran)", "Full log: "+lastLog, want)
 
-		if len(fx.fixer.specs) != 1 {
-			t.Fatalf("fixers spawned = %d; want 1", len(fx.fixer.specs))
+		if len(fx.fixer.specs) != 3 {
+			t.Fatalf("fixers spawned = %d; want one per rung, 3", len(fx.fixer.specs))
 		}
 		report := readFile(t, runplan.VerifyGateReportPath(fx.deps.Geom.ReportsDir))
 		for name, text := range map[string]string{"report": report, "fixer prompt": string(fx.fixer.specs[0].Prompt)} {
-			if !strings.Contains(text, "build failed: boom") || strings.Contains(text, "budget findings: ") {
-				t.Errorf("%s = %q; want the build failure and no budget line", name, text)
+			if !strings.Contains(text, want) || strings.Contains(text, "budget findings: ") {
+				t.Errorf("%s = %q; want %q and no budget line", name, text, want)
 			}
 		}
 	})

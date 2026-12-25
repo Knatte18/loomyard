@@ -28,8 +28,6 @@ var landingshedAllowedImports = []string{
 	"github.com/Knatte18/loomyard/internal/landingwait",
 	"github.com/Knatte18/loomyard/internal/mergeresolve",
 	"github.com/Knatte18/loomyard/internal/modelspec",
-	// reads the error envelope a gate call that ended on its own prints
-	"github.com/Knatte18/loomyard/internal/output",
 	"github.com/Knatte18/loomyard/internal/parentlock",
 	"github.com/Knatte18/loomyard/internal/pattern",
 	"github.com/Knatte18/loomyard/internal/pullrequest",

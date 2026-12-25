@@ -42,6 +42,9 @@ type VerifyGateReport struct {
 	// LogTail is the bounded tail of the verify log of a timed-out or hung run.
 	// It is also the tail for a failed run whose log named no failing identity.
 	LogTail string `yaml:"log_tail,omitempty"`
+	// FailedStep names what failed in a run that named no failing identity, such as a lint step with its first findings.
+	// It is empty for any other failure, and when the log names no such step.
+	FailedStep string `yaml:"failed_step,omitempty"`
 	// Hang is the marker, log line or `exit code <n>` that read the failed run as a hang, and empty for any other failure.
 	// Such a failure carries the Failures its log parses to and LogTail.
 	Hang string `yaml:"hang,omitempty"`
@@ -154,7 +157,7 @@ func RenderVerifyGateFindings(r VerifyGateReport, wayForward string) string {
 // A clean-tree failure gives the dirty paths.
 // A timeout gives the timeout sentence, the log path and tail.
 // A hang gives its matched marker, identities, log path and tail.
-// A failure that named no test gives the exit code, the log path and the log tail.
+// A failure that named no test gives the exit code, the failed step, the log path and the log tail.
 // Failing identities come with their output tail, the full log path and the card hint.
 // A timeout or hang says the step was not re-run.
 // A watchdog quit also names the window and the operator's way forward.
@@ -192,6 +195,9 @@ func RenderVerifyGateFailure(r VerifyGateReport) string {
 
 	if len(r.Failures) == 0 {
 		fmt.Fprintf(&b, "The verify command exited with code %d and named no failing test.\n", r.ExitCode)
+		if r.FailedStep != "" {
+			fmt.Fprintf(&b, "Failed step: %s\n", r.FailedStep)
+		}
 		writeLogLocation(&b, r)
 		return b.String()
 	}

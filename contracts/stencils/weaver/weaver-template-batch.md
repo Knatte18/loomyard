@@ -122,6 +122,11 @@ It runs the repository's guard tests of its own tiers too, so a break of one is 
 The packages that depend on your cards' packages, a higher tier's guard tests and the main packages are not yours to run:
 the plan-level verify runs them once, after the last batch.
 
+A cost finding of this gate or a card's gate may say that your branch lacks a landing its parent branch holds, and ask for a merge of the parent.
+That merge is not yours to make, and you hand nothing over for it: when no other failure stands, go on as if the call had passed.
+Weaver runs the batch gate again after your turn ends, and that run merges the parent branch itself.
+When it cannot, Weaver stops for your parent on its own.
+
 ## External tools
 
 {{template "loom-fragment-external-tools"}}
@@ -139,7 +144,7 @@ That rewrite is how you leave the change to your parent, also where the finding 
 
 ## Your final action: the report
 
-Your last action, after every card is committed, is writing the report to `{{.report_path}}`, exactly once, or once more when a drift finding goes to your parent as said above:
+Your last action, after every card is committed, is writing the report to `{{.report_path}}`, exactly once, or once more when a drift finding goes to your parent as said above or a gate's findings ask you to rewrite it:
 
 {{template "implementer-fragment-report-fields"}}
 
@@ -154,7 +159,7 @@ reads:
     holds: <one line on what the span holds>
 ```
 
-- `status` is `OK` when every card is committed and every gate call, the batch gate included, passed.
+- `status` is `OK` when every card is committed and every gate call, the batch gate included, passed or failed only on cost findings that ask for a merge of the parent.
   It is `FAILED` when a gate still fails after your own fixes, and `NEEDS_PARENT` when you stopped on a step only your parent can take.
   Weaver records an `OK` batch only when every gate passed, so a batch gate failure an earlier batch caused is yours to fix, as the batch gate section says.
 - `journal` is read by the batches after yours, so keep it short and concrete, and omit it when there is nothing to carry forward.

@@ -13,6 +13,8 @@
 // ConfigRefused (the gate refused its config), PrebuiltLost or FarmFault (a fault in the gate's farm) set,
 // which Result.Unjudged reports.
 // Such a result is for halting on, not for a fixer.
+// FindEndedCall reads from a log the error a gate call ended on with no failed run, such as a refusal by the host.
+// Unless the call refused its scope, such an end judged no code either.
 // Result.BudgetFindings holds the over-budget packages of a failed command.
 // Result.BudgetTestsChanged holds those whose test or fixture files the change under test edits.
 // Result.BudgetBaselinesBehind holds those judged against a cost baseline set by a landing the tree lacks.

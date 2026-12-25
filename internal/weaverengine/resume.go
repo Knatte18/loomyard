@@ -159,7 +159,7 @@ func resumeAttempt(deps RunDeps, st *State, plan *planparser.Plan, attempt *Atte
 	_, slug := runplan.BatchIdentity(batch)
 	label := fmt.Sprintf("%02d-%s", attempt.Batch, slug)
 
-	gateSpec, err := batchGateSpec(geom, batch.Cards, deps.Gate, deps.DriftGate, attempt.ReportPath)
+	gateSpec, unmerged, err := batchGateSpec(deps, batch.Cards, attempt.ReportPath)
 	if err != nil {
 		return "", err
 	}
@@ -185,7 +185,7 @@ func resumeAttempt(deps RunDeps, st *State, plan *planparser.Plan, attempt *Atte
 			return "", err
 		}
 		result, waitErr := run.Wait()
-		verdict = classifyAttempt(result, waitErr, attempt.ReportPath, deps.DriftGate)
+		verdict = classifyAttempt(result, waitErr, attempt.ReportPath, deps.DriftGate, unmerged.note)
 	}
 
 	out, stopErr, err := settleAttempt(settleInputs{Deps: deps, State: st, Plan: plan, Batch: batch, Label: label, Record: record, Attempt: attempt, Verdict: verdict})

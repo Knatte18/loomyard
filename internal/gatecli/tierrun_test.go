@@ -930,8 +930,18 @@ func TestFailedRunLabel(t *testing.T) {
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			t.Parallel()
-			if got := failedRunLabel(tierRun{number: 1}, tt.end); got != tt.want {
+			got := failedRunLabel(tierRun{number: 1}, tt.end)
+			if got != tt.want {
 				t.Errorf("failedRunLabel() = %q; want %q", got, tt.want)
+			}
+			if tt.end.shortage == "" {
+				return
+			}
+			// A reader of the closing line tells a shortage from a failure by the note inside the run's label.
+			var closing bytes.Buffer
+			printFailedRuns(&closing, []string{got}, "tier1", false)
+			if runs := gateslot.FailedRuns(closing.String()); !slices.Equal(runs, []string{got}) || !strings.Contains(runs[0], gateslot.ShortageNote) {
+				t.Errorf("FailedRuns(%q) = %q; want the one label, holding %q", closing.String(), runs, gateslot.ShortageNote)
 			}
 		})
 	}

@@ -7,13 +7,9 @@ package landingshed
 import (
 	"context"
 	"os"
-	"slices"
-	"strings"
 
 	"github.com/Knatte18/loomyard/internal/fabricengine"
-	"github.com/Knatte18/loomyard/internal/gateslot"
 	"github.com/Knatte18/loomyard/internal/logger"
-	"github.com/Knatte18/loomyard/internal/output"
 	"github.com/Knatte18/loomyard/internal/verifytree"
 )
 
@@ -66,13 +62,8 @@ func failedWithNoFailingRun(result verifytree.Result) bool {
 		logger.Warn("landingshed: could not read the batch gate's log, so its failure blames a run", "producer", finalizeName, "log", result.Log, "cause", err)
 		return false
 	}
-	log := strings.ReplaceAll(string(content), "\r\n", "\n")
-	envelope, ended := output.ErrorEnvelopeLine(log)
-	if !ended || strings.Contains(envelope, `"`+gateslot.ScopeRefusedKey+`":true`) {
-		return false
-	}
-	_, _, runFailed := gateslot.FailedTier(log)
-	return !runFailed && !slices.Contains(strings.Split(log, "\n"), gateslot.FailureReportHeader)
+	call, ended := verifytree.FindEndedCall(string(content))
+	return ended && !call.ScopeRefused
 }
 
 // gateStop ends the call of a run gating alone whose gate judged no code, and returns nil for any other gate.

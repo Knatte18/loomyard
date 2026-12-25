@@ -84,8 +84,8 @@ type RunDeps struct {
 	RecordsHead func() (string, error)
 	// ParentBranch names the parent branch a clean merge-in comes from.
 	ParentBranch ParentBranchFunc
-	// MergeParent merges the parent branch for the plan-level verify.
-	// It is used when the verify's only failures are cost findings judged against baselines the branch lacks.
+	// MergeParent merges the parent branch for a batch attempt's gate and for the plan-level verify.
+	// It is used when the run's only failures are budget findings, some judged against cost baselines the branch lacks.
 	// It takes only a conflict-free merge.
 	// Nil merges nothing.
 	MergeParent verifytree.ParentMerge
@@ -173,6 +173,7 @@ type verifyOutcome struct {
 	// The verify judged no code, by a runner crash, a memory pressure stop, a farm fault or a gate config refusal.
 	// It also halts when the verify lost its prebuilt binary,
 	// or when its only failures are test packages over their time budget, cost or test count.
+	// So it does when its rerun too was refused before any run failed, or failed on a resource shortage alone.
 	// A parent merge that moves HEAD's tree is verified before such a budget halt.
 	Halts bool
 }
@@ -183,7 +184,7 @@ type verifyOutcome struct {
 // A failure whose budget findings stand beside other failures is rerun.
 // When that rerun passes, the first run's budget findings are left as a budget-only result,
 // and the call's verified-tree entry the pass wrote is dropped, so the verify runs again after a stop.
-// An unjudged run halts with no fixer.
+// An unjudged run halts with no fixer, and so does a rerun whose failure no source edit can fix.
 // A budget-only result judged against baselines the branch lacks first merges the parent once.
 // A merge that moves HEAD's tree verifies again, and without one a budget-only result halts with no fixer.
 // A failure writes the verify-failure record and returns its findings.
@@ -306,6 +307,9 @@ func verifyOnce(deps RunDeps, st *State, evaluation int, spans *[]shuttleengine.
 		if err != nil {
 			return verifyOutcome{}, err
 		}
+		if cause := unfixableCause(res, output); cause != "" {
+			return verifyOutcome{Halts: true, Findings: unfixableFindings(res, cause)}, nil
+		}
 		report = failureReport(call, evaluation, len(deps.Ladder), res, gateslot.WithoutBudgetLines(output))
 		report.Fixer = "verify fixer"
 		report.Hint, err = cardHint(deps, st, report.Failures)
@@ -323,10 +327,15 @@ func verifyOnce(deps RunDeps, st *State, evaluation int, spans *[]shuttleengine.
 // ran counts the verify fixers whose strand was recorded as started, over every call.
 // The cause leaves out the output tails and ends with the log path,
 // so that the path outlasts the bound on a stop's cause.
+// Only a failure that names neither a test nor a step keeps the end of its log tail.
 func spentFixersCause(ran int, report runplan.VerifyGateReport) string {
 	logPath := report.LogPath
 	report.LogPath = ""
-	report.LogTail = ""
+	if len(report.Failures) > 0 || report.TimedOut != "" || report.FailedStep != "" {
+		report.LogTail = ""
+	} else if cut := len(report.LogTail) - causeExcerptBytes; cut > 0 {
+		report.LogTail = "..." + strings.ToValidUTF8(report.LogTail[cut:], "")
+	}
 	report.Failures = slices.Clone(report.Failures)
 	for i := range report.Failures {
 		report.Failures[i].Tail = ""

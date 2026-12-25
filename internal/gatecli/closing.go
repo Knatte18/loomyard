@@ -222,7 +222,7 @@ func printNotRunTiers(stderr io.Writer, numbers []int) {
 func failedRunLabel(run tierRun, end runEnd) string {
 	switch {
 	case end.shortage != "":
-		return fmt.Sprintf("%s (exit %d, a resource shortage, %q, in its run and its rerun: an environment error, not a test failure; way forward: re-run the same command once the machine's process load drops)", runLabel(run), end.code, end.shortage)
+		return fmt.Sprintf("%s (exit %d, a resource shortage, %q, in its run and its rerun: %s; way forward: re-run the same command once the machine's process load drops)", runLabel(run), end.code, end.shortage, gateslot.ShortageNote)
 	case end.crash != "":
 		return fmt.Sprintf("%s (exit %d, a runner crash, %s, in its run and its rerun with no failing test: the code under test was not judged)", runLabel(run), end.code, end.crash)
 	case end.pressureStop:

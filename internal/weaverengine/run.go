@@ -516,7 +516,7 @@ func runBatch(deps RunDeps, st *State, plan *planparser.Plan, batch batcher.Batc
 		if err != nil {
 			return batchEnd{}, err
 		}
-		gateSpec, err := batchGateSpec(geom, batch.Cards, deps.Gate, deps.DriftGate, attempt.ReportPath)
+		gateSpec, unmerged, err := batchGateSpec(deps, batch.Cards, attempt.ReportPath)
 		if err != nil {
 			return batchEnd{}, err
 		}
@@ -533,7 +533,7 @@ func runBatch(deps RunDeps, st *State, plan *planparser.Plan, batch batcher.Batc
 				return batchEnd{}, errors.Join(err, stopAttempt(deps.Runner, attempt.StrandGUID))
 			}
 			result, waitErr := run.Wait()
-			verdict = classifyAttempt(result, waitErr, attempt.ReportPath, deps.DriftGate)
+			verdict = classifyAttempt(result, waitErr, attempt.ReportPath, deps.DriftGate, unmerged.note)
 		}
 
 		current, reparseErr := plan.Reparse()

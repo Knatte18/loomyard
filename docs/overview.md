@@ -1108,6 +1108,10 @@ User-facing modules each get one `lym <module>` namespace:
   `internal/runplan` holds the run-plan part of that file and the batch machinery.
   After the last batch, the plan-level verify runs the `weaver.verify_gate` key's call through `internal/verifytree`:
   a failure is rerun once, and one that survives goes to a cold verify fixer on the next ladder rung.
+  A failure no source edit can fix, such as a call the host refused, stops the row with no fixer.
+  When only budget findings stand, some against cost baselines the branch lacks,
+  the batch gate and the plan-level verify each merge the parent branch and run again;
+  a merge that conflicts stops the row for the run's parent.
   `lym weaver reset` starts a stopped run over from its start commit and the plan it started with.
   The board status and the batten overview show the implementer beside the row, as `Weave · Weaver`;
   the shown implementer is display only, and every decision reads the row alone.
