@@ -9,7 +9,7 @@
 // Told-geometry tier: burlerengine is a producer.
 // It is told the absolute paths it operates on through its Geometry struct (WorktreeRoot, AnchorPath).
 // It derives none of its own and requires none of the three resolution tiers, so it runs outside a git repository.
-// internal/hubgeom (hub mode) and internal/standalonegeom (told mode) are Geometry's only constructors.
+// A run's Geometry is built only by internal/hubgeom (hub mode) and internal/standalonegeom (told mode).
 // It must not import internal/lymcwd, since it derives no path of its own;
 // this is a review obligation, not machine-enforced.
 // See PATTERN-cwd-resolution.

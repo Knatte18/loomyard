@@ -91,6 +91,15 @@ Rule: A rule is tested in the core, and the engine has broad flow tests only.
   each driving the exported API through one action kind family or flow shape, a guard or a lock interleaving.
 - The engine holds no narrow test of one rule, helper or corner, whether or not a core row covers it.
   A rule's corner is a core row; a new git effect extends the broad test of its family.
+  The exceptions are:
+  - `fabric.yaml`'s own values, since the engine loads config and no core row reaches that code:
+    `config_test.go` and `reinterpret_test.go` hold one `tier0` table each,
+    over the reading of a value and over the rewrite of a hub's file.
+  - `snapshotread_reftable_test.go`, which holds the snapshot reader's ref reads
+    over a repository whose refs are not files, since the core runs no git.
+  - `spawn_test.go`, which holds that a test binary forks no detached pusher, since the core starts no process.
+  - `remoterefslock_test.go` and `builderbudget_test.go`, guards that scan source files:
+    one for a fetch outside the remote-refs lock, one for the builder call cap below.
 - The test files of `internal/fabricengine` together stay under a cap
   on their `internal/hubforge` and `internal/gitkit` calls.
   `TestEngineTests_StayWithinTheBuilderCallCap` holds it.

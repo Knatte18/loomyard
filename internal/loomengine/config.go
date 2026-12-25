@@ -571,8 +571,8 @@ func ConfigOpenMaps() []string {
 // A budget of 0 is the per-run off switch and no guard; the auto-accept keys are guards.
 // The discussion area lives in motif.yaml, and its keys are barred there on the same terms.
 // A key a discussion area held in loom.yaml is refused naming its new name in motif.yaml.
-// loom.code.reviewer_fan is the one reviewer fan key open to the local layer.
-// It is open because its value names only a fan the guarded lenses.yaml defines, or "" for a solo round.
+// loom.code.reviewer_fan and loom.code.assist_reviewer_fan are open to the local layer.
+// Their values name only fans the guarded lenses.yaml defines, or "" for a solo round.
 // The perch's round count, rubric and whole-diff read stay barred.
 // loom.raddle.auto_approve is the one approval key open to the local layer.
 // A run profile's raddle block sets it, and batten writes that block into the pair's local config.

@@ -27,8 +27,8 @@
 # halts the run with the fix route and the parent's amendment in its reason.
 # No compare sees a Finalize merge and its fixer.
 # PR-Review carries no on_stuck because its Stuck halts the run, and no on_reroute, since its session fixes findings in place.
-# PR-Review carries no entry_gate either: whether it opens a pull request reads the parent's anchor, a
-# board field and the origin, which the row decides in its own call.
+# PR-Review carries no entry_gate either: whether it opens a pull request follows beam.pull_request,
+# GitHub's rules for the parent branch and the origin, which the row reads in its own call.
 #
 # Code-Bouncer, Code-Burler-Review and Code-Burler-Fix are the Code-Review perch, the same perch
 # loom's recipe runs, with the same row names, segment, run_subdir, role_prefix, rubric and

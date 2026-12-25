@@ -251,6 +251,8 @@ The kits that hold one, such as `shedfake`, predate it and last until a sweep re
   - `lymnet/testkit/farmstart` alone is exempt from the `os/exec` and `lymnet/spawn` bans.
     The exemption covers running an installed copy of the test binary, or a program that starts one,
     ended at cleanup or at a timeout, and running a job's shell commands.
+    It also covers the container of a real sshd, ended at cleanup:
+    `newuidmap` and `newgidmap`, which map its ids, and the `sshd` its init starts.
 - No non-test file of either module's test support imports `lymnet/testkit/farmstart`,
   so no kit hands another a process start.
 
@@ -258,11 +260,24 @@ The kits that hold one, such as `shedfake`, predate it and last until a sweep re
 
 `internal/testkit/enforcement_test.go` enforces the import rules.
 Review discipline covers the rest: a kit starts no process, tmux server or agent beyond what its imports allow.
-A kit asserts nothing beyond `t.Fatalf` on its own setup, with two exceptions:
-the `shedfake` `CallOK` and `RequireOutcome` outcome check,
-and the `envelope` `RequireOK` and `RequireErr` shape check.
+A kit asserts nothing beyond `t.Fatalf` on its own setup, with these exceptions:
+
+- the `shedfake` `CallOK` and `RequireOutcome` outcome check;
+- the `envelope` `RequireOK` and `RequireErr` shape check;
+- the `fabrickit` `RequireOneWorktreeEvent`, `RequireCloneMadeWorktreeEvent` and `RequireWorktreeSeamWarning` checks
+  of what the worktree seam reported;
+- the `stencilkit` `RequireEditDirectiveOf` check of the edit directive a rendered prompt carries;
+- the `formkit` `Find` failure when the page under test holds no matching form;
+- the `testmain` `KillPushersOnCleanup` failure when a pusher outlives its kill;
+- the `testmain` `Main` failure when the package's run leaves a tmux socket or a process behind;
+- the `lymbin` and `farmstart` failure when a farm process they started does not exit at cleanup;
+- the `farmkit` failures when the listener's `Run` ends with an error,
+  and when a wait passes its bound, such as `Receive`, `OutcomeOf` or `WaitState`;
+- a stand-in's failure on a call it holds no answer for, as `tmuxrec` and `farmkit` report,
+  and `tmuxrec`'s failure when no call reached the replay.
+
 `scankit` additionally asserts scan results.
-`plankit` and `stencilkit` assert nothing beyond `t.Fatalf` on their own setup.
+`plankit` asserts nothing beyond `t.Fatalf` on its own setup.
 `shedcheckkit` asserts nothing: it returns its findings to the test.
 
 ## Hub fixtures

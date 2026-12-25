@@ -104,23 +104,33 @@ type reviewHeader struct {
 // A BLOCKING verdict carries at least one BLOCKING-severity finding, and an APPROVED verdict carries none.
 // A self-contradictory or malformed file must never silently pass.
 func ParseReview(content []byte) (Verdict, []Finding, error) {
-	header, _, err := splitFrontmatter(content)
+	parsed, err := parseReviewHeader(content)
 	if err != nil {
 		return "", nil, err
+	}
+	return Verdict(parsed.Verdict), parsed.Findings, nil
+}
+
+// parseReviewHeader returns the frontmatter of the review file in content, held to every rule of a valid review file.
+// The entries of its prior list are returned unchecked.
+func parseReviewHeader(content []byte) (reviewHeader, error) {
+	header, _, err := splitFrontmatter(content)
+	if err != nil {
+		return reviewHeader{}, err
 	}
 
 	var parsed reviewHeader
 	if err := yaml.Unmarshal([]byte(header), &parsed); err != nil {
-		return "", nil, fmt.Errorf("burler: review file frontmatter is not valid YAML: %w%s", err, quotingHint(header, err))
+		return reviewHeader{}, fmt.Errorf("burler: review file frontmatter is not valid YAML: %w%s", err, quotingHint(header, err))
 	}
 
 	verdict, err := parseVerdict(parsed.Verdict)
 	if err != nil {
-		return "", nil, err
+		return reviewHeader{}, err
 	}
 
 	if err := validateFindings(parsed.Findings); err != nil {
-		return "", nil, err
+		return reviewHeader{}, err
 	}
 
 	// A self-contradictory file (BLOCKING with nothing blocking it, or APPROVED despite a blocking finding)
@@ -132,13 +142,13 @@ func ParseReview(content []byte) (Verdict, []Finding, error) {
 		}
 	}
 	if verdict == VerdictBlocking && blockingCount == 0 {
-		return "", nil, fmt.Errorf("burler: review file verdict is BLOCKING but carries zero BLOCKING-severity findings")
+		return reviewHeader{}, fmt.Errorf("burler: review file verdict is BLOCKING but carries zero BLOCKING-severity findings")
 	}
 	if verdict == VerdictApproved && blockingCount > 0 {
-		return "", nil, fmt.Errorf("burler: review file verdict is APPROVED but carries %d BLOCKING-severity finding(s) — a self-contradictory review file must never look approved", blockingCount)
+		return reviewHeader{}, fmt.Errorf("burler: review file verdict is APPROVED but carries %d BLOCKING-severity finding(s) — a self-contradictory review file must never look approved", blockingCount)
 	}
 
-	return verdict, parsed.Findings, nil
+	return parsed, nil
 }
 
 // proseFindingHeading matches the heading line of a finding's prose block.

@@ -45,7 +45,9 @@ forced-command logins; home masked; own-user: subuids. (test)
   what needs root is a step of one of them,
   such as installing OS packages, creating the farm user, mounting its RAM root and writing sshd's settings.
   The operator runs that script on the farm machine; held by review alone.
-- Carried by the two peer services: the listener and the server open no TCP port and dial no address.
+- Carried by the two peer services: the listener and the server serve no TCP port and dial no other machine.
+  The server's start probe alone touches TCP:
+  it binds a free loopback port, closes it at once and checks that a connect to it is refused.
   Each takes farm connections on a unix socket from its machine's peer service,
   and the server closes one of any other user than that service's.
   The services prove both machines' keys on every farm connection and encrypt what follows,

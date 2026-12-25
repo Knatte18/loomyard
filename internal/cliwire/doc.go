@@ -22,7 +22,7 @@
 //
 // cliwire constructs no Geometry struct of its own.
 // It returns told strings;
-// internal/hubgeom and internal/standalonegeom remain the only Geometry-struct constructors.
+// internal/standalonegeom builds the Geometry of a standalone run from them.
 //
 // The directories a standalone run is told pass an installable guard before anything under them is read.
 // The guard is installed by the program, since what it refuses is outside this package's imports.

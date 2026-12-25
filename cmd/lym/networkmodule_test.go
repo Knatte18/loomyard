@@ -138,6 +138,7 @@ func staleLayerFailures(holdsGo map[string]bool) []string {
 }
 
 //lym:guard
+//lym:watch lymnet/*.go lymnet/*/*.go lymnet/*/*/*.go lymnet/*/*/*/*.go lymnet/*/*/*/*/*.go internal/testkit/scankit/*.go
 func TestNetworkModule_ImportsKeepTheModuleAndItsLayersApart(t *testing.T) {
 	tiergate.Require(t, 0)
 	t.Parallel()

@@ -24,6 +24,7 @@ import (
 // It holds the protocol's spellings of the JUnit results format and the gate process variable to lym's own.
 //
 //lym:guard
+//lym:only darn-guards finalize
 func TestFarmRunRoute(t *testing.T) {
 	tiergate.Require(t, 0)
 	t.Parallel()

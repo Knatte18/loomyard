@@ -20,6 +20,7 @@ import (
 // an absent _lym/ directory or absent config file resolves the caller's embedded template instead of erroring.
 // See `PATTERN-config-layers` for the membership rule:
 // a module belongs here when it has, or is slated to have, a standalone entry point.
+// It also belongs here when a hub with no base file for it must still load.
 var configStrictnessDegradingSet = map[string]bool{
 	"internal/shuttleengine":              true,
 	"internal/shuttleengine/claudeengine": true,
@@ -50,7 +51,9 @@ var configStrictnessDegradingSet = map[string]bool{
 // That is the strict loading policy:
 // an absent _lym/ directory or absent config file is an error.
 // See `PATTERN-config-layers`:
-// a module stays here when it only ever runs inside a hub, where an absent config means the hub is broken.
+// a module belongs here when no reason to degrade holds for it, since an absent config then means the hub is broken.
+// Two packages load strictly for one purpose each:
+// configcli validates a hub-wide module's file before committing it, and configreg answers a recipe row's setting.
 var configStrictnessStrictSet = map[string]bool{
 	"internal/fabricengine":  true,
 	"internal/boardengine":   true,

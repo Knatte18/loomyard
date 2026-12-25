@@ -35,8 +35,8 @@
 # These PRODUCER rows also carry no on_stuck -- Record-Seed, Ahead-Check, Ahead-Await, Drift-Baseline, Parts-Write, Parts-Plan-Write,
 # Plan-Write, Dependency-Await, Drift-Await, Drift-Expect, Weave, Drift-Verify, Drift-Recheck, Describe and PR-Review -- and their Stuck halts the whole run just
 # as a gate's does.
-# PR-Review carries no entry_gate either: whether it opens a pull request reads the parent's anchor, a
-# board field and the origin, which the row decides in its own call.
+# PR-Review carries no entry_gate either: whether it opens a pull request follows beam.pull_request,
+# GitHub's rules for the parent branch and the origin, which the row reads in its own call.
 # A gated writer row's exhausted gate halts the run for a human rather than bouncing to a fresh
 # writer, deliberately: after three in-session re-prompts with the findings already in hand,
 # a cold respawn that knows nothing about the complaint is strictly worse than stopping and telling

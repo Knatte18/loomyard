@@ -1,5 +1,5 @@
 // destructiveguard_test.go guards internal/fabricengine against destructive primitive calls outside destroy.go.
-// destroy.go is the one file the Fabric Destruction Chokepoint Invariant permits to perform one.
+// The Fabric Destruction Chokepoint Invariant permits one there alone, bar the audited calls of the exempted files.
 // It enforces `PATTERN-fabric-boundary`.
 //
 // The guard scans the module-relative packages it lists for raw-substring banned tokens.

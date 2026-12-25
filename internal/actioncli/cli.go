@@ -11,7 +11,6 @@ import (
 	"github.com/Knatte18/loomyard/internal/clihelp"
 	"github.com/Knatte18/loomyard/internal/fabriclayout"
 	"github.com/Knatte18/loomyard/internal/hubgeom"
-	"github.com/Knatte18/loomyard/internal/logger"
 	"github.com/Knatte18/loomyard/internal/lymcwd"
 	"github.com/Knatte18/loomyard/internal/output"
 	"github.com/Knatte18/loomyard/internal/runproc"
@@ -84,15 +83,10 @@ func runRunner(ctx context.Context, out io.Writer, slug, runID string) int {
 	if err != nil {
 		return output.Err(out, err.Error()+runnerWayForward)
 	}
-	processes, record := fabriclayout.RunProcDir(prime.HubPath), runproc.SelfRecord(runproc.RoleActionRunner)
-	if err := runproc.Register(processes, runproc.HubOwner, record); err != nil {
+	record := runproc.SelfRecord(runproc.RoleActionRunner)
+	if err := runproc.Register(fabriclayout.RunProcDir(prime.HubPath), runproc.HubOwner, record); err != nil {
 		return output.Err(out, err.Error()+runnerWayForward)
 	}
-	defer func() {
-		if err := runproc.Remove(processes, runproc.HubOwner, record); err != nil {
-			logger.Warn("actioncli: the runner's process record was not removed", "action", slug, "error", err)
-		}
-	}()
 	leaveStarterScope(slug)
 	if err := hubRunner(prime, slug, runID).Execute(ctx); err != nil {
 		return output.Err(out, err.Error()+runnerWayForward)

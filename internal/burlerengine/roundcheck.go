@@ -11,8 +11,6 @@ import (
 	"slices"
 	"strings"
 
-	"gopkg.in/yaml.v3"
-
 	"github.com/Knatte18/loomyard/internal/planparser"
 	"github.com/Knatte18/loomyard/internal/shuttleengine"
 )
@@ -107,20 +105,12 @@ func roundRefusal(problem, rewrite string) error {
 // A new `origin: parent` finding is exempt from the BLOCKING and changed-file rules.
 // It is exempt only when its parent_ids are all ids of the round's parent report.
 func CheckReviewRound(content []byte, ctx *RoundContext) error {
-	_, findings, err := ParseReview(content)
+	parsed, err := parseReviewHeader(content)
 	if err != nil {
 		return err
-	}
-	header, _, err := splitFrontmatter(content)
-	if err != nil {
-		return err
-	}
-	var parsed reviewHeader
-	if err := yaml.Unmarshal([]byte(header), &parsed); err != nil {
-		return fmt.Errorf("burler: review file frontmatter is not valid YAML: %w", err)
 	}
 	if ctx == nil {
-		return checkNoRoundContext(parsed.Prior, findings)
+		return checkNoRoundContext(parsed.Prior, parsed.Findings)
 	}
 
 	check := roundCheck{ctx: ctx, earlier: make(map[string]PriorFinding, len(ctx.Prior))}
@@ -130,10 +120,10 @@ func CheckReviewRound(content []byte, ctx *RoundContext) error {
 	if err := check.priorEntries(parsed.Prior); err != nil {
 		return err
 	}
-	if err := check.carries(findings); err != nil {
+	if err := check.carries(parsed.Findings); err != nil {
 		return err
 	}
-	return check.newFindings(findings)
+	return check.newFindings(parsed.Findings)
 }
 
 // checkNoRoundContext refuses a review that answers earlier findings in a round that has none.

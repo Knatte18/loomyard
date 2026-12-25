@@ -45,8 +45,8 @@
 # with the ways forward in its reason.
 # PR-Review carries no on_stuck because its Stuck halts the run, and no on_reroute, since its session fixes findings in place.
 # Code-Bouncer keeps its sampler.code_review entry gate, so with the review off the verb answers fix-here.
-# PR-Review's entry_gate is sampler.land alone: whether it opens a pull request reads the parent's anchor, a
-# board field and the origin, which the row decides in its own call.
+# PR-Review's entry_gate is sampler.land alone: whether it opens a pull request follows beam.pull_request,
+# GitHub's rules for the parent branch and the origin, which the row reads in its own call.
 #
 # Finalize declares no on_reroute: it settles a fixer change in place, through its own fix review
 # and the fixer, and never sends the run back to the perch.

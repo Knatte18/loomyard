@@ -25,7 +25,8 @@
 # so a human is the only thing that can fix them.
 # Record-Write and Describe carry none either, and a Stuck of one halts the run for the parent.
 # PR-Review carries no on_stuck because its Stuck halts the run, and no entry_gate:
-# whether it opens a pull request reads the parent's anchor, a board field and the origin, which the row decides in its own call.
+# whether it opens a pull request follows beam.pull_request, GitHub's rules for the parent branch and the origin,
+# which the row reads in its own call.
 # Finalize declares no on_reroute: it settles a fixer change in place and never sends the run back to the ring.
 
 version: 1

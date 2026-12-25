@@ -8,8 +8,10 @@ A long-lived process on an older binary then neither halts on, nor drops, a key 
   A type that keeps them itself is the other way, as `board.json`'s `storeFile` and `Task` do.
 - A read-only decode outside `internal/state`, such as batten cleanup's judge of committed bytes, is allowed.
   It rewrites nothing.
-- Agent-written contract files stay strict, since no binary rewrites them:
+- Agent-written contract files stay strict where a run acts on them, since no binary rewrites them:
   a batch attempt's `report.yaml`, the arbiter's `verdict.yaml`, plan and recipe files.
+  The one tolerant read is `loomengine.ParseArbiterAttemptDir`, which reads a `verdict.yaml` from a finished run's commit:
+  it serves a report over runs that other builds wrote, and nothing acts on the verdict.
 - The scan covers only `encoding/json`'s `DisallowUnknownFields`;
   `yaml.v3`'s `KnownFields` is outside it.
   An agent-written JSON contract that needs strictness validates its keys some other way.

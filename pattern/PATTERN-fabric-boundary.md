@@ -129,11 +129,20 @@ The entry binds lym's own code only.
 ### Destruction chokepoint
 
 `internal/fabricengine/destroy.go` is the only file in `package fabricengine` permitted a destructive primitive.
-There are two exceptions.
+There are three exceptions.
 The allowlisted leased push of `boltsquash.go` rewrites the board branch's history.
 The leased delete of the records store's archive tags on origin in `housekeeping.go`
 passes the destructive guard through a token-scoped exemption,
 which admits that one call and no other banned token.
+A file may itself remove what holds no work of the operator or an agent, which is one of these:
+
+- a temporary file or throwaway directory the same call made;
+- a record, marker, flag or cache that fabric alone writes;
+- a directory the same call just emptied by moving its entries, through a removal that refuses a non-empty one;
+- a beam's workspace file that carries fabric's own mark, through the hub's `os.Root`.
+
+`destructiveGuardAllowlist` in `cmd/lym/destructiveguard_test.go` names each such file with its reason,
+bar `hubworkspace_write.go`, whose `os.Root` removal matches no banned token.
 
 - The gate binds the deletion of a path or a branch:
   a worktree, a pair's directory, link or leftover, and a branch, locally or on a remote.

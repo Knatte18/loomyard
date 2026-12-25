@@ -8,7 +8,8 @@ a per-task setting is read only via `dobbyengine`'s lookup up the project chain.
 ## Layers
 
 Rule: Loading config: only `configengine` reads, stacks, locates and judges layers against the template;
-callers use `Load` or `LoadOrTemplate`, bar `runprofile` and the per-task lookup;
+callers take their config from `Load` or `LoadOrTemplate`,
+bar `runprofile`, `modelspec`, the per-task lookup and the account letter reads;
 only `hubreconcile.Ensure` reconciles on a binary change;
 no step removes an unknown base-layer key but the operator's `lym config reconcile`
 or `lym config <module> --unset <key>`,
@@ -45,9 +46,11 @@ A standalone worktree's file is its base and takes no such check.
   A key that only adds an ask to the run's parent, and the timeout bounding that added wait, is no Guard key:
   unset or expired, it leaves the run's own gates exactly as they are without it.
   It also includes the prose or lens set a reviewer is given.
-  `loom.code.reviewer_fan` is the one reviewer fan key open to the local layer:
+  `loom.code.reviewer_fan` is the one fan key of a perch's own reviewer open to the local layer:
   its value names only a fan the guarded `lenses.yaml` defines, or `""` for a solo round,
   and the perch's rounds, rubric and whole-diff read are unchanged.
+  The review assistant's fan keys, `loom.code.assist_reviewer_fan`, `motif.discussion.assist_reviewer_fan`
+  and `arras.plan.assist_reviewer_fan`, are open on the same ground.
   `arras.plan.lenses`, the plan writer's own lens fan, is open to the local layer on the same ground:
   its value names only a fan the guarded `lenses.yaml` defines, or `""` for a plan written with no lens forks.
   `motif.discussion.lenses` stays closed.
@@ -137,7 +140,7 @@ and the newer binary's next walk adds the key back, since the older one wrote it
 ### Strictness
 
 `internal/configengine` offers `Load` (strict) and `LoadOrTemplate` (degrades to the embedded template);
-a caller adopts exactly one, except `runprofile` and the per-task lookup.
+a caller adopts exactly one, except `runprofile`, `modelspec`, the per-task lookup and the account letter reads.
 
 - `cmd/lym/configstrictness_test.go` pins which packages call which:
   a module degrades when it has, or is slated to have, a standalone entry point,
@@ -149,9 +152,18 @@ a caller adopts exactly one, except `runprofile` and the per-task lookup.
   It reads the stacked layers through `configengine.StackLayers` with no template fill.
   It reads the template only when no layer file exists.
   A removed starting profile must stay removed, which a template fill would undo.
+- `modelspec` reads the stacked layers through `StackLayers` too, and checks each layer strictly.
+  It lays the merged entries over its built-in registry, each replacing a whole built-in entry.
+- A caller may also read `StackLayers` for which layer holds a value, never for the value it runs with.
+  `batcher`, `dobbyengine` and `reviewbudget` do so, to name the file or the command of a way forward
+  or to check what each layer holds.
 - The per-task lookup is a further stance.
   It reads each place's own file layers through `configengine.TopLevelValue` with no template fill.
   It reads the template only when no file sets the key.
+- The account letter reads go through `configengine.TopLevelValue` too.
+  `hubreconcile` reads the hub's `claude.account_letters` from the default layer alone,
+  to judge a rename of an older build's account number.
+  `hubgeom` reads each place's own `beam.account`, to refuse a letter list that lacks a named letter.
 - Strictness applies to the base layer: the repo default or hub file when a board dir is told, else the worktree file.
   The layers above it are sparse, and an absent upper file adds nothing under either policy.
 - A template list is a default, not a minimum length.

@@ -32,8 +32,8 @@ Rule: Starting a worktree's dobby: only with its orch, through `orchcli.BeamUp`,
 or `orchcli.BeamUpWorktree` or a `lym beam start` child from a verb that needs the dobby live;
 never `dobbyengine.EnsureLive` or `SpawnDetached` alone.
 
-The one exception is the adopt's last step under `--no-orch`, the `beam` step,
-which starts the dobby alone through `orchcli.BeamUp` with `SkipOrch`.
+The one exception is an adopt under `--no-orch`, which starts the dobby alone through `orchcli.BeamUp` with `SkipOrch`,
+in its last step, the `beam` step, and at the end of its hold check.
 
 ## Front task
 

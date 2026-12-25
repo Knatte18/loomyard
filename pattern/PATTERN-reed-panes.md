@@ -36,7 +36,7 @@ The reason is economic: interactive sessions keep subscription coverage, while h
 Rule: Typing into an agent pane:
 reed's guarded paste-submit;
 an interrupt key only via shuttle's guards, the guarded picker close and dismissal included;
-a covered session held; the orch pane and creel journal only via creel. (test)
+a covered session held; the orch pane, past its launch's own start lines, and creel journal only via creel. (test)
 
 Text lym types into an agent pane never merges with, submits or wipes an operator's draft.
 Its picker dismissal holds while an operator was active in the pane within `reed.operator_quiet_s`,
@@ -185,8 +185,10 @@ Shuttle runs the load again until a load turn ends, and only then types the prom
 
 ### The orch pane
 
-Only creel types into the orch session from Go, through its `Delivery` seam.
+Only creel types into a started orch session from Go, through its `Delivery` seam.
 
+- The launch behind `BeamUp` types its own start lines, the skill load and the prompt line,
+  through shuttle's verified send.
 - The orch watcher keeps only a hub pause's guarded interrupt.
 - Reed's `/rename` repair keeps its own guard.
 - Every other module posts a notice or injects text through creel.

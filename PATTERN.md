@@ -13,7 +13,7 @@
 
 ## Paths and geometry
 
-- `PATTERN-cwd-resolution` — Resolving a cwd, worktree root or anchor: only `lymcwd`, from the weft-root `.lym-anchor` only `fabricengine` writes or git-reads; engines take absolute paths; hub containers and workspace files hub-reachable only. (test) — [background](pattern/PATTERN-cwd-resolution.md)
+- `PATTERN-cwd-resolution` — Resolving a cwd, worktree root or anchor: only `lymcwd`, from the weft-root `.lym-anchor` only `fabricengine` writes or git-reads; engines take absolute paths, bar the three the background names; hub containers and workspace files hub-reachable only. (test) — [background](pattern/PATTERN-cwd-resolution.md)
 - `PATTERN-lym-files` — Placing a file, temp dir, lock or link: tracked in `_lym`, cache in `.lym`, machine-wide or session-unreachable state in the user state dir; names only in `lymdirs`; temp, locks, links via `lymtemp`, `lock`, `fslink`. (test) — [background](pattern/PATTERN-lym-files.md)
 - `PATTERN-leaf-packages` — Importing into a leaf package: only closed import set; `fabriccore` and `fabriclayout` run no git and do no I/O. — [background](pattern/PATTERN-leaf-packages.md)
 

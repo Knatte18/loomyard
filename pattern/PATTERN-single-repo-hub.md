@@ -38,7 +38,8 @@ Rule: The records store's fetch refspec is the layout;
   from its `origin` fetch refspecs, and caches it.
   A code store keeps git's default refspecs and reads as the identity namespace of a two-repository hub.
   Helpers that serve both stores read at their own directory and take no side parameter.
-- No other package reads the refspecs, spells `refs/lym/`, or branches on the layout.
+- No other package reads the refspecs, builds a ref from a spelled `refs/lym/`, or branches on the layout.
+  Help text may name the namespace to the operator, as that of `lym harden sandbox new` does.
 
 ## The namespace reaches every remote operation
 
@@ -70,7 +71,16 @@ and `PushCloneBoard` then seeds the namespace by a leased, ordered push.
 ## The pair lifecycle runs the two-repository paths
 
 Rule: Add, push, pull, hand-over, remove, cleanup, reconcile and the owner archives run the same code in both layouts,
-differing only by the namespace they are handed.
+differing only by the namespace they are handed and by the branches listed here.
 
-- A one-repository hub adds no lifecycle branch:
+- `PrimaryWeftBranch` in `internal/fabriccore` names the records branch no cleanup may take.
+  It reads the `lym.primeRecordsBranch` key there, since the board's fixed branch does not name the prime's code branch,
+  and the Bolt checkout's branch in a two-repository hub.
+- The push of the board refuses a board with no upstream in a one-repository records store,
+  since such a push would seed origin with no lease.
+  `refuseUnseededBoard` in `internal/fabricengine` reads the facts,
+  and `UnseededBoardRefusal` in `internal/fabriccore` refuses.
+- Cleanup lists the archive tags a one-repository hub's origin still holds under its plain `refs/tags/`,
+  through `PlainArchiveTagsOnOrigin` in `internal/fabricengine`.
+- Everything else is shared:
   a pair's records branch, its archive tag and its origin delete go through the namespaced operations above.

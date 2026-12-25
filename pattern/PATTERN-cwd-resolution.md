@@ -32,6 +32,13 @@
 
 An engine is handed the absolute paths it operates on and derives none of its own,
 so it never imports `internal/lymcwd` directly.
+Three engines take a `*lymcwd.Location` instead:
+
+- `fabricengine`, which owns the pair's paths and the anchor marker.
+  It alone of the three also calls `lymcwd.Resolve`:
+  in `Unwire` on the cwd its verb hands it, and in the clone's read of the prime it just made.
+- `loomengine`, whose path constructors and seat tables join their paths onto the `Location` they are handed.
+- `ideengine`, which opens and seeds the windows of a hub's worktrees and names them through `NamedWorktree`.
 
 ### Tiers
 
@@ -42,7 +49,18 @@ so it never imports `internal/lymcwd` directly.
 
 ### Constructors
 
-`internal/hubgeom` and `internal/standalonegeom` are the only `Geometry`-struct constructors.
+`internal/hubgeom` and `internal/standalonegeom` are the only constructors of an engine's `Geometry` struct,
+with these exceptions in production code:
+
+- `reportcli`'s `PrimeGeometry` builds `reportengine`'s, which no other caller needs.
+- `reedengine`'s `EndSessionByName` builds its own with the socket key alone,
+  since the worktree it ends a session for is gone.
+- `fabriccli`'s clone builds `hubreconcile`'s for the hub it just made.
+- `loomcli` builds `seatengine`'s from the geometry `hubgeom` told it.
+- `tendercli` and `creelcli` copy the record path of `hubgeom`'s pause geometry into one with no slug,
+  and `creelcli` builds a `creelengine` one that only names a hub for its hub directory.
+- `burlerengine` and `weaverengine` hand part of their own told geometry to the package below them.
+- `shuttleparity` builds those of the launches it compares.
 
 ### Bound packages
 
