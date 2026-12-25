@@ -425,6 +425,12 @@ func TestPlanTierRuns(t *testing.T) {
 			want:   []string{"tier0 card dir=. ./..."},
 		},
 		{
+			name:    "explicit targets under the dotnet scoper run one invocation per project in every tier",
+			mutate:  dotnet,
+			request: testRequest{tiers: []int{0, 1}, targets: []string{"A/A.csproj", "B/B.csproj"}},
+			want:    []string{"tier0 targets dir=. A/A.csproj | dir=. B/B.csproj", "tier1 targets dir=sub A/A.csproj | dir=sub B/B.csproj"},
+		},
+		{
 			name:   "a narrowed dotnet share runs one partial invocation per project with its terms",
 			mutate: dotnet,
 			scope:  scope{form: scopeComputed, tiers: map[int]tierScope{0: projects}},

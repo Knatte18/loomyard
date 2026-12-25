@@ -96,7 +96,9 @@ type counter interface {
 	// It is nil for a counter that does not read tests.
 	Failures() []runFailure
 	// Unparsed returns the first non-empty lines of output that no test event carried, at most unparsedLines of them.
-	// Such lines include a `go build` or `go vet` step's errors. It is nil for a counter that does not read events.
+	// Such lines include a `go build` or `go vet` step's errors.
+	// A counter that reads no events but tells its invocations apart returns the last error line of one that ran no test.
+	// It is nil for any other counter.
 	Unparsed() []string
 	// Unfinished returns, per package, the tests that sent a run event and no pass, fail or skip event, in name order.
 	// A test binary killed in the middle of a test leaves such tests.
@@ -742,15 +744,18 @@ type vstestCounter struct {
 	// Its results file replaces whatever its console output added past them.
 	invocationCounts   tierCounts
 	invocationFailures int
+	// invocationError is the last line of the invocation in progress that states an error, trimmed.
+	invocationError string
 	// runMessages holds the run-level messages of every results file read, in order.
 	runMessages []string
 }
 
 // startInvocation marks the counts and failures so far as those before the invocation about to run.
+// It forgets the error line of the invocation before it.
 func (c *vstestCounter) startInvocation() {
 	c.lines.mu.Lock()
 	defer c.lines.mu.Unlock()
-	c.invocationCounts, c.invocationFailures = c.counts, len(c.failures)
+	c.invocationCounts, c.invocationFailures, c.invocationError = c.counts, len(c.failures), ""
 	c.inFailure, c.inTotals = false, false
 }
 
@@ -809,8 +814,16 @@ func (c *vstestCounter) Failures() []runFailure {
 	return slices.Clone(c.failures)
 }
 
-// Unparsed returns nil: a VSTest run's output is all text.
-func (c *vstestCounter) Unparsed() []string { return nil }
+// Unparsed returns the last error line of the invocation in progress when that invocation counted no test, else nil.
+// An invocation that fails before its tests run, as on a compile error, so shows why after others ran theirs.
+func (c *vstestCounter) Unparsed() []string {
+	c.lines.mu.Lock()
+	defer c.lines.mu.Unlock()
+	if c.invocationError == "" || c.counts.discovered > c.invocationCounts.discovered {
+		return nil
+	}
+	return []string{c.invocationError}
+}
 
 // Unfinished returns nil: a VSTest run reports no start event of a test.
 func (c *vstestCounter) Unfinished() map[string][]string { return nil }
@@ -824,6 +837,9 @@ func (c *vstestCounter) Outcomes() map[testKey]tierCounts { return nil }
 // handle counts what line reports and passes it through.
 // The caller must hold the line reader's lock.
 func (c *vstestCounter) handle(line []byte, terminated bool) error {
+	if text := lastErrorLine(line); text != "" {
+		c.invocationError = text
+	}
 	c.observeFailure(string(line))
 	c.observeSummary(line)
 	return c.lines.passThrough(line, terminated)

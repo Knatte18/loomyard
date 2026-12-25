@@ -269,6 +269,7 @@
 // Under the `dotnet` scoper the forms are derived over test projects and their classes.
 // A narrowed share runs each selected test project once in the tier's `dir`.
 // The project path is `{targets}` and its class terms render into `{filter}`.
+// Explicit targets run once each too, since `dotnet test` takes one project, and the tier reports them as one run.
 // A derivation that falls back gives its tiers a whole share and prints the reason.
 // A `--card` call starts from the cards' seeds for the hub's language row.
 // A plan that seeds nothing there, such as a Go plan, runs whole and prints that reason.
@@ -617,7 +618,8 @@
 // A run on the farm also names the farm machine and `--host farm`, which repeats the run there.
 // Under a run each failure follows: a failed test as its package and test path, a package that failed outside any test,
 // and a lint finding as its `file:line`, each with the lines it printed.
-// A farm run that read no test and printed no line the report reads lists its log's last error line instead.
+// A run that read no test and printed no line the report reads lists its log's last error line instead.
+// So does a `vstest` run whose last invocation read none, with that invocation's last error line.
 // Each failure shows all of them while every failure shown whole fits the report's bound, else only its first few;
 // a line then counts the lines it does not show and points at the log.
 // The report holds a bounded number of lines and names the lines each run lost.

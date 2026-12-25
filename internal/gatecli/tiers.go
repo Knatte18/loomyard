@@ -208,7 +208,7 @@ func planTierRuns(cfg gateslot.Config, request testRequest, sc scope) ([]tierRun
 		if share.noTests && !tier.SharedBuild {
 			printLine(request.stderr, fmt.Sprintf("gate test: the scope selected no %s, so %s runs whole", cfg.Language().Gate.TestUnit, tierName(number)))
 		}
-		invocations, ignoresTargets := scopeInvocations(tier, request, share)
+		invocations, ignoresTargets := scopeInvocations(cfg, tier, request, share)
 		if ignoresTargets {
 			wholeTiers = append(wholeTiers, number)
 		}
@@ -349,6 +349,7 @@ func watchSkipArgs(names []string) []string {
 // scopeInvocations returns the invocations one tier makes over sc, and whether its command ignores the scope's narrowing.
 // Explicit targets run in the -C directory, else the tier's dir, under the call's class filter terms.
 // Terms make the invocation partial.
+// They run in one invocation, or in one each when the hub's scope kind takes one target per invocation.
 // Without -C, a target that lies in a module nested in the tier's module runs in that module's directory,
 // and the tier's own invocation is left out when no target is left for it.
 // A whole scope runs the tier's all_targets, split at spaces, in the tier's dir.
@@ -363,7 +364,7 @@ func watchSkipArgs(names []string) []string {
 // It does so under explicit targets and under a non-empty narrower scope.
 // A marked scope makes none, whatever the tier's settings, since only its guard step runs tests.
 // Neither does a scope with noCode set, bar one of explicit targets.
-func scopeInvocations(tier gateslot.Tier, request testRequest, sc scope) (invocations []invocation, ignoresTargets bool) {
+func scopeInvocations(cfg gateslot.Config, tier gateslot.Tier, request testRequest, sc scope) (invocations []invocation, ignoresTargets bool) {
 	runsWhole := []invocation{{dir: tier.Dir, targets: strings.Fields(tier.AllTargets)}}
 	if gateslot.HoldsTargets(tier.Command) {
 		for _, dir := range sc.nested[tier.Dir] {
@@ -382,8 +383,12 @@ func scopeInvocations(tier gateslot.Tier, request testRequest, sc scope) (invoca
 		case gateslot.HoldsTargets(tier.Command):
 			own, modules = splitNestedTargets(request.root, tier.Dir, sc.nested[tier.Dir], request.targets)
 		}
-		if len(own) > 0 {
-			invocations = append(invocations, invocation{dir: dir, targets: own, terms: request.terms, partial: len(request.terms) > 0})
+		perInvocation := max(len(own), 1)
+		if scopeKindOf(cfg).oneTargetPerInvocation && gateslot.HoldsTargets(tier.Command) {
+			perInvocation = 1
+		}
+		for targets := range slices.Chunk(own, perInvocation) {
+			invocations = append(invocations, invocation{dir: dir, targets: targets, terms: request.terms, partial: len(request.terms) > 0})
 		}
 		for _, module := range modules {
 			invocations = append(invocations, invocation{dir: module.dir, targets: module.targets})

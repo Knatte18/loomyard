@@ -43,6 +43,9 @@ type scopeKind struct {
 	// wholeAcrossProjects means a change that diffShare finds in several test projects counts as one to a shared type.
 	// That narrowing then keeps its tiers whole.
 	wholeAcrossProjects bool
+	// oneTargetPerInvocation means the language's test command takes one target,
+	// so each explicit target of a call gets an invocation of its own.
+	oneTargetPerInvocation bool
 	// guardsWayForwardSetsScoper means a refusal of --guards names setting the scoper to go as a way forward.
 	// It is set for a kind that derives no targets of its own.
 	guardsWayForwardSetsScoper bool
@@ -64,7 +67,7 @@ type scopeKind struct {
 var scopeKinds = map[langtable.ScopeKind]scopeKind{
 	langtable.ScopeWhole:               {derive: deriveWholeScope, guardsWayForwardSetsScoper: true, namesUnrunNestedModules: true},
 	langtable.ScopeGoPackages:          {derive: deriveGoPackagesScope, narrowsAllForm: true, vetsCardTagTiers: true, readsTierTests: true},
-	langtable.ScopeDotnetProjects:      {derive: deriveDotnetScope, diffShare: dotnetDiffShare, wholeAcrossProjects: true, closingLines: unrunProjectLines},
+	langtable.ScopeDotnetProjects:      {derive: deriveDotnetScope, diffShare: dotnetDiffShare, wholeAcrossProjects: true, oneTargetPerInvocation: true, closingLines: unrunProjectLines},
 	langtable.ScopePythonTestFiles:     importScopeKind(importDerivations{cards: pythonimpact.DeriveCards, diff: pythonimpact.DeriveDiff}),
 	langtable.ScopeTypeScriptTestFiles: importScopeKind(importDerivations{cards: typescriptimpact.DeriveCards, diff: typescriptimpact.DeriveDiff}),
 	langtable.ScopeRustCrates:          {derive: deriveRustScope, diffShare: rustDiffShare},

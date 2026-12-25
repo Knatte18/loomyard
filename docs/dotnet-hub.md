@@ -17,6 +17,8 @@ It closes that set over every file whose identifiers name a type already in it.
 It then selects each test class whose file is in the closure.
 A tier whose command holds `{targets}` then runs once per selected test project.
 The project is `{targets}` and the selected classes are `{filter}`.
+A call that names several test projects also runs the tier once per project, and reports them as one run.
+Either way the run stops at the first project that fails, so the projects after it stay unrun until that project passes and the call is run again.
 A change the derivation cannot reason about runs whole, naming the reason on stderr:
 
 - a changed file that is neither inert nor a `.cs` file, such as a `.csproj` or `global.json`

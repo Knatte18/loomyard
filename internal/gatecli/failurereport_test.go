@@ -311,6 +311,7 @@ func TestTierFailedRun(t *testing.T) {
 		"error: libunwind-x86_64.so.8: cannot open shared object file"
 	const compileError = "Foo.cs(3,5): error CS1002: ; expected"
 	const hostError = "A fatal error occurred. The required library libhostfxr.so could not be found."
+	const exceptionError = "E   ModuleNotFoundError: No module named 'module_that_does_not_exist'"
 	log := []byte("  Determining projects to restore...\nerror: an earlier error\n" + loadError + "\n\n")
 	tests := []struct {
 		name string
@@ -340,9 +341,12 @@ func TestTierFailedRun(t *testing.T) {
 		{name: "AFarmRunListsTheLastErrorLine",
 			result: tierResult{record: gateslot.RunRecord{ExitCode: 137, Host: "septim"}, log: log},
 			want:   failedRun{outcome: "exit 137", host: "septim", unparsed: []string{loadError}}},
-		{name: "ALocalRunListsNone",
+		{name: "ALocalRunListsTheLastErrorLine",
 			result: tierResult{record: gateslot.RunRecord{ExitCode: 137}, log: log},
-			want:   failedRun{outcome: "exit 137"}},
+			want:   failedRun{outcome: "exit 137", unparsed: []string{loadError}}},
+		{name: "ALocalRunListsAnExceptionLine",
+			result: tierResult{record: gateslot.RunRecord{ExitCode: 4}, log: []byte(exceptionError + "\n")},
+			want:   failedRun{outcome: "exit 4", unparsed: []string{exceptionError}}},
 		{name: "AFarmRunThatReadATestListsNone",
 			result: tierResult{record: gateslot.RunRecord{ExitCode: 1, Host: "septim", Discovered: 1}, log: log},
 			want:   failedRun{outcome: "exit 1", host: "septim"}},

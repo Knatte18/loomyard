@@ -6,8 +6,9 @@ commit: 357105926
 by: csharp-run-trial, darn writer on claude-sonnet-5-6
 status: acted-on
 outcome: >-
-  every report over landed runs now reads the runs of a hub anchored in a subdirectory;
-  the failing gate call over two .NET test projects is still open.
+  every report over landed runs now reads the runs of a hub anchored in a subdirectory (`report-subdirectory-anchor`);
+  a gate call naming several .NET test projects now runs each of them,
+  and a tier run that fails before any test runs names its log's last error line (`dotnet-gate-several-projects`).
 ```
 
 No run stopped.

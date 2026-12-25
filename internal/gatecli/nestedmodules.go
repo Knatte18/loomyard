@@ -69,7 +69,7 @@ func unrunNestedLine(cfg gateslot.Config, number int, tier gateslot.Tier, reques
 		return ""
 	}
 	share.nested = share.unrunNested
-	invocations, _ := scopeInvocations(tier, request, share)
+	invocations, _ := scopeInvocations(cfg, tier, request, share)
 	var reached []string
 	for _, invocation := range invocations {
 		if slices.Contains(unrun, invocation.dir) && !slices.Contains(reached, invocation.dir) {

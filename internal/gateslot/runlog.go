@@ -506,7 +506,7 @@ const ReportCutPrefix = "... "
 // That line opens with ReportCutPrefix.
 const HiddenLinesMid = " more lines of this failure;"
 
-// ReportOutputLine, indented under a run, opens the output lines no test event carried; it names no failure.
+// ReportOutputLine, indented under a run, opens the output lines kept outside any test; it names no failure.
 const ReportOutputLine = "its output:"
 
 // ReportOutsideAnyTestSuffix ends the package a failure report names as failed outside any test, before its colon.
@@ -582,7 +582,7 @@ type FailedTest struct {
 // FailedTests returns the failed tests the first failure report in log names, each once, in report order.
 // ok is false unless every failure of the report is a named test of a tier or guard run.
 // So a build, vet or lint step, a run that names no failed test and a failure outside any test give false.
-// So do a cause line such as a timeout, output no test event carried, a cut report and a log with no report.
+// So do a cause line such as a timeout, output lines kept outside any test, a cut report and a log with no report.
 // A budget finding line names no failure and is passed over, so a run that also failed a test still gives that test.
 func FailedTests(log string) (failed []FailedTest, ok bool) {
 	return failedTargets(log, false)

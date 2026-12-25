@@ -484,6 +484,16 @@ func TestCounters(t *testing.T) {
 			wantCounts: tierCounts{discovered: 9},
 		},
 		{
+			name:         "a VSTest invocation that counted no test gives its error line after one that ran tests",
+			kind:         "vstest",
+			opening:      []string{vstestPassed},
+			boundary:     func(c *vstestCounter) { c.startInvocation() },
+			writes:       []string{"A.cs(3,5): error CS1002: ; expected [/r/A.csproj]\n    1 Error(s)\n"},
+			wantOut:      vstestPassed + "A.cs(3,5): error CS1002: ; expected [/r/A.csproj]\n    1 Error(s)\n",
+			wantCounts:   tierCounts{discovered: 12, passed: 12},
+			wantUnparsed: []string{"A.cs(3,5): error CS1002: ; expected [/r/A.csproj]"},
+		},
+		{
 			name:       "a results file that replaces a VSTest invocation closes its open Total tests summary",
 			kind:       "vstest",
 			opening:    []string{"Total tests: 9\n"},
