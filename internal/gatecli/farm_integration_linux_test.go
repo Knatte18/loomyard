@@ -85,7 +85,7 @@ func TestFarmListenAuthenticatesTheFarm(t *testing.T) {
 		root := newFarmTestRoot(t)
 		argv := slices.Concat(
 			[]string{binary, farmwire.FarmCommand, farmwire.ServeMode, "-test-root", root},
-			sharedFarmFlags(t, false), farmkit.ProbeFlags(t),
+			sharedFarmFlags(t, false, false), farmkit.ProbeFlags(t),
 		)
 		server := lymbin.StartFarm(t, argv, stderr)
 		farmkit.Carry(t, farmPaths(h.Location).Farms, lymbin.FarmServerAt(farmkit.StatusDir(root)), farmkit.Pairing(key))

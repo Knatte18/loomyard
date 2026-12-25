@@ -35,10 +35,12 @@ import (
 	"github.com/Knatte18/loomyard/internal/configengine"
 	"github.com/Knatte18/loomyard/internal/envconfig"
 	"github.com/Knatte18/loomyard/internal/fabriclayout"
+	"github.com/Knatte18/loomyard/internal/fslink"
 	"github.com/Knatte18/loomyard/internal/gateslot"
 	"github.com/Knatte18/loomyard/internal/gitkit"
 	"github.com/Knatte18/loomyard/internal/hubforge"
 	"github.com/Knatte18/loomyard/internal/hubgeom"
+	"github.com/Knatte18/loomyard/internal/langtable"
 	"github.com/Knatte18/loomyard/internal/lymdirs"
 	"github.com/Knatte18/loomyard/internal/lymtemp"
 	"github.com/Knatte18/loomyard/internal/machinename"
@@ -51,9 +53,11 @@ import (
 	"github.com/Knatte18/loomyard/internal/testkit/scankit"
 	"github.com/Knatte18/loomyard/internal/testkit/testmain"
 	"github.com/Knatte18/loomyard/internal/testkit/tiergate"
+	"github.com/Knatte18/lymnet/farmcaller"
 	"github.com/Knatte18/lymnet/farmlisten"
 	"github.com/Knatte18/lymnet/farmwire"
 	"github.com/Knatte18/lymnet/lymrelease"
+	"github.com/Knatte18/lymnet/netdirs"
 	"github.com/Knatte18/lymnet/peerengine"
 	"github.com/Knatte18/lymnet/testkit/farmkit"
 )
@@ -77,34 +81,52 @@ var farmWaitEnv = farmlisten.TestWaitEnv + "=" + farmTestWait
 type farmSharedDir struct {
 	// pattern is the directory's name pattern, as lymtemp.MkdirTemp takes it.
 	pattern string
-	once    sync.Once
-	dir     string
-	err     error
+	// fill, when set, puts the directory's first content in place before any server gets its path.
+	fill func(dir string) error
+	once sync.Once
+	dir  string
+	err  error
 }
 
-// path returns the directory, which the first call makes.
+// path returns the directory, which the first call makes and fills.
 func (d *farmSharedDir) path(t testing.TB) string {
 	t.Helper()
-	d.once.Do(func() { d.dir, d.err = lymtemp.MkdirTemp(d.pattern) })
+	d.once.Do(func() {
+		if d.dir, d.err = lymtemp.MkdirTemp(d.pattern); d.err == nil && d.fill != nil {
+			d.err = d.fill(d.dir)
+		}
+	})
 	if d.err != nil {
 		t.Fatalf("make the farm servers' shared directory %s: %v", d.pattern, d.err)
 	}
 	return d.dir
 }
 
-// farmToolchains is the toolchain parent the farm servers of this test binary share,
-// so the toolchain a listener sends a new farm is sent and unpacked once per binary.
-var farmToolchains = &farmSharedDir{pattern: "tc-"}
+// farmToolchains is the toolchain parent the farm servers of this test binary share.
+// It holds this machine's Go from the start, so no listener sends that toolchain to a server that uses it.
+var farmToolchains = &farmSharedDir{pattern: "tc-", fill: linkInstalledGo}
+
+// linkInstalledGo links this machine's Go distribution into the toolchain parent dir, under its version.
+func linkInstalledGo(dir string) error {
+	toolchain, root, err := farmcaller.CallerToolchain(context.Background(), gateslot.FarmFacts(langtable.Shipped()), farmwire.LanguageGo, "")
+	if err != nil {
+		return err
+	}
+	return fslink.CreateDirLink(filepath.Join(dir, netdirs.FarmToolchainDirName(string(toolchain.Language)), toolchain.Version), root)
+}
 
 // farmCaches holds every language's caches for the farm servers of this test binary,
 // so a server's run finds the builds and the modules or packages an earlier server's runs left.
 var farmCaches = &farmSharedDir{pattern: "cc-"}
 
-// sharedFarmFlags returns the serve flags that give a test server the toolchain parent this test binary's servers share.
-// Unless ownCaches is set, they give it the binary's shared caches too.
-func sharedFarmFlags(t testing.TB, ownCaches bool) []string {
+// sharedFarmFlags returns the serve flags that give a test server the directories this test binary's servers share.
+// These are the toolchain parent, unless ownToolchains is set, and the caches, unless ownCaches is set.
+func sharedFarmFlags(t testing.TB, ownToolchains, ownCaches bool) []string {
 	t.Helper()
-	flags := []string{farmwire.TestToolchainsFlag, farmToolchains.path(t)}
+	var flags []string
+	if !ownToolchains {
+		flags = append(flags, farmwire.TestToolchainsFlag, farmToolchains.path(t))
+	}
 	if !ownCaches {
 		flags = append(flags, farmwire.TestCachesFlag, farmCaches.path(t))
 	}
@@ -131,6 +153,9 @@ type farmRig struct {
 	// server is the farm server last connected to the rig's listener, and stopCarrying ends its farm connections.
 	server       *exec.Cmd
 	stopCarrying func()
+	// ownToolchains gives the rig's farm servers a toolchain parent below their test root, which starts empty.
+	// It must be set to have the listener send this machine's Go.
+	ownToolchains bool
 	// ownCaches keeps the caches of the rig's farm servers unshared in their RAM roots.
 	// It must be set to read what a farm with empty caches lacks.
 	ownCaches bool
@@ -708,8 +733,7 @@ func (r *farmRig) replaceAnIdleListenerOfAnotherBinary(t *testing.T) {
 
 // startServer starts a farm server with flags beside the test root testRoot, and connects it to the rig's listener.
 // The returned stop ends the server's farm connections and opens no other.
-// The server keeps its toolchains where the test binary's servers share them.
-// It keeps its caches there too, unless the rig keeps its own.
+// The server keeps its toolchains and caches where the test binary's servers share them, unless the rig keeps its own.
 func (r *farmRig) startServer(t *testing.T, binary, testRoot string, flags ...string) (server *exec.Cmd, stop func()) {
 	t.Helper()
 	token, err := readFarmToken(farmTokenPath(r.hub.Location))
@@ -724,7 +748,7 @@ func (r *farmRig) startServer(t *testing.T, binary, testRoot string, flags ...st
 	})
 	argv := slices.Concat(
 		[]string{binary, farmwire.FarmCommand, farmwire.ServeMode, "-test-root", testRoot},
-		sharedFarmFlags(t, r.ownCaches), farmkit.ProbeFlags(t), flags,
+		sharedFarmFlags(t, r.ownToolchains, r.ownCaches), farmkit.ProbeFlags(t), flags,
 	)
 	if r.serverUmask != "" {
 		// The shell sets the umask and execs the server in its place, so the server keeps the pid StartFarm returns.
@@ -1210,7 +1234,6 @@ var durationPattern = regexp.MustCompile(`\d+(\.\d+)?m?s\b`)
 func TestFarmLeaseFlowsOnOneLiveFarm(t *testing.T) {
 	tiergate.Require(t, 1)
 	t.Parallel()
-	// The flows share one hub, listener and farm server, so the toolchain the listener sends a new farm is paid once.
 	rig := newFarmRig(t)
 	blocked := rig.writeBlockingFixture(t)
 	// Every tier the flows run is declared, and the gate's one local slot set, before the listener starts:
@@ -1253,6 +1276,8 @@ func TestFarmWorktreeFlowsOnOneLiveFarm(t *testing.T) {
 	tiergate.Require(t, 1)
 	t.Parallel()
 	rig := newFarmRig(t)
+	// The runs of these flows pass on the farm only with the Go the listener sends it.
+	rig.ownToolchains = true
 	// Every tier the flows run is declared before the listener starts:
 	// the listener can read a config file half rewritten as one with the farm off, and drain.
 	rig.declareTier(t, "tier4", `command: "go test -json {targets}", all_targets: ./tagged`)

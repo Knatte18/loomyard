@@ -6,9 +6,11 @@ commit: 4efd326e5
 by: farm-new-cpu-gate-times, farm-32-threads-gate-times and farm-pair-watch-limit, darn writers on claude-opus-5-6
 status: open
 outcome: >-
-  open; the hub view's two restart tests now hold their port across a restart (step 5);
-  WSL on Septim now has all 32 threads and a file-watch limit of 512, up from 128,
-  and nothing has yet acted on the other next steps.
+  open; WSL on Septim now has all 32 threads and a file-watch limit of 512, up from 128;
+  the farm tests' toolchain directory is filled in advance and the race in `TestUntilStop_EnvelopeCurrency` is fixed
+  (`farm-pair-watch-limit-decisions`);
+  the hub view's two restart tests now hold their port across a restart (step 5);
+  the number of run slots, the limit of 12 units and the policy reread are not acted on.
 ```
 
 At 32 threads a lone landing gate's `tier2` is 6 to 9 % faster than at 16, and 28 to 39 % faster than on the old CPU.

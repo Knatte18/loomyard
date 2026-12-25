@@ -349,6 +349,8 @@ func TestUntilStop_EnvelopeCurrency(t *testing.T) {
 			if retired, found := readLoopEnvelopeFile(w.spec.Loop.Delivered("old-1")); !found || !bytes.Equal(retired.Envelope, stale[:len(stale)-1]) {
 				t.Errorf("delivered record of old-1 = %q, found %v; want the stored envelope", retired.Envelope, found)
 			}
+			// A spawned loop writes its envelope before it removes its pid file, so the waiter can return in between.
+			w.exits.Wait()
 			if fileExists(w.spec.Loop.PIDPath) {
 				t.Errorf("the leftover pid file of the finished loop was not retired")
 			}
