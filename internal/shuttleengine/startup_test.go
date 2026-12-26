@@ -537,10 +537,11 @@ func TestStartupCaptureExcerpt(t *testing.T) {
 
 // TestStartup_GateNeverClearsUntilWindowExpires covers a startup gate that never clears:
 // the startup window expires with a not-ready teardown.
-// Each row pins the virtual times of the gate's dismissals, at most one play per dismissal gap.
+// Each row pins the virtual times of the gate's keys:
+// sent confirmations come at most once per dismissal gap, and a failed send leaves the next probe free.
 // It owns the process-global logger capture, so its rows do not run in parallel.
 //
-//testtiming:keep pins a gate that never clears: its dismissals' virtual times, at most one play per dismissal gap, until the window expires
+//testtiming:keep pins a gate that never clears: its key times, confirmations one dismissal gap apart, until the window expires
 func TestStartup_GateNeverClearsUntilWindowExpires(t *testing.T) {
 	tiergate.Require(t, 0)
 	startupGateConfig := Config{StartupTimeoutS: 30, RunTimeoutMin: 5, PollIntervalMS: 1000, LivenessEveryNPolls: 10}
