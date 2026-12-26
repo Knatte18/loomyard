@@ -34,6 +34,9 @@
 //
 // -dev (deploy-dev / deploy-dev.cmd) builds the working tree as-is for internal tests:
 // it writes lym into <repoRoot>/.dev-bin and touches nothing else.
+// The build is stamped with the checkout it was made from.
+// It brings up only the sandboxes of that checkout, and writes the hub-wide files of no other hub.
+// `internal/sandboxhub` decides which hubs they are.
 //
 //	go run ./tools/deploy        # production: plugins + lym into the Go bin dir
 //	go run ./tools/deploy -dev   # dev: lym into <repoRoot>/.dev-bin

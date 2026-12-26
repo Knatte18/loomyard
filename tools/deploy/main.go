@@ -44,8 +44,10 @@ func run(dev bool) error {
 	}
 	// Stamp internal/buildinfo.Channel so a dev-installed binary seeds but does not refresh an untouched stencil.
 	// Only a production-stamped binary refreshes one.
+	// A dev build also carries the checkout it is made from, which tells it the hubs it may write.
 	if dev {
-		return buildAndInstall(root, destDir, "-X github.com/Knatte18/loomyard/internal/buildinfo.Channel=dev")
+		return buildAndInstall(root, destDir, "-X github.com/Knatte18/loomyard/internal/buildinfo.Channel=dev"+
+			" -X 'github.com/Knatte18/loomyard/internal/buildinfo.Checkout="+root+"'")
 	}
 	return deployProduction(root, destDir, "-X github.com/Knatte18/loomyard/internal/buildinfo.Channel=production")
 }

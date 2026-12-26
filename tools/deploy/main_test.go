@@ -142,6 +142,7 @@ func TestLdflagsPath_MatchesBuildinfoChannel(t *testing.T) {
 	wantLdflags := []string{
 		"-X github.com/Knatte18/loomyard/internal/buildinfo.Channel=dev",
 		"-X github.com/Knatte18/loomyard/internal/buildinfo.Channel=production",
+		"-X 'github.com/Knatte18/loomyard/internal/buildinfo.Checkout=",
 	}
 
 	mainSrc, err := os.ReadFile(filepath.Join(root, "tools", "deploy", "main.go"))
@@ -171,6 +172,10 @@ func TestLdflagsPath_MatchesBuildinfoChannel(t *testing.T) {
 			"%q stamp would stop matching and a -dev build would behave as production with no build "+
 			"error, no test failure, and no visible symptom until someone notices stencils "+
 			"refreshing when they should not", wantLdflag)
+	}
+	if !declaresExportedVar(file, "Checkout") {
+		t.Errorf("internal/buildinfo/buildinfo.go declares no exported var Checkout; the linker " +
+			"silently ignores an unmatched -X, so a -dev build would find no hub that is its sandbox")
 	}
 }
 

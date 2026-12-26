@@ -22,7 +22,7 @@ All are under `internal/`.
 
 | Package | Rule, or why an import is admitted |
 |---|---|
-| `buildinfo` | Exposes only `Channel`, its values `ChannelProduction` and `ChannelDev`, and the accessors `IsDev()` and `IsProduction()`. Review holds this. |
+| `buildinfo` | Exposes only `Channel`, its values `ChannelProduction` and `ChannelDev`, `Checkout`, and the accessors `IsDev()` and `IsProduction()`. Review holds this. |
 | `standalonestate` | Never resolves a working directory, and `Derive` creates nothing on disk. |
 | `fabricvocab` | Holds only the vocabulary predicates and their data, because the owner-set row exempts the whole package from the bare-token rule. |
 | `fabriclayout` | Runs no git, starts no process, touches no filesystem and takes no lock. It holds fabric's names, path constants, pure path functions, plain option and result types and the mutation record data, so a caller that needs only these leaves the engine's gate scope. |
