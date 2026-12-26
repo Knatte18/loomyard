@@ -36,6 +36,9 @@
 // With either key set, the writer runs each trial program as the task's body says: by whom and from where.
 // The body lifts only the standing rules it names.
 //
+// `darn.no_change` is for a run that may change no file of the repository.
+// With it on, a run whose task branch changes a path halts before it lands; the writer's prompt stays the same.
+//
 // The writer's prompt leaves out a passage only when its case is ruled out.
 // The run's config, its entry's labels and the hub's test tiers decide that.
 //

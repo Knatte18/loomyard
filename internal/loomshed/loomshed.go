@@ -59,6 +59,8 @@ const (
 
 	// NameDossierFile is the darn recipe's Go row that makes the run's entry a dossier holding the writer's report.
 	NameDossierFile = "Dossier-File"
+	// NameNoChangeCheck is the darn recipe's Go row that halts a run whose task branch changes a repository path.
+	NameNoChangeCheck = "No-Change-Check"
 
 	NameDriftBaseline = "Drift-Baseline"
 	NameDriftAwait    = "Drift-Await"

@@ -202,6 +202,10 @@ func minimalEntries() map[string]minimalEntry {
 			envFailure("DossierFile.MakeDossier", func(e *Env) { e.DossierFile.MakeDossier = nil }),
 			keyFailure("gates"),
 		}},
+		"NoChangeCheck": {env: newTestEnv, cfg: emptyConfig, failures: []constructionFailure{
+			envFailure("TaskChangedPaths", func(e *Env) { e.TaskChangedPaths = nil }),
+			keyFailure("gates"),
+		}},
 		"Finalize": {env: withLanding, cfg: emptyConfig},
 		"Implementer": {env: newTestEnv, cfg: emptyConfig, failures: zeroFailures(
 			"ConfigDirs.Anchor", "WeaverRun", "WeaverDeps.Runner", "WeaverDeps.Fixer",

@@ -103,6 +103,7 @@ func darnPhases() map[string]string {
 		loomshed.NameCodeBurlerReview: PhaseReview,
 		loomshed.NameCodeBurlerFix:    PhaseReview,
 		loomshed.NameDossierFile:      PhasePublishFinalize,
+		loomshed.NameNoChangeCheck:    PhasePublishFinalize,
 		loomshed.NamePRReview:         PhasePublishFinalize,
 		loomshed.NameFinalize:         PhasePublishFinalize,
 		legacyFrictionReflectRow:      PhasePublishFinalize,

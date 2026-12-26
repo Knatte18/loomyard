@@ -85,6 +85,8 @@ var InterruptPolicies = map[string]string{
 
 	// A re-invoked Dossier-File files the same report, which writes nothing once the entry holds it.
 	NameDossierFile: shedverbs.InterruptPolicyReinvoke,
+	// No-Change-Check only reads the task branch.
+	NameNoChangeCheck: shedverbs.InterruptPolicyReinvoke,
 
 	// Each pawl row spawns no agent and is idempotent, so re-invoking an interrupted one repeats nothing.
 	pawlengine.NameBeamUp:    shedverbs.InterruptPolicyReinvoke,

@@ -338,7 +338,7 @@ var darnRowPhases = []struct{ row, phase string }{
 	{loomshed.NameDriftRecheck, PhaseReview},
 	{loomshed.NameDescribe, PhaseWrite},
 	{loomshed.NameDossierFile, PhasePublishFinalize},
-	{legacyFrictionReflectRow, PhasePublishFinalize},
+	{loomshed.NameNoChangeCheck, PhasePublishFinalize},
 	{loomshed.NamePRReview, PhasePublishFinalize},
 	{loomshed.NameFinalize, PhasePublishFinalize},
 	{loomshed.NamePRReview, PhasePublishFinalize},

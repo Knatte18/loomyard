@@ -1,10 +1,12 @@
 // historyfamily_pairhub_test.go holds the git history reads family's test over the pair hub.
-// It reads the records commits that mark a config reconcile, and the task's code subject, merge base and branch commits.
+// It reads the records commits that mark a config reconcile.
+// It also reads the task's code subject, merge base, branch commits and changed paths.
 
 package loomcli
 
 import (
 	"bytes"
+	"context"
 	"os"
 	"path/filepath"
 	"reflect"
@@ -19,8 +21,10 @@ import (
 	"github.com/Knatte18/loomyard/internal/hubreconcile"
 	"github.com/Knatte18/loomyard/internal/landingshed"
 	"github.com/Knatte18/loomyard/internal/loomengine"
+	"github.com/Knatte18/loomyard/internal/loomshed"
 	"github.com/Knatte18/loomyard/internal/lymcwd"
 	"github.com/Knatte18/loomyard/internal/shedadapters"
+	"github.com/Knatte18/loomyard/internal/shedengine"
 	"github.com/Knatte18/loomyard/internal/shedrun"
 	"github.com/Knatte18/loomyard/internal/testkit/tiergate"
 )
@@ -75,6 +79,8 @@ func historyDriftStep(t *testing.T, location *lymcwd.Location) {
 // When the record is absent or undecodable, the base is the merge base with the local parent branch.
 // The branch commits are those beyond the task's merge base and no other, so the merged tip is left out.
 // The branch work's scratch directory is the anchor's `.scratch`.
+// The No-Change-Check row halts on the task's changed paths and leaves out the merged tip's.
+// It passes once the removal of those paths is committed.
 func historySubjectsStep(t *testing.T, hub *hubforge.Hub, location *lymcwd.Location) {
 	const slug = hubforge.TemplatePairSlug
 	forkPoint, mergedTip, parentFile := mergeUnreachedParentTip(t, hub, slug)
@@ -188,6 +194,25 @@ func historySubjectsStep(t *testing.T, hub *hubforge.Hub, location *lymcwd.Locat
 		}
 		if want := filepath.Join(location.AnchorPath(), ".scratch"); deps.ScratchDir != want {
 			t.Errorf("ScratchDir = %q; want %q", deps.ScratchDir, want)
+		}
+
+		check := loomshed.NewNoChangeCheck(loomshed.NameNoChangeCheck, taskChangedPaths(location))
+		outcome, pointer, err := check.Call(context.Background())
+		if err != nil || outcome != shedengine.Stuck || !pointer.Halt {
+			t.Errorf("No-Change-Check Call() on a changed branch = %q, halt %v, %v; want Stuck with a halt", outcome, pointer.Halt, err)
+		}
+		for _, want := range []string{"task-after-merge.txt", "solver.txt", "way forward:", "lym loom resume"} {
+			if !strings.Contains(pointer.Reason, want) {
+				t.Errorf("No-Change-Check reason = %q; want it to hold %q", pointer.Reason, want)
+			}
+		}
+		if strings.Contains(pointer.Reason, parentFile) {
+			t.Errorf("No-Change-Check reason = %q; want it to leave out %q, which the merged parent tip brought", pointer.Reason, parentFile)
+		}
+		gitkit.Git(t, hub.PairCodeWorktree(slug), "rm", "solver.txt", "task-after-merge.txt")
+		gitkit.Git(t, hub.PairCodeWorktree(slug), "commit", "-m", "task: remove the task's changes")
+		if outcome, pointer, err := check.Call(context.Background()); err != nil || outcome != shedengine.Done {
+			t.Errorf("No-Change-Check Call() on a branch with its changes removed = %q, %+v, %v; want Done", outcome, pointer, err)
 		}
 	})
 }

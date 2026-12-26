@@ -76,13 +76,14 @@ func TestDarnPerch_SharesLoomsPerchBarTheAnswerKey(t *testing.T) {
 
 func TestNewDarn_Routing(t *testing.T) {
 	tiergate.Require(t, 0)
-	build := func(t *testing.T, reviewBudget int, dossier bool) map[string]shedengine.ProducerDef {
+	// build builds the darn recipe with the darn switch named on set to true, and none when it is empty.
+	build := func(t *testing.T, reviewBudget int, on string) map[string]shedengine.ProducerDef {
 		t.Helper()
 		env, paths := testEnv(t)
 		setCodeBudget(&env, reviewBudget)
 		env.Setting = func(module, key string) (any, error) {
-			if module == "darn" && key == "dossier" {
-				return dossier, nil
+			if module == "darn" && key == on {
+				return true, nil
 			}
 			return envkit.TemplateSetting(module, key)
 		}
@@ -98,7 +99,7 @@ func TestNewDarn_Routing(t *testing.T) {
 	}
 
 	t.Run("Drift-Baseline follows Preflight and Drift-Await follows it, Drift-Expect follows Drift-Await, Darn-Write follows Drift-Expect, Drift-Verify and the perch follow Darn-Write, and Finalize declares no reroute", func(t *testing.T) {
-		rows := build(t, 4, false)
+		rows := build(t, 4, "")
 		if preflight := rows[loomshed.NamePreflight]; preflight.OnDone != loomshed.NameRecordWrite {
 			t.Errorf("Preflight OnDone = %q; want %q", preflight.OnDone, loomshed.NameRecordWrite)
 		}
@@ -132,17 +133,24 @@ func TestNewDarn_Routing(t *testing.T) {
 		if describe.OnDone != loomshed.NameDossierFile || describe.OnStuck != "" {
 			t.Errorf("Describe OnDone/OnStuck = %q/%q; want %q/empty", describe.OnDone, describe.OnStuck, loomshed.NameDossierFile)
 		}
-		if dossier := rows[loomshed.NameDossierFile]; dossier.OnDone != loomshed.NamePRReview || dossier.OnStuck != "" || dossier.Segment != "" {
-			t.Errorf("Dossier-File OnDone/OnStuck/Segment = %q/%q/%q; want %q/empty/empty", dossier.OnDone, dossier.OnStuck, dossier.Segment, loomshed.NamePRReview)
+		if dossier := rows[loomshed.NameDossierFile]; dossier.OnDone != loomshed.NameNoChangeCheck || dossier.OnStuck != "" || dossier.Segment != "" {
+			t.Errorf("Dossier-File OnDone/OnStuck/Segment = %q/%q/%q; want %q/empty/empty", dossier.OnDone, dossier.OnStuck, dossier.Segment, loomshed.NameNoChangeCheck)
 		}
-		for _, dossier := range []bool{false, true} {
-			gated := build(t, 4, dossier)
-			for name, want := range map[string]bool{loomshed.NameDossierFile: dossier, loomshed.NamePRReview: !dossier, loomshed.NameFinalize: !dossier} {
+		if check := rows[loomshed.NameNoChangeCheck]; check.OnDone != loomshed.NamePRReview || check.OnStuck != "" || check.Segment != "" {
+			t.Errorf("No-Change-Check OnDone/OnStuck/Segment = %q/%q/%q; want %q/empty/empty", check.OnDone, check.OnStuck, check.Segment, loomshed.NamePRReview)
+		}
+		for on, wantHolds := range map[string]map[string]bool{
+			"":          {loomshed.NameDossierFile: false, loomshed.NameNoChangeCheck: false, loomshed.NamePRReview: true, loomshed.NameFinalize: true},
+			"dossier":   {loomshed.NameDossierFile: true, loomshed.NameNoChangeCheck: false, loomshed.NamePRReview: false, loomshed.NameFinalize: false},
+			"no_change": {loomshed.NameDossierFile: false, loomshed.NameNoChangeCheck: true, loomshed.NamePRReview: true, loomshed.NameFinalize: true},
+		} {
+			gated := build(t, 4, on)
+			for name, want := range wantHolds {
 				if gated[name].EntryGate == nil {
-					t.Fatalf("%s EntryGate = nil; want a gate on darn.dossier", name)
+					t.Fatalf("%s EntryGate = nil; want a gate on a darn switch", name)
 				}
 				if holds, _, err := gated[name].EntryGate(); err != nil || holds != want {
-					t.Errorf("%s EntryGate() with darn.dossier %v = %v, %v; want %v, nil", name, dossier, holds, err, want)
+					t.Errorf("%s EntryGate() with the darn switch %q on = %v, %v; want %v, nil", name, on, holds, err, want)
 				}
 			}
 		}
@@ -167,7 +175,7 @@ func TestNewDarn_Routing(t *testing.T) {
 	})
 
 	t.Run("on_done from Record-Write walks Drift-Baseline, Drift-Await, Drift-Expect and Darn-Write, the route a goto back to Record-Write takes", func(t *testing.T) {
-		rows := build(t, 4, false)
+		rows := build(t, 4, "")
 		row := loomshed.NameRecordWrite
 		for _, want := range []string{loomshed.NameDriftBaseline, loomshed.NameDriftAwait, loomshed.NameDriftExpect, loomshed.NameDarnWrite} {
 			row = rows[row].OnDone
@@ -186,7 +194,7 @@ func TestNewDarn_Routing(t *testing.T) {
 	})
 
 	t.Run("a review budget of 0 keeps every edge and gates Describe off", func(t *testing.T) {
-		rows := build(t, 0, false)
+		rows := build(t, 0, "")
 		if got := rows[loomshed.NameDriftVerify].OnDone; got != loomshed.NameCodeBouncer {
 			t.Errorf("Drift-Verify OnDone = %q; want %q", got, loomshed.NameCodeBouncer)
 		}

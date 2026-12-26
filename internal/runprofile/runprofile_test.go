@@ -262,7 +262,7 @@ func TestTemplateDarnOnlyProfiles(t *testing.T) {
 		{runprofile.ResearchProfile, map[string]any{"writer": "opus[medium]", "report_dir": "docs/research"}, 1},
 		{runprofile.GroundworkProfile, map[string]any{"writer": "opus[medium]", "dossier": true}, 0},
 		{runprofile.DriverProfile, map[string]any{"writer": "sonnet[medium]", "report_dir": "docs/research"}, 1},
-		{runprofile.EvaluationProfile, map[string]any{"writer": "opus[medium]"}, 0},
+		{runprofile.EvaluationProfile, map[string]any{"writer": "opus[medium]", "no_change": true, "report_dir": ""}, 0},
 	}
 	for _, tt := range tests {
 		t.Run(tt.profile, func(t *testing.T) {

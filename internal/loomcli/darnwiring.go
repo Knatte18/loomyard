@@ -240,23 +240,29 @@ func darnDeps(l *lymcwd.Location, runID, recipe string) loomshed.DarnDeps {
 	}
 }
 
+// taskChangedPaths returns a reader of the repository paths the task branch at l changes against its branch point.
+// The reader fails on a run that records no parent branch, and nothing is opened before it is called.
+func taskChangedPaths(l *lymcwd.Location) func() ([]string, error) {
+	mergeBase := taskMergeBase(l)
+	return func() ([]string, error) {
+		base, err := mergeBase()
+		if err != nil {
+			return nil, err
+		}
+		handle, err := fabricengine.Open(l)
+		if err != nil {
+			return nil, err
+		}
+		return handle.ChangedPathsBothSides(base, "HEAD")
+	}
+}
+
 // dossierFileDeps returns the Dossier-File row's deps for the run slug at l.
 // Every closure reads or writes on demand and opens nothing at build time.
 func dossierFileDeps(l *lymcwd.Location, slug string) loomshed.DossierFileDeps {
-	mergeBase := taskMergeBase(l)
 	return loomshed.DossierFileDeps{
-		ReportPath: loomengine.DossierPath(l),
-		ChangedPaths: func() ([]string, error) {
-			base, err := mergeBase()
-			if err != nil {
-				return nil, err
-			}
-			handle, err := fabricengine.Open(l)
-			if err != nil {
-				return nil, err
-			}
-			return handle.ChangedPathsBothSides(base, "HEAD")
-		},
+		ReportPath:   loomengine.DossierPath(l),
+		ChangedPaths: taskChangedPaths(l),
 		MakeDossier: func(report string) error {
 			board, err := openHubBoard(l)
 			if err != nil {
@@ -340,7 +346,7 @@ func (c *loomCLI) treeScopeSettings(location *lymcwd.Location) (int, loomshed.Ve
 }
 
 // wireDarn fills the Env fields that a recipe with a Darn-Write row reads:
-// the writer's seams, its table, and Preflight's stencils check.
+// the writer's seams, its table, Preflight's stencils check and the reader of the task branch's changed paths.
 // It loads the hub-wide darn.yaml strictly.
 // subagentModel is loom.subagent_model: the model the writer's prompt names for the subagents it hands work to.
 // pairSlug is the worktree's pair slug, empty on the prime.
@@ -358,6 +364,7 @@ func (c *loomCLI) wireDarn(location *lymcwd.Location, stencilsDir, specsDir, fri
 	}
 
 	c.env.Darn = darnDeps(location, c.runID, c.recipe)
+	c.env.TaskChangedPaths = taskChangedPaths(location)
 	if cfg.Dossier {
 		c.env.EntryLabels = func() ([]string, error) { return nil, nil }
 	}

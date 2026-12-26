@@ -732,6 +732,8 @@ func FullEnv(t testing.TB) shedrecipe.Env {
 		DossierFile: dossierFileDeps(dir),
 		Harden:      hardenCampaign(dir),
 
+		TaskChangedPaths: func() ([]string, error) { return nil, nil },
+
 		Drift:     driftDeps(mustMkdir(t, filepath.Join(dir, "drift"))),
 		PlanIndex: noFindingsIndex{},
 

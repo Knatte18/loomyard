@@ -39,6 +39,8 @@
 // When that directory's index defines a report preamble, a report opens with it.
 // `evaluation` is a darn-only profile for the tasks that evaluate a project's approved goal.
 // Its Opus writer tries the result and files notes, and its run lands no code, so its Code-Review perch is off.
+// It sets `darn.no_change`, so a run whose task branch changes a repository path halts instead of landing unreviewed.
+// It also empties `darn.report_dir`, so its writer is asked for no committed report.
 // No starting profile or default covers the `pawl` recipe.
 // It is a beam's run, whose rows hold no review perch a block could tune.
 // A pawl run naming no profile runs on the hub's own config.

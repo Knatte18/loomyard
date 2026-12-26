@@ -2261,10 +2261,12 @@ User-facing modules each get one `lym <module>` namespace:
   `Weave → Drift-Verify → Code-Review → Drift-Recheck → Describe → PR-Review → Finalize`.
   `Code-Review` is the Code-Perch of `Code-Bouncer`, `Code-Burler-Review` and `Code-Burler-Fix`.
   A darn run's tail is:
-  `Darn-Write → Drift-Verify → Code-Review → Drift-Recheck → Describe → Dossier-File → PR-Review → Finalize`.
+  `Darn-Write → Drift-Verify → Code-Review → Drift-Recheck → Describe → Dossier-File → No-Change-Check → PR-Review → Finalize`.
   `Dossier-File` runs only with `darn.dossier` on, and `PR-Review` and `Finalize` only with it off.
   It makes the writer's report `_lym/landing/dossier.md` the body of the run's board entry, which becomes a dossier.
   It halts Stuck when the report is missing or blank, or when the task branch changes a path.
+  `No-Change-Check` runs only with `darn.no_change` on, as the profile `evaluation` sets it,
+  and halts Stuck when the task branch changes a path.
   `Drift-Recheck` runs the `DriftVerify` engine again on code committed after `Drift-Verify`'s last check,
   and its Stuck goes through the stop chain to the parent, with no route back to `Drift-Verify`.
   It rules on each loosened check as `Drift-Verify` does, and an uncaused one makes it Stuck the same way.

@@ -32,6 +32,7 @@
 # GitHub's rules for the parent branch and the origin, which the row reads in its own call.
 # Dossier-File runs only with darn.dossier on, and PR-Review and Finalize only with it off:
 # such a run makes its board entry a dossier holding the writer's report and lands nothing.
+# No-Change-Check runs only with darn.no_change on, and halts a run that would land a change it may not make.
 #
 # Code-Bouncer, Code-Burler-Review and Code-Burler-Fix are the Code-Review perch, the same perch
 # loom's recipe runs, with the same row names, segment, run_subdir, role_prefix, rubric and
@@ -325,6 +326,15 @@ producers:
   - name: Dossier-File
     engine: DossierFile
     entry_gate: darn.dossier
+    on_done: No-Change-Check
+
+  # No-Change-Check is a Go row for a run that may change no file of the repository, such as one that
+  # evaluates a goal: it halts the run when the task branch changes a path, with no agent. It is the last row
+  # before the landing rows, so it sees every commit made before them. It carries no on_stuck: its Stuck
+  # halts the run, with the way forward in its reason.
+  - name: No-Change-Check
+    engine: NoChangeCheck
+    entry_gate: darn.no_change
     on_done: PR-Review
 
   # PR-Review lands the task through a GitHub pull request when the pull-request resolver says so.

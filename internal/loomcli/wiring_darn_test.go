@@ -128,7 +128,7 @@ func TestWire_RecipeSeams(t *testing.T) {
 		}
 	})
 
-	darnSeams := []string{"DarnTable", "Darn.Commit", "Darn.LatestOutcome", "Darn.CommittedRecord", "Darn.BranchCommits", "RecordWrite.ReadBody", "RecordWrite.ReadStored", "RecordWrite.Commit"}
+	darnSeams := []string{"DarnTable", "Darn.Commit", "Darn.LatestOutcome", "Darn.CommittedRecord", "Darn.BranchCommits", "TaskChangedPaths", "RecordWrite.ReadBody", "RecordWrite.ReadStored", "RecordWrite.Commit"}
 
 	t.Run("a darn seed fills the darn seams, the verify source and the attempts", func(t *testing.T) {
 		t.Parallel()

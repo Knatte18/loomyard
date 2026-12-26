@@ -109,6 +109,9 @@
 // A missing or blank report, a task branch that changes any path, and a board refusal each halt the run Stuck.
 // The report's file stays committed with the run's records, so no halt loses it.
 //
+// The No-Change-Check row's producer (NewNoChangeCheck) guards a darn run that may change no file of the repository.
+// It halts the run Stuck before it lands when the task branch changes any path, and spawns no agent.
+//
 // The Sampler-Session row's producer (NewSamplerSession) keeps one interactive agent session in the run's worktree.
 // It waits, with no timeout, for the done flag `lym loom sampler-done` writes into the sampler record.
 // Judging a flag stops the session, then reads the code checkout:

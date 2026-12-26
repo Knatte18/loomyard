@@ -58,6 +58,8 @@ type Config struct {
 	// Dossier has the run end as a dossier: the writer's report becomes the body of its board entry, and no code lands.
 	// ReportDir is not used while it is on.
 	Dossier bool `yaml:"dossier"`
+	// NoChange halts the run before it lands when its task branch changes a repository path.
+	NoChange bool `yaml:"no_change"`
 	// TreeScope maps each worktree-relative tree path, without a trailing slash, to its test target at a tree-scoped site.
 	// An empty target means the tree has no tests of its own.
 	// Tree scope is on exactly when it holds a tree.
@@ -73,6 +75,7 @@ func ConfigOpenMaps() []string {
 // ConfigSpec returns darn's layered-load spec.
 // darn.tree_scope picks which diffs run the narrower targets, so it is a guard key and closed to the local layer;
 // no task run_settings sets it.
+// darn.no_change is open to the local layer, which is where a run profile's value lands.
 // verify, tree_scope_verify and pr_review are retired keys.
 // The driver, tackler and arbiter keys are retired too, and shed.yaml alone holds them.
 // They are closed to the local layer.
@@ -86,6 +89,7 @@ func ConfigSpec() configengine.Spec {
 		"gate_fixer":                configengine.CategoryNone,
 		"report_dir":                configengine.CategoryNone,
 		"dossier":                   configengine.CategoryNone,
+		"no_change":                 configengine.CategoryNone,
 		"tree_scope":                configengine.CategoryGuard,
 	}
 	retired := map[string]configengine.Category{

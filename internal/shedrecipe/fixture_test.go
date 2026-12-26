@@ -391,6 +391,9 @@ func newTestEnv(t *testing.T) Env {
 			ChangedPaths: func() ([]string, error) { return nil, nil },
 			MakeDossier:  func(string) error { return nil },
 		},
+
+		TaskChangedPaths: func() ([]string, error) { return nil, nil },
+
 		Slug:       "test-slug",
 		ScratchDir: mustMkdir("scratch"),
 
