@@ -154,11 +154,12 @@ func TestDecodePairing(t *testing.T) {
 			message any
 			want    []string
 		}{
-			{farmwire.Pairing{}, []string{"hub", "token", "handshake_version", "peer,omitempty", "farm,omitempty", "origin,omitempty", "row,omitempty"}},
+			{farmwire.Pairing{}, []string{"hub", "token", "handshake_version", "peer,omitempty", "farm,omitempty", "origin,omitempty", "row,omitempty", "other_rows,omitempty"}},
 			{farmwire.Hello{}, []string{
 				"build_id", "protocol_version", "slots", "machine", "peer_name,omitempty", "go_versions", "git_version", "tmux_version", "packages", "threads",
 				"toolchains", "release_running,omitempty", "release_pending,omitempty", "release_refused,omitempty",
 				"releases,omitempty", "release_pin,omitempty", "release_pin_machine,omitempty", "release_refusals,omitempty",
+				"languages,omitempty",
 			}},
 			{farmwire.ReleaseHeld{}, []string{"machine", "public_key", "serial"}},
 			{farmwire.ReleasePush{}, []string{"manifest", "signature"}},
@@ -189,7 +190,7 @@ func TestDecodePairing(t *testing.T) {
 			{farmwire.WrittenChunk{}, []string{"path", "mode", "offset", "data", "last"}},
 			{farmwire.LeaseRequest{}, []string{
 				"run_id", "slots", "priority", "expected_seconds", "worktree", "tier", "language", "dependencies", "peer,omitempty",
-				"storage,omitempty",
+				"storage,omitempty", "row,omitempty",
 			}},
 			{farmwire.LeaseAnswer{}, []string{
 				"run_id", "granted", "slots", "machine", "tree", "refusal", "missing_dependencies", "trees", "cpus,omitzero",
@@ -213,7 +214,7 @@ func TestDecodePairing(t *testing.T) {
 			}},
 			{farmwire.QueueHolder{}, []string{"run_id", "worktree", "tier", "priority", "since", "slots", "expected_seconds"}},
 			{farmwire.QueueReport{}, []string{
-				"slots", "holders", "queued", "hold,omitempty", "refusal,omitempty", "pool,omitempty",
+				"slots", "holders", "queued", "hold,omitempty", "refusal,omitempty", "row_refusals,omitempty", "pool,omitempty",
 				"ram_root_mb,omitempty", "ram_root_free_mb,omitempty", "ram_root_bound_mb,omitempty", "disk_root,omitempty",
 			}},
 			{farmwire.DiskRoot{}, []string{"size_mb", "free_mb", "bound_mb", "held_mb"}},

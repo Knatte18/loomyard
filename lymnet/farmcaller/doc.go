@@ -6,7 +6,7 @@
 // # Toolchains
 //
 // ProvisionChannel's channel sends a farm it is opened on a Provision.
-// The Provision names this machine's toolchain of the hub's language and the hub's packages.
+// The Provision names this machine's toolchain of the hub's first farm language and the hub's packages.
 // CallerToolchain reads that toolchain.
 // Go's comes from `go env GOVERSION GOROOT`.
 // Every go run of the hub side sets `GOTOOLCHAIN=local`, so a go.mod's `go` or `toolchain` line starts no other release,
@@ -33,8 +33,10 @@
 // Its bin/npm and bin/npx travel as scripts that run npm's own files with that node.
 // A rustup toolchain travels without share and lib/rustlib/src, with the cargo-nextest on this machine's PATH in its bin.
 // Every symbolic link in it is resolved, so a link's target content travels under the link's name.
-// The Provision also names this machine's toolchains of the other languages the hub's runs need on PATH,
-// and the distribution of each one the Hello lacks follows in turn.
+// The Provision also names this machine's toolchains of the hub's other languages.
+// Those are the languages of its tiers and the ones its runs need on PATH.
+// The distribution of each one the Hello lacks follows in turn.
+// A farm that names the languages it runs is sent no distribution of another, and no further toolchain of one is named.
 // ToolchainCause tells a call, before it sends anything, that the farm takes no run of its worktree's toolchain.
 //
 // # Dependencies

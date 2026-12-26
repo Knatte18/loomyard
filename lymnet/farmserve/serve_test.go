@@ -181,9 +181,10 @@ func TestRun(t *testing.T) {
 	for _, tt := range []struct {
 		name   string
 		policy peerengine.Policy
-		// row is the language row the hub's pairing names, empty for none.
-		row   string
-		drive func(t *testing.T, hub *hubSession, policyFile string)
+		// row is the language row the hub's pairing names, empty for none, and otherRows are the further ones.
+		row       string
+		otherRows []string
+		drive     func(t *testing.T, hub *hubSession, policyFile string)
 	}{
 		{
 			name: "ACoveredPeerIsAdmittedAndAnsweredItsShare", policy: kitPolicy(2, farmkit.Origin),
@@ -204,6 +205,30 @@ func TestRun(t *testing.T) {
 				}
 				farmkit.WritePolicy(t, policyFile, kitPolicy(2, farmkit.Origin))
 				hub.closed(t)
+			},
+		},
+		{
+			// The admitted row's lease gets as far as the RAM root, which this server has none of.
+			// A lease that names no row, as one of an earlier build does, is one of the pairing's own row.
+			name:   "AHubWithOneOfItsRowsKeptOffIsRefusedTheLeasesOfThatRowAlone",
+			policy: keptOffPolicy("go"), row: "go", otherRows: []string{"python", "rust"},
+			drive: func(t *testing.T, hub *hubSession, _ string) {
+				report := bodyOf[farmwire.QueueReport](t, hub.receive(t, farmwire.FrameQueueReport)[farmwire.FrameQueueReport])
+				if report.Refusal != "" || len(report.RowRefusals) != 1 || !strings.Contains(report.RowRefusals["go"], "keeps the go language row off itself") {
+					t.Errorf("queue report refuses %q and the rows %q; want the go row alone refused", report.Refusal, report.RowRefusals)
+				}
+				if state := hub.provision(t, farmwire.Provision{}); !state.Ready {
+					t.Errorf("provision state = %+v; want it ready for the rows that are not kept off", state)
+				}
+				for _, asked := range []struct{ row, wantRefusal string }{
+					{"go", "keeps the go language row off itself"}, {"", "keeps the go language row off itself"},
+					{"python", "no usable RAM root"}, {"rust", "no usable RAM root"},
+				} {
+					request := lease
+					request.Row = asked.row
+					hub.send(t, farmwire.FrameLeaseRequest, 0, request)
+					refusedLease(t, hub.receive(t, farmwire.FrameLeaseAnswer)[farmwire.FrameLeaseAnswer], asked.wantRefusal)
+				}
 			},
 		},
 		{
@@ -254,7 +279,7 @@ func TestRun(t *testing.T) {
 			opts.PolicyFile = farmkit.PolicyFile(t, tt.policy)
 			startServer(t, opts)
 			pairing := pairingOf("hub", tokenOne)
-			pairing.Row = tt.row
+			pairing.Row, pairing.OtherRows = tt.row, tt.otherRows
 
 			tt.drive(t, connectHub(t, opts, pairing), opts.PolicyFile)
 		})
@@ -407,6 +432,7 @@ func TestRun(t *testing.T) {
 			BuildID: "build-1", Protocol: farmwire.ProtocolVersion, Slots: 3, Machine: "septim", PeerName: farmkit.FarmPeer,
 			GoVersions: []string{}, Toolchains: []farmwire.Toolchain{}, Packages: []string{},
 			Releases: true, ReleasePin: encodedKey(signer), ReleasePinMachine: "septim",
+			Languages: []farmwire.Language{"go", "dotnet", "python", "typescript", "rust"},
 		}
 		for hub, got := range map[string]farmwire.Hello{"one": one.hello, "two": two.hello} {
 			if !reflect.DeepEqual(got, want) {

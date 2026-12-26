@@ -80,7 +80,7 @@ type Offer struct {
 type OfferHub struct {
 	// Origin is the hub's origin repository.
 	Origin string `json:"origin"`
-	// Packages are the hub's configured farm packages and the system packages of its farm toolchains.
+	// Packages are the hub's configured farm packages and the system packages of each language its farm runs need.
 	Packages []string `json:"packages,omitempty"`
 }
 

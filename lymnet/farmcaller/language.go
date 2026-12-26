@@ -112,7 +112,8 @@ func hubLanguageOf(languages farmlang.Table, name farmwire.Language) (hubLanguag
 // The cause names the way forward.
 // It returns "" when the farm holds that toolchain or the listener provisions it.
 // It also returns "" when the record lists no provisioned toolchain, which leaves the toolchain for the farm to judge.
-// It names the worktree's version and the provisioned one.
+// A version no farm keeps is the cause itself.
+// Otherwise it names the worktree's version and the provisioned one.
 // When the listener provisions no version of that language, it names what the hub's anchor worktree lacks instead,
 // and the way forward names build, the hub's build command, for a toolchain the build step makes.
 // languages holds the facts of the toolchain's language, which name its toolchain kind.
@@ -122,6 +123,9 @@ func ToolchainCause(record farmlisten.State, languages farmlang.Table, worktree 
 	}
 	if len(record.Provisioned) == 0 {
 		return ""
+	}
+	if cause := UnkeptVersionCause(languages, worktree, "the worktree"); cause != "" {
+		return cause
 	}
 	provisioned := ""
 	for _, toolchain := range record.Provisioned {
@@ -139,6 +143,18 @@ func ToolchainCause(record farmlisten.State, languages farmlang.Table, worktree 
 	return fmt.Sprintf("the worktree's %s toolchain %s is neither the %s the farm listener provisions from the hub's anchor worktree nor one the farm holds; "+
 		"way forward: remake the worktree's toolchain as the anchor's %s, or, to move the hub to %s, rebuild the anchor worktree's toolchain; %s",
 		worktree.Language, worktree.Version, provisioned, provisioned, worktree.Version, redrain)
+}
+
+// UnkeptVersionCause returns why no farm keeps toolchain, which worktree, a phrase naming a worktree, resolves.
+// The cause names the way forward.
+// It is "" for a version a farm keeps, and for a toolchain of no farm language.
+func UnkeptVersionCause(languages farmlang.Table, toolchain farmwire.Toolchain, worktree string) string {
+	facts, ok := languages.Of(string(toolchain.Language))
+	if !ok || facts.VersionPattern.MatchString(toolchain.Version) {
+		return ""
+	}
+	return fmt.Sprintf("the %s toolchain %q that %s resolves is of a version no farm keeps, such as a development build's; "+
+		"way forward: make %s use a released %s toolchain", toolchain.Language, toolchain.Version, worktree, worktree, toolchain.Language)
 }
 
 // UnreadToolchainCause returns why a farm run gets no toolchain of language from worktree, and the way forward.

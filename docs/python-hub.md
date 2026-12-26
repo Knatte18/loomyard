@@ -222,8 +222,10 @@ The gate's own pytest runs are no agent shell command, so the setting never reac
 ## The farm
 
 A Python hub's tiers run on a gate farm set up as [gate-farm.md](gate-farm.md) describes, with the farm user `lymfarm`.
-The python row is a farm language, so `gate.farm.toolchains` may also name `python` on a hub of another language;
-that hub's runs get the CPython alone, with no wheels.
+A Python tier of a hub whose `gate.scoper` is another language goes to the farm the same way,
+with its CPython and its wheels, and needs no `gate.farm.toolchains` entry.
+A hub with no Python tier may name `python` in `gate.farm.toolchains`;
+its runs get the CPython alone, with no wheels.
 
 The farm's toolchain is a uv-managed CPython.
 The farm listener resolves it once, as it starts, in the hub's anchor worktree:

@@ -27,14 +27,15 @@
 // Each connection must prove the hub's farm token before it is told anything.
 // A second farm of a peer is refused while that peer's farm is connected.
 // While live peers exist, a farm that names another peer is closed.
-// A connected farm that lacks the toolchain of the hub's farm language, as the anchor worktree resolves it,
+// A connected farm that lacks the toolchain of a farm language of the hub, as the anchor worktree resolves it,
 // is sent this machine's distribution of it, and the packages of `gate.farm.packages`.
+// Those languages are the ones the hub's tiers name and the ones `gate.farm.toolchains` adds.
 // The listener runs until SIGINT or SIGTERM.
 // It drains before it exits: it refuses new runs, and it ends once no run is active and no release install
 // is under way.
 // A drain starts when the listener's binary is replaced, when `gate.farm.enabled` turns false,
 // when the farm token changes, when the live peers change in names or order,
-// or when the anchor worktree's toolchain resolves to another version than the listener provisions.
+// or when the anchor worktree resolves one of those toolchains to another version than the listener provisions.
 // A hub with no live peer drains nothing for them.
 // A gate config that is absent, empty, whitespace-only or does not load keeps the config the listener last read.
 // A farm's `lym` changes only by a signed release a connected caller pushes, or by the peer setup script
@@ -50,6 +51,7 @@
 // each names its way forward.
 // `refused` names a second farm the listener turned away, by its `machine`, `at` and `way_forward`.
 // With more than one peer, `others` holds one entry per further peer, with its `peer`, `up` and `reason`.
+// `row_refusals` says by language row why a farm takes no run of that row, on the object or a further peer's entry.
 // The top-level fields describe the first peer, and `farms` lists every connected farm.
 //
 // A tier goes to the farm only when it counts with `go-json`, `vstest`, `pytest`, `vitest` or `nextest`.
@@ -66,10 +68,11 @@
 // Red-first runs never go to the farm, because their files exist on this machine alone.
 // A `shared_build` run of the build alone stays here.
 //
-// `gate.scoper` names the language of a hub's farm runs: Go, .NET, Python, TypeScript or Rust.
-// Each farm run gets the dependencies its worktree names that the farm lacks; this machine fetches and sends them.
-// The languages in `gate.farm.toolchains` are sent the same way.
-// A language this machine cannot read or send goes without, with a warning.
+// A farm run goes in the language of its tier: that of the row `gate.tiers.<tier>.scoper` names, or else `gate.scoper`.
+// It gets the dependencies its worktree names in that language that the farm lacks; this machine fetches and sends them.
+// A tier whose toolchain or dependencies this machine cannot read stays here, and the tiers of other languages still go.
+// The other languages the hub's tiers name, and those in `gate.farm.toolchains`, are sent beside the run's own.
+// Such a language that this machine cannot read or send goes without, with a warning.
 // While the farm machine is throttled, the tier runs with the throttle's parallel.
 // Otherwise it runs with its `gate.farm.tier_parallel` entry for the farm machine, or else the farm's own thread count.
 // That count is the CPUs the farm's runs may use as the lease is granted.
@@ -87,7 +90,8 @@
 // `farm-first` sends a tier run, tier0 included, to the first peer with free slots,
 // and otherwise weighs the machines as `auto` does.
 // A `farm-first` run waiting here moves to a peer once one has free slots.
-// A language this machine is kept off weighs only its peers.
+// A run whose tier is of a language row this machine is kept off weighs only its peers.
+// A peer kept off that row itself is passed over for the run, and still takes the hub's tiers of other rows.
 // An upkeep call with no `--host` places its runs as `farm` does, whatever `beam.gate_host` says.
 // An upkeep tier run still runs here while no farm is up.
 // A `farm-first` run waits at most `farmcore.FarmFirstWait` for a peer expected back, and then runs here.
@@ -95,7 +99,8 @@
 // A finalize call with no `--host` places its runs as `farm-first` does under `auto` too.
 // Its runs share the one bound, so the whole call waits no longer for peers.
 // A farm attempt that ran nothing, gave no verdict or failed on the farm moves to another connected peer in three cases:
-// `--host` or `beam.gate_host` chose `farm`, the call is such a finalize call, or this machine is kept off the language.
+// `--host` or `beam.gate_host` chose `farm`, the call is such a finalize call,
+// or this machine is kept off the tier's row.
 // A release gate call runs here when every live peer lacks only a release of the installed `lym`,
 // so the deploy can install and sign a newer one.
 // Another call that waits on peers alone waits for that release
@@ -107,7 +112,7 @@
 // For a language this machine is kept off, once a peer grants a run, only the tests the farm skips take local slots.
 // A tier run that is barred from the farm, such as one whose dependencies cannot be sent,
 // runs on this machine's slots;
-// it prints why only when the call asks for the farm or the worktree resolves no toolchain of the farm language.
+// it prints why only when the call asks for the farm or the worktree resolves no toolchain of the tier's farm language.
 // A granted run that cannot be sent to any farm, such as one whose request is over the frame cap,
 // runs here and prints the cause.
 // A .NET run first restores each project that has no lock file and no current restore result.
@@ -148,7 +153,7 @@
 // and `skipped_rerun` holds the tests of the local runs, so their cost reads apart.
 // A tier whose counter kind cannot select tests, or whose command takes no targets or `{args}`, is rerun whole.
 // A test that skipped for a program the farm run had on PATH fails the call when the program is
-// the hub's language's, or a `gate.farm.toolchains` language's whose toolchain the listener gave the run.
+// the tier's language's, or another language's whose toolchain the listener gave the run.
 // A call whose farm attempts skipped tests ends with a line counting them,
 // including those that did not run on this machine, which the call's verdict does not cover.
 package gatecli

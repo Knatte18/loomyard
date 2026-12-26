@@ -7,7 +7,6 @@ import (
 	"slices"
 	"strings"
 
-	"github.com/Knatte18/loomyard/internal/gateslot"
 	"github.com/Knatte18/loomyard/internal/logger"
 	"github.com/Knatte18/loomyard/internal/lymdirs"
 	"github.com/Knatte18/loomyard/internal/machinename"
@@ -79,10 +78,10 @@ func relayAwayCause(peer string) string {
 	return peerservice.RelayAwayCause(peer, peerservice.AwayRelays(record.Peers[at], meetings))
 }
 
-// keptOffEntries returns the entries of this machine's peer record that keep the language row of cfg's hub off it.
-// Those are the row itself and farmcore.KeepOffAll, each when the record holds it, the row's first.
-// It returns none when no entry does.
-func keptOffEntries(cfg gateslot.Config) []string {
+// recordedKeepOffs returns the entries of this machine's peer record that keep language rows off it:
+// each a row's name, or farmcore.KeepOffAll for every row.
+// It returns none when the record cannot be read.
+func recordedKeepOffs() []string {
 	dirs, err := netstate.PeerDirs()
 	if err != nil {
 		return nil
@@ -92,9 +91,16 @@ func keptOffEntries(cfg gateslot.Config) []string {
 		logger.Debug("gate farm: the peer record cannot be read, so no row is kept off", "err", err)
 		return nil
 	}
+	return record.KeptOff
+}
+
+// keepOffsOf returns the entries of this machine's peer record that keep the language row of run's tier off it.
+// Those are the row itself and farmcore.KeepOffAll, each when the record holds it, the row's first.
+// It returns none when no entry does.
+func (e *execution) keepOffsOf(run tierRun) []string {
 	var entries []string
-	for _, entry := range []string{cfg.Scoper, farmcore.KeepOffAll} {
-		if slices.Contains(record.KeptOff, entry) {
+	for _, entry := range []string{e.cfg.LanguageOf(run.tier).Name, farmcore.KeepOffAll} {
+		if slices.Contains(e.keptOff, entry) {
 			entries = append(entries, entry)
 		}
 	}

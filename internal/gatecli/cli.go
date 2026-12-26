@@ -56,7 +56,7 @@ const defaultFarmGrace = 30 * time.Second
 // defaultFarmSetup is the time a farm attempt's deadline allows the farm to set up its repository.
 const defaultFarmSetup = 2 * time.Minute
 
-// defaultFarmDependencies bounds a farm attempt's gathering of the dependencies the farm lacks.
+// defaultFarmDependencies bounds a farm attempt's gathering of one language's dependencies the farm lacks.
 const defaultFarmDependencies = 10 * time.Minute
 
 // Command returns the command tree of the gate module.
@@ -262,7 +262,7 @@ type testRequest struct {
 	farmGrace time.Duration
 	// farmSetup is the time a farm attempt's deadline allows the farm to set up its repository.
 	farmSetup time.Duration
-	// farmDependencies bounds a farm attempt's gathering of the dependencies the farm lacks.
+	// farmDependencies bounds a farm attempt's gathering of one language's dependencies the farm lacks.
 	// Zero takes defaultFarmDependencies.
 	farmDependencies time.Duration
 	// slotPoll is the pause between slot acquire attempts while every slot is held.

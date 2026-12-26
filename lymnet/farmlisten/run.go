@@ -32,10 +32,14 @@ type Options struct {
 	Peers []string
 	// Paths are the listener's files.
 	Paths Paths
-	// Toolchain is this machine's toolchain of the hub's language, which the record names and a run is admitted by.
-	// An empty version leaves the farm's runs the farm's own.
+	// Toolchain is this machine's toolchain of the hub's first farm language, which the record names.
+	// A run that names no language gets it, and one that names its language is admitted by it.
+	// An empty version leaves such a run the farm's own.
 	Toolchain farmwire.Toolchain
-	// ExtraToolchains are this machine's toolchains of other languages, which every relayed run asks for.
+	// ExtraToolchains are this machine's toolchains of the hub's other languages, each with a version.
+	// A run that names the language of one is admitted by that one,
+	// and every relayed run asks for those of the other languages than its own, Toolchain included.
+	// A farm that names the languages it runs is asked for none of another, and is relayed no run of another.
 	ExtraToolchains []farmwire.Toolchain
 	// Channels are the consumers of the links to the farms.
 	Channels []Channel
@@ -73,6 +77,44 @@ type Options struct {
 	// ReleaseFetchBound is the longest a release fetch may take from its request to its last chunk.
 	// Zero means the ReleaseFetchBound constant.
 	ReleaseFetchBound time.Duration
+}
+
+// provisionedFor returns the provisioned toolchain of language, and those of the other languages that have a version.
+// An empty language is Toolchain's, and a language with none provisioned gets one of no version.
+func (o Options) provisionedFor(language farmwire.Language) (own farmwire.Toolchain, others []farmwire.Toolchain) {
+	if language == "" {
+		language = o.Toolchain.Language
+	}
+	own.Language = language
+	for _, toolchain := range append([]farmwire.Toolchain{o.Toolchain}, o.ExtraToolchains...) {
+		switch {
+		case toolchain.Language == language:
+			own = toolchain
+		case toolchain.Version != "":
+			others = append(others, toolchain)
+		}
+	}
+	return own, others
+}
+
+// toolchainRefusal returns why the provisioned toolchains alone cannot serve a run naming the toolchain named.
+// It holds the way forward, and is "" when they can.
+// provisioned is the one of named's language and others are those of the other languages.
+// A listener that provisions no toolchain at all refuses none.
+func toolchainRefusal(named, provisioned farmwire.Toolchain, others []farmwire.Toolchain) string {
+	switch {
+	case named.Version == "" || named == provisioned:
+		return ""
+	case provisioned.Version != "":
+		return fmt.Sprintf("the run's %s toolchain %s is not the %s this listener provisioned the farm with; "+
+			"way forward: restart the listener from a worktree that uses %s, or keep the tier local",
+			named.Language, named.Version, provisioned.Version, named.Version)
+	case len(others) > 0:
+		return fmt.Sprintf("this listener provisioned the farm with no %s toolchain, and the run needs %s; "+
+			"way forward: make that toolchain readable in the hub's anchor worktree, after which a new listener provisions it, "+
+			"or keep the tier local", named.Language, named.Version)
+	}
+	return ""
 }
 
 // Run serves farms and gate calls until ctx ends, or until a drain has no active run left.

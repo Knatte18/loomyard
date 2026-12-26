@@ -79,7 +79,7 @@ type tierResult struct {
 	rerunWait slotWait
 	// sentBase is the base tree a farm attempt that finished sent to the farm; empty when it sent the whole tree.
 	sentBase string
-	// farmExtraToolchains are the toolchains of languages besides the hub's that a farm attempt's run had on PATH.
+	// farmExtraToolchains are the toolchains of languages besides the run's own that a farm attempt's run had on PATH.
 	farmExtraToolchains []farmwire.Toolchain
 	// packageTimes holds the measured time of each package the run's counter read; nil for a counter that reads none.
 	packageTimes map[string]packageTime

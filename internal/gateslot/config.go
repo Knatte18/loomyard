@@ -133,8 +133,9 @@ type FarmConfig struct {
 	// The farm machine installs them in its distribution.
 	// The root step is the peer setup script that `lym peer start` writes and prints there.
 	Packages []string `yaml:"packages"`
-	// Toolchains are the languages, besides the hub's own, whose toolchains a tier run of the hub needs on PATH on the farm.
-	// The farm gets this machine's toolchain of each, and a run gets the dependencies the worktree names in each.
+	// Toolchains are the languages no tier of the hub names whose toolchains a tier run needs on PATH on the farm.
+	// The farm gets this machine's toolchain of each beside those of the tiers' languages,
+	// and a run gets the dependencies the worktree names in each.
 	Toolchains []string `yaml:"toolchains"`
 	// Storage is where a farm keeps the hub's files: on its disk or in its RAM.
 	Storage farmwire.Storage `yaml:"storage"`

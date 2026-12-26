@@ -191,7 +191,8 @@ A row that owns a `farm` block is a farm language: a gate farm takes its tier ru
 A row with `farm_from` runs on the farm as the row it names, with that row's block, as `none` names `go`.
 `farm_from` must name a row that owns a block.
 A row with neither keeps its tier runs on this machine.
-`gate.farm.toolchains` names farm languages.
+The farm gets the toolchain and system packages of each farm language a hub's tiers name,
+and `gate.farm.toolchains` names the further farm languages its tests need.
 
 The `farm` block:
 

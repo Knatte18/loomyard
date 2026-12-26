@@ -181,6 +181,7 @@ func TestAwaitPeers(t *testing.T) {
 			}}
 			e := &execution{
 				ctx: ctx, request: testRequest{stderr: lines}, choicePeriod: time.Millisecond, keptOff: tt.keptOff, placeOn: tt.placeOn,
+				cfg:           gateslot.Config{Scoper: "go", Languages: langtable.Shipped()},
 				startListener: func(*lymcwd.Location) error { restarted.Store(true); return nil },
 			}
 			farms := []peerFarm{{leaser: leaser}}
@@ -213,6 +214,7 @@ func TestAwaitPeers_AListenerThatCannotStartEndsTheWaitWithItsCause(t *testing.T
 	defer cancel()
 	e := &execution{
 		ctx: ctx, request: testRequest{stderr: &strings.Builder{}}, choicePeriod: time.Millisecond, keptOff: []string{"go"},
+		cfg:           gateslot.Config{Scoper: "go", Languages: langtable.Shipped()},
 		startListener: func(*lymcwd.Location) error { return errors.New("the bind failed; way forward: free the port") },
 	}
 	farms := []peerFarm{{peer: "septim", leaser: leaser}}
@@ -515,6 +517,8 @@ func TestPlacement(t *testing.T) {
 		// tier is the tier run's number, and keptOffFarm says its tier is kept off the farm.
 		tier        int
 		keptOffFarm bool
+		// scoper is the language row the tier names, empty for the hub's own.
+		scoper string
 		// guardStep makes the later run of an awaitPeersAhead row the guard step of its tier.
 		guardStep bool
 		// testless gives the later run of an awaitPeersAhead row a package that holds no test of its tier.
@@ -571,6 +575,13 @@ func TestPlacement(t *testing.T) {
 			arrange:  acrossPeers(refused, refused, "go", farmcore.KeepOffAll),
 			wantHalt: true,
 			wantOut:  []string{"`lym peer keep-off --remove go`", "`lym peer keep-off --remove all`"}},
+		{name: "ATierOfAnotherLanguageWhoseRowIsKeptOffFailsNamingThatRow", call: callPlaceTier, tier: 1, scoper: "python",
+			arrange:  acrossPeers(refused, refused, "python"),
+			wantHalt: true,
+			wantOut:  []string{"keeps the python language row off itself", "`lym peer keep-off --remove python`"}},
+		{name: "ATierOfTheHubsOwnLanguageRunsHereWhileOnlyAnotherRowIsKeptOff", call: callPlaceRun, tier: 1,
+			arrange:   leasesThatRunNothing("", "python"),
+			wantCause: "read the commit of", wantLine: "tier1 runs on this machine, not the farm", wantRequests: [2]int32{1, 0}},
 		{name: "AFarmFirstTier0RunTakesAPeersFreeSlotWithNoWeighing", call: callPlaceTier, placeOn: beamsetting.GateHostFarmFirst,
 			arrange:  acrossPeers(grantingSeptim, grantingOsl46),
 			wantFarm: true, wantPeer: "septim", wantFarmFirst: true},
@@ -706,7 +717,7 @@ func TestPlacement(t *testing.T) {
 			if tt.arrange != nil {
 				tt.arrange(t, e, &requests)
 			}
-			run := tierRun{number: tt.tier, tier: gateslot.Tier{Slots: 1, NoFarm: tt.keptOffFarm}}
+			run := tierRun{number: tt.tier, tier: gateslot.Tier{Slots: 1, NoFarm: tt.keptOffFarm, Scoper: tt.scoper}}
 
 			var got placement
 			switch tt.call {
@@ -783,21 +794,48 @@ func TestPlacement(t *testing.T) {
 func TestFarmDependencies(t *testing.T) {
 	tiergate.Require(t, 0)
 	t.Parallel()
+	// The wheel of this lock fits every CPython and architecture.
+	uvLock := `version = 1
+
+[[package]]
+name = "app"
+version = "0.1.0"
+source = { virtual = "." }
+dependencies = [{ name = "idna" }]
+
+[[package]]
+name = "idna"
+version = "3.10"
+source = { registry = "https://pypi.example/simple" }
+wheels = [{ url = "https://files.example/idna-3.10-py3-none-any.whl", hash = "sha256:` + strings.Repeat("a", 64) + `" }]
+`
+	pythonTier := map[string]gateslot.Tier{"tier1": {Scoper: "python"}}
 	tests := []struct {
 		name   string
 		scoper string
+		// tierScoper is the language row the run's tier names, empty for the hub's own, and tiers are the hub's.
+		tierScoper string
+		tiers      map[string]gateslot.Tier
 		// moduleLines is the number of go.sum lines the worktree holds; zero writes no go.sum.
 		moduleLines int
-		// packagesLock is the content of the packages.lock.json the worktree holds; empty writes none.
-		packagesLock string
-		wantModules  int
+		// lockName names the lock file of another language the worktree holds, with the content lock; empty writes none.
+		lockName, lock string
+		// wantOwn counts the dependencies of the run's own language, and wantOthers those that name another.
+		wantOwn, wantOthers int
 		// wantCause is what the cause holds; empty means the run may go to the farm.
 		wantCause string
 	}{
-		{"AGoSumThatFitsOneFrameIsSent", "go", 3, "", 3, ""},
-		{"AGoSumPastTheFrameCapKeepsTheRunLocal", "go", 4000, "", 0, "over the farm's cap of " + strconv.Itoa(farmwire.MaxFrameBytes) + " bytes"},
-		{"ADotnetHubSendsTheNuGetPackagesOfItsLockFile", "dotnet", 0,
-			`{"version":1,"dependencies":{"net8.0":{"Serilog":{"type":"Direct","resolved":"2.0.0"}}}}`, 1, ""},
+		{name: "AGoSumThatFitsOneFrameIsSent", scoper: "go", moduleLines: 3, wantOwn: 3},
+		{name: "AGoSumPastTheFrameCapKeepsTheRunLocal", scoper: "go", moduleLines: 4000,
+			wantCause: "over the farm's cap of " + strconv.Itoa(farmwire.MaxFrameBytes) + " bytes"},
+		{name: "ADotnetHubSendsTheNuGetPackagesOfItsLockFile", scoper: "dotnet", lockName: "packages.lock.json",
+			lock: `{"version":1,"dependencies":{"net8.0":{"Serilog":{"type":"Direct","resolved":"2.0.0"}}}}`, wantOwn: 1},
+		{name: "APythonTierOfAGoHubSendsItsWheelsAsItsOwn", scoper: "go", tierScoper: "python", tiers: pythonTier, moduleLines: 3,
+			lockName: "uv.lock", lock: uvLock, wantOwn: 1, wantOthers: 3},
+		{name: "AGoTierBesideAPythonOneSendsTheWheelsToo", scoper: "go", tiers: pythonTier, moduleLines: 3,
+			lockName: "uv.lock", lock: uvLock, wantOwn: 3, wantOthers: 1},
+		{name: "AnotherTiersLanguagePastTheFrameCapIsLeftOut", scoper: "go", tierScoper: "python", tiers: pythonTier, moduleLines: 4000,
+			lockName: "uv.lock", lock: uvLock, wantOwn: 1},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
@@ -812,22 +850,31 @@ func TestFarmDependencies(t *testing.T) {
 					t.Fatal(err)
 				}
 			}
-			if tt.packagesLock != "" {
-				if err := os.WriteFile(filepath.Join(root, "packages.lock.json"), []byte(tt.packagesLock), 0o644); err != nil {
+			if tt.lockName != "" {
+				if err := os.WriteFile(filepath.Join(root, tt.lockName), []byte(tt.lock), 0o644); err != nil {
 					t.Fatal(err)
 				}
 			}
-			e := &execution{request: testRequest{root: root}, cfg: gateslot.Config{Scoper: tt.scoper, Languages: langtable.Shipped()}}
+			e := &execution{request: testRequest{root: root}, cfg: gateslot.Config{Scoper: tt.scoper, Languages: langtable.Shipped(), Tiers: tt.tiers}}
+			// The call's one read of the Python toolchain is settled here, so no row starts a toolchain program.
+			python := e.farmReads.of("python")
+			python.toolchainOnce.Do(func() { python.toolchain = farmwire.Toolchain{Language: "python", Version: "3.12.7+uv0.13.9"} })
 
-			dependencies, err := e.farmDependencies(tierRun{number: 1})
+			dependencies, err := e.farmDependencies(tierRun{number: 1, tier: gateslot.Tier{Scoper: tt.tierScoper}})
 
 			cause := ""
 			if err != nil {
 				cause = err.Error()
 			}
-			if len(dependencies) != tt.wantModules || (tt.wantCause == "") != (cause == "") || !strings.Contains(cause, tt.wantCause) {
-				t.Errorf("farmDependencies() = %d dependencies, cause %q; want %d dependencies and a cause holding %q",
-					len(dependencies), cause, tt.wantModules, tt.wantCause)
+			own := 0
+			for _, dep := range dependencies {
+				if dep.Language == "" {
+					own++
+				}
+			}
+			if own != tt.wantOwn || len(dependencies)-own != tt.wantOthers || (tt.wantCause == "") != (cause == "") || !strings.Contains(cause, tt.wantCause) {
+				t.Errorf("farmDependencies() = %d dependencies of the run's language and %d of others, cause %q; want %d, %d and a cause holding %q",
+					own, len(dependencies)-own, cause, tt.wantOwn, tt.wantOthers, tt.wantCause)
 			}
 		})
 	}

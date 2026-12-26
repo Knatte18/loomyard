@@ -63,7 +63,7 @@ func failOnUnmovedToolSkips(result tierResult, label string) (tierResult, string
 // unmoved says no run on this machine follows for them.
 // A failing line goes to stderr too.
 func (e *execution) failOnSkips(run tierRun, result tierResult, unmoved bool) tierResult {
-	result, line := failOnCarriedToolSkips(result, farmPrograms(e.cfg, result.farmExtraToolchains), runLabel(run))
+	result, line := failOnCarriedToolSkips(result, farmPrograms(e.cfg, run.tier, result.farmExtraToolchains), runLabel(run))
 	if line != "" {
 		printLine(e.request.stderr, line)
 	}

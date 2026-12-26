@@ -41,7 +41,7 @@ type PeerStanding struct {
 
 // RouteFacts are the facts that decide the route of one tier run allowed to go to the farm.
 type RouteFacts struct {
-	// KeptOff says this machine keeps the hub's language row off itself.
+	// KeptOff says this machine keeps the language row of the run's tier off itself.
 	KeptOff bool
 	// FarmAsked says the call's host is farm, so the run waits for a peer whatever the finishes.
 	// A release gate run is the exception while every live peer lacks only the release of this machine's own lym.
@@ -96,7 +96,7 @@ type RouteDecision struct {
 
 // DecideRoute returns the way a tier run goes among this machine and the hub's live peers.
 // The candidates are the peers that are up and have not failed the run.
-// This machine is a candidate unless the hub's row is kept off it or the call's host is farm.
+// This machine is a candidate unless the row of the run's tier is kept off it or the call's host is farm.
 // A farm-host release gate run has it as a candidate while every live peer refuses only for lack of the release:
 // that release is signed once the run passes, so no peer could take the run before it.
 // Nor is it while a peer that failed the run leaves another candidate, so the next peer is tried before this machine.

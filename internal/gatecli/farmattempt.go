@@ -86,7 +86,7 @@ type treeDelta struct {
 // worktreeTree is the farmTree of the git worktree at root.
 type worktreeTree struct {
 	root string
-	// language is the language of the hub's runs, whose dependencies the worktree sends.
+	// language is the farm language of the run's tier, whose toolchain and dependencies the worktree sends.
 	language farmwire.Language
 	// languages is the language table whose farm blocks say how the worktree's toolchain and dependencies are read.
 	languages langtable.Table
@@ -94,14 +94,16 @@ type worktreeTree struct {
 	goBinary string
 	// env is the environment of the toolchain program that finds and fetches dependencies; nil means this process's.
 	env []string
-	// toolchain returns the worktree's toolchain of language; nil reads it at each call.
-	toolchain farmcaller.ToolchainReader
+	// toolchains returns the reader of the worktree's toolchain of the language given.
+	// Nil reads that of the run's own language at each call and gives any other no version.
+	toolchains func(language farmwire.Language) farmcaller.ToolchainReader
 	// listener names the farm listener's state record, whose toolchains decide whether the worktree's may go to the farm.
 	listener farmlisten.Paths
 	// fetchRoot is this machine's fetch root, which keeps the dependencies fetched for the farm.
 	// Its parent may still hold the retired fetch root, which Dependencies removes before it fetches.
 	fetchRoot string
-	// build is the hub's build command, which a toolchain cause names when the build step makes the toolchain's source.
+	// build is the build command of the run's language.
+	// A toolchain cause names it when the build makes the toolchain's source.
 	build string
 }
 
@@ -189,7 +191,7 @@ func (t worktreeTree) Dependencies(ctx context.Context, language farmwire.Langua
 	}
 	facts := gateslot.FarmFacts(t.languages)
 	program := farmcaller.DependencyProgram(facts, language, t.goBinary)
-	toolchain := unversionedToolchain(language)
+	toolchain := t.toolchainReader(ctx, language)
 	if language == t.language {
 		toolchain = func() (farmwire.Toolchain, error) { return t.Toolchain(ctx) }
 	}
@@ -232,19 +234,26 @@ func splitMissingDependencies(missing []farmwire.Dependency) ([]farmwire.Depende
 	return own, groups
 }
 
+// toolchainReader returns the reader of the worktree's toolchain of language.
+func (t worktreeTree) toolchainReader(ctx context.Context, language farmwire.Language) farmcaller.ToolchainReader {
+	switch {
+	case t.toolchains != nil:
+		return t.toolchains(language)
+	case language != t.language:
+		return unversionedToolchain(language)
+	}
+	return func() (farmwire.Toolchain, error) {
+		toolchain, _, err := farmcaller.CallerToolchain(ctx, gateslot.FarmFacts(t.languages), language, t.root)
+		return toolchain, err
+	}
+}
+
 // Toolchain implements farmTree.
 // It returns a toolchainStaysLocal naming why for a toolchain the farm neither holds nor is provisioned with.
 // The farm listener's state record names those.
 // A record that cannot be read leaves the farm to judge the toolchain.
 func (t worktreeTree) Toolchain(ctx context.Context) (farmwire.Toolchain, error) {
-	read := t.toolchain
-	if read == nil {
-		read = func() (farmwire.Toolchain, error) {
-			toolchain, _, err := farmcaller.CallerToolchain(ctx, gateslot.FarmFacts(t.languages), t.language, t.root)
-			return toolchain, err
-		}
-	}
-	toolchain, err := read()
+	toolchain, err := t.toolchainReader(ctx, t.language)()
 	if err != nil {
 		return farmwire.Toolchain{}, err
 	}
@@ -526,10 +535,10 @@ func farmEnv(env, gateSet, session []string, root, treeDir string) []string {
 // counted from when the tree has been sent.
 // A result with fallback set says nothing ran, so the tier can still run on this machine; it carries no record.
 // A worktree toolchain the farm neither holds nor is provisioned with gives such a result before anything is sent.
-// So does gathering the dependencies the farm lacks for longer than request.farmDependencies,
+// So does gathering the run's own dependencies the farm lacks for longer than request.farmDependencies,
 // a bound that keeps a stalled fetch from holding the lease.
-// A missing dependency of another language than the run's that this machine cannot send is left out with a warning,
-// so the run goes ahead without it.
+// Each other language's dependencies are gathered within a bound of the same length of their own.
+// A missing one that cannot be sent within it is left out with a warning, and the run goes ahead without it.
 // A result with refusal set carries no record either, and the tier runs on neither machine.
 // A NuGet package that the farm needs and this machine lacks gives such a result.
 // A result with noVerdict set judged no code.
@@ -569,21 +578,14 @@ func runFarmAttempt(ctx context.Context, out io.Writer, run tierRun, env []strin
 	dependencyBound := cmp.Or(request.farmDependencies, defaultFarmDependencies)
 	dependencyCtx, cancelDependencies := context.WithTimeout(ctx, dependencyBound)
 	defer cancelDependencies()
-	// boundFallback returns the fallback of a gathering that err ended because the bound passed, or "" for any other end.
-	boundFallback := func(err error) string {
-		if err == nil || ctx.Err() != nil || !errors.Is(dependencyCtx.Err(), context.DeadlineExceeded) {
-			return ""
-		}
-		return fmt.Sprintf("gathering the dependencies the farm lacks took longer than %s: %v", dependencyBound, err)
-	}
 	dependencies, err := tree.Dependencies(dependencyCtx, "", ownMissing)
 	if errors.Is(err, farmcaller.ErrPackagesLacking) {
 		// A restore cannot clear every such package, such as one only a deleted project's obj directory still names.
 		return tierResult{refusal: fmt.Sprintf("gate test: %s cannot run on the farm: %v; if a restore leaves the refusal standing, "+
 			"remove the obj directory that still names the package, then re-run the same command", tierName(run.number), err)}
 	}
-	if fallback := boundFallback(err); fallback != "" {
-		return tierResult{fallback: fallback}
+	if err != nil && ctx.Err() == nil && errors.Is(dependencyCtx.Err(), context.DeadlineExceeded) {
+		return tierResult{fallback: fmt.Sprintf("gathering the dependencies the farm lacks took longer than %s: %v", dependencyBound, err)}
 	}
 	if err != nil {
 		return tierResult{fallback: fmt.Sprintf("the farm lacks dependencies this machine cannot send it: %v", err)}
@@ -592,10 +594,10 @@ func runFarmAttempt(ctx context.Context, out io.Writer, run tierRun, env []strin
 	sentMissing := ownMissing
 	var extraArchives []*farmcaller.DependencyArchive
 	for _, group := range extraGroups {
-		archive, err := tree.Dependencies(dependencyCtx, group.language, group.missing)
-		if fallback := boundFallback(err); fallback != "" {
-			return tierResult{fallback: fallback}
-		}
+		// A bound of its own, so a stalled fetch of one language costs no other its dependencies.
+		groupCtx, cancelGroup := context.WithTimeout(ctx, dependencyBound)
+		archive, err := tree.Dependencies(groupCtx, group.language, group.missing)
+		cancelGroup()
 		if err != nil {
 			logger.Warn("gate test: the farm is sent no dependency of a language besides the run's, since this machine cannot send them",
 				"tier", tierName(run.number), "language", group.language, "cause", err)

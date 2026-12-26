@@ -728,7 +728,7 @@ func (r *farmRig) runFallbackCase(t *testing.T, tt fallbackCase) {
 	}
 	records = records[earlier:]
 	if !tt.noFarm {
-		want := farmwire.LeaseRequest{Slots: slots, Priority: 2, Worktree: r.prime, Tier: "tier6", Language: farmwire.LanguageGo}
+		want := farmwire.LeaseRequest{Slots: slots, Priority: 2, Worktree: r.prime, Tier: "tier6", Language: farmwire.LanguageGo, Row: "go"}
 		// The second request expects the time the first attempt's record says it ran, in whole seconds rounded up.
 		// The attempt runs in real time, so a loaded machine can take it past one second.
 		if tt.keptOff {

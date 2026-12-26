@@ -1,5 +1,5 @@
 // farmfacts.go builds the farm's language facts from the language table's farm blocks.
-// It also names the variables a farm run sets.
+// It also names the farm languages a hub's runs need and the variables a farm run sets.
 
 package gateslot
 
@@ -17,8 +17,34 @@ func FarmRunEnvNames() []string {
 	return []string{farmwire.RunEnv, farmwire.JUnitFileEnv, farmwire.ResultsConfigEnv}
 }
 
+// TierFarmLanguages returns, each once, the farm language of each of the hub's language rows, in the rows' order.
+// A row whose runs the farm does not take has none.
+func (c Config) TierFarmLanguages() []farmwire.Language {
+	var languages []farmwire.Language
+	for _, name := range c.HubLanguages() {
+		row, _ := c.Languages.Lookup(name)
+		language := farmwire.Language(row.Gate.FarmLanguage)
+		if language != "" && !slices.Contains(languages, language) {
+			languages = append(languages, language)
+		}
+	}
+	return languages
+}
+
+// FarmLanguages returns, each once, the languages whose toolchains the hub's farm runs need:
+// those of its rows first, then the further ones gate.farm.toolchains names.
+func (c Config) FarmLanguages() []farmwire.Language {
+	languages := c.TierFarmLanguages()
+	for _, name := range c.Farm.Toolchains {
+		if language := farmwire.Language(name); !slices.Contains(languages, language) {
+			languages = append(languages, language)
+		}
+	}
+	return languages
+}
+
 // OfferPackages returns, each once, the OS packages a machine needs to run the hub's work.
-// Those are gate.farm.packages and the system packages of the farm language and of each gate.farm.toolchains language.
+// Those are gate.farm.packages and the system packages of each language the hub's farm runs need.
 func (c Config) OfferPackages() []string {
 	var packages []string
 	add := func(names []string) {
@@ -29,8 +55,8 @@ func (c Config) OfferPackages() []string {
 		}
 	}
 	add(c.Farm.Packages)
-	for _, language := range append([]string{string(c.Language().Gate.FarmLanguage)}, c.Farm.Toolchains...) {
-		if farm, ok := c.Languages.FarmOf(language); ok {
+	for _, language := range c.FarmLanguages() {
+		if farm, ok := c.Languages.FarmOf(string(language)); ok {
 			add(farm.SystemPackages)
 		}
 	}

@@ -30,15 +30,10 @@ import (
 // hostFlag is the `lym gate test` flag, without its dashes, that replaces beam.gate_host for one call.
 const hostFlag = "host"
 
-// farmLanguage returns the language of the hub's farm runs, which the config's language row names.
-// It is empty for a row whose runs the farm does not take.
-func farmLanguage(cfg gateslot.Config) farmwire.Language {
-	return farmwire.Language(cfg.Language().Gate.FarmLanguage)
-}
-
 // farmBar returns why run may not go to the farm under cfg, as the cause a call prints and records, or "" when it may.
-// A run the farm's placement rules allow still stays when the worktree resolves no toolchain of the hub's farm language.
-// That cause names the way forward, such as the hub's build step that makes a .venv.
+// The language of run's tier decides it, whatever the hub's own is.
+// A run the farm's placement rules allow still stays when the worktree resolves no toolchain of that farm language.
+// That cause names the way forward, such as the language's build step that makes a .venv.
 // That cause is printed on a call whose host is auto or farm, which printed reports.
 // A run stays too when no farm run can be sent the dependencies its worktree names.
 // A Python worktree's cannot be sent when its uv.lock cannot be read or is of another version than 1.
@@ -46,6 +41,7 @@ func farmLanguage(cfg gateslot.Config) farmwire.Language {
 // A hub whose call chose no peer stays here naming the peer's cause.
 func farmBar(cfg gateslot.Config, run tierRun, e *execution) (cause string, printed bool) {
 	tier := tierName(run.number)
+	row, language := cfg.LanguageOf(run.tier).Name, farmLanguage(cfg, run.tier)
 	var counted langtable.Counter
 	if kind, declared := run.tier.CounterKind(); declared {
 		counted = kind.Declaration()
@@ -53,7 +49,7 @@ func farmBar(cfg gateslot.Config, run tierRun, e *execution) (cause string, prin
 	bar := farmcore.RunBar(farmcore.RunFacts{
 		FarmEnabled:                 cfg.Farm.Enabled,
 		Paired:                      e.paired,
-		FarmLanguage:                farmLanguage(cfg) != "",
+		FarmLanguage:                language != "",
 		HostLocal:                   e.placeOn == beamsetting.GateHostLocal,
 		Overlay:                     slices.ContainsFunc(e.request.args, func(arg string) bool { return testFlagName(arg) == "overlay" }),
 		Checkout:                    e.request.checkoutRoot != "",
@@ -78,11 +74,11 @@ func farmBar(cfg gateslot.Config, run tierRun, e *execution) (cause string, prin
 			return fmt.Sprintf("no package of the run holds a %s test, so no command of it is left to run", tier), false
 		}
 		// A cancelled call kills the toolchain's programs, so its failed read says nothing of the toolchain.
-		if _, err := e.worktreeToolchain(); err != nil && e.ctx.Err() == nil {
-			build := hubBuildLine(cfg, e.location.AnchorRel, ".")
-			return farmcaller.UnreadToolchainCause(gateslot.FarmFacts(cfg.Languages), farmLanguage(cfg), "the worktree "+e.request.root, build, err), true
+		if _, err := e.worktreeToolchain(language); err != nil && e.ctx.Err() == nil {
+			build := languageBuildLine(cfg, row, e.location.AnchorRel, ".")
+			return farmcaller.UnreadToolchainCause(gateslot.FarmFacts(cfg.Languages), language, "the worktree "+e.request.root, build, err), true
 		}
-		return e.dependencyCause(), false
+		return e.dependencyCause(language), false
 	case farmcore.BarFarmOff:
 		return keyName(gateslot.FarmEnabledKey) + " is false", false
 	case farmcore.BarNoPeer:
@@ -90,7 +86,7 @@ func farmBar(cfg gateslot.Config, run tierRun, e *execution) (cause string, prin
 	case farmcore.BarUnpaired:
 		return "the hub holds no farm token, which the hub's next gate call with a chosen peer makes", false
 	case farmcore.BarNoFarmLanguage:
-		return fmt.Sprintf("the %s scoper names no farm language, so its tier runs stay on this machine", cfg.Scoper), false
+		return fmt.Sprintf("the %s scoper names no farm language, so its tier runs stay on this machine", row), false
 	case farmcore.BarHostLocal:
 		return "the call's host is local", false
 	case farmcore.BarOverlay:
@@ -136,7 +132,7 @@ func upkeepOnFarm(request testRequest) bool {
 // Every placement is logged to the trace and kept for the run's records.
 // A run that stays here prints why.
 // A barred run prints it only when the call asks for the farm,
-// or when the worktree resolves no toolchain of the hub's farm language.
+// or when the worktree resolves no toolchain of the farm language of run's tier.
 // A run of a row this machine keeps off never takes local slots once it may leave the machine.
 // A farm attempt of it, or of a call pinned to the farm, that ran nothing is placed again on another peer.
 // A lease a draining listener withdrew is one such, and its peer stays a candidate once,
@@ -211,14 +207,14 @@ func (e *execution) placeRun(run tierRun) (end runEnd, done bool, held *heldSlot
 // Any other run is then placed on no peer again.
 func (e *execution) handOver(run tierRun, peer, cause string, granted time.Time, failed map[string]string, handedOver map[string]bool) bool {
 	next := "it tries the next connected peer"
-	farm := farmNamed(e.peerFarms(), peer)
+	farm := farmNamed(e.peerFarms(run), peer)
 	switch {
-	case !e.noLocalCandidate() && !e.farmFirst():
+	case !e.noLocalCandidate(run) && !e.farmFirst():
 		return false
 	case !handedOver[peer] && (pendingFarm(farm) || farm.err == nil && farm.view.since.After(granted)):
 		handedOver[peer] = true
 		next = "it goes to another connected peer, or waits for that peer to take runs again"
-	case !e.noLocalCandidate() && !e.finalizePrefersFarm():
+	case !e.noLocalCandidate(run) && !e.finalizePrefersFarm():
 		return false
 	default:
 		failed[peer] = cause
@@ -362,10 +358,12 @@ func (e *execution) runFarm(run tierRun, lease farmLease, wait slotWait, machine
 	if e.request.observer.Started != nil {
 		e.request.observer.Started(run.number)
 	}
-	language := farmLanguage(e.cfg)
+	language := farmLanguage(e.cfg, run.tier)
 	tree := worktreeTree{
 		root: e.request.root, language: language, languages: e.cfg.Languages, goBinary: e.request.goBinary, env: e.env,
-		toolchain: e.worktreeToolchain, listener: farmPaths(e.location), fetchRoot: farmFetchRoot(e.location), build: hubBuildLine(e.cfg, e.location.AnchorRel, "."),
+		toolchains: func(read farmwire.Language) farmcaller.ToolchainReader { return e.dependencyToolchain(language, read) },
+		listener:   farmPaths(e.location), fetchRoot: farmFetchRoot(e.location),
+		build: languageBuildLine(e.cfg, e.cfg.LanguageOf(run.tier).Name, e.location.AnchorRel, "."),
 	}
 	result := runFarmAttempt(e.ctx, e.out, farmTierRun(run, e.cfg.Farm, machine, threads, throttled), e.env, e.request, e.farmBuild(run), lease,
 		announcedTree{farmTree: tree, sent: beside.start})
@@ -399,12 +397,12 @@ func (e *execution) runFarm(run tierRun, lease farmLease, wait slotWait, machine
 			judgeRepeatedCrash(&result, e.request.stderr, run, after.machine, machine)
 		}
 		switch {
-		case e.ctx.Err() == nil && !e.noLocalCandidate() && faultedOnFarm(result):
+		case e.ctx.Err() == nil && !e.noLocalCandidate(run) && faultedOnFarm(result):
 			cause += fmt.Sprintf(" in its rerun too, after a wait of %s for a peer", e.peerWait().Round(time.Second))
 		case result.noVerdict != "" || e.ctx.Err() != nil:
 			release()
 			return after.carryFarmSkips(e.report(run, result, wait))
-		case cause != "" && result.record.ExitCode == 0 && !e.noLocalCandidate():
+		case cause != "" && result.record.ExitCode == 0 && !e.noLocalCandidate(run):
 			// The cause of a passing rerun is skips that no narrowed run can select, so the whole run goes here.
 		default:
 			cause = ""
@@ -447,7 +445,7 @@ func (e *execution) runFarm(run tierRun, lease farmLease, wait slotWait, machine
 	rerun := farmRerun{
 		signal: signal, pressured: pressured, farmSkips: skips, machine: machine, toolchainCrash: result.record.ToolchainCrash,
 	}
-	if len(e.keptOff) > 0 || failedRun != "" && (e.farmPinned() || e.finalizePrefersFarm() && after == nil) {
+	if len(e.keepOffsOf(run)) > 0 || failedRun != "" && (e.farmPinned() || e.finalizePrefersFarm() && after == nil) {
 		rerun.line = fmt.Sprintf("gate test: %s %s; running it once more on a connected peer, and on the farm machine %s again only when no other is up",
 			runLabel(run), cause, machine)
 		return e.rerunOnPeer(run, wait, rerun)
@@ -499,7 +497,7 @@ func (e *execution) rerunOnPeer(run tierRun, wait slotWait, rerun farmRerun) run
 	for {
 		placing := slotWait{start: e.slotNow()}
 		placed := e.placeTier(run, failed, spent)
-		if placed.farm == nil && placed.code == 0 && !e.noLocalCandidate() {
+		if placed.farm == nil && placed.code == 0 && !e.noLocalCandidate(run) {
 			var held *heldSlots
 			if placed.local != nil {
 				held = &heldSlots{lease: placed.local, wait: slotWait{start: placing.start, held: e.slotNow()}}
@@ -520,7 +518,7 @@ func (e *execution) rerunOnPeer(run tierRun, wait slotWait, rerun farmRerun) run
 		if end.fallback == "" {
 			return end
 		}
-		if end.localOnly && e.ctx.Err() == nil && !e.noLocalCandidate() {
+		if end.localOnly && e.ctx.Err() == nil && !e.noLocalCandidate(run) {
 			return e.rerunHere(run, wait, rerun, end.fallback, placed.choice, nil)
 		}
 		if end.localOnly || e.ctx.Err() != nil || !e.handOver(run, placed.farmPeer, end.fallback, granted, failed, handedOver) {
@@ -567,7 +565,7 @@ func (e *execution) rerunOnFarm(lease farmLease, tree farmTree, machine string, 
 			return again, ""
 		}
 		release()
-		if bar := e.localRerunBar(); bar != "" {
+		if bar := e.localRerunBar(run); bar != "" {
 			return tierResult{}, farmUnconfirmedCause + why + ", and " + bar
 		}
 		line := fmt.Sprintf("gate test: %s's budget re-run could not run on the farm: %s; running it on this machine", runLabel(run), why)
@@ -657,12 +655,12 @@ func farmRerunCause(result tierResult, toolSkipsStand bool) (cause, signal strin
 	return "", "", false
 }
 
-// farmPrograms returns the toolchain programs a farm run of the hub under cfg had on PATH.
+// farmPrograms returns the toolchain programs a farm run of tier under cfg had on PATH.
 // They are its own language's and those of the language of each of extras, as their farm blocks list them.
 // extras are the toolchains of other languages that the run's result names it got;
-// a language `gate.farm.toolchains` names whose toolchain the run did not get adds no program.
-func farmPrograms(cfg gateslot.Config, extras []farmwire.Toolchain) []string {
-	languages := []farmwire.Language{farmLanguage(cfg)}
+// a further language of the hub whose toolchain the run did not get adds no program.
+func farmPrograms(cfg gateslot.Config, tier gateslot.Tier, extras []farmwire.Toolchain) []string {
+	languages := []farmwire.Language{farmLanguage(cfg, tier)}
 	for _, extra := range extras {
 		languages = append(languages, extra.Language)
 	}

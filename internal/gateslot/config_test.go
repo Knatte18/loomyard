@@ -23,6 +23,7 @@ import (
 	"github.com/Knatte18/loomyard/internal/testkit/logcapture"
 	"github.com/Knatte18/loomyard/internal/testkit/tiergate"
 	"github.com/Knatte18/loomyard/internal/yamlengine"
+	"github.com/Knatte18/lymnet/farmwire"
 )
 
 func TestConfigSpec_SetNestedKeys(t *testing.T) {
@@ -208,6 +209,17 @@ func checkEveryRowBeside(t *testing.T, hub string) {
 		tiers += fmt.Sprintf(tierLine, len(want), fmt.Sprintf(", scoper: %s, build: {command: build %s, timeout_min: 1}", other, other))
 		want = append(want, other)
 	}
+	var wantFarm []farmwire.Language
+	var wantPackages []string
+	for _, name := range want {
+		row, _ := langtable.Shipped().Lookup(name)
+		farm, farms := langtable.Shipped().FarmOf(row.Gate.FarmLanguage)
+		if !farms || slices.Contains(wantFarm, farmwire.Language(row.Gate.FarmLanguage)) {
+			continue
+		}
+		wantFarm = append(wantFarm, farmwire.Language(row.Gate.FarmLanguage))
+		wantPackages = append(wantPackages, farm.SystemPackages...)
+	}
 	last := len(want)
 	tiers += fmt.Sprintf(tierLine, last, ", covers: [0], scoper: "+hub)
 	contents := baseKeys + "scoper: " + hub + "\nbuild: {command: build " + hub + ", timeout_min: 1}\ntiers:\n" + tiers
@@ -218,6 +230,15 @@ func checkEveryRowBeside(t *testing.T, hub string) {
 	}
 	if got := cfg.HubLanguages(); !slices.Equal(got, want) {
 		t.Errorf("Config{Scoper: %q}.HubLanguages() = %q; want %q", hub, got, want)
+	}
+	if got := cfg.FarmLanguages(); len(cfg.Farm.Toolchains) != 0 || !slices.Equal(got, wantFarm) {
+		t.Errorf("Config{Scoper: %q}.FarmLanguages() = %q with gate.farm.toolchains %q; want %q with none set", hub, got, cfg.Farm.Toolchains, wantFarm)
+	}
+	offered := cfg.OfferPackages()
+	for _, name := range wantPackages {
+		if !slices.Contains(offered, name) {
+			t.Errorf("Config{Scoper: %q}.OfferPackages() = %q; want the system package %s of a tier's language in it", hub, offered, name)
+		}
 	}
 	lines := cfg.TiersValue()
 	for number, language := range append(slices.Clone(want), hub) {

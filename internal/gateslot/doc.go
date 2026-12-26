@@ -70,6 +70,9 @@
 // The package weighs the farm's queue reports against this machine's pool, as the machine choice below says.
 //
 // FarmFacts builds the farm's language facts from the language table.
+// Config.FarmLanguages derives the languages whose toolchains the hub's farm runs need.
+// They are the farm languages of the rows its tiers name, then those `gate.farm.toolchains` adds.
+// Config.OfferPackages adds the system packages of each to `gate.farm.packages`.
 //
 // # Farm throttle
 //

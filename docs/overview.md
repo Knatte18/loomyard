@@ -1750,14 +1750,15 @@ User-facing modules each get one `lym <module>` namespace:
   a passing call installs nothing either, and the deploy succeeds.
   A linked machine that trusts that key has its listener install the release its farm offers.
   Each peer link carries releases both ways, so a deploy reaches a machine through any peer that holds its release.
-  The listener provisions the farm it holds for the hub's language, Go, .NET or Python as `gate.scoper` names it:
+  A tier run goes to the farm in the language of its tier.
+  The listener provisions the farm it holds for each language the hub's tiers name:
   it sends its own toolchain distribution when the farm lacks its version,
-  a Go distribution, a .NET SDK or a uv-managed CPython,
+  such as a Go distribution, a .NET SDK or a uv-managed CPython,
   and names the OS packages of `gate.farm.packages` with the libraries the toolchains load,
   such as the .NET runtime's:
   the peer link carries them into the peer setup script that `lym peer start` prints on the farm machine;
   a farm that lacks one serves without it.
-  `gate.farm.toolchains` names languages besides the hub's own, such as `[dotnet]` for a Go hub whose tests run `dotnet`;
+  `gate.farm.toolchains` names languages no tier names, such as `[dotnet]` for a Go hub whose tests run `dotnet`;
   the farm then also gets this machine's toolchain of each, with its libraries,
   and a run gets each on PATH and the dependencies the worktree's lock files name in it,
   but a python entry sends its CPython alone, with no wheels.

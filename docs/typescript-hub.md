@@ -266,9 +266,9 @@ A hub that wants one lists it there with the command that runs it, as [python-hu
 
 A TypeScript hub's tiers run on a gate farm set up as [gate-farm.md](gate-farm.md) describes,
 with the farm user `lymfarm`.
-The typescript row is a farm language,
-so `gate.farm.toolchains` may also name `typescript` on a hub of another language;
-that hub's runs get Node and npm, with the tarballs of the worktree's lock.
+A TypeScript tier of a hub whose `gate.scoper` is another language goes to the farm the same way.
+A hub with no TypeScript tier may name `typescript` in `gate.farm.toolchains`.
+Either hub's other runs get Node and npm too, with the tarballs of the worktree's lock.
 
 The farm's toolchain is an official Node.js Linux distribution, the `node-dist` kind.
 The farm listener reads it from the `node` program on `PATH` where the hub's gate calls run,

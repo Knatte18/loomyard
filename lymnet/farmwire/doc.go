@@ -110,7 +110,7 @@
 // An empty FrameToolchainEnd frame ends the stream.
 // A caller that cannot send the whole distribution closes the connection and sends no end frame,
 // so an end frame always means a whole stream.
-// A Provision may also name the caller's toolchains of other languages, which its runs need on PATH.
+// A Provision may also name the caller's toolchains of other languages, which its runs use or need on PATH.
 // The distributions of those the Hello lacks follow the first, in the Provision's order, each with its own end frame.
 // A caller sends no Provision to a farm whose Hello names another protocol version.
 // The farm answers with a ProvisionState once it holds what the Provision named, or once it failed to.

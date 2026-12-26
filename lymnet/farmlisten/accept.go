@@ -106,6 +106,8 @@ func (h *hub) linkOf(peer string) *peerLink {
 // heldFarm is one farm, the connection held to it and the runs on it.
 type heldFarm struct {
 	farm Farm
+	// hello is what the farm said of itself as it connected.
+	hello farmwire.Hello
 	// link is the link that holds the farm;
 	// a farm with none records nothing.
 	link *peerLink
@@ -177,7 +179,7 @@ func (h *hub) serve(ctx context.Context, raw net.Conn) {
 		h.turnAway(farm)
 		return
 	}
-	held, ok := h.hold(farm, hello.Toolchains, conn)
+	held, ok := h.hold(farm, hello, conn)
 	if !ok {
 		return
 	}
@@ -295,10 +297,10 @@ func (h *hub) greet(conn *farmwire.Conn) (Farm, farmwire.Hello, error) {
 }
 
 // hold makes farm on conn the held farm of its peer, whose link admits it.
-// toolchains, which the farm's Hello reports holding, become that peer's held toolchains in the record.
+// The toolchains hello reports holding become that peer's held toolchains in the record.
 // While the peer's farm is held it records farm as refused and reports false,
 // and the caller closes conn.
-func (h *hub) hold(farm Farm, toolchains []farmwire.Toolchain, conn *farmwire.Conn) (*heldFarm, bool) {
+func (h *hub) hold(farm Farm, hello farmwire.Hello, conn *farmwire.Conn) (*heldFarm, bool) {
 	h.mu.Lock()
 	defer h.mu.Unlock()
 	link := h.linkOf(farm.Peer)
@@ -316,10 +318,10 @@ func (h *hub) hold(farm Farm, toolchains []farmwire.Toolchain, conn *farmwire.Co
 		return nil, false
 	}
 	link.held = &heldFarm{
-		farm: farm, link: link, conn: conn, mux: farmwire.NewMux(conn),
+		farm: farm, hello: hello, link: link, conn: conn, mux: farmwire.NewMux(conn),
 		relays: map[uint32]*runRelay{}, refused: map[string]bool{}, lost: make(chan struct{}),
 	}
-	link.record.Farms, link.record.Lost, link.record.Held = []Farm{farm}, nil, toolchains
+	link.record.Farms, link.record.Lost, link.record.Held = []Farm{farm}, nil, hello.Toolchains
 	h.record.Unchosen = nil
 	h.writeRecord()
 	return link.held, true

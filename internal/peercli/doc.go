@@ -83,12 +83,13 @@
 // Each comes with its cause and ways forward.
 // A record of them that cannot be read is named in `farm_release_error` or `farm_status_error`.
 // `list` shows the rows as `kept_off`.
-// While a row is kept off, `list` also names each live hub of that row whose runs stay here.
+// While a row is kept off, `list` also names each live hub with a tier of that row whose runs of it stay here.
 // It names them under `keep_off_does_not_move`.
-// Such a hub has no farm to send a run to.
-// Its farm is off, it has no farm token or no farm language, or no linked peer runs tier runs for this machine.
-// Each line names the one cause that holds, with its way forward.
-// It names each beam of another hub of that row whose `beam.gate_host` is local.
+// Such a hub has no farm to send a run of the row to.
+// Its farm is off, it has no farm token, the row names no farm language,
+// or no linked peer runs tier runs for this machine.
+// Each line names the row and the one cause that holds, with its way forward.
+// It names each beam of another hub with that row whose `beam.gate_host` is local.
 // It names that hub's root too when the root's `beam.gate_host` is local.
 // A hub whose beams cannot be read is named in `keep_off_does_not_move_error`, and the other hubs are still listed.
 //

@@ -19,6 +19,8 @@ type Hub struct {
 	Name string
 	// Row is the hub's language row.
 	Row string
+	// OtherRows are the further language rows the hub's tiers name.
+	OtherRows []string
 	// Token is the hub's farm token in hex, empty while the hub has none.
 	// A hub without one gets no farm connection.
 	Token string
@@ -37,6 +39,7 @@ type Hub struct {
 func (h Hub) pairing(peer string) farmwire.Pairing {
 	return farmwire.Pairing{
 		Hub: h.Name, Token: h.Token, HandshakeVersion: farmwire.HandshakeVersion, Farm: peer, Origin: h.Origin, Row: h.Row,
+		OtherRows: h.OtherRows,
 	}
 }
 

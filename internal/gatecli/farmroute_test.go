@@ -143,8 +143,9 @@ func TestFarmBar(t *testing.T) {
 				ctx: t.Context(), location: &lymcwd.Location{AnchorRel: "."}, paired: tt.name != unpairedRow,
 				request: testRequest{root: root, args: tt.args, checkoutRoot: tt.checkout, host: tt.hostFlag, gate: tt.gate, copies: tt.copies}}
 			// The call's one read of the worktree's toolchain is settled here, so no row starts a toolchain program.
-			exe.toolchainOnce.Do(func() {
-				exe.toolchain, exe.toolchainErr = farmwire.Toolchain{Language: "python", Version: "3.12.7+uv0.13.9"}, tt.toolchainErr
+			reads := exe.farmReads.of(farmLanguage(tt.cfg, tt.tier))
+			reads.toolchainOnce.Do(func() {
+				reads.toolchain, reads.toolchainErr = farmwire.Toolchain{Language: "python", Version: "3.12.7+uv0.13.9"}, tt.toolchainErr
 			})
 			run := tierRun{tier: tt.tier, invocations: make([]invocation, tt.invocations), buildOnly: tt.buildOnly}
 
@@ -158,6 +159,81 @@ func TestFarmBar(t *testing.T) {
 					tt.args, tt.plain, tt.tier, tt.invocations, tt.buildOnly, tt.host, tt.hostFlag, tt.gate, got, printed, want, tt.wantPrinted)
 			}
 		})
+	}
+}
+
+// checkFarmRunsBeside judges the farm runs of a hub whose scoper is the row named hub, beside a tier of every other row.
+// Every row of the shipped table in turn has an unreadable toolchain and is kept off this machine.
+// Only the tiers of that row's language are held back, and each lease request is of its own tier's row.
+// The dependencies of every tier's language are picked by the worktree's toolchain of it.
+func checkFarmRunsBeside(t *testing.T, hub string) {
+	t.Helper()
+	cfg, others := hubBesideEveryRow(hub)
+	cfg.Farm.Enabled = true
+	languageOf := func(name string) farmwire.Language {
+		row, _ := cfg.Languages.Lookup(name)
+		return farmwire.Language(row.Gate.FarmLanguage)
+	}
+	// toolchainOf is the toolchain the call reads of language in the worktree while it can be read.
+	toolchainOf := func(language farmwire.Language) farmwire.Toolchain {
+		return farmwire.Toolchain{Language: language, Version: "1.2.3"}
+	}
+	for _, broken := range cfg.Languages.Names() {
+		exe := &execution{cfg: cfg, pool: &gateslot.Pool{}, ctx: t.Context(), location: &lymcwd.Location{AnchorRel: "."}, paired: true,
+			keptOff: []string{broken}, request: testRequest{root: t.TempDir()}}
+		// Each language's reads are settled here, so no check starts a toolchain program or needs a lock file.
+		for _, name := range cfg.Languages.Names() {
+			language := languageOf(name)
+			reads := exe.farmReads.of(language)
+			reads.dependencyOnce.Do(func() {})
+			reads.toolchainOnce.Do(func() {
+				if language == languageOf(broken) {
+					reads.toolchainErr = errors.New("no program on PATH")
+					return
+				}
+				reads.toolchain = toolchainOf(language)
+			})
+		}
+		for _, number := range append([]int{0}, others...) {
+			run := tierRun{number: number, tier: cfg.Tiers[tierName(number)], invocations: make([]invocation, 1)}
+			name := run.tier.Scoper
+			if number == 0 {
+				name = hub
+			}
+			language, wantBar := languageOf(name), ""
+			switch language {
+			case "":
+				wantBar = "the " + name + " scoper names no farm language"
+			case languageOf(broken):
+				wantBar = "this machine's " + string(language) + " toolchain cannot be read"
+			}
+
+			if bar, _ := farmBar(cfg, run, exe); (bar == "") != (wantBar == "") || !strings.Contains(bar, wantBar) {
+				t.Errorf("a %s hub with the %s row broken: farmBar() of the %s tier = %q; want a cause holding %q, and none for an empty one",
+					hub, broken, name, bar, wantBar)
+			}
+			if got := exe.noLocalCandidate(run); got != (name == broken) {
+				t.Errorf("a %s hub with the %s row kept off: noLocalCandidate() of the %s tier = %t; want true for the kept-off row alone",
+					hub, broken, name, got)
+			}
+			if request := exe.leaseRequest(run, nil); request.Language != language || request.Row != name {
+				t.Errorf("a %s hub: the lease request of the %s tier is of the language %q and the row %q; want %q and its own row",
+					hub, name, request.Language, request.Row, language)
+			}
+			if language == "" {
+				continue
+			}
+			for _, other := range cfg.TierFarmLanguages() {
+				want, unread := toolchainOf(other), other == languageOf(broken)
+				if unread {
+					want = farmwire.Toolchain{}
+				}
+				if got, err := exe.dependencyToolchain(language, other)(); got != want || (err != nil) != unread {
+					t.Errorf("a %s hub with the %s row broken: the %s dependencies of the %s tier are picked by %+v, error %v; "+
+						"want %+v and an error: %t", hub, broken, other, name, got, err, want, unread)
+				}
+			}
+		}
 	}
 }
 
@@ -347,7 +423,7 @@ func TestFailOnCarriedToolSkips(t *testing.T) {
 		t.Run(tt.name, func(t *testing.T) {
 			t.Parallel()
 
-			got, line := failOnCarriedToolSkips(tt.result, farmPrograms(tt.cfg, tt.result.farmExtraToolchains), "tier1")
+			got, line := failOnCarriedToolSkips(tt.result, farmPrograms(tt.cfg, gateslot.Tier{}, tt.result.farmExtraToolchains), "tier1")
 
 			if got.record.ExitCode != tt.wantExit {
 				t.Errorf("failOnCarriedToolSkips() exit = %d; want %d", got.record.ExitCode, tt.wantExit)

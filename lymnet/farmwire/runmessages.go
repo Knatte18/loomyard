@@ -99,6 +99,9 @@ type LeaseRequest struct {
 	Peer string `json:"peer,omitempty"`
 	// Storage is where the caller's hub wants its files kept; empty from a caller of an earlier build, which gets RAM.
 	Storage Storage `json:"storage,omitempty"`
+	// Row is the language row of the run's tier, which a farm that keeps rows off holds against its own list.
+	// Empty, as from a caller of an earlier build, stands for the row of the hub's pairing.
+	Row string `json:"row,omitempty"`
 }
 
 // LeaseAnswer is the farm's grant or refusal of a lease request.
@@ -329,6 +332,9 @@ type QueueReport struct {
 	// Refusal says why the server takes no new lease of this connection's peer and hub, apart from Slots and Hold.
 	// It is empty while the server takes leases.
 	Refusal string `json:"refusal,omitempty"`
+	// RowRefusals says, by language row of the hub, why the server takes no lease of that row.
+	// It names the rows refused while others are taken, and every row of a hub that keep-offs leave none of.
+	RowRefusals map[string]string `json:"row_refusals,omitempty"`
 	// Pool is the farm's whole slot count, 0 from a farm of an earlier build.
 	Pool int `json:"pool,omitempty"`
 	// RAMRootMB and RAMRootFreeMB are the size and the free space in MB of the farm's RAM root, as read for this report.

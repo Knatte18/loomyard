@@ -301,10 +301,17 @@
 // It is granted no lease.
 // A lease is refused at once with the cause and way forward when the machine has no farm role.
 // So is one of a peer the role does not cover, and one whose pairing's origin is not among the peer's hubs.
-// It is refused too when the machine keeps the hub's language row off, which the pairing names beside its origin.
+// It is refused too when the machine keeps off the language row the request names, the row of the run's tier.
+// A request that names none, as one of an earlier build does, is judged by the hub's own row.
+// The pairing names that row beside its origin.
 // The kept-off rows are those of the policy file on a farm-user machine and of the peer record in own-user mode.
 // While any row is kept off, a pairing that names no row is refused, as one of an earlier build does.
-// The caller's Provision of such a hub is answered down with that refusal, and no toolchain is taken for it.
+// The pairing also names the further rows the hub's tiers name.
+// When every row of the hub is refused, its Provision is answered down with that refusal.
+// No toolchain is taken for it.
+// Otherwise the hub is served, and its queue report names the refusal of each refused row.
+// The queue report of a hub whose every row is kept off names each row's refusal too.
+// A lease that waited for the Provision is refused for its own row's cause.
 // A grant is admitted again before it is answered.
 // A lease queued before a block, a forget or a join that drops the role is therefore released and refused.
 // A peer the policy blocks is refused before anything else, and the refusal says so.

@@ -11,6 +11,8 @@ No hub overrides a row or adds one.
 - The hub's languages are derived, by `Config.HubLanguages` in `internal/gateslot`, and no key lists them:
   the row of `gate.scoper` first, then each other row a tier names.
 - A choice about one tier reads that tier's row, through `Config.LanguageOf`, and any other choice the hub's own.
+  A farm run is one such choice: its toolchain, dependencies and lease are of its tier's row, and so is a kept-off check.
+- What a farm is offered for a hub is derived from every row its tiers name, by `Config.FarmLanguages`.
 - Code that chooses between a hub's languages names none of them, so a new row works beside every other.
   `TestConfig_LanguageRowReads` in `internal/gateslot` and `TestKindRegistries_CoverEveryDeclaredKind` in `internal/gatecli`
   go over every row of the shipped table, each as a hub's own row beside all the others.

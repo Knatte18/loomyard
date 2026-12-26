@@ -475,9 +475,13 @@ A gate call weighs this machine and every connected live peer for each tier run.
 A tie between peers inside the move margin goes by the order of their machine names.
 
 `lym peer keep-off <row>|all` keeps a language row, or every row, off this machine, and `--remove` lifts it.
-It covers this machine's own hubs and its peers' alike: a hub of that row sends its runs to its live peers alone,
-and this machine's farm server takes no lease of a peer's hub of the row.
-Such a hub's runs have no fallback here:
+It covers this machine's own hubs and its peers' alike, tier by tier:
+a hub sends the runs of its tiers of that row to its live peers alone,
+and this machine's farm server takes no lease of a peer for a tier of the row.
+The tiers of the hub's other rows run as before, here and there.
+A caller of an earlier lym names no tier's row, so its hub is judged by its `gate.scoper` alone,
+and so is a hub whose farm server is of an earlier lym.
+Such runs have no fallback here:
 they wait for a connected peer and fail, naming each peer's cause and the way forward, when none can take them.
 A tier a bar keeps here, `beam.gate_host: local`, and a hub with the farm off or no peer still run here,
 which `lym peer list` names.
@@ -886,15 +890,16 @@ travel over the peer link into the peer setup script, which `lym peer start` pri
 A farm that lacks one of those packages serves without it, and names it in its log;
 a git or tmux below lym's floor keeps the farm from taking the hub's runs until it is upgraded on the farm machine.
 
-The farm installs its own toolchain of the hub's language,
+A tier run goes to the farm in the language of its tier,
+the row `gate.tiers.<tier>.scoper` names or else `gate.scoper`, whatever the hub's other languages are.
+The farm installs its own toolchain of each language the hub's tiers name,
 which the hub's listener sends when the farm lacks the version a run needs:
 
-- the Go distribution of the hub's `go env GOVERSION`;
-- under `gate.scoper` dotnet, the .NET distribution of the hub's `dotnet --version`, with that one SDK;
-- under `gate.scoper` python, the language table's `python` row,
-  the uv-managed CPython the anchor worktree's `.venv` was made from;
-- under `gate.scoper` typescript, the official Node.js Linux distribution, the `node-dist` toolchain kind;
-- under `gate.scoper` rust, a rustup toolchain directory, the `rustup` toolchain kind.
+- for go, the Go distribution of the hub's `go env GOVERSION`;
+- for dotnet, the .NET distribution of the hub's `dotnet --version`, with that one SDK;
+- for python, the uv-managed CPython the anchor worktree's `.venv` was made from;
+- for typescript, the official Node.js Linux distribution, the `node-dist` toolchain kind;
+- for rust, a rustup toolchain directory, the `rustup` toolchain kind.
 
 The Python toolchain travels with the hub machine's `uv`.
 Its version is the interpreter's with uv's appended, such as `3.12.7+uv0.13.9`.
@@ -922,8 +927,12 @@ It travels without `share` and `lib/rustlib/src`, with the hub machine's `cargo-
 Its version is rustc's release with cargo-nextest's appended, such as `1.83.0+nextest0.9.85`;
 a pre-release adds its commit date, such as `1.85.0-nightly.2024-12-18+nextest0.9.85`.
 
-The listener reads the toolchain once, as it starts, in the hub's anchor worktree.
-It drains once the anchor's toolchain resolves to another version, so the next gate call provisions the new one.
+The listener reads each language's toolchain once, as it starts, in the hub's anchor worktree.
+It drains once the anchor's toolchain of one of them resolves to another version,
+so the next gate call provisions the new one.
+A toolchain that cannot be read keeps the tiers of its own language on the hub's machine, and no other tier.
+A version of a form no farm keeps, such as a development build's, counts as one that cannot be read.
+A farm names the languages it runs, and is sent no toolchain of another.
 A worktree whose toolchain the listener neither provisions nor finds on the farm runs its tiers on the hub's machine.
 The line names both versions and the way forward:
 remake the worktree's toolchain as the anchor's, or rebuild the anchor's.
@@ -990,7 +999,7 @@ The `uv-lock`, `npm-lock` and `cargo-lock` kinds keep `deps/<kind>` there.
 
 A kind that needs more than a shared directory readies each run before its first command,
 in the run's own directories.
-The farm calls that run preparation for the run's language and for each language `gate.farm.toolchains` adds.
+The farm calls that run preparation for the run's language and for each other language whose toolchain the run gets.
 It returns the entries the kind sets over every build and command of the run, beside the row's `run_settings`.
 `npm-lock` makes the run's own npm cache in the run's temp directory,
 links that cache's content directory to the shared one, and sets `npm_config_cache` at it.
@@ -1031,13 +1040,18 @@ and `libicu-dev`, which brings the release's ICU.
 For a Rust hub it needs `gcc` and `libc6-dev`, since rustc links a test binary with the system's C compiler.
 The peer setup script installs them once the hub is accepted.
 
-A hub whose tests also run another language's toolchain names that language in `gate.farm.toolchains`,
-such as `lym config gate --set farm.toolchains=[dotnet]` for a Go hub whose tests run `dotnet`.
-The farm then gets this machine's toolchain of that language too, as it resolves in the prime,
-and a run's PATH holds it after the hub language's toolchain, with that language's settings and libraries.
-A run also sends the farm the dependencies of that language which the worktree's lock files name,
+A run's PATH holds its tier's toolchain first and then those of the hub's other languages,
+with those languages' settings and libraries.
+A run also sends the farm the dependencies of those languages which the worktree's lock files name,
 from this machine's cache.
-A python entry sends its CPython alone, with no wheels.
+When they would take the run's lease request over the farm's cap,
+those of a language that only another tier names are left out.
+
+A hub whose tests also run the toolchain of a language no tier names lists that language in `gate.farm.toolchains`,
+such as `lym config gate --set farm.toolchains=[dotnet]` for a Go hub whose tests run `dotnet`.
+The farm then gets this machine's toolchain of that language too, as it resolves in the prime.
+A language a tier names needs no entry.
+A python entry sends its CPython alone, with no wheels, while a Python tier's language sends both.
 That CPython travels with the hub machine's `uv`, and a typescript entry's Node distribution with `node` and `npm`.
 So a Go hub whose tests run `uv` or `node`, as lym's own do, names `python` and `typescript` there.
 With no `.venv` in the prime, the python entry is the uv-managed CPython that `uv python find` picks,
@@ -1056,9 +1070,9 @@ they run on the hub's machine while no farm is up, or when a bar or a failed far
 A test of theirs that skips on the farm for a program or host capability the farm lacks stays skipped there,
 named in the call's output, and is not run again on the hub's machine.
 A test that skips there for a program the farm run had on PATH fails the run instead:
-the toolchain program of the hub's language, or of another language whose toolchain the run got.
+the toolchain program of the tier's language, or of another language whose toolchain the run got.
 The farm's result of the run names those toolchains,
-so a language `gate.farm.toolchains` names counts only when the farm listener could read its toolchain
+so another language of the hub counts only when the farm listener could read its toolchain
 on the hub's machine.
 A call's own `--host` replaces that placement.
 

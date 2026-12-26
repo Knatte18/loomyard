@@ -32,7 +32,6 @@ import (
 	"github.com/Knatte18/loomyard/internal/output"
 	"github.com/Knatte18/loomyard/internal/proc"
 	"github.com/Knatte18/lymnet/farmcore"
-	"github.com/Knatte18/lymnet/farmwire"
 )
 
 // siteLabelPrefix starts the site label of every holder and wait record this verb writes,
@@ -199,7 +198,7 @@ func runTest(ctx context.Context, out io.Writer, request testRequest) int {
 	var keptOff []string
 	if inHub && plainRoot == "" && cfg.Farm.Enabled {
 		peer = choosePeerFarm()
-		keptOff = keptOffEntries(cfg)
+		keptOff = recordedKeepOffs()
 		// The token comes before the listener's start below, so this call already goes on as paired.
 		if peer.Bar == farmcore.PeerChosen {
 			readyHubForFarm(location, peer.Live, request.stderr)
@@ -255,8 +254,8 @@ func runTest(ctx context.Context, out io.Writer, request testRequest) int {
 		if exe.placeOn != beamsetting.GateHostLocal {
 			if err := ensureFarmListener(location); err != nil {
 				consequence := "so the tiers run on this machine"
-				if len(keptOff) > 0 || exe.farmPinned() {
-					consequence = "so the tier runs that may leave this machine fail"
+				if slices.ContainsFunc(plan, exe.noLocalCandidate) {
+					consequence = "so the tier runs that may leave this machine and may not run on it fail"
 				}
 				printLine(request.stderr, fmt.Sprintf("gate test: cannot start the farm listener, %s: %v", consequence, err))
 			}
@@ -513,8 +512,8 @@ type execution struct {
 	// peer is the peer the call's farm paths go to, chosen once at the call's start.
 	// The zero choice counts as chosen, so a call that resolved none is barred by no peer.
 	peer farmcore.PeerChoice
-	// keptOff are the entries of this machine's peer record that keep the hub's language row off it, empty for none.
-	// A run of such a row that may leave this machine waits for a peer and never runs here.
+	// keptOff are the entries of this machine's peer record that keep a language row, or every row, off it, empty for none.
+	// A run whose tier is of such a row waits for a peer when it may leave this machine, and never runs here.
 	keptOff []string
 	// faultedMachine is the farm machine that gave the attempt a rerun repeats no standing result, empty outside a rerun.
 	// It takes that rerun only while no other peer can.
@@ -593,15 +592,8 @@ type execution struct {
 	host string
 	// placement is how the tier run under way was placed, which its records keep; nil outside a placed run.
 	placement *gateslot.PlacementRecord
-	// toolchainOnce guards the one read of the worktree's toolchain, which toolchain and toolchainErr keep.
-	toolchainOnce sync.Once
-	toolchain     farmwire.Toolchain
-	toolchainErr  error
-	// dependencyOnce guards the one read of why the worktree's dependencies cannot be sent, which dependencyBar keeps.
-	dependencyOnce sync.Once
-	dependencyBar  string
-	// restoreErr is why a restore of the call's projects failed, nil while none has.
-	restoreErr error
+	// farmReads holds what the call has read of the worktree for the farm, by the farm language of a tier.
+	farmReads farmReads
 	// throttleWarning guards the one warning of a farm machine's throttle that cannot be read.
 	throttleWarning sync.Once
 }

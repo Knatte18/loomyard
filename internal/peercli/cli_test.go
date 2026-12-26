@@ -758,7 +758,7 @@ func TestPeerVerbs(t *testing.T) {
 			t.Errorf("list kept_off after keep-off mismatch (-want +got):\n%s", diff)
 		}
 
-		whole := linkedHub{Scoper: row, Enabled: true, Paired: true, FarmLanguage: true}
+		whole := linkedHub{Languages: []linkedLanguage{{Row: row, Farms: true}}, Enabled: true, Paired: true}
 		hubNamed := func(name string, change func(*linkedHub)) linkedHub {
 			hub := whole
 			hub.Shortname = name
@@ -771,22 +771,28 @@ func TestPeerVerbs(t *testing.T) {
 			return []linkedHub{
 				hubNamed("alpha", func(hub *linkedHub) { hub.Enabled = false }),
 				hubNamed("gamma", nil),
-				hubNamed("delta", func(hub *linkedHub) { hub.Scoper, hub.Enabled = "no-such-row", false }),
+				hubNamed("delta", func(hub *linkedHub) {
+					hub.Languages, hub.Enabled = []linkedLanguage{{Row: "no-such-row", Farms: true}}, false
+				}),
+				hubNamed("sigma", func(hub *linkedHub) {
+					hub.Languages, hub.Enabled = []linkedLanguage{{Row: "no-such-row", Farms: true}, {Row: row, Farms: true}}, false
+				}),
 				hubNamed("zeta", func(hub *linkedHub) { hub.Paired = false }),
-				hubNamed("theta", func(hub *linkedHub) { hub.FarmLanguage = false }),
+				hubNamed("theta", func(hub *linkedHub) { hub.Languages = []linkedLanguage{{Row: row}} }),
 			}, nil
 		}
 		neve.d.localBeams = func(*lymcwd.Location) ([]string, error) { return []string{"", "beam-one"}, nil }
 		code, out = neve.run(t, "list")
 		for _, want := range []string{
 			"hub alpha:", "gate.farm.enabled", "hub zeta:", "holds no farm token", "hub theta:",
+			"hub sigma: its gate runs of the row " + row,
 			"the root of hub gamma:", "beam beam-one of hub gamma:",
 		} {
 			if code != 0 || !strings.Contains(out, want) {
 				t.Errorf("list exit = %d, output %q; want it to contain %q", code, out, want)
 			}
 		}
-		for _, unwanted := range []string{"delta", "of hub alpha", `"hub gamma:`} {
+		for _, unwanted := range []string{"delta", "no-such-row", "of hub alpha", `"hub gamma:`} {
 			if strings.Contains(out, unwanted) {
 				t.Errorf("list output %q; want no %q: no line for a hub of another row, a hub with a peer to send to, or a beam of a hub that stays whole", out, unwanted)
 			}

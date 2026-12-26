@@ -206,8 +206,9 @@ func TestListener(t *testing.T) {
 	paired := gateslot.Config{Farm: gateslot.FarmConfig{Enabled: true}}
 	disabled := paired
 	disabled.Farm.Enabled = false
-	current := farmwire.Toolchain{Language: "python", Version: "3.12.7+uv0.13.9"}
-	unread := farmwire.Toolchain{}
+	current := []farmwire.Toolchain{{Language: "python", Version: "3.12.7+uv0.13.9"}}
+	both := append([]farmwire.Toolchain{{Language: "go", Version: "go1.25.1"}}, current...)
+	var unread []farmwire.Toolchain
 
 	tests := []struct {
 		name string
@@ -221,6 +222,10 @@ func TestListener(t *testing.T) {
 		// peer names the peer the leaser asks,
 		// and relayAway is why no relay leads to it.
 		peer, relayAway string
+		// row is the language row the leaser asks for.
+		row string
+		// queue is the last queue report of the connected farm.
+		queue *farmwire.QueueReport
 		// readAfter is how long after the listener started the reading is taken.
 		readAfter time.Duration
 		// wantErr is what the error holds.
@@ -237,12 +242,11 @@ func TestListener(t *testing.T) {
 		replaced bool
 		cfg      gateslot.Config
 		digest   string
-		// provisioned is the toolchain the listener read as it started;
-		// one of no language was not read.
-		provisioned farmwire.Toolchain
-		// anchor is the toolchain the anchor worktree resolves to now;
-		// one of no language is not read yet.
-		anchor            farmwire.Toolchain
+		// provisioned are the toolchains the listener read as it started.
+		provisioned []farmwire.Toolchain
+		// anchor are the toolchains the anchor worktree resolves to now;
+		// a language with none is not read yet.
+		anchor            []farmwire.Toolchain
 		peers, boundPeers []string
 		// wantCause is what the drain cause names;
 		// empty means no drain.
@@ -263,6 +267,11 @@ func TestListener(t *testing.T) {
 		{name: "AFarmThatNamesNoPeerIsRefusedNamingTheNewerRelease", call: callFarm, peer: "farm-b",
 			connected: &farmlisten.Farm{Machine: "farm-one", Slots: 2},
 			wantErr:   []string{"names no peer", "a newer signed release reaches the farm machine"}},
+		{name: "AFarmThatKeepsTheTiersRowOffItselfIsRefusedForThatRow", call: callFarm, peer: "farm-b", row: "python",
+			connected: &farmlisten.Farm{Machine: "farm-one", Peer: "farm-b", Slots: 2, Down: "farm-one keeps the go language row off itself"},
+			queue: &farmwire.QueueReport{Refusal: "farm-one keeps the go language row off itself",
+				RowRefusals: map[string]string{"python": "farm-one keeps the python language row off itself"}},
+			wantErr: []string{"farm-one keeps the python language row off itself"}},
 
 		{name: "AReadableFileIsRead", call: callReread, hubFile: gateslot.ConfigTemplate(), wantFarm: template},
 		{name: "AnEmptyFileKeepsTheLast", call: callReread, wantFarm: last.Farm},
@@ -278,8 +287,14 @@ func TestListener(t *testing.T) {
 		{name: "AnotherToken", call: callDrain, cfg: paired, digest: "b", provisioned: current, anchor: unread,
 			wantCause: filepath.Join(".lym", "farm", "token")},
 		{name: "ARebuiltAnchorToolchain", call: callDrain, cfg: paired, digest: "a", provisioned: current,
-			anchor:    farmwire.Toolchain{Language: "python", Version: "3.13.1+uv0.13.9"},
+			anchor:    []farmwire.Toolchain{{Language: "python", Version: "3.13.1+uv0.13.9"}},
 			wantCause: `resolves its python toolchain to 3.13.1+uv0.13.9, not to the "3.12.7+uv0.13.9" the listener provisions`},
+		{name: "ARebuiltAnchorToolchainOfASecondLanguage", call: callDrain, cfg: paired, digest: "a", provisioned: both,
+			anchor:    []farmwire.Toolchain{both[0], {Language: "python", Version: "3.13.1+uv0.13.9"}},
+			wantCause: `resolves its python toolchain to 3.13.1+uv0.13.9, not to the "3.12.7+uv0.13.9" the listener provisions`},
+		{name: "AnAnchorToolchainOfASecondLanguageTheListenerDidNotReadAtStart", call: callDrain, cfg: paired, digest: "a",
+			provisioned: both[:1], anchor: both, wantCause: "its python toolchain to 3.12.7+uv0.13.9, which the listener did not read as it started"},
+		{name: "ASecondLanguageNotReadAgainYet", call: callDrain, cfg: paired, digest: "a", provisioned: both, anchor: both[:1]},
 		{name: "TheProvisionedAnchorToolchain", call: callDrain, cfg: paired, digest: "a", provisioned: current, anchor: current},
 		{name: "NothingChanged", call: callDrain, cfg: paired, digest: "a", provisioned: current, anchor: unread},
 		{name: "AnAnchorToolchainTheListenerDidNotReadAtStart", call: callDrain, cfg: paired, digest: "a", provisioned: unread, anchor: current,
@@ -320,7 +335,7 @@ func TestListener(t *testing.T) {
 					}
 					// The listener rewrites its record only when a farm connects or its queue changes, which no farm does here.
 					if tt.connected != nil {
-						record.Farms = []farmlisten.Farm{*tt.connected}
+						record.Farms, record.Queue = []farmlisten.Farm{*tt.connected}, tt.queue
 					}
 					if err := state.WriteJSON(paths.State, paths.State+".lock", record); err != nil {
 						t.Fatal(err)
@@ -328,7 +343,7 @@ func TestListener(t *testing.T) {
 				}
 				readAt := time.Now().Add(tt.readAfter)
 
-				leaser := listenerLeaser{location: location, asksForFarm: tt.asksForFarm, peer: tt.peer,
+				leaser := listenerLeaser{location: location, asksForFarm: tt.asksForFarm, peer: tt.peer, row: tt.row,
 					now: func() time.Time { return readAt }, relayAway: func(string) string { return tt.relayAway }}
 				_, err = leaser.Farm()
 
@@ -566,7 +581,7 @@ func TestAConnectedFarmThatTakesNoRun(t *testing.T) {
 			t.Fatal(err)
 		}
 		_, err = listenerLeaser{location: location, peer: "farm-b", now: time.Now}.Farm()
-		if got := e.decideRoute([]peerFarm{{peer: "farm-b", err: err}}, map[string]string{}, "", 0); got.Route != farmcore.RouteWait {
+		if got := e.decideRoute(tierRun{}, []peerFarm{{peer: "farm-b", err: err}}, map[string]string{}, "", 0); got.Route != farmcore.RouteWait {
 			t.Errorf("decideRoute() of a farm-first run, cause %v old and updating %v = route %d over %v; want it to wait",
 				down.age, down.updating, got.Route, err)
 		}
@@ -612,7 +627,7 @@ func TestAConnectedFarmThatTakesNoRun(t *testing.T) {
 		}
 		for gate, want := range lack.want {
 			e := &execution{placeOn: beamsetting.GateHostFarm, request: testRequest{gate: gate}}
-			if got := e.decideRoute([]peerFarm{{peer: "farm-b", err: err}}, map[string]string{}, "", 0); got.Route != want {
+			if got := e.decideRoute(tierRun{}, []peerFarm{{peer: "farm-b", err: err}}, map[string]string{}, "", 0); got.Route != want {
 				t.Errorf("decideRoute() of a farm-host call of the %q key, down for %v with the deploy lock held %v, = route %d over %v; want %d",
 					gate, lack.age, lack.deploying, got.Route, err, want)
 			}

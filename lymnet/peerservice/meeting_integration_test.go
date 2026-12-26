@@ -924,7 +924,7 @@ func TestJoinedMachinesLinkAndNoOtherDoes(t *testing.T) {
 		listener, twin, tokenless, server := newPipeFarmEnd(), newPipeFarmEnd(), newPipeFarmEnd(), newPipeFarmEnd()
 		const token = "00112233445566778899aabbccddeeff00112233445566778899aabbccddeeff"
 		facts := &mutableFacts{hubs: []peerservice.Hub{
-			{Origin: firstHub, Name: "one", Row: "go", Token: token, Listener: listener},
+			{Origin: firstHub, Name: "one", Row: "go", OtherRows: []string{"python"}, Token: token, Listener: listener},
 			{Origin: secondHub, Name: "second", Row: "go", Listener: tokenless},
 			{Origin: firstHub, Name: "twin", Row: "go", Token: token, Listener: twin},
 		}}
@@ -943,7 +943,7 @@ func TestJoinedMachinesLinkAndNoOtherDoes(t *testing.T) {
 		}
 		want := farmwire.Pairing{
 			Hub: "one", Token: token, HandshakeVersion: farmwire.HandshakeVersion,
-			Peer: "alpha", Farm: "beta", Origin: firstHub, Row: "go",
+			Peer: "alpha", Farm: "beta", Origin: firstHub, Row: "go", OtherRows: []string{"python"},
 		}
 		if diff := cmp.Diff(want, served.pairing); diff != "" {
 			t.Errorf("the pairing beta's farm server took mismatch (-want +got):\n%s", diff)

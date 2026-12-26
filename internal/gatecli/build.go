@@ -237,11 +237,12 @@ func (e *execution) farmBuildKey(step gateslot.BuildStep) string {
 	return e.callID + "-" + hex.EncodeToString(sum[:8])
 }
 
-// hubBuildLine returns the POSIX shell line of the first build step of the language gate.scoper names, "" for none.
+// languageBuildLine returns the POSIX shell line of the first build step of the hub's language row named row.
+// It is empty when the row has none.
 // anchorRel is the hub's anchor directory relative to a worktree root.
 // from is the directory the user runs the line in, relative to the worktree root too.
-func hubBuildLine(cfg gateslot.Config, anchorRel, from string) string {
-	builds := cfg.LanguageBuilds(cfg.Scoper)
+func languageBuildLine(cfg gateslot.Config, row, anchorRel, from string) string {
+	builds := cfg.LanguageBuilds(row)
 	if len(builds) == 0 {
 		return ""
 	}

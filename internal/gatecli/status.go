@@ -34,6 +34,7 @@ A farm that is up adds its slots, its holders with host, worktree, tier, started
 It adds ram_root, the size_mb and free_mb of the farm's RAM root and the bound_mb its caches keep within, as the farm's last queue report read them, when the farm reports them.
 It adds disk_root, the size_mb and free_mb of the disk the farm keeps files on, with the bound_mb the farm keeps within and the held_mb it holds now, when the farm machine allows disk.
 A listener of more than one peer adds others, one entry per further peer with its peer, up and reason.
+A farm that takes no run of some language rows adds row_refusals, the cause of each by row, on the farm object or that peer's entry.
 It takes no slot and changes nothing.
 Outside every hub it answers in_hub false, since the tiers run unslotted there.`,
 		Args: cobra.NoArgs,

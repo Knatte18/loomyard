@@ -277,7 +277,7 @@ Every linked peer that runs tier runs for this machine is live, in the order of 
 It drains once the hub's live peers change.
 It relays gate calls' runs over another unix socket in the hub.
 It runs until SIGINT or SIGTERM, or until it drains: a replaced lym, a changed farm config, a changed token,
-or a toolchain in the hub's anchor worktree that resolves to another version than the one it provisions.
+or a toolchain of one of the hub's languages that resolves to another version in its anchor worktree than the one it provisions.
 ` + "`lym gate status`" + ` shows the listener and that farm.`,
 		Args: cobra.NoArgs,
 		RunE: func(cmd *cobra.Command, _ []string) error {
@@ -348,20 +348,13 @@ func runFarmListen(ctx context.Context, out io.Writer) int {
 	}
 	tokenPath := farmTokenPath(location)
 	boundDigest := farmlisten.TokenDigest(token)
-	language := farmLanguage(cfg)
 	languages := gateslot.FarmFacts(cfg.Languages)
-	toolchain, toolchainRoot := farmwire.Toolchain{Language: language}, ""
-	if language == "" {
-		logger.Info("gate farm listen: the hub's scoper names no farm language, so the farm runs none of its tiers", "scoper", cfg.Scoper)
-	} else if own, root, err := farmcaller.CallerToolchain(ctx, languages, language, location.AnchorPath()); err != nil {
-		logger.Warn("gate farm listen: the farm's runs use the farm's own toolchain, since this machine's is unknown",
-			"cause", farmcaller.UnreadToolchainCause(languages, language, "the hub's anchor worktree "+location.AnchorPath(), hubBuildLine(cfg, location.AnchorRel, location.AnchorRel), err))
-	} else {
-		toolchain, toolchainRoot = own, root
-	}
+	provision := anchorProvision(ctx, cfg, languages, location)
+	provisioned := append([]farmwire.Toolchain{provision.Toolchain}, provision.ExtraToolchains()...)
 	// A config or token that cannot be read, such as one being written, keeps what was last read.
 	// So does an anchor toolchain that cannot be read, and one read less than anchorToolchainRecheck ago.
-	latest, latestDigest, anchor, anchorRead := cfg, boundDigest, farmwire.Toolchain{}, time.Now()
+	latest, latestDigest, anchorRead := cfg, boundDigest, time.Now()
+	var anchors []farmwire.Toolchain
 	// With no live peer the listener names none, and so holds any farm.
 	boundPeers := livePeerNames(peer)
 	draining := func() (bool, string) {
@@ -372,15 +365,11 @@ func runFarmListen(ctx context.Context, out io.Writer) int {
 		} else {
 			latestDigest = farmlisten.TokenDigest(current)
 		}
-		if language != "" && time.Since(anchorRead) >= anchorToolchainRecheck {
+		if time.Since(anchorRead) >= anchorToolchainRecheck {
 			anchorRead = time.Now()
-			if current, _, err := farmcaller.CallerToolchain(farmcaller.ProbeContext(ctx), languages, language, location.AnchorPath()); err != nil {
-				logger.Debug("gate farm listen: cannot read the anchor worktree's toolchain again", "err", err)
-			} else {
-				anchor = current
-			}
+			anchors = rereadAnchorToolchains(farmcaller.ProbeContext(ctx), languages, latest.FarmLanguages(), location.AnchorPath(), anchors)
 		}
-		return listenerDrainCause(binary.Replaced(), latest, boundPeers, livePeerNames(chosen), boundDigest, latestDigest, toolchain, anchor)
+		return listenerDrainCause(binary.Replaced(), latest, boundPeers, livePeerNames(chosen), boundDigest, latestDigest, provisioned, anchors)
 	}
 	farmBinary, err := selfexec.LymBinary()
 	if err != nil {
@@ -390,10 +379,6 @@ func runFarmListen(ctx context.Context, out io.Writer) int {
 	if err != nil {
 		logger.Warn("gate farm listen: no offered release is installed, since a path of this machine's install does not resolve", "err", err)
 	}
-	provision := farmcaller.Provision{
-		Toolchain: toolchain, Root: toolchainRoot, Packages: cfg.Farm.Packages,
-		Extras: farmExtraToolchains(ctx, languages, cfg.Farm.Toolchains, language, location.AnchorPath()),
-	}
 	machine, err := machinename.Name()
 	if err != nil {
 		logger.Warn("gate farm listen: this machine's name is not read, so a farm is told none", "err", err)
@@ -402,7 +387,7 @@ func runFarmListen(ctx context.Context, out io.Writer) int {
 	err = farmlisten.Run(ctx, farmlisten.Options{
 		Token:           token,
 		Peers:           boundPeers,
-		Toolchain:       toolchain,
+		Toolchain:       provision.Toolchain,
 		ExtraToolchains: provision.ExtraToolchains(),
 		Channels:        []farmlisten.Channel{farmcaller.ProvisionChannel(provision, languages)},
 		Machine:         machine,
@@ -428,26 +413,87 @@ func runFarmListen(ctx context.Context, out io.Writer) int {
 	return output.Ok(out, map[string]any{"socket": string(paths.Farms)})
 }
 
-// farmExtraToolchains returns this machine's toolchain of each language of names, as it resolves in the directory dir.
-// Each is a farm language of languages.
-// The hub's own language own is left out.
-// So is a language whose toolchain this machine cannot read, such as one with no program on PATH, with a warning.
-func farmExtraToolchains(ctx context.Context, languages farmlang.Table, names []string, own farmwire.Language, dir string) []farmcaller.ExtraToolchain {
-	var extras []farmcaller.ExtraToolchain
-	for _, name := range names {
-		language := farmwire.Language(name)
-		if language == own {
-			continue
-		}
-		toolchain, root, err := farmcaller.CallerToolchain(ctx, languages, language, dir)
-		if err != nil {
-			logger.Warn("gate farm listen: the farm's runs get no toolchain of a language the gate config names, since this machine's is unknown",
-				"language", language, "cause", farmcaller.UnreadToolchainCause(languages, language, dir, "", err))
-			continue
-		}
-		extras = append(extras, farmcaller.ExtraToolchain{Toolchain: toolchain, Root: root})
+// anchorProvision returns what the runs of the hub under cfg need on a farm.
+// Its toolchains are this machine's of each farm language of the hub, as the anchor worktree of location resolves them.
+// languages holds the facts of each.
+// A language whose toolchain this machine cannot read is left out with a warning,
+// and the first language is then named with no version.
+// Such a toolchain is one with no program on PATH, for one, or one of a version no farm keeps.
+func anchorProvision(ctx context.Context, cfg gateslot.Config, languages farmlang.Table, location *lymcwd.Location) farmcaller.Provision {
+	provision := farmcaller.Provision{Packages: cfg.Farm.Packages}
+	needed := cfg.FarmLanguages()
+	if len(needed) == 0 {
+		logger.Info("gate farm listen: no language row of the hub names a farm language, so the farm runs none of its tiers", "rows", cfg.HubLanguages())
 	}
-	return extras
+	for i, language := range needed {
+		toolchain, root, err := keepableToolchain(ctx, languages, language, location.AnchorPath())
+		if err != nil {
+			build := farmLanguageBuildLine(cfg, language, location.AnchorRel, location.AnchorRel)
+			cause := farmcaller.UnreadToolchainCause(languages, language, "the hub's anchor worktree "+location.AnchorPath(), build, err)
+			var unkept unkeptVersionError
+			if errors.As(err, &unkept) {
+				cause = unkept.Error()
+			}
+			logger.Warn("gate farm listen: the farm is sent no toolchain of a language of the hub, since this machine's is unknown",
+				"language", language, "cause", cause)
+			toolchain = farmwire.Toolchain{Language: language}
+		}
+		switch {
+		case i == 0:
+			provision.Toolchain, provision.Root = toolchain, root
+		case err == nil:
+			provision.Extras = append(provision.Extras, farmcaller.ExtraToolchain{Toolchain: toolchain, Root: root})
+		}
+	}
+	return provision
+}
+
+// rereadAnchorToolchains returns this machine's toolchain of each language of needed, as dir resolves it now.
+// languages holds the facts of each.
+// A language whose toolchain cannot be read keeps its one in last, and is left out when last has none.
+func rereadAnchorToolchains(ctx context.Context, languages farmlang.Table, needed []farmwire.Language, dir string, last []farmwire.Toolchain) []farmwire.Toolchain {
+	var current []farmwire.Toolchain
+	for _, language := range needed {
+		toolchain, _, err := keepableToolchain(ctx, languages, language, dir)
+		if err != nil {
+			logger.Debug("gate farm listen: cannot read the anchor worktree's toolchain again", "language", language, "err", err)
+			if toolchain = toolchainOf(last, language); toolchain.Language == "" {
+				continue
+			}
+		}
+		current = append(current, toolchain)
+	}
+	return current
+}
+
+// unkeptVersionError is the read of a toolchain whose version no farm keeps.
+// It holds the cause and its way forward.
+type unkeptVersionError string
+
+// Error implements error.
+func (e unkeptVersionError) Error() string { return string(e) }
+
+// keepableToolchain returns this machine's toolchain of language as it resolves in the directory dir,
+// and the root of its distribution.
+// languages holds the facts of the language.
+// A version of a form no farm keeps is an error.
+func keepableToolchain(ctx context.Context, languages farmlang.Table, language farmwire.Language, dir string) (farmwire.Toolchain, string, error) {
+	toolchain, root, err := farmcaller.CallerToolchain(ctx, languages, language, dir)
+	if err != nil {
+		return farmwire.Toolchain{}, "", err
+	}
+	if cause := farmcaller.UnkeptVersionCause(languages, toolchain, "the hub's anchor worktree "+dir); cause != "" {
+		return farmwire.Toolchain{}, "", unkeptVersionError(cause)
+	}
+	return toolchain, root, nil
+}
+
+// toolchainOf returns the toolchain of toolchains that is of language, the zero Toolchain when none is.
+func toolchainOf(toolchains []farmwire.Toolchain, language farmwire.Language) farmwire.Toolchain {
+	if at := slices.IndexFunc(toolchains, func(toolchain farmwire.Toolchain) bool { return toolchain.Language == language }); at >= 0 {
+		return toolchains[at]
+	}
+	return farmwire.Toolchain{}
 }
 
 // emptyGateConfigFile returns the first gate config file under dirs that is empty or whitespace-only.
@@ -496,15 +542,21 @@ const anchorToolchainRecheck = time.Minute
 // cfg is the gate config as it reads now.
 // boundPeers are the peers whose farms the listener holds, and peers the hub's live peers now.
 // The digests are of the token it serves and of the one on disk now.
-// provisioned is the toolchain the listener provisions, and anchor the one the hub's anchor worktree resolves to now.
-// An anchor toolchain of no language is one not read yet, which drains nothing.
+// provisioned are the toolchains the listener provisions, and anchors those the hub's anchor worktree resolves to now.
+// The cause names the first language whose two differ.
+// A language with none among anchors is one not read yet, which drains nothing.
 func listenerDrainCause(replaced bool, cfg gateslot.Config, boundPeers, peers []string, boundTokenDigest, tokenDigest string,
-	provisioned, anchor farmwire.Toolchain) (bool, string) {
+	provisioned, anchors []farmwire.Toolchain) (bool, string) {
+	var held, anchor farmwire.Toolchain
+	moved := func(now farmwire.Toolchain) bool { return !slices.Contains(provisioned, now) }
+	if at := slices.IndexFunc(anchors, moved); at >= 0 {
+		held, anchor = toolchainOf(provisioned, anchors[at].Language), anchors[at]
+	}
 	drain := farmcore.ListenerDrain(farmcore.DrainFacts{
 		Replaced: replaced, FarmEnabled: cfg.Farm.Enabled,
 		Peers: peers, BoundPeers: boundPeers,
 		BoundTokenDigest: boundTokenDigest, TokenDigest: tokenDigest,
-		Provisioned: farmcore.Toolchain{Language: string(provisioned.Language), Version: provisioned.Version},
+		Provisioned: farmcore.Toolchain{Language: string(held.Language), Version: held.Version},
 		Anchor:      farmcore.Toolchain{Language: string(anchor.Language), Version: anchor.Version},
 	})
 	switch drain {
@@ -523,7 +575,7 @@ func listenerDrainCause(replaced bool, cfg gateslot.Config, boundPeers, peers []
 			anchor.Language, anchor.Version)
 	case farmcore.DrainToolchainMoved:
 		return true, fmt.Sprintf("the hub's anchor worktree now resolves its %s toolchain to %s, not to the %q the listener provisions",
-			anchor.Language, anchor.Version, provisioned.Version)
+			anchor.Language, anchor.Version, held.Version)
 	}
 	panic(fmt.Sprintf("gate farm listen: drain %d has no cause", drain))
 }
@@ -628,6 +680,8 @@ func heldFarmsStatus(farms []farmlisten.Farm, queue *farmwire.QueueReport) []map
 // farmStatusOf returns the farm object of `lym gate status` for the state record of a listener.
 // live says whether that listener is running and bound.
 // A listener of more than one peer adds others, the state of each further peer's farm.
+// A farm that takes no lease of some language rows adds row_refusals to the object or to that peer's entry.
+// It holds the cause of each such row, by row.
 func farmStatusOf(record farmlisten.State, live bool) map[string]any {
 	farms := []map[string]any{}
 	if live {
@@ -643,6 +697,9 @@ func farmStatusOf(record farmlisten.State, live bool) map[string]any {
 		other := map[string]any{"peer": link.Peer, "up": reason == ""}
 		if reason != "" {
 			other["reason"] = reason
+		}
+		if live && link.Queue != nil && len(link.Queue.RowRefusals) > 0 {
+			other["row_refusals"] = link.Queue.RowRefusals
 		}
 		others = append(others, other)
 	}
@@ -661,6 +718,9 @@ func farmStatusOf(record farmlisten.State, live bool) map[string]any {
 			"at":          record.Refused.At.Format(time.RFC3339),
 			"way_forward": "stop the farm server on that machine, or end the connected one",
 		}
+	}
+	if live && record.Queue != nil && len(record.Queue.RowRefusals) > 0 {
+		status["row_refusals"] = record.Queue.RowRefusals
 	}
 	reason := record.DownReason(live)
 	status["up"] = reason == ""

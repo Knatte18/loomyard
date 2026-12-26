@@ -237,10 +237,10 @@ func unboundNote(record peerengine.Record, peer peerengine.Peer) string {
 		" no longer names it; way forward: the operator, from a shell outside any lym session, runs " + strings.Join(joins, " and ")
 }
 
-// keptOffStays returns one line for each hub and beam whose gate runs stay on this machine though its row is kept off.
-// A hub whose row record keeps off stays when it has no farm to send a run to,
-// and its line names the one cause that holds with its way forward.
-// A beam, or the root, of any other such hub stays when its beam.gate_host is local.
+// keptOffStays returns one line for each hub and beam whose gate runs of a kept-off language row stay on this machine.
+// The runs of a row that record keeps off stay when the hub has no farm to send them to.
+// The hub has one line per such row, which names the one cause that holds with its way forward.
+// The runs of its other kept-off rows stay in a beam, or the root, whose beam.gate_host is local.
 // A hub whose beams cannot be read leaves the other hubs listed.
 func (d deps) keptOffStays(record peerengine.Record, machine string) ([]string, error) {
 	hubs, err := d.liveHubs()
@@ -259,12 +259,19 @@ func (d deps) keptOffStays(record peerengine.Record, machine string) ([]string, 
 	var lines []string
 	var failures []error
 	for _, hub := range hubs {
-		if !farmcore.KeptOff(record.KeptOff, hub.Scoper) {
-			continue
+		var leaving []string
+		for _, language := range hub.Languages {
+			if !farmcore.KeptOff(record.KeptOff, language.Row) {
+				continue
+			}
+			if cause := noFarmCause(hub, language, choice); cause != "" {
+				lines = append(lines, "hub "+hub.Shortname+": its gate runs of the row "+language.Row+
+					" stay on this machine, which keeps that row off, since "+cause)
+				continue
+			}
+			leaving = append(leaving, language.Row)
 		}
-		if cause := noFarmCause(hub, choice); cause != "" {
-			lines = append(lines, "hub "+hub.Shortname+": its gate runs stay on this machine, which keeps its row "+hub.Scoper+
-				" off, since "+cause)
+		if len(leaving) == 0 {
 			continue
 		}
 		beams, err := d.localBeams(hub.Prime)
@@ -277,25 +284,26 @@ func (d deps) keptOffStays(record peerengine.Record, machine string) ([]string, 
 			if slug == "" {
 				subject = "the root"
 			}
-			lines = append(lines, subject+" of hub "+hub.Shortname+": its gate runs stay on this machine, which keeps its row "+
-				hub.Scoper+" off, since "+beamGateHostKeyName+" is local; way forward: set "+beamGateHostKeyName+
+			lines = append(lines, subject+" of hub "+hub.Shortname+": its gate runs of each kept-off row of the hub ("+
+				strings.Join(leaving, ", ")+") stay on this machine, since "+beamGateHostKeyName+" is local; way forward: set "+beamGateHostKeyName+
 				" to auto, farm or farm-first for it")
 		}
 	}
 	return lines, errors.Join(failures...)
 }
 
-// noFarmCause returns why hub has no farm to send a gate run to, with its way forward, or "" when it has one.
+// noFarmCause returns why hub has no farm to send a gate run of language to, with its way forward, or "" when it has one.
 // choice is the peer choice over this machine's linked peers.
-func noFarmCause(hub linkedHub, choice farmcore.PeerChoice) string {
+func noFarmCause(hub linkedHub, language linkedLanguage, choice farmcore.PeerChoice) string {
 	switch {
 	case !hub.Enabled:
 		return gateslot.FarmEnabledKeyName() + " is off; way forward: from the prime of the hub, run `lym config gate --set " +
 			gateslot.FarmEnabledKey + "=true`"
 	case !hub.Paired:
 		return "the hub holds no farm token, which its next gate call with the farm on makes"
-	case !hub.FarmLanguage:
-		return "its language row " + hub.Scoper + " names no farm language; way forward: set gate.scoper of the hub to a row that names one"
+	case !language.Farms:
+		return "the row " + language.Row + " names no farm language; way forward: set gate.scoper of the hub, " +
+			"or gate.tiers.<tier>.scoper of each tier of that row, to a row that names one"
 	}
 	switch choice.Bar {
 	case farmcore.PeerNotJoined:

@@ -4,7 +4,9 @@
 package farmserve
 
 import (
+	"cmp"
 	"fmt"
+	"maps"
 	"slices"
 	"strings"
 
@@ -105,16 +107,54 @@ func unnamedHubWayForward(machine, peer string) string {
 		"since %s names its hubs over that link; then run the same command again", peer, machine, peer)
 }
 
-// admit decides whether this connection's pairing may take a lease now, under the current policy.
-// It returns the verdict, and a refusal naming the cause and its way forward, empty when the pairing is admitted.
-// A caller can tell a refusal for a kept-off row from any other by the verdict.
-// It resizes the farm's pool to the policy's, so a change of the pool takes effect live.
+// livePolicy returns the current policy and resizes the farm's pool to it, so a change of the pool takes effect live.
 // A policy that is missing or unreadable covers no peer.
-func (c *connection) admit() (farmcore.Admission, string) {
-	pairing := c.served.current()
+func (c *connection) livePolicy() peerengine.Policy {
 	policy := readPolicy(c.served.opts)
-	entry, covered := policy.Accepts(pairing.Peer)
 	c.served.sched.resize(policy.Pool(c.served.opts.Now()))
+	return policy
+}
+
+// admitLease returns why request may not be granted now, with its way forward, or "" when it may.
+// A request that names no language row is one of the pairing's own row.
+func (c *connection) admitLease(request farmwire.LeaseRequest) string {
+	_, refusal := c.admitRow(c.livePolicy(), cmp.Or(request.Row, c.served.current().Row))
+	return refusal
+}
+
+// admitHub decides whether this connection's pairing may take a lease of any of its language rows now.
+// It returns the verdict, and a refusal naming the cause and its way forward, empty when a row is admitted.
+// A caller can tell a refusal for a kept-off row from any other by the verdict.
+// When no row is admitted, both are those of the hub's own row.
+// rowRefusals holds the refusal of each refused row while another is admitted.
+// It also holds that of each row when none is admitted and the hub's own is kept off.
+func (c *connection) admitHub() (admission farmcore.Admission, refusal string, rowRefusals map[string]string) {
+	policy := c.livePolicy()
+	rows := c.served.current().Rows()
+	refused := map[string]string{}
+	for i, row := range rows {
+		rowAdmission, rowRefusal := c.admitRow(policy, row)
+		if i == 0 {
+			admission, refusal = rowAdmission, rowRefusal
+		}
+		if rowRefusal != "" {
+			refused[row] = rowRefusal
+		} else {
+			admission, refusal = rowAdmission, ""
+		}
+	}
+	// A refusal that is no row's own holds for every row alike.
+	if len(refused) == 0 || (refusal != "" && admission != farmcore.AdmitRowKeptOff) {
+		return admission, refusal, nil
+	}
+	return admission, refusal, refused
+}
+
+// admitRow decides whether this connection's pairing may take a lease of the language row row under policy.
+// It returns the verdict, and a refusal naming the cause and its way forward, empty when the row is admitted.
+func (c *connection) admitRow(policy peerengine.Policy, row string) (farmcore.Admission, string) {
+	pairing := c.served.current()
+	entry, covered := policy.Accepts(pairing.Peer)
 	origins := make([]string, 0, len(entry.Hubs))
 	for _, hub := range entry.Hubs {
 		origins = append(origins, hub.Origin)
@@ -126,7 +166,7 @@ func (c *connection) admit() (farmcore.Admission, string) {
 		PeerCovered:    covered,
 		OriginAccepted: slices.Contains(origins, pairing.Origin),
 		KeptOff:        policy.KeptOff,
-		Row:            pairing.Row,
+		Row:            row,
 	})
 	switch admission {
 	case farmcore.AdmitPeerBlocked:
@@ -148,15 +188,15 @@ func (c *connection) admit() (farmcore.Admission, string) {
 		// Each entry that keeps the row off is named, since removing one leaves the row kept off by the other.
 		var removals []string
 		for _, entry := range policy.KeptOff {
-			if entry == pairing.Row || entry == farmcore.KeepOffAll {
+			if entry == row || entry == farmcore.KeepOffAll {
 				removals = append(removals, "`lym peer keep-off --remove "+entry+"`")
 			}
 		}
-		rows := "the " + pairing.Row + " language row"
+		rows := "the " + row + " language row"
 		if slices.Contains(policy.KeptOff, farmcore.KeepOffAll) {
 			rows = "every language row"
 		}
-		return admission, fmt.Sprintf("%s keeps %s off itself, so it takes no run of hub %s; "+
+		return admission, fmt.Sprintf("%s keeps %s off itself, so it takes no such run of hub %s; "+
 			"way forward: the operator runs %s on %s from a shell outside any lym session",
 			machine, rows, pairing.Origin, strings.Join(removals, " and "), machine)
 	}
@@ -168,11 +208,13 @@ func (c *connection) admit() (farmcore.Admission, string) {
 // Its pool is the farm's whole slot count.
 // Its refusal is empty while the pairing is admitted,
 // and a refused peer can take no slot.
+// It names the refusal of each language row that is refused while another is admitted,
+// and of each row of a hub whose every row is refused with its own kept off.
 // It holds the space of the disk root while the machine allows disk.
 // It also returns the verdict that report rests on.
 func (c *connection) queueReport() (farmwire.QueueReport, farmcore.Admission) {
 	pairing := c.served.current()
-	admission, refusal := c.admit()
+	admission, refusal, rowRefusals := c.admitHub()
 	report := c.served.sched.report(pairing.Peer)
 	if c.served.ram != nil {
 		report.RAMRootBoundMB = c.served.ram.root.boundMB
@@ -185,11 +227,11 @@ func (c *connection) queueReport() (farmwire.QueueReport, farmcore.Admission) {
 	if refusal != "" {
 		report.Slots = 0
 	}
-	report.Refusal = refusal
+	report.Refusal, report.RowRefusals = refusal, rowRefusals
 	return report, admission
 }
 
-// sameAdmission reports whether two queue reports agree on the refusal, the slots a peer can take and the farm's pool.
+// sameAdmission reports whether two queue reports agree on the refusals, the slots a peer can take and the farm's pool.
 func sameAdmission(a, b farmwire.QueueReport) bool {
-	return a.Refusal == b.Refusal && a.Slots == b.Slots && a.Pool == b.Pool
+	return a.Refusal == b.Refusal && maps.Equal(a.RowRefusals, b.RowRefusals) && a.Slots == b.Slots && a.Pool == b.Pool
 }

@@ -38,30 +38,35 @@ func failedBesideShortage(failure runFailure) bool {
 	return failure.build && resourceShortage([]byte(strings.Join(failure.lines, "\n"))) == ""
 }
 
-// awaitPeersAhead waits, ahead of the runs before it, for a peer to take the first run of plan that needs one,
-// when no run of the call can fall back to this machine.
-// It returns that run and its end, which halts the call, once no peer can take it, and false when the call may start.
-// It neither waits nor fails for a plan whose first run needs a peer.
+// awaitPeersAhead waits for a peer to take each run of plan that cannot run here, ahead of the runs before it.
+// It returns the first such run no peer can take and its end, which halts the call, and false when the call may start.
+// It neither waits nor fails for a plan whose first run needs a peer none can give, since that run's own start does.
 func (e *execution) awaitPeersAhead(plan []tierRun) (run tierRun, end runEnd, halted bool) {
-	if !e.noLocalCandidate() || len(plan) < 2 {
+	if len(plan) < 2 {
 		return tierRun{}, runEnd{}, false
 	}
-	farms, failed := e.peerFarms(), map[string]string{}
-	if route := e.decideRoute(farms, failed, "", 0).Route; route != farmcore.RouteFail && route != farmcore.RouteWait {
-		return tierRun{}, runEnd{}, false
-	}
-	index := slices.IndexFunc(plan, e.needsPeer)
-	if index < 1 {
-		return tierRun{}, runEnd{}, false
-	}
-	run = plan[index]
-	decision, _ := e.awaitPeers(run, farms, failed, new(time.Duration))
-	switch {
-	case e.ctx.Err() != nil:
-		return run, runEnd{code: 1, halt: true}, true
-	case decision.Route == farmcore.RouteFail:
-		placed := e.failPlacement(run, farms, failed, decision)
-		return run, runEnd{code: placed.code, halt: true, farmFault: placed.farmFault}, true
+	for index, run := range plan {
+		if !e.noLocalCandidate(run) {
+			continue
+		}
+		farms, failed := e.peerFarms(run), map[string]string{}
+		if route := e.decideRoute(run, farms, failed, "", 0).Route; route != farmcore.RouteFail && route != farmcore.RouteWait {
+			continue
+		}
+		if !e.needsPeer(run) {
+			continue
+		}
+		if index == 0 {
+			return tierRun{}, runEnd{}, false
+		}
+		decision, _ := e.awaitPeers(run, farms, failed, new(time.Duration))
+		switch {
+		case e.ctx.Err() != nil:
+			return run, runEnd{code: 1, halt: true}, true
+		case decision.Route == farmcore.RouteFail:
+			placed := e.failPlacement(run, farms, failed, decision)
+			return run, runEnd{code: placed.code, halt: true, farmFault: placed.farmFault}, true
+		}
 	}
 	return tierRun{}, runEnd{}, false
 }

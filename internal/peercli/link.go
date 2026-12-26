@@ -30,12 +30,10 @@ type linkedHub struct {
 	Prime *lymcwd.Location
 	// Enabled is gate.farm.enabled.
 	Enabled bool
-	// Scoper is gate.scoper, the hub's row of the language table.
-	Scoper string
+	// Languages are the hub's language rows, the one gate.scoper names first.
+	Languages []linkedLanguage
 	// Paired says the hub holds a farm token.
 	Paired bool
-	// FarmLanguage says the hub's language row names a farm language.
-	FarmLanguage bool
 	// Origin is the hub's origin repository without credentials, empty when it does not read.
 	Origin string
 	// Packages are the OS packages a machine needs to run the hub's work.
@@ -44,6 +42,23 @@ type linkedHub struct {
 	Slots int
 	// RetiredFarmSlots is the retired gate.farm.slots the machine file still sets, 0 when it sets none.
 	RetiredFarmSlots int
+}
+
+// linkedLanguage is one language row of a hub.
+type linkedLanguage struct {
+	Row string
+	// Farms says the row names a farm language, so its tier runs may leave this machine.
+	Farms bool
+}
+
+// linkedLanguages returns the language rows of the hub of config.
+func linkedLanguages(config gateslot.Config) []linkedLanguage {
+	var languages []linkedLanguage
+	for _, name := range config.HubLanguages() {
+		row, _ := config.Languages.Lookup(name)
+		languages = append(languages, linkedLanguage{Row: name, Farms: row.Gate.FarmLanguage != ""})
+	}
+	return languages
 }
 
 // liveHubs returns every live hub of this machine's record of hubs, in shortname order.
@@ -78,8 +93,8 @@ func liveHubs() ([]linkedHub, error) {
 			logger.Warn("peer: a hub's origin does not read", "hub", entry.HubPath, "err", err)
 		}
 		hubs = append(hubs, linkedHub{
-			Shortname: entry.Shortname, Prime: prime, Enabled: config.Farm.Enabled, Scoper: config.Scoper,
-			Paired: gatecli.FarmPaired(prime), FarmLanguage: config.Language().Gate.FarmLanguage != "",
+			Shortname: entry.Shortname, Prime: prime, Enabled: config.Farm.Enabled, Languages: linkedLanguages(config),
+			Paired: gatecli.FarmPaired(prime),
 			Origin: peerengine.StripOriginCredentials(origin), Packages: config.OfferPackages(), Slots: config.Slots,
 			RetiredFarmSlots: config.RetiredFarmSlots,
 		})

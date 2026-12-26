@@ -142,7 +142,7 @@ type AdmitFacts struct {
 	OriginAccepted bool
 	// KeptOff are the language rows this machine keeps off itself, KeepOffAll among them for every row.
 	KeptOff []string
-	// Row is the language row the pairing names, the hub's gate.scoper; empty for a pairing that names none.
+	// Row is the language row being judged, empty when none is named.
 	Row string
 }
 
@@ -158,9 +158,9 @@ const (
 	AdmitPeerUncovered
 	// AdmitOriginUnaccepted refuses the lease since the hubs the peer named do not hold the pairing's origin.
 	AdmitOriginUnaccepted
-	// AdmitRowUnnamed refuses the lease since this machine keeps a row off itself and the pairing names no row.
+	// AdmitRowUnnamed refuses the lease since this machine keeps a row off itself and no row is named.
 	AdmitRowUnnamed
-	// AdmitRowKeptOff refuses the lease since this machine keeps the pairing's row off itself.
+	// AdmitRowKeptOff refuses the lease since this machine keeps the judged row off itself.
 	AdmitRowKeptOff
 	// AdmitPeerBlocked refuses the lease since this machine blocks the peer.
 	AdmitPeerBlocked
@@ -169,8 +169,8 @@ const (
 // Admit decides whether the server takes one lease.
 // A blocked peer is refused before anything else.
 // Then a missing farm role refuses, then an uncovered peer, then an origin the peer's named hubs do not hold.
-// Then, while this machine keeps any row off, a pairing that names no row is refused.
-// Last comes a pairing whose row this machine keeps off.
+// Then, while this machine keeps any row off, a lease with no named row is refused.
+// Last comes a lease whose row this machine keeps off.
 func Admit(facts AdmitFacts) Admission {
 	switch {
 	case facts.PeerBlocked:

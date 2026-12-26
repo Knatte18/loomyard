@@ -26,13 +26,16 @@
 //
 // # Provisioning
 //
-// Options.Toolchain names this machine's toolchain of the hub's language.
-// Options.ExtraToolchains names those of the other languages the hub's runs need on PATH.
+// Options.Toolchain names this machine's toolchain of the hub's first farm language.
+// Options.ExtraToolchains names those of its tiers' other languages and of those its runs need on PATH.
 // The listener sends no farm a provision itself: a channel does.
 // The farm's answer to its provision goes to the state record.
 // A farm that failed to provision is held but given no lease, and its failure is the record's down reason.
-// Each run the listener relays asks for that toolchain, and for those extra toolchains.
-// A run whose request names another version of it is refused, unless the farm's Hello reports holding that version.
+// Each run the listener relays asks for the provisioned toolchain of the language its request names.
+// A request that names none gets the first one.
+// The run gets the others beside it.
+// A run whose request names a version of that language that is neither provisioned nor in the farm's Hello is refused.
+// So is a run of a language the listener provisions no toolchain of, while it provisions another.
 //
 // # Update
 //

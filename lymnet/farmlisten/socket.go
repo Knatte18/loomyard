@@ -263,17 +263,22 @@ func (h *hub) serveClient(ctx context.Context, conn net.Conn) {
 			netlog.Warn("farmlisten: a gate call's message after its grant is no run request", "kind", start.Kind)
 			return
 		}
-		// The run uses the toolchain the farm was provisioned with, or another the Hello of the lease's farm reports holding.
+		// The run uses the toolchain of its language the farm was provisioned with,
+		// or another the Hello of the lease's farm reports holding.
 		// A run that names a version of neither is refused.
-		provisioned := h.opts.Toolchain
 		named := start.RunRequest.Toolchain
+		provisioned, others := h.opts.provisionedFor(named.Language)
 		h.mu.Lock()
 		held := named.Version != "" && slices.Contains(relay.farm.link.record.Held, named)
 		h.mu.Unlock()
-		if named.Version != "" && provisioned.Version != "" && named != provisioned && !held {
-			client.refuse(fmt.Sprintf("the run's %s toolchain %s is not the %s this listener provisioned the farm with; "+
-				"way forward: restart the listener from a worktree that uses %s, or keep the tier local",
-				named.Language, named.Version, provisioned.Version, named.Version))
+		// The farm would refuse such a run only once the tree had reached it.
+		if named.Language != "" && !relay.farm.hello.Serves(named.Language) {
+			client.refuse(fmt.Sprintf("the farm on %s runs no %s, the run's language; "+
+				"way forward: bring that farm to a build that runs it, or keep the tier local", relay.farm.farm.Machine, named.Language))
+			return
+		}
+		if refusal := toolchainRefusal(named, provisioned, others); refusal != "" && !held {
+			client.refuse(refusal)
 			return
 		}
 		if refusal := h.startRelaying(client); refusal != "" {
@@ -286,7 +291,10 @@ func (h *hub) serveClient(ctx context.Context, conn net.Conn) {
 		if !held {
 			start.RunRequest.Toolchain = provisioned
 		}
-		start.RunRequest.ExtraToolchains = h.opts.ExtraToolchains
+		// A farm refuses a whole run for one extra toolchain of a language it does not run.
+		start.RunRequest.ExtraToolchains = slices.DeleteFunc(others, func(toolchain farmwire.Toolchain) bool {
+			return !relay.farm.hello.Serves(toolchain.Language)
+		})
 		err = relay.start(*start.RunRequest, func(tree io.Writer) error {
 			return h.relayTree(ctx, client, messages, tree)
 		})

@@ -422,7 +422,7 @@ func (c *connection) closeAt(until time.Time) {
 
 // beginProvision starts meeting the caller's Provision in body;
 // a later one on the connection is ignored.
-// A hub whose row this machine keeps off is answered with that refusal as the down cause, with nothing provisioned.
+// A hub whose every row this machine keeps off is answered with that refusal as the down cause, with nothing provisioned.
 // It does not wait for the Provision to end, since it runs on the goroutine that reads every frame.
 func (c *connection) beginProvision(body []byte) {
 	if c.provisionSeen {
@@ -430,7 +430,7 @@ func (c *connection) beginProvision(body []byte) {
 	}
 	c.provisionSeen = true
 	var facts provisionStartFacts
-	facts.admission, facts.admissionRefusal = c.admit()
+	facts.admission, facts.admissionRefusal, _ = c.admitHub()
 	if down, keptOff := provisionStartRefusal(facts); keptOff {
 		c.mu.Lock()
 		c.keptOffRefused = true
@@ -505,7 +505,7 @@ func (c *connection) finishProvision(down string) {
 // A request that arrives while earlier ones still wait joins them, so requests are queued in arrival order.
 // A caller the farm refused runs is refused at once.
 // The refusal follows an update request of another build, a release key other than the trusted one or a refused push.
-// It also follows the policy: serving off, a peer it does not cover or a hub the peer has not named.
+// It also follows the policy: serving off, a peer it does not cover, a hub the peer has not named or a row kept off.
 func (c *connection) requestLease(body []byte) {
 	var request farmwire.LeaseRequest
 	if err := json.Unmarshal(body, &request); err != nil {
@@ -513,7 +513,7 @@ func (c *connection) requestLease(body []byte) {
 		return
 	}
 	run := &callerRun{dependencies: request.Dependencies}
-	_, refusal := c.admit()
+	refusal := c.admitLease(request)
 	c.mu.Lock()
 	if cause := cmp.Or(c.mismatch, refusal); cause != "" {
 		answer := farmwire.LeaseAnswer{RunID: request.RunID, Machine: c.served.opts.Machine, Refusal: cause}
@@ -544,10 +544,8 @@ func (c *connection) requestLease(body []byte) {
 // It refuses the request when the farm takes no run of this caller or the policy no longer admits it.
 // A run cancelled before the scheduler took its request has what it was granted released.
 func (c *connection) queueLease(request farmwire.LeaseRequest, run *callerRun) {
-	cause := c.down
-	if cause == "" {
-		_, cause = c.admit()
-	}
+	// The request's own row is judged first, since the down cause of a hub with every row kept off is its first row's.
+	cause := cmp.Or(c.admitLease(request), c.down)
 	if cause != "" {
 		c.mu.Lock()
 		current := c.runs[request.RunID] == run
@@ -594,7 +592,7 @@ func (c *connection) queueLease(request farmwire.LeaseRequest, run *callerRun) {
 func (c *connection) answerLease(run *callerRun, request farmwire.LeaseRequest, answer farmwire.LeaseAnswer) {
 	answer.Machine = c.served.opts.Machine
 	if answer.Granted {
-		if _, refusal := c.admit(); refusal != "" {
+		if refusal := c.admitLease(request); refusal != "" {
 			c.served.sched.release(c.caller, answer.RunID)
 			answer.Granted, answer.Slots, answer.Refusal = false, 0, refusal
 		}

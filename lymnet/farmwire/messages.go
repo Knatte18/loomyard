@@ -4,6 +4,7 @@ package farmwire
 
 import (
 	"crypto/ed25519"
+	"slices"
 	"time"
 )
 
@@ -154,6 +155,14 @@ type Hello struct {
 	ReleasePinMachine string `json:"release_pin_machine,omitempty"`
 	// ReleaseRefusals are the refused releases whose serial is above the running one.
 	ReleaseRefusals []ReleaseRefusal `json:"release_refusals,omitempty"`
+	// Languages are the languages the farm runs; none from a farm of a build that names none.
+	Languages []Language `json:"languages,omitempty"`
+}
+
+// Serves reports whether the farm may be handed a toolchain of language:
+// it names that language among those it runs, or names none.
+func (h Hello) Serves(language Language) bool {
+	return len(h.Languages) == 0 || slices.Contains(h.Languages, language)
 }
 
 // ReleaseRefusal is one release the farm refused.

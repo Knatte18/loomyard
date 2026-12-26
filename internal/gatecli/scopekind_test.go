@@ -1,5 +1,6 @@
 // scopekind_test.go covers the gate's kind registries and a language row the gate learns from a table it is handed.
-// It covers each shipped row as the hub's own beside a tier of every other one, in planning and in scope derivation.
+// It covers each shipped row as the hub's own beside a tier of every other one.
+// That covers planning, scope derivation and farm runs.
 // It also covers the words the vitest and nextest counter kinds open an invocation's {args} with.
 
 package gatecli
@@ -38,6 +39,7 @@ func TestKindRegistries_CoverEveryDeclaredKind(t *testing.T) {
 	}
 	for _, row := range langtable.Shipped().Names() {
 		checkOtherLanguagesBeside(t, row)
+		checkFarmRunsBeside(t, row)
 	}
 }
 

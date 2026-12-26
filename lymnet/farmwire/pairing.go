@@ -71,6 +71,13 @@ type Pairing struct {
 	Origin string `json:"origin,omitempty"`
 	// Row is the hub's language row, its gate.scoper, which a farm that keeps rows off holds against its own list.
 	Row string `json:"row,omitempty"`
+	// OtherRows are the further language rows the hub's tiers name, empty for a hub of one row and from an earlier build.
+	OtherRows []string `json:"other_rows,omitempty"`
+}
+
+// Rows returns every language row of the hub, its own first.
+func (p Pairing) Rows() []string {
+	return append([]string{p.Row}, p.OtherRows...)
 }
 
 // hexDigits is the length in hex digits of a token and of a SHA-256.

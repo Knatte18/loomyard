@@ -12,6 +12,7 @@ import (
 	"os"
 	"path/filepath"
 	"runtime"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -99,25 +100,44 @@ func TestRunToolchainAdmission(t *testing.T) {
 	t.Parallel()
 	provisioned := farmwire.Toolchain{Language: "python", Version: "3.12.7+uv0.13.9"}
 	held := farmwire.Toolchain{Language: "python", Version: "3.10.12+uv0.13.9"}
+	second := farmwire.Toolchain{Language: "go", Version: "go1.25.1"}
+	third := farmwire.Toolchain{Language: "rust", Version: "1.83.0+nextest0.9.85"}
+	// farmLacksRust are the languages of a farm that runs no rust.
+	farmLacksRust := []farmwire.Language{"python", "go"}
 	tests := []struct {
 		name  string
 		named farmwire.Toolchain
+		// farmRuns are the languages the farm's Hello names, nil for a farm that names none.
+		farmRuns []farmwire.Language
 		// wantRefusal is what the refusal names; empty means the run reaches the farm.
 		wantRefusal string
-		// want is the toolchain the run request the farm receives names.
-		want farmwire.Toolchain
+		// want is the toolchain the run request the farm receives names, and wantOthers those of other languages.
+		want       farmwire.Toolchain
+		wantOthers []farmwire.Toolchain
 	}{
-		{"ARunNamingAToolchainTheFarmHoldsKeepsIt", held, "", held},
-		{"ARunNamingNoToolchainGetsTheProvisionedOne", farmwire.Toolchain{}, "", provisioned},
+		{"ARunNamingAToolchainTheFarmHoldsKeepsIt", held, nil, "", held, []farmwire.Toolchain{second, third}},
+		{"ARunNamingNoToolchainGetsTheProvisionedOne", farmwire.Toolchain{}, nil, "", provisioned, []farmwire.Toolchain{second, third}},
 		{"ARunNamingAToolchainNeitherProvisionedNorHeldIsRefused",
-			farmwire.Toolchain{Language: "python", Version: "3.9.1+uv0.13.9"}, provisioned.Version, farmwire.Toolchain{}},
+			farmwire.Toolchain{Language: "python", Version: "3.9.1+uv0.13.9"}, nil, provisioned.Version, farmwire.Toolchain{}, nil},
+		{"ARunOfAnotherProvisionedLanguageGetsThatOneBesideTheRest", second, nil, "", second, []farmwire.Toolchain{provisioned, third}},
+		{"ARunOfAnotherProvisionedLanguageAtAnotherVersionIsRefused",
+			farmwire.Toolchain{Language: "go", Version: "go1.24.0"}, nil, second.Version, farmwire.Toolchain{}, nil},
+		{"ARunOfALanguageNotProvisionedIsRefused",
+			farmwire.Toolchain{Language: "dotnet", Version: "9.0.100"}, nil, "no dotnet toolchain", farmwire.Toolchain{}, nil},
+		{"AFarmIsAskedForNoToolchainOfALanguageItDoesNotRun", held, farmLacksRust, "", held, []farmwire.Toolchain{second}},
+		{"ARunOfALanguageTheFarmDoesNotRunIsRefused", third, farmLacksRust, "runs no rust", farmwire.Toolchain{}, nil},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			t.Parallel()
 			paths := farmkit.ShortPaths(t)
-			listen(t, paths, func(opts *farmlisten.Options) { opts.Toolchain = provisioned })
-			conn := connectFarmHolding(t, paths.Farms, "septim", 1, []farmwire.Toolchain{provisioned, held})
+			listen(t, paths, func(opts *farmlisten.Options) {
+				opts.Toolchain, opts.ExtraToolchains = provisioned, []farmwire.Toolchain{second, third}
+			})
+			conn := greetAs(t, paths.Farms, farmwire.Hello{
+				BuildID: "build-1", Protocol: farmwire.ProtocolVersion, Slots: 1, Machine: "septim", PeerName: "septim",
+				Toolchains: []farmwire.Toolchain{provisioned, held}, Languages: tt.farmRuns,
+			})
 			requests := serveRuns(conn)
 			// The listener holds the farm only after it has read the Hello, so a lease asked at once may find none.
 			waitState(t, paths, func(s farmlisten.State) bool { return len(s.Farms) == 1 })
@@ -140,8 +160,9 @@ func TestRunToolchainAdmission(t *testing.T) {
 			if err != nil {
 				t.Fatalf("Run() error = %v; want the run to reach the farm", err)
 			}
-			if got := outcomeOf(t, requests).Toolchain; got != tt.want {
-				t.Errorf("the farm's run request names the toolchain %+v; want %+v", got, tt.want)
+			if got := outcomeOf(t, requests); got.Toolchain != tt.want || !slices.Equal(got.ExtraToolchains, tt.wantOthers) {
+				t.Errorf("the farm's run request names the toolchain %+v beside %+v; want %+v beside %+v",
+					got.Toolchain, got.ExtraToolchains, tt.want, tt.wantOthers)
 			}
 		})
 	}

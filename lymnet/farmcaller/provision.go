@@ -33,18 +33,18 @@ const provisionChannelName = "farm-provision"
 
 // Provision is what this hub's runs need on a farm.
 type Provision struct {
-	// Toolchain is this machine's toolchain of the hub's language;
+	// Toolchain is this machine's toolchain of the hub's first farm language;
 	// an empty version leaves the farm's runs the farm's own.
 	Toolchain farmwire.Toolchain
 	// Root is the distribution of Toolchain on this machine, which a farm that lacks it is sent.
 	Root string
 	// Packages are the OS packages a tier run of the hub needs.
 	Packages []string
-	// Extras are this machine's toolchains of other languages, which the hub's runs need on PATH beside Toolchain.
+	// Extras are this machine's toolchains of the hub's other languages, which its runs need beside Toolchain.
 	Extras []ExtraToolchain
 }
 
-// ExtraToolchain is this machine's toolchain of a language other than the hub's, which the hub's runs need on PATH.
+// ExtraToolchain is this machine's toolchain of a language other than the hub's first, which the hub's runs need.
 type ExtraToolchain struct {
 	Toolchain farmwire.Toolchain
 	// Root is the distribution of Toolchain on this machine, which a farm that lacks it is sent.
@@ -138,7 +138,7 @@ func runToolchain(ctx context.Context, dir string, env []string, program string,
 
 // sendsToolchain reports whether a farm whose Hello is hello is sent the distribution of toolchain.
 func sendsToolchain(hello farmwire.Hello, toolchain farmwire.Toolchain) bool {
-	return toolchain.Version != "" && !slices.Contains(hello.Toolchains, toolchain)
+	return toolchain.Version != "" && hello.Serves(toolchain.Language) && !slices.Contains(hello.Toolchains, toolchain)
 }
 
 // ProvisionChannel returns the channel that sends each farm it opens on the provision of this hub's runs.
@@ -155,13 +155,16 @@ func ProvisionChannel(provision Provision, languages farmlang.Table) farmlisten.
 // sendProvision sends the farm of link, whose Hello was hello, the provision want.
 // When the farm lacks the toolchain, this machine's distribution of it follows, ended by an end frame.
 // The distribution of each extra toolchain the farm lacks follows in turn, each ended by its own end frame.
+// A toolchain of a language the farm does not run is not sent, and such an extra one is not named either.
 // A failure is logged.
 // A failure within a distribution closes the connection and sends no end frame.
 // A stream cut at an entry boundary would read to the farm as a whole one.
 func sendProvision(link *farmlisten.HeldLink, hello farmwire.Hello, want Provision, languages farmlang.Table) {
 	request := farmwire.Provision{
 		Toolchain: want.Toolchain, SendsToolchain: sendsToolchain(hello, want.Toolchain), Packages: want.Packages,
-		ExtraToolchains: want.ExtraToolchains(),
+		ExtraToolchains: slices.DeleteFunc(want.ExtraToolchains(), func(toolchain farmwire.Toolchain) bool {
+			return !hello.Serves(toolchain.Language)
+		}),
 	}
 	var sent []ExtraToolchain
 	if request.SendsToolchain {

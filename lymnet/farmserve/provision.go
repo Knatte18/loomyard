@@ -220,6 +220,7 @@ func (m *machine) releaseProvisions() {
 func (m *machine) state(named []string) farmwire.Hello {
 	hello := farmwire.Hello{GoVersions: []string{}, Toolchains: []farmwire.Toolchain{}, Packages: []string{}}
 	for _, lang := range servedLanguages() {
+		hello.Languages = append(hello.Languages, lang.name)
 		for _, version := range toolchainVersions(m.toolchains, lang) {
 			hello.Toolchains = append(hello.Toolchains, farmwire.Toolchain{Language: lang.name, Version: version})
 			if lang.farm.Toolchain == farmlang.ToolchainGoEnv {

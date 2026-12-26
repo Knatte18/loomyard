@@ -11,6 +11,9 @@ outcome: >-
   `covers` joins only tiers of one language, each tier line writers read names the tier's language,
   and each distinct build runs once, in the green record, the red-first checkout and the unused-imports check too;
   a tier whose `scoper` is not the hub's runs whole until task 3 derives its scope;
+  task 8 was done too (`farm-run-tier-language`): a farm run goes in the language of its tier,
+  the toolchains and packages a farm is offered are derived from the tiers,
+  and an unreadable toolchain or a kept-off row holds back the tiers of that language alone;
   the other tasks of the list are left to do.
 ```
 

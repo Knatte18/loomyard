@@ -62,14 +62,15 @@ func (r hubFactsReader) Hubs() ([]peerservice.Hub, error) {
 		}
 		listener := farmlisten.NewPaths(fabriclayout.HubScratchDir(entry.HubPath))
 		hubs = append(hubs, peerservice.Hub{
-			Origin:   peerengine.StripOriginCredentials(origin),
-			Packages: config.OfferPackages(),
-			Name:     entry.Shortname,
-			Row:      config.Scoper,
-			Token:    gatecli.FarmToken(prime),
-			Listener: listener.Farms,
-			HoldRuns: func(ctx context.Context) (func(), error) { return farmlisten.HoldRuns(ctx, listener) },
-			Calls:    func(peer string) (int, error) { return farmlisten.Calls(listener, peer) },
+			Origin:    peerengine.StripOriginCredentials(origin),
+			Packages:  config.OfferPackages(),
+			Name:      entry.Shortname,
+			Row:       config.Scoper,
+			OtherRows: config.HubLanguages()[1:],
+			Token:     gatecli.FarmToken(prime),
+			Listener:  listener.Farms,
+			HoldRuns:  func(ctx context.Context) (func(), error) { return farmlisten.HoldRuns(ctx, listener) },
+			Calls:     func(peer string) (int, error) { return farmlisten.Calls(listener, peer) },
 		})
 	}
 	slices.SortStableFunc(hubs, func(a, b peerservice.Hub) int {

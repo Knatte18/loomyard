@@ -1,7 +1,7 @@
 // farmchoice.go waits for a tier run's slots on the machine expected to finish it first.
 // The candidates are the connected peers of the hub that have not failed the run,
 // and the wait moves when another gets ahead.
-// This machine is one too, unless the hub's language row is kept off it, the call is pinned to the farm,
+// This machine is one too, unless the tier's language row is kept off it, the call is pinned to the farm,
 // or a peer failed the run and another is left to try.
 
 package gatecli
@@ -9,7 +9,6 @@ package gatecli
 import (
 	"cmp"
 	"context"
-	"encoding/json"
 	"errors"
 	"fmt"
 	"os"
@@ -127,7 +126,7 @@ func (g machineGrant) granted() bool {
 // A run whose dependencies cannot be sent gets such a placement,
 // or an exit code when this machine is no candidate for it and its request is within the frame cap.
 func (e *execution) placeTier(run tierRun, failed map[string]string, spent *time.Duration) placement {
-	farms := e.peerFarms()
+	farms := e.peerFarms(run)
 	failedAt := map[string]time.Time{}
 	decision, _ := e.awaitPeers(run, farms, failed, spent)
 	switch {
@@ -217,10 +216,10 @@ func (e *execution) placeTier(run tierRun, failed map[string]string, spent *time
 			current = nil
 			var waited bool
 			decision, waited = e.awaitPeers(run, farms, failed, spent)
-			marked := !e.lostBriefly(farms, farm.peer, started, waited)
+			marked := !e.lostBriefly(run, farms, farm.peer, started, waited)
 			if marked {
 				failed[farm.peer], failedAt[farm.peer] = grant.err.Error(), time.Now()
-				e.forgiveReconnected(farms, failed, failedAt)
+				e.forgiveReconnected(run, farms, failed, failedAt)
 				decision, _ = e.awaitPeers(run, farms, failed, spent)
 			}
 			switch {
@@ -240,13 +239,13 @@ func (e *execution) placeTier(run tierRun, failed map[string]string, spent *time
 			}
 		case <-ticker.C:
 			readFarms(farms)
-			e.startPendingListener(farms)
+			e.startPendingListener(run, farms)
 			keep := ""
 			if current != nil && current.machine == gateslot.MachineFarm {
 				keep = current.farm.peer
 			}
 			// Only awaitPeers waits for a peer, so this reading counts no time waited.
-			decision = e.decideRoute(farms, failed, keep, 0)
+			decision = e.decideRoute(run, farms, failed, keep, 0)
 			if decision.Route == farmcore.RouteFail {
 				if current != nil {
 					if left := e.endWait(current); left.granted() {
@@ -261,13 +260,13 @@ func (e *execution) placeTier(run tierRun, failed map[string]string, spent *time
 
 // placeUnsendable returns the placement of run, whose dependencies cannot be sent to a farm for err.
 // A cancelled call gets exit code 1.
-// A call with no local candidate gets the exit code of its refusal, unless the request is over the frame cap.
-// Any other call gets err as the cause it runs here.
+// A run with no local candidate gets the exit code of its refusal, unless the request is over the frame cap.
+// Any other run gets err as the cause it runs here.
 func (e *execution) placeUnsendable(run tierRun, err error) placement {
 	switch {
 	case e.ctx.Err() != nil:
 		return placement{code: 1}
-	case !e.noLocalCandidate() || errors.Is(err, errOverFrameCap):
+	case !e.noLocalCandidate(run) || errors.Is(err, errOverFrameCap):
 		return placement{cause: err.Error()}
 	}
 	// A restore's own errors name their way forward.
@@ -303,12 +302,12 @@ func (e *execution) namePassedOver(run tierRun, farms []peerFarm, decision farmc
 	}
 }
 
-// lostBriefly reports whether the failed lease request of peer, made at started, says nothing against the peer.
+// lostBriefly reports whether run's failed lease request of peer, made at started, says nothing against the peer.
 // That holds when its farm is expected to connect again or holds a connection newer than the request was made on.
 // It holds when the farm reports a refusal, or sits behind a listener that is draining or not yet running.
 // waited says the run waited for the farms since the request failed, so a farm that is up again was lost meanwhile.
 // For a run with no local candidate it first gives the farm a moment to show one of these, such as a late refusal.
-func (e *execution) lostBriefly(farms []peerFarm, peer string, started time.Time, waited bool) bool {
+func (e *execution) lostBriefly(run tierRun, farms []peerFarm, peer string, started time.Time, waited bool) bool {
 	briefly := func(upCounts bool) bool {
 		again := farmNamed(farms, peer)
 		return pendingFarm(again) || again.err == nil && (upCounts || again.view.since.After(started))
@@ -319,7 +318,7 @@ func (e *execution) lostBriefly(farms []peerFarm, peer string, started time.Time
 	if briefly(waited) {
 		return true
 	}
-	if !e.noLocalCandidate() {
+	if !e.noLocalCandidate(run) {
 		return false
 	}
 	deadline := time.Now().Add(cmp.Or(e.reportLag, refusalReportBound) + e.choiceEvery())
@@ -346,18 +345,18 @@ func pendingFarm(farm peerFarm) bool {
 	return errors.Is(farm.err, errFarmExpected) || errors.Is(farm.err, errListenerPending) || errors.As(farm.err, &refusal)
 }
 
-// noLocalCandidate reports whether the call's tier runs wait for a peer rather than weigh this machine:
-// the hub's row is kept off it, or the call is pinned to the farm.
+// noLocalCandidate reports whether run waits for a peer rather than weigh this machine:
+// the language row of its tier is kept off it, or the call is pinned to the farm.
 // A farm-host release gate call still runs here while every live peer lacks only the release of this machine's own lym.
-func (e *execution) noLocalCandidate() bool {
-	return len(e.keptOff) > 0 || e.farmPinned()
+func (e *execution) noLocalCandidate(run tierRun) bool {
+	return len(e.keepOffsOf(run)) > 0 || e.farmPinned()
 }
 
-// localRerunBar returns why a run of the call that the farm could not finish never moves to this machine.
-// It is "" when such a run may.
-func (e *execution) localRerunBar() string {
+// localRerunBar returns why run never moves to this machine once the farm could not finish it.
+// It is "" when it may.
+func (e *execution) localRerunBar(run tierRun) string {
 	switch {
-	case len(e.keptOff) > 0:
+	case len(e.keepOffsOf(run)) > 0:
 		return "this machine keeps the run's language row off itself"
 	case e.farmPinned():
 		return "the call's host is farm"
@@ -371,10 +370,10 @@ func (e *execution) farmFirst() bool {
 }
 
 // forgiveReconnected clears the failed mark of each peer whose farm holds a connection made after the mark.
-// It acts only on a run with no local candidate whose every live peer is marked,
+// It acts only when run has no local candidate and its every live peer is marked,
 // so the run tries those peers again before it fails.
-func (e *execution) forgiveReconnected(farms []peerFarm, failed map[string]string, failedAt map[string]time.Time) {
-	if !e.noLocalCandidate() || slices.ContainsFunc(farms, func(farm peerFarm) bool { return failed[farm.peer] == "" }) {
+func (e *execution) forgiveReconnected(run tierRun, farms []peerFarm, failed map[string]string, failedAt map[string]time.Time) {
+	if !e.noLocalCandidate(run) || slices.ContainsFunc(farms, func(farm peerFarm) bool { return failed[farm.peer] == "" }) {
 		return
 	}
 	for _, farm := range farms {
@@ -385,9 +384,10 @@ func (e *execution) forgiveReconnected(farms []peerFarm, failed map[string]strin
 	}
 }
 
-// peerFarms returns the farms of the hub's live peers in the order of their names, each read once.
+// peerFarms returns the farms of the hub's live peers in the order of their names, each read once for run.
+// A peer that keeps the language row of run's tier off itself reads as one that refuses it.
 // A test's single leaser stands for the call's first live peer alone, and a test's leaser of a live peer for that peer.
-func (e *execution) peerFarms() []peerFarm {
+func (e *execution) peerFarms(run tierRun) []peerFarm {
 	var farms []peerFarm
 	if e.farmLeaser != nil {
 		farms = []peerFarm{{peer: e.peer.Name, leaser: e.farmLeaser}}
@@ -398,8 +398,8 @@ func (e *execution) peerFarms() []peerFarm {
 		}
 		for _, live := range e.peer.Live {
 			var leaser farmLeaser = listenerLeaser{
-				location: e.location, peer: live.Name,
-				asksForFarm: e.asksForFarm() || len(e.keptOff) > 0 || e.farmFirst(), deployLock: deployLock, now: time.Now,
+				location: e.location, peer: live.Name, row: e.cfg.LanguageOf(run.tier).Name,
+				asksForFarm: e.asksForFarm() || len(e.keepOffsOf(run)) > 0 || e.farmFirst(), deployLock: deployLock, now: time.Now,
 				relayAway: relayAwayCause,
 			}
 			if seam, set := e.peerLeasers[live.Name]; set {
@@ -442,7 +442,7 @@ func candidateFarms(farms []peerFarm, decision farmcore.RouteDecision) []peerFar
 	return candidates
 }
 
-// decideRoute returns the way a tier run goes as farms read now, with the peers in failed already tried.
+// decideRoute returns the way run goes as farms read now, with the peers in failed already tried.
 // keep names the peer the run waits on, which counts as up while it is expected to connect again; empty names none.
 // For a farm-first run it also counts as up while its listener is draining or not running.
 // A refusal past farmlisten.RedialGrace counts as the peer being unable to take the run.
@@ -453,7 +453,7 @@ func candidateFarms(farms []peerFarm, decision farmcore.RouteDecision) []peerFar
 // A run with no local candidate waits for such a peer.
 // So does a farm-first run while waited, the wait for peers counted against its bound, is under farmcore.FarmFirstWait.
 // A rerun leaves out the machine that failed its first attempt while another peer is up.
-func (e *execution) decideRoute(farms []peerFarm, failed map[string]string, keep string, waited time.Duration) farmcore.RouteDecision {
+func (e *execution) decideRoute(run tierRun, farms []peerFarm, failed map[string]string, keep string, waited time.Duration) farmcore.RouteDecision {
 	now := time.Now()
 	standings := make([]farmcore.PeerStanding, 0, len(farms))
 	for _, farm := range farms {
@@ -469,7 +469,7 @@ func (e *execution) decideRoute(farms []peerFarm, failed map[string]string, keep
 			grace := farmlisten.RedialGrace
 			switch {
 			case e.waitsOutRelease(refusal),
-				refusal.updating && e.noLocalCandidate() && e.request.gate != gateslot.ReleaseGateKey:
+				refusal.updating && e.noLocalCandidate(run) && e.request.gate != gateslot.ReleaseGateKey:
 				grace = farmcore.ReleaseWait
 			case refusal.updating:
 				grace = farmcore.FarmFirstWait
@@ -479,7 +479,7 @@ func (e *execution) decideRoute(farms []peerFarm, failed map[string]string, keep
 		standings = append(standings, standing)
 	}
 	facts := farmcore.RouteFacts{
-		KeptOff: len(e.keptOff) > 0, FarmAsked: e.farmPinned(), FarmFirst: e.farmFirst(),
+		KeptOff: len(e.keepOffsOf(run)) > 0, FarmAsked: e.farmPinned(), FarmFirst: e.farmFirst(),
 		ReleaseGate: e.request.gate == gateslot.ReleaseGateKey, Waited: waited, Peers: standings,
 	}
 	if e.faultedMachine != "" {
@@ -522,7 +522,7 @@ func (e *execution) farmPinned() bool {
 // waited reports whether it waited; a cancelled call ends the wait.
 func (e *execution) awaitPeers(run tierRun, farms []peerFarm, failed map[string]string, spent *time.Duration) (decision farmcore.RouteDecision, waited bool) {
 	readFarms(farms)
-	decision = e.decideRoute(farms, failed, "", *spent)
+	decision = e.decideRoute(run, farms, failed, "", *spent)
 	if decision.Route != farmcore.RouteWait {
 		return decision, false
 	}
@@ -538,19 +538,19 @@ func (e *execution) awaitPeers(run tierRun, farms []peerFarm, failed map[string]
 		case <-ticker.C:
 		}
 		readFarms(farms)
-		e.startPendingListener(farms)
-		decision = e.decideRoute(farms, failed, "", *spent+time.Since(started))
+		e.startPendingListener(run, farms)
+		decision = e.decideRoute(run, farms, failed, "", *spent+time.Since(started))
 	}
 	return decision, true
 }
 
 // startPendingListener starts the hub's farm listener again when a farm waits on one that is draining or not running.
-// It acts only for a run with no local candidate or a farm-first run.
+// It acts only when run has no local candidate or is a farm-first run.
 // A live listener, a draining one included, is left as it is.
 // A start that fails replaces the cause of each such farm, so the run ends its wait with the way forward the start names.
-func (e *execution) startPendingListener(farms []peerFarm) {
+func (e *execution) startPendingListener(run tierRun, farms []peerFarm) {
 	pending := func(farm peerFarm) bool { return errors.Is(farm.err, errListenerPending) }
-	if !e.noLocalCandidate() && !e.farmFirst() || !slices.ContainsFunc(farms, pending) {
+	if !e.noLocalCandidate(run) && !e.farmFirst() || !slices.ContainsFunc(farms, pending) {
 		return
 	}
 	start := e.startListener
@@ -614,14 +614,14 @@ func (e *execution) failPlacement(run tierRun, farms []peerFarm, failed map[stri
 		causes = append(causes, fmt.Sprintf("the peer %s: %s", name, cause))
 	}
 	lead := fmt.Sprintf("the call's host is farm, and no linked peer can take %s", runLabel(run))
-	way := "way forward: wait until `lym gate status` shows that a linked peer takes runs, as once a release its cause waits for has reached it, " +
+	way := "way forward: wait until `lym gate status` shows a linked peer that takes runs of the tier's row, as once a release its cause waits for has reached it, " +
 		"then re-run the same command; when none comes to, the operator takes the step each peer's cause names on that peer, " +
 		"such as `lym peer join --farm-for`, its link with this machine or its own keep-off removal"
-	if len(e.keptOff) > 0 {
+	if keepOffs := e.keepOffsOf(run); len(keepOffs) > 0 {
 		lead = fmt.Sprintf("this machine keeps the %s language row off itself, so %s runs on a linked peer alone, and none can take it",
-			e.cfg.Scoper, runLabel(run))
-		removals := make([]string, len(e.keptOff))
-		for i, entry := range e.keptOff {
+			e.cfg.LanguageOf(run.tier).Name, runLabel(run))
+		removals := make([]string, len(keepOffs))
+		for i, entry := range keepOffs {
 			removals[i] = "`lym peer keep-off --remove " + entry + "`"
 		}
 		way += ", or runs " + strings.Join(removals, " and ") + " on this machine"
@@ -710,118 +710,9 @@ func (e *execution) localQueue() (gateslot.LocalQueue, error) {
 	return gateslot.LocalQueue{Slots: limits.Slots, Holders: holders, Waiters: waiters}, nil
 }
 
-// farmDependencies returns the dependencies of the hub's language that the worktree names, which a farm request carries.
-// It first restores the projects of the worktree whose dependencies no file names yet.
-// It adds the dependencies of each other language whose toolchain the farm config names, each naming its language.
-// An error says why the run cannot go to the farm.
-// It holds a *farmcaller.UnrestoredError when the worktree still lacks a restore.
-// It wraps farmcaller.ErrRestoreElsewhere when a restore wrote its result away from its project.
-// It wraps errOverFrameCap when the request naming the dependencies is over the frame cap.
-// Another language's that cannot be read are left out with a warning.
-func (e *execution) farmDependencies(run tierRun) ([]farmwire.Dependency, error) {
-	language := farmLanguage(e.cfg)
-	facts := gateslot.FarmFacts(e.cfg.Languages)
-	dependencies, err := farmcaller.WorktreeDependencies(facts, language, e.request.root, e.worktreeToolchain)
-	var unrestored *farmcaller.UnrestoredError
-	if errors.As(err, &unrestored) {
-		if restoreErr := e.restoreProjects(run, unrestored.Projects); restoreErr != nil {
-			// Nothing stops such a restore, so the advice to run it again would not help.
-			if errors.Is(restoreErr, farmcaller.ErrRestoreElsewhere) {
-				return nil, restoreErr
-			}
-			return nil, fmt.Errorf("%w, and fix what stops it: %w", unrestored, restoreErr)
-		}
-		dependencies, err = farmcaller.WorktreeDependencies(facts, language, e.request.root, e.worktreeToolchain)
-	}
-	if err != nil {
-		return nil, err
-	}
-	for _, name := range e.cfg.Farm.Toolchains {
-		extra := farmwire.Language(name)
-		if extra == language {
-			continue
-		}
-		found, err := farmcaller.WorktreeDependencies(facts, extra, e.request.root, unversionedToolchain(extra))
-		if err != nil {
-			logger.Warn("gate test: the farm run gets no dependency of a language besides the hub's", "language", extra, "cause", err)
-			continue
-		}
-		for _, dep := range found {
-			dep.Language = extra
-			dependencies = append(dependencies, dep)
-		}
-	}
-	probe := farmwire.LeaseRequest{
-		Slots: run.tier.Slots, Worktree: e.request.root, Tier: tierName(run.number), Language: language, Dependencies: dependencies,
-		Storage: e.cfg.Farm.Storage,
-	}
-	encoded, err := json.Marshal(probe)
-	if err != nil {
-		panic(err)
-	}
-	// The listener relays the request to the farm as one frame.
-	if len(encoded) > farmwire.MaxFrameBytes {
-		return nil, fmt.Errorf("the lease request naming the %d dependencies of the worktree takes %d bytes, %w of %d bytes",
-			len(dependencies), len(encoded), errOverFrameCap, farmwire.MaxFrameBytes)
-	}
-	return dependencies, nil
-}
-
-// restoreProjects restores projects, project files of the hub's language, on this machine and says so for run.
-// It is bounded as the gathering of the dependencies the farm lacks is.
-// Once a restore of the call has failed, it returns that failure and restores nothing.
-func (e *execution) restoreProjects(run tierRun, projects []string) error {
-	if e.restoreErr != nil {
-		return e.restoreErr
-	}
-	printLine(e.request.stderr, fmt.Sprintf("gate test: %s first restores the projects whose packages no file names yet: %s",
-		runLabel(run), strings.Join(projects, ", ")))
-	bound := cmp.Or(e.request.farmDependencies, defaultFarmDependencies)
-	ctx, cancel := context.WithTimeout(e.ctx, bound)
-	defer cancel()
-	language, facts := farmLanguage(e.cfg), gateslot.FarmFacts(e.cfg.Languages)
-	source := farmcaller.DependencySource{
-		Language: language, Languages: facts, Program: farmcaller.DependencyProgram(facts, language, e.request.goBinary), Env: e.env,
-	}
-	err := source.RestoreProjects(ctx, projects)
-	// A cancelled call says nothing of the restore.
-	if err == nil || e.ctx.Err() != nil {
-		return err
-	}
-	if errors.Is(ctx.Err(), context.DeadlineExceeded) {
-		err = fmt.Errorf("the restore took longer than %s: %w", bound, err)
-	}
-	e.restoreErr = err
-	return err
-}
-
-// worktreeToolchain returns this machine's toolchain of the hub's farm language as it resolves in the worktree.
-// The call reads it once, since its read starts the toolchain's programs.
-func (e *execution) worktreeToolchain() (farmwire.Toolchain, error) {
-	e.toolchainOnce.Do(func() {
-		e.toolchain, _, e.toolchainErr = farmcaller.CallerToolchain(e.ctx, gateslot.FarmFacts(e.cfg.Languages), farmLanguage(e.cfg), e.request.root)
-	})
-	return e.toolchain, e.toolchainErr
-}
-
-// unversionedToolchain returns the reader of a toolchain of language with no version.
-// A language the farm runs beside the hub's own so sends no dependency of a kind that reads the toolchain.
-func unversionedToolchain(language farmwire.Language) farmcaller.ToolchainReader {
-	return func() (farmwire.Toolchain, error) { return farmwire.Toolchain{Language: language}, nil }
-}
-
-// dependencyCause returns why the worktree's dependencies of the hub's farm language cannot be sent to a farm.
-// It returns "" when they can, and the call reads it once.
-func (e *execution) dependencyCause() string {
-	e.dependencyOnce.Do(func() {
-		e.dependencyBar = farmcaller.LocalCause(gateslot.FarmFacts(e.cfg.Languages), farmLanguage(e.cfg), e.request.root, e.worktreeToolchain)
-	})
-	return e.dependencyBar
-}
-
 // startWait starts run's wait for slots on the machine choice names, with a wait record and a phase that name it.
 // farm is the peer's farm the choice names, which a farm wait asks.
-// A farm request sends the run time the choice expects there, and the hub's language and dependencies.
+// A farm request sends the run time the choice expects there, and the language of run's tier and the dependencies.
 // Under throttle it first waits for this machine's one slot on the farm machine.
 func (e *execution) startWait(run tierRun, choice gateslot.Choice, farm peerFarm, dependencies []farmwire.Dependency, throttle activeThrottle) *machineWait {
 	ctx, cancel := context.WithCancel(e.ctx)
@@ -843,11 +734,8 @@ func (e *execution) startWait(run tierRun, choice gateslot.Choice, farm peerFarm
 	wait.waitPath = waitPath
 
 	if choice.Machine == gateslot.MachineFarm {
-		request := farmwire.LeaseRequest{
-			Slots: run.tier.Slots, Priority: int(e.priority), ExpectedSeconds: wholeSeconds(choice.FarmRunTime),
-			Worktree: e.request.root, Tier: tier, Language: farmLanguage(e.cfg), Dependencies: dependencies,
-			Storage: e.cfg.Farm.Storage,
-		}
+		request := e.leaseRequest(run, dependencies)
+		request.Priority, request.ExpectedSeconds = int(e.priority), wholeSeconds(choice.FarmRunTime)
 		go func() {
 			lease, err := requestFarmLease(ctx, farm.leaser, request, throttle, e.choiceEvery())
 			wait.done <- machineGrant{farm: lease, err: err, fromFarm: true}

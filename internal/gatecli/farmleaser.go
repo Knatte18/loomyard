@@ -46,6 +46,8 @@ type listenerLeaser struct {
 	location *lymcwd.Location
 	// peer is the name of the live peer whose farm the leaser asks.
 	peer string
+	// row is the language row of the run's tier, whose refusal by the farm counts beside one of the whole hub.
+	row string
 	// asksForFarm says the call expects the farm, so it also waits for the farm awaitedFarm names.
 	asksForFarm bool
 	// deployLock is the lock a deploy here holds while it installs and signs, empty when the call could not name it.
@@ -74,6 +76,8 @@ func (l listenerLeaser) notConnected(cause string) string {
 // The result is then a refusal naming that cause and dated from when the cause was set.
 // A record that dates no cause dates it from the connection.
 // A farm whose last queue report names a refusal is a refusal naming that refusal and when it was first reported.
+// One that names a refusal of the leaser's language row is a refusal naming that one, ahead of the whole hub's.
+// It has no date, so no run waits for it to clear: only the farm machine's operator lifts it.
 func (l listenerLeaser) Farm() (farmView, error) {
 	paths := farmPaths(l.location)
 	record, live, err := readListener(paths)
@@ -109,6 +113,9 @@ func (l listenerLeaser) Farm() (farmView, error) {
 		return farmView{}, fmt.Errorf("the farm connected on %s was started as peer %q, and the run asks the peer %s; "+
 			"way forward: a later call reaches %s once the listener has drained; when it stays, stop the farm server on %s as the farm user",
 			machine, record.Farms[0].Peer, l.peer, l.peer, machine)
+	// Ahead of a farm that is down: one that keeps off every row of the hub is down for its first row's cause.
+	case record.Queue != nil && record.Queue.RowRefusals[l.row] != "":
+		return farmView{}, &farmRefusal{cause: record.Queue.RowRefusals[l.row]}
 	case record.Farms[0].ReleaseDown == "" && (record.Farms[0].BuildDown != "" || record.Farms[0].Down != ""):
 		since := cmp.Or(record.Farms[0].DownSince, record.Farms[0].Since)
 		awaitsRelease := record.Farms[0].AwaitsOwnRelease && record.Farms[0].Down == ""

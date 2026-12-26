@@ -333,7 +333,6 @@
 // a file target seeds that file, and a glyph or `plan:` handle seeds the files of its dotted module.
 // A plan that seeds nothing there, such as a Go plan, runs whole and prints that reason.
 // The scope plans no guard step and no vet step, and `--guards` is refused, naming the scoper.
-// The scoper names no farm language, so every tier run stays on this machine.
 //
 // Under the `typescript` scoper the forms are derived over vitest test files.
 // Its shares, fallbacks and refusals are those of the `python` scoper.
@@ -459,7 +458,7 @@
 // Nor does any key of this machine reach the farm machine's farm user.
 // A gate call chooses the hub's peer once.
 // A call weighs for its runs each connected live peer the hub may use.
-// A peer that keeps the hub's language row, its `gate.scoper`, off itself refuses that row.
+// A peer that keeps a language row off itself refuses the runs of the hub's tiers of that row, and takes the others.
 // While no peer is chosen, each tier run stays on this machine and names the cause and the operator's way forward.
 // A machine that has not joined, or may not send, has no chosen peer.
 // A peer that blocks this machine, or that said it runs no tier run for it, is never chosen.
@@ -470,9 +469,10 @@
 // The farm's slot count is its machine's pool,
 // so `lym peer slots` there changes it with no restart.
 //
-// The farm listener provisions no toolchain of the hub's farm language while this machine's cannot be read.
-// It reads that toolchain in the hub's anchor worktree, where a Python hub may lack its `.venv`.
-// A tier run whose toolchain the farm does not already hold then stays on this machine until it can be read.
+// The farm listener provisions the toolchain of each farm language of the hub, and none of one this machine cannot read.
+// It reads them in the hub's anchor worktree, where a hub with a Python tier may lack its `.venv`.
+// While one cannot be read, a run of its language stays on this machine unless the farm already holds the toolchain.
+// The tiers of the other languages still go.
 //
 // `lym gate farm throttle on` holds a farm machine at one slot and a parallel of 2 for every hub on this machine.
 // It is machine state in the farm machine's directory, and a run placed under it says so in its record and summary line.

@@ -164,12 +164,17 @@ func TestRunFarmAttemptJudgesOnTheCallersSide(t *testing.T) {
 			},
 		},
 		{
-			name:             "a dependency gathering of another language that stalls past its bound falls back with no record",
-			lease:            endedLease{missing: []farmwire.Dependency{{Name: "NUnit", Version: "4.3.2", Language: "dotnet"}}},
+			name: "a dependency gathering of another language that stalls past its bound leaves the run to go ahead",
+			lease: endedLease{
+				missing: []farmwire.Dependency{{Name: "NUnit", Version: "4.3.2", Language: "dotnet"}},
+				result:  farmwire.RunResult{Started: true},
+			},
 			tree:             stalledTree{language: "dotnet"},
 			farmDependencies: time.Millisecond,
 			check: func(t *testing.T, got tierResult, _ string) {
-				checkFallback(t, got, "gathering the dependencies the farm lacks took longer than 1ms")
+				if got.fallback != "" || got.record.Host != "septim" {
+					t.Errorf("fallback = %q, record %+v; want no fallback and a record on septim", got.fallback, got.record)
+				}
 			},
 		},
 		{

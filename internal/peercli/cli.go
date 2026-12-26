@@ -555,12 +555,14 @@ Example:
 		Annotations: map[string]string{clihelp.AudienceAnnotation: clihelp.AudienceOperator},
 		Long: `keep-off records in the peer record, and in the policy file, a language row whose
 gates never run on this machine, for its own hubs and its peers' alike. The row
-is a name of the language table; all covers every row. A server refuses leases
-of a hub of a kept-off row. --remove lets the named row run here again. It never
-moves a hub's runs off this machine when the hub's farm is off or no linked peer
-runs tier runs for this machine, and never moves a beam whose beam.gate_host is
-local: lym peer list names each of them. It refuses in a process whose
-environment names a lym strand: run it from a shell outside any lym session.
+is a name of the language table; all covers every row. A server refuses a lease
+for a tier of a kept-off row and takes the hub's other tiers; a hub whose caller
+runs an earlier lym is judged by its gate.scoper alone. --remove lets the named
+row run here again. keep-off never moves a hub's runs of that row off this
+machine when the hub's farm is off or no linked peer runs tier runs for this
+machine, and never moves a beam whose beam.gate_host is local: lym peer list
+names each of them. It refuses in a process whose environment names a lym strand:
+run it from a shell outside any lym session.
 
 Example:
   lym peer keep-off all`,
