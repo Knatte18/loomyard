@@ -51,7 +51,7 @@ const PeersDirName = "peers"
 // It names each linked peer and what each says of itself.
 const PeerRecordName = "peers.json"
 
-// PeerPendingName is the store in the peers directory of the keys made for machines that no connection has proved.
+// PeerPendingName is the store in the peers directory of the keys made for machines the peer record has not taken in.
 // Its lock sits beside it.
 const PeerPendingName = "pending.json"
 

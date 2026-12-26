@@ -221,11 +221,6 @@ func PinReleaseKey(dirs Dirs, machine, key string) error {
 // An error from a step after the record changed comes with the result, since the join stands.
 func Join(dirs Dirs, request JoinRequest) (JoinResult, error) {
 	var result JoinResult
-	for _, machine := range request.Found {
-		if err := unmarkKey(dirs, machine.Name); err != nil {
-			return JoinResult{}, err
-		}
-	}
 	err := records.UpdateJSON(dirs.RecordPath(), dirs.recordLockPath(), func(current Record, _ bool) (Record, error) {
 		next, dropped, err := current.Joining(request)
 		if err != nil {
@@ -240,7 +235,7 @@ func Join(dirs Dirs, request JoinRequest) (JoinResult, error) {
 			if !slices.ContainsFunc(next.Peers, func(peer Peer) bool { return peer.Name == machine.Name }) {
 				continue
 			}
-			if _, _, err := ensurePeerKey(dirs, machine.Name); err != nil {
+			if err := keepPeerKey(dirs, machine.Name); err != nil {
 				return Record{}, err
 			}
 		}

@@ -189,6 +189,14 @@ func (m *farmUserMachine) awaitServing(t *testing.T, serial uint64, build string
 	return record.PID
 }
 
+// awaitSync waits until a sync of the service that started after this call has ended.
+func (m *farmUserMachine) awaitSync(t *testing.T) {
+	t.Helper()
+	from := m.syncs.Load()
+	// A sync under way at the call counts once, so the second count is the first that is sure to be of a later sync.
+	waitUntil(t, "two more syncs", filepath.Dir(m.dirs.RecordPath()), func() bool { return m.syncs.Load() >= from+2 })
+}
+
 // awaitFailed waits until the release with serial is recorded as failed for the start probe the test fails.
 func (m *farmUserMachine) awaitFailed(t *testing.T, serial uint64) {
 	t.Helper()
@@ -231,6 +239,8 @@ func TestAFarmUsersServerFollowsTheReleaseItsOwnMachineHolds(t *testing.T) {
 		return !serves
 	})
 	m.deploy(t, 3, failing)
+	// The server is to start with release 3 already shared, so that the release goes in through the login.
+	m.awaitSync(t)
 	m.farmFor(t, peerengine.FarmFor{All: true})
 	m.awaitFailed(t, 3)
 	want := []string{install, start, stop, install, start}
@@ -240,9 +250,8 @@ func TestAFarmUsersServerFollowsTheReleaseItsOwnMachineHolds(t *testing.T) {
 
 	// A change of the peer record has the service look at once,
 	// and the failed release still stands.
-	from := m.syncs.Load()
 	m.farmFor(t, peerengine.FarmFor{All: true})
-	waitUntil(t, "two more syncs", filepath.Dir(m.dirs.RecordPath()), func() bool { return m.syncs.Load() >= from+2 })
+	m.awaitSync(t)
 	if _, serves := m.serving(t); serves || !slices.Equal(m.asked(), want) {
 		t.Errorf("a server serves: %v, logins %q; want the farm down and no login past %q", serves, m.asked(), want)
 	}

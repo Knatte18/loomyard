@@ -8,6 +8,7 @@ import (
 	"context"
 	"crypto/ed25519"
 	"encoding/binary"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"io"
@@ -482,12 +483,12 @@ func (proxiedConn) RemoteAddr() net.Addr {
 }
 
 // runBehindProxy starts the machine of dirs, called name, listening at self behind a port proxy.
-// It returns the machine's timer and a channel that receives each time a round of its dials ends.
+// It returns the machine's timer, a channel that receives each time a round of its dials ends, and what stops it.
 func runBehindProxy(
 	t *testing.T, dirs peerengine.Dirs, name, self string, port int, script *statusScript,
-) (*fakeAfter, <-chan struct{}) {
+) (after *fakeAfter, rounds <-chan struct{}, stop func()) {
 	t.Helper()
-	after := newFakeAfter()
+	after = newFakeAfter()
 	discovery := &peerservice.Discovery{
 		Dirs: dirs, Facts: netkit.StandInHubFacts{Set: "one"}, Machine: name, FarmUser: true, Operator: "operator",
 		HiddenSource: true, WSLAddress: func() (netip.Addr, error) { return netip.MustParseAddr(self), nil },
@@ -498,9 +499,28 @@ func runBehindProxy(
 			return proxiedListener{listener}, err
 		},
 	}
-	rounds := watchRounds(discovery)
-	run(t, discovery)
-	return after, rounds
+	rounds = watchRounds(discovery)
+	return after, rounds, run(t, discovery)
+}
+
+// callUnlearned connects to the machine at address under name, proves key and waits until it is told it is unlearned.
+func callUnlearned(t *testing.T, address, name string, key ed25519.PrivateKey) {
+	t.Helper()
+	conn := connect(t, "127.0.0.5", address)
+	link, _, err := sayHello(t, conn, name).Prove(func(ed25519.PublicKey) (ed25519.PrivateKey, error) { return key, nil })
+	if err != nil {
+		t.Fatalf("Prove() as %s = %v", name, err)
+	}
+	defer func() { _ = link.Close() }()
+	send(t, link, farmwire.FramePeerVerdict, farmwire.PeerVerdict{})
+	frame, err := link.Receive()
+	if err != nil {
+		t.Fatalf("Receive() as %s = %v; want the answering verdict", name, err)
+	}
+	var verdict farmwire.PeerVerdict
+	if err := json.Unmarshal(frame.Body, &verdict); err != nil || verdict.Refusal != "unlearned" {
+		t.Fatalf("the verdict on %s = %+v, %v; want it unlearned", name, verdict, err)
+	}
 }
 
 // peerLabel opens every message of the handshake, ahead of the message's four-byte length.
@@ -772,13 +792,13 @@ func TestJoinedMachinesLinkAndNoOtherDoes(t *testing.T) {
 		port := freePort(t)
 		betaScript := &statusScript{results: []statusResult{{status: recordedStatus(t, "127.0.0.3", "127.0.0.2")}}}
 		// Beta asks for its first timer once it listens, so alpha starts only then.
-		betaAfter, betaRounds := runBehindProxy(t, beta, "beta", "127.0.0.3", port, betaScript)
+		betaAfter, betaRounds, stopBeta := runBehindProxy(t, beta, "beta", "127.0.0.3", port, betaScript)
 		betaWaiting := betaAfter.next(t)
 		alphaScript := &statusScript{results: []statusResult{
 			{status: recordedStatus(t, "127.0.0.2", "127.0.0.3")},
 			{err: tailnet.ErrStaleFeed},
 		}}
-		after, _ := runBehindProxy(t, alpha, "alpha", "127.0.0.2", port, alphaScript)
+		after, _, _ := runBehindProxy(t, alpha, "alpha", "127.0.0.2", port, alphaScript)
 		// Neither learns a caller through the proxy, so each has to dial the other.
 		// Beta's first round can end before alpha listens.
 		fireBeta := func() {
@@ -815,6 +835,18 @@ func TestJoinedMachinesLinkAndNoOtherDoes(t *testing.T) {
 				t.Errorf("meetings = %+v; want the link to %s alone", met, side.other)
 			}
 		}
+
+		// More callers than alpha keeps proved keys for, and beta still links with the key it holds of alpha.
+		for i := range 257 {
+			callUnlearned(t, net.JoinHostPort("127.0.0.2", strconv.Itoa(port)), fmt.Sprintf("caller%d", i), netkit.Signer(trustedSeed))
+		}
+		if _, err := os.Stat(alpha.KeyPath("caller0")); !errors.Is(err, os.ErrNotExist) {
+			t.Errorf("stat of alpha's key for the first caller = %v; want no key file", err)
+		}
+		stopBeta()
+		awaitLinked(t, "beta stopped", alpha, "beta", false)
+		runBehindProxy(t, beta, "beta", "127.0.0.3", port, betaScript)
+		awaitLinked(t, "beta came back", alpha, "beta", true)
 	})
 
 	for _, tt := range []struct {

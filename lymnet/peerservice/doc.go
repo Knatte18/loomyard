@@ -20,7 +20,7 @@
 // It answers every connection there, since the proxy hands it each one from the host's address.
 // Such a connection never vouches for its caller.
 // A proven key the record holds is served, and a blocked key is told of its block.
-// Any other caller is told that it is unlearned, and nothing is recorded of it.
+// Any other caller is told that it is unlearned, and nothing but the key made for its name is recorded of it.
 // While the feed of the status is stale no discovery round dials its peers, no link ends and every entry stays.
 // FeedWayForward words how to get the feed, and the host's part on the local network, back.
 // Kick has each online peer of the current status dialled at once.
