@@ -23,6 +23,18 @@ import (
 // It is so too when the tier's dir inside the worktree holds no go.mod.
 var errNoGoModule = errors.New("no Go module is known")
 
+// goModFile is the file that makes a directory a Go module.
+const goModFile = "go.mod"
+
+// outsideGoModules returns a function that reports whether a path of the worktree at root can count for no Go package:
+// it is inert, or source of another language that no Go module holds.
+func outsideGoModules(cfg gateslot.Config, root string) func(rel string) bool {
+	rules := pathRules(cfg)
+	return func(rel string) bool {
+		return rules.IsInert(rel) || rules.IsForeign(rel) && !impactset.UnderManifest(root, rel, goModFile)
+	}
+}
+
 // sourceTree reads the files of one tree: the working tree, or the tree a commit stores.
 type sourceTree interface {
 	// file returns the worktree-relative slash path rel as the tree holds it, and whether the tree holds it.
@@ -134,11 +146,12 @@ func (m goModule) relativePackage(importPath string) string {
 }
 
 // goModuleOf returns the Go module of the worktree at root:
-// the dir of the lowest tier of the hub's language that cfg declares, whose go.mod names the import path.
+// the dir of the lowest tier cfg declares of the language that takes Go's extras, whose go.mod names the import path.
 func goModuleOf(cfg gateslot.Config, root string) (goModule, error) {
-	tier, found := lowestHubTier(cfg)
+	extras := cfg.ExtrasView()
+	tier, found := lowestHubTier(extras)
 	if !found {
-		return goModule{}, fmt.Errorf("the hub declares no tier of its own language, so %w", errNoGoModule)
+		return goModule{}, fmt.Errorf("the hub declares no tier of the %s row, so %w", extras.Scoper, errNoGoModule)
 	}
 	dir := resolveRunDir(root, tier.Dir)
 	rel, err := filepath.Rel(root, dir)

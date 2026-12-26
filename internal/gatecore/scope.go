@@ -66,9 +66,9 @@ func derivationLine(base string, tiers string) string {
 	return "gate test: diff scope from " + base + " for " + tiers
 }
 
-// inertLine returns the line that names an inert-only diff from base for tiers.
+// inertLine returns the line that names a diff from base of which no file counts for tiers.
 func inertLine(base string, tiers string) string {
-	return derivationLine(base, tiers) + ": every changed file is inert, so the scope is empty"
+	return derivationLine(base, tiers) + ": every changed file is inert or of another language, so the scope is empty"
 }
 
 // fallbackLine returns the line that names why a derivation fell back to whole.
@@ -141,13 +141,14 @@ func GroupTiersByBase(facts BaseFacts) (groups []BaseGroup, wholeTiers []int) {
 	return groups, wholeTiers
 }
 
-// BaseVerdict is one base group and whether its diff changes inert files alone.
+// BaseVerdict is one base group and whether no file of its diff counts for its tiers.
 type BaseVerdict struct {
 	// Base is the commit the group's diff starts from.
 	Base string
 	// Tiers are the tiers of the group.
 	Tiers []int
-	// InertOnly means every changed file of the diff matches the hub's inert paths.
+	// InertOnly means every changed file of the diff is inert for the tiers:
+	// it matches the hub's inert paths, or is source of another language.
 	InertOnly bool
 }
 

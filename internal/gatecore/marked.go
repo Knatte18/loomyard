@@ -92,14 +92,14 @@ func PartitionOnlyTests(facts OnlyFacts) OnlyPartition {
 	return partition
 }
 
-// MarkedScoperRefusal returns the config refusal text for a key of scope marked under a scoper without Go's extras.
-// It returns the empty string when the scoper has them.
+// MarkedScoperRefusal returns the config refusal text for a key of scope marked in a hub without Go's extras.
+// It returns the empty string when the hub has them.
 func MarkedScoperRefusal(goExtras bool, gate, scoperKey, scoper string) string {
 	if goExtras {
 		return ""
 	}
-	return "--gate " + strconv.Quote(gate) + " has scope marked, which needs the go scoper to find the //lym:only tests, but " +
-		scoperKey + " is " + strconv.Quote(scoper) + "; set the key's scope to diff or all, or set the scoper to go"
+	return "--gate " + strconv.Quote(gate) + " has scope marked, which needs a tier of the go row to find the //lym:only tests, but no tier is of that row and " +
+		scoperKey + " is " + strconv.Quote(scoper) + "; set the key's scope to diff or all, or set gate.tiers.<tier>.scoper to go on a tier of Go tests"
 }
 
 // MarkedTier is what a tier's config says about running marked tests.

@@ -16,6 +16,7 @@ import (
 // It runs none of the tier otherwise,
 // and a line on request.stderr says which.
 // Under --no-carry or a tier's carry false the tier runs whole on any change.
+// It runs whole too on a change to a file its gate.tiers.<tier>.input_paths names.
 // The change is the diff from the merge base with the parent branch to the working tree, untracked files included,
 // and a change that cannot be read runs the tier whole.
 // Explicit targets, a call without --gate and a key of any other scope leave sc as it is.
@@ -37,18 +38,25 @@ func withWatchPathTiers(ctx context.Context, cfg gateslot.Config, location *lymc
 	}
 	paths, read := taskChangePaths(ctx, location, root, request, facts.KeyName, "runs its watch_paths tiers whole")
 	facts.ChangeRead = read
-	for _, number := range keptTiers(cfg, request) {
-		if tier, ok := watching[number]; ok {
-			touched, _ := tier.WatchedChange(paths)
-			facts.Tiers = append(facts.Tiers, gatecore.WatchPathsTier{Number: number, Touched: touched, NoCarry: request.noCarry || tier.NoCarry})
-		}
-	}
-	shares, lines := gatecore.WatchPathsShares(facts)
-	printLines(request.stderr, lines)
 	tiers := maps.Clone(sc.tiers)
 	if tiers == nil {
 		tiers = map[int]tierScope{}
 	}
+	for _, number := range keptTiers(cfg, request) {
+		tier, ok := watching[number]
+		if !ok {
+			continue
+		}
+		if input, isInput := cfg.InputChange(tier, paths); isInput {
+			printLine(request.stderr, inputLine(number, input))
+			tiers[number] = tierScope{whole: true}
+			continue
+		}
+		touched, _ := tier.WatchedChange(paths)
+		facts.Tiers = append(facts.Tiers, gatecore.WatchPathsTier{Number: number, Touched: touched, NoCarry: request.noCarry || tier.NoCarry})
+	}
+	shares, lines := gatecore.WatchPathsShares(facts)
+	printLines(request.stderr, lines)
 	for number, share := range shares {
 		tiers[number] = scopeShare(share)
 	}

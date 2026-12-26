@@ -44,7 +44,7 @@
 // `--diff` beside a key of scope `all` runs the computed form instead.
 // `--diff` with no `--gate`, or beside a key of another scope, is refused.
 // `--tier0-base <rev>` beside a key of scope `all` runs tier0 over the impacted set of the diff from `<rev>`,
-// and the key's other tiers whole, under the `go` scoper; under any other scoper every tier runs whole.
+// and the key's other tiers whole, when `gate.scoper` is `go` and tier0 is of that row; else every tier runs whole.
 // A landing gate takes it when its merge-in brought parent commits.
 // The revision it names is the task's merge base with the parent before that merge.
 // A call that narrows any tier records scope form `base` for every listed tier, the tiers that run whole included.
@@ -55,6 +55,8 @@
 // It runs over the scoper's share of the diff from the merge base with the parent branch.
 // On `gateslot.FinalizeGateKey`, a change inside `gate.risk.low_paths` narrows every tier of the key so.
 // On every key of scope `all`, one touching `gate.risk.high_paths` narrows none.
+// Such a key narrows only tiers of the row `gate.scoper` names, and every tier of another row runs whole.
+// A source file of another language that the row cannot place runs a narrowed tier whole.
 // A change of inert files alone leaves every tier of the key that carries nothing to run, this one included.
 // It runs whole with no parent branch, when the share falls back, under `--no-carry` and when it takes no targets.
 // A key of scope `card`, `diff` or `own` runs a `gate.tiers.<tier>.watch_paths` tier only for a change it watches.
@@ -75,9 +77,9 @@
 // A failed copy is labelled `copy <i>` in the report.
 // A copy is a tier run of its own, never a raw test binary, and the green record carries none.
 //
-// On a hub whose language row takes Go's extras, every tier run prints one started line.
+// Every run of a tier whose language row takes Go's extras prints one started line.
 // Parse it with `gateslot.ParseStartedLines` alone.
-// The line counts Go test binaries, so a hub of another language prints none.
+// The line counts Go test binaries, so a tier of another language prints none.
 //
 // Under the `--card` scope form, when no run failed, the verb closes with a stderr line.
 // The line names each declared tier that no tier run of the call is or covers, manual tiers included;
@@ -130,8 +132,8 @@
 // An invocation with no package left runs no command and says so on stderr.
 // Bound: a tier whose `LYM_TEST_TIER` names a range runs the tests of tiers it does not `covers`,
 // and a package holding only those is left out.
-// Only the go-packages scope kind reads its targets' test files:
-// under any other `{test_targets}` renders every target, and a tier with `prebuilt_lym` always builds.
+// Only a tier of the go-packages scope kind has its targets' test files read:
+// for any other `{test_targets}` renders every target, and a tier with `prebuilt_lym` always builds.
 //
 // The command runs in the run directory, the tier's `dir` or the worktree's anchor.
 // The environment is this process's, less the strand-name and trace-id variables.
@@ -184,14 +186,14 @@
 // more than one scope form; and `--main-packages` without `--card`.
 // A run agent is a call whose environment names a strand through `agentname.StrandNameEnv`.
 // Once the config is loaded, its call is refused in two cases.
-// The first is under the `go` scoper alone:
+// The first is for a Go tier alone:
 // `--tier` or a reaching `--upto` lists `gateslot.TmuxTier`, that tier's command takes targets,
 // and the call names no explicit target free of `...`; a filter after `--` alone does not open the call.
 // The refusal names `lym gate test --tier <n> <package> -- <filter>` as the way forward.
 // For a whole run of the tier it names the agent's parent.
 // `--host farm` does not open the call:
 // tests a passing farm run skipped for what the farm lacks still run on this machine.
-// Under any other scoper that tier is an ordinary tier, so a run agent selects one of its tests by a filter alone.
+// In any other language that tier is an ordinary tier, so a run agent selects one of its tests by a filter alone.
 // The second is on a hub that sets `gate.tiers.tier3.billed` false:
 // `--tier` or a reaching `--upto` lists tier3, and the call does not name exactly one test in full.
 // Each counter kind says how its runner names one, such as `--filter FullyQualifiedName=<name>` for `vstest`,
@@ -207,15 +209,28 @@
 //
 // # Scoper
 //
-// `gate.scoper` decides what the computed, `--base` and `--card` forms mean.
-// It decides so for the tiers of its own language alone.
-// A tier whose `gate.tiers.<tier>.scoper` names another row runs whole under each of them.
-// It also runs whole under every narrowing of a key of scope `all`.
-// A computed or `--base` diff that changes inert files alone still runs none of it, and its `watch_paths` still hold.
-// It gets nothing of the hub's language: no nested module, no guard, held or watched test and no line about Go.
-// Guard tests under the number of such a tier are named on stderr as left unrun.
-// The go.mod and the guard tests of a call are read in tier0's directory.
-// When tier0 is of another language, the lowest tier of the hub's own stands in for it there.
+// A tier's scoper is its `gate.tiers.<tier>.scoper`, or else `gate.scoper`.
+// It decides what the computed, `--base` and `--card` forms mean for the tier.
+// Each language of the listed tiers derives one scope, and a tier gets its own language's targets alone.
+// Each changed file counts for the tiers of one language by the first of these rules that fits it:
+// an inert file counts for no tier;
+// a file that a `gate.tiers.<tier>.input_paths` pattern matches runs that tier whole;
+// a file the scoper places, such as any file under a Go package directory, narrows the tiers;
+// a source file of another language of the hub is skipped, bar by a row that names no source file, such as `none`;
+// and any other file runs the tiers whole.
+// A tier left with no file runs nothing, and one whose command takes no targets runs whole when a file is left.
+// A `--card` call reads the files its cards name for `input_paths`, and every file of a named symbol's directory.
+// A symbol may have no readable directory, such as a C# or Python one.
+// It runs whole every tier that declares inputs, bar those of the plan's own row.
+// The call skips a member symbol of another language of the hub, bar for a row that names no source file.
+// Under `--card` a tier of the `go` row runs the packages that hold the cards' targets instead of these rules,
+// so a target in a directory with no Go source gives it none.
+// Bound: a test that starts a program of another language, or reads its source, is missed without `input_paths`.
+// A tier that names no scoper, but whose counter belongs to another row than `gate.scoper`, takes no targets.
+// It runs whole, and a stderr line names the scoper to set.
+// Go's extras, such as nested modules and guard, held and watched tests, act on Go tiers under any `gate.scoper`.
+// Guard tests under the number of a tier of another language are named on stderr as left unrun.
+// The go.mod and the guard tests of a call are read in tier0's directory, or the lowest Go tier's when tier0 is none.
 // The computed form takes its base per listed tier.
 // The base is the newest ancestor of HEAD the green record holds whole-green for the tier.
 // Whole-green there means under the tier's current fingerprint, in its own module and in every nested module it covers.
@@ -257,7 +272,7 @@
 // Under `--gate card` every listed tier runs the cards' packages alone,
 // and the guard step takes only the guard tests of the tiers the listed runs are or cover.
 // It says so on stderr, since a `--gate batch` call over the cards runs the dependent packages and every guard test.
-// Under `--gate batch` the lowest declared tier of the hub's language runs that scope, and so does a tier covering it.
+// Under `--gate batch` the lowest declared Go tier runs that scope, and so does a tier covering it.
 // Each listed tier above it that does not cover it runs the cards' packages alone, with the main packages when asked,
 // and the call names it on stderr.
 // A tier that runs whole is neither narrowed nor named there.
@@ -296,8 +311,8 @@
 // A value that holds an option goes into one invocation, since an option belongs to the target beside it.
 // An option starts with `-`, or is a slash switch such as `/p:Name=value`.
 // A derivation that falls back gives its tiers a whole share and prints the reason.
-// A `--card` call starts from the cards' seeds for the hub's language row.
-// A plan that seeds nothing there, such as a Go plan, runs whole and prints that reason.
+// A `--card` call starts from the cards' seeds for the `dotnet` row.
+// A target that names no file or type for it runs the tiers whole, such as a Go symbol in a hub with no Go language.
 // When no run of the call reaches a selected project, the call closes with a stderr line per project.
 // The line says the pass is not green for that project; it is output only and changes no exit code or record.
 // An empty scope is no invocation when nothing testable changed,
@@ -315,7 +330,8 @@
 // A tier whose filter selects none of the classes runs no test, bar the build of a `gate.tiers.<tier>.shared_build` tier,
 // and the call prints why.
 // A tier whose filter may select any of them runs every selected class.
-// The scope plans no guard step and no vet step, and `--guards` is refused, naming the scoper.
+// The scope plans no guard step and no vet step,
+// and a hub none of whose languages takes Go's extras refuses `--guards`, naming the scoper.
 // A narrowed project invocation is partial and writes no green entry.
 // The class closure misses only references that never spell a changed type's name;
 // the `finalize` gate, which runs whole, catches those.
@@ -329,10 +345,10 @@
 // A change that selects no test file runs a tier with `shared_build` only its build, and any other tier whole.
 // A key of scope `all` may narrow a tier, by `gate.tiers.<tier>.diff_only` or a low-risk change.
 // Such a tier runs not at all instead of whole.
-// A `--card` scope starts the import closure from the cards' seeds for the hub's language row:
+// A `--card` scope starts the import closure from the cards' seeds for the `python` row:
 // a file target seeds that file, and a glyph or `plan:` handle seeds the files of its dotted module.
-// A plan that seeds nothing there, such as a Go plan, runs whole and prints that reason.
-// The scope plans no guard step and no vet step, and `--guards` is refused, naming the scoper.
+// A target that seeds neither, such as a Go symbol in a hub none of whose languages is Go, runs the tiers whole.
+// The scope plans no guard step and no vet step, as under `dotnet`.
 //
 // Under the `typescript` scoper the forms are derived over vitest test files.
 // Its shares, fallbacks and refusals are those of the `python` scoper.
@@ -343,7 +359,7 @@
 // A narrowed share runs each tier once in its `dir`, its `{targets}` one `--package=<name>@<version>` word per crate.
 // A derivation that falls back gives its tiers a whole share and prints the reason.
 // A `--card` scope starts from the files the cards name by path.
-// The scope plans no guard step and no vet step, and `--guards` is refused, naming the scoper.
+// The scope plans no guard step and no vet step, as under `dotnet`.
 //
 // Once the config is loaded, planning refuses these before any slot, naming `lym config gate`:
 // words after `--` for a tier whose command lacks `{args}`;
@@ -360,11 +376,11 @@
 //
 // # A repository with no code
 //
-// A repository that holds no code of the hub's language yet has nothing to test,
+// A repository that holds no code of a tier's language yet has nothing for that tier to test,
 // and a runner such as `go vet ./...` fails there.
 // A tier whose command takes targets then runs no command and no shared build, a tier with `carry: false` included.
 // It passes with a stderr line that says so.
-// A code file is told by the extensions of the hub's language row, and a row with no source extension never applies.
+// A code file is told by the extensions of the tier's language row, and a row with no source extension never applies.
 // Both the working tree, untracked files included, and the commit the change starts from must hold none.
 // That commit is `--base`'s, else the merge base with the parent branch, else HEAD.
 // So the call that tests the removal of the last code file still runs its tiers, and fails where the runner does.
@@ -375,8 +391,7 @@
 // so a repository whose only code stands there passes such a tier.
 // Bound: a file under a directory named like one of the row's fixture or tool directories is no code file.
 // Code only there, such as `src/coverage` under `typescript` or `crates/target` under `rust`, passes such a tier.
-// A tier whose `gate.tiers.<tier>.scoper` names another row still runs.
-// Bound: a tier that names no row of its own but runs another language's tests passes too, if it takes targets.
+// A tier that names no scoper, but whose counter belongs to another row than `gate.scoper`, still runs.
 // Bound: only a `go` card scope names packages here.
 // Under another scoper a `--card` call can pass when the source its card names was not written.
 // Bound: with no parent branch, a removal that is already committed is not seen.
@@ -570,8 +585,8 @@
 //
 // A worktree dirty at the call's start neither reads nor writes the record.
 // On a clean worktree each listed tier subtracts what the record holds green for the current tree:
-// a whole entry covers every target, and under the `go` scoper a package entry covers its packages.
-// Under every other scoper, and for a tier of another language than the hub's, only a whole entry carries.
+// a whole entry covers every target, and for a Go tier a package entry covers its packages.
+// For a tier of any other language only a whole entry carries.
 // An entry with empty args covers a request with empty args, the guard step's own `-run` filter and the watch skip;
 // any other args need an exact match, so `-- -count=1` reruns.
 // An entry records the held tests apart from its args.
@@ -593,7 +608,7 @@
 // A whole run makes `all_targets` in the tier's own module and `./...` in a nested one.
 // A pass writes a module's whole entry when its invocations there together ran all of those.
 // It also writes one when an invocation's carried part and passed remainder cover them.
-// Else, under the `go` scoper, an invocation writes the packages it ran.
+// Else an invocation of a Go tier writes the packages it ran.
 // A diff base needs a whole entry at one commit for the tier's module and for every nested one.
 // Each write keeps the current tree's entries and each fingerprint's 20 newest whole-green commits;
 // only a whole entry with empty args outlives its tree and can serve as a base.
@@ -629,8 +644,8 @@
 //
 // A `--gate` key's `lints` run in order after an uncancelled call's tier, vet and guard runs, untracked files included.
 // The lints are `comments`, `pattern` and `tiers`.
-// `comments` reads the source files of a hub whose language row takes Go's gate extras, and none on any other hub.
-// On any other hub a key listing it prints a line saying it read no file.
+// `comments` reads the source files of the hub's language that takes Go's gate extras.
+// On a hub with no such language a key listing it prints a line saying it read no file.
 // `comments` and `pattern` lint from the darn gate's base.
 // That is the merge base with the merge record's parent tip or the parent branch.
 // Outside a hub or with no parent they lint from HEAD, and a merge base that cannot be read prints a line saying so.
@@ -667,7 +682,7 @@
 // When a tier's last GOFLAGS entry enables it, the verb prints a line naming the tier and its GOFLAGS value.
 // The line gives the way forward, locating the repository from the working directory or `go.mod`.
 // The line opens the tier's log and goes to stderr just before the tier's summary line.
-// Only a hub whose language row takes Go's extras gets the line, though every hub's tiers get the flag.
+// Only a tier whose language row takes Go's extras gets the line, though every tier gets the flag.
 //
 // # Test result cache
 //

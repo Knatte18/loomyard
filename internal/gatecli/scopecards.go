@@ -1,5 +1,5 @@
 // scopecards.go reads the plan's cards that a `lym gate test --card` call names.
-// It resolves the card ids to cards and the cards to the Go packages they touch per module.
+// It resolves the card ids to cards.
 
 package gatecli
 
@@ -14,15 +14,6 @@ import (
 	"github.com/Knatte18/loomyard/internal/lymcwd"
 	"github.com/Knatte18/loomyard/internal/planparser"
 )
-
-// cardPackages returns the Go packages of the named cards per module, read from the plan at the worktree's anchor.
-func cardPackages(location *lymcwd.Location, root string, ids []string) ([]planparser.ModulePackages, error) {
-	plan, cards, err := readCards(location, ids)
-	if err != nil {
-		return nil, err
-	}
-	return planparser.CardPackages(plan, cards, root), nil
-}
 
 // readCards returns the plan at the worktree's anchor and the named cards, in the order of ids.
 // The worktree's anchor must hold the plan.

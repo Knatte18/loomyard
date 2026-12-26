@@ -249,7 +249,7 @@ func runTierChecked(ctx context.Context, out io.Writer, run tierRun, env []strin
 // The tier's gate.tiers.<tier>.timeout_min bounds the prebuild and every invocation together, counted from the call;
 // a tier that outlives it has its process tree killed, exits 1 and prints and logs the line saying it timed out.
 // env is the environment every command gets, before the tier's own env is added.
-// When the resulting GOFLAGS carries `-trimpath` on a hub whose language row takes Go's extras, it logs a line saying so.
+// When the resulting GOFLAGS of a tier Go's extras act on carries `-trimpath`, it logs a line saying so.
 // That line, logged before the first command, is left in the result's trimpathNote, not printed.
 // The tier's own command, and each covered tier's share, gets env with its tier's env and test cache flag.
 // A passing `vstest` invocation that reported no test prints the line naming it to stderr and the log.

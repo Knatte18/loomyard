@@ -17,6 +17,7 @@ import (
 	"github.com/Knatte18/loomyard/internal/dotnetimpact"
 	"github.com/Knatte18/loomyard/internal/gatecore"
 	"github.com/Knatte18/loomyard/internal/gateslot"
+	"github.com/Knatte18/loomyard/internal/impactset"
 	"github.com/Knatte18/loomyard/internal/lymcwd"
 	"github.com/Knatte18/loomyard/internal/planparser"
 )
@@ -37,7 +38,7 @@ func dotnetScope(ctx context.Context, cfg gateslot.Config, location *lymcwd.Loca
 	shares := map[int]tierScope{}
 	if form == scopeCard {
 		for _, group := range groupByDir(cfg, hubKeptTiers(cfg, request)) {
-			derived, err := dotnetimpact.DeriveCards(ctx, root, group.dir, seeds, cfg.Inert)
+			derived, err := dotnetimpact.DeriveCards(ctx, root, group.dir, seeds, pathRules(cfg).Skips)
 			if err != nil {
 				return scope{}, fmt.Errorf("gate test: cannot derive the test projects of the cards: %w; way forward: re-run the same command", err)
 			}
@@ -46,13 +47,14 @@ func dotnetScope(ctx context.Context, cfg gateslot.Config, location *lymcwd.Loca
 		return scope{form: form, tiers: shares}, nil
 	}
 	return diffScopeByDir(ctx, cfg, location, root, request, form, green, func(ctx context.Context, dir, base string) (derivedShare, error) {
-		return dotnetDiffShare(ctx, cfg, root, dir, base)
+		return dotnetDiffShare(ctx, cfg, root, dir, base, pathRules(cfg))
 	})
 }
 
 // dotnetDiffShare returns the share of the tiers that run in dir from the dotnet derivation of the diff from base.
-func dotnetDiffShare(ctx context.Context, cfg gateslot.Config, root, dir, base string) (derivedShare, error) {
-	derived, err := dotnetimpact.DeriveDiff(ctx, root, dir, base, cfg.Inert)
+// The derivation passes over the files rules names.
+func dotnetDiffShare(ctx context.Context, _ gateslot.Config, root, dir, base string, rules impactset.PathRules) (derivedShare, error) {
+	derived, err := dotnetimpact.DeriveDiff(ctx, root, dir, base, rules.Skips)
 	return dotnetShare(dir, derived), err
 }
 
@@ -103,14 +105,14 @@ type derivedShare struct {
 
 // diffScopeByDir returns the scope of a call in the computed or --base form,
 // for a scoper that derives one share per tier directory.
-// A tier with no base runs whole.
+// A tier with no base, or whose declared further inputs the diff changes, runs whole.
 // Each derivation is named on request.stderr, with the reason of each share that falls back to whole.
 // The scope plans no guard step and no vet step.
 func diffScopeByDir(ctx context.Context, cfg gateslot.Config, location *lymcwd.Location, root string, request testRequest, form string, green *greenRun,
 	derive func(ctx context.Context, dir, base string) (derivedShare, error),
 ) (scope, error) {
 	shares := map[int]tierScope{}
-	groups, wholeTiers := diffBaseGroups(cfg, location, root, request, form, green, hubKeptTiers(cfg, request))
+	groups, wholeTiers := diffBaseGroups(ctx, cfg, location, root, request, form, green, hubKeptTiers(cfg, request))
 	for _, baseGroup := range groups {
 		for _, group := range groupByDir(cfg, baseGroup.Tiers) {
 			derived, err := derive(ctx, group.dir, baseGroup.Base)
@@ -170,13 +172,13 @@ var (
 
 // unrunProjectLines returns one stderr line per test project of sc that no run of runs reaches, in path order.
 // It considers only the projects selected for runs whose command takes no targets.
-// A run or a tier of another language than the hub's reaches none.
+// A run or a tier of another language than cfg's own reaches none.
 // Each line says the pass is not green for its project, and names the way forward:
 // running the lowest declared tier, not manual, whose command reaches the project.
 // When that is a tier3 that is not billed, the call named is the one that runs one test at a time.
 // With no such tier, the way forward is to add `{targets}` to a tier's command with `lym config gate`.
 func unrunProjectLines(cfg gateslot.Config, runs []tierRun, sc scope) []string {
-	runs = slices.DeleteFunc(slices.Clone(runs), func(run tierRun) bool { return run.otherLanguage })
+	runs = slices.DeleteFunc(slices.Clone(runs), func(run tierRun) bool { return isOtherLanguageTier(cfg, run.number) })
 	var projects []string
 	for _, run := range runs {
 		if !gateslot.HoldsTargets(run.tier.Command) {
@@ -222,7 +224,7 @@ func runReachesProject(run tierRun, projectPath string) bool {
 }
 
 // lowestTierReaching returns the lowest declared tier whose command reaches the project at projectPath.
-// It leaves out manual tiers and those of another language than the hub's.
+// It leaves out manual tiers and those of another language than cfg's own.
 // It also reports whether that command takes targets, which reach every project.
 // The last result is false when no such tier exists.
 func lowestTierReaching(cfg gateslot.Config, projectPath string) (number int, holdsTargets, found bool) {

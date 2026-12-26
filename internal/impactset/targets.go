@@ -52,11 +52,12 @@ type ModuleTargets struct {
 
 // DeriveTargets derives the impacted set of the diff between base and the working tree in worktree.
 // The diff includes uncommitted and untracked files.
+// rules tells which of them do not count; a foreign file under a package directory still belongs to that package.
 // A fallback is reported as Whole with its reason and is no error.
 // A test file whose content cannot be accepted is reported as a *GuardScanError.
 // ctx bounds the derivation: a cancelled ctx stops it between git reads, and kills a stalled `go list`.
-func DeriveTargets(ctx context.Context, worktree, base string) (Targets, error) {
-	return deriveTargetSet(ctx, worktree, base, false)
+func DeriveTargets(ctx context.Context, worktree, base string, rules PathRules) (Targets, error) {
+	return deriveTargetSet(ctx, worktree, base, rules, false)
 }
 
 // DeriveChangedTargets derives the packages the diff between base and the working tree in worktree changes.
@@ -65,14 +66,15 @@ func DeriveTargets(ctx context.Context, worktree, base string) (Targets, error) 
 // A Go file that cannot be read or parsed in the search for such a package widens the set to Whole.
 // A change to the `cmd/lym` main package adds no package whose tests build the binary.
 // Guards then holds the guard tests of every package outside the changed ones, those of their dependents included.
-// Its diff, fallbacks to Whole, errors and ctx bound match the impacted set's over the same worktree and base.
-func DeriveChangedTargets(ctx context.Context, worktree, base string) (Targets, error) {
-	return deriveTargetSet(ctx, worktree, base, true)
+// Over the same worktree, base and rules its diff, fallbacks to Whole, errors and ctx bound match the impacted set's.
+func DeriveChangedTargets(ctx context.Context, worktree, base string, rules PathRules) (Targets, error) {
+	return deriveTargetSet(ctx, worktree, base, rules, true)
 }
 
 // deriveTargetSet derives the target set of the diff between base and the working tree in worktree.
+// rules tells which changed files do not count.
 // changedOnly keeps the set to the changed packages; otherwise it holds the impacted set.
-func deriveTargetSet(ctx context.Context, worktree, base string, changedOnly bool) (Targets, error) {
+func deriveTargetSet(ctx context.Context, worktree, base string, rules PathRules, changedOnly bool) (Targets, error) {
 	if _, err := os.Stat(filepath.Join(worktree, "go.mod")); err != nil {
 		return wholeTargets("", "no go.mod at the worktree root"), nil
 	}
@@ -127,13 +129,14 @@ func deriveTargetSet(ctx context.Context, worktree, base string, changedOnly boo
 	// The impacted set already holds every package whose tests import the embedding package.
 	var assetTests map[string]bool
 	if changedOnly {
-		if assetTests, err = embedAssetTestPackages(worktree, graph, changedPaths); err != nil {
+		counted := slices.DeleteFunc(slices.Clone(changedPaths), rules.IsInert)
+		if assetTests, err = embedAssetTestPackages(worktree, graph, counted); err != nil {
 			// A fallback and no error: a refusal would ask for a re-run that cannot succeed.
 			return wholeTargets(resolvedBase, "reading the embed directives and the tests that name them failed: "+err.Error()), nil
 		}
 	}
 
-	targets := targetsFor(graph, changedPaths, assetTests, guards, watched, changedOnly)
+	targets := targetsFor(graph, changedPaths, rules, assetTests, guards, watched, changedOnly)
 	targets.Base = resolvedBase
 	return targets, nil
 }
@@ -192,10 +195,11 @@ func ChangedPaths(ctx context.Context, worktree, base string) ([]string, error) 
 
 // targetsFor returns the changed paths' set over the graph, as targets per module, or a Whole fallback.
 // The set is the changed packages alone under changedOnly, and the impacted set otherwise.
+// rules tells which changed paths select no package; a watched test concerns every changed path.
 // The import paths in joined count as changed packages too.
 // guards and watched map a package directory to its guard tests and its watched tests.
-func targetsFor(graph moduleGraph, changedPaths []string, joined map[string]bool, guards map[string][]GuardTest, watched map[string][]WatchedTest, changedOnly bool) Targets {
-	set, fallback := impactedFor(graph, changedPaths, joined, changedOnly)
+func targetsFor(graph moduleGraph, changedPaths []string, rules PathRules, joined map[string]bool, guards map[string][]GuardTest, watched map[string][]WatchedTest, changedOnly bool) Targets {
+	set, fallback := impactedFor(graph, changedPaths, rules, joined, changedOnly)
 	if fallback != "" {
 		return wholeTargets("", fallback)
 	}

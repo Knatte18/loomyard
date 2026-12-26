@@ -1798,7 +1798,10 @@ User-facing modules each get one `lym <module>` namespace:
   Each `gate.scoper` value names a row of lym's language table in `internal/langtable`,
   which every choice that differs by the hub's language reads;
   a tier of another language names its own row in `gate.tiers.<tier>.scoper`,
-  so one hub may hold tiers of any number of languages;
+  so one hub may hold tiers of any number of languages,
+  each language's tiers narrowed through its own row and skipping a changed source file of another language,
+  bar under a gate key of scope `all`, which narrows the tiers of `gate.scoper`'s row alone and skips no such file,
+  and `gate.tiers.<tier>.input_paths` names further files whose change runs a tier whole;
   `docs/languages.md` says what a row holds and how a language is added.
   The `dotnet` scoper narrows a C# hub's computed, `--base` and `--card` scopes
   to the test projects and classes that name a changed type,
@@ -1817,7 +1820,7 @@ User-facing modules each get one `lym <module>` namespace:
   and once per call on the farm, as the first command of the call's first such tier run sent there,
   whose built tree the farm keeps for the call's later runs.
   A build on this machine that crashes runs once more.
-  A repository that holds no code of the hub's language yet gives a tier of that language nothing to run,
+  A repository that holds no code of a tier's language yet gives that tier nothing to run,
   so the tier passes and says so.
   `gate.inert_paths` makes a diff of files no test reads run no tier,
   and a tier with `carry: false` runs whole under every scope form but explicit targets, bar in a repository with no code,
@@ -1826,7 +1829,8 @@ User-facing modules each get one `lym <module>` namespace:
   a high-risk change widens the scope-`own` keys to the packages that depend on it,
   a low-risk change narrows the scope-`diff` keys to the changed packages alone,
   with each package whose tests name a variable a `//go:embed` directive fills from a changed file,
-  on the `finalize` key a low-risk change runs every tier over its diff, as `gate.tiers.<tier>.diff_only` does,
+  on the `finalize` key a low-risk change runs every tier of `gate.scoper`'s row over its diff,
+  as `gate.tiers.<tier>.diff_only` does,
   a high-risk change runs a `gate.tiers.<tier>.diff_only` tier whole and keeps Finalize from narrowing its gate call,
   and each level may name the run profile whose Code-Review settings, every `loom.code` key of its block, the run takes.
   [dotnet-hub.md](dotnet-hub.md) sets a .NET hub up.
@@ -2193,7 +2197,8 @@ User-facing modules each get one `lym <module>` namespace:
   `lint-comments [--base <commit>]` runs `internal/commentlint` over the worktree:
   it reports the fixed-column-wrapped breaks and the over-long lines in `//` comment blocks that the working tree creates,
   uncommitted edits and untracked files included.
-  It reads the source files of a hub whose language row takes Go's gate extras, and none on any other hub.
+  In a hub one of whose languages takes Go's gate extras it reads the source files of that language,
+  and none on any other hub.
   It compares the working tree with HEAD, or with `--base` when given.
   `lint-pattern [--base <commit>]` runs `internal/patternlint` over the worktree:
   it compares the working tree's `PATTERN.md` with HEAD's, or with that of `--base` when given.

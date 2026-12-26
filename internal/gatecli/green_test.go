@@ -5,6 +5,7 @@
 package gatecli
 
 import (
+	"cmp"
 	"context"
 	"fmt"
 	"os"
@@ -15,6 +16,7 @@ import (
 	"time"
 
 	"github.com/Knatte18/loomyard/internal/gateslot"
+	"github.com/Knatte18/loomyard/internal/langtable"
 	"github.com/Knatte18/loomyard/internal/sourceformat"
 	"github.com/Knatte18/loomyard/internal/testkit/tiergate"
 )
@@ -173,9 +175,10 @@ func TestGreenRecord(t *testing.T) {
 		bothTargets := [][]string{{"./a", "./b"}}
 		const passLog = "/runs/pass.log"
 		tests := []struct {
-			name        string
-			entry       greenEntry
-			scoperGo    bool
+			name  string
+			entry greenEntry
+			// scoper names the hub's language row; empty for none.
+			scoper      string
 			noCarry     bool
 			manual      bool
 			number      int
@@ -191,9 +194,9 @@ func TestGreenRecord(t *testing.T) {
 			{name: "a whole entry carries under the none scoper and names its run", entry: greenEntry{Whole: true, Runs: []string{passLog}}, wantReused: []string{passLog}},
 			{name: "a whole entry that names no run carries with an unnamed run", entry: greenEntry{Whole: true}, wantReused: []string{""}},
 			{name: "a package entry carries nothing under the none scoper", entry: greenEntry{Packages: []string{"./a"}}, wantTargets: bothTargets},
-			{name: "a package entry runs the rest under the go scoper and names its run", entry: greenEntry{Packages: []string{"./a"}, Runs: []string{passLog}}, scoperGo: true, wantTargets: [][]string{{"./b"}}, wantCarried: []string{"./a"}, wantReused: []string{passLog}},
-			{name: "a package entry naming every target carries under the go scoper and names its run", entry: greenEntry{Packages: []string{"./a", "./b"}, Runs: []string{passLog}}, scoperGo: true, wantReused: []string{passLog}},
-			{name: "a package entry naming other packages changes nothing", entry: greenEntry{Packages: []string{"./c"}}, scoperGo: true, wantTargets: bothTargets},
+			{name: "a package entry runs the rest under the go scoper and names its run", entry: greenEntry{Packages: []string{"./a"}, Runs: []string{passLog}}, scoper: "go", wantTargets: [][]string{{"./b"}}, wantCarried: []string{"./a"}, wantReused: []string{passLog}},
+			{name: "a package entry naming every target carries under the go scoper and names its run", entry: greenEntry{Packages: []string{"./a", "./b"}, Runs: []string{passLog}}, scoper: "go", wantReused: []string{passLog}},
+			{name: "a package entry naming other packages changes nothing", entry: greenEntry{Packages: []string{"./c"}}, scoper: "go", wantTargets: bothTargets},
 		}
 		for _, tt := range tests {
 			t.Run(tt.name, func(t *testing.T) {
@@ -202,7 +205,8 @@ func TestGreenRecord(t *testing.T) {
 				runTier.NoCarry, runTier.Manual = tt.noCarry, tt.manual
 				tt.entry.Fingerprint, tt.entry.Tree, tt.entry.ModuleDir = tierFingerprint(runTier, gateslot.BuildStep{}, nil), "t", "."
 				run := tierRun{number: tt.number, tier: runTier, invocations: []invocation{{dir: ".", targets: []string{"./a", "./b"}}}}
-				green := &greenRun{root: root, tree: "t", record: greenRecord{Entries: []greenEntry{tt.entry}}, scoperGo: tt.scoperGo, noReuse: tt.noReuse}
+				cfg := gateslot.Config{Scoper: cmp.Or(tt.scoper, "none"), Languages: langtable.Shipped()}
+				green := &greenRun{root: root, tree: "t", record: greenRecord{Entries: []greenEntry{tt.entry}}, cfg: cfg, noReuse: tt.noReuse}
 				plan := green.subtract(context.Background(), run, nil)
 				var gotTargets [][]string
 				for _, inv := range plan.invocations {
@@ -412,7 +416,8 @@ func TestGreenRun_WholeBase(t *testing.T) {
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			t.Parallel()
-			green := &greenRun{root: "/repo", nested: tt.nested, record: greenRecord{Entries: tt.entries}}
+			cfg := gateslot.Config{Scoper: "go", Languages: langtable.Shipped()}
+			green := &greenRun{root: "/repo", cfg: cfg, nested: tt.nested, record: greenRecord{Entries: tt.entries}}
 			got, found := green.wholeBase(greenTier(), nil, isAncestor)
 			if got.Commit != tt.want || found != (tt.want != "") {
 				t.Errorf("wholeBase() = (%q, %v); want (%q, %v)", got.Commit, found, tt.want, tt.want != "")

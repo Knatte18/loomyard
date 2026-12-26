@@ -23,7 +23,7 @@ import (
 var skippedDirs = []string{".git", lymdirs.LymDirName, lymdirs.DotLymDirName, ".scratch"}
 
 // DeriveDiff derives the Scope of the diff between base and the working tree in worktree, untracked files included.
-// dir is the tier's directory, relative to worktree, and row the hub's language row.
+// dir is the tier's directory, relative to worktree, and row the tier's language row.
 // inert reports whether a worktree-relative path is inert.
 // A fallback is the Whole Scope with its reason and is no error.
 func DeriveDiff[S any](ctx context.Context, worktree, dir, base string, row langtable.Row, reader Reader[S], inert func(rel string) bool) (Scope, error) {
@@ -48,7 +48,7 @@ func DeriveDiff[S any](ctx context.Context, worktree, dir, base string, row lang
 }
 
 // DeriveChanges derives the Scope of the changed worktree-relative paths over the files of worktree.
-// dir is the tier's directory, relative to worktree, and row the hub's language row.
+// dir is the tier's directory, relative to worktree, and row the tier's language row.
 // A path that holds a deleted or renamed-away file is a change like any other.
 // The paths the language's tools write and the inert paths do not count.
 // A change with no path that counts is the empty scope, even when the scan would fail.
@@ -79,7 +79,7 @@ func DeriveChanges[S any](worktree, dir string, changed []string, row langtable.
 }
 
 // DeriveSeeds derives the Scope of a plan's seeds.
-// dir is the tier's directory, relative to worktree, and row the hub's language row.
+// dir is the tier's directory, relative to worktree, and row the tier's language row.
 // inert reports whether a worktree-relative path is inert; a seed's inert file is dropped.
 // resolveName returns the files, relative to dir, that a seed's name names among the scanned files,
 // or the reason the name resolves to none.

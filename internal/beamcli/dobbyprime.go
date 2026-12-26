@@ -60,7 +60,7 @@ func primeTick(prime *lymcwd.Location, programs dobbyPrograms, carrier *hibernat
 }
 
 // hubUpkeepCall returns the renderer of the upkeep checks' gate call, from prime's gate config.
-// Under a language row without Go's extras it renders none, since only those find the marked tests.
+// In a hub none of whose languages takes Go's extras it renders none, since only those find the marked tests.
 func hubUpkeepCall(prime *lymcwd.Location) func() (string, error) {
 	return func() (string, error) {
 		cfg, err := gateslot.LoadConfig(fabricengine.ConfigDirs(prime))

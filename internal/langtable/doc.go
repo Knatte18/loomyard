@@ -11,6 +11,7 @@
 // The package also owns the form of a Debian package name, which every apt route and farm package is checked against.
 // The package declares each concern's closed set of kinds.
 // Among them are the counter kinds a gate tier names, whatever row the hub names.
+// A row lists the counter kinds that read its language's test runners, and no two rows list one.
 // Beside each it declares the results format the kind's tier sets and the facts for tier validation and farm placement.
 // It declares there too whether a passing run names a project that ran no test.
 // The code behind each kind is outside this package.

@@ -7,16 +7,60 @@ and a tier whose tests are of another language names that row in `gate.tiers.<ti
 The hub's languages are those rows: the one of `gate.scoper` first, then each other one a tier names, in tier order.
 A hub neither overrides a row nor adds one: only a lym release changes the table.
 
-A tier of another language than the hub's differs from the hub's own tiers in these ways:
+Any tier may declare a build step of its own in `gate.tiers.<tier>.build`, in place of `gate.build`.
+`covers` joins only tiers of one language.
 
-- A computed, `--base` or `--card` gate call runs it whole, since only the hub's own row narrows a scope.
-  A change that `gate.inert_paths` matches entirely still runs none of it.
-- It gets none of the gate steps the hub's own row adds, such as its guard tests.
-- `lym gate red-first` runs no changed test under it, since that check runs the hub's own row alone.
-- `covers` joins only tiers of one language.
+## What a change runs in each language
 
-Any tier, of the hub's language or another, may declare a build step of its own in `gate.tiers.<tier>.build`,
-in place of `gate.build`.
+A computed, `--base` or `--card` gate call derives one scope per language of the tiers it lists,
+through that language's row, and hands each tier its own language's targets alone.
+Each changed file counts for the tiers of a language by the first of these rules that fits it:
+
+1. A file `gate.inert_paths` matches counts for no tier.
+2. A file `gate.tiers.<tier>.input_paths` matches runs that tier whole.
+3. A file the language's row can place narrows the tiers to the tests it reaches.
+   The `go` and `rust` rows place every file under a package or crate directory, whatever its language.
+   The other rows that narrow place their own source files alone.
+4. A source file of another language of the hub is skipped.
+   A row that lists no source extension, such as `none`, skips none, since its tests may be of any language.
+5. Any other file runs the tiers whole.
+
+A tier left with no file runs nothing.
+A tier whose command takes no targets runs whole when any file is left.
+
+A `--card` call departs from these rules for a tier of the `go` row:
+it runs the packages that hold the cards' targets,
+so a target in a directory with no Go source gives the tier none, and an inert file inside a package selects that package.
+For `input_paths`, a card target that names a symbol counts for every file of its package directory,
+and a target whose files are unknown runs every tier of another row than the plan's that declares inputs.
+
+Rule 4 misses a test that starts a program of another language or reads its source,
+and rule 3 a test that reads a data file of a package it does not import.
+Name such files in the tier's `input_paths`, whose patterns match as those of `gate.inert_paths` do:
+
+```yaml
+tiers:
+  tier3:
+    scoper: python
+    input_paths: ["schema/*.json", "cmd/export/*.go"]
+```
+
+A gate key of scope `all`, such as the landing gates, runs its tiers whole and so catches what the rules miss,
+bar a tier it narrows, such as one that sets `gate.tiers.<tier>.diff_only`.
+Such a key narrows only tiers of the row `gate.scoper` names, and runs every tier of another row whole.
+In a narrowed tier's diff rule 4 does not apply:
+a source file of another language that the row cannot place runs the tier whole.
+
+Name the scoper of every tier of another language.
+A tier that names none, but whose counter belongs to another row than `gate.scoper`'s, such as `pytest` in a Go hub,
+runs whole on any change that is not inert, and the call names the scoper to set.
+
+What else differs between the hub's languages:
+
+- The gate steps a row adds, such as Go's guard tests, act on the tiers of that row alone, whatever `gate.scoper` names.
+- A repository that holds no code of one language yet gives only the tiers of that language nothing to run.
+- `lym gate red-first` runs no changed test under a tier of another language than the hub's own,
+  since that check runs the hub's own row alone.
 
 Below, the hub's row is the one `gate.scoper` names.
 
@@ -33,7 +77,8 @@ The `files` group:
 - `source_extensions` are the extensions of the language's source files; no two rows share one.
 - `runner_extensions` are the extensions of the other files the language's test runners run, such as `.js` for TypeScript.
   A repository that holds no file of either list has no code to test,
-  so a gate tier of the hub's own row that takes targets runs nothing there.
+  so a gate tier of the row that takes targets runs nothing there.
+  In a hub of several languages, a changed file of either list is skipped by the tiers of the other rows.
 - `fixture_dirs` are the directories whose files tests read by path.
 - `tool_paths` are the directories the language's tools leave that no test reads, such as a venv or a cache.
 - `shell_guard_extensions` are the extensions of the files the shell guard refuses a shell write to.
@@ -66,11 +111,13 @@ The `gate` group:
   A row that leaves it false runs no shared build in the checkout of the base.
 - `build_cache` is the build cache kind: the code that finds and trims the language's shared build cache.
   A trim covers the cache of each of the hub's languages.
-- `extras` is the gate extras kind: the gate steps the language adds to every call.
+- `extras` is the gate extras kind: the gate steps the language adds to every call that runs a tier of it.
+- `counters` lists the counter kinds that read the language's test runners; no two rows list one.
+  The gate tells by it that a tier with no scoper of its own runs another language's tests.
 - `narrowing` names the source files a gate narrowed to the row's scope is trusted over.
   It names them by `extension` and `fixture_dir`, and a row without it never trusts a narrowed gate.
 
-A row names no test command, counter or result format:
+A row chooses no test command, counter or result format for a hub:
 those stay the hub's `gate.tiers.<tier>.command`, `.counter` and `.results`.
 A tier names one counter kind, whatever row the hub names.
 `internal/langtable/counters.go` declares the counter kinds, and the kinds table lists them.
@@ -247,12 +294,12 @@ bar the exemptions listed in `internal/langtable/literalscan_enforcement_test.go
 | gate extras | `none` adds no step; `go` adds the guard step, the `//lym:only` markers, the comment lint of the row's source files, the carry-over of a green package entry and the tmux tier's prebuild | `goExtrasByKind` in `internal/gateslot/language.go` |
 | build cache | `none` keeps no cache; `go` trims the go command's build cache | `trims` in `internal/buildcache/buildcache.go` |
 | farm toolchain | `go-env` reads the toolchain `go env` names and keeps its build cache on the farm; `dotnet-sdk` reads the SDK `dotnet --version` names, sends that one SDK of the distribution and sets `DOTNET_ROOT` from the program a run uses; `uv-python` reads the uv-managed CPython install the interpreter `uv python find` prints resolves into, and sends it with this machine's `uv` in its `bin`; `node-dist` reads the official Node.js tarball two levels above the resolved `node`, keeps a system node, a version manager's shim or another layout local, and sends `node` and npm's package alone, with `npm` and `npx` written as scripts that run npm's own files with that `node`; `rustup` reads the rustup toolchain directory `rustc --print sysroot` names, keeps a system rustc local, and sends it without its documentation and standard library source, with this machine's `cargo-nextest` in its `bin` | `hubToolchains` in `lymnet/farmcaller/language.go`; `serverToolchains` in `lymnet/farmserve/language.go` |
-| plan | `none` runs no check of its own and seeds a `--card` scope through the hub row's plan kind, or, on a hub whose kind is `none` too, from the files a card names by path or by a glyph whose unit is a source file of the hub's row; `go` runs the checks that read Go source or the Go toolchain, the method signature check among them; `csharp` rebinds a re-signed C# member to its minted glyph, and a re-sign draws a batch boundary; `python` runs no check of its own and seeds a `--card` scope from the Python files and modules a card names | `planKinds` in `internal/planparser/plankind.go` |
+| plan | `none` runs no check of its own and seeds a `--card` scope through the plan kind of the tier's row, or, for a row whose kind is `none` too, from the files a card names by path or by a glyph whose unit is a source file of that row; `go` runs the checks that read Go source or the Go toolchain, the method signature check among them; `csharp` rebinds a re-signed C# member to its minted glyph, and a re-sign draws a batch boundary; `python` runs no check of its own and seeds a `--card` scope from the Python files and modules a card names | `planKinds` in `internal/planparser/plankind.go` |
 | formatter | `none` ships no formatter; `go-format` rewrites a Go file to its go/format form in-process; `ruff-format` runs `ruff format` from the `.venv` beside the nearest `pyproject.toml` above each file that has ruff in it, else from the worktree root's, and from PATH for a project when no `pyproject.toml` above the file has a `.venv` beside it; `node-package` runs prettier, else `biome format`, whichever the worktree's `package.json` declares, from its `node_modules`, and nothing when it declares neither; `dotnet-whitespace` runs `dotnet format whitespace` in folder mode; `rustfmt` runs `rustfmt` from PATH once per file, on the file's text, taking each file's edition from its nearest `Cargo.toml` | `formatters` in `internal/sourceformat/format.go` |
 | import remover | `none` removes nothing; `dotnet-style` runs `dotnet format style` for `IDE0005` alone, once per project that holds one of the files | `removers` in `internal/unusedimports/remover.go` |
 | comments | `none` reads no comment; `go` reads Go with the standard library; `csharp`, `python`, `typescript` and `rust` read their language by its tree-sitter grammar | `commentReaders` in `internal/rewriteengine/comments.go` |
 | farm dependencies | `none` names none; `go-sum` sends the module versions of the go.sum of each module of the worktree into the farm's module cache; `nuget-lock` sends the NuGet packages of the lock and assets files into the farm's global packages folder; `uv-lock` sends the wheels that fit the farm of the registry packages an install from the worktree's `uv.lock` reaches, fetched from the lock's URLs, into the farm's flat wheel directory; `npm-lock` sends the registry tarballs of the worktree's `package-lock.json` that an install on the farm takes, fetched from the lock's URLs and checked against its SHA-512, into an npm cache's content directory by digest, and gives each run its own npm cache linked to it; `cargo-lock` sends the crates.io crates of the worktree's `Cargo.lock`, fetched from crates.io, checked against the lock's SHA-256 and unpacked, into a cargo directory source, and gives each run a cargo home whose config replaces crates.io with links to the crates of the run's `Cargo.lock` that the farm holds whole | `dependencyLayouts` in `lymnet/farmlang/layout.go`; `hubDependencyKinds` in `lymnet/farmcaller/language.go`; `serverDependencyKinds` in `lymnet/farmserve/language.go` |
-| counter | a hub's tier names the kind, not a row; `go-json` reads `go test -json` events; `vstest` reads VSTest's console summaries, or its TRX files with `results: trx`; `pytest` and `vitest` read the JUnit XML file their tier asks for with `results: junit`; `nextest` reads the JUnit XML file cargo-nextest writes with `results: junit`, under a profile the gate declares in a tool config file, which a farm run's request carries for the farm to write | `counterKinds` in `internal/gatecli/counterkinds.go` |
+| counter | a hub's tier names the kind, and a row lists those of its test runners; `go-json` reads `go test -json` events; `vstest` reads VSTest's console summaries, or its TRX files with `results: trx`; `pytest` and `vitest` read the JUnit XML file their tier asks for with `results: junit`; `nextest` reads the JUnit XML file cargo-nextest writes with `results: junit`, under a profile the gate declares in a tool config file, which a farm run's request carries for the farm to write | `counterKinds` in `internal/gatecli/counterkinds.go` |
 
 ## Adding a language
 
@@ -268,7 +315,8 @@ bar the exemptions listed in `internal/langtable/literalscan_enforcement_test.go
    and how a rejected handle is worded.
    A test fails while an alphabet the table names has none.
 4. A counter kind, in `internal/langtable/counters.go` and `counterKinds` in `internal/gatecli/counterkinds.go`,
-   when no declared counter reads the hub's test runner.
+   when no declared counter reads the language's test runner.
+   The row lists the counter in `counters`.
 5. A lens set: a language layer of the review lenses, a file under `internal/lenses/sets/`
    named for the row by its name or its glyph alphabet's name.
    A hub picks it with `lenses.lens_set`, alone by its name or in a list with those of the hub's other languages.
@@ -283,6 +331,8 @@ bar the exemptions listed in `internal/langtable/literalscan_enforcement_test.go
 A language a farm runs also needs a `farm` block,
 and its facts in `ShippedFarmLanguages` in `lymnet/testkit/netkit/languages.go`.
 The hub then names the row in `gate.scoper`, or in the `gate.tiers.<tier>.scoper` of each tier of the language.
+The row works beside every other with no further code: the gate's tests judge a change in a hub of each row of the table
+that holds a tier of every row.
 
 ## Adding a kind
 

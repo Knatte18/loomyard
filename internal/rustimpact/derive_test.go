@@ -67,11 +67,17 @@ func TestDeriveChanges(t *testing.T) {
 			want:    rustimpact.Scope{Whole: true, Fallback: ".cargo/config.toml lies in no workspace member"},
 		},
 		{name: "ToolOutputAndInertFiles_Empty", changed: []string{"target/debug/build/out.rs", "crates/units/README.md"}},
+		{name: "AnotherLanguagesFileInNoMember_Empty", changed: []string{"scripts/release.py"}},
+		{
+			name:    "AnotherLanguagesFileInAMember_SelectsTheMember",
+			changed: []string{"scripts/release.py", "crates/tools/generate.py"},
+			want:    rustimpact.Scope{Packages: []string{"tools@0.1.0"}},
+		},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			t.Parallel()
-			got := rustimpact.DeriveChanges(workspace, tt.changed, rustRow, isMarkdown)
+			got := rustimpact.DeriveChanges(workspace, tt.changed, rustRow, testRules)
 			if diff := cmp.Diff(tt.want, got); diff != "" {
 				t.Errorf("DeriveChanges(%q) mismatch (-want +got):\n%s", tt.changed, diff)
 			}

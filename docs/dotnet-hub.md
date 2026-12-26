@@ -27,10 +27,13 @@ A change the derivation cannot reason about runs whole, naming the reason on std
 - a `.cs` file that declares no type
 - a test class with no single `.csproj` above it
 
+In a hub of several languages, a changed source file of another one is skipped, as [languages.md](languages.md#what-a-change-runs-in-each-language) says.
+A tier that a gate key of scope `all` narrows runs whole on such a file instead.
+
 Bound: the closure misses a reference that never spells a type's name, such as a reflection lookup by a computed name.
 The whole gates catch those, so the gate keys below keep the whole solution at landing.
 
-The `dotnet` scoper plans no guard step and no vet step, and `--guards` is refused under it.
+The `dotnet` scoper plans no guard step and no vet step, and `--guards` is refused in a hub none of whose languages takes Go's gate extras.
 
 ## Tiers
 
@@ -85,7 +88,8 @@ It runs once more after the tier rerun's delay, and the rerun's result is the bu
 
 A selected class that the tier's `filter` excludes entirely runs no test and passes.
 So does a project the tier does not run as a test project.
-A gate key of scope `all` may narrow a tier, by `gate.tiers.<tier>.diff_only` or a low-risk change.
+A gate key of scope `all` may narrow a tier of the row `gate.scoper` names,
+by `gate.tiers.<tier>.diff_only` or a low-risk change.
 When the tier's command holds `{filter}`, its filter is then read against the selected classes' source:
 the call's own `--filter`, else the tier's `filter`.
 That covers names, `Category`, `TestCategory`, `Property("Category", …)` and `Trait("Category", …)` attributes.

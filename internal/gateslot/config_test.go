@@ -102,7 +102,7 @@ var templateDefaults = Config{
 // equateEmpty makes a nil and an empty map or slice equal:
 // a Config holds either for an empty gate.yaml collection.
 // It leaves out the language table, which every load takes whole from the shipped one.
-var equateEmpty = cmp.Options{cmpopts.EquateEmpty(), cmpopts.IgnoreFields(Config{}, "Languages")}
+var equateEmpty = cmp.Options{cmpopts.EquateEmpty(), cmpopts.IgnoreFields(Config{}, "Languages"), cmp.AllowUnexported(Config{})}
 
 // hubWith returns the template defaults with mutate applied to a copy.
 func hubWith(mutate func(*Config)) Config {
@@ -197,6 +197,7 @@ func TestConfig_LanguageRowReads(t *testing.T) {
 
 // checkEveryRowBeside loads a hub whose scoper is the row named hub and whose further tiers are of every other row.
 // It checks the languages and builds the config derives, and that no tier covers one of another language.
+// It checks too which tiers and files each language's view of the config takes for its own.
 // A launch reads the same languages from the config that loads and from one with a refused tier.
 func checkEveryRowBeside(t *testing.T, hub string) {
 	t.Helper()
@@ -211,14 +212,14 @@ func checkEveryRowBeside(t *testing.T, hub string) {
 			t.Errorf("LoadLaunchGuards(scoper %s).Languages = %q, %v; want %q", hub, got, err, want)
 		}
 	}
-	const tierLine = "  tier%d: {command: x, timeout_min: 5, counter: vstest%s}\n"
+	const tierLine = "  tier%d: {command: \"x {args}\", timeout_min: 5, %s%s}\n"
 	want := []string{hub}
-	tiers := fmt.Sprintf(tierLine, 0, "")
+	tiers := fmt.Sprintf(tierLine, 0, countingKeys(hub), "")
 	for _, other := range langtable.Shipped().Names() {
 		if other == hub {
 			continue
 		}
-		tiers += fmt.Sprintf(tierLine, len(want), fmt.Sprintf(", scoper: %s, build: {command: build %s, timeout_min: 1}", other, other))
+		tiers += fmt.Sprintf(tierLine, len(want), countingKeys(other), fmt.Sprintf(", scoper: %s, build: {command: build %s, timeout_min: 1}", other, other))
 		want = append(want, other)
 	}
 	var wantFarm []farmwire.Language
@@ -233,7 +234,7 @@ func checkEveryRowBeside(t *testing.T, hub string) {
 		wantPackages = append(wantPackages, farm.SystemPackages...)
 	}
 	last := len(want)
-	tiers += fmt.Sprintf(tierLine, last, ", covers: [0], scoper: "+hub)
+	tiers += fmt.Sprintf(tierLine, last, countingKeys(hub), ", covers: [0], scoper: "+hub)
 	contents := baseKeys + "scoper: " + hub + "\nbuild: {command: build " + hub + ", timeout_min: 1}\ntiers:\n" + tiers
 
 	cfg, err := LoadConfig(configengine.Dirs{Board: seedGateConfig(t, contents)})
@@ -279,6 +280,62 @@ func checkEveryRowBeside(t *testing.T, hub string) {
 		covering := strings.Replace(contents, "covers: [0]", fmt.Sprintf("covers: [%d]", number), 1)
 		if _, err := LoadConfig(configengine.Dirs{Board: seedGateConfig(t, covering)}); err == nil || !strings.Contains(err.Error(), fmt.Sprintf(`"gate.tiers.tier%d.covers": %d`, last, number)) {
 			t.Errorf("LoadConfig(a %s tier covering a %s one) error = %v; want the covers key refused", hub, want[number], err)
+		}
+	}
+	checkLanguageViews(t, cfg)
+}
+
+// countingKeys returns the counter and results keys of a tier of the row named language, read by the row's first counter.
+// A row that lists none gets the counter that needs no results.
+func countingKeys(language string) string {
+	kind := langtable.CounterGoJSON
+	if row, _ := langtable.Shipped().Lookup(language); len(row.Gate.Counters) > 0 {
+		kind = row.Gate.Counters[0]
+	}
+	keys := "counter: " + kind.String()
+	if format := kind.Declaration().Results; format != langtable.ResultsNone {
+		keys += ", results: " + format.String()
+	}
+	return keys
+}
+
+// checkLanguageViews checks, for each language of cfg, a hub of every shipped row, the tiers and files that are its own.
+func checkLanguageViews(t *testing.T, cfg Config) {
+	t.Helper()
+	if !cfg.GoExtras() || cfg.ExtrasView().Language().Gate.Extras != langtable.ExtrasGo ||
+		!slices.Equal(cfg.CommentLintExtensions(), cfg.ExtrasView().Language().Files.SourceExtensions) {
+		t.Errorf("Config{Scoper: %q} takes Go's extras %t, over the row %q; want the row that names them", cfg.Scoper, cfg.GoExtras(), cfg.ExtrasView().Scoper)
+	}
+	for _, row := range langtable.Shipped().Rows() {
+		view := cfg.ViewOf(row.Name)
+		for key, tier := range cfg.Tiers {
+			if got, want := view.OfHubLanguage(view.Tiers[key]), cfg.LanguageOf(tier).Name == row.Name; got != want {
+				t.Errorf("Config{Scoper: %q}.ViewOf(%q) takes %s for its own %t; want %t", cfg.Scoper, row.Name, key, got, want)
+			}
+			if got, want := cfg.TakesGoExtras(tier), cfg.LanguageOf(tier).Gate.Extras == langtable.ExtrasGo; got != want {
+				t.Errorf("Config{Scoper: %q}.TakesGoExtras(%s) = %t; want %t", cfg.Scoper, key, got, want)
+			}
+		}
+		for _, other := range langtable.Shipped().Rows() {
+			for _, extension := range other.Files.SourceExtensions {
+				want := other.Name != row.Name && len(row.Files.SourceExtensions) > 0
+				if got := cfg.OtherLanguageFile(row.Name, "src/a"+extension); got != want {
+					t.Errorf("Config{Scoper: %q}.OtherLanguageFile(%q, src/a%s) = %t; want %t", cfg.Scoper, row.Name, extension, got, want)
+				}
+				if got := view.OtherLanguageFile(row.Name, "src/a"+extension); got != want {
+					t.Errorf("Config{Scoper: %q}.ViewOf(%q).OtherLanguageFile(src/a%s) = %t; want %t", cfg.Scoper, row.Name, extension, got, want)
+				}
+			}
+			for _, counter := range other.Gate.Counters {
+				unnamed := Tier{Counter: counter.String()}
+				hubNarrows := cfg.Language().Gate.Scope != langtable.ScopeWhole
+				if got, want := cfg.OfHubLanguage(unnamed), other.Name == cfg.Scoper || !hubNarrows; got != want {
+					t.Errorf("Config{Scoper: %q}.OfHubLanguage(a tier with counter %s and no scoper) = %t; want %t", cfg.Scoper, counter, got, want)
+				}
+			}
+		}
+		if cfg.OtherLanguageFile(row.Name, "schema.sql") {
+			t.Errorf("Config{Scoper: %q}.OtherLanguageFile(%q, schema.sql) = true; want false, since no row names the file", cfg.Scoper, row.Name)
 		}
 	}
 }
@@ -584,6 +641,7 @@ func TestLoadConfig(t *testing.T) {
 		{"tier with slots everything", baseKeys + `tiers: {tier0: {command: x, timeout_min: 5, counter: vstest, slots: everything}}`, Config{}, `config key "gate.tiers.tier0.slots": "everything"; want all or a count of at least 1` + fixIt},
 		{"tier key whose number overflows int", baseKeys + `tiers: {tier99999999999999999999: {command: x, timeout_min: 5, counter: vstest}}`, Config{}, `config key "gate.tiers.tier99999999999999999999": want a tier number that fits an int, such as tier0` + fixIt},
 		{"covers a tier that is not lower", baseKeys + `tiers: {tier1: {command: x, timeout_min: 5, counter: vstest, covers: [1]}}`, Config{}, `config key "gate.tiers.tier1.covers": 1; want tier numbers lower than 1` + fixIt},
+		{"covers a tier that counts another language's tests", baseKeys + "scoper: go\ntiers: {tier0: {command: x, timeout_min: 5, counter: go-json}, tier1: {command: 'x {args}', timeout_min: 5, counter: pytest, results: junit, covers: [0]}}\n", Config{}, `config key "gate.tiers.tier1.covers": 0, but tier0 is a go tier and tier1 a python one; want tiers of one language, since a run of one language's tests stands in for no other's` + fixIt},
 		{"tier key not spelled tier<N>", baseKeys + `tiers: {fast: {command: x, timeout_min: 5, counter: vstest}}`, Config{}, `config key "gate.tiers.fast": want a name spelled tier<N>, such as tier0` + fixIt},
 		{"unknown scoper", baseKeys + "scoper: ruby\n", Config{}, `config key "gate.scoper": "ruby"; want go, none, dotnet, python, typescript or rust` + fixIt},
 		{"scoper dotnet", baseKeys + "scoper: dotnet\n", hubWith(func(c *Config) { c.Scoper = "dotnet" }), ""},
@@ -647,9 +705,9 @@ inert_paths: ["*.md", "docs/*"]
 		{"test_cache on a vstest tier", baseKeys + `tiers: {tier0: {command: x, test_cache: true, timeout_min: 5, counter: vstest}}`, Config{}, `config key "gate.tiers.tier0.test_cache": true, but the counter "vstest" keeps no test result cache; want counter go-json, or no test_cache` + fixIt},
 		{"diff_only beside carry false", baseKeys + `tiers: {tier0: {command: x, diff_only: true, carry: false, timeout_min: 5, counter: vstest}}`, Config{}, `config key "gate.tiers.tier0.diff_only": true beside gate.tiers.tier0.carry false, which runs the tier whole; want one of the two dropped` + fixIt},
 		{
-			"watch_paths loads in order", baseKeys + `tiers: {tier0: {command: x, timeout_min: 5, counter: vstest}, tier5: {command: x, manual: true, watch_paths: ["lymnet/farm*/*", "*.sum"], timeout_min: 5, counter: vstest}}`,
+			"watch_paths and input_paths load in order", baseKeys + `tiers: {tier0: {command: x, timeout_min: 5, input_paths: ["api/*.json", "*.sql"], counter: vstest}, tier5: {command: x, manual: true, watch_paths: ["lymnet/farm*/*", "*.sum"], timeout_min: 5, counter: vstest}}`,
 			hubWith(func(c *Config) {
-				c.Tiers["tier0"] = Tier{Command: "x", Parallel: 1, TimeoutMin: 5, Counter: "vstest", Slots: 1}
+				c.Tiers["tier0"] = Tier{Command: "x", Parallel: 1, TimeoutMin: 5, Counter: "vstest", Slots: 1, InputPaths: []string{"api/*.json", "*.sql"}}
 				c.Tiers["tier5"] = Tier{Command: "x", Parallel: 1, TimeoutMin: 5, Counter: "vstest", Slots: 1, Manual: true, WatchPaths: []string{"lymnet/farm*/*", "*.sum"}}
 			}), "",
 		},
@@ -664,6 +722,7 @@ inert_paths: ["*.md", "docs/*"]
 		{"billed false on a command with no {args}", baseKeys + `tiers: {tier3: {command: x, billed: false, timeout_min: 5, counter: vstest}}`, Config{}, `config key "gate.tiers.tier3.billed": false, but the command holds no {args}; want {args} in the command, where a call puts the words that select one test` + fixIt},
 		{"billed false on a pytest command with no {targets}", baseKeys + `tiers: {tier3: {command: "pytest {args}", billed: false, timeout_min: 5, counter: pytest, results: junit}}`, Config{}, `config key "gate.tiers.tier3.billed": false, but the counter "pytest" names one test only through a target, and the command holds no {targets}; want {targets} in the command` + fixIt},
 		{"a malformed watch_paths pattern", baseKeys + `tiers: {tier0: {command: x, watch_paths: ["lymnet/["], timeout_min: 5, counter: vstest}}`, Config{}, `config key "gate.tiers.tier0.watch_paths": "lymnet/[" is malformed: syntax error in pattern; want path.Match patterns` + fixIt},
+		{"a malformed input_paths pattern", baseKeys + `tiers: {tier0: {command: x, watch_paths: ["*.sum"], input_paths: ["api/["], timeout_min: 5, counter: vstest}}`, Config{}, `config key "gate.tiers.tier0.input_paths": "api/[" is malformed: syntax error in pattern; want path.Match patterns` + fixIt},
 		{"filter on a command with no {filter}", baseKeys + `tiers: {tier0: {command: x, filter: "A", timeout_min: 5, counter: vstest}}`, Config{}, `config key "gate.tiers.tier0.filter": set, but the command holds no {filter}; want {filter} in the command or no filter` + fixIt},
 		{
 			"test_timeout_min defaults or loads on a command with {test_timeout}", baseKeys + `tiers: {tier0: {command: "go test -timeout {test_timeout}", timeout_min: 30, counter: go-json}, tier1: {command: "go test -timeout {test_timeout}", test_timeout_min: 25, timeout_min: 30, counter: go-json}}`,
@@ -1103,16 +1162,13 @@ func TestConfig_Inert(t *testing.T) {
 		patterns    []string
 		paths       []string
 		wantInert   []bool
-		wantAll     bool
 		wantWatched string
 	}{
-		{"a base-name pattern matches at any depth", []string{"*.md"}, []string{"docs/a.md", "a.md", "a.cs"}, []bool{true, true, false}, false, "docs/a.md"},
-		{"a slash pattern matches the whole path", []string{"docs/*"}, []string{"src/docs/a.md", "docs/a.md"}, []bool{false, true}, false, "docs/a.md"},
-		{"a malformed pattern matches nothing", []string{"[", "*.md"}, []string{"a.cs", "a.md"}, []bool{false, true}, false, "a.md"},
-		{"every path inert", []string{"*.md", "docs/*"}, []string{"a.md", "docs/b.png"}, []bool{true, true}, true, "a.md"},
-		{"one non-inert path among inert ones", []string{"*.md"}, []string{"b.cs", "a.md"}, []bool{false, true}, false, "a.md"},
-		{"an empty list is never all inert", nil, []string{"a.md"}, []bool{false}, false, ""},
-		{"an empty path set is never all inert", []string{"*.md"}, nil, nil, false, ""},
+		{"a base-name pattern matches at any depth", []string{"*.md"}, []string{"docs/a.md", "a.md", "a.cs"}, []bool{true, true, false}, "docs/a.md"},
+		{"a slash pattern matches the whole path", []string{"docs/*"}, []string{"src/docs/a.md", "docs/a.md"}, []bool{false, true}, "docs/a.md"},
+		{"a malformed pattern matches nothing", []string{"[", "*.md"}, []string{"a.cs", "a.md"}, []bool{false, true}, "a.md"},
+		{"either of two patterns matches", []string{"*.md", "docs/*"}, []string{"a.md", "docs/b.png"}, []bool{true, true}, "a.md"},
+		{"an empty list matches nothing", nil, []string{"a.md"}, []bool{false}, ""},
 	}
 	for _, tc := range tests {
 		t.Run(tc.name, func(t *testing.T) {
@@ -1123,12 +1179,16 @@ func TestConfig_Inert(t *testing.T) {
 					t.Errorf("Inert(%q) = %v; want %v", rel, got, tc.wantInert[i])
 				}
 			}
-			if got := cfg.AllInert(tc.paths); got != tc.wantAll {
-				t.Errorf("AllInert(%q) = %v; want %v", tc.paths, got, tc.wantAll)
-			}
 			watched, ok := Tier{WatchPaths: tc.patterns}.WatchedChange(tc.paths)
 			if watched != tc.wantWatched || ok != (tc.wantWatched != "") {
 				t.Errorf("WatchedChange(%q) = %q, %v; want %q", tc.paths, watched, ok, tc.wantWatched)
+			}
+			inputs := Tier{InputPaths: tc.patterns}
+			if input, _ := (Config{}).InputChange(inputs, tc.paths); input != tc.wantWatched {
+				t.Errorf("InputChange(%q) = %q; want %q", tc.paths, input, tc.wantWatched)
+			}
+			if input, touched := cfg.InputChange(inputs, tc.paths); touched {
+				t.Errorf("InputChange(%q) = %q where the same patterns are inert; want none", tc.paths, input)
 			}
 		})
 	}

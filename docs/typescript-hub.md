@@ -48,6 +48,8 @@ A change the derivation cannot reason about runs whole, naming the reason on std
 - a worktree whose root `package.json` sets `imports` or `workspaces`.
 
 A diff whose paths are all inert is the empty scope, and one that selects no test file runs no test.
+In a hub of several languages, a changed source file of another one is skipped, as [languages.md](languages.md#what-a-change-runs-in-each-language) says.
+A tier that a gate key of scope `all` narrows runs whole on such a file instead.
 The scope `own` runs as scope `diff`.
 
 Bound: the closure misses a file reached only through a computed specifier or a vitest `setupFiles` entry,

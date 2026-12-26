@@ -40,8 +40,11 @@ a card target names no file;
 the base commit is missing or no ancestor of `HEAD`;
 or a git read or `cargo metadata` fails.
 A diff of only inert paths and files under the root's `target` directory runs nothing.
-A key of scope `all` narrows a tier that sets `gate.tiers.<tier>.diff_only` the same way.
-For a change `gate.risk` ranks low, `gate.gates.finalize` narrows every tier that way.
+In a hub of several languages, a changed source file of another one that no member owns is skipped, as [languages.md](languages.md#what-a-change-runs-in-each-language) says.
+A key of scope `all` narrows a tier that sets `gate.tiers.<tier>.diff_only` the same way when `gate.scoper` is `rust`
+and the tier is of that row,
+bar that a source file of another language that no member owns runs the tier whole.
+For a change `gate.risk` ranks low, `gate.gates.finalize` narrows every tier of the row `gate.scoper` names that way.
 The scope `own` runs as scope `diff`.
 A tier whose command holds no `{targets}` runs whole under every scope.
 

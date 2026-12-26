@@ -106,7 +106,7 @@ func changedModules(modules []impactset.ModuleTargets) []moduleTargets {
 // compiled with their tests.
 // Tests that replay a recording in the packages of that module that the change reaches are added too,
 // since only a replay shows them stale.
-// A configuration without Go extras widens nothing.
+// cfg is the view of the language that takes Go's extras, and a configuration without them widens nothing.
 // The packages added, and those whose recording tests are added, are also written to stderr.
 func targetsReach(ctx context.Context, cfg gateslot.Config, location *lymcwd.Location, root string, request testRequest) (scope, error) {
 	sc := scope{form: scopeTargets}
@@ -123,7 +123,7 @@ func targetsReach(ctx context.Context, cfg gateslot.Config, location *lymcwd.Loc
 		printLine(request.stderr, notWidened+": the worktree has no parent branch to diff from")
 		return sc, nil
 	}
-	impacted, err := impactset.DeriveTargets(ctx, root, base)
+	impacted, err := impactset.DeriveTargets(ctx, root, base, pathRules(cfg))
 	if err != nil {
 		if impactset.IsGuardScanError(err) {
 			return scope{}, errors.New(guardScanRefusal(root, err))
@@ -179,7 +179,7 @@ func cardChanges(ctx context.Context, location *lymcwd.Location, root string) ([
 	return paths, true
 }
 
-// isOwnCall reports whether request runs a --gate key of scope own under a scoper that narrows it.
+// isOwnCall reports whether request runs a --gate key of scope own that cfg's own language narrows.
 func isOwnCall(cfg gateslot.Config, request testRequest) bool {
 	return request.gate != "" && cfg.Gates[request.gate].Scope == gateslot.ScopeOwn && !cfg.Language().Gate.OwnAsDiff
 }
@@ -200,7 +200,7 @@ func withChangedTests(ctx context.Context, cfg gateslot.Config, location *lymcwd
 }
 
 // changedTestModules returns the packages that hold a changed `_test.go` file of changed, per Go module.
-// The modules are the hub's tier module and those nested in it.
+// The modules are that of the hub's lowest Go tier and those nested in it.
 // changed holds worktree-relative paths.
 // A package is the module-relative target `./<dir>`, or `.` for the module root.
 // A test file in the deepest module holding its directory counts,

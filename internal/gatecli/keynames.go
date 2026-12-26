@@ -28,6 +28,7 @@ const (
 	tierFilterLeaf     = "filter"
 	tierDiffOnlyLeaf   = gateslot.TierDiffOnlyLeaf
 	tierWatchPathsLeaf = gateslot.TierWatchPathsLeaf
+	tierInputPathsLeaf = gateslot.TierInputPathsLeaf
 	tierResultsLeaf    = "results"
 	tierFarmLeaf       = "farm"
 )

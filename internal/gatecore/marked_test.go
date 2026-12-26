@@ -92,8 +92,8 @@ func TestMarkedScoperRefusal(t *testing.T) {
 		{"AScoperWithGoExtrasIsNotRefused", true, ""},
 		{
 			"AScoperWithoutGoExtrasIsRefused", false,
-			`--gate "upkeep" has scope marked, which needs the go scoper to find the //lym:only tests, but gate.scoper is "none"; ` +
-				"set the key's scope to diff or all, or set the scoper to go",
+			`--gate "upkeep" has scope marked, which needs a tier of the go row to find the //lym:only tests, but no tier is of that row and gate.scoper is "none"; ` +
+				"set the key's scope to diff or all, or set gate.tiers.<tier>.scoper to go on a tier of Go tests",
 		},
 	}
 	for _, tt := range tests {

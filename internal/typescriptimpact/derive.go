@@ -17,7 +17,7 @@ import (
 type Scope = importimpact.Scope
 
 // DeriveDiff derives the Scope of the diff between base and the working tree in worktree, untracked files included.
-// dir is the tier's directory, relative to worktree, and row the hub's language row.
+// dir is the tier's directory, relative to worktree, and row the tier's language row.
 // inert reports whether a worktree-relative path is inert.
 // A fallback is the Whole Scope with its reason and is no error.
 func DeriveDiff(ctx context.Context, worktree, dir, base string, row langtable.Row, inert func(rel string) bool) (Scope, error) {
@@ -27,7 +27,7 @@ func DeriveDiff(ctx context.Context, worktree, dir, base string, row langtable.R
 }
 
 // DeriveCards derives the Scope of the card targets in seeds.
-// dir is the tier's directory, relative to worktree, and row the hub's language row.
+// dir is the tier's directory, relative to worktree, and row the tier's language row.
 // inert reports whether a worktree-relative path is inert; a seed's inert file is dropped.
 // A seed's file counts as a diff's changed file does.
 // A seed list that is empty, or whose seeds are all dropped as inert, is the empty scope.

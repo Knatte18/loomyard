@@ -3,10 +3,14 @@
 
 package langtable
 
-import "slices"
+import (
+	"fmt"
+	"slices"
+)
 
 // CounterKind names the code that counts a tier's tests and judges its run from what the tier's command writes.
 // A hub's tier names one by its counter value, whatever row the hub names.
+// A row lists the kinds that read its own language's test runners.
 type CounterKind int
 
 // The counter kinds a tier may name.
@@ -94,6 +98,42 @@ func (k CounterKind) Declaration() Counter { return counterDeclarations[k] }
 func CounterKindNamed(name string) (CounterKind, bool) {
 	index := slices.Index(counterKindNames, name)
 	return CounterKind(max(index, 0)), index >= 0
+}
+
+// CounterOwner returns the row whose language's test runners kind reads, and whether a row lists kind.
+func (t Table) CounterOwner(kind CounterKind) (Row, bool) {
+	index := slices.IndexFunc(t.rows, func(row Row) bool { return slices.Contains(row.Gate.Counters, kind) })
+	if index < 0 {
+		return Row{}, false
+	}
+	return t.rows[index], true
+}
+
+// countersNamed returns the counter kinds a row's counters name.
+func countersNamed(names []string) ([]CounterKind, error) {
+	var kinds []CounterKind
+	for _, name := range names {
+		kind, err := kindNamed("counters", CounterKinds(), name)
+		if err != nil {
+			return nil, err
+		}
+		kinds = append(kinds, kind)
+	}
+	return kinds, nil
+}
+
+// checkCounterOwners refuses a counter kind that two of rows list.
+func checkCounterOwners(rows []Row) error {
+	owners := map[CounterKind]string{}
+	for _, row := range rows {
+		for _, kind := range row.Gate.Counters {
+			if owner, shared := owners[kind]; shared {
+				return fmt.Errorf("language table: rows %q and %q both list the counter %s; want each counter in one row", owner, row.Name, kind)
+			}
+			owners[kind] = row.Name
+		}
+	}
+	return nil
 }
 
 // String returns the format's name as a tier's results spells it, empty for ResultsNone.

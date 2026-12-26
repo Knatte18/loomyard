@@ -93,7 +93,7 @@
 // `-run '^(<names>)$'` follows any words from `--`, so the guard's own pattern wins.
 // A group is skipped when the call ran its tier, or a tier covering it, whole.
 // A group whose tier the green record holds green carries.
-// The guard scan needs the `go` scoper.
+// The guard scan needs a tier of the `go` row.
 // A module with no guard test runs no guard step and logs so.
 //
 // # Watched tests
@@ -132,6 +132,6 @@
 // A target ending in `/...` names that package and the packages below it.
 // A narrowed call names on stderr the tests it keeps, and each target whose package holds none of them.
 // The guard step's `-run` replaces a `-run` among the words after `--`, and a narrowed call's line then says so.
-// The scope needs the `go` scoper.
+// The scope needs a tier of the `go` row.
 // The template's `gateslot.UpkeepGateKey` is such a key.
 package gatecli

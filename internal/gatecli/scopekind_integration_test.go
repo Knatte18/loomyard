@@ -1,47 +1,108 @@
-// scopekind_integration_test.go runs each shipped row's own scope derivation beside a tier of every other row.
-// It is a Tier 1 test: it builds a hub and spawns git and go.
+// scopekind_integration_test.go derives the scope of hubs that hold a tier of every shipped row.
+// Each shipped row is the hub's own in turn.
+// It is a Tier 1 test: it makes git repositories and spawns git and go.
 
 package gatecli
 
 import (
-	"io"
+	"bytes"
+	"slices"
+	"strings"
+	"sync"
 	"testing"
 
 	"github.com/Knatte18/loomyard/internal/gitkit"
-	"github.com/Knatte18/loomyard/internal/hubforge"
 	"github.com/Knatte18/loomyard/internal/langtable"
 	"github.com/Knatte18/loomyard/internal/testkit/plankit"
 	"github.com/Knatte18/loomyard/internal/testkit/tiergate"
 )
 
-func TestScopeDerivations_LeaveEveryOtherLanguagesTierWhole(t *testing.T) {
+// languageChange is one changed file of a repository that holds code of every language.
+type languageChange struct {
+	path string
+	// owner names the row the file is source of; empty for a file of no row.
+	owner string
+	// input names the row whose tiers declare the file as a further input; empty for none.
+	input string
+	inert bool
+}
+
+// changesOfEveryLanguage returns an inert file, a file of no row, and two source files of every row that names some.
+// The second of the two is a further input of the tiers of another row.
+func changesOfEveryLanguage() []languageChange {
+	rows := slices.DeleteFunc(langtable.Shipped().Rows(), func(row langtable.Row) bool { return len(row.Files.SourceExtensions) == 0 })
+	changes := []languageChange{{path: "area/note.md", inert: true}, {path: "area/schema.sql"}}
+	for i, row := range rows {
+		file, reader := "/code"+row.Files.SourceExtensions[0], rows[(i+1)%len(rows)].Name
+		changes = append(changes,
+			languageChange{path: "area/" + row.Name + file, owner: row.Name},
+			languageChange{path: "inputs/" + reader + file, owner: row.Name, input: reader})
+	}
+	return changes
+}
+
+func TestComputeScope_JudgesAChangePerLanguageInAHubOfEveryRow(t *testing.T) {
 	tiergate.Require(t, 1)
 	t.Parallel()
-	root := hubforge.CopyHub(t, hubforge.Shape{Anchor: "."}).PrimeWorktree()
-	gitkit.CommitFile(t, root, "go.mod", "module example.com/m\n\ngo 1.21\n", "seed the module")
-	gitkit.CommitFile(t, root, "lib/lib.go", "package lib\n", "seed the package")
-	base := gitkit.RevParse(t, root, "HEAD")
-	plankit.WriteTree(t, root, map[string]string{"lib/lib.go": "package lib\n\nvar One = 1\n"})
-
-	for _, hub := range langtable.Shipped().Names() {
-		cfg, others := hubBesideEveryRow(hub)
-		request := testRequest{tiers: append([]int{0}, others...), base: base, stderr: io.Discard}
-
-		derived, err := scopeKindOf(cfg).derive(t.Context(), scopeCall{cfg: cfg, root: root, request: request, form: scopeBase})
-		if err != nil {
-			t.Fatalf("derive(a %s hub) error = %v; want nil", hub, err)
-		}
-		sc, err := computeScope(t.Context(), cfg, nil, root, request, nil)
-		if err != nil {
-			t.Fatalf("computeScope(a %s hub) error = %v; want nil", hub, err)
-		}
-		for _, number := range others {
-			if share, held := derived.tiers[number]; held {
-				t.Errorf("derive(a %s hub) gave %s, of another language, the share %+v; want none", hub, tierName(number), share)
+	var checks sync.WaitGroup
+	defer checks.Wait()
+	for _, change := range changesOfEveryLanguage() {
+		root := plankit.Repo(t, map[string]string{"go.mod": "module example.com/m\n\ngo 1.21\n", "lib/lib.go": "package lib\n"})
+		gitkit.Git(t, root, "init", "-q")
+		gitkit.Git(t, root, "add", "-A")
+		gitkit.Git(t, root, "commit", "-q", "-m", "seed the module")
+		base := gitkit.RevParse(t, root, "HEAD")
+		plankit.WriteTree(t, root, map[string]string{change.path: "package code\n"})
+		checks.Go(func() {
+			for _, hub := range langtable.Shipped().Names() {
+				checkChangePerLanguage(t, hub, root, base, change)
 			}
-			if !sc.forTier(number).whole {
-				t.Errorf("computeScope(a %s hub) narrows %s, of another language; want it whole", hub, tierName(number))
+		})
+	}
+}
+
+// checkChangePerLanguage checks the shares change gives the tiers of a hub of every row whose own row is hub.
+// The worktree at root holds the change since base.
+// It may run on any goroutine of the test.
+func checkChangePerLanguage(t *testing.T, hub, root, base string, change languageChange) {
+	t.Helper()
+	cfg, named, unnamed := hubBesideEveryRow(hub)
+	cfg.InertPaths = []string{"*.md"}
+	for key, tier := range cfg.Tiers {
+		tier.InputPaths = []string{"inputs/" + cfg.LanguageOf(tier).Name + "/*"}
+		cfg.Tiers[key] = tier
+	}
+	var stderr bytes.Buffer
+	request := testRequest{tiers: slices.Concat([]int{0}, named, unnamed), base: base, stderr: &stderr}
+	sc, err := computeScope(t.Context(), cfg, nil, root, request, nil)
+	if err != nil {
+		t.Errorf("computeScope(a %s hub, %s) error = %v; want nil", hub, change.path, err)
+		return
+	}
+	for _, number := range request.tiers {
+		tier, share := cfg.Tiers[tierName(number)], sc.forTier(number)
+		row, miscounted := cfg.LanguageOf(tier), cfg.CountsAnotherLanguage(tier)
+		runsNothing := !share.whole && len(share.modules) == 0
+		switch {
+		case change.inert:
+			if !runsNothing {
+				t.Errorf("a %s hub's %s of the %s row gets %+v for %s; want nothing to run for an inert file", hub, tierName(number), row.Name, share, change.path)
 			}
+		case miscounted, change.owner == "", change.input == row.Name, len(row.Files.SourceExtensions) == 0:
+			if !share.whole {
+				t.Errorf("a %s hub's %s of the %s row with counter %s gets %+v for %s; want it whole", hub, tierName(number), row.Name, tier.Counter, share, change.path)
+			}
+		case change.owner != row.Name:
+			if !runsNothing {
+				t.Errorf("a %s hub's %s of the %s row gets %+v for %s; want nothing to run for a %s file", hub, tierName(number), row.Name, share, change.path, change.owner)
+			}
+		default:
+			if runsNothing && !share.noTests {
+				t.Errorf("a %s hub's %s of the %s row gets %+v for %s; want its own file to select tests or say it selected none", hub, tierName(number), row.Name, share, change.path)
+			}
+		}
+		if line := tierName(number) + " takes no targets of the " + hub + " row"; strings.Contains(stderr.String(), line) != miscounted {
+			t.Errorf("a %s hub's stderr = %q; want it to hold %q: %t", hub, stderr.String(), line, miscounted)
 		}
 	}
 }

@@ -112,19 +112,26 @@ func listPackages(ctx context.Context, worktree, module string) ([]pkg, error) {
 
 // impactedFor returns the impacted set of the changed paths over the graph.
 // Under changedOnly it returns the changed packages alone.
+// An inert path under rules selects nothing, and neither does a foreign one that belongs to no package.
 // The import paths in joined count as changed packages too.
 // When the diff cannot be narrowed to packages, it returns a nil set and the reason as fallback.
-func impactedFor(graph moduleGraph, changedPaths []string, joined map[string]bool, changedOnly bool) (set map[string]bool, fallback string) {
+func impactedFor(graph moduleGraph, changedPaths []string, rules PathRules, joined map[string]bool, changedOnly bool) (set map[string]bool, fallback string) {
 	moduleDirs := map[string]bool{".": true}
 	for _, p := range graph.byDir {
 		moduleDirs[path.Clean(p.ModuleDir)] = true
 	}
 	changed := map[string]bool{}
 	for _, changedPath := range changedPaths {
+		if rules.IsInert(changedPath) {
+			continue
+		}
 		if name := path.Base(changedPath); (name == goModFile || name == "go.sum") && moduleDirs[path.Dir(changedPath)] {
 			return nil, changedPath + " changed"
 		}
 		importPath, mapped, ok := packageOfPath(graph, changedPath)
+		if !ok && rules.IsForeign(changedPath) {
+			continue
+		}
 		if !ok {
 			return nil, fmt.Sprintf("%s is neither a Markdown file nor under a Go package directory", changedPath)
 		}

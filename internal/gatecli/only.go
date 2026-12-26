@@ -25,7 +25,8 @@ const scopeMarked = "marked"
 
 // withOnlyTests returns request with held and marked filled from the `//lym:only` tests of the module the call scans.
 // That module is the -C directory of the explicit targets, else the tier 0 directory.
-// A call without a gate, a call under a scoper without Go's extras and a directory with no go.mod hold nothing back.
+// A call without a gate and a directory with no go.mod hold nothing back.
+// Nor does a call in a hub none of whose languages takes Go's extras.
 // Neither does a call whose test arguments carry a filter flag.
 // ctx bounds the package listing.
 func withOnlyTests(ctx context.Context, cfg gateslot.Config, request testRequest) (testRequest, error) {

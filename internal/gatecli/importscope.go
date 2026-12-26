@@ -8,6 +8,7 @@ import (
 	"fmt"
 
 	"github.com/Knatte18/loomyard/internal/gateslot"
+	"github.com/Knatte18/loomyard/internal/impactset"
 	"github.com/Knatte18/loomyard/internal/importimpact"
 	"github.com/Knatte18/loomyard/internal/langtable"
 	"github.com/Knatte18/loomyard/internal/lymcwd"
@@ -24,14 +25,11 @@ type importDerivations struct {
 }
 
 // deriveImportScope returns the scope derivation of a kind that narrows by import closure.
-// A --card call whose plan seeds nothing on the hub's row runs whole and names the reason.
+// A --card call whose plan seeds nothing on the kind's row runs whole and names the reason.
 // An empty seed list must not narrow the run, since it would run no test.
 func deriveImportScope(derivations importDerivations) func(ctx context.Context, call scopeCall) (scope, error) {
 	return func(ctx context.Context, call scopeCall) (scope, error) {
-		seeds, whole, err := cardSeeds(call)
-		if err != nil {
-			return scope{}, err
-		}
+		seeds, whole := cardSeeds(call)
 		if whole {
 			return scope{form: call.form, whole: true}, nil
 		}
@@ -51,7 +49,7 @@ func importScope(ctx context.Context, cfg gateslot.Config, location *lymcwd.Loca
 	if form == scopeCard {
 		shares := map[int]tierScope{}
 		for _, group := range groupByDir(cfg, hubKeptTiers(cfg, request)) {
-			derived, err := derivations.cards(ctx, root, group.dir, seeds, cfg.Language(), cfg.Inert)
+			derived, err := derivations.cards(ctx, root, group.dir, seeds, cfg.Language(), pathRules(cfg).Skips)
 			if err != nil {
 				return scope{}, fmt.Errorf("gate test: cannot derive the test files of the cards: %w; way forward: re-run the same command", err)
 			}
@@ -61,15 +59,15 @@ func importScope(ctx context.Context, cfg gateslot.Config, location *lymcwd.Loca
 	}
 	diffShare := importDiffShare(derivations.diff)
 	return diffScopeByDir(ctx, cfg, location, root, request, form, green, func(ctx context.Context, dir, base string) (derivedShare, error) {
-		return diffShare(ctx, cfg, root, dir, base)
+		return diffShare(ctx, cfg, root, dir, base, pathRules(cfg))
 	})
 }
 
 // importDiffShare returns the derivation of the share of the tiers of one directory from a base's diff.
 func importDiffShare(diff func(ctx context.Context, worktree, dir, base string, row langtable.Row, inert func(rel string) bool) (importimpact.Scope, error),
-) func(ctx context.Context, cfg gateslot.Config, root, dir, base string) (derivedShare, error) {
-	return func(ctx context.Context, cfg gateslot.Config, root, dir, base string) (derivedShare, error) {
-		derived, err := diff(ctx, root, dir, base, cfg.Language(), cfg.Inert)
+) func(ctx context.Context, cfg gateslot.Config, root, dir, base string, rules impactset.PathRules) (derivedShare, error) {
+	return func(ctx context.Context, cfg gateslot.Config, root, dir, base string, rules impactset.PathRules) (derivedShare, error) {
+		derived, err := diff(ctx, root, dir, base, cfg.Language(), rules.Skips)
 		return importShare(dir, derived), err
 	}
 }

@@ -19,20 +19,21 @@ import (
 // nestedAllTargets is what a whole run of a tier makes in a nested module.
 const nestedAllTargets = "./..."
 
-// nestedModuleDirs maps the dir of each declared tier of the hub's language to the modules nested in it.
+// nestedModuleDirs maps the dir of each declared tier it reads to the modules nested in it.
 // They are named by worktree-relative directory.
 // A dir with none has no entry, and so does one whose go.mod cannot be read or parsed.
-// Under a scoper with Go's extras, nested holds those directories and unrun is empty.
-// Under a scoper with Go's extras, a dir whose go.mod cannot be read or parsed also gets a line on stderr.
-// Under a scope kind that names unrun nested modules, unrun holds them and nested is empty,
-// so a run that reaches one can say it stays untested.
-// Under any other scoper, both are empty.
+// In a hub that takes Go's extras it reads the tiers they act on, nested holds the directories and unrun is empty.
+// There, a dir whose go.mod cannot be read or parsed also gets a line on stderr.
+// In a hub whose own scope kind names unrun nested modules, it reads the hub's own tiers.
+// unrun then holds the directories and nested is empty, so a run that reaches one can say it stays untested.
+// In any other hub, both are empty.
 func nestedModuleDirs(cfg gateslot.Config, root string, stderr io.Writer) (nested, unrun map[string][]string) {
 	nested, unrun = map[string][]string{}, map[string][]string{}
 	var found map[string][]string
+	reads := cfg.OfHubLanguage
 	switch {
 	case cfg.GoExtras():
-		found = nested
+		found, reads = nested, cfg.TakesGoExtras
 	case scopeKindOf(cfg).namesUnrunNestedModules:
 		found = unrun
 	default:
@@ -41,7 +42,7 @@ func nestedModuleDirs(cfg gateslot.Config, root string, stderr io.Writer) (neste
 	read := map[string]bool{}
 	for _, name := range slices.Sorted(maps.Keys(cfg.Tiers)) {
 		dir := cfg.Tiers[name].Dir
-		if read[dir] || !cfg.OfHubLanguage(cfg.Tiers[name]) {
+		if read[dir] || !reads(cfg.Tiers[name]) {
 			continue
 		}
 		read[dir] = true

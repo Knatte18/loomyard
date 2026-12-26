@@ -10,8 +10,11 @@ outcome: >-
   a tier may set `scoper` and `build`, the hub's languages are derived from its tiers,
   `covers` joins only tiers of one language, each tier line writers read names the tier's language,
   and each distinct build runs once, in the green record, the red-first checkout and the unused-imports check too;
-  a tier whose `scoper` is not the hub's runs whole until task 3 derives its scope;
-  tasks 6 and 9 were done without the Go extras of `internal/gatecli` (`hub-languages-around-gate`):
+  tasks 1, 3 and 5 were done after them (`gate-scope-per-language`):
+  each language of the listed tiers derives its own scope by the five rules, a tier may set `input_paths`,
+  a tier with no `scoper` whose counter belongs to another language runs whole,
+  and the gate's Go extras, a part of task 6, act on Go tiers under any scoper;
+  the rest of task 6, and task 9, were done too (`hub-languages-around-gate`):
   the shell guard, the session settings, the cache trimming and the machine setup report read every language of the hub,
   `lenses.lens_set` may be a list, and a plan's refs are each judged by their own file's language;
   task 8 was done too (`farm-run-tier-language`): a farm run goes in the language of its tier,

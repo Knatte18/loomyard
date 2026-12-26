@@ -166,6 +166,19 @@ func TestGateTest_ScopeFlows(t *testing.T) {
 			}
 		}
 
+		// The repository still holds C# code, so a dotnet tier beside the go tier runs.
+		f.writeGates(t, "go", func(cfg map[string]any) {
+			tier1 := cfg["tiers"].(map[string]any)["tier1"].(map[string]any)
+			delete(tier1, "covers")
+			tier1["scoper"] = "dotnet"
+			cfg["gates"].(map[string]any)["finalize"].(map[string]any)["tiers"] = []int{0, 1}
+		})
+		mixed := f.gate(t, f.pair, nil, "--gate", "finalize")
+		f.wantArgs(t, mixed, []string{"./..."})
+		if out := mixed.stdout.String(); !strings.Contains(out, "holds no go code (.go), so tier0 has nothing to run") || strings.Contains(out, "so tier1 has nothing to run") {
+			t.Errorf("stdout = %q; want tier0 alone named as having nothing to run", out)
+		}
+
 		f.writeGates(t, "go", nil)
 		f.wantArgs(t, f.gate(t, f.pair, nil, "--gate", "finalize", "./lib"), []string{"./lib"})
 		// A card names packages that must exist, so its call runs them before they are written.
@@ -319,12 +332,80 @@ func TestGateTest_ScopeFlows(t *testing.T) {
 
 		// The diff is empty again, so only the card's target can select the class.
 		f.edit(t, "cs/Lib/Circle.cs", "namespace Lib;\n\npublic class Circle { }\n")
-		f.writeCardPlan(t, "csharp")
+		f.writeCardPlan(t, "csharp", "Lib#Circle.Area")
 		card := f.gate(t, f.pair, nil, "--card", "1")
 		f.wantArgs(t, card, scopesCircleTestsArgs)
 		if run, _ := runRecordOf(t, card.stdout.String(), 0); run.ScopeForm != "card" {
 			t.Errorf("tier0 run record scope form = %q; want card", run.ScopeForm)
 		}
+	})
+
+	f.step(t, "in a go hub with a dotnet tier each change and card runs the tier of its own language, and a declared input runs its tier whole", func(t *testing.T) {
+		writeMixed := func(inputs map[string]string) {
+			f.writeInert(t, "go", func(cfg map[string]any) {
+				tiers := cfg["tiers"].(map[string]any)
+				tier1 := tiers["tier1"].(map[string]any)
+				delete(tier1, "covers")
+				tier1["scoper"], tier1["command"] = "dotnet", "'"+os.Args[0]+"' {targets} {filter}"
+				for name, pattern := range inputs {
+					tiers[name].(map[string]any)["input_paths"] = []string{pattern}
+				}
+			})
+		}
+		writeMixed(nil)
+		const circle = "namespace Lib;\n\npublic class Circle { }\n"
+		f.edit(t, "cs/Lib/Circle.cs", "namespace Lib;\n\npublic class Circle { public int Radius; }\n")
+		f.wantArgs(t, f.gate(t, f.pair, nil, "--tier", "0", "--tier", "1"), scopesCircleTestsArgs, scopesGuardInvocation)
+
+		writeMixed(map[string]string{"tier0": "cs/*/*.cs"})
+		input := f.gate(t, f.pair, nil, "--tier", "0", "--tier", "1")
+		f.wantArgs(t, input, []string{"./..."}, scopesCircleTestsArgs)
+		if want := "tier0 runs whole, since the change touches cs/Lib/Circle.cs, which gate.tiers.tier0.input_paths matches"; !strings.Contains(input.stdout.String(), want) {
+			t.Errorf("stdout = %q; want it to hold %q", input.stdout.String(), want)
+		}
+
+		writeMixed(nil)
+		f.edit(t, "cs/Lib/Circle.cs", circle)
+		f.edit(t, "lib/lib.go", "package lib\n\nfunc One() int { return 2 }\n")
+		f.wantArgs(t, f.gate(t, f.pair, nil, "--tier", "0", "--tier", "1"), []string{"./lib", "./user"}, scopesGuardInvocation)
+
+		// The pass above is on this tree, so the next call needs a record of its own to run.
+		f.removeGreen(t)
+		writeMixed(map[string]string{"tier1": "lib/*.go"})
+		f.writeCardPlan(t, "go", "lib#One")
+		f.wantArgs(t, f.gate(t, f.pair, nil, "--tier", "0", "--tier", "1", "--card", "1"), []string{"./lib", "./user"}, []string{"./..."}, scopesGuardInvocation)
+
+		writeMixed(nil)
+		f.writeCardPlan(t, "csharp", "Lib#Circle.Area")
+		f.wantArgs(t, f.gate(t, f.pair, nil, "--tier", "0", "--tier", "1", "--card", "1"), scopesCircleTestsArgs, scopesGuardInvocation)
+	})
+
+	f.step(t, "a pytest tier that names no scoper runs whole beside the narrowed tier of a go and of a dotnet hub", func(t *testing.T) {
+		unnamed := func(cfg map[string]any) {
+			tier1 := cfg["tiers"].(map[string]any)["tier1"].(map[string]any)
+			delete(tier1, "covers")
+			delete(tier1, "scoper")
+			tier1["command"], tier1["counter"], tier1["results"] = "'"+os.Args[0]+"' {targets} {args}", "pytest", "junit"
+		}
+		// The stand-in writes no JUnit file, so only what each tier was handed is judged and never the exit code.
+		wantWholeBeside := func(scoper string, narrowed []string) {
+			t.Helper()
+			g := f.gate(t, f.pair, nil, "--tier", "0", "--tier", "1")
+			if got := g.tierArgs(t); len(got) < 2 || !slices.Equal(got[0], narrowed) || len(got[1]) == 0 || got[1][0] != "./..." {
+				t.Errorf("under %s the tier invocations = %q; want tier0 over %q, then tier1 over ./...", scoper, got, narrowed)
+			}
+			if want := "tier1 takes no targets of the " + scoper + " row, since its counter pytest reads tests of the python row"; !strings.Contains(g.stdout.String(), want) {
+				t.Errorf("under %s stdout = %q; want it to hold %q", scoper, g.stdout.String(), want)
+			}
+		}
+		f.writeConfig(t, "go", unnamed)
+		f.edit(t, "lib/lib.go", "package lib\n\nfunc One() int { return 2 }\n")
+		wantWholeBeside("go", []string{"./lib", "./user"})
+
+		f.edit(t, "lib/lib.go", "package lib\n\nfunc One() int { return 1 }\n")
+		f.edit(t, "cs/Lib/Circle.cs", "namespace Lib;\n\npublic class Circle { public int Radius; }\n")
+		f.writeDotnet(t, unnamed)
+		wantWholeBeside("dotnet", scopesCircleTestsArgs)
 	})
 
 	f.step(t, "a gate key's comments and pattern lints read the branch's commits from the parent merge base and name that base", func(t *testing.T) {
@@ -370,6 +451,30 @@ func TestGateTest_ScopeFlows(t *testing.T) {
 		if strings.Contains(output, "lib/wrapped.go:3") || strings.Contains(output, "lint pattern") {
 			t.Errorf("stdout = %q; want no finding in the merged tip's own comments and overview", output)
 		}
+	})
+
+	f.step(t, "in a go hub a key of scope all narrows the diff_only go tier alone, and runs it whole over a source file of another language", func(t *testing.T) {
+		f.writeInert(t, "go", func(cfg map[string]any) {
+			tiers := cfg["tiers"].(map[string]any)
+			tier1 := tiers["tier1"].(map[string]any)
+			delete(tier1, "covers")
+			tier1["scoper"], tier1["command"] = "dotnet", "'"+os.Args[0]+"' {targets} {filter}"
+			for _, name := range []string{"tier0", "tier1"} {
+				tiers[name].(map[string]any)["diff_only"] = true
+			}
+			cfg["gates"] = map[string]any{"finalize": map[string]any{"tiers": []int{0, 1}, "scope": "all"}}
+		})
+		f.edit(t, "cs/Lib/Circle.cs", "namespace Lib;\n\npublic class Circle { public int Radius; }\n")
+		f.wantArgs(t, f.gate(t, f.pair, nil, "--gate", "finalize"), []string{"./..."}, []string{"./..."})
+
+		// The pass above is on this tree, so the next call needs a record of its own to run.
+		f.removeGreen(t)
+		based := f.gate(t, f.pair, nil, "--gate", "finalize", "--tier0-base", f.mergeBase)
+		f.wantArgs(t, based, []string{"./..."}, []string{"./..."})
+
+		f.edit(t, "cs/Lib/Circle.cs", "namespace Lib;\n\npublic class Circle { }\n")
+		f.edit(t, "lib/lib.go", "package lib\n\nfunc One() int { return 2 }\n")
+		f.wantArgs(t, f.gate(t, f.pair, nil, "--gate", "finalize"), []string{"./lib", "./user"}, []string{"./..."}, scopesGuardInvocation)
 	})
 
 	f.step(t, "a diff_only tier of a key of scope all runs over the diff from the merge base, and --tier0-base narrows tier0 beside it", func(t *testing.T) {

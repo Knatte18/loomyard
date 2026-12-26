@@ -90,6 +90,10 @@ type Tier struct {
 	// A key of scope all and a call without a gate key run it as any other tier.
 	// It fits a tier whose tests matter only when the code they test changes, such as a release's tests.
 	WatchPaths []string
+	// InputPaths are glob patterns, matched as gate.inert_paths patterns match, of files the tier's tests read unseen:
+	// no import of the tests names them.
+	// A narrowed call runs the tier whole when its change touches such a file that is not inert.
+	InputPaths []string
 	// Unbilled says the tier numbered BilledTier drives no billed LLM session on this hub.
 	// The zero value keeps that tier billed, and no other tier sets it.
 	Unbilled bool
@@ -105,6 +109,17 @@ func (t Tier) Billed(number int) bool {
 func (t Tier) WatchedChange(paths []string) (string, bool) {
 	for _, rel := range paths {
 		if matchesPattern(t.WatchPaths, rel) {
+			return rel, true
+		}
+	}
+	return "", false
+}
+
+// InputChange returns the first of paths, worktree-relative slash paths, that a pattern of tier's InputPaths matches.
+// It passes over inert paths, and reports false when no pattern matches any other.
+func (c Config) InputChange(tier Tier, paths []string) (string, bool) {
+	for _, rel := range paths {
+		if !c.Inert(rel) && matchesPattern(tier.InputPaths, rel) {
 			return rel, true
 		}
 	}
@@ -162,6 +177,7 @@ type tierFile struct {
 	Farm           *bool             `yaml:"farm"`
 	DiffOnly       bool              `yaml:"diff_only"`
 	WatchPaths     []string          `yaml:"watch_paths"`
+	InputPaths     []string          `yaml:"input_paths"`
 	Billed         *bool             `yaml:"billed"`
 }
 
@@ -339,6 +355,7 @@ func decodeTier(key string, number int, file tierFile) (Tier, error) {
 		NoFarm:      file.Farm != nil && !*file.Farm,
 		DiffOnly:    file.DiffOnly,
 		WatchPaths:  file.WatchPaths,
+		InputPaths:  file.InputPaths,
 		Unbilled:    file.Billed != nil && !*file.Billed,
 	}
 	if tier.Manual && number == 0 {
@@ -402,9 +419,13 @@ func decodeTier(key string, number int, file tierFile) (Tier, error) {
 	if tier.DiffOnly && tier.NoCarry {
 		return Tier{}, refuse("diff_only", "true beside "+keyName("tiers."+key+".carry")+" false, which runs the tier whole; want one of the two dropped")
 	}
-	for _, pattern := range tier.WatchPaths {
+	for i, pattern := range slices.Concat(tier.WatchPaths, tier.InputPaths) {
 		if _, err := path.Match(pattern, ""); err != nil {
-			return Tier{}, refuse(TierWatchPathsLeaf, fmt.Sprintf("%q is malformed: %v; want path.Match patterns", pattern, err))
+			leaf := TierWatchPathsLeaf
+			if i >= len(tier.WatchPaths) {
+				leaf = TierInputPathsLeaf
+			}
+			return Tier{}, refuse(leaf, fmt.Sprintf("%q is malformed: %v; want path.Match patterns", pattern, err))
 		}
 	}
 	for _, covered := range tier.Covers {

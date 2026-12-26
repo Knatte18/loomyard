@@ -112,7 +112,7 @@ func TestNoneScopeShares(t *testing.T) {
 			want: gatecore.NoneScopeResult{
 				Narrowed: true,
 				Shares:   map[int]gatecore.TierShare{0: {}, 1: {Whole: true}},
-				Lines:    []string{"gate test: diff scope from b for tier0: every changed file is inert, so the scope is empty"},
+				Lines:    []string{"gate test: diff scope from b for tier0: every changed file is inert or of another language, so the scope is empty"},
 			},
 		},
 		{
@@ -123,7 +123,7 @@ func TestNoneScopeShares(t *testing.T) {
 			want: gatecore.NoneScopeResult{
 				Narrowed: true,
 				Shares:   map[int]gatecore.TierShare{0: {Whole: true}, 1: {}, 2: {}},
-				Lines:    []string{"gate test: diff scope from p for tier1, tier2: every changed file is inert, so the scope is empty"},
+				Lines:    []string{"gate test: diff scope from p for tier1, tier2: every changed file is inert or of another language, so the scope is empty"},
 			},
 		},
 	}
@@ -223,7 +223,7 @@ func TestTier0BaseShares(t *testing.T) {
 			facts: gatecore.Tier0BaseFacts{Base: "b", KeptTiers: []int{0, 1}, Inert: true},
 			want: gatecore.Tier0BaseResult{
 				Shares: map[int]gatecore.TierShare{0: {}, 1: {Whole: true}},
-				Lines:  []string{"gate test: diff scope from b for tier0: every changed file is inert, so the scope is empty"},
+				Lines:  []string{"gate test: diff scope from b for tier0: every changed file is inert or of another language, so the scope is empty"},
 			},
 		},
 		{
@@ -242,7 +242,7 @@ func TestTier0BaseShares(t *testing.T) {
 			facts: gatecore.Tier0BaseFacts{Base: "b", KeptTiers: []int{0}, Inert: true},
 			want: gatecore.Tier0BaseResult{
 				Shares: map[int]gatecore.TierShare{0: {}},
-				Lines:  []string{"gate test: diff scope from b for tier0: every changed file is inert, so the scope is empty"},
+				Lines:  []string{"gate test: diff scope from b for tier0: every changed file is inert or of another language, so the scope is empty"},
 			},
 		},
 	}
@@ -404,7 +404,7 @@ func TestFoldGroup(t *testing.T) {
 			facts: gatecore.GroupFacts{Base: "b", Tiers: []int{0, 1}, InertOnly: true},
 			want: gatecore.GroupOutcome{
 				Kind: gatecore.GroupInert, Tiers: []int{0, 1},
-				Lines: []string{"gate test: diff scope from b for tier0, tier1: every changed file is inert, so the scope is empty"},
+				Lines: []string{"gate test: diff scope from b for tier0, tier1: every changed file is inert or of another language, so the scope is empty"},
 			},
 		},
 		{

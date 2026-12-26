@@ -38,7 +38,7 @@
 // A Holder record carries the gate key of its call, so a holder's expected run time is that of its own tier and key.
 //
 // A `lym gate test --copies` call never runs BilledTier while that tier drives a billed LLM session.
-// On a hub whose language row takes Go's extras, every tier run prints a started line built by FormatStartedLine.
+// Every run of a tier whose language row takes Go's extras prints a started line built by FormatStartedLine.
 // ParseStartedLines alone reads it back.
 //
 // A crashed holder never leaks a slot.
@@ -181,7 +181,12 @@
 // `gate.tiers` is an open map keyed `tier0`, `tier1`, and so on, each a Tier.
 // A Tier's `gate.tiers.<tier>.scoper` names the language row its tests are of, `gate.scoper` when it names none.
 // Config.HubLanguages derives the hub's languages from them, so no key lists them.
-// A tier covers only tiers of its own language, since a run of one language's tests stands in for no other's.
+// Config.ViewOf returns the config as a hub of one of those languages would hold it,
+// so code that serves one language reads the view's own row and tiers.
+// Config.CountsAnotherLanguage reports a tier that names no scoper, but whose counter belongs to another row.
+// Such a tier belongs to no language's tiers.
+// A tier covers only tiers that run the same language's tests as it does.
+// A run of one language's tests stands in for no other's.
 // A Tier's `gate.tiers.<tier>.build` is a build step of its own, in place of `gate.build`.
 // It needs no `shared_build` beside it.
 // Like `gate.build`, it also builds a red-first checkout and checks a removal of unused imports.
@@ -200,8 +205,11 @@
 // It ignores a key the GateKey does not hold, such as the `reports` list of an older template.
 // A Tier's `manual: true` keeps it out of a `lym gate test --upto` range.
 // A Tier's `gate.tiers.<tier>.diff_only: true` makes a gate key of scope all run it over the tests its change reaches.
+// That holds for a tier of the row `gate.scoper` names; a tier of another row runs whole at such a key.
 // A tier may not set it beside `gate.tiers.<tier>.carry: false`.
 // A Tier's `gate.tiers.<tier>.watch_paths` lists the paths whose change runs it at a key of scope card, diff or own.
+// A Tier's `gate.tiers.<tier>.input_paths` lists the files its tests read with no import that shows it,
+// and a change to one that is not inert runs the tier whole.
 // `gate.tiers.tier3.billed: false` says BilledTier drives no billed LLM session on the hub.
 // The tier is then an ordinary one: a green run is carried, and a run's agent may run one named test of it.
 // Its command holds `{args}`, and `{targets}` too under a counter kind that names one test through a target alone.

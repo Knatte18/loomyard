@@ -150,9 +150,11 @@
 // The re-signed members of that kind get minted glyphs.
 // A plan of the python kind runs no check of its own; its kind seeds a Python test scoper from its cards.
 // A plan of the none kind runs no check of its own, and no glyph check under a row with no glyph alphabet;
-// its cards seed a test scoper through the seeder of the hub row's plan kind.
-// A hub whose kind is none too has them seed it by path.
-// There a glyph or `plan:` handle seeds the file its unit names, when that is a source file of the hub's row.
+// its cards seed a test scoper through the seeder of the plan kind of the scoper's row.
+// A row whose kind is none too has them seed it by path.
+// There a glyph or `plan:` handle seeds the file its unit names, when that is a source file of that row.
+// A plan of another language than the scoper's seeds the files its refs name.
+// For a symbol that gives no file it names its own language.
 //
 // plan-language-mismatch refuses a plan whose Targets name only files of another row with a glyph alphabet;
 // a member glyph, a `plan:` handle or an extensionless self glyph lifts the refusal.

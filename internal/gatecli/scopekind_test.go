@@ -16,6 +16,7 @@ import (
 
 	"github.com/Knatte18/loomyard/internal/gateslot"
 	"github.com/Knatte18/loomyard/internal/langtable"
+	"github.com/Knatte18/loomyard/internal/planparser"
 	"github.com/Knatte18/loomyard/internal/testkit/tiergate"
 )
 
@@ -37,60 +38,98 @@ func TestKindRegistries_CoverEveryDeclaredKind(t *testing.T) {
 			t.Errorf("redFirstKinds holds no entry for the red-first kind %s; want one per declared kind", kind)
 		}
 	}
-	for _, row := range langtable.Shipped().Names() {
-		checkOtherLanguagesBeside(t, row)
-		checkFarmRunsBeside(t, row)
+	for _, row := range langtable.Shipped().Rows() {
+		checkOtherLanguagesBeside(t, row.Name)
+		checkFarmRunsBeside(t, row.Name)
+		if len(row.Files.SourceExtensions) == 0 {
+			checkSymbolCardKeepsTiersWhole(t, row.Name)
+		}
 	}
 }
 
-// hubBesideEveryRow returns a hub's config and the numbers of its tiers of other rows.
-// Its scoper is the row named hub, and it declares a tier0 of its own and one further tier of every other row.
-func hubBesideEveryRow(hub string) (gateslot.Config, []int) {
-	own := gateslot.Tier{Command: "run {targets} {args}", Dir: ".", AllTargets: "all", TimeoutMin: 1, Counter: "go-json", Slots: 1, SharedBuild: true}
-	cfg := gateslot.Config{
-		Scoper: hub, Languages: langtable.Shipped(), Build: gateslot.BuildStep{Command: "build " + hub},
-		Tiers: map[string]gateslot.Tier{"tier0": own},
+// checkSymbolCardKeepsTiersWhole derives a --card scope for the row named hub beside tiers of every other row.
+// The row named hub lists no source extension.
+// It checks that a card on a Go symbol leaves the hub's own tiers whole.
+func checkSymbolCardKeepsTiersWhole(t *testing.T, hub string) {
+	t.Helper()
+	cfg, named, unnamed := hubBesideEveryRow(hub)
+	cfg.InertPaths = []string{"*.md"}
+	call := scopeCall{
+		cfg:     cfg,
+		root:    t.TempDir(),
+		request: testRequest{tiers: slices.Concat([]int{0}, named, unnamed), stderr: io.Discard},
+		plan:    &planparser.Plan{Language: "go"},
+		cards: []planparser.Card{{Number: 1, TargetGroups: []planparser.TargetGroup{
+			{Type: planparser.CardTypeEdit, Refs: []string{"internal/x#Run"}},
+		}}},
+		form: scopeCard,
 	}
-	var others []int
-	for _, name := range langtable.Shipped().Names() {
-		if name == hub {
+	want := scope{form: scopeCard, whole: true}
+	if got, err := scopeKindOf(cfg).derive(t.Context(), call); err != nil || !reflect.DeepEqual(got, want) {
+		t.Errorf("derive(a %s hub, a card on a Go symbol) = %+v, %v; want %+v", hub, got, err, want)
+	}
+}
+
+// hubBesideEveryRow returns a hub's config whose scoper is the row named hub, and the numbers of its further tiers.
+// tier0 is of the hub's own row, and named holds one tier of every other row, which names its scoper and a build.
+// unnamed holds one tier per other row with counters, which names no scoper and has that row's counter.
+func hubBesideEveryRow(hub string) (cfg gateslot.Config, named, unnamed []int) {
+	tierOf := func(row langtable.Row) gateslot.Tier {
+		counter := langtable.CounterGoJSON
+		if len(row.Gate.Counters) > 0 {
+			counter = row.Gate.Counters[0]
+		}
+		return gateslot.Tier{Command: "run {targets} {args}", Dir: ".", AllTargets: "all", TimeoutMin: 1, Counter: counter.String(), Slots: 1, SharedBuild: true}
+	}
+	cfg = gateslot.Config{
+		Scoper: hub, Languages: langtable.Shipped(), Build: gateslot.BuildStep{Command: "build " + hub},
+		Tiers: map[string]gateslot.Tier{},
+	}
+	cfg.Tiers["tier0"] = tierOf(cfg.Language())
+	for _, row := range langtable.Shipped().Rows() {
+		if row.Name == hub {
 			continue
 		}
-		number := len(others) + 1
-		other := own
-		other.Scoper, other.Build = name, gateslot.BuildStep{Command: "build " + name, Tier: tierName(number)}
-		cfg.Tiers[tierName(number)] = other
-		others = append(others, number)
+		number := len(cfg.Tiers)
+		tier := tierOf(row)
+		if len(row.Gate.Counters) > 0 {
+			cfg.Tiers[tierName(number)] = tier
+			unnamed = append(unnamed, number)
+			number++
+		}
+		tier.Scoper, tier.Build = row.Name, gateslot.BuildStep{Command: "build " + row.Name, Tier: tierName(number)}
+		cfg.Tiers[tierName(number)] = tier
+		named = append(named, number)
 	}
-	return cfg, others
+	return cfg, named, unnamed
 }
 
 // checkOtherLanguagesBeside plans calls of a hub whose scoper is the row named hub.
 // The hub declares one further tier of every other row.
-// It checks that a narrowed scope reaches the hub's own tier alone.
-// It checks that every other tier runs whole with its own build.
+// It checks that a share narrowed for the hub's own tier, or left empty for its missing code, reaches that tier alone.
+// It checks that every other tier runs with its own build.
 func checkOtherLanguagesBeside(t *testing.T, hub string) {
 	t.Helper()
-	cfg, others := hubBesideEveryRow(hub)
+	cfg, others, _ := hubBesideEveryRow(hub)
 	var wantOthers []string
 	for _, number := range others {
 		wantOthers = append(wantOthers, fmt.Sprintf("tier%d computed dir=. all", number))
 	}
 
-	request := testRequest{tiers: others, stderr: io.Discard}
-	whole := scope{form: scopeComputed, whole: true}
-	if got, err := computeScope(t.Context(), cfg, nil, t.TempDir(), request, nil); err != nil || !reflect.DeepEqual(got, whole) {
-		t.Errorf("computeScope(a %s hub's tiers of every other row) = %+v, %v; want %+v", hub, got, err, whole)
-	}
-
-	request.tiers = append([]int{0}, others...)
+	request := testRequest{tiers: append([]int{0}, others...), stderr: io.Discard}
 	narrowed := scope{form: scopeComputed, tiers: map[int]tierScope{0: {modules: []moduleTargets{{dir: ".", targets: []string{"one"}}}}}}
-	sc := withOtherLanguageTiers(t.Context(), scopeCall{cfg: cfg, request: request, form: scopeComputed}, narrowed)
+	sc := joinShares(scopeComputed, []languageShares{
+		{tiers: []int{0}, sc: narrowed, goExtras: cfg.TakesGoExtras(cfg.Tiers["tier0"])},
+		{tiers: others, sc: scope{form: scopeComputed, whole: true}},
+	})
 	for _, planned := range []struct {
 		noCode bool
 		want   string
 	}{{false, "tier0 computed dir=. one share"}, {true, "tier0 computed none"}} {
-		sc.noCode = planned.noCode
+		sc.noCodeTiers = nil
+		if planned.noCode {
+			sc.noCodeTiers = []int{0}
+		}
 		runs, err := planTierRuns(cfg, request, sc)
 		if err != nil {
 			t.Fatalf("planTierRuns(scoper %s) error = %v; want nil", hub, err)

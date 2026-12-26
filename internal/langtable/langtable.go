@@ -416,6 +416,8 @@ type Gate struct {
 	Extras ExtrasKind
 	// Narrowing names the files a gate narrowed to the scope is trusted over; nil trusts it over no change.
 	Narrowing *Narrowing
+	// Counters are the counter kinds that read the language's test runners; no two rows share one.
+	Counters []CounterKind
 }
 
 // Narrowing names the source files whose tests a gate narrowed to a language's scope reaches.
@@ -695,6 +697,7 @@ type gateFile struct {
 	BuildCache          string     `yaml:"build_cache"`
 	Extras              string     `yaml:"extras"`
 	Narrowing           *Narrowing `yaml:"narrowing"`
+	Counters            []string   `yaml:"counters"`
 }
 
 // planFile is a row's plan facts as they are spelled, its kinds still names and each kind absent for none.
@@ -763,6 +766,9 @@ func Parse(data []byte) (Table, error) {
 	if err := checkGlyphAlphabets(table.rows); err != nil {
 		return Table{}, err
 	}
+	if err := checkCounterOwners(table.rows); err != nil {
+		return Table{}, err
+	}
 	// A reference resolves once every row is read, so it may name a row further down the file.
 	for i, spelled := range file.Languages {
 		if spelled.FarmFrom == "" {
@@ -817,6 +823,10 @@ func parseRow(spelled rowFile) (Row, error) {
 	if err != nil {
 		return Row{}, refusal("%w", err)
 	}
+	counters, err := countersNamed(spelled.Gate.Counters)
+	if err != nil {
+		return Row{}, refusal("%w", err)
+	}
 	plan, err := parsePlan(spelled.Plan)
 	if err != nil {
 		return Row{}, refusal("%w", err)
@@ -839,7 +849,7 @@ func parseRow(spelled rowFile) (Row, error) {
 		Gate: Gate{
 			Scope: scope, OwnAsDiff: spelled.Gate.OwnAsDiff, CardAsDiff: spelled.Gate.CardAsDiff, TestUnit: spelled.Gate.TestUnit,
 			RedFirst: redFirst, RedFirstSharedBuild: spelled.Gate.RedFirstSharedBuild, BuildCache: buildCache, Extras: extras,
-			Narrowing: spelled.Gate.Narrowing,
+			Narrowing: spelled.Gate.Narrowing, Counters: counters,
 		},
 		Plan:    plan,
 		Session: session,

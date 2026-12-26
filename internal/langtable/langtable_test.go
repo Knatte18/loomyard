@@ -24,21 +24,32 @@ func TestShipped_RowsKeepTheGateFactsOfEachLanguage(t *testing.T) {
 			Scope: langtable.ScopeGoPackages, RedFirst: langtable.RedFirstGoOverlay, FarmLanguage: "go",
 			BuildCache: langtable.BuildCacheGo, Extras: langtable.ExtrasGo,
 			Narrowing: &langtable.Narrowing{Extension: ".go", FixtureDir: "testdata"},
+			Counters:  []langtable.CounterKind{langtable.CounterGoJSON},
 		}},
 		{"none", langtable.Gate{Scope: langtable.ScopeWhole, OwnAsDiff: true, RedFirst: langtable.RedFirstNone, FarmLanguage: "go"}},
 		{"dotnet", langtable.Gate{
 			Scope: langtable.ScopeDotnetProjects, OwnAsDiff: true, TestUnit: "test class",
 			RedFirst: langtable.RedFirstDotnetCheckout, RedFirstSharedBuild: true, FarmLanguage: "dotnet",
+			Counters: []langtable.CounterKind{langtable.CounterVSTest},
 		}},
 		{"python", langtable.Gate{
 			Scope: langtable.ScopePythonTestFiles, OwnAsDiff: true, TestUnit: "test file", RedFirst: langtable.RedFirstPythonCheckout,
-			FarmLanguage: "python",
+			FarmLanguage: "python", Counters: []langtable.CounterKind{langtable.CounterPytest},
 		}},
 		{"typescript", langtable.Gate{
 			Scope: langtable.ScopeTypeScriptTestFiles, OwnAsDiff: true, TestUnit: "test file", RedFirst: langtable.RedFirstTypeScriptCheckout,
-			FarmLanguage: "typescript",
+			FarmLanguage: "typescript", Counters: []langtable.CounterKind{langtable.CounterVitest},
 		}},
-		{"rust", langtable.Gate{Scope: langtable.ScopeRustCrates, OwnAsDiff: true, RedFirst: langtable.RedFirstNone, FarmLanguage: "rust"}},
+		{"rust", langtable.Gate{
+			Scope: langtable.ScopeRustCrates, OwnAsDiff: true, RedFirst: langtable.RedFirstNone, FarmLanguage: "rust",
+			Counters: []langtable.CounterKind{langtable.CounterNextest},
+		}},
+	}
+	// A counter no row lists would let a tier of its language pass for one of the hub's own.
+	for _, kind := range langtable.CounterKinds() {
+		if _, owned := langtable.Shipped().CounterOwner(kind); !owned {
+			t.Errorf("Shipped().CounterOwner(%s) found no row; want the row whose test runner it reads", kind)
+		}
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
@@ -430,6 +441,10 @@ func TestParse_RefusesAMalformedTable(t *testing.T) {
 		{"AnUndeclaredRedFirstKind", "languages:\n" + strings.Replace(validRow, "red_first: none", "red_first: overlay", 1), `its red_first kind "overlay"`},
 		{"AnUndeclaredBuildCacheKind", "languages:\n" + strings.Replace(validRow, "build_cache: none", "build_cache: cargo", 1), `its build_cache kind "cargo"`},
 		{"AnUndeclaredExtrasKind", "languages:\n" + strings.Replace(validRow, "extras: none", "extras: rust", 1), `its extras kind "rust"`},
+		{"AnUndeclaredCounterKind", "languages:\n" + validRow + "      counters: [zig-test]\n", `its counters kind "zig-test"`},
+		{"ACounterTwoRowsList", "languages:\n" + validRow + "      counters: [vstest]\n" +
+			strings.ReplaceAll(strings.Replace(validRow, "name: extra", "name: other", 1), ".ex", ".ey") + "      counters: [vstest]\n",
+			`rows "extra" and "other" both list the counter vstest`},
 		{"AMissingKind", "languages:\n" + strings.Replace(validRow, "      extras: none\n", "", 1), `its extras kind ""`},
 		{"ASharedSourceExtension", "languages:\n" + validRow + strings.Replace(validRow, "name: extra", "name: other", 1), `rows "extra" and "other" both name the source extension .ex`},
 		{"AnUppercaseExtension", "languages:\n" + strings.Replace(validRow, "[.ex]\n    gate", "[.EX]\n    gate", 1), `extension ".EX"`},

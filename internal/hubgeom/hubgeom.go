@@ -262,7 +262,8 @@ func burlerGeometry(l *lymcwd.Location, prime bool) burlerengine.Geometry {
 	}
 }
 
-// guardsAccepted reports whether the gate of l's hub takes `--guards`, which only a scoper with Go's extras does.
+// guardsAccepted reports whether the gate of l's hub takes `--guards`.
+// Only a hub with a language that takes Go's extras does.
 // A hub whose gate config is not yet written, or fails to load, reports false:
 // a call without the flag runs under every scoper.
 func guardsAccepted(l *lymcwd.Location) bool {

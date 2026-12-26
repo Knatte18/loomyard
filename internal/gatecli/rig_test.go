@@ -428,6 +428,8 @@ func scopesConfig(t *testing.T, scoper string) []byte {
 }
 
 // scopesConfigWith returns the gate.yaml of the scopes hub with the given scoper, then lets mutate change the config.
+// The stand-in prints `go test -json` lines for every tier.
+// Under another scoper than go, tier0 and tier1 name it themselves, so they are of its language whatever their counter.
 func scopesConfigWith(t *testing.T, scoper string, mutate func(cfg map[string]any)) []byte {
 	t.Helper()
 
@@ -436,6 +438,9 @@ func scopesConfigWith(t *testing.T, scoper string, mutate func(cfg map[string]an
 		tiers := cfg["tiers"].(map[string]any)
 		for _, name := range []string{"tier0", "tier1"} {
 			tiers[name].(map[string]any)["all_targets"] = "./..."
+			if scoper != "go" {
+				tiers[name].(map[string]any)["scoper"] = scoper
+			}
 		}
 		tiers["tier1"].(map[string]any)["covers"] = []int{0}
 		if mutate != nil {
@@ -613,12 +618,12 @@ func (f *scopesHub) writeInert(t *testing.T, scoper string, mutate func(cfg map[
 	})
 }
 
-// writeCardPlan replaces the pair's plan with one of language whose one card targets the member Lib#Circle.Area.
-func (f *scopesHub) writeCardPlan(t *testing.T, language string) {
+// writeCardPlan replaces the pair's plan with one of language whose one card targets target.
+func (f *scopesHub) writeCardPlan(t *testing.T, language, target string) {
 	t.Helper()
 	plan := f.plan
 	plan.Language = language
-	plan.Cards = []plankit.Card{{Number: 1, Slug: "span", Groups: []plankit.Group{{Label: "Edit", Targets: []string{"Lib#Circle.Area"}}}}}
+	plan.Cards = []plankit.Card{{Number: 1, Slug: "span", Groups: []plankit.Group{{Label: "Edit", Targets: []string{target}}}}}
 	plankit.Write(t, planparser.PlanDir(f.pair), plan)
 }
 

@@ -17,7 +17,8 @@
 // the base is empty, or is not an ancestor of HEAD;
 // the root go.mod does not parse;
 // the `go.mod` or `go.sum` of any module of the graph changed since the base;
-// a changed file, by its new or its old path, is neither `.md` nor under a Go package directory;
+// a changed file, by its new or its old path, is neither `.md` nor under a Go package directory,
+// and the caller's PathRules pass it over neither as inert nor as source of another language;
 // or `go list` fails in any of those modules.
 // A deleted file whose directory is not a package any more counts as a file outside a Go package directory.
 // So does a file of a nested module the root does not replace with a local path, because no listing holds it.

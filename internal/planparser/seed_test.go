@@ -1,4 +1,4 @@
-// seed_test.go covers CardSeeds: the files and names a plan's card targets seed for the test scoper of a hub's row.
+// seed_test.go covers CardSeeds: the files and names a plan's card targets seed for the test scoper of a language row.
 
 package planparser_test
 
@@ -34,9 +34,32 @@ func TestCardSeeds(t *testing.T) {
 		want     []planparser.Seed
 		unseeded bool
 	}{
-		{name: "AGoPlanSeedsNothingOnADotnetHub", hub: "dotnet", language: "go", cards: edit("internal/x/x.go"), unseeded: true},
-		{name: "APlanWithNoLanguageSeedsNothingOnADotnetHub", hub: "dotnet", cards: edit("NORCE.Models#Foo.Bar"), unseeded: true},
-		{name: "ACSharpPlanSeedsNothingOnAPythonHub", hub: "python", language: "csharp", cards: edit("NORCE.Models#Foo.Bar"), unseeded: true},
+		{
+			name: "AGoPlanSeedsADotnetScoperTheFilesItNamesAndItsLanguageForASymbol", hub: "dotnet", language: "go",
+			cards: edit("internal/x/x.go", "src/Models/Circle.cs", "internal/x#Run", "plan:internal/x#Stop", "Makefile#"),
+			want: []planparser.Seed{
+				{Ref: "internal/x/x.go", File: "internal/x/x.go"},
+				{Ref: "src/Models/Circle.cs", File: "src/Models/Circle.cs"},
+				{Ref: "internal/x#Run", Language: "go"},
+				{Ref: "plan:internal/x#Stop", Language: "go"},
+				{Ref: "Makefile#"},
+			},
+		},
+		{
+			name: "APlanWithNoLanguageSeedsADotnetScoperTheDefaultLanguageForASymbol", hub: "dotnet",
+			cards: edit("internal/x#Run"),
+			want:  []planparser.Seed{{Ref: "internal/x#Run", Language: "go"}},
+		},
+		{
+			name: "ACSharpPlanSeedsAPythonScoperItsLanguageForASymbol", hub: "python", language: "csharp",
+			cards: edit("NORCE.Models#Foo.Bar"),
+			want:  []planparser.Seed{{Ref: "NORCE.Models#Foo.Bar", Language: "dotnet"}},
+		},
+		{
+			name: "ATypeScriptPlanSeedsAPythonScoperTheFileOfAGlyph", hub: "python", language: "typescript",
+			cards: edit("src/lib/math.ts#Calculator.add"),
+			want:  []planparser.Seed{{Ref: "src/lib/math.ts#Calculator.add", File: "src/lib/math.ts"}},
+		},
 		{name: "ANonePlanSeedsNothingOnAGoHub", hub: "go", language: "none", cards: edit("internal/x/x.go"), unseeded: true},
 		{
 			name: "ANonePlanOnADotnetHubSeedsTheFilesItsPathsName", hub: "dotnet", language: "none",

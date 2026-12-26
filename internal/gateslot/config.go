@@ -75,6 +75,8 @@ type Config struct {
 	Scoper string `yaml:"scoper"`
 	// Languages is the language table the load checked every scoper against.
 	Languages langtable.Table `yaml:"-"`
+	// viewedFrom is the scoper of the config this one is a language view of; empty for a config that is no view.
+	viewedFrom string
 	// RefuseRaw lists the command prefixes the shell guard refuses.
 	RefuseRaw []string `yaml:"refuse_raw"`
 	// TierParallel holds this machine's parallel for each declared tier it overrides.
@@ -789,14 +791,6 @@ func (c Config) RiskProfile(level RiskLevel) string {
 		return c.Risk.LowProfile
 	}
 	return ""
-}
-
-// AllInert reports whether paths is non-empty, InertPaths is non-empty and every path is inert.
-func (c Config) AllInert(paths []string) bool {
-	if len(c.InertPaths) == 0 || len(paths) == 0 {
-		return false
-	}
-	return !slices.ContainsFunc(paths, func(rel string) bool { return !c.Inert(rel) })
 }
 
 // guidedError marks a decode refusal that already carries its own way forward, so it takes no generic clause.

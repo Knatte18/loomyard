@@ -26,7 +26,8 @@ func isGoRow(row langtable.Row) bool {
 
 // planKinds maps each plan kind to its code.
 var planKinds = map[langtable.PlanKind]planKind{
-	// A plan of the none kind seeds through the hub row's kind, so this seeder serves a hub whose kind is none too.
+	// A plan of the none kind seeds through the kind of the row that reads the seeds,
+	// so this seeder serves a reader whose kind is none too.
 	langtable.PlanNone: {seed: seedByPath},
 	// The code of the go kind is what isGoRow turns on, since the seeders below read it too.
 	langtable.PlanGo: {},

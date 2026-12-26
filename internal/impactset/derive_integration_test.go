@@ -37,7 +37,7 @@ func commitAll(t *testing.T, dir, message string) string {
 // deriveTargets returns the targets of the repository at dir against base, failing the test on an error.
 func deriveTargets(t *testing.T, dir, base string) Targets {
 	t.Helper()
-	targets, err := DeriveTargets(context.Background(), dir, base)
+	targets, err := DeriveTargets(context.Background(), dir, base, PathRules{})
 	if err != nil {
 		t.Fatalf("DeriveTargets(%q) error = %v; want nil", base, err)
 	}
@@ -181,7 +181,7 @@ func TestDerive_OverARepository(t *testing.T) {
 			"package other\n\nimport (\n\t\"testing\"\n\n\t\"example.com/m/assets\"\n)\n\nfunc TestB(t *testing.T) { _ = assets.B }\n")
 		embedBase := commitAll(t, embedding, "base")
 		writeRepoFile(t, embedding, "assets/texts/a.md", "a changed\n")
-		got, err := DeriveChangedTargets(context.Background(), embedding, embedBase)
+		got, err := DeriveChangedTargets(context.Background(), embedding, embedBase, PathRules{})
 		if err != nil {
 			t.Fatalf("DeriveChangedTargets() error = %v; want nil", err)
 		}
@@ -235,7 +235,7 @@ func TestDerive_OverARepository(t *testing.T) {
 	t.Run("a misplaced guard marker returns the scan error", func(t *testing.T) {
 		writeRepoFile(t, dir, "g/h_test.go", "package g\n\n//lym:guard\nvar misplaced = 1\n")
 		defer remove(t, "g/h_test.go")
-		if _, err := DeriveTargets(context.Background(), dir, head); !IsGuardScanError(err) {
+		if _, err := DeriveTargets(context.Background(), dir, head, PathRules{}); !IsGuardScanError(err) {
 			t.Errorf("DeriveTargets() error = %v; want a *GuardScanError", err)
 		}
 	})

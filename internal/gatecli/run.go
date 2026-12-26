@@ -121,7 +121,7 @@ func runTest(ctx context.Context, out io.Writer, request testRequest) int {
 	request.goNotices = cfg.GoExtras()
 	request.hubEnv = hubEnv
 	request.sessionEnv = os.Environ()
-	request.tierTestsUnread = !scopeKindOf(cfg).readsTierTests
+	request.tierTestsUnread = !scopeKindOf(cfg.ExtrasView()).readsTierTests
 
 	// The green record lives in the wait dir of location, the hub's worktree, beside the hub's record in its gate dir.
 	// A plain worktree's call therefore neither reads nor writes either.
@@ -329,15 +329,11 @@ func runTest(ctx context.Context, out io.Writer, request testRequest) int {
 	code := failed.code
 	exe.keepMeasurements(code)
 	// A --card scope and a --gate key of scope own read the change's files, so both name the changed tests they leave unrun.
-	printLines(request.stderr, unrunEditedTestLines(cfg, request.root, sc, reached))
+	printLines(request.stderr, unrunEditedTestLines(cfg.ExtrasView(), request.root, sc, reached))
 	if sc.form == scopeCard && code == 0 {
 		printNotRunTiers(request.stderr, notRunTiers(cfg, plan))
 	}
-	if closingLines := scopeKindOf(cfg).closingLines; closingLines != nil {
-		for _, line := range closingLines(cfg, plan, sc) {
-			printLine(request.stderr, line)
-		}
-	}
+	printLines(request.stderr, languageClosingLines(cfg, plan, sc))
 	return exitAfterSignal(caught, code)
 }
 
@@ -414,7 +410,7 @@ func flagShapeRefusal(request testRequest) string {
 
 // tmuxTierRefusal returns the refusal for a run agent's call that would start every tmux test of its scope.
 // It returns "" for any other call.
-// Only a hub that takes Go's extras has a tmux tier, and that tier is of the hub's language.
+// Only a tier Go's extras act on is a tmux tier.
 // A call that lists it and names no package is refused when the tier's command takes targets,
 // so that naming one package narrows the call.
 // A call that asks for the farm is refused too:
@@ -423,11 +419,11 @@ func flagShapeRefusal(request testRequest) string {
 // so an agent that needs one hands it on instead of stalling.
 // A tier the hub does not declare is not refused here.
 func tmuxTierRefusal(cfg gateslot.Config, request testRequest) string {
-	if !request.runAgent || !cfg.GoExtras() || !runsTier(request, gateslot.TmuxTier) || namesPackage(request) {
+	if !request.runAgent || !runsTier(request, gateslot.TmuxTier) || namesPackage(request) {
 		return ""
 	}
 	tier, err := cfg.Tier(gateslot.TmuxTier)
-	if err != nil || !gateslot.HoldsTargets(tier.Command) || !cfg.OfHubLanguage(tier) {
+	if err != nil || !gateslot.HoldsTargets(tier.Command) || !cfg.TakesGoExtras(tier) {
 		return ""
 	}
 	return fmt.Sprintf("gate test: a run agent's call of tier%d, the tmux tier, names no package, so it would start every tmux test of its scope, and a run agent's call of this form is refused on this machine and the farm alike; way forward: run one test with lym gate test --tier %d <the package that holds the test> -- <a filter selecting one test>, and when a whole run of the tier is needed, ask your parent for it", gateslot.TmuxTier, gateslot.TmuxTier)
@@ -792,7 +788,7 @@ func (e *execution) runInSlots(run tierRun, env []string, wait slotWait, copiesR
 
 // report writes the tier's run record and log, and prints its summary line to stderr.
 // It also prints the tier's `-trimpath` line when it has one.
-// On a hub whose language row takes Go's extras, it prints a started line for the tier run, or for each copy.
+// For a tier Go's extras act on, it prints a started line for the tier run, or for each copy.
 // A run whose tests skipped for a missing program or host capability names them in a line after its summary line.
 // It returns the tier's exit code.
 // A refusal is answered instead, so its stdout stays one JSON envelope, and it halts the call.

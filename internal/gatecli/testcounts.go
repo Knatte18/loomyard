@@ -28,7 +28,7 @@ type testCount struct {
 // TestCountRises returns the packages of location's working tree that declare more tests than their budget allows.
 // They come sorted by import path,
 // and only packages whose test files the change touches are counted.
-// A hub with no gate config has none, nor has one whose language takes no Go gate extras.
+// A hub with no gate config has none, nor has one none of whose languages takes Go's gate extras.
 // A tree with no Go module has none, nor has a worktree with no parent branch.
 // It runs no test.
 func TestCountRises(ctx context.Context, location *lymcwd.Location) ([]gateslot.TestCountRise, error) {

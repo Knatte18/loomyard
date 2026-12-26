@@ -367,17 +367,17 @@ func TestPlanTierRuns(t *testing.T) {
 				noCarry(cfg)
 				cfg.Scoper = "typescript"
 				t0 := cfg.Tiers["tier0"]
-				t0.SharedBuild = true
+				t0.SharedBuild, t0.Counter = true, counterVitest
 				cfg.Tiers["tier0"] = t0
 			},
-			scope:      scope{form: scopeComputed, tiers: map[int]tierScope{0: {noTests: true}}, noCode: true},
+			scope:      scope{form: scopeComputed, tiers: map[int]tierScope{0: {noTests: true}}, noCodeTiers: []int{0}},
 			want:       []string{"tier0 computed none"},
 			wantStderr: "gate test: the repository holds no typescript code (.ts, .tsx, .mts, .cts, .js, .jsx, .mjs, .cjs), so tier0 has nothing to run\n",
 		},
 		{
 			name:   "a repository with no code still runs a command that takes no targets",
 			mutate: wholeTier0,
-			scope:  scope{form: scopeAll, whole: true, noCode: true},
+			scope:  scope{form: scopeAll, whole: true, noCodeTiers: []int{0}},
 			want:   []string{"tier0 all dir=. ./..."},
 		},
 		{
@@ -854,7 +854,7 @@ func TestPlanTierRuns(t *testing.T) {
 			name:    "--guards under the dotnet scoper",
 			mutate:  func(cfg *gateslot.Config) { cfg.Scoper = "dotnet" },
 			request: testRequest{guards: true},
-			exact:   `gate test: --guards needs the go scoper to find the guard tests, but gate.scoper is "dotnet"; way forward: drop --guards, then re-run the same command`,
+			exact:   `gate test: --guards needs a tier of the go row to find the guard tests, but gate.scoper is "dotnet" and no tier is of that row; way forward: drop --guards, or set gate.tiers.<tier>.scoper to go on a tier of Go tests, then re-run the same command`,
 		},
 		{
 			name: "words after -- that set the results directory of a tier with results trx",

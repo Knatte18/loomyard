@@ -146,8 +146,8 @@ Examples:
 	testCmd.Flags().StringVar(&gate, "gate", "", "key of "+keyName(gatesKey)+" whose tiers and scope the call runs; goes with none of --tier, --upto, --all and --base")
 	testCmd.Flags().Var(&tierFlagValue{numbers: &tiers}, "tier", "tier to run, by number or name, such as 3 or tier3; repeatable, default 0 without --upto or --gate")
 	testCmd.Flags().IntVar(&upto, "upto", 0, "run every declared tier numbered 0 through N but the manual ones")
-	testCmd.Flags().StringArrayVar(&cards, "card", nil, "plan card id whose packages, and the packages that depend on them, are the scope; under --gate card every tier runs the cards' packages alone, and the guard step only the guard tests of the tiers the key lists or they cover; under --gate batch a tier above the lowest tier of the hub's language that does not cover that tier runs the cards' packages alone; repeatable")
-	testCmd.Flags().BoolVar(&mainPackages, gateslot.MainPackagesFlag, false, "with --card under the go scoper, add every package main of tier0's module to the scope")
+	testCmd.Flags().StringArrayVar(&cards, "card", nil, "plan card id whose packages, and the packages that depend on them, are the scope; under --gate card every tier runs the cards' packages alone, and the guard step only the guard tests of the tiers the key lists or they cover; under --gate batch a Go tier above the lowest Go tier that does not cover that tier runs the cards' packages alone; repeatable")
+	testCmd.Flags().BoolVar(&mainPackages, gateslot.MainPackagesFlag, false, "with --card, add every package main of tier0's module to the scope of the go tiers")
 	testCmd.Flags().StringVar(&base, "base", "", "revision whose diff to the working tree is the scope")
 	testCmd.Flags().BoolVar(&all, "all", false, "run every tier over its all_targets")
 	testCmd.Flags().BoolVar(&guards, "guards", false, "after the listed tiers, run every //lym:guard test of the module under the tier its file belongs to")
@@ -289,7 +289,7 @@ type testRequest struct {
 	uptoGiven bool
 	// cards are the --card values.
 	cards []string
-	// mainPackages is the --main-packages flag: a --card scope under the go scoper adds the module's main packages.
+	// mainPackages is the --main-packages flag: a --card scope of the go tiers adds the module's main packages.
 	mainPackages bool
 	// base is the --base revision.
 	base string
@@ -358,7 +358,7 @@ type testRequest struct {
 	// lymStamp names the VCS identity a `lym` built from root carries.
 	// It is empty when the call did not read the tree it starts on, so every prebuild builds.
 	lymStamp string
-	// tierTestsUnread is set when the scope kind of the hub's language row reads no Go test files of a tier run's targets.
+	// tierTestsUnread is set when no scope kind of the hub's languages reads the Go test files of a tier run's targets.
 	// Its {test_targets} then takes every target,
 	// and a tier asking for a prebuilt `lym` always builds it.
 	tierTestsUnread bool
@@ -371,8 +371,8 @@ type testRequest struct {
 	memoryQuit int64
 	// memoryGuarding is whether the memory guard applies to this run.
 	memoryGuarding bool
-	// goNotices is set when the hub's language row takes Go's extras.
-	// Only then does a tier run log and print its `-trimpath` line, and print its started line.
+	// goNotices is set when the row of one of the hub's languages takes Go's extras.
+	// Only then does a run of a tier of that language log and print its `-trimpath` line, and print its started line.
 	goNotices bool
 	// held are the sorted names of the `//lym:only` tests whose marker does not name the call's --gate key.
 	// Every listed tier run skips them,

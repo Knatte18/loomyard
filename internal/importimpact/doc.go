@@ -1,5 +1,5 @@
 // Package importimpact derives the test files a narrowed gate tier runs, by import closure over a language's source.
-// A derivation takes a Reader of the language and the hub's language row;
+// A derivation takes a Reader of the language and the language's row;
 // the package holds what every language shares, and reads no file format of its own.
 // It is told absolute paths and resolves no cwd.
 //

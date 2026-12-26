@@ -234,7 +234,7 @@ func runKeyLints(request testRequest, names []string, location *lymcwd.Location,
 		}
 		printLine(request.stderr, line)
 	} else if len(commentExtensions) == 0 {
-		printLine(request.stderr, fmt.Sprintf("gate test: --gate %q lists the comments lint, but the hub's language row takes no Go gate extras, so it read no file", request.gate))
+		printLine(request.stderr, fmt.Sprintf("gate test: --gate %q lists the comments lint, but no language row of the hub takes Go's gate extras, so it read no file", request.gate))
 	}
 	anchor := request.root
 	if location != nil {

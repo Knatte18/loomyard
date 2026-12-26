@@ -168,7 +168,7 @@ func TestFarmBar(t *testing.T) {
 // The dependencies of every tier's language are picked by the worktree's toolchain of it.
 func checkFarmRunsBeside(t *testing.T, hub string) {
 	t.Helper()
-	cfg, others := hubBesideEveryRow(hub)
+	cfg, others, _ := hubBesideEveryRow(hub)
 	cfg.Farm.Enabled = true
 	languageOf := func(name string) farmwire.Language {
 		row, _ := cfg.Languages.Lookup(name)

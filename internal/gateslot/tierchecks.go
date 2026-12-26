@@ -9,7 +9,7 @@ import (
 
 // checkTiersTogether refuses a config whose tiers do not fit each other, its build step or its language table.
 // A tier's scoper must name a row of the table.
-// A tier may cover only declared tiers of its own language;
+// A tier may cover only declared tiers that run the same language's tests as it does;
 // a covered tier the config does not declare passes here.
 // A tier that sets shared_build needs a build step, its own or the hub's.
 // Build steps with one command and dir must agree on env and timeout_min.
@@ -25,7 +25,7 @@ func checkTiersTogether(cfg Config) error {
 		}
 		for _, covered := range tier.Covers {
 			lower, declared := cfg.Tiers[tierKey(covered)]
-			if own, other := cfg.scoperOf(tier), cfg.scoperOf(lower); declared && own != other {
+			if own, other := cfg.TestedLanguage(tier), cfg.TestedLanguage(lower); declared && own != other {
 				return refuse("covers", "%d, but %s is a %s tier and %s a %s one; want tiers of one language, since a run of one language's tests stands in for no other's",
 					covered, tierKey(covered), other, key, own)
 			}

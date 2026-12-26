@@ -14,6 +14,7 @@
 // DeriveDiff diffs a base to the working tree, untracked files included;
 // DeriveCards takes the files a plan's card seeds name.
 // Both drop the inert paths and those under one of the row's tool paths, such as cargo's `target`, at the root.
+// They drop a source file of another language too, when no member owns it.
 // A change left with no path is the empty scope, which needs no cargo.
 // Otherwise the Scope's packages are the members that own a changed file.
 // Every member depending on one of them joins them, transitively.

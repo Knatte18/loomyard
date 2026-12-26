@@ -31,6 +31,7 @@ languages:
       red_first_shared_build: false
       build_cache: go
       extras: go
+      counters: [go-json]
       narrowing:
         extension: .go
         fixture_dir: testdata
@@ -84,6 +85,7 @@ languages:
       red_first_shared_build: false
       build_cache: none
       extras: none
+      counters: []
     farm_from: go
     machine: []
 
@@ -108,6 +110,7 @@ languages:
       red_first_shared_build: true
       build_cache: none
       extras: none
+      counters: [vstest]
     plan:
       # quarry's name for the C# alphabet, which today's plans write as their language.
       glyph_alphabet: csharp
@@ -177,6 +180,7 @@ languages:
       red_first_shared_build: false
       build_cache: none
       extras: none
+      counters: [pytest]
     plan:
       # quarry's name for the Python alphabet, whose units are dotted modules.
       glyph_alphabet: python
@@ -266,6 +270,7 @@ languages:
       red_first_shared_build: false
       build_cache: none
       extras: none
+      counters: [vitest]
     plan:
       # quarry's TypeScript alphabet, whose unit is a file's path, so a file's self glyph is the file.
       glyph_alphabet: typescript
@@ -359,6 +364,7 @@ languages:
       red_first_shared_build: false
       build_cache: none
       extras: none
+      counters: [nextest]
     plan:
       # quarry's Rust alphabet, whose unit is a file's path, so a file's self glyph is the file.
       glyph_alphabet: rust

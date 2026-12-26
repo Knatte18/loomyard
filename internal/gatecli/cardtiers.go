@@ -86,7 +86,7 @@ const editedTier = 1
 // withEditedTiers returns sc with a share for tier1 over the packages that hold tier1 tests and a changed `_test.go` file.
 // The share lists those packages in scope order and carries the watch skip of sc.
 // sc is the scope of a card, or of a gate key of the scope `own`.
-// The share is added only when tier1 is declared in the hub's language and not manual,
+// The share is added only when tier1 is declared in cfg's own language and not manual,
 // the call neither lists tier1 nor a tier that covers it,
 // tier1's command takes targets, neither tier1 nor the call turns carrying off,
 // and tier1's command holds `{args}` when the call passes extra arguments.
@@ -159,7 +159,7 @@ func scopePackages(sc scope) map[string]scopePackage {
 // sc is the scope of a card, or of a gate key of the scope `own`.
 // sc must have its guard tests scanned.
 // plan lists the runs the call reached.
-// A test counts when neither plan nor the guard step runs it and its tier is declared in the hub's language.
+// A test counts when neither plan nor the guard step runs it and its tier is declared in cfg's own language.
 // A manual tier does not count, since only a call that names it runs it.
 // Only a changed `_test.go` file in a package of sc counts.
 // Each line names the unrun tests of one tier in one package and the call that runs them through that tier.

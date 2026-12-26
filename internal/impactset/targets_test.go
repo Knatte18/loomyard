@@ -4,6 +4,7 @@ package impactset
 
 import (
 	"reflect"
+	"strings"
 	"testing"
 
 	"github.com/Knatte18/loomyard/internal/testkit/tiergate"
@@ -52,10 +53,14 @@ func TestTargetsFor(t *testing.T) {
 		pkg{ImportPath: "m/internal/g", Dir: "internal/g", Imports: []string{"n/p"}})
 	graphWithNestedModule := newModuleGraph(nestedPackages)
 
+	endsIn := func(suffix string) func(rel string) bool {
+		return func(rel string) bool { return strings.HasSuffix(rel, suffix) }
+	}
 	tests := []struct {
 		name        string
 		graph       *moduleGraph
 		changed     []string
+		rules       PathRules
 		guards      map[string][]GuardTest
 		watched     map[string][]WatchedTest
 		changedOnly bool
@@ -171,6 +176,24 @@ func TestTargetsFor(t *testing.T) {
 			want:    Targets{Modules: root("./internal/d"), Guards: map[string][]GuardTest{}, BinaryTests: binaryTests},
 		},
 		{
+			name:    "another language's file outside any package selects nothing beside a changed package",
+			changed: []string{"web/app.ts", "internal/d/d.go"},
+			rules:   PathRules{Foreign: endsIn(".ts")},
+			want:    Targets{Modules: root("./internal/d"), Guards: map[string][]GuardTest{}, BinaryTests: binaryTests},
+		},
+		{
+			name:    "another language's file under a package directory selects the package",
+			changed: []string{"internal/d/testdata/app.ts"},
+			rules:   PathRules{Foreign: endsIn(".ts")},
+			want:    Targets{Modules: root("./internal/d"), Guards: map[string][]GuardTest{}, BinaryTests: binaryTests},
+		},
+		{
+			name:    "an inert file under a package directory selects nothing",
+			changed: []string{"internal/d/notes.txt"},
+			rules:   PathRules{Inert: endsIn(".txt")},
+			want:    Targets{Guards: map[string][]GuardTest{}, BinaryTests: binaryTests},
+		},
+		{
 			name:    "a file outside any package that is not Markdown falls back",
 			changed: []string{"contracts/recipe.yaml"},
 			want:    Targets{Whole: true, Fallback: "contracts/recipe.yaml is neither a Markdown file nor under a Go package directory"},
@@ -269,7 +292,7 @@ func TestTargetsFor(t *testing.T) {
 			if tt.graph != nil {
 				graph = *tt.graph
 			}
-			if got := targetsFor(graph, tt.changed, nil, tt.guards, tt.watched, tt.changedOnly); !reflect.DeepEqual(got, tt.want) {
+			if got := targetsFor(graph, tt.changed, tt.rules, nil, tt.guards, tt.watched, tt.changedOnly); !reflect.DeepEqual(got, tt.want) {
 				t.Errorf("targetsFor() = %+v; want %+v", got, tt.want)
 			}
 		})

@@ -383,13 +383,11 @@ type greenRun struct {
 	path string
 	// hubPath is the hub green record, which every worktree of the hub reads and adds its passes to;
 	// empty for a call outside a hub.
-	hubPath string
-	root    string
-	tree    string
-	commit  string
-	record  greenRecord
-	// scoperGo means the hub's scoper takes Go's extras, so a package entry carries its packages.
-	scoperGo bool
+	hubPath  string
+	root     string
+	tree     string
+	commit   string
+	record   greenRecord
 	goBinary string
 	// cfg is the call's gate config.
 	// A tier's build step and gate.inert_paths join its fingerprint, and gate.inert_paths decide an inert carry.
@@ -467,16 +465,15 @@ func (g *greenRun) fingerprint(tier gateslot.Tier) string {
 	return tierFingerprint(tier, g.cfg.BuildOf(tier), g.cfg.InertPaths)
 }
 
-// carriesPackages reports whether a package entry of tier carries its packages:
-// the hub's scoper takes Go's extras and the tier is of the hub's language.
+// carriesPackages reports whether a package entry of tier carries its packages, which Go's extras decide.
 func (g *greenRun) carriesPackages(tier gateslot.Tier) bool {
-	return g.scoperGo && g.cfg.OfHubLanguage(tier)
+	return g.cfg.TakesGoExtras(tier)
 }
 
 // nestedOf returns the worktree-relative directories of the modules nested in tier's module that it covers.
-// A tier of another language than the hub's covers none.
+// A tier Go's extras do not act on covers none.
 func (g *greenRun) nestedOf(tier gateslot.Tier) []string {
-	if !g.cfg.OfHubLanguage(tier) {
+	if !g.cfg.TakesGoExtras(tier) {
 		return nil
 	}
 	return g.nested[tier.Dir]
@@ -515,7 +512,7 @@ func openGreen(gateDir, hubGateDir string, start startTree, goBinary string, cfg
 		record.Entries = append(record.Entries, readGreen(hubPath).onTree(start.tree)...)
 	}
 	return &greenRun{
-		path: recordPath, hubPath: hubPath, root: start.root, tree: start.tree, commit: start.commit, record: record, scoperGo: cfg.GoExtras(), goBinary: goBinary, cfg: cfg,
+		path: recordPath, hubPath: hubPath, root: start.root, tree: start.tree, commit: start.commit, record: record, goBinary: goBinary, cfg: cfg,
 		noReuse: opening.NoReuse, exactTreeOnly: opening.ExactTreeOnly,
 	}
 }

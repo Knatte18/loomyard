@@ -169,7 +169,7 @@ func callsAny(body *ast.BlockStmt, functions map[string]bool) bool {
 
 // guardScanDir returns the module directory the guard scan lists, relative to the worktree root unless absolute:
 // the scope's own guard directory, else the -C directory of explicit targets, else the directory of tier 0.
-// The lowest tier of the hub's language stands in for a tier 0 of another one.
+// The lowest tier of the language that takes Go's extras stands in for a tier 0 of another one.
 func guardScanDir(cfg gateslot.Config, request testRequest, sc scope) (string, error) {
 	switch {
 	case sc.guardDir != "":
@@ -177,7 +177,7 @@ func guardScanDir(cfg gateslot.Config, request testRequest, sc scope) (string, e
 	case request.dir != "":
 		return request.dir, nil
 	}
-	moduleTier, err := hubModuleTier(cfg)
+	moduleTier, err := hubModuleTier(cfg.ExtrasView())
 	return moduleTier.Dir, err
 }
 

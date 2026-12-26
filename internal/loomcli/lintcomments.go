@@ -19,7 +19,8 @@ func renderCommentFindings(findings []commentlint.Finding) []string {
 
 // lintCommentsCmd builds the `lint-comments` subcommand.
 // It only reads git and files.
-// A clean answer from a hub whose row takes no Go gate extras carries a "linted" field saying no file was read.
+// A clean answer that read no file carries a "linted" field saying so.
+// No file is read in a hub with no language whose row takes Go's gate extras.
 func (c *loomCLI) lintCommentsCmd() *cobra.Command {
 	var base string
 
@@ -31,8 +32,8 @@ func (c *loomCLI) lintCommentsCmd() *cobra.Command {
 a gate key's comments lint step also runs inside lym gate test -- and reports the result as one JSON
 envelope. It lints the working tree, uncommitted edits and untracked source
 files included, so a fix is checked before it is committed: against HEAD without
---base, and against that commit with --base. It reads the source files of a hub
-whose language takes Go's gate extras, and none on any other hub; a clean
+--base, and against that commit with --base. It reads the source files of the
+hub's language that takes Go's gate extras, and none on a hub with no such language; a clean
 answer that read no file carries a "linted" field saying so. A finding is
 a line of a // comment block that a new break leaves ending in the middle of
 a sentence, or a new or changed line whose text reaches the comment
@@ -72,7 +73,7 @@ Example:
 
 			fields := map[string]any{"worktree": c.env.WorktreeRoot}
 			if len(extensions) == 0 {
-				fields["linted"] = "no file: the hub's language row takes no Go gate extras, or the worktree has no gate config"
+				fields["linted"] = "no file: no language row of the hub takes Go's gate extras, or the worktree has no gate config"
 			}
 			clihelp.SetExit(cmd.Context(), output.Ok(out, fields))
 			return nil

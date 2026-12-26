@@ -1,4 +1,4 @@
-// nocode.go finds a repository that holds no code of the hub's language yet, whose tiers have nothing to run.
+// nocode.go finds the languages of a hub that the repository holds no code of yet, whose tiers have nothing to run.
 
 package gatecli
 
@@ -14,51 +14,91 @@ import (
 	"github.com/Knatte18/loomyard/internal/lymcwd"
 )
 
-// withoutCode returns sc with noCode set and no guard test when the repository of request holds no code to test.
+// withoutCode returns sc with noCodeTiers naming each kept tier of request whose own language has no code to test.
+// It holds no guard test when the language that takes Go's extras has none.
 // A scope of explicit targets and a marked scope are returned as they are, since each names tests that must exist.
-// So is a card scope that names packages.
-// The code is that of the hub's own language, so noCode says nothing about a tier of another one.
+// So is the share of a card scope that names targets.
+// A tier that counts another language's tests than its own row's is never named.
 func withoutCode(cfg gateslot.Config, location *lymcwd.Location, request testRequest, sc scope) scope {
-	namesTests := sc.form == scopeTargets || sc.form == scopeMarked || sc.form == scopeCard && len(sc.modules) > 0
-	if namesTests || !lacksCode(cfg.Language(), location, request) {
+	if sc.form == scopeTargets || sc.form == scopeMarked {
 		return sc
 	}
-	sc.noCode = true
-	sc.guards = map[int]map[string][]string{}
+	var numbers []int
+	var rows []langtable.Row
+	for _, number := range keptTiers(cfg, request) {
+		tier := cfg.Tiers[tierName(number)]
+		if cfg.CountsAnotherLanguage(tier) || sc.form == scopeCard && len(sc.forTier(number).modules) > 0 {
+			continue
+		}
+		numbers, rows = append(numbers, number), append(rows, cfg.LanguageOf(tier))
+	}
+	extras := cfg.ExtrasView().Language()
+	scansGuards := cfg.GoExtras() && (request.guards || sc.guardStep) && !(sc.form == scopeCard && len(sc.modules) > 0)
+	if scansGuards {
+		rows = append(rows, extras)
+	}
+	lacking := rowsWithoutCode(rows, location, request)
+	for _, number := range numbers {
+		if lacking[cfg.LanguageOf(cfg.Tiers[tierName(number)]).Name] {
+			sc.noCodeTiers = append(sc.noCodeTiers, number)
+		}
+	}
+	if scansGuards && lacking[extras.Name] {
+		sc.guards = map[int]map[string][]string{}
+	}
 	return sc
 }
 
-// lacksCode reports whether neither the working tree nor the commit the change starts from holds a code file of row.
+// rowsWithoutCode returns the names of the rows the repository holds no code file of.
+// Neither the working tree nor the commit the change starts from holds one.
 // Untracked files count as the working tree's, and ignored ones do not.
-// So a change that removes the last code file reports false.
-// A row that names no source extension reports false.
-// A listing whose failure is only logged reports false too.
-func lacksCode(row langtable.Row, location *lymcwd.Location, request testRequest) bool {
-	if len(row.Files.SourceExtensions) == 0 {
-		return false
+// So a row whose last code file the change removes is left out.
+// A row that names no source extension is left out too, and so is every row when a listing fails, which is only logged.
+func rowsWithoutCode(rows []langtable.Row, location *lymcwd.Location, request testRequest) map[string]bool {
+	lacking := map[string]bool{}
+	for _, row := range rows {
+		if len(row.Files.SourceExtensions) > 0 {
+			lacking[row.Name] = true
+		}
+	}
+	dropHeld := func(paths []string) {
+		for _, row := range rows {
+			if lacking[row.Name] && slices.ContainsFunc(paths, row.IsCodeFile) {
+				delete(lacking, row.Name)
+			}
+		}
 	}
 	repo := gitrepo.New(request.root)
 	for _, query := range []gitrepo.FileQuery{{Tracked: true}, {Untracked: true}} {
+		if len(lacking) == 0 {
+			return nil
+		}
 		paths, err := repo.Files(query)
 		if err != nil {
 			logger.Warn("gate test: could not list the worktree's files, so the tiers run as if it holds code", "root", request.root, "cause", err)
-			return false
+			return nil
 		}
-		if slices.ContainsFunc(paths, row.IsCodeFile) {
-			return false
-		}
+		dropHeld(paths)
+	}
+	if len(lacking) == 0 {
+		return nil
 	}
 	base, err := changeStart(location, request)
 	if err != nil {
 		logger.Warn("gate test: could not read the commit the change starts from, so the tiers run as if the repository holds code", "cause", err)
-		return false
+		return nil
 	}
 	files, err := repo.TreeFiles(base)
 	if err != nil {
 		logger.Warn("gate test: could not list the files the change starts from, so the tiers run as if the repository holds code", "base", base, "cause", err)
-		return false
+		return nil
 	}
-	return !slices.ContainsFunc(files, func(file gitrepo.TreeFile) bool { return row.IsCodeFile(file.Path) })
+	paths := make([]string, len(files))
+	for i, file := range files {
+		paths[i] = file.Path
+	}
+	dropHeld(paths)
+	return lacking
 }
 
 // changeStart returns the revision the change under test starts from:

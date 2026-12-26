@@ -267,9 +267,9 @@ func hardenLiveEnv(env []string) []string {
 // Output is stderr followed by stdout.
 // Refused is the error of stdout's last non-empty line when it is a JSON object with ok false and a non-empty error.
 // It is set only when stderr holds no started line.
-// On a hub whose language row takes Go's extras,
+// For a call over tiers that take Go's extras,
 // that matches only a call halted before any tier run reported its outcome.
-// On a hub of another language, a call that ran tiers and then halted this way also reads as refused.
+// A call over other tiers that ran them and then halted this way also reads as refused.
 func hardenLiveRun(exitCode int, stdout, stderr []byte) hardenshed.LiveRun {
 	run := hardenshed.LiveRun{Passed: exitCode == 0, Output: string(stderr) + string(stdout)}
 	if run.Passed || len(gateslot.ParseStartedLines(string(stderr))) > 0 {

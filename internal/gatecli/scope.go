@@ -20,7 +20,6 @@ import (
 	"github.com/Knatte18/loomyard/internal/dotnetimpact"
 	"github.com/Knatte18/loomyard/internal/gatecore"
 	"github.com/Knatte18/loomyard/internal/gateslot"
-	"github.com/Knatte18/loomyard/internal/gitrepo"
 	"github.com/Knatte18/loomyard/internal/impactset"
 	"github.com/Knatte18/loomyard/internal/logger"
 	"github.com/Knatte18/loomyard/internal/lymcwd"
@@ -75,7 +74,7 @@ type scope struct {
 	// A tier it does not name takes whole and modules.
 	tiers map[int]tierScope
 	// guardStep means the scope plans a guard step:
-	// a computed, --base or --card scope under the go scoper, or a --gate key of scope all that narrows a tier.
+	// a computed, --base or --card scope of Go tiers, or a --gate key of scope all that narrows a tier.
 	guardStep bool
 	// guardTiers are the tiers whose guard tests the guard step takes; nil takes every tier.
 	// A --card scope under the card key takes the tiers its listed runs are or cover, unless the call has --guards,
@@ -121,12 +120,15 @@ type scope struct {
 	// unrunNested maps a tier's dir to the worktree-relative directories of the modules nested in its module.
 	// It holds them when the scoper runs none of them, so a run that reaches one names it on stderr.
 	unrunNested map[string][]string
-	// noCode means the repository holds no code to test, so a tier whose command takes targets runs nothing.
+	// noCodeTiers are the tiers of whose language the repository holds no code to test.
+	noCodeTiers []int
+	// noCode is set from the tier's share: such a tier runs nothing when its command takes targets.
 	noCode bool
 }
 
-// forTier returns s with the narrowing of tier number in place of its own whole, modules, noTests and skip.
+// forTier returns s with the narrowing of tier number in place of its own whole, modules, noTests, skip and noCode.
 func (s scope) forTier(number int) scope {
+	s.noCode = slices.Contains(s.noCodeTiers, number)
 	if share, ok := s.tiers[number]; ok {
 		s.whole, s.modules, s.noTests, s.skip = share.whole, share.modules, share.noTests, share.skip
 	}
@@ -255,6 +257,8 @@ func printLines(w io.Writer, lines []string) {
 // A --gate key of scope all, run without --diff, takes only the check for a change of inert files alone.
 // Under --tier0-base it then narrows tier0 by the diff from that revision.
 // Such a key also narrows to the change the tiers that set gate.tiers.<tier>.diff_only or that gate.risk moves.
+// Under such a key only tiers of the config's own language row narrow,
+// and a source file of another language of the hub that the row cannot place runs them whole.
 // Otherwise the form is --card when a card is named, --base when a base is given, and the computed form otherwise.
 // The computed form takes its base per listed tier.
 // A computed tier's base is the newest ancestor of HEAD that green holds whole-green for the tier.
@@ -264,10 +268,16 @@ func printLines(w io.Writer, lines []string) {
 // green is nil for a dirty worktree, which takes the merge base.
 // A --card call must name ids that the worktree's plan holds, checked before any slot is taken,
 // unless the scoper runs --card as the diff scope.
-// The scoper narrows the tiers of its own language alone, and a kept tier of another language runs whole.
-// Under the none scoper each of the three forms is whole, except for a hub with gate.inert_paths.
-// There, the tiers of a computed or --base group whose diff is inert-only get the empty share.
-// That share plans no guard step.
+// Each language of the hub narrows its own tiers through its own scoper, and the scope joins their shares.
+// For the tiers of one language, each changed file counts by the first of these rules that fits it:
+// an inert file counts for no tier, and a file gate.tiers.<tier>.input_paths names runs that tier whole.
+// A file the scoper places narrows the tiers, and a source file of another language of the hub is passed over.
+// Any other file runs the tiers whole.
+// Under --card the go row's tiers run the packages that hold the cards' targets instead,
+// so a target in a directory with no Go source gives them none.
+// A tier that names no scoper, but whose counter is of another row than gate.scoper, takes no targets and runs whole.
+// Under the none scoper each of the three forms is whole, except for a tier for which no changed file counts.
+// Such a tier gets the empty share, which plans no guard step.
 // Under the dotnet scoper they run the test projects and classes a change reaches,
 // and under a scoper that narrows by import closure, the test files it reaches.
 // Under the rust scoper they are the crates of a Cargo workspace a change reaches.
@@ -284,8 +294,9 @@ func printLines(w io.Writer, lines []string) {
 // A change whose every file a gate.risk.low_paths pattern matches narrows a key of scope diff.
 // That key then runs the changed packages alone, with each package whose tests name a changed embedded file's variable.
 // Each derivation is named on request.stderr.
-// A base group whose diff is inert-only under gate.inert_paths gets the empty share.
-// It leaves the guard tests to the module scan, as a whole tier does.
+// A base group whose diff holds no file that counts gets the empty share.
+// No inert file counts there, and no file of another language outside every Go module.
+// Such a group leaves the guard tests to the module scan, as a whole tier does.
 // A set that cannot be narrowed falls back to whole, naming the reason on request.stderr.
 // A --card scope is the cards' packages per module.
 // Under the card key it holds them alone at every tier.
@@ -293,7 +304,7 @@ func printLines(w io.Writer, lines []string) {
 // It takes every guard test when request.guards asks for them, and says so on request.stderr.
 // Otherwise it holds every package of that module whose build or tests reach one of them too.
 // With request.mainPackages it also holds every package main of tier0's module, listed once.
-// Under the batch key, the lowest declared tier of the hub's language runs the packages that depend on the cards.
+// Under the batch key, the lowest declared Go tier runs the packages that depend on the cards.
 // Each listed tier above it that does not cover it runs the cards' packages alone.
 // A tier that runs whole is not narrowed.
 // That narrower set holds the main packages when asked, and request.stderr names the narrowed tiers.
@@ -304,7 +315,7 @@ func printLines(w io.Writer, lines []string) {
 // With no parent branch or an unreadable diff it skips none.
 // A narrowed share's guard step also takes each guard test inside its set whose tier no tier of its base is or covers.
 // A --gate key of scope marked gets the scope of its marked tests instead, with explicit targets too,
-// and a scoper without Go's extras refuses it.
+// and a hub none of whose languages takes Go's extras refuses it.
 // A --guards call over explicit targets widens them to the packages the task's change reaches.
 // A scope that runs the change's packages alone names their importers, which a vet run compiles:
 // a --card scope under the card key, a key of scope own, and a key a low-risk change narrows.
@@ -322,9 +333,9 @@ func computeScope(ctx context.Context, cfg gateslot.Config, location *lymcwd.Loc
 			printLine(request.stderr, fmt.Sprintf("gate test: explicit targets replace the scope of --gate %s, so --%s narrows nothing", request.gate, gateslot.Tier0BaseFlag))
 		}
 		if request.guards {
-			return targetsReach(ctx, cfg, location, root, request)
+			return targetsReach(ctx, cfg.ExtrasView(), location, root, request)
 		}
-		return withChangedTests(ctx, cfg, location, root, request, scope{form: scopeTargets}), nil
+		return withChangedTests(ctx, cfg.ExtrasView(), location, root, request, scope{form: scopeTargets}), nil
 	case request.all:
 		sc := allScope(ctx, cfg, location, root, request)
 		if request.tier0Base != "" && sc.whole {
@@ -339,10 +350,6 @@ func computeScope(ctx context.Context, cfg gateslot.Config, location *lymcwd.Loc
 	if request.base != "" {
 		form = scopeBase
 	}
-	if len(request.cards) > 0 && cfg.Language().Gate.CardAsDiff {
-		printLine(request.stderr, fmt.Sprintf("gate test: the %s scoper derives no scope from plan cards, so --card runs the diff scope", cfg.Scoper))
-		request.cards = nil
-	}
 	if len(request.cards) > 0 {
 		form = scopeCard
 	}
@@ -354,6 +361,7 @@ func computeScope(ctx context.Context, cfg gateslot.Config, location *lymcwd.Loc
 }
 
 // goPackagesScope returns the computed, --base or --card scope over the Go packages a change reaches.
+// It holds for the kept tiers of cfg's own language.
 // cardModules hold a --card call's cards' packages per module, and are nil for the other forms.
 func goPackagesScope(ctx context.Context, cfg gateslot.Config, location *lymcwd.Location, root string, request testRequest, form string, green *greenRun, cardModules []planparser.ModulePackages) (scope, error) {
 	moduleTier, err := hubModuleTier(cfg)
@@ -418,7 +426,7 @@ func goPackagesScope(ctx context.Context, cfg gateslot.Config, location *lymcwd.
 		return sc, nil
 	}
 
-	groups, wholeTiers := diffBaseGroups(cfg, location, root, request, form, green, hubKeptTiers(cfg, request))
+	groups, wholeTiers := diffBaseGroups(ctx, cfg, location, root, request, form, green, hubKeptTiers(cfg, request))
 	derive := impactset.DeriveTargets
 	ownScope := isOwnCall(cfg, request) && !highRiskChange(ctx, cfg, location, root, request)
 	changedOnly := ownScope || lowRiskChange(ctx, cfg, location, root, request)
@@ -430,10 +438,10 @@ func goPackagesScope(ctx context.Context, cfg gateslot.Config, location *lymcwd.
 	outcomes := make([]gatecore.GroupOutcome, 0, len(groups))
 	for _, group := range groups {
 		facts := gatecore.GroupFacts{Base: group.Base, Tiers: group.Tiers, Gate: request.gate, OwnScope: ownScope, OwnLinePending: ownLinePending}
-		if allInertSince(ctx, cfg, root, group.Base) {
+		if nothingCountsSince(ctx, cfg, root, group.Base, outsideGoModules(cfg, root)) {
 			facts.InertOnly = true
 		} else {
-			targets, err := derive(ctx, root, group.Base)
+			targets, err := derive(ctx, root, group.Base, pathRules(cfg))
 			if err != nil {
 				if impactset.IsGuardScanError(err) {
 					return scope{}, errors.New(guardScanRefusal(root, err))
@@ -549,13 +557,13 @@ func taskChangePaths(ctx context.Context, location *lymcwd.Location, root string
 }
 
 // ownPackageTiers returns the kept listed tiers of a batch key call that run the cards' packages alone, ascending.
-// The lowest declared tier of the hub's language runs the packages that depend on the cards.
+// The lowest declared tier of cfg's own language runs the packages that depend on the cards.
 // The result holds the tiers above it that do not cover it.
 // The slower tests of the dependent packages are left to the runs over the whole tree.
 // Those happen once per plan, not once per batch.
 // A tier that runs whole is not narrowed:
 // a `carry: false` tier, every tier of a --no-carry call, and one whose command takes no targets.
-// So is a tier of another language than the hub's.
+// A tier of another language is left out.
 // A call of any other key returns none.
 func ownPackageTiers(cfg gateslot.Config, request testRequest) []int {
 	dependentsTier := 0
@@ -623,25 +631,6 @@ func withMainPackages(modules []moduleTargets, dir string, mains []string) []mod
 	return modules
 }
 
-// noneScope returns the computed or --base scope of the tiers numbers for a hub with gate.inert_paths.
-// No scope kind narrows those tiers.
-// The tiers of a base group whose diff is inert-only get the empty share, and every other tier runs whole.
-// A call with no inert-only group is the whole scope, and the scope plans no guard step.
-// A diff that cannot be read leaves its group whole.
-func noneScope(ctx context.Context, cfg gateslot.Config, location *lymcwd.Location, root string, request testRequest, form string, green *greenRun, numbers []int) scope {
-	groups, wholeTiers := diffBaseGroups(cfg, location, root, request, form, green, numbers)
-	verdicts := make([]gatecore.BaseVerdict, len(groups))
-	for i, group := range groups {
-		verdicts[i] = gatecore.BaseVerdict{Base: group.Base, Tiers: group.Tiers, InertOnly: allInertSince(ctx, cfg, root, group.Base)}
-	}
-	result := gatecore.NoneScopeShares(verdicts, wholeTiers)
-	printLines(request.stderr, result.Lines)
-	if !result.Narrowed {
-		return scope{form: form, whole: true}
-	}
-	return scope{form: form, tiers: scopeShares(result.Shares)}
-}
-
 // allScope returns the scope of an --all call, which is whole.
 // A --gate key of scope all gets the empty scope instead when every changed file is inert.
 // The diff is taken from the merge base with the parent branch.
@@ -670,12 +659,15 @@ func allScope(ctx context.Context, cfg gateslot.Config, location *lymcwd.Locatio
 }
 
 // tier0BaseScope returns the scope of a --gate key of scope all under --tier0-base.
-// Under the go scoper tier0 runs the impacted set of the diff from the revision to the working tree,
+// It narrows only when the config's own scoper is go and tier0 is of that row.
+// Then tier0 runs the impacted set of the diff from the revision to the working tree,
 // and every other listed tier runs whole.
 // The guard step then runs the tier0 guard tests outside that set.
-// tier0's share is empty when that diff is inert-only.
+// tier0's share is empty when every file of that diff is inert.
+// A source file of another language of the hub that no Go package holds counts, so it runs tier0 whole.
 // A derivation that falls back runs every tier whole, naming the reason on request.stderr.
-// So does a call whose kept tiers hold no tier0 of the hub's language, and a hub under another scoper.
+// So does a diff that changes a declared further input of tier0.
+// So do a call whose kept tiers hold no tier0, a tier0 of another row and a config under another scoper.
 func tier0BaseScope(ctx context.Context, cfg gateslot.Config, root string, request testRequest) (scope, error) {
 	whole := scope{form: scopeAll, whole: true}
 	numbers := keptTiers(cfg, request)
@@ -687,9 +679,12 @@ func tier0BaseScope(ctx context.Context, cfg gateslot.Config, root string, reque
 		return scope{}, fmt.Errorf("gate test: %w", err)
 	}
 	base := request.tier0Base
+	if len(inputTiers(ctx, cfg, root, base, []int{0}, request.stderr)) > 0 {
+		return whole, nil
+	}
 	facts := gatecore.Tier0BaseFacts{Base: base, KeptTiers: numbers, Inert: allInertSince(ctx, cfg, root, base)}
 	if !facts.Inert {
-		targets, err := impactset.DeriveTargets(ctx, root, base)
+		targets, err := impactset.DeriveTargets(ctx, root, base, scopeAllPathRules(cfg))
 		if err != nil {
 			if impactset.IsGuardScanError(err) {
 				return scope{}, errors.New(guardScanRefusal(root, err))
@@ -707,7 +702,9 @@ func tier0BaseScope(ctx context.Context, cfg gateslot.Config, root string, reque
 	return scope{form: scopeBase, tiers: scopeShares(result.Shares), guardStep: true, guardDir: tier0.Dir}, nil
 }
 
-// narrowDiffOnlyTiers returns sc with narrower shares for the kept gate.tiers.<tier>.diff_only tiers it runs whole.
+// narrowDiffOnlyTiers returns sc with narrower shares for the diff_only tiers of cfg's own language it runs whole.
+// Every tier of another language is left as it is.
+// A source file of another language of the hub that cfg's row cannot place runs the narrowed tiers whole.
 // That share is the scoper's share of the diff from the merge base with the parent branch:
 // the impacted Go packages, or the test projects and classes or the test files the change reaches.
 // Such a tier's tests cost too much to run over the whole tree, so a --gate call runs them only where its change reaches.
@@ -717,9 +714,10 @@ func tier0BaseScope(ctx context.Context, cfg gateslot.Config, root string, reque
 // Each case says so on request.stderr.
 // A scope it narrows takes form base.
 // Under the go scoper it plans a guard step, which takes the guard tests the narrowed share leaves out.
-// A call without --gate, a --no-carry call, a hub under the none scoper and a scope that runs nothing return sc as it is.
-// A tier whose command takes no targets, or of another language than the hub's, runs whole and is not narrowed.
+// A call without --gate, a --no-carry call, the none scoper and a scope that runs nothing return sc as it is.
+// A tier whose command takes no targets runs whole and is not narrowed.
 // A worktree with no parent branch, an unreadable merge base and a share that falls back leave the tiers whole.
+// So does a change to a tier's declared further input, for that tier.
 // Each of those cases prints its reason on request.stderr.
 func narrowDiffOnlyTiers(ctx context.Context, cfg gateslot.Config, location *lymcwd.Location, root string, request testRequest, sc scope) (scope, error) {
 	kind := scopeKindOf(cfg)
@@ -751,17 +749,24 @@ func narrowDiffOnlyTiers(ctx context.Context, cfg gateslot.Config, location *lym
 		printLine(request.stderr, line)
 		return sc, nil
 	}
+	if numbers = withoutTiers(numbers, inputTiers(ctx, cfg, root, base, numbers, request.stderr)); len(numbers) == 0 {
+		return sc, nil
+	}
 	if kind.diffShare != nil {
 		return narrowTiersByDir(ctx, cfg, root, request, sc, kind, base, numbers)
 	}
-	targets, err := impactset.DeriveTargets(ctx, root, base)
-	if err != nil {
-		if impactset.IsGuardScanError(err) {
-			return scope{}, errors.New(guardScanRefusal(root, err))
+	var derived gatecore.Derivation
+	if !allInertSince(ctx, cfg, root, base) {
+		targets, err := impactset.DeriveTargets(ctx, root, base, scopeAllPathRules(cfg))
+		if err != nil {
+			if impactset.IsGuardScanError(err) {
+				return scope{}, errors.New(guardScanRefusal(root, err))
+			}
+			return scope{}, fmt.Errorf("gate test: cannot derive the impacted set of the diff from %s: %w; way forward: re-run the same command", base, err)
 		}
-		return scope{}, fmt.Errorf("gate test: cannot derive the impacted set of the diff from %s: %w; way forward: re-run the same command", base, err)
+		derived = coreDerivation(targets, nil)
 	}
-	result := gatecore.DiffOnlyShare(base, numbers, coreDerivation(targets, nil))
+	result := gatecore.DiffOnlyShare(base, numbers, derived)
 	printLines(request.stderr, result.Lines)
 	if result.Whole {
 		return sc, nil
@@ -800,7 +805,7 @@ func narrowTiersByDir(ctx context.Context, cfg gateslot.Config, root string, req
 	}
 	narrowed := false
 	for _, group := range groupByDir(cfg, numbers) {
-		derived, err := kind.diffShare(ctx, cfg, root, group.dir, base)
+		derived, err := kind.diffShare(ctx, cfg, root, group.dir, base, scopeAllPathRules(cfg))
 		if err != nil {
 			return scope{}, fmt.Errorf("gate test: cannot derive the scope of the diff from %s: %w; way forward: re-run the same command", base, err)
 		}
@@ -854,67 +859,6 @@ func diffOnlyRisk(ctx context.Context, cfg gateslot.Config, location *lymcwd.Loc
 		risk.Low = level == gateslot.RiskLow && request.gate == gateslot.FinalizeGateKey
 	}
 	return risk
-}
-
-// allInertSince reports whether every changed file matches the hub's gate.inert_paths.
-// The changed files are those that differ between base and the working tree, untracked files included.
-// A hub with no gate.inert_paths, an empty diff and a diff that cannot be read report false.
-// A diff that cannot be read is logged at Warn, and the scope stays as it is.
-func allInertSince(ctx context.Context, cfg gateslot.Config, root, base string) bool {
-	if len(cfg.InertPaths) == 0 {
-		return false
-	}
-	paths, err := impactset.ChangedPaths(ctx, root, base)
-	if err != nil {
-		logger.Warn("gate test: could not read the changed files to check them against "+keyName(inertPathsKey)+"; the scope stays as it is", "base", base, "cause", err)
-		return false
-	}
-	return cfg.AllInert(paths)
-}
-
-// diffBaseGroups groups numbers, kept tiers of the request, by the base their diff starts from.
-// Groups keep the order in which each base first appears.
-// The second result holds the tiers with no base, which run whole.
-// A --base call gives every tier its one base.
-// Under the computed form, a tier's base is the newest ancestor of HEAD that the green record holds whole-green for it.
-// Whole-green there covers the tier's own module and every nested module it covers.
-// Only an entry that held back no test the request runs counts for this.
-// With no such ancestor, the base is the merge base with the parent branch.
-// A dirty worktree holds no green record, so every tier takes the merge base.
-// A call of Finalize's gate key takes no green-ancestor base, which is a pass of another tree.
-func diffBaseGroups(cfg gateslot.Config, location *lymcwd.Location, root string, request testRequest, form string, green *greenRun, numbers []int) (groups []gatecore.BaseGroup, wholeTiers []int) {
-	facts := gatecore.BaseFacts{Tiers: make([]gatecore.TierBase, len(numbers))}
-	for i, number := range numbers {
-		facts.Tiers[i].Number = number
-	}
-	if form == scopeBase {
-		facts.ExplicitBase = request.base
-		return gatecore.GroupTiersByBase(facts)
-	}
-
-	isAncestor := func(commit, of string) bool {
-		held, err := gitrepo.New(root).IsAncestor(commit, of)
-		return err == nil && held
-	}
-	// The parent merge base is read only when a tier has no green ancestor or the call lists no tier.
-	needParent := len(numbers) == 0
-	for i, number := range numbers {
-		if tier, err := cfg.Tier(number); err == nil && green != nil && !green.exactTreeOnly {
-			if entry, ok := green.wholeBase(tier, request.held, isAncestor); ok {
-				facts.Tiers[i].Green = entry.Commit
-			}
-		}
-		needParent = needParent || facts.Tiers[i].Green == ""
-	}
-	if needParent {
-		parent, ok, err := parentMergeBase(location)
-		if err != nil {
-			printLine(request.stderr, fmt.Sprintf("gate test: the computed scope falls back to whole: cannot read the merge base with the parent branch: %v", err))
-			ok = false
-		}
-		facts.Parent, facts.ParentKnown = parent, ok
-	}
-	return gatecore.GroupTiersByBase(facts)
 }
 
 // keptTiers returns the tiers the request lists that no other listed tier covers, in ascending order.
