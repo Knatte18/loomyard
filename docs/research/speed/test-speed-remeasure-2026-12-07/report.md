@@ -16,7 +16,7 @@ What the test-speed changes that followed [test-time-remeasure-2026-12-06](../te
 package by package, with each package's before and after runs made back to back so both sides meet the same load.
 Each of those changes measured its own before and after while six to eight other runs shared the machine,
 and the spread between two runs of one side was wider than the difference between the sides.
-The data of every call is in [calls.tsv](calls.tsv).
+Commit `81f3798b9` last held this study's table of calls, under `docs/research/speed/test-speed-remeasure-2026-12-07/`.
 
 ## Findings
 

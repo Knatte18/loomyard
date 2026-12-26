@@ -29,7 +29,7 @@ This rests on one fan run and two solo runs over one fixture.
 - It suits the bench because the real run took five rounds and 39 findings.
   Its round-4 BLOCKING (reed's own apply and resize paths drop the zoom) was in the round-1 record and rounds 1-3 missed it, a class-B late finding.
 - Code: pair `twb-fan-rv`, reset to `fd5b0f58e`, which was main when the reed-view pair was created.
-- Key (`key/key.md`): a grader session graded all 39 original findings against the record and the code: 35 real, 0 wrong, 4 noise, with severities re-rated.
+- Key: a grader session graded all 39 original findings against the record and the code: 35 real, 0 wrong, 4 noise, with severities re-rated.
   That gives 30 distinct real defects.
   22 were already in the round-1 record and form the key, K1-K22: 3 BLOCKING, 9 MEDIUM, 7 LOW, 3 NIT.
   The other 8 were introduced by fixers.
@@ -64,12 +64,12 @@ No lens is `generic`: the handler's holistic review is the general pass.
 
 ### Reviewer prompt, iteration 1
 
-- **Explore step** (`setup/iter1/burler-step-1-explore.md`):
+- **Explore step**:
   - the same focus directive the solo arms got;
   - variant D's "Reading for the fork reviewers" section, with the same-turn fix ("the manifest never ends your turn");
   - one new checklist line: the existing code paths that also write, reset or reapply each state a decision changes;
   - the board-entry line dropped, since the board entry is a fasit file here.
-- **Review step** (`setup/iter1/burler-step-review.md`): a "Fork rules for this round" section after Go's `clusterRulesBlock`, which overrides that block where they differ.
+- **Review step**: a "Fork rules for this round" section after Go's `clusterRulesBlock`, which overrides that block where they differ.
   - The forks spawn in the same turn as the manifest.
   - A fork's prompt is the fixed boilerplate plus `Your lens: <name>` and the lens text; the master adds no direction of its own.
   - The boilerplate tells a fork that it owns one lens, starts with its lens's list, and reports off-lens findings only if BLOCKING.
@@ -156,9 +156,8 @@ Blindness was partial, because the raw fork file reveals the fan arm.
 - Grading was only partly blind.
 - The fan ran once, so its single-run noise is unmeasured.
 
-## Files
+## Data
 
-- `setup/`: profiles, the iteration-1 stencils and `burler.yaml`, diffs against the board stencils, grader prompts, `cost.jq` and `commands.md`.
-- `key/key.md`: the graded key of the original run's findings.
-- `grading/grades.md`: the iteration-1 grades.
-- The runs' reviews, fixer reports and raw fork messages stayed in the bench's scratch folder and are not kept.
+Commit `81f3798b9` last held this study's setup files, answer key and grades,
+under `docs/research/burler/burler-fan-tuning-bench-2026-10-16/`.
+The runs' reviews, fixer reports and raw fork messages stayed in the bench's scratch folder and are not kept.

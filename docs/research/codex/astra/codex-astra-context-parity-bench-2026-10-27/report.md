@@ -16,7 +16,7 @@ Codex CLI 0.164.0, ChatGPT sign-in (plan `prolite`), Linux.
 One `codex exec` handler run on the plan `P4` (`machine-handover`), `gpt-6-astra` at high effort for the handler and its forks, one run, no repeat, no Claude run.
 The handler read the plan once, then spawned three lens forks through `spawn_agent` with `fork_turns="all"`, as in the forked fan bench.
 Only the context changed: the PATTERN overview inlined in the prompt as production renders it, and the snapshot's `CLAUDE.md` loaded as `AGENTS.md`.
-Nothing was built: the bench is shell scripts under `data/harness/`, the reviewers' own output and a hand grading.
+Nothing was built: the bench is shell scripts, the reviewers' own output and a hand grading.
 
 ## Conclusion
 
@@ -75,7 +75,7 @@ The handler's wall time is the whole `codex exec`: 133 s of reading before the f
 
 ## Checks from the rollouts
 
-The rollouts are the first check the task asked for; `data/rollout-evidence.txt` holds the figures.
+The rollouts are the first check the task asked for.
 
 - Started: the handler's rollout holds three `spawn_agent` calls, `affected_set`, `guard_reach` and `way_forward`, each with `fork_turns` set to `"all"`, at 12:17:29, 12:17:40 and 12:17:48 UTC.
 - Concurrent: the three forks' intervals, 12:17:29 to 12:20:15, 12:17:40 to 12:22:50 and 12:17:48 to 12:22:26, overlap from 12:17:48 to 12:20:15.
@@ -112,7 +112,6 @@ Still different:
 The handler returned `BLOCKING` with 8 findings: 3 of its own and 5 from the forks.
 The forks returned 7 findings: `affected-set` 2, `guard-reach` 2 and `way-forward` 3.
 The handler kept 6 of them, as 5 findings, since it merged both of `affected-set`'s, and dropped 1.
-`data/match.tsv` holds each reading.
 
 | Finding | Severity | Origin | Defect |
 |---|---|---|---|
@@ -137,11 +136,9 @@ The handler kept 6 of them, as 5 findings, since it merged both of `affected-set
 
 ### Inputs and prompts
 
-`P4` is rebuilt with `data/harness/build.sh` from the earlier benches' weft commit and code commit in `data/inputs.txt`, then `build-fan.sh` builds the explore step with the fork-reading block appended and `build-forkfan.sh` builds the handler prompt, all as in the forked fan bench.
-The one change is in `build.sh`: it fills the explore step's `pattern_directive` and copies the snapshot's `CLAUDE.md` to `AGENTS.md`.
+`P4` is rebuilt from the earlier benches' weft commit and code commit, then the explore step is built with the fork-reading block appended, and the handler prompt, all as in the forked fan bench.
+The one change is in the snapshot build: it fills the explore step's `pattern_directive` and copies the snapshot's `CLAUDE.md` to `AGENTS.md`.
 The directive is built from the snapshot's own `contracts/stencils/pattern/` stencils, and the declared changes are the bullets of the record's `## PATTERN changes` section, as `discussionparser.DeclaredPatternChanges` returns them.
-`data/harness/evidence.sh` prints `data/rollout-evidence.txt` from the rollouts.
-All prompts are in `data/prompts/`, with the `AGENTS.md` the handler loaded.
 
 ### Call
 
@@ -150,10 +147,10 @@ CODEX_HOME=<scratch>/codex-home codex exec -m gpt-6-astra -c model_reasoning_eff
   -s workspace-write -C <work> --skip-git-repo-check --json -o <last-message> - < prompt
 ```
 
-`data/harness/run-forkfan.sh` runs the one call, after `setup-codex-home.sh` made the scratch `CODEX_HOME` and linked it to the operator's `auth.json`, then copies every rollout the call created.
-The handler wrote its review to the file the prompt names; `-o` held an empty last message, so `reviews/P4/handler.md` is that file.
+The one call ran after the scratch `CODEX_HOME` was made and linked to the operator's `auth.json`, and every rollout the call created was then copied.
+The handler wrote its review to the file the prompt names; `-o` held an empty last message, so that file is the handler's review.
 Each fork's review is the last assistant message of its rollout.
-The windows come from the last `token_count` event of each rollout (`windows.sh`).
+The windows come from the last `token_count` event of each rollout.
 
 ### Grading
 
@@ -175,12 +172,5 @@ A finding on the same card as a fan finding but naming another defect is `unique
 
 ## Data
 
-`data/` holds:
-
-- `inputs.txt`: the input with weft commit, round start time and code commit.
-- `usage.txt`: one line per call with return code, wall seconds, tokens and the weekly `used_percent`, then the handler's verdict.
-- `rollout-evidence.txt`: start, end, parent thread, command count and tokens of each rollout, the handler's `spawn_agent` calls and its `AGENTS.md` message.
-- `match.tsv`: the grading of every handler finding and of the dropped fork finding.
-- `reviews/P4/`: the handler's review and the three forks' final messages.
-- `prompts/`: the handler prompt, the two instruction files it reads and the `AGENTS.md` it loaded.
-- `harness/`: `build.sh`, `build-fan.sh`, `build-forkfan.sh`, `run-forkfan.sh`, `setup-codex-home.sh`, `windows.sh`, `evidence.sh` and `dump.sh`, working on `.scratch/bench/`, which is not committed.
+Commit `81f3798b9` last held this study's scripts, prompts, reviews, usage figures and grading,
+under `docs/research/codex/astra/codex-astra-context-parity-bench-2026-10-27/`.

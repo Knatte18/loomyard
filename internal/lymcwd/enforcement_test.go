@@ -91,10 +91,6 @@ func TestStripGoComments(t *testing.T) {
 // enforcementAllowlist is the set of paths allowed to name the raw cwd/root primitives.
 var enforcementAllowlist = []scankit.Entry{
 	{
-		Key: "docs/research/platform/seccomp-connect-probe/main.go",
-		Why: "a //go:build ignore research probe that records one measured run saves its own working directory to restore it after a relative connect; it resolves no lym root",
-	},
-	{
 		Key: "internal/lymcwd/",
 		Why: "the sole cwd owner",
 	},
@@ -105,22 +101,6 @@ var enforcementAllowlist = []scankit.Entry{
 	{
 		Key: "internal/testkit/scankit/scankit.go",
 		Why: "the test-only scan kit imports the standard library only and finds the module root from the test binary's starting directory, since -trimpath hides its source path",
-	},
-	{
-		Key: "docs/research/platform/seccomp-connect-probe/main.go",
-		Why: "a study's standalone probe, built only by go run, restores its own working directory after a relative connect and resolves no root",
-	},
-	{
-		Key: "docs/research/platform/landlock-trials/",
-		Why: "the Landlock trials are //go:build ignore binaries built only by their run.sh; each takes the scratch directory it runs in as its working directory and resolves no lym root",
-	},
-	{
-		Key: "docs/research/platform/area-access-probes/proxyprobe/main.go",
-		Why: "a //go:build ignore research probe built only by its run.sh keeps its module cache under the scratch directory it runs in, read as its working directory; it resolves no lym root",
-	},
-	{
-		Key: "docs/research/platform/account-dir-trials/",
-		Why: "the account-directory trials are //go:build ignore binaries built only by their run.sh; each takes the scratch directory it runs in as its working directory and resolves no lym root",
 	},
 }
 

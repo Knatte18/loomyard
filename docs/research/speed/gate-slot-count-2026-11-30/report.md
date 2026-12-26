@@ -100,24 +100,15 @@ With 2 slots a tier1 run waited 37 s longer than with 3 and ran 74 s shorter, 70
 ## Method
 
 - Records: the gate run records in `_bolt/.lym/gate/runs/` on 11-30 at 16:30, 14 608 of them.
-  `extract.jq` turns each into one tab-separated row.
-- `overlap.awk` reads those rows twice.
+  Each was turned into one tab-separated row.
+  Commit `81f3798b9` last held this study's scripts, under `docs/research/speed/gate-slot-count-2026-11-30/`.
+- The overlap pass reads those rows twice.
   It leaves out carried, abandoned and zero-wall runs.
   It counts the runs holding a slot in each 5-second bin, from the slot hold, or the start for a record without one, to the end.
   It writes each run with the mean count of other runs in its bins and its wait, the slot hold less the wait start.
-- `curve.awk` gives the throughput tables over a time window.
-  It takes tier1 runs of `darn-write` and `finalize`, no guard or build run, of at least 10 s;
+- The throughput tables each cover a time window.
+  They take tier1 runs of `darn-write` and `finalize`, no guard or build run, of at least 10 s;
   the floor leaves out runs whose scope held no test.
-  It groups them by the mean count of other runs, rounded.
-- `latency.awk` gives the tier1 period table.
-- `every_run.awk` gives the every-run table, over every row with a wait.
+  They group them by the mean count of other runs, rounded.
+- The every-run table covers every row with a wait.
 - Slot counts and `GOMAXPROCS`: the git history of `_bolt/_lym/config/gate.yaml`.
-
-```sh
-ls <runs dir>/*.json | xargs jq -r -f extract.jq > runs.tsv
-awk -f overlap.awk pass=1 runs.tsv pass=2 runs.tsv > overlap.tsv
-awk -v FROM=1795392000 -v TO=1795874893 -f curve.awk overlap.tsv
-awk -v FROM=1795947607 -v TO=9999999999 -f curve.awk overlap.tsv
-awk -f latency.awk overlap.tsv
-awk -f every_run.awk overlap.tsv
-```

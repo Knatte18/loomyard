@@ -14,7 +14,7 @@ Bench of 2026-10-27, a follow-up to `docs/research/codex/astra/codex-astra-fan-b
 Codex CLI 0.164.0, ChatGPT sign-in (plan `prolite`), Linux.
 One `codex exec` handler run on the plan `P4` (`machine-handover`), `gpt-6-astra` at high effort for the handler and its forks, one run, no repeat.
 The handler read the plan once, then spawned three lens forks through `spawn_agent` with `fork_turns="all"`.
-Nothing was built: the bench is shell scripts under `data/harness/`, the reviewers' own output and a hand grading.
+Nothing was built: the bench is shell scripts, the reviewers' own output and a hand grading.
 
 ## Conclusion
 
@@ -68,7 +68,7 @@ Wall time of the handler is the whole `codex exec`: 147 s of reading before the 
 
 ## Fork evidence
 
-The rollouts are the first check the task asked for; `data/rollout-evidence.txt` holds the figures.
+The rollouts are the first check the task asked for.
 
 - Started: the handler's rollout holds three `spawn_agent` calls, `affected_set`, `guard_reach` and `way_forward`, each with `fork_turns` set to `"all"`, at 11:13:03, 11:13:10 and 11:13:18 UTC.
   The fork bodies are encrypted in the rollout, so the fork prompts themselves cannot be read.
@@ -87,7 +87,6 @@ The scratch `CODEX_HOME` holds only a link to the operator's `auth.json`, so the
 The handler returned `BLOCKING` with 9 findings: 3 of its own and 6 from the forks.
 The forks returned 7 findings: `affected-set` 1, `guard-reach` 4 and `way-forward` 2.
 The handler kept all 7, as 6 findings, since both `guard-reach` and `way-forward` reported the orch-pause defect.
-`data/match.tsv` holds each reading.
 
 | Finding | Severity | Origin | Defect |
 |---|---|---|---|
@@ -104,18 +103,16 @@ The handler kept all 7, as 6 findings, since both `guard-reach` and `way-forward
 - `F8` is the shared finding: the fan's `F9` names `DropLocal` among the bundled symbols and rates the defect `LOW`; the handler rates it `MEDIUM`.
 - `F7` started as the fork's narrower finding about `TestWire_EverySeamFilled` in `battencli`; the fork asked the handler to inspect `envkit.NilSeams` before keeping it, and the handler widened the finding to the shared policy after reading it.
 - `F2` and `F6` rest on a reading of the decision record's silence, and `F9` on a reading of a deliberate subprocess; they stay arguable.
-- No fork finding was dropped, so `data/match.tsv` holds no dropped row.
 
 ## Method
 
 ### Inputs and prompts
 
-`P4` is rebuilt with `data/harness/build.sh` from the earlier benches' weft commit and code commit in `data/inputs.txt`, and `build-fan.sh` builds the explore step with the fork-reading block appended, as in the cold-call fan bench.
-`data/harness/build-forkfan.sh` builds the handler prompt: the round-1 reviewer template with the code commit's fan cluster rules, `burler-cluster-fan.md`.
+`P4` is rebuilt from the earlier benches' weft commit and code commit, and the explore step is built with the fork-reading block appended, as in the cold-call fan bench.
+The handler prompt is the round-1 reviewer template with the code commit's fan cluster rules, `burler-cluster-fan.md`.
 Its Agent-tool wording becomes Codex's: one `spawn_agent` call per lens, `fork_turns` set to `"all"`, no name, model or effort given for a fork, and a wait on every fork before consolidation.
 Everything else is the stencil's: the lenses of round 1 (`affected-set`, `guard-reach`, `way-forward`), the fork boilerplate with its inherited-context sentence and its cap of 6 tool calls, the handler's holistic review while the forks run, the consolidation, the `origin:` tags and the `## Rejected` section.
 The only edit to the boilerplate is the rule against spawning another agent, which no longer names the Agent tool, and the git-only wording of the read-only rule, which becomes "run only commands that read".
-All prompts are in `data/prompts/`.
 
 ### Call
 
@@ -124,8 +121,8 @@ CODEX_HOME=<scratch>/codex-home codex exec -m gpt-6-astra -c model_reasoning_eff
   -s workspace-write -C <work> --skip-git-repo-check --json -o <last-message> - < prompt
 ```
 
-`data/harness/run-forkfan.sh` runs the one call, after `setup-codex-home.sh` made the scratch `CODEX_HOME` and linked it to the operator's `auth.json`, then copies every rollout the call created.
-The windows come from the last `token_count` event of each rollout (`windows.sh`).
+The one call ran after the scratch `CODEX_HOME` was made and linked to the operator's `auth.json`, and every rollout the call created was then copied.
+The windows come from the last `token_count` event of each rollout.
 
 ### Grading
 
@@ -147,12 +144,5 @@ A finding on the same card as a fan finding but naming another defect is `unique
 
 ## Data
 
-`data/` holds:
-
-- `inputs.txt`: the input with weft commit, round start time and code commit.
-- `usage.txt`: one line per call with return code, wall seconds, tokens and the weekly `used_percent`, then the handler's verdict.
-- `rollout-evidence.txt`: start, end, parent thread, command count and tokens of each rollout, and the handler's `spawn_agent` calls.
-- `match.tsv`: the grading of every handler finding.
-- `reviews/P4/`: the handler's review and the three forks' final messages.
-- `prompts/`: the handler prompt and the two instruction files it reads.
-- `harness/`: `build.sh`, `build-fan.sh`, `build-forkfan.sh`, `run-forkfan.sh`, `setup-codex-home.sh`, `windows.sh` and `dump.sh`, working on `.scratch/bench/`, which is not committed; `run-call.sh` is the cold-call fan bench's runner, kept for its lens calls.
+Commit `81f3798b9` last held this study's scripts, prompts, reviews, usage figures and grading,
+under `docs/research/codex/astra/codex-astra-fork-fan-bench-2026-10-27/`.

@@ -202,7 +202,7 @@ Weaver's count went from 10 to 26 between the two benches, on the same plan and 
 
 ## Findings per run
 
-The full reviews are in `reviews/`.
+Commit `81f3798b9` last held this study's reviews, under `docs/research/weaver/bench-2026-11-28/`.
 
 Both results have these:
 
@@ -216,7 +216,7 @@ The archived decision record names four findings its landed run's review left op
 Webster's result repeats three: the watch loop's missing floor, `board.html` not pinned to LF and untested verb wiring.
 Weaver's repeats one, the verb wiring.
 
-### Weaver ([review](reviews/weaver-board-viewer-server.md))
+### Weaver
 
 - Blocking: the opener's exit is not logged.
 - Medium, in the page: a vanished project option moves the entry under the root;
@@ -224,7 +224,7 @@ Weaver's repeats one, the verb wiring.
 - Medium, elsewhere: a leftover comment admits temporary allow-list entries;
   the own-origin write and the server's registration have no test.
 
-### Webster ([review](reviews/webster-board-viewer-server.md))
+### Webster
 
 - Blocking: the watch loop has no one-second floor.
 - Medium: `board.html` is not pinned to LF; the token probe and the watch timer's schedule have no test.

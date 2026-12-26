@@ -11,7 +11,8 @@ outcome: >-
 ```
 
 What project `agent-turns` and the batching breach hook (`batching-breach-nudge`, landed 2026-11-02) changed in the transcripts of runs that already landed.
-Every figure derives from the scripts and tables beside this file; the sample size stands beside each number.
+Commit `81f3798b9` last held this study's tables and scripts, under `docs/research/turns/turn-savings-measure-2026-11-04/`.
+The sample size stands beside each number.
 No agent run was made: the work reads transcripts, run records and hook state of finished sessions.
 
 ## Finding
@@ -26,7 +27,6 @@ Two coverage gaps are worth a look: the hook does not see Bash lookups, and it d
 
 - Runs: the 20 most recent darn runs and the 4 tapestry runs that landed since 2026-11-02, as `go run ./tools/tokencount -since 2026-11-02` lists them.
   Only 4 tapestry runs landed in the window, so the tapestry side is `n = 4`, not 5; one of them, `cold-gate-fixer`, ran no Webster fork.
-  The slugs are in `slugs.txt`, each with its recipe in `recipes.tsv`.
 - Window: the sample's sessions start 2026-11-02 18:29 and end 2026-11-04 13:44 local time.
   The hook's first firing in any transcript is 2026-11-02, after its commit at 13:51; `cold-gate-fixer` started at 18:29 and may predate the binary that carries the hook.
 - Hook thresholds: unchanged inside the window.
@@ -93,7 +93,7 @@ Now: 20 sessions.
 | gate calls per session | 2.71 | 0 |
 | test, lint and validate turns per session | 2.29 and 2.71 | 2.25 and 1.95 |
 
-The darn writer's check turns (`darn-writers.tsv`) are 84 over 20 sessions, 9.2% of its turns.
+The darn writer's check turns are 84 over 20 sessions, 9.2% of its turns.
 The baseline's gate calls are gone because the darn writer no longer runs the gate.
 
 ### Review roles
@@ -111,7 +111,7 @@ Tapestry runs: baseline 3 runs of the review turn audit, now 4 runs.
 | fork wake-up turns of the Plan reviewer | 3 | 3 |
 
 `plan-reviewer-batching` shows: the fanned reviewer issues reads in parallel, calls per turn nearly double, and its removable turns fall by two thirds.
-The `where.tsv` split puts the reviewer's pre-read in read calls, 124 calls over 35 turns, which is the fanned waves.
+The split by activity group puts the reviewer's pre-read in read calls, 124 calls over 35 turns, which is the fanned waves.
 Fork wake-up turns stay at 3, one per reviewer session, so the wake-up saving of `await-forks` cannot be told from the baseline here.
 
 ### Refused turns
@@ -132,7 +132,8 @@ Shell edit calls of every session, the turn audit's `edit-script`: 339 in the ba
 
 ### Card gate fix loops
 
-A loop is the turns after a failing `lym gate test --gate card` call up to and including the next green card gate call of the same fork; `gate-loops.sh` reads the verdict from the tool result, and for a backgrounded call from its task notification.
+A loop is the turns after a failing `lym gate test --gate card` call up to and including the next green card gate call of the same fork.
+The verdict is read from the tool result, and for a backgrounded call from its task notification.
 
 | measure | baseline | now |
 | --- | --- | --- |
@@ -167,7 +168,7 @@ Read chains of three are rare (`l3_turns` 0 over the sample), so the lookup-chai
 ### Breach figures
 
 Single-lookup turns that follow another above 150k context, and edit-only turns that follow an edit-only turn above 150k, as the baseline defined them.
-Two readings of a lookup, as `breaches.sh` explains: by tool (what the hook sees) and by class (a Read, or a search by any tool, Bash `grep` included).
+Two readings of a lookup: by tool (what the hook sees) and by class (a Read, or a search by any tool, Bash `grep` included).
 
 | figure | baseline, 3 tapestry runs (261 sessions) | now, all (492 sessions) | now, tapestry (245) | now, darn (247) |
 | --- | --- | --- | --- | --- |
@@ -180,7 +181,7 @@ Two readings of a lookup, as `breaches.sh` explains: by tool (what the hook sees
 
 The quoted baseline of the hook (128 turns, 34.7M of lookups and 39 turns, 15M of edits, a third of 147M) lists no sessions, so its mix may differ from every sample here; the recomputed baseline above uses this report's definitions and is the one to compare.
 
-By role, the context share of lookup follows by class reading (`breach-summary.tsv` holds every row):
+By role, the context share of lookup follows by class reading:
 
 | role | baseline | now |
 | --- | --- | --- |
@@ -206,7 +207,7 @@ The sample cannot show whether the hook changed how often a breach starts.
 - No `batching_nudge` threshold change; the sample has 4 firings.
 - Two coverage questions, not thresholds, for the operator to take or leave: whether the lookup chain should count a Bash `grep`, `find` or `ls` call as a lookup, and whether forks should be reached, since they hold most of the edit-follow turns.
   Neither is filed as a note here, because each changes what the hook is for rather than a threshold.
-- Re-run `run-all.sh` after more runs have landed with the hook: a sample with a few dozen firings can say whether the next message batches.
+- Re-measure after more runs have landed with the hook: a sample with a few dozen firings can say whether the next message batches.
 
 ## Limits
 

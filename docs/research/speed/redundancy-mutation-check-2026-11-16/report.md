@@ -57,7 +57,7 @@ since some test outside their covering set kills each of their mutants.
 
 Measured with `/usr/bin/time` around `lym gate redundant <package>`, after `lym gate testmap` built each map.
 Build seconds run from the slot's hold to a built mutant binary: the coverage build, the block table run and the mutant builds.
-Raw output: [data/](data), one `redundant-<package>.json` per package and [time.txt](data/time.txt).
+Commit `81f3798b9` last held this study's raw output, under `docs/research/speed/redundancy-mutation-check-2026-11-16/`.
 
 | Package | Candidates | Mutants | Dropped | Runs | Build s | Run s | Wall s | CPU s |
 |---|---|---|---|---|---|---|---|---|

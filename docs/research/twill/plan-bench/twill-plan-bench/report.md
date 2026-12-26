@@ -32,7 +32,8 @@ One run each for the single arms and two for twill `opus[medium]`; the $15 cap l
   - `decision-coverage`, `card-structure`, `pattern-fit`: the template lenses verbatim.
   - `edit-targets` (new): each card's `Create:`, `Edit:` and `Uses:` lists against the code, every touched file, member, test, fake and fixture listed with its real glyph, every `Create` handle in the package and file the Intent puts it in; rubric "Member glyphs on an `Edit` card" and "The re-sign arrow".
   - `tests-budget` (new): rubric "Verify coverage", "Test economy" and "Reachability of a prescribed refusal" on every planned test row, opening the test and its fakes, plus each new top-level test against `cmd/lyx/testdata/test-budget.yaml`.
-- Cost: `go run ./tools/tokencount` (report in `tokens.md`), orch excluded; wall is the writer's turn time.
+- Cost: `go run ./tools/tokencount`, orch excluded; wall is the writer's turn time.
+  Commit `81f3798b9` last held this study's token reports and lens directive, under `docs/research/twill/plan-bench/twill-plan-bench/`.
 - All four ran partly in parallel: oh-1 and om-1 with tw-1, tw-2 started once tw-1's forks had spawned.
 - Prod `lyx` was `c279a38ba` ("Glyphs end to end"), newer than the reference run's binary, so the plan stencil, validator and glyph rules differ from the reference's.
 
@@ -154,7 +155,7 @@ Changes to the prototype:
 2. Cited rejections.
    Step 6 now reads: a rejection cites the code read to reject it, a `path:line` or glyph opened in this session and what it shows; an uncited rejection is not allowed, a finding not refuted from code read is fixed; a kept waiver, deferral or skipped test counts as a rejection and needs the same citation.
    The lens-review file records each finding's lens, severity and `fixed` or `rejected` with its citation.
-3. Lenses, tuned from round 1 only (the text is in `round-2-directive.md`):
+3. Lenses, tuned from round 1 only:
    - Dropped `card-structure` and `pattern-fit`: in round 1 they raised 16 findings, none touching the key, mostly LOW confirmations or granularity opinions.
    - `criteria-coverage` (was `decision-coverage`, which found K1's retry exit and N1 twice): every decision and acceptance criterion mapped to a card and a test row that would fail; a criterion argued, waived or deferred instead of tested is a finding.
    - `row-reachability` (from `edit-targets`' BLOCKING K1 find and `tests-budget`'s weak-assertion find): open each named test and its fakes, check the row's input reaches the claimed branch, the assertion can fail, and the needed fake fields are listed.
@@ -164,7 +165,7 @@ Changes to the prototype:
 
 ## Results
 
-Cost and turn time from `go run ./tools/tokencount` (report in `tokens-round-2.md`), orch excluded.
+Cost and turn time from `go run ./tools/tokencount`, orch excluded.
 
 | Ref | Arm | Run | Writer | Forks | Total | Writer time | Messages | Cards |
 |---|---|---|---|---|---|---|---|---|
@@ -305,7 +306,6 @@ None of the rejections dropped a key defect, unlike round 1, where tw-1 rejected
 - No "status push failed" warning this round.
 - The single arm's second reference-1 run is round 1's `oh-1`, run the day's same binary and mechanics, under round 1's notice.
 - Torn down: all seven pairs with `lyx fabric remove --remote` (no worktree or branch left locally or on either origin; records under `archive/twb-p2*` tags in the weft repository), all seven notes, no reed strand left.
-  Plans, lens-review files, the directive and the wrapper are copied under `round-2/`, the token report in `tokens-round-2.md`.
 - Afterwards `lyx stencil list` showed all 71 stencils and specs `untouched`, and `_bolt` had no stencil or spec commit since the round began.
 
 # Round 3: twill opus[high]
@@ -316,7 +316,7 @@ One arm, twill `opus[high]`, two runs per reference, so it compares directly wit
 ## Setup
 
 - Round 2's setup unchanged: the same directive (byte-identical copy), the same four lenses (`criteria-coverage`, `row-reachability`, `forced-edits`, `test-economy`), the same cited-rejection rule, the same Step 2b splice, the same code-base notice, bases (`a35c8c2b1` with records `995a85ba`, `c00b2e524` with records `8f5c017a`), status edits, pause and grading keys.
-- The wrapper is round 2's with only its log and directive paths moved under `r3/` (copy in `round-3/wrap-twill.sh`).
+- The wrapper is round 2's with only its log and directive paths moved under `r3/`.
 - Pair `loom.yaml` keeps the shipped `plan: opus[high]`; pair `shuttle.yaml` points `claude:` at the wrapper and sets `claude_deny_agent_tool: false`.
   Each writer ran `claude --model opus --effort high`; forks inherit it.
 - Pairs `twb-p3s-th-{1,2}` on reference 1, `twb-p3r-th-{1,2}` on reference 2.
@@ -324,7 +324,7 @@ One arm, twill `opus[high]`, two runs per reference, so it compares directly wit
 
 ## Results
 
-Cost and turn time from `go run ./tools/tokencount` (report in `tokens-round-3.md`), orch excluded.
+Cost and turn time from `go run ./tools/tokencount`, orch excluded.
 
 | Ref | Run | Writer | Forks | Total | Writer time | Messages | Cards |
 |---|---|---|---|---|---|---|---|
@@ -419,5 +419,4 @@ The p3s-th-1 rejection keeps K2: cited and accurate, but the reference's Plan-Re
 - Grading is one grader's reading against round 2's keys; J9's P, a judgment on prescribed wording, is explained above.
 - Torn down: all four pairs with `lyx fabric remove --remote` (no worktree or branch left locally; records under `archive/twb-p3*` tags in the weft repository), all four notes, no reed strand of these pairs left.
   The `twb-son-*` pairs and strands present at the end are not this round's.
-  Plans, lens-review files and the wrapper are under `round-3/`, the token report in `tokens-round-3.md`.
 - Afterwards `lyx stencil list` showed all 72 stencils and specs `untouched` (the landing added one); `_bolt`'s only stencil or spec commits since the round began are the landing's three `lyx: seed` commits, none by the bench.

@@ -11,7 +11,8 @@ outcome: >-
 ```
 
 Where the turns of an agent session go, which of them a merge would have removed, and which stencil or system-prompt wording is most likely to cut them.
-Every figure derives from the scripts and TSV tables beside this file; the sample size `n` stands beside each number.
+Commit `81f3798b9` last held this study's tables and scripts, under `docs/research/turns/turn-audit-2026-10-28/`.
+The sample size `n` stands beside each number.
 A recommendation is not a decision: it changes no stencil, system prompt, profile or config.
 No change proposed here hands an agent pre-read or digested source; the agents keep reading the code themselves.
 
@@ -20,7 +21,7 @@ No change proposed here hands an agent pre-read or digested source; the agents k
 - Source: the Claude Code transcripts under `~/.claude/projects/`, main sessions and their fork sub-agents (`<session>/subagents/*.jsonl`).
   No agent or model run beyond the darn writer itself was made: no replay, no bench, no grading agent.
 - Runs: 144 `archive/*` tags in the records repository were created on or after 2026-10-20, and 23 of those slugs have a project directory on this machine.
-  Only 10 slugs hold transcripts: one loom run (`dobby-and-adopt-hardening`) and nine darn runs, all listed in `slugs.txt`.
+  Only 10 slugs hold transcripts: one loom run (`dobby-and-adopt-hardening`) and nine darn runs.
   The other landed runs' transcripts are not on this machine, so the scope's "landed since 2026-10-20" is met by what remains, not by every run.
   Their sessions started between 2026-10-27 and 2026-10-28.
   No OSL-1046 run is among them.
@@ -35,7 +36,7 @@ No change proposed here hands an agent pre-read or digested source; the agents k
 - Cost is the `tools/tokencount` weight: input + 1.25 x cache write + 0.1 x cache read + 5 x output.
   It is a relative figure for ranking, not a price.
   `tools/tokencount` itself was not run: it counts cost per segment, not tool calls per turn, and `go run` is refused in this session.
-- Call classes come from a keyword reading of the call, in `extract-turns.sh`:
+- Call classes come from a keyword reading of the call:
   - `read`: the Read tool, and shell `sed -n`, `cat`, `head`, `tail`.
   - `search`: shell `grep`, `rg`, `find`, `ls`, `awk`.
   - `git-read`, `lym-read`, `quarry`, `skill`: a read-only git command, `lym board get|list` or `lym loom peers|show`, `lym quarry`, the Skill tool.
@@ -52,16 +53,6 @@ No change proposed here hands an agent pre-read or digested source; the agents k
   The strict count is an estimate, not a bound: it misses a dependency that is not a copied token (picking a line range after seeing the file length), and it counts a token the agent could have guessed.
 - The saved weight of a run is the weight of its turns after the first.
   A merged turn is a little heavier in output and in the results it brings in at once; that is not subtracted.
-
-| File | Content |
-| --- | --- |
-| `turns.tsv`, `calls.tsv` | per turn and per call rows (`extract-turns.sh`) |
-| `sessions.tsv` | per session counts, mergeable runs, read-edit-test counts (`session-metrics.sh`) |
-| `role-summary.tsv` | `sessions.tsv` summed per role (`role-summary.sh`) |
-| `calls-histogram.tsv` | turns per role by tool-call count (`calls-histogram.sh`) |
-| `merge-kinds.tsv`, `kinds-total.tsv` | the calls of the removable turns, per role and in total (`merge-kinds.sh`, `kinds-total.sh`) |
-
-`run-all.sh` rebuilds every table; `slugs.txt` lists the runs.
 
 ## 1. Calls per turn
 
@@ -215,7 +206,6 @@ The command is the tool name, or for Bash the first word of the first statement 
   A turn often already chains several statements with `;` (a `grep` then a `sed -n` in one call), so the agents merge inside a call but not across turns.
 - `lym quarry` makes 9 removable turns (class `quarry`); `lym loom validate-*` makes none, since validate is outside the mergeable set; `lym board get|list` and `lym loom peers|show` make 21 (class `lym-read`).
 - The roles with the most `grep` turns: the darn writer 70 (n = 14), the Webster forks 27 (n = 4), the Plan reviewer 27 (n = 3), the Discussion reviewer 21 (n = 3), the code fixer 14 (n = 7).
-  Rows per role: `merge-kinds.tsv`.
 
 ## 5. Recommendations
 

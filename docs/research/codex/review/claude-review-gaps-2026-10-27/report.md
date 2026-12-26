@@ -12,7 +12,7 @@ outcome: >-
 ```
 
 Desk study of 2026-10-27 over the Astra benches of that day on the plans `P1` (`gate-key-shape`, the tier-tag and entry-gate plan) and `P4` (`machine-handover`).
-No reviewer ran: the sources are the benches' `report.md` and `data/` files, the Claude fan's round-1 plan reviews in `loomyard-weft`, and the review-plan stencils at HEAD and at the two code commits of `docs/research/codex/review/codex-review-bench-2026-10-25/data/inputs.txt`.
+No reviewer ran: the sources are the benches' reports and data, the Claude fan's round-1 plan reviews in `loomyard-weft`, and the review-plan stencils at HEAD and at the code commits that the inputs table of `docs/research/codex/review/codex-review-bench-2026-10-25/report.md` gives for `P1` and `P4`.
 Nothing was built, benched or edited; every proposal below is a hypothesis tied to named findings.
 
 ## Conclusion
@@ -44,7 +44,7 @@ They fall into six causes, and the first four account for 23 of the 28.
 
 ## Population and method
 
-A row is in the population when a `data/match.tsv` of the eight benches `codex-astra-*-2026-10-27` labels it `unique-real`; the solo bench of 2026-10-25 is outside the set the task names.
+A row is in the population when the grading of one of the eight benches `codex-astra-*-2026-10-27` labels it `unique-real`; the solo bench of 2026-10-25 is outside the set the task names.
 A defect found by several benches counts once, under its highest bench severity.
 Two rows are dropped findings the handler left out; both are counted, since the lens reported them.
 The ids are `P4-nn` and `P1-nn`, ordered by group.
@@ -235,5 +235,6 @@ It targets `P1-05` and `P1-06`.
 
 ## Data
 
-No file under `data/`: every figure comes from the files named in the text.
-The defect table is built from the `unique-real` rows of the `data/match.tsv` of each of the eight Astra benches of 2026-10-27, and from the Claude round-1 review and usage files named under "Evidence and its limits".
+Every figure comes from the files named in the text.
+The defect table is built from the `unique-real` rows of the grading of each of the eight Astra benches of 2026-10-27, and from the Claude round-1 review and usage files named under "Evidence and its limits".
+Commit `81f3798b9` last held those benches' grading tables, under `docs/research/codex/astra/`.

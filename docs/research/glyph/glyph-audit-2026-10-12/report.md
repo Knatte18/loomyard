@@ -21,12 +21,8 @@ Pack on: 35 implementer forks over 11 runs (150 cards); pack off: 113 forks over
 Verdict: the evidence did not justify building the Burler side of the pack.
 The follow-up audits are `glyph-audit-2026-10-13` and `glyph-audit-2026-10-15`; `tools/forkaudit` makes the measurement repeatable.
 
-## Files
+## Data
 
-`extract.jq` is the per-transcript extractor, `sessions.tsv` its collected output (one row per fork), and `stats.jq` the pack-on versus pack-off medians and means.
-They are copies from the scratch directory `.scratch/kickstart-measure/`.
-
-## Running
-
-`jq -s -c -f extract.jq <transcript>` per fork transcript, concatenated; `jq -s -r --arg from <ISO timestamp> -f stats.jq <records>` for the comparison.
-The transcript list and the `$from` value used are not recorded.
+Each fork transcript was reduced to one record, and pack-on and pack-off medians and means were compared over the records, split at a start timestamp.
+The transcript list and the timestamp used are not recorded.
+Commit `81f3798b9` last held this study's tables and scripts, under `docs/research/glyph/glyph-audit-2026-10-12/`.

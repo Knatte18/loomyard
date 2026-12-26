@@ -14,7 +14,7 @@ outcome: >-
 Where the wall time of a landed run goes, why darn runs got slower after 2026-11-01, and what would make runs faster.
 Read from recorded data only: the reports, the archive tags, the gate run records and the session transcripts of 40 landed runs.
 No agent ran and no lym code changed.
-`analyze.sh` prints every table below; the scripts and tables sit beside this file.
+Commit `81f3798b9` last held this study's tables and scripts, under `docs/research/speed/run-slowness-causes-2026-11-06/`.
 
 ## Answer
 
@@ -83,7 +83,7 @@ Every saving is an estimate from the tables, in minutes per darn run unless it s
 | 9 | Cap the runs in flight near the gate slots: `max_runs` is 8 in the prime's local layer, 3 by default | 0 quiet; 3 to 5 busy | Config, `beam.yaml` | None | None; a waiting task starts later, so the hub lands no more per day |
 
 **Quick wins:** 2, 7, 8 and 9 are config alone.
-2 is the largest for darn and can be tried on one day and read back with `analyze.sh`.
+2 is the largest for darn and can be tried on one day and read back from that day's records.
 
 **Not worth building for speed:** shorter start context, fewer turns, prompt cache tuning, and anything aimed at search or read cost.
 The darn code review costs 13.8 minutes of a run now, 40 % of it, and its first round holds a gating finding in 48 % of runs; the `speed` profile already removes it, and that trade is the operator's.
@@ -92,7 +92,7 @@ The darn code review costs 13.8 minutes of a run now, 40 % of it, and its first 
 
 | Question | Cheapest measurement |
 | --- | --- |
-| Whether one binary per package pays on the hub's other machine, where it was meant to: 8 runs there after the change show gates three times slower than here, with that machine's own sleep unknown | `lym gate report` and `gate-runs.sh` on that machine, which hold its tier runs |
+| Whether one binary per package pays on the hub's other machine, where it was meant to: 8 runs there after the change show gates three times slower than here, with that machine's own sleep unknown | `lym gate report` on that machine, which holds its tier runs |
 | What a Webster fork's gate call spends its 62 seconds on: the recorded tiers of a `card` call add up to about 25 | Read the call's own log lines for slot wait, lints and the cold fixer's wait in one tapestry run |
 | Whether the Darn-Write gate after a cold fixer reruns tiers the fixer just passed | Compare the `carried` count of `darn-write` records after a fixer, in `lym gate report` |
 | How often a writer waits inside its session on its parent: the timing report records no wait for it | Count `--expect-reply` posts and the notices that answer them in every landed run's writer transcript |
@@ -102,16 +102,20 @@ The darn code review costs 13.8 minutes of a run now, 40 % of it, and its first 
 ## Sample and method
 
 - **Run-level tables** cover every landed run in the records, 279 since 2026-10-27.
-  `runs.tsv` is the earlier study's extraction run again, `rows.tsv` every recipe row of every run from the shed status at its archive tag, `gate-runs.tsv` every gate tier run this machine recorded, `reviews.tsv` every review round's facts.
+  They read the earlier study's run list, extracted again with that study's script,
+  which commit `81f3798b9` last held under `docs/research/speed/task-runtime-before-after-2026-11-06/`;
+  every recipe row of every run from the shed status at its archive tag;
+  every gate tier run this machine recorded;
+  and every review round's facts.
 - **Eras**, by a run's start in UTC: before (before `f08df88b`, 2026-11-01 15:04), between (to `6c5727df`, 18:17 the same day), after 1 (to `f5724733`, 2026-11-03 16:02), after 2 (to `48f17897`, 2026-11-05 08:03) and now.
   The first cut is the earlier study's; the other three are the commits the data shows a step at.
   The era tables take darn code runs with no machine sleep, as the earlier study did: 51, 14, 59, 44 and 17 runs.
-- **Transcript tables** read 40 landed runs, the cap (`pick.tsv`, by `pick.sh`).
+- **Transcript tables** read 40 landed runs, the cap.
   - 32 darn code runs with no machine sleep and no recorded wait, in three periods: before, mid (2026-11-02 12:51 to 2026-11-04 15:15, the bulk of the after runs) and late (the now era).
     Four size bands by changed lines, and per band the runs nearest the band's middle: 4 before, 2 mid and 2 late, so the periods hold the same sizes (median 420, 407 and 416 lines).
-  - 8 tapestry runs named in `pick.sh`, four before and four after, paired by size: 2695 with 2775 lines, 5068 with 5261, 7365 with 8484, 9150 with 11648.
+  - 8 tapestry runs chosen by name, four before and four after, paired by size: 2695 with 2775 lines, 5068 with 5261, 7365 with 8484, 9150 with 11648.
 - **The time classes.**
-  `timeline.awk` cuts each row into tenths of a second and gives each to one class, so the classes of a row add up to the row; 645 rows were checked against their stamps and none differs by more than 1.5 seconds.
+  Each row is cut into tenths of a second and each tenth goes to one class, so the classes of a row add up to the row; 645 rows were checked against their stamps and none differs by more than 1.5 seconds.
   A tick is model time when any request of the row is in flight, a tool when a tool call is and no request, session start from the wait for a session's first entry to its task prompt, and idle or Go work otherwise.
   A request runs from the client's request record to the message's last block.
 - **Limits.**
@@ -121,7 +125,7 @@ The darn code review costs 13.8 minutes of a run now, 40 % of it, and its first 
 
 ### The earlier study's figures
 
-[task-runtime-before-after](../task-runtime-before-after-2026-11-06/report.md) was checked by running its `extract.sh` again: its 277 rows come back identical, with two runs landed since.
+[task-runtime-before-after](../task-runtime-before-after-2026-11-06/report.md) was checked by running its extraction again: its 277 rows come back identical, with two runs landed since.
 Its darn means stand: 31.8 minutes before and 45.1 after over the runs with no sleep, from the era table here.
 Two readings change:
 
@@ -436,8 +440,6 @@ Eight runs on one day settle nothing about the change of 2026-11-01 on that mach
 
 ## Reproduce
 
-- `../task-runtime-before-after-2026-11-06/extract.sh <this directory>` writes `runs.tsv` and `gate-by-slug.tsv`.
-- `rows.sh > rows.tsv`, `gate-runs.sh > gate-runs.tsv`, `reviews.sh > reviews.tsv` and `repo-size.sh > repo-size.tsv` read the archive tags, the gate run records and the parent branch.
-- `pick.sh > pick.tsv` picks the 40 runs, `turns.sh` reads their transcripts into `sessions.tsv`, `turns.tsv`, `tools.tsv` and `prompts.tsv` by `compact.jq` and `session.jq`, and `timeline.sh > timeline.tsv` splits the rows by `timeline.awk`.
-- `analyze.sh` prints every table from those files, by `run-tables.awk` and `turn-tables.awk` over `lib.awk`.
-- The transcripts and the gate run records live on this machine only, so the last three steps give these figures only here.
+The figures come from the archive tags, the gate run records, the parent branch and the session transcripts.
+The transcripts and the gate run records live on this machine only,
+so the figures that rest on them can be produced only here.

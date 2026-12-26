@@ -27,12 +27,12 @@ Two details differ from the stencil's text, neither of which broke the run: Code
 ## Inputs
 
 - Target: landed commit `b93a0a52` (`webster begin-batch: name a delete-before-reference refusal plan_order`), read through `git show`.
-- Prompt: `data/prompt.md`, written by hand from the stencils an assistant reads, since no verb composes it outside a round: `burler-template-assist-reviewer`, the Codex `assist-reading` and `edit-directive` blocks, the explore and review steps (`burler-step-1-explore`, `burler-step-review`) with the fork-reading part, `burler-assist-cluster-fan` with the Codex `assist-fan` block, and the `seat-directive-assistant` block.
+- Prompt: written by hand from the stencils an assistant reads, since no verb composes it outside a round: `burler-template-assist-reviewer`, the Codex `assist-reading` and `edit-directive` blocks, the explore and review steps (`burler-step-1-explore`, `burler-step-review`) with the fork-reading part, `burler-assist-cluster-fan` with the Codex `assist-fan` block, and the `seat-directive-assistant` block.
   The lenses are the `review-code` fan of `internal/lenses/template.yaml`: `code-correctness`, `code-affected-set`, `code-tests`, with their texts verbatim.
   The fasit is the commit message plus `PATTERN.md`; no decision record exists for the target, so the stencil's decision-record lines are kept with a note saying so.
   The rubric is a four-line stand-in, since the real round's rubric lives in the Code-Review profile.
 - Output files: the review at `.scratch/fan-trial/review.md` as the run's one `--output-file`; the lens reports sit beside it as the stencil directs.
-- Data: `data/` holds the prompt, the review and the three lens reports verbatim.
+- Data: commit `81f3798b9` last held this study's prompt, review and three lens reports verbatim, under `docs/research/codex/review/assist-fan-trial-2026-11-06/`.
   The Codex session records read for the numbers below are `~/.codex/sessions/2026/11/06/rollout-2026-11-06T12-53-12-01a1b0b4-*.jsonl` and the three subagent rollouts beside it.
 
 ## 1. Did the fan run
@@ -53,7 +53,7 @@ Two details differ from the stencil's text, neither of which broke the run: Code
 
 ## The report as a review
 
-`lym burler validate-review` on `data/review.md` prints `ok`: the frontmatter carries `verdict: APPROVED` and three findings with `origin:` keys, and the body has one `### [MEDIUM]` block per finding.
+`lym burler validate-review` on the review prints `ok`: the frontmatter carries `verdict: APPROVED` and three findings with `origin:` keys, and the body has one `### [MEDIUM]` block per finding.
 The review has no `## Rejected` section: no subagent finding was dropped, and the three findings are the lens findings unmerged (`F1`, `F2` from `code-affected-set`, `F3` from `code-tests`).
 It adds no `handler` finding of its own, and says so: "The engine's classification and error rendering match the commit's requested behavior on inspection."
 

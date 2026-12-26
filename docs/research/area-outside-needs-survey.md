@@ -103,22 +103,20 @@ The kernel was 7.3.0-1007-oem, which answers Landlock ABI 11, and strace was 6.1
 
 ### The tables
 
-The table builder is
-[`platform/area-outside-needs-survey/tables`](platform/area-outside-needs-survey/tables/main.go).
-It builds the tables from a walk's raw directory:
-`go run ./docs/research/platform/area-outside-needs-survey/tables <raw directory> <output directory>`.
-The raw directory holds the per-thread trace files, the step times and the walk's own directories.
+The tables of each walk were built from its raw directory,
+which holds the per-thread trace files, the step times and the walk's own directories.
 A walk leaves it under `.scratch/area-survey/`; it is not committed, since one walk's trace is about 700 MB.
-The tables of both walks are in [`platform/area-outside-needs-survey/data`](platform/area-outside-needs-survey/data/).
+Commit `81f3798b9` last held this study's table builder and tables,
+under `docs/research/platform/area-outside-needs-survey/`.
 
 | Table | Rows |
 |---|---|
-| `denials.tsv` | every call that failed with `EACCES` or `EPERM`: step, domain, process, call, the Landlock right it needed, resource |
-| `outside-needs.tsv` | every path a process inside the area named that lies under neither the hub nor the area's temp root |
-| `sockets.tsv` | every `bind`, `connect` and `sendto` with an address |
-| `execs.tsv` | every program started, with the program that started it |
-| `ioctls.tsv` | every terminal `ioctl`, and every `ioctl` that failed |
-| `summary.tsv` | the trace's size and the processes per domain |
+| denials | every call that failed with `EACCES` or `EPERM`: step, domain, process, call, the Landlock right it needed, resource |
+| outside needs | every path a process inside the area named that lies under neither the hub nor the area's temp root |
+| sockets | every `bind`, `connect` and `sendto` with an address |
+| execs | every program started, with the program that started it |
+| ioctls | every terminal `ioctl`, and every `ioctl` that failed |
+| summary | the trace's size and the processes per domain |
 
 | | Walk 1 | Walk 2 |
 |---|---|---|
@@ -282,7 +280,7 @@ lym processes inside the area opened `/proc/<n>/cgroup` 3.28 million times in wa
 That is four fifths of all traced calls.
 `lym creel daemon` alone made 1.86 million and 1.48 million of them.
 That share was counted from the raw trace, as the opens in the files of every thread of each such process.
-The committed tables name a reader only by its executable, so they cannot give it.
+The tables name a reader only by its executable, so they cannot give it.
 The reads succeed, since the area may read `/proc`.
 The trace slows each call, so the count per hour on an untraced hub was not measured.
 See question 8.

@@ -40,15 +40,16 @@ The runs landed after 2026-12-21T00:00:00Z and up to 2026-12-23T15:31:09Z, all o
 `tokencount.sh` ran once and found every session.
 `retro.sh` and `forkaudit.sh` also exited 0, but found no transcript of any run: proposal 1 says why.
 Both ran again over a temporary directory that joined the transcripts of the two account directories,
-and the files beside this report are from that second run.
-`forkaudit.md` matches no Webster fork, as no run built with Webster.
+and the figures are from that second run.
+Commit `81f3798b9` last held this study's figures and tables, under `docs/research/retro/retro-20261223-153109/`.
+The fork audit matches no Webster fork, as no run built with Webster.
 
-Take costs from `tokencount.md`, not from `figures.md`.
-Nine of the runs show $0 in `figures.md`, and two show a part of their cost,
+Take costs from the token count, not from the retro figures.
+Nine of the runs show $0 in the retro figures, and two show a part of their cost,
 since their usage records hold no price for the sessions on `claude-opus-5-6` and `claude-sonnet-5-6`.
-The cost medians and the outliers `figures.md` draws from them are therefore meaningless; its turn figures hold.
+The cost medians and the outliers the retro figures draw from them are therefore meaningless; their turn figures hold.
 
-A turn is numbered as in `figures.md`, and a session is named by its first eight characters.
+A turn is one assistant message of a session, and a session is named by its first eight characters.
 A fork is named by `agent-` and its first four.
 Twelve moments were read: ten spans of sessions and two stencils.
 The run records at the archive tags, such as reviews, fixer replies and halt notes, were read beside them.

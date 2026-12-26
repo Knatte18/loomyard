@@ -12,8 +12,10 @@ outcome: >-
 
 What the batching breach hook (`internal/shuttleengine/claudeengine/batchingnudge.go`) did once it waited for its call to reach the transcript
 (`7c77e08d`, landed 2026-11-07 14:14 +01:00), and what the wait costs.
-It reruns the scripts of `docs/research/turns/batching-hook-remeasure-2026-11-05` on the runs landed since, against that report's own sample.
-Every figure derives from the scripts and tables beside this file; the sample size stands beside each number.
+It reruns the scripts of the earlier report (`docs/research/turns/batching-hook-remeasure-2026-11-05/report.md`),
+as commit `81f3798b9` holds them, on the runs landed since, against that report's own sample.
+Commit `81f3798b9` last held this study's tables and scripts, under `docs/research/turns/batching-hook-remeasure-wait-2026-11-08/`.
+The sample size stands beside each number.
 No agent run was made: the work reads transcripts of finished sessions.
 
 ## Finding
@@ -29,7 +31,6 @@ Half of the calls above the context line waited the full two seconds and got no 
 ## Sample and method
 
 - Runs: every darn run `go run ./tools/tokencount -since 2026-11-07` lists, 39 in all; no tapestry run landed in the window, so the sample has no tapestry side.
-  The slugs are in `slugs.txt`, each with its recipe in `recipes.tsv`.
 - Sessions: only the sessions that started at or after 2026-11-07 13:15 UTC count, the minute after the wait's commit; 28 of the 39 runs hold one, 345 sessions in all.
   Whether the `lym` binary of a session carried the wait is read from that time, not from the binary; the 10 edit firings show that it did.
 - Window: the landings run from 2026-11-07 14:17 to 2026-11-08 11:27 local time, about a day.
@@ -55,7 +56,7 @@ Half of the calls above the context line waited the full two seconds and got no 
 By role after the wait: 28 in the darn writer, 5 in the code-review fixer, 1 in a darn writer fork.
 By tool: the 10 lookup firings are 8 on Bash and 2 on Read, the 14 slice firings are all on Read, the 10 edit firings are 8 on Edit and 2 on Write.
 
-Firings against the breach turns they target (`events.tsv` against `breaches.tsv`):
+Firings against the breach turns they target:
 
 | breach | breach turns before | firings before | breach turns after | firings after |
 | --- | --- | --- | --- | --- |
@@ -66,12 +67,12 @@ The edit row is the gap the earlier report could not explain: 10 of 13 now, so t
 The 3 others are not explained here.
 The lookup count of turns is an upper bound of what the hook sees, since the class reading takes in searches the hook's table does not class as a lookup;
 10 firings against 24 turns is a lower bound of the coverage.
-Slice breaches are not counted per turn by the scripts, so the 14 slice firings have no denominator.
+Slice breaches are not counted per turn, so the 14 slice firings have no denominator.
 
 ## Did the next message batch
 
-`nudge-effect.tsv` takes the breach turns by the hook's own rule and asks whether the next message of the session holds 2 or more calls.
-A breach turn is nudged when `events.tsv` holds a firing of that breach at that turn.
+The comparison takes the breach turns by the hook's own rule and asks whether the next message of the session holds 2 or more calls.
+A breach turn is nudged when the hook fired for that breach at that turn.
 
 | breach | nudged, next batched (before) | silent, next batched (before) | nudged, next batched (after) | silent, next batched (after) |
 | --- | --- | --- | --- | --- |
@@ -87,7 +88,7 @@ The 14 slice firings are 7 of 13 batched in main sessions and 0 of 1 in a fork; 
 
 ## Breach figures
 
-Darn runs only, in the context share of all turns (`breach-summary.tsv`):
+Darn runs only, in the context share of all turns:
 
 | figure | before, darn (226 sessions) | after, darn (345) |
 | --- | --- | --- |
@@ -107,7 +108,7 @@ Forks hold no edit follow in the new sample, where 105 of the 156 sat before, be
 ## What the wait costs
 
 The wait is wall-clock time and adds no tokens: the session is idle and the 5 minute cache of the prefix does not expire in two seconds.
-`latency.sh` reads it from the transcripts: the time from a Read, Grep, Glob, Edit or Write call's line to its result's line.
+It is read from the transcripts: the time from a Read, Grep, Glob, Edit or Write call's line to its result's line.
 A result line follows the call's after-tool-call hooks, so the latency holds the hook's time.
 The bands are by the context of the call's message, at the hook's line of 150000.
 
@@ -136,7 +137,7 @@ Those calls pay the full bound and are never judged; the nudge of such a message
   Its delivery works, it costs no tokens and about 3 seconds of a run, and the earlier case for removing it rested on a gap that no longer exists.
 - Do not read the nudge as proven.
   The next message batched after 42% of the nudged breach turns and 22% of the silent ones; the counts are 19 and 18.
-  Re-measure when the window holds about 100 edit follows and the tapestry recipe, which this window lacks; the scripts take a new `slugs.txt` unchanged.
+  Re-measure when the window holds about 100 edit follows and the tapestry recipe, which this window lacks.
 - A shorter wait for a call of a multi-call message is the one cost to look at.
   Half of the calls above the line wait the full two seconds for no judgment; the change is to the bound, not to the hook's rules, and is not filed here.
 

@@ -36,28 +36,31 @@ No code or test changed.
 ## Method
 
 All runs ran through `lym gate test --wait --tier 1 ./internal/fabricengine`, with `-count=1` and a `-timeout` that differs per run so the gate carries no green record forward.
-The three sharding runs pass `-exec "shard-runner.sh <out dir> <shards>"` to go test.
+The three sharding runs pass an `-exec` script to go test, with an output directory and a shard count.
+Commit `81f3798b9` last held this study's scripts, under `docs/research/speed/fabricengine-shards-2026-11-09/`.
 go test then hands the script the compiled test binary and the flags it would have given the binary.
 The script runs the binary once, or as N copies at once, each with a `-test.run` regex over its share of the top-level tests, and prints the shards' output to go test.
 Whichever way, the run is one gate tier 1 run, so it holds one gate slot and the gate's build and vet run before it.
 The run's wall is the script's start to end, which excludes the gate's build and vet.
 
-- `shard-runner.sh` splits the tests longest-processing-time first, by the per-test serial times of `fabric-test-redundancy-2026-11-08/pertest.tsv`.
-  A test with no row there weighs 0.05 s.
+- The script splits the tests longest-processing-time first,
+  by the per-test serial times of the [redundancy study of 2026-11-08](../fabric-test-redundancy-2026-11-08/report.md),
+  whose table commit `81f3798b9` last held.
+  A test with no time there weighs 0.05 s.
   A test that tier 1 skips is shared out like any other and costs nothing.
   The shards start together, one background job each, and the script waits for all of them.
 - The same script samples the machine every second (`/proc/stat`, `/proc/diskstats`, the one-minute load) and the five busiest processes every 10 s.
   It runs each shard under `/usr/bin/time -v` and sets `GIT_TRACE2_EVENT` to a directory, so every git process leaves one trace2 file.
   The tracing and sampling are on in all three runs, so they cost the same in each.
-- The one-process run also writes a timestamped `test2json` copy of its events, which `serial-share.sh` reads for item 1.
-- `resources.sh` reads one run's samples, `time -v` files and trace2 files for item 3.
+- The one-process run also writes a timestamped `test2json` copy of its events, which item 1 is read from.
+- Item 3 is read from one run's samples, `time -v` files and trace2 files.
 
-| Run | Arguments after `lym gate test --wait --tier 1 ./internal/fabricengine` |
-|---|---|
-| Plain | `-- -count=1 -timeout=21m` |
-| One process | `-- -count=1 -timeout=22m -exec "<path>/shard-runner.sh <dir> 1"` |
-| Two shards | `-- -count=1 -timeout=23m -exec "<path>/shard-runner.sh <dir> 2"` |
-| Four shards | `-- -count=1 -timeout=24m -exec "<path>/shard-runner.sh <dir> 4"` |
+| Run | `-timeout` | Shards given to the `-exec` script |
+|---|---|---|
+| Plain | 21m | no script |
+| One process | 22m | 1 |
+| Two shards | 23m | 2 |
+| Four shards | 24m | 4 |
 
 The plain run has no events or samples.
 It is a second sample of the one-process wall and ran first.
@@ -90,7 +93,7 @@ The 5 percent difference between the plain run (255.9 s) and the one-process run
 
 ## Item 1: the serial share and the longest serial chain
 
-`serial-share.sh` on the one-process run's events, which ran 400 top-level tests and 1196 leaf tests at tier 1.
+From the events of the one-process run, which ran 400 top-level tests and 1196 leaf tests at tier 1.
 A test is marked parallel when it paused, which `t.Parallel()` causes.
 Go runs the top-level tests that are not marked parallel one after another first, and resumes the paused ones together after the last of them (phase 1 and phase 2).
 
@@ -136,8 +139,6 @@ The counts are the tests of the binary's `-test.list`, tier 1 or not.
 - All three runs passed: 1375 passed, 174 skipped, none failed, and no shard collided with another over a lock or a shared path.
 
 ## Item 3: CPU, waiting, git processes and hub copies in the one-process run
-
-`resources.sh` on the one-process run.
 
 | Figure | Whole run | Phase 1 | Phase 2 |
 |---|---|---|---|
@@ -198,18 +199,4 @@ A sharded gate run would also have to merge the shards' green record and failure
 
 This does not settle a quiet machine.
 The earlier reports measured the package at 37 to 41 s at a load under 2, where one process already ran three times faster than serial, and no run here waited for that state.
-A build task would first need one sharding run on a quiet machine, and a `procs_blocked` sample in `shard-runner.sh`, to tell a spawn-bound machine from a CPU-bound one.
-
-## Reproduce
-
-From the worktree, with `<dir>` an absolute scratch directory that does not exist yet:
-
-```sh
-lym gate test --wait --tier 1 ./internal/fabricengine -- -count=1 -timeout=22m \
-  -exec "$PWD/docs/research/speed/fabricengine-shards-2026-11-09/shard-runner.sh <dir> 1"
-docs/research/speed/fabricengine-shards-2026-11-09/serial-share.sh <dir>/events.json
-docs/research/speed/fabricengine-shards-2026-11-09/resources.sh <dir>
-```
-
-Use shard count 2 or 4 and a different `-timeout` for the other runs.
-`serial-share.sh` needs the one-process run's `events.json`; `resources.sh` reads any run.
+A build task would first need one sharding run on a quiet machine, and a `procs_blocked` sample in the sharding script, to tell a spawn-bound machine from a CPU-bound one.

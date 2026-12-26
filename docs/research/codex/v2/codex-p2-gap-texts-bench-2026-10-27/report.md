@@ -15,7 +15,7 @@ Codex CLI 0.164.0, ChatGPT sign-in (plan `prolite`), Linux.
 Two `codex exec` handler runs of `gpt-6-astra` at `medium` effort on the plan `P2` (`quarry-csharp`), each spawning three lens forks through `spawn_agent` with `fork_turns="all"`, one run after the other with no other Codex bench on the account.
 The lenses are the Claude fan's round 1 lenses on `P2`: `affected-set`, `guard-reach` and `way-forward`.
 The setup is `codex-v2-p2-bench`'s unchanged except for three texts copied word for word from `docs/research/codex/review/claude-review-gaps-2026-10-27/report.md`: Proposals 1, 2 and 4.
-Nothing was built: the bench is shell scripts under `data/harness/`, the reviewers' own output and a hand grading.
+Nothing was built: the bench is shell scripts, the reviewers' own output and a hand grading.
 
 ## Conclusion
 
@@ -85,23 +85,21 @@ The earlier rows are `codex-v2-p2-bench`'s, copied from its report.
 | 2 | Fork `way-forward` | 105 s | 35k | 1.9k | 0.5k | 6 |
 
 The handler's figures are its own thread's, so the forks' rows add to it; a handler's wall time is the rollout's, and a fork's runs from spawn to its last message.
-A fork's command count is its own: its rollout also holds the handler's commands made before the spawn, 11 in run 1 and 10 in run 2, which `data/harness/usage.sh` subtracts.
-`data/usage.txt` holds every figure with the window readings per rollout.
+A fork's command count is its own: its rollout also holds the handler's commands made before the spawn, 11 in run 1 and 10 in run 2, which are subtracted here.
 
 ## Fork evidence
 
-`data/rollout-evidence.txt` holds the figures; both runs pass the checks the earlier bench set.
+Both runs pass the checks the earlier bench set.
 
 - Started: each handler's rollout holds three `spawn_agent` calls with `fork_turns` set to `"all"`, about 14 s apart.
   The fork bodies are encrypted, so the fork prompts cannot be read.
 - Concurrent: the forks of run 1 ran 14:25:47 to 14:28:11, 14:26:01 to 14:30:27 and 14:26:16 to 14:28:35 UTC, overlapping from 14:26:16 to 14:28:11; run 2 overlaps from 14:36:31 to 14:38:04.
 - Inherited context: each fork's `session_meta` carries `forked_from_id` of its handler's session, and its first request already held 116k to 118k input tokens in run 1, against 16k for the handler's first.
-- `AGENTS.md` loaded: every rollout holds an `AGENTS.md instructions for` block; the snapshot's `AGENTS.md` and `CLAUDE.md` hash alike (`data/context-hashes.txt`).
+- `AGENTS.md` loaded: every rollout holds an `AGENTS.md instructions for` block; the snapshot's `AGENTS.md` and `CLAUDE.md` hash alike.
 - The runs ran one after the other, run 2 starting 20 s after run 1 ended, and no other `codex exec` ran on the machine (`ps` read zero before run 1).
 
 ## The findings
 
-`data/match.tsv` holds each reading; `data/reviews/P2/<run>/` holds the handlers' reviews and the forks' final messages.
 No handler dropped a finding its forks returned.
 
 | Defect | Severity (own) | Run 1 | Run 2 | Grade |
@@ -128,19 +126,20 @@ No handler dropped a finding its forks returned.
 
 ### Inputs and prompts
 
-`P2` is rebuilt with `data/harness/build.sh` from the weft commit `394715f7f` and the code commit `750903aef` in `data/inputs.txt`.
+`P2` is rebuilt from the weft commit `394715f7f` and the code commit `750903aef`.
 The round's focus file is part of the input, as in the Claude round.
-The harness is `codex-v2-p2-bench`'s with `ROOT` changed to this worktree, plus three changes and one new script:
+The harness is `codex-v2-p2-bench`'s with the root changed to this worktree, plus these changes:
 
-- `build-fan.sh` overrides the template's `guard-reach` and `way-forward` texts after reading them, each by replacing the closing `Your list` sentence and failing when that sentence is not the template's.
+- The fan build overrides the template's `guard-reach` and `way-forward` texts after reading them, each by replacing the closing `Your list` sentence and failing when that sentence is not the template's.
   `guard-reach` keeps the template's sentences up to "are findings." and takes Proposal 1's `Find the recurrences` and `For a value a card copies` sentences, Proposal 2's added `For each check a card prescribes` sentence and Proposal 1's `Your list`, in that order, since Proposal 1 replaces the old `Your list` and Proposal 2 adds before it.
   `way-forward` keeps the template's sentences up to "are findings." and takes Proposal 4's two sentences and its `Your list`.
-- `build-forkfan.sh` changes "one hop beyond it" to "beyond it along the input's path" in the fork boilerplate (Proposal 2) and fails when the old words remain or the new ones are absent.
+- The forked-fan build changes "one hop beyond it" to "beyond it along the input's path" in the fork boilerplate (Proposal 2) and fails when the old words remain or the new ones are absent.
   Block v2's own "one hop beyond the cards" bullet is unchanged.
-- `data/prompts/block-v2-gap.md` is `block-v2.md` with Proposal 1's reading bullet added after the bullet on the functions a card changes and their callers.
-- `usage.sh` is new and prints one line per rollout.
+- The block is block v2 with Proposal 1's reading bullet added after the bullet on the functions a card changes and their callers.
+  The [`P1` bench report](../codex-v2-p1-bench-2026-10-27/report.md) quotes block v2.
+- Usage is counted per rollout, which is new.
 
-`data/prompts/diff-against-earlier-handler-prompt.txt` and `diff-against-earlier-step-2.txt` hold the only differences against `codex-v2-p2-bench`'s prompts: the added bullet, the two lens texts and the boilerplate wording.
+The only differences against `codex-v2-p2-bench`'s prompts are the added bullet, the two lens texts and the boilerplate wording.
 The context is as before: the PATTERN overview inlined as production renders it, the snapshot's `CLAUDE.md` as `AGENTS.md`, and the fork cap of 20 tool calls.
 
 ### Call
@@ -156,7 +155,7 @@ No feature flag was set.
 
 ### Grading
 
-One Claude session graded every handler finding as the earlier benches did, against the fan's round-1 findings of `P2` (`docs/research/codex/review/codex-review-bench-2026-10-25/data/claude-findings.tsv`), and an unmatched finding against the cited card lines and the snapshot's code.
+One Claude session graded every handler finding as the earlier benches did, against the fan's round-1 findings of `P2` (the list of them in `docs/research/codex/review/codex-review-bench-2026-10-25/`), and an unmatched finding against the cited card lines and the snapshot's code.
 `shared` means the finding names the same defect as a fan finding; `unique-real` means the claim holds and the fan's round has no finding of it; `false` means it does not hold.
 The main measure is real findings, not overlap with the fan's list: two runs of a reviewer at this temperature do not find the same things, so matching one Claude round's list is a weak measure.
 
@@ -176,14 +175,4 @@ The main measure is real findings, not overlap with the fan's list: two runs of 
 
 ## Data
 
-`data/` holds:
-
-- `inputs.txt`: the input with weft commit, round start time and code commit.
-- `usage.txt`: one line per call with wall seconds, tokens, command count and the weekly `used_percent` at the call's first and last `token_count`.
-- `rollout-evidence.txt`: start, end, parent thread, commands, first request and totals of each rollout, then the `spawn_agent` and `AGENTS.md` counts per rollout.
-- `context-hashes.txt`: the hashes of `AGENTS.md`, `CLAUDE.md`, `PATTERN.md` and both block files.
-- `match.tsv`: the grading of every handler finding.
-- `reviews/P2/<run>/`: each handler's review and its three forks' final messages.
-- `runs/`: each run's exit code, wall time and last turn's usage.
-- `prompts/`: the handler prompt, the review step's instructions, block v2 with Proposal 1's bullet, the two changed lens texts and the two diffs against the earlier bench.
-- `harness/`: `build.sh`, `build-fan.sh`, `build-forkfan.sh`, `run-forkfan.sh`, `setup-codex-home.sh`, `windows.sh`, `dump.sh`, `evidence.sh` and `usage.sh`, working on `.scratch/bench/`, which is not committed.
+Commit `81f3798b9` last held this study's tables, scripts, prompts and reviews under `docs/research/codex/v2/codex-p2-gap-texts-bench-2026-10-27/`, and those of the studies it names under their own folders.

@@ -13,7 +13,8 @@ outcome: >-
 Where the turns, context and money of the Discussion and Plan review segment go on three full tapestry runs, which of the turns a merge would remove, and what Sonnet fixers would have cost.
 The segment is the burler reviewer and fixer, the bouncer's seed and judge, and the lens forks of the reviewer and fixer, for both Discussion and Plan.
 It reuses the method of `docs/research/turns/turn-audit-2026-10-28/report.md`.
-Every figure derives from the scripts and TSV tables beside this file; `n` stands beside each figure that rests on few sessions.
+Commit `81f3798b9` last held this study's tables and scripts, under `docs/research/turns/review-turn-audit-2026-11-01/`.
+`n` stands beside each figure that rests on few sessions.
 A recommendation is not a decision: it changes no stencil, system prompt, profile or config.
 No agent or model run beyond the darn writer itself was made: the study reads existing transcripts only.
 
@@ -42,8 +43,8 @@ Three things stand out.
 - Sample: 143 sessions, 50 main and 93 forks, 1772 turns and 2227 tool calls, of which 20 are bouncer seed and judge sessions.
   Reviewer sessions: 9 Discussion (8 Opus, 1 Sonnet) and 7 Plan (3 Opus, 4 Sonnet).
   Fixer sessions: 7 Discussion and 7 Plan, all Opus.
-- A turn is one assistant API message, as in the turn audit; the extractor is its `extract-turns.sh`, run unchanged on a copy beside this folder's `slugs.txt`.
-  A fork transcript opens with its parent's spawning message, replayed; the parent already counts it, so turn 1 of every fork is dropped from every table (`run-all.sh` stops if a fork's first turn is anything but that Agent call).
+- A turn is one assistant API message, as in the turn audit; the turns were extracted with the turn audit's script, unchanged, as commit `81f3798b9` holds it.
+  A fork transcript opens with its parent's spawning message, replayed; the parent already counts it, so turn 1 of every fork is dropped from every table (a check confirmed that every fork's first turn is that Agent call).
 - A role is the part after the last colon of the session's title, with `+fork` for a fork.
   A reviewer or fixer session that ran on Sonnet takes `@sonnet` after its role; every other session ran Opus 5.5, except the bouncer's seed and judge, which ran Sonnet 5.5.
 - Round is the order of a run's sessions of one role by start time.
@@ -55,18 +56,6 @@ Three things stand out.
 - Weight, call classes, mergeable runs and their strict and class-only counts are the turn audit's definitions.
   Only the activity groups of section 3 are new.
 - Time is the seconds from a turn's first message to the next turn's, so it covers the turn's generation and the run time of its tools; a session's last turn has none.
-
-| File | Content |
-| --- | --- |
-| `session-costs.tsv` | per session: model, wall seconds, turns, context, list-price cost, cost priced as Sonnet (`session-costs.sh`) |
-| `turns.tsv`, `calls.tsv` | per turn and per call rows of the segment (the turn audit's `extract-turns.sh`) |
-| `sessions.tsv`, `role-summary.tsv` | per session and per role counts, mergeable runs (the turn audit's `session-metrics.sh`, `role-summary.sh`) |
-| `role-table.tsv` | per role: turns, context, cost, cache-read share, wall time (`role-table.sh`) |
-| `rounds.tsv` | per main session, with its forks' cost (`rounds-table.sh`) |
-| `where.tsv` | per role and activity group: calls, share of weight, share of time (`where-turns-go.sh`) |
-| `merge-kinds.tsv`, `kinds-total.tsv` | the calls of the removable turns (the turn audit's `merge-kinds.sh`, `kinds-total.sh`) |
-| `merge-saving.tsv` | removable weight times cost, per role (`merge-saving.sh`) |
-| `fixer-cost.tsv` | fixer cost as run and priced as Sonnet (`fixer-cost.sh`) |
 
 ## 1. Turns, context and cost per role
 
@@ -115,7 +104,7 @@ Per main session, the reviewer and fixer rounds (cost with forks):
 | `warp-visibility` | 2 | Sonnet | 55 | 1.22 | 160k | 242k | 12 | 0 | $3.45 | $3.45 | 14.5 |
 
 The table is the Plan reviewer.
-`rounds.tsv` holds the same columns for the Discussion reviewer and both fixers; the Discussion reviewer's Opus rounds run 28 to 49 turns at 84k to 124k mean context and $1.77 to $3.31, bar the 10-turn session, and every fixer round 17 to 61 turns at $0.68 to $3.90.
+Of the other roles, the Discussion reviewer's Opus rounds run 28 to 49 turns at 84k to 124k mean context and $1.77 to $3.31, bar the 10-turn session, and every fixer round 17 to 61 turns at $0.68 to $3.90.
 Serial turns are the turn audit's strict count (section 4).
 
 ## 2. Where the turns go
@@ -191,7 +180,7 @@ The sample cannot say whether they helped the other roles: every session in it s
 
 ## 5. What Sonnet fixers would have cost
 
-`fixer-cost.tsv` prices every message of every Discussion and Plan fixer session, forks included, at the `claude-sonnet-5-5` row, with the turns, context and output exactly as run.
+The price swap prices every message of every Discussion and Plan fixer session, forks included, at the `claude-sonnet-5-5` row, with the turns, context and output exactly as run.
 
 | Role | Sessions | Forks | As run, Opus | Priced as Sonnet | Saving | Saving share |
 | --- | --- | --- | --- | --- | --- | --- |
@@ -199,7 +188,7 @@ The sample cannot say whether they helped the other roles: every session in it s
 | `plan-burler-fix` | 7 | 28 | $18.21 | $12.51 | $5.70 | 31% |
 | both | 14 | 56 | $34.15 | $22.89 | $11.26 | 33% |
 
-Per run, the saving is $0.99 to $2.72 for the Discussion fixer and $1.27 to $2.74 for the Plan fixer; `fixer-cost.tsv` holds the rows.
+Per run, the saving is $0.99 to $2.72 for the Discussion fixer and $1.27 to $2.74 for the Plan fixer.
 
 - The saving matches note `fixers-on-sonnet`: Opus and Sonnet read cache at the same price, so a swap saves the non-cache-read part at about half.
   The fixers' cache-read share is 27% and 36% in the main sessions, so their non-cache-read part is 73% and 64% and half of it 37% and 32%; the forks' share is 38% and 41%.

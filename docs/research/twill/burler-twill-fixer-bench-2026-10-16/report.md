@@ -14,12 +14,8 @@ outcome: >-
 This is stage 0 of `docs/research/burler/burler-fork-review-audit-2026-10-16/report.md`, cut by the operator to a proof of concept: does a twill fixer work at all?
 Three references, one run per arm per reference: six valid runs.
 
-## Files
-
-- `setup/`: the wrapper (`wrap-btf.sh`), the spliced block (`selfcheck-block.md`), the fix-check rubric, the code-base notice, the grader brief, and the pair, wave, review, harvest, teardown, usage and fork-check scripts.
-- `finding-grades-plan.md`, `finding-grades-discussion.md`: the grades.
-- `tokencount.md`: the token count over the six kept pairs.
-- The transcripts, round files, fork reports, fix diffs and reference keys stayed in the bench's scratch folder and are not kept.
+Commit `81f3798b9` last held this study's grades, token count and setup scripts, under `docs/research/twill/burler-twill-fixer-bench-2026-10-16/`.
+The transcripts, round files, fork reports, fix diffs and reference keys stayed in the bench's scratch folder and are not kept.
 
 ## Verdict
 
@@ -39,8 +35,8 @@ Three references, one run per arm per reference: six valid runs.
 ## Arms
 
 - **s, single:** today's `burler-step-fix.md`, unchanged.
-- **t, twill:** the same text, plus a `## Self-check of your fix by forks` block (`setup/selfcheck-block.md`) spliced in before `## Fixer-report rule`.
-  - After its last fix, the fixer reads a short fix-check rubric (`setup/fix-check-rubric.md`).
+- **t, twill:** the same text, plus a `## Self-check of your fix by forks` block spliced in before `## Fixer-report rule`.
+  - After its last fix, the fixer reads a short fix-check rubric.
   - It spawns the `consistency`, `claims` and `way-forward` forks in one message, with twill's fork boilerplate and a 6-call budget, read-only.
   - It judges the findings with the `twill-judge-critical.md` text and records them in a `## Self-check` section of the fixer-report.
 - Both arms: `opus[medium]` fixer and next reviewer, the hub's `sonnet` Bouncer judge, `CLAUDE_CODE_FORK_SUBAGENT=1`, `deny_agent_tool: false`.
@@ -54,12 +50,12 @@ Three references, one run per arm per reference: six valid runs.
   | `intake-bugs-1012` (i) | Plan | 1 | `e5b56fe91` | KI: a row the fix added rests on a false premise ("would report `./nope`"); KI5: card 2's Bound omits the passes the new rows pin |
   | `runs-overview` (r) | Plan | 1 | `d22189d84` | KR: the fix for the duplicated format brought in a no-test clause |
   | `shed-tackler` (k) | Discussion | 1 | `9ea1f7474` | KS: the fix states a write bound on the tackler that the agent settings do not hold |
-- **Pairs:** `twb-btf-{i,r,k}{s,t}` (`setup/setup-pair.sh`):
+- **Pairs:** `twb-btf-{i,r,k}{s,t}`:
   - a `twb-*` note with the reference's board body, `lyx fabric add`, code branch reset to the base;
   - `_lyx/discussion`, `_lyx/plan` and `_lyx/reviews/*` checked out from the records commit `<P>-Burler-Fix -> running` of round 1;
-  - pair `claude.yaml` `binary:` set to `setup/wrap-btf.sh`;
+  - pair `claude.yaml` `binary:` set to the bench's wrapper;
   - pair `loom.yaml` pinning `opus[medium]` review and fix, with `skip_alignment: true` and raised budgets;
-  - seed, Preflight and Loom-Preflight, then the status placed onto the fix row (`setup/place-status.sh`).
+  - seed, Preflight and Loom-Preflight, then the status placed onto the fix row.
 - **Run:** `lyx loom pause --after <P>-Bouncer` and `lyx loom step --until-stop` ran the fixer and the judge.
   `lyx loom pause --after <P>-Burler-Review` and another step ran a fresh round-2 review.
   Every Bouncer bounced, so no `goto` was needed.
@@ -67,10 +63,10 @@ Three references, one run per arm per reference: six valid runs.
   It finds the fix-step file named in the fixer's `prompt.md`, splices the arm's block, fails closed on a missing or repeated marker, and appends the code-base notice to every session.
   No stencil, board copy or Bolt entry was edited.
 - **Measures:**
-  - cost from the transcripts (`setup/usage.sh`: deduplicated, last line per message id, Opus 5.5 row, the fork's copy of the spawn message excluded), judge cost from `tokencount.md` (it runs on Sonnet);
+  - cost from the transcripts (deduplicated, last line per message id, Opus 5.5 row, the fork's copy of the spawn message excluded), judge cost from the token count (it runs on Sonnet);
   - fixer wall time from its first to its last message;
   - fixer context at its last message;
-  - fork checks from `setup/forkcheck.sh`.
+  - fork checks of each fork's tool calls.
 - **Grading:** one grader session per perch graded both arms of each reference with the same reading.
   It used the scale of the earlier twill benches: real/wrong/noise, re-rated severity and right/wrong dispositions.
   Each round-2 finding got a class: `A` (the round-1 fix brought it in), `B` (there before) or `setup` (comes from the bench's base).
@@ -145,8 +141,8 @@ Fork tool calls after the spawn: it 1/1/1, rt 1/1/1, kt 2/1/1, all reads (grep o
   The Plan reviews of `rs` and `rt` waited about 6 minutes for the Plan wave.
 - **Pair config:** `claude.yaml` `binary` and `deny_agent_tool` were set at the pair's worktree layer, since the local layer refuses them; both arms carry the same settings.
 - **tokencount:** `tools/tokencount/tokencount.sh` writes the shared `.scratch/token-usage-by-role.md`.
-  It was run once over the six kept pairs, copied to `tokencount.md`, and the previous report was put back.
-  Its figures match `usage.sh` for fixers and forks.
+  It was run once over the six kept pairs, its report copied out, and the previous report was put back.
+  Its figures match the transcript cost measure for fixers and forks.
 - **Graders** ran as in-session subagents, not through reed; their cost is not in the totals (about 185k tokens together).
 - **Spend:** kept runs $13.89 (tokencount), dropped pairs $14.70, graders about $3: about $32 in all, under the $60 cap.
 - **Teardown:** all twelve pairs and their `twb-*` board notes were removed after the bench.

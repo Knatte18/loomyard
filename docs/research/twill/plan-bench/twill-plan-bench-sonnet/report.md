@@ -16,8 +16,8 @@ Run in parallel with the round-3 twill `opus[high]` arm, which this record does 
 
 ## Setup
 
-- Exactly round 2's setup: the same directive (`round-sonnet/directive.md`, byte-identical to `../twill-plan-bench/round-2-directive.md`), the same four lenses, the same cited-rejection rule, the same Step 2b splice into `prompt.md` and the same code-base notice.
-  The wrapper `round-sonnet/wrap-twill.sh` is round 2's with its log and directive paths under the scratchpad's `rs/`.
+- Exactly round 2's setup: the same directive, byte for byte, the same four lenses, the same cited-rejection rule, the same Step 2b splice into `prompt.md` and the same code-base notice.
+  The wrapper is round 2's with its log and directive paths under the scratchpad's `rs/`.
 - Same mechanics: one `twb-son-*` note per pair, `lyx fabric add`, code branch reset to the base, frozen records checked out with `git checkout <weft sha> -- _lyx/discussion _lyx/reviews/discussion`, `lyx fabric commit`, `lyx shed seed self --recipe loom --driver go --param parent=main`, two `lyx loom step` calls, `status.json` edited onto Plan-Write with Discussion-Write and Discussion-Bouncer done, `lyx fabric commit`, `lyx loom pause --after Plan-Write`, `lyx loom step --until-stop`.
 - Pair `loom.yaml` `plan: sonnet[high]`; pair `shuttle.yaml` `claude:` the wrapper and `claude_deny_agent_tool: false`.
   The writer process ran `--model sonnet --effort high`, and every writer and fork message is `claude-sonnet-5-5`.
@@ -27,7 +27,8 @@ Run in parallel with the round-3 twill `opus[high]` arm, which this record does 
 
 ## Results
 
-Cost and writer turn time from `go run ./tools/tokencount` (report in `tokens-sonnet.md`), orch excluded.
+Cost and writer turn time from `go run ./tools/tokencount`, orch excluded.
+Commit `81f3798b9` last held this study's token report, under `docs/research/twill/plan-bench/twill-plan-bench-sonnet/`.
 
 | Ref | Run | Writer | Forks | Total | Writer time | Messages | Cards |
 |---|---|---|---|---|---|---|---|
@@ -140,5 +141,4 @@ Sonnet forks report more findings than round 2's opus forks (21-33 against 14-23
   Each landing ran a config reconcile into the pairs' weft (`lyx: reconcile config`), which kept `plan: sonnet[high]`.
 - The grading is one grader's reading against round 2's keys; P marks a key a plan addresses with a gap the key's finding still names.
 - Torn down: all four pairs with `lyx fabric remove --remote` (no worktree or branch left locally or on either origin; records under `archive/twb-son-*` tags in the weft repository), all four notes, no reed strand left.
-  Plans, lens-review files, the directive and the wrapper are under `round-sonnet/`, the token report in `tokens-sonnet.md`.
 - Afterwards `lyx stencil list` showed all 72 stencils and specs `untouched`; the `_bolt` stencil and spec commits since 20:20 are the two landings' `lyx: seed` commits, not this arm's; the prime's working tree is clean and `../twill-plan-bench/report.md` and `round-3/` were not touched.

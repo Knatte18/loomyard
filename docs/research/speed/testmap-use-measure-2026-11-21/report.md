@@ -47,7 +47,7 @@ Keep the reach turn and the mutation step, tune both, and turn off the triage ve
 
 ## Method
 
-The runs are the newest 10 archive tags of the records repository whose seed names the `darn` recipe, landed after `mutation-report-step` (`runs.tsv`).
+The runs are the newest 10 archive tags of the records repository whose seed names the `darn` recipe, landed after `mutation-report-step`.
 `pocock-skills-survey` and older darn runs landed earlier and fall outside the 10; `mutation-report-step` itself is left out because its own gate predates its step.
 Each run was read once from four sources:
 
@@ -56,7 +56,7 @@ Each run was read once from four sources:
 - the Claude Code session transcripts of the run: the reach turn's findings, what the session did next, and the cold fixer replies;
 - the bouncer and review files, for findings that cite a survivor or the reach report.
 
-The scripts beside this file print each figure: `verify.sh` the reports, `timing.sh` the step times, `turns.sh` and `after.sh` the reach turns and what followed, `roles.sh` the sessions.
+Commit `81f3798b9` last held this study's run list and scripts, under `docs/research/speed/testmap-use-measure-2026-11-21/`.
 
 Limits:
 

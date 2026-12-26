@@ -263,9 +263,9 @@ The higher Weaver counts on the other two plans are therefore not evidence eithe
 
 ## Findings per run
 
-The full reviews are in `reviews/`.
+Commit `81f3798b9` last held this study's reviews, under `docs/research/weaver/bench-2026-11-27/`.
 
-### Weaver, `board-viewer-server` ([review](reviews/weaver-board-viewer-server.md))
+### Weaver, `board-viewer-server`
 
 - Blocking: the opener's exit is waited on and not logged.
 - Medium: a failed server start loses its error; an action moves a dirty edit form onto a new revision,
@@ -273,7 +273,7 @@ The full reviews are in `reviews/`.
 - One of the four findings the decision record names as open recurred: untested verb wiring.
 - Beyond its cards, it exported `boardengine.EntryStoreFile` and updated two tests outside its targets.
 
-### Webster today, `board-viewer-server` ([review](reviews/webster-board-viewer-server.md))
+### Webster today, `board-viewer-server`
 
 - Blocking: editing a task's dependencies silently deletes the met ones; the watch loop has no one-second floor;
   the opener's exit is not logged.
@@ -282,7 +282,7 @@ The full reviews are in `reviews/`.
   a lost server error; `board.html` not pinned to LF; missing tests.
 - Three of the four named findings recurred: the watch loop floor, the LF pin and the verb wiring.
 
-### Weaver, `launch-manifest-parity` ([review](reviews/weaver-launch-manifest-parity.md))
+### Weaver, `launch-manifest-parity`
 
 - Blocking: the seat catalog never builds the unassisted burler reviewer, which an acceptance criterion names;
   `CLAUDE.local.md` and the engine names are repeated literals.
@@ -291,7 +291,7 @@ The full reviews are in `reviews/`.
 - The two literal findings and the untested production passage reader
   are ones the decision record names from the recorded run's review.
 
-### Weaver, `gate-test-map-mode` ([review](reviews/weaver-gate-test-map-mode.md))
+### Weaver, `gate-test-map-mode`
 
 - Approved.
 - Medium: `docs/overview.md` still describes the deleted planning; two acceptance behaviours are unpinned;

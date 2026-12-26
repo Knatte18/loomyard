@@ -17,8 +17,9 @@ The first exposure: an agent reaches the session bus at `/run/user/<uid>/bus`,
 and through `systemd-run --user` leaves lym's tree.
 The second: an agent reaches other hubs' tmux servers in `/tmp/tmux-<uid>` and types into their panes.
 The report is a snapshot of the lym source at the commit that adds it, and of three probe runs on Neve:
-two of [`seccomp-connect-probe/main.go`](seccomp-connect-probe/main.go)
-and one of [`same-uid-probe/main.go`](same-uid-probe/main.go).
+two of the supervisor probe and one of the take-away probe.
+Commit `81f3798b9` last held the two probes,
+under `docs/research/platform/seccomp-connect-probe/` and `docs/research/platform/same-uid-probe/`.
 Routes not probed are judged from documentation and the source, and marked unmeasured.
 It changes no lym code and no machine setting.
 
@@ -53,7 +54,7 @@ but each needs root at setup and IT's consent on OSL-1046.
 
 ## The supervisor probe
 
-[`seccomp-connect-probe/main.go`](seccomp-connect-probe/main.go) runs a child twice, unfiltered and then filtered.
+The supervisor probe runs a child twice, unfiltered and then filtered.
 The filtered child sets `no_new_privs` and installs a filter on every thread with `TSYNC` and `NEW_LISTENER`.
 It sends the filter's listener to the supervisor, its parent, over an inherited socket pair.
 The filter refuses every system call of a foreign ABI, i386 and x32, with `ENOSYS`,
@@ -112,7 +113,7 @@ refused, it kept the pane in its own cgroup and went on.
 
 ## The take-away probe
 
-[`same-uid-probe/main.go`](same-uid-probe/main.go) listens on a socket in a 0700 directory of its own,
+The take-away probe listens on a socket in a 0700 directory of its own,
 and tries to hide that socket from its own user.
 A re-executed child then restricts itself with Landlock ABI 8:
 read and execute on `/usr`, `/etc`, `/proc`, `/dev`, `/run` and the other system directories,

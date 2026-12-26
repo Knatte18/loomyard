@@ -147,5 +147,6 @@ The 18 survivors that are noise today are the reason to make change 2 before the
 
 ## Data
 
-The full envelopes of the three largest runs are in `data/`: `run-18-95418a15.json`, `run-19-e761f0a1.json` and `run-20-15de027c.json`.
+Commit `81f3798b9` last held the full envelopes of the three largest runs,
+under `docs/research/speed/mutation-trial-2026-11-19/data/`.
 The other counts above are read from the printed envelopes.

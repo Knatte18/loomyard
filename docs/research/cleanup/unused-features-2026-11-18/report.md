@@ -17,14 +17,16 @@ It records one measurement taken on 2026-11-18 at commit `64e58795` and is not r
 ## Method
 
 - **Verbs.**
-  `collect.sh 2026-10-28` walks the `lym` command tree and counts, per verb, the `Bash` tool commands in every Claude Code
-  transcript under `~/.claude/projects` modified since 2026-10-28 that start `lym <verb>`.
+  The `lym` command tree was walked, and per verb the `Bash` tool commands that start `lym <verb>` were counted,
+  in every Claude Code transcript under `~/.claude/projects` modified since 2026-10-28.
   Every leaf and group verb of every module is counted, 250 in all, and 34 of them have a count of 0.
 - **Config keys.**
   `lym config --resolved <module>` annotates each key with the layer that set it.
   A key whose layer is `template` is one no layer of this hub overrides.
 - **Landed features.**
   Landing commits on `main` since 2026-11-10 were searched for the text a feature leaves in its commit message.
+
+Commit `81f3798b9` last held this study's script, under `docs/research/cleanup/unused-features-2026-11-18/`.
 
 ## What the counts cannot see
 

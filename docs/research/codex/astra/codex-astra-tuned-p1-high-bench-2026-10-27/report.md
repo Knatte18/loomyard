@@ -16,7 +16,7 @@ Codex CLI 0.164.0, ChatGPT sign-in (plan `prolite`), Linux.
 One `codex exec` handler run on the plan `P1` (`gate-runs-once`, 33 cards), `gpt-6-astra` at high effort for the handler and its forks, one run, no repeat.
 The handler read the plan, then spawned three lens forks through `spawn_agent` with `fork_turns="all"`.
 Every condition of the `P4` bench is kept: the harness, the inlined PATTERN overview, `AGENTS.md` and the tuned reading block, unchanged; only the input changed.
-Nothing was built: the bench is shell scripts under `data/harness/`, the reviewers' own output and a hand grading.
+Nothing was built: the bench is shell scripts, the reviewers' own output and a hand grading.
 
 ## Conclusion
 
@@ -83,20 +83,21 @@ The cache hit count is as measured; the cause of the difference is not known.
 
 ## Fork evidence
 
-The rollouts are the check the entry asked for; `data/rollout-evidence.txt` holds the figures.
+The rollouts are the check the entry asked for.
 
 - Started: the handler's rollout holds three `spawn_agent` calls, `affected_set`, `guard_reach` and `way_forward`, each with `fork_turns` set to `"all"`, at 12:44:17, 12:44:28 and 12:44:35 UTC.
   The fork bodies are encrypted, so the fork prompts themselves cannot be read.
 - Concurrent: the forks ran 12:44:17 to 12:47:21, 12:44:28 to 12:48:07 and 12:44:35 to 12:48:04, so all three overlap from 12:44:35 to 12:47:21.
 - Inherited context: each fork's `session_meta` carries `forked_from_id` of the handler's session, and its first request already held 182.6k, 183.0k and 183.5k input tokens against 16k for the handler's first.
   Each fork's rollout holds the handler's 22 earlier commands, including the reads of the `pattern/` background files.
-- `AGENTS.md` loaded: the handler's rollout, and each fork's, holds an `AGENTS.md instructions for` block naming the run's working directory; its hash equals that of the snapshot's `CLAUDE.md` (`data/context-hashes.txt`).
+- `AGENTS.md` loaded: the handler's rollout, and each fork's, holds an `AGENTS.md instructions for` block naming the run's working directory; its hash equals that of the snapshot's `CLAUDE.md`.
 
 ## Context and prompt
 
-The context is the `P4` bench's: `harness/build.sh` fills the code commit's `pattern-directive-review-fix.md` with that commit's `PATTERN.md` and the decision record's declared `PATTERN` changes, and the snapshot's `CLAUDE.md` is copied to `AGENTS.md`.
-The `P1` input also carries the round-1 focus file, which `build.sh` routes into the explore instruction as it did for the Claude fan.
-`data/prompts/tuned-block.md` is the `P4` bench's block, byte for byte; `build-forkfan.sh` appends it to the handler prompt and inserts it, as one line, into the fork boilerplate.
+The context is the `P4` bench's: the code commit's `pattern-directive-review-fix.md` is filled with that commit's `PATTERN.md` and the decision record's declared `PATTERN` changes, and the snapshot's `CLAUDE.md` is copied to `AGENTS.md`.
+The `P1` input also carries the round-1 focus file, which the build routes into the explore instruction as it did for the Claude fan.
+The tuned reading block is the `P4` bench's, byte for byte;
+it is appended to the handler prompt and inserted, as one line, into the fork boilerplate.
 The lenses are the Claude fan's round 1 on `P1`, `affected-set`, `guard-reach` and `way-forward`, as `round-1-usage.yaml` of the weft records them.
 Remaining differences from the Claude round's context are those of the `P4` bench: no plugin skills, empty parent and edit directives, and the snapshot's `CLAUDE.md`.
 The review step's read-only rule ("read files, run nothing") applied to the handler as it did to the Claude round; the handler named in its review that it ran no `validate-plan` overlay and withheld four concrete patches for that reason.
@@ -105,7 +106,6 @@ The review step's read-only rule ("read files, run nothing") applied to the hand
 
 The handler returned `BLOCKING` with 10 findings: 5 of its own and 5 from the forks.
 The forks returned 6: `affected-set` 1, `guard-reach` 2 and `way-forward` 3.
-`data/match.tsv` holds each reading.
 
 | Finding | Severity | Origin | Defect | Grade |
 |---|---|---|---|---|
@@ -130,9 +130,8 @@ The forks returned 6: `affected-set` 1, `guard-reach` 2 and `way-forward` 3.
 
 ### Inputs and prompts
 
-`P1` is rebuilt with `data/harness/build.sh` from the solo bench's weft commit and code commit in `data/inputs.txt`.
-The harness is the `P4` bench's `data/harness/` with the repository root and the harness directory changed to this worktree and bench directory; no other line changed.
-The prompts are in `data/prompts/`: the handler prompt with the block, the two instruction files it reads, the block, and the prompt as the run rewrote it for its working copy.
+`P1` is rebuilt from the solo bench's weft commit and code commit.
+The harness is the `P4` bench's with the repository root and the harness directory changed to this worktree and bench directory; no other line changed.
 
 ### Call
 
@@ -141,7 +140,7 @@ CODEX_HOME=<scratch>/codex-home codex exec -m gpt-6-astra -c model_reasoning_eff
   -s workspace-write -C <work> --skip-git-repo-check --json -o <last-message> - < prompt
 ```
 
-`run-forkfan.sh` runs the one call, then copies every rollout the call created.
+Every rollout the one call created was copied after it.
 The scratch `CODEX_HOME` holds only a link to the operator's `auth.json`, so the operator's `config.toml` did not apply.
 `spawn_agent` with `fork_turns` was available with the stable `multi_agent` feature; no feature flag was set.
 
@@ -162,13 +161,5 @@ One Claude session graded every handler finding as the earlier benches did: agai
 
 ## Data
 
-`data/` holds:
-
-- `inputs.txt`: the input with weft commit, round start time and code commit.
-- `usage.txt`: one line per call with wall seconds, tokens and the weekly `used_percent`, then the handler's verdict.
-- `rollout-evidence.txt`: start, end, parent thread, commands, first request and totals of each rollout, the handler's `spawn_agent` calls, the `AGENTS.md` loads and the handler's reads of `pattern/` files.
-- `context-hashes.txt`: the hashes of `AGENTS.md`, `CLAUDE.md`, `PATTERN.md` and the block.
-- `match.tsv`: the grading of every handler finding.
-- `reviews/P1/`: the handler's review and the three forks' final messages.
-- `prompts/`: the handler prompt, the two instruction files it reads, the block and the run's rewritten prompt.
-- `harness/`: `build.sh`, `build-fan.sh`, `build-forkfan.sh`, `run-forkfan.sh`, `setup-codex-home.sh`, `windows.sh` and `dump.sh`, working on `.scratch/bench/`, which is not committed.
+Commit `81f3798b9` last held this study's scripts, prompts, reviews, usage figures and grading,
+under `docs/research/codex/astra/codex-astra-tuned-p1-high-bench-2026-10-27/`.

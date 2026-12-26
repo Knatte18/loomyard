@@ -13,7 +13,7 @@ outcome: >-
 Bench of 2026-10-27, a follow-up to `docs/research/codex/astra/codex-astra-solo-bench-2026-10-25/report.md`.
 Codex CLI, ChatGPT sign-in (plan `prolite`), Linux.
 Four `codex exec` calls in all, one run each: three lens reviews and one handler review, `gpt-6-astra` at medium effort, over the plan `P4` (`machine-handover`).
-Nothing was built: the bench is shell scripts under `data/harness/`, the reviewers' own output and a hand grading.
+Nothing was built: the bench is shell scripts, the reviewers' own output and a hand grading.
 
 ## Conclusion
 
@@ -63,7 +63,7 @@ The first reading came after the first call, so the whole bench cost at most 3 p
 
 The handler returned `BLOCKING` with 8 findings: 2 of its own and 6 from the lenses.
 The lenses returned 8 findings: the handler kept 7 of them as 6 findings (two lens reports described the pull replay and merged into one) and dropped 1 with a reason.
-All were read against the cited card lines and, where a claim concerns code, against the snapshot; `data/match.tsv` holds each reading.
+All were read against the cited card lines and, where a claim concerns code, against the snapshot.
 
 | Finding | Severity | Origin | Defect |
 |---|---|---|---|
@@ -85,10 +85,9 @@ All were read against the cited card lines and, where a claim concerns code, aga
 
 ### Inputs and prompts
 
-`P4` is rebuilt with `data/harness/build.sh` from the solo bench's weft commit and code commit in `data/inputs.txt`: a `git archive` of the code commit extracted under `.scratch/`, with the plan, the decision record, the era's rubric and stencils and the round's focus directive.
-`data/harness/build-fan.sh` builds the fan prompts from the code commit's stencils: the explore step with the fork-reading block appended, one lens prompt per lens, and the handler prompt.
+`P4` is rebuilt from the solo bench's weft commit and code commit: a `git archive` of the code commit extracted under `.scratch/`, with the plan, the decision record, the era's rubric and stencils and the round's focus directive.
+The fan prompts are built from the code commit's stencils: the explore step with the fork-reading block appended, one lens prompt per lens, and the handler prompt.
 The lenses are the lenses of round 1: `affected-set`, `guard-reach` and `way-forward`, with their text from `internal/lenses/template.yaml` at the code commit.
-All prompts are in `data/prompts/`.
 
 ### Lens runs
 
@@ -111,9 +110,9 @@ CODEX_HOME=<scratch>/codex-home codex exec -m gpt-6-astra -c model_reasoning_eff
   -s workspace-write -C <work> --skip-git-repo-check --json -o <last-message> - < prompt
 ```
 
-`data/harness/run-call.sh` runs one call, after `setup-codex-home.sh` made the scratch `CODEX_HOME` and linked it to the operator's `auth.json`.
+Each call ran after the scratch `CODEX_HOME` was made and linked to the operator's `auth.json`.
 The calls ran in sequence, so each window reading belongs to one call.
-The window comes from the last `token_count` event of the call's rollout (`windows.sh`).
+The window comes from the last `token_count` event of the call's rollout.
 
 ### Grading
 
@@ -133,11 +132,5 @@ A finding on the same card as a fan finding but naming another defect is `unique
 
 ## Data
 
-`data/` holds:
-
-- `inputs.txt`: the input with weft commit, round start time and code commit.
-- `usage.txt`: one line per call with return code, wall seconds, tokens and the weekly `used_percent` after the call, then the handler's verdict.
-- `match.tsv`: the grading of every handler finding and of the dropped lens finding.
-- `reviews/P4/`: the three lens outputs and the handler's review.
-- `prompts/`: the lens prompts, the handler prompt and the two instruction files they read.
-- `harness/`: `build.sh`, `build-fan.sh`, `run-call.sh`, `setup-codex-home.sh`, `windows.sh` and `dump.sh`, working on `.scratch/bench/`, which is not committed.
+Commit `81f3798b9` last held this study's scripts, prompts, reviews, usage figures and grading,
+under `docs/research/codex/astra/codex-astra-fan-bench-2026-10-27/`.

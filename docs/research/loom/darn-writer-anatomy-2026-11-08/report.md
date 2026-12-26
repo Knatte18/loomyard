@@ -13,7 +13,8 @@ outcome: >-
 
 `docs/research/loom/darn-cost-2026-11-08/report.md` found the darn writer and its lookup subagents are 58% of a darn.
 This report breaks that cost down by token kind and by activity, and tests the suspicion that gate waits outlast the prompt cache.
-Every figure derives from the scripts and tables beside this file.
+Commit `81f3798b9` last held this study's tables and scripts, under `docs/research/loom/darn-writer-anatomy-2026-11-08/`,
+and the darn cost measure's, under `docs/research/loom/darn-cost-2026-11-08/`.
 No agent run, test or gate run was made: the work reads session transcripts only.
 Cost is API list price of the tokens in the transcripts.
 
@@ -216,14 +217,12 @@ Of the $59.94 the re-prompt rounds cost, $30.12 is the rewrite after a fixer wai
 
 ## Method
 
-- `extract-turns.sh` reads the Claude Code transcripts of the writer, gate fixer and subagent sessions of the slugs in `slugs.txt` and writes
-  `sessions.tsv`, `turns.tsv`, `calls.tsv` and `prompts.tsv`.
-- `turn-costs.sh` prices each turn at list price (`internal/shuttleengine/claudeengine/pricing.go`), assigns its activity and marks a cache rewrite:
+- The Claude Code transcripts of the writer, gate fixer and subagent sessions of the sample's runs were read
+  for their sessions, turns, calls and prompts.
+- Each turn was priced at list price (`internal/shuttleengine/claudeengine/pricing.go`), assigned its activity and marked for a cache rewrite:
   the turn read under half its previous context from cache while the previous context was 20,000 tokens or more.
   Its extra cost is the rewritten tokens at the cache-write rate less the cache-read rate.
-- `gate-rounds.sh` writes `fixer-sessions.tsv` and `gate-prompts.tsv`.
-  A fixer left findings when a "Gate findings recorded at" prompt reached the writer within 600 s after the fixer ended.
-- `per-darn.sh` writes `per-darn.tsv`, one row per run; `summary.sh` prints the tables of this report.
-- Changed lines come from the optional `cost-table.tsv` of the darn cost measure and are empty for runs it lacks.
+- A fixer left findings when a "Gate findings recorded at" prompt reached the writer within 600 s after the fixer ended.
+- Changed lines come from the darn cost measure and are empty for runs it lacks.
 - Limits: a run reused by slug counts as one; the transcripts hold the tokens, not the thinking text; the 11-04 split dates a prompt change and not a per-run flag;
   the saving rows are estimates from the same transcripts, not a rerun.

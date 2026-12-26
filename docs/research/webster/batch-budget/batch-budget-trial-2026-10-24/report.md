@@ -10,34 +10,18 @@ outcome: >-
   and `wide` then became the default batch profile (`c7cde044a`).
 ```
 
-The comparison script of audit `batch-budget-300k-trial`, with the measured baseline of 2026-10-24.
-The script compares Webster runs under the `cautious` batcher profile with runs under `wide`, so the check reruns once more `wide` runs have landed.
+The comparison of audit `batch-budget-300k-trial`, with the measured baseline of 2026-10-24.
+It compares Webster runs under the `cautious` batcher profile with runs under `wide`, so the check can be repeated once more `wide` runs have landed.
 The tables below record one run of it on one machine and are not claiming to stay true.
 
-## What the script compares
+## What is compared
 
-`compare.sh` walks the records repo's `archive/<slug>/<n>` tags from a start date and groups each run by the profile its own `_lyx/webster/state.json` partition names, the profile Webster actually used, not one guessed from dates.
+The comparison walks the records repo's `archive/<slug>/<n>` tags from a start date and groups each run by the profile its own `_lyx/webster/state.json` partition names, the profile Webster actually used, not one guessed from dates.
 The switch to `wide` is commit `216c22a12` in the records repo (`batcher.yaml`, `active: wide`), 2026-10-22T15:50:17+02:00.
 
 Per run it records cards, batches, cards per fork, the median estimate, the measured median and maximum fork peak, Webster cost and wall time, recoveries, batches not done, verify-gate reports, review rounds and findings.
 Per fork it records the batcher's estimate against the peak the transcript measured.
 The summary gives group medians for `cautious`, `cautious` runs of ten cards or more, and `wide`, then fork-level counts of peaks over 200k and 300k tokens.
-
-## Running it
-
-```
-docs/research/webster/batch-budget/batch-budget-trial-2026-10-24/compare.sh [FROM-date]
-```
-
-- `FROM-date` defaults to `2026-10-15`.
-- The repo root is found from the script's location, so any working directory and any worktree of this repo works.
-- `WEFT=<records repo>` names the records repo clone; it defaults to `<repo root>/../loomyard-weft`.
-- `OUT=<dir>` names the work directory; it defaults to `<repo root>/.scratch/batch-budget-trial/`.
-- `FORCE=1` re-runs `tokencount` for runs whose report is already cached.
-
-The script builds `tools/tokencount` into the work directory on first use, which needs `CGO_ENABLED=1` and a C compiler, and needs `git`, `jq` and `awk` on `PATH`.
-It writes the cache (`tc/`), the binary, `runs.tsv`, `forks.tsv` and `summary.md` under the work directory, never into `docs/`.
-It only reads the repos.
 
 ## Inputs
 
@@ -47,8 +31,7 @@ It only reads the repos.
 
 ## Baseline
 
-`runs.tsv` (one row per run) and `forks.tsv` (one row per fork) in this folder are the outputs of the 2026-10-24 run, kept unchanged.
-A rerun writes its own copies under the work directory; compare against these.
+Commit `81f3798b9` last held this study's tables and scripts, under `docs/research/webster/batch-budget/batch-budget-trial-2026-10-24/`.
 
 At that run only two `wide` runs had landed, one with transcripts and three forks with an estimate and a peak, so the `wide` column is thin.
 

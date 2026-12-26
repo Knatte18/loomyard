@@ -47,7 +47,7 @@ The parent recorded the split in the decision record: this run lands round 1's c
 ## Replay
 
 `plan-split-replay` ran the loop on the installed `lym`, built after the round-1 changes landed on `main`.
-Files: this report's folder holds each split plan's `plandag` report and its Plan-Review round.
+Commit `81f3798b9` last held this study's `plandag` reports and Plan-Review rounds, under `docs/research/loom/plan-split/plan-split-tune-2026-11-02/`.
 
 ### Method
 

@@ -15,14 +15,15 @@ One run per arm, as staged by the coordinator; rounds 2 and 3 await a decision.
 
 ## Method
 
-- Input: `webster-stability`'s board body (Bolt `4a0db933`), copied into one temporary note per pair (`twb-tw-om-1`, `twb-so-om-1`, `twb-so-oh-1`); copy in `input-webster-stability.md`.
+- Input: `webster-stability`'s board body (Bolt `4a0db933`), copied into one temporary note per pair (`twb-tw-om-1`, `twb-so-om-1`, `twb-so-oh-1`).
+  Commit `81f3798b9` last held this study's input notes and deviation log, under `docs/research/twill/twill-discussion-bench/`.
 - Pairs: `lyx fabric add` from the prime, code branch at `50cf6a425` (the two solo pairs forked from `32a657839` after main moved and were reset to `50cf6a425`).
 - Pair `loom.yaml`: `discussion` and `discussion_producer` per arm, `parent_review_wait_min: 1` so the parent-review gate passes with a Warn without an answer.
 - Run: `lyx fabric commit`, `lyx shed seed self --recipe loom --driver go --param parent=main`, one `lyx loom step` (Preflight), `lyx loom pause --after Discussion-Write`, `lyx loom step --until-stop`; one pair at a time.
 - Cost: `go run ./tools/tokencount -hub <hub> <slug>` (price table `tools/tokencount/cost.go`, once per message id, sub-agents included, 5 min / 1 h cache writes split); orch cost excluded.
 - Wall: writer transcript's first to last assistant message.
-- Grading: against the 13 reference Discussion-Review findings (`reference/round-{1,2,3}-review.md`) with the first bench's key (R repeated, P partly, A avoided, n/a); reference final record in `reference/final-decision-record.md`.
-- Pairs and notes torn down after copying the records, support logs, transcripts and token reports into `tw-om-1/`, `so-om-1/`, `so-oh-1/`.
+- Grading: against the 13 reference Discussion-Review findings with the first bench's key (R repeated, P partly, A avoided, n/a).
+- Pairs and notes torn down after copying out the records, support logs, transcripts and token reports.
 
 ## Results
 
@@ -69,7 +70,7 @@ Tokens (output / cache write / cache read / input):
 
 ### Clean twill rerun (`twb-tw-om-2`)
 
-Setup as round 1, plus: the base-800a0e892 instruction in the note from the start (`input-solo-arms.md`), and `docs/research/twill/discussion-bench.md` deleted in the pair by one commit (`f66644766`) before the run.
+Setup as round 1, plus: the base-800a0e892 instruction in the note from the start, and `docs/research/twill/discussion-bench.md` deleted in the pair by one commit (`f66644766`) before the run.
 No tool input of the writer or any fork read the bench doc. One `git grep` excluded `docs/benchmarks/`, and the other "bench" hits are the record's own text.
 The doc is still reachable through git history and the board's bench notes, but nothing read it there.
 
@@ -120,7 +121,7 @@ Departures judged on the merits:
 
 ## Deviations
 
-- Base: the pairs sit at `50cf6a425`, where `1e79825ff` already landed the task. The twill writer noticed (11:11-11:12), messaged `ly:orch`, and got the instruction to face base `800a0e892` via `git show` mid-run; the solo notes carried the same text up front (`input-solo-arms.md`). The twill writer spent about a minute on that exchange.
+- Base: the pairs sit at `50cf6a425`, where `1e79825ff` already landed the task. The twill writer noticed (11:11-11:12), messaged `ly:orch`, and got the instruction to face base `800a0e892` via `git show` mid-run; the solo notes carried the same text up front. The twill writer spent about a minute on that exchange.
 - Contamination: while investigating the base mismatch, the twill writer ran `cat docs/research/twill/discussion-bench.md` (11:11:23), which holds the first bench's grading table of all 13 reference findings and the departures. Its 0 / 1 grade is therefore not comparable. The solo writers never read the file (0 tool inputs mention it).
 - Binary: the twill run used prod `lyx` at `50cf6a425`; the solo runs used prod at `32a657839`. The drift (reed tmux conf, darn Describe, loom card verbs, plan stencils) touches no Discussion-Write path.
 - One run per arm: spread unmeasured.
@@ -134,7 +135,7 @@ Departures judged on the merits:
 # Sonnet round (four arms in parallel)
 
 Setup per pair as for `tw-om-2`:
-- a `twb-*` note with the base instruction (`input-solo-arms.md`);
+- a `twb-*` note with the base instruction;
 - the pair at `50cf6a425`, with `docs/research/twill/discussion-bench.md` deleted by one commit;
 - `parent_review_wait_min: 1` and a pause after Discussion-Write;
 - all six `twill-discussion` lenses.
@@ -142,7 +143,6 @@ Setup per pair as for `tw-om-2`:
 The four ran in parallel from 12:08 UTC; prod `lyx` was at `32a657839`.
 No tool input of any writer or fork names the bench doc.
 Cost is from `tools/tokencount`; `claude-sonnet-5-5` is priced at 2 / 2.5 / 4 / 0.20 / 10 USD per Mtok.
-Records, support logs, transcripts and token reports are in `tw-sm-1/`, `tw-sh-1/`, `so-sm-1/`, `so-sh-1/`.
 Pairs, notes and local branches are torn down.
 
 ## All arms
@@ -253,7 +253,6 @@ Setup was the same as `tw-om-2`: a `twb-*` note with the base instruction, the p
   - it sends only open, non-leading questions;
   - it records agree, differ or new option per question;
   - the advisor gets no options, researches itself, and never answers by number.
-  The originals are in `seat-stencils-orig/`.
 - **Ordering:** the leading arm started at 14:21:51 and the blind arm at 14:32:29, in parallel.
   Both leading seat prompts had been rendered before the edit; the blind prompts carry the edited text.
   No other pair uses seats.
@@ -342,14 +341,14 @@ The leading arm avoided the round-1 defects but took the reference's own `MatchF
 
 Every pair is set up like `tw-om-2`:
 - the code branch is reset to `f66644766`, which is `50cf6a425` plus the one commit deleting the bench doc;
-- a `twb-*` note carries `input-solo-arms.md` as its body, created before any edit;
+- a `twb-*` note carries the solo arms' note body, with the base instruction, created before any edit;
 - pair `loom.yaml` sets `discussion: opus[medium]`, `parent_review_wait_min: 1` and a pause after Discussion-Write;
 - the run is `lyx fabric commit`, then `lyx shed seed self --recipe loom --driver go --param parent=main`, then `lyx loom step`, then `lyx loom step --until-stop`.
 Prod `lyx` was at `a35c8c2b1`.
 All six ran in parallel, starting at 13:03-13:04 UTC.
 
 - **combo** (`twb-combo-{1,2}`): `discussion_producer: seats` with advisor `sonnet[high]`.
-  - The board copies of the chair and advisor stencils were edited before spawn; the edited copies are in `combo-stencils-edited/` and the originals in `combo-stencils-orig/`.
+  - The board copies of the chair and advisor stencils were edited before spawn.
   - The chair got the blind text from `seat-blind-1`, word for word, plus a `## Lens review by forks` section: the rendered twill directive, the six `twill-discussion` lenses, and the write-scope paragraph, with paths filled through `{{.slug}}`, `{{.decision_record_path}}` and `{{.support_log_path}}`.
   - The advisor got the blind Step 3 lines.
     Its Step 1 altitude line was replaced: "Read the code behind the task in depth: open the functions each part of the task rests on, their signatures, their callers and the build constraints of the files they sit in, and cite the file and function you read. When a question arrives, open the code behind that question the same way before you answer it, even where your notes already cover its module."
@@ -464,7 +463,7 @@ The control premises forks also made 5-6 calls, without the lists; twc-2's opene
 
 - Stencil leak: board sync `553aa524` (13:04:03 UTC, triggered by the combo runs' own status write) pushed the edited chair and advisor stencils to Bolt.
   Both board copies were restored by hand once all four combo seat prompts had rendered (13:04:54 UTC).
-  The restore reached Bolt in `2be8608b` (13:07:50 UTC); origin's copies and the board copies match `combo-stencils-orig/` byte for byte, and `lyx stencil list` shows every stencil untouched.
+  The restore reached Bolt in `2be8608b` (13:07:50 UTC); origin's copies and the board copies match the originals byte for byte, and `lyx stencil list` shows every stencil untouched.
 - The combo chair's forks needed the fork env and an open Agent tool, which lyx gives only to twill writers; see Setup.
 - The combo chair stencil carries the twill directive's own "before you write any output file" next to the blind rule's ledger-first instruction; combo-1 resolved the clash by writing its private picks at writing time.
 - Torn down: all six pairs with their local and remote branches (twc-2's local code branch needed a manual `git branch -D`), all six notes and the reed sessions.
@@ -474,7 +473,7 @@ The control premises forks also made 5-6 calls, without the lists; twc-2's opene
 ## Setup
 
 As round 4's twill control (`twb-twc-{1,2}`), with one change: pair `loom.yaml` keeps `discussion: opus[high]` (the hub default) instead of `opus[medium]`.
-- Notes `twb-twh-{1,2}` carry `input-solo-arms.md` as their body, created before any edit; pairs from `lyx fabric add` in the prime at `a35c8c2b1`, code branch reset to `f66644766`.
+- Notes `twb-twh-{1,2}` carry the solo arms' note body, created before any edit; pairs from `lyx fabric add` in the prime at `a35c8c2b1`, code branch reset to `f66644766`.
 - Pair `loom.yaml`: `discussion_producer: twill`, `parent_review_wait_min: 1`; then `lyx fabric commit`, `lyx shed seed self --recipe loom --driver go --param parent=main`, `lyx loom step`, `lyx loom pause --after Discussion-Write`, `lyx loom step --until-stop`.
 - Both ran in parallel from 13:35 UTC, with no other bench pair; the writers ran `--model opus --effort high`.
 - Parent review went unanswered and passed with a Warn after one minute, as in round 4.

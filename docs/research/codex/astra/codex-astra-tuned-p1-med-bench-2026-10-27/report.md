@@ -16,7 +16,7 @@ Codex CLI 0.164.0, ChatGPT sign-in (plan `prolite`), Linux.
 One `codex exec` handler run on the plan `P1` (`gate-runs-once`, 33 cards), `gpt-6-astra` at medium effort for the handler and its forks, one run, no repeat.
 The handler read the plan, then spawned three lens forks through `spawn_agent` with `fork_turns="all"`.
 Every condition of the tuned-prompt bench is kept (context, `AGENTS.md`, reading block, harness); only the input (`P4` to `P1`) and the effort (high to medium) changed.
-Nothing was built: the bench is shell scripts under `data/harness/`, the reviewers' own output and a hand grading.
+Nothing was built: the bench is shell scripts, the reviewers' own output and a hand grading.
 
 ## Conclusion
 
@@ -91,24 +91,24 @@ The sibling benches `codex-astra-tuned-p1-high-bench` and `codex-astra-tuned-p4-
 
 ## Fork evidence
 
-The rollouts are the check the task asked for; `data/rollout-evidence.txt` holds the figures.
+The rollouts are the check the task asked for.
 
 - Started: the handler's rollout holds three `spawn_agent` calls, `affected_set`, `guard_reach` and `way_forward`, each with `fork_turns` set to `"all"`, at 12:42:45, 12:42:53 and 12:43:03 UTC.
   The fork bodies are encrypted, so the fork prompts themselves cannot be read.
 - Concurrent: the forks ran 12:42:45 to 12:44:51, 12:42:53 to 12:44:49 and 12:43:03 to 12:45:14, so all three overlap from 12:43:03 to 12:44:49.
 - Inherited context: each fork's `session_meta` carries `forked_from_id` of the handler's session, and its first request already held 107.8k, 108.3k and 108.7k input tokens against 16.3k for the handler's first.
   Each fork's rollout holds the handler's 9 earlier commands, including the read of `PATTERN.md` and 16 `pattern/` background files at 12:42:06.
-- `AGENTS.md` loaded: the handler's rollout, and each fork's, holds an `AGENTS.md instructions for` block naming the run's working directory; its hash equals that of the snapshot's `CLAUDE.md` (`data/context-hashes.txt`).
+- `AGENTS.md` loaded: the handler's rollout, and each fork's, holds an `AGENTS.md instructions for` block naming the run's working directory; its hash equals that of the snapshot's `CLAUDE.md`.
 
 ## Context and prompt
 
 The context and the reading block are the tuned-prompt bench's, built by the same scripts over the `P1` snapshot.
 
-- The explore instruction file carries the PATTERN directive a production burler reviewer gets: `harness/build.sh` fills the code commit's `pattern-directive-review-fix.md` with that commit's `PATTERN.md` and the decision record's declared changes.
+- The explore instruction file carries the PATTERN directive a production burler reviewer gets: the build fills the code commit's `pattern-directive-review-fix.md` with that commit's `PATTERN.md` and the decision record's declared changes.
   The snapshot's root holds `CLAUDE.md` copied to `AGENTS.md`.
-- The `P1` round had a focus file (`round-1-focus.md`), which `build.sh` adds to the explore instruction as the production focus directive; the `P4` round had none.
-- `data/prompts/tuned-block.md` is the block, byte-identical to the tuned-prompt bench's (`cmp`).
-  `harness/build-forkfan.sh` appends it to the handler prompt and inserts it, as one line, into the fork boilerplate that the cluster rules give each fork.
+- The `P1` round had a focus file (`round-1-focus.md`), which the build adds to the explore instruction as the production focus directive; the `P4` round had none.
+- The reading block is byte-identical to the tuned-prompt bench's (`cmp`).
+  The build appends it to the handler prompt and inserts it, as one line, into the fork boilerplate that the cluster rules give each fork.
   The cap of 6 commands per fork stayed as the stencil sets it, and each fork used 6.
 - The lenses are the three the Claude fan's round 1 on `P1` recorded in `round-1-usage.yaml`.
 - Remaining differences from the Claude round's context are the earlier benches': no plugin skills, empty parent and edit directives, the snapshot's `CLAUDE.md`.
@@ -117,7 +117,6 @@ The context and the reading block are the tuned-prompt bench's, built by the sam
 
 The handler returned `BLOCKING` with 9 findings: 3 of its own and 6 from the forks.
 The forks returned 6: two each.
-`data/match.tsv` holds each reading, with the dropped fork finding last.
 
 | Finding | Severity | Origin | Defect | Grade |
 |---|---|---|---|---|
@@ -142,9 +141,8 @@ The forks returned 6: two each.
 
 ### Inputs and prompts
 
-`P1` is rebuilt with `data/harness/build.sh` from the weft commit and code commit in `data/inputs.txt`, the earlier benches' input.
-The harness is the tuned-prompt bench's with `ROOT` changed to this worktree, the block path changed, and `effort=high` changed to `effort=medium` in `run-forkfan.sh`.
-The prompts are in `data/prompts/`: the handler prompt with the block, the two instruction files it reads, the block and the run's rewritten prompt.
+`P1` is rebuilt from the earlier benches' weft commit and code commit.
+The harness is the tuned-prompt bench's with the root changed to this worktree, the block path changed, and the runner's effort changed from high to medium.
 
 ### Call
 
@@ -153,13 +151,13 @@ CODEX_HOME=<scratch>/codex-home codex exec -m gpt-6-astra -c model_reasoning_eff
   -s workspace-write -C <work> --skip-git-repo-check --json -o <last-message> - < prompt
 ```
 
-`run-forkfan.sh` runs the one call, then copies every rollout the call created.
+Every rollout the one call created was copied after it.
 The scratch `CODEX_HOME` holds only a link to the operator's `auth.json`, so the operator's `config.toml` did not apply.
 `spawn_agent` with `fork_turns` was available with the stable `multi_agent` feature; no feature flag was set.
 
 ### Grading
 
-One Claude session graded every handler finding as the earlier benches did: against the fan's round-1 findings of `P1` (`claude-findings.tsv` of the review bench and the weft's `round-1-review.md`), and an unmatched finding against the cited card lines and the snapshot's code.
+One Claude session graded every handler finding as the earlier benches did: against the fan's round-1 findings of `P1` (the review bench's list of them and the weft's `round-1-review.md`), and an unmatched finding against the cited card lines and the snapshot's code.
 `shared` means the finding names the same defect as a fan finding; `unique-real` means the claim holds and the fan's round has no finding of it; `false` means it does not hold.
 The forks' final messages were taken from the `FINAL_ANSWER` inputs in the handler's rollout.
 
@@ -175,13 +173,4 @@ The forks' final messages were taken from the `FINAL_ANSWER` inputs in the handl
 
 ## Data
 
-`data/` holds:
-
-- `inputs.txt`: the input with weft commit, round start time and code commit.
-- `usage.txt`: one line per call with wall seconds, tokens and the weekly `used_percent`, then the handler's verdict.
-- `rollout-evidence.txt`: start, end, parent thread, commands, first request and totals of each rollout, the handler's `spawn_agent` calls, the `AGENTS.md` loads and the handler's `pattern/` reads.
-- `context-hashes.txt`: the hashes of `AGENTS.md`, `CLAUDE.md`, `PATTERN.md` and the block.
-- `match.tsv`: the grading of every handler finding and the dropped fork finding.
-- `reviews/P1/`: the handler's review and the three forks' final messages.
-- `prompts/`: the handler prompt, the two instruction files it reads, the block and the run's rewritten prompt.
-- `harness/`: `build.sh`, `build-fan.sh`, `build-forkfan.sh`, `run-forkfan.sh`, `setup-codex-home.sh`, `windows.sh` and `dump.sh`, working on `.scratch/bench/`, which is not committed.
+Commit `81f3798b9` last held this study's tables, scripts, prompts and reviews under `docs/research/codex/astra/codex-astra-tuned-p1-med-bench-2026-10-27/`, and those of the studies it names under their own folders.

@@ -15,13 +15,13 @@ The runs landed after {{.from}} and up to {{.until}}:
 
 Run each of these once from the repository root, before you read anything else:
 
-- `{{.tools_dir}}/retro.sh {{.report_dir}} {{.run_slugs}}`
-  writes `figures.md` and the tables behind it into the report directory.
+- `{{.tools_dir}}/retro.sh .scratch/retro {{.run_slugs}}`
+  writes `figures.md` and the tables behind it into `.scratch/retro`.
   Its header names each table and column.
-- `tools/tokencount/tokencount.sh -out {{.report_dir}}/tokencount.md {{.run_slugs}}`
+- `tools/tokencount/tokencount.sh -out .scratch/retro/tokencount.md {{.run_slugs}}`
   writes each run's cost per segment and part.
 
-Keep every file they write beside the report.
+The files they write are scratch files: commit none of them.
 When a script fails, say so in the report with its error, and work from the figures the others gave.
 
 ## 2. The reading
@@ -65,7 +65,7 @@ the next `lym retro` reads its stamp from it.
 The report holds:
 
 - the runs and the window above;
-- the figures that matter to a proposal, cut from `figures.md`, which stays beside the report whole;
+- the figures that matter to a proposal, copied from `figures.md` and `tokencount.md`, which the reader does not have;
 - the proposals, most severe first, each with its severity, route, file and moment;
 - the questions above that the runs gave no answer to, one line each.
 

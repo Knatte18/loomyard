@@ -13,13 +13,15 @@ outcome: >-
 
 Board task `testmap-upkeep` asked whether there is a smarter way to keep the per-test coverage maps fresh,
 and asked for three brainstorms by agents that never see each other's answer.
-This report holds the comparison; the three proposals stand beside it, unedited:
+This report holds the comparison of the three proposals:
 
 | Proposal | Agent | Title |
 |---|---|---|
-| [A](proposal-fable-a.md) | Fable 5.2, high effort | Coverage footprints as a content-keyed cache, filled per test in idle time |
-| [B](proposal-fable-b.md) | Fable 5.2, high effort | Carry on landing, measure when idle: coverage maps that go stale one test at a time |
-| [O](proposal-opus.md) | Opus 5.5, high effort | Roll the maps forward: the gate's own selector decides staleness, and a polite lane measures only what changed |
+| A | Fable 5.2, high effort | Coverage footprints as a content-keyed cache, filled per test in idle time |
+| B | Fable 5.2, high effort | Carry on landing, measure when idle: coverage maps that go stale one test at a time |
+| O | Opus 5.5, high effort | Roll the maps forward: the gate's own selector decides staleness, and a polite lane measures only what changed |
+
+Commit `81f3798b9` last held the three proposals, under `docs/research/speed/testmap-upkeep-2026-11-11/`.
 
 The report is the input for a later design task.
 It decides no design and builds nothing.

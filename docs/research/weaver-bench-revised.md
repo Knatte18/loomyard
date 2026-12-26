@@ -307,7 +307,7 @@ with the archived decision record and plan as the answer key, under the same rub
 | `b3` | 3 | 11 | 11 | 1 | 26 | 13 | 0 |
 | `b4` | 1 | 7 | 8 | 7 | 23 | 12 | 0 |
 
-The full reviews are in [weaver-bench-revised-reviews](weaver-bench-revised-reviews/).
+Commit `81f3798b9` last held this study's reviews, under `docs/research/weaver-bench-revised-reviews/`.
 
 - Webster and both Haiku results wake the watch loop with no one-second floor, which is blocking in all three.
 - All four lose a failed server start's error and leave a stale promote untested.

@@ -10,10 +10,10 @@ outcome: >-
   the kick-start pack was later removed (`c4ef8c0cd`).
 ```
 
-Method: the previous audit's `extract.jq` (copied to `extract2.jq`, pack parsing changed for the per-card pack, edit and first-turn fields added), over every Webster implementer fork transcript from 2026-10-08 to 2026-10-13.
+Method: the previous audit's per-transcript extractor (pack parsing changed for the per-card pack, edit and first-turn fields added), over every Webster implementer fork transcript from 2026-10-08 to 2026-10-13.
 The binary a Webster ran on is read from the fork prompt text, because the task worktrees and their trace logs are gone: `raf` = the prompt holds the read-all-first FRESH-READ rule, `mid` = per-card pack without it, `base_on` = pre-`113593990` pack, `base_off` = no pack.
 All forks are `claude-sonnet-5-5`.
-Files: `raw.jsonl`, `raw-pack.jsonl`, `table.tsv`, `turns.tsv`, `extract2.jq`, `stats2.jq`, `stats3.jq`.
+Commit `81f3798b9` last held this study's tables and scripts, under `docs/research/glyph/glyph-audit-2026-10-13/`, and the previous audit's extractor, under `docs/research/glyph/glyph-audit-2026-10-12/`.
 
 ## Sample sizes
 
@@ -87,7 +87,7 @@ Forks still never use quarry lookups.
 
 ## Cheap next step
 
-Try the end-of-prompt variant from the note: one prompt whose last section is the one-turn instruction followed by the pack, then re-run this audit unchanged (`extract2.jq`, `stats2.jq`, `turns.tsv` recipe).
+Try the end-of-prompt variant from the note: one prompt whose last section is the one-turn instruction followed by the pack, then re-run this audit unchanged (the same extraction, comparisons and per-turn measures).
 Target the 9 serial-first-turn forks: the success measure is the share of forks with 3 or more parallel reads in the first work turn (15 of 29 now), plus exploration calls per card.
 The two-prompt variant costs a turn per fork, so try it only if the end-of-prompt variant leaves the serial share high.
 Do not build the Burler side on this result yet: the exploration question is still open, only the reading mix improved.

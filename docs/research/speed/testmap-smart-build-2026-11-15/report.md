@@ -74,7 +74,7 @@ Its plumbing was first checked on `internal/agentname` with two tests; no figure
 The probe package is `internal/loomcli`: 259 tier0 tests, of which 171 declare `t.Parallel`,
 and a test binary that links 158 in-module packages.
 All three probes ran its tier0 tests under `GOFLAGS=-trimpath` and `LYM_TEST_TIER=0`.
-The results are in [probe-1.json](probe-1.json), [probe-2.json](probe-2.json) and [probe-3.json](probe-3.json).
+Commit `81f3798b9` last held this study's probe results, under `docs/research/speed/testmap-smart-build-2026-11-15/`.
 
 1. **Per process against one process.**
    - *As today*: the coverage binary in `set` mode over the linked packages, each test alone in its own process with
@@ -299,7 +299,7 @@ Change the measure loop, and when it runs.
    Turn a pass per landing back on only if that saving exceeds the pass's cost below.
 
 Expected cost, estimated from probe 1 by scaling with the number of linked packages,
-over the 201 packages and 5,418 tests of the pilot's `packages.tsv`:
+over the pilot's 201 packages and 5,418 tests:
 
 | Part | Basis | CPU |
 |---|---|---|

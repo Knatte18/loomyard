@@ -50,7 +50,7 @@ Nothing here ranks Sonnet against Opus.
 
 ## Round 1: writing the change
 
-Both sessions got the same prompt, [prompt.md](model-bench-sonnet-5-6/write/prompt.md), and started in the same second.
+Both sessions got the same prompt and started in the same second.
 It is the darn writer's prompt with every test, gate and subagent step removed.
 
 | Measure | Sonnet 5.5 | Sonnet 5.6 |
@@ -98,12 +98,11 @@ The judge's scores, out of 10:
 - Both descriptions were accurate, by the judge.
 
 **The diffs have not been tested.**
-[sonnet-5-5.diff](model-bench-sonnet-5-6/write/sonnet-5-5.diff) and [sonnet-5-6.diff](model-bench-sonnet-5-6/write/sonnet-5-6.diff)
-apply on `0312ee037`, so their tests can run later.
+Both apply on `0312ee037`, so their tests can run later.
 
 ## Round 2: reviewing with a fan
 
-Both pairs stood on the same code, the base with the earlier bench's `round-1.diff` applied, commit `c06e3ae0b`.
+Both pairs stood on the same code, the base with the earlier bench's round-1 diff applied, commit `c06e3ae0b`.
 Each ran the Code-Review row once with the `review-code` fan and stopped before the fixer.
 
 | Measure | Sonnet 5.5 | Sonnet 5.6 |
@@ -177,10 +176,9 @@ The one finding of 5.6 that holds only in part is one of its two of medium impac
 - **Models.** Every transcript, forks included, shows only the model asked for, at `medium`.
 - **Isolation.** I searched every tool call of both rounds, forks included.
   None read a later commit, another branch, `docs/research` or another pair, and none ran a test.
-- **Judges.** One `claude-fable-5-2` session at `medium` per round read the two outputs as A and B in random order;
-  [key.md](model-bench-sonnet-5-6/key.md) holds the mapping.
+- **Judges.** One `claude-fable-5-2` session at `medium` per round read the two outputs as A and B in random order.
   Each took four to five minutes and read the code it cites.
-- **Measures.** [measure.jq](model-bench-sonnet-5-6/measure.jq) reads the transcripts, with messages deduplicated by id.
+- **Measures.** The transcripts were read with messages deduplicated by id.
   Times start at the task prompt, after the turn that only loads skills.
   A fork's transcript repeats its parent's message, which is counted once, in the parent.
 - **Prices.** Both models cost 2 / 4 / 0.10 / 10 dollars per million tokens,
@@ -206,10 +204,7 @@ The one finding of 5.6 that holds only in part is one of its two of medium impac
 - Repeat the review round on a second input before relying on the reviewer result, since one finding decides it.
 - Run a fixer round on both models, the role this bench says least about.
 
-## Files
+## Data
 
-[model-bench-sonnet-5-6/](model-bench-sonnet-5-6/) holds the data:
-
-- `write/`: the prompt, both diffs and descriptions, the figures, and the judge's prompt and verdict.
-- `review/`: both reviews with their lens reports and usage records, the figures, the judge's prompt and verdict,
-  the known problems and their matching.
+Commit `81f3798b9` last held this study's prompts, scripts, diffs, reviews and verdicts, under `docs/research/model-bench-sonnet-5-6/`,
+and the earlier bench's diff, under `docs/research/sonnet-fan-bench/code-spawn-fits-window/`.

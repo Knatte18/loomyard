@@ -48,10 +48,8 @@ No code or config changed, and no session was started.
 
 ## Method
 
-`ttlaudit.py` beside this report produces every count and price: `python3 -I ttlaudit.py`,
-with `--from` and `--to` for another window,
-and `--list <role>,...` to print each rewrite under one hour of those roles.
-It reads each main transcript and each subagent transcript under `<session>/subagents/`
+Commit `81f3798b9` last held this study's script, under `docs/research/tokens/cache-ttl-2026-12-10/`.
+Every count and price comes from one pass that reads each main transcript and each subagent transcript under `<session>/subagents/`
 in the three config directories' `projects/`,
 and keeps the assistant messages whose UTC day falls in the window.
 A message counts once per message id, main transcripts before subagent transcripts.
@@ -60,10 +58,10 @@ and its usage splits cache writes into five-minute and one-hour tokens.
 A session's role is the last segment of its last `custom-title`, its trailing number dropped;
 a subagent takes its session's role.
 
-- **A first-fork miss** keeps the rule of `../fork-cache-miss-2026-12-09/forkcache.py`'s cost mode,
+- **A first-fork miss** keeps the rule of the fork-cache study's miss cost,
   a first request that writes over 50k tokens at one hour and reads under a fifth of its prompt,
   priced above a cache read.
-  Its counts and prices match that script's cost mode over the same window to the cent.
+  Its counts and prices match that study's over the same window to the cent.
 - **A rewrite** is a main-conversation request that comes over five minutes after the one before it in the same session
   and writes over 20k tokens and over half its prompt.
   A request right after a compaction writes a new prompt whatever the lifetime and is left out.

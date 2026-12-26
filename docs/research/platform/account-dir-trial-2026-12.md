@@ -15,15 +15,15 @@ The next session on that account then loads the agent's hooks and plugins.
 This study looks for a layout and a Landlock grant set under which no area process can change what that session loads.
 The session must still run and keep its login.
 
-Two standalone programs under [`account-dir-trials/`](account-dir-trials/) made the measurements, outside lym.
+Two standalone programs made the measurements, outside lym.
 They ran on Neve, on kernel 7.3.0-1007-oem with Landlock ABI 11 and Claude Code 2.1.337.
 No lym code changed.
-[`session/main.go`](account-dir-trials/session/main.go) runs one real session over a copy of an account directory.
+The session program runs one real session over a copy of an account directory.
 The session runs on a pseudo-terminal under `strace -f -e trace=%file`: a start, one short turn and `/exit`.
-[`grants/main.go`](account-dir-trials/grants/main.go) starts no session:
+The grant set program starts no session:
 it replays a session's writes and an agent's acts over a stand-in tree under seven grant sets.
 The report is a snapshot of those runs.
-Their output is under [`account-dir-trials/data/`](account-dir-trials/data/).
+Commit `81f3798b9` last held this study's programs and their output, under `docs/research/platform/account-dir-trials/`.
 D-numbers name the decisions of the closed area's design.
 
 ## Answer in brief
@@ -102,7 +102,7 @@ each was created, not rewritten, at the second its token was issued, eight hours
 
 ## 1. What a session reads its configuration from
 
-From session 1's digest, [`session-baseline-digest.tsv`](account-dir-trials/data/session-baseline-digest.tsv).
+From the digest of session 1's trace.
 A path marked absent was looked up and did not exist.
 
 | Where | Paths |
@@ -196,7 +196,6 @@ Files below them got `EACCES`.
 ### The move right withheld, and the rights the login save needs
 
 The grant set trial settles these two without a session.
-Its output is [`grants-run1.txt`](account-dir-trials/data/grants-run1.txt).
 The first four sets grant on the config directory, in turn:
 every right; every right but `LANDLOCK_ACCESS_FS_REFER`;
 only read, write and the rights to make and remove a file and a directory;
@@ -316,8 +315,8 @@ What matters is whether a session lym starts still loads the entry.
 | the run's `--settings` file | yes, it lies in the hub | yes |
 | the worktree's `.claude/settings.json`, `.claude/settings.local.json`, `CLAUDE.md`, `.claude/skills` and the like | yes, they lie in the hub | yes |
 | the worktree's `.mcp.json` | yes | no, by `--strict-mcp-config`; not tried |
-| `projects/<project>/memory/MEMORY.md` in the config directory | yes | looked up, not read: `session-launch-flags-digest.tsv` shows a `stat` of it at the start under the flags; not planted, so the load was not tried |
-| `state/hybrid-settings.json`, `mcp-needs-auth-cache.json`, `policy-limits.json.stamp.json` and `.config.json` in the config directory | yes | looked up, not read: `session-launch-flags-digest.tsv` shows each looked up under the flags and absent; not planted, so the load was not tried |
+| `projects/<project>/memory/MEMORY.md` in the config directory | yes | looked up, not read: the digest of session 6 shows a `stat` of it at the start under the flags; not planted, so the load was not tried |
+| `state/hybrid-settings.json`, `mcp-needs-auth-cache.json`, `policy-limits.json.stamp.json` and `.config.json` in the config directory | yes | looked up, not read: the digest of session 6 shows each looked up under the flags and absent; not planted, so the load was not tried |
 | `state/mcp-discover-verdicts.json` in the config directory | yes | looked up by sessions 1 to 5, not by session 6; not tried |
 | `ide/` in the config directory | yes | looked up, not read: session 6 listed it under the flags and found it absent; an IDE lock file placed there was not tried |
 | `dev-mods/<session>` in the config directory | yes | looked up, not read: session 6 listed it under the flags and found it absent; not planted, so the load was not tried |
@@ -376,8 +375,8 @@ What matters is whether a session lym starts still loads the entry.
 - `keybindings.json`, `themes/`, `ide/`, `dev-mods/`, `state/hybrid-settings.json`, `.config.json`,
   `mcp-needs-auth-cache.json` and `policy-limits.json.stamp.json` in the config directory
   were looked up under the flags and not planted.
-  Session 6 also looked up other absent paths there, among them state, cache, job and plugin-registry files,
-  and `session-launch-flags-digest.tsv` lists them; none was planted.
+  Session 6 also looked up other absent paths there, among them state, cache, job and plugin-registry files;
+  none was planted.
   Whether any of these paths changes what a session loads is unverified.
 - Session 6 ran under no Landlock restriction, and sessions 2 to 4 ran without the flags; no session combined them.
 - With the flags a session gets none of the account's claude.ai skills and connectors.

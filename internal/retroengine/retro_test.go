@@ -235,7 +235,7 @@ func TestPlan_BodyFillsTheShippedStencil(t *testing.T) {
 	}
 	for _, want := range []string{
 		"- `a`, landed 2026-11-16T10:00:00Z\n- `b`, landed 2026-11-16T11:00:00Z",
-		"`tools/retro/retro.sh docs/research/retro/retro-20261116-140000 a b`",
+		"`tools/retro/retro.sh .scratch/retro a b`",
 		"docs/research/retro/retro-20261116-140000/report.md",
 	} {
 		if !strings.Contains(body, want) {

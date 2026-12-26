@@ -14,7 +14,7 @@ Bench of 2026-10-27, a follow-up to `docs/research/codex/astra/codex-astra-tuned
 Codex CLI 0.164.0, ChatGPT sign-in (plan `prolite`), Linux.
 Three `codex exec` handler runs of `gpt-6-astra` on the plan `P2` (`quarry-csharp`), each spawning three lens forks through `spawn_agent` with `fork_turns="all"`: one at `high` effort and two at `medium`, identical but for effort.
 The lenses are the Claude fan's round 1 lenses on `P2`: `affected-set`, `guard-reach` and `way-forward`.
-Nothing was built: the bench is shell scripts under `data/harness/`, the reviewers' own output and a hand grading.
+Nothing was built: the bench is shell scripts, the reviewers' own output and a hand grading.
 The sibling benches `codex-v2-p1-bench` and `codex-v2-p4-bench` ran the same setup on `P1` and `P4` on the same account at the same time.
 
 ## Conclusion
@@ -81,12 +81,11 @@ Fresh input tokens for Astra and Sol are `input_tokens` less `cached_input_token
 | medium 2 | Fork `way-forward` | 72 s | 27k | 1.8k | 0.7k | 4 |
 
 The handler's figures are its own thread's, so the forks' rows add to it; a handler's wall time is the whole `codex exec`, and a fork's runs from spawn to its last message.
-A fork's command count is its own: its rollout also holds the handler's commands made before the spawn, 21 in the high run, 9 in medium 1 and 11 in medium 2, which `data/harness/evidence.sh` subtracts.
-`data/usage.txt` holds every figure with the window readings per rollout.
+A fork's command count is its own: its rollout also holds the handler's commands made before the spawn, 21 in the high run, 9 in medium 1 and 11 in medium 2, which are subtracted here.
 
 ## Fork evidence
 
-The rollouts are the check the task asked for; `data/rollout-evidence.txt` holds the figures.
+The rollouts are the check the task asked for.
 All three runs pass it.
 
 - Started: each handler's rollout holds three `spawn_agent` calls, `affected_set`, `guard_reach` and `way_forward`, each with `fork_turns` set to `"all"`, about 10 s apart.
@@ -94,13 +93,12 @@ All three runs pass it.
 - Concurrent: in the high run the forks ran 13:28:59 to 13:32:59, 13:29:09 to 13:33:22 and 13:29:19 to 13:31:30 UTC, overlapping from 13:29:19 to 13:31:30; medium 1 overlaps from 13:27:27 to 13:28:20 and medium 2 from 13:27:39 to 13:28:51.
 - Inherited context: each fork's `session_meta` carries `forked_from_id` of its handler's session, and its first request already held 204k to 205k input tokens in the high run, 99k to 100k in medium 1 and 109k to 110k in medium 2, against 16k for each handler's first.
   The high handler had made 21 commands before it spawned, against 9 and 11 for the medium handlers, so its forks inherited more reading.
-- `AGENTS.md` loaded: every rollout, handler and fork, holds an `AGENTS.md instructions for` block; the hash of the snapshot's `AGENTS.md` equals that of its `CLAUDE.md` (`data/context-hashes.txt`).
+- `AGENTS.md` loaded: every rollout, handler and fork, holds an `AGENTS.md instructions for` block; the hash of the snapshot's `AGENTS.md` equals that of its `CLAUDE.md`.
 
 ## The findings
 
 Each handler returned the fan's verdict, `BLOCKING`.
 No handler dropped a finding its forks returned: every fork finding is in its handler's list, and the `way-forward` forks returned none.
-`data/match.tsv` holds each reading.
 
 | Defect | Severity (own) | High | Medium 1 | Medium 2 | Grade |
 |---|---|---|---|---|---|
@@ -139,15 +137,15 @@ No handler dropped a finding its forks returned: every fork finding is in its ha
 
 ### Inputs and prompts
 
-`P2` is rebuilt with `data/harness/build.sh` from the weft commit `394715f7f` and the code commit `750903aef` in `data/inputs.txt`, which `docs/research/codex/review/codex-review-bench-2026-10-25/data/inputs.txt` records.
+`P2` is rebuilt from the weft commit `394715f7f` and the code commit `750903aef`, the inputs `docs/research/codex/review/codex-review-bench-2026-10-25/report.md` lists for `P2`.
 The round's focus file is part of the input, as in the Claude round.
-`build.sh`, `build-fan.sh`, `dump.sh` and `windows.sh` are the tuned-prompt bench's with the path changed.
-`build-forkfan.sh` differs by the block file and by one added edit: the cap sentence's `at most 6 tool calls` becomes `at most 20 tool calls`, and the script fails when the old number remains or the new one is absent.
-`run-forkfan.sh` takes the run name and the effort and gives each run its own `CODEX_HOME` (`setup-codex-home.sh <run>`), so the concurrent runs' rollouts stay apart; `evidence.sh` is new.
+The builds, the finding dump and the window reading are the tuned-prompt bench's with the path changed.
+The forked-fan build differs by the block file and by one added edit: the cap sentence's `at most 6 tool calls` becomes `at most 20 tool calls`, and it fails when the old number remains or the new one is absent.
+The runner takes the run name and the effort and gives each run its own `CODEX_HOME`, so the concurrent runs' rollouts stay apart; the evidence extraction is new.
 
 The context is the tuned-prompt bench's: the PATTERN overview inlined as production renders it, and the snapshot's `CLAUDE.md` as `AGENTS.md`.
-`data/prompts/block-v2.md` holds block v2, word for word as the board entry gives it, and `build-forkfan.sh` appends it to the handler prompt and inserts it, as one line, into the fork boilerplate.
-The prompts are in `data/prompts/`: the handler prompt with the block, the two instruction files it reads, and the prompt as the high run rewrote it for its working copy.
+Block v2 is word for word as the board entry gives it; the build appends it to the handler prompt and inserts it, as one line, into the fork boilerplate.
+The [`P1` bench report](../codex-v2-p1-bench-2026-10-27/report.md) quotes it.
 
 ### Call
 
@@ -162,7 +160,7 @@ No feature flag was set.
 
 ### Grading
 
-One Claude session graded every handler finding as the earlier benches did, against the fan's round-1 findings of `P2` (`docs/research/codex/review/codex-review-bench-2026-10-25/data/claude-findings.tsv`), and an unmatched finding against the cited card lines and the snapshot's code.
+One Claude session graded every handler finding as the earlier benches did, against the fan's round-1 findings of `P2` (the list of them in `docs/research/codex/review/codex-review-bench-2026-10-25/`), and an unmatched finding against the cited card lines and the snapshot's code.
 `shared` means the finding names the same defect as a fan finding; `unique-real` means the claim holds and the fan's round has no finding of it; `false` means it does not hold.
 The union row counts a defect once whichever medium run found it.
 
@@ -180,13 +178,4 @@ The union row counts a defect once whichever medium run found it.
 
 ## Data
 
-`data/` holds:
-
-- `inputs.txt`: the input with weft commit, round start time and code commit.
-- `usage.txt`: one line per call with wall seconds, tokens, command count and the weekly `used_percent` at the call's first and last `token_count`, then each handler's verdict.
-- `rollout-evidence.txt`: start, end, parent thread, commands, first request and totals of each rollout, the handler's `spawn_agent` calls and the `AGENTS.md` loads, per run.
-- `context-hashes.txt`: the hashes of `AGENTS.md`, `CLAUDE.md`, `PATTERN.md` and block v2.
-- `match.tsv`: the grading of every handler finding.
-- `reviews/P2/<run>/`: each handler's review and its three forks' final messages.
-- `prompts/`: the handler prompt, the two instruction files it reads, block v2 and the run's rewritten prompt.
-- `harness/`: `build.sh`, `build-fan.sh`, `build-forkfan.sh`, `run-forkfan.sh`, `setup-codex-home.sh`, `windows.sh`, `dump.sh` and `evidence.sh`, working on `.scratch/bench/`, which is not committed.
+Commit `81f3798b9` last held this study's tables, scripts, prompts and reviews under `docs/research/codex/v2/codex-v2-p2-bench-2026-10-27/`, and those of the studies it names under their own folders.

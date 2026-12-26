@@ -100,7 +100,7 @@ Its tokens are left out of the token rows.
 The judge found no rule break and nothing that would fail to build in either.
 Both changes build and pass `go vet` on the packages their writers named.
 **No test of either change has been run.**
-Both are kept as diffs against `0312ee037`, so their tests can run later.
+Both are kept as diffs against `0312ee037` in the data, so their tests can run later.
 
 ## Round 2: review with a lens fan
 
@@ -183,11 +183,11 @@ The first row is the defect that study counts as the most serious here.
 ## Method
 
 - **Write.** Each session ran in its own pair at `0312ee037` with the task's records at its writer's start.
-  The [prompt](model-bench-opus-5-6/round-1-prompt.md) is the current darn writer's text.
+  The prompt is the current darn writer's text.
   It is cut to one session with no gate, no test run and no subagent.
   Its paths are relative, so every session got the same bytes.
 - **Review.** Each session was the real Code-Review row, driven once with `lym loom step`, ending before any fixer,
-  on commit `c06e3ae0b`: the base with `sonnet-fan-bench`'s `round-1.diff` applied.
+  on commit `c06e3ae0b`: the base with the round-1 diff of `sonnet-fan-bench` applied.
   The records are that study's, with one line added to the round's focus: run no gate and no test.
 - **What the pairs held.** `docs/research` was absent from both trees.
   The transcripts show no read of the landed change, a later commit, another worktree or `docs/research`.
@@ -195,13 +195,12 @@ The first row is the defect that study counts as the most serious here.
   Claude Code itself made one small Haiku call in each review session, under a tenth of a cent.
 - **Judges.** One `claude-fable-5-2[medium]` session per round, 299 s and 228 s, read its two inputs as A and B.
   The letters were drawn at random.
-  The [key](model-bench-opus-5-6/key.md) maps them.
   The write judge also read the landed change, as one valid solution.
-- **Measures.** [measure.jq](model-bench-opus-5-6/measure.jq) reads a transcript, one count per message id.
+- **Measures.** Each transcript was read with one count per message id.
   The time runs from the task prompt, after the skills are loaded, to the last output.
   Output tokens a second is output, thinking included, over the time spent in model calls.
   Fork tokens and the review dollars come from Claude Code's own cost record at the session's end,
-  which agrees with the script on the 5.5 write to the cent.
+  which agrees with the transcript measure on the 5.5 write to the cent.
 - **Prices.** Dollars per million tokens for both models: input 4, cache read 0.20, output 20,
   and cache write 5 for five minutes or 8 for one hour.
   These sessions wrote the five-minute cache only, so "as billed" uses 5.
@@ -233,9 +232,7 @@ The first row is the defect that study counts as the most serious here.
   the runner in `internal/webstercli/wiring.go` sets no launch estimate and records no span,
   and a resumed session's span starts at its resume, since `internal/shuttleengine/run.go` stamps `CreatedAt` anew.
 
-## Files
+## Data
 
-[model-bench-opus-5-6/](model-bench-opus-5-6/) holds the three prompts, `measure.jq` and `key.md`;
-`write/`, with each model's `change.diff` and `summary.md` and the judge's `verdict.md`;
-and `review/`, with each model's review, lens reports and `usage.yaml`,
-the judge's `verdict.md` and `known-check.md`, and `known.md`.
+Commit `81f3798b9` last held this study's prompts, scripts, diffs, reviews and verdicts, under `docs/research/model-bench-opus-5-6/`,
+and the `sonnet-fan-bench` diff, under `docs/research/sonnet-fan-bench/code-spawn-fits-window/`.

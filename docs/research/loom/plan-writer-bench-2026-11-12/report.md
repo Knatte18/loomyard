@@ -61,7 +61,8 @@ Turn time is the writer's working time, from `tokencount`.
 
 ## Grading
 
-The nine keys are fixed in `keys.md`, committed before any solo plan was read.
+The nine keys were fixed and committed before any solo plan was read.
+Commit `81f3798b9` last held this study's grading keys, under `docs/research/loom/plan-writer-bench-2026-11-12/`.
 They are the findings of A's own Plan review, round 1 (L1 to L6) and round 2 (L7 to L9).
 R repeated, P partly, A avoided; the plans are the files under `_lym/plan/` of each arm.
 

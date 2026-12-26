@@ -75,7 +75,7 @@ The steps were on for the window up to 2026-11-26 22:15.
 
 ### Code review findings
 
-Findings that used a report as evidence, over all recipes ([citations.tsv](testmap-worth-evaluation/citations.tsv)):
+Findings that used a report as evidence, over all recipes:
 
 | Report | Findings | BLOCKING | MEDIUM | LOW | NIT |
 |---|---|---|---|---|---|
@@ -212,7 +212,7 @@ Adding the reports showed no clear change in these figures.
 The comparison is weak: lenses, rubrics, models and tasks changed in the same weeks, and the redundancy step already ran in part of the first period.
 Expect at most the 10% of findings that cited a report to be lost, and likely fewer,
 since a reviewer can raise a missing test without a report.
-After about 20 darn runs land with the steps off, `findings.sh` below gives the third row.
+After about 20 darn runs land with the steps off, the same count of their review findings gives the third row.
 
 ## Method
 
@@ -220,10 +220,11 @@ After about 20 darn runs land with the steps off, `findings.sh` below gives the 
 - Review citations: the review, lens and fixer files of each tag, searched by wording and read where they matched.
   A reviewer who used a report without naming it is missed.
   Whether a fix touched only tests rests on fixer reports, not on every diff.
-- The scripts in [testmap-worth-evaluation/](testmap-worth-evaluation/) print the figures; each says its usage at its top.
-  - `cost.sh 2026-11-19T12:17 2026-11-26T22:15 > cost.tsv`, then `awk -F'\t' '$4<=3600' cost.tsv > kept.tsv` and `cost-summary.sh kept.tsv`.
-  - `outcomes.sh <slug>...` for reach turns and the report summary lines.
-  - `findings.sh <tag>...` for the review findings per darn run.
+- Commit `81f3798b9` last held this study's table and scripts, under `docs/research/testmap-worth-evaluation/`.
+  - Gate time and slot waits were summed from the archived traces of the `lym gate test` calls with a gate key
+    that started from 2026-11-19 12:17 to 2026-11-26 22:15, leaving out calls over an hour.
+  - Reach turns and the report summary lines were counted per run, from its session transcripts and verify logs.
+  - Review findings were counted per darn run, from the merged code reviews at its archive tag.
 - Test times come from the hub's tier-1 gate log `20261127T072001Z-tier1-4017911`.
 - Line counts are of the files at `a69580709`.
 

@@ -13,7 +13,8 @@ outcome: >-
 
 The `arras` recipe splits a large change into a family of darns instead of one tapestry.
 This report prices the darn side; `docs/research/loom/writer-cost-remeasure-2026-11-08/report.md` priced the tapestry side.
-Every figure derives from the scripts and tables beside this file; the sample size stands beside each number.
+Commit `81f3798b9` last held this study's tables and scripts, under `docs/research/loom/darn-cost-2026-11-08/`.
+The sample size stands beside each number.
 No agent run, test or gate run was made: the work reads usage records, transcripts, `lym report` output and git history.
 Cost is API list price of the tokens.
 
@@ -46,14 +47,14 @@ The sample is 291 finished darn runs and 16 finished tapestry runs, all counted 
 ## Sample and method
 
 - Runs: `go run ./tools/tokencount -since 2026-10-25` counts 307 finished darn and tapestry runs from their session transcripts.
-  `parse-tokencount.sh` splits its report into `parts.tsv`, the cost of each segment and part of each run,
-  and `producers.tsv`, the entries and time of each producer.
+  Its report was split into the cost of each segment and part of each run,
+  and the entries and time of each producer.
   A slug reused by several runs counts once, as its newest run.
-- Usage records: `collect.sh` reads `_lym/usage` at every archive tag since 2026-10-25 into `runs.tsv` and `sessions.tsv`.
+- Usage records: `_lym/usage` was read at every archive tag since 2026-10-25, per run and per session.
   Only the 86 runs from 2026-11-05 on hold one; they give the profile, whether the run had a stored record, and landed lines.
   The 208 darns before that carry no profile and are one group, "before profiles".
   Their recorded session costs are 92% to 101% of the transcript costs of the same 76 darns; the records leave out some forks.
-- Wall time: `run-table.sh` reads `lym report timing --since 2026-10-25 --format json`, run from the prime worktree.
+- Wall time: from `lym report timing --since 2026-10-25 --format json`, run from the prime worktree.
   The figure is the awake span, from the run's start to its end less machine sleep.
 - Changed lines: the lines added plus deleted by the run's landing commit,
   the newest commit on `main` titled after the change description archived at the run's tag and committed within the run's span.
@@ -62,13 +63,11 @@ The sample is 291 finished darn runs and 16 finished tapestry runs, all counted 
 - Cost lines: Discussion, writer (the Darn segment's writer) and writer forks (its lookup subagents),
   reviewers (Code-Review reviewer and its forks), judge and seed, fixers (Code-Review fixer and its forks),
   gate fixer, landing (the describe, pr-reviewer and landing-fixer seats), and other.
-  `cost-table.sh` writes them per run to `cost-table.tsv`, for the 291 darns and the 16 tapestry runs.
+  They were taken per run, for the 291 darns and the 16 tapestry runs.
 - Review rounds are the run's Code-Burler-Review entries.
-- Group figures: `tables.sh`.
-  Per-1000-line figures divide a group's summed cost by its summed lines, over the darns of 1 to 10,000 changed lines.
-- The family and tapestry comparison: `family.sh`, with the Motif and raddle costs of `family-pre.tsv`,
-  read by `tokencount -no-cutoff fabric-test-speed` since both runs share that slug.
-- Sonnet estimate: `sonnet-writer.sh`.
+- Group figures: per-1000-line figures divide a group's summed cost by its summed lines, over the darns of 1 to 10,000 changed lines.
+- The family and tapestry comparison: the Motif and raddle costs were read by `tokencount -no-cutoff fabric-test-speed`,
+  since both runs share that slug.
 
 Left out of the means:
 `comment-cleanup`, a darn whose comment-lead seat cost $335 of its $387.44;

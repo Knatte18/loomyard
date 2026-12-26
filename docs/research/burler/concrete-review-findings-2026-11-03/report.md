@@ -23,12 +23,13 @@ No review was run: the parent's recorded decision ("Audit before any review run"
 - There is no non-compliance for a stricter rule to fix, so the recommendation is: **do not add the rule to the stencils**.
   The eight-run bench is not run.
 - `fixers-on-sonnet`'s third arm (findings "written in the concrete form") has no input distinct from its second: the findings as written today are the concrete form.
-  Its entry needs amending before it runs; the set it can use is `data/fixers-input.tsv`.
+  Its entry needs amending before it runs; the set it can use is the one kept from two of these rounds, described below.
 
 ## Method
 
 - **Population:** every `round-N-review.md` added under `_lym/reviews/plan/` or `_lym/reviews/discussion/` on any ref of the hub's weft repository since 2026-10-31: 22 plan files and 22 discussion files, 148 plan and 226 discussion findings.
-  The file list is the `git log --diff-filter=A` over those paths, and `data/parse.awk` turns each file's frontmatter into `data/findings.tsv` (kind, weft commit, file, id, severity, location, fix).
+  The file list is the `git log --diff-filter=A` over those paths,
+  and each finding was read from its file's frontmatter: kind, weft commit, file, id, severity, location and fix.
 - **Check, mechanical:** a finding counts as concrete when
   - `location` names a file, and
   - the `fix` (or the location) names a file, a backticked symbol or a path, and the `fix` contains an editing verb.
@@ -61,7 +62,7 @@ A fixer on a cheaper model would need a decision for these first.
 
 ## Inputs kept for `fixers-on-sonnet`
 
-Two rounds, each at the state its review saw, listed in `data/inputs.txt` (weft commit of the round's records, the round's start time, and the last `main` commit before it as the code the reviewer read):
+Two rounds, each at the state its review saw: the weft commit of the round's records, and as the code the reviewer read, the last `main` commit before the round's start.
 
 | Input | Weft commit | Code commit | Findings |
 |---|---|---|---|
@@ -69,7 +70,7 @@ Two rounds, each at the state its review saw, listed in `data/inputs.txt` (weft 
 | discussion | `4e79893bf6` | `b194fbc4c2` | 16, verdict `BLOCKING` |
 
 Both were picked for having `BLOCKING` findings and a mid-sized artifact.
-`data/fixers-input.tsv` holds their 24 findings that state one change, dropping discussion F3 of `4e79893bf6` (two alternatives).
+Their 24 findings that state one change were kept, dropping discussion F3 of `4e79893bf6` (two alternatives).
 The review file of each round is `_lym/reviews/<kind>/round-1-review.md` at its weft commit, and the artifact is `_lym/plan/` (without the `lens-review.*` files) or `_lym/discussion/` (without the `support-log.lens-*` files) at the same commit.
 
 ## What the bench would still have measured
@@ -78,9 +79,7 @@ The review file of each round is `_lym/reviews/<kind>/round-1-review.md` at its 
 - **Method note for a later bench:** the hub's reviewer is `opus` at medium effort with a fork fan of three or four lenses, which an in-session subagent cannot spawn.
   A faithful run needs a reed-spawned reviewer through the repository's own launch path, or accepts the solo-reviewer round (`burler-cluster-solo.md`) as a different measurement.
 
-## Files
+## Data
 
-- `data/findings.tsv`: every audited finding.
-- `data/parse.awk`: the frontmatter parser behind it.
-- `data/inputs.txt`: the two kept rounds.
-- `data/fixers-input.tsv`: the findings kept as the `fixers-on-sonnet` input.
+Commit `81f3798b9` last held this study's findings tables, input list and parser,
+under `docs/research/burler/concrete-review-findings-2026-11-03/`.

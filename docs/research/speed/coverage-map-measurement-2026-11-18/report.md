@@ -75,7 +75,7 @@ Each package ran once, under `/usr/bin/time -v`.
 
 `internal/adoptcli` stood in as the package of the run's choosing, because the pilot report lists its candidates.
 It gave none, so `internal/discussionparser` was run as well, a deviation from "one other package": a pure parser of 38 tests with a mutation check that takes seconds.
-The raw answers are in [adoptcli-redundant.json](adoptcli-redundant.json), [discussionparser-redundant.json](discussionparser-redundant.json) and [boardengine-redundant-error.json](boardengine-redundant-error.json).
+Commit `81f3798b9` last held this study's raw answers, under `docs/research/speed/coverage-map-measurement-2026-11-18/`.
 
 ### `internal/boardengine` fails
 

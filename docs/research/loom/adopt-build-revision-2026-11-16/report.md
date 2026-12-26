@@ -16,11 +16,9 @@ No test ran and no code, board entry or decision record changed.
 The board entries were read with `lym board get`, and the Sketch `adopt-redesign` and its split from the raddle record under Bolt.
 A claim marked *not read* names code this study did not open, so the member's own run has to settle it.
 
-The revised decision records sit beside this report:
-[push-before-act-takeover](record-push-before-act-takeover.md),
-[bolt-holds-catch-up](record-bolt-holds-catch-up.md),
-[adopt-foreground-leftovers](record-adopt-foreground-leftovers.md) and
-[leftover-pairs-teardown](record-leftover-pairs-teardown.md) (new).
+The study revised the decision records of `push-before-act-takeover`, `bolt-holds-catch-up`
+and `adopt-foreground-leftovers`, and wrote one for the new `leftover-pairs-teardown`.
+Commit `81f3798b9` last held those records, under `docs/research/loom/adopt-build-revision-2026-11-16/`.
 The darn members have no record, so their revised bodies below are their whole specification.
 
 ## Short answer
@@ -158,8 +156,6 @@ The part changes these packages:
 - pattern (about 30 changed lines)
 ```
 
-Revised record: [record-push-before-act-takeover.md](record-push-before-act-takeover.md).
-
 ## 4. bolt-holds-catch-up
 
 What changes and why:
@@ -212,8 +208,6 @@ The part changes these packages:
 - pattern (about 10 changed lines)
 ```
 
-Revised record: [record-bolt-holds-catch-up.md](record-bolt-holds-catch-up.md).
-
 ## 5. adopt-foreground-leftovers, and the split of D11
 
 What changes and why:
@@ -260,8 +254,6 @@ The part changes these packages:
 - pattern (about 10 changed lines)
 ```
 
-Revised record: [record-adopt-foreground-leftovers.md](record-adopt-foreground-leftovers.md).
-
 ### The new entry `leftover-pairs-teardown`
 
 `depends_on` is `adopt-foreground-leftovers`, so the two parts that rewrite `dobbyengine` do not run together; recipe `tapestry`, with labels `feature`, `dobby`, `fabric`, `cleanup`, `workspaces`.
@@ -287,8 +279,6 @@ The part changes these packages:
 - internal/tendercli (about 30 changed lines)
 - internal/shedrun (about 20 changed lines)
 ```
-
-Revised record: [record-leftover-pairs-teardown.md](record-leftover-pairs-teardown.md).
 
 ## 6. prime-is-root-beam
 

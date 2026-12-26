@@ -137,7 +137,7 @@ The shares are of the 849 minutes.
 - Run records: the records branch's history of `_lym/shed/*/status.json`.
   Each `loom: <row> -> running` commit gives a row's start, by its commit time.
   Finalize is the first `Finalize -> running` after the run's last `Describe -> running`, to the next `Friction-Reflect -> running`.
-- Gate run records: `_bolt/.lym/gate/runs/` for 11-30 and 12-01, 2 049 records, read with the gate-slot-count study's `extract.jq` pattern.
+- Gate run records: `_bolt/.lym/gate/runs/` for 11-30 and 12-01, 2 049 records, read as the [gate-slot-count study](../gate-slot-count-2026-11-30/report.md) reads them.
   The slot wait is the slot hold less the wait start, and the run is the end less the start, with sleep taken out.
 - Sleep: `systemd-sleep` `Performing sleep operation` and `System returned from sleep operation` entries in the journal.
 - `lym report timing --since 2026-11-28 --format markdown` and `--since 2026-11-30`: the phase medians, the day buckets and the three runs.

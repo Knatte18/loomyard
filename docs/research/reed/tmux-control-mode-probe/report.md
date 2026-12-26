@@ -78,17 +78,13 @@ In a hub with one orch and three running agents, it makes 180 of about 300 tmux 
 
 ## Measurement
 
-The study test is [probe_linux_test.go](probe_linux_test.go), `TestPollingAgainstControlMode`.
+The study test is `TestPollingAgainstControlMode`, at tier 2.
 It starts a hermetic tmux 3.6a server with one session: four strand panes above one idle shell pane.
 Each strand pane rewrites a 120-byte status line ten times a second, standing in for an agent's terminal UI.
-The test runs only by hand, one run per call, each on a fresh server after a 3 s warmup:
+The test ran only by hand, one run per call, each on a fresh server after a 3 s warmup.
+Commit `81f3798b9` last held this study's test, under `docs/research/reed/tmux-control-mode-probe/`.
 
-```sh
-lym gate test --tier 2 --host local ./docs/research/reed/tmux-control-mode-probe \
-  -- -run '^TestPollingAgainstControlMode$/^poll_1$' -v
-```
-
-The four runs are `poll_1`, `control_1`, `poll_2` and `control_2`, in that order.
+The four runs were `poll_1`, `control_1`, `poll_2` and `control_2`, in that order.
 
 - **Polling arm.** The first strand stands for the orch and the other three for running agents.
   The arm replays the reads of the table above at their default intervals, each as a fresh tmux process.

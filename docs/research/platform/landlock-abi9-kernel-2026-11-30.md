@@ -182,13 +182,12 @@ the next power-on boots 7.0.0-31 and the saved session is lost.
    sudo reboot
    ```
 
-   After the reboot, check the kernel, the display, Wi-Fi, sound and suspend, and run the probe
-   from the repository root with another hub's tmux socket from `ls /tmp/tmux-$(id -u)`:
+   After the reboot, check the kernel, the display, Wi-Fi, sound and suspend,
+   and run [the probe](#the-probe-and-its-one-run) with another hub's tmux socket from `ls /tmp/tmux-$(id -u)`:
 
    ```sh
    uname -r                         # 7.3.0-1004-oem
    cat /sys/kernel/security/lsm     # holds landlock
-   go run docs/research/platform/landlock-resolve-unix-probe/main.go -tmux /tmp/tmux-$(id -u)/<socket>
    ```
 
 5. Make 7.3 the default.
@@ -231,7 +230,8 @@ The restored file also brings back the hidden menu and the pin on 7.0.0-31.
 
 ## The probe and its one run
 
-[`landlock-resolve-unix-probe/main.go`](landlock-resolve-unix-probe/main.go) reports the kernel and its Landlock ABI.
+The probe, one Go program, reports the kernel and its Landlock ABI.
+Commit `81f3798b9` last held it, under `docs/research/platform/landlock-resolve-unix-probe/`.
 Below ABI 9 it stops there.
 From ABI 9 it serves a test socket, connects unrestricted to that socket, another hub's tmux socket, the session bus
 and the SSH agent, restricts one thread with the right granted on the test socket alone, and connects again.

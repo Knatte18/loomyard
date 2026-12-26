@@ -37,8 +37,8 @@ The run paused before Plan-Burler-Fix, so one Plan-Bouncer and one Plan-Burler r
 | Arm | Plan-Write | How the setting reached the writer's launch |
 |---|---|---|
 | A, control | today's Plan-Write, `plan: opus[medium]` | none |
-| B, Code Mode | A with `CLAUDE_CODE_EXPERIMENTAL_CODE_MODE=1` | the pair's `claude.yaml` `binary` named `data/claude-codemode.sh`, which execs `claude` under that variable |
-| C, pipelines | A with the read rule lifted | the pair's `claude.yaml` `binary` named `data/claude-pipelines.sh`, which execs `claude` with `--append-system-prompt` stating that read-only shell pipelines may read and search |
+| B, Code Mode | A with `CLAUDE_CODE_EXPERIMENTAL_CODE_MODE=1` | the pair's `claude.yaml` `binary` named a wrapper script, which execs `claude` under that variable |
+| C, pipelines | A with the read rule lifted | the pair's `claude.yaml` `binary` named a wrapper script, which execs `claude` with `--append-system-prompt` stating that read-only shell pipelines may read and search |
 
 The binary route needs no production code and sets nothing in user settings; the wrapper runs inside the pane, past the reed server's scrub of `CLAUDE_CODE_*`.
 Arm C lifts the rule by an appended instruction that overrides the shared edit directive, not by changing the shared stencil, which other runs were reading.
@@ -51,7 +51,7 @@ It wrote `codeModeCaveatsAcceptedV1` and `codeModeAutoModeCaveatAcceptedV1` to `
 ## Writer figures
 
 Cost is the writer plus its lookup subagents, from `tokencount` and the usage records.
-Wall time is the usage record's start to end; the transcript's first to last turn is in `data/metrics.md`.
+Wall time is the usage record's start to end.
 Calls inside REPL are the inner calls the transcript records; shell run through the `$` template inside REPL code is not recorded, so B's inner counts are a lower bound.
 
 | Figure | A small | B small | C small | A large | B large | C large |
@@ -91,8 +91,10 @@ The bench's spend by `tokencount` is about $57 against the $80 cap.
 
 ## Quality against the keys
 
-Keys are in `keys.md`, fixed before any plan was read: L1 to L9 for the small input, F1 to F17 for the large one.
-One grader subagent per input read the plans without knowing the arms; every grade carries its quoted line in `data/grade-small.md` and `data/grade-large.md`.
+The keys were fixed before any plan was read.
+L1 to L9, for the small input, are those of [plan-writer-bench-2026-11-12](../../loom/plan-writer-bench-2026-11-12/report.md).
+F1 to F17, for the large one, are the BLOCKING and MEDIUM findings of the landed run's lens review that its plan fixed.
+One grader subagent per input read the plans without knowing the arms, and quoted the plan line behind every grade.
 The keys are findings of the landed run's own review, so they favour a plan that follows the landed run's route; the large keys include judgment calls on thin plan text.
 
 | Input | A: R / P | B: R / P | C: R / P |
@@ -101,7 +103,8 @@ The keys are findings of the landed run's own review, so they favour a plan that
 | Large, F1 to F17 | 4 / 3 | 3 / 3 | 5 / 6 |
 
 - B repeated or partly repeated the fewest keys on both inputs, by one key on the small input and one on the large.
-  C is no better than A on either input and worst on the large one, with F6, F8 and F10 repeated.
+  C is no better than A on either input and worst on the large one, with F6, F8 and F10 repeated:
+  two new tests that repeat existing ones, and a wiring check that passes silently without the PR-record writer.
 - All three large plans repeat F16 (batten step and loom start do not ask the act rule) and partly repeat F17 (stale docs); F15 is n/a for all three.
 - The small plans repeat L4 in A and C and L7 in A; B avoids L4 and partly repeats L7.
 - Each pair's first review round carried one BLOCKING finding on the small input and two on the large one, in every arm.
@@ -135,4 +138,5 @@ The keys are findings of the landed run's own review, so they favour a plan that
 - The control's edit directive already allowed shell reads in practice, so C's lifted rule was a small change.
 - The large input's landed change count (149 files) is not the 116 files of the tag's usage record, since the landing commit bundles other work.
 - `tokencount` prices `claude-opus-5-5` from its price table; no Fable session ran.
-- Raw figures and grades are in `data/`: `metrics.md`, `grade-small.md`, `grade-large.md`, the two `tokencount` reports and the two wrapper scripts.
+- Commit `81f3798b9` last held this study's keys, figures, grades and wrapper scripts,
+  under `docs/research/claude/code-mode-bench-2026-11-16/`.

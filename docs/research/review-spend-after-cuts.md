@@ -34,18 +34,13 @@ It read transcripts only: no model ran and nothing was replayed.
 
 ## Method
 
-Both windows ran from the repository root with
-[reviewspend.py](tokens/review-spend-2026-12-10/reviewspend.py), the earlier study's script,
-whose rules and role list are described in that report's Method section:
-
-```sh
-python3 -I docs/research/tokens/review-spend-2026-12-10/reviewspend.py --after 2026-12-10T15:51:09+01:00 --before 2026-12-11T10:30:00+01:00
-python3 -I docs/research/tokens/review-spend-2026-12-10/reviewspend.py --after 2026-12-03T00:00:00+01:00 --before 2026-12-08T23:59:59+01:00
-```
+Both windows were measured with the earlier study's script,
+whose rules and role list are described in that report's Method section.
+Commit `81f3798b9` last held the script, under `docs/research/tokens/review-spend-2026-12-10/`.
 
 This study added one table to the script's output, the Code-Review cost per run by role and thread kind over every hub and per hub,
 which section 1 below shows for both windows.
-The second command reproduces the earlier study's baseline: 332 runs with a Code-Review, $2,022.59, $6.09 a run, 1.30 reviewer sessions a run.
+The window before the cuts reproduces the earlier study's baseline: 332 runs with a Code-Review, $2,022.59, $6.09 a run, 1.30 reviewer sessions a run.
 
 - **After the cuts:** runs that started from `9f3c9b021`'s landing, 2026-12-10 15:51:09, to 2026-12-11 10:30.
   Both hubs took the lens and round change at 15:59:40, before the first Code-Review of the window began.

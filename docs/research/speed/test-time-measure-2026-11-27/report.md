@@ -13,7 +13,7 @@ outcome: >-
 
 Where tier0 and tier1 time goes in every package under `internal/`, `cmd/` and `tools/` that holds tests,
 at commit `2bc62d626`.
-The data of every call is in [calls.tsv](calls.tsv).
+Commit `81f3798b9` last held this study's table of calls, under `docs/research/speed/test-time-measure-2026-11-27/`.
 
 ## Findings
 
@@ -37,7 +37,7 @@ The data of every call is in [calls.tsv](calls.tsv).
 - All 315 calls passed.
 - **Test** is the package's time on go's `ok` line.
 - **Wall** is the time from the call holding its gate slot to its end.
-  Slot waits are excluded: 22 calls waited, the longest 300 s. `calls.tsv` holds them as `slot_wait_s`.
+  Slot waits are excluded: 22 calls waited, the longest 300 s.
 - **Build share** is `(wall - test) / wall`, summed over both tiers.
   At tier1 it covers `go build ./...`, `go vet` of the package, the build of the `lym` binary
   and the test binary's link.
@@ -60,8 +60,6 @@ The machine was heavily loaded, so every time here is inflated.
 | second run | 41 to 59 |
 
 Of the 315 calls, 90 started with no other gate slot held, 119 with one, 28 with two, 61 with three and 17 with all four.
-`calls.tsv` holds the load, the slots held before and after, and what held them, per call.
-
 tier0 and tier1 ran at different load, so compare packages within a tier rather than across tiers.
 
 ## Packages worth a cut

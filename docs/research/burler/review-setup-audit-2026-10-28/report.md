@@ -13,14 +13,16 @@ outcome: >-
 ```
 
 What each part of the review setup is worth, read from the records of landed loom runs.
-Every figure derives from the scripts and TSV tables beside this file; the sample size `n` stands beside each number.
+The sample size `n` stands beside each number.
+Commit `81f3798b9` last held this study's tables and scripts,
+under `docs/research/burler/review-setup-audit-2026-10-28/`.
 Each question ends in a recommendation.
 A recommendation is not a decision: it changes no profile, `loom.yaml`, lens set or stencil.
 
 ## Sample and method
 
 - Source: the weft repository's archive tags created at or after `79bab47a0` (2026-10-24) that hold `*.lens-<lens>.md` files.
-  74 archive tags are newer than that commit, and 50 of them hold lens files (`runs.txt`); `unpack-runs.sh` unpacks them.
+  74 archive tags are newer than that commit, and 50 of them hold lens files.
 - No tag is an OSL-1046 hub run; the records repository is Neve's, and OSL-1046 appears only as a downstream target in some decision records.
 - 8 of the 50 are full loom runs with Discussion and Plan perches: `beam-start-and-ownership`, `discussion-scope-in-lenses`, `dotnet-scoped-verify`, `gate-runs-once`, `regression-baseline-verify`, `umbrella-anchor`, `umbrella-daemon`, `umbrella-groundwork`.
   Questions 1 and 3 and 4 and the Discussion and Plan lens figures therefore rest on `n = 8` runs, most of them large umbrella tasks.
@@ -39,17 +41,6 @@ A recommendation is not a decision: it changes no profile, `loom.yaml`, lens set
   - A finding's fix holds when the next round's bouncer ledger lists its key as resolved; a key from a perch's last round has no later ledger and stays unverified.
   - A twill lens item counts as real when the writer's own disposition list says `fixed`, and as noise when it says `rejected` or `disputed`.
   - A review finding carries one `origin`, so a finding two lenses raised is credited to one of them; lens counts are a lower bound on what a lens can find.
-
-| File | Content |
-| --- | --- |
-| `findings.tsv` | every kept finding: run, perch, round, severity, class, origin (`extract-findings.sh`) |
-| `rounds.tsv` | per round: fan, model, tokens, minutes, verdicts, finding counts (`extract-rounds.sh`) |
-| `keys.tsv` | per bouncer-ledger key: first round, class, fix kind, final status (`extract-keys.sh`) |
-| `rejected.tsv` | lens items a review dropped or folded (`extract-rejected.sh`) |
-| `twill.tsv` | writer-side lens items and their disposition (`extract-twill.sh`) |
-| `lens-hit-rate.tsv` | per review lens: rounds run, rounds with a finding, gating, blocking (`lens-hit-rate.sh`) |
-| `delta.tsv` | per round-2-or-later finding: whether the previous fixer touched its text (`extract-delta.sh`) |
-| `themes.tsv` | per gating finding: keyword theme (`classify-findings.sh`) |
 
 ## 1. Rounds per perch
 
@@ -194,7 +185,7 @@ Gating findings in Discussion and Plan reviews, all rounds (n = 220: 144 Discuss
 | decision | 5 | 4 |
 | scope | 0 | 14 |
 
-By keyword theme (`classify-findings.sh`, a heuristic that gives each finding one theme, first match wins):
+By keyword theme (a heuristic that gives each finding one theme, first match wins):
 
 | Theme | Discussion | Plan | Cheapest stop |
 | --- | --- | --- | --- |
@@ -222,7 +213,7 @@ Recommendation:
 
 ## 4. Fix-delta review
 
-`delta.tsv` marks each round-2-or-later finding as touching text the previous round's fixer changed (`yes`), text it did not change (`no`), or neither (`unkeyed`).
+Each round-2-or-later finding is marked as touching text the previous round's fixer changed (`yes`), text it did not change (`no`), or neither (`unkeyed`).
 A Discussion finding is keyed by the decision ids (`D<n>`) in its location and summary and matched against the previous fixer report; a Plan finding by its card number, matched against the cards that fixer report names.
 The match is generous: a fixer report that mentions many decisions marks most findings touched, so `yes` is an upper bound on what a delta review catches.
 

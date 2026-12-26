@@ -34,18 +34,18 @@ The recorded Opus writer cost $6.71 and ran 23 minutes.
 - Both writers ran on `claude-opus-5-5` at `medium`, the darn writer's default, one after the other, control first.
 - The prompt is the darn writer's template rewritten for a clone: the landed task's record, the edit directive, the subagent rule and the change-description step.
   It sends the writer to the clone's `PATTERN.md` instead of inlining it.
-  Both prompts are identical bar the clone's name; they are in `data/`.
-- The Code Mode arm differs only in the launch: this worktree's `claude.yaml` named `data/claude-codemode.sh` as the `binary`, which execs `claude` under `CLAUDE_CODE_EXPERIMENTAL_CODE_MODE=1`.
+  Both prompts are identical bar the clone's name.
+- The Code Mode arm differs only in the launch: this worktree's `claude.yaml` named a wrapper script as the `binary`, which execs `claude` under `CLAUDE_CODE_EXPERIMENTAL_CODE_MODE=1`.
   The file was removed after the arm and before the control, so no other session saw it.
   The first-use dialog had been answered during the earlier bench.
 - No gate, cold fixer or test ran: a clone has no hub.
   Writers could compile and vet; each prompt said to run no test.
-- Cost is the list price of every message in the session transcript and its subagents, from `internal/shuttleengine/claudeengine/pricing.go`, computed by `data/metrics.jq`.
+- Cost is the list price of every message in the session transcript and its subagents, from `internal/shuttleengine/claudeengine/pricing.go`.
   A Code Mode transcript also holds one row per inner call; these carry no usage and are counted apart from turns.
 
 ## Guard check
 
-One Code Mode session ran `sed -i` against a scratch file through six routes; the full table is `data/guard-report.md`.
+One Code Mode session ran `sed -i` against a scratch file through six routes.
 
 | Route | `sed -i` | Redirect into the file |
 |---|---|---|
@@ -120,7 +120,8 @@ Both added more than the landed diff did, the control by more.
 - One sample per arm; the control ran first and the Code Mode arm after it, so the two share no wall clock but the second ran later in the account's day.
 - No gate or test ran, so cost and time leave out the verify loop the recorded run had, and the diffs' correctness is unknown.
 - The prompt points to `PATTERN.md` rather than inlining it, and omits the hub's board, loom and drift steps; both arms are alike in this.
-- The change description each writer wrote is in `data/`; the spec's validator did not run.
+- The spec's validator did not run on the change description each writer wrote.
 - The bench's spend by the transcripts' list price is $13.25: control $7.17, Code Mode $5.89, guard check $0.19, against the $25 cap.
-- Raw material is in `data/`: both prompts, the wrapper script, the `jq` program, the guard report and both change descriptions.
+- Commit `81f3798b9` last held this study's prompts, scripts, guard report and change descriptions,
+  under `docs/research/claude/code-mode-darn-bench-2026-11-17/`.
   The session transcripts live in the Claude project directory of this worktree.

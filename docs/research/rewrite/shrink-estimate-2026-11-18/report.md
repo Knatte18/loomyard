@@ -16,11 +16,9 @@ Step 1 is measured for all seven modules.
 Steps 2 and 3 are done for `landingshed` alone and are a judgement from its spec, not a measurement.
 Step 4 is an extrapolation to the other six modules and carries no measurement of those modules beyond step 1.
 
-Files in this folder:
-
-- `report.md` — this report.
-- `landingshed-spec.md` — what `landingshed` must do and why, reusable as step 1 of a pilot.
-- `measure.sh` and `union.sh` — the scripts behind the step 1 table.
+Commit `81f3798b9` last held this study's `landingshed` spec and step 1 scripts,
+under `docs/research/rewrite/shrink-estimate-2026-11-18/`.
+The spec says what `landingshed` must do and why, and is reusable as step 1 of a pilot.
 
 ## Result in one paragraph
 
@@ -68,7 +66,7 @@ A tool run at a lower threshold would find more, but a clone this small is not w
 
 ## Step 2 — the `landingshed` spec
 
-`landingshed-spec.md` states the job, eleven invariants and a rule table per row, each rule with the commit whose incident or review created it.
+The spec states the job, eleven invariants and a rule table per row, each rule with the commit whose incident or review created it.
 The package doc was used as a statement of behaviour; its wording of how the code does it was not.
 A reason without a commit in the spec is an inference from the rule, not from history.
 

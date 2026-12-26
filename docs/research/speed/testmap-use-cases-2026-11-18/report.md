@@ -41,8 +41,7 @@ Its one test run is `lym gate test --wait --map ./internal/boardengine`, once, a
 The hub's shared maps under Bolt were read as they stood: 212 map files, 56 MB, the largest 4.1 MB.
 198 hold blocks and tests; the other 14 belong to packages with no mapped test.
 Of the 198, 192 stand at `5dc7a587` of 2026-11-15 and the other six at two other commits.
-[data/per-package.tsv](data/per-package.tsv) holds the per-package figures.
-[data/tests.tsv](data/tests.tsv) holds the per-test ones.
+Commit `81f3798b9` last held this study's tables, under `docs/research/speed/testmap-use-cases-2026-11-18/`.
 
 | Measure | Value |
 |---|---|

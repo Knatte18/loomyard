@@ -36,8 +36,8 @@ No lens, fan or code changed.
 
 ## Sample and method
 
-- Source: the archive tags of the records repository for runs of 2026-12-02 to 2026-12-08, 40 runs in all (`runs.txt`).
-  `unpack-runs.sh` unpacks their review, discussion, plan and arbiter records.
+- Source: the archive tags of the records repository for runs of 2026-12-02 to 2026-12-08, 40 runs in all.
+  Their review, discussion, plan and arbiter records were unpacked from those tags.
 - The discussion fans run only in motif runs, whose product is the decision record, not a landing.
   Their sample is the 11 motif runs of the week whose Discussion-Review ran a lens fan,
   each at the archive it took when the record was approved.
@@ -54,8 +54,8 @@ No lens, fan or code changed.
 - One judging agent per batch of runs, on `claude-sonnet-5-5`,
   read every lens file of a round and the file that merges them.
   It listed each distinct finding once, with every lens that raised it and whether it survived.
-  `judge-brief.md` holds its rules.
-  `items.tsv` joins its tables, and `tally.py` produces every figure here: `python3 -I tally.py`.
+  Every figure here is counted from the judges' tables joined,
+  with one row per distinct finding and one per fork that found nothing.
 - A finding survived:
   - in a review fan, when the round kept it and the fixer fixed it,
     or the bouncer or an arbiter carried it, ruled it in or left it to the parent as a real question;
@@ -137,7 +137,6 @@ A rewritten `bound-breaker` that also traces every existing path over the state 
 but only a bench can show it.
 The 14 include a migration that misses a machine-local file,
 an in-process hand-off that breaks a seam's error contract, and a red-first run through a linked `.venv`.
-`items.tsv` lists all 14: the `review-discussion` rows whose `lenses` is `existing-paths` alone.
 
 ### `fix-code`
 
@@ -279,12 +278,6 @@ Cutting them is a question of cost per edit, which this study does not measure, 
 - A rewritten lens text can only be judged by running it;
   every loss given here is for a fan without the lens and with today's texts.
 
-## Files
+## Data
 
-| File | Content |
-|---|---|
-| `lens-fan-overlap/runs.txt` | the 40 archive tags read |
-| `lens-fan-overlap/unpack-runs.sh` | unpacks their records |
-| `lens-fan-overlap/judge-brief.md` | the rules each judging agent followed |
-| `lens-fan-overlap/items.tsv` | one row per distinct finding, and one per fork that found nothing |
-| `lens-fan-overlap/tally.py` | every count and best subset in this report |
+Commit `81f3798b9` last held this study's tables and scripts, under `docs/research/lens-fan-overlap/`.

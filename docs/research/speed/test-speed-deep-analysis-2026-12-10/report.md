@@ -53,10 +53,7 @@ outcome: >-
 Where the test time of `internal/gatecli`, `internal/loomcli` and `cmd/lym` goes, why the earlier cuts gained little,
 and what would bring each package under its target.
 The study changes no code and no test.
-Its data: [calls.tsv](calls.tsv) holds every call,
-[tests.tsv](tests.tsv) every top-level test of 0.1 s or more per call,
-[heavy-tree-waits.tsv](heavy-tree-waits.tsv) the waits `internal/gatecli`'s tests logged,
-and [git-processes.tsv](git-processes.tsv) the git processes per test of the traced calls.
+Commit `81f3798b9` last held this study's tables, under `docs/research/speed/test-speed-deep-analysis-2026-12-10/`.
 
 ## Findings
 
@@ -141,7 +138,6 @@ and [git-processes.tsv](git-processes.tsv) the git processes per test of the tra
 ## Every call
 
 Seconds.
-[calls.tsv](calls.tsv) adds the CPU times, the counts and the longest test of each call.
 
 | Call | Package | Tier | Tests run | Test | Wall | Serial | Parallel | Load | Other gate runs |
 |---|---|---|---|---|---|---|---|---|---|

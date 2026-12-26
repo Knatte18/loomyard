@@ -1,12 +1,13 @@
 # Research
 
 Measurement studies of LoomYard's own runs and tools, grouped by topic.
-A study is a single report file,
-or a folder that holds `report.md` beside the scripts and data behind it.
+A study is a single report file, or a folder that holds `report.md`.
 A folder inside a topic groups a series of near-identical studies.
 Each report records its own runs at a point in time and is not rewritten when the code changes;
 only its preamble follows what became of the study.
-A study's script finds the repository root with `git rev-parse --show-toplevel`, so it runs from any folder depth.
+A study commits its report with the figures the report needs, and no raw data, extracted tables or one-off scripts.
+An older report names the commit that last held its data; `git show <commit>:<path>` reads a file from it.
+Only an older study that is still open keeps a test beside its report, when its open question needs that test.
 
 ## The report preamble
 
@@ -381,21 +382,21 @@ and leaves the rest of the report as it was.
   Outcome: the Claude engine's path bug, the Windows-only tests and the slow board test were fixed (`1aa916654`); every finding was recorded as passing on 2026-07-15 (`5f8fe53af`).
 - [sandboxing-options-2026-10-30.md](platform/sandboxing-options-2026-10-30.md) — sandboxing options for a closed area for lym.
   Outcome: declined; no `bwrap` area was built, and the closed area later built on Landlock was removed from lym for per-session confinement (`remove-closed-area`). Agent shells refuse the session bus (`2ed54e596`); the README warning is open.
-- [landlock-area-2026-11-23.md](platform/landlock-area-2026-11-23.md) — whether a lym-started Landlock area closes the bus and other hubs' tmux without root, measured with [its probe](platform/landlock-probe/main.go).
+- [landlock-area-2026-11-23.md](platform/landlock-area-2026-11-23.md) — whether a lym-started Landlock area closes the bus and other hubs' tmux without root, measured with a probe.
   Outcome: no ABI 8 area was built, and the proposed shell-guard rows against the session bus and hub tmux servers landed (`2ed54e596`); the area later built on Landlock ABI 9 was removed from lym for per-session confinement (`remove-closed-area`).
-- [sandbox-without-new-kernel-2026-11-23.md](platform/sandbox-without-new-kernel-2026-11-23.md) — what closes the bus and other hubs' tmux on kernel 7.0 without root: a seccomp connect supervisor, measured with [its probe](platform/seccomp-connect-probe/main.go) and [a take-away probe](platform/same-uid-probe/main.go).
+- [sandbox-without-new-kernel-2026-11-23.md](platform/sandbox-without-new-kernel-2026-11-23.md) — what closes the bus and other hubs' tmux on kernel 7.0 without root: a seccomp connect supervisor, measured with one probe, and with a second that tries to hide a socket from a process of the same user.
   Outcome: the shell-guard rows landed (`2ed54e596`). The seccomp supervisor was dropped for Landlock ABI 9 (`42dbd22ee`, `landlock-abi9-kernel-study`); the closed area later built was removed from lym for per-session confinement (`remove-closed-area`).
-- [landlock-abi9-kernel-2026-11-30.md](platform/landlock-abi9-kernel-2026-11-30.md) — which kernel brings Landlock ABI 9, how Neve installs and rolls it back, and what the closed-area design loses, with [its probe](platform/landlock-resolve-unix-probe/main.go).
+- [landlock-abi9-kernel-2026-11-30.md](platform/landlock-abi9-kernel-2026-11-30.md) — which kernel brings Landlock ABI 9, how Neve installs and rolls it back, and what the closed-area design loses, checked with a probe.
   Outcome: creel's area groundwork landed with a socket directory per hub and no `SCM_CREDENTIALS` sender (`12d67a1ed`, `area-creel-identity`); the closed area's Stage 1 was built on this study, and the whole area was later removed from lym, the confinement moving to the tenter module (`remove-closed-area`). Neve now runs 7.3.0-1007-oem, which answers Landlock ABI 11; the probe passed there on 2026-12-05, and the area's boot test ran there in full for the first time (`area-abi9-proof`).
 - [landlock-cost-2026-12.md](platform/landlock-cost-2026-12.md) — what the closed area's Landlock ruleset and seccomp filter cost per process start, file operation and git step on Neve, measured with `tools/machinecost probe -landlock` at the study's commit.
   Outcome: declined; the restriction it measured was removed from lym with the closed area, for confining each session through the tenter module (`remove-closed-area`).
-- [landlock-trials-2026-12.md](platform/landlock-trials-2026-12.md) — how Landlock behaves on Neve's ABI 11 kernel for each assumption the closed area rests on, tried in [seven standalone programs](platform/landlock-trials/) outside lym.
+- [landlock-trials-2026-12.md](platform/landlock-trials-2026-12.md) — how Landlock behaves on Neve's ABI 11 kernel for each assumption the closed area rests on, tried in seven standalone programs outside lym.
   Outcome: open; trial 5's account directory finding was measured further in [account-dir-trial-2026-12.md](platform/account-dir-trial-2026-12.md) (`area-account-dir-trial`), which also settled that Claude Code replaces `.credentials.json` by rename; on trial 7, the area's restriction closed every descriptor its process inherited above standard error (`area-restrict-hygiene`) until it was removed from lym, the confinement moving to the tenter module; trial 4's denied telemetry open stays, since Go 1.26 reads its telemetry mode only from its mode file and `GOTELEMETRY` is a report-only `go env` value, so no area environment value turns it off, and Go goes on without it; nothing has yet acted on the other results.
-- [account-dir-trial-2026-12.md](platform/account-dir-trial-2026-12.md) — whether a Landlock layout keeps an area agent from changing what its next Claude Code session loads, measured in six real sessions and [a grant set trial](platform/account-dir-trials/) outside lym, with one recommended design.
+- [account-dir-trial-2026-12.md](platform/account-dir-trial-2026-12.md) — whether a Landlock layout keeps an area agent from changing what its next Claude Code session loads, measured in six real sessions and a grant set trial outside lym, with one recommended design.
   Outcome: open; nothing has yet acted on the study.
-- [area-access-probes-2026-12.md](platform/area-access-probes-2026-12.md) — whether Landlock's TCP port rule, a filter refusing UDP and raw sockets and one logging CONNECT proxy make the area's only network exit, and whether a session narrows itself to its own worktree inside the hub's domain, tried in [standalone probes](platform/area-access-probes/) on Neve.
+- [area-access-probes-2026-12.md](platform/area-access-probes-2026-12.md) — whether Landlock's TCP port rule, a filter refusing UDP and raw sockets and one logging CONNECT proxy make the area's only network exit, and whether a session narrows itself to its own worktree inside the hub's domain, tried in standalone probes on Neve.
   Outcome: open; question 5 is open again: `lym area session`, which acted on it, was removed when the area's confinement moved to the tenter module; question 4 is acted on, as a background before-tool hook logs each Claude web search and fetch in the hub's web log, while the network exit is not built and Multipath TCP passing the port rule is unaddressed.
-- [area-outside-needs-survey.md](area-outside-needs-survey.md) — every denial and every need outside the area that a hub's life meets inside a closed area, from two walks under `strace` on Neve, with a choice for each and the design questions, built by its walk test, `internal/areacli/survey_linux_test.go` at the study's commit, and [its table builder](platform/area-outside-needs-survey/tables/main.go).
+- [area-outside-needs-survey.md](area-outside-needs-survey.md) — every denial and every need outside the area that a hub's life meets inside a closed area, from two walks under `strace` on Neve, with a choice for each and the design questions, built by its walk test, `internal/areacli/survey_linux_test.go` at the study's commit.
   Outcome: declined; the closed area it walked was removed from lym, with the grant-list entries and the cgroup walk that acted on questions 1, 2, 3, 5, 6 and 8, for confining each session through the tenter module (`remove-closed-area`); `lym claude login` still hands Claude the terminal as its standard output (`area-claude-login-print`).
 - [area-trial-lyt.md](area-trial-lyt.md) — agents started under tenter on the sandbox hub `lyt`, step by step from way out to hosts reached, each step's run and result.
   Outcome: open; a gate call from a tented agent gets a nested start with no access to the account's config directory or variables,
@@ -488,7 +489,7 @@ and leaves the rest of the report as it was.
   Outcome: lym's Claude engine was built to pass the prompt as an argument read from a file and to take the `shortcuts` footer as a ready marker (`ecb89ed63`).
 - [reed-hooks-exploration.md](reed/reed-hooks-exploration.md) — Claude Code hooks and `claude agents --json`.
   Outcome: lym runs each agent as its own `claude` in a pane with `--session-id` and a `Stop` hook, not under the native supervisor; it denied the Agent tool (`ecb89ed63`) until that deny was lifted (`1ceaa0275`).
-- [tmux-control-mode-probe](reed/tmux-control-mode-probe/report.md) — which tmux reads lym makes on timers, what they cost a hub server against one tmux control-mode client, measured with [its test](reed/tmux-control-mode-probe/probe_linux_test.go), and how far psmux supports control mode.
+- [tmux-control-mode-probe](reed/tmux-control-mode-probe/report.md) — which tmux reads lym makes on timers, what they cost a hub server against one tmux control-mode client, and how far psmux supports control mode.
   Outcome: open; nothing has yet acted on the study.
 - [typing-lag](reed/typing-lag/report.md) — key-to-echo time through plain tmux 3.6 and a reed server, with reed's options taken away one at a time and with busy sibling panes, measured with [its test](reed/typing-lag/typinglag_linux_test.go), and what a live hub's tmux server spends its CPU on and waits for.
   Outcome: open; nothing has yet acted on the study.

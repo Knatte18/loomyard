@@ -15,7 +15,7 @@ outcome: >-
 Bench of 2026-10-25, a follow-up to `docs/research/codex/review/codex-review-bench-2026-10-25/report.md`.
 Codex CLI 0.164.0, ChatGPT sign-in (plan `plus`), Linux.
 Four reviews in all, one run each: `gpt-6-astra` and Claude `opus`, both at medium effort and solo with no lens forks, on the plans `P1` (`gate-runs-once`) and `P4` (`machine-handover`).
-Nothing was built: the bench is shell scripts under `data/harness/`, the reviewers' own output and a hand grading.
+Nothing was built: the bench is shell scripts, the reviewers' own output and a hand grading.
 
 ## Conclusion
 
@@ -38,7 +38,7 @@ It does not show that Astra reviews at a lower level than solo Opus, and it does
 ## Summary table
 
 Medium effort, one run per cell.
-The fan reference over `P1` and `P4` is 23 findings, 5 of them `BLOCKING`, from `opus` at medium effort with 3 lens forks per input, as the earlier bench recorded in `claude-findings.tsv` and `claude-usage.tsv`.
+The fan reference over `P1` and `P4` is 23 findings, 5 of them `BLOCKING`, from `opus` at medium effort with 3 lens forks per input, as the earlier bench recorded.
 "Found" counts distinct fan findings that a finding of the setting matched.
 
 | Setting | Inputs | Findings | Shared with fan | Unique real | False | Fan findings found | `BLOCKING` found | Verdict as fan's | Fresh input tokens | Wall time | 5-hour window |
@@ -102,14 +102,13 @@ Astra: the skip-variable bypass of the publish-before-start rule on `P4`.
 Opus: card 7's `green.json` location and its missing `internal/state` write on `P1`, card 12's unstated bound, card 17's trailer and card 6's type mismatch on `P4`, card 20's redundant test on `P1`.
 Both: the prime claim without `Takeover` on `P4`.
 All were read against the cited card text, and where a claim concerns code against the snapshot's code.
-`data/match.tsv` holds the reading of each.
 
 ## Method
 
 ### Inputs and prompt
 
-`P1` and `P4` are the earlier bench's inputs, rebuilt with `data/harness/build.sh`, whose paths now point at this worktree.
-The weft commits and code commits equal the earlier bench's `data/inputs.txt` (`c36025a89` over `ab038b4e8` and `045707759` over `750903aef`), copied into `data/inputs.txt`.
+`P1` and `P4` are the earlier bench's inputs, rebuilt in this worktree with the earlier bench's build script.
+The weft commits and code commits equal the earlier bench's (`c36025a89` over `ab038b4e8` and `045707759` over `750903aef`).
 Each snapshot is a `git archive` of the code commit extracted under `.scratch/`, with the plan, the decision record, the era's rubric and stencils, and the reviewer prompt of the earlier bench: round 1, the solo cluster rule and the round's focus directive, without the inlined PATTERN overview.
 Both reviewers read the same `prompt.md` over a fresh copy of the same snapshot.
 
@@ -120,14 +119,14 @@ CODEX_HOME=<scratch>/codex-home codex exec -m gpt-6-astra -c model_reasoning_eff
   -s workspace-write -C <work> --skip-git-repo-check --json -o <last-message> - < prompt
 ```
 
-`data/harness/run.sh` runs it, with the scratch `CODEX_HOME` that `setup-codex-home.sh` makes and links to the operator's `auth.json`.
-The 5-hour and weekly `used_percent` come from the last `token_count` event of each run's rollout (`windows.sh`).
+It runs with a scratch `CODEX_HOME` linked to the operator's `auth.json`.
+The 5-hour and weekly `used_percent` come from the last `token_count` event of each run's rollout.
 
 ### Opus solo
 
-`data/harness/run-opus.sh` copies the snapshot as `run.sh` does and runs `lyx shuttle run --model opus --effort medium --prompt-file <prompt> --output-file <work>/.bench/out/review.md`: an interactive tmux session, never `claude -p`.
+The Opus run copies the snapshot as the Astra run does and runs `lyx shuttle run --model opus --effort medium --prompt-file <prompt> --output-file <work>/.bench/out/review.md`: an interactive tmux session, never `claude -p`.
 The solo cluster rule in the prompt spawns no forks.
-Wall time is the script's wall clock, which includes the session's start and its wait for the output file.
+Wall time is the wall clock of the whole run, which includes the session's start and its wait for the output file.
 Tokens come from the session transcript, once per assistant message id.
 
 ### Grading
@@ -135,7 +134,6 @@ Tokens come from the session transcript, once per assistant message id.
 One Claude session graded every finding, in the earlier bench's way: a finding against the fan's round-1 findings of the same input, and an unmatched finding against the cited card lines and, where it concerns code, the snapshot.
 `shared` means the finding names the same defect as a fan finding; `unique-real` means the claim holds and the fan's round has no finding of it; `false` means it does not hold.
 A unique finding shared by Astra and Opus counts once for each.
-Every label is in `data/match.tsv`, with the reviewer's own severity beside the fan finding's.
 
 ## Deviations and limits
 
@@ -157,10 +155,5 @@ Every label is in `data/match.tsv`, with the reviewer's own severity beside the 
 
 ## Data
 
-`data/` holds:
-
-- `inputs.txt`: the two inputs with weft commit, round start time and code commit.
-- `usage.txt`: one line per run, with return code, wall seconds, tokens, verdict, finding count and, for Astra, the 5-hour and weekly `used_percent` after the run.
-- `match.tsv`: the grading of every finding.
-- `reviews/<input>/<setting>.md`: the four review files.
-- `harness/`: `build.sh`, `run.sh`, `run-opus.sh`, `setup-codex-home.sh`, `windows.sh` and `dump.sh`, working on `.scratch/bench/`, which is not committed.
+Commit `81f3798b9` last held this study's scripts, reviews, usage figures and grading,
+under `docs/research/codex/astra/codex-astra-solo-bench-2026-10-25/`.

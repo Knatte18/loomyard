@@ -12,7 +12,8 @@ outcome: >-
 ```
 
 What the batching breach hook (`internal/shuttleengine/claudeengine/batchingnudge.go`) did once it counted Bash lookups and reached forks (`119c1c05`, landed 2026-11-04 16:15), and whether the heddle entry `lym-plan-edits-before-gate` ("make all of those edits in one message") shows in edit-chain turns.
-Every figure derives from the scripts and tables beside this file; the sample size stands beside each number.
+Commit `81f3798b9` last held this study's tables and scripts, under `docs/research/turns/batching-hook-remeasure-2026-11-05/`.
+The sample size stands beside each number.
 No agent run was made: the work reads transcripts of finished sessions.
 
 ## Finding
@@ -28,12 +29,11 @@ A replay of the hook on one recorded edit follow fires, so the live gap between 
 
 - Runs: the 20 most recent darn runs and the 2 tapestry runs that landed after `batching-hook-reach`, as `go run ./tools/tokencount -since 2026-11-04` lists them, most recent first.
   Only 2 tapestry runs landed in the window (`raddle-recipe`, `pawl-orch-landing`), so the tapestry side is `n = 2`, not 5.
-  The slugs are in `slugs.txt`, each with its recipe in `recipes.tsv`.
 - Window: the 22 runs landed from 2026-11-05 06:35 to 18:37 local time, about a day of landings, not the week the task names; the cap of 20 darn and 5 tapestry runs bounded the sample first.
   Every one of the 445 sessions started between 2026-11-05 07:02 and 17:33 UTC, after the hook commit.
 - Four of the darn runs (`codex-creel-trial`, `codex-credit-line`, `codex-greet-finish`, `codex-trial-darn-e2e`) hold one Claude transcript each; their Codex sessions have no transcript reader and are not counted.
 - Hook thresholds: a run's `batching-nudge.json` seeds `context_tokens` 150000, `lookup_run` 3, `edit_run` 2, `slice_lines` 2000, `max_nudges` 5, unchanged since `eea96fe2`.
-- Baseline: the sample of `docs/research/turns/turn-savings-measure-2026-11-04` (24 runs, 20 darn and 4 tapestry, 492 sessions), run again by the same scripts as `baseline-slugs.txt`.
+- Baseline: the sample of `docs/research/turns/turn-savings-measure-2026-11-04` (24 runs, 20 darn and 4 tapestry, 492 sessions), run again by the same scripts.
   There the hook saw main sessions only and judged only Read, Grep and Glob as lookups, so the comparison is before and after `119c1c05`.
   Its figures reproduce that report's.
 - A turn is one assistant message id, as in the turn audit; a fork is a sub-agent transcript.
@@ -63,7 +63,7 @@ n = 13, so these are cases and a rough rate, not a measurement.
 
 Bash lookups now count: all 8 lookup firings are on a Bash call, so the first blind spot is closed.
 The fork blind spot is closed too, since 4 firings sit in forks.
-Even so, the firings are few against the breaches (`events.tsv` against `breaches.tsv`):
+Even so, the firings are few against the breaches:
 
 | breach | breach turns | firings |
 | --- | --- | --- |
@@ -88,7 +88,7 @@ Lookup follows by class reading and edit follows, as the baseline defined them, 
 | runs of 3 or more, class reading | 167 turns, 38.0M | 143 turns, 33.8M | 121 turns, 28.0M | 109 turns, 27.8M | 46 turns, 10.0M | 34 turns, 6.0M |
 | edit follows | 117 turns, 29.4M (4.2%) | 156 turns, 46.4M (6.9%) | 79 turns, 21.0M (5.6%) | 132 turns, 41.3M (9.1%) | 38 turns, 8.4M (2.6%) | 24 turns, 5.0M (2.3%) |
 
-Forks, where the hook now reaches (`breach-summary.tsv`):
+Forks, where the hook now reaches:
 
 | figure | baseline, tapestry forks (152 sessions) | now, tapestry forks (142) |
 | --- | --- | --- |
@@ -101,7 +101,8 @@ What the figures can say is that no breach share fell by a margin that 13 firing
 
 ## Edit chains: after a failed gate, or in the middle of a round
 
-`edit-chains.sh` groups the edit-follow turns into chains, runs of turns that each hold only Edit and Write calls, and names what the session did before a chain began by the last `lym gate test`, validator or lint result.
+The edit-follow turns are grouped into chains, runs of turns that each hold only Edit and Write calls,
+and what the session did before a chain began is named by the last `lym gate test`, validator or lint result.
 A chain after a failed gate or validator is the fix of a failure; any other chain is mid-round.
 
 | origin | baseline chains, follow turns | now chains, follow turns |
@@ -143,7 +144,7 @@ The rule's step 3, all edits in one message, is not met in the middle of a round
 - The window is about a day of landings, not a week, and the tapestry side is `n = 2`; every tapestry and fork figure rests on `raddle-recipe` and `pawl-orch-landing`.
 - The baseline and the sample differ in recipe mix, in size and in the work done; a total across them is a pointer, and a role-for-role pair the fairer comparison.
 - A call whose verdict the transcript does not hold is pending (5 gate calls in the sample, 25 in the baseline) and counts as mid-round, so the after-failure rows are lower bounds.
-  The failed-result counts come from the tool result and the task notification, as `events.sh` reads them.
+  The failed-result counts come from the tool result and the task notification.
 - The lookup count against firings is an upper bound of what the hook could see; the class reading counts searches by `awk` and similar that its table does not.
 - A batched next message is any message of 2 or more calls.
 - The replay covers one recorded turn and the thresholds' defaults; it shows the judgment, not the live delivery.

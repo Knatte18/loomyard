@@ -19,7 +19,7 @@ No code or config of the repository changed; the operator decides which tools to
   because the tracked `.claude/settings.json` has denied `Artifact`, `ReportFindings`, `ScheduleWakeup`, `SendFeedback` and others since 2026-10-02.
   The four unused tools weigh 16,755 tokens in a role that is not denied them.
 - **Why a role's schemas are "more than twice the orch's".**
-  The 9,927 tokens counted for the orch leave out its seven `claude-artifacts` connector tools, 6,208 tokens that `measure.sh` lists separately.
+  The 9,927 tokens counted for the orch leave out its seven `claude-artifacts` connector tools, 6,208 tokens that the measurement lists separately.
   Counted alike, the sandbox role carries 21,948 tokens and the sandbox orch 16,135, a ratio of 1.36.
   The gap is `Artifact`, one built-in tool of 12,517 tokens in the role, against the orch's seven connector tools of 6,208 and its `ListAgents` of 407.
 - **Both ways of dropping a tool work, and they are equal.**
@@ -31,7 +31,10 @@ No code or config of the repository changed; the operator decides which tools to
 
 ## Schema size per tool
 
-Tokens split the reply's input tokens in proportion to characters, as `measure.sh` does; [`tool-tokens.sh`](tool-tokens.sh) prints them per tool.
+Tokens split the reply's input tokens in proportion to characters,
+as the script of the [startup-context study](../startup-context-2026-11-05/report.md) does.
+Commit `81f3798b9` last held that script under `docs/research/tokens/startup-context-2026-11-05/`,
+and this study's scripts under `docs/research/tokens/role-tool-schemas-2026-11-07/`.
 Each column is request 1 of one session.
 A dash is a tool the session does not carry.
 `DeferredToolPlaceholder` and `advisor` are deferred tools, and the request holds only their stubs.
@@ -96,7 +99,7 @@ The settings way is in use already:
 
 ## Which tools each role called
 
-[`calls-by-role.sh`](calls-by-role.sh) counts them over every session transcript on this machine that has an agent name, once per tool-use id.
+Calls are counted over every session transcript on this machine that has an agent name, once per tool-use id.
 A role is the last segment of the agent name, such as `darn` in `ly:role-tool-schemas:darn`.
 The transcripts run from Claude Code 2.1.202 to 2.1.319, across the loomyard hub's worktrees, its sandbox hub and the C# and scribe hubs.
 Subagent transcripts are not read; they hold the subagents' calls.

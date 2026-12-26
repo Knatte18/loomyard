@@ -11,12 +11,12 @@ outcome: >-
 ```
 
 Written by the orch from the audit agent's returned report (2026-10-15); the agent's own Write of this file was refused.
-Every command is in `COMMANDS.md`.
+Commit `81f3798b9` last held this study's tables, scripts and commands, under `docs/research/glyph/glyph-audit-2026-10-15/`.
 
 ## Samples
 
 - `pf`: 24 forks, 10 runs, 93 cards, `shed-tackler` batches 1, 4, 7 and 13 included.
-- `raf`: 31 forks, 14 runs, 134 cards (the old report said 29; the old `extract2.jq` gives 31 over the same files, unexplained).
+- `raf`: 31 forks, 14 runs, 134 cards (the old report said 29; the old report's extractor gives 31 over the same files, unexplained).
 - Forks were classified by prompt content: `## Start here` for `pf`, the inline pack plus the read-all-first phrase for `raf`.
 - Find: `find . -path './-home-knatte-Code-loomyard-LYXHUB-*/*/subagents/agent-*.jsonl' -newermt '2026-10-12 00:00:00'` from `~/.claude/projects`; `-newermt '2026-10-13 16:42:00'` gives the same 24 `pf` forks.
 - No fork ran with `kickstart_pack_file: false`, and none ran the `d8d1c0956`-only layout.

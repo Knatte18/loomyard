@@ -14,7 +14,7 @@ outcome: >-
 Whether lym can close the two exposures in note `sandbox-closed-area-build` with no `bwrap`, no root and no AppArmor profile.
 The idea is that lym applies Landlock to its own process before it starts reed's tmux server, so every pane and agent inherits the restriction.
 The two exposures are an agent reaching `/run/user/<uid>/bus`, and through it `systemd-run --user`, and an agent typing into another hub's tmux panes through its socket in `/tmp/tmux-<uid>`.
-The report is a snapshot: three runs of the probe in [`landlock-probe/main.go`](landlock-probe/main.go) on Neve, and the lym source at the commit that adds it.
+The report is a snapshot: three runs of a probe on Neve, and the lym source at the commit that adds the probe.
 It changes no lym code and no machine setting.
 It builds on [sandboxing-options-2026-10-30.md](sandboxing-options-2026-10-30.md), which weighed Landlock through a wrapper without measuring it.
 
@@ -46,7 +46,8 @@ The sandboxing report places pathname Unix-socket control at ABI 9, newer than 7
 
 ## The probe
 
-[`landlock-probe/main.go`](landlock-probe/main.go) is one Go file with `//go:build ignore`, so no package build sees it; it runs with `CGO_ENABLED=0 go run` from the repository root.
+The probe is one Go file with `//go:build ignore`, so no package build sees it; it runs with cgo off.
+Commit `81f3798b9` last held it, under `docs/research/platform/landlock-probe/`.
 It tries socket connects, file reads and writes, a signal and commands unrestricted;
 then it restricts itself on every thread and tries them again in the same process, on a thread that existed before the restriction, and in a re-executed child.
 The child can then apply a second, wider ruleset and try a write it grants.

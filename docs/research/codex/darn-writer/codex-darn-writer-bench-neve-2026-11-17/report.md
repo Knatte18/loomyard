@@ -17,8 +17,8 @@ The verdict on level 2 is the operator's; this report states what the one run sh
 ## Manifests
 
 Both records are for the `darn` seat.
-`data/manifest-preview-darn.json` is the output of `lym shuttle manifest darn` before the run, both engines.
-`data/manifest-codex-launch-record.json` is the record the real Codex launch wrote.
+The preview is the output of `lym shuttle manifest darn` before the run, both engines; the launch record is the record the real Codex launch wrote.
+Commit `81f3798b9` last held this study's manifests, diffs and change description, under `docs/research/codex/darn-writer/codex-darn-writer-bench-neve-2026-11-17/`.
 
 | Channel | Claude (preview) | Codex (preview) | Codex (launch record) |
 |---|---|---|---|

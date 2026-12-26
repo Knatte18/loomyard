@@ -16,7 +16,7 @@ Codex CLI 0.164.0, ChatGPT sign-in (plan `prolite`), Linux.
 Three `codex exec` handler runs on the plan `P1` (`gate-runs-once`, 33 cards): `gpt-6-astra` at high effort, and twice at medium effort, each handler and its forks at the same effort.
 Each handler read the plan, then spawned three lens forks through `spawn_agent` with `fork_turns="all"`.
 The runs are identical but for effort, and differ from the earlier `P1` benches in two things: block v2 replaces block v1, and the fork boilerplate's cap is `at most 20 tool calls` instead of `at most 6`.
-Nothing was built: the bench is shell scripts under `data/harness/`, the reviewers' own output and a hand grading.
+Nothing was built: the bench is shell scripts, the reviewers' own output and a hand grading.
 
 ## Conclusion
 
@@ -114,7 +114,7 @@ This is the first repeat measure of these benches.
 The handler's figures are its own thread's, so the forks' rows add to it.
 The forks' wall times run from spawn to their last message.
 The handler's wall time is the whole `codex exec`: the reading before the first spawn took 17, 8 and 12 commands in the three runs, and the rest of the wall time is the forks and the consolidation.
-The forks' command counts are their own: each fork's rollout also holds the handler's reading commands, which it inherited, and `data/harness/evidence.sh` subtracts them.
+The forks' command counts are their own: each fork's rollout also holds the handler's reading commands, which it inherited, and those are subtracted here.
 The first request of a fork held 158k, 93k and 129k input tokens in the three runs, almost all cache hits.
 
 Window readings, weekly `used_percent` of the account, over the 12 minutes the runs shared:
@@ -130,25 +130,33 @@ The stop at 70 percent was not reached.
 
 ## Fork evidence
 
-The rollouts are the check the entry asked for; `data/rollout-evidence.txt` holds the figures.
+The rollouts are the check the entry asked for.
 
 - Started: each handler's rollout holds three `spawn_agent` calls, `affected_set`, `guard_reach` and `way_forward`, each with `fork_turns` set to `"all"`, 10 to 13 seconds apart.
   The fork prompts are encrypted in the rollout, so that each held block v2 and the 20-call cap rests on the handler following the cluster rules.
 - Concurrent: in every run the three forks' time spans overlap (high from 13:27:57 to 13:30:26 UTC, medium 1 from 13:27:01 to 13:29:02, medium 2 from 13:27:39 to 13:30:09).
 - Inherited context: each fork's `session_meta` carries `forked_from_id` of its handler's session, and its first request already held 93k to 159k input tokens against 16k for a handler's first.
-- `AGENTS.md` loaded: the handler's rollout, and each fork's, holds an `AGENTS.md instructions for` block naming the run's working directory; its hash equals that of the snapshot's `CLAUDE.md` (`data/context-hashes.txt`).
+- `AGENTS.md` loaded: the handler's rollout, and each fork's, holds an `AGENTS.md instructions for` block naming the run's working directory; its hash equals that of the snapshot's `CLAUDE.md`.
 
 ## Prompt
 
-`data/prompts/block-v2.md` holds block v2 as the entry gives it, written once.
-`harness/build-forkfan.sh` appends the block to the handler prompt and inserts it, as one line, into the fork boilerplate; it also changes the boilerplate's `at most 6 tool calls` to `at most 20 tool calls` and exits if either anchor is missing.
+Block v2 is as the entry gives it, written once.
+Its text:
+
+> - Check every claim a card makes about existing code by reading that code and its callers, and read the code paths the change reaches beyond the cards.
+> - For every symbol, type, config key, file or command a card changes, renames or removes, search the whole tree for every reader of it, with `grep -rn` or `lym quarry`, list the readers, and check that a card covers each one; a reader no card covers is a finding.
+> - For every function a card changes, read the functions it calls and the code that calls it, one hop beyond the cards, and check that the change still holds there.
+> - Where several cards change the same file or limit, check what each card's gate sees given the cards before it.
+> - Read the `pattern/` background file of every PATTERN entry the plan touches, and check that each new command, package or file the plan adds appears where that entry requires.
+> - Read the tests the plan adds or changes for waits, sleeps and timing that would slow or flake the suite.
+> - Put several searches into one command where you can.
+
+The build appends the block to the handler prompt and inserts it, as one line, into the fork boilerplate; it also changes the boilerplate's `at most 6 tool calls` to `at most 20 tool calls` and exits if either anchor is missing.
 The context, the lenses, `AGENTS.md`, the PATTERN overview as production renders it and the round-1 focus file are the `P1` high bench's.
-The prompts as the run built them are in `data/prompts/`.
 The review step's read-only rule applied to every handler as it did to the Claude round; the high and medium 1 handlers named that they ran no `validate-plan` overlay and withheld concrete patches, and medium 2's handler tried the overlay and found no `lyx` on its path.
 
 ## The findings
 
-`data/match.tsv` holds each reading; `data/reviews/P1/<run>/` holds each handler's review and the three forks' final messages.
 No handler dropped a fork finding: every finding of the forks appears in its handler's review, some merged.
 
 - Found by all three runs, as the fan found them: `F2` (partly, see above), `F3` (the retag cards use `Custom` on a false premise), `F4` (missing re-sign arrows), `F6` (card 19's recovery edits `run_settings` after Seed-Child) and `F8` (a bare `lyx config reconcile` is a dry run).
@@ -172,8 +180,8 @@ No handler dropped a fork finding: every finding of the forks appears in its han
 
 ### Inputs and prompts
 
-`P1` is rebuilt with `data/harness/build.sh` from the weft commit and code commit in `data/inputs.txt`; `build-fan.sh` and `build-forkfan.sh` stage the fan prompts.
-The harness is the `P1` high bench's with the repository root and directory changed, with four changes: `build-forkfan.sh` uses block v2 and the cap number, `run-forkfan.sh` takes a run label and an effort, `setup-codex-home.sh` makes one scratch `CODEX_HOME` per label, and `evidence.sh` extracts the figures of a run's rollouts.
+`P1` is rebuilt from weft commit `c36025a89` and code commit `ab038b4e8`.
+The harness is the `P1` high bench's with the repository root and directory changed, with four changes: the forked-fan build uses block v2 and the cap number, the runner takes a run label and an effort, each label gets one scratch `CODEX_HOME`, and the figures of a run's rollouts are extracted by a new step.
 
 ### Call
 
@@ -183,7 +191,7 @@ CODEX_HOME=<scratch>/codex-home-<label> codex exec -m gpt-6-astra -c model_reaso
 ```
 
 The three runs started within a second of each other, each in its own copy of the input and its own `CODEX_HOME`, which held only a link to the operator's `auth.json`; the operator's `config.toml` did not apply.
-`run-forkfan.sh` copies every rollout the call created.
+Every rollout each call created was copied.
 `spawn_agent` with `fork_turns` was available with the stable `multi_agent` feature; no feature flag was set.
 
 ### Grading
@@ -205,13 +213,4 @@ A finding that names part of a multi-member fan finding (the fan's `F2`) is `sha
 
 ## Data
 
-`data/` holds:
-
-- `inputs.txt`: the input with weft commit, round start time and code commit.
-- `usage.txt`: one line per call with wall seconds, tokens, commands and the windows, then each run's total.
-- `rollout-evidence.txt`: per run, each rollout's start, end, parent, commands, first request and totals, the handler's `spawn_agent` calls and the `AGENTS.md` loads.
-- `context-hashes.txt`: the hashes of `AGENTS.md`, `CLAUDE.md`, `PATTERN.md` and the block.
-- `match.tsv`: the grading of every handler finding of the three runs.
-- `reviews/P1/<run>/`: the handler's review and the three forks' final messages.
-- `prompts/`: block v2, the handler prompt, the two instruction files it reads, and the prompt as a run rewrote it for its working copy.
-- `harness/`: `build.sh`, `build-fan.sh`, `build-forkfan.sh`, `run-forkfan.sh`, `setup-codex-home.sh`, `windows.sh`, `dump.sh` and `evidence.sh`, working on `.scratch/bench/`, which is not committed.
+Commit `81f3798b9` last held this study's tables, scripts, prompts and reviews under `docs/research/codex/v2/codex-v2-p1-bench-2026-10-27/`, and those of the studies it names under their own folders.

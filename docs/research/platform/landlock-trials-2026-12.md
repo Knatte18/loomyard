@@ -17,12 +17,12 @@ outcome: >-
 
 How Landlock behaves on Neve's kernel for each assumption the closed area's design rests on.
 The trials ran outside lym, before more area code goes into lym.
-Seven standalone programs under [`landlock-trials/`](landlock-trials/) each try one question.
-[`run.sh`](landlock-trials/run.sh) built them and ran each twice on Neve, from a shell outside every tmux server.
+Seven standalone programs each try one question.
+Each was built and run twice on Neve, from a shell outside every tmux server.
 Each run had its own empty directory under `/tmp`.
 No lym process and no hub process was restricted, and no lym production code changed.
 The report is a snapshot of those runs.
-The raw output of each run is under [`landlock-trials/data/`](landlock-trials/data/).
+Commit `81f3798b9` last held this study's programs and raw output, under `docs/research/platform/landlock-trials/`.
 D-numbers name the decisions of the closed area's design,
 as in [landlock-abi9-kernel-2026-11-30.md](landlock-abi9-kernel-2026-11-30.md).
 
@@ -64,7 +64,7 @@ Every run reported kernel 7.3.0-1007-oem and Landlock ABI 11.
 
 ## 1. Inheritance and scope
 
-In [`inheritance/main.go`](landlock-trials/inheritance/main.go) a launcher starts a sibling and a restricted child.
+In the `inheritance` trial a launcher starts a sibling and a restricted child.
 The restricted child starts a grandchild.
 
 - Every thread of the restricted child shows `NoNewPrivs: 1`.
@@ -85,7 +85,7 @@ The design's assumption that the domain binds the area's tree and nothing beside
 
 ## 2. Socket grants (D5, D6)
 
-In [`socket-grants/main.go`](landlock-trials/socket-grants/main.go) a restricted child handles every ABI 9 right.
+In the `socket-grants` trial a restricted child handles every ABI 9 right.
 It grants `LANDLOCK_ACCESS_FS_RESOLVE_UNIX` on one directory and one socket file.
 Every target connects in the unrestricted baseline.
 
@@ -120,7 +120,7 @@ Dropping the read rule from the grandchild's ruleset would measure it.
 
 ## 3. tmux under a domain (D6)
 
-In [`tmux-domain/main.go`](landlock-trials/tmux-domain/main.go) a restricted child starts a tmux 3.6 server.
+In the `tmux-domain` trial a restricted child starts a tmux 3.6 server.
 Every restricted process holds the area's grants on `/dev/null`, `/dev/pts` and `/dev/ptmx`.
 
 - The server starts inside the domain.
@@ -143,7 +143,7 @@ whether it runs in the attach client's domain or the server's is not measured.
 
 ## 4. Toolchain under the area's allow list (D6, D10)
 
-[`toolchain/main.go`](landlock-trials/toolchain/main.go) runs the same commands over two copies of a small tree.
+The `toolchain` trial runs the same commands over two copies of a small tree.
 One run is unrestricted; the other runs under the area's allow list.
 Both get the area's environment and run under `strace -f -Z`.
 
@@ -163,7 +163,7 @@ Claude Code's launcher and releases, `~/.gitconfig`, `~/.config/git`, the hub an
 
 ## 5. Linked account directories (D10, issue #356)
 
-[`account-links/main.go`](landlock-trials/account-links/main.go) builds a copy of an account directory's layout.
+The `account-links` trial builds a copy of an account directory's layout.
 Its `plugins` and `settings.json` link into a stand-in for `~/.claude`.
 A restricted child is granted write on the account directory and read on the two link targets alone.
 
@@ -189,11 +189,11 @@ so this stays inside the area.
 
 The real `~/.claude/.credentials.json` showed inode 41078109 and mtime 2026-12-05T09:09:10Z in both runs.
 No token refresh fell between them, so whether Claude Code writes the file by rename is still unseen.
-The trial's `-watch <duration>` mode, run across a refresh, would show it.
+Watching the account directory for events on that file across a refresh would show it.
 
 ## 6. Threads and seccomp (D3, D4)
 
-[`threads-seccomp/main.go`](landlock-trials/threads-seccomp/main.go) was built with cgo off and on.
+The `threads-seccomp` trial was built with cgo off and on.
 In the cgo build `syscall.AllThreadsSyscall` answers `ENOTSUP`, as in lym.
 Each variant locks six idle goroutines to their own threads before it restricts itself.
 
@@ -223,7 +223,7 @@ This result shows that every Go program of the area needs that grant.
 
 ## 7. Failure modes
 
-[`failure-modes/main.go`](landlock-trials/failure-modes/main.go) runs each case in its own child.
+The `failure-modes` trial runs each case in its own child.
 
 | Case | What the caller sees |
 |---|---|

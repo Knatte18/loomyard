@@ -58,7 +58,9 @@ Capped at two per kind, all in the sandbox hub `lyt`:
 - Orch, twice: the hub's orch strand predated the scope, so `lym orch refresh` gave the unscoped row.
   `lym orch stop`, `lym beam start` and `lym orch refresh` gave the scoped row; the start alone resumed the old session, which is no fresh start.
 
-Measured with [`measure.sh`](../startup-context-2026-11-05/measure.sh) on each session's transcript, from line 1, request 1 and request 2.
+Measured on each session's transcript, from line 1, request 1 and request 2,
+with the script of the [startup-context study](../startup-context-2026-11-05/report.md),
+which commit `81f3798b9` last held under `docs/research/tokens/startup-context-2026-11-05/`.
 The two role sessions and the orch's windows are left open in `lyt`.
 
 ## Follow-ups

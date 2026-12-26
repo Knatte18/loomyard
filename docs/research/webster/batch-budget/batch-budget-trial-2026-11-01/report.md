@@ -11,19 +11,21 @@ outcome: >-
 ```
 
 The recheck of audit `batch-budget-300k-trial`, due once many `wide` runs had landed.
-The figures record one run of `compare.sh` on one machine and are not claiming to stay true.
+The figures record one run of the comparison on one machine and are not claiming to stay true.
 The baseline of 2026-10-24 sits in `../batch-budget-trial-2026-10-24/`.
 
 ## Method
 
-`compare.sh` here is the baseline script with one change: it reads both archive layouts, `_lyx/` (runs to 2026-10-26) and `_lym/` (later runs), including the newer `batches` object in `state.json` and the review rounds under `reviews/code/`.
-It ran as `compare.sh 2026-10-15` after `git fetch --tags` in the records repo clone.
-`runs.tsv` and `forks.tsv` beside this file are its outputs.
+The comparison used the baseline study's script, as commit `81f3798b9` holds it, with one change:
+it reads both archive layouts, `_lyx/` (runs to 2026-10-26) and `_lym/` (later runs),
+including the newer `batches` object in `state.json` and the review rounds under `reviews/code/`.
+It covered runs from 2026-10-15, after `git fetch --tags` in the records repo clone.
+Commit `81f3798b9` last held this study's tables and scripts, under `docs/research/webster/batch-budget/batch-budget-trial-2026-11-01/`.
 
 Two limits of the data:
 
 - The Claude transcripts of the `cautious` runs, which ended 2026-10-22, are no longer on this machine, so this run measured nothing for `cautious`.
-  The `cautious` measured figures below are the 2026-10-24 baseline's, from the same script.
+  The `cautious` measured figures below are the 2026-10-24 baseline's, measured the same way.
 - `wide` runs have a measured fork peak only when their transcripts are on this machine: 8 of 23 runs, 34 forks with an estimate and a peak.
   The other runs ran on another machine or lost their transcripts.
   Their structural columns (cards, batches, estimate, review rounds and findings, recoveries) are complete.
@@ -93,4 +95,4 @@ Within the `wide` forks estimated above 200k:
    The median estimate is about 11% high and the mean for multi-card forks is 1.01, so a global factor would shift the tail the wrong way.
    The error is the spread, not the bias: single-card forks run about 40% under their estimate and multi-card forks reach 1.3 to 1.4 over.
    If a calibration is wanted, it is a correction of about -40% to the estimate of a lone card above 200k, which would let the batcher pair such cards; the multi-card tail needs headroom of about 30%, not a lower estimate.
-   Recheck both with `compare.sh` once the transcripts of the 15 `wide` runs without measured peaks, or 10 more measured runs, are available.
+   Recheck both once the transcripts of the 15 `wide` runs without measured peaks, or 10 more measured runs, are available.

@@ -32,10 +32,11 @@ Does the split write a plan at lower cost, in less time or with fewer defects th
   `lym loom step --until-stop` drove the rest.
 - Models, efforts and fans are the hub's config of the day: `opus[medium]` for the plan, parts, part-writer and chair producers, `opus[medium]` for the first Plan-Review round with the `review-plan` fan, `twill-plan` lenses on the Plan-Write lead.
 - All four runs ran at once, from 18:18 to 19:03 local, so wall times include contention.
-- Cost and time: `go run ./tools/tokencount -hub ~/Code/loomyard-LYMHUB -detail <four slugs>` (`tokens.md`).
-  Turns and context per session: `session-context.sh` (`session-context.tsv`).
-  Card overlap: `go run ./tools/plandag` per plan (`plandag-*.md`).
-  Review findings: each run's `round-1-review.md`.
+- Cost and time: `go run ./tools/tokencount -hub ~/Code/loomyard-LYMHUB -detail <four slugs>`.
+  Turns and context were counted per session.
+  Card overlap: `go run ./tools/plandag` per plan.
+  Review findings: each run's Plan-Review round.
+- Commit `81f3798b9` last held this study's tables, scripts and reviews, under `docs/research/loom/plan-split/plan-split-bench-2026-11-01/`.
 
 ## Results
 
@@ -55,7 +56,7 @@ The failure is reed strand loss, not a Parts-Plan-Write result, and nobody touch
 
 ### Turns and context per session
 
-Turns and context are from `session-context.tsv`; context is input plus cache write plus cache read of a message.
+Context is input plus cache write plus cache read of a message.
 
 | run | session | turns | mean context | peak context |
 |---|---|---|---|---|
@@ -121,11 +122,3 @@ The reviewers read different plans, so the counts are not paired findings.
 - The status edits and pause are by hand, as in earlier plan benches.
 - The 4 runs share one machine and one clock window.
 - Hand interventions are listed above; the status edits are common to every arm.
-
-## Files
-
-- `report.md`: this report.
-- `session-context.sh`, `session-context.tsv`: turns and context per session.
-- `tokens.md`: the `tokencount` report for the four runs.
-- `plandag-wv-plan.md`, `plandag-wv-split.md`, `plandag-rv-plan.md`: card dependency reports.
-- `round-1-review-wv-plan.md`, `round-1-review-wv-split.md`, `round-1-review-rv-plan.md`: the Plan-Review round of each plan.

@@ -23,7 +23,8 @@ the six Claude Code transcripts whose opening pointer asks the session to read t
 One of them began on 2026-11-15, so only its entries from 2026-12-03 on are counted.
 Fork and subagent transcripts are left out.
 
-`count_sections.py` beside this report counts two things per section:
+Commit `81f3798b9` last held this study's script, under `docs/research/tokens/orch-role-section-use-2026-12-10/`.
+Two things were counted per section:
 
 - actions: an assistant command, file read, agent launch or reply text matching the section's signatures,
   such as `lym batten status` for Investigating a stop or `pr-continue` for A run's pull request;
@@ -32,12 +33,6 @@ Fork and subagent transcripts are left out.
 A signature counts a call, not a decision, so a count is a proxy for use, not an exact tally.
 A count of zero still says the section's event did not come up in the week.
 The refused `lym loom decision add` calls were counted apart, from each call's own result.
-
-Run it from the transcript directory:
-
-```
-python3 -I count_sections.py 2026-12-03T00:00 <transcript.jsonl> ...
-```
 
 ## Counts
 

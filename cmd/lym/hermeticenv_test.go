@@ -26,7 +26,6 @@ import (
 var allowedNonHermetic = []scankit.Entry{
 	{Key: "internal/proc/", Why: "spawns generic non-git processes — process control is the package's subject"},
 	{Key: "cmd/lym/hermeticenv_test.go", Why: "this guard file itself; carries the tokens as its own test data"},
-	{Key: "docs/research/reed/tmux-control-mode-probe/", Why: "its study test spawns the tmux binary against tmuxkit sockets to measure polling against control mode, never git"},
 }
 
 // gitSpawnTokens are the raw substrings that mark a *_test.go file as git-spawning for the hermetic invariant.

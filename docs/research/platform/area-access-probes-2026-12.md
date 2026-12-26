@@ -19,27 +19,26 @@ The per-session folders are a Landlock domain nested inside the hub's.
 Questions 1, 2, 3 and 5 ran on Neve, kernel 7.3.0-1007-oem, which answers Landlock ABI 11, with Go 1.26.8.
 Question 4 is answered from Claude Code's documentation alone.
 
-The probes are three standalone Go programs and one shell script, under [`area-access-probes/`](area-access-probes/):
+The probes are three standalone Go programs and one shell script:
 
-- [`confine`](area-access-probes/confine/main.go) sets `no_new_privs`, applies the restrictions its flags name,
+- `confine` sets `no_new_privs`, applies the restrictions its flags name,
   and then runs a command in its place.
   `-tcp-port N` makes Landlock handle `LANDLOCK_ACCESS_NET_CONNECT_TCP` and allow port N alone.
   `-no-udp` installs a filter that refuses `socket` for `SOCK_DGRAM` and `SOCK_RAW` on `AF_INET` and `AF_INET6`,
   with `EPERM`.
   Each `-allow-dir` makes Landlock handle the filesystem rights and grant every right beneath that directory;
   the system directories keep read and execute.
-- [`netprobe`](area-access-probes/netprobe/main.go) answers question 1.
-- [`proxyprobe`](area-access-probes/proxyprobe/main.go) answers questions 2 and 3.
+- `netprobe` answers question 1.
+- `proxyprobe` answers questions 2 and 3.
   It runs a minimal HTTP CONNECT proxy in its own process, outside every ruleset,
   and logs the host and upstream dial time of each connection.
-- [`folders.sh`](area-access-probes/folders.sh) answers question 5.
+- The shell script answers question 5.
 
-[`run.sh`](area-access-probes/run.sh) built them and ran each three times.
+Each was built and run three times.
 Each run had its own empty directory in a work folder outside the tracked tree and outside every hub's area.
 The writer ran them from its own shell.
 No hub process was restricted, no Claude session was started, and no lym production code changed.
-The raw output of each run is under [`area-access-probes/data/`](area-access-probes/data/),
-with the work folder written as `<work>`.
+Commit `81f3798b9` last held this study's programs and raw output, under `docs/research/platform/area-access-probes/`.
 The three runs of each probe agree line for line, bar ports, github.com's address, pids and times.
 
 ## Answer in brief
@@ -216,7 +215,7 @@ Read in the docs on 2026-12-05, not tested.
 
 ## 5. Narrowing a session's folders
 
-`folders.sh` makes `hub/wt-a` and `hub/wt-b`, each holding one file, and a file outside `hub`.
+The script makes `hub/wt-a` and `hub/wt-b`, each holding one file, and a file outside `hub`.
 In each case it reads both worktree files and the outside file, writes a new file in each worktree and lists `hub`.
 Each `confine -allow-dir` call nests one more domain on top of the one it runs in.
 All three runs agree:

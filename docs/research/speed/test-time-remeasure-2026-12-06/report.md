@@ -35,7 +35,7 @@ at commit `9a0861673`, by the method of [test-time-measure-2026-11-27](../test-t
 It also splits the gate's own fixed cost of a call into its steps,
 and asks why folding `internal/gatecli`'s and `internal/loomcli`'s slow tests into fewer broad ones (`fae477c70`)
 showed no gain.
-The data of every call is in [calls.tsv](calls.tsv), and every package's row in [packages.tsv](packages.tsv).
+Commit `81f3798b9` last held this study's tables, under `docs/research/speed/test-time-remeasure-2026-12-06/`.
 
 ## Findings
 
@@ -103,8 +103,6 @@ Other runs shared the machine throughout, at a 1-minute load average from 3 to 6
 
 Of the 387 calls, 106 started with no other gate slot held, 261 with one and 19 with two;
 the first call has no reading, and the hub has two slots.
-`calls.tsv` holds the load, the slots held before and after, and what held them, per call.
-
 The load at a call's start predicts its time poorly.
 `internal/fabriccli`, `internal/battencli` and `internal/beamcli` all ran their tier1 tests longer in the second run,
 which started at a lower load than the first.
@@ -258,7 +256,6 @@ Each cell is test / wall in seconds, at the 1-minute load average at the call's 
 ## Every package with 3 s or more of wall
 
 First run, in seconds, sorted by **wall**, the sum of the package's tiers' wall times.
-[packages.tsv](packages.tsv) holds the same columns for all 246 packages.
 Over the first run, tier0 took 294 s of wall for 115 s of test, tier1 703 s of wall for 543 s of test,
 and tier2 438 s of wall for 399 s of test.
 

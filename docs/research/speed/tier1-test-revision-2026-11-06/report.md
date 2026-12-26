@@ -68,10 +68,8 @@ No run happened on the other machine; the last section reasons about it.
 - Per-package seconds are the `launches` of the gate's run record: each package's `go test` elapsed time.
 - Per-test seconds are the `--- PASS` lines of the gate's log.
   A test's cost is its own time plus every subtest that paused, folded up the subtest tree, as in the survey.
-  `pertest.sh` beside this file computes it and ties a test to its package, because a gate log interleaves the packages.
-- Git processes come from trace2 event files, as in the survey: `GIT_TRACE2_EVENT` with `GIT_TRACE2_ENV_VARS=LYM_FIXTURE_GIT`.
-  `census.sh` beside this file reads them.
-  A process is tied to a test through the test name in its `t.TempDir` path; 19 percent of F1's processes have no path and are children such as `receive-pack`.
+  Each test is tied to its package in that computation, because a gate log interleaves the packages.
+- Git processes come from trace2 event files, as in the survey: `GIT_TRACE2_EVENT` with `GIT_TRACE2_ENV_VARS=LYM_FIXTURE_GIT`.  A process is tied to a test through the test name in its `t.TempDir` path; 19 percent of F1's processes have no path and are children such as `receive-pack`.
   The fixture marker covers the gitkit helpers, every git while a hub builds and the production verbs a fixture drives, so it is not "git the test wrote", and counts below are totals unless they say code.
 - F1 and W3 are traced and slower than untraced runs; the walls above name them so.
   The other walls are untraced.
@@ -172,7 +170,7 @@ A change is therefore worth about 0.6 ms of serial time for each git process it 
 
 ### What the pair templates cost to build
 
-The survey gave what pair templates save; `template-probe_test.go.txt` beside this file measures what they cost, warm, serial, at a load of 7 to 8:
+The survey gave what pair templates save; a `hubforge` template probe measured what they cost, warm, serial, at a load of 7 to 8:
 
 | Step | Time | Note |
 |---|---|---|
@@ -454,7 +452,6 @@ Risk to coverage is what the change can stop a test from seeing.
 ## Reproduce
 
 - The gate's records and logs sit in the hub's `.lym/gate/runs`, one `.json` and one `.log` per tier run, and `lym gate report` prints their sums.
-- `pertest.sh <log>` prints per-test costs; the package table is `jq -r '.launches[] | [.package, .elapsed_seconds] | @tsv'` over a record.
-- `census.sh <trace-dir>` prints the git processes of a traced run; the call table is `cut -f1 procs.tsv | sort | uniq -c | sort -nr`.
-- `template-probe_test.go.txt` is the `hubforge` template probe; its header says where to save it and how to run it.
+- The package table is `jq -r '.launches[] | [.package, .elapsed_seconds] | @tsv'` over a record.
+- Commit `81f3798b9` last held this study's scripts and template probe, under `docs/research/speed/tier1-test-revision-2026-11-06/`.
 - The redundancy report is `go run ./cmd/testtiming -redundancy -pkg <packages> -tags tier0,tier1 -out <file>`.

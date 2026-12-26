@@ -46,10 +46,10 @@ see Limits.
 - Every step logged a nanosecond timestamp: post, claim and the path that won it, the long tool call's start and end, and the receiver's `ack` (a script the receiver runs on seeing a message, so the ack time is when the model acted, not when the hook delivered).
 - The long turn was seven `step.sh` calls one at a time;
   step 4 sleeps 40 s and the others 3 s.
-- Raw logs of two runs are beside this report: `claude-mid-turn-30.tsv` and `claude-sendmessage.tsv` (tab-separated: time in ns, event, strand, id, detail).
+- Commit `81f3798b9` last held this study's raw logs of two runs, the 30-message run and the SendMessage run, under `docs/research/creel/creel-hook-delivery-2026-10-25/`.
   The m1 to m3 table, the 146-message race counts, the cost table and the idle 19 ms and 3.0 s figures come from runs whose logs are not committed;
   the hook's 3.7 s and the 25 ms claim latency come from those runs too.
-  Only the 30-message figures and the SendMessage side's 31.7 s and 1.9 s can be re-derived from the two TSV files.
+  Only the 30-message figures and the SendMessage side's 31.7 s and 1.9 s can be re-derived from the two logs.
 
 ## Claude: mid-turn delivery
 

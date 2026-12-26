@@ -1,6 +1,5 @@
 // docslink_test.go guards markdown link and anchor integrity under docs/:
 // every inline markdown link's file part and #anchor must resolve somewhere in the repo.
-// The verbatim data under a study's data/ directory in docs/research/ is outside the guard.
 // Its placement in internal/lymcwd is a file-layout convenience, not an ownership claim on markdown links by that package.
 
 package lymcwd
@@ -9,7 +8,6 @@ import (
 	"os"
 	"path/filepath"
 	"regexp"
-	"slices"
 	"strconv"
 	"strings"
 	"testing"
@@ -302,18 +300,6 @@ func TestDocsLinkHeadingAnchors(t *testing.T) {
 	}
 }
 
-// docsLinkIsResearchData reports whether relPath, slash-separated and relative to the repository root,
-// lies under a data/ directory of a study in docs/research/.
-// A study sits in a topic folder, perhaps inside a series folder,
-// so the data/ directory may lie at any depth below the topic folder's own level;
-// a data/ folder directly under a topic belongs to no study and does not count.
-// Such files are prompts and reviewer output captured verbatim,
-// whose links are never rewritten to resolve from where the file sits.
-func docsLinkIsResearchData(relPath string) bool {
-	parts := strings.Split(relPath, "/")
-	return len(parts) > 5 && parts[0] == "docs" && parts[1] == "research" && slices.Contains(parts[4:len(parts)-1], "data")
-}
-
 // docsLinkKey returns the allowlist key of one (file, target) link instance:
 // the base-relative, slash-normalized path of the file the link was found in
 // and the raw target string exactly as written in the source, joined by a space (a target never contains whitespace).
@@ -369,14 +355,13 @@ func docsLinkResolve(repoRoot, relPath string, data []byte, filePart, fragment s
 
 // docsLinkScan checks the inline links of every ".md" file under roots against the tree rooted at base.
 // roots are base-relative, "." for the whole tree.
-// http, https and mailto links are not checked,
-// nor are the links of a file under a data/ directory of a study in docs/research/.
+// http, https and mailto links are not checked.
 // roots limits only which files' links are checked, never where a target may point:
 // a target is resolved wherever it lands in the tree, its #anchor included, whether or not it is inside roots.
 // breaks is every unresolved link whose docsLinkKey is not in allow.
 // stale is every allow key that no unresolved link, allowlisted or not, matched,
 // such as one whose link now resolves or whose file was renamed or deleted.
-// scanned is the number of markdown files visited, those under such a data/ directory included.
+// scanned is the number of markdown files visited.
 func docsLinkScan(t *testing.T, base string, roots []string, allow []scankit.Entry) (breaks []docsLinkBreak, stale []string, scanned int) {
 	t.Helper()
 
@@ -384,9 +369,6 @@ func docsLinkScan(t *testing.T, base string, roots []string, allow []scankit.Ent
 
 	scanned = scankit.Walk(t, scankit.Options{Base: base, Roots: roots, Exts: []string{".md"}, Filter: scankit.All}, func(f *scankit.File) {
 		relPath, data := f.Rel, f.Data
-		if docsLinkIsResearchData(relPath) {
-			return
-		}
 		for _, link := range docsLinkExtract(data) {
 			target := link.Target
 			if strings.HasPrefix(target, "http://") || strings.HasPrefix(target, "https://") || strings.HasPrefix(target, "mailto:") {
@@ -422,8 +404,6 @@ var docsLinkAllowlist = []scankit.Entry{
 // TestEnforcement_MarkdownLinks is the permanent guard behind the Markdown Link Integrity invariant:
 // every inline markdown link in a .md file under docs/, other than an http, https or mailto one, must resolve,
 // both its file part and its #anchor.
-// Files under a data/ directory of a study in docs/research/ are not scanned for outgoing links:
-// they hold verbatim captures whose links are never rewritten.
 //
 //lym:guard
 func TestEnforcement_MarkdownLinks(t *testing.T) {
@@ -564,25 +544,6 @@ func TestEnforcement_MarkdownLinks(t *testing.T) {
 		}
 		if len(stale) != 1 || stale[0] != docsLinkKey("renamed-away.md", "b.md") {
 			t.Errorf("docsLinkScan() stale=%v; want the renamed-away entry reported stale", stale)
-		}
-	})
-
-	t.Run("research study data at any depth is skipped while the report itself is scanned", func(t *testing.T) {
-		root := writeTree(t, map[string]string{
-			"docs/research/topic/x/data/prompts/step.md":  "[p](pattern/PATTERN-x.md)\n",
-			"docs/research/topic/series/x/data/output.md": "[p](pattern/PATTERN-x.md)\n",
-			"docs/research/topic/x/report.md":             "[p](pattern/PATTERN-x.md)\n",
-			"docs/research/data/x.md":                     "[p](pattern/PATTERN-x.md)\n",
-			"docs/research/topic/data/x.md":               "[p](pattern/PATTERN-x.md)\n",
-			"docs/other/data/x.md":                        "[p](pattern/PATTERN-x.md)\n",
-		})
-		breaks, _, _ := docsLinkScan(t, root, []string{"docs"}, nil)
-		var want []docsLinkBreak
-		for _, file := range []string{"docs/other/data/x.md", "docs/research/data/x.md", "docs/research/topic/data/x.md", "docs/research/topic/x/report.md"} {
-			want = append(want, docsLinkBreak{File: file, Line: 1, Target: "pattern/PATTERN-x.md", Reason: "missing file"})
-		}
-		if !slices.Equal(breaks, want) {
-			t.Errorf("docsLinkScan() breaks=%v; want %v", breaks, want)
 		}
 	})
 

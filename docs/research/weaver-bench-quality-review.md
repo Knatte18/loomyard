@@ -162,7 +162,7 @@ Its one-minute load, sampled every ten minutes after the hibernate, was between 
 
 One round: a `sonnet[medium]` reviewer with the code lens fan over `299da4d9b..a1b2af1fa`,
 with the archived decision record and plan as the answer key, under the code-review rubric.
-The full review is in [review](weaver-bench-quality-review/review.md).
+Commit `81f3798b9` last held this study's review, under `docs/research/weaver-bench-quality-review/`.
 The round's fixer then reported all 15 fixed, in 8 commits on top of the result head.
 Those commits are in no other figure here and were not reviewed.
 

@@ -25,9 +25,9 @@ Two arms, two runs per reference each, set beside the arms already run (`../twil
   Every pair's frozen paths matched the records commit (`git diff --stat` empty).
 - Pair config was set with `lyx config <module> --set` in the pair, which edits and syncs the pair's `_lyx/config`.
 - Sonnet arm: pair `loom.yaml` `plan: sonnet[medium]`, `shuttle.yaml` `claude:` the twill wrapper and `claude_deny_agent_tool: false`.
-  The directive is byte-identical to `../twill-plan-bench/round-2-directive.md` and the wrapper is round 2's with its paths under the scratchpad's `rsm/` (copies in `round-sm-fable/`); each wrapper log shows Step 2b spliced before Step 3.
+  The directive is byte-identical to round 2's and the wrapper is round 2's with its paths under the scratchpad's `rsm/`; each wrapper log shows Step 2b spliced before Step 3.
   Writers ran `--model sonnet --effort medium`; every writer and fork message is `claude-sonnet-5-5`.
-- Fable arm: pair `loom.yaml` `plan: fable[high]`, `shuttle.yaml` `claude:` round 2's single-arm wrapper (`round-sm-fable/wrap-plain.sh`, the code-base notice only), `claude_deny_agent_tool` left `true`.
+- Fable arm: pair `loom.yaml` `plan: fable[high]`, `shuttle.yaml` `claude:` round 2's single-arm wrapper (the code-base notice only), `claude_deny_agent_tool` left `true`.
   The model key `fable` is the built-in alias in `internal/modelspec/registry.go`; the hub's `models.yaml` gives it the default effort `high`, so high was used.
   Writers ran `--model fable --effort high`; every message is `claude-fable-5-1`.
 - Wave 1 (`*-s-1`, `*-r-1` of both arms) ran from 08:23 local; wave 2 from 08:35, once wave 1's $5.66 (sonnet) and $11.40 (Fable) showed both caps would hold.
@@ -35,7 +35,8 @@ Two arms, two runs per reference each, set beside the arms already run (`../twil
 
 ## Cost
 
-Cost and writer turn time from `go run ./tools/tokencount` (report in `tokens-sonnet-medium-fable.md`), orch excluded.
+Cost and writer turn time from `go run ./tools/tokencount`, orch excluded.
+Commit `81f3798b9` last held this study's token report, under `docs/research/twill/plan-bench/twill-plan-bench-sonnet-medium-fable/`.
 
 | Ref | Arm | Run | Writer | Forks | Total | Writer time | Messages | Cards |
 |---|---|---|---|---|---|---|---|---|
@@ -173,5 +174,4 @@ Every fork returned a report; the counts sit between round 2's opus forks (14-23
   K5 for fab-s-1 is P because the card rewrites `TestStartup_ReadyProbeTiming`'s doc comment, which holds the `//testtiming:keep` line, without naming the reason.
   J7 is graded R for fab-r-1 because its new tag listing has a skip branch no row reaches, and n/a for sm-r-1, which plans no skip.
 - Torn down: all eight pairs with `lyx fabric remove --remote` (no worktree, portal, launcher or branch left locally or on either origin; records under `archive/twb-sm-*` and `archive/twb-fab-*` tags in the weft repository), all eight notes with `lyx board remove`, no claude process of these pairs left.
-  Plans, lens-review files, the directive and both wrappers are under `round-sm-fable/`, the token report in `tokens-sonnet-medium-fable.md`.
 - Afterwards `lyx stencil list` showed every stencil and spec `untouched`, and the prime's working tree is clean.

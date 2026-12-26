@@ -33,7 +33,7 @@ One machine with 12 CPUs, commit `894abe59`, one run, with the hub's other runs 
 
 `lym gate testmap` with no package named, in this task's worktree at its own HEAD, once.
 The maps went to this worktree's `.lym/testcover/`; nothing was written to the hub's shared maps.
-Raw output: [testmap-envelope.json](data/testmap-envelope.json), [testmap-time.txt](data/testmap-time.txt).
+Commit `81f3798b9` last held this study's raw output and tables, under `docs/research/speed/redundancy-candidates-survey-2026-11-16/`.
 
 | Measure | Value |
 |---|---|
@@ -89,8 +89,6 @@ The ten slowest by their sum:
 | `internal/burlerengine` | 5.1 | 3.3 | 50 |
 | `internal/hubreconcile` | 2.4 | 5.2 | 24 |
 
-All 197 are in the envelope's `packages` array.
-
 ### Against the estimates
 
 | | Wall | CPU |
@@ -117,10 +115,6 @@ No sign of tests sharing a fixed path appeared.
 
 ## What the maps offer
 
-Raw judgments: one JSON file per package in [data/redundant/](data/redundant), and two tables made from them:
-[candidates.tsv](data/candidates.tsv) lists every candidate, slowest package first, with the columns
-package, test, tier, seconds, removable, covering tests;
-[candidates-by-package.tsv](data/candidates-by-package.tsv) lists the 118 packages with their totals.
 Seconds are standalone times to 10 ms, so a test shown as 0 ran in under 5 ms.
 
 ### Totals
@@ -160,8 +154,7 @@ and one each in `internal/gitkit`, `internal/hubissues`, `internal/fabriccli`, `
 ### Packages with no candidates
 
 94 packages, 84 of them with tests and 10 with none.
-The table, with each package's test count, is [packages-without-candidates.tsv](data/packages-without-candidates.tsv).
-It includes `internal/creelengine`, `internal/darnengine`, `internal/friction`, `internal/gitexec`,
+They include `internal/creelengine`, `internal/darnengine`, `internal/friction`, `internal/gitexec`,
 `internal/verifyrun` and `internal/verifytree`.
 
 ### A read of the largest candidates

@@ -8,7 +8,12 @@ This run lands what the task finds as a committed report, because the change des
 Write the report the task asks for as a markdown file under `{{.report_dir}}/`, at the path the task names there, or else at `{{.report_path}}`.
 When the index `{{.report_index}}` defines a report preamble, open the report with it, placed and filled as the index says, and list the report in that index.
 Nothing has acted on the study yet, so a status in either place is `open`, and an outcome in either place opens `open`.
-Commit it on the task branch like any other change; a run whose task asks for no other change commits the report alone.
+Put the figures its findings need in the report itself, and name in words how each was measured.
+Commit no raw data, extracted table or one-off script of the study, beside the report or anywhere else.
+The one exception is a program the operator runs that must be built, which you commit for a time as told below.
+Everything else the study needs while it runs stays under `.scratch/`, and the report links to none of it.
+Commit the report on the task branch like any other change;
+in a run whose task asks for no other change, the finished branch changes the report and its index entry alone.
 The change description summarizes the report and names its path.
 
 When the task carries the `research` type label, file one follow-up note on the board once the report is committed,
@@ -32,6 +37,11 @@ The body may name no runner for a program.
 Then ask your parent who runs each such program and from which directory, with the same call, and end your turn to wait.
 With no parent, run the program yourself from your own pane under every standing rule,
 and the report and the change description name that choice.
-When the body names the operator as a program's runner, commit the program with the command that runs it.
-Ask your parent the same way for the operator's run and its output, and end your turn to wait.
-With no parent, the report names those runs as not yet made.
+When the body names the operator as a program's runner, write a program that runs without a build, such as a shell script, under `.scratch/`.
+A program that must be built, such as a Go probe, cannot be built there:
+when you have a parent, commit it on the task branch, outside `.scratch/`, for the operator's run,
+and delete it in a later commit once the output is in, so the finished branch does not hold it.
+Ask your parent the same way for the operator's run and its output, giving the program's absolute path and the command that runs it,
+and end your turn to wait.
+With no parent, commit no program,
+and the report names those runs as not yet made and says what each program does.

@@ -32,18 +32,18 @@ A later task decides the cuts.
 - Nearly every tier 1 test starts git: 583 of the 590 start at least one process, with a median of 141 per standalone run.
   A standalone run builds its fixtures afresh, so these counts and the costs below include setup a serial suite pays once.
 
-The numbers come from `pertest.tsv`, `contained.tsv`, `greedy.tsv`, `gitprocs.tsv` and `summary.txt` beside this report.
+Commit `81f3798b9` last held this study's tables and scripts, under `docs/research/speed/fabric-test-redundancy-2026-11-08/`.
 
 ## Method
 
-1. `coverage-runner.sh` is the `-exec` program of one `lym gate test --tier 1` run of the package under `-cover -coverpkg=./internal/fabricengine`.
+1. One `lym gate test --tier 1` run of the package under `-cover -coverpkg=./internal/fabricengine` had an `-exec` program.
    It runs the compiled test binary once per top-level test with `-test.parallel=1`, one run in flight, and a fresh profile and `GIT_TRACE2_EVENT` directory per test.
-2. `analyze-coverage.sh` reads the profiles and logs.
+2. The analysis reads the profiles and logs.
    A block is a profile line's file and range, covered when its count is above zero.
    A test is contained when no block it covers has a count of one across the 590 tests.
    The greedy set walks the contained tests slowest first and drops one when every block it covers still has another test left.
-3. `git-census.sh` counts the trace2 files of each test, one per git process.
-4. `pure-logic-candidates.sh` compares each test's rare blocks (covered by at most 5 % of the tests) with a tier 0 coverage run of the package,
+3. Git processes were counted from each test's trace2 files, one per git process.
+4. The pure-logic comparison sets each test's rare blocks (covered by at most 5 % of the tests) against a tier 0 coverage run of the package,
    which starts no git.
 5. The gate prints "ran no test ... tier's command lacks its tag" for the first step, because the runner prints no `go test -json` events.
    The runner's own output is what the analysis reads, and the gate's counters are not used.
@@ -89,11 +89,9 @@ Rarest is the number of tier 1 tests covering the test's rarest block, itself in
 | `TestMerge_PreMergeSyncRunsInsideTheWriteLock` | 0.54 | 4 | 226 |
 | `TestRebuildIndex_EqualsIncrementallyBuiltIndex` | 0.53 | 9 | 151 |
 
-The full ranked list is `contained.tsv`, and the greedy set `greedy.tsv`.
-
 ## List 2: tests that start git or build a hub and assert logic that needs neither
 
-Read from `purelogic.tsv` (few rare blocks that need git) and then from the source.
+Read from the pure-logic comparison (few rare blocks that need git) and then from the source.
 None of these is certain: each still needs git for something it asserts, as the notes say.
 
 | Test | Cost (s) | Where the pure logic sits |
@@ -149,10 +147,10 @@ None of these is certain: each still needs git for something it asserts, as the 
 
 ## For the later task
 
-- Start from the 267 unmarked tests in `greedy.tsv`, but confirm each against the module-wide check of `go run ./cmd/testtiming -pkg ./internal/fabricengine -redundancy` first.
+- Start from the 267 unmarked tests of the greedy set, but confirm each against the module-wide check of `go run ./cmd/testtiming -pkg ./internal/fabricengine -redundancy` first.
 - The two folds with the clearest saving and no lost assertion are the pair of `TestCleanup_*` tests onto one hub, and `TestVerbCases_ArrangeSetsItsPreconditionField` into the check it supports.
 - The anchor loops of `TestWireJunctions_ScratchLink`, `TestStates` and `TestCommitWeft_MachineLocalArtifacts...` run the same blocks again per anchor;
   a row that needs a nested anchor stays, the others are the cheapest cut by cost.
-- Dropping a test whose rarest count is 2 is safe only together with its partner staying: `greedy.tsv` is built to hold that, a hand-picked set is not.
+- Dropping a test whose rarest count is 2 is safe only together with its partner staying: the greedy set is built to hold that, a hand-picked set is not.
 - Most of the suite's time is spread over several hundred 0.1 to 0.5 s tests, each starting a hub copy.
   The greedy set's 267 unmarked tests include 125 of 0.3 s or more standalone, 99 of 0.1 to 0.3 s and 43 under 0.1 s; cutting the first group is where most of the time is.

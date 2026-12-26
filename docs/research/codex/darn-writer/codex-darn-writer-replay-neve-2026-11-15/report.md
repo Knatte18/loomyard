@@ -46,14 +46,14 @@ The main session alone: 95,796 fresh, 2,128,640 cached, 5,954 output.
 
 ## What the run did
 
-The prompt is the Darn-Write stencil as it stood at the base `055ef994`, filled as `darnengine` fills it (`data/prompt.md`).
+The prompt is the Darn-Write stencil as it stood at the base `055ef994`, filled as `darnengine` fills it.
 A stencil diff from the base to this branch's head shows no change in the darn, parent, edit or pattern stencils.
 The decision record and support log are the landed run's, byte-identical to its archive tag `archive/ide-beam-readme-preview/afd97069da36` in the weft repository.
 
 The session read the prompt, the record, the specs and a dozen files, then spawned two subagents (`preview_lookup` and `beam_defaults`) through `spawn_agent`.
 It edited `template.yaml`, `config_test.go`, `doc.go` and `docs/overview.md` with `apply_patch`.
 It then fetched upstream VS Code sources through its web tool, wrote the new page and a longer `overview.md` sentence, committed twice and ran `lym loom validate-description`.
-`data/codex.diff` is its diff, `data/landed.diff` the landed one and `data/codex-summary.md` its change description.
+Commit `81f3798b9` last held this study's prompt, diffs and change description, under `docs/research/codex/darn-writer/codex-darn-writer-replay-neve-2026-11-15/`.
 
 ## Diff against the landed one
 

@@ -44,13 +44,14 @@ No code or config changed, and no model ran.
 
 ## Method
 
-Two scripts beside this report produce every table: `python3 -I reviewspend.py` and `python3 -I fixer.py`.
-Both import `spend.py` from the 2026-12-02 study's folder and price with its table and its rules:
+Commit `81f3798b9` last held this study's table and scripts, under `docs/research/tokens/review-spend-2026-12-10/`.
+Every table is priced with the 2026-12-02 study's script, which the same commit last held under `docs/research/tokens/spend-2026-12-02/`,
+and so with that study's price table and rules:
 a message counts once per message id, forks under the session that spawned them,
 and the five-minute and one-hour cache writes at their own prices.
-They read the transcripts under `~/.claude`, `~/.claude-account1` and `~/.claude-account2` and their fork transcripts.
+The tables read the transcripts under `~/.claude`, `~/.claude-account1` and `~/.claude-account2` and their fork transcripts.
 
-`reviewspend.py` takes a window of run starts.
+The Code-Review figures take a window of run starts.
 A run is a worktree that holds a run session, and its start is its earliest priced message;
 every message of a run whose start falls in the window counts.
 The Code-Review rows are the roles `code-burler-review` (the reviewers), `code-burler-fix` (the fixers),
@@ -62,7 +63,7 @@ Two windows ran:
 - **Before the cuts:** runs that started 2026-12-03 to 2026-12-08, all before `ae0bf43bf` landed on 2026-12-09.
   The 2026-12-02 study gives the week's row totals but no per-run figure, so this window gives the per-run baseline.
 
-`fixer.py` reads every `code-burler-fix` session whose first request falls on 2026-12-03 to 2026-12-10, on every hub.
+The fixer figures read every `code-burler-fix` session whose first request falls on 2026-12-03 to 2026-12-10, on every hub.
 The fixer has not changed in that time but for the fork cache fix and the setup cut, both priced as they ran.
 A turn is one API request; its context is its input, cache-write and cache-read tokens.
 A session's phases split at the first message after it reads its prompt file (the setup, as in the 2026-12-02 study),
@@ -70,8 +71,7 @@ its first edit outside `_lym`, `.lym` and `.scratch` (the end of orientation),
 and its first fork spawn (the end of fixing).
 Its findings are the `- id:` entries of the review file it read,
 and its dispositions those of the fixer report it wrote.
-`fixer-sessions.tsv` beside this report holds one line per session:
-its turns, findings, fixed findings, phase turns, costs, each fork's inherited context and turns,
+Each session was recorded with its turns, findings, fixed findings, phase turns, costs, each fork's inherited context and turns,
 and the context of every main turn.
 A fork start that writes over 50k tokens and reads under a fifth of its prompt is a miss, as in the 2026-12-02 study.
 
@@ -194,8 +194,6 @@ The gaps are the reviewer's and the fixer's work, which a single bouncer session
 
 The fixer reports gave 1,569 findings `fixed`, 328 `fixed-differently`, 15 `deferred` and 4 `disputed`.
 Fourteen sessions made no code edit.
-Every turn's context, per session, is in `fixer-sessions.tsv`.
-
 By findings in the review:
 
 | findings | sessions | mean cost with forks | mean turns | mean context | mean largest context | mean context a fork inherits |
@@ -294,4 +292,4 @@ Measured and not worth building:
   and recommends Opus.
 
 The cost after the cuts per run needs more runs than the two here, on the loomyard hub;
-the same `reviewspend.py`, with `--after` and `--before` set to a later window, measures it.
+the same count over a later window of run starts measures it.

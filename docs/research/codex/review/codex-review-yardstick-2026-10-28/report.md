@@ -15,6 +15,7 @@ Codex CLI 0.164.0, ChatGPT sign-in, Linux.
 Two `codex exec` handler runs, one per input, `gpt-6-astra` at medium effort for handler and forks.
 Each handler read the diff, then spawned the three Code-Review lens forks through `spawn_agent` with `fork_turns="all"`.
 Nothing was built in `internal/`: the bench is the earlier bench's shell scripts, one changed prompt block, the reviewers' own output and a hand grading.
+Commit `81f3798b9` last held this study's tables, scripts, prompts and reviews under `docs/research/codex/review/codex-review-yardstick-2026-10-28/`, and those of the studies it names under their own folders.
 
 ## Conclusion
 
@@ -44,11 +45,11 @@ It moved the verdict on `spawn-text-file-busy` from `BLOCKING` to `APPROVED`, an
 
 ## The added line
 
-`data/prompts/block-v2-code.md` is the earlier block with one bullet added after the first:
+This run's block is the earlier block with one bullet added after the first:
 
 > Judge the diff against the decision record's decisions and its acceptance criteria as well as against the board entry snapshot: they are a yardstick beside it, and where the rubric above calls the record only the writer's own claim, that does not apply to them here; a divergence of the diff from a decision or an acceptance criterion is a finding, whether or not the board entry names it.
 
-`diff` against the earlier block shows this bullet alone.
+A `diff` against the earlier block showed this bullet alone.
 The build puts the block on the handler prompt and into the fork boilerplate as before, so every fork carries the line.
 
 ### Why it is worded this way
@@ -65,18 +66,17 @@ The line does not touch the rubric, the fasit or the target text; the entry fixe
 
 ## Setup
 
-The earlier bench's harness, copied to `data/harness/` with the root path changed to this worktree's scratch tree and nothing else.
+The harness is the earlier bench's, with the root path changed to this worktree's scratch tree and nothing else.
 The staged prompts differ from the earlier bench's by the added line and path text only, checked with `diff` for the handler prompt and both instruction files of each input.
 Inputs, reviewed commits (`7615d129` and `d50e5277`, base `161a4a7f`), weft commits (`abfabfcf6`, `c9fb5eb56`), reference findings, context parity, the fork cap of 20, the read-only tool-use rules and the model and effort are the earlier bench's; see its `## Inputs` and `## Setup`.
-`data/context-hashes.txt` shows `AGENTS.md` equal to the earlier bench's hash and loaded once by each of the eight rollouts.
-The reference findings are graded from `docs/research/codex/review/codex-code-review-bench-2026-10-28/data/reference/`, which is not copied.
+`AGENTS.md` has the earlier bench's hash and was loaded once by each of the eight rollouts.
+The reference findings are graded from the earlier bench's reference reviews, which are not copied.
 
 ## Results
 
 One run per cell.
 The fan reference is 5 findings (1 `BLOCKING`) on `STB` and 6 (none `BLOCKING`) on `FOR`.
 "Found" counts distinct reference findings that a Codex finding matched, as the earlier bench counted; one Codex finding may match several.
-`data/match.tsv` holds each reading and `data/reviews/<input>/<run>/` holds each handler's review and the three forks' reports.
 
 | Run | Findings | Shared | Unique real | False | Fan findings found | `BLOCKING` found | Verdict | Fresh input tokens | Wall time |
 |---|---|---|---|---|---|---|---|---|---|
@@ -89,7 +89,7 @@ The fan reference is 5 findings (1 `BLOCKING`) on `STB` and 6 (none `BLOCKING`) 
 | Claude fan, `STB` | 5 | | | | | | `BLOCKING` | 138k | 131 s |
 | Claude fan, `FOR` | 6 | | | | | | `APPROVED` | 178k | 147 s |
 
-Fresh input tokens are `input_tokens` less `cached_input_tokens` of each rollout's last `token_count`, summed over the handler and its three forks (`data/usage.txt`), as in the earlier bench; the Claude fan's are not the same measure, see that report.
+Fresh input tokens are `input_tokens` less `cached_input_tokens` of each rollout's last `token_count`, summed over the handler and its three forks, as in the earlier bench; the Claude fan's are not the same measure, see that report.
 Wall time is the whole `codex exec`.
 The weekly `used_percent` went from 5 to 9 over the two runs, which ran in parallel on one account; the stop at 70 percent was not reached.
 
@@ -102,7 +102,7 @@ The weekly `used_percent` went from 5 to 9 over the two runs, which ran in paral
 
 Each handler's rollout holds three `spawn_agent` calls, `code_correctness`, `code_affected_set` and `code_tests`, each with `fork_turns` set to `"all"`; each fork's `session_meta` names its handler as `forked_from_id`.
 The cap of 20 never bound.
-The fork prompts are encrypted in the rollouts, so that every fork held the added line rests on the handler following the cluster rules, as in the earlier bench; `data/rollout-evidence.txt` has the rest.
+The fork prompts are encrypted in the rollouts, so that every fork held the added line rests on the handler following the cluster rules, as in the earlier bench.
 
 ## The record findings
 
@@ -142,9 +142,4 @@ On `STB` the review's `## Rejected` names the `Warn` per retry and a helper-only
 - The reference is one run of a `sonnet` fan at medium: a finding it raised is not a proven defect, and one it did not raise is not proven absent.
 - The line is one wording; another wording is not tested, and the line states that it overrides the rubric's text, so it may not carry over to a rubric worded otherwise.
 - The fan and the Codex fan differ in more than the engine and the line, as the earlier report lists: model, forks' cap, reading block and tool-use rules.
-
-## Reproducing
-
-`data/harness/setup-codex-home.sh stb1 for1`, then `build.sh STB abfabfcf6 7615d129 161a4a7f` and `build.sh FOR c9fb5eb56 d50e5277 161a4a7f`, then `run-forkfan.sh <STB|FOR> <label> medium` per run, then `evidence.sh <input> <label>`.
-The scripts take the clone and the weft repository from the paths at their head, which need this worktree and the hub's `loomyard-weft`.
-The scratch tree under `.scratch/`, including the two scratch `CODEX_HOME` directories, was removed after the runs.
+- The scratch tree under `.scratch/`, including the two scratch `CODEX_HOME` directories, was removed after the runs.

@@ -21,10 +21,10 @@ Do the explorers pay for themselves in cost, time and artifact quality?
 
 ## Share of the writers' spend
 
-`share.sh` reads the Plan-Write and Discussion-Write transcripts of the landed tapestry runs in `slugs.txt` and splits each by the `agentType` of the subagent's meta file:
+The share measurement read the Plan-Write and Discussion-Write transcripts of landed tapestry runs and split each by the `agentType` of the subagent's meta file:
 `fork` is a twill or lens fork, `general-purpose` or `Explore` an explorer or lookup subagent.
 The runs are every landed tapestry run since 2026-11-03 that has transcripts on this machine, bench pairs left out.
-The earlier "21 runs" count of `tools/tokencount` is not reproduced: this table counts the runs of `slugs.txt`.
+The earlier "21 runs" count of `tools/tokencount` is not reproduced: this table counts the runs named above.
 Prices are the list prices of `internal/shuttleengine/claudeengine/pricing.go` as the earlier lookups measure used them, so the totals differ from `tokencount`'s.
 
 | Writer | Runs | Writer itself | Forks | Explorers (subagents) | Total | Explorer share of the total | Explorer share of forks plus explorers |
@@ -33,7 +33,6 @@ Prices are the list prices of `internal/shuttleengine/claudeengine/pricing.go` a
 | Plan-Write | 23 | $141.06 | $158.90 | $18.62 (82) | $318.58 | 5.8% | 10% |
 
 - `tokencount`'s "Plan writer forks" line counts the forks and explorers together; the explorers are about a tenth of it.
-- Raw rows: `share-rows.tsv`; the table above is `share-totals.tsv`.
 - Three Plan messages ran on a model with no list price and count as zero.
 - Only seven runs have a Discussion-Write session, since later runs skipped it.
 
@@ -43,7 +42,7 @@ Prices are the list prices of `internal/shuttleengine/claudeengine/pricing.go` a
 
 `pawl-checklist-hidden-in-beam`, weft tag `archive/pawl-checklist-hidden-in-beam/fb0f145ec02c`, base commit `f98a1ba0`.
 It is the smallest landed tapestry run with both a Discussion review and a twill Plan with its review.
-The grading keys are in `keys.md`, committed before any arm ran.
+The grading keys were committed before any arm ran.
 The board entry body each arm started from is the reference's, from the bolt repository at `08c5342d1b`.
 
 ### Arms
@@ -51,7 +50,7 @@ The board entry body each arm started from is the reference's, from the bolt rep
 Both arms are full runs from a draft board entry through Discussion-Write, its review and approval, and Plan-Write with twill on, each paused before Plan-Bouncer.
 Each Plan therefore rests on its own arm's decision record.
 Pairs `wxb-plan-with` and `wxb-plan-without` started from `f98a1ba0`, with the hub's board stencils pinned at the run's first start.
-The without arm was started on board copies patched with `no-explorers.patch`, which the orch restored right after the pin.
+The without arm was started on board copies patched to drop the explorer lines from the stencils, which the orch restored right after the pin.
 Pins differ for `loom-template-discussion` and `loom-template-plan` only.
 Model and effort are the hub defaults.
 
@@ -61,7 +60,7 @@ The with arm accepted its round; the without arm continued into a second round.
 
 ### Cost and time
 
-Cost covers the writer session, its twill and lens forks, and its explorer subagents, priced as in `share.sh`.
+Cost covers the writer session, its twill and lens forks, and its explorer subagents, priced as in the share measurement.
 Review and fix sessions are not counted.
 Wall time runs from the row's start to its end in the run's status history.
 
@@ -120,9 +119,6 @@ A bench that could say more needs a reference whose design the arms reproduce, o
 - The review of each arm saw the parent commit `7c23591` and escalated it, which a hub with no such commit would not.
 - Review and fix sessions are not priced; the 21-run count of `tokencount` is not reproduced.
 
-## Files
+## Data
 
-- `keys.md`: the grading keys, committed before any arm ran.
-- `no-explorers.patch`: the stencil edits of the without arms, against `main` at the time of the bench.
-- `share.sh`, `slugs.txt`, `share-rows.tsv`, `share-totals.tsv`: the share measurement.
-- `arms-rows.tsv`: the bench arms' transcripts, priced by the same script.
+Commit `81f3798b9` last held this study's tables, scripts, grading keys and stencil patch, under `docs/research/loom/writer-explorers-bench-2026-11-18/`.

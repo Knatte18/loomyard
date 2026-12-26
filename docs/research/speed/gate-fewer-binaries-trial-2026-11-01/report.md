@@ -23,9 +23,9 @@ The OSL-1046 hold is the Neve count times about 10 s; the operator's one check r
 
 Every number comes from `lym gate test` records on Neve, from this task's worktree, with the hub's gate config (`go` scoper, `-trimpath -p=4`).
 A test binary counts as new when its package is listed in a tier record's `launches`, which is a package the Go test cache missed.
-Each run is one call per tier (`--tier 0`, `--tier 1`, `--tier 2`) over the same targets, by `scripts/gate-run.sh` (trial 1's first runs used one `--upto 2` call, the same tiers), which appends one row per tier to the trial's `results.tsv`: label, tier, launches, discovered, passed, failed, skipped, wall seconds, launch seconds.
+Each run is one call per tier (`--tier 0`, `--tier 1`, `--tier 2`) over the same targets (trial 1's first runs used one `--upto 2` call, the same tiers), and each tier of each run is recorded as one row: label, tier, launches, discovered, passed, failed, skipped, wall seconds, launch seconds.
 Per trial the cap was three gate runs on a warm tree before the change and three after, one run per perturbed package.
-A run perturbs one package with `scripts/perturb.sh`, which adds a file whose `init` stores a fresh constant in a package variable.
+A run perturbs one package by adding a file whose `init` stores a fresh constant in a package variable.
 An unused variable does not work: the linker drops it and most binaries stay identical (the first attempt, 54 of 182 tier0 binaries, showed it).
 Each perturbation value is used once, so no run is answered from an earlier run's cache.
 The three perturbed packages are:
@@ -37,7 +37,9 @@ The three perturbed packages are:
 A run with no perturbation (none) gives the floor of binaries that launch on an unchanged tree.
 Those are mostly tests that read the prebuilt `lym`, which changes with any tree change, and so miss the test cache although their test binary is the same file the scanner has seen.
 The record cannot tell those from a new link, so a launch count is an upper bound on new binaries; the floor is subtracted below where it matters.
-The trial changes were never committed; their patches, the scripts and the tables are beside this report.
+The trial changes were never committed.
+Commit `81f3798b9` last held this study's patches, scripts and tables,
+under `docs/research/speed/gate-fewer-binaries-trial-2026-11-01/`.
 
 ## Trial 1: the five universal imports out of `TestMain`
 
@@ -47,11 +49,10 @@ The trial changes were never committed; their patches, the scripts and the table
 The trial compiles `tmuxkit.go` only under `tier2` or `tier3` and adds `main_light.go`, which supplies `Main` and `ServerEnviron` for tier0 and tier1: a private run directory in the `<system temp>/lym-<uid>/r<random>` layout, the temp and git-ceiling variables, no sweep, no socket check, no leftover scan.
 The kit's own tier0 tests need the full kit, so three of its test files move to tier2.
 Tier2 binaries keep the full kit, because their tests start tmux servers.
-Patch: `trial1/trial1.patch`.
 
 ### Fan-in of the five
 
-Test binaries importing each package, tier0, tier1, tier2, from the package graph (`tables/fanin-tier<N>-before.tsv` and `-trial1.tsv`):
+Test binaries importing each package, tier0, tier1, tier2, from the package graph:
 
 | Package | Before | After |
 |---|---|---|
@@ -65,7 +66,7 @@ The production code of the other packages still imports each of the four, so the
 
 ### Measured
 
-New binaries per tier (tier0, tier1, tier2) and their sum, from `trial1/results.tsv`:
+New binaries per tier (tier0, tier1, tier2) and their sum:
 
 | Perturbed | Before | After | Saved | OSL-1046 hold saved |
 |---|---|---|---|---|
@@ -85,7 +86,7 @@ Results are not the same:
   It requires that the temp files of the test process land in the one run directory `lymtemp` made for it.
   The light `Main` makes its own directory without `lymtemp`, so `lymtemp.Dir` in the test process makes a second one.
   Sharing the directory needs `lymtemp`, which imports `lock`, so the contract and the cut conflict.
-- A first attempt that created the directory with `os.MkdirTemp("", ...)` also failed `TestBareTemp_NoCreationInTheBareSystemTempDirectory` (`PATTERN-lym-temp-root`), and a second that used a flat sub-path failed three tier1 tests that read the run directory's place (`t1-attempt1-*` and `t1-attempt2-*` rows).
+- A first attempt that created the directory with `os.MkdirTemp("", ...)` also failed `TestBareTemp_NoCreationInTheBareSystemTempDirectory` (`PATTERN-lym-temp-root`), and a second that used a flat sub-path failed three tier1 tests that read the run directory's place.
 
 The light path also drops the socket check and the leftover-process scan that `tmuxkit.Main` runs at the end of every tier0 and tier1 package.
 Those are what `PATTERN-test-speed` names as the end-of-package check for tier1; a permanent cut would need them back without the five imports.
@@ -99,21 +100,20 @@ It does nothing for tier2, and it costs the end-of-package check and one contrac
 
 ### Change
 
-The sample is the ten packages with the most tiers among test files, ties broken by test file count (`trial2/sample.txt`): `internal/reedcli`, `webstercli`, `creelcli`, `loomcli`, `orchcli`, `pairteardown`, `treadleengine`, `standalonegeom`, `fabricengine` and `reedengine`.
+The sample is the ten packages with the most tiers among test files, ties broken by test file count: `internal/reedcli`, `webstercli`, `creelcli`, `loomcli`, `orchcli`, `pairteardown`, `treadleengine`, `standalonegeom`, `fabricengine` and `reedengine`.
 The change has three parts:
 
 - `internal/testkit/tiergate` (new, stdlib only) reads `LYM_TEST_TIER`; `Require(t, tier)` skips a test whose tier is not the running one.
 - `tmuxkit` reads its tmux-server switch from `tiergate` at run time instead of from `allow_tmux.go`'s `tier2 || tier3` tag, since a tag-dependent file would make the tier2 binary differ from the others.
-- `scripts/untag.sh` drops the `tierN` term from every `//go:build` line of the sample's test files and opens each `Test` function with `tiergate.Require(t, N)` for its file's tier.
+- A script drops the `tierN` term from every `//go:build` line of the sample's test files and opens each `Test` function with `tiergate.Require(t, N)` for its file's tier.
   The three packages with a `!tier1` `TestMain` beside a tier1 one keep the tier1 one.
 
-The hand-written part is `trial2/trial2-handwritten.patch`; `untag.sh` regenerates the rest.
-`scripts/gate-run.sh` sets `LYM_TEST_TIER` to the tier of each call, since the hub's `gate.yaml` passes only tags.
+Each call sets `LYM_TEST_TIER` to its tier, since the hub's `gate.yaml` passes only tags.
 Compiled sets are identical across tiers: no non-test file of the sample's dependencies carries a tier tag once `allow_tmux.go` is runtime, so the three tier calls link the same binary per package.
 
 ### Measured on the sample
 
-New binaries per tier and their sum; for the after rows the distinct column counts each package once across tiers, since the three tier calls run the same binary (`launched/` holds the package lists), from `trial2/results.tsv`:
+New binaries per tier and their sum; for the after rows the distinct column counts each package once across tiers, since the three tier calls run the same binary:
 
 | Perturbed | Before | After, summed | After, distinct | Saved | OSL-1046 hold saved |
 |---|---|---|---|---|---|
@@ -128,9 +128,9 @@ The first run after applying the change linked all ten packages once (10 in each
 
 ### Scaling to the whole module
 
-The package graph gives the binary count and fan-in of the one-binary layout without building it: `scripts/fanin-union.sh` unions the dependencies of a package's test binary over tiers 0 to 3, as one untagged binary links them.
+The package graph gives the binary count and fan-in of the one-binary layout without building it, by the union of the dependencies of a package's test binary over tiers 0 to 3, as one untagged binary links them.
 Over the sample it predicts 10 for `internal/agentname` and 8 for `internal/hubforge`, which the runs confirm (leaf: 1 predicted, 4 measured with the floor).
-Over the whole module (`tables/fanin-union-all.tsv`):
+Over the whole module:
 
 | Measure | Before (tiers 0 to 2) | After |
 |---|---|---|
@@ -146,7 +146,7 @@ The after fan-in includes the dependencies of tier3 files, which now link into e
 On the sample, passed tests per tier are 3813, 1930 and 256 before and after, with 0 failures; the selector skips 716, 775 and 1349 tests in tier0, tier1 and tier2 (`discovered` counts them).
 Not the same:
 
-- `TestLLMTier_OnlyLLMFilesReachAnLLM` and `TestTierPurity_UntaggedTestsSpawnNothing` in `cmd/lym` fail, since they read tier tags to find a file's tier (`trial2/guard-findings.txt`).
+- `TestLLMTier_OnlyLLMFilesReachAnLLM` and `TestTierPurity_UntaggedTestsSpawnNothing` in `cmd/lym` fail, since they read tier tags to find a file's tier.
   `TestTierTags_OneTagPerTestFile` asserts a tag on every test file and would fail too.
 - The tier tag no longer shows what a file may do, so the `tier0` rule "no spawn" holds by the runtime skip and review alone, not by a guard.
 
@@ -167,7 +167,7 @@ The one-binary-for-the-whole-module cut was not trialled, as the entry says.
 ## Check on OSL-1046
 
 The Neve count of new binaries is the OSL-1046 count; the hold is that count times about 10 s.
-To confirm it, the operator runs `scripts/perturb.sh internal/agentname <value>` and then `scripts/gate-run.sh <label>` on OSL-1046 once on the baseline tree and once on the trial 2 tree, and compares the scanner hold of each run with the launches column times 10 s.
+To confirm it, the operator perturbs `internal/agentname` as in Method and then runs the three tier calls on OSL-1046, once on the baseline tree and once on the trial 2 tree, and compares the scanner hold of each run with the launches column times 10 s.
 
 ## Limits
 

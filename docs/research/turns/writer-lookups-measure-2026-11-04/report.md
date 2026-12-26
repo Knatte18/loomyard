@@ -11,7 +11,8 @@ outcome: >-
 ```
 
 How the Plan-Write and Discussion-Write sessions of recently landed tapestry runs explore the code, and whether they hand lookups to subagents as their stencils suggest.
-Every figure derives from the scripts and tables beside this file; the sample size stands beside each number.
+Commit `81f3798b9` last held this study's tables and scripts, under `docs/research/turns/writer-lookups-measure-2026-11-04/`.
+The sample size stands beside each number.
 No agent run was made: the work reads transcripts of finished sessions.
 
 ## Finding
@@ -32,7 +33,6 @@ The 7 writer sessions of the 3 runs follow the guidance where it matters least a
 ## Sample and method
 
 - Runs: the tapestry runs that landed after 2026-11-02, as `go run ./tools/tokencount -since 2026-11-02` lists them: `batten-remote-order`, `decision-record-on-board`, `shed-sub-run-block`, and `cold-gate-fixer`, which has no writer session.
-  The slugs are in `slugs.txt`.
 - Sessions: the main sessions titled `plan` and `discussion`, 3 and 4 of them.
   `decision-record-on-board` holds two Discussion sessions, because its first one ended after 6 turns and a second started a few minutes later; both count.
 - Guidance in force: every session started after the commit that added the Discussion writer's guidance (`2d319fe5`, 2026-11-02 14:02), and the text "hand a batch of independent lookups" is in all 7 transcripts.
@@ -128,11 +128,11 @@ The estimate is an upper bound, since a writer keeps the code it needs to see, a
   A one-input bench gets one session per arm, and the three Plan sessions here vary from $4.15 to $5.63, a spread larger than the $0.4 to $1.8 the late chains offer.
 - No stronger guidance for the Plan stencil.
   What remains in Plan sessions is short serial chains after the batch, a batching question that `batching-hook-reach` addresses by letting the hook count Bash lookups.
-  Re-measure after it lands, with the scripts here and the batching hook's own re-measure note.
+  Re-measure after it lands, with this report's method and the batching hook's own re-measure note.
 - One candidate for later: the Discussion stencil.
   2 of its 3 full sessions did not delegate and ran 15 and 20 serial turns, costing $1.74 and $1.13 in search turns.
   That is $2.87 over two sessions, and subagents would save a part of it, so it is a small candidate; decide it on a sample of 10 or more tapestry runs.
-- Re-run `run-all.sh` once more tapestry runs have landed: add the slugs to `slugs.txt` and the tables rebuild.
+- Re-run the measurement once more tapestry runs have landed.
 
 ## Limits
 

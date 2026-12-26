@@ -31,23 +31,17 @@ so the two spawned roles measured stand for every role up to its role prompt.
 Claude Code records each API request in the transcript:
 an `api-request-shape` record holds the system prompt and tool schemas,
 and each `api-request` names the message blobs it keeps and adds.
-[`measure.sh`](measure.sh) rebuilds one request from those records,
-and [`classify.jq`](classify.jq) sorts every line into the source that put it there.
+Each measured request was rebuilt from those records,
+and every line of it sorted into the source that put it there.
 Tokens per source split the input tokens of the reply, the request's measured total, in proportion to characters:
 2.8 characters per token for the spawned roles and 3.1 for the orch, whose context holds more prose.
 A source's token figure is therefore an estimate within about a tenth;
 the totals are measured.
-The raw tables are [`orch.tsv`](orch.tsv), [`darn-writer.tsv`](darn-writer.tsv) and [`burler-review.tsv`](burler-review.tsv).
-
-```bash
-docs/research/tokens/startup-context-2026-11-05/measure.sh ~/.claude/projects/<project>/<session>.jsonl <from-line> <request>
-```
-
-Passing a source name as a fourth argument prints that source's lines, to check the sorting.
+Commit `81f3798b9` last held this study's tables and scripts, under `docs/research/tokens/startup-context-2026-11-05/`.
 
 ## Spawned role: darn writer and Burler reviewer
 
-The two tables agree within a few dozen tokens per row, so one table serves both.
+The two roles agree within a few dozen tokens per row, so one table serves both.
 
 | Source | Tokens | Needed by the role |
 |---|---:|---|

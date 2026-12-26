@@ -29,13 +29,14 @@ No code or test changed.
 
 ## Method
 
-Each run was `lym gate test --wait --tier 1 ./internal/fabricengine -- -count=1 -timeout=<n>m -exec "<dir>/shard-runner.sh <out dir> 1"`,
+Each run was `lym gate test --wait --tier 1 ./internal/fabricengine -- -count=1 -timeout=<n>m -exec "<script> <out dir> 1"`,
 with the timeout differing per run so the gate carries no green record forward.
-The script is the one-process form of `fabricengine-shards-2026-11-09/shard-runner.sh`.
+The script is the one-process form of the sharding script of the [shard study](fabricengine-shards-2026-11-09/report.md),
+which commit `81f3798b9` last held, under `docs/research/speed/fabricengine-shards-2026-11-09/`.
 It runs the compiled test binary once with `GIT_TRACE2_EVENT` set to a directory, so every git process leaves a trace2 file.
 The runs happened in one worktree, checked out detached at each commit in turn, and ran within about a minute of one another.
 The script's own sampling of the machine was on in both runs.
-`resources.sh` of the same directory counted the git processes.
+The git processes were counted from the trace2 files, as in that study.
 
 | Run | Commit | Tier 1 wall (script) | Package time (`ok` line) | Gate tier wall | Load before | Mean sampled load |
 |---|---|---|---|---|---|---|

@@ -146,7 +146,6 @@ Its `raddle-recipe` Plan round read nearly twice the cache Opus read, and cost $
   The Code-Review rounds' branches were squashed on landing and their commits are gone.
   Their round-1 code was rebuilt from the diff pieces the Opus reviewer read, saved in its session's tool output,
   applied to the recorded merge base; every post-image blob matched the diff's index lines.
-  Those diffs are kept as `round-1.diff` in the data.
 - **Baseline.** Each Opus round is the archived `round-1-review.md` of the same perch.
   `raddle-recipe`'s first Plan-Review generation was archived to `plan-20261105T113820Z` when the plan was reset,
   and is the round this replay matches.
@@ -170,9 +169,7 @@ Its `raddle-recipe` Plan round read nearly twice the cache Opus read, and cost $
   The fans held the same lenses, but their texts may differ.
 - Opus rounds are not run again, so the comparison holds each model's luck in one draw.
 
-## Files
+## Data
 
-[sonnet-fan-bench/](sonnet-fan-bench/) holds one folder per input:
-`opus-review.md` and `sonnet-review.md`, both rounds' `*-usage.yaml`, the Sonnet `sonnet-session.json`,
-the judge's `verdict.md`, and for Code-Review the rebuilt `round-1.diff`.
-[key.md](sonnet-fan-bench/key.md) maps each verdict's A and B to the model.
+Commit `81f3798b9` last held this study's reviews, usage records, verdicts and rebuilt diffs,
+under `docs/research/sonnet-fan-bench/`.

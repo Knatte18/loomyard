@@ -69,7 +69,7 @@ so the darn figures hold work the arras figures do not, and the gap is if anythi
 
 ## What the review found
 
-Each verdict, with every defect it lists, is kept in [lean-arras-vs-darn-bench/](lean-arras-vs-darn-bench/).
+Commit `81f3798b9` last held this study's two review verdicts, with every defect they list, under `docs/research/lean-arras-vs-darn-bench/`.
 The drawn order was: report task X = darn, raddle task X = lean arras.
 
 - **Report task.**

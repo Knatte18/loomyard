@@ -247,8 +247,7 @@ The orch's sub-agents: 273 forks that inherit its context $82, benches and gradi
 - **Rounds.** Counted at each reviewer session, in order, per run and perch.
 - **Orientation.** A Webster fork's turns before its first `Edit`/`Write`.
 
-The per-run cost table sits beside this file as `runcost.tsv`, tab-separated with no header row.
-Its columns: start time, slug, archive tag, recipe, profile, landed (1/0), cost, Discussion, Plan, Webster, Merge, Darn and other cost (USD), lines added, lines deleted, files changed, review rounds for Discussion, Plan, Webster, Merge and Darn, and main sessions.
+Commit `81f3798b9` last held this study's per-run cost table, under `docs/research/tokens/token-audit-2026-10-22/`.
 
 ## Gaps
 

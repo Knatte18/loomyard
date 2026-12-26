@@ -12,7 +12,7 @@ outcome: >-
 Whether `83b144d63`, which cut the waits and split the longest flows of `internal/loomcli`'s tier1 tests, brings the package under its 15 s target.
 Its own measurements ran at loads of 15 to 34, where the spread within each side was wider than the cut.
 This machine is never quiet, so these calls ran under the load it had, before and after interleaved so both sides met it.
-The data of every call is in [calls.tsv](calls.tsv).
+Commit `81f3798b9` last held the data of every call, under `docs/research/speed/loomcli-tier1-remeasure-2026-12-07/`.
 
 ## Findings
 
@@ -42,15 +42,7 @@ Load is the 1-minute load average just before each call.
 Test is the time on go's `ok` line, and wall the time the call reported.
 The sum adds the time of each top-level test the `-v` output reports.
 
-The step and flow figures are in [calls.tsv](calls.tsv) too, in seconds:
-
-- `finalize_sum` adds the top-level `TestFinalizeQueue_*` and `TestFinalize_IndexRow*` tests.
-- `longest_queued_finalize` and `longest_queued_finalize_seconds` name and time the longest `TestFinalizeQueue_*` test.
-- `plain_steps_sum` and `plain_step_max` cover the steps of `TestParentPush_PlainRunsOnThePrime`.
-- `landing_step` is its `ALandingOnOriginWithItsDoneWriteFailedIsNotPushedBehindOrigin` step,
-  and `done_write_step` its `ADoneWriteThatFailsOtherThanForAMissingEntryReturnsTheError` step.
-- `batch_leaves_out_step` is the step named under Queued-Finalize flows,
-  and `other_queued_step_max` the longest of every other `TestFinalizeQueue_*` step.
+The summed time of the Finalize flows adds the top-level `TestFinalizeQueue_*` and `TestFinalize_IndexRow*` tests.
 
 | Call | Side | Load | Test (s) | Wall (s) | Sum of top-level tests (s) | Slowest top-level test (s) |
 |---|---|---|---|---|---|---|

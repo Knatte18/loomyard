@@ -14,7 +14,7 @@ outcome: >-
 What each step of `lym gate test --tier 1` costs before and around the tests, at commit `b65f0be65`.
 It follows [test-time-measure-2026-11-27](../test-time-measure-2026-11-27/report.md),
 which found a fixed cost per call and did not split it.
-The data of every call is in [calls.tsv](calls.tsv).
+Commit `81f3798b9` last held the data of every call, under `docs/research/speed/gate-fixed-cost-2026-11-27/`.
 
 ## Findings
 
@@ -64,7 +64,6 @@ Other gate runs shared the machine.
 | all, 2 | 26.3 to 28.2 | 1 |
 
 The hub has four slots, and no call waited for one.
-`calls.tsv` holds the load and the holders per call.
 The load was well below that of the earlier study, so these times are lower than its times.
 
 ## Timings

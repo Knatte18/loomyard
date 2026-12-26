@@ -15,8 +15,8 @@ Bench of 2026-10-27, a follow-up to `docs/research/codex/astra/codex-astra-tuned
 Codex CLI 0.164.0, ChatGPT sign-in (plan `prolite`), Linux.
 Three `codex exec` handler runs on the plan `P4` (`machine-handover`), `gpt-6-astra` for the handler and its forks: one at `high` effort and two at `medium`, identical but for effort.
 Each handler read the plan, then spawned three lens forks through `spawn_agent` with `fork_turns="all"`.
-Every condition of the tuned-prompt bench is kept (snapshot, Claude reviewers' context, `AGENTS.md`, lenses) except two: block v1 is replaced by block v2 (`data/prompts/block-v2.md`), and the fork boilerplate's cap sentence reads `at most 20 tool calls` where it read `at most 6`.
-Nothing was built: the bench is shell scripts under `data/harness/`, the reviewers' own output and a hand grading.
+Every condition of the tuned-prompt bench is kept (snapshot, Claude reviewers' context, `AGENTS.md`, lenses) except two: block v1 is replaced by block v2, and the fork boilerplate's cap sentence reads `at most 20 tool calls` where it read `at most 6`.
+Nothing was built: the bench is shell scripts, the reviewers' own output and a hand grading.
 
 ## Conclusion
 
@@ -138,35 +138,35 @@ The sibling benches `codex-v2-p1-bench` and `codex-v2-p2-bench` ran on the same 
 
 ## Fork evidence
 
-The rollouts are the check the task asked for; `data/rollout-evidence.txt` holds the figures.
+The rollouts are the check the task asked for.
 
 - Started: each handler's rollout holds three `spawn_agent` calls, `affected_set`, `guard_reach` and `way_forward`, each with `fork_turns` set to `"all"`, within 23 s of one another in every run.
   The fork bodies are encrypted, so the fork prompts cannot be read.
 - Concurrent: in every run all three forks started before the first one ended; the shortest fork ran 122 s and the spawns are 11 to 12 s apart.
 - Inherited context: each fork's `session_meta` carries `forked_from_id` of its handler's session, and its first request already held 104k to 192k input tokens, against 16k for the handler's first.
   Each fork's rollout holds its handler's earlier commands.
-- `AGENTS.md` loaded: every rollout holds an `AGENTS.md instructions for` block naming the run's working directory (the high run's handler and first two forks hold two blocks); the hash of the snapshot's `AGENTS.md` equals that of its `CLAUDE.md` (`data/context-hashes.txt`).
+- `AGENTS.md` loaded: every rollout holds an `AGENTS.md instructions for` block naming the run's working directory (the high run's handler and first two forks hold two blocks); the hash of the snapshot's `AGENTS.md` equals that of its `CLAUDE.md`.
 
 Both checks the task names passed in all three runs, so all three are graded.
 
 ## Context and prompt
 
 The context is the tuned-prompt bench's, rebuilt from the same snapshot with the same scripts.
-`data/context-hashes.txt` equals the earlier benches' for `AGENTS.md`, `CLAUDE.md` and `PATTERN.md`; only the block's hash differs, as it should.
+The context hashes equal the earlier benches' for `AGENTS.md`, `CLAUDE.md` and `PATTERN.md`; only the block's hash differs, as it should.
 
-- The prompt carries the PATTERN directive a production burler reviewer gets, built by `harness/build.sh` from the code commit's `pattern-directive-review-fix.md`, the commit's `PATTERN.md` and the decision record's declared `PATTERN-owner-machine` change.
+- The prompt carries the PATTERN directive a production burler reviewer gets, built from the code commit's `pattern-directive-review-fix.md`, the commit's `PATTERN.md` and the decision record's declared `PATTERN-owner-machine` change.
 - The snapshot's root holds `CLAUDE.md` copied to `AGENTS.md`.
 - The lenses are the Claude fan's round 1 lenses on `P4`: `affected-set`, `guard-reach` and `way-forward`, read from the snapshot's `internal/lenses/template.yaml`.
-- Block v2 is `data/prompts/block-v2.md`, copied word for word from the board entry.
+- Block v2 is copied word for word from the board entry.
+  The [`P1` bench report](../codex-v2-p1-bench-2026-10-27/report.md) quotes it.
   It adds to block v1 an every-reader search for each changed symbol, type, config key, file or command, a one-hop read of the callers and callees of each changed function, a check of what each card's gate sees given the cards before it, and a direction to batch searches.
-  `harness/build-forkfan.sh` appends it to the handler prompt and inserts it, as one line, into the fork boilerplate.
-- The fork boilerplate's cap sentence reads `You may make at most 20 tool calls`; the script replaces `at most 6 tool calls` and stops if the sentence is absent, and nothing else of the boilerplate changed.
+  The harness appends it to the handler prompt and inserts it, as one line, into the fork boilerplate.
+- The fork boilerplate's cap sentence reads `You may make at most 20 tool calls`; the harness replaces `at most 6 tool calls` and stops if the sentence is absent, and nothing else of the boilerplate changed.
 
 Remaining differences from the Claude round's context are the earlier benches': no plugin skills, empty parent and edit directives, and the snapshot's `CLAUDE.md`.
 
 ## The handlers' findings
 
-`data/match.tsv` holds each reading.
 The grader had the fan's round-1 review (`_lyx/reviews/plan/round-1-review.md` at the plan's weft commit), which the earlier benches' reports describe by notes only.
 
 Fan findings, from that review: `F1` `BLOCKING` the `retryWeftPush` guard's origin-Bolt read; `F2` `BLOCKING` `adoptcli` and `PATTERN-cli-cobra`; `F3` `BLOCKING` the `TestSetOwners` production wait; `F4` `MEDIUM` `ownerDue` and the sleep watch living on `childWait`; `F5` `MEDIUM` card 8's prime claim and the offline legacy-run resume; `F6` `MEDIUM` card 17's short PATTERN line; `F7` `MEDIUM` the `machinename` leaf absent from `PATTERN-leaf-packages` and the overview; `F8` `LOW` `recordedPairs`; `F9` `LOW` bundled public symbols; `F10` `LOW` card 16's reworded leftover-branch step; `F11` `LOW` the `TestChildSpawnError` row with no owner.
@@ -221,9 +221,9 @@ These are readings of three runs; the rollouts do not show which clause caused a
 
 ### Inputs and prompts
 
-`P4` is rebuilt with `data/harness/build.sh` from the earlier benches' weft commit and code commit in `data/inputs.txt`.
-The harness is the earlier P4 medium bench's, with the path root changed to this worktree and three edits: `build-forkfan.sh` replaces the cap sentence's number and reads `block-v2.md`, `run-forkfan.sh` takes the effort and a run label, and `setup-codex-home.sh` takes a label so each run has its own scratch `CODEX_HOME`.
-The prompts are in `data/prompts/`: the handler prompt with the block, the two instruction files it reads, the block, and the prompt as the high run's script rewrote it for its working copy (the other runs' differ in the path only).
+`P4` is rebuilt from the earlier benches' weft commit `045707759` (round start 2026-10-22T07:32:19Z) and code commit `750903aef`.
+The harness is the earlier P4 medium bench's, with the path root changed to this worktree and three edits: the prompt build replaces the cap sentence's number and reads block v2, the fork-fan run takes the effort and a run label, and the Codex home setup takes a label so each run has its own scratch `CODEX_HOME`.
+Each run's prompt was rewritten for its working copy; the runs' prompts differ in the path only.
 
 ### Call
 
@@ -254,13 +254,4 @@ Two findings on the same card are not matched unless they name the same defect: 
 
 ## Data
 
-`data/` holds:
-
-- `inputs.txt`: the input with weft commit, round start time and code commit.
-- `usage.txt`: one line per call with wall seconds, tokens and the weekly `used_percent`, then the fork command counts, the verdicts and the window note.
-- `rollout-evidence.txt`: start, end, parent thread, commands, first request and totals of each rollout, each handler's `spawn_agent` calls and the `AGENTS.md` loads.
-- `context-hashes.txt`: the hashes of `AGENTS.md`, `CLAUDE.md`, `PATTERN.md` and the block.
-- `match.tsv`: the grading of every handler finding.
-- `reviews/high/`, `reviews/med1/`, `reviews/med2/`: each handler's review and the three forks' final messages.
-- `prompts/`: the handler prompt, the two instruction files it reads, the block and a run's rewritten prompt.
-- `harness/`: `build.sh`, `build-fan.sh`, `build-forkfan.sh`, `run-forkfan.sh`, `setup-codex-home.sh`, `windows.sh`, `dump.sh` and `evidence.sh`, working on `.scratch/bench/`, which is not committed.
+Commit `81f3798b9` last held this study's tables, scripts, prompts and reviews, under `docs/research/codex/v2/codex-v2-p4-bench-2026-10-27/`.

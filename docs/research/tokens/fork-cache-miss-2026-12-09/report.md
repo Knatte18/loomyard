@@ -36,15 +36,14 @@ No code or config changed.
 
 ## Method
 
-`forkcache.py` beside this report produces every count and price: `python3 -I forkcache.py fans --since 2026-11-01`
-and `python3 -I forkcache.py cost --from 2026-12-02 --to 2026-12-08`.
-It reads each fork transcript under `<session>/subagents/` in the three config directories' `projects/`.
+Commit `81f3798b9` last held this study's script, under `docs/research/tokens/fork-cache-miss-2026-12-09/`.
+The counts and prices come from each fork transcript under `<session>/subagents/` in the three config directories' `projects/`.
 A fork transcript opens with a `fork-context-ref` line and a copy of the parent's spawning message, then the fork's own requests.
 Each transcript line of a request carries `promptCacheRequested`, the cache lifetime the request asked for,
 and its usage splits cache writes into five-minute and one-hour tokens.
 A fan is the forks one spawning message started, ordered by the time each Agent call reached the transcript.
 A fork misses when its first own request reads less than half of the parent's spawning prompt from cache.
-The cost mode keeps the spend study's rule, a first request that writes over 50k tokens and reads under a fifth of its prompt.
+The miss cost keeps the spend study's rule, a first request that writes over 50k tokens and reads under a fifth of its prompt.
 Dates are UTC days, where the spend study used local days, so its week's figures differ from these by under 1%.
 Prices are the rows of `internal/shuttleengine/claudeengine/pricing.go`.
 
@@ -94,7 +93,7 @@ The 9,766-token system prompt and tool prefix is read under both lifetimes, in a
 
 ## 3. What the miss costs
 
-`forkcache.py cost --from 2026-12-02 --to 2026-12-08`, every subagent transcript, all of them under a parent on five minutes:
+From 2026-12-02 to 2026-12-08, over every subagent transcript, all of them under a parent on five minutes:
 
 | model | first-fork misses | tokens written on a miss | miss cost above a cache read | other one-hour writes | their cost above a five-minute write |
 |---|---|---|---|---|---|

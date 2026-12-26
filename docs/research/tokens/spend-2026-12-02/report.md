@@ -35,8 +35,8 @@ No code or config changed.
 
 ## Method
 
-`spend.py` beside this report produces every table but the sampled fan in section 5: `python3 -I spend.py`, with `--from` and `--to` for another window.
-It reads each transcript under `~/.claude/projects`, `~/.claude-account1/projects` and `~/.claude-account2/projects`,
+Commit `81f3798b9` last held this study's script, under `docs/research/tokens/spend-2026-12-02/`.
+Every table but the sampled fan in section 5 comes from one sweep, which reads each transcript under `~/.claude/projects`, `~/.claude-account1/projects` and `~/.claude-account2/projects`,
 main transcripts and the fork transcripts under `<session>/subagents/`,
 and keeps the assistant messages whose local date falls in the window.
 A message counts once per message id, the entry with the most tokens standing,
@@ -429,7 +429,7 @@ Short sessions pay the most for it: a bouncer session runs 7 turns, two thirds o
 A run holds 9.6 sessions on the mean, each paying its own setup.
 
 Of the 409 runs whose writer made a code edit and whose first message falls in the window
-(the script reads only transcripts modified since the day before it),
+(the sweep reads only transcripts modified since the day before it),
 the mean run spent $2.28 before the writer's first edit outside `_lym`, `.lym` and `.scratch`,
 $1.84 of it the writer's own;
 that is 19.4% of the $11.74 mean run spend in the window.

@@ -30,7 +30,7 @@ Eight fixer runs on two kept review rounds, `opus[medium]` against `sonnet[mediu
 
 - **Arms:** `opus[medium]` and `sonnet[medium]` fixers on the findings as written.
   The entry's third arm, Sonnet on findings "in the concrete form", was dropped by the parent's recorded decision: `docs/research/burler/concrete-review-findings-2026-11-03/report.md` found every finding already names its place and change, so the arm has no input distinct from the second.
-- **Inputs:** the two rounds that report keeps in `data/fixers-input.tsv`.
+- **Inputs:** the two rounds that report keeps.
   - Plan: weft `bb7bba83fe`, code `c7cde044af`, 9 findings (1 `BLOCKING`, 2 `MEDIUM`, 5 `LOW`, 1 `NIT`).
   - Discussion: weft `4e79893bf6`, code `b194fbc4c2`, 15 findings, the round's F3 left out because it offers two alternatives.
   - Each run got the artifact as it stood at the weft commit (without the `lens-review.*` and `support-log.lens-*` files) and the round's review file.
@@ -90,7 +90,7 @@ The only deferral is part of F10 in the first Sonnet Discussion run.
   - The fixers ran as in-session subagents rather than through the repository's reed launch path, with `lym` commands barred, so no run could run the discussion or plan check the production fixer can.
   - The artifacts were not re-reviewed by the hub's fork-fan reviewer; the parent's decision accepted a solo reviewer.
 
-## Files
+## Data
 
-- `data/<input>-<model>-<n>/score.md`: the reviewer's verdict table and new-defect list for each run.
-- `data/<input>-<model>-<n>/fixer-report.md`: each fixer's own report.
+Commit `81f3798b9` last held this study's scores and fixer reports,
+under `docs/research/burler/fixers-on-sonnet-2026-11-03/`.

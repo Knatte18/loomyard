@@ -12,7 +12,9 @@ outcome: >-
 
 Two open questions read the same tapestry runs: whether the writers now delegate lookups early and what that saves,
 and whether the Plan phase has got cheaper since the plan writer audit of 2026-10-24.
-Every figure derives from the scripts and tables beside this file; the sample size stands beside each number.
+Commit `81f3798b9` last held this study's tables and scripts, under `docs/research/loom/writer-cost-remeasure-2026-11-08/`,
+and those of the 2026-11-04 measurement, under `docs/research/turns/writer-lookups-measure-2026-11-04/`.
+The sample size stands beside each number.
 No agent run, test or gate run was made: the work reads records, transcripts and code.
 
 ## Finding
@@ -48,27 +50,25 @@ They hold 8 writer sessions, 5 Plan-Write and 3 Discussion-Write;
 - Runs: the tapestry runs whose archive tag is newer than `3085f451` (2026-11-05 06:35 +01:00),
   as `go run ./tools/tokencount -since 2026-11-05` lists them:
   `pawl-orch-landing`, `raddle-recipe`, `drift-rework`, `slack-relay`, `creel-cross-hub-build`.
-  They landed from 2026-11-05 11:56 to 2026-11-06 13:25 and are in `slugs.txt`.
+  They landed from 2026-11-05 11:56 to 2026-11-06 13:25.
   `slack-push-channels` is still running and is not counted.
 - Guidance in force: the 3 Discussion-Write transcripts hold the text "Start the exploration with explore subagents".
-- Part 1 reruns the 2026-11-04 measurement with its scripts,
-  copied here as `writers.sh`, `subagents.sh` and `run-all.sh`.
+- Part 1 reruns the 2026-11-04 measurement with that study's scripts.
   Definitions are those of `docs/research/turns/writer-lookups-measure-2026-11-04/report.md`:
   a turn is one assistant message id, an exploration turn holds only lookups,
   a chain is two or more exploration turns in a row,
   and cost is list price of the turn's tokens at `claude-opus-5-5`.
-- Carry (`carry.sh`): the context a turn adds,
+- Carry: the context a turn adds,
   priced as one cache write in the next turn and one cache read in each turn after.
   Two parts: the writer's own lookup results, and the replies of its lookup subagents.
-  The earlier sample's tables, read from the 2026-11-04 directory, give the sessions that did not delegate.
-- Part 2 (`plan-table.sh`): per-run cost by Plan segment from `tools/tokencount`,
+  The earlier sample's tables give the sessions that did not delegate.
+- Part 2: per-run cost by Plan segment from `tools/tokencount`,
   plan cards counted in the archive tag, and changed lines of the landing commit.
   The audit's runs have no transcripts left on this machine,
-  so its costs are its committed `q1-table.tsv` and only their sizes are looked up (`audit-sizes.sh`).
+  so its costs are the audit's committed per-run figures and only their sizes are looked up.
 - Wall time: Plan-Write elapsed from `tools/tokencount`'s producer table.
-  `lym report timing` reports the whole Plan phase per run and no per-producer split;
-  its figures are in `timing-plan-phase.tsv`.
-- A group's per-1000-line and per-card figures divide summed cost by summed size (`group-means.sh`).
+  `lym report timing` reports the whole Plan phase per run and no per-producer split.
+- A group's per-1000-line and per-card figures divide summed cost by summed size.
 
 ## Part 1: writer lookups
 
@@ -128,7 +128,7 @@ Two sessions are not a rate, and the tasks differ.
 
 The same sessions priced on the subagents' side:
 a lookup subagent read in 26k tokens on average for a Discussion writer and 37k for a Plan writer
-(`lookup-context.tsv`, last context minus first).
+(last context minus first).
 Had the writer read the same itself, it would have carried that for the rest of the session.
 
 | role | sessions | context the subagents read | carry avoided, upper bound | carry of their replies | subagents' cost | net, upper bound |
@@ -234,7 +234,7 @@ the last three, the 2026-11-04 sample, ran 3 or 4 (9 or 10 fork sessions).
 The audit's solo-writer era (28 runs before 2026-10-15) paid $9.08 a run for writer plus forks.
 The audit's "known size" row is the 9 of its 11 runs from 2026-10-19 on
 whose landing commit and plan cards can be found; `batten-cancel-verb` and `plan-card-rules` have none.
-Its wall times are the audit's `results.md` figures.
+Its wall times are the audit's figures.
 
 ### Normalised by task size
 
@@ -319,9 +319,9 @@ The code digest, fresh-agent lenses and skipping the plan read-back stay rejecte
 - Part 1's comparison between delegating and non-delegating sessions mixes two samples and different tasks;
   no Discussion session of this sample failed to delegate.
 - Pricing is list price of the tokens; every writer session of the sample ran `claude-opus-5-5`.
-  Subagent and fork costs in `writer-subagents.tsv` are priced by the script from their own transcripts
-  and run about 13% above `tools/tokencount` for the same sessions;
-  the report uses `tools/tokencount` for run totals and the script's figures for shares and subagent costs.
+  The study's own pricing of subagents and forks, from their transcripts,
+  runs about 13% above `tools/tokencount` for the same sessions;
+  the report uses `tools/tokencount` for run totals and its own pricing for shares and subagent costs.
 - The carry uses cache write and read prices of the list; it assumes no cache expiry in a session.
 - Result tokens are characters divided by 4.
 - The audit's own runs were not re-priced: its costs are the committed figures,

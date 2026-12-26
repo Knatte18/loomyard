@@ -11,7 +11,7 @@ outcome: >-
 ```
 
 Wall and test time of the packages the cuts changed, before and after, with both sides run under the same heavy load.
-The data of every call is in [calls.tsv](calls.tsv).
+Commit `81f3798b9` last held this study's table of calls, under `docs/research/speed/test-speed-effect-2026-11-28/`.
 
 - Side A is the tree of `ea00087ec`, before the cuts.
 - Side B is `e9a8aa10f`, `main` after them.
@@ -102,7 +102,7 @@ The rest of its difference is unexplained, and it shows how far a package can mo
 
 ## Comparability of the trees
 
-B holds every commit between the two trees, not only the cuts, and its test counts differ from A's (see `calls.tsv`).
+B holds every commit between the two trees, not only the cuts, and its test counts differ from A's.
 The difference between the sides is therefore the effect of all those commits on these packages.
 
 The five packages are those the cuts changed.

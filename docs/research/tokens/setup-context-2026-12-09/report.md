@@ -45,9 +45,8 @@ No code or config changed, and no session was started.
 
 ## Method
 
-[`setup.py`](setup.py) beside this report produces every table but the prompt-section table in section 4:
-`python3 -I setup.py`, with `--from`, `--to`, `--per-role` and `--hub` to change the sample.
-It reads the main session transcripts of the loomyard hub's worktrees
+Commit `81f3798b9` last held this study's script, under `docs/research/tokens/setup-context-2026-12-09/`.
+The measurement reads the main session transcripts of the loomyard hub's worktrees
 under `~/.claude`, `~/.claude-account1` and `~/.claude-account2`
 whose first request falls from 2026-12-02 to 2026-12-09, local time,
 and whose name is a run session's, `<prefix>:<slug>:<role>`.
@@ -57,7 +56,7 @@ For each role it measures the newest two sessions that read their prompt file, t
 A session's setup has up to three steps, each ending at a request whose reply reports its input tokens:
 the launch request, the request after the skill load turn, and the request after the prompt file's Read result.
 A step's tokens are that request's input tokens less the step before's, so the step totals are measured.
-Within a step the script sorts every character the step added into the source that put it there:
+Within a step every character the step added is sorted into the source that put it there:
 the request-shape record gives the system prompt and tools, the request's message blobs the launch messages,
 and the transcript's own records the later steps, whose blobs Claude Code does not always record.
 A source's share of the step's tokens follows its share of the characters,
@@ -113,8 +112,6 @@ Means of the two sessions measured per role, in tokens, for the roles with 0.03 
 The setup column adds the launch's lym messages and leaves out the session's own work in the same turns,
 so it differs from the three columns' sum by a few hundred tokens.
 The roles below 0.03 sessions per run add about 1k per run.
-`setup.py` prints the measured sessions, their dates, versions and models.
-
 The launch request of most measured sessions reads 6.8k to 11.6k tokens from the cache and writes the rest:
 the system prompt and tool schemas, about 9.8k, are a prefix that sessions share,
 and everything after them is written again by each session.

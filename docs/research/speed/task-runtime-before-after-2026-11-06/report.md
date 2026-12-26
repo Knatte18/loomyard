@@ -13,7 +13,7 @@ outcome: >-
 ```
 
 Whether landed runs take less active time since project `turn-savings` (P1: the `agent-turns` changes and the batching work), read from the records of the runs that landed.
-No agent ran and no lym code changed; `extract.sh` reads the reports and the archive tags, `analyze.sh` prints every table below.
+No agent ran and no lym code changed; the figures come from the lym reports and the archive tags.
 
 ## Answer
 
@@ -41,7 +41,7 @@ No agent ran and no lym code changed; `extract.sh` reads the reports and the arc
 - Size is the added plus deleted lines of the run's landing commit against its first parent (`git diff --numstat -M`), or the run's own landed-size record where it holds one.
   The convergence report maps a landing commit to most darn runs; a run it leaves unmapped, as it does every tapestry run, takes the one first-parent commit of the parent branch up to 12 minutes before its last stamp (the mapped runs' commits lie 2 to 662 seconds before it).
   A fast-forwarded branch of several commits is measured by its last commit only.
-- Darn runs apart: a run whose slug names a bench, trial, audit, measurement, survey or spike, or whose profile is `docs`, is not a code run (43 runs, listed in `runs.tsv`; `codex-astra-fan-bench` is one).
+- Darn runs apart: a run whose slug names a bench, trial, audit, measurement, survey or spike, or whose profile is `docs`, is not a code run (43 runs; `codex-astra-fan-bench` is one).
   Profile is recorded only for the 19 runs that hold a usage record, all After, so every other run is `unknown` and the periods are not compared by profile.
   Of the code runs, 25 have their whole span inside machine sleep, so they have no active time and are left out of every active figure; they are counted below.
 
@@ -117,7 +117,7 @@ The gate report holds no row for 62 of the runs, so these two figures cover abou
 
 ### Bench and docs runs
 
-Listed in `runs.tsv` with `bench` true by `analyze.sh`, and not in any mean above.
+These runs are not in any mean above.
 Their write time is that of what they measure; the 43 runs take 6 to 76 minutes, and one, `turn-savings-measure`, changes 33504 lines of data.
 Profile is recorded for 4 of them (`docs`, 11.7 min on average).
 Where it is recorded, the profiles differ much: light 29.1 min (n = 7), solid 57.2 (n = 5), speed 16.4 (n = 2), docs 11.7 (n = 4), all After.
@@ -211,6 +211,6 @@ Each could move the figures either way.
 
 ## Reproduce
 
-- `extract.sh` runs the lym reports from the prime and writes `runs.tsv` (one row per landed run) and `gate-by-slug.tsv` (via `join-gate.sh`); `producers.sh > producers.tsv` writes the recipe rows each run went through.
-- `analyze.sh` prints every table above from `runs.tsv` and `producers.tsv`, by `analyze.jq`.
+- Commit `81f3798b9` last held this study's tables and scripts, under `docs/research/speed/task-runtime-before-after-2026-11-06/`.
+- The lym reports were run from the prime, giving one row per landed run, and the recipe rows each run went through were listed too.
 - The cost report holds a usage record for few runs, all After, so it gives no Before figure; `lym report cost` is not used for a comparison.

@@ -73,9 +73,9 @@ That bookkeeping, about 0.73 s of wall per test, is the build's main cost.
 
 ## 2. Full-set estimate
 
-The scaling input is [packages.tsv](packages.tsv):
-the 201 packages with a tier0 or tier1 test, with each one's test count, tier split and linked-package count,
-5,418 tests in all.
+The scaling input is the 201 packages with a tier0 or tier1 test,
+with each one's test count, tier split and linked-package count, 5,418 tests in all.
+Commit `81f3798b9` last held this study's tables and answers, under `docs/research/speed/coverage-map-pilot-2026-11-12/`.
 
 Model, from the pilot's trace:
 
@@ -120,7 +120,7 @@ This task adds `lym gate redundant <package>`.
 It reads the map, leaves out the keep-marked tests,
 and judges the rest with `internal/testcover`'s verdict through the new `testcover.JudgeMap`.
 It runs no test and answers in under a second.
-Its answer for the package is [adoptcli-redundant.json](adoptcli-redundant.json):
+Its answer for the package:
 
 | Group | Tests |
 |---|---|

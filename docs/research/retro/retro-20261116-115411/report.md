@@ -28,18 +28,17 @@ The runs landed after 2026-11-10T06:46:08Z and up to 2026-11-16T11:54:11Z:
 - `codex-same-as-claude` (raddle), landed 2026-11-16T11:54:11Z
 
 The six raddle runs record no change description at their tag, so they have no landed commit and no cost per changed line.
-The figures files sit beside this report:
-`figures.md` whole, `tokencount.md`, `forkaudit.md`, and the tables behind `figures.md` (`sessions.jsonl`, `rows.jsonl`, `refusals.jsonl`, `usage.jsonl`, `facts.jsonl`).
-All three scripts ran without error.
-`tokencount.md` counts no Codex session and attributes $0.00 to the orch.
+Commit `81f3798b9` last held this study's figures and tables, under `docs/research/retro/retro-20261116-115411/`.
+The retro, token count and fork audit scripts ran without error.
+The token count holds no Codex session and attributes $0.00 to the orch.
 
 Turn numbers below are the ordinal of the assistant line in the session's transcript, read with `jq`,
-except the refusal turns, which are the ones in `figures.md`.
+except the refusal turns, which the retro figures number by assistant message.
 A session is named by its first eight characters.
 
 ## Figures that matter
 
-Cost per run, from `tokencount.md`:
+Cost per run, from the token count:
 
 | run | recipe | total | share of the three darn and tapestry runs |
 |---|---|---|---|
@@ -50,7 +49,7 @@ Cost per run, from `tokencount.md`:
 The two largest runs are $73.94 of the $100.34 total.
 The six raddle runs cost $1.28 to $3.53 each; their time is 74.8% to 92.5% idle, waiting on the operator.
 
-Producers against their median, from `figures.md`:
+Producers against their median, from the retro figures:
 
 | row | median turns | median cost | outlier |
 |---|---|---|---|
@@ -126,7 +125,7 @@ the row would turn one batched call into several parallel Reads with the same tu
 - Producers that stand out: Darn-Write and the Code-Review pair of `test-only-functions-in-prod`.
   The writer ran 99 turns and spent turns 18 to 30 building and trying `deadcode` for three operating systems (50336444),
   and the reviewer's cost is proposal 1.
-- Serial lookups: `figures.md` ranks 50336444 first, 19 serial of 39 lookup turns.
+- Serial lookups: the retro figures rank 50336444 first, 19 serial of 39 lookup turns.
   The serial turns of 18 to 21 are dependent probes (build, retry with other flags, retry per OS), so batching would not have removed them.
   The first reads in c2df8481 and 6b616569 are batched into one Bash call each.
   The cold gate-fixer a3c9eacf read 14 files in one turn (turns 11 to 24).
@@ -144,5 +143,5 @@ the row would turn one batched call into several parallel Reads with the same tu
 - Which verify gate fault a check could have caught earlier: the gate reports were not read.
 - Which prompt sentence the sessions never needed: no span showed a sentence idle other than the clause of proposal 4.
 - Where an agent searched for a path, command or format it should have been told: no span showed it.
-- How fork cost moves with the pack: all four Webster forks are in the `none` arm, so `forkaudit.md` has nothing to compare.
-- Whether the codex sessions behave as the Claude ones: `tokencount.md` counts no Codex session.
+- How fork cost moves with the pack: all four Webster forks are in the `none` arm, so the fork audit has nothing to compare.
+- Whether the codex sessions behave as the Claude ones: the token count holds no Codex session.

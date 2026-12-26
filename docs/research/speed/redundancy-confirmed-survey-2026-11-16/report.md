@@ -31,7 +31,7 @@ One machine with 12 CPUs, commit `e97e2474`, one run, with the hub's other runs 
 ## The build
 
 `lym gate testmap` with no package named, in this task's worktree at its own HEAD, once.
-Raw output: [testmap-envelope.json](data/testmap-envelope.json), [testmap-time.txt](data/testmap-time.txt).
+Commit `81f3798b9` last held this study's raw output and tables, under `docs/research/speed/redundancy-confirmed-survey-2026-11-16/`.
 
 | Measure | Value |
 |---|---|
@@ -50,7 +50,6 @@ The run was then interrupted at `internal/websterengine`, and the remaining pack
 which is the number of gate slots: 08:56:20Z to 09:54:46Z, 58 min 26 s for 102 packages.
 Wall times of the parallel part include time beside two other verbs and the hub's other runs, so they are upper bounds of a lone run.
 A wall time far above the package's mutation seconds is time before its test runs started, most likely a wait for a gate slot; that was not checked.
-Per-package figures: [candidates-by-package.tsv](data/candidates-by-package.tsv); raw envelopes: [data/redundant/](data/redundant).
 
 | Measure | Value |
 |---|---|
@@ -88,9 +87,7 @@ The ten with the most confirmed ones; mutation seconds are the verb's own test-r
 
 30 confirmed candidates from those ten packages, which hold 189 of the 430.
 Each package gave a count near its share of the ten, and within a package the picks are evenly spaced over its confirmed tests sorted by name.
-The list: [sample.tsv](data/sample.tsv).
 Five subagents (Sonnet, one pass each, read-only) read the candidate and its covering tests, and judged whether the candidate asserts anything no covering test asserts, each verdict with a file and line.
-Verdicts: [sample-verdicts.tsv](data/sample-verdicts.tsv).
 No verdict was re-checked.
 
 27 of 30 are false confirmations, 90 percent; a 95 percent interval on 3 genuine duplicates in 30 puts the genuine share at about 3 to 26 percent.

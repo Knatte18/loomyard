@@ -15,7 +15,8 @@ Bench of 2026-10-28, the first Codex bench over code; its siblings reviewed plan
 Codex CLI 0.164.0, ChatGPT sign-in, Linux.
 Four `codex exec` handler runs, `gpt-6-astra` at medium effort for handler and forks: two darn diffs, each reviewed twice.
 Each handler read the diff, then spawned the three Code-Review lens forks through `spawn_agent` with `fork_turns="all"`.
-Nothing was built in `internal/`: the bench is shell scripts under `data/harness/`, the reviewers' own output and a hand grading.
+Nothing was built in `internal/`: the bench is shell scripts, the reviewers' own output and a hand grading.
+Commit `81f3798b9` last held this study's tables, scripts, prompts and reviews under `docs/research/codex/review/codex-code-review-bench-2026-10-28/`, and those of the studies it names under their own folders.
 
 ## Conclusion
 
@@ -49,7 +50,7 @@ The runs were picked from the darn runs that landed that day with Go diffs, by t
 
 The reviewed commit is the task branch tip at the time the Claude round started (15:06 and 15:07 local), before the round's fix commits of 15:10 to 15:14; the merge into `main` squashes them.
 Both commits are reachable only as the task branches' history in the hub repository, so the harness's snapshot is a shared clone checked out there, with the production range `git diff 161a4a7f..HEAD` working in it.
-The reference is `data/reference/<input>/round-1-review.md`, the Claude fan's consolidated round-1 review, read from the weft history of the run's Code-Bouncer commit (`abfabfcf6`, `c9fb5eb56`), beside the round's focus file, usage record, the writer's change description and the board entry snapshot.
+The reference is the Claude fan's consolidated round-1 review, `round-1-review.md`, read from the weft history of the run's Code-Bouncer commit (`abfabfcf6`, `c9fb5eb56`), beside the round's focus file, usage record, the writer's change description and the board entry snapshot.
 That fan was `sonnet` at medium effort with the three lenses `code-correctness`, `code-affected-set` and `code-tests`, from `generation-record.json` and `round-1-usage.yaml`.
 The unselected runs, in the order they were weighed: `dobby-task-limit-hold` (two `LOW` findings, a thin reference), `usage-limit-wake` (test findings only) and `shuttle-hook-signals` (two rounds).
 
@@ -71,12 +72,12 @@ The unselected runs, in the order they were weighed: `dobby-task-limit-hold` (tw
 
 ## Setup
 
-Reused from `docs/research/codex/v2/codex-v2-p1-bench-2026-10-27/data/harness/`: the staging, the `codex exec` call with a scratch `CODEX_HOME` holding a link to the operator's `auth.json`, the evidence script and the finding dump.
-`data/harness/build.sh` assembles the prompts as `internal/burlerengine`'s `composeReviewPrompt` does for a fanned Code-Review round, from the stencils at the reviewed commit:
+Reused from the harness of `docs/research/codex/v2/codex-v2-p1-bench-2026-10-27/`: the staging, the `codex exec` call with a scratch `CODEX_HOME` holding a link to the operator's `auth.json`, the evidence script and the finding dump.
+The prompts are assembled as `internal/burlerengine`'s `composeReviewPrompt` does for a fanned Code-Review round, from the stencils at the reviewed commit:
 
 - the explore step, filled with the PATTERN overview as `pattern-directive-review-fix.md` renders it, the round's focus file, the target and fasit text of `darn-recipe.yaml`'s Code-Burler-Review profile (the committed diff, judged against the board entry snapshot and the decision record) and the Code-Review rubric with `review_base` set to `161a4a7f`;
 - the fork reading, the fanned cluster rules with the three lens texts from `internal/lenses/template.yaml` at the commit, the review step, the review-file format and the reviewer seat stencil;
-- `AGENTS.md` as a copy of the snapshot's `CLAUDE.md`, whose hash `data/context-hashes.txt` shows and every rollout, handler and fork, shows loaded once.
+- `AGENTS.md` as a copy of the snapshot's `CLAUDE.md`, which every rollout, handler and fork, shows loaded once.
 
 Changes from production, each mechanical:
 
@@ -90,7 +91,8 @@ Changes from production, each mechanical:
 
 ### Block v2 for code
 
-`data/prompts/block-v2-code.md` is block v2 reworded for a diff; the entry asked for lines that only fit a plan to be dropped.
+The block is block v2 reworded for a diff; the entry asked for lines that only fit a plan to be dropped.
+The [`P1` bench report](../../v2/codex-v2-p1-bench-2026-10-27/report.md) quotes block v2.
 One line has no code analogue and is dropped: "Where several cards change the same file or limit, check what each card's gate sees given the cards before it."
 Five lines name cards or the plan and are kept with the noun changed to the diff, the board entry, the decision record or the change description, since dropping them leaves one line of seven; the `lym quarry` alternative is dropped from the search line because `lym` is not on the run's path.
 The last line, on batching searches, is unchanged.
@@ -101,7 +103,6 @@ That rewording is this bench's own choice and a departure from the entry's word 
 One run per cell.
 The fan reference is 5 findings (1 `BLOCKING`) on `STB` and 6 (none `BLOCKING`) on `FOR`.
 "Found" counts distinct reference findings that a Codex finding matched, as the plan benches counted; one Codex finding may match several.
-`data/match.tsv` holds each reading and `data/reviews/<input>/<run>/` holds each handler's review and the three forks' reports.
 
 | Run | Findings | Shared | Unique real | False | Fan findings found | `BLOCKING` found | Verdict | Fresh input tokens | Wall time |
 |---|---|---|---|---|---|---|---|---|---|
@@ -112,7 +113,7 @@ The fan reference is 5 findings (1 `BLOCKING`) on `STB` and 6 (none `BLOCKING`) 
 | Claude fan, `STB` | 5 | | | | | | `BLOCKING` | 138k | 131 s |
 | Claude fan, `FOR` | 6 | | | | | | `APPROVED` | 178k | 147 s |
 
-Fresh input tokens are `input_tokens` less `cached_input_tokens` of each rollout's last `token_count`, summed over the handler and its three forks (`data/usage.txt`).
+Fresh input tokens are `input_tokens` less `cached_input_tokens` of each rollout's last `token_count`, summed over the handler and its three forks.
 The Claude fan's figures are `round-1-usage.yaml`'s review half (`fresh_tokens` plus `fork_fresh_tokens`, the wall time of the whole half); Claude counts cache creation as fresh input, so the two token columns are not the same measure, and the Claude fan was `sonnet`, a smaller model than `gpt-6-astra`.
 Wall time for a Codex run is the whole `codex exec`.
 The weekly `used_percent` rose from 0 to 5 over the four runs, which ran in two parallel pairs on one account; the stop at 70 percent was not reached.
@@ -129,7 +130,6 @@ The weekly `used_percent` rose from 0 to 5 over the four runs, which ran in two 
 The forks' wall times run from spawn to their last message, 54 to 145 s; the cap of 20 never bound, since no fork ran more than 4 commands of its own.
 Handlers read for 6 to 10 commands before the first spawn.
 Each fork's first request held 68k to 104k input tokens, almost all cache hits, which is the inherited context.
-`data/rollout-evidence.txt` has the rest.
 
 ### Fork evidence
 
@@ -179,10 +179,6 @@ This is the first repeat measure of the code bench.
 - The reference is itself one run of a `sonnet` fan at medium: a finding it raised is not a proven defect, and one it did not raise is not proven absent, which is why unique real findings are reported apart from false ones.
   The fan's round-1 review is the reference even where its fixer later changed the fix.
 - The fan and the Codex fan differ in more than the engine: model, forks' cap (6 against 20), reading block and tool-use rules, so the result is for the pair of setups.
-- The reviewed commits sit only in the hub repository's unreachable history; a garbage collection there removes the snapshots' source, and the `reference/` and `reviews/` files are the record.
+- The reviewed commits sit only in the hub repository's unreachable history; a garbage collection there removes the snapshots' source, and the saved reference and Codex reviews are then the record.
 - The Claude fan's token and wall figures come from its usage record and are not measured the same way.
-
-## Reproducing
-
-`data/harness/setup-codex-home.sh stb1 stb2 for1 for2`, then `build.sh STB abfabfcf6 7615d129 161a4a7f` and `build.sh FOR c9fb5eb56 d50e5277 161a4a7f`, then `run-forkfan.sh <STB|FOR> <label> medium` per run, then `evidence.sh <input> <label>`.
-The scratch tree under `.scratch/`, including the four scratch `CODEX_HOME` directories, was removed after the runs.
+- The scratch tree under `.scratch/`, including the four scratch `CODEX_HOME` directories, was removed after the runs.
