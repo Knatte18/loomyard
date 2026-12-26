@@ -19,11 +19,15 @@ The level is `Info` for a lifecycle spawn and `Debug` for a spawn inside a polli
   resolves it through `selfexec.LymBinary`, or `selfexec.ResolveLymBinary` over an injectable lookup,
   which refuses the running test binary.
   `os.Executable` is called directly only by a read of the binary itself, such as a build identity or a commit label,
-  and by two kinds of site:
-  the drive wiring in `internal/loomcli` and the wire in `internal/battencli`, which each resolve the path once,
-  and the geometry builders in `internal/hubgeom`,
-  which hand it to a spawner that refuses to start under `go test`.
+  and by three kinds of site:
+  the drive wiring in `internal/loomcli` and the wire in `internal/battencli`, which each resolve the path once;
+  the geometry builders in `internal/hubgeom`,
+  which hand it to a spawner that refuses to start under `go test`;
+  and the farm modes in `lymnet/farmserve`, which may import no lym package, `selfexec` included.
+  A farm mode takes from the path only its own runner and install directory,
+  and under `go test` it runs only in a test binary that serves the farm modes itself.
   As a backstop, `testmain.Main` exits 2 on a positional first argument.
+  `cmd/testtiming`, which is no `lym` command, also calls it, to run itself again under a memory cap.
 - A retry loop around a real spawn caps attempt COUNT, not only elapsed time.
 - Logging inside a loop or a poll follows the Level policy in `internal/logger`'s package doc.
 

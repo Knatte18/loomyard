@@ -11,10 +11,13 @@ a peer found so is added only for a key a connection proved, from an address thi
 and Linking through a relay below holds the rule for an introduced peer. (test)
 
 - The tailnet status is read through `lymnet/tailnet` alone.
+- A tagged machine, one with no tailnet address and one with no `tailscale` run no discovery on the tailnet.
 - The test-only flags of the `lym farm peer-service` mode bind and dial loopback addresses alone.
 - A blocked key, node or name is refused before anything else.
 - A proven name stays with its key: a new key under it is refused,
   and a peer that proves its key keeps its entry under a new name.
+- A record holds at most 64 peers, and a full one learns no other.
+- What a peer says of itself writes only its own entry, never this machine's role.
 
 `TestDiscoveryBindsOnlyTheTailnetAddressesItReadAndAnswersOnlyItsOwnUser` in `lymnet/peerservice`
 and `TestTailnetStatusHoldsDiscoveryToItsOwnUsersUntaggedPeers` in `lymnet/tailnet` hold the bind and the user check.
@@ -26,9 +29,20 @@ and `TestJoinedMachinesLinkAndNoOtherDoes` in `lymnet/peerservice` holds the lin
 In a WSL distribution with no `tailscale` of its own,
 the Windows host's port proxy hands every connection from the host's address,
 so the user check on the connecting address does not hold there.
-`lymnet/peerservice`'s `doc.go`, under Discovery, says what such a connection may still do,
-and `TestJoinedMachinesLinkAndNoOtherDoes` holds that.
-An unlearned caller is still told what the answering hello holds.
+These rules hold there instead,
+the first by `TestDiscoveryBindsOnlyTheTailnetAddressesItReadAndAnswersOnlyItsOwnUser`
+and the others by `TestJoinedMachinesLinkAndNoOtherDoes`:
+
+- Discovery listens on the distribution's own address, which the port proxy reaches, and on no other.
+- Over the tailnet a peer is learned only by dialling it: an accepted connection never vouches for its caller.
+  A connection through a relay is learned on either side, on the relay's introduction.
+- On an accepted connection a proven key the record holds is served, and a blocked key is told of its block.
+  Any other caller is told what the answering hello holds and that it is unlearned,
+  and nothing but the key made for its name is recorded of it.
+- With a host status older than three minutes no discovery round dials a peer of that status,
+  no link ends and every entry stays;
+  a peer with an SSH destination and no direct link is still dialled,
+  and a farm or relay connection beside a held link still opens.
 
 Review alone holds these bounds:
 
@@ -43,9 +57,11 @@ Rule: Announcing a machine on a local network:
 only once it joined, with its name, SSH port and host key fingerprint alone;
 hearing an announcement links nothing and changes no peer record. (test)
 
+- Announcements go out and are taken on interfaces with a private address alone, never on the tailnet's.
 - A join by name logs in only to a machine that shows the announced host key, once the operator confirmed that key.
   A name that two host keys claim is refused.
-- A login at an announced address takes the recorded host key and no other.
+- An announcement of a recorded host key gives only the address to log in at.
+  The login takes the recorded host key and no other, and the connection proves the peer key as any does.
 - In a WSL distribution what the Windows host heard is stored, and an announcement handed out,
   only on a machine that joined, and a host never starts a stopped distribution for either.
 
@@ -64,7 +80,8 @@ the session proves the same keys as any connection, and nothing is learned over 
 - The far machine records nothing before the yes,
   and admits only when what it receives names the machine the login asked for.
 - The key line it writes is restricted to one forced command.
-- The peer service serves the SSH link's socket only for a proven key of an entry admitted over SSH.
+- That command reaches the peer service through a socket only the operator's user reaches,
+  and the service serves it only for a proven key of an entry admitted over SSH.
 
 Held by `TestPeerJoin` and `TestPeerVerbs` in `internal/peercli`,
 by `TestJoinedMachinesLinkAndNoOtherDoes` in `lymnet/peerservice`,
@@ -77,6 +94,8 @@ only a machine the operator joined with `--relay`, between peers it is linked wi
 the two ends prove their keys and encrypt end to end. (test)
 
 - An introduction holds a name, a key and a role, and passes over a proven link alone.
+  One that comes over a relayed link is refused, so no connection passes two relays.
+- The far end must prove the very name and key the relay introduced.
 - An introduced key counts as recorded only once a connection has proved it.
 - An introduction never replaces a recorded key or name, and a block holds whichever relay introduces the machine.
 - A block or a forget of a relay drops the peers known through it alone.

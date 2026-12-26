@@ -149,8 +149,9 @@ Creel decides what is delivered and when, shuttle knows the provider, and reed d
 - `internal/creelengine` names no tmux command, checked by review.
 - Reed never imports creel.
 
-## Wait mark display only
+## Display-only options
 
-Rule: Marking a pane waiting: only reed's `SetWaitMark`; no Go decision reads `@lym_wait` or `@lym_wait_start`.
+Rule: Marking a pane waiting: only reed's `SetWaitMark`;
+no Go decision reads an option that `internal/reedengine/doc.go` lists as display only, the wait mark's included.
 
 Held by review alone; no test enforces it.

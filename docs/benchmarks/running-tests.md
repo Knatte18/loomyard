@@ -15,7 +15,8 @@ A test that is merely slow — a big table-driven case, a large in-memory fixtur
 The hub declares its tiers in `gate.yaml`, numbered `tier0` through `tier5`, and `lym gate test --tier <n>` runs one over a scope lym computes or `--all`.
 
 - **`tier0` — the default offline loop** (`lym gate test --tier 0`): pure-unit and static-guard tests only.
-  No `git init` / `git worktree add` / fixture-tree copies anywhere in a `tier0` test — that is the tier's **premise** (a cheap, expected-to-fail `git rev-parse` on an error path, e.g. via `hubgeometry.Resolve`, is still allowed and does not violate it).
+  No `git init` / `git worktree add` / fixture-tree copies anywhere in a `tier0` test — that is the tier's **premise**.
+  A git call that is expected to fail counts too: a test that makes one is `tier1`.
   Machine- enforced by `cmd/lym/tierpurity_test.go` (`TestTierPurity_UntaggedTestsSpawnNothing`).
   Fast again: measured median ~29 s on Windows (Cortex XDR), ~1 s on Linux.
   This is what you run constantly and what must stay fast.

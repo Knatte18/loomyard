@@ -58,8 +58,8 @@ Deviations, whose imports show what they use:
   for the stencils a run recorded at its start), `peercli` (`lymnet/peerengine`), `viewcli` (`internal/hubview`),
   `reviewcli` (`internal/reviewtask`) and `sandboxcli` (`internal/sandboxhub`).
 - With no engine package of its own, calling other packages:
-  `adoptcli`, `battencli`, `beamcli`, `cleanupcli`, `hardencli`, `machinecli`, `quarrycli`, `shedcli`
-  and `versioncli`.
+  `adoptcli`, `battencli`, `beamcli`, `claudecli`, `cleanupcli`, `gatecli`, `hardencli`, `helpcli`, `machinecli`,
+  `quarrycli`, `shedcli` and `versioncli`.
 - `tendercli` uses `tenderengine`, and mounts one root command, `tender`.
 - `shortcutcli` mounts one root command per shortcut from its embedded file, with no `Command()`;
   a shortcut is an alias stretched to a sequence of argvs, so the module guards skip its group.

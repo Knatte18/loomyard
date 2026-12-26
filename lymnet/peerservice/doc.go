@@ -21,7 +21,7 @@
 // Such a connection never vouches for its caller.
 // A proven key the record holds is served, and a blocked key is told of its block.
 // Any other caller is told that it is unlearned, and nothing is recorded of it.
-// While the feed of the status is stale it dials no one, ends no link and keeps every entry.
+// While the feed of the status is stale no discovery round dials its peers, no link ends and every entry stays.
 // FeedWayForward words how to get the feed, and the host's part on the local network, back.
 // Kick has each online peer of the current status dialled at once.
 // A change of the peer record calls for a Kick.

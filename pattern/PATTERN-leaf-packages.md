@@ -4,12 +4,13 @@ Each package named below imports a closed set and never a feature package; a rev
 
 ## Sets held by a test
 
-Each of these has a `TestLeafInvariant_*` test in its own directory, and the test's allowlist is the set.
+Each of these has a `TestLeafInvariant_*` test in its own directory, and the test holds the set.
 The tests are in `leaf_enforcement_test.go`, bar `shellguard`'s in `rows_test.go`
 and `machinename`'s in `machinename_test.go`.
 They see only direct imports of production files.
 
-- Standard library only: `buildinfo`, `claudeimports`, `consoletitle`, `dotgit`, `durfmt`, `fabricvocab`, `gocmdenv`,
+- No import at all, not even the standard library: `buildinfo`.
+- Standard library only: `claudeimports`, `consoletitle`, `dotgit`, `durfmt`, `fabricvocab`, `gocmdenv`,
   `gopanic`, `haltnote`, `lensreport`, `secretpath`, `segmentcolor`, `sleepjournal`, `standalonestate`, `stopclass`,
   `toolfloor`.
 - A wider set: `agentconfig`, `fabriccore`, `fabriclayout`, `friction`, `fswatch`, `gitkit`, `lenses`, `lymtemp`,
@@ -21,7 +22,7 @@ All are under `internal/`.
 
 | Package | Rule, or why an import is admitted |
 |---|---|
-| `buildinfo` | Imports nothing at all, not even the standard library, and exposes only `Channel`, its values `ChannelProduction` and `ChannelDev`, and the accessors `IsDev()` and `IsProduction()`. Review holds both. |
+| `buildinfo` | Exposes only `Channel`, its values `ChannelProduction` and `ChannelDev`, and the accessors `IsDev()` and `IsProduction()`. Review holds this. |
 | `standalonestate` | Never resolves a working directory, and `Derive` creates nothing on disk. |
 | `fabricvocab` | Holds only the vocabulary predicates and their data, because the owner-set row exempts the whole package from the bare-token rule. |
 | `fabriclayout` | Runs no git, starts no process, touches no filesystem and takes no lock. It holds fabric's names, path constants, pure path functions, plain option and result types and the mutation record data, so a caller that needs only these leaves the engine's gate scope. |

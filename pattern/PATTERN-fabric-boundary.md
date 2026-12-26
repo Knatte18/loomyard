@@ -8,14 +8,11 @@ Rule: Naming the wired composite: "fabric". (test)
 "repo" alone never substitutes for warp.
 `host` is retired in the fabric sense, everywhere.
 
-- Bare side tokens belong to `owners` in `internal/fabricvocab`,
-  and to `internal/configsync` in string literals and comments only, test files included.
-  Together they are the owner set.
+- Bare side tokens belong to the owner set alone, `owners` in `internal/fabricvocab`, test files included.
 - A non-owner file carries no side-named spelling, owner-set exports included.
-- `internal/weftname` is imported only from the owner set and `internal/lymcwd`.
-- `TestEnforcement_FabricVocabulary` in `internal/lymcwd` enforces it;
+- `internal/weftname` is imported only from the packages in `weftnameImportOwners`, not from every owner.
+- `TestEnforcement_FabricVocabulary` in `internal/lymcwd` enforces it and holds `weftnameImportOwners`;
   `fabricVocabularyFailures` states its scope; `README.md` may spell the records repository's proper name.
-  The sets it scans by, `owners` and `weftnameImportOwners`, are narrower than the text above.
 
 ## Git through fabric
 

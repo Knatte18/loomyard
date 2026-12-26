@@ -1,6 +1,6 @@
 // modelpin_test.go guards the smoke suite's model pin: a site starting a real `claude` must pass smokeClaudeModel,
 // so no live spawn runs on the account-default model.
-// It is an untagged source scan, to run on every `go test`: behind `//go:build llm` it would run only as money is spent.
+// It is a source scan at tier0, so it runs without spending money.
 
 package shuttlecli
 
@@ -15,7 +15,7 @@ import (
 )
 
 // modelPinConstantName is the shared constant every real-`claude` spawn site in the smoke suite must thread.
-// Named as a string, not an identifier, because the constant is declared in a `//go:build llm` file.
+// Named as a string, not an identifier, because the scan looks for the name in source text.
 const modelPinConstantName = "smokeClaudeModel"
 
 // wantSpawnSiteCount is how many sites in the smoke suite start a real `claude`.

@@ -16,11 +16,22 @@ though Finalize's join watch (`internal/landingshed/finalize_join.go`), which sp
   A configured interval below the floor is floored with one Warn naming the key and the floor, and is never refused.
 - **Backoff.** A wake that spawns a process or captures a pane doubles its wait from a base to a named ceiling
   while nothing changes, and returns to the base on a change or an event.
-  These waits keep a fixed interval while they spawn:
-  shuttle's load-turn hold, which reads reed's status;
-  the peer service's discovery loop (`lymnet/peerservice/discovery.go`),
-  once a minute and every ten seconds after a failed read;
-  and a Windows host's status feed (`lymnet/peerengine/windowshost.go`), once a minute.
+  These waits keep a fixed interval while they spawn, each within the bound given:
+  - shuttle's `Wait` reads the run's files every `shuttle.poll_interval_ms`,
+    and reed's status, which spawns, only every `shuttle.liveness_every_n_polls` polls;
+    in a state that needs the pane it also captures it at its polls,
+    as while a dialog stands on it or a turn start holds a gate send;
+  - dobby's loop (`internal/dobbyengine/loop.go`) reads its runs, and so reed's status,
+    every `notice_probe_s` while a run is in flight,
+    and doubles its wait up to a minute while none is;
+  - shuttle's load-turn hold reads reed's status every `shuttle.poll_interval_ms` while a load turn is open
+    or a usage limit holds it, and doubles its wait after an API error;
+  - `lym orch watch` reads its strand's status every `orch.poll_interval_ms`,
+    and ends after `maxConsecutiveTickErrors` failed ticks in a row;
+  - the peer service's discovery loop (`lymnet/peerservice/discovery.go`) spawns one `tailscale` a minute,
+    and one every ten seconds after a failed read;
+    each wake also spawns one `ssh` for each login of a peer that has an SSH destination and no direct link;
+  - a Windows host's status feed (`lymnet/peerengine/windowshost.go`) spawns its reads once a minute.
 - **One event source.** `internal/fswatch` is the one file-event source, and `lymnet/internal/watch` that of `lymnet`.
   A tmux hook that touches a file is how tmux state becomes a file event.
 - **Host wait.** A taker of the remote-refs lock waits out origin's host wait first,

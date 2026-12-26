@@ -290,7 +290,7 @@ It listens behind the Windows host's port proxy, which hands it every connection
 so no connection it accepts tells it who called:
 it serves a caller whose key it holds, and over the tailnet learns a peer only by dialling it.
 A connection through a relay is learned on either side, on the relay's introduction.
-While the feed is older than three minutes it dials no one and keeps the peers it knows.
+While the feed is older than three minutes no discovery round dials a peer of the status, and it keeps the peers it knows.
 
 On a new WSL machine `lym peer join` records the role on its yes, writes the Windows script and starts nothing.
 The role takes effect once the scripts it names have run:

@@ -1,7 +1,5 @@
 // leaf_enforcement_test.go enforces the Buildinfo Leaf Invariant:
 // production code in internal/buildinfo imports nothing at all, not even the standard library.
-// The check is an allowlist: any import found fails the test,
-// so a future stray dependency is caught with no list to maintain.
 
 package buildinfo
 
@@ -12,10 +10,12 @@ import (
 	"github.com/Knatte18/loomyard/internal/testkit/tiergate"
 )
 
-// allowedImports is empty: no non-stdlib import is permitted.
-var allowedImports = []string{}
-
-func TestLeafInvariant_AllowlistOnly(t *testing.T) {
+func TestLeafInvariant_ImportsNothing(t *testing.T) {
 	tiergate.Require(t, 0)
-	scankit.AssertImportAllowlist(t, "internal/buildinfo", allowedImports...)
+	scanned := scankit.Walk(t, scankit.Options{Roots: []string{"internal/buildinfo"}}, func(f *scankit.File) {
+		for _, spec := range f.AST(t, scankit.SharedMode).Imports {
+			t.Errorf("%s imports %s; internal/buildinfo imports nothing, not even the standard library", f.Rel, spec.Path.Value)
+		}
+	})
+	scankit.RequireFloor(t, scanned, 1, "import scan of internal/buildinfo")
 }

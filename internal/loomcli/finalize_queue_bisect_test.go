@@ -31,8 +31,7 @@ func (q *queueHub) failingGate(leader string) (gate, record, marks string) {
 }
 
 // aFailedBatchBisects covers which run a failed batch gate blames and what then lands, over real git.
-// The culprit leader's fixer step runs on fake seats.
-// That is a stated exception to PATTERN-test-stand-ins, since no recorded session stand-in exists.
+// The culprit leader's fixer step runs on a fake of the seat engine, which PATTERN-test-stand-ins does not admit.
 // Its steps run one after another, and the first removes the entries earlier phases left.
 func (q *queueHub) aFailedBatchBisects(t *testing.T) {
 	q.phase(t, "ABatchWhoseThirdRunFailsLandsTheFirstTwo", func(q *queueHub) {

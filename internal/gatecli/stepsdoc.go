@@ -85,7 +85,9 @@
 // under `--card` for the cards' scope, and under a computed or `--base` scope for each base's impacted set and tiers.
 // Under `--card`, the step also takes a dependent package's guard test when the listed run of the test's tier
 // holds the cards' packages alone.
-// A guard test's tier comes from its file's `tierN` build tag, a file naming none counting as `tier0`.
+// A guard test's tier is the lowest that its file's functions name in an opening `tiergate.Require` call.
+// The network module's form of that call is `tiercheck.Require`.
+// A file with no such call has the tier its `tierN` build tag names, and `tier0` when it names none.
 // There is one run per tier that holds guard tests, in ascending order.
 // Each run is the tier's command with the group's packages as `{targets}`;
 // `-run '^(<names>)$'` follows any words from `--`, so the guard's own pattern wins.

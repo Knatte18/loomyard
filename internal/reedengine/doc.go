@@ -175,7 +175,7 @@
 //
 // The wait, check, @strand, @strand_color, @lym_unseen and @lym_orch_dir options are display only.
 // PATTERN-reed-panes states the rule.
-// A Go decision reads only these options:
+// Go decisions read other options, among them:
 //
 //   - pane options: @lym_strand_name and @lym_rc
 //   - session options: @lym_follow, @lym_button_spec, @lym_button_dir and @lym_button_answer

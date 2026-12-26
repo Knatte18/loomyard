@@ -59,8 +59,6 @@ var testSupportPackages = []scankit.Entry{
 // a _test.go file of its package cannot serve them, and a kit cannot hold it.
 // A kit cannot hold it because it reads its package's own state or writes a record its package alone writes.
 // The reason names the tests that use it.
-// A second, temporary kind of entry is a function that only tests reach so far.
-// Its reason says its production caller is not written yet, and the change that adds the caller removes the entry.
 var testOnlyCodeAllowed = []scankit.Entry{
 	{Key: "internal/loomrecipe.RecipeEngines", Why: "oracle of internal/shedrecipe's coverage guard test"},
 	{Key: "internal/shedrecipe.Names", Why: "oracle of internal/shedbuild's engine test and internal/shedrecipe's coverage guard test"},

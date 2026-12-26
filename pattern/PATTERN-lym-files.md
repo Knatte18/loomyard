@@ -55,8 +55,10 @@ A lock file is never-tracked state, and never sits beside a tracked file.
 - A push lock lives in the git dir,
   and a push round's queued pushes and their outcomes live beside it in the repository's common git dir,
   since every worktree and process of that repository shares the round.
-- No `*.lock` or `*.swaplock` ignore in `.git/info/exclude` or a `.gitignore` hides a stray lock,
-  so a stray one shows in `git status`.
+- lym writes no ignore of a lock file's name, to `.git/info/exclude` or a `.gitignore`,
+  so a stray lock shows in `git status`.
+  Bound: an older hub's exclude file may still hide the names in `earlierLayoutLockFiles` (`internal/fabriccore`),
+  which no current code writes beside a tracked file.
 - `internal/lock` refuses a lock path beside a file under `_lym` or in a Bolt checkout,
   a `_bolt` directory holding a `.git` entry (`TestAcquire_LockInTrackedTree`).
 

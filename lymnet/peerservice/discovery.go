@@ -223,7 +223,7 @@ var ErrNotJoined = errors.New("peerservice: this machine has not joined")
 // and the log says once per episode how to give it one.
 // With HiddenSource it listens on WSLAddress alone and answers every connection, and dials as above.
 // A caller whose proven key the record does not hold is then learned by no connection it opens over the tailnet.
-// While the status feed is stale it dials no one and ends no link.
+// While the status feed is stale no discovery round dials a peer of the status, and no link ends.
 // While a hub's listener takes farm connections, it keeps one for that hub to each linked peer that farms for it.
 // With or without a tailnet, it listens on the link socket and serves there a peer admitted over SSH.
 // At each read it also opens a session to each peer with an SSH destination that no link is open to.
@@ -347,7 +347,7 @@ func (l *loop) refresh() (time.Duration, error) {
 	switch {
 	case errors.Is(err, tailnet.ErrStaleFeed):
 		d.setStatus(tailnet.Status{})
-		d.warnOnce("feed", "peerservice: the status feed of the Windows host is not read, so discovery dials no one; "+
+		d.warnOnce("feed", "peerservice: the status feed of the Windows host is not read, so no discovery round dials a peer of the status; "+
 			FeedWayForward(record.Mode == peerengine.ModeOwnUser), nil)
 		return statusRecheck, nil
 	case err != nil && !errors.Is(err, tailnet.ErrNoTailscale):

@@ -524,9 +524,8 @@ func TestEnforcement_BoltDirNameDeclaredOnce(t *testing.T) {
 	}
 }
 
-// weftnameImportOwners is the set of directories permitted to import internal/weftname:
-// the narrower owner set fabric-vocabulary-rule's rule (3) grants,
-// excluding boardengine and configsync (owners for the bare-token rule but not for this import rule).
+// weftnameImportOwners is the set of directories permitted to import internal/weftname.
+// An owner for the bare-token rule, such as internal/boardengine, is not thereby an owner here.
 var weftnameImportOwners = map[string]bool{
 	"internal/fabricengine": true,
 	"internal/fabriccli":    true,
@@ -587,7 +586,7 @@ func vocabScanAllowlisted(rel string) bool {
 // fabricVocabularyFailures applies the fabric-vocabulary rules to the tree under base (the module
 // root when empty) and returns one failure line per violation plus how many files it visited.
 //
-// Bare weft/warp rule, outside the owner set (configsync's literal-and-comment carve-out aside):
+// Bare weft/warp rule, outside the owner set:
 // every *_test.go file anywhere; every non-test .go file under internal/, the network module and the doc roots; every
 // .md and .yaml file under the doc roots; every .md under internal/; README.md, which may name the records repository loomyard-weft.
 // The production .go scope is every non-test .go file under internal/, the network module and cmd/.
@@ -734,8 +733,7 @@ func importsWeftname(f *ast.File) bool {
 // and the root README.md, minus vocabScanAllowlist.
 // The host-phrase rule fails any production file or markdown body in its scope, owner set or not --
 // host is retired, not merely scoped, so the owner set never carves out a host hit.
-// The import rule's owners are {fabricengine, fabriccli, fabriclayout, gitkit, hubforge}.
-// It fails any other file that imports internal/weftname,
+// The import rule fails any file outside weftnameImportOwners that imports internal/weftname,
 // except weftnameTestImporter, which tests weftname.SiblingPath.
 // The walk is plain, not a //go:embed parse, so a future non-embedded template is policed rather than silently skipped.
 //

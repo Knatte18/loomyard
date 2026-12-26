@@ -4,8 +4,16 @@
 
 `internal/configengine`'s package doc describes the layers, their refusals and the move tables.
 
-Only `internal/configengine` reads or stacks a module's layer files and forms their paths, and only it
+Only `internal/configengine` stacks a module's layer files and forms their paths, and only it
 judges the layers against the template, through its effective template.
+Other code reads a layer file itself in two cases only:
+
+- to print, rewrite, compare or check that one file, as `lym config`, a reconcile, a reinterpretation,
+  Seed-Child's run settings and a search for a retired key do;
+  the only value lym takes from such a read is the retired `gate.farm.slots`, for `lym peer join`;
+- in `dobbyengine`'s lookup of `beam.autonomy_cells`, which decides each cell over tracked files alone
+  and reports a file it cannot read instead of failing.
+
 Callers take their config from `Load` or `LoadOrTemplate`, except as [Strictness](#strictness) lists.
 Only `hubreconcile.Ensure` reconciles a hub's config after a binary change.
 

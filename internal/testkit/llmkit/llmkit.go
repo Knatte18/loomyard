@@ -1,6 +1,6 @@
 // Package llmkit locates the LLM binary for a test and skips the test when it is absent.
 //
-// Only `llm`-tagged test files may import it.
+// Only test files of `tier3` tests and support files may import it.
 // It is exempt from the Testkit Invariant's `os/exec` ban.
 // The exemption is bounded to `exec.LookPath`: it locates a binary and starts nothing.
 package llmkit
