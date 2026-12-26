@@ -3093,19 +3093,14 @@ func (r *pasteLineReed) PasteSubmit(guid, text string, submit bool) error {
 }
 
 // keyTimesReed records the clock time of every SendKey call.
-// It fails the calls whose key is failKey, after recording them.
 type keyTimesReed struct {
 	*fakeReed
-	clock   Clock
-	failKey string
-	times   []time.Time
+	clock Clock
+	times []time.Time
 }
 
 func (r *keyTimesReed) SendKey(guid, key string) error {
 	r.times = append(r.times, r.clock.Now())
-	if key == r.failKey {
-		return errors.New("tmux: send-keys failed")
-	}
 	return r.fakeReed.SendKey(guid, key)
 }
 
