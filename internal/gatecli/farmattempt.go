@@ -28,7 +28,6 @@ import (
 	"github.com/Knatte18/loomyard/internal/langtable"
 	"github.com/Knatte18/loomyard/internal/logger"
 	"github.com/Knatte18/loomyard/internal/lymdirs"
-	"github.com/Knatte18/loomyard/internal/proc"
 	"github.com/Knatte18/lymnet/farmcaller"
 	"github.com/Knatte18/lymnet/farmcore"
 	"github.com/Knatte18/lymnet/farmlisten"
@@ -437,12 +436,12 @@ func pathOnFarm(root, treeDir, file string) (string, bool) {
 }
 
 // gateSetEnvNames returns the names of the variables the gate sets for a command itself.
-// They are those of hubEnv, the hub env module's entries, of ownEnv, the command's own, and the build-server switches.
+// They are those of hubEnv, the hub env module's entries, of ownEnv, the command's own, and the .NET switches.
 // They are also the `GOFLAGS` a tier's test cache rewrites, the run marker and the prebuilt binary's.
 func gateSetEnvNames(hubEnv, ownEnv []string) []string {
 	names := []string{"GOFLAGS", enclosingGateEnv, gateslot.PrebuiltLymEnv}
-	for _, switchOff := range proc.BuildServerOffEnv {
-		names = append(names, switchOff.Name)
+	for _, dotnetSwitch := range dotnetSwitches {
+		names = append(names, dotnetSwitch.Name)
 	}
 	for _, entry := range slices.Concat(hubEnv, ownEnv) {
 		name, _, _ := strings.Cut(entry, "=")

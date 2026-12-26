@@ -947,7 +947,19 @@ A package the farm needs and the hub's folder lacks fails the gate call with a r
 until `dotnet restore` fetches it there.
 For a package that restore does not fetch, remove the `obj` directory whose assets file still names it,
 then restore again.
-A .NET project with no lock file and no restore result as new as its project file keeps the run on the hub.
+A .NET project with neither a lock file nor a successful restore result as new as its project file
+is first restored in the worktree, which also fetches a package the hub's folder lacks.
+When that restore fails, some calls are refused with the restore's errors:
+a call whose host is `farm`,
+a `--gate finalize` call that never falls back to the hub's machine,
+and a run of a language this machine is kept off.
+Any other call runs on the hub's machine and prints them.
+The same calls are refused when a lock or assets file of the worktree cannot be read.
+A restore that writes its result outside the project's own `obj` directory,
+as under `UseArtifactsOutput`, counts as failed unless it leaves a `packages.lock.json` beside the project;
+set `RestorePackagesWithLockFile` to `true` for such a project.
+A restore on the farm makes no NuGet vulnerability audit, since the farm reaches no feed;
+a project that sets `NuGetAudit` itself still gets what it sets.
 
 For a .NET hub the farm machine needs the libraries the .NET runtime loads: `libunwind8`,
 and `libicu-dev`, which brings the release's ICU.
@@ -990,8 +1002,9 @@ It places its tier runs as `beam.gate_host: farm` does.
 A farm attempt of it that ran nothing, or that the farm failed, goes to another peer,
 and the call fails with none left.
 A run a bar keeps on the hub's machine still runs there, on a hub with the farm off or no peer too.
-So does a run that cannot be sent to any farm, the skipped tests of a passing farm run
-and the tests the farm is expected to skip.
+So does a run that cannot be sent to any farm,
+except a .NET run whose restore failed, and a run that meets an unreadable .NET lock or assets file or Go `go.sum`.
+So do the skipped tests of a passing farm run and the tests the farm is expected to skip.
 A call placed by `--host farm` or `beam.gate_host: farm` keeps off the hub's machine the same way.
 Its rerun of a failed farm attempt goes to another peer than the one that failed it while one is up.
 A run whose lease a draining listener withdrew waits for the new listener, or goes to another peer.

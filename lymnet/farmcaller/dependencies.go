@@ -74,6 +74,7 @@ const globalPackagesPrefix = "global-packages:"
 // An assets file of a project with no lock file beside it also names the lowest version each package dependency admits.
 // A restore with no lock file reads that version while it resolves, even when a higher one wins.
 // It names each package once, ordered by id and version.
+// Projects with neither a lock file nor a current restore result give an *UnrestoredError.
 // A Python worktree names the registry packages of its uv.lock that an install on the farm reaches.
 // That install runs on Linux, on this machine's architecture, with the CPython of the worktree's toolchain.
 // toolchain returns that toolchain, and one with no version names no package.
@@ -180,6 +181,7 @@ type projectAssets struct {
 // With no lock file beside its project, it also names the lowest version each package range of its targets admits.
 // Two names of one package that differ in case only are one package.
 // A directory it may not read is left out.
+// Projects whose packages no such file names give an *UnrestoredError.
 func worktreePackages(root string) ([]farmwire.Dependency, error) {
 	found := map[[2]string]farmwire.Dependency{}
 	add := func(name, version string) {
@@ -271,11 +273,8 @@ func worktreePackages(root string) ([]farmwire.Dependency, error) {
 	if err != nil {
 		return nil, fmt.Errorf("farmlisten: read the worktree's NuGet packages: %w", err)
 	}
-	for _, project := range projects {
-		if !hasCurrentRestore(project) {
-			return nil, fmt.Errorf("farmlisten: the project %s has no lock file and no restore result as new as itself, "+
-				"so the packages it needs are unknown; way forward: run `dotnet restore` in the worktree", project)
-		}
+	if unrestored := slices.DeleteFunc(projects, hasCurrentRestore); len(unrestored) > 0 {
+		return nil, &UnrestoredError{Projects: unrestored}
 	}
 	packages := slices.SortedFunc(maps.Values(found), func(a, b farmwire.Dependency) int {
 		return cmp.Or(cmp.Compare(strings.ToLower(a.Name), strings.ToLower(b.Name)),
@@ -286,6 +285,7 @@ func worktreePackages(root string) ([]farmwire.Dependency, error) {
 
 // hasCurrentRestore reports whether the packages of the .NET project file at project are named:
 // by a lock file beside it, or by an assets file in its obj directory that is not older than the project file.
+// An assets file that records an error of its restore names them not.
 func hasCurrentRestore(project string) bool {
 	dir := filepath.Dir(project)
 	if isRegularFile(filepath.Join(dir, packagesLockName)) {
@@ -295,8 +295,26 @@ func hasCurrentRestore(project string) bool {
 	if err != nil {
 		return false
 	}
-	assetsInfo, err := os.Stat(filepath.Join(dir, objDirName, assetsFileName))
-	return err == nil && !assetsInfo.ModTime().Before(projectInfo.ModTime())
+	assetsFile := filepath.Join(dir, objDirName, assetsFileName)
+	assetsInfo, err := os.Stat(assetsFile)
+	if err != nil || assetsInfo.ModTime().Before(projectInfo.ModTime()) {
+		return false
+	}
+	// A failed restore writes the assets file too, without the packages it could not find.
+	var result struct {
+		Logs []struct {
+			Level string `json:"level"`
+		} `json:"logs"`
+	}
+	if err := readJSON(assetsFile, &result); err != nil {
+		return false
+	}
+	for _, entry := range result.Logs {
+		if entry.Level == "Error" {
+			return false
+		}
+	}
+	return true
 }
 
 // readJSON decodes the JSON file at file into value.

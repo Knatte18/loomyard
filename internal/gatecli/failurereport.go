@@ -92,14 +92,14 @@ type failedRun struct {
 	// causes are the lines the gate states the run's failure with, such as a timeout, listed even without a read failure.
 	causes []string
 	// unparsed are the lines of the run's output its counter kept outside any test, listed when no failure was read.
-	// A silent run that read no test lists its log's last error line instead.
+	// A silent run that read no test lists its log's error lines instead.
 	unparsed []string
 }
 
 // tierFailedRun returns the failed run of the tier, vet or guard run that ended as result.
 // logPath is the run's log, and root is the worktree root.
 // language is the hub's row, which decides whether the run's module path is read from its go.mod.
-// A run that read no test, and gave no failure or output line, gets its log's last error line as its output.
+// A run that read no test, and gave no failure or output line, gets its log's error lines as its output.
 func tierFailedRun(run tierRun, result tierResult, logPath, root string, language langtable.Row) failedRun {
 	outcome := fmt.Sprintf("exit %d", result.record.ExitCode)
 	if result.record.TimedOut {
@@ -116,22 +116,30 @@ func tierFailedRun(run tierRun, result tierResult, logPath, root string, languag
 	}
 	silent := len(failed.failures) == 0 && len(failed.unparsed) == 0
 	if result.record.Discovered == 0 && silent {
-		if line := lastErrorLine(result.log); line != "" {
-			failed.unparsed = []string{line}
-		}
+		failed.unparsed = errorLines(result.log)
 	}
 	return failed
 }
 
-// lastErrorLine returns the last line of log that states an error, trimmed, or "" when no line does.
-func lastErrorLine(log []byte) string {
-	last := ""
+// errorLines returns the distinct lines of log that state an error, trimmed and in order, or nil when none does.
+// It returns the last unparsedLines of them when there are more.
+func errorLines(log []byte) []string {
+	var lines []string
 	for line := range strings.Lines(string(log)) {
-		if text := strings.TrimSpace(line); errorWord.MatchString(text) {
-			last = text
-		}
+		lines = addErrorLine(lines, line)
 	}
-	return last
+	return lines
+}
+
+// addErrorLine returns lines with line added, trimmed, when it states an error and lines does not hold it.
+// The first of more than unparsedLines lines is dropped.
+func addErrorLine(lines []string, line string) []string {
+	text := strings.TrimSpace(line)
+	if !errorWord.MatchString(text) || slices.Contains(lines, text) {
+		return lines
+	}
+	lines = append(lines, text)
+	return lines[max(0, len(lines)-unparsedLines):]
 }
 
 // buildFailedRun returns the failed run of the build step that exited with code, or timed out.
@@ -317,7 +325,7 @@ func touchedFiles(ctx context.Context, location *lymcwd.Location, root string, i
 // A Go file path that opens a failure's line is made relative to the worktree root where its directory can be told.
 // A run lists its cause lines, such as a timeout.
 // With no failure read, a run lists the output lines kept outside any test.
-// A silent run that read no test lists its log's last error line instead.
+// A silent run that read no test lists its log's error lines instead.
 // With no such lines and no cause, it says that its log holds the cause.
 // The lines a failure does not show are counted, with where to read them.
 // Past the line limit, a line counts the lines each run lost and says where to read them.

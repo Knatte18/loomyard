@@ -136,6 +136,7 @@
 // An inherited `gateslot.PrebuiltLymEnv` is dropped too.
 // A value of the `env` config module then replaces an inherited value.
 // `proc.BuildServerOffEnv` replaces an env module value, and the tier's `env` replaces an env module value.
+// The switch that turns off the .NET SDK's workload update check replaces one too.
 // A tier run first prints and logs one line naming each `env` variable the session sets to another value.
 // It names the tier's value only, never the session's, which may be a secret.
 // A tier with `prebuilt_lym` first builds `lym` inside its slots and timeout, where the worktree root holds `cmd/lym`.
@@ -618,8 +619,9 @@
 // A run on the farm also names the farm machine and `--host farm`, which repeats the run there.
 // Under a run each failure follows: a failed test as its package and test path, a package that failed outside any test,
 // and a lint finding as its `file:line`, each with the lines it printed.
-// A run that read no test and printed no line the report reads lists its log's last error line instead.
-// So does a `vstest` run whose last invocation read none, with that invocation's last error line.
+// A run that read no test and printed no line the report reads lists its log's distinct error lines instead.
+// So does a `vstest` run whose last invocation read none, with that invocation's error lines.
+// Only the last few are listed when there are many.
 // Each failure shows all of them while every failure shown whole fits the report's bound, else only its first few;
 // a line then counts the lines it does not show and points at the log.
 // The report holds a bounded number of lines and names the lines each run lost.

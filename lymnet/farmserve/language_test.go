@@ -190,7 +190,7 @@ func TestRunSettings(t *testing.T) {
 					"NUGET_PACKAGES=" + filepath.Join(root, "nugetpackages"),
 					"DOTNET_DbgEnableMiniDump=1", "DOTNET_EnableCrashReportOnly=1",
 					"DOTNET_DbgMiniDumpName=" + filepath.Join(temp, "dotnet-crash-%p"),
-					"DOTNET_CLI_WORKLOAD_UPDATE_NOTIFY_DISABLE=true",
+					"DOTNET_CLI_WORKLOAD_UPDATE_NOTIFY_DISABLE=true", "NuGetAudit=false",
 				}
 			}, nil},
 		{"DotnetRootIsTheDirectoryOfAProgramThatIsNoLink", "dotnet", false,

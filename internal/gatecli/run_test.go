@@ -294,7 +294,7 @@ func TestGateLoadRefusal_NamesTheStepAndTheWayForward(t *testing.T) {
 	}
 }
 
-func TestGateEnv_DropsTheSessionsIdentityAndLaysTheHubsVariablesBeforeTheBuildServerSwitches(t *testing.T) {
+func TestGateEnv_DropsTheSessionsIdentityAndLaysTheHubsVariablesBeforeTheDotnetSwitches(t *testing.T) {
 	tiergate.Require(t, 0)
 	t.Parallel()
 
@@ -307,6 +307,7 @@ func TestGateEnv_DropsTheSessionsIdentityAndLaysTheHubsVariablesBeforeTheBuildSe
 		"BUILD_MARK=inherited",
 		"MSBUILDDISABLENODEREUSE=0",
 		"DOTNET_CLI_USE_MSBUILD_SERVER=1",
+		"DOTNET_CLI_WORKLOAD_UPDATE_NOTIFY_DISABLE=1",
 	}
 	got := gateEnv(base, envconfig.Config{Vars: map[string]string{"BUILD_MARK": "from-hub", "MSBUILDDISABLENODEREUSE": "0"}})
 
@@ -317,6 +318,7 @@ func TestGateEnv_DropsTheSessionsIdentityAndLaysTheHubsVariablesBeforeTheBuildSe
 		"BUILD_MARK=from-hub",
 		"MSBUILDDISABLENODEREUSE=1",
 		"DOTNET_CLI_USE_MSBUILD_SERVER=0",
+		"DOTNET_CLI_WORKLOAD_UPDATE_NOTIFY_DISABLE=true",
 	}
 	if !slices.Equal(got, want) {
 		t.Errorf("gateEnv = %q; want %q", got, want)

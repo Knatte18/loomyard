@@ -47,6 +47,9 @@
 // A targeting pack an assets file names for download is among them.
 // So is the lowest version each package dependency of an assets file admits, if no lock file is beside its project.
 // A restore with no lock file reads that version while it resolves, even when a higher one wins.
+// UnrestoredError names the projects with no lock file and no current restore result.
+// DependencySource's RestoreProjects restores them.
+// Its ErrRestoreElsewhere marks a restore whose result is not beside its project.
 // A Python worktree names the registry packages of its uv.lock, of version 1, that an install on the farm reaches.
 // The install starts from the lock's projects and follows each dependency edge whose marker holds on the farm.
 // It follows every extra's and development group's edges of a lock's own project.

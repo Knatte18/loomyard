@@ -4,10 +4,15 @@
 date: 2026-12-25
 commit: 120dc8ecb
 by: csharp-farm-trial, darn writer on claude-opus-5-6
-status: open
+status: acted-on
 outcome: >-
-  open; fault 1 is fixed: a landing batch's gate now has its changes to tracked files discarded after each run;
-  faults 2 to 5 are not yet acted on.
+  all five faults are acted on.
+  Fault 1: a landing batch's gate now has its changes to tracked files discarded after each run.
+  Faults 2 to 5 (`farm-gate-unrestored-local`):
+  a gate restores an unrestored .NET project before it places the run, and a call pinned to the farm is refused when that fails;
+  every gate run turns the workload update check off; a restore on the farm makes no audit;
+  and a run that fails before any test lists each distinct error line.
+  The effect of the audit switch is not measured.
 ```
 
 Yes, the gates of real C# runs work on the farm, also when the run adds or changes NuGet packages.

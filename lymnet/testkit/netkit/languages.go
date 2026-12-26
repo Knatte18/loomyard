@@ -55,6 +55,7 @@ func ShippedFarmLanguages() farmlang.Table {
 				"DOTNET_CLI_WORKLOAD_UPDATE_NOTIFY_DISABLE=true",
 				"DOTNET_MULTILEVEL_LOOKUP=0",
 				"MSBUILDDISABLENODEREUSE=1",
+				"NuGetAudit=false",
 			},
 			GoFlags:        []string{},
 			SystemPackages: []string{"libunwind8", "libicu-dev"},

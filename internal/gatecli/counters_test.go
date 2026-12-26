@@ -484,14 +484,18 @@ func TestCounters(t *testing.T) {
 			wantCounts: tierCounts{discovered: 9},
 		},
 		{
-			name:         "a VSTest invocation that counted no test gives its error line after one that ran tests",
-			kind:         "vstest",
-			opening:      []string{vstestPassed},
-			boundary:     func(c *vstestCounter) { c.startInvocation() },
-			writes:       []string{"A.cs(3,5): error CS1002: ; expected [/r/A.csproj]\n    1 Error(s)\n"},
-			wantOut:      vstestPassed + "A.cs(3,5): error CS1002: ; expected [/r/A.csproj]\n    1 Error(s)\n",
+			name:     "a VSTest invocation that counted no test gives each of its error lines once after one that ran tests",
+			kind:     "vstest",
+			opening:  []string{vstestPassed},
+			boundary: func(c *vstestCounter) { c.startInvocation() },
+			writes: []string{
+				"/r/A.csproj : error NU1008: Serilog\n/r/B.csproj : error NU1008: NUnit\n",
+				"  /r/A.csproj : error NU1008: Serilog\n    2 Error(s)\n",
+			},
+			wantOut: vstestPassed + "/r/A.csproj : error NU1008: Serilog\n/r/B.csproj : error NU1008: NUnit\n" +
+				"  /r/A.csproj : error NU1008: Serilog\n    2 Error(s)\n",
 			wantCounts:   tierCounts{discovered: 12, passed: 12},
-			wantUnparsed: []string{"A.cs(3,5): error CS1002: ; expected [/r/A.csproj]"},
+			wantUnparsed: []string{"/r/A.csproj : error NU1008: Serilog", "/r/B.csproj : error NU1008: NUnit"},
 		},
 		{
 			name:       "a results file that replaces a VSTest invocation closes its open Total tests summary",

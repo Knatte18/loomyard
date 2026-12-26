@@ -600,6 +600,8 @@ type execution struct {
 	// dependencyOnce guards the one read of why the worktree's dependencies cannot be sent, which dependencyBar keeps.
 	dependencyOnce sync.Once
 	dependencyBar  string
+	// restoreErr is why a restore of the call's projects failed, nil while none has.
+	restoreErr error
 	// throttleWarning guards the one warning of a farm machine's throttle that cannot be read.
 	throttleWarning sync.Once
 }

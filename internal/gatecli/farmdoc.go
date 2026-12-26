@@ -106,8 +106,11 @@
 // it prints why only when the call asks for the farm or the worktree resolves no toolchain of the farm language.
 // A granted run that cannot be sent to any farm, such as one whose request is over the frame cap,
 // runs here and prints the cause.
+// A .NET run first restores each project that has no lock file and no current restore result.
+// It does so on this machine and in no slot.
+// When the restore fails, a call that waits on peers alone is refused, and any other run goes here and prints the cause.
 // A .NET run whose global packages folder lacks a package the farm needs is refused.
-// Any other failure to send a run prints its cause, and the run goes here unless its call never falls back here.
+// Any other failure to send a run prints its cause, and the run goes here unless the call waits on peers alone.
 // A run the weighing keeps here prints the figures it compared;
 // a farm-first run records that no peer had free slots.
 // Each placement is recorded.

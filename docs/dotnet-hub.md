@@ -271,6 +271,8 @@ No MSBuild worker node or MSBuild server then outlives the build that started it
 Otherwise idle reuse nodes from parallel agents' builds pile up until the user's task limit refuses every fork.
 What calls still save is the one build per call and the `--no-build` test runs, not warmth across calls.
 The shared compiler server is left at the SDK's default.
+Every gate run also gets `DOTNET_CLI_WORKLOAD_UPDATE_NOTIFY_DISABLE=true`,
+since the SDK's background workload update check is the likely cause of an `Internal CLR error` that aborts `dotnet`.
 A warm node holds none of the child's output pipe, so a call ends when the build or test process does.
 Set neither `MSBUILDENSURESTDOUTFORTASKPROCESSES` nor `MSBUILDNODEWINDOW` in a `build` or tier `env`:
 on a later SDK either leaves a Unix node's output unredirected,

@@ -552,6 +552,7 @@
 // They put the CLI's home in the run's HOME and name the global packages folder as NUGET_PACKAGES.
 // They keep NuGet's other caches in the run's temp directory.
 // They also turn off telemetry, first-run notices, the developer certificate, workload notices and build node reuse.
+// They turn off NuGet's vulnerability audit too.
 // A .NET runtime that crashes writes a crash report of its threads' stacks in the run's temp directory, and no dump.
 // A .NET restore so takes its packages from the global packages folder alone, since the run reaches no feed.
 // A Python run's settings make uv offline, with the run's interpreter and its cache in the run's temp directory.

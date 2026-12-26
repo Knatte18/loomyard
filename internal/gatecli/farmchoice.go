@@ -29,6 +29,9 @@ import (
 	"github.com/Knatte18/lymnet/farmwire"
 )
 
+// errOverFrameCap marks a lease request that is too large to send to a farm.
+var errOverFrameCap = errors.New("over the farm's cap")
+
 // choiceInterval is how often a run that waits for slots weighs the two machines again.
 const choiceInterval = time.Second
 
@@ -121,6 +124,8 @@ func (g machineGrant) granted() bool {
 // failed names the peers whose farms already failed the run, each with its cause, and gains the peers that fail it here.
 // spent holds the run's earlier waits for peers and gains those made here.
 // A placement with neither slots nor an exit code leaves the run to take slots on this machine, with nothing held.
+// A run whose dependencies cannot be sent gets such a placement,
+// or an exit code when this machine is no candidate for it and its request is within the frame cap.
 func (e *execution) placeTier(run tierRun, failed map[string]string, spent *time.Duration) placement {
 	farms := e.peerFarms()
 	failedAt := map[string]time.Time{}
@@ -140,9 +145,9 @@ func (e *execution) placeTier(run tierRun, failed map[string]string, spent *time
 		return placement{cause: cause}
 	}
 	e.namePassedOver(run, farms, decision)
-	dependencies, cause := e.farmDependencies(run)
-	if cause != "" {
-		return placement{cause: cause}
+	dependencies, err := e.farmDependencies(run)
+	if err != nil {
+		return e.placeUnsendable(run, err)
 	}
 	records, err := gateslot.ReadRunRecords(e.runLogDir)
 	if err != nil {
@@ -250,6 +255,27 @@ func (e *execution) placeTier(run tierRun, failed map[string]string, spent *time
 			}
 		}
 	}
+}
+
+// placeUnsendable returns the placement of run, whose dependencies cannot be sent to a farm for err.
+// A cancelled call gets exit code 1.
+// A call with no local candidate gets the exit code of its refusal, unless the request is over the frame cap.
+// Any other call gets err as the cause it runs here.
+func (e *execution) placeUnsendable(run tierRun, err error) placement {
+	switch {
+	case e.ctx.Err() != nil:
+		return placement{code: 1}
+	case !e.noLocalCandidate() || errors.Is(err, errOverFrameCap):
+		return placement{cause: err.Error()}
+	}
+	// A restore's own errors name their way forward.
+	way := ""
+	var unrestored *farmcaller.UnrestoredError
+	if !errors.As(err, &unrestored) && !errors.Is(err, farmcaller.ErrRestoreElsewhere) {
+		way = "; way forward: repair or remove the file the error names, and restore again where it is an assets file"
+	}
+	return placement{code: output.Err(e.out, fmt.Sprintf("gate test: %s cannot run on the farm, and the call never falls back to this machine: %v%s; "+
+		"then re-run the same command", runLabel(run), err, way))}
 }
 
 // namePassedOver prints one line for each peer of farms that refuses run, as run goes to another host.
@@ -688,16 +714,30 @@ func (e *execution) localQueue() (gateslot.LocalQueue, error) {
 }
 
 // farmDependencies returns the dependencies of the hub's language that the worktree names, which a farm request carries.
-// It adds those of each other language whose toolchain the farm config names, each naming its language.
-// A non-empty cause says why the run cannot go to the farm: a file naming the hub language's that cannot be read,
-// or a request that would not fit in one frame.
+// It first restores the projects of the worktree whose dependencies no file names yet.
+// It adds the dependencies of each other language whose toolchain the farm config names, each naming its language.
+// An error says why the run cannot go to the farm.
+// It holds a *farmcaller.UnrestoredError when the worktree still lacks a restore.
+// It wraps farmcaller.ErrRestoreElsewhere when a restore wrote its result away from its project.
+// It wraps errOverFrameCap when the request naming the dependencies is over the frame cap.
 // Another language's that cannot be read are left out with a warning.
-func (e *execution) farmDependencies(run tierRun) ([]farmwire.Dependency, string) {
+func (e *execution) farmDependencies(run tierRun) ([]farmwire.Dependency, error) {
 	language := farmLanguage(e.cfg)
 	facts := gateslot.FarmFacts(e.cfg.Languages)
 	dependencies, err := farmcaller.WorktreeDependencies(facts, language, e.request.root, e.worktreeToolchain)
+	var unrestored *farmcaller.UnrestoredError
+	if errors.As(err, &unrestored) {
+		if restoreErr := e.restoreProjects(run, unrestored.Projects); restoreErr != nil {
+			// Nothing stops such a restore, so the advice to run it again would not help.
+			if errors.Is(restoreErr, farmcaller.ErrRestoreElsewhere) {
+				return nil, restoreErr
+			}
+			return nil, fmt.Errorf("%w, and fix what stops it: %w", unrestored, restoreErr)
+		}
+		dependencies, err = farmcaller.WorktreeDependencies(facts, language, e.request.root, e.worktreeToolchain)
+	}
 	if err != nil {
-		return nil, err.Error()
+		return nil, err
 	}
 	for _, name := range e.cfg.Farm.Toolchains {
 		extra := farmwire.Language(name)
@@ -723,10 +763,38 @@ func (e *execution) farmDependencies(run tierRun) ([]farmwire.Dependency, string
 	}
 	// The listener relays the request to the farm as one frame.
 	if len(encoded) > farmwire.MaxFrameBytes {
-		return nil, fmt.Sprintf("the lease request naming the %d dependencies of the worktree takes %d bytes, over the farm's cap of %d bytes",
-			len(dependencies), len(encoded), farmwire.MaxFrameBytes)
+		return nil, fmt.Errorf("the lease request naming the %d dependencies of the worktree takes %d bytes, %w of %d bytes",
+			len(dependencies), len(encoded), errOverFrameCap, farmwire.MaxFrameBytes)
 	}
-	return dependencies, ""
+	return dependencies, nil
+}
+
+// restoreProjects restores projects, project files of the hub's language, on this machine and says so for run.
+// It is bounded as the gathering of the dependencies the farm lacks is.
+// Once a restore of the call has failed, it returns that failure and restores nothing.
+func (e *execution) restoreProjects(run tierRun, projects []string) error {
+	if e.restoreErr != nil {
+		return e.restoreErr
+	}
+	printLine(e.request.stderr, fmt.Sprintf("gate test: %s first restores the projects whose packages no file names yet: %s",
+		runLabel(run), strings.Join(projects, ", ")))
+	bound := cmp.Or(e.request.farmDependencies, defaultFarmDependencies)
+	ctx, cancel := context.WithTimeout(e.ctx, bound)
+	defer cancel()
+	language, facts := farmLanguage(e.cfg), gateslot.FarmFacts(e.cfg.Languages)
+	source := farmcaller.DependencySource{
+		Language: language, Languages: facts, Program: farmcaller.DependencyProgram(facts, language, e.request.goBinary), Env: e.env,
+	}
+	err := source.RestoreProjects(ctx, projects)
+	// A cancelled call says nothing of the restore.
+	if err == nil || e.ctx.Err() != nil {
+		return err
+	}
+	if errors.Is(ctx.Err(), context.DeadlineExceeded) {
+		err = fmt.Errorf("the restore took longer than %s: %w", bound, err)
+	}
+	e.restoreErr = err
+	return err
 }
 
 // worktreeToolchain returns this machine's toolchain of the hub's farm language as it resolves in the worktree.

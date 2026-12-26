@@ -19,22 +19,29 @@ import (
 // Without the strand name a test driving `lym fabric` never meets a role guard that reads it.
 // The trace id is new at every run, and it would change the test cache key of every package that reads it.
 // A variable of hubEnv replaces an inherited one of the same name.
-// The build-server switches replace a variable of the same name from base or hubEnv.
+// The .NET switches replace a variable of the same name from base or hubEnv.
 func gateEnv(base []string, hubEnv envconfig.Config) []string {
 	env := slices.DeleteFunc(slices.Clone(base), func(entry string) bool {
 		return strings.HasPrefix(entry, agentname.StrandNameEnv+"=") || strings.HasPrefix(entry, logger.TraceIDEnv+"=")
 	})
 	env = append(gateslot.StripPrebuilt(env), hubEnv.Entries()...)
-	return withBuildServerOff(env)
+	return withDotnetSwitches(env)
 }
 
-// withBuildServerOff returns env with every build-server switch set to its value,
+// dotnetSwitches are the variables every .NET build and test a gate call starts gets:
+// the build-server switches, and the one that turns off the SDK's background workload update check.
+// That check is the likely cause of an internal CLR error that aborts `dotnet`.
+// The SDK reads its switch as a boolean word and ignores `1`.
+var dotnetSwitches = append(slices.Clone(proc.BuildServerOffEnv),
+	proc.EnvVar{Name: "DOTNET_CLI_WORKLOAD_UPDATE_NOTIFY_DISABLE", Value: "true"})
+
+// withDotnetSwitches returns env with every .NET switch set to its value,
 // replacing any inherited value of the same name.
-func withBuildServerOff(env []string) []string {
+func withDotnetSwitches(env []string) []string {
 	env = slices.DeleteFunc(env, func(entry string) bool {
-		return slices.ContainsFunc(proc.BuildServerOffEnv, func(v proc.EnvVar) bool { return strings.HasPrefix(entry, v.Name+"=") })
+		return slices.ContainsFunc(dotnetSwitches, func(v proc.EnvVar) bool { return strings.HasPrefix(entry, v.Name+"=") })
 	})
-	for _, v := range proc.BuildServerOffEnv {
+	for _, v := range dotnetSwitches {
 		env = append(env, v.Name+"="+v.Value)
 	}
 	return env

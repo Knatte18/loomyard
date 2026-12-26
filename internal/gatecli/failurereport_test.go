@@ -312,7 +312,9 @@ func TestTierFailedRun(t *testing.T) {
 	const compileError = "Foo.cs(3,5): error CS1002: ; expected"
 	const hostError = "A fatal error occurred. The required library libhostfxr.so could not be found."
 	const exceptionError = "E   ModuleNotFoundError: No module named 'module_that_does_not_exist'"
-	log := []byte("  Determining projects to restore...\nerror: an earlier error\n" + loadError + "\n\n")
+	const earlierError = "error: an earlier error"
+	// A build states each error as it meets it and again in its closing summary.
+	log := []byte("  Determining projects to restore...\n" + earlierError + "\n" + loadError + "\n\n  " + earlierError + "\n")
 	tests := []struct {
 		name string
 		// module makes the run's directory a Go module at `sub` under the root.
@@ -338,21 +340,21 @@ func TestTierFailedRun(t *testing.T) {
 		{name: "ADotnetRunReadsNoGoMod", module: true, dotnet: true,
 			result: tierResult{record: gateslot.RunRecord{ExitCode: 1}},
 			want:   failedRun{outcome: "exit 1", moduleDir: "sub"}},
-		{name: "AFarmRunListsTheLastErrorLine",
+		{name: "AFarmRunListsEachErrorLineOnce",
 			result: tierResult{record: gateslot.RunRecord{ExitCode: 137, Host: "septim"}, log: log},
-			want:   failedRun{outcome: "exit 137", host: "septim", unparsed: []string{loadError}}},
-		{name: "ALocalRunListsTheLastErrorLine",
+			want:   failedRun{outcome: "exit 137", host: "septim", unparsed: []string{earlierError, loadError}}},
+		{name: "ALocalRunListsEachErrorLineOnce",
 			result: tierResult{record: gateslot.RunRecord{ExitCode: 137}, log: log},
-			want:   failedRun{outcome: "exit 137", unparsed: []string{loadError}}},
+			want:   failedRun{outcome: "exit 137", unparsed: []string{earlierError, loadError}}},
 		{name: "ALocalRunListsAnExceptionLine",
 			result: tierResult{record: gateslot.RunRecord{ExitCode: 4}, log: []byte(exceptionError + "\n")},
 			want:   failedRun{outcome: "exit 4", unparsed: []string{exceptionError}}},
 		{name: "AFarmRunThatReadATestListsNone",
 			result: tierResult{record: gateslot.RunRecord{ExitCode: 1, Host: "septim", Discovered: 1}, log: log},
 			want:   failedRun{outcome: "exit 1", host: "septim"}},
-		{name: "AFarmRunWithACauseListsTheLastErrorLine",
+		{name: "AFarmRunWithACauseListsItsErrorLines",
 			result: tierResult{record: gateslot.RunRecord{ExitCode: 1, Host: "septim"}, log: log, causes: []string{"timed out"}},
-			want:   failedRun{outcome: "exit 1", host: "septim", causes: []string{"timed out"}, unparsed: []string{loadError}}},
+			want:   failedRun{outcome: "exit 1", host: "septim", causes: []string{"timed out"}, unparsed: []string{earlierError, loadError}}},
 		{name: "AFarmRunWithNoErrorLineListsNone",
 			result: tierResult{record: gateslot.RunRecord{ExitCode: 137, Host: "septim"}, log: []byte("Killed\n")},
 			want:   failedRun{outcome: "exit 137", host: "septim"}},

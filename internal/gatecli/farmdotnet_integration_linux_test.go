@@ -223,14 +223,33 @@ func TestFarmRunOfADotnetFixtureGetsOnlyThePackagesItLacks(t *testing.T) {
 		if got := len(rig.records(t)); got != recorded {
 			t.Errorf("the hub holds %d run records after the refusal; want the %d it held before", got, recorded)
 		}
+
+		// With no file naming Library's packages the call restores it, which cannot find the package either.
+		library := filepath.Join(rig.prime, farmDotnetDir, "Library")
+		if err := os.RemoveAll(filepath.Join(library, "obj")); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.Remove(filepath.Join(library, "packages.lock.json")); err != nil {
+			t.Fatal(err)
+		}
+
+		out, _ = rig.gate(t, 1, farmHost...)
+
+		for _, want := range []string{"Library.csproj; way forward: run `dotnet restore` in the worktree, and fix what stops it", "error NU"} {
+			if !strings.Contains(out, want) {
+				t.Errorf("gate test of an unrestored project = %s; want it to hold %q", out, want)
+			}
+		}
+		if got := len(rig.records(t)); got != recorded {
+			t.Errorf("the hub holds %d run records after the failed restore; want the %d it held before", got, recorded)
+		}
 	})
 
 	t.Run("TheFarmGetsWhatItLacksOnceAndPassesBothTests", func(t *testing.T) {
-		// A restore's obj directories name the packages too; without them the lock files alone name what is sent.
-		for _, project := range []string{"Library", "Library.Tests"} {
-			if err := os.RemoveAll(filepath.Join(rig.prime, farmDotnetDir, project, "obj")); err != nil {
-				t.Fatal(err)
-			}
+		// A restore's obj directory names the packages too; without it the lock file alone names what is sent.
+		// Library has no lock file and at most the result of a failed restore, so the first call restores it.
+		if err := os.RemoveAll(filepath.Join(rig.prime, farmDotnetDir, "Library.Tests", "obj")); err != nil {
+			t.Fatal(err)
 		}
 
 		for run, wantSent := range [][]string{farmDotnetPackages, nil} {
