@@ -95,7 +95,7 @@ func pollInterval(cfg Config) time.Duration {
 	return interval
 }
 
-// dismissalGap returns the spacing of startup-gate dismissals, which is also the startup probe's backoff ceiling:
+// dismissalGap returns the spacing of two gate confirmations with no caret move between, also the probe backoff ceiling:
 // the poll interval of cfg times cfg.LivenessEveryNPolls, with a non-positive multiple counted as 1.
 func dismissalGap(cfg Config) time.Duration {
 	livenessEvery := cfg.LivenessEveryNPolls
