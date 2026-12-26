@@ -197,8 +197,20 @@ func TestConfig_LanguageRowReads(t *testing.T) {
 
 // checkEveryRowBeside loads a hub whose scoper is the row named hub and whose further tiers are of every other row.
 // It checks the languages and builds the config derives, and that no tier covers one of another language.
+// A launch reads the same languages from the config that loads and from one with a refused tier.
 func checkEveryRowBeside(t *testing.T, hub string) {
 	t.Helper()
+	checkLaunchLanguages := func(contents string, want []string) {
+		t.Helper()
+		guards, err := LoadLaunchGuards(configengine.Dirs{Board: seedGateConfig(t, contents)})
+		var got []string
+		for _, row := range guards.Languages {
+			got = append(got, row.Name)
+		}
+		if err != nil || !slices.Equal(got, want) {
+			t.Errorf("LoadLaunchGuards(scoper %s).Languages = %q, %v; want %q", hub, got, err, want)
+		}
+	}
 	const tierLine = "  tier%d: {command: x, timeout_min: 5, counter: vstest%s}\n"
 	want := []string{hub}
 	tiers := fmt.Sprintf(tierLine, 0, "")
@@ -231,6 +243,8 @@ func checkEveryRowBeside(t *testing.T, hub string) {
 	if got := cfg.HubLanguages(); !slices.Equal(got, want) {
 		t.Errorf("Config{Scoper: %q}.HubLanguages() = %q; want %q", hub, got, want)
 	}
+	checkLaunchLanguages(contents, want)
+	checkLaunchLanguages(strings.Replace(contents, "covers: [0]", "covers: [1]", 1), want)
 	if got := cfg.FarmLanguages(); len(cfg.Farm.Toolchains) != 0 || !slices.Equal(got, wantFarm) {
 		t.Errorf("Config{Scoper: %q}.FarmLanguages() = %q with gate.farm.toolchains %q; want %q with none set", hub, got, cfg.Farm.Toolchains, wantFarm)
 	}

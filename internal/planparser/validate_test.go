@@ -224,7 +224,7 @@ func frontmatterRows() []findingRow {
 		return findingRow{
 			name: name, check: "plan-language-mismatch", want: want,
 			files:  indexedPlan("language: "+language+"\n", []int{1}, editCard(targets...)),
-			detail: []string{"language:", "language: none"},
+			detail: []string{"set `language:` to csharp"},
 		}
 	}
 	return []findingRow{
@@ -403,7 +403,7 @@ func refShapeRows() []findingRow {
 	directory.detail = []string{`"internal/foo/Makefile#"`, "file self glyph"}
 
 	csharpGlyph := firing("a C# member glyph under go", "glyph-malformed", editCard("Glyphchain.Sharp#Renderer.Draw(int)"))
-	csharpGlyph.detail = []string{"`language: csharp`"}
+	csharpGlyph.detail = []string{"`language: csharp`", "**Uses:**"}
 
 	csharpProsa := firing("csharp Prosa admits self glyphs only", "prosa-symbol-target",
 		group("Prosa", "src/Foo.cs#", "Glyphchain.Sharp#", "Glyphchain.Sharp#Renderer.Title"), intentLine)
@@ -432,8 +432,12 @@ func refShapeRows() []findingRow {
 
 	csharpRoot := silent("csharp: a slash-free self glyph has no path to check", "path-missing", editCard("README.md#"))
 	csharpRoot.overview = underLanguage("csharp")
+	namespaceBeside := silent("a namespace self glyph beside a C# file is no path", "path-missing", editCard("//src/Foo.cs", "Glyphchain.Sharp#"))
+	namespaceBeside.disk = []string{"src/Foo.cs"}
 
 	return []findingRow{
+		namespaceBeside,
+		firing("a missing root C# file is still reported", "path-missing", editCard("//Program.cs")),
 		firing("a bare symbol", "bare-symbol-target", editCard("pkg.Symbol")),
 		underNone(silent("a bare symbol under none", "bare-symbol-target", editCard("pkg.Symbol"))),
 		directory,
@@ -680,7 +684,7 @@ func verifyRows() []findingRow {
 
 	externalTest := missing("an external test package names its package", "lym gate test ./internal/boardcli_test", "./internal/boardcli_test")
 	externalTest.detail = append(externalTest.detail, "pass ./internal/boardcli")
-	csharp := runs("csharp Verify values are not read", "lym gate test --wait --tier 0 ./nowhere")
+	csharp := missing("a csharp plan naming Go code reads Verify values", "lym gate test --wait --tier 0 ./nowhere", "./nowhere")
 	csharp.overview = underLanguage("csharp")
 	nestedNone := nested("nested modules are a go matter", "go test ./nested/pkg", false)
 	nestedNone.overview = underLanguage("none")

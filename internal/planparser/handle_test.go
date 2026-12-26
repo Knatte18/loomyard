@@ -164,12 +164,13 @@ func TestCheckHandleMalformed_FileUnitRule(t *testing.T) {
 		},
 		{name: "language none gates the rule off", language: "none", cards: []Card{fileUnitDeclared}},
 		{
-			name: "language csharp gates the rule off", language: "csharp",
+			name: "a Go file unit binds under language csharp", language: "csharp",
 			cards: []Card{{
 				Number: 1, Slug: "one",
 				Targets:      []string{"plan:internal/x/file.go#Foo"},
 				Declarations: []CardDeclaration{{Handle: "plan:internal/x/file.go#Foo", Decl: "func Foo()"}},
 			}},
+			wantFindings: 1,
 		},
 		{
 			name: "package-unit handle", language: "go",

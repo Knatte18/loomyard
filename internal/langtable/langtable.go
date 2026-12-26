@@ -313,7 +313,7 @@ type Row struct {
 	Machine *Machine
 }
 
-// Session are the facts about the agent sessions of a hub of one language.
+// Session are the facts about the agent sessions of a hub that has the language among its own.
 type Session struct {
 	// Settings map the name of each environment variable every agent session of the hub exports to its value.
 	// They guard what a session runs before the gate's build has prepared its worktree.
@@ -373,7 +373,7 @@ type Files struct {
 	// ShellGuardExtensions are the extensions of the files the shell guard refuses a shell write to.
 	ShellGuardExtensions []string `yaml:"shell_guard_extensions"`
 	// ScriptInterpreters are the commands that run a script of the language, such as python3.
-	// The shell guard refuses them to a run session of a hub of any other language.
+	// The shell guard refuses them to a run session of a hub that does not have the language among its own.
 	ScriptInterpreters []string `yaml:"script_interpreters"`
 	// BuildConfig are the build configuration files a landing's merge fixer may not change.
 	BuildConfig BuildConfig `yaml:"build_config"`

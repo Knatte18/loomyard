@@ -84,7 +84,7 @@ func statusFindings(plan *planparser.Plan, worktreeRoot string, results []quarry
 	for _, r := range results {
 		cards := sortedCards(index[r.Target])
 
-		verdict, readable, classified := resolveVerdict(plan.GoToolchain(), worktreeRoot, r)
+		verdict, readable, classified := resolveVerdict(worktreeRoot, r)
 		switch {
 		case !readable:
 			// Fail closed: an absent Status is quarry's pre-resolution rejection of the target string itself,
@@ -170,13 +170,12 @@ func missingDetail(r quarry.ResolveResult, creator int, created bool, members []
 // readable is false for a pre-resolution rejection and for an unknown status,
 // which are GlyphMissing, so the policy fails closed.
 // classified is the classification of an ambiguous answer and is the zero value for any other answer.
-// goSource reports whether the candidates are Go source.
-func resolveVerdict(goSource bool, worktreeRoot string, r quarry.ResolveResult) (verdict planindex.GlyphVerdict, readable bool, classified ambiguity) {
+func resolveVerdict(worktreeRoot string, r quarry.ResolveResult) (verdict planindex.GlyphVerdict, readable bool, classified ambiguity) {
 	switch r.Status {
 	case quarry.StatusFound, quarry.StatusMultipart:
 		return planindex.GlyphFound, true, ambiguity{}
 	case quarry.StatusAmbiguous:
-		classified = classifyAmbiguity(goSource, worktreeRoot, r.Candidates)
+		classified = classifyAmbiguity(candidatesGoSource(r.Candidates), worktreeRoot, r.Candidates)
 		if classified.Partitioned {
 			return planindex.GlyphFound, true, classified
 		}

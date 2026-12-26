@@ -18,10 +18,10 @@ import (
 // planGatePass reports redundant-file-target: a card listing a file self glyph and a member glyph that resolves into that file.
 // One finding per file and member, attributed to the card, with Ref the member.
 // It also reports resign-interface-method: a re-sign arrow whose member resolves to an interface method.
-// Under go it also reports caller-uncovered: a deleted or re-signed member that Go code still references,
+// For Go members it also reports caller-uncovered: a deleted or re-signed member that Go code still references,
 // with no admissible card's target covering that code;
 // a plan with a part scope reports none, since that verdict rests on cards outside the part.
-// Under go it also reports delete-before-reference: a deleted member whose reference a later card's Edit code holds,
+// It also reports delete-before-reference: a deleted Go member whose reference a later card's Edit code holds,
 // and a deleted package whose import a later card's Go Edit code holds.
 // A member that resolves not_found, ambiguous without being partitioned by build constraints, or unreadably is skipped,
 // since it has a finding of its own.
@@ -44,7 +44,7 @@ func planGatePass(plan *planparser.Plan, worktreeRoot string, loader typesLoader
 		return nil, err
 	}
 	answers := resultByTarget(results)
-	partitioned := partitionedAnswers(plan.GoToolchain(), worktreeRoot, answers)
+	partitioned := partitionedAnswers(worktreeRoot, answers)
 
 	var findings []Finding
 	for _, c := range plan.Cards {

@@ -41,17 +41,17 @@ The `files` group:
 - `script_interpreters` are the commands that run a script of the language, such as `python3`.
   Each is a lowercase letter followed by lowercase letters, digits and dashes.
   The table's top-level `unrowed_script_interpreters` key names those of the languages no row holds.
-  In a hub whose `gate.scoper` names a row that lists source extensions,
-  the shell guard refuses a run session every interpreter of either list that the hub's row does not list.
-  Such a session analyses with lym's verbs, with jq, grep or awk, or with a helper in the repository's own language.
-  A hub whose row lists no source extension keeps every interpreter.
+  In a hub whose languages' rows all list source extensions,
+  the shell guard refuses a run session every interpreter of either list that none of those rows lists.
+  Such a session analyses with lym's verbs, with jq, grep or awk, or with a helper in a language of the repository.
+  A hub with a row that lists no source extension keeps every interpreter.
 - `build_config` names the build configuration files a landing's merge fixer may not change.
   It names them by `base_names` and `extensions`.
   The fixer cap refuses `Makefile` and `gate.yaml` in every hub beside them.
 
-The shell guard and the fixer cap read these lists from every row, whatever the hub's language,
+The shell guard and the fixer cap read these lists from every row, whatever the hub's languages,
 so a row adds refusals there and never removes one.
-The shell guard also reads the hub's own row, for the interpreters its sessions may call.
+The shell guard also reads the rows of the hub's languages, for the interpreters its sessions may call.
 
 The `gate` group:
 
@@ -65,6 +65,7 @@ The `gate` group:
   so a red-first check needs the shared build of its tiers first.
   A row that leaves it false runs no shared build in the checkout of the base.
 - `build_cache` is the build cache kind: the code that finds and trims the language's shared build cache.
+  A trim covers the cache of each of the hub's languages.
 - `extras` is the gate extras kind: the gate steps the language adds to every call.
 - `narrowing` names the source files a gate narrowed to the row's scope is trusted over.
   It names them by `extension` and `fixture_dir`, and a row without it never trusts a narrowed gate.
@@ -81,6 +82,9 @@ so a plan written `language: csharp` names the `dotnet` row.
 A plan with no `language:` names the `go` row.
 No glyph alphabet's name is another row's name, and no two rows share one.
 Every reader compares the row a plan names, never the name it is written with.
+A plan may change code of several rows under any one `language:`.
+Each of its refs is judged by the row of its own file, which the source files its cards name show;
+`contracts/specs/loom-plan-spec.md` gives the order.
 
 The `plan` group, each key absent for a language whose plans have none:
 
@@ -93,9 +97,10 @@ The `plan` group, each key absent for a language whose plans have none:
 - `test_files` names the language's test files by `name_suffixes`, suffixes of a file's base name,
   `name_prefixes`, prefixes of a source file's base name,
   and `dir_suffixes`, suffixes of a directory a source file of the language sits under.
-  The landing's fixer cap reads the plan's row's patterns, or every row's on a run with no plan.
+  The landing's fixer cap reads the patterns of the row a file is a source file of, or the plan's row's for another file.
+  On a run with no plan it reads every row's.
   A row without patterns reads every path as a test file, and adds nothing to every row's.
-- `kind` is the plan kind: the code a plan of the language turns on,
+- `kind` is the plan kind: the code a plan's refs of the language turn on,
   its checks beside the checks every glyph alphabet shares and the card-target seeds a test scoper starts from.
 - `formatter` is the formatter kind: the code that rewrites a source file of the language to its canonical formatting.
   Once the gates of a run's row that writes code have passed, and no agent of the row edits again,
@@ -122,8 +127,9 @@ The `plan` group, each key absent for a language whose plans have none:
 
 ## The session group
 
-`session.settings` are the `NAME=value` environment entries every agent session of a hub of the row exports,
-each name once.
+`session.settings` are the `NAME=value` environment entries every agent session of a hub exports
+when the row is one of the hub's languages, each name once.
+Of two languages that set one name, the earlier in the hub's order wins.
 A value that opens with `~/` is exported as a path under the user's home directory.
 A strand pane exports them ahead of its launch command, under the hub's `env.vars`,
 so a hub value of the same name wins.
@@ -161,7 +167,7 @@ or [rust-hub.md](rust-hub.md).
 ## The machine block
 
 A row's `machine` block lists the programs a machine needs on PATH for a hub of the language.
-`lym machine setup` checks them.
+`lym machine setup` checks those of each of a hub's languages.
 A language that needs no program, such as `none`, has an empty list.
 Each program has:
 
@@ -263,8 +269,11 @@ bar the exemptions listed in `internal/langtable/literalscan_enforcement_test.go
    A test fails while an alphabet the table names has none.
 4. A counter kind, in `internal/langtable/counters.go` and `counterKinds` in `internal/gatecli/counterkinds.go`,
    when no declared counter reads the hub's test runner.
-5. A lens set: a language layer of the review lenses, a file under `internal/lenses/sets/`,
-   which a hub picks with `lenses.lens_set`.
+5. A lens set: a language layer of the review lenses, a file under `internal/lenses/sets/`
+   named for the row by its name or its glyph alphabet's name.
+   A hub picks it with `lenses.lens_set`, alone by its name or in a list with those of the hub's other languages.
+   In a list each layer's lenses cover only files of its row's source extensions.
+   A test fails while a row that lists source extensions has none.
 6. A hub doc under `docs/`, such as [python-hub.md](python-hub.md), that sets a hub of the row up.
    It covers the scoper, the build step, the tiers, red-first and the farm.
 7. The row's `preset`, holding the doc's config so `lym config preset` writes it.

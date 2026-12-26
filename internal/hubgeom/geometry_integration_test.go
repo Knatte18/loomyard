@@ -7,6 +7,7 @@ package hubgeom_test
 import (
 	"bytes"
 	"encoding/json"
+	"fmt"
 	"os"
 	"path/filepath"
 	"reflect"
@@ -21,6 +22,7 @@ import (
 	"github.com/Knatte18/loomyard/internal/gitkit"
 	"github.com/Knatte18/loomyard/internal/hubforge"
 	"github.com/Knatte18/loomyard/internal/hubgeom"
+	"github.com/Knatte18/loomyard/internal/langtable"
 	"github.com/Knatte18/loomyard/internal/lymcwd"
 	"github.com/Knatte18/loomyard/internal/reedengine"
 	"github.com/Knatte18/loomyard/internal/testkit/tiergate"
@@ -293,6 +295,28 @@ func TestGeometryOverRealHub(t *testing.T) {
 		want["npm_config_yes"] = "true"
 		if err != nil || !reflect.DeepEqual(got, want) {
 			t.Errorf("PaneEnv() with an env value over the row's setting = %v, %v; want %v", got, err, want)
+		}
+
+		// A hub with a tier of every language exports each row's settings, whichever row the hub's scoper names.
+		tiers := "tiers:\n"
+		for number, language := range langtable.Shipped().Names() {
+			tiers += fmt.Sprintf("  tier%d: {command: x, timeout_min: 5, counter: vstest, scoper: %s}\n", number, language)
+		}
+		for _, scoper := range langtable.Shipped().Names() {
+			if err := os.WriteFile(gateFile, []byte("scoper: "+scoper+"\n"+tiers), 0o644); err != nil {
+				t.Fatal(err)
+			}
+			got, err = geom.PaneEnv()
+			if err != nil || got["npm_config_yes"] != "true" {
+				t.Errorf("PaneEnv() on a %s hub with a tier of every language = %v, %v; want the env module's npm_config_yes", scoper, got, err)
+			}
+			for _, row := range langtable.Shipped().Rows() {
+				for name := range row.Session.Settings {
+					if _, exported := got[name]; !exported {
+						t.Errorf("PaneEnv() on a %s hub with a %s tier = %v; want the setting %s of that row", scoper, row.Name, got, name)
+					}
+				}
+			}
 		}
 	}) {
 		return

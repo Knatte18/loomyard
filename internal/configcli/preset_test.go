@@ -157,7 +157,7 @@ func TestApplyPreset(t *testing.T) {
 			if err != nil {
 				t.Fatalf("lenses.Load() error = %v; want nil", err)
 			}
-			if lensConfig.LensSet != tt.language {
+			if !slices.Equal(lensConfig.LensSet, []string{tt.language}) {
 				t.Errorf("lens set = %q; want %q", lensConfig.LensSet, tt.language)
 			}
 			languageConfig, err := languageconfig.Load(board)

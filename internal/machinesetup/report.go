@@ -38,8 +38,8 @@ type Hub struct {
 
 // HubNeeds are the facts of a hub's config the report reads.
 type HubNeeds struct {
-	// Scoper names the language row the hub's gate runs.
-	Scoper string
+	// Languages name the rows of the hub's languages, each a row of the language table.
+	Languages []string
 	// Toolchains name the rows whose toolchains a tier run of the hub needs besides its own.
 	Toolchains []string
 }
@@ -225,7 +225,7 @@ func Report(d Deps, req Request) (Result, error) {
 			result.Warnings = append(result.Warnings, fmt.Sprintf("hub %s: its config does not load, so its programs went unchecked: %v", hub.Shortname, err))
 			continue
 		}
-		for _, name := range append([]string{hubNeeds.Scoper}, hubNeeds.Toolchains...) {
+		for _, name := range slices.Concat(hubNeeds.Languages, hubNeeds.Toolchains) {
 			row, ok := req.Table.Lookup(name)
 			if !ok {
 				result.Warnings = append(result.Warnings, fmt.Sprintf("hub %s: the farm toolchain %q is no row of the language table, so its programs went unchecked", hub.Shortname, name))

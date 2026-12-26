@@ -81,7 +81,7 @@ const (
 	// one canonicalization could not spell as a glyph;
 	// every other kind is resolved and skipped here.
 	gateDiskCheckedTarget refGate = "disk-checked-target"
-	// gateUnparsedGlyph keeps only a glyph-shaped ref, which can be one the plan's language fails to parse.
+	// gateUnparsedGlyph keeps only a glyph-shaped ref, which can be one no language of the plan can parse.
 	gateUnparsedGlyph refGate = "unparsed-glyph"
 )
 

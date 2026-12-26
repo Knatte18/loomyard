@@ -229,7 +229,7 @@ func TestFixerTestFileMatcher(t *testing.T) {
 	unparseable := t.TempDir()
 
 	// A recipe with no Plan-Write row matches the union over languages,
-	// and one with such a row follows the live plan's language.
+	// and one with such a row judges a source file by its own row, beside the live plan's language.
 	tests := []struct {
 		name    string
 		recipe  string
@@ -243,7 +243,8 @@ func TestFixerTestFileMatcher(t *testing.T) {
 		{"PawlUnionCsharpTest", shedrun.RecipePawl, "", "a/BTests.cs", true},
 		{"LoomNoLanguageReadsGo", shedrun.RecipeTapestry, writePlan(t, ""), "a/b_test.go", true},
 		{"LoomNoLanguageSourceIsNotATest", shedrun.RecipeTapestry, writePlan(t, ""), "a/b.go", false},
-		{"LoomCsharpPlanIgnoresGoTests", shedrun.RecipeTapestry, writePlan(t, "csharp"), "a/b_test.go", false},
+		{"LoomCsharpPlanJudgesAGoTestByItsOwnRow", shedrun.RecipeTapestry, writePlan(t, "csharp"), "a/b_test.go", true},
+		{"LoomCsharpPlanJudgesAGoSourceByItsOwnRow", shedrun.RecipeTapestry, writePlan(t, "csharp"), "a/b.go", false},
 		{"LoomCsharpPlanMatchesCsharpTests", shedrun.RecipeTapestry, writePlan(t, "csharp"), "a/BTests.cs", true},
 		{"LoomUnparseablePlanCountsEveryFile", shedrun.RecipeTapestry, unparseable, "a/b.go", true},
 	}

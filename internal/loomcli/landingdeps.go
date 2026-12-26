@@ -678,7 +678,7 @@ func fixerPlanDir(l *lymcwd.Location, recipe string) string {
 // fixerTestFileMatcher returns the test-file predicate of the fixer's kind cap.
 // On a recipe with no Plan-Write row, which has no plan and so no language,
 // the predicate matches a test file of any language row.
-// On a recipe with one, it matches a test file of the language row of the live plan, read at call time.
+// On a recipe with one, it judges a source file by its own row and any other by the live plan's, read at call time.
 // An absent `language:` reads as go.
 // A plan that does not parse counts every file a test file, so the cap then over-covers.
 func fixerTestFileMatcher(recipe, planDir string) func(path string) bool {

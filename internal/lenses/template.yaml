@@ -13,6 +13,7 @@
 # lenses.remove lists lens names dropped after resolution from lenses.lenses and from every lenses.fans fan; a fan left empty is dropped, and a name matching no lens is skipped with a warning.
 #
 # lenses.lens_set names one embedded language layer under sets/ whose lenses and fans replace or add base entries by name; "" picks none.
+# A list such as [go, python] picks several: each layer's lenses then cover only files of its language, and the base lenses every other file.
 # The base names no language, and its rules lenses read the repository's own rules.
 # Only the base file may hold it: the hub file in a hub, set with "lym config lenses --layer default --set lens_set=<name>" from the hub's prime worktree.
 # A name this file defines still beats the layer.

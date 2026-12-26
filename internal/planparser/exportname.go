@@ -5,7 +5,6 @@ package planparser
 import (
 	"fmt"
 	"path/filepath"
-	"strings"
 )
 
 // handleMalformedCheck is the Check ID of a handle whose spelling cannot name a declared member.
@@ -19,7 +18,7 @@ const handleMalformedCheck = "handle-malformed"
 // whose unit half is the one that gets resolved;
 // a handle a part meets only as a Rename New side is judged the same way.
 // The findings are fabric-vocabulary-name and handle-malformed.
-// handle-malformed is for a handle with no unit, or under the go plan kind with a Go file as its unit.
+// handle-malformed is for a handle with no unit, or under a language with a glyph alphabet with a Go file as its unit.
 // Each carries handle as its Ref, no Card, and a Detail that ends in its way forward.
 func CheckExportName(language, handle string) []ValidationError {
 	plan := &Plan{Language: language}
@@ -32,7 +31,7 @@ func CheckExportName(language, handle string) []ValidationError {
 		}}
 	}
 	var findings []ValidationError
-	if plan.GoToolchain() && strings.HasSuffix(unit, ".go") {
+	if body, _ := HandleBody(handle); plan.namesGoFile(body) {
 		findings = append(findings, ValidationError{
 			Check:  handleMalformedCheck,
 			Ref:    handle,

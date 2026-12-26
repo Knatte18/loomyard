@@ -11,6 +11,9 @@ outcome: >-
   `covers` joins only tiers of one language, each tier line writers read names the tier's language,
   and each distinct build runs once, in the green record, the red-first checkout and the unused-imports check too;
   a tier whose `scoper` is not the hub's runs whole until task 3 derives its scope;
+  tasks 6 and 9 were done without the Go extras of `internal/gatecli` (`hub-languages-around-gate`):
+  the shell guard, the session settings, the cache trimming and the machine setup report read every language of the hub,
+  `lenses.lens_set` may be a list, and a plan's refs are each judged by their own file's language;
   task 8 was done too (`farm-run-tier-language`): a farm run goes in the language of its tier,
   the toolchains and packages a farm is offered are derived from the tiers,
   and an unreadable toolchain or a kept-off row holds back the tiers of that language alone;

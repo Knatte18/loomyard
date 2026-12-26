@@ -186,14 +186,21 @@ func TestGlyphChain_CSharp(t *testing.T) {
 			details:      []string{"language:"},
 		},
 		{
-			name:     "a go plan beside a Go member is no mismatch",
+			name:     "a go plan beside a Go member is no mismatch, and creates members of both languages",
 			language: "go",
-			cards:    []string{editCard(namespace+"#Renderer.Title", "shapes#Func")},
+			cards: []string{
+				createCard(&createLeg{draft: "plan:" + namespace + "#Renderer.Paint(int)", head: "public void Paint(int count)"}),
+				createCard(&createLeg{draft: "plan:" + namespace + "#Renderer.Name", head: "public string Name { get; }"}),
+				createCard(&createLeg{draft: "plan:shapes#NewThing", head: "func NewThing()"}),
+				editCard(namespace+"#Renderer.Title", "shapes#Func"),
+				editCard("csharp/Renderer.cs"),
+			},
+			canonical: "plan:" + namespace + "#Renderer.Paint(int)",
 		},
 		{
-			name:     "a go plan beside a Go file path is no mismatch",
+			name:     "a go plan deleting a C# member beside a Go file path is no mismatch",
 			language: "go",
-			cards:    []string{editCard(namespace+"#Renderer.Title", "shapes/shapes.go")},
+			cards:    []string{deleteCard(namespace + "#Renderer.Title"), editCard("shapes/shapes.go")},
 		},
 		{
 			name:     "a go plan beside a package self glyph listing a Go file is no mismatch",
@@ -213,6 +220,14 @@ func TestGlyphChain_CSharp(t *testing.T) {
 			cards:        []string{editCard("shapes#Missing", "csharp/Renderer.cs")},
 			planFindings: []findingKey{{"glyph-not-found", "1-card1", SeverityBlocking}},
 			dispatch:     []findingKey{{"glyph-not-found", "1-card1", SeverityBlocking}},
+		},
+		{
+			name:     "a go plan creating a Go file beside a .cs path is no mismatch",
+			language: "go",
+			cards:    []string{"**Create:**\n- `shapes/fresh.go`\n\n**Intent:** create\n", editCard("csharp/Renderer.cs")},
+			// The created file opens a unit, which is reported and blocks nothing.
+			planFindings: []findingKey{{"create-new-unit", "1-card1", SeverityInformational}},
+			dispatch:     []findingKey{{"create-new-unit", "1-card1", SeverityInformational}},
 		},
 		{
 			name:     "a go plan creating a Go declaration beside a .cs path is no mismatch",
@@ -550,6 +565,13 @@ func TestGlyphChain_ResignScenarios(t *testing.T) {
 		// detail are the substrings the detail of every finding ValidateFormat reports must hold.
 		detail []string
 	}{
+		{
+			name:     "a C# head on a python plan's card naming a .py and a .cs file is accepted",
+			language: "python",
+			cards: []string{resignCard(resignLeg{namespace + "#Renderer.Title", "public string Title { get; }"}) +
+				"\n**Uses:**\n- `tool.py`\n- `csharp/Renderer.cs`\n"},
+			files: map[string]string{"tool.py": "def run():\n    pass\n"},
+		},
 		{name: "a head naming another member", cards: []string{resignCard(resignLeg{"shapes#Func", "func Other() int"})}, planGate: mismatch, dispatch: mismatch},
 		{name: "a head that fails to parse", cards: []string{resignCard(resignLeg{"shapes#Func", "func ("})}, planGate: mismatch, dispatch: mismatch},
 		{name: "a changed receiver type", cards: []string{resignCard(resignLeg{"shapes#Struct.ValueMethod", "func (s Plain) ValueMethod() int"})}, planGate: mismatch, dispatch: mismatch},
@@ -1039,10 +1061,11 @@ func TestGlyphChain_CallerCoverage(t *testing.T) {
 			wantDeleteOrder: []string{"blocking nested/user/user.go:3"},
 		},
 		{
-			name:     "a deleted package's import in a later card's Go file is not read under csharp",
-			language: "csharp",
-			cards:    []string{deleteCard("nested/inner#"), editCard("nested/user/user.go")},
-			files:    nestedImporter,
+			name:            "a deleted package's import in a later card's Go file is read under csharp",
+			language:        "csharp",
+			cards:           []string{deleteCard("nested/inner#"), editCard("nested/user/user.go")},
+			files:           nestedImporter,
+			wantDeleteOrder: []string{"blocking nested/user/user.go:3"},
 		},
 		{
 			name:     "a deleted C# member beside Go code naming its identifier reports no caller-uncovered under csharp",

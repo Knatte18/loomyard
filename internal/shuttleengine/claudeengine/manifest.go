@@ -193,7 +193,7 @@ func (c *Claude) manifestInputsFor(launched launchArtifacts) (manifestInputs, er
 	in.candidates = append(in.candidates, promptEngineCandidate(spec))
 	in.candidates = append(in.candidates, standingCandidates(launched.standing)...)
 	in.candidates = append(in.candidates, noticeCandidates(launched)...)
-	in.candidates = append(in.candidates, guardCandidates(launched.cfg.RefuseRaw, launched.cfg.StrayLymDirs, langtable.Shipped(), launched.cfg.Language, launched.lymPath, launched.spec.OutputFiles)...)
+	in.candidates = append(in.candidates, guardCandidates(launched.cfg.RefuseRaw, launched.cfg.StrayLymDirs, langtable.Shipped(), launched.cfg.Languages, launched.lymPath, launched.spec.OutputFiles)...)
 	in.candidates = append(in.candidates, manifestCandidate{
 		item:  shuttleengine.ManifestItem{Channel: shuttleengine.ChannelBatchingNudge, Key: shuttleengine.BatchingNudgeKey, Delivery: shuttleengine.DeliveryDelivered},
 		in:    inPostToolUseHooks,
@@ -289,9 +289,9 @@ const readOnlyEditDenyKey = "read-only-edit-deny"
 // guardCandidates returns one item per PreToolUse deny lym may install, keyed by its engine-neutral name.
 // The settings document holds a command only for a deny the run installs.
 // A live check in a command runs the lym binary at lymPath.
-// refuseRaw and language are the hub's refuse list and language row, stray is the stray root the launch was told,
+// refuseRaw and hub are the hub's refuse list and language rows, stray is the stray root the launch was told,
 // and outputFiles are the run's absolute output files.
-func guardCandidates(refuseRaw []string, stray shellguard.StrayLymDirs, languages langtable.Table, language langtable.Row, lymPath string, outputFiles []string) []manifestCandidate {
+func guardCandidates(refuseRaw []string, stray shellguard.StrayLymDirs, languages langtable.Table, hub []langtable.Row, lymPath string, outputFiles []string) []manifestCandidate {
 	guard := func(key, command string) manifestCandidate {
 		return manifestCandidate{
 			item:  shuttleengine.ManifestItem{Channel: shuttleengine.ChannelGuard, Key: key, Delivery: shuttleengine.DeliveryDelivered},
@@ -308,7 +308,7 @@ func guardCandidates(refuseRaw []string, stray shellguard.StrayLymDirs, language
 		}
 		candidates = append(candidates, candidate)
 	}
-	for _, row := range shellguard.Rows(bashForegroundPhrase, refuseRaw, stray, languages, language) {
+	for _, row := range shellguard.Rows(bashForegroundPhrase, refuseRaw, stray, languages, hub...) {
 		candidates = append(candidates, guard(row.Name, renderShellGuard(row, lymPath).command))
 	}
 	readOnlyEdit := guard(readOnlyEditDenyKey, readOnlyEditDenyCommand(outputFiles))

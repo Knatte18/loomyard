@@ -25,41 +25,40 @@ type resignName struct {
 	id     string
 }
 
-// resignArrow is one re-sign arrow awaiting its name, with the declaration to be named.
+// resignArrow is one re-sign arrow awaiting its name, with the glyphs its target may stand for, at least one.
 type resignArrow struct {
-	card   string
-	target glyph.Glyph
-	head   string
-	decl   quarry.Declaration
+	card     string
+	head     string
+	readings []glyph.Glyph
 }
 
 // nameResigns names the head of every Edit re-sign arrow on plan's cards whose target is a member glyph.
-// It returns each accepted arrow, and the blocking resign-head-mismatch finding
-// for every arrow whose head cannot be named, or names a member the arrow does not re-sign.
+// It returns each accepted arrow under the first language of the plan that accepts its head.
+// It also returns the blocking resign-head-mismatch finding
+// for every arrow whose head cannot be named or names a member the arrow does not re-sign.
 // An error wraps ErrQuarryUnavailable.
 func nameResigns(plan *planparser.Plan) ([]resignName, []Finding, error) {
 	var arrows []resignArrow
+	var decls []quarry.Declaration
 	for _, c := range plan.Cards {
 		for _, r := range c.Resigns {
 			if planparser.IsHandleRef(r.Target) {
 				continue
 			}
-			g, err := planparser.ParseRef(plan, r.Target)
-			if err != nil || g.IsSelf() {
+			readings, err := planparser.RefReadings(plan, r.Target)
+			if err != nil || readings[0].IsSelf() {
 				continue // resign-not-member and glyph-malformed already report these.
 			}
-			decl := quarry.Declaration{Lang: g.Lang, Unit: g.Unit, Owner: codeOf(g.Lang).declarationOwner(g, r.Decl), Decl: r.Decl}
-			arrows = append(arrows, resignArrow{card: c.ID(), target: g, head: r.Decl, decl: decl})
+			arrows = append(arrows, resignArrow{card: c.ID(), head: r.Decl, readings: readings})
+			for _, g := range readings {
+				decls = append(decls, quarry.Declaration{Lang: g.Lang, Unit: g.Unit, Owner: codeOf(g.Lang).declarationOwner(g, r.Decl), Decl: r.Decl})
+			}
 		}
 	}
 	if len(arrows) == 0 {
 		return nil, nil, nil
 	}
 
-	decls := make([]quarry.Declaration, len(arrows))
-	for i, a := range arrows {
-		decls[i] = a.decl
-	}
 	results, err := nameDeclarations(decls)
 	if err != nil {
 		return nil, nil, err
@@ -67,34 +66,51 @@ func nameResigns(plan *planparser.Plan) ([]resignName, []Finding, error) {
 
 	var names []resignName
 	var findings []Finding
-	for i, res := range results {
-		a := arrows[i]
-		if res.Unit != a.decl.Unit || res.Target != a.decl.Decl {
-			findings = append(findings, Finding{
-				Check:    "handle-name-failed",
-				Card:     a.card,
-				Detail:   fmt.Sprintf("Name result for handle %q did not echo its own input", a.target.String()),
-				Severity: SeverityBlocking,
-			})
+	next := 0
+	for _, a := range arrows {
+		end := next + len(a.readings)
+		name, finding := judgeResignArrow(a, decls[next:end], results[next:end])
+		next = end
+		if finding != nil {
+			findings = append(findings, *finding)
 			continue
 		}
-		if !codeOf(a.target.Lang).resignAccepted(plan, a.target, res) {
-			findings = append(findings, resignHeadMismatch(plan, a.card, a.target, a.head, res))
-			continue
-		}
-		names = append(names, resignName{card: a.card, target: a.target, head: a.head, id: res.ID})
+		names = append(names, name)
 	}
 	return names, findings, nil
+}
+
+// judgeResignArrow returns a under the first of its readings whose result accepts the head.
+// decls and results hold one entry per reading, in the order of a's readings.
+// It returns a blocking finding instead when no reading is accepted or a result does not echo its declaration.
+func judgeResignArrow(a resignArrow, decls []quarry.Declaration, results []quarry.NameResult) (resignName, *Finding) {
+	for i, res := range results {
+		if res.Unit != decls[i].Unit || res.Target != decls[i].Decl {
+			return resignName{}, &Finding{
+				Check:    "handle-name-failed",
+				Card:     a.card,
+				Detail:   fmt.Sprintf("Name result for handle %q did not echo its own input", a.readings[i].String()),
+				Severity: SeverityBlocking,
+			}
+		}
+	}
+	for i, res := range results {
+		if target := a.readings[i]; codeOf(target.Lang).resignAccepted(target, res) {
+			return resignName{card: a.card, target: target, head: a.head, id: res.ID}, nil
+		}
+	}
+	mismatch := resignHeadMismatch(a.card, a.readings[0], a.head, results[0])
+	return resignName{}, &mismatch
 }
 
 // csharpResignAccepted reports whether res names the C# member target re-signs.
 // It does when the minted id is target's apart from the parameter list.
 // Both must be written with parentheses or both without.
-func csharpResignAccepted(plan *planparser.Plan, target glyph.Glyph, res quarry.NameResult) bool {
+func csharpResignAccepted(target glyph.Glyph, res quarry.NameResult) bool {
 	if res.Error != "" {
 		return false
 	}
-	minted, err := plan.ParseMintedID(res.ID)
+	minted, err := planparser.ParseRefIn(target.Lang, res.ID)
 	return err == nil && sameMemberIgnoringParams(target, minted) && (minted.Params == nil) == (target.Params == nil)
 }
 
@@ -106,12 +122,12 @@ func sameMemberIgnoringParams(a, b glyph.Glyph) bool {
 // resignHeadMismatch returns the blocking resign-head-mismatch finding for a re-sign arrow
 // whose head could not be named, or named a member other than the arrow's own glyph.
 // Its detail names the way forward for the arrow's language and for how the head failed.
-func resignHeadMismatch(plan *planparser.Plan, card string, target glyph.Glyph, head string, res quarry.NameResult) Finding {
+func resignHeadMismatch(card string, target glyph.Glyph, head string, res quarry.NameResult) Finding {
 	answer := fmt.Sprintf("answered %q", res.ID)
 	if res.Error != "" {
 		answer = fmt.Sprintf("failed: %s (%s)", res.Error, res.Reason)
 	}
-	way := codeOf(target.Lang).resignWay(plan, target, head, res)
+	way := codeOf(target.Lang).resignWay(target, head, res)
 	return Finding{
 		Check:    "resign-head-mismatch",
 		Card:     card,
@@ -122,7 +138,7 @@ func resignHeadMismatch(plan *planparser.Plan, card string, target glyph.Glyph, 
 }
 
 // csharpResignWay returns the way forward for a C# re-sign head that res shows is not accepted.
-func csharpResignWay(plan *planparser.Plan, target glyph.Glyph, head string, res quarry.NameResult) string {
+func csharpResignWay(target glyph.Glyph, head string, res quarry.NameResult) string {
 	if res.Error != "" {
 		way := "correct the head to one quarry names under the owner chain"
 		if res.Reason == quarry.NameReasonInvalidContainer {
@@ -130,7 +146,7 @@ func csharpResignWay(plan *planparser.Plan, target glyph.Glyph, head string, res
 		}
 		return way
 	}
-	if minted, err := plan.ParseMintedID(res.ID); err == nil && sameMemberIgnoringParams(target, minted) {
+	if minted, err := planparser.ParseRefIn(target.Lang, res.ID); err == nil && sameMemberIgnoringParams(target, minted) {
 		return "keep the member's parameter list in the head, or change the member's kind through a Delete and a Create"
 	}
 	return "use a Rename pair for a name change, or write a head that declares the member"
@@ -281,12 +297,9 @@ func cardRetires(c planparser.Card, names []resignName, id string) bool {
 // that is the blocking resign-not-done finding for that card, and nothing is rewritten.
 // When every such id resolves found, each old glyph is rewritten to its minted id plan-wide,
 // so a later card naming the member by its old glyph names the minted id.
-// A plan whose language re-signs no member and an arrow whose minted id is its target do nothing.
+// An arrow whose minted id is its target does nothing.
 // An infrastructure error from quarry wraps ErrQuarryUnavailable.
 func RebindResigns(plan *planparser.Plan, cards []planparser.Card, worktreeRoot string) ([]Finding, error) {
-	if !plan.ResignsMembers() {
-		return nil, nil
-	}
 	ids := make(map[string]bool, len(cards))
 	for _, c := range cards {
 		ids[c.ID()] = true

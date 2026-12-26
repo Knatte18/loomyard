@@ -123,9 +123,9 @@ type launchFacts struct {
 	refuseRaw []string
 	// strayLymDirs is the worktree root the shell guard rows are built over when it is not the anchor.
 	strayLymDirs shellguard.StrayLymDirs
-	// language is the hub's language row, which the shell guard's foreign-script row is built over.
-	language langtable.Row
-	// languages is the language table language is a row of.
+	// hubLanguages are the rows of the hub's languages, which the shell guard's foreign-script row is built over.
+	hubLanguages []langtable.Row
+	// languages is the language table hubLanguages are rows of.
 	languages langtable.Table
 	// lymPath is the lym binary the guard rows' live checks run.
 	lymPath  string
@@ -260,7 +260,7 @@ func guardCandidates(launched launchFacts) []manifestCandidate {
 		}
 	}
 	candidates := []manifestCandidate{guard(shuttleengine.QuestionDenyKey, questionDenyCommand())}
-	for _, row := range shellguard.Rows(foregroundPhrase, launched.refuseRaw, launched.strayLymDirs, launched.languages, launched.language) {
+	for _, row := range shellguard.Rows(foregroundPhrase, launched.refuseRaw, launched.strayLymDirs, launched.languages, launched.hubLanguages...) {
 		candidates = append(candidates, guard(row.Name, guardCommand(row, launched.lymPath)))
 	}
 	return candidates

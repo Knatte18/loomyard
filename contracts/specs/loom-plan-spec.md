@@ -189,7 +189,25 @@ The row's glyph alphabet sets the plan's:
 `none`, like any row with no glyph alphabet, opts out of the alphabet and skips every glyph check.
 The writer sets `csharp` when the code the cards change is C#.
 
-Two hard rules hold under `go` and `csharp`:
+A plan may change code of several languages, whichever of them `language:` names.
+Each member glyph, and each `plan:` handle's body, is then read in its own language:
+
+- a member whose unit is a source file is read in that file's language;
+  a slash-free dotted unit that `language:` spells as a name, such as the Python module `app.rs`,
+  is a source file only when a card names it as one;
+- any other is read in the languages of the source files its card names, then in the plan's own,
+  then in those of the source files the other cards name;
+- a slash-free dotted unit, such as a namespace, is read first in a language whose units are no paths;
+- a `Create` handle that several of these can read takes the first one its declaration head is source of.
+
+A slash-free dotted self glyph, such as `Glyphchain.Sharp#`, is read in the plan's own language,
+and also as a namespace or module of each language with dotted units whose source file its card names;
+it is then no path on disk.
+
+So a card that changes a member of another language names a source file of that language,
+under `Uses` when the card does not change the file.
+
+Two hard rules hold under every language with a glyph alphabet:
 
 - `bare-symbol-target` — a bare symbol is refused under every card type;
   spell it as a glyph, copied from a quarry answer.
@@ -218,7 +236,7 @@ Under `root: docs`, `docs/README.md#` names the file and `README.md#` names one 
 The path `README.md` resolves to `docs/README.md`.
 
 The parser normalizes each path once at parse time to a clean, worktree-relative, forward-slash path.
-Then, under `go` or `csharp`, it turns a path with an extension or no `/` into its self glyph.
+Then, under a language with a glyph alphabet, it turns a path with an extension or no `/` into its self glyph.
 Examples are `list.go` → `internal/boardcli/list.go#` and `LICENSE` → `LICENSE#`.
 A slashed extensionless path stays a path, for `directory-target` to judge.
 The parser records each canonicalized entry's surface spelling in `Plan.SurfaceRefs`,

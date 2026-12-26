@@ -948,7 +948,8 @@ func TestValidatePlan_CardChecks(t *testing.T) {
 		{name: "SameBaseNameInTwoDirectoriesPasses", creates: []string{"internal/x/a_test.go", "internal/y/a_test.go"},
 			intent: "internal/x/a_test.go carries tier0.\ninternal/y/a_test.go carries tier1."},
 		{name: "NilTierTagsSkipsTheCheck", noTags: true, creates: []string{"internal/x/new_test.go"}, intent: "Add the behavior."},
-		{name: "CsharpPlanSkipsTheCheck", language: "csharp", creates: []string{"internal/x/new_test.go"}, intent: "Add the behavior."},
+		{name: "CsharpPlanCreatingAGoTestIsChecked", language: "csharp", creates: []string{"internal/x/new_test.go"}, intent: "Add the behavior.",
+			wantFiles: []string{"internal/x/new_test.go"}},
 		{name: "DoneCardSkipsTheCheck", done: true, creates: []string{"internal/x/new_test.go"}, intent: "Add the behavior."},
 	}
 

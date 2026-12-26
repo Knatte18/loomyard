@@ -42,6 +42,17 @@ func (c Config) HubLanguages() []string {
 	return names
 }
 
+// HubLanguageRows returns the hub's language rows, in the order of their names in HubLanguages.
+// A name that is no row of the table gives the zero row.
+func (c Config) HubLanguageRows() []langtable.Row {
+	names := c.HubLanguages()
+	rows := make([]langtable.Row, len(names))
+	for i, name := range names {
+		rows[i], _ = c.Languages.Lookup(name)
+	}
+	return rows
+}
+
 // scoperOf returns the name of tier's language row: the one it names itself, or the hub's.
 func (c Config) scoperOf(tier Tier) string {
 	return cmp.Or(tier.Scoper, c.Scoper)

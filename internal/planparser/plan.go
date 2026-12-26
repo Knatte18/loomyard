@@ -62,6 +62,10 @@ type Plan struct {
 	// It is nil on a plan built without a parse, which resolves against the shipped table.
 	languages *langtable.Table
 
+	// refs is what the parsed plan's refs show about the languages of the code it changes.
+	// A copy of the plan that drops cards keeps it, so a ref never changes language with the cards beside it.
+	refs refLanguages
+
 	// FirstCard mirrors the overview frontmatter's optional first_card: key, the number of the plan's first card.
 	// It is 1 when the key is absent or invalid,
 	// so a rework generation can number its cards on from the generation it retires.

@@ -92,10 +92,10 @@ type Config struct {
 	// No config file sets it, so it has no yaml key; it is filled on an engine's own copy of the config.
 	RefuseRaw []string `yaml:"-"`
 
-	// Language is the hub's language row from its gate config, for the shell guard's foreign-script row.
-	// No config file sets it, so it has no yaml key; it is filled on an engine's own copy of the config.
-	// A row with no source extension, the zero row included, adds no foreign-script row.
-	Language langtable.Row `yaml:"-"`
+	// Languages are the rows of the hub's languages from its gate config, for the shell guard's foreign-script row.
+	// No config file sets them, so they have no yaml key; they are filled on an engine's own copy of the config.
+	// No row at all, or a row with no source extension, adds no foreign-script row.
+	Languages []langtable.Row `yaml:"-"`
 
 	// StrayLymDirs names the worktree root when it is not the anchor.
 	// The shell guard then refuses a write into the lym directories there.

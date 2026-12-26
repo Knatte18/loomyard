@@ -516,7 +516,7 @@ func TestStandingDenies_RenderEveryShellGuardRow(t *testing.T) {
 	t.Parallel()
 
 	rows := shellguard.Rows(bashForegroundPhrase, sampleRefuseRaw, shellguard.StrayLymDirs{}, langtable.Shipped(), langtable.Row{})
-	denies := standingDeniesFor(sampleRefuseRaw, shellguard.StrayLymDirs{}, langtable.Shipped(), langtable.Row{}, testLymPath)
+	denies := standingDeniesFor(sampleRefuseRaw, shellguard.StrayLymDirs{}, langtable.Shipped(), nil, testLymPath)
 	claudeCount := len(claudeDenies())
 	if len(denies) != claudeCount+len(rows) {
 		t.Fatalf("standingDeniesFor has %d entries; want %d Claude entries plus %d shell guard rows", len(denies), claudeCount, len(rows))
@@ -544,7 +544,7 @@ func TestBuildSettings_NoForbiddenCharsInSteerText(t *testing.T) {
 	tiergate.Require(t, 0)
 	// Each steer constant rides inside a JSON string literal, so a literal `"` or `\` would corrupt the payload.
 	// The JSON sits inside a single-quoted echo argument under git-bash, so a literal `'` would corrupt the hook command.
-	for _, deny := range standingDeniesFor(sampleRefuseRaw, shellguard.StrayLymDirs{}, langtable.Shipped(), langtable.Row{}, testLymPath) {
+	for _, deny := range standingDeniesFor(sampleRefuseRaw, shellguard.StrayLymDirs{}, langtable.Shipped(), nil, testLymPath) {
 		if strings.ContainsAny(deny.steer, steerTextForbiddenChars) {
 			t.Errorf("steer text contains a forbidden character (one of %q): %q", steerTextForbiddenChars, deny.steer)
 		}
@@ -1177,7 +1177,7 @@ func TestBuildDenyNotice_MatchesInstalledDenies(t *testing.T) {
 	for _, askUserDeny := range []bool{false, true} {
 		for _, pythonDeny := range []bool{false, true} {
 			for _, interactive := range []bool{false, true} {
-				cfg := shuttleengine.Config{DenyPython: pythonDeny, RefuseRaw: sampleRefuseRaw, Language: goLanguage}
+				cfg := shuttleengine.Config{DenyPython: pythonDeny, RefuseRaw: sampleRefuseRaw, Languages: []langtable.Row{goLanguage}}
 				claude := Config{DenyAskUserQuestion: askUserDeny}
 				data, err := buildSettings("/c/run/events.jsonl", interactive, cfg, claude, guardSwitches{}, "", "", "", "", 0, testLymPath, sessionScope{})
 				if err != nil {
@@ -1189,7 +1189,7 @@ func TestBuildDenyNotice_MatchesInstalledDenies(t *testing.T) {
 					hooks, _ := entry["hooks"].([]any)
 					cmd, _ := hooks[0].(map[string]any)
 					command, _ := cmd["command"].(string)
-					for _, deny := range standingDeniesFor(cfg.RefuseRaw, cfg.StrayLymDirs, langtable.Shipped(), cfg.Language, testLymPath) {
+					for _, deny := range standingDeniesFor(cfg.RefuseRaw, cfg.StrayLymDirs, langtable.Shipped(), cfg.Languages, testLymPath) {
 						if deny.command == command && deny.notice != "" && (pythonDeny || deny.notice != shellRow(t, "python").Notice) {
 							wantSentences = append(wantSentences, deny.notice)
 						}

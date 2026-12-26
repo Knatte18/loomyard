@@ -135,7 +135,7 @@ func buildEditRegions(edits []editTarget, index map[string]quarry.ResolveResult,
 // No type load runs, so a package-level reference is blocking and a method matched by name alone is informational, since its receiver is not resolved.
 // A package self glyph Delete is referenced by a quoted import of its path, which is blocking.
 // The fix every finding names, moving the delete to a card after the later one, is always available; code outside a later card's Edit targets is never searched.
-// Unless the plan's language is go it returns no findings and opens no repository.
+// For a plan with no Go code it returns no findings and opens no repository.
 // An infrastructure error is wrapped in ErrQuarryUnavailable.
 func LaterDeleteReferences(plan *planparser.Plan, deleting, later []planparser.Card, worktreeRoot string) ([]Finding, error) {
 	if !plan.GoToolchain() {
@@ -204,7 +204,7 @@ func LaterDeleteReferences(plan *planparser.Plan, deleting, later []planparser.C
 		}
 		index = resultByTarget(results)
 	}
-	partitioned := partitionedAnswers(plan.GoToolchain(), worktreeRoot, index)
+	partitioned := partitionedAnswers(worktreeRoot, index)
 
 	var findings []Finding
 	for _, d := range deletes {
@@ -442,12 +442,11 @@ func isGoToolSource(file string) bool {
 // partitionedAnswers returns the targets of answers whose ambiguous candidates
 // no single build environment selects together.
 // worktreeRoot is the root the candidate files are read under.
-// goSource reports whether the candidates are Go source;
-// without it no answer is partitioned.
-func partitionedAnswers(goSource bool, worktreeRoot string, answers map[string]quarry.ResolveResult) map[string]bool {
+// An answer whose candidates are not all Go source is not partitioned.
+func partitionedAnswers(worktreeRoot string, answers map[string]quarry.ResolveResult) map[string]bool {
 	partitioned := make(map[string]bool)
 	for target, answer := range answers {
-		if len(answer.Candidates) >= 2 && classifyAmbiguity(goSource, worktreeRoot, answer.Candidates).Partitioned {
+		if len(answer.Candidates) >= 2 && classifyAmbiguity(candidatesGoSource(answer.Candidates), worktreeRoot, answer.Candidates).Partitioned {
 			partitioned[target] = true
 		}
 	}

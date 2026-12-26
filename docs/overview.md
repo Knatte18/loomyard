@@ -333,7 +333,7 @@ github.com/Knatte18/loomyard/
 ├── internal/reviewcli/           the review CLI command (`lym review <branch|pull request number>`, which files and releases a review task)
 ├── internal/reviewtask/          the review task: a sampler task over a branch origin already holds, and the read of whether its branch or pull request still stands
 ├── internal/cleanupcli/          the cleanup CLI command (`lym cleanup`, the routine cleanups of the hub prime's leftover state, a dry run by default)
-├── internal/buildcache/          the trim of the hub scoper's shared build cache, such as the go command's GOCACHE, of entries unused for a day, run by `lym cleanup --apply` and by the prime's dobby daily and after a landing
+├── internal/buildcache/          the trim of the shared build caches of the hub's languages, such as the go command's GOCACHE, of entries unused for a day, run by `lym cleanup --apply` and by the prime's dobby daily and after a landing
 ├── internal/fabriccli/           the fabric CLI command (git coordination of code and records)
 ├── internal/fabricengine/        the fabric domain kernel
 ├── internal/gatecli/             the gate CLI command (`lym gate test`, the tier runner: the hub's test tiers over a scope, slotted, bounded, counted and logged; `lym gate status`, the holders of the hub's gate slots, the worktree's waits and the farm; `lym gate farm`, the hub's gate farm; `lym gate report`, the machine's run records totalled per slug, gate key and host, beside each slug's gate fixer episodes and each test package's cost baseline; `lym gate red-first`, the tests the worktree's diff adds or changes, run once on the merge base's code; `lym gate baseline raise`, the stated rise of test packages' cost or test count; `lym gate timed-host-rule`, the rule on the host of timed gate calls)
@@ -400,7 +400,7 @@ github.com/Knatte18/loomyard/
 ├── internal/envconfig/           the hub-wide `env.yaml` config: the environment variables lym exports to gate tiers and the shared build, Drift capture and compare, and agent sessions, with a machine layer that wins name by name
 ├── internal/languageconfig/      the hub-wide `language.yaml` config: the skills every code role loads after its own, the verify tiers the plan, review and implementer prompts render, the hub's structure-aware rename tools the implementer prompts render, and the commands that prove those tools run before a batch with a symbol rename begins
 ├── internal/langtable/           lym's shipped language table: one row per language with its files and gate facts and the adapter kinds behind them, the closed set of kinds per concern, and the sole parser of the embedded table file
-├── internal/lenses/              the `lenses.yaml` config: the lens and fan library burler, tapestry and darn read, holding only the names a repo tuned while the template, with the language layer a hub picks laid over it, supplies the rest, and the fan key grammar tapestry and darn share
+├── internal/lenses/              the `lenses.yaml` config: the lens and fan library burler, tapestry and darn read, holding only the names a repo tuned while the template, with the language layers a hub picks laid over it, supplies the rest, and the fan key grammar tapestry and darn share
 ├── internal/mergeresolve/        the merge-in and LLM conflict-resolution engine that the producers of `internal/landingshed` call
 ├── internal/frictionengine/      the friction reflection agent's launch spec and prompt over the notes several runs handed on, the scan of the hub friction directory's `runs/<slug>/` layout, and the statuses a loom run reports; a dobby starts and settles the agent, and no loom row, halt or stop runs one
 ├── internal/hubgeom/             the hub-mode told-geometry teller that converts a resolved `lymcwd.Location` into each engine's geometry struct
@@ -983,7 +983,7 @@ User-facing modules each get one `lym <module>` namespace:
     `shuttle.deny_python` (on by default) switches this off, also for running sessions,
     since the hook reads it on each matching call through the hidden `lym shuttle hook-python-allowed`.
     Switching it off does not lift the refusal from the `foreign-script` guardrail in a run session of a hub
-    whose `gate.scoper` names a row, other than `python`, that lists source extensions.
+    whose language rows all list source extensions and none is `python`.
   - A raw module-wide `go test`, `go build` or `go vet`, a raw `go test` over the `tmux` or `llm` tier,
     and any command naming the gate-slot or strand-name environment variable are denied.
     The session is steered to `lym gate test`, and to a package-scoped compile check `gate.refuse_raw` does not refuse.
@@ -1071,7 +1071,7 @@ User-facing modules each get one `lym <module>` namespace:
     The publish and push rows follow their switches, the refuse-raw row a non-empty `gate.refuse_raw` list,
     and the `lym-dir-outside-anchor` row an anchor that is a subdirectory of the worktree root.
     The `foreign-script` row is installed and announced in every launch that is not interactive
-    when the hub's gate config names a language row that lists source extensions.
+    when the hub's language rows all list source extensions.
   - An autonomous launch also denies `request_user_input` and `request_user_input_async`.
   - While the `codex.batching_nudge` block is on, `lym shuttle hook-batching codex`
     judges the thread's exec cells by Claude's rules and hands the line over as context, never a block.
@@ -1184,7 +1184,7 @@ User-facing modules each get one `lym <module>` namespace:
   the orch's handoff cleanup,
   the `.scratch/` children at the prime's anchor older than 14 days that no open board entry cites,
   logger's trace retention sweep with the gate run log's sweep,
-  the trim of the hub scoper's build cache,
+  the trim of the build caches of the hub's languages,
   and the temp root's sweep of dead owners' run directories and of session directories whose owner path is gone.
   A failing segment never stops the later ones.
   See the `internal/cleanupcli` package documentation.
@@ -1323,7 +1323,7 @@ User-facing modules each get one `lym <module>` namespace:
   Every dobby also ends the session of a cold agent whose start was cut off,
   in its own worktree and in that of each root-driven beam it drives,
   after one `[dobby cut-off start]` line to the nearest live orch naming the agent and the way forward.
-  The prime's dobby also trims the build cache of the hub's scoper daily,
+  The prime's dobby also trims the build caches of the hub's languages daily,
   and after a landing into any beam on the machine once six hours have passed since the last trim.
   It also squashes the board branch's history once a day, behind the default-off `fabric.bolt_squash`,
   where this machine does not read the root as owned elsewhere and no hub pause stands,

@@ -12,32 +12,41 @@ import (
 
 // foreignScriptWayForward follows the list of refused interpreters in the foreign-script row's steer.
 // It names the analysis routes a run session keeps and who acts on a figure no lym verb reports.
-const foreignScriptWayForward = " run is refused in a run session here, since none of them runs the language this repository is written in: " +
-	"analyse with lym verbs, with jq, grep or awk, or with a helper written in that language, " +
+const foreignScriptWayForward = " run is refused in a run session here, since none of them runs a language this repository is written in: " +
+	"analyse with lym verbs, with jq, grep or awk, or with a helper written in such a language, " +
 	"and never read the record files lym keeps, such as its gate run records, in place of the lym verb that reports them. " +
 	"Name a figure no lym verb reports in your report, and the orch files it as a note"
 
-// foreignScriptInterpreters returns the script interpreters a run session of a hub of language may not call.
+// knowsEveryLanguage reports whether hub, a hub's language rows, holds a row and each row lists source extensions.
+// A row that lists none stands for a language the table does not know, whose interpreters are unknown too.
+func knowsEveryLanguage(hub []langtable.Row) bool {
+	return len(hub) > 0 && !slices.ContainsFunc(hub, func(row langtable.Row) bool { return len(row.Files.SourceExtensions) == 0 })
+}
+
+// foreignScriptInterpreters returns the script interpreters a run session of a hub of the rows hub may not call.
 // They are the interpreters of every row of languages in table order and then the unrowed ones.
-// Each appears once, and none that language lists appears.
-func foreignScriptInterpreters(languages langtable.Table, language langtable.Row) []string {
-	var every []string
+// Each appears once, and none that a row of hub lists appears.
+func foreignScriptInterpreters(languages langtable.Table, hub []langtable.Row) []string {
+	var own, every []string
+	for _, row := range hub {
+		own = append(own, row.Files.ScriptInterpreters...)
+	}
 	for _, row := range languages.Rows() {
 		every = append(every, row.Files.ScriptInterpreters...)
 	}
 	var refused []string
 	for _, interpreter := range append(every, languages.UnrowedScriptInterpreters()...) {
-		if !slices.Contains(language.Files.ScriptInterpreters, interpreter) && !slices.Contains(refused, interpreter) {
+		if !slices.Contains(own, interpreter) && !slices.Contains(refused, interpreter) {
 			refused = append(refused, interpreter)
 		}
 	}
 	return refused
 }
 
-// foreignScriptRows returns the row that refuses a run session of a hub of language every foreign script interpreter,
+// foreignScriptRows returns the row that refuses a run session of a hub of the rows hub every foreign script interpreter,
 // or no row when languages leaves none to refuse.
-func foreignScriptRows(languages langtable.Table, language langtable.Row) []Row {
-	interpreters := foreignScriptInterpreters(languages, language)
+func foreignScriptRows(languages langtable.Table, hub []langtable.Row) []Row {
+	interpreters := foreignScriptInterpreters(languages, hub)
 	if len(interpreters) == 0 {
 		return nil
 	}
@@ -48,7 +57,7 @@ func foreignScriptRows(languages langtable.Table, language langtable.Row) []Row 
 	}
 	steer := "a " + listed + foreignScriptWayForward
 	return []Row{{
-		// Installed for every run that is not interactive, on every engine, when the launch knows the hub's language.
+		// Installed for every run that is not interactive, on every engine, when the launch knows the hub's languages.
 		// A guardrail, not a barrier: foreignScriptPattern states what it lets through and what it falsely denies.
 		Name:     "foreign-script",
 		Patterns: []string{foreignScriptPattern(interpreters)},

@@ -32,6 +32,10 @@ Under `language: none` the glyph checks are skipped:
 `caller-uncovered`, `edit-test-file` and the resolve findings.
 `loom-plan-csharp-spec.md` lists what changes under `language: csharp`.
 
+A plan may change code of several languages, and each ref is judged by its own.
+An entry below that holds for Go code runs in every plan that names some, whatever its `language:`,
+and leaves the refs of the other languages alone.
+
 ## Frontmatter, index and numbering
 
 - `format-unrecognized` — `format:` is not `5`.
@@ -42,7 +46,7 @@ Under `language: none` the glyph checks are skipped:
   A member glyph, a `plan:` handle or an extensionless self glyph silences the plan-text half.
   The resolve half runs only while no card is done.
   It is silent when a card creates a declaration whose head opens with a Go keyword.
-  Way forward: set `language:` to the files' language, or to `none` for a plan that changes both.
+  Way forward: set `language:` to the files' language.
 - `plan-unapproved` — `approved:` is not `true`.
   Only `Validate` runs it; the plan writer never sets the flag, and Plan-Bouncer's approved settle writes it.
 - `index-file-mismatch` — the Card Index and the card files disagree:
@@ -92,8 +96,10 @@ Under `language: none` the glyph checks are skipped:
   Way forward: a package's unit glyph (`internal/foo#`) or a non-code directory's files.
   For an extensionless file under a `root:` other than `.`, use its file self glyph.
   Spell it repository-root-relative, as in `internal/foo/Makefile#`.
-- `glyph-malformed` — a ref holding `#` that `glyph.Parse` rejects:
+- `glyph-malformed` — a ref holding `#` that `glyph.Parse` rejects in every language of the plan:
   a doubled `#`, an empty unit, a member carrying a paren, a keyword.
+  Way forward for a member of a language the plan names no file of:
+  name the source file that holds it on the card, under `Uses` when the card does not change it.
 - `prosa-symbol-target` — a `Prosa` group target that is no self glyph; under `none`, a symbol-shaped one.
 - `path-missing` — a path or self glyph absent from disk and not created by a card:
   a card creates one through a `Create` target or a `Rename` `New` side.
@@ -102,6 +108,8 @@ Under `language: none` the glyph checks are skipped:
   It reads every `Uses:` entry and a `Rename` pair's `Old` side.
   It reads the targets of `Edit`, `Extends`, `Delete`, `Move` and `Prosa` groups.
   `Custom` targets and member glyphs are exempt.
+  So is a self glyph that names no source file and is read as a namespace or module,
+  per `loom-plan-spec.md`'s shape classifier.
   A later card naming a file at the destination an earlier `Move` gave it is a false finding:
   reorder the cards, or name the pre-move path.
   A self glyph relative to a `root:` other than `.` can name a `root:`-joined path on disk or created by a card.
@@ -150,7 +158,7 @@ Under `language: none` the glyph checks are skipped:
   One the snapshot plan creates with no declaration head, as a glyph `Create` target or a `Rename` `New` side, stays unresolved:
   a card renames it only after that dependency merges.
 - `rename-mechanic-missing` — a `Rename` group, but no `## Rename mechanic` section.
-- `rename-leaves-test` — under `go`, a pair renames `unit#Name` or the method `unit#T.M` and leaves its test:
+- `rename-leaves-test` — for Go code, a pair renames `unit#Name` or the method `unit#T.M` and leaves its test:
   a card lists a test named after it under `Edit` in the same unit, and no pair renames that test.
   A test is named after it when it is `Test<base>` or `Test<base>_<case>`, with base `Name`, or `T_M` for a method.
   Way forward: add the test's rename as a pair on the renaming card.
@@ -273,7 +281,7 @@ The overview is read at the task branch's merge base with its parent, or at `HEA
   Declare each new one as a `**Create:**` handle on the package directory or `<dir>_test`.
   Keep a new test file a `**Create:**` path.
   For a header-only change such as a build constraint, name every member of the file.
-- `test-tier-unstated` *(loomshed)* — under `go`, a `**Create:**` `_test.go` file whose Intent lines name no tier.
+- `test-tier-unstated` *(loomshed)* — for Go code, a `**Create:**` `_test.go` file whose Intent lines name no tier.
   The tiers are the hub's `gate.yaml` tier keys.
   They are read as whole words on the Intent lines that name the file by path or base name.
   A line naming another test file counts toward that file too.
@@ -281,7 +289,7 @@ The overview is read at the task branch's merge base with its parent, or at `HEA
   It also passes on `untagged` alone for a support-only file.
   Way forward: an Intent line naming the file and its one tier, or `untagged`, on a line that names no other test file.
   It does not judge that the stated tier fits the file, nor see a test file created as a member handle.
-- `seam-test-unlisted` *(loomshed)* — under `go`, a pending card touches a struct but not the test marking it:
+- `seam-test-unlisted` *(loomshed)* — for Go code, a pending card touches a struct but not the test marking it:
   the test carries a `//lym:seam <unit>#<Type>` marker.
   A card touches `u#T` through a ref of `u#T`, a member `u#T.<x>`, a file declaring `T`, or `u#`.
   The ref may sit in a `Create`, `Edit`, `Extends`, `Delete` or `Rename` group.
@@ -295,7 +303,7 @@ The overview is read at the task branch's merge base with its parent, or at `HEA
   Leave it to the later card that edits it, or else list it under `Edit`.
   It passes a test listed under `Uses` that the card breaks.
   An unparsable marker or test file halts the gate with the file and line, for the operator to correct.
-- `doc-go-unlisted` *(loomshed)* — under `go`, a pending card leaves a package's `doc.go` uncovered:
+- `doc-go-unlisted` *(loomshed)* — for Go code, a pending card leaves a package's `doc.go` uncovered:
   the card changes the package's non-test Go code without covering its `doc.go`.
   A card changes a package through the refs of its `Create`, `Edit`, `Extends`, `Delete`, `Rename` and `Move` groups.
   A non-`.go` file and test code do not count.

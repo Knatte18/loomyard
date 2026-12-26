@@ -143,7 +143,7 @@ func checkLanguageRecognized(plan *Plan) []ValidationError {
 // It stays silent when a Target is a member glyph or a `plan:` handle, since such a ref may name the plan's own code.
 // Under the Go alphabet a self glyph with no file extension, a package, silences it too.
 // It never fires under a row with no glyph alphabet, such as none, or a language that names no row, and reads no disk.
-// The one finding is plan-level, and its way forward is to set `language:` to the files' glyph alphabet or to none.
+// The one finding is plan-level, and its way forward is to set `language:` to the files' glyph alphabet.
 func checkLanguageMismatch(plan *Plan) []ValidationError {
 	lang, ok := planLanguage(plan)
 	if !ok {
@@ -190,13 +190,10 @@ func checkLanguageMismatch(plan *Plan) []ValidationError {
 		return nil
 	}
 
-	files := otherRows[0]
+	files, way := DescribeForeignRows(otherRows)
 	return []ValidationError{{
-		Check: "plan-language-mismatch",
-		Detail: fmt.Sprintf(
-			"the plan's language is %q but the files its cards target are %s (%s) files only; set `language:` to %s, the language of the files, or to `language: none` for a plan that changes both",
-			plan.Language, files.Name, strings.Join(files.Files.SourceExtensions, ", "), files.Plan.GlyphAlphabet,
-		),
+		Check:  "plan-language-mismatch",
+		Detail: fmt.Sprintf("the plan's language is %q but the files its cards target are %s; %s", plan.Language, files, way),
 	}}
 }
 
@@ -511,13 +508,14 @@ func checkDirectoryTarget(plan *Plan) []ValidationError {
 // checkGlyphMalformed implements glyph-malformed.
 // A Targets or Uses entry that contains "#" but fails to parse as a glyph is a hard finding:
 // no execution engine can act on it.
-// An entry that another row's glyph alphabet accepts gets a hint naming each such row's `language:` value.
+// An entry is parsed in the languages of the plan, its own and those of the source files it names.
+// An entry that another row's glyph alphabet accepts gets a hint with two ways forward.
+// The hint says to name the source file on the card, or to set `language:` to a value of such a row.
 // The check is skipped when the plan's language does not enable the glyph alphabet, unrecognized languages included.
 func checkGlyphMalformed(plan *Plan) []ValidationError {
 	var findings []ValidationError
 
-	own, ok := planLanguage(plan)
-	if !ok {
+	if _, ok := planLanguage(plan); !ok {
 		return findings
 	}
 
@@ -532,7 +530,7 @@ func checkGlyphMalformed(plan *Plan) []ValidationError {
 						"card %d entry %q looks like a glyph (contains \"#\") but fails to parse: %v",
 						c.Number, t, err,
 					)
-					detail += otherAlphabetsHint(plan, own, t)
+					detail += otherAlphabetsHint(plan, t)
 					findings = append(findings, ValidationError{
 						Check:  "glyph-malformed",
 						Card:   cardID(c),
@@ -630,15 +628,13 @@ func checkHandleConsistency(plan *Plan) []ValidationError {
 // It also reports each handle-shaped Targets or Uses entry whose text after the handle prefix has no "#".
 // Such an entry names no unit.
 // The first two rules run under every language, because a handle is loomyard grammar, not glyph grammar.
-// Under a go plan, it also reports a handle whose unit half names a ".go" file, not a package directory.
+// It also reports a handle whose unit half names a Go file, not a package directory, unless the plan has no alphabet.
 // A member spelled under a file unit never resolves, since a member resolves under its package unit only.
 // The file-unit rule applies only to a Create declaration's handle, the one whose unit half is read.
 func checkHandleMalformed(plan *Plan) []ValidationError {
 	var findings []ValidationError
 
 	claims := handleClaims(plan)
-	goToolchain := plan.GoToolchain()
-	row, _ := plan.Row()
 
 	for _, c := range plan.Cards {
 		for _, raw := range c.CreateRaw {
@@ -657,6 +653,7 @@ func checkHandleMalformed(plan *Plan) []ValidationError {
 				if _, disp := lookup(gateHandleMalformed, r); disp != dispKeep {
 					continue
 				}
+				body, _ := HandleBody(r)
 				unit, ok := handleUnit(r)
 				if !ok {
 					findings = append(findings, ValidationError{
@@ -669,7 +666,7 @@ func checkHandleMalformed(plan *Plan) []ValidationError {
 					})
 					continue
 				}
-				if goToolchain && slices.Contains(row.Files.SourceExtensions, path.Ext(unit)) && fileUnitRuleApplies(claims[r]) {
+				if plan.namesGoFile(body) && fileUnitRuleApplies(claims[r]) {
 					findings = append(findings, ValidationError{
 						Check: handleMalformedCheck,
 						Card:  cardID(c),
@@ -847,7 +844,7 @@ func checkRenameMechanicMissing(plan *Plan) []ValidationError {
 	return findings
 }
 
-// checkRenameLeavesTest implements rename-leaves-test, under go only, since it reads Go's test naming.
+// checkRenameLeavesTest implements rename-leaves-test, for Go symbols only, since it reads Go's test naming.
 // It flags a symbol Rename pair of `unit#Name` or `unit#T.M` when a card lists, under Edit, a test named after it:
 // `Test<base>` or `Test<base>_<case>`, where base is Name or T_M, in the same unit or its external test package,
 // and no Rename pair in the plan renames that test.
@@ -873,7 +870,7 @@ func checkRenameLeavesTest(plan *Plan) []ValidationError {
 				continue
 			}
 			old, err := ParseRef(plan, p.Old)
-			if err != nil || old.IsSelf() || len(old.Owner) > 1 {
+			if err != nil || old.IsSelf() || !plan.namesGoCode(old) || len(old.Owner) > 1 {
 				continue
 			}
 			base := old.Name
@@ -1213,7 +1210,7 @@ func checkPathMissing(plan *Plan, worktreeRoot string) []ValidationError {
 
 	checkRef := func(c Card, raw string) {
 		mapped, ok := diskPathForRef(plan, raw)
-		if !ok || satisfied(mapped) {
+		if !ok || satisfied(mapped) || readsAsDottedName(plan, raw) {
 			return
 		}
 		findings = append(findings, ValidationError{

@@ -47,7 +47,7 @@
 //   - scratch: this package's own segment, below.
 //   - logs: the traces of the prime's anchor and the Bolt checkout, with the same bounds as the exit sweep,
 //     then the Bolt checkout's gate run log, with the same bounds as each gate run's write.
-//   - buildcache: a trim of the build cache for the language row the hub's gate config names.
+//   - buildcache: a trim of the build caches of the hub's languages, one entry of `caches` per language.
 //     It lists counts and bytes, never paths, since a build cache holds hundreds of thousands of entries.
 //   - temp: a sweep of the dead owners' run directories under the temp root,
 //     and of the session directories whose owner path is gone.

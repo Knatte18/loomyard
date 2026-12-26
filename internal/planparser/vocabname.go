@@ -60,16 +60,16 @@ func fabricVocabularyBreak(plan *Plan, handle string) (member, broken string) {
 			last, _, _ = strings.Cut(parsed.Name, "<")
 		}
 	}
-	return member, brokenFabricVocabularyRule(unit, member, last, plan.GoToolchain())
+	return member, brokenFabricVocabularyRule(unit, member, last, plan.RefNamesGoCode(handle))
 }
 
 // brokenFabricVocabularyRule names the rule a declared member breaks as a phrase, or returns "" when it breaks none.
 // unit is the handle's package half, member its whole member half and last the member's last dot-segment.
-// goToolchain says whether the plan's language is Go, whose unit strings carry the external-test `_test` suffix.
-func brokenFabricVocabularyRule(unit, member, last string, goToolchain bool) string {
+// goCode says whether the member is Go code, whose unit strings carry the external-test `_test` suffix.
+func brokenFabricVocabularyRule(unit, member, last string, goCode bool) string {
 	first, _, _ := strings.Cut(unit, "/")
 	dir := unit
-	if goToolchain {
+	if goCode {
 		// The owner check needs the directory, which an external test package shares with its package.
 		dir = GoPackageDir(unit)
 	}

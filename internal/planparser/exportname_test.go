@@ -27,7 +27,8 @@ func TestCheckExportName(t *testing.T) {
 		{name: "a package-unit handle passes", handle: "plan:internal/x#NewThing"},
 		{name: "a handle with no unit", handle: "plan:internal/x", want: []string{"handle-malformed"}},
 		{name: "a handle with a file as its unit", handle: "plan:internal/x/x.go#NewThing", want: []string{"handle-malformed"}},
-		{name: "a handle with a Go file as its unit under a language of no go plan kind", language: "python", handle: "plan:internal/x/x.go#NewThing"},
+		{name: "a handle with a Go file as its unit under another glyph alphabet", language: "python", handle: "plan:internal/x/x.go#NewThing", want: []string{"handle-malformed"}},
+		{name: "a handle with a Go file as its unit under a language with no glyph alphabet", language: "none", handle: "plan:internal/x/x.go#NewThing"},
 		{name: "a member carrying a fabric side token", handle: "plan:internal/x#" + side + "Thing", want: []string{"fabric-vocabulary-name"}},
 	}
 	for _, tt := range tests {

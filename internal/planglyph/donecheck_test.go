@@ -127,7 +127,7 @@ func TestDoneCheckVerdicts_Rules(t *testing.T) {
 			applyEdits(t, root, wholeFiles(tt.files))
 			var candidates []quarry.Symbol
 			for _, file := range tt.candidates {
-				candidates = append(candidates, quarry.Symbol{ID: key, File: file})
+				candidates = append(candidates, quarry.Symbol{Glyph: glyph.Glyph{Lang: glyph.Go, Unit: "internal/greet", Name: "Thing"}, ID: key, File: file})
 			}
 			entries := []doneCheckEntry{{card: card, checkID: tt.checkID, key: key, display: key}}
 			index := map[string]quarry.ResolveResult{key: {Target: key, Status: tt.status, Unit: tt.unit, Candidates: candidates}}

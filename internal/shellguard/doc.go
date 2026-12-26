@@ -111,12 +111,12 @@
 // and the row's way forward is a tmux-tier test run through `lym gate test --tier`.
 //
 // The foreign-script row hangs on SwitchDenyForeignScripts.
-// It is added only when Rows is told a hub language row that lists source extensions;
-// a hub whose row lists none keeps every interpreter.
-// Rows is told the language table that row belongs to as well.
+// It is added only when Rows is told the hub's language rows and each lists source extensions;
+// a hub with a row that lists none holds a language the table does not know, and keeps every interpreter.
+// Rows is told the language table those rows belong to as well.
 // It refuses a run session a script interpreter of a language other than the repository's:
-// every one the table lists, a row's or an unrowed one, that the hub's row does not list.
-// Its way forward is lym's verbs, jq, grep or awk, or a helper in the repository's own language,
+// every one the table lists, a row's or an unrowed one, that no row of the hub lists.
+// Its way forward is lym's verbs, jq, grep or awk, or a helper in a language of the repository,
 // and a figure no lym verb reports goes into the run's report for the orch to file as a note.
 //
 // The peer grant row, a SwitchNone row, refuses lym peer join, keep-off, forget, admit and block --remove.

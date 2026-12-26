@@ -23,6 +23,8 @@ Card paths are always worktree-relative and clean: never absolute, never contain
 Write the hub's own: the `language` line of the hub's tiers and gate lists, rendered with the card format, names it.
 It defaults to `"go"`, so a Go hub may omit the key; when those lists hold no `language` line, leave the key out unless the task is explicitly in another language.
 When `{{.specs_dir}}/loom/` holds a `loom-plan-<language>-spec.md` named for that language, its rules apply to the plan too.
+A plan may change code of several languages under any one of them; never write `none` for that.
+A card that changes a member of another language than the plan's also names a source file of that language, under `**Uses:**` when the card does not change the file, and that language's spec applies to the member.
 
 **A symbol target is always spelled as a glyph, never as a bare `pkg.Symbol` string.** A glyph is `<unit>#<member>` — the package or file's own repository-relative path, a `#`, then the symbol's own name (e.g. `internal/boardcli#newListCmd`, or `internal/boardcli#` to name the whole package). A bare package-qualified symbol is a hard finding (`bare-symbol-target`) because it is the one spelling that cannot have come verbatim from a quarry answer — not because the form is uglier. A file path (`list.go`, `internal/boardcli/list.go`) stays a plain path — the parser canonicalizes it into its own file self glyph automatically; you never hand-write the `#`-suffixed form for a plain file.
 

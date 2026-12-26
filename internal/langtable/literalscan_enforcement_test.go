@@ -33,7 +33,6 @@ var literalExemptions = []scankit.Entry{
 	{Key: "lymnet/farmcaller/npmlock.go", Why: "the npm-lock dependency kind"},
 	{Key: "lymnet/farmcaller/cargolock.go", Why: "the cargo-lock dependency kind"},
 	{Key: "lymnet/farmlang/layout.go", Why: "the dependency kind registry"},
-	{Key: "internal/planparser/exportname.go", Why: "the Go unit read of the go plan kind"},
 	{Key: "internal/planparser/targetdirs.go", Why: "the Go target directory reads of the go plan kind"},
 	{Key: "internal/planparser/nestedmodules.go", Why: "the nested Go module check of the go plan kind"},
 	{Key: "internal/planparser/verifypackage.go", Why: "the verify-package check of the go plan kind"},

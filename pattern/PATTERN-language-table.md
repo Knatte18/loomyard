@@ -20,6 +20,10 @@ No hub overrides a row or adds one.
   No decision site reads a package-level table, so a test hands a consumer a table it parsed itself.
 - A plan names its row in its front matter `language`, by the row's name or its glyph alphabet's name.
   Every reader compares the row the plan parse resolved, never the raw name.
+- A plan may change code of several languages, so a choice about one ref or file reads that ref's or file's row,
+  through `internal/planparser`, and never the plan's.
+  `TestPlanLanguage_NamesARowByItsNameOrItsGlyphAlphabet` there goes over every row with a glyph alphabet,
+  each as a plan's own language beside all the others.
 - A site that reads every row in every hub, such as the shell guard or the landing's fixer cap,
   is handed the shipped table at its call.
   A row adds refusals to such a site and never removes one the site holds fixed.
@@ -62,12 +66,11 @@ It matches whole string literals in non-test Go files only, such as `".go"` or `
 
 ## Glyph alphabets
 
-A branch on one of quarry's named glyph alphabets other than Go sits only in the alphabet registry
-or a plan kind's code.
-A site elsewhere reads the rows, as the `glyph-malformed` hint does, or asks the plan's kind,
-as a parse of a quarry-minted id does.
+A branch on one of quarry's named glyph alphabets other than Go sits only in the alphabet registry.
+A site elsewhere reads the rows, as the `glyph-malformed` hint does,
+or takes the alphabet of the glyph it holds, as a parse of a quarry-minted id does.
 
-`TestGlyphAlphabets_StayInTheAlphabetRegistryAndPlanKinds` in `internal/planglyph` enforces this
+`TestGlyphAlphabets_StayInTheAlphabetRegistry` in `internal/planglyph` enforces this
 on references to quarry's alphabet constants in non-test Go files,
 and fails when an alphabet a row names, other than Go, is missing from its scanned list.
 The Go constant stays unscanned, since quarry spells every path in the Go unit alphabet whatever the language;

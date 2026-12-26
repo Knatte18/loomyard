@@ -6,8 +6,8 @@
 # each with its install page and an apt package, an install command with the directory under the home directory it installs to,
 # or, with neither, the hub fact the program must meet.
 # unrowed_script_interpreters are the commands that run a script of a language no row holds.
-# The shell guard refuses them to every run session of a hub whose row lists source extensions.
-# A row that lists one of them lifts it for that row's hubs.
+# The shell guard refuses them to every run session of a hub whose rows all list source extensions.
+# A row that lists one of them lifts it for every hub with that row among its languages.
 unrowed_script_interpreters: [perl, ruby, php]
 languages:
   - name: go

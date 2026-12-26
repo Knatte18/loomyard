@@ -365,7 +365,7 @@ func TestRustRenameDeclaration_KeepsAVisibilityPathHoldingTheName(t *testing.T) 
 		Signature: "#[inline] pub(in crate::add) fn add(&self)",
 		Glyph:     glyph.Glyph{Lang: glyph.Rust, Unit: "src/add.rs", Name: "add"},
 	}
-	decl, finding, ok := rustRenameDeclaration(nil, "card1", "src/add.rs#add", "plan:src/add.rs#put", sym)
+	decl, finding, ok := rustRenameDeclaration("card1", "src/add.rs#add", "plan:src/add.rs#put", sym)
 	if !ok {
 		t.Fatalf("rustRenameDeclaration(%q) finding = %+v; want a declaration", sym.Signature, finding)
 	}

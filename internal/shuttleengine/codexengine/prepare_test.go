@@ -373,11 +373,12 @@ func TestPrepare_ExpandsHomeInWritableRoots(t *testing.T) {
 // a seeded gate.refuse_raw list of the hub's gate config reaches the hook and the developer instructions' deny notice.
 // It does so also when a gate key the launch does not read fails to load;
 // and a gate config that does not parse refuses the launch before the prompt file is written.
-// A seeded gate.scoper's language row reaches the inputs.
+// The language rows a seeded gate.scoper and a tier's scoper name reach the inputs.
 func TestPrepare_InstallsGuardsFromItsInputs(t *testing.T) {
 	tiergate.Require(t, 0)
 	t.Parallel()
 	goLanguage, _ := langtable.Shipped().Lookup("go")
+	pythonLanguage, _ := langtable.Shipped().Lookup("python")
 
 	tests := []struct {
 		name string
@@ -399,8 +400,9 @@ func TestPrepare_InstallsGuardsFromItsInputs(t *testing.T) {
 		{name: "ReadOnlyGuardsAlone", readOnly: true, wantInputs: guardInputs{readOnly: true}},
 		{name: "RawTmuxExemption", allowRawTmux: true, wantInputs: guardInputs{allowRawTmux: true}},
 		{name: "PushExemption", allowPush: true, wantInputs: guardInputs{allowPush: true}},
-		{name: "SeededRefuseRaw", gate: "slots: 2\nscoper: go\nrefuse_raw: [\"go test\", \"dotnet test\"]\n", wantRefuse: []string{"go test", "dotnet test"}, wantInputs: guardInputs{language: goLanguage, languages: langtable.Shipped()}},
-		{name: "ScopelessGateKeyStillLaunches", gate: "slots: 2\nscoper: go\nrefuse_raw: [\"go test\"]\ngates:\n  harden-live-copies:\n    tiers: [1]\n", wantRefuse: []string{"go test"}, wantInputs: guardInputs{language: goLanguage, languages: langtable.Shipped()}},
+		{name: "SeededRefuseRaw", gate: "slots: 2\nscoper: go\nrefuse_raw: [\"go test\", \"dotnet test\"]\ntiers:\n  tier0: {command: x, timeout_min: 5, counter: vstest, scoper: python}\n",
+			wantRefuse: []string{"go test", "dotnet test"}, wantInputs: guardInputs{hubLanguages: []langtable.Row{goLanguage, pythonLanguage}, languages: langtable.Shipped()}},
+		{name: "ScopelessGateKeyStillLaunches", gate: "slots: 2\nscoper: go\nrefuse_raw: [\"go test\"]\ngates:\n  harden-live-copies:\n    tiers: [1]\n", wantRefuse: []string{"go test"}, wantInputs: guardInputs{hubLanguages: []langtable.Row{goLanguage}, languages: langtable.Shipped()}},
 		{name: "GateConfigThatDoesNotParse", gate: "slots: [\n", wantErr: true},
 		{name: "InvalidRefuseRawBesideAScopelessGateKeyStillRefuses", gate: "slots: 2\nrefuse_raw: [\"go  test\"]\ngates:\n  harden-live-copies:\n    tiers: [1]\n", wantErr: true}}
 	for _, tt := range tests {

@@ -5,10 +5,7 @@
 
 package planparser
 
-import (
-	"path"
-	"slices"
-)
+import "path"
 
 // ReviewExempt reports whether plan is exempt from Plan-Review:
 // it has at least one card, every card's every TargetGroups entry is Prosa,
@@ -33,7 +30,7 @@ func ReviewExempt(plan *Plan) bool {
 	return true
 }
 
-// isSourceTarget reports whether a Prosa target is a source file of the plan's language row.
+// isSourceTarget reports whether a Prosa target is a source file of a language row.
 // It also reports true for a whole package or directory, and for a target it cannot tell apart from a source file.
 func isSourceTarget(plan *Plan, target string) bool {
 	if _, ok := planLanguage(plan); !ok {
@@ -47,14 +44,18 @@ func isSourceTarget(plan *Plan, target string) bool {
 	if !ok || !hasFileExtension(unitPath) {
 		return true
 	}
-	row, _ := plan.Row()
-	return slices.Contains(row.Files.SourceExtensions, path.Ext(unitPath))
+	_, isSource := plan.Languages().RowOfSourceExtension(path.Ext(unitPath))
+	return isSource
 }
 
-// IsTestFile reports whether file, a slash-separated repository-relative path, is a test file of the plan's language row.
+// IsTestFile reports whether file, a slash-separated repository-relative path, is a test file of its language row.
+// That is the row whose source file it is, and the plan's own for any other file or a plan with no glyph alphabet.
 // A row that names no test-file pattern, and a language that names no row, read every path as a test file,
 // so the answer over-covers rather than lets a test edit through.
 func (p *Plan) IsTestFile(file string) bool {
+	if row, ok := sourceFileRow(p, file); ok && p.GlyphLanguage() {
+		return row.IsTestFile(file)
+	}
 	row, ok := p.Row()
 	return !ok || row.IsTestFile(file)
 }

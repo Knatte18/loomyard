@@ -170,7 +170,8 @@ func segmentsOver(ctx context.Context, location *lymcwd.Location, hubOrchs func(
 			if err != nil {
 				return nil, err
 			}
-			return buildcache.Trim(ctx, cfg.Language(), time.Now(), apply)
+			reports, err := buildcache.Trim(ctx, cfg.HubLanguageRows(), time.Now(), apply)
+			return map[string]any{"caches": reports}, err
 		}},
 		{name: "temp", run: func(apply bool) (any, error) {
 			report, err := sweepTemp(ctx, apply)

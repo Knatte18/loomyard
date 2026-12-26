@@ -67,8 +67,14 @@ func (e *languageEvidence) noteListing(listing quarry.DirAnswer) {
 // A plan of file paths alone is the pure half's to judge.
 // It never fires when a non-path target other than a Create target has no found or multipart answer, since that glyph's own finding stands.
 // It never fires when a card creates a declaration whose head begins with a Go keyword, since the batched resolve never sees a handle and such a handle names new Go code.
-// The caller runs it only for a go plan with no card done, so it judges the whole plan.
+// It never fires for a plan whose own language is not of the go plan kind.
+// A file path of the plan's own row that a card creates is evidence of its language.
+// plan holds every card, none of them done, so the finding judges the whole plan.
 func languageMismatchFindings(plan *planparser.Plan, results []quarry.ResolveResult) []Finding {
+	own, _ := plan.Row()
+	if own.Plan.Kind != langtable.PlanGo {
+		return nil
+	}
 	for _, c := range plan.Cards {
 		for _, declaration := range c.Declarations {
 			if opensGoDeclaration(declaration.Decl) {
@@ -77,7 +83,6 @@ func languageMismatchFindings(plan *planparser.Plan, results []quarry.ResolveRes
 		}
 	}
 
-	own, _ := plan.Row()
 	evidence := languageEvidence{languages: plan.Languages(), own: own.Name}
 	var nonPathTarget bool
 	nonPathGlyphs := map[string]bool{}
@@ -86,6 +91,10 @@ func languageMismatchFindings(plan *planparser.Plan, results []quarry.ResolveRes
 		for _, target := range c.Targets {
 			file, isPath := planparser.PathEntryPath(target)
 			if planparser.IsHandleRef(target) || createTargets[target] {
+				// A created file of another row is left unnoted: the check that reads the disk paths alone judges it.
+				if row, ok := evidence.languages.RowOfSourceExtension(path.Ext(file)); isPath && ok && row.Name == own.Name {
+					evidence.ownSeen = true
+				}
 				nonPathTarget = true
 				continue
 			}
@@ -122,13 +131,10 @@ func languageMismatchFindings(plan *planparser.Plan, results []quarry.ResolveRes
 	if evidence.ownSeen || len(foreign) == 0 {
 		return nil
 	}
-	files := foreign[0]
+	files, way := planparser.DescribeForeignRows(foreign)
 	return []Finding{{
-		Check: "plan-language-mismatch",
-		Detail: fmt.Sprintf(
-			"the plan's language is %q but its targets resolve into %s (%s) files only; set `language:` to %s, the language of the files, or to `language: none` for a plan that changes both",
-			plan.Language, files.Name, strings.Join(files.Files.SourceExtensions, ", "), files.Plan.GlyphAlphabet,
-		),
+		Check:    "plan-language-mismatch",
+		Detail:   fmt.Sprintf("the plan's language is %q but its targets resolve into %s; %s", plan.Language, files, way),
 		Severity: SeverityBlocking,
 	}}
 }

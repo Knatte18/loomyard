@@ -24,7 +24,7 @@ const testTierWayForward = "way forward: add an Intent line naming the file and 
 
 // testTierFindings returns one test-tier-unstated finding per test file that a card creates as a file target
 // and whose naming Intent lines state no valid tier.
-// It returns nothing unless plan is a go plan and tierTags is non-empty.
+// It returns nothing unless plan holds Go code and tierTags is non-empty.
 // A file passes when its naming lines hold exactly one distinct tag;
 // several tags, each consecutive pair joined by || on one line;
 // or the word untagged and no tag.

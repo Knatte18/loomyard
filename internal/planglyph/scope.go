@@ -191,7 +191,8 @@ func symbolFilesCovered(plan *planparser.Plan, cards []planparser.Card, files []
 // selfGlyphsHold reports whether every id in ids is held, through its unit alone, by some self glyph target of cards.
 // Whether a unit holds a member is the target's alphabet's call;
 // an alphabet whose units are paths leaves every id to the file scopes.
-// An id that parses as no glyph of the plan's language is held by none,
+// A target or an id that several languages of the plan can read counts under each of them.
+// An id that parses as no glyph of any language of the plan is held by none,
 // and an empty ids holds nothing.
 func selfGlyphsHold(plan *planparser.Plan, cards []planparser.Card, ids []string) bool {
 	if len(ids) == 0 || !plan.GlyphLanguage() {
@@ -200,19 +201,25 @@ func selfGlyphsHold(plan *planparser.Plan, cards []planparser.Card, ids []string
 	var selves []glyph.Glyph
 	for _, c := range cards {
 		for _, t := range c.Targets {
-			if g, err := planparser.ParseRef(plan, resolveKeyFor(t)); err == nil && g.IsSelf() {
-				selves = append(selves, g)
+			readings, err := planparser.RefReadings(plan, resolveKeyFor(t))
+			if err != nil {
+				continue
+			}
+			for _, g := range readings {
+				if g.IsSelf() {
+					selves = append(selves, g)
+				}
 			}
 		}
 	}
-	for _, id := range ids {
-		member, err := planparser.ParseRef(plan, id)
-		if err != nil || member.IsSelf() {
-			return false
-		}
-		if !slices.ContainsFunc(selves, func(self glyph.Glyph) bool {
+	held := func(member glyph.Glyph) bool {
+		return !member.IsSelf() && slices.ContainsFunc(selves, func(self glyph.Glyph) bool {
 			return self.Lang == member.Lang && codeOf(self.Lang).selfGlyphHolds(self, member)
-		}) {
+		})
+	}
+	for _, id := range ids {
+		members, err := planparser.RefReadings(plan, id)
+		if err != nil || !slices.ContainsFunc(members, held) {
 			return false
 		}
 	}

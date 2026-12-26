@@ -123,7 +123,8 @@ func gateEnvCases() []gateSpecCase {
 		})
 	}
 
-	// The parts gate refuses a Go file unit under the absent language only, so a site passing no hub language fails here.
+	// The parts gate passes a Go file unit under a hub language with no glyph alphabet,
+	// so a site passing no hub language fails here.
 	const record = "# Decision record\n\n## Goal\n\nGoal.\n\n## Scope\n\nScope.\n\n## Decisions\n\n### D1 — first\n\nText.\n\n" +
 		"## Constraints\n\nConstraints.\n\n## Auto-mode assumptions\n\nAssumptions.\n\n## Open risks\n\nRisks.\n\n## Acceptance criteria\n\nCriteria.\n"
 	const parts = "# Parts: Add widget\n\n## Split note\n\nThe task splits in two.\n\n" +
@@ -134,7 +135,7 @@ func gateEnvCases() []gateSpecCase {
 		hubLanguage string
 		wantPassed  bool
 	}{
-		{"python", "python", true},
+		{"none", "none", true},
 		{"absent", "", false},
 	} {
 		cases = append(cases, gateSpecCase{

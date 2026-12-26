@@ -68,7 +68,7 @@ type ambiguity struct {
 
 // classifyAmbiguity describes the build constraint of each candidate's file under worktreeRoot,
 // and reports the answer partitioned when no single build environment selects two candidate files.
-// goSource reports whether the candidates are Go source, as under the go plan kind.
+// goSource reports whether the candidates are Go source.
 // Without it no file is read, and every candidate is described as carrying no constraint.
 // Fewer than two candidates, two candidates in one file, a candidate set holding a file that is not a .go file,
 // a candidate set naming more free tags than the cap allows, a file that cannot be read

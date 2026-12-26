@@ -22,7 +22,7 @@ func TestInstalledGuards_CoverEveryRow(t *testing.T) {
 	every := rowNames(shellguard.Rows(foregroundPhrase, sampleRefuseRaw, shellguard.StrayLymDirs{}, shipped, langtable.Row{}))
 	goLanguage, _ := shipped.Lookup("go")
 	everyGo := rowNames(shellguard.Rows(foregroundPhrase, sampleRefuseRaw, shellguard.StrayLymDirs{}, shipped, goLanguage))
-	autonomous := guardInputs{denyPython: true, denyPublish: true, readOnly: true, languages: shipped, language: goLanguage}
+	autonomous := guardInputs{denyPython: true, denyPublish: true, readOnly: true, languages: shipped, hubLanguages: []langtable.Row{goLanguage}}
 	interactive := autonomous
 	interactive.interactive = true
 	// switchedRows are the rows a launch spec turns on.

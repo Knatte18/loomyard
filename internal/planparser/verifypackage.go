@@ -32,7 +32,7 @@ type missingPackageArg struct {
 // A Move's destination lives in Intent prose, which this check does not read.
 // The overview's `## verify:` section is not read.
 // It reads static spellings only: an argument behind a variable or inside `bash -c` passes.
-// It returns nothing unless the plan's language is go.
+// It returns nothing for a plan with no Go code.
 func checkVerifyPackageMissing(plan *Plan, worktreeRoot string) []ValidationError {
 	var findings []ValidationError
 	if !plan.GoToolchain() {

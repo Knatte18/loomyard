@@ -200,7 +200,11 @@ func writeTemplate(dirs Dirs, spec Spec, layer Layer, path string, pairs []yamle
 	}
 	for i := len(pairs) - 1; i >= 0; i-- {
 		if pairs[i].Key == spec.Overlay.Selector {
-			return overlayTemplate(spec, pairs[i].Value, dirs.Board != "")
+			picked, err := selectionOfPair(spec, pairs[i].Value)
+			if err != nil {
+				return nil, err
+			}
+			return overlayTemplate(spec, picked, dirs.Board != "")
 		}
 	}
 	existing, err := os.ReadFile(path)

@@ -172,7 +172,7 @@ func (c *Codex) Prepare(runDir string, spec shuttleengine.Spec, cfg shuttleengin
 	if err := validateSpec(spec, codex); err != nil {
 		return shuttleengine.Launch{}, err
 	}
-	// The refuse list and the language row live in the hub's gate config;
+	// The refuse list and the language rows live in the hub's gate config;
 	// an absent file means the hub refuses nothing.
 	launchGuards, err := gateslot.LoadLaunchGuards(c.dirs)
 	if err != nil {
@@ -185,7 +185,7 @@ func (c *Codex) Prepare(runDir string, spec shuttleengine.Spec, cfg shuttleengin
 		return shuttleengine.Launch{}, fmt.Errorf("codexengine: resolve the lym binary the python guard hook runs: %w", err)
 	}
 	guardIn := guardInputs{denyPython: cfg.DenyPython, denyPublish: spec.DenyPublish, readOnly: spec.ReadOnly, allowRawTmux: spec.AllowRawTmux, allowPush: spec.AllowPush, strayLymDirs: cfg.StrayLymDirs,
-		interactive: spec.Interactive, language: launchGuards.Language, languages: langtable.Shipped()}
+		interactive: spec.Interactive, hubLanguages: launchGuards.Languages, languages: langtable.Shipped()}
 	tools := toolHooks{
 		guards:       installedGuards(refuseRaw, guardIn),
 		lymPath:      lymPath,
@@ -299,7 +299,7 @@ func (c *Codex) Prepare(runDir string, spec shuttleengine.Spec, cfg shuttleengin
 		codex:           codex,
 		refuseRaw:       refuseRaw,
 		strayLymDirs:    cfg.StrayLymDirs,
-		language:        launchGuards.Language,
+		hubLanguages:    launchGuards.Languages,
 		languages:       guardIn.languages,
 		lymPath:         lymPath,
 		setup:           setup,

@@ -4,10 +4,12 @@
 
 ## The alphabet
 
-Each ref, and each `plan:` handle's body, is read in the C# glyph alphabet.
+Each ref, and each `plan:` handle's body, is read in the C# glyph alphabet,
+unless the plan names source files of another language; `loom-plan-spec.md` says how its refs are read then.
+In a plan of another language, the rules here hold for its C# refs.
 
 - A ref both the C# and the Go alphabet parse is C#.
-- A ref only the Go alphabet parses is accepted only as a self glyph.
+- In a plan of C# alone, a ref only the Go alphabet parses is accepted only as a self glyph.
   A path is spelled as a self glyph in the Go unit alphabet; any other is `glyph-malformed`.
 - A member glyph is `<namespace>#<owner.member>`.
   A method's, constructor's or indexer's glyph carries its parameter list: `Glyphchain.Sharp#Renderer.Draw(int)`.
@@ -75,7 +77,8 @@ A later card naming the member by its old glyph therefore runs in a later batch.
   Way forward: make the edit match the head.
   Or correct the head to the signature the card wrote; Weaver takes the edited card when the row runs again.
 
-A `csharp` plan skips the checks that read Go source or the Go toolchain:
+A `csharp` plan that names no Go code skips the checks that read Go source or the Go toolchain,
+and in one that does they leave the C# refs alone:
 `verify-nested-module`, `verify-module-wide`, `verify-package-missing`;
 the `.go` file-unit rule of `handle-malformed`;
 `delete-before-reference`, `caller-uncovered`, `rename-leaves-test`;

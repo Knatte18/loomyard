@@ -382,13 +382,13 @@ func claudeDenies() []standingDeny {
 // standingDeniesFor lists lym's denies in the order their PreToolUse entries appear:
 // the Claude denies, then every shell guard row.
 // The refuse-raw row is among them when refuseRaw is non-empty,
-// and the foreign-script row when language lists source extensions.
+// and the foreign-script row when each row of hub, the hub's languages, lists source extensions.
 // The lym directory row is among them when stray names a root.
 // An interactive run's AskUserQuestion hook only records, never denies, so it stays outside the list.
-// language is a row of the language table languages.
+// hub holds rows of the language table languages.
 // A live check in a deny's command runs the lym binary at lymPath.
-func standingDeniesFor(refuseRaw []string, stray shellguard.StrayLymDirs, languages langtable.Table, language langtable.Row, lymPath string) []standingDeny {
-	return append(claudeDenies(), shellGuardDenies(refuseRaw, stray, languages, language, lymPath)...)
+func standingDeniesFor(refuseRaw []string, stray shellguard.StrayLymDirs, languages langtable.Table, hub []langtable.Row, lymPath string) []standingDeny {
+	return append(claudeDenies(), shellGuardDenies(refuseRaw, stray, languages, hub, lymPath)...)
 }
 
 // bashForegroundPhrase is Claude's phrase for running a long command in the foreground.
@@ -450,9 +450,9 @@ func shellGuardAnnounced(sw shellguard.Switch, in denyInputs) bool {
 
 // shellGuardDenies renders every shell guard row as a standing deny, in table order.
 // A live check in a row's command runs the lym binary at lymPath.
-func shellGuardDenies(refuseRaw []string, stray shellguard.StrayLymDirs, languages langtable.Table, language langtable.Row, lymPath string) []standingDeny {
+func shellGuardDenies(refuseRaw []string, stray shellguard.StrayLymDirs, languages langtable.Table, hub []langtable.Row, lymPath string) []standingDeny {
 	var denies []standingDeny
-	for _, row := range shellguard.Rows(bashForegroundPhrase, refuseRaw, stray, languages, language) {
+	for _, row := range shellguard.Rows(bashForegroundPhrase, refuseRaw, stray, languages, hub...) {
 		denies = append(denies, renderShellGuard(row, lymPath))
 	}
 	return denies
@@ -494,7 +494,7 @@ func buildDenyNotice(interactive bool, cfg shuttleengine.Config, claude Config, 
 	in := denyInputs{interactive: interactive, cfg: cfg, claude: claude, guardSwitches: switches}
 	var sentences []string
 	// The notice reads no command, so the denies are rendered over no lym path.
-	for _, deny := range standingDeniesFor(cfg.RefuseRaw, cfg.StrayLymDirs, langtable.Shipped(), cfg.Language, "") {
+	for _, deny := range standingDeniesFor(cfg.RefuseRaw, cfg.StrayLymDirs, langtable.Shipped(), cfg.Languages, "") {
 		announced := deny.installed
 		if deny.announced != nil {
 			announced = deny.announced
@@ -607,7 +607,7 @@ func buildSettings(eventsPathPosix string, interactive bool, cfg shuttleengine.C
 	}
 
 	in := denyInputs{interactive: interactive, cfg: cfg, claude: claude, guardSwitches: switches}
-	for _, deny := range standingDeniesFor(cfg.RefuseRaw, cfg.StrayLymDirs, langtable.Shipped(), cfg.Language, lymPath) {
+	for _, deny := range standingDeniesFor(cfg.RefuseRaw, cfg.StrayLymDirs, langtable.Shipped(), cfg.Languages, lymPath) {
 		if deny.installed(in) {
 			doc.Hooks.PreToolUse = append(doc.Hooks.PreToolUse, hookEntry{
 				Matcher: deny.matcher,
@@ -688,8 +688,8 @@ func init() {
 	sampleRefuseRaw := []string{"go test"}
 	// The first shipped row lists source extensions and so adds the foreign-script row, whose switch is checked too.
 	shipped := langtable.Shipped()
-	sampleLanguage := shipped.Rows()[0]
-	for _, row := range shellguard.Rows(bashForegroundPhrase, sampleRefuseRaw, shellguard.StrayLymDirs{}, shipped, sampleLanguage) {
+	sampleHub := shipped.Rows()[:1]
+	for _, row := range shellguard.Rows(bashForegroundPhrase, sampleRefuseRaw, shellguard.StrayLymDirs{}, shipped, sampleHub...) {
 		if _, known := shellSwitchInstalled[row.Switch]; !known {
 			panic(fmt.Sprintf("claudeengine: shellguard row %q hangs on switch %q, which shellGuardInstalled does not know, so the row would stay uninstalled", row.Name, row.Switch))
 		}
@@ -697,7 +697,7 @@ func init() {
 			panic(fmt.Sprintf("claudeengine: shellguard row %q hangs on switch %q, which shellGuardAnnounced does not know, so the row would stay unannounced", row.Name, row.Switch))
 		}
 	}
-	for _, deny := range standingDeniesFor(sampleRefuseRaw, shellguard.StrayLymDirs{}, shipped, sampleLanguage, "") {
+	for _, deny := range standingDeniesFor(sampleRefuseRaw, shellguard.StrayLymDirs{}, shipped, sampleHub, "") {
 		if strings.ContainsAny(deny.steer, steerTextForbiddenChars) {
 			panic(fmt.Sprintf("claudeengine: steer text contains a forbidden character (one of %q), which would break the JSON payload or the echo hook command: %q", steerTextForbiddenChars, deny.steer))
 		}

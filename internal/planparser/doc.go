@@ -119,25 +119,35 @@
 // An absent key names the table's absent plan language, go.
 // The parse resolves the key against the table it is handed.
 // Every reader compares the resolved row, never the raw key.
-// The row's glyph alphabet is the alphabet of the plan's symbol-shaped Targets/Uses/Pairs entries.
+// The row's glyph alphabet is the plan's own, for its symbol-shaped Targets/Uses/Pairs entries.
 // A row with none, such as none, opts a plan out of glyphs entirely.
 // Under a row with a glyph alphabet, ParsePlan canonicalizes every eligible path-shaped entry into its glyph string.
 // It does so through the Go unit alphabet under every alphabet.
 // The row's plan kind picks the code a plan runs beside the shared glyph checks.
 // That code sits in this package's registry of plan kinds.
 //
-// Under csharp, python, typescript and rust, ParseRef returns a ref the plan's alphabet accepts as that alphabet's glyph.
-// It returns a ref only the Go alphabet accepts only when it is a self glyph.
-// It returns any other ref as the plan alphabet's parse error.
+// A plan may change code of several languages, each member ref read in its own.
+// The source files the plan's Targets and Uses name say which languages it holds beside its own.
+// A member whose unit is a source file is read in that file's language alone.
+// A dotted unit with no slash that the plan's own language spells as a name is a source file only when a card names it.
+// Any other member is read first in the languages of the source files on its own card.
+// The plan's own language comes next, and those of the plan's other source files last.
+// A dotted unit with no slash is read first in the languages whose units are no paths.
+// ParseRef returns the first reading that parses, else the parse error of the plan's own alphabet.
+// RefReadings returns them all, for a caller that can tell them apart by a declaration head.
+// A plan that names no file of another language reads every member in its own.
+// A self glyph is read in the plan's own alphabet, else as a path in the Go unit alphabet.
+// A dotted one with no slash is also read as a namespace or module of the source files its card names.
+// It then has no disk path.
 // A slash-free self glyph such as `Glyphchain.Sharp#` reads as a namespace under csharp and as a module under python.
 // It has no disk path.
 // So there a repository-root file or directory spelled without a slash is not checked against the disk.
 //
-// Plan.GoToolchain is true under a row of the go plan kind.
-// It is the one test for the checks that read Go source or Go toolchain semantics.
-// Those checks leave plans of every other kind alone.
-// Plan.ResignsMembers is true under a row of the csharp plan kind, whose re-signed members get minted glyphs.
-// Plan.ParseMintedID parses such a minted id in the alphabet the plan's kind mints it in.
+// Plan.GoToolchain is true for a plan whose own row, or some ref's, is of the go plan kind.
+// It is the one test for running the checks that read Go source or Go toolchain semantics.
+// Those checks leave every plan with no Go code alone, and in a mixed plan the refs of the other languages.
+// Plan.ResignsMember is true for a member that some reading places in a row of the csharp plan kind.
+// The re-signed members of that kind get minted glyphs.
 // A plan of the python kind runs no check of its own; its kind seeds a Python test scoper from its cards.
 // A plan of the none kind runs no check of its own, and no glyph check under a row with no glyph alphabet;
 // its cards seed a test scoper through the seeder of the hub row's plan kind.
@@ -149,8 +159,9 @@
 // Some plan kinds, such as csharp, read a slash-free self glyph as a unit that names no path.
 // Under such a kind, rename-namespace-pair refuses a Rename pair of two self glyphs.
 // It does so when the slash-free old side names nothing on disk.
-// glyph-malformed's hint names every other row whose glyph alphabet parses the malformed entry.
-// No code in this package outside the plan kind registry names one of quarry's glyph alphabets other than Go.
+// glyph-malformed's hint names every row whose glyph alphabet parses the malformed entry.
+// It names none when the entry's unit is a source file, which fixes its language.
+// No code in this package names one of quarry's glyph alphabets other than Go.
 // rename-leaves-test refuses a symbol Rename pair while a card lists a test named after the symbol under Edit;
 // that card has no Rename pair of its own.
 package planparser

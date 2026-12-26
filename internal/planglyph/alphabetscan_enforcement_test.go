@@ -1,5 +1,5 @@
 // alphabetscan_enforcement_test.go enforces PATTERN-language-table's glyph alphabet rule.
-// No production Go file outside the alphabet registry and the plan kinds names a quarry glyph alphabet other than Go.
+// No production Go file outside the alphabet registry names a quarry glyph alphabet other than Go.
 // Such a reference is a language branch the next alphabet cannot reach.
 
 package planglyph_test
@@ -36,7 +36,6 @@ var scannedAlphabets = map[string]glyph.Language{
 // alphabetExemptions are the files that may name a scanned alphabet constant.
 var alphabetExemptions = []scankit.Entry{
 	{Key: "internal/planglyph/alphabet.go", Why: "the glyph alphabet registry"},
-	{Key: "internal/planparser/plankind.go", Why: "the plan kind registry and the csharp kind's minted-id parse"},
 }
 
 // alphabetReference is one place naming a scanned alphabet constant.
@@ -90,7 +89,7 @@ func alphabetReferences(file *ast.File) []alphabetReference {
 }
 
 //lym:guard
-func TestGlyphAlphabets_StayInTheAlphabetRegistryAndPlanKinds(t *testing.T) {
+func TestGlyphAlphabets_StayInTheAlphabetRegistry(t *testing.T) {
 	tiergate.Require(t, 0)
 	t.Parallel()
 

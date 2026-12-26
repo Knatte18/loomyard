@@ -81,7 +81,7 @@ func renameDeclSource(plan *planparser.Plan, card, oldRef, newHandle, worktreeRo
 	if !ok {
 		return declSource{}, finding, false
 	}
-	decl, finding, ok := codeOf(sym.Glyph.Lang).renameDeclaration(plan, card, oldRef, newHandle, sym)
+	decl, finding, ok := codeOf(sym.Glyph.Lang).renameDeclaration(card, oldRef, newHandle, sym)
 	if !ok {
 		return declSource{}, finding, false
 	}
@@ -95,7 +95,7 @@ func renameDeclSource(plan *planparser.Plan, card, oldRef, newHandle, worktreeRo
 // since the declaration only serves to predict the glyph.
 // An interface method's signature is its bare method spec, with no "func" and no receiver, which is rejected for naming;
 // its declaration is then a method on the symbol's owner, "func (Owner) Spec".
-func goRenameDeclaration(_ *planparser.Plan, card, oldRef, newHandle string, sym quarry.Symbol) (quarry.Declaration, Finding, bool) {
+func goRenameDeclaration(card, oldRef, newHandle string, sym quarry.Symbol) (quarry.Declaration, Finding, bool) {
 	identifier, finding, ok := renameIdentifier(card, newHandle)
 	if !ok {
 		return quarry.Declaration{}, finding, false
@@ -122,14 +122,14 @@ func goRenameDeclaration(_ *planparser.Plan, card, oldRef, newHandle string, sym
 // It serves an alphabet whose head never states its owner, such as Python's def or class line.
 // It takes sym's head verbatim, with its declared identifier swapped for the new handle's.
 // The declaration sits under sym's own unit and the declarations sym sits in.
-func headRenameDeclaration(_ *planparser.Plan, card, oldRef, newHandle string, sym quarry.Symbol) (quarry.Declaration, Finding, bool) {
+func headRenameDeclaration(card, oldRef, newHandle string, sym quarry.Symbol) (quarry.Declaration, Finding, bool) {
 	return renameHeadFrom(card, oldRef, newHandle, sym, 0, "")
 }
 
 // typeScriptRenameDeclaration derives the to-side declaration of a TypeScript Rename pair from sym, its old side.
 // It takes sym's head verbatim, with its declared identifier swapped for the new handle's.
 // A head opens at its first decorator, and an identifier inside the leading decorators stays as it is.
-func typeScriptRenameDeclaration(_ *planparser.Plan, card, oldRef, newHandle string, sym quarry.Symbol) (quarry.Declaration, Finding, bool) {
+func typeScriptRenameDeclaration(card, oldRef, newHandle string, sym quarry.Symbol) (quarry.Declaration, Finding, bool) {
 	return renameHeadFrom(card, oldRef, newHandle, sym, typeScriptDecoratorsEnd(sym.Signature), "")
 }
 
@@ -141,7 +141,7 @@ const rustMacroNameSuffix = "!"
 // A head opens at its first outer attribute,
 // and an identifier inside the leading attributes or a restricted visibility stays as it is.
 // A macro's head holds its name without the glyph's trailing `!`.
-func rustRenameDeclaration(_ *planparser.Plan, card, oldRef, newHandle string, sym quarry.Symbol) (quarry.Declaration, Finding, bool) {
+func rustRenameDeclaration(card, oldRef, newHandle string, sym quarry.Symbol) (quarry.Declaration, Finding, bool) {
 	searchFrom := rustVisibilityEnd(sym.Signature, rustAttributesEnd(sym.Signature))
 	return renameHeadFrom(card, oldRef, newHandle, sym, searchFrom, rustMacroNameSuffix)
 }
@@ -167,8 +167,8 @@ func renameHeadFrom(card, oldRef, newHandle string, sym quarry.Symbol, searchFro
 
 // csharpRenameDeclaration derives a C# Rename pair's to-side declaration from sym, the old side's declaration:
 // a declaration head, under sym's unit and owner chain.
-func csharpRenameDeclaration(plan *planparser.Plan, card, oldRef, newHandle string, sym quarry.Symbol) (quarry.Declaration, Finding, bool) {
-	head, finding, ok := renameCSharpHead(plan, card, oldRef, newHandle, sym)
+func csharpRenameDeclaration(card, oldRef, newHandle string, sym quarry.Symbol) (quarry.Declaration, Finding, bool) {
+	head, finding, ok := renameCSharpHead(card, oldRef, newHandle, sym)
 	if !ok {
 		return quarry.Declaration{}, finding, false
 	}
@@ -221,7 +221,7 @@ func renameOldSymbol(plan *planparser.Plan, card, oldRef, worktreeRoot string, r
 	if !resolved || r.Status != quarry.StatusFound {
 		detail := fmt.Sprintf("Rename pair's old side %q did not resolve found; nothing to derive the new declaration from", oldRef)
 		if resolved && r.Status == quarry.StatusAmbiguous {
-			if classified := classifyAmbiguity(plan.GoToolchain(), worktreeRoot, r.Candidates); classified.Partitioned {
+			if classified := classifyAmbiguity(candidatesGoSource(r.Candidates), worktreeRoot, r.Candidates); classified.Partitioned {
 				detail = partitionedRenameOldDetail(oldRef, classified.Candidates)
 			}
 		} else if plan.Ahead.Creates(oldRef) {
@@ -249,11 +249,11 @@ func renameOldSymbol(plan *planparser.Plan, card, oldRef, worktreeRoot string, r
 }
 
 // renameCSharpHead derives the declaration head of a C# Rename pair's to-side from its resolved old symbol.
-// The new identifier is the name of the new handle's body parsed in the plan's alphabet,
+// The new identifier is the name of the new handle's body parsed in sym's alphabet,
 // without its generic arity suffix, never a last-dot split, since a parameter type may hold dots.
-func renameCSharpHead(plan *planparser.Plan, card, oldRef, newHandle string, sym quarry.Symbol) (string, Finding, bool) {
+func renameCSharpHead(card, oldRef, newHandle string, sym quarry.Symbol) (string, Finding, bool) {
 	body, _ := planparser.HandleBody(newHandle)
-	newGlyph, err := planparser.ParseRef(plan, body)
+	newGlyph, err := planparser.ParseRefIn(sym.Glyph.Lang, body)
 	if err != nil || newGlyph.IsSelf() {
 		return "", Finding{
 			Check:    "rename-old-unresolved",
@@ -323,12 +323,15 @@ func CanonicalizeHandles(plan *planparser.Plan, worktreeRoot string, results []q
 				// handle-malformed already reports this; nothing to derive.
 				continue
 			}
-			g, finding, ok := createHandleGlyph(plan, card, d.Handle)
+			readings, finding, ok := createHandleReadings(plan, card, d.Handle)
 			if !ok {
 				findings = append(findings, finding)
 				continue
 			}
-			declaration := quarry.Declaration{Lang: g.Lang, Unit: g.Unit, Owner: codeOf(g.Lang).declarationOwner(g, d.Decl), Decl: d.Decl}
+			declaration, err := declarationNamed(readings, d.Decl)
+			if err != nil {
+				return findings, false, err
+			}
 			sources = append(sources, declSource{handle: d.Handle, card: card, decl: declaration})
 		}
 		for _, p := range c.Pairs {
@@ -373,7 +376,7 @@ func CanonicalizeHandles(plan *planparser.Plan, worktreeRoot string, results []q
 		}
 		if res.Error != "" {
 			detail := fmt.Sprintf("handle %q failed naming its declaration %q: %s (%s)", src.handle, src.decl.Decl, res.Error, res.Reason)
-			detail += codeOf(src.decl.Lang).nameFailureWay(plan, src.handle, src.decl.Decl, res)
+			detail += codeOf(src.decl.Lang).nameFailureWay(src.decl.Lang, src.handle, src.decl.Decl, res)
 			findings = append(findings, Finding{
 				Check:    "handle-name-failed",
 				Card:     src.card,
@@ -443,34 +446,57 @@ func CanonicalizeHandles(plan *planparser.Plan, worktreeRoot string, results []q
 
 // csharpNameFailureWay returns the way forward a handle-name-failed finding adds for a C# head res failed to name:
 // the canonical spelling of an explicit-interface qualifier rejected as no valid container, or nothing.
-func csharpNameFailureWay(plan *planparser.Plan, handle, head string, res quarry.NameResult) string {
+func csharpNameFailureWay(lang glyph.Language, handle, head string, res quarry.NameResult) string {
 	if res.Reason != quarry.NameReasonInvalidContainer {
 		return ""
 	}
-	return canonicalQualifierWay(plan, handle, head)
+	return canonicalQualifierWay(lang, handle, head)
 }
 
-// createHandleGlyph returns the member glyph a Create declaration's handle on card names:
-// the handle's body parsed in the plan's alphabet.
-// The declaration is named under that glyph's language, unit and owner.
-// For a body the alphabet rejects, in an alphabet that still names rejected bodies,
-// the glyph is the handle's unit alone under the parse error's language, so that naming answers the draft.
-func createHandleGlyph(plan *planparser.Plan, card, handle string) (glyph.Glyph, Finding, bool) {
+// declarationNamed returns the declaration of head under the first of readings whose alphabet can name it.
+// When none can, it is under the first reading.
+// readings are the glyphs a Create handle may stand for, at least one.
+func declarationNamed(readings []glyph.Glyph, head string) (quarry.Declaration, error) {
+	decls := make([]quarry.Declaration, len(readings))
+	for i, g := range readings {
+		decls[i] = quarry.Declaration{Lang: g.Lang, Unit: g.Unit, Owner: codeOf(g.Lang).declarationOwner(g, head), Decl: head}
+	}
+	if len(decls) == 1 {
+		return decls[0], nil
+	}
+	results, err := nameDeclarations(decls)
+	if err != nil {
+		return quarry.Declaration{}, err
+	}
+	for i, res := range results {
+		if res.Error == "" {
+			return decls[i], nil
+		}
+	}
+	return decls[0], nil
+}
+
+// createHandleReadings returns the member glyphs a Create declaration's handle on card may stand for:
+// the handle's body parsed in each alphabet the plan's languages give it, the likeliest first.
+// The declaration is named under one such glyph's language, unit and owner.
+// For a body every alphabet rejects, where the first still names rejected bodies,
+// the one glyph is the handle's unit alone under the parse error's language, so that naming answers the draft.
+func createHandleReadings(plan *planparser.Plan, card, handle string) ([]glyph.Glyph, Finding, bool) {
 	body, _ := planparser.HandleBody(handle)
-	g, err := planparser.ParseRef(plan, body)
+	readings, err := planparser.RefReadings(plan, body)
 	if err == nil {
-		return g, Finding{}, true
+		return readings, Finding{}, true
 	}
 	var parseErr *glyph.ParseError
 	if !errors.As(err, &parseErr) {
-		panic(fmt.Sprintf("planglyph: ParseRef(%q) under a glyph alphabet failed with no glyph parse error: %v", body, err))
+		panic(fmt.Sprintf("planglyph: RefReadings(%q) under a glyph alphabet failed with no glyph parse error: %v", body, err))
 	}
 	code := codeOf(parseErr.Lang)
 	if code.namesRejectedBodies {
 		unit, _ := planparser.HandleUnit(handle)
-		return glyph.Glyph{Lang: parseErr.Lang, Unit: unit}, Finding{}, true
+		return []glyph.Glyph{{Lang: parseErr.Lang, Unit: unit}}, Finding{}, true
 	}
-	return glyph.Glyph{}, Finding{
+	return nil, Finding{
 		Check:    "handle-name-failed",
 		Card:     card,
 		Detail:   fmt.Sprintf("handle %q is not a %s glyph: %s; %s", handle, code.displayName, err, code.rejectedBodyWay),

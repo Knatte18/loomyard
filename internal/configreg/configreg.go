@@ -187,7 +187,7 @@ func Modules() []Module {
 		{Name: "ide", Template: ideconfig.ConfigTemplate, HubWide: true, CheckLoad: checkLoad(ideconfig.LoadConfig), Spec: ideconfig.ConfigSpec},
 		{Name: "landing", Template: landingshed.ConfigTemplate, OpenMaps: landingshed.ConfigOpenMaps(), HubWide: true, SeedsFromPrime: true, CheckLoad: checkLoadNamed(landingshed.LoadConfig, "landing"), Spec: landingshed.ConfigSpec},
 		{Name: "language", Template: languageconfig.ConfigTemplate, HubWide: true, CheckLoad: checkLoad(languageconfig.Load), Reinterpretations: []Reinterpretation{{ID: languageconfig.ScribeCodeSkillsReinterpretationID, Rewrite: languageconfig.RenameScribeSkills}}, Spec: languageconfig.ConfigSpec},
-		{Name: "lenses", Template: lenses.ConfigTemplate, PerNameMaps: lenses.ConfigPerNameMaps(), CheckLoad: lenses.CheckLoad, Spec: lenses.ConfigSpec},
+		{Name: "lenses", Template: lenses.ConfigTemplate, OpenMaps: lenses.ConfigOpenMaps(), PerNameMaps: lenses.ConfigPerNameMaps(), CheckLoad: lenses.CheckLoad, Spec: lenses.ConfigSpec},
 		{Name: "logger", Template: loggerconfig.ConfigTemplate, CheckLoad: checkLoad(loggerconfig.Load), Spec: loggerconfig.ConfigSpec},
 		{Name: "loom", Template: loomengine.ConfigTemplate, OpenMaps: loomengine.ConfigOpenMaps(), CheckValues: loomengine.ValidateLocalValues, CheckLoad: checkLoadNamed(loomengine.LoadConfig, "loom"), Reinterpretations: []Reinterpretation{{ID: loomengine.CodeAutoAcceptBlockingReinterpretationID, Rewrite: loomengine.FlagCodeAutoAccept, RunsWithoutFile: true}, {ID: loomengine.RaddleAutoApproveEveryLevelReinterpretationID, Rewrite: loomengine.FlagRaddleAutoApprove, RunsWithoutFile: true}}, Spec: loomengine.ConfigSpec},
 		{Name: "models", Template: modelspec.ConfigTemplate, SeedOnly: true, CheckLoad: checkLoad(modelspec.LoadRegistry), Spec: modelspec.ConfigSpec},
@@ -303,6 +303,9 @@ func fingerprintOf(modules []Module) string {
 		for _, name := range names {
 			writeField(name)
 			writeField(string(overlay.Documents[name]))
+		}
+		if overlay.Compose != nil {
+			writeField(string(overlay.Compose(names)))
 		}
 	}
 	return hex.EncodeToString(hash.Sum(nil))

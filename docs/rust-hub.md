@@ -181,6 +181,7 @@ The scribe plugin ships them: one for Rust code and its doc comments, and one fo
 `lenses.lens_set: rust` picks the Rust language layer of the review lenses.
 It replaces the base entries named `error-handling`, `test-gaps`, `performance`, `api-design` and `concurrency`
 with Rust's.
+A hub of several languages lists their sets, as in `lens_set: [go, rust]`.
 
 No rename tool ships for Rust.
 `language.rename_tools` stays empty, which means no tool, so a plan with a symbol Rename pair is refused.

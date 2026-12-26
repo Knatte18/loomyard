@@ -94,7 +94,7 @@ func createHandleResults(repo *quarry.Repo, plan *planparser.Plan) (map[string]q
 					continue
 				}
 				// CanonicalizeHandles already reported a body its alphabet rejects as handle-name-failed.
-				if _, _, named := createHandleGlyph(plan, c.ID(), ref); !named {
+				if _, _, named := createHandleReadings(plan, c.ID(), ref); !named {
 					continue
 				}
 				key := resolveKeyFor(ref)
@@ -177,7 +177,7 @@ func createFindings(plan *planparser.Plan, worktreeRoot string, index map[string
 						Severity: SeverityBlocking,
 					})
 				case quarry.StatusAmbiguous:
-					detail := fmt.Sprintf("Create target %q already resolves ambiguous among existing declarations: %s", t, candidateList(classifyAmbiguity(plan.GoToolchain(), worktreeRoot, r.Candidates).Candidates))
+					detail := fmt.Sprintf("Create target %q already resolves ambiguous among existing declarations: %s", t, candidateList(classifyAmbiguity(candidatesGoSource(r.Candidates), worktreeRoot, r.Candidates).Candidates))
 					if crossDetail, crossAlphabet := crossAlphabetDetail(r); crossAlphabet {
 						detail = fmt.Sprintf("Create target %q already resolves ambiguous: %s", t, crossDetail)
 					}

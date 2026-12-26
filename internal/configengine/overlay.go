@@ -7,6 +7,7 @@ package configengine
 import (
 	"fmt"
 	"os"
+	"slices"
 	"sort"
 	"strings"
 
@@ -16,25 +17,47 @@ import (
 )
 
 // Overlay describes a module's optional template overlay.
-// Selector names the top-level template key whose scalar value in the base layer picks one overlay.
-// Documents maps each selector value to its overlay document.
+// Selector names the top-level template key whose value in the base layer picks the overlay.
+// Documents maps each name the selector may hold to its overlay document.
 // The zero Overlay means the module has none.
 type Overlay struct {
 	Selector  string
 	Documents map[string][]byte
+	// Compose returns the one overlay document of a selector that lists names, each a key of Documents, each once.
+	// Nil means the selector holds one name alone and no list.
+	// A module that sets it also declares the selector an open map, so a set may write a list there.
+	Compose func(names []string) []byte
+}
+
+// selection is what a selector's value picks: the overlay names in order, and whether they were written as a list.
+// The zero selection picks none.
+type selection struct {
+	names []string
+	list  bool
+}
+
+// equal reports whether s and other pick the same names in the same form.
+func (s selection) equal(other selection) bool {
+	return s.list == other.list && slices.Equal(s.names, other.names)
+}
+
+// String returns the picked names joined by commas.
+func (s selection) String() string {
+	return strings.Join(s.names, ",")
 }
 
 // EffectiveTemplate returns the template a document is judged against:
 // the spec's template with the overlay document picked by the selector in base laid over it.
 // base is the base layer's document, nil when absent.
 // hub says whether the module is read inside a hub, which only picks the way forward of a refusal.
-// An unknown or non-scalar selector value is an [ErrInvalid] error naming a way forward.
+// A selector value that names an unknown overlay is an [ErrInvalid] error naming a way forward.
+// So is a value of a shape the spec does not take.
 func EffectiveTemplate(spec Spec, base []byte, hub bool) ([]byte, error) {
-	value, _, err := selectorValue(spec, base)
+	picked, _, err := selectorValue(spec, base)
 	if err != nil {
 		return nil, MarkInvalid(fmt.Errorf("%w; way forward: %s", err, selectorWayForward(spec, hub)))
 	}
-	return overlayTemplate(spec, value, hub)
+	return overlayTemplate(spec, picked, hub)
 }
 
 // TemplateUnder returns the effective template picked by the base layer's file under dirs, an absent file picking none.
@@ -51,28 +74,41 @@ func TemplateUnder(dirs Dirs, spec Spec) ([]byte, error) {
 	return EffectiveTemplate(spec, data, dirs.Board != "")
 }
 
-// overlayTemplate composes the effective template for a selector value.
-// An empty value or a spec with no overlay returns the template unchanged;
-// otherwise the value's document is merged over the template under the spec's open maps,
+// overlayTemplate composes the effective template for a selection.
+// An empty selection or a spec with no overlay returns the template unchanged;
+// otherwise the selection's document is merged over the template under the spec's open maps,
 // so an overlay name under a per-name map replaces or adds one entry whole.
-func overlayTemplate(spec Spec, value string, hub bool) ([]byte, error) {
-	if value == "" || len(spec.Overlay.Documents) == 0 {
+func overlayTemplate(spec Spec, picked selection, hub bool) ([]byte, error) {
+	if len(picked.names) == 0 || len(spec.Overlay.Documents) == 0 {
 		return spec.Template, nil
 	}
-	document, ok := spec.Overlay.Documents[value]
-	if !ok {
-		names := make([]string, 0, len(spec.Overlay.Documents))
-		for name := range spec.Overlay.Documents {
-			names = append(names, name)
+	for _, name := range picked.names {
+		if _, ok := spec.Overlay.Documents[name]; !ok {
+			shipped := make([]string, 0, len(spec.Overlay.Documents))
+			for name := range spec.Overlay.Documents {
+				shipped = append(shipped, name)
+			}
+			sort.Strings(shipped)
+			return nil, MarkInvalid(fmt.Errorf("%s %q names no shipped layer (shipped: %s); way forward: %s", KeyName(spec.Name, spec.Overlay.Selector), name, strings.Join(shipped, ", "), selectorWayForward(spec, hub)))
 		}
-		sort.Strings(names)
-		return nil, MarkInvalid(fmt.Errorf("%s %q names no shipped layer (shipped: %s); way forward: %s", KeyName(spec.Name, spec.Overlay.Selector), value, strings.Join(names, ", "), selectorWayForward(spec, hub)))
 	}
-	merged, err := yamlengine.Merge(spec.Template, document, spec.OpenMaps, spec.WholeEntries)
+	merged, err := yamlengine.Merge(spec.Template, overlayDocument(spec, picked), spec.OpenMaps, spec.WholeEntries)
 	if err != nil {
-		return nil, MarkInvalid(fmt.Errorf("%s %q layer: %w", KeyName(spec.Name, spec.Overlay.Selector), value, err))
+		return nil, MarkInvalid(fmt.Errorf("%s %q layer: %w", KeyName(spec.Name, spec.Overlay.Selector), picked, err))
 	}
 	return merged, nil
+}
+
+// overlayDocument returns the overlay document of picked, whose names all have one, and nil when picked is empty.
+func overlayDocument(spec Spec, picked selection) []byte {
+	switch {
+	case len(picked.names) == 0:
+		return nil
+	case picked.list:
+		return spec.Overlay.Compose(picked.names)
+	default:
+		return spec.Overlay.Documents[picked.names[0]]
+	}
 }
 
 // selectorWayForward returns the way forward of a refusal of a base-layer selector value.
@@ -83,29 +119,64 @@ func selectorWayForward(spec Spec, hub bool) string {
 	return fmt.Sprintf("run \"lym config %s --set %s=<name>\"", spec.Name, spec.Overlay.Selector)
 }
 
-// selectorValue reads the selector's top-level scalar from doc.
-// held reports whether the key is present; an absent key or an empty value yields "".
-// A non-scalar value is an [ErrInvalid] error naming the key, with no way forward.
-func selectorValue(spec Spec, doc []byte) (value string, held bool, err error) {
+// selectorValue reads the selector's top-level value from doc.
+// held reports whether the key is present; an absent key or an empty value picks none.
+// A value of a shape the spec does not take is an [ErrInvalid] error naming the key, with no way forward.
+func selectorValue(spec Spec, doc []byte) (picked selection, held bool, err error) {
 	selector := spec.Overlay.Selector
 	if selector == "" {
-		return "", false, nil
+		return selection{}, false, nil
 	}
 	var parsed yaml.Node
 	if err := yaml.Unmarshal(doc, &parsed); err != nil {
-		return "", false, MarkInvalid(err)
+		return selection{}, false, MarkInvalid(err)
 	}
 	node := nodeAt(&parsed, selector)
 	if node == nil {
-		return "", false, nil
+		return selection{}, false, nil
 	}
-	if node.Kind != yaml.ScalarNode {
-		return "", true, MarkInvalid(fmt.Errorf("%s config: %s must be one layer name", spec.Name, selector))
+	picked, err = selectionOf(spec, node)
+	return picked, true, err
+}
+
+// selectionOf returns the selection node spells: a scalar, or a list of scalars where the spec composes one.
+// A repeated name counts once.
+// Any other node is an [ErrInvalid] error naming the selector, with no way forward.
+func selectionOf(spec Spec, node *yaml.Node) (selection, error) {
+	switch {
+	case node.Kind == yaml.ScalarNode && (node.Tag == "!!null" || node.Value == ""):
+		return selection{}, nil
+	case node.Kind == yaml.ScalarNode:
+		return selection{names: []string{node.Value}}, nil
+	case spec.Overlay.Compose == nil:
+		return selection{}, MarkInvalid(fmt.Errorf("%s config: %s must be one layer name", spec.Name, spec.Overlay.Selector))
 	}
-	if node.Tag == "!!null" {
-		return "", true, nil
+	refusal := MarkInvalid(fmt.Errorf("%s config: %s must be one layer name or a list of layer names", spec.Name, spec.Overlay.Selector))
+	if node.Kind != yaml.SequenceNode {
+		return selection{}, refusal
 	}
-	return node.Value, true, nil
+	var names []string
+	for _, entry := range node.Content {
+		if entry.Kind != yaml.ScalarNode {
+			return selection{}, refusal
+		}
+		if !slices.Contains(names, entry.Value) {
+			names = append(names, entry.Value)
+		}
+	}
+	return selection{names: names, list: len(names) > 0}, nil
+}
+
+// selectionOfPair returns the selection value picks once a set has written it at the selector.
+func selectionOfPair(spec Spec, value string) (selection, error) {
+	if spec.Overlay.Compose == nil || !strings.HasPrefix(strings.TrimSpace(value), "[") {
+		return selectionOf(spec, &yaml.Node{Kind: yaml.ScalarNode, Tag: "!!str", Value: value})
+	}
+	var parsed yaml.Node
+	if err := yaml.Unmarshal([]byte(value), &parsed); err != nil {
+		return selection{}, MarkInvalid(fmt.Errorf("%s config: the value of %s is no YAML list: %w", spec.Name, spec.Overlay.Selector, err))
+	}
+	return selectionOf(spec, parsed.Content[0])
 }
 
 // selectorRefusal returns the refusal of a worktree file of a hub holding a selector value other than the base's.
@@ -132,18 +203,18 @@ func baseDocument(dirs Dirs, spec Spec, layers []LayerDoc) []byte {
 }
 
 // worktreeSelectorOther reports whether a hub's worktree document holds the selector with a value other than the base's.
-// A non-scalar value counts as other.
+// A value of a shape the spec does not take counts as other.
 func worktreeSelectorOther(spec Spec, worktree, base []byte) (other bool, err error) {
-	value, held, err := selectorValue(spec, worktree)
+	picked, held, err := selectorValue(spec, worktree)
 	if err != nil {
 		return true, nil
 	}
 	if !held {
 		return false, nil
 	}
-	baseValue, _, err := selectorValue(spec, base)
+	basePicked, _, err := selectorValue(spec, base)
 	if err != nil {
 		return false, MarkInvalid(fmt.Errorf("%w; way forward: %s", err, selectorWayForward(spec, true)))
 	}
-	return value != baseValue, nil
+	return !picked.equal(basePicked), nil
 }

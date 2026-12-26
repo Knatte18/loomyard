@@ -13,9 +13,17 @@
 // # Language layers
 //
 // The embedded files under `sets/` are language layers, picked by the base file's `lenses.lens_set` key; `""` picks none.
-// A layer entry replaces the base entry of the same name, and a name the repo's own file defines still beats the layer.
+// Each file is named for a row of the language table, by the row's name or its glyph alphabet's.
+// The key holds one layer's name, or a list of names for a hub of several languages.
+// One name picks its layer for every file:
+// a layer entry replaces the base entry of the same name, and a name the repo's own file defines still beats the layer.
 // A layer fan holds the base fan's entries first, so a layer only appends.
+// Under a list, of one name too, each layer covers only files of its row's source extensions.
+// A lens some layer defines then holds one part per layer that defines it, headed by the endings it covers,
+// and the base entry's prose, when the base has one, for every other file.
+// A fan holds the base fan's entries and what each layer appends, a lens two layers append once.
 // Only the base file may hold `lenses.lens_set`; set it with `lym config lenses --layer default --set lens_set=<name>`.
+// A list is spelled `lens_set=[<name>, <name>]` there.
 //
 // # Remove
 //
@@ -46,5 +54,5 @@
 // A fan key holds a FanList: one fan name for every round, or one per round with the last serving every later round.
 // An empty entry runs its round solo, or with the single fixer.
 //
-// The package imports only the standard library, `internal/configengine` and `gopkg.in/yaml.v3`.
+// The package imports only the standard library, `internal/configengine`, `internal/langtable` and `gopkg.in/yaml.v3`.
 package lenses

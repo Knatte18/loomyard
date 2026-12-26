@@ -144,13 +144,14 @@ func TestNewPartsGate(t *testing.T) {
 		}
 	})
 
-	t.Run("a Go file unit passes under a hub language of no Go plan kind and fails under none", func(t *testing.T) {
+	t.Run("a Go file unit passes only under a hub language with no glyph alphabet", func(t *testing.T) {
 		t.Parallel()
 		for _, tt := range []struct {
 			hubLanguage string
 			wantPassed  bool
 		}{
-			{"python", true},
+			{"none", true},
+			{"python", false},
 			{"", false},
 		} {
 			anchorPath := t.TempDir()

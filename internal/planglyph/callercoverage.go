@@ -219,7 +219,7 @@ func hasUnresolvedLine(unresolved []map[string][]int, file string) bool {
 }
 
 // coverageSubjects returns, in card and body order,
-// every member glyph a card deletes or re-signs whose answer holds its declaration.
+// every Go member glyph a card deletes or re-signs whose answer holds its declaration.
 // A member listed more than once on one card is one subject.
 func coverageSubjects(plan *planparser.Plan, worktreeRoot string, answers map[string]quarry.ResolveResult, partitioned map[string]bool) ([]coverageSubject, error) {
 	// modules is read on the first subject, since the walk costs a tree read.
@@ -241,7 +241,7 @@ func coverageSubjects(plan *planparser.Plan, worktreeRoot string, answers map[st
 			return nil
 		}
 		symbols, readable := answerSymbols(answers[ref], partitioned[ref])
-		if !readable || len(symbols) == 0 {
+		if !readable || len(symbols) == 0 || !candidatesGoSource(symbols) {
 			return nil
 		}
 		subject := coverageSubject{card: c, ref: ref, name: g.Name, isMethod: len(g.Owner) > 0, deleted: deleted, symbols: symbols}

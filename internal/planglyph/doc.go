@@ -19,6 +19,8 @@
 // Degrading to format-only validation would let a plan look validated when it was not.
 //
 // Where its handling of a plan differs by glyph alphabet, no alphabet stands in for another.
+// A plan may hold several languages, so that code is picked by each ref's own alphabet, never by the plan's.
+// A Create handle several of the plan's languages can read takes the first one that names its head.
 // A plan whose language has no glyph alphabet runs none of the resolve-backed passes.
 // Its cards name files by path alone.
 //
@@ -38,7 +40,7 @@
 //     A glyph-not-found member of a unit that exists lists the members declared beside it.
 //     A member whose declarations sit in files no single build environment selects together is one member,
 //     so a partitioned ambiguous answer resolves.
-//     Only a plan of the go plan kind reads its candidates' build constraints.
+//     Build constraints are read only when every candidate is Go source.
 //     A self glyph that two alphabets both match is ambiguous, and its detail names the way forward.
 //   - create-already-exists (blocking), create-new-unit (informational): the Create inversion over Create targets.
 //     A found, multipart or ambiguous Create target means a declaration already occupies the name.

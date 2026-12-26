@@ -9,6 +9,7 @@ import (
 	"encoding/json"
 	"errors"
 	"os/exec"
+	"regexp"
 	"strings"
 	"testing"
 	"time"
@@ -57,6 +58,53 @@ func payloadDenied(t *testing.T, row Row, command, description string) bool {
 	return true
 }
 
+// checkInterpretersOfEveryHub checks the foreign-script row of hubs built from every row that lists source extensions:
+// each row alone, each ordered pair, and all of them in one hub.
+// An interpreter is let through when a row of the hub lists it, and denied otherwise.
+func checkInterpretersOfEveryHub(t *testing.T) {
+	t.Helper()
+	shipped := langtable.Shipped()
+	var known []langtable.Row
+	interpreters := shipped.UnrowedScriptInterpreters()
+	for _, row := range shipped.Rows() {
+		if len(row.Files.SourceExtensions) > 0 {
+			known = append(known, row)
+		}
+		interpreters = append(interpreters, row.Files.ScriptInterpreters...)
+	}
+	hubs := [][]langtable.Row{known}
+	for _, first := range known {
+		for _, second := range known {
+			hubs = append(hubs, []langtable.Row{first, second})
+		}
+	}
+	for _, hub := range hubs {
+		own := map[string]bool{}
+		var names []string
+		for _, row := range hub {
+			names = append(names, row.Name)
+			for _, interpreter := range row.Files.ScriptInterpreters {
+				own[interpreter] = true
+			}
+		}
+		var pattern *regexp.Regexp
+		for _, row := range Rows("with a long timeout", nil, StrayLymDirs{}, shipped, hub...) {
+			if row.Name == "foreign-script" {
+				pattern = regexp.MustCompile(row.Patterns[0])
+			}
+		}
+		if pattern == nil {
+			t.Errorf("Rows() for a hub of %v renders no foreign-script row", names)
+			continue
+		}
+		for _, interpreter := range interpreters {
+			if denied := pattern.MatchString(`{"command":"` + interpreter + ` x"}`); denied == own[interpreter] {
+				t.Errorf("a run session of a hub of %v is denied %s: %t; want %t", names, interpreter, denied, !own[interpreter])
+			}
+		}
+	}
+}
+
 func TestRows_PatternsDenyAndAllow(t *testing.T) {
 	tiergate.Require(t, 1)
 	t.Parallel()
@@ -102,13 +150,14 @@ func TestRows_PatternsDenyAndAllow(t *testing.T) {
 		t.Errorf("lym-dir-outside-anchor steer = %q; want it to name the lym directories under the anchor as the way forward", steer)
 	}
 	noneLanguage, _ := langtable.Shipped().Lookup("none")
-	for _, language := range []langtable.Row{{}, noneLanguage} {
-		for _, row := range Rows("with a long timeout", nil, StrayLymDirs{}, langtable.Shipped(), language) {
+	for _, hub := range [][]langtable.Row{nil, {{}}, {noneLanguage}, {sampleLanguage, noneLanguage}, {noneLanguage, sampleLanguage}} {
+		for _, row := range Rows("with a long timeout", nil, StrayLymDirs{}, langtable.Shipped(), hub...) {
 			if row.Name == "refuse-raw" || row.Name == "lym-dir-outside-anchor" || row.Name == "foreign-script" {
-				t.Errorf("Rows() with an empty refuse list, no stray root and the language row %q renders a %q row; want none", language.Name, row.Name)
+				t.Errorf("Rows() with an empty refuse list, no stray root and the hub rows %v renders a %q row; want none", hub, row.Name)
 			}
 		}
 	}
+	checkInterpretersOfEveryHub(t)
 	tests := []struct {
 		row     string
 		name    string

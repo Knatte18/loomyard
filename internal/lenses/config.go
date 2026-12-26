@@ -41,15 +41,18 @@ func lensSets() map[string][]byte {
 	return sets
 }
 
+// lensSetKey is the lenses.yaml key that picks the language layers.
+const lensSetKey = "lens_set"
+
 // MaxFanLenses caps the number of lenses a single fan may resolve to.
 // It is the bound on the parallel fork reviewers of one cluster round.
 const MaxFanLenses = 16
 
 // Config is the decode shape of lenses.yaml.
 type Config struct {
-	// LensSet names the embedded language layer whose lenses and fans replace or add base entries by name;
+	// LensSet names the embedded language layers whose lenses and fans replace or add base entries by name;
 	// empty picks none.
-	LensSet string `yaml:"lens_set"`
+	LensSet LensSet `yaml:"lens_set"`
 	// Lenses maps a lens name to its review prose.
 	Lenses map[string]string `yaml:"lenses"`
 	// Fans maps a fan name to an ordered list of lens names.
@@ -79,10 +82,16 @@ func ConfigPerNameMaps() []string {
 	return []string{"lenses", "fans"}
 }
 
+// ConfigOpenMaps returns the lenses.yaml keys whose value a layer replaces whole.
+// lens_set takes one language layer's name or a list of them.
+func ConfigOpenMaps() []string {
+	return []string{lensSetKey}
+}
+
 // ConfigSpec returns lenses's layered-load spec.
 // Both maps are per-name maps and guard keys: a lens's prose and a fan's lens set are what a review is given,
 // so no local override may hold them.
-// lenses.lens_set is a guard key too, since the language layer it picks is prose a review is given.
+// lenses.lens_set is a guard key too, since the language layers it picks are prose a review is given.
 // remove is a guard key as well: it lets a hub take a review lens out of every fan.
 // The module is per-worktree, not hub-wide.
 // The language layers are the template overlay lenses.lens_set picks, read from the base layer only.
@@ -90,10 +99,11 @@ func ConfigSpec() configengine.Spec {
 	return configengine.Spec{
 		Name:        "lenses",
 		Template:    []byte(ConfigTemplate()),
+		OpenMaps:    ConfigOpenMaps(),
 		PerNameMaps: ConfigPerNameMaps(),
-		Overlay:     configengine.Overlay{Selector: "lens_set", Documents: lensSets()},
+		Overlay:     configengine.Overlay{Selector: lensSetKey, Documents: lensSets(), Compose: composeLensSets},
 		Categories: map[string]configengine.Category{
-			"lens_set": configengine.CategoryGuard,
+			lensSetKey: configengine.CategoryGuard,
 			"lenses":   configengine.CategoryGuard,
 			"fans":     configengine.CategoryGuard,
 			"remove":   configengine.CategoryGuard,

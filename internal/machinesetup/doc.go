@@ -4,7 +4,7 @@
 // An item is a program or a credential.
 // lym's own programs are git and tmux, each judged against its version floor, a C compiler and gh.
 // curl, the downloader of the install commands, joins them while a checked program installs through a command.
-// A hub needs the programs of the machine blocks of the language rows its gate scoper and farm toolchains name.
+// A hub needs the programs of the machine blocks of the rows of its languages and of its farm toolchains.
 // The rows of hubs not on the machine yet can be added.
 // A farm toolchain that is no row of the table is a warning naming the hub, and the hub's other items go on.
 // A program several hubs need is one item listing every hub.

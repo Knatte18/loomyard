@@ -118,7 +118,7 @@ func changedCodeDirs(plan *planparser.Plan, card planparser.Card, answers map[st
 }
 
 // codeDir returns the package directory that ref changes non-test Go code in.
-// It returns false when ref is test code, a non-Go file or names no unit.
+// It returns false when ref is test code, code of another language, a non-Go file or names no unit.
 func codeDir(plan *planparser.Plan, ref string, isTest bool) (string, bool) {
 	if isTest {
 		return "", false
@@ -133,7 +133,7 @@ func codeDir(plan *planparser.Plan, ref string, isTest bool) (string, bool) {
 		}
 		return path.Dir(scope), true
 	}
-	return scope, true
+	return scope, plan.RefNamesGoCode(ref)
 }
 
 // isTestCode reports whether ref names test code.

@@ -774,6 +774,7 @@ func stackLayers(dirs Dirs, spec Spec, anchorLayers bool) (Stack, error) {
 // Provenance returns the module's resolved configuration with each unit's line comment naming the layer it came from:
 // the highest layer whose document holds the unit, or the template layer when none does.
 // The template layer is labelled template:<value> when the overlay document the base picks holds the unit.
+// There the names of a list are joined by commas.
 func Provenance(dirs Dirs, spec Spec) ([]byte, error) {
 	resolved, err := Load(dirs, spec)
 	if err != nil {
@@ -804,25 +805,24 @@ func Provenance(dirs Dirs, spec Spec) ([]byte, error) {
 	if err != nil {
 		return nil, err
 	}
-	value, _, err := selectorValue(spec, baseDocument(dirs, spec, layers))
+	picked, _, err := selectorValue(spec, baseDocument(dirs, spec, layers))
 	if err != nil {
 		return nil, err
 	}
-	overlayUnits := map[string]bool{}
-	if document, picked := spec.Overlay.Documents[value]; picked && value != "" {
-		paths, err := yamlengine.LeafPaths(document, spec.OpenMaps, spec.WholeEntries)
-		if err != nil {
-			return nil, MarkInvalid(fmt.Errorf("%s config: %s %q layer: %w", spec.Name, spec.Overlay.Selector, value, err))
-		}
-		for _, path := range paths {
-			overlayUnits[path] = true
-		}
+	// The load above refused a name with no overlay document.
+	overlayPaths, err := yamlengine.LeafPaths(overlayDocument(spec, picked), spec.OpenMaps, spec.WholeEntries)
+	if err != nil {
+		return nil, MarkInvalid(fmt.Errorf("%s config: %s %q layer: %w", spec.Name, spec.Overlay.Selector, picked, err))
+	}
+	overlayUnits := make(map[string]bool, len(overlayPaths))
+	for _, path := range overlayPaths {
+		overlayUnits[path] = true
 	}
 	notes := make(map[string]string, len(units))
 	for _, unit := range units {
 		origin := string(LayerTemplate)
 		if overlayUnits[unit] {
-			origin = string(LayerTemplate) + ":" + value
+			origin = string(LayerTemplate) + ":" + picked.String()
 		}
 		for _, doc := range layers {
 			if held[doc.Layer][unit] {

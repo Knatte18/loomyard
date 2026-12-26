@@ -86,8 +86,8 @@ func healthyMachine() *fakeMachine {
 	return &fakeMachine{
 		hubs: []machinesetup.Hub{{Shortname: "ly", Path: "/hubs/ly"}, {Shortname: "pyt", Path: "/hubs/pyt"}},
 		needs: map[string]machinesetup.HubNeeds{
-			"/hubs/ly":  {Scoper: "alpha"},
-			"/hubs/pyt": {Scoper: "beta"},
+			"/hubs/ly":  {Languages: []string{"alpha"}},
+			"/hubs/pyt": {Languages: []string{"beta"}},
 		},
 		onPath:   []string{"git", "tmux", "cc", "gh", "curl", "claude", "alpha-tool", "beta-tool", "shared-tool", "apt-get"},
 		gitLine:  "git version 2.43.0",
@@ -173,15 +173,17 @@ func TestReport(t *testing.T) {
 		wantComplete bool
 	}{
 		{
-			name:    "TwoHubsListASharedProgramOnce",
-			machine: func(*fakeMachine) {},
+			name: "TwoHubsListASharedProgramOnceAndAHubNeedsEachOfItsLanguages",
+			machine: func(f *fakeMachine) {
+				f.needs["/hubs/pyt"] = machinesetup.HubNeeds{Languages: []string{"beta", "alpha"}}
+			},
 			wantNames: []string{
 				"git", "tmux", "cc", "gh", "alpha-tool", "shared-tool", "beta-tool", "claude", "github token", "claude account 1",
 			},
 			wantItems: map[string]wantItem{
 				"shared-tool": {state: machinesetup.StatePresent, neededBy: []string{"ly", "pyt"},
 					lineHas: []string{"requires: the release the hub names", "docs: https://shared.example"}},
-				"alpha-tool": {state: machinesetup.StatePresent, neededBy: []string{"ly"}},
+				"alpha-tool": {state: machinesetup.StatePresent, neededBy: []string{"ly", "pyt"}},
 				"git":        {state: machinesetup.StatePresent, neededBy: []string{"lym"}},
 			},
 			wantComplete: true,
@@ -201,7 +203,7 @@ func TestReport(t *testing.T) {
 		{
 			name: "AFarmToolchainThatIsNoRowIsAWarning",
 			machine: func(f *fakeMachine) {
-				f.needs["/hubs/ly"] = machinesetup.HubNeeds{Scoper: "alpha", Toolchains: []string{"delta", "beta"}}
+				f.needs["/hubs/ly"] = machinesetup.HubNeeds{Languages: []string{"alpha"}, Toolchains: []string{"delta", "beta"}}
 			},
 			wantItems: map[string]wantItem{
 				"beta-tool": {state: machinesetup.StatePresent, neededBy: []string{"ly", "pyt"}},

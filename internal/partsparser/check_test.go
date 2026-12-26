@@ -66,7 +66,7 @@ func TestCheck(t *testing.T) {
 		{name: "export-existing, a member glyph", mutate: func(p *Parts) { p.Parts[0].Exports = append(p.Parts[0].Exports, "internal/x#Existing") }, ids: validDecisionIDs, max: 6, want: []string{"export-existing"}, wantIn: "drop an existing member or file", wantFor: "core"},
 		{name: "export-existing, a file the worktree holds", mutate: func(p *Parts) { p.Spots[0].Exports = append(p.Spots[0].Exports, existingFile) }, ids: validDecisionIDs, max: 6, want: []string{"export-existing"}, wantFor: "internal/reg/reg.go"},
 		{name: "a handle export's name check", mutate: func(p *Parts) { p.Parts[0].Exports = append(p.Parts[0].Exports, "plan:internal/x#"+side+"Thing") }, ids: validDecisionIDs, max: 6, want: []string{"fabric-vocabulary-name"}, wantIn: `part "core": `, wantFor: "core"},
-		{name: "a Go file unit passes under a language of no go plan kind", mutate: func(p *Parts) { p.Parts[0].Exports = append(p.Parts[0].Exports, "plan:internal/x/x.go#Thing") }, ids: validDecisionIDs, max: 6, language: "python"},
+		{name: "a Go file unit passes under a language with no glyph alphabet", mutate: func(p *Parts) { p.Parts[0].Exports = append(p.Parts[0].Exports, "plan:internal/x/x.go#Thing") }, ids: validDecisionIDs, max: 6, language: "none"},
 		{name: "decision-unnamed", ids: append([]string{"D4"}, validDecisionIDs...), max: 6, want: []string{"decision-unnamed"}, wantIn: "D4"},
 		{name: "decision-unknown", mutate: func(p *Parts) { p.Parts[0].Decisions = []string{"D1", "D9"} }, ids: validDecisionIDs, max: 6, want: []string{"decision-unknown"}, wantIn: "drop or correct the id", wantFor: "core"},
 	}

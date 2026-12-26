@@ -193,6 +193,9 @@ func parsePlanIn(languages langtable.Table, planDir string, read func(name strin
 		plan.Approved = *fm.Approved
 	}
 	extractPlanSections(plan, body)
+	if langOK {
+		plan.refs = readRefLanguages(plan)
+	}
 
 	return plan, nil
 }

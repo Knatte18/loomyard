@@ -15,7 +15,7 @@ import (
 // a later card covers them with the Old side of each Rename pair and the Refs of each Delete group.
 // Whether a cover reaches a target follows the plan language's cover rule.
 // A later card conflicts with a card when it covers one of the card's targets or names a member the card re-signs.
-// A card re-signs a member with an Edit group arrow under a plan whose language row re-signs members,
+// A card re-signs a member with an Edit group arrow when the arrow changes the member's glyph,
 // and a later card names it with that arrow's target's exact string among its Targets or Uses.
 // The re-sign is rewritten to the member's new glyph only once its batch is recorded.
 // The naming card therefore cannot share the batch.
@@ -47,20 +47,18 @@ func conflictsWithEarlier(plan *planparser.Plan, later planparser.Card, targets,
 	return namesAny(later, resigned)
 }
 
-// resignTargets returns the re-sign targets in card's Edit groups.
-// It returns none under a plan whose language row re-signs no member.
+// resignTargets returns the re-sign targets in card's Edit groups whose glyph the re-sign changes.
 // Each target is kept as the card spells it.
 func resignTargets(plan *planparser.Plan, card planparser.Card) []string {
-	if !plan.ResignsMembers() {
-		return nil
-	}
 	var targets []string
 	for _, group := range card.TargetGroups {
 		if group.Type != planparser.CardTypeEdit {
 			continue
 		}
 		for _, resign := range group.Resigns {
-			targets = append(targets, resign.Target)
+			if plan.ResignsMember(resign.Target) {
+				targets = append(targets, resign.Target)
+			}
 		}
 	}
 	return targets

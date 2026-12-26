@@ -339,9 +339,10 @@ func isCSharpConstructor(g glyph.Glyph) bool {
 // because its head spells the explicit-interface qualifier in a non-canonical spelling,
 // or "" when the head does not.
 // It quotes the qualifier in canonical spelling.
-func canonicalQualifierWay(plan *planparser.Plan, handle, head string) string {
+// lang is the C# alphabet, under which the handle was named.
+func canonicalQualifierWay(lang glyph.Language, handle, head string) string {
 	body, _ := planparser.HandleBody(handle)
-	g, err := planparser.ParseRef(plan, body)
+	g, err := planparser.ParseRefIn(lang, body)
 	if err != nil {
 		return ""
 	}

@@ -78,5 +78,5 @@ func hubSetupNeeds(hub string) (machinesetup.HubNeeds, error) {
 	if err != nil {
 		return machinesetup.HubNeeds{}, err
 	}
-	return machinesetup.HubNeeds{Scoper: gate.Scoper, Toolchains: gate.Farm.Toolchains}, nil
+	return machinesetup.HubNeeds{Languages: gate.HubLanguages(), Toolchains: gate.Farm.Toolchains}, nil
 }

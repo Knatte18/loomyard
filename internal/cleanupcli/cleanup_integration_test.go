@@ -229,7 +229,11 @@ func TestCleanupVerb_RefusesOutsideThePrimeThenListsAndThenRemovesEverySeededLef
 	if removed, want := listed["logs"]["removed"].([]any), []any{traceFile, oldGateLog}; !slices.Equal(removed, want) {
 		t.Errorf("dry run logs segment lists %v, want the seeded trace group and the old gate run log %v", removed, want)
 	}
-	cache := listed["buildcache"]
+	caches := listed["buildcache"]["caches"].([]any)
+	if len(caches) != 1 {
+		t.Fatalf("dry run buildcache segment lists %v, want one entry for the hub's one language", caches)
+	}
+	cache := caches[0].(map[string]any)
 	// An unskipped report carries no skipped key, so the assertion reads it as a string.
 	if skipped, _ := cache["skipped"].(string); cache["scoper"] != "none" || skipped == "" || cache["removed_files"] != float64(0) {
 		t.Errorf("dry run buildcache segment lists %v, want the none scoper skipped", cache)

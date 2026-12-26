@@ -171,7 +171,7 @@
 // and the removal is committed once each build step Config.LanguageBuilds gives for those files' languages passes.
 // `gate.unused_imports.leave_paths` lists the files it leaves alone.
 // An absent hub file is ErrConfigAbsent with the way forward `lym fabric reconcile`.
-// LoadLaunchGuards needs `gate.refuse_raw` and the row `gate.scoper` names alone,
+// LoadLaunchGuards needs `gate.refuse_raw` and the rows `gate.scoper` and the tiers' scopers name alone,
 // so a failure in any other key is only logged as a warning.
 //
 // `gate.tiers` and `gate.build` are executable keys.

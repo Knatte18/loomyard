@@ -123,9 +123,9 @@ func TestValidatePartsCmd(t *testing.T) {
 			partsMax:  "6", wantExit: 1, wantErrMsg: "loom: parts file is not yet valid", wantInBody: "handle-malformed",
 		},
 		{
-			name:      "AGoFileUnitPassesUnderAHubLanguageOfNoGoPlanKind",
+			name:      "AGoFileUnitPassesUnderAHubLanguageWithNoGlyphAlphabet",
 			partsText: strings.Replace(splitPartsText, "  - `plan:internal/x#NewThing`\n", "  - `plan:internal/x#NewThing`\n  - `plan:internal/x/new.go#Thing`\n", 1),
-			partsMax:  "6", hubLanguage: "python", wantExit: 0, wantNotInBody: "handle-malformed",
+			partsMax:  "6", hubLanguage: "none", wantExit: 0, wantNotInBody: "handle-malformed",
 		},
 		{name: "AValidPartsFilePasses", partsText: splitPartsText, partsMax: "6", wantExit: 0, wantInBody: "parts_path"},
 		{name: "ACheckFindingFails", partsText: splitPartsText, partsMax: "1", wantExit: 1, wantErrMsg: "loom: parts file is not yet valid", wantInBody: "parts-over-max: "},

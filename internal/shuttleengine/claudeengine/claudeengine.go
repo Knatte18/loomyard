@@ -192,13 +192,13 @@ func (c *Claude) Prepare(runDir string, spec shuttleengine.Spec, cfg shuttleengi
 		return shuttleengine.Launch{}, err
 	}
 
-	// The refuse list and the language row live in the hub's gate config;
+	// The refuse list and the language rows live in the hub's gate config;
 	// an absent file means the hub refuses nothing.
 	guards, err := gateslot.LoadLaunchGuards(c.dirs)
 	if err != nil {
 		return shuttleengine.Launch{}, fmt.Errorf("claudeengine: %w", err)
 	}
-	cfg.RefuseRaw, cfg.Language = guards.RefuseRaw, guards.Language
+	cfg.RefuseRaw, cfg.Languages = guards.RefuseRaw, guards.Languages
 
 	spec.Effort = effortFor(cfg.Agents, spec.ConfigRole, spec.Effort, spec.Model)
 	// Claude Code ignores a bad effort at launch.

@@ -36,7 +36,7 @@ type crossModuleCommand struct {
 // a `go` command in a card's Verify value must not name a package of a nested module other than the one it runs in.
 // A card's value is judged against the nested modules as the plan stands once that card has run.
 // The overview's `## verify:` section is not read.
-// It returns nothing unless the plan's language is go, since a nested module is a Go module boundary.
+// It returns nothing for a plan with no Go code, since a nested module is a Go module boundary.
 func checkVerifyNestedModule(plan *Plan, worktreeRoot string) []ValidationError {
 	var findings []ValidationError
 	if !plan.GoToolchain() {

@@ -87,7 +87,7 @@ func ReconcileCellNames(l *lymcwd.Location) error {
 // ParentName is the orch name of the worktree the pair was created from, as resolved.
 // An unresolvable parent logs a warning and leaves ParentName empty, since the parent is an optional escalation channel.
 // SpawnOrder and PaneEnv are lazy: building the geometry reads and spawns nothing for them.
-// PaneEnv gives the session settings of the hub's language row as of each call,
+// PaneEnv gives the session settings of the hub's language rows as of each call,
 // with the hub's env config module and this machine's override laid over them.
 func ReedGeometry(l *lymcwd.Location) (reedengine.Geometry, error) {
 	prime, err := isPrimeWorktree(l.WorktreePath())
@@ -181,8 +181,9 @@ func EnvEntries(l *lymcwd.Location) func() ([]string, error) {
 }
 
 // sessionEnv loads the variables an agent session in l's worktree runs with:
-// the session settings of the hub's language row, with the hub's env config module laid over them.
-// The module is loaded with this machine's override, and a value it holds wins over the row's of the same name.
+// the session settings of the hub's language rows, with the hub's env config module laid over them.
+// The module is loaded with this machine's override, and a value it holds wins over a row's of the same name.
+// Of two rows that set one name, the earlier of the hub's languages wins.
 // A hub whose gate config is not yet written names no row, so it adds no setting.
 // A gate config that fails to load is warned about and adds none either.
 func sessionEnv(l *lymcwd.Location) (envconfig.Config, error) {
@@ -196,10 +197,14 @@ func sessionEnv(l *lymcwd.Location) (envconfig.Config, error) {
 		return env, nil
 	}
 	if err != nil {
-		logger.Warn("hubgeom: could not read the hub's language row, leaving its session settings out", "error", err)
+		logger.Warn("hubgeom: could not read the hub's language rows, leaving their session settings out", "error", err)
 		return env, nil
 	}
-	return envconfig.Config{Vars: envconfig.Config{Vars: expandHome(gate.Language().Session.Settings)}.Beneath(env.Vars)}, nil
+	vars := env.Vars
+	for _, row := range gate.HubLanguageRows() {
+		vars = envconfig.Config{Vars: expandHome(row.Session.Settings)}.Beneath(vars)
+	}
+	return envconfig.Config{Vars: vars}, nil
 }
 
 // expandHome returns a copy of settings in which a value that opens with ~/ is a path under the user's home directory.

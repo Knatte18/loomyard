@@ -281,8 +281,8 @@ Example:
 record lists as live need on this machine, from any directory. It
 prints one line per item: present, missing, below its floor or refused, the hubs
 that need it and its fix. A hub needs the programs of the language rows its gate
-scoper and farm toolchains name; --language adds a row's programs for a hub not
-on this machine yet. A program found only in its install directory is present,
+scoper, its tiers' scopers and its farm toolchains name; --language adds a row's
+programs for a hub not on this machine yet. A program found only in its install directory is present,
 with the hint to open a new shell.
 
 When an item that is missing or below its floor has an install route, it shows

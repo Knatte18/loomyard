@@ -23,7 +23,7 @@ type TargetDir struct {
 	DeleteOnly bool
 
 	// NamesGo reports whether some non-Delete target in Dir is a .go path, a glyph or a handle naming Go source.
-	// It is false under a plan that is not go.
+	// It is false under a plan with no glyph alphabet.
 	NamesGo bool
 }
 
@@ -99,12 +99,9 @@ func CardTargetPaths(plan *Plan, card Card) []string {
 	}
 	var paths []string
 	add := func(raw string) {
-		unit, fromGlyph, ok := refUnit(plan, raw)
+		unit, _, ok := refUnit(plan, raw)
 		if !ok || unit == "" {
 			return
-		}
-		if fromGlyph && plan.GoToolchain() {
-			unit = GoPackageDir(unit)
 		}
 		if cleaned := path.Clean(unit); !slices.Contains(paths, cleaned) {
 			paths = append(paths, cleaned)
@@ -310,22 +307,18 @@ func RefFile(plan *Plan, ref string) (string, bool) {
 // RefScope returns the worktree scope a card ref covers, and false when the ref names no unit.
 // A unit or path with a file extension is that cleaned file, and isFile is true.
 // Any other unit is its directory, with isFile false.
-// Under a Go plan, an external test package's pseudo-unit, taken from a glyph or `plan:` handle,
-// names its package directory.
+// The pseudo-unit of a Go external test package, taken from a glyph or `plan:` handle, names its package directory.
 // A nil plan reads as the default language.
 func RefScope(plan *Plan, ref string) (scope string, isFile bool, ok bool) {
 	if plan == nil {
 		plan = &Plan{}
 	}
-	unit, fromGlyph, ok := refUnit(plan, ref)
+	unit, _, ok := refUnit(plan, ref)
 	if !ok || unit == "" {
 		return "", false, false
 	}
 	if hasFileExtension(unit) {
 		return path.Clean(unit), true, true
-	}
-	if fromGlyph && plan.GoToolchain() {
-		unit = GoPackageDir(unit)
 	}
 	return path.Clean(unit), false, true
 }
@@ -338,7 +331,7 @@ func RefScope(plan *Plan, ref string) (scope string, isFile bool, ok bool) {
 // It also covers a glyph or handle target whose package directory is the file's directory.
 // A cover naming a directory covers a target whose directory lies at or under it.
 // That holds for a plain directory path and for a package self glyph.
-// A glyph-shaped ref the plan's language cannot parse is compared by its spelling, read as a path,
+// A glyph-shaped ref no language of the plan can parse is compared by its spelling, read as a path,
 // so a cover of a directory in that spelling still reaches it.
 // Any other ref that maps to no unit neither covers nor is covered.
 // A nil plan reads as the default language.
@@ -379,7 +372,7 @@ func RefCovers(plan *Plan, cover, target string) bool {
 }
 
 // comparedScope returns the scope a cover comparison reads ref as.
-// A glyph-shaped ref the plan's language cannot parse is its own spelling.
+// A glyph-shaped ref no language of the plan can parse is its own spelling.
 // Removing it, or a directory that spelling lies in, therefore still counts as covering it.
 func comparedScope(plan *Plan, ref string) (scope string, isFile bool, ok bool) {
 	if UnparsedGlyph(plan, ref) {
@@ -449,15 +442,12 @@ func TargetHolds(plan *Plan, target, member, file string) bool {
 		return false
 	}
 	memberGlyph, err := ParseRef(plan, member)
-	if err != nil {
-		memberGlyph, err = plan.ParseMintedID(member)
-	}
 	targetGlyph, targetErr := ParseRef(plan, body)
 	if err != nil || targetErr != nil || memberGlyph.IsSelf() {
 		return false
 	}
 	if targetGlyph.IsSelf() {
-		return targetGlyph.Unit == memberGlyph.Unit || (plan.GoToolchain() && targetGlyph.Unit == GoPackageDir(memberGlyph.Unit))
+		return targetGlyph.Unit == memberGlyph.Unit || (plan.namesGoCode(memberGlyph) && targetGlyph.Unit == GoPackageDir(memberGlyph.Unit))
 	}
 	if targetGlyph.Unit != memberGlyph.Unit {
 		return false
@@ -477,24 +467,21 @@ func holdsFile(body, file string) bool {
 }
 
 // targetDir maps one target ref to its directory and whether the ref names Go source.
-// Only a go plan's ref names Go source.
-// There a file names it when its extension is .go, and a glyph's package unit names it too.
+// A Go source file names it, and so does a glyph's Go package unit; no ref does under a plan with no glyph alphabet.
 // ok is false for a ref that cannot be mapped to a directory.
 func targetDir(plan *Plan, raw string) (dir string, namesGo, ok bool) {
 	unit, fromGlyph, ok := refUnit(plan, raw)
 	if !ok || unit == "" {
 		return "", false, false
 	}
-	if !plan.GoToolchain() {
-		return unitDir(unit), false, true
-	}
-	if fromGlyph {
-		unit = GoPackageDir(unit)
-	}
 	if hasFileExtension(unit) {
-		return unitDir(unit), path.Ext(unit) == ".go", true
+		body := raw
+		if stripped, isHandle := HandleBody(raw); isHandle {
+			body = stripped
+		}
+		return unitDir(unit), plan.namesGoFile(body), true
 	}
-	return unitDir(unit), fromGlyph, true
+	return unitDir(unit), fromGlyph && plan.RefNamesGoCode(raw), true
 }
 
 // GoPackageDir maps a Go unit string to the directory its package lives in.
@@ -512,14 +499,11 @@ func GoPackageDir(unit string) string {
 
 // GoPackageCounterpart returns ref's member glyph in the other Go package of the same directory:
 // `<dir>_test` for a member of `<dir>`, and `<dir>` for a member of `<dir>_test`.
-// It reports false under a plan that is not go, and for a ref that is not a member glyph or whose unit is a file.
+// It reports false for a ref that is not a Go member glyph or whose unit is a file.
 // It reads no disk, so a real package directory whose own name ends in `_test` maps to its sibling.
 func GoPackageCounterpart(plan *Plan, ref string) (string, bool) {
-	if !plan.GoToolchain() {
-		return "", false
-	}
 	parsed, err := ParseRef(plan, ref)
-	if err != nil || parsed.IsSelf() || hasFileExtension(parsed.Unit) {
+	if err != nil || parsed.IsSelf() || !plan.namesGoCode(parsed) || hasFileExtension(parsed.Unit) {
 		return "", false
 	}
 	if dir := GoPackageDir(parsed.Unit); dir != parsed.Unit {
@@ -531,8 +515,9 @@ func GoPackageCounterpart(plan *Plan, ref string) (string, bool) {
 }
 
 // refUnit maps one ref to the unit or path spelling it names, and whether that spelling came from a glyph.
+// The unit of a glyph naming a Go external test package is its package directory.
 // ok is false for a ref that names no unit.
-// A glyph-shaped ref the plan's language cannot parse is such a ref.
+// A glyph-shaped ref no language of the plan can parse is such a ref.
 // Under a language with no glyph alphabet, a code symbol is one.
 func refUnit(plan *Plan, raw string) (unit string, fromGlyph, ok bool) {
 	body := raw
@@ -547,6 +532,9 @@ func refUnit(plan *Plan, raw string) (unit string, fromGlyph, ok bool) {
 			unit, unitOK := g.UnitPath()
 			if !unitOK {
 				return "", false, false
+			}
+			if plan.namesGoCode(g) {
+				unit = GoPackageDir(unit)
 			}
 			return unit, true, true
 		}

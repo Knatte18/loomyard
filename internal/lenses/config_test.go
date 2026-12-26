@@ -16,6 +16,7 @@ import (
 	"gopkg.in/yaml.v3"
 
 	"github.com/Knatte18/loomyard/internal/configengine"
+	"github.com/Knatte18/loomyard/internal/langtable"
 	"github.com/Knatte18/loomyard/internal/testkit/logcapture"
 	"github.com/Knatte18/loomyard/internal/testkit/tiergate"
 )
@@ -480,11 +481,7 @@ func TestConfigTemplate_DecodesAndIsSelfConsistent(t *testing.T) {
 			}
 		}
 	}
-	for _, want := range []string{"go", "csharp", "python", "typescript", "rust"} {
-		if _, ok := lensSets()[want]; !ok {
-			t.Errorf("lensSets() lacks the %s layer", want)
-		}
-	}
+	checkEveryLanguageInOneSet(t, cfg)
 	for layerName, document := range lensSets() {
 		t.Run("layer "+layerName, func(t *testing.T) {
 			var raw map[string]any
@@ -579,6 +576,80 @@ func TestConfigTemplate_DecodesAndIsSelfConsistent(t *testing.T) {
 		for _, word := range []string{"goroutine", "panic"} {
 			if strings.Contains(cfg.Lenses[name], word) {
 				t.Errorf("base lens %q names %q; want no language named", name, word)
+			}
+		}
+	}
+}
+
+// checkEveryLanguageInOneSet loads a lens_set listing the layer of every language row with source files, in both orders.
+// Each layer's prose stands under its own language's endings, and the base's under every other file.
+func checkEveryLanguageInOneSet(t *testing.T, base Config) {
+	t.Helper()
+	var names []string
+	endings := map[string]string{}
+	for _, row := range langtable.Shipped().Rows() {
+		if len(row.Files.SourceExtensions) == 0 {
+			continue
+		}
+		name := row.Plan.GlyphAlphabet
+		if _, ok := lensSets()[name]; !ok {
+			name = row.Name
+		}
+		if _, ok := lensSets()[name]; !ok {
+			t.Errorf("lensSets() lacks a layer for the language row %s", row.Name)
+			continue
+		}
+		names = append(names, name)
+		endings[name] = strings.Join(row.Files.SourceExtensions, ", ")
+	}
+	reversed := slices.Clone(names)
+	slices.Reverse(reversed)
+	for _, listed := range [][]string{names, reversed} {
+		anchor := t.TempDir()
+		writeLensesYAML(t, anchor, "lens_set: ["+strings.Join(listed, ", ")+"]\n")
+		dirs := configengine.Dirs{Anchor: anchor}
+		if err := CheckLoad(dirs); err != nil {
+			t.Fatalf("CheckLoad(lens_set: %v) = %v; want nil", listed, err)
+		}
+		loaded, err := Load(dirs)
+		if err != nil {
+			t.Fatalf("Load(lens_set: %v): %v", listed, err)
+		}
+		if !slices.Equal(loaded.LensSet, listed) {
+			t.Errorf("LensSet = %v; want %v", loaded.LensSet, listed)
+		}
+		defined := map[string]bool{}
+		for _, name := range listed {
+			var layer Config
+			if err := yaml.Unmarshal(lensSets()[name], &layer); err != nil {
+				t.Fatalf("decode layer %s: %v", name, err)
+			}
+			for lens, prose := range layer.Lenses {
+				defined[lens] = true
+				if want := "\nFiles ending in " + endings[name] + ":\n\n" + prose; !strings.Contains(loaded.Lenses[lens], want) {
+					t.Errorf("lens %q under lens_set %v = %q; want it to hold %q", lens, listed, loaded.Lenses[lens], want)
+				}
+			}
+			for fan, entries := range layer.Fans {
+				for _, lens := range entries {
+					if !slices.Contains(loaded.Fans[fan], lens) {
+						t.Errorf("fan %q under lens_set %v = %v; want it to hold %q of the %s layer", fan, listed, loaded.Fans[fan], lens, name)
+					}
+				}
+			}
+		}
+		for lens, prose := range base.Lenses {
+			want := prose
+			if defined[lens] {
+				want = "\nEvery other file:\n\n" + prose
+			}
+			if !strings.HasSuffix(loaded.Lenses[lens], want) {
+				t.Errorf("lens %q under lens_set %v = %q; want it to end with the base's prose %q", lens, listed, loaded.Lenses[lens], want)
+			}
+		}
+		for fan, entries := range base.Fans {
+			if !slices.Equal(loaded.Fans[fan][:len(entries)], entries) {
+				t.Errorf("fan %q under lens_set %v = %v; want it to start with the base fan %v", fan, listed, loaded.Fans[fan], entries)
 			}
 		}
 	}

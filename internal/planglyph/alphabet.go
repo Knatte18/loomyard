@@ -7,7 +7,6 @@ import (
 	"fmt"
 	"strings"
 
-	"github.com/Knatte18/loomyard/internal/planparser"
 	"github.com/Knatte18/quarry/glyph"
 	"github.com/Knatte18/quarry/quarry"
 )
@@ -21,17 +20,17 @@ type alphabetCode struct {
 	declarationOwner func(g glyph.Glyph, head string) string
 	// renameDeclaration derives the declaration of a Rename pair's new side newHandle on card.
 	// sym is the declaration of the pair's old side oldRef.
-	renameDeclaration func(plan *planparser.Plan, card, oldRef, newHandle string, sym quarry.Symbol) (quarry.Declaration, Finding, bool)
+	renameDeclaration func(card, oldRef, newHandle string, sym quarry.Symbol) (quarry.Declaration, Finding, bool)
 	// interfaceMethod reports whether s is an interface method, whose own spec no head can re-sign.
 	interfaceMethod func(s quarry.Symbol) bool
 	// resignAccepted reports whether res, quarry's name for a re-sign head, names the member target re-signs.
-	// plan is the plan holding the arrow.
-	resignAccepted func(plan *planparser.Plan, target glyph.Glyph, res quarry.NameResult) bool
+	resignAccepted func(target glyph.Glyph, res quarry.NameResult) bool
 	// resignWay is the way forward for a re-sign head on target that res shows is not accepted.
-	resignWay func(plan *planparser.Plan, target glyph.Glyph, head string, res quarry.NameResult) string
+	resignWay func(target glyph.Glyph, head string, res quarry.NameResult) string
 	// nameFailureWay is the way forward a handle-name-failed finding on handle adds, for a head res failed to name.
+	// lang is the alphabet head was named under.
 	// Empty adds none.
-	nameFailureWay func(plan *planparser.Plan, handle, head string, res quarry.NameResult) string
+	nameFailureWay func(lang glyph.Language, handle, head string, res quarry.NameResult) string
 	// namesRejectedBodies reports whether a Create handle body the alphabet rejects is still sent for naming,
 	// which then answers the draft.
 	namesRejectedBodies bool
@@ -138,27 +137,27 @@ func noInterfaceMethod(quarry.Symbol) bool {
 
 // resignNamesTarget reports whether res names target itself.
 // It serves an alphabet whose member id holds no parameter list a re-sign could change.
-func resignNamesTarget(_ *planparser.Plan, target glyph.Glyph, res quarry.NameResult) bool {
+func resignNamesTarget(target glyph.Glyph, res quarry.NameResult) bool {
 	return res.Error == "" && res.ID == target.String()
 }
 
 // goResignWay is the way forward for a Go re-sign head that does not name its member.
-func goResignWay(*planparser.Plan, glyph.Glyph, string, quarry.NameResult) string {
+func goResignWay(glyph.Glyph, string, quarry.NameResult) string {
 	return "write the member's new declaration head, receiver included for a method"
 }
 
 // pythonResignWay is the way forward for a Python re-sign head that does not name its member.
-func pythonResignWay(*planparser.Plan, glyph.Glyph, string, quarry.NameResult) string {
+func pythonResignWay(glyph.Glyph, string, quarry.NameResult) string {
 	return "write the member's new def or class line, without its class, which the member's glyph supplies"
 }
 
 // typeScriptResignWay is the way forward for a TypeScript re-sign head that does not name its member.
-func typeScriptResignWay(*planparser.Plan, glyph.Glyph, string, quarry.NameResult) string {
+func typeScriptResignWay(glyph.Glyph, string, quarry.NameResult) string {
 	return "write the member's new declaration head, without its class, which the member's glyph supplies"
 }
 
 // rustResignWay is the way forward for a Rust re-sign head that does not name its member.
-func rustResignWay(*planparser.Plan, glyph.Glyph, string, quarry.NameResult) string {
+func rustResignWay(glyph.Glyph, string, quarry.NameResult) string {
 	return "write the member's new declaration head, without its impl or trait block, which the member's glyph supplies"
 }
 
@@ -183,6 +182,6 @@ func pythonModuleHolds(target, member glyph.Glyph) bool {
 }
 
 // noNameFailureWay adds nothing to a handle-name-failed finding: quarry's own error names the way.
-func noNameFailureWay(*planparser.Plan, string, string, quarry.NameResult) string {
+func noNameFailureWay(glyph.Language, string, string, quarry.NameResult) string {
 	return ""
 }

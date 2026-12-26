@@ -258,6 +258,8 @@ The key is a guard key of the base file, set from the prime:
 lym config lenses --layer default --set lens_set=typescript
 ```
 
+A hub of several languages lists their sets, as in `--set 'lens_set=[go, typescript]'`.
+
 No rename tool ships for TypeScript.
 `language.rename_tools` stays empty, which means no tool, so a plan with a symbol Rename pair is refused.
 A hub that wants one lists it there with the command that runs it, as [python-hub.md](python-hub.md) does for rope.

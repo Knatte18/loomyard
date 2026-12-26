@@ -8,6 +8,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"strings"
 	"time"
 
 	"github.com/Knatte18/loomyard/internal/boardengine"
@@ -136,26 +137,35 @@ func hubArchiveTagExpiry(prime *lymcwd.Location) dobbyengine.ArchiveTagExpiryDep
 	}
 }
 
-// hubCacheTrim returns the trim of the build cache of the language row prime's gate config names.
+// hubCacheTrim returns the trim of the build caches of the hub's languages, as prime's gate config names them.
 // The trim removes the entries no build used for a day.
-// It returns a line naming the entries and bytes removed and the cache, or why it read no cache.
+// It returns a line naming, for each language, the entries and bytes removed and the cache, or why it read no cache.
 func hubCacheTrim(prime *lymcwd.Location) func(ctx context.Context, now time.Time) (string, error) {
 	return func(ctx context.Context, now time.Time) (string, error) {
 		cfg, err := gateslot.LoadConfig(fabricengine.ConfigDirs(prime))
 		if err != nil {
 			return "", fmt.Errorf("load the gate config: %w", err)
 		}
-		report, err := buildcache.Trim(ctx, cfg.Language(), now, true)
-		if report.Skipped != "" {
-			return "skipped: " + report.Skipped, err
-		}
-		if report.Dir == "" {
-			return "", err
-		}
-		line := fmt.Sprintf("removed %d entries, %d MB, from %s", report.RemovedFiles, report.RemovedBytes>>20, report.Dir)
-		if err != nil {
+		reports, err := buildcache.Trim(ctx, cfg.HubLanguageRows(), now, true)
+		line := cacheTrimLine(reports)
+		if err != nil && line != "" {
 			return "", fmt.Errorf("%s; %w", line, err)
 		}
-		return line, nil
+		return line, err
 	}
+}
+
+// cacheTrimLine returns the outcomes of reports on one line, each trim or skip in order.
+// A report of a cache that was not found leaves nothing on it.
+func cacheTrimLine(reports []buildcache.Report) string {
+	var outcomes []string
+	for _, report := range reports {
+		switch {
+		case report.Skipped != "":
+			outcomes = append(outcomes, "skipped: "+report.Skipped)
+		case report.Dir != "":
+			outcomes = append(outcomes, fmt.Sprintf("removed %d entries, %d MB, from %s", report.RemovedFiles, report.RemovedBytes>>20, report.Dir))
+		}
+	}
+	return strings.Join(outcomes, "; ")
 }

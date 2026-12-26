@@ -46,7 +46,7 @@ const unplaced = -1
 // it covers one of the earlier card's targets;
 // it names a member the earlier card re-signs;
 // its After field names the earlier card;
-// or either card names a glyph-shaped ref the plan's language cannot parse, whose overlap no comparison can rule out.
+// or either card names a glyph-shaped ref no language of the plan can parse, whose overlap no comparison can rule out.
 // Two equal refs are shared.
 // So are two members when one's chain holds the other's.
 // So is a member with a file or package ref that covers it.
@@ -254,7 +254,7 @@ func removesOrRenames(card planparser.Card) bool {
 	})
 }
 
-// namesUnparsedGlyph reports whether card's Targets or Uses hold a glyph the plan's language cannot parse.
+// namesUnparsedGlyph reports whether card's Targets or Uses hold a glyph no language of the plan can parse.
 func namesUnparsedGlyph(plan *planparser.Plan, card planparser.Card) bool {
 	return slices.ContainsFunc(slices.Concat(card.Targets, card.Uses), func(ref string) bool {
 		return planparser.UnparsedGlyph(plan, strings.TrimSpace(ref))

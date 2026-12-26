@@ -35,7 +35,7 @@ const (
 	// A spec exempts itself when its session's task is to start tmux servers of its own.
 	SwitchDenyRawTmux Switch = "deny_raw_tmux"
 	// SwitchDenyForeignScripts marks a row installed and announced for every run that is not interactive.
-	// A run session analyses in its repository's own language, while an interactive session keeps every interpreter.
+	// A run session analyses in a language of its repository, while an interactive session keeps every interpreter.
 	SwitchDenyForeignScripts Switch = "deny_foreign_scripts"
 )
 
@@ -98,7 +98,7 @@ const codexEditToolsRule = "change a file with the apply_patch tool, move a decl
 
 // pythonRefusal states the python deny, why it stands and the way forward for work that needs Python itself.
 // It names the version check, which agents otherwise run as a probe before choosing how to edit or parse.
-const pythonRefusal = "python and python3 are refused in every lym session, a version check included, so never probe for Python: what it runs differs from machine to machine with the installed packages, venvs and installations, and it is often very slow; when the work itself needs Python, as OCR does, say so to the operator or your parent, who can set shuttle." + string(SwitchDenyPython) + ": false for the hub; that switch lifts this guard alone, and in a hub whose gate.scoper names a row, other than python, that lists source extensions, a run session stays refused Python by the foreign-script guard, so name such a need in your report; never work round the guard"
+const pythonRefusal = "python and python3 are refused in every lym session, a version check included, so never probe for Python: what it runs differs from machine to machine with the installed packages, venvs and installations, and it is often very slow; when the work itself needs Python, as OCR does, say so to the operator or your parent, who can set shuttle." + string(SwitchDenyPython) + ": false for the hub; that switch lifts this guard alone, and in a hub whose language rows all list source extensions and none is python, a run session stays refused Python by the foreign-script guard, so name such a need in your report; never work round the guard"
 
 // pythonRoutes opens the python row's own steer text, which follows the shared whole-command clause.
 // It holds the refusal and the parse routes in Python's place.
@@ -656,19 +656,19 @@ const gateRuleAnswers = " A result whose stderr says the tree changed since the 
 // foreground is the engine's phrase for running a long command in the foreground.
 // refuseRaw lists the command prefixes the hub refuses to run raw;
 // a non-empty list adds the refuse-raw row.
-// language is the hub's language row, a row of the language table languages.
-// A language row that lists a source extension adds the foreign-script row,
-// unless languages leaves the row's hub no interpreter to refuse.
+// hub holds the rows of the hub's languages, in any order, each a row of the language table languages.
+// A hub whose every row lists a source extension adds the foreign-script row,
+// unless languages leaves the hub no interpreter to refuse.
 // A stray naming a root adds the lym directory row.
-func Rows(foreground string, refuseRaw []string, stray StrayLymDirs, languages langtable.Table, language langtable.Row) []Row {
+func Rows(foreground string, refuseRaw []string, stray StrayLymDirs, languages langtable.Table, hub ...langtable.Row) []Row {
 	rawGoSteer := "raw module-wide, tmux-tier and llm-tier go runs are refused here." + compileCheckSentence(refuseRaw) + " Gate rule: run lym gate test in the foreground " + foreground + ", never in the background, for example lym gate test ./internal/x, and use its --tier flag for a tier. When lym gate test or lym gate card-verify answers done: false, run the same command again in a turn that does nothing else, so the prompt cache stays warm between calls." + gateRuleAnswers + " Run every other check in the foreground too, and never cd into the directory you already work in. The slot, strand and prebuilt-binary environment variables belong to lym, and a command setting or reading any of them is refused"
 	rows := rowsBeforeRefuseRaw(rawGoSteer)
 	if len(refuseRaw) > 0 {
 		rows = append(rows, refuseRawRow(foreground, refuseRaw))
 	}
 	rows = append(rows, rowsAfterRawGo()...)
-	if len(language.Files.SourceExtensions) > 0 {
-		rows = append(rows, foreignScriptRows(languages, language)...)
+	if knowsEveryLanguage(hub) {
+		rows = append(rows, foreignScriptRows(languages, hub)...)
 	}
 	rows = append(rows, readOnlyRows()...)
 	if stray.Root != "" {
@@ -974,11 +974,11 @@ func checkTexts(rows []Row) error {
 // The foreign-script row is checked over every shipped language row.
 func init() {
 	shipped := langtable.Shipped()
-	if err := checkTexts(Rows("", []string{"go test"}, StrayLymDirs{}, shipped, langtable.Row{})); err != nil {
+	if err := checkTexts(Rows("", []string{"go test"}, StrayLymDirs{}, shipped)); err != nil {
 		panic(err.Error())
 	}
 	for _, language := range shipped.Rows() {
-		if err := checkTexts(foreignScriptRows(shipped, language)); err != nil {
+		if err := checkTexts(foreignScriptRows(shipped, []langtable.Row{language})); err != nil {
 			panic(err.Error())
 		}
 	}

@@ -9,7 +9,7 @@
 //
 // Precedence, most specific first:
 // a gate tier's or build's own `env`, or a Drift step's, then this module, then the environment lym inherits.
-// A strand pane exports this module's variables over the session settings of the hub's language row.
+// A strand pane exports this module's variables over the session settings of the hub's language rows.
 // The .NET build-server switches lym forces stay lym's own in gate runs and strand panes.
 // A module variable of such a name is dropped there.
 // A gate run also forces the switch that turns off the .NET SDK's workload update check, and a strand pane does not.

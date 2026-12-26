@@ -2101,18 +2101,18 @@ func TestDispatchLayers(t *testing.T) {
 			},
 		},
 		{
-			name: "a standalone worktree's lens_set picks the csharp layer for its own load", module: "lenses", noBoard: true,
-			setFlags: []string{"lens_set=csharp"},
+			name: "a standalone worktree's lens_set list picks each layer it names for its own load", module: "lenses", noBoard: true,
+			setFlags: []string{"lens_set=[csharp, python]"},
 			check: func(t *testing.T, fx hubFixture, out string) {
 				got, err := lenses.Load(configengine.Dirs{Anchor: fx.worktree})
 				if err != nil {
 					t.Fatalf("lenses.Load() error = %v; want the worktree file read", err)
 				}
 				scratch := t.TempDir()
-				seedModuleConfig(t, scratch, "lenses", "lens_set: csharp\n")
+				seedModuleConfig(t, scratch, "lenses", "lens_set:\n  - csharp\n  - python\n")
 				want, err := lenses.Load(configengine.Dirs{Anchor: scratch})
 				if err != nil {
-					t.Fatalf("lenses.Load(lens_set: csharp) error = %v", err)
+					t.Fatalf("lenses.Load(lens_set: csharp and python) error = %v", err)
 				}
 				neutral, err := lenses.Load(configengine.Dirs{Anchor: t.TempDir()})
 				if err != nil {
@@ -2120,10 +2120,10 @@ func TestDispatchLayers(t *testing.T) {
 				}
 				for _, name := range []string{"error-handling", "test-gaps", "performance", "api-design", "concurrency"} {
 					if got.Lenses[name] != want.Lenses[name] {
-						t.Errorf("lens %q = %q; want the csharp layer's %q", name, got.Lenses[name], want.Lenses[name])
+						t.Errorf("lens %q = %q; want the csharp and python layers' %q", name, got.Lenses[name], want.Lenses[name])
 					}
 					if got.Lenses[name] == neutral.Lenses[name] {
-						t.Errorf("lens %q equals the neutral base's prose; want the layer applied", name)
+						t.Errorf("lens %q equals the neutral base's prose; want the layers applied", name)
 					}
 				}
 			},

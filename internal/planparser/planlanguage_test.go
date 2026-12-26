@@ -14,6 +14,7 @@ import (
 	"github.com/Knatte18/loomyard/internal/planparser"
 	"github.com/Knatte18/loomyard/internal/testkit/plankit"
 	"github.com/Knatte18/loomyard/internal/testkit/tiergate"
+	"github.com/Knatte18/quarry/glyph"
 )
 
 // languageFindings returns the checks of plan's format findings that judge its language.
@@ -71,6 +72,20 @@ func TestPlanLanguage_NamesARowByItsNameOrItsGlyphAlphabet(t *testing.T) {
 		})
 	}
 
+	checkEveryLanguageInOnePlan(t)
+
+	// A Python module named like a source file of another language stays a Python member.
+	const module = "app.rs#load"
+	moduleDir := t.TempDir()
+	plankit.Write(t, moduleDir, plankit.Plan{Language: "python", Cards: []plankit.Card{partCard(1, "a", "Edit", module)}})
+	modulePlan, err := planparser.ParsePlan(moduleDir)
+	if err != nil {
+		t.Fatalf("ParsePlan() = _, %v; want nil error", err)
+	}
+	if got, err := planparser.ParseRef(modulePlan, module); err != nil || got.Lang != "python" {
+		t.Errorf("ParseRef(%q) = %q, %v; want the alphabet python", module, got.Lang, err)
+	}
+
 	t.Run("AGlyphAlphabetNamesTheGoPlanKind", func(t *testing.T) {
 		t.Parallel()
 		alphabets := []struct {
@@ -117,6 +132,70 @@ func TestPlanLanguage_NamesARowByItsNameOrItsGlyphAlphabet(t *testing.T) {
 	})
 }
 
+// memberOf returns a member glyph of row's language, in a unit spelled as its alphabet takes one.
+// The unit is a file or directory below src, or a dotted name.
+func memberOf(t *testing.T, row langtable.Row) string {
+	t.Helper()
+	for _, unit := range []string{"src/" + row.Name, "src/" + row.Name + "/a" + row.Files.SourceExtensions[0], "src." + row.Name} {
+		member := unit + "#Member"
+		if _, err := glyph.Parse(glyph.Language(row.Plan.GlyphAlphabet), member); err == nil {
+			return member
+		}
+	}
+	t.Fatalf("no unit spelling of memberOf parses in the glyph alphabet of the row %s; add its spelling", row.Name)
+	return ""
+}
+
+// checkEveryLanguageInOnePlan checks plans over the languages of the shipped table that have a glyph alphabet.
+// Each such language is in turn the plan's own, beside each other one and beside all of them.
+// Every member is read in its own file's language, and no check of a ref's language or grammar fires.
+func checkEveryLanguageInOnePlan(t *testing.T) {
+	t.Helper()
+	var rows []langtable.Row
+	for _, row := range langtable.Shipped().Rows() {
+		if row.Plan.GlyphAlphabet != "" {
+			rows = append(rows, row)
+		}
+	}
+	check := func(own langtable.Row, held []langtable.Row) {
+		var cards []plankit.Card
+		var wantGo bool
+		for i, row := range held {
+			file := "src/" + row.Name + "/a" + row.Files.SourceExtensions[0]
+			cards = append(cards, partCard(i+1, row.Name, "Edit", file, memberOf(t, row)))
+			wantGo = wantGo || row.Plan.Kind == langtable.PlanGo
+		}
+		dir := t.TempDir()
+		plankit.Write(t, dir, plankit.Plan{Language: own.Name, Cards: cards})
+		plan, err := planparser.ParsePlan(dir)
+		if err != nil {
+			t.Fatalf("ParsePlan() of a %s plan = _, %v; want nil error", own.Name, err)
+		}
+		for i, row := range held {
+			member := cards[i].Groups[0].Targets[1]
+			if got, err := planparser.ParseRef(plan, member); err != nil || string(got.Lang) != row.Plan.GlyphAlphabet {
+				t.Errorf("ParseRef(%q) in a %s plan of %d languages = %q, %v; want the alphabet %s", member, own.Name, len(held), got.Lang, err, row.Plan.GlyphAlphabet)
+			}
+		}
+		if got := plan.GoToolchain(); got != wantGo {
+			t.Errorf("GoToolchain() of a %s plan of %d languages = %v; want %v", own.Name, len(held), got, wantGo)
+		}
+		for _, finding := range planparser.ValidateFormat(plan, t.TempDir()) {
+			if strings.HasPrefix(finding.Check, "plan-language-") || finding.Check == "glyph-malformed" {
+				t.Errorf("a %s plan of %d languages: finding %v; want none", own.Name, len(held), finding)
+			}
+		}
+	}
+	for _, own := range rows {
+		check(own, rows)
+		for _, other := range rows {
+			if other.Name != own.Name {
+				check(own, []langtable.Row{other, own})
+			}
+		}
+	}
+}
+
 // extraRowTable is a table with the go row and an extra row that names only none kinds and no glyph alphabet.
 const extraRowTable = `languages:
   - name: go
@@ -145,9 +224,10 @@ func TestPlanLanguage_ARowWithNoGlyphAlphabetTurnsTheGlyphChecksOff(t *testing.T
 	if row, ok := plan.Row(); !ok || row.Name != "extra" {
 		t.Errorf("Row() = %q, %v; want extra, true", row.Name, ok)
 	}
-	if plan.GlyphLanguage() || plan.GoToolchain() || plan.ResignsMembers() {
-		t.Errorf("GlyphLanguage(), GoToolchain(), ResignsMembers() = %v, %v, %v; want all false",
-			plan.GlyphLanguage(), plan.GoToolchain(), plan.ResignsMembers())
+	resigns := plan.ResignsMember("Shop.Cart#Cart.Add(int)")
+	if plan.GlyphLanguage() || plan.GoToolchain() || resigns {
+		t.Errorf("GlyphLanguage(), GoToolchain(), ResignsMember() = %v, %v, %v; want all false",
+			plan.GlyphLanguage(), plan.GoToolchain(), resigns)
 	}
 	if want := []string{"internal/a/a.go"}; !slices.Equal(plan.Cards[0].Targets, want) {
 		t.Errorf("Cards[0].Targets = %q; want %q, a path no glyph canonicalized", plan.Cards[0].Targets, want)

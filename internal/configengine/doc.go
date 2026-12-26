@@ -110,11 +110,14 @@
 //
 // # Template overlay
 //
-// A spec's [Overlay] names a top-level template `Selector` and maps each selector value to an overlay document.
+// A spec's [Overlay] names a top-level template `Selector`.
+// It maps each name the selector may hold to an overlay document.
 // The selector's scalar value in the base layer's file picks one document, merged over the template.
+// Where the overlay has a `Compose`, the selector may list names too,
+// and the document `Compose` makes of them is merged instead, for a list of one as well.
 // An absent or empty selector picks none.
 // [EffectiveTemplate] and [TemplateUnder] compose the template that files are judged against.
-// A value no document names, or a non-scalar value, is an [ErrInvalid] error.
+// A name with no document, or a value of any other shape, is an [ErrInvalid] error.
 // Only the base layer picks:
 // in a hub, a worktree file holding a selector value other than the default file's is refused when read or written.
 // [BaseScaffold] returns the template with every per-name map emptied,

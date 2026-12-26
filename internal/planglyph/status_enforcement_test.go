@@ -74,6 +74,7 @@ var allowedStatusConsumers = []scankit.Entry{
 	{Key: "internal/planglyph/handle.go:goRenameDeclaration", Why: "reads glyph.Glyph.Unit, a name-shape match for the status vocabulary's Unit selector that is no resolve status"},
 	{Key: "internal/planglyph/handle.go:renameHeadFrom", Why: "reads glyph.Glyph.Unit, a name-shape match for the status vocabulary's Unit selector that is no resolve status"},
 	{Key: "internal/planglyph/handle.go:csharpRenameDeclaration", Why: "reads glyph.Glyph.Unit, a name-shape match for the status vocabulary's Unit selector that is no resolve status"},
+	{Key: "internal/planglyph/handle.go:declarationNamed", Why: "reads glyph.Glyph.Unit, a name-shape match for the status vocabulary's Unit selector that is no resolve status"},
 	{Key: "internal/planglyph/resign.go:RebindResigns", Why: "fail-closed status reader: only found passes, every other answer is resign-not-done"},
 	{
 		Key: "internal/planglyph/resign.go:nameResigns",
@@ -82,6 +83,10 @@ var allowedStatusConsumers = []scankit.Entry{
 	{
 		Key: "internal/planglyph/resign.go:sameMemberIgnoringParams",
 		Why: "reads glyph.Glyph.Unit, a name-shape match for the status vocabulary's Unit selector that is no resolve status",
+	},
+	{
+		Key: "internal/planglyph/resign.go:judgeResignArrow",
+		Why: "reads quarry.Declaration.Unit and quarry.NameResult.Unit, compared to each other in its own fail-closed echo guard, no resolve status",
 	},
 	{
 		Key: "internal/planglyph/handle.go:CanonicalizeHandles",

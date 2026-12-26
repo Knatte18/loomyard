@@ -41,10 +41,10 @@ type guardInputs struct {
 	strayLymDirs shellguard.StrayLymDirs
 	// interactive follows the `Interactive` field of the launch spec; it leaves out the foreign-script row.
 	interactive bool
-	// language is the hub's language row from its gate config;
-	// a row that lists source extensions adds the foreign-script row.
-	language langtable.Row
-	// languages is the language table language is a row of, which the foreign-script row is built over.
+	// hubLanguages are the rows of the hub's languages from its gate config;
+	// they add the foreign-script row when each lists source extensions.
+	hubLanguages []langtable.Row
+	// languages is the language table hubLanguages are rows of, which the foreign-script row is built over.
 	languages langtable.Table
 }
 
@@ -91,7 +91,7 @@ var switchLiveCheck = map[shellguard.Switch]func(lymPath string) string{
 // installedGuards returns the shell guard rows a launch with in installs over the hub's refuse list, in table order.
 func installedGuards(refuseRaw []string, in guardInputs) []shellguard.Row {
 	var rows []shellguard.Row
-	for _, row := range shellguard.Rows(foregroundPhrase, refuseRaw, in.strayLymDirs, in.languages, in.language) {
+	for _, row := range shellguard.Rows(foregroundPhrase, refuseRaw, in.strayLymDirs, in.languages, in.hubLanguages...) {
 		installed, known := switchInstalled[row.Switch]
 		_, announcedKnown := switchAnnounced[row.Switch]
 		if !known || !announcedKnown {

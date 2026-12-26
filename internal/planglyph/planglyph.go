@@ -388,7 +388,7 @@ func resolvePass(plan *planparser.Plan, worktreeRoot string, done, forthcoming m
 	}
 	findings = append(findings, statusFindings(current, worktreeRoot, nonCreateResults, created, members)...)
 	findings = append(findings, createFindings(current, worktreeRoot, createIndex)...)
-	if plan.GoToolchain() && len(done) == 0 {
+	if len(done) == 0 {
 		findings = append(findings, languageMismatchFindings(current, results)...)
 	}
 

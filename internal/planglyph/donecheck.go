@@ -58,7 +58,7 @@ func resolveKeyFor(ref string) string {
 // A target still path-shaped, such as one whose directory holds a space, is a path no glyph spells:
 // its worktree-relative path is checked on disk,
 // existing for the Create direction and absent for the Delete direction.
-// Under a go plan, a Create target or Rename new side answered not_found is done
+// A Create target or Rename new side of Go code answered not_found is done
 // when its member is declared in its directory's other package, `<dir>_test` for `<dir>` and the reverse,
 // since a plan cannot tell which package a new test file declares.
 // A Create target or Rename new side answered not_found also names, in its detail,
@@ -176,7 +176,7 @@ const maxListedDeclarations = 3
 
 // signatureMismatches returns the declarations of key's member under key's own unit, owner chain and name
 // whose parameter list differs from key's.
-// It returns none when key does not parse as a member glyph in the plan's alphabet or names no parameter list.
+// It returns none for a key that names no parameter list or is no member glyph of any of the plan's languages.
 func signatureMismatches(plan *planparser.Plan, key string, declarations []quarry.Symbol) []quarry.Symbol {
 	wanted, err := planparser.ParseRef(plan, key)
 	if err != nil || wanted.IsSelf() || wanted.Params == nil {
@@ -209,8 +209,7 @@ func signatureMismatchFinding(e doneCheckEntry, mismatched []quarry.Symbol) Find
 
 // searchedDescription renders, for a key answered not_found, how many files among declarations declare the key's unit
 // and the nearest declarations elsewhere whose own name is the key's member name.
-// It returns "" when the key does not parse as a member glyph in the plan's alphabet,
-// since then there is no name to look for.
+// It returns "" for a key that is no member glyph of any of the plan's languages, which has no name to look for.
 func searchedDescription(plan *planparser.Plan, key string, declarations []quarry.Symbol) string {
 	wanted, err := planparser.ParseRef(plan, key)
 	if err != nil || wanted.IsSelf() {
@@ -372,7 +371,7 @@ func doneCheckVerdicts(plan *planparser.Plan, worktreeRoot string, entries []don
 		// The Delete direction still blocks on it, since each of those declarations is still present.
 		var classified ambiguity
 		if r.Status == quarry.StatusAmbiguous {
-			classified = classifyAmbiguity(plan.GoToolchain(), worktreeRoot, r.Candidates)
+			classified = classifyAmbiguity(candidatesGoSource(r.Candidates), worktreeRoot, r.Candidates)
 		}
 		resolved := r.Status == quarry.StatusFound || r.Status == quarry.StatusMultipart || classified.Partitioned
 		stillExists := r.Status != quarry.StatusNotFound

@@ -1,5 +1,5 @@
-// Package buildcache trims the shared build cache of the hub's language of the entries no build used for a set age.
-// The cache is the one the build cache kind of the hub's language row names,
+// Package buildcache trims the shared build caches of the hub's languages of the entries no build used for a set age.
+// Each cache is the one the build cache kind of a language row of the hub names,
 // and the kind none keeps no cache this package trims.
 //
 // The go kind's cache is the one `go env GOCACHE` reports.
@@ -45,7 +45,7 @@ var (
 	goCacheEntryPattern  = regexp.MustCompile(`^[0-9a-f]{64}-[ad]$`)
 )
 
-// Report is the outcome of one trim.
+// Report is the outcome of the trim for one language of the hub, which Scoper names.
 // RemovedFiles and RemovedBytes count the entries the trim removed, or in a dry run would remove.
 // Skipped says why the trim touched no cache, and is empty when it read one.
 type Report struct {
@@ -70,13 +70,37 @@ var trims = map[langtable.BuildCacheKind]languageTrim{
 	langtable.BuildCacheGo:   {locate: locateGoCache, trim: trimGoCache},
 }
 
-// Trim counts the entries of a build cache unused for MaxUnused before now.
-// The cache is the one the build cache kind of the language row language names.
+// Trim counts the entries unused for MaxUnused before now in the build caches of hub, the hub's language rows.
+// Each cache is the one the build cache kind of a row names.
 // It removes them only when apply is true, so a dry run and an apply count the same entries.
+// It returns one report per row, in the order of hub.
 // A row whose kind keeps no cache reports Skipped and no error.
+// So does a row whose cache an earlier row's report counts.
 // So does the go kind on a host with no go command or with its build cache disabled.
-// A failed removal does not stop the other entries from being tried, and the counts are still of the entries removed.
-func Trim(ctx context.Context, language langtable.Row, now time.Time, apply bool) (Report, error) {
+// A failure never stops the other entries or the other rows from being tried,
+// and the counts are still of the entries removed.
+func Trim(ctx context.Context, hub []langtable.Row, now time.Time, apply bool) ([]Report, error) {
+	reports := make([]Report, 0, len(hub))
+	trimmedFor := map[langtable.BuildCacheKind]string{}
+	var failures []error
+	for _, language := range hub {
+		kind := language.Gate.BuildCache
+		if earlier, done := trimmedFor[kind]; done && trims[kind].locate != nil {
+			reports = append(reports, Report{Scoper: language.Name, Skipped: fmt.Sprintf("its build cache is the one trimmed for %q", earlier)})
+			continue
+		}
+		trimmedFor[kind] = language.Name
+		report, err := trimLanguage(ctx, language, now, apply)
+		reports = append(reports, report)
+		if err != nil {
+			failures = append(failures, fmt.Errorf("trim the build cache of %s: %w", language.Name, err))
+		}
+	}
+	return reports, errors.Join(failures...)
+}
+
+// trimLanguage trims the build cache of one language row and reports the outcome.
+func trimLanguage(ctx context.Context, language langtable.Row, now time.Time, apply bool) (Report, error) {
 	report := Report{Scoper: language.Name}
 	row := trims[language.Gate.BuildCache]
 	if row.locate == nil {

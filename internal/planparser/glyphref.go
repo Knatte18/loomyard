@@ -13,28 +13,30 @@ import (
 	"github.com/Knatte18/quarry/glyph"
 )
 
-// ParseRef parses a `#`-shaped plan ref, or a `plan:` handle's body without its prefix,
-// against the glyph alphabet plan's language selects.
-// Under go it is the Go alphabet's parse.
-// Under any other alphabet, such as csharp or python, a ref that alphabet accepts is its glyph.
-// A ref only the Go alphabet accepts is returned only when it is a self glyph,
-// since a path is spelled in the Go unit alphabet.
+// ParseRef parses a `#`-shaped plan ref in the glyph alphabet of the language it is written in.
+// A `plan:` handle is passed as its body, without the prefix.
+// The language is the plan's own, unless the source files the plan names show another.
+// It is the likeliest of the ref's [RefReadings].
 func ParseRef(plan *Plan, ref string) (glyph.Glyph, error) {
-	lang, ok := planLanguage(plan)
-	if !ok {
-		return glyph.Glyph{}, fmt.Errorf("plan language %q has no glyph alphabet to parse %q against", plan.Language, ref)
+	readings, err := RefReadings(plan, ref)
+	if err != nil {
+		return glyph.Glyph{}, err
 	}
-	parsed, err := glyph.Parse(lang, ref)
-	if err == nil || lang == glyph.Go {
-		return parsed, err
-	}
-	if goGlyph, goErr := glyph.Parse(glyph.Go, ref); goErr == nil && goGlyph.IsSelf() {
-		return goGlyph, nil
-	}
-	return glyph.Glyph{}, err
+	return readings[0], nil
 }
 
-// UnparsedGlyph reports whether ref is a glyph-shaped ref that the plan's language cannot parse.
+// ParseRefIn parses ref in the glyph alphabet lang.
+// It serves a ref whose language is known from the code it belongs to, such as an id minted for a member.
+func ParseRefIn(lang glyph.Language, ref string) (glyph.Glyph, error) {
+	return glyph.Parse(lang, ref)
+}
+
+// noAlphabetError returns the error of reading ref in a plan whose language has no glyph alphabet.
+func noAlphabetError(plan *Plan, ref string) error {
+	return fmt.Errorf("plan language %q has no glyph alphabet to parse %q against", plan.Language, ref)
+}
+
+// UnparsedGlyph reports whether ref is a glyph-shaped ref that no language of the plan can parse.
 // A ref is glyph-shaped when it holds "#" and no `plan:` prefix.
 // Under a language with no glyph alphabet, such as none, every glyph-shaped ref is one.
 // Such a ref names neither a file nor a member a ref comparison can place,
@@ -69,15 +71,18 @@ func planLanguage(plan *Plan) (glyph.Language, bool) {
 	return glyph.Language(row.Plan.GlyphAlphabet), true
 }
 
-// otherAlphabetsHint returns the way forward for entry, a ref the plan's own alphabet own rejects:
-// the `language:` value of every other row of the plan's table whose glyph alphabet parses entry.
-// It returns "" when no other alphabet parses entry.
-func otherAlphabetsHint(plan *Plan, own glyph.Language, entry string) string {
+// otherAlphabetsHint returns the way forward for entry, a ref no language of the plan can parse:
+// the `language:` value of every row of the plan's table whose glyph alphabet parses entry.
+// It returns "" when no alphabet parses entry, and when entry's unit is a source file, which fixes its language.
+func otherAlphabetsHint(plan *Plan, entry string) string {
+	if _, fixed := sourceFileRow(plan, entry); fixed {
+		return ""
+	}
 	var values []string
 	for _, row := range plan.Languages().Rows() {
 		alphabet := glyph.Language(row.Plan.GlyphAlphabet)
 		value := "`language: " + row.Plan.GlyphAlphabet + "`"
-		if alphabet == "" || alphabet == own || slices.Contains(values, value) {
+		if alphabet == "" || slices.Contains(values, value) {
 			continue
 		}
 		if _, err := glyph.Parse(alphabet, entry); err == nil {
@@ -87,7 +92,7 @@ func otherAlphabetsHint(plan *Plan, own glyph.Language, entry string) string {
 	if len(values) == 0 {
 		return ""
 	}
-	return fmt.Sprintf("; it parses as a glyph under %s, so set the plan's language to match", strings.Join(values, " or "))
+	return fmt.Sprintf("; it parses as a glyph under %s, so name the source file that holds it on the card, under **Uses:** when the card does not change it, or set the plan's language to match when the plan changes no other", strings.Join(values, " or "))
 }
 
 // Languages returns the language table the plan's language resolves against:
@@ -146,10 +151,12 @@ func isUntypedFileRenamePair(p MovePair) bool {
 	return disp == dispKeep
 }
 
-// GoToolchain reports whether the plan's row has the go plan kind, under which Go source and toolchain semantics apply.
-// It is true under go or an absent language, and false under csharp, none and an unrecognized language.
+// GoToolchain reports whether the plan changes or uses code under which Go source and toolchain semantics apply.
+// It is true under a language of the go plan kind, an absent language included.
+// Under another language with a glyph alphabet it is true when some ref of a parsed plan names code of that kind.
+// It is false under none and an unrecognized language.
 func (p *Plan) GoToolchain() bool {
-	return p.kind().goToolchain
+	return p.ownRowIsGo() || p.refs.goToolchain
 }
 
 // GoToolchainAlphabet reports whether alphabet names a row of the go plan kind in the shipped language table.
@@ -157,11 +164,6 @@ func (p *Plan) GoToolchain() bool {
 // An empty alphabet names no row.
 func GoToolchainAlphabet(alphabet string) bool {
 	return alphabet != "" && (&Plan{Language: alphabet}).GoToolchain()
-}
-
-// ResignsMembers reports whether the plan's row has the csharp plan kind, whose re-sign arrows change a member's glyph.
-func (p *Plan) ResignsMembers() bool {
-	return p.kind().resignsMembers
 }
 
 // GlyphLanguage reports whether the plan's language selects a glyph alphabet, which glyph-side checks need.
