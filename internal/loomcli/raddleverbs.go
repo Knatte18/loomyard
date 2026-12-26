@@ -6,10 +6,8 @@ package loomcli
 
 import (
 	"encoding/json"
-	"errors"
 	"fmt"
 	"io"
-	"io/fs"
 	"os"
 
 	"github.com/Knatte18/loomyard/internal/clihelp"
@@ -20,9 +18,6 @@ import (
 	"github.com/Knatte18/loomyard/internal/orchcli"
 	"github.com/Knatte18/loomyard/internal/output"
 	"github.com/Knatte18/loomyard/internal/raddleparser"
-	"github.com/Knatte18/loomyard/internal/shedengine"
-	"github.com/Knatte18/loomyard/internal/shedrun"
-	"github.com/Knatte18/loomyard/internal/state"
 	"github.com/spf13/cobra"
 )
 
@@ -50,11 +45,6 @@ type raddleVerbDeps struct {
 	notify func(line string) error
 }
 
-// raddleVerbFailure reports a seam that could not be read or written as an error envelope that names a re-run.
-func raddleVerbFailure(out io.Writer, verb, what string, err error) int {
-	return output.Err(out, fmt.Sprintf("loom: %s: %s: %s; way forward: run lym loom %s again, and tell the operator when it keeps failing", verb, what, err, verb))
-}
-
 // raddleApprover names whose approval a proposal of mode waits for: the run's parent in parent mode, else the operator.
 func raddleApprover(mode loomengine.RaddleMode) string {
 	if mode == loomengine.RaddleModeParent {
@@ -77,25 +67,12 @@ func raddleFindingLines(findings []raddleparser.Finding) []string {
 // It returns the exit code and true when it refused or could not read the rows;
 // it returns false when the run stands at the row.
 func refuseOutsideRaddleWrite(out io.Writer, verb string, deps raddleVerbDeps) (int, bool) {
-	row, hasRow, err := deps.row()
-	if err != nil {
-		return raddleVerbFailure(out, verb, "read the run's recipe rows", err), true
-	}
-	if !hasRow {
-		return output.Err(out, fmt.Sprintf("loom: %s: this run's recipe has no Raddle-Write row, so it has no raddle proposal; way forward: none is needed, since only a raddle run proposes; `lym loom status` shows where the run stands", verb)), true
-	}
-
-	current, err := deps.currentRow()
-	if err != nil {
-		return raddleVerbFailure(out, verb, "read the run's current row", err), true
-	}
-	if current != row {
-		if current == "" {
-			current = "none"
-		}
-		return output.Err(out, fmt.Sprintf("loom: %s: the run's current row is %s, not %s; way forward: run lym loom %s while the run stands at %s; lym loom status shows the current row", verb, current, row, verb, row)), true
-	}
-	return 0, false
+	return refuseAwayFrom(out, verb, verbRow{
+		name:     loomshed.NameRaddleWrite,
+		without:  "it has no raddle proposal; way forward: none is needed, since only a raddle run proposes",
+		inRecipe: deps.row,
+		current:  deps.currentRow,
+	})
 }
 
 // raddleProposeVerb checks the proposal on disk and reports a JSON envelope naming the result, returning the exit code.
@@ -114,7 +91,7 @@ func raddleProposeVerb(out io.Writer, deps raddleVerbDeps) int {
 
 	findings, err := loomshed.CheckRaddleProposal(deps.check, false)
 	if err != nil {
-		return raddleVerbFailure(out, verb, "check the proposal", err)
+		return rowVerbFailure(out, verb, "check the proposal", err)
 	}
 	if len(findings) > 0 {
 		return output.ErrFields(out, "loom: raddle-propose: the proposal is not yet valid; way forward: fix each finding in the proposal file, then run lym loom raddle-propose again", map[string]any{
@@ -123,7 +100,7 @@ func raddleProposeVerb(out io.Writer, deps raddleVerbDeps) int {
 	}
 
 	if err := loomshed.StoreColdProposal(deps.check.ProposalPath, deps.coldPath, deps.statePath, deps.stateLockPath); err != nil {
-		return raddleVerbFailure(out, verb, "store the cold proposal", err)
+		return rowVerbFailure(out, verb, "store the cold proposal", err)
 	}
 	needsNotice := false
 	recorded, err := loomshed.UpdateRaddleState(deps.statePath, deps.stateLockPath, func(stored *loomshed.RaddleState) {
@@ -131,15 +108,15 @@ func raddleProposeVerb(out io.Writer, deps raddleVerbDeps) int {
 		needsNotice = stored.Mode != loomengine.RaddleModeParent && stored.NoticeSession < stored.Session
 	})
 	if err != nil {
-		return raddleVerbFailure(out, verb, "record the passing proposal", err)
+		return rowVerbFailure(out, verb, "record the passing proposal", err)
 	}
 	if needsNotice {
 		line := fmt.Sprintf("raddle: the proposal for the Sketch %s passes its checks and waits for the operator's approval in the run's pane; it is at %s", deps.sketch, deps.check.ProposalPath)
 		if err := deps.notify(line); err != nil {
-			return raddleVerbFailure(out, verb, "post the parent the waiting notice", err)
+			return rowVerbFailure(out, verb, "post the parent the waiting notice", err)
 		}
 		if _, err := loomshed.UpdateRaddleState(deps.statePath, deps.stateLockPath, func(stored *loomshed.RaddleState) { stored.NoticeSession = recorded.Session }); err != nil {
-			return raddleVerbFailure(out, verb, "record the waiting notice", err)
+			return rowVerbFailure(out, verb, "record the waiting notice", err)
 		}
 	}
 	note := fmt.Sprintf("the proposal passes its checks; put it to %s and run lym loom raddle-approve only on that explicit approval", raddleApprover(recorded.Mode))
@@ -165,7 +142,7 @@ func raddleApproveVerb(out io.Writer, deps raddleVerbDeps) int {
 
 	stored, err := loomshed.ReadRaddleState(deps.statePath, deps.stateLockPath)
 	if err != nil {
-		return raddleVerbFailure(out, verb, "read the run's state", err)
+		return rowVerbFailure(out, verb, "read the run's state", err)
 	}
 	approver := raddleApprover(stored.Mode)
 	if stored.ProposedSession == 0 || stored.ProposedSession < stored.Session {
@@ -178,7 +155,7 @@ func raddleApproveVerb(out io.Writer, deps raddleVerbDeps) int {
 
 	findings, err := loomshed.CheckRaddleProposal(deps.check, false)
 	if err != nil {
-		return raddleVerbFailure(out, verb, "check the proposal", err)
+		return rowVerbFailure(out, verb, "check the proposal", err)
 	}
 	if len(findings) > 0 {
 		return output.ErrFields(out, "loom: raddle-approve: the proposal is not valid; way forward: fix each finding in the proposal file, run lym loom raddle-propose, and put the revised proposal to "+approver, map[string]any{
@@ -187,7 +164,7 @@ func raddleApproveVerb(out io.Writer, deps raddleVerbDeps) int {
 	}
 	recheck, err := loomshed.RecheckRaddleBoard(deps.check)
 	if err != nil {
-		return raddleVerbFailure(out, verb, "re-check the board", err)
+		return rowVerbFailure(out, verb, "re-check the board", err)
 	}
 	if len(recheck.Failures) > 0 {
 		return output.ErrFields(out, "loom: raddle-approve: the board moved since the proposal was checked; way forward: read the named entries again, revise the proposal to fit them, run lym loom raddle-propose, and put the revised proposal to "+approver, map[string]any{
@@ -197,18 +174,18 @@ func raddleApproveVerb(out io.Writer, deps raddleVerbDeps) int {
 
 	proposal, err := os.ReadFile(deps.check.ProposalPath)
 	if err != nil {
-		return raddleVerbFailure(out, verb, "read the proposal", err)
+		return rowVerbFailure(out, verb, "read the proposal", err)
 	}
 	approval := loomshed.RaddleApprovalRecord{Hash: raddleparser.Hash(proposal), Session: stored.Session}
 	if _, err := loomshed.UpdateRaddleState(deps.statePath, deps.stateLockPath, func(current *loomshed.RaddleState) { current.Approval = &approval }); err != nil {
-		return raddleVerbFailure(out, verb, "record the approval", err)
+		return rowVerbFailure(out, verb, "record the approval", err)
 	}
 	record, err := json.MarshalIndent(approval, "", "  ")
 	if err != nil {
-		return raddleVerbFailure(out, verb, "render the approval record", err)
+		return rowVerbFailure(out, verb, "render the approval record", err)
 	}
 	if err := fsx.AtomicWriteBytes(deps.approvalPath, append(record, '\n')); err != nil {
-		return raddleVerbFailure(out, verb, "write the approval record", err)
+		return rowVerbFailure(out, verb, "write the approval record", err)
 	}
 	return output.Ok(out, map[string]any{
 		"approved": true,
@@ -222,15 +199,8 @@ func raddleApproveVerb(out io.Writer, deps raddleVerbDeps) int {
 // It opens nothing itself: reading and writing happen when a seam is used.
 func (c *loomCLI) raddleVerbDeps() raddleVerbDeps {
 	return raddleVerbDeps{
-		row: func() (string, bool, error) { return loomrecipe.EngineRow(c.recipe, raddleWriteEngine) },
-		currentRow: func() (string, error) {
-			status, found, err := state.ReadJSON[shedengine.Status](shedrun.StatusFile(c.location, shedrun.SelfRunID), shedrun.StatusLock(c.location, shedrun.SelfRunID))
-			// A run directory not yet created fails the lock open with not-exist; that is an absent status file too.
-			if errors.Is(err, fs.ErrNotExist) || (err == nil && !found) {
-				return "", nil
-			}
-			return status.CurrentProducer, err
-		},
+		row:           func() (string, bool, error) { return loomrecipe.EngineRow(c.recipe, raddleWriteEngine) },
+		currentRow:    func() (string, error) { return currentRunRow(c.location) },
 		check:         raddleCheckFor(c.location),
 		statePath:     loomengine.RaddleStatePath(c.location),
 		stateLockPath: loomengine.RaddleStateLockPath(c.location),

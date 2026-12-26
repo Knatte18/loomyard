@@ -87,6 +87,7 @@ const (
 	leafModel                  = "model"
 	leafTimeoutMin             = "timeout_min"
 	leafInteractive            = "interactive"
+	leafGoalInterview          = "goal_interview"
 	leafAdvisors               = "advisors"
 	leafLenses                 = "lenses"
 	leafGateFixer              = "gate_fixer"
@@ -149,6 +150,8 @@ const (
 	// Each decides at every autonomy level.
 	DiscussionInteractiveKey = areaDiscussion + "." + leafInteractive
 	RaddleAutoApproveKey     = areaRaddle + "." + leafAutoApprove
+	// DiscussionGoalInterviewKey is the motif.yaml path of the key that makes a Discussion a goal project's interview.
+	DiscussionGoalInterviewKey = areaDiscussion + "." + leafGoalInterview
 )
 
 // The arras.yaml paths.

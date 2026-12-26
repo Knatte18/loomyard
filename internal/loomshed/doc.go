@@ -189,6 +189,11 @@
 // A step whose outputs carry the hash of the proposal now approved is skipped,
 // so a retry after a crash finishes the steps it missed.
 //
+// NewGoalApproval, the Goal-Approval row's producer, wraps the session that puts a goal's record to the operator.
+// It is Done only while the record is the one the operator approved, and it then settles the record on the board entry.
+// A record approved before the row runs needs no session.
+// OwnsDecisionRecord names the rows whose session writes the decision record while the row runs.
+//
 // PlanReviewSkippable classifies the live plan generation from the committed round records.
 // It answers false while the plan amendment record exists.
 // ArchivedRunRecordDirs lists each round's archived run record.

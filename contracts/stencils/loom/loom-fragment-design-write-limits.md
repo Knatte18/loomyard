@@ -1,5 +1,6 @@
 <!-- This is the one text of what a design agent may write: its own output files, and nothing else in the worktree.
-     The Discussion writer and the raddle agent include it with the bare {{template "loom-fragment-design-write-limits"}};
+     The Discussion writer, the goal approval agent and the raddle agent
+     include it with the bare {{template "loom-fragment-design-write-limits"}};
      each names its output files elsewhere in its prompt, and says beside it where it reports a broken tool.
      It declares no marker and no engine block. -->
 

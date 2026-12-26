@@ -163,6 +163,7 @@ func carriedHandedReason(runDir string, round int, carried string) (string, bool
 // it does the same for a settled accept.
 // A round with no decision yet escalates with cause decision after writing the snapshot of the decision record.
 // The exception is a round that BlockingEscalates hands to the parent with cause budget.
+// With OperatorSettles set, such a round may first be re-judged or followed by another round, with nothing escalated.
 // A pending continue or accept is settled.
 func (b *Bouncer) routeDecisions(ctx context.Context, round int, verdict bouncerVerdict, ledger ledgerFile, spawned bool) (shedengine.Outcome, shedengine.OutputPointer, error, bool) {
 	facts := decisionRouteFacts{escalateDecisions: b.cfg.EscalateDecisions}
@@ -187,6 +188,11 @@ func (b *Bouncer) routeDecisions(ctx context.Context, round int, verdict bouncer
 			return outcome, degraded, err, true
 		case decisionRouteEscalate:
 			if !facts.escalated {
+				if b.cfg.OperatorSettles {
+					if outcome, held, err, handled := b.holdBeforeOperator(ctx, round, verdict, ledger, ptr); handled {
+						return outcome, held, err, true
+					}
+				}
 				logger.Info("shedadapters: bouncer escalating a decision-class finding to the parent", "producer", b.cfg.Name, "engine", bouncerEngineLabel, "round", round, "verdict", verdict, "spawned", spawned)
 			}
 			outcome, escalatedPtr, err := b.escalateUndecided(round, verdict, ledger, findings, handed, ptr)
@@ -195,10 +201,32 @@ func (b *Bouncer) routeDecisions(ctx context.Context, round int, verdict bouncer
 			outcome, continued, err := b.settleDecisionContinue(ctx, round, verdict, ledger, ptr)
 			return outcome, continued, err, true
 		case decisionRouteAccept:
+			// An operator-settled round records its accept only once nothing holds it, so a resume settles it as it is.
+			if b.cfg.OperatorSettles {
+				outcome, accepted, err := b.acceptRound(round, ptr)
+				return outcome, accepted, err, true
+			}
 			outcome, accepted, err := b.settleDecisionAccept(ctx, round, verdict, ledger, ptr)
 			return outcome, accepted, err, true
 		}
 	}
+}
+
+// holdBeforeOperator keeps a round from passing to the operator while another judgment or round can improve it.
+// It re-judges a round whose accept is refused while budget is left.
+// It starts the next round over an open BLOCKING entry of a class other than decision outside the soft-cap window.
+// It reports handled false for a round that may pass.
+func (b *Bouncer) holdBeforeOperator(ctx context.Context, round int, verdict bouncerVerdict, ledger ledgerFile, ptr shedengine.OutputPointer) (shedengine.Outcome, shedengine.OutputPointer, error, bool) {
+	refusal := b.decisionRefusal(round, verdict, ledger, CirclingAccept)
+	if refusal != "" && !b.budgetReached(round) {
+		outcome, rejudged, err := b.rejudge(ctx, round, verdict, refusal)
+		return outcome, rejudged, err, true
+	}
+	if verdict != verdictConverged && len(openBlockingKeysOf(ledger, burlerengine.ClassDecision)) > 0 && !b.softCapWindowOpen(round) {
+		b.ensureFocus(round + 1)
+		return shedengine.Stuck, ptr, nil, true
+	}
+	return "", shedengine.OutputPointer{}, nil, false
 }
 
 // escalateUndecided escalates round with cause decision after writing its snapshot.

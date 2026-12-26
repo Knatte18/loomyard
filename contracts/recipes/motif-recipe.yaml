@@ -5,9 +5,10 @@
 # The ring follows the shared-segment rule that header states: the three rows carry segment: Discussion-Review and role_prefix: discussion,
 # and their budget is motif.discussion.max_bounces, or loom.review.max_bounces when it is absent.
 #
-# Discussion-Bouncer sets no on_done.
+# Goal-Approval is the last row and sets no on_done.
 # Run alone, that ends the run once the approved record is stored on the board entry, so a motif run lands no code.
 # Inside a block, the block rewrites it to the block's exit.
+# Its entry gate is motif.discussion.goal_interview, so every run but a goal project's interview passes over it.
 #
 # The top-level keys serve a motif run alone, since an expansion reads none of a block recipe's keys.
 # contract: loom takes the loom contract's record-only form, one record row and neither a build row nor a Finalize row, which needs no verify_source.
@@ -17,7 +18,7 @@ version: 1
 entry: Discussion-Write
 contract: loom
 terminals:
-  - Discussion-Bouncer
+  - Goal-Approval
 
 producers:
   - name: Discussion-Write
@@ -37,6 +38,7 @@ producers:
   - name: Discussion-Bouncer
     engine: Bouncer
     segment: Discussion-Review
+    on_done: Goal-Approval
     on_stuck: Discussion-Burler-Review
     config:
       run_subdir: discussion
@@ -44,6 +46,9 @@ producers:
       role_prefix: discussion
       reviewer_fan_setting: motif.discussion.reviewer_fan
       auto_accept_setting: motif.discussion.auto_accept
+      # operator_settles_setting keeps a goal interview's review from awaiting the run's parent:
+      # carry_over files what it leaves open, and Goal-Approval puts that to the operator.
+      operator_settles_setting: motif.discussion.goal_interview
       artifact_paths:
         - _lym/discussion/decision-record.md
         - _lym/discussion/support-log.md
@@ -135,3 +140,11 @@ producers:
             - _lym/discussion/support-log.md
         # fix-scope: overlay, for the reason the review row gives.
         fix-scope: overlay
+
+  # Goal-Approval is one interactive session in the run's window.
+  # It settles with the operator what the review left open, and ends once they have approved the goal there.
+  # Only then does the row store the record on the board entry, which Discussion-Bouncer leaves to it.
+  # No on_stuck: a session that ends with no approval halts the run.
+  - name: Goal-Approval
+    engine: GoalApproval
+    entry_gate: motif.discussion.goal_interview

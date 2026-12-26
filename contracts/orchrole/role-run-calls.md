@@ -104,7 +104,8 @@ An operator decision made in chat on a task a run holds is recorded with `lym lo
   `--pattern-entry`, `--pattern-action` and, for `adds` or `changes`, `--pattern-text`.
 - The verb refuses for want of a decision record in batten's pre-loom rows, such as `starting · Worktree-Create` and `Preflight`,
   and in a halt before Discussion-Write: the decision then becomes a decision note, as the role's board section says.
-- While Discussion-Write is running and owns the record, the verb refuses, and the decision goes by message to the Discussion-Write session.
+- While Discussion-Write or Goal-Approval is running and owns the record, the verb refuses,
+  and the decision goes by message to that row's session.
 - A Record-Write run's verb refuses until Record-Write has committed the record.
   Take the way forward each refusal names in place of a board note, with no message of your own.
 

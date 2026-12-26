@@ -105,6 +105,7 @@ func (b *Bouncer) closesDecisionAccept(round int) bool {
 // It carries the `Added after Discussion` titles recorded since the escalation,
 // and a ledger entry of the same key takes those titles instead of being repeated.
 // Every other BLOCKING finding of the review not already carried by key is added too.
+// With OperatorSettles set, so is every finding the round's fixer handed to the parent, at any severity.
 // A finding the judge closed still reaches `## Open risks` this way.
 // Both match the ledger by exact key only, since a ledger entry records no review id.
 func (b *Bouncer) addDecisionAcceptFindings(round int, findings []discussionparser.CarryOverFinding) ([]discussionparser.CarryOverFinding, error) {
@@ -137,8 +138,13 @@ func (b *Bouncer) addDecisionAcceptFindings(round int, findings []discussionpars
 			AddedSince: addedSince,
 		})
 	}
+	// No parent reads an operator-settled round's escalation, so a handed finding is told only here.
+	var handed map[string]string
+	if b.cfg.OperatorSettles {
+		handed = handedFindings(b.cfg.RunDir, round, reviewFindings)
+	}
 	for _, finding := range reviewFindings {
-		if finding.Severity != burlerengine.SeverityBlocking {
+		if _, isHanded := handed[finding.ID]; !isHanded && finding.Severity != burlerengine.SeverityBlocking {
 			continue
 		}
 		if _, ok := carried[finding.ID]; ok {

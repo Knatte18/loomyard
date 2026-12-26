@@ -26,6 +26,7 @@ var registry = map[string]Constructor{
 	"Finalize":            finalizeEntry,
 	"Implementer":         implementerEntry,
 	engineDiscussionWrite: discussionWriteEntry,
+	engineGoalApproval:    goalApprovalEntry,
 	"Describe":            describeEntry,
 	"BeamUp":              beamUpEntry,
 	"BeamAwait":           beamAwaitEntry,
@@ -62,6 +63,7 @@ const (
 	engineDarnWrite       = "DarnWrite"
 	engineDependencyAwait = "DependencyAwait"
 	engineDiscussionWrite = "DiscussionWrite"
+	engineGoalApproval    = "GoalApproval"
 	enginePlanWrite       = "PlanWrite"
 	enginePartsWrite      = "PartsWrite"
 	engineDriftBaseline   = "DriftBaseline"

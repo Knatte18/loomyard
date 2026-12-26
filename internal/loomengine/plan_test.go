@@ -50,6 +50,7 @@ const (
 // a row naming none builds no table.
 const (
 	discussionSeats = "discussion"
+	goalSeats       = "goal-approval"
 	raddleSeats     = "raddle"
 	partsSeats      = "parts"
 	partsPlanSeats  = "parts-plan"
@@ -147,6 +148,8 @@ func (row seatRow) run(t *testing.T, reg modelspec.Registry) {
 	switch row.table {
 	case discussionSeats:
 		built.table, err = DiscussionTable(layout, dirs, stencilsDir, seatSpecsDir, row.cfg, reg, slug, row.fixerOn)
+	case goalSeats:
+		built.table, err = GoalApprovalTable(layout, stencilsDir, seatSpecsDir, row.cfg, reg, "goal-project")
 	case raddleSeats:
 		built.table, err = RaddleTable(layout, stencilsDir, seatSpecsDir, row.cfg, reg, slug, row.mode, row.returnReason)
 	case partsSeats:
@@ -198,6 +201,7 @@ func TestSeatTables(t *testing.T) {
 	rows := slices.Concat(
 		discussionRows(t),
 		discussionRefusalRows(),
+		[]seatRow{{name: "the operator is asked in the pane", table: goalSeats, anchorRel: "backend", cfg: seatConfig(), check: checkGoalApprovalSeat}},
 		raddleRows(),
 		partsRows(),
 		partsPlanRows(),
@@ -359,7 +363,7 @@ func checkDiscussionSeats(advisors int, interactive bool) func(*testing.T, built
 		if table.RolePrefix != discussionRole || table.Segment != segmentcolor.Discussion || table.Timeout != 480*time.Minute || table.Interactive != interactive {
 			t.Errorf("table prefix/segment/timeout/interactive = %q/%q/%s/%v; want %q/%q/480m0s/%v", table.RolePrefix, table.Segment, table.Timeout, table.Interactive, discussionRole, segmentcolor.Discussion, interactive)
 		}
-		if want := []string{"pattern_directive", "project_directive", "friction_directive", "twill_directive"}; !slices.Equal(table.Optional, want) {
+		if want := []string{"pattern_directive", "project_directive", "goal_directive", "friction_directive", "twill_directive"}; !slices.Equal(table.Optional, want) {
 			t.Errorf("table.Optional = %v; want %v", table.Optional, want)
 		}
 		if len(table.Seats) != 1+advisors {
@@ -529,6 +533,8 @@ func discussionRefusalRows() []seatRow {
 	fanRefusal := []string{"discussion.lenses", templateDiscussionFan, "lenses.yaml", `set the key to ""`}
 	rows := []seatRow{
 		{name: "empty slug", emptySlug: true, wantErr: []string{"slug must not be empty"}},
+		{name: "goal interview with no operator", cfg: seatConfig(func(c *Config) { c.Discussion.GoalInterview = true }),
+			wantErr: []string{"motif.discussion.goal_interview", "way forward: set motif.discussion.interactive to true"}},
 		{name: "missing stencils directory", wantErr: []string{"pattern-directive-designer"},
 			stencils: func(t *testing.T) string { return filepath.Join(t.TempDir(), "does-not-exist") },
 			plant: func(t *testing.T, layout *lymcwd.Location, _ string) {
@@ -555,6 +561,19 @@ func discussionRefusalRows() []seatRow {
 		}
 	}
 	return rows
+}
+
+// checkGoalApprovalSeat checks that the approval table is one interactive session ending on the approval note.
+// It checks too that the prompt names what the session needs.
+func checkGoalApprovalSeat(t *testing.T, b builtSeats) {
+	if len(b.table.Seats) != 1 || !b.table.Interactive || !slices.Equal(b.table.Chair().Outputs, []string{GoalApproval(b.layout)}) {
+		t.Errorf("table = %+v; want one interactive seat that ends on %s", b.table, GoalApproval(b.layout))
+	}
+	prompt := b.prompts[""]
+	requireHolds(t, "prompt", prompt, "`goal-project`", DiscussionDecisionRecord(b.layout), GoalApprovalPhrase, modeRules(false))
+	if strings.Contains(prompt, "{{") || unboundedAskOperator(prompt) {
+		t.Errorf("prompt carries an unrendered marker or an ask-the-operator sentence:\n%s", prompt)
+	}
 }
 
 // raddleRows returns the raddle table's rows and the rows for RaddleModeAt.

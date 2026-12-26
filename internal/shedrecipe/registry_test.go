@@ -104,6 +104,7 @@ func TestNames(t *testing.T) {
 			"DriftExpect",
 			"DriftVerify",
 			"Finalize",
+			"GoalApproval",
 			"HardenFix",
 			"Implementer",
 			"InnerRun",

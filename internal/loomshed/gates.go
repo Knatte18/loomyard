@@ -14,6 +14,7 @@ import (
 	"slices"
 	"strings"
 
+	"github.com/Knatte18/loomyard/internal/boardengine"
 	"github.com/Knatte18/loomyard/internal/discussionparser"
 	"github.com/Knatte18/loomyard/internal/langtable"
 	"github.com/Knatte18/loomyard/internal/logger"
@@ -95,6 +96,9 @@ type DiscussionCheck struct {
 	History func() ([][]byte, error)
 	// Citations selects the citation and relevant-list checks, which a run whose record a person's discussion wrote takes.
 	Citations bool
+	// GoalInterview reports whether the record is a goal interview's, which also states the goal's checks and budget.
+	// It is read only when Citations is set, and nil answers false.
+	GoalInterview func() (bool, error)
 }
 
 // NewDiscussionGate returns the discussion gate of a loom record:
@@ -127,15 +131,16 @@ func NewDiscussionGate(check DiscussionCheck) shuttleengine.Gate {
 // ValidateDiscussion checks the discussion artifacts of one loom record and returns the defects it finds.
 // It checks the sections of the record and support log, the record's decision ids and acceptance, and its history.
 // With check.Citations set, it also checks the record's citations and the relevant list.
+// A goal interview's record is then checked for the form of its goal, its checks and its budget too.
 // The history check runs only when the section check is clean.
 // A missing or section-less record has no history worth comparing yet.
 // The history check refuses a record that dropped an `Added after Discussion` entry.
 // It also refuses one that dropped an appended PATTERN bullet its committed versions held.
 // The citation check tests the record's cited paths against the worktree and its cited symbols through the index.
 // Every other check runs even when an earlier one finds defects, so one re-prompt names every defect.
-// The findings come in the order section, decision id and acceptance, history, citation and relevant list,
+// The findings come in the order section, decision id and acceptance, history, citation, goal form and relevant list,
 // each stamped with its path.
-// A missing decision record adds no decision id or citation finding.
+// A missing decision record adds no decision id, citation or goal form finding.
 // A missing relevant list adds no relevant finding.
 func ValidateDiscussion(check DiscussionCheck) ([]discussionparser.Finding, error) {
 	findings, err := discussionparser.Validate(check.RecordPath, check.SupportLogPath)
@@ -168,12 +173,37 @@ func ValidateDiscussion(check DiscussionCheck) ([]discussionparser.Finding, erro
 			return nil, err
 		}
 		findings = append(findings, stampFindings(citations, check.RecordPath)...)
+		goalForm, err := goalFormFindings(record, check.GoalInterview)
+		if err != nil {
+			return nil, err
+		}
+		findings = append(findings, stampFindings(goalForm, check.RecordPath)...)
 	}
 	relevantFindings, err := discussionparser.CheckRelevant(check.RelevantPath)
 	if err != nil {
 		return nil, err
 	}
 	return append(findings, relevantFindings...), nil
+}
+
+// goalFormFindings returns what keeps record from stating a goal, its checks and its budget in their form.
+// It returns none unless goalInterview answers true.
+func goalFormFindings(record []byte, goalInterview func() (bool, error)) ([]discussionparser.Finding, error) {
+	if goalInterview == nil {
+		return nil, nil
+	}
+	if on, err := goalInterview(); err != nil || !on {
+		return nil, err
+	}
+	var findings []discussionparser.Finding
+	_, goalErr := boardengine.ParseGoal(string(record))
+	_, budgetErr := boardengine.ParseGoalBudget(string(record))
+	for _, err := range []error{goalErr, budgetErr} {
+		if err != nil {
+			findings = append(findings, discussionparser.Finding{Check: "goal-form", Detail: err.Error()})
+		}
+	}
+	return findings, nil
 }
 
 // readDecisionRecord reads the decision record, and reports found false for a record that does not exist.

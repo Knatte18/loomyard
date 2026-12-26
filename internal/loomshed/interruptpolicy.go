@@ -41,6 +41,9 @@ var InterruptPolicies = map[string]string{
 	NameCodeBurlerReview:       shedverbs.InterruptPolicyReinvoke,
 	NameCodeBurlerFix:          shedverbs.InterruptPolicyReinvoke,
 
+	// A re-invoked Goal-Approval resumes a live session, and starts none once the operator has approved the record.
+	NameGoalApproval: shedverbs.InterruptPolicyReinvoke,
+
 	// A re-invoked Harden ring row resumes a live session, as every review segment's rows do.
 	NameHardenBouncer:      shedverbs.InterruptPolicyReinvoke,
 	NameHardenBurlerReview: shedverbs.InterruptPolicyReinvoke,

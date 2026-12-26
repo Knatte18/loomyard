@@ -48,6 +48,7 @@ func TestPastDiscussionApproval(t *testing.T) {
 			{"TheApprovalRow", shedrun.RecipeTapestry, "Discussion-Bouncer", false, true},
 			{"InsideTheSegment_Review", shedrun.RecipeTapestry, "Discussion-Burler-Review", false, true},
 			{"InsideTheSegment_Fix", shedrun.RecipeTapestry, "Discussion-Burler-Fix", false, true},
+			{"TheGoalApprovalRow", shedrun.RecipeTapestry, "Goal-Approval", false, true},
 			{"NoStatusFile", shedrun.RecipeTapestry, "", false, true},
 			{"RowTheRecipeLacks", shedrun.RecipeTapestry, "No-Such-Row", false, true},
 			{"AfterTheSegment_DriftBaseline", shedrun.RecipeTapestry, "Drift-Baseline", true, true},

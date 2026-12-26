@@ -260,6 +260,18 @@
 // `lym loom validate-discussion` on a tapestry run also tests the decision record's cited paths and symbols.
 // A darn run tests no citation.
 //
+// # Goal interview
+//
+// With `motif.discussion.goal_interview` set, a run's Discussion is the interview a goal project starts with.
+// It is held for the project the run's task stands in.
+// A task in no project, and a project whose goal is approved already, refuse the Discussion.
+// Its record states the goal, the checks and the budget, and the discussion check reads their form.
+// The operator approves the reviewed record in the pane of the Goal-Approval row's session.
+// `lym loom goal-propose` notes the record the session puts to them.
+// `lym loom goal-approve` takes only the phrase the operator typed after that, over the same record.
+// It writes the goal, the checks, the budget and the approval to the project.
+// The run's board entry holds the record only once that row is done.
+//
 // # Validate plan lens review
 //
 // `lym loom validate-plan --lens-review` runs the flag-less check set plus one more check.

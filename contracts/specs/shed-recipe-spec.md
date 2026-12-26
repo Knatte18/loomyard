@@ -132,6 +132,14 @@ A round whose review holds a `decision`-class finding is handed over the same wa
 unless every open BLOCKING entry is of class `decision`.
 A round whose fixer handed a `design` finding to the parent escalates first with cause `decision`, whatever its open BLOCKING entries.
 The shipped Code-Review rows name it.
+A `Bouncer` row's optional `operator_settles_setting` key names a `module.key` setting holding a boolean, false when the key is absent.
+When true, no escalation of the segment awaits the run's parent:
+an escalated round is accepted at once, and `carry_over` files what it leaves open in the decision record,
+so the row must carry that key, and a later row must put those findings to the operator.
+A round whose review holds a `decision`-class finding, or a `design` finding handed to the parent,
+can be held back from that accept first:
+it is re-judged over a refused accept while budget is left,
+and it gets another round over an open BLOCKING entry of another class outside the soft-cap window.
 A `Bouncer` row's optional boolean `scope_closed` key defaults to false.
 When true, its decision escalation's brief, notice and reason name the `--in-scope` ruling and a board note
 in place of a decision-record entry.

@@ -51,7 +51,6 @@ import (
 	"github.com/Knatte18/loomyard/internal/shedrecipe"
 	"github.com/Knatte18/loomyard/internal/shedrun"
 	"github.com/Knatte18/loomyard/internal/shuttleengine"
-	"github.com/Knatte18/loomyard/internal/shuttleengines"
 	"github.com/Knatte18/loomyard/internal/weaverengine"
 	"github.com/spf13/cobra"
 )
@@ -66,7 +65,7 @@ const (
 	// It is admitted only to that row's in-process call, never through the verb's --by flag.
 	decisionByAheadAlign = "ahead-align"
 
-	decisionWayWriter = `way forward: Discussion-Write owns the record while it runs; message the Discussion-Write session with the decision instead, or re-run once the row has handed off`
+	decisionRecordOwned = `%[1]s is running and owns the decision record; way forward: message the %[1]s session with the decision instead, or re-run once the row has handed off`
 
 	decisionWayEntryLost = `way forward: re-run "lym loom decision add"`
 	decisionWayNoHeading = `way forward: restore the "## Decisions" heading in the decision record, then re-run the verb`
@@ -833,8 +832,8 @@ func decisionVerb(out io.Writer, slug string, deps decisionDeps, input decisionI
 	if err != nil {
 		return refuse("read the run status: %s; %s", err, decisionWayRetry)
 	}
-	if found && st.State == shedengine.StateRunning && st.CurrentProducer == loomshed.NameDiscussionWrite {
-		return refuse("%s is running and owns the decision record; %s", loomshed.NameDiscussionWrite, decisionWayWriter)
+	if owner := runningRecordOwner(st, found); owner != "" {
+		return refuse(decisionRecordOwned, owner)
 	}
 	currentRow := ""
 	if found {
@@ -1207,7 +1206,7 @@ func decisionStoreVerb(out io.Writer, slug string, deps decisionDeps) int {
 			return refuse("the run's recipe has no Discussion approval and its board entry carries no stored record, so its record is never stored on the board; way forward: read the record in the run's worktree at %s", deps.recordPath)
 		}
 	} else if !deps.pastApproval(currentRow) {
-		return refuse(`the run has not passed its Discussion approval, which stores the record itself; way forward: let the run settle Discussion-Review, by "lym loom resume" or, when it waits on an escalation, by answering it with the "lym loom circling" verb its escalation names, then re-run this verb if "lym loom status" shows it past Discussion-Bouncer without a stored record`)
+		return refuse("%s", storeBeforeApprovalRefusal(currentRow))
 	}
 
 	committed, committedFound, err := deps.committed()
@@ -1292,8 +1291,8 @@ func decisionReplaceVerb(out io.Writer, slug string, deps decisionDeps, input re
 	if err != nil {
 		return refuse("read the run status: %s; %s", err, replaceWayRetry)
 	}
-	if found && st.State == shedengine.StateRunning && st.CurrentProducer == loomshed.NameDiscussionWrite {
-		return refuse("%s is running and owns the decision record; %s", loomshed.NameDiscussionWrite, decisionWayWriter)
+	if owner := runningRecordOwner(st, found); owner != "" {
+		return refuse(decisionRecordOwned, owner)
 	}
 	currentRow := ""
 	if found {
@@ -1767,12 +1766,7 @@ func onChain(chain []hubgeom.Parent, name string) bool {
 // liveRunStrands returns the strand names of the live shuttle runs of target's worktree.
 // A running run whose waiting process is gone is not live.
 func liveRunStrands(target *lymcwd.Location) ([]string, error) {
-	configDirs := fabricengine.ConfigDirs(target)
-	cfg, err := shuttleengine.LoadConfig(configDirs, "shuttle")
-	if err != nil {
-		return nil, err
-	}
-	engines, err := shuttleengines.New(cfg, configDirs)
+	cfg, engines, err := sessionReaderOf(target)
 	if err != nil {
 		return nil, err
 	}

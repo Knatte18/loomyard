@@ -27,6 +27,10 @@
 A `motif` task runs Discussion alone:
 it stores the approved decision record on its entry, lands no code and makes the entry a Sketch.
 
+A goal project starts with one `motif` task in it, the goal interview,
+whose `run_settings` is `{"motif":{"discussion":{"interactive":true,"goal_interview":true}}}`.
+The operator answers it in the run's pane and approves the goal there, so start it when they are present.
+
 An action is no task: it is for running one script the hub's action config names, such as a deploy,
 in the prime once the entries it waits on have landed.
 No type of note becomes one, and no entry changes kind to or from action.

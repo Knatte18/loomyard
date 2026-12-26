@@ -295,7 +295,9 @@ func newCommitStatusSeam(deps commitStatusDeps) func(producer, state string) err
 // the seam reads committed history through the fabric at call time.
 // It loads no module config itself and constructs no engine.
 // It can fail only if the run's recipe selects no embedded recipe.
-// Only validate-description loads a module config on this path: landing.yaml, for its forbidden terms, when it runs.
+// Two verbs load a module config on this path, each when it runs.
+// validate-description loads landing.yaml, for its forbidden terms.
+// validate-discussion loads motif.yaml, for motif.discussion.goal_interview, on a run with a Discussion-Write record.
 // validate-plan loads the hub-wide language.yaml itself for its rename-tool-missing check;
 // the full wiring does not load that file.
 //
@@ -361,6 +363,7 @@ func (c *loomCLI) wireLightweight(location *lymcwd.Location, cwd string) error {
 	}
 	c.env.Rework.ReadCommitted = committedAnchoredReader(location)
 	c.env.DiscussionHistory = recordHistory(location, record)
+	c.env.GoalInterview = goalInterviewSeam(configreg.SettingLookup(fabricengine.ConfigDirs(location)))
 	recordEngine, err := loomrecipe.RecordEngine(c.recipe)
 	if err != nil {
 		return err
@@ -380,15 +383,6 @@ func committedAnchoredReader(location *lymcwd.Location) func(anchorRel string) (
 	}
 }
 
-// discussionCommitPathspec returns the pathspec a discussion commit stages:
-// the whole discussion directory and the plan amendment record.
-func discussionCommitPathspec(location *lymcwd.Location) []string {
-	paths := []string{loomengine.DiscussionDirRel()}
-	return append(paths, amendmentPathspec(location, func(rel string) (bool, error) {
-		return fabricengine.PathTracked(location.AnchorPath(), rel)
-	})...)
-}
-
 // amendmentPathspec returns the plan amendment record's pathspec:
 // the record when it exists or git tracks it, and nothing otherwise.
 // A tracked record that is absent is a deletion to stage.
@@ -400,12 +394,6 @@ func amendmentPathspec(location *lymcwd.Location, tracked func(rel string) (bool
 		return []string{rel}
 	}
 	return nil
-}
-
-// commitDiscussion commits the discussion artifacts of location's worktree through the fabric.
-func commitDiscussion(location *lymcwd.Location) error {
-	_, _, err := fabricengine.CommitAnchoredPaths(fabricengine.NewMutations(""), location, discussionCommitPathspec(location), loomcore.RunCommitSubject(loomcore.RunCommitDiscussion, seedSlug(location.WorktreeName)), fabricengine.EnvSyncOptions())
-	return err
 }
 
 // commitDescription commits the landing directory of location's worktree through the fabric.
@@ -873,7 +861,7 @@ func (c *loomCLI) wire(location *lymcwd.Location, cwd string) error {
 			if err != nil {
 				return seatengine.Table{}, err
 			}
-			return withProjectDirective(table, location, weaverGeom.StencilsDir)
+			return withDiscussionDirectives(table, location, weaverGeom.StencilsDir, loomCfg.Discussion.GoalInterview)
 		},
 		// CommitDiscussion commits the whole discussion directory,
 		// so that the timestamped siblings of archived stale outputs are not left as untracked dirt.
@@ -884,6 +872,7 @@ func (c *loomCLI) wire(location *lymcwd.Location, cwd string) error {
 		// and the record row's engine selects the citation checks.
 		DiscussionHistory: recordHistory(location, record),
 		RecordEngine:      recordEngine,
+		GoalInterview:     goalInterviewSeam(settingLookup),
 		// RecordWrite is filled for every recipe: it opens the board on a call, never at wire time.
 		RecordWrite: recordWriteDeps(location, record),
 		// RecordSeed is filled for every recipe: it opens the board and reads the seed on a call, never at wire time.
@@ -969,10 +958,14 @@ func (c *loomCLI) wire(location *lymcwd.Location, cwd string) error {
 		ApprovePlan: func() error {
 			return planparser.SetApproved(planparser.PlanDir(location.AnchorPath()))
 		},
-		// ApproveDiscussion copies the discussion decision record onto the run's board entry.
-		// It runs on Discussion-Bouncer's approved settle, before that row's commit seam.
+		// ApproveDiscussion stores the decision record on the board entry on Discussion-Bouncer's approval, before its commit.
+		// A goal interview's record is not copied there, since the operator has yet to approve it.
 		// Storing is idempotent, so the failed-settle resume path converges.
-		ApproveDiscussion: func() error { return approveDiscussion(location, c.runID) },
+		ApproveDiscussion: func() error {
+			return approveReviewedDiscussion(location, c.runID, loomCfg.Discussion.GoalInterview)
+		},
+		// GoalApproval is filled for every recipe: it opens the board and the fabric on a call, never at wire time.
+		GoalApproval: goalApprovalEnv(location, loomCfg, weaverGeom.StencilsDir, weaverGeom.SpecsDir, registry, c.runID),
 		// SeedDiscussedRecord seeds a discussed board entry's stored record into the run.
 		// It runs when the run enters the Motif block, so the block's gate passes over Discussion.
 		SeedDiscussedRecord: func() (bool, error) { return seedDiscussedRecord(location, c.runID, record) },

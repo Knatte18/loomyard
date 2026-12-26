@@ -122,7 +122,7 @@ func bouncerEntry(row RowIdentity, cfg Config, env Env) (shedengine.ShedProducer
 	if err != nil {
 		return nil, err
 	}
-	if err := configRejectUnknown(cfg, "run_subdir", "artifact_paths", "rubric_stencil", "seed_stencil", "commit_seam", ApproveSeamKey, "skip_seam", "carry_over", "subject", "cluster_excludes", "blocking_escalates", "escalate_decisions", "scope_closed", "zero_rounds", "color_segment", "role_prefix", "reviewer_fan_setting", "auto_accept_setting", "harden_round"); err != nil {
+	if err := configRejectUnknown(cfg, "run_subdir", "artifact_paths", "rubric_stencil", "seed_stencil", "commit_seam", ApproveSeamKey, "skip_seam", "carry_over", "subject", "cluster_excludes", "blocking_escalates", "escalate_decisions", "scope_closed", "zero_rounds", "color_segment", "role_prefix", "reviewer_fan_setting", "auto_accept_setting", "operator_settles_setting", "harden_round"); err != nil {
 		return nil, err
 	}
 	if hardenRound {
@@ -147,6 +147,14 @@ func bouncerEntry(row RowIdentity, cfg Config, env Env) (shedengine.ShedProducer
 	autoAccept, err := boolSetting("Bouncer", row, cfg, "auto_accept_setting", env)
 	if err != nil {
 		return nil, err
+	}
+	operatorSettles, err := boolSetting("Bouncer", row, cfg, "operator_settles_setting", env)
+	if err != nil {
+		return nil, err
+	}
+	// The key is refused by its presence, so a recipe fails whatever the setting holds.
+	if _, set := cfg["operator_settles_setting"]; set && carryOverSegment == "" {
+		return nil, fmt.Errorf("shedrecipe: Bouncer: row %q sets %q without %q, so its open findings would reach no one; way forward: set carry_over to the row's segment, or drop operator_settles_setting", row.Name, "operator_settles_setting", "carry_over")
 	}
 
 	// commit_seam and approve_seam are independent optional keys.
@@ -343,6 +351,7 @@ func bouncerEntry(row RowIdentity, cfg Config, env Env) (shedengine.ShedProducer
 		Parent:            segment.Parent,
 		Bounces:           bounces,
 		AutoAccept:        autoAccept,
+		OperatorSettles:   operatorSettles,
 		HardCap:           segment.HardMaxBounces,
 		Subject:           subject,
 		MergeInOnly:       mergeInOnly,

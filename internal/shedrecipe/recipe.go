@@ -265,6 +265,10 @@ type Env struct {
 	// RecordEngine is the engine of the run's record row, which the "discussion" gate reads.
 	// It selects the citation checks that a DiscussionWrite record takes.
 	RecordEngine string
+	// GoalInterview reports whether the run's Discussion is a goal project's interview.
+	// The "discussion" gate then also checks the goal, the checks and the budget a DiscussionWrite record states.
+	// Nil answers false.
+	GoalInterview func() (bool, error)
 	// DescribeTable is the injected shedadapters.TableSource the Describe entry evaluates once per Call.
 	// Building the table needs the fabric's landing geometry,
 	// and the Shed Recipe Registry Invariant bars this package from deriving it.
@@ -294,7 +298,8 @@ type Env struct {
 	// ApprovePlan is the injected closure that marks the reviewed plan approved.
 	// The Bouncer entry invokes it on approval, before the commit seam.
 	ApprovePlan func() error
-	// ApproveDiscussion is the injected closure that copies the run's decision record onto its board entry.
+	// ApproveDiscussion is the injected closure that records the Discussion's approval.
+	// It copies the run's decision record onto its board entry, unless the operator has yet to approve that record.
 	// The Bouncer entry's approve_seam: discussion invokes it on approval, before the commit seam.
 	ApproveDiscussion func() error
 	// SeedDiscussedRecord is the injected closure the undiscussed block gate calls when the run enters the block row.
@@ -354,6 +359,8 @@ type Env struct {
 	// For an after-plan row it also fills Recapture from Drift and PlanGate from PlanIndex.
 	// For that row it fills Realign from Landing and RealignCap from the setting the row names.
 	DependencyAwait loomshed.DependencyAwaitDeps
+	// GoalApproval is what the GoalApproval entry reads, and no other entry does.
+	GoalApproval GoalApprovalEnv
 	// RaddleWrite is a whole-struct passthrough to the Raddle-Write producer and its gate.
 	// Only the RaddleWrite entry reads it.
 	RaddleWrite RaddleWriteEnv

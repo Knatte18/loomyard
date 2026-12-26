@@ -420,6 +420,9 @@ type DiscussionConfig struct {
 	Model       string `yaml:"model"`
 	TimeoutMin  int    `yaml:"timeout_min"`
 	Interactive bool   `yaml:"interactive"`
+	// GoalInterview makes the Discussion the interview a goal project starts with; it needs Interactive.
+	// It is open to the local layer, so a task's run_settings turns it on for one run.
+	GoalInterview bool `yaml:"goal_interview"`
 
 	// Advisors are the Discussion-Write advisors, one seat each; an empty list runs the lead alone.
 	Advisors DiscussionAdvisorList `yaml:"advisors"`

@@ -167,6 +167,16 @@ var LoomTemplateDiscussionAdvisor []byte
 //go:embed loom/loom-directive-project-record.md
 var LoomDirectiveProjectRecord []byte
 
+// LoomDirectiveGoalInterview is the shipped-default goal interview directive for a goal project's Discussion-Write lead.
+//
+//go:embed loom/loom-directive-goal-interview.md
+var LoomDirectiveGoalInterview []byte
+
+// LoomTemplateGoalApproval is the shipped-default prompt of the session that has the operator approve a goal.
+//
+//go:embed loom/loom-template-goal-approval.md
+var LoomTemplateGoalApproval []byte
+
 // LoomTemplatePlan is the loom Plan producer's shipped-default autonomous prompt.
 //
 //go:embed loom/loom-template-plan.md
@@ -1283,6 +1293,8 @@ var entries = []registryEntry{
 	{"loom-template-discussion-chair", &LoomTemplateDiscussionChair},
 	{"loom-template-discussion-advisor", &LoomTemplateDiscussionAdvisor},
 	{"loom-directive-project-record", &LoomDirectiveProjectRecord},
+	{"loom-directive-goal-interview", &LoomDirectiveGoalInterview},
+	{"loom-template-goal-approval", &LoomTemplateGoalApproval},
 	{"loom-template-plan", &LoomTemplatePlan},
 	{"loom-block-plan-glyphs", &LoomBlockPlanGlyphs},
 	{"loom-block-plan-format", &LoomBlockPlanFormat},
@@ -1484,6 +1496,7 @@ var roleOpeningStencils = map[string][]string{
 	"tackler":              {"shed-template-tackler"},
 	"discussion":           {"loom-template-discussion-chair"},
 	"discussion-advisor":   {"loom-template-discussion-advisor"},
+	"goal-approval":        {"loom-template-goal-approval"},
 	"plan":                 {"loom-template-plan"},
 	"weaver":               {"weaver-template-batch"},
 	"verify-fixer":         {"gatefix-frame-cold"},

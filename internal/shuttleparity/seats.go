@@ -143,6 +143,7 @@ var seatTables = []seatTable{
 	{Builder: "internal/loomengine#PlanTable", Holders: []string{"internal/loomengine#PlanTable"}, Build: buildPlan},
 	{Builder: "internal/loomengine#PartsPlanTable", Holders: []string{"internal/loomengine#PartsPlanTable"}, Build: buildPartsPlan},
 	{Builder: "internal/loomengine#DiscussionTable", Holders: []string{"internal/loomengine#DiscussionTable"}, Build: buildDiscussion},
+	{Builder: "internal/loomengine#GoalApprovalTable", Holders: []string{"internal/loomengine#GoalApprovalTable"}, Build: buildGoalApproval},
 	{Builder: "internal/loomengine#RaddleTable", Holders: []string{"internal/loomengine#RaddleTable"}, Build: buildRaddle},
 	{Builder: "internal/shedrecipe#AheadCheckTable", Holders: []string{"internal/shedrecipe#AheadCheckTable"}, Build: buildAheadCheck},
 }
@@ -468,6 +469,20 @@ func buildDiscussion(env SeatEnv) ([]seatengine.Table, error) {
 		return nil, err
 	}
 	table, err := loomengine.DiscussionTable(location, env.Dirs, env.StencilsDir, env.SpecsDir, cfg, env.Registry, env.Slug, false)
+	return []seatengine.Table{table}, err
+}
+
+// buildGoalApproval builds the table of the session that puts a goal interview's record to the operator.
+func buildGoalApproval(env SeatEnv) ([]seatengine.Table, error) {
+	cfg, err := loomConfigOf(env)
+	if err != nil {
+		return nil, err
+	}
+	location, err := standInLocation(env)
+	if err != nil {
+		return nil, err
+	}
+	table, err := loomengine.GoalApprovalTable(location, env.StencilsDir, env.SpecsDir, cfg, env.Registry, "stand-in-project")
 	return []seatengine.Table{table}, err
 }
 

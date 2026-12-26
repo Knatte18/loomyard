@@ -14,6 +14,8 @@
      parent_directive is rendered by internal/parentdirective.
      project_directive is an optional marker rendered by internal/loomengine.ProjectRecordDirective for a run under a beam;
      it shares the pattern directive's line, so an empty value leaves the prompt's bytes unchanged.
+     goal_directive is an optional marker on the same line, rendered by internal/loomengine.GoalInterviewDirective
+     for a run with motif.discussion.goal_interview.
      twill_directive is an optional marker rendered by internal/twilldirective through internal/loomengine;
      it sits on the line that would otherwise be blank, so an empty value leaves the prompt's bytes unchanged.
      edit_directive is a required marker, rendered unconditionally by internal/editdirective.
@@ -32,7 +34,7 @@ Your job is to interview about the design, then write three files that become th
 
 {{.parent_directive}}
 {{.edit_directive}}
-{{.pattern_directive}}{{.project_directive}}
+{{.pattern_directive}}{{.project_directive}}{{.goal_directive}}
 {{.friction_directive}}
 ## Step 1 — Read the task from the board
 

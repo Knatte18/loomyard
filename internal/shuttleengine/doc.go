@@ -310,4 +310,8 @@
 // Its run record still keeps them, so a later fresh start of the role carries them again.
 // A done or live predecessor and an empty role key carry nothing.
 // A Spec with NoCarryOver set has no role key, so it neither takes instructions over nor leaves any to a later start.
+//
+// ReadNewestTurn tells what started the newest turn of a strand's running run by the same reading:
+// a text the operator typed, or anything else, such as the prompt or a send.
+// A command that acts on the operator's word reads it there, since the session that runs the command cannot give it.
 package shuttleengine

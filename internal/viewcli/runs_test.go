@@ -75,6 +75,10 @@ func TestVerbRefusals(t *testing.T) {
 			"DiscussionWriteRunning", false, true, shedengine.StateRunning, loomshed.NameDiscussionWrite,
 			"", running, "Discussion-Write is running and owns the decision record",
 		},
+		{
+			"GoalApprovalRunning", false, true, shedengine.StateRunning, loomshed.NameGoalApproval,
+			"", running, "Goal-Approval is running and owns the decision record",
+		},
 		{"LoomRunDone", false, true, shedengine.StateDone, "Finalize", "", "goto never re-opens a finished run", ""},
 		{
 			"NoLoomRun", false, false, "", "",

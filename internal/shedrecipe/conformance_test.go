@@ -172,6 +172,14 @@ func minimalEntries() map[string]minimalEntry {
 			envFailure("Seats", func(e *Env) { e.Seats = nil }),
 		}},
 		"DependencyAwait": {env: withLanding, cfg: func(*testing.T, Env) Config { return Config{"phase": "after-plan"} }},
+		"GoalApproval": {env: newTestEnv, cfg: emptyConfig, failures: []constructionFailure{
+			envFailure("GoalApproval.Deps.ApprovalPath", func(e *Env) { e.GoalApproval.Deps.ApprovalPath = "goal-approval.json" }),
+			envFailure("GoalApproval.Deps.Approved", func(e *Env) { e.GoalApproval.Deps.Approved = nil }),
+			envFailure("GoalApproval.Deps.Settle", func(e *Env) { e.GoalApproval.Deps.Settle = nil }),
+			envFailure("GoalApproval.Table", func(e *Env) { e.GoalApproval.Table = nil }),
+			envFailure("GoalApproval.PrepareSession", func(e *Env) { e.GoalApproval.PrepareSession = nil }),
+			envFailure("Seats", func(e *Env) { e.Seats = nil }),
+		}},
 		"RaddleWrite": {env: newTestEnv, cfg: func(*testing.T, Env) Config { return gatesCfg("raddle", 3) }, failures: []constructionFailure{
 			envFailure("RaddleWrite.Deps.StatePath", func(e *Env) { e.RaddleWrite.Deps.StatePath = "state.json" }),
 			envFailure("RaddleWrite.Deps.Mode", func(e *Env) { e.RaddleWrite.Deps.Mode = nil }),

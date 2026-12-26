@@ -98,6 +98,7 @@ func TestProjectRecordPaths(t *testing.T) {
 }
 
 // writeBeamBoard writes a board holding two nested beams, a member of the inner beam and a task under no beam into hub.
+// The board also holds a project whose goal is approved, with a task in it.
 // A board write cannot make a beam, so the entries are written to the board file directly.
 func writeBeamBoard(t *testing.T, hub string) {
 	t.Helper()
@@ -105,7 +106,10 @@ func writeBeamBoard(t *testing.T, hub string) {
 		`{"id":1,"slug":"outer","title":"Outer","kind":"project","labels":["bug"],"beam":true},` +
 		`{"id":2,"slug":"inner","title":"Inner","kind":"project","labels":["bug"],"beam":true,"project":"outer"},` +
 		`{"id":3,"slug":"member","title":"Member","kind":"task","labels":["bug"],"project":"inner"},` +
-		`{"id":4,"slug":"loose","title":"Loose","kind":"task","labels":["bug"]}]}`
+		`{"id":4,"slug":"loose","title":"Loose","kind":"task","labels":["bug"]},` +
+		`{"id":5,"slug":"approved","title":"Approved","kind":"project","labels":["bug"],"goal_approved":"2026-10-01T06:00:00Z",` +
+		`"body":"## Goal\n\nShip it.\n\n## Checks\n\n- C1 must\n  - run: true\n  - expect: exit 0\n","budget":{"hours":1,"runs":1,"evaluations":1}},` +
+		`{"id":6,"slug":"late","title":"Late","kind":"task","labels":["bug"],"project":"approved"}]}`
 	if err := os.MkdirAll(fabriclayout.BoardDir(hub), 0o755); err != nil {
 		t.Fatalf("mkdir board: %v", err)
 	}
@@ -138,7 +142,7 @@ func writeBeamRecords(t *testing.T, hub string, slugs ...string) func(slug strin
 	return record
 }
 
-func TestWithProjectDirective(t *testing.T) {
+func TestWithDiscussionDirectives(t *testing.T) {
 	tiergate.Require(t, 0)
 	t.Parallel()
 	hub := t.TempDir()
@@ -150,30 +154,51 @@ func TestWithProjectDirective(t *testing.T) {
 		name     string
 		worktree string
 		// wantRecord is the record path the directive names, empty when the directive must be empty.
-		wantRecord string
+		wantRecord    string
+		goalInterview bool
+		// wantProject is the project the goal interview directive names, empty when the marker must be absent.
+		wantProject string
+		// wantErr is what the refusal must hold, empty when the fill passes.
+		wantErr string
 	}{
 		{name: "AMemberUnderABeamWithARecordGetsADirectiveNamingIt", worktree: "member", wantRecord: record("inner")},
 		{name: "APairUnderNoBeamKeepsTheMarkerEmpty", worktree: "loose"},
+		{name: "AGoalInterviewNamesItsProject", worktree: "member", goalInterview: true, wantRecord: record("inner"), wantProject: "inner"},
+		{name: "AGoalInterviewInNoProjectIsRefused", worktree: "loose", goalInterview: true, wantErr: "way forward: set the task's project"},
+		{name: "AGoalInterviewOverAnApprovedGoalIsRefused", worktree: "late", goalInterview: true, wantErr: "--withdraw approved"},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			t.Parallel()
 			table := seatengine.Table{Values: map[string]string{"slug": tt.worktree}, Optional: []string{loomengine.ProjectDirectiveMarker}}
-			got, err := withProjectDirective(table, &lymcwd.Location{HubPath: hub, WorktreeName: tt.worktree, AnchorRel: "."}, stencilsDir)
+			got, err := withDiscussionDirectives(table, &lymcwd.Location{HubPath: hub, WorktreeName: tt.worktree, AnchorRel: "."}, stencilsDir, tt.goalInterview)
+			if tt.wantErr != "" {
+				if err == nil || !strings.Contains(err.Error(), tt.wantErr) {
+					t.Errorf("withDiscussionDirectives(%s) error = %v; want one holding %q", tt.worktree, err, tt.wantErr)
+				}
+				return
+			}
 			if err != nil {
-				t.Fatalf("withProjectDirective(%s) error = %v; want nil", tt.worktree, err)
+				t.Fatalf("withDiscussionDirectives(%s) error = %v; want nil", tt.worktree, err)
 			}
 			directive := got.Values[loomengine.ProjectDirectiveMarker]
 			if tt.wantRecord == "" {
 				if directive != "" {
-					t.Errorf("withProjectDirective(%s) directive = %q; want empty", tt.worktree, directive)
+					t.Errorf("withDiscussionDirectives(%s) directive = %q; want empty", tt.worktree, directive)
 				}
 			} else if !strings.Contains(directive, tt.wantRecord) {
-				t.Errorf("withProjectDirective(%s) directive = %q; want one naming %q", tt.worktree, directive, tt.wantRecord)
+				t.Errorf("withDiscussionDirectives(%s) directive = %q; want one naming %q", tt.worktree, directive, tt.wantRecord)
 			}
 			want := map[string]string{"slug": tt.worktree, loomengine.ProjectDirectiveMarker: directive}
+			if tt.wantProject != "" {
+				interview := got.Values[loomengine.GoalDirectiveMarker]
+				if !strings.Contains(interview, "`"+tt.wantProject+"`") {
+					t.Errorf("withDiscussionDirectives(%s) goal directive = %q; want one naming %q", tt.worktree, interview, tt.wantProject)
+				}
+				want[loomengine.GoalDirectiveMarker] = interview
+			}
 			if !maps.Equal(got.Values, want) {
-				t.Errorf("withProjectDirective(%s) values = %v; want %v", tt.worktree, got.Values, want)
+				t.Errorf("withDiscussionDirectives(%s) values = %v; want %v", tt.worktree, got.Values, want)
 			}
 		})
 	}

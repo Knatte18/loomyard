@@ -100,9 +100,12 @@ func TestNewDiscussionGate(t *testing.T) {
 	const addedHeading = "### Added after Discussion (parent, 2026-03-04): Keep the cache"
 	dupIDRecord := strings.Replace(strings.Replace(validDecisionRecord, "Decisions text.", "### D1 — a\n\nDecision: a.\n\n### D1 — b\n\nDecision: b.", 1), "Criteria text.", "- D1 holds.", 1)
 	historyError := errors.New("history unavailable")
+	const goalChecks = "## Goal\n\nGoal text.\n\n## Checks\n\n- M1 must\n  - run: make check\n  - expect: exit code 0\n\n"
+	interviewedRecord := strings.Replace(validDecisionRecord, "## Goal\n\nGoal text.\n\n", goalChecks+"## Budget\n\n- hours: 24\n- runs: 30\n- evaluations: 5\n\n", 1)
 
 	tests := []struct {
 		name          string
+		goalInterview bool
 		record        string
 		history       [][]byte
 		historyErr    error
@@ -120,10 +123,13 @@ func TestNewDiscussionGate(t *testing.T) {
 		{name: "a record missing a section never reads the history", record: strings.Replace(validDecisionRecord, "## Goal\n\nGoal text.\n\n", "", 1), history: [][]byte{[]byte(validDecisionRecord + addedEntry)}, wantFindings: "discussion-section-missing"},
 		{name: "a repeated id fails and reads the history once", record: dupIDRecord, wantFindings: "decision-id-duplicate", wantHistoryOn: true},
 		{name: "a history error comes back as the gate's error", record: validDecisionRecord, historyErr: historyError, wantErr: historyError, wantHistoryOn: true},
+		{name: "a goal interview's record passes", goalInterview: true, record: interviewedRecord, wantPassed: true, wantHistoryOn: true},
+		{name: "a goal interview's record with no budget fails", goalInterview: true, record: strings.Replace(validDecisionRecord, "## Goal\n\nGoal text.\n\n", goalChecks, 1), wantFindings: "## Budget", wantHistoryOn: true},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			check, _ := gateOf(t, t.TempDir(), tt.record)
+			check.GoalInterview = func() (bool, error) { return tt.goalInterview, nil }
 			historyCalls := 0
 			check.History = func() ([][]byte, error) {
 				historyCalls++

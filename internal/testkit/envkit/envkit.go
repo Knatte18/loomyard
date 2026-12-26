@@ -534,6 +534,7 @@ func FullEnv(t testing.TB) shedrecipe.Env {
 		CommitDiscussion:  func() error { return nil },
 		DiscussionHistory: func() ([][]byte, error) { return nil, nil },
 		RecordEngine:      "DiscussionWrite",
+		GoalInterview:     func() (bool, error) { return false, nil },
 		DescribeTable: func() (seatengine.Table, error) {
 			return seatengine.Table{
 				RolePrefix: "describe",
@@ -716,6 +717,15 @@ func FullEnv(t testing.TB) shedrecipe.Env {
 			RealignCap:    func() (int, string, error) { return 8, "arras.plan_ahead.realign_cap", nil },
 			RecordRealign: func([]loomshed.RealignEntry) (string, error) { return "", nil },
 			StuckCount:    func(string) (int, error) { return 0, nil },
+		},
+		GoalApproval: shedrecipe.GoalApprovalEnv{
+			Deps: loomshed.GoalApprovalDeps{
+				ApprovalPath: filepath.Join(dir, "goal-approval.json"),
+				Approved:     func() (bool, error) { return false, nil },
+				Settle:       func() error { return nil },
+			},
+			Table:          func() (seatengine.Table, error) { return seatengine.Table{}, nil },
+			PrepareSession: func() error { return nil },
 		},
 		RaddleWrite: raddleWriteEnv(dir),
 		RaddleFile:  raddleFileDeps(dir),

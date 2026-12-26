@@ -43,6 +43,16 @@ A player finishes the first level with keyboard or gamepad.
 The project's `budget` field holds three limits, each a whole number above zero:
 `lym board upsert '{"slug":"<slug>","budget":{"hours":24,"runs":30,"evaluations":5}}'`.
 
+The decision record of a goal interview holds the same three limits, each once, under a heading of their own:
+
+```markdown
+## Budget
+
+- hours: 24
+- runs: 30
+- evaluations: 5
+```
+
 - `hours` counts from the approval.
 - `runs` counts each start of a task's run in the project, evaluations included.
 - `evaluations` counts the starts of tasks that carry `"evaluation":true`.
@@ -68,7 +78,10 @@ Ask the operator which they want before they approve the goal.
 
 ## The approval
 
-- Only the operator approves a goal, with `lym board approve-goal <slug>` in a shell outside any lym session.
+- Only the operator approves a goal, in one of two ways:
+  with `lym board approve-goal <slug>` in a shell outside any lym session,
+  or by typing `approve goal` in the pane of a goal interview's Goal-Approval session,
+  which also writes the interview's goal, checks and budget to the project.
 - While the approval stands, it is the operator's yes to each `feature` task and note in the project,
   and the `feature-note` row of `lym beam autonomy` gives those to the orch.
   It says nothing about an entry outside the project.

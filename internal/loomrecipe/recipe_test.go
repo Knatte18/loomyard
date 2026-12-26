@@ -152,7 +152,7 @@ func TestRecipeVariants(t *testing.T) {
 	tiergate.Require(t, 0)
 	t.Parallel()
 
-	discussionPerch := ringEdges(motifRowNames[1:]...)
+	discussionPerch := ringEdges(loomshed.NameDiscussionBouncer, loomshed.NameDiscussionBurlerReview, loomshed.NameDiscussionBurlerFix)
 	planPerch := ringEdges(loomshed.NamePlanBouncer, loomshed.NamePlanBurlerReview, loomshed.NamePlanBurlerFix)
 	codePerch := ringEdges(loomshed.NameCodeBouncer, loomshed.NameCodeBurlerReview, loomshed.NameCodeBurlerFix)
 
@@ -246,7 +246,7 @@ func TestRecipeVariants(t *testing.T) {
 		{
 			name: "motif", recipe: shedrun.RecipeMotif,
 			rows:    motifRowNames,
-			onDone:  map[string]string{loomshed.NameDiscussionBouncer: ""},
+			onDone:  chainEdges(loomshed.NameDiscussionWrite, loomshed.NameDiscussionBouncer, loomshed.NameGoalApproval),
 			onStuck: discussionPerch,
 		},
 		{
@@ -612,7 +612,7 @@ func renameSettingRefs(value any) any {
 
 // assertTapestryBlocksMatchPreBlockRows asserts that the expanded tapestry recipe holds Motif's rows, then Arras's.
 // Each row is as the pre-block recipe held it, config included, but for the edges the blocks add:
-// Motif enters Discussion-Write and Discussion-Bouncer exits to Arras.
+// Motif enters Discussion-Write, and Discussion-Bouncer goes on to the gated Goal-Approval, which exits to Arras.
 // Arras enters Preflight, whose Done enters Record-Seed, then Ahead-Check and Ahead-Await ahead of Drift-Baseline.
 // Plan-Bouncer's Done enters Dependency-Await ahead of Drift-Await.
 // Two rows' configs also differ from the recording: Weave's holds no implementer_setting,
@@ -652,10 +652,17 @@ func assertTapestryBlocksMatchPreBlockRows(t *testing.T) {
 			preflight = row
 		case slices.Contains(motifRowNames, row.Name):
 			if row.Name == loomshed.NameDiscussionBouncer {
-				row.OnDone = loomshed.NameArras
+				row.OnDone = loomshed.NameGoalApproval
+				row.Config["operator_settles_setting"] = "motif.discussion.goal_interview"
 			}
 			row.BlockPath = loomshed.NameMotif
 			want = append(want, row)
+			if row.Name == loomshed.NameDiscussionBurlerFix {
+				want = append(want, shedbuild.Row{
+					Name: loomshed.NameGoalApproval, Engine: "GoalApproval", OnDone: loomshed.NameArras,
+					EntryGate: shedbuild.EntryChecks{"motif.discussion.goal_interview"}, BlockPath: loomshed.NameMotif,
+				})
+			}
 		default:
 			row.BlockPath = loomshed.NameArras
 			if row.Name == loomshed.NameWeave {
@@ -813,19 +820,21 @@ func TestEntryNumbers(t *testing.T) {
 		{"loom", shedrun.RecipeTapestry, map[string]int{
 			"Motif": 1, "Discussion-Write": 2,
 			"Discussion-Bouncer": 3, "Discussion-Burler-Review": 3, "Discussion-Burler-Fix": 3,
-			"Arras": 4, "Preflight": 5, "Record-Seed": 6, "Ahead-Check": 7, "Ahead-Await": 8,
-			"Drift-Baseline": 9,
-			"Parts-Write":    10, "Parts-Plan-Write": 11,
-			"Plan-Write":   12,
-			"Plan-Bouncer": 13, "Plan-Burler-Review": 13, "Plan-Burler-Fix": 13,
-			"Dependency-Await": 14,
-			"Drift-Await":      15, "Drift-Expect": 16,
-			"Weave": 17, "Drift-Verify": 18,
-			"Code-Bouncer": 19, "Code-Burler-Review": 19, "Code-Burler-Fix": 19,
-			"Drift-Recheck": 20, "Describe": 21, "PR-Review": 22, "Finalize": 23,
+			"Goal-Approval": 4,
+			"Arras":         5, "Preflight": 6, "Record-Seed": 7, "Ahead-Check": 8, "Ahead-Await": 9,
+			"Drift-Baseline": 10,
+			"Parts-Write":    11, "Parts-Plan-Write": 12,
+			"Plan-Write":   13,
+			"Plan-Bouncer": 14, "Plan-Burler-Review": 14, "Plan-Burler-Fix": 14,
+			"Dependency-Await": 15,
+			"Drift-Await":      16, "Drift-Expect": 17,
+			"Weave": 18, "Drift-Verify": 19,
+			"Code-Bouncer": 20, "Code-Burler-Review": 20, "Code-Burler-Fix": 20,
+			"Drift-Recheck": 21, "Describe": 22, "PR-Review": 23, "Finalize": 24,
 		}},
 		{"motif", shedrun.RecipeMotif, map[string]int{
 			"Discussion-Write": 1, "Discussion-Bouncer": 2, "Discussion-Burler-Review": 2, "Discussion-Burler-Fix": 2,
+			"Goal-Approval": 3,
 		}},
 		{"batten", shedrun.RecipeBatten, map[string]int{"Run-Shed": 6, "Close-Window": 7, "Land": 8}},
 		{"darn", shedrun.RecipeDarn, map[string]int{"Record-Write": 2, "Drift-Baseline": 3, "Drift-Await": 4, "Drift-Expect": 5, "Darn-Write": 6, "Drift-Verify": 7, "Code-Bouncer": 8, "Code-Burler-Review": 8, "Code-Burler-Fix": 8, "Drift-Recheck": 9, "Describe": 10, "Dossier-File": 11, "PR-Review": 12, "Finalize": 13}},

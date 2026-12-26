@@ -501,6 +501,14 @@ func TestDecisionVerb_Refusals(t *testing.T) {
 			want: []string{"loom: decision add:", "Discussion-Write is running", "way forward:", "message the Discussion-Write session"},
 		},
 		{
+			name: "Goal-Approval running",
+			setup: func(f *decisionFake, _ *decisionInput) {
+				f.status = shedengine.Status{State: shedengine.StateRunning, CurrentProducer: loomshed.NameGoalApproval}
+				f.found = true
+			},
+			want: []string{"Goal-Approval is running", "way forward:", "message the Goal-Approval session"},
+		},
+		{
 			name: "raddle run at Raddle-File after the filing",
 			setup: func(f *decisionFake, _ *decisionInput) {
 				f.atRaddleFile().raddleFiled = []string{"part-a", "part-b"}

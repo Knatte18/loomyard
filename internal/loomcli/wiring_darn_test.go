@@ -71,6 +71,7 @@ const wantDarnWriteCall = "lym gate test --wait --gate darn-write --stop-on-fail
 //lym:seam internal/loomshed#DependencyAwaitDeps
 //lym:seam internal/loomshed#DarnDeps
 //lym:seam internal/loomshed#DossierFileDeps
+//lym:seam internal/loomshed#GoalApprovalDeps
 //lym:seam internal/loomshed#RaddleCheck
 //lym:seam internal/loomshed#RaddleFileDeps
 //lym:seam internal/loomshed#RaddleWriteDeps
@@ -84,6 +85,7 @@ const wantDarnWriteCall = "lym gate test --wait --gate darn-write --stop-on-fail
 //lym:seam internal/shedadapters#CommandDeps
 //lym:seam internal/shedrecipe#Env
 //lym:seam internal/shedrecipe#RaddleWriteEnv
+//lym:seam internal/shedrecipe#GoalApprovalEnv
 //lym:seam internal/shellguard#StrayLymDirs
 //lym:seam internal/shuttleengine#Config
 //lym:seam internal/weaverengine#Config

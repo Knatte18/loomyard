@@ -148,6 +148,27 @@ func TestGoalGuards(t *testing.T) {
 	newLimit := map[string]any{"slug": "game", "budget": map[string]any{"hours": 20, "runs": 2, "evaluations": 1}}
 	looserCheck := strings.Replace(goalBody, "the level-complete screen", "any screen", 1)
 
+	const (
+		interviewedSections = "## Goal\n\nWin every level.\n\n## Checks\n\n- W1 must\n  - run: make win\n  - expect: exit code 0\n"
+		interviewedRecord   = interviewedSections + "\n## Budget\n\n- hours: 24\n- runs: 30\n- evaluations: 5\n\n## Scope\n\nThe levels.\n"
+	)
+	// interview approves record for the project slug and checks that the project's body is then wantBody.
+	interview := func(slug, record, wantBody string) func(b *boardengine.Board) error {
+		return func(b *boardengine.Board) error {
+			project, _, err := b.ApproveInterviewedGoal(slug, record)
+			if err != nil {
+				return err
+			}
+			wantBudget := boardengine.GoalBudget{Hours: 24, Runs: 30, Evaluations: 5}
+			if project.Body != wantBody || project.Budget == nil || *project.Budget != wantBudget || project.GoalApproved.IsZero() {
+				t.Errorf("ApproveInterviewedGoal(%q) = body %q, budget %+v, approved %s; want body %q, budget %+v and an approval",
+					slug, project.Body, project.Budget, project.GoalApproved, wantBody, wantBudget)
+			}
+			return nil
+		}
+	}
+	interviewGame := interview("game", interviewedRecord, "# Game\n\n"+interviewedSections+"\n## Notes\n\nFree text.\n")
+
 	tests := []struct {
 		name       string
 		strandName string
@@ -168,6 +189,13 @@ func TestGoalGuards(t *testing.T) {
 			act: func(b *boardengine.Board) error {
 				return errors.Join(upsert(map[string]any{"slug": "game", "budget": nil})(b), approve(b))
 			}},
+		{name: "AnInterviewReplacesTheGoalAndKeepsTheRest", strandName: runAgent, act: interviewGame, wantApproved: "2026-10-01T08:00:00Z"},
+		{name: "AnInterviewGivesAProjectItsFirstGoal", strandName: runAgent, act: interview("levels", interviewedRecord, interviewedSections)},
+		{name: "AnInterviewRepeatsItsApproval", strandName: runAgent, wantApproved: "2026-10-01T08:00:00Z",
+			act: func(b *boardengine.Board) error { return errors.Join(interviewGame(b), interviewGame(b)) }},
+		{name: "AnInterviewOverAnotherApprovedGoal", strandName: runAgent, approvedAt: earlier, act: interviewGame, refusal: []string{"another approved goal", "--withdraw game"}},
+		{name: "AnInterviewWithALimitMissing", strandName: runAgent, refusal: []string{"## Budget", "runs"},
+			act: interview("game", strings.Replace(interviewedRecord, "- runs: 30\n", "", 1), "")},
 		{name: "TheOrchWithdraws", strandName: orch, approvedAt: earlier, refusal: []string{orch},
 			act: func(b *boardengine.Board) error { _, _, err := b.WithdrawGoal("game"); return err }},
 		{name: "TheOrchWritesAGoalBeforeTheApproval", strandName: orch, act: upsert(map[string]any{"slug": "game", "body": looserCheck})},

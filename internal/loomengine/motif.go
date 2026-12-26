@@ -101,6 +101,7 @@ func MotifConfigSpec() configengine.Spec {
 			"discussion.model":                     none,
 			"discussion.timeout_min":               none,
 			"discussion.interactive":               none,
+			"discussion.goal_interview":            none,
 			"discussion.advisors":                  guard,
 			"discussion.lenses":                    guard,
 			"discussion.gate_fixer":                none,

@@ -87,6 +87,11 @@ func DiscussionTable(layout *lymcwd.Location, dirs configengine.Dirs, stencilsDi
 	if slug == "" {
 		return seatengine.Table{}, fmt.Errorf("loom: DiscussionTable: slug must not be empty")
 	}
+	if cfg.Discussion.GoalInterview && !cfg.Discussion.Interactive {
+		interactive := FullKeyName(DiscussionInteractiveKey)
+		return seatengine.Table{}, fmt.Errorf("loom: DiscussionTable: %s is true and %s is false, so no operator would answer the interview; way forward: set %s to true in the task's run_settings, then run %q again",
+			FullKeyName(DiscussionGoalInterviewKey), interactive, interactive, "lym loom start")
+	}
 
 	chairChoice, err := resolveModelChoice(cfg.Discussion.Model, reg)
 	if err != nil {
@@ -179,7 +184,7 @@ func DiscussionTable(layout *lymcwd.Location, dirs configengine.Dirs, stencilsDi
 			friction.MarkerName:    frictionDirective,
 			"glossary":             heddleengine.Glossary(),
 		},
-		Optional: []string{"pattern_directive", ProjectDirectiveMarker, friction.MarkerName, twilldirective.MarkerName},
+		Optional: []string{"pattern_directive", ProjectDirectiveMarker, GoalDirectiveMarker, friction.MarkerName, twilldirective.MarkerName},
 		Seats:    append([]seatengine.Seat{lead}, seats...),
 	}, nil
 }

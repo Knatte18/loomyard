@@ -33,10 +33,11 @@ var recipePhaseTables = map[string]phaseTable{
 }
 
 // tapestryPhaseTable returns the phase table of a tapestry run:
-// the table of an arras run, with the Discussion and Motif families counted under discussion.
+// the table of an arras run, with the Discussion, Goal and Motif families counted under discussion.
 func tapestryPhaseTable() phaseTable {
 	table := arrasPhaseTable()
 	table.families[rowFamily(loomshed.NameDiscussionWrite)] = PhaseDiscussion
+	table.families[rowFamily(loomshed.NameGoalApproval)] = PhaseDiscussion
 	table.families[rowFamily(loomshed.NameMotif)] = PhaseDiscussion
 	return table
 }

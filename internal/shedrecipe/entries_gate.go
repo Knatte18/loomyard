@@ -223,6 +223,7 @@ func resolvePlainGateClosure(entry, row, gateKey string, index int, name string,
 			check.WorktreeRoot = env.WorktreeRoot
 			check.Index = env.PlanIndex
 			check.Citations = true
+			check.GoalInterview = env.GoalInterview
 		}
 		return loomshed.NewDiscussionGate(check), nil
 	case "plan":

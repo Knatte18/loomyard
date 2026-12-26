@@ -33,6 +33,20 @@ func renderFindings[T interface{ Error() string }](items []T) []string {
 	return rendered
 }
 
+// discussionCheck returns the check of the armed run's discussion files, the one its record row's gate runs.
+func (c *loomCLI) discussionCheck() loomshed.DiscussionCheck {
+	return loomshed.DiscussionCheck{
+		RecordPath:     c.env.DecisionRecordPath,
+		SupportLogPath: c.env.SupportLogPath,
+		RelevantPath:   c.env.RelevantPath,
+		WorktreeRoot:   c.env.WorktreeRoot,
+		Index:          c.env.PlanIndex,
+		History:        c.env.DiscussionHistory,
+		Citations:      c.env.RecordEngine == "DiscussionWrite",
+		GoalInterview:  c.env.GoalInterview,
+	}
+}
+
 // validateDiscussionCmd builds the `validate-discussion` subcommand:
 // the standalone form of the checks the Discussion-Write and Discussion-Burler-Fix gates run, for use before handoff.
 // It commits nothing.
@@ -53,7 +67,8 @@ files, and it commits nothing.
 On a run whose record Discussion-Write writes, it also runs the citation check,
 which refuses a path or symbol the decision record cites that does not exist in
 the worktree, unless marked (new) or (removed), and the relevant list check when
-relevant.md exists.
+relevant.md exists. With motif.discussion.goal_interview set, it also checks the
+form of the goal, the checks and the budget the record states.
 
 Example:
   lym loom validate-discussion`,
@@ -64,15 +79,7 @@ Example:
 			}
 			out := cmd.OutOrStdout()
 
-			findings, err := loomshed.ValidateDiscussion(loomshed.DiscussionCheck{
-				RecordPath:     c.env.DecisionRecordPath,
-				SupportLogPath: c.env.SupportLogPath,
-				RelevantPath:   c.env.RelevantPath,
-				WorktreeRoot:   c.env.WorktreeRoot,
-				Index:          c.env.PlanIndex,
-				History:        c.env.DiscussionHistory,
-				Citations:      c.env.RecordEngine == "DiscussionWrite",
-			})
+			findings, err := loomshed.ValidateDiscussion(c.discussionCheck())
 			if err != nil {
 				clihelp.SetExit(cmd.Context(), output.Err(out, "loom: validate discussion: "+err.Error()))
 				return nil

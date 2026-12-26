@@ -665,6 +665,7 @@ var wantProducerTable = []wantProducerRow{
 	{loomshed.NameDiscussionBouncer, "Bouncer", bouncerType},
 	{loomshed.NameDiscussionBurlerReview, "BurlerReview", burlerReviewType},
 	{loomshed.NameDiscussionBurlerFix, "BurlerFix", burlerFixType},
+	{loomshed.NameGoalApproval, "GoalApproval", reflect.TypeOf(loomshed.NewGoalApproval("", nil, loomshed.GoalApprovalDeps{}))},
 	{loomshed.NameArras, shedrecipe.EngineBlock, blockProducerType()},
 	{loomshed.NamePreflight, "Preflight", reflect.TypeOf(preflightshed.NewPreflightWithChecks("", "", preflightshed.Checks{}))},
 	{loomshed.NameRecordSeed, shedrecipe.LoomSeedEngine, reflect.TypeOf(loomshed.NewRecordSeed("", loomshed.RecordSeedDeps{}))},
@@ -723,7 +724,7 @@ func wantPawlRows() []wantPawlRow {
 }
 
 // motifRowNames are the motif recipe's rows, in file order.
-var motifRowNames = []string{loomshed.NameDiscussionWrite, loomshed.NameDiscussionBouncer, loomshed.NameDiscussionBurlerReview, loomshed.NameDiscussionBurlerFix}
+var motifRowNames = []string{loomshed.NameDiscussionWrite, loomshed.NameDiscussionBouncer, loomshed.NameDiscussionBurlerReview, loomshed.NameDiscussionBurlerFix, loomshed.NameGoalApproval}
 
 // hardenRing is the hardener recipe's ring rows in the order their on_stuck edges walk them.
 var hardenRing = []string{loomshed.NameHardenBouncer, loomshed.NameHardenBurlerReview, loomshed.NameHardenBurlerFix}

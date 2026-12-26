@@ -1,6 +1,7 @@
 // discussionrecord.go moves a run's Discussion decision record between the run and its board entry.
 // It stores the record on the entry when the discussion is approved,
 // and it seeds the stored record of a discussed entry into the run.
+// It also commits the discussion directory.
 
 package loomcli
 
@@ -11,8 +12,10 @@ import (
 	"os"
 
 	"github.com/Knatte18/loomyard/internal/boardengine"
+	"github.com/Knatte18/loomyard/internal/fabricengine"
 	"github.com/Knatte18/loomyard/internal/fsx"
 	"github.com/Knatte18/loomyard/internal/logger"
+	"github.com/Knatte18/loomyard/internal/loomcore"
 	"github.com/Knatte18/loomyard/internal/loomengine"
 	"github.com/Knatte18/loomyard/internal/loomshed"
 	"github.com/Knatte18/loomyard/internal/lymcwd"
@@ -78,4 +81,19 @@ func seedDiscussedRecord(location *lymcwd.Location, runID string, record runReco
 		return false, fmt.Errorf("commit the stored decision record: %w", err)
 	}
 	return true, nil
+}
+
+// commitDiscussion commits the discussion artifacts of location's worktree through the fabric.
+func commitDiscussion(location *lymcwd.Location) error {
+	_, _, err := fabricengine.CommitAnchoredPaths(fabricengine.NewMutations(""), location, discussionCommitPathspec(location), loomcore.RunCommitSubject(loomcore.RunCommitDiscussion, seedSlug(location.WorktreeName)), fabricengine.EnvSyncOptions())
+	return err
+}
+
+// discussionCommitPathspec returns the pathspec a discussion commit stages:
+// the whole discussion directory and the plan amendment record.
+func discussionCommitPathspec(location *lymcwd.Location) []string {
+	paths := []string{loomengine.DiscussionDirRel()}
+	return append(paths, amendmentPathspec(location, func(rel string) (bool, error) {
+		return fabricengine.PathTracked(location.AnchorPath(), rel)
+	})...)
 }

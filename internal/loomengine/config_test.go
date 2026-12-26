@@ -162,6 +162,7 @@ var templateDefaults = map[string]any{
 	"Discussion.Model":                  "opus[medium]",
 	"Discussion.TimeoutMin":             480,
 	"Discussion.Interactive":            false,
+	"Discussion.GoalInterview":          false,
 	"Raddle.Model":                      "opus[high]",
 	"Raddle.AutoApprove":                false,
 	"Review.ReviewerModel":              burlerengine.ModelSpecList{"opus[medium]"},

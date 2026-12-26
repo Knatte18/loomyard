@@ -14,6 +14,7 @@ import (
 var sessionModelKeys = map[string]shuttleengine.ModelKey{
 	engineDarnWrite:       darnengine.WriterModel,
 	engineDiscussionWrite: loomengine.DiscussionModel,
+	engineGoalApproval:    loomengine.DiscussionModel,
 	enginePlanWrite:       loomengine.PlanModel,
 	enginePartsWrite:      loomengine.PartsModel,
 	engineRaddleWrite:     loomengine.RaddleModel,

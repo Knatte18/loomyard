@@ -33,6 +33,7 @@ const (
 
 	NameDiscussionBurlerReview = "Discussion-Burler-Review"
 	NameDiscussionBurlerFix    = "Discussion-Burler-Fix"
+	NameGoalApproval           = "Goal-Approval"
 	NamePlanBurlerReview       = "Plan-Burler-Review"
 	NamePlanBurlerFix          = "Plan-Burler-Fix"
 

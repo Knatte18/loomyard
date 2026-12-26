@@ -314,17 +314,20 @@ func TestBouncer_AutoAccept(t *testing.T) {
 		autoAccept        bool
 		blockingEscalates bool
 		escalateDecisions bool
+		operatorSettles   bool
 		// A hardCap of 0 sets none.
 		hardCap int
 		// report replaces round 2's review report; empty keeps the report with no findings.
 		report string
+		// fixerReport is round 2's fixer report; empty writes none.
+		fixerReport string
 		// ledger is the judged round's ledger; nil holds the one open gating entry.
 		ledger      []evidenceEntry
 		bounces     func() (int, int, bool, error)
 		escalated   bool
 		decide      CirclingDecision
 		wantOutcome shedengine.Outcome
-		// wantCause is the escalation cause an Awaiting row writes.
+		// wantCause is the escalation cause an Awaiting or an operatorSettles row writes.
 		wantCause EscalationCause
 		// A nil liveRed tells none.
 		liveRed func(round int) (bool, error)
@@ -395,6 +398,26 @@ func TestBouncer_AutoAccept(t *testing.T) {
 			wantOutcome: shedengine.Stuck},
 		{name: "a recorded parent accept settles with automatic false", verdict: "CONTINUE", autoAccept: true, bounces: spentBounces, escalated: true, decide: CirclingAccept,
 			wantOutcome: shedengine.Done, wantSettled: true},
+		{name: "OperatorSettles passes a decision finding on and carries it over", verdict: "CONVERGED", harvest: true, escalateDecisions: true, operatorSettles: true, bounces: belowBounces,
+			report:      decisionReviewContent(reviewFixtureFinding{"D1", "LOW", "decision"}),
+			ledger:      []evidenceEntry{{"alpha", "resolved", "design", "MEDIUM"}},
+			wantOutcome: shedengine.Done, wantSettled: true, wantAutomaticValue: true, wantCause: EscalationDecision, wantCarried: []string{"D1"}},
+		{name: "OperatorSettles passes an open BLOCKING entry at a spent budget on and carries it over", verdict: "CONTINUE", harvest: true, blockingEscalates: true, operatorSettles: true, bounces: spentBounces,
+			ledger:      []evidenceEntry{{"alpha", "resolved", "design", "MEDIUM"}, {"hard", "open", "scope", "BLOCKING"}},
+			wantOutcome: shedengine.Done, wantSettled: true, wantAutomaticValue: true, wantCause: EscalationBudget, wantCarried: []string{"hard"}},
+		{name: "OperatorSettles leaves a decision finding over an open BLOCKING entry to the next round below the budget", verdict: "CONTINUE", harvest: true, escalateDecisions: true, operatorSettles: true, bounces: belowBounces,
+			report:      decisionReviewContent(reviewFixtureFinding{"D1", "LOW", "decision"}),
+			ledger:      []evidenceEntry{{"alpha", "resolved", "design", "MEDIUM"}, {"hard", "open", "scope", "BLOCKING"}},
+			wantOutcome: shedengine.Stuck, wantJudgeKept: true},
+		{name: "OperatorSettles re-judges a decision round whose ledger drops a key", verdict: "CONTINUE", harvest: true, escalateDecisions: true, operatorSettles: true, bounces: belowBounces,
+			report:      decisionReviewContent(reviewFixtureFinding{"D1", "LOW", "decision"}),
+			ledger:      []evidenceEntry{{"beta", "open", "design", "MEDIUM"}},
+			wantOutcome: shedengine.Stuck},
+		{name: "OperatorSettles carries over a LOW design finding the fixer handed over", verdict: "CONTINUE", harvest: true, escalateDecisions: true, operatorSettles: true, bounces: belowBounces,
+			report:      decisionReviewContent(reviewFixtureFinding{"P1", "LOW", "design"}),
+			fixerReport: "---\ndispositions:\n  - id: P1\n    disposition: to-parent\n    reason: no fix round builds it\n---\n",
+			ledger:      []evidenceEntry{{"alpha", "resolved", "design", "MEDIUM"}},
+			wantOutcome: shedengine.Done, wantSettled: true, wantAutomaticValue: true, wantCause: EscalationDecision, wantCarried: []string{"P1"}},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
@@ -411,6 +434,7 @@ func TestBouncer_AutoAccept(t *testing.T) {
 			cfg.AutoAccept = tt.autoAccept
 			cfg.BlockingEscalates = tt.blockingEscalates
 			cfg.EscalateDecisions = tt.escalateDecisions
+			cfg.OperatorSettles = tt.operatorSettles
 			if tt.hardCap != 0 {
 				cfg.HardCap = tt.hardCap
 			}
@@ -436,6 +460,11 @@ func TestBouncer_AutoAccept(t *testing.T) {
 			for n := 1; n <= 2; n++ {
 				if err := os.WriteFile(roundReviewPath(cfg.RunDir, n), []byte("review\n"), 0o644); err != nil {
 					t.Fatalf("WriteFile(review round %d) = %v; want nil", n, err)
+				}
+			}
+			if tt.fixerReport != "" {
+				if err := os.WriteFile(roundFixerReportPath(cfg.RunDir, 2), []byte(tt.fixerReport), 0o644); err != nil {
+					t.Fatalf("WriteFile(fixer report round 2) = %v; want nil", err)
 				}
 			}
 			if tt.escalated {
@@ -491,7 +520,9 @@ func TestBouncer_AutoAccept(t *testing.T) {
 				}
 			}
 			if tt.wantOutcome != shedengine.Awaiting && tt.decide == "" {
-				requireNoEscalation(t, &cfg)
+				if tt.wantCause == "" {
+					requireNoEscalation(t, &cfg)
+				}
 				if ptr.ParentNotice != "" {
 					t.Errorf("ParentNotice = %q; want none", ptr.ParentNotice)
 				}

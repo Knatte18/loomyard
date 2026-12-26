@@ -146,8 +146,8 @@ func verbRefusals(parked, childFound bool, child shedengine.Status) (pause, goTo
 		if !parked {
 			goTo = "goto moves only a halted run, and this run is running; pause it at a row first"
 		}
-		if child.CurrentProducer == loomshed.NameDiscussionWrite {
-			decision = loomshed.NameDiscussionWrite + " is running and owns the decision record"
+		if loomshed.OwnsDecisionRecord(child.CurrentProducer) {
+			decision = child.CurrentProducer + " is running and owns the decision record"
 		}
 	}
 	return "", goTo, decision

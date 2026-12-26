@@ -228,6 +228,7 @@ func TestBouncerEntry_ConstructionFailures(t *testing.T) {
 		{"UnknownColorSegment", func(c Config, _ *Env) { c["color_segment"] = "teal" }, []string{"color_segment", "teal"}},
 		{"InvalidRolePrefix", func(c Config, _ *Env) { c["role_prefix"] = "Plan!" }, []string{"role_prefix", "Plan!"}},
 		{"NonBooleanBlockingEscalates", func(c Config, _ *Env) { c["blocking_escalates"] = "yes" }, []string{"blocking_escalates"}},
+		{"OperatorSettlesWithoutCarryOver", func(c Config, _ *Env) { c["operator_settles_setting"] = "" }, []string{`row "review-bounce"`, "operator_settles_setting", "carry_over", "way forward:"}},
 	}
 	for _, tt := range valueRefusals {
 		t.Run(tt.name, func(t *testing.T) {

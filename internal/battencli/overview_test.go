@@ -96,7 +96,7 @@ func TestOverviewRunCells(t *testing.T) {
 				Batten: foundStatus(shedengine.StateRunning, battenrecipe.NameRunShed, shedengine.HistoryEntry{At: stamp(minutesAgo(90))}),
 				Child:  foundStatus(shedengine.StateRunning, "Plan-Write", shedengine.HistoryEntry{At: stamp(minutesAgo(30))}),
 			},
-			want: RunCells{State: "running", Stage: "6.12 Plan-Write", InStage: "30m"},
+			want: RunCells{State: "running", Stage: "6.13 Plan-Write", InStage: "30m"},
 		},
 		{
 			name: "a child row in a review segment takes its segment's number",
@@ -105,7 +105,7 @@ func TestOverviewRunCells(t *testing.T) {
 				Batten: foundStatus(shedengine.StateRunning, battenrecipe.NameRunShed, shedengine.HistoryEntry{At: stamp(minutesAgo(90))}),
 				Child:  foundStatus(shedengine.StateRunning, "Plan-Burler-Review", shedengine.HistoryEntry{At: stamp(minutesAgo(30))}),
 			},
-			want: RunCells{State: "running", Stage: "6.13 Plan-Burler-Review", InStage: "30m"},
+			want: RunCells{State: "running", Stage: "6.14 Plan-Burler-Review", InStage: "30m"},
 		},
 		{
 			name: "a child at the implementer row shows its implementer beside the row",
@@ -114,7 +114,7 @@ func TestOverviewRunCells(t *testing.T) {
 				Batten: foundStatus(shedengine.StateRunning, battenrecipe.NameRunShed, shedengine.HistoryEntry{At: stamp(minutesAgo(90))}),
 				Child:  foundStatus(shedengine.StateRunning, "Weave", shedengine.HistoryEntry{At: stamp(minutesAgo(30))}),
 			},
-			want: RunCells{State: "running", Stage: "6.17 Weave · Weaver", InStage: "30m"},
+			want: RunCells{State: "running", Stage: "6.18 Weave · Weaver", InStage: "30m"},
 		},
 		{
 			name: "a child at the implementer row lists its batches with their state, time, card count, tokens and agents after the count left",
@@ -138,7 +138,7 @@ func TestOverviewRunCells(t *testing.T) {
 					},
 				},
 			},
-			want: RunCells{State: "running", Stage: "6.17 Weave · Weaver", InStage: "1h00m", Batches: []string{
+			want: RunCells{State: "running", Stage: "6.18 Weave · Weaver", InStage: "1h00m", Batches: []string{
 				"batches: 1 of 4 done, 3 left; 492k fresh, 3.5M cached",
 				"01  done 14m         2 cards  412k fresh, 3.5M cached  01-a, 02-b",
 				"    attempt 1, rung 1  failed 6m    120k fresh, 1.5M cached",
@@ -168,7 +168,7 @@ func TestOverviewRunCells(t *testing.T) {
 					},
 				},
 			},
-			want: RunCells{State: "running", Stage: "6.17 Weave · Weaver", InStage: "30m", Batches: []string{
+			want: RunCells{State: "running", Stage: "6.18 Weave · Weaver", InStage: "30m", Batches: []string{
 				"batches: 0 of 2 done, 2 left; 50k fresh, 400k cached",
 				"01  failed   1 card  50k fresh, 400k cached  01-a",
 				"    attempt 1, rung 1  failed 10m  50k fresh, 400k cached",
@@ -206,7 +206,7 @@ func TestOverviewRunCells(t *testing.T) {
 				Batten: foundStatus(shedengine.StateRunning, battenrecipe.NameRunShed, shedengine.HistoryEntry{At: stamp(minutesAgo(40))}),
 				Child:  foundStatus(shedengine.StateRunning, "Plan-Write"),
 			},
-			want: RunCells{State: "running", Stage: "6.12 Plan-Write", InStage: "40m"},
+			want: RunCells{State: "running", Stage: "6.13 Plan-Write", InStage: "40m"},
 		},
 		{
 			name: "a run in Run-Shed whose child status is not found shows batten's producer",
@@ -450,7 +450,7 @@ func TestDobbyRunCells_ReadsTheRunsFromDisk(t *testing.T) {
 	}
 
 	want := map[string]RunCells{
-		"run-a":      {State: "running", Stage: "6.12 Plan-Write", InStage: "2h00m", Owes: owesPush},
+		"run-a":      {State: "running", Stage: "6.13 Plan-Write", InStage: "2h00m", Owes: owesPush},
 		"run-b":      {State: "running", Stage: "Plan", InStage: "1h00m", Owes: owesTip},
 		"future-key": {State: "running", Stage: "Plan", InStage: "-"},
 	}
@@ -600,7 +600,7 @@ func TestDobbyRunCells_ResolvesTheChildPairAgainInEachRunShedSpell(t *testing.T)
 	if err := shedrun.WriteSeed(locationkit.Location(hub, slug, "."), shedrun.SelfRunID, shedrun.Seed{Recipe: shedrun.RecipeTapestry, Driver: shedrun.DriverGo}); err != nil {
 		t.Fatal(err)
 	}
-	check("read in the first Run-Shed spell", RunCells{State: "running", Stage: "6.12 Plan-Write", InStage: "2h00m"})
+	check("read in the first Run-Shed spell", RunCells{State: "running", Stage: "6.13 Plan-Write", InStage: "2h00m"})
 
 	// The run leaves Run-Shed, the pair's anchor moves, and a new run enters Run-Shed again.
 	writeOverviewStatus(t, battenStatus, shedengine.Status{State: shedengine.StateRunning, CurrentProducer: "Plan"}, minutesAgo(50))

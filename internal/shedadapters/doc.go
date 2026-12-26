@@ -168,6 +168,11 @@
 // That check needs no seam.
 // An escalation writes round-<N>-escalation.md and round-<N>-parent-notice.md and returns Awaiting with the ledger path.
 // A re-call over an existing record rewrites nothing and returns the same Awaiting.
+// With BouncerConfig.OperatorSettles set, an escalated round is accepted at once instead:
+// the record stands, and the carry-over takes the round's open findings to the row that puts them to the operator.
+// A round with a finding of class decision or a handed one can be held back from that accept first.
+// It is re-judged over a refused accept while budget is left.
+// It runs another round over an open BLOCKING entry of another class outside the soft-cap window.
 // A recorded decision is acted on first, whatever the budget.
 // A pending accept settles its record and maps to Done after Approve and Commit.
 // A continue below the hard cap maps to Stuck, BudgetExempt when the cause is budget or the budget is reached.

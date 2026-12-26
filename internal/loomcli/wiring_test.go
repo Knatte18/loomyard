@@ -666,6 +666,8 @@ func TestVerbUsesLightweightWiring(t *testing.T) {
 		{"RestoreRenumber", "restore-renumber", true},
 		{"RaddlePropose", "raddle-propose", true},
 		{"RaddleApprove", "raddle-approve", true},
+		{"GoalPropose", "goal-propose", true},
+		{"GoalApprove", "goal-approve", true},
 		{"Run", "run", false},
 		{"Start", "start", false},
 		{"Step", "step", false},

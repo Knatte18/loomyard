@@ -375,6 +375,15 @@ func newTestEnv(t *testing.T) Env {
 			CommitRecord:    func(string) error { return nil },
 			SetAheadOf:      func([]string) error { return nil },
 		},
+		GoalApproval: GoalApprovalEnv{
+			Deps: loomshed.GoalApprovalDeps{
+				ApprovalPath: filepath.Join(dir, "goal-approval.json"),
+				Approved:     func() (bool, error) { return false, nil },
+				Settle:       func() error { return nil },
+			},
+			Table:          func() (seatengine.Table, error) { return seatengine.Table{}, nil },
+			PrepareSession: func() error { return nil },
+		},
 		RaddleWrite: validRaddleWriteEnv(dir),
 		RaddleFile:  validRaddleFileDeps(dir),
 		DossierFile: loomshed.DossierFileDeps{

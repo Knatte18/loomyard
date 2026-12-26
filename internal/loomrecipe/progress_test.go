@@ -107,11 +107,11 @@ func TestRouting_ProgressAt(t *testing.T) {
 			{loomshed.NameDiscussionBouncer, 3, "Discussion-Review"},
 			{loomshed.NameDiscussionBurlerFix, 3, "Discussion-Review"},
 			// The step a pass-over of Motif moves to.
-			{loomshed.NameArras, 4, loomshed.NameArras},
-			{loomshed.NamePreflight, 5, loomshed.NamePreflight},
-			{loomshed.NameAheadCheck, 7, loomshed.NameAheadCheck},
-			{loomshed.NameAheadAwait, 8, loomshed.NameAheadAwait},
-			{loomshed.NameDriftBaseline, 9, loomshed.NameDriftBaseline},
+			{loomshed.NameArras, 5, loomshed.NameArras},
+			{loomshed.NamePreflight, 6, loomshed.NamePreflight},
+			{loomshed.NameAheadCheck, 8, loomshed.NameAheadCheck},
+			{loomshed.NameAheadAwait, 9, loomshed.NameAheadAwait},
+			{loomshed.NameDriftBaseline, 10, loomshed.NameDriftBaseline},
 		} {
 			if got := routing.ProgressAt(want.row); got.Step != want.step || got.Name != want.name {
 				t.Errorf("ProgressAt(%q) = step %d %q; want step %d %q", want.row, got.Step, got.Name, want.step, want.name)

@@ -682,7 +682,8 @@ User-facing modules each get one `lym <module>` namespace:
   A project may state a goal with checks in its body and carry a `budget` of hours, runs and evaluations,
   in the form `lym board policy goal` prints; `lym board goal <slug>` shows them with what is used.
   Its `end_pull_request` says whether the project's beam lands through a pull request the operator approves.
-  The operator approves the goal with `lym board approve-goal`, and from then on alone changes any of these.
+  The operator approves the goal with `lym board approve-goal`, or in the pane of the project's goal interview,
+  and from then on alone changes any of these.
   The board counts each run started under an approved goal, and refuses a start once a limit is reached.
   `lym board accept-check` records a should accepted as good enough, with the independent agent that agreed.
   Agents use the board through the `ly:board` skill.
@@ -1865,7 +1866,7 @@ User-facing modules each get one `lym <module>` namespace:
   A seed commit that conflicts at push is dropped and regenerated.
 - **loom** — phased orchestrator: drives its flat, ordered producer list, each row gated by a `Bouncer` review segment.
   The list is `contracts/recipes/tapestry-recipe.yaml`, assembled by `internal/loomrecipe`:
-  its `Motif` block runs `motif-recipe.yaml`'s Discussion rows
+  its `Motif` block runs the rows of `motif-recipe.yaml`
   and its `Arras` block runs `arras-recipe.yaml`'s rows after them.
   Arras's `Ahead-Check` row, after `Record-Seed`,
   decides before any plan is written whether the run plans ahead of its unlanded dependencies.
@@ -1881,13 +1882,16 @@ User-facing modules each get one `lym <module>` namespace:
   and the run reroutes to the Plan-Review ring to carry them.
   The packages are `internal/loomcli`, `internal/loomengine`, `internal/loomshed`, `internal/loomrecipe`
   and `internal/shedverbs`.
-  The verbs are `lym loom start|resume|run|step|status|pause|commit-records|validate-discussion|validate-plan|validate-parts|join-parts|insert-card|remove-card|restore-renumber|validate-description|description-rules|call-rules|output-paths|lint-comments|lint-pattern|lint-tiers|lint-limits|fmt|circling accept|continue|decision add|decision replace|decision rule|decision store|parent-review answer|parent-review await|peers|peers show|raddle-propose|raddle-approve`.
+  The verbs are `lym loom start|resume|run|step|status|pause|commit-records|validate-discussion|validate-plan|validate-parts|join-parts|insert-card|remove-card|restore-renumber|validate-description|description-rules|call-rules|output-paths|lint-comments|lint-pattern|lint-tiers|lint-limits|fmt|circling accept|continue|decision add|decision replace|decision rule|decision store|parent-review answer|parent-review await|peers|peers show|raddle-propose|raddle-approve|goal-propose|goal-approve`.
   `lym loom raddle-propose` checks the raddle agent's proposal against the format checks.
   `lym loom raddle-approve` records the approval of a proposal that passed:
   the operator's, or under `beam.autonomy` off or on the run's parent's,
   which the raddle agent asks for with a creel post that expects a reply.
   That post is the parent's one item about the waiting proposal:
   `raddle-propose` posts its waiting notice only outside parent mode.
+  `lym loom goal-propose` checks a goal interview's record and notes that it is put to the operator.
+  `lym loom goal-approve` writes the goal, checks, budget and approval to the project,
+  once the operator has typed `approve goal` in the Goal-Approval session over that same record.
   `internal/shedverbs` owns the generic `run`/`step`/`status`/`pause` verb bodies that `loomcli` arms;
   `internal/loomcli` hosts only `start` and the arming glue.
   `insert-card`, `remove-card` and `restore-renumber` are the plan-editing verbs.
@@ -2116,7 +2120,7 @@ User-facing modules each get one `lym <module>` namespace:
   `--amends-plan` marks a decision that amends the approved plan.
   The call also appends the title of each entry to the plan amendment record, committed with the entries.
   It is refused on a recipe with no Plan-Write row and for a plan that is not approved.
-  It is refused while Discussion-Write is running.
+  It is refused while Discussion-Write or Goal-Approval is running.
   It refuses a named session that is not an orch on the run's beam chain:
   the orchs above the run's pair, or for a beam's project record the beam's own orch and those above it.
   The operator's own unnamed shell always passes.
@@ -2481,6 +2485,14 @@ User-facing modules each get one `lym <module>` namespace:
   The producer runs in one of two modes, selected by `motif.discussion.interactive`.
   Interactive mode lets an operator interview the agent from its pane.
   Autonomous mode, the default, has the agent self-judge every answer.
+  `motif.discussion.goal_interview`, set beside it in a task's `run_settings`,
+  makes an interactive Discussion the interview a goal project starts with.
+  The lead then reads the project and every dossier it names before its first question, asks what the operator pictures,
+  and writes a record that also states the goal's checks and budget.
+  Its review passes with what it leaves open filed in the record, and no escalation of it awaits the parent.
+  The `Goal-Approval` row then runs one interactive session, on the Discussion's model and timeout,
+  that settles what is open with the operator and has them approve the goal.
+  Only after that approval does the run's entry hold the record; every other run passes over the row.
   Both prompt renderings ship in the same stencil, selected by the `{{.mode_rules}}` marker.
   Two independent axes shape the table, both set in `motif.yaml`.
   The first is the advisors.
