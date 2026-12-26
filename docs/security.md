@@ -48,14 +48,55 @@ Its agents are trusted to mean well and expected to make mistakes.
 
 ## Accepted risks
 
+The operator has accepted these.
+
 - **Agents and what they build run with the user's own rights, for now.**
   Source: the board project `goal-driven-projects`, in the design the operator decided on 2026-12-25 and 2026-12-26.
   It expects a separate confinement tool, tenter, to come in later.
 
+The source of each of the following is the operator's decision of 2026-12-26 on the board note
+`accept-open-security-risks`.
+
+- **Landing with no human reader.**
+  With `beam.pull_request` set to `off`, no person reads a change before it reaches the main branch:
+  agents' reviews and the tests decide.
+  Only a change to a file that an editor or direnv runs on its own halts until the operator approves it
+  (`internal/landingshed/doc.go`).
+  Where `landing.deploy` installs lym, a landed change also becomes the next lym.
+- **Credentials an agent can read.**
+  The GitHub and Slack tokens and the release key lie unencrypted in the user's files (`internal/githubclient/doc.go`).
+  Whoever holds the release key can sign a lym that linked machines install.
+- **Acting as the operator.**
+  A process of the user can use the hub view's token ([Trust boundary](hub-view.md#trust-boundary)),
+  or claim to be one of lym's programs in creel, mail from another machine included.
+  Off Linux, creel takes a sender's identity from the environment alone (Sender identity in `internal/creelengine/doc.go`).
+- **Action scripts.**
+  A script runs with the operator's rights and passes as the operator.
+  Unless it sets `operator_release`, an orch can release it even when agents change the code it calls (`62668cacc`).
+- **The word of a relay.**
+  Two machines linked through a relay trust it for who the other one is
+  ([Linking through a relay](../pattern/PATTERN-peer-join.md#linking-through-a-relay)).
+- **Readable files on an own-user farm.**
+  A peer's run can read files outside the user's home that every user may read,
+  and the mode confines the runs, not the server (Own-user mode in `lymnet/farmserve/doc.go`).
+- **Announcements on a local network.**
+  They show that a machine runs lym, and a forged one can hide a machine from a join by name
+  ([Finding machines on the local network](gate-farm.md#finding-machines-on-the-local-network)).
+- **The orch's config writes.**
+  The hub's orch can widen which hubs are trusted and change the commands lym runs,
+  such as with `creel.trusted_hubs`, `landing.deploy` and the gate's commands.
+- **A hostile dependency.**
+  On the user's own machine a build or test runs it with the user's rights.
+- **Trusted providers.**
+  GitHub, Slack, Tailscale and the model's provider are trusted.
+- **Script in a dev-mode hub view.**
+  A script an agent writes into the view's directory can read every panel and carry it off
+  ([Dev mode](hub-view.md#dev-mode)).
+
 ## Open risks
 
-Nobody has recorded that the operator accepts these.
-Several follow from the accepted risk above, which does not name them.
+The operator refused these on 2026-12-26 and wants them closed;
+of the risk from a Windows port proxy, the refused part is the key files without limit.
 
 - **Unmarked text.**
   Only issues taken in and mail are sorted by who wrote them.
@@ -70,42 +111,7 @@ Several follow from the accepted risk above, which does not name them.
   and two sessions are exempt from the guard that refuses it:
   the orch's, and that of a `lym shuttle run` that an orch or the operator starts
   ([PATTERN-fabric-boundary](../pattern/PATTERN-fabric-boundary.md)).
-- **Landing with no human reader.**
-  With `beam.pull_request` set to `off`, no person reads a change before it reaches the main branch:
-  agents' reviews and the tests decide.
-  Only a change to a file that an editor or direnv runs on its own halts until the operator approves it
-  (`internal/landingshed/doc.go`).
-  Where `landing.deploy` installs lym, a landed change also becomes the next lym.
-- **Credentials an agent can read.**
-  The GitHub and Slack tokens and the release key lie unencrypted in the user's files (`internal/githubclient/doc.go`).
-  Whoever holds the release key can sign a lym that linked machines install.
-- **Acting as the operator.**
-  A process of the user can use the hub view's token ([Trust boundary](hub-view.md#trust-boundary)),
-  or claim to be one of lym's programs in creel, mail from another machine included.
-  Off Linux, creel takes a sender's identity from the environment alone (Sender identity in `internal/creelengine/doc.go`).
-- **Script in a dev-mode hub view.**
-  A script an agent writes into the view's directory can read every panel and carry it off
-  ([Dev mode](hub-view.md#dev-mode)).
-- **The orch's config writes.**
-  The hub's orch can widen which hubs are trusted and change the commands lym runs,
-  such as with `creel.trusted_hubs`, `landing.deploy` and the gate's commands.
-- **Action scripts.**
-  A script runs with the operator's rights and passes as the operator.
-  Unless it sets `operator_release`, an orch can release it even when agents change the code it calls (`62668cacc`).
 - **Peers behind a Windows port proxy.**
   In WSL without its own Tailscale, lym cannot tell who connects.
   An unknown caller gets no link, but learns what the greeting holds and can leave key files without limit
   ([The WSL bound](../pattern/PATTERN-peer-join.md#the-wsl-bound)).
-- **The word of a relay.**
-  Two machines linked through a relay trust it for who the other one is
-  ([Linking through a relay](../pattern/PATTERN-peer-join.md#linking-through-a-relay)).
-- **Readable files on an own-user farm.**
-  A peer's run can read files outside the user's home that every user may read,
-  and the mode confines the runs, not the server (Own-user mode in `lymnet/farmserve/doc.go`).
-- **A hostile dependency.**
-  On the user's own machine a build or test runs it with the user's rights.
-- **Trusted providers.**
-  GitHub, Slack, Tailscale and the model's provider are trusted.
-- **Announcements on a local network.**
-  They show that a machine runs lym, and a forged one can hide a machine from a join by name
-  ([Finding machines on the local network](gate-farm.md#finding-machines-on-the-local-network)).
