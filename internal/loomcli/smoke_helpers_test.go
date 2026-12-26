@@ -390,6 +390,7 @@ func copyHubTemplate(t *testing.T, registration *hubforge.Registration) *hubforg
 }
 
 // fixtureProcessPatience is how long a fixture's cleanup waits for its temp dirs' processes to exit on their own.
+// It is also how long the cleanup waits for a process it killed to disappear.
 const fixtureProcessPatience = 10 * time.Second
 
 // fixtureProcessPoll is the interval at which a fixture's cleanup rescans for the processes under its temp dirs.
@@ -416,8 +417,11 @@ func isPusherCommand(argv []string) bool {
 // A `lym loom pusher` a verb started is killed at once, unlogged:
 // it waits out its push interval, longer than any patience, so waiting for it only delays the test.
 // The cleanup waits up to patience for the others to exit, then kills and logs each one still running.
-// A process that appears after a kill is killed and logged in turn, a further patience later.
-// The cleanup fails the test when the only processes left after that patience are ones it already killed.
+// Every process it kills, a pusher included, has up to fixtureProcessPatience from its own kill to disappear.
+// That bound does not depend on patience.
+// A loaded machine can take long to remove a killed process.
+// A process that appears after a kill is killed and logged in turn, once the running wait is over.
+// After a wait that leaves nothing to kill, the cleanup fails the test if a killed process has outlived that bound.
 // Call it after the fixture is built, so that the cleanup runs before the fixture's removal.
 func waitForFixtureProcessesToExit(t *testing.T, patience time.Duration) {
 	t.Helper()
@@ -426,7 +430,7 @@ func waitForFixtureProcessesToExit(t *testing.T, patience time.Duration) {
 		t.Fatalf("resolve the test's temp root: %v", err)
 	}
 	t.Cleanup(func() {
-		killed := map[int]bool{}
+		killedAt := map[int]time.Time{}
 		// The polls wait on a ticker's channel, so the test binary's count of sleeping goroutines sees none.
 		poll := time.NewTicker(fixtureProcessPoll)
 		defer poll.Stop()
@@ -436,35 +440,40 @@ func waitForFixtureProcessesToExit(t *testing.T, patience time.Duration) {
 				return
 			}
 			for _, pid := range left {
-				if argv, ok := testmain.ProcArgv(pid); ok && !killed[pid] && isPusherCommand(argv) {
+				if _, killed := killedAt[pid]; killed {
+					continue
+				}
+				if argv, ok := testmain.ProcArgv(pid); ok && isPusherCommand(argv) {
 					_ = proc.KillPID(pid)
-					killed[pid] = true
-					// A pusher first seen at the deadline still gets a full patience to vanish before the check below.
-					// Only a kill past the deadline renews it, so pushers that keep appearing never hold the cleanup open.
-					if !time.Now().Before(deadline) {
-						deadline = time.Now().Add(patience)
-					}
+					killedAt[pid] = time.Now()
 				}
 			}
 			if time.Now().Before(deadline) {
 				continue
 			}
 			killedAnother := false
+			var overdue []int
 			for _, pid := range left {
-				if killed[pid] {
+				if at, killed := killedAt[pid]; killed {
+					if time.Since(at) >= fixtureProcessPatience {
+						overdue = append(overdue, pid)
+					}
 					continue
 				}
 				argv, _ := testmain.ProcArgv(pid)
 				t.Logf("fixture process %d under %s still runs after %s; killing it: %q", pid, root, patience, argv)
 				_ = proc.KillPID(pid)
-				killed[pid] = true
+				killedAt[pid] = time.Now()
 				killedAnother = true
 			}
-			if !killedAnother {
-				t.Errorf("fixture processes %v under %s still run %s after they were killed", left, root, patience)
+			if killedAnother {
+				deadline = time.Now().Add(fixtureProcessPatience)
+				continue
+			}
+			if len(overdue) > 0 {
+				t.Errorf("fixture processes %v under %s still run %s after they were killed", overdue, root, fixtureProcessPatience)
 				return
 			}
-			deadline = time.Now().Add(patience)
 		}
 	})
 }
