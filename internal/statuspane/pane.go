@@ -48,6 +48,9 @@ type Pane struct {
 	After func(time.Duration) <-chan time.Time
 	// Resized receives a value per terminal resize and ends the wait between polls at once; nil means no resize signal.
 	Resized <-chan struct{}
+	// Wake receives a value when what the poll reads has changed, and ends the wait between polls at once;
+	// nil means no such signal.
+	Wake <-chan struct{}
 }
 
 // Run polls until ctx ends and redraws the pane in place whenever its text or size changes.
@@ -57,7 +60,7 @@ type Pane struct {
 // Each poll calls Check before reading the frame, on the poll's own wait and adding no wake of its own.
 // The wait between polls starts at one second and doubles while a poll changes nothing, up to eight seconds.
 // It returns to one second on a redraw.
-// A value on Resized ends the wait at once, so the next poll redraws for the new size.
+// A value on Resized or Wake ends the wait at once, so the next poll draws the new size or text.
 // It reads and writes nothing but its seams.
 func (p Pane) Run(ctx context.Context, poll func() Frame) {
 	after := p.After
@@ -99,6 +102,7 @@ func (p Pane) Run(ctx context.Context, poll func() Frame) {
 		case <-ctx.Done():
 		case <-after(wait):
 		case <-p.Resized:
+		case <-p.Wake:
 		}
 	}
 }

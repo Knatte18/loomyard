@@ -467,6 +467,7 @@ func TestPeerVerbs(t *testing.T) {
 		set := septim.record(t)
 		for _, refused := range [][]string{
 			{"--program", `Games\game`}, {"--program", `D:\Games\game.exe`}, {"--program", "game*"}, {"--cpus", "4-2"}, {"--cpus", "all"}, {"--slots", "-1"},
+			{"--threads", "-1"}, {"--cpu-order", "0-15,,16-31"},
 		} {
 			if code, out := septim.run(t, append([]string{"gaming"}, refused...)...); code == 0 || !strings.Contains(out, "way forward") {
 				t.Errorf("gaming %q exit = %d, output %q; want a refusal with its way forward", refused, code, out)
@@ -480,7 +481,7 @@ func TestPeerVerbs(t *testing.T) {
 		// report tells which program runs, and returns what the host is to look for and the pool the policy file then offers.
 		report := func(program string) (peerengine.GamingWatch, peerengine.Policy) {
 			t.Helper()
-			watch, err := peerengine.ReportGaming(septim.dirs, program, now, true)
+			watch, err := peerengine.ReportGaming(septim.dirs, farmkit.HostReport(t, program, farmkit.TwoCacheHost(), "0-31"), now, true)
 			if err != nil {
 				t.Fatal(err)
 			}
@@ -512,6 +513,34 @@ func TestPeerVerbs(t *testing.T) {
 		watch, policy = report("game.exe")
 		if diff := cmp.Diff(peerengine.GamingWatch{Programs: []string{}, CPUs: []int{}}, watch); diff != "" || policy.Pool(now) != 4 {
 			t.Errorf("with an empty list the pool = %d, want 4, and ReportGaming() mismatch (-want +got):\n%s", policy.Pool(now), diff)
+		}
+
+		// The thread count holds with and without a listed program, which only ever lowers it.
+		for _, step := range []struct {
+			args    []string
+			program string
+			want    string
+			pool    int
+		}{
+			{[]string{"--threads", "25"}, "", "8-31", 4},
+			{[]string{"--program", "game.exe", "--cpus", "16-31"}, "game.exe", "16-31", 1},
+			{[]string{"--threads", "8"}, "", "24-31", 4},
+			{nil, "game.exe", "24-31", 1},
+			{[]string{"--threads", "0"}, "game.exe", "", 1},
+			{nil, "", "", 4},
+			{nil, "game.exe", "16-31", 1},
+		} {
+			if code, out := septim.run(t, append([]string{"gaming"}, step.args...)...); code != 0 {
+				t.Fatalf("gaming %q exit = %d, output %q; want 0", step.args, code, out)
+			}
+			watch, policy := report(step.program)
+			if got := peerengine.FormatCPUs(watch.CPUs); got != step.want || policy.Pool(now) != step.pool {
+				t.Errorf("after gaming %q with %q running the farm has the CPUs %q and %d slots; want %q and %d",
+					step.args, step.program, got, policy.Pool(now), step.want, step.pool)
+			}
+		}
+		if code, out := septim.run(t, "gaming", "--threads", "33"); code == 0 || !strings.Contains(out, "at most 32") {
+			t.Errorf("gaming with more threads than the machine has exit = %d, output %q; want a refusal naming 32", code, out)
 		}
 	})
 

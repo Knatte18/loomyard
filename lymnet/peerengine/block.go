@@ -40,7 +40,7 @@ type Dropped struct {
 
 // Leave takes this machine out: it clears the join, every role and every peer.
 // Blocks, kept-off rows, the pool, the mode, the SSH port, the RAM root size and the gaming settings stay.
-// So do the disk root settings.
+// So do the disk root settings, and the thread count with its order.
 // Every key of this machine stays too.
 // It rewrites the policy in the same step and removes every key line and confirmed host key.
 // An error from a step after the record changed comes with the changed record.

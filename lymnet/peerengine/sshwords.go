@@ -28,6 +28,14 @@ const LocalNetworkMode = "local-network"
 // A script on the host spells it and stays there across builds, so it never changes.
 const GamingMode = "gaming"
 
+// GamingReportFlag follows GamingMode ahead of a report that also says what the host read of its CPUs.
+// A script on the host spells it and stays there across builds, so it never changes.
+const GamingReportFlag = "-report"
+
+// GamingFollowMode is the farm mode word by which a Windows host learns at once that the operator chose anew.
+// A script on the host spells it and stays there across builds, so it never changes.
+const GamingFollowMode = "gaming-follow"
+
 // FarmEntryMode is the farm mode word the farm user's login runs, as in `lym farm entry`.
 const FarmEntryMode = "entry"
 

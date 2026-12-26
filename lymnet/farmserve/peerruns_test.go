@@ -83,15 +83,12 @@ func TestTheStatusRecordFollowsThePeersAndRunsAndRendersAsWatchLines(t *testing.
 
 	want := []string{
 		"The farm is running.",
-		"Gaming mode is on, since game.exe runs.",
 		"Connected machines: neve, osl46",
 		"FROM   HUB  TIER   SLOT  STARTED   PROGRESS",
 		"neve   LYM  tier1  1     10:00:00  1m00s of 4m00s, 25%",
 		"osl46  AB   tier2  2,3   10:00:00  1m00s of 30s, 30s over",
 	}
-	playing := recorded(2, "neve", "osl46")
-	playing.Gaming = "game.exe"
-	if got := lines(playing); !slices.Equal(got, want) {
+	if got := lines(recorded(2, "neve", "osl46")); !slices.Equal(got, want) {
 		t.Errorf("WatchLines() =\n%s\nwant\n%s", strings.Join(got, "\n"), strings.Join(want, "\n"))
 	}
 

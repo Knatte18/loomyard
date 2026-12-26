@@ -23,6 +23,8 @@ type paneStep struct {
 	sizeErr bool
 	// resize makes the wait after this step's poll end only through Resized.
 	resize bool
+	// wake makes the wait after this step's poll end only through Wake.
+	wake bool
 }
 
 // rendered returns the bytes one redraw of lines writes: cursor home, erase screen, erase history, then the lines.
@@ -102,6 +104,17 @@ func TestPane_Run(t *testing.T) {
 			wantLast:    rendered("a", "b"),
 		},
 		{
+			name: "WakeDrawsAChangeWithoutWaitingOutTheBackOff",
+			steps: append(same(2, frameOf("a")),
+				paneStep{frame: frameOf("a"), cols: cols, rows: rows, wake: true},
+				paneStep{frame: frameOf("b"), cols: cols, rows: rows},
+			),
+			wantRedraws: 2,
+			wantWaits:   []time.Duration{time.Second, 2 * time.Second, 4 * time.Second, time.Second},
+			wantChecks:  4,
+			wantLast:    rendered("b"),
+		},
+		{
 			name:        "LineWiderThanTheColumnsIsDrawnUncut",
 			steps:       []paneStep{{frame: frameOf("abcdefghij"), cols: 4, rows: rows}},
 			wantRedraws: 1,
@@ -131,7 +144,7 @@ func TestPane_Run(t *testing.T) {
 				checks int
 				waits  []time.Duration
 			)
-			resized := make(chan struct{}, 1)
+			resized, woken := make(chan struct{}, 1), make(chan struct{}, 1)
 			pane := Pane{
 				Out: &out,
 				Size: func() (int, int, error) {
@@ -156,11 +169,16 @@ func TestPane_Run(t *testing.T) {
 						resized <- struct{}{}
 						return make(chan time.Time)
 					}
+					if tt.steps[polls-1].wake {
+						woken <- struct{}{}
+						return make(chan time.Time)
+					}
 					fired := make(chan time.Time, 1)
 					fired <- time.Time{}
 					return fired
 				},
 				Resized: resized,
+				Wake:    woken,
 			}
 
 			pane.Run(ctx, func() Frame {

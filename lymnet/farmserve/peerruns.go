@@ -86,9 +86,6 @@ type PeerStatus struct {
 	Runs []PeerRun
 	// Refused are the releases the servers refused for good, each above the one its server runs.
 	Refused []farmwire.ReleaseRefusal
-	// Gaming is the program that has gaming mode on, "" while it is off.
-	// No status record holds it, so a reader of the records leaves it empty.
-	Gaming string
 }
 
 // WritePeerRuns writes record as the status record of this process in dir, which must exist.
@@ -163,7 +160,6 @@ func readPeerRuns(dir string) (record PeerRuns, live bool, err error) {
 
 // WatchLines renders status at now as the lines of a terminal view.
 // The first line says whether the farm runs.
-// While gaming mode is on, the next line names the program that has it on.
 // Then stand the connected peers, unless status does not tell, and one line per run under a head line.
 // readErr is why a status record was not read, nil when each was; its text follows the first line.
 // missing names the step the machine lacks before its farm can run, empty for none.
@@ -196,9 +192,6 @@ func WatchLines(status PeerStatus, readErr error, missing string, window bool, n
 				"when the farm stays down, `lym peer list` and the farm server's log name the cause.")
 		}
 		return lines
-	}
-	if status.Gaming != "" {
-		lines = append(lines, "Gaming mode is on, since "+printable(status.Gaming)+" runs.")
 	}
 	switch {
 	case len(status.Connected) > 0:

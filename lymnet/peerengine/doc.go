@@ -19,11 +19,20 @@
 // whether it may at all, the bound, and when the operator last asked for the disk root to be emptied.
 // DiskRootSettings.BoundMB gives the bound, DefaultDiskRootBoundMB or half the disk's free space while none is set.
 //
-// It also holds what gaming mode means on this machine, which SetGaming changes.
-// That is the programs that turn it on, the CPUs the farm then prefers and the run slots it then offers.
-// The Windows host sees the programs, and ReportGaming takes its report and returns the settings.
+// It also holds how many of the machine's threads the farm may use, which SetGaming changes and nothing else does.
+// The count means whole cores, taken from one last-level cache after another, from the highest CPU number down.
+// An order the operator set stands in place of that of the caches.
+// The Windows host names its CPUs with their cores and caches in its report, which lies in a file beside the record.
+//
+// It also holds what gaming mode means on this machine, which SetGaming changes too.
+// That is the programs that turn it on, the CPUs the farm then keeps to and the run slots it then offers.
+// Gaming mode lowers the thread count while it is on and never raises it.
+// A count set while a listed program runs stands in place of gaming mode's CPUs until that program ends.
+// Gaming mode's slot limit stays.
+// The Windows host sees the programs, and ReportGaming takes its report and returns what it is to do.
 // A report that gaming mode is on counts for three minutes, and the policy carries it.
 // Policy.Pool so lowers the pool while it is on, and the recorded pool stays as it is.
+// ReadShareView gives what was chosen beside the CPUs the host read back.
 //
 // The record also holds whether the operator joined the machine, and the role the join gave it.
 // The machine's own half is that its hubs may send tier runs, that it runs them for every sender, and its pool.
@@ -131,11 +140,12 @@
 // Turning it on starts WSL, points the SSH and discovery ports at it, and opens the farm window once the SSH port is set.
 // It hands over the status, and keeps the discovery port pointed, for as long as that window is open.
 // It announces the SSH port on the local network for as long too.
-// As long as the window is open it also keeps gaming mode, through the farm mode GamingMode:
-// it looks for the listed programs every few seconds, and sets the preferred CPUs on the process that runs WSL.
+// As long as the window is open it also holds the farm to its thread count and keeps gaming mode, through GamingMode:
+// it looks for the listed programs every few seconds, and sets the farm's CPUs on the process that runs WSL.
+// It reads them back as often and reports a change, and GamingFollowMode tells it at once of the operator's next choice.
 // It then holds the farm user's processes to as many CPUs in Linux, which cannot see that preference.
 // Setting that hold, and lifting it, is the one step the host runs as root in the distribution on its own.
-// It also lifts it when it first reads gaming mode's settings, since an earlier run may have left one.
+// It also lifts it when it first reads settings that name no limit, since an earlier run may have left one.
 // Turning it off shuts WSL down.
 // For a farm it also creates the farm user and its directories, and installs no package.
 // Where the operator set no memory for WSL, it raises that to the Windows host's memory less a reserve for Windows.

@@ -85,6 +85,11 @@ func (d Dirs) TailnetFeedPath() string {
 	return filepath.Join(d.State, netdirs.PeersDirName, netdirs.PeerTailnetFeedName)
 }
 
+// HostSharePath returns the path of the file that holds what the Windows host last said of its CPUs.
+func (d Dirs) HostSharePath() string {
+	return filepath.Join(d.State, netdirs.PeersDirName, netdirs.PeerHostShareName)
+}
+
 // KeyPath returns the path of this machine's private key file for peer in the credential directory.
 func (d Dirs) KeyPath(peer string) string {
 	return filepath.Join(d.Release.Credential, peerKeyFileName(peer))

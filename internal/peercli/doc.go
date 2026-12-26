@@ -56,7 +56,12 @@
 //
 // `gaming` shows what gaming mode means on this machine as `programs`, `cpus` and `slots`.
 // Its `running` is the program that has it on, empty while it is off.
-// `--program`, `--cpus` and `--slots` each set their value alone.
+// Its `overridden` says a thread count chosen since that program started stands in place of gaming mode's CPUs.
+// Gaming mode's slot limit still holds then.
+// It also shows the farm's thread count as `threads`, 0 for every thread.
+// The order in which that count takes the CPUs is `cpu_order`.
+// `--program`, `--cpus`, `--slots`, `--threads` and `--cpu-order` each set their value alone.
+// A count that would split a core is stored without that core, which the `note` says.
 // It refuses a change on a machine with no Windows script that could keep gaming mode.
 //
 // `leave`, `block` and `forget` also keep the operator's own `authorized_keys` matching the record:

@@ -83,6 +83,7 @@ var unboundedWaitFiles = []string{
 	"lymnet/farmserve/farmsocket.go",
 	"lymnet/farmserve/peerservice.go",
 	"lymnet/farmserve/freespace.go",
+	"lymnet/farmserve/gamingfollow.go",
 	"lymnet/farmlisten/accept.go",
 	"lymnet/farmlisten/drain.go",
 	"lymnet/farmserve/installedrelease.go",

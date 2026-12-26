@@ -115,6 +115,9 @@ const FarmWindowScriptName = "farm-window.sh"
 // PeerTailnetFeedName is the file in the peers directory of a WSL distribution that holds its host's tailnet status.
 const PeerTailnetFeedName = "tailnet-status.json"
 
+// PeerHostShareName is the file in the peers directory of a WSL farm that holds what its host last said of its CPUs.
+const PeerHostShareName = "host-cpus.json"
+
 // FarmSetupRecordDir is the absolute directory on a farm machine that holds what each root step recorded of its last run.
 // The root steps make it, owned by root, so no other user changes a record.
 const FarmSetupRecordDir = "/var/lib/lymfarm-setup"

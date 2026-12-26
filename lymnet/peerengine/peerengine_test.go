@@ -116,7 +116,7 @@ func decodeHostScript(t *testing.T, windows string) (script, install string) {
 		}
 		return raw
 	}
-	script = string(decode(`set "lymscript1=([A-Za-z0-9+/=]+)"\r\nset "lymscript2=([A-Za-z0-9+/=]+)"\r\nset "lymscript3=([A-Za-z0-9+/=]+)"`))
+	script = string(decode(`set "lymscript1=([A-Za-z0-9+/=]+)"\r\nset "lymscript2=([A-Za-z0-9+/=]+)"\r\nset "lymscript3=([A-Za-z0-9+/=]+)"\r\nset "lymscript4=([A-Za-z0-9+/=]+)"`))
 	raw := decode(`-EncodedCommand ([A-Za-z0-9+/=]+)`)
 	units := make([]uint16, len(raw)/2)
 	for i := range units {
@@ -146,8 +146,9 @@ func checkHostStartsNoWSLUnasked(t *testing.T, windows, script, install, distro,
 		t.Errorf("the host script lacks %q, which keeps an announcement from starting a stopped distribution", want)
 	}
 	holdsCPUs := " -d " + distro + " -u root -e sh -c ('systemctl set-property --runtime user-$(id -u lymfarm).slice AllowedCPUs='+$allowed)\r\n"
+	follows := "'\r\n$start.Arguments='-d " + distro + " -u " + operator + " "
 	for _, call := range strings.Split(script, "wsl.exe")[1:] {
-		if !strings.HasPrefix(call, " -d "+distro+" -u "+operator+" ") && !strings.HasPrefix(call, holdsCPUs) &&
+		if !strings.HasPrefix(call, " -d "+distro+" -u "+operator+" ") && !strings.HasPrefix(call, holdsCPUs) && !strings.HasPrefix(call, follows) &&
 			!strings.HasPrefix(call, " --list --running --quiet") && !strings.HasPrefix(call, " --shutdown") {
 			t.Errorf("a wsl.exe call of the host script continues %q; want it to run as the operator's user %s", call[:min(len(call), 40)], operator)
 		}
@@ -381,7 +382,10 @@ func TestRootStepScriptsCarryNoPeerDataAndRunNoFarmUserFileAsRoot(t *testing.T) 
 			"try{Send-Status}finally{Update-DiscoveryPort}",
 			// A report of gaming mode never starts a stopped distribution.
 			"if(-not (Test-Running)){return}\r\n$gaming.settings=Send-Playing $gaming.program",
-			`--exec '/opt/operator''s/lym' farm gaming (`,
+			`--exec '/opt/operator''s/lym' farm gaming -report (`,
+			// Neither do the report of the CPUs the farm has and the process that follows the farm window's keys.
+			"if(-not (Test-Running)){return}\r\n$gaming.settings=Send-Playing $gaming.told",
+			"if($gaming.follower -or -not (Test-Running)){return}\r\n$start=", `--exec "/opt/operator''s/lym" farm gaming-follow'`,
 			// Gaming mode holds Linux to as many CPUs as Windows, gives them back, and starts no stopped distribution for it.
 			"if(-not (Test-Running)){return}\r\n$allowed=if($count){'0-'+($count-1)}else{'$(cat /sys/devices/system/cpu/online)'}\r\nwsl.exe ",
 			"{Update-LinuxCpus $minutely}", "if($gaming.linux){Invoke-Logged 'Give Linux every CPU back' {Set-LinuxCpus 0}}",
@@ -457,6 +461,43 @@ func TestRootStepScriptsCarryNoPeerDataAndRunNoFarmUserFileAsRoot(t *testing.T) 
 			t.Errorf("stat of the farm window's script = %v; want none written", err)
 		}
 	})
+}
+
+func TestAThreadCountMeansWholeCoresOfOneCacheAfterAnother(t *testing.T) {
+	tiercheck.Require(t, 0)
+	t.Parallel()
+	const siblingsApart = "0:0:0,1:1:0,2:2:0,3:3:0,4:0:0,5:1:0,6:2:0,7:3:0"
+	tests := []struct {
+		name, cpus, order string
+		count             int
+		want              string
+	}{
+		{"AQuarterIsHalfACache", farmkit.TwoCacheHost(), "", 8, "24-31"},
+		{"AHalfIsOneCache", farmkit.TwoCacheHost(), "", 16, "16-31"},
+		{"ThreeQuartersTakeFromTheNextCache", farmkit.TwoCacheHost(), "", 24, "8-31"},
+		{"EveryThreadIsNoLimit", farmkit.TwoCacheHost(), "", 32, ""},
+		{"AThreadThatSplitsACoreIsLeftOut", farmkit.TwoCacheHost(), "", 5, "28-31"},
+		{"OneThreadIsOneCore", farmkit.TwoCacheHost(), "", 1, "30-31"},
+		{"SiblingsNumberedApartStayTogether", siblingsApart, "", 4, "2-3,6-7"},
+		{"ASetOrderGoesFirst", farmkit.TwoCacheHost(), "0-15,16-31", 24, "0-15,24-31"},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+			dirs, now := machineDirs(t, 0, false), time.Now()
+			report := farmkit.HostReport(t, "", tt.cpus, "0")
+			if _, err := peerengine.ReportGaming(dirs, report, now, false); err != nil {
+				t.Fatal(err)
+			}
+			if _, _, err := peerengine.SetGaming(dirs, peerengine.GamingChange{Threads: &tt.count, Order: &tt.order}, now, false); err != nil {
+				t.Fatal(err)
+			}
+			watch, err := peerengine.ReportGaming(dirs, report, now, false)
+			if got := peerengine.FormatCPUs(watch.CPUs); err != nil || got != tt.want {
+				t.Errorf("the CPUs of %d threads = %q, %v; want %q", tt.count, got, err, tt.want)
+			}
+		})
+	}
 }
 
 func TestPolicyFileFollowsEveryChange(t *testing.T) {

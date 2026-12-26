@@ -118,6 +118,8 @@ type Record struct {
 	RAMRootMB int64 `json:"ram_root_mb,omitempty"`
 	// DiskRoot is what the operator allows this machine's farm to keep on disk.
 	DiskRoot DiskRootSettings `json:"disk_root,omitzero"`
+	// Share is how many of the machine's threads the farm may use, kept until the operator changes it.
+	Share ShareSettings `json:"share,omitzero"`
 	// Gaming is what gaming mode means on this machine.
 	Gaming GamingSettings `json:"gaming,omitzero"`
 	// GamingOn is the last report that gaming mode is on, nil once a report said it is off.

@@ -34,7 +34,7 @@ var drivePathPattern = regexp.MustCompile(`^[A-Za-z]:(\\[^\\]+)*$`)
 type GamingSettings struct {
 	// Programs are the file names and the folders, as full Windows paths, of the programs that turn gaming mode on.
 	Programs []string `json:"programs,omitempty"`
-	// CPUs are the CPUs the farm prefers while gaming mode is on, as in `0-7,16`; empty means every CPU.
+	// CPUs are the CPUs the farm prefers while gaming mode is on, as in `0-7,16`; empty means no limit.
 	CPUs string `json:"cpus,omitempty"`
 	// Slots are the run slots the farm offers at most while gaming mode is on; 0 changes nothing.
 	Slots int `json:"slots,omitempty"`
@@ -46,6 +46,9 @@ type GamingState struct {
 	Program string `json:"program"`
 	// Until is when the report stops counting.
 	Until time.Time `json:"until"`
+	// Overridden says a thread count was chosen since the program started.
+	// The count then stands in place of gaming mode's CPUs until the program ends, and gaming mode's slot limit stays.
+	Overridden bool `json:"overridden,omitempty"`
 }
 
 // GamingChange is a change of the settings; a nil field leaves its setting as it is.
@@ -54,27 +57,81 @@ type GamingChange struct {
 	Programs *[]string
 	CPUs     *string
 	Slots    *int
+	// Threads is how many threads the farm may use from now on, 0 for every one.
+	Threads *int
+	// Order is the order a count takes the CPUs in, as ShareSettings holds it.
+	Order *string
 }
 
 // GamingWatch is what the host script looks for and does.
 type GamingWatch struct {
 	// Programs are the listed programs and folders, empty when there is nothing to look for.
 	Programs []string `json:"programs"`
-	// CPUs are the numbers of the preferred CPUs, empty for every CPU and whenever Programs is empty.
+	// CPUs are the numbers of the CPUs the farm is to have now, empty for every CPU.
 	CPUs []int `json:"cpus"`
 }
 
-// SetGaming changes the gaming mode's settings and rewrites the policy in the same step.
+// GamingChoice is what the operator chose for the farm's CPUs and slots.
+type GamingChoice struct {
+	Settings GamingSettings
+	Share    ShareSettings
+	// Overridden says a thread count was chosen while a listed program runs.
+	Overridden bool
+}
+
+// GamingChoice returns what the operator chose, without what the host says by itself.
+func (r Record) GamingChoice() GamingChoice {
+	return GamingChoice{Settings: r.Gaming, Share: r.Share, Overridden: r.GamingOn != nil && r.GamingOn.Overridden}
+}
+
+// gamingHolds reports whether gaming mode is on at now and no thread count chosen since stands in place of its CPUs.
+func (r Record) gamingHolds(now time.Time) bool {
+	return r.GamingOn != nil && now.Before(r.GamingOn.Until) && !r.GamingOn.Overridden
+}
+
+// SetGaming changes the gaming mode's settings and the farm's share, and rewrites the policy in the same step.
 // A list left empty also turns gaming mode off.
+// A thread count is stored without the threads that would split a core, once the host has named its CPUs.
+// One set while a listed program runs stands in place of gaming mode's CPUs until that program ends.
+// Gaming mode's slot limit stays.
+// A change of the list leaves an earlier count standing only where it already stands in place of those CPUs.
 // It returns the record as this call wrote it.
-func SetGaming(dirs Dirs, change GamingChange, farmUser bool) (Record, PolicyWrite, error) {
+func SetGaming(dirs Dirs, change GamingChange, now time.Time, farmUser bool) (Record, PolicyWrite, error) {
+	host, err := readHostShare(dirs)
+	if err != nil {
+		return Record{}, PolicyNone, err
+	}
 	return updateRecordAndPolicy(dirs, farmUser, func(record *Record) error {
+		if change.Order != nil {
+			order := strings.TrimSpace(*change.Order)
+			if _, err := parseCPUOrder(order); err != nil {
+				return err
+			}
+			record.Share.Order = order
+		}
+		if change.Threads != nil {
+			threads, err := wholeThreads(host.CPUs, *change.Threads, record.Share.Order)
+			if err != nil {
+				return err
+			}
+			record.Share.Threads = threads
+			record.Share.ChosenAt = now.UTC()
+			if record.gamingHolds(now) {
+				overridden := *record.GamingOn
+				overridden.Overridden = true
+				record.GamingOn = &overridden
+			}
+		}
 		if change.Programs != nil {
 			programs, err := gamingPrograms(*change.Programs)
 			if err != nil {
 				return err
 			}
 			record.Gaming.Programs = programs
+			// A count chosen before a program was listed was not chosen over it.
+			if record.GamingOn == nil || !record.GamingOn.Overridden {
+				record.Share.ChosenAt = time.Time{}
+			}
 		}
 		if change.CPUs != nil {
 			text := strings.TrimSpace(*change.CPUs)
@@ -96,35 +153,50 @@ func SetGaming(dirs Dirs, change GamingChange, farmUser bool) (Record, PolicyWri
 	})
 }
 
-// ReportGaming records that program, a listed one, runs at now, or with an empty program that none does.
-// It rewrites the policy in the same step and returns what to look for from now on.
-func ReportGaming(dirs Dirs, program string, now time.Time, farmUser bool) (GamingWatch, error) {
-	var settings GamingSettings
-	_, _, err := updateRecordAndPolicy(dirs, farmUser, func(record *Record) error {
-		settings = record.Gaming
-		on := program != "" && len(settings.Programs) > 0
-		if !on && record.GamingOn == nil {
-			return errRecordUnchanged
-		}
+// ReportGaming records the host's report of now: the listed program that runs, and the CPUs the host read.
+// It rewrites the policy in the same step and returns what to look for and to do from now on.
+// A thread count chosen since the reported program started stands in place of gaming mode's CPUs.
+// Gaming mode's slot limit stays.
+// When a report does not say how long its program has run, the report before decides.
+// A count then stands only if it stood there, for the same program, and that report still counted.
+func ReportGaming(dirs Dirs, report GamingReport, now time.Time, farmUser bool) (GamingWatch, error) {
+	machine, err := takeHostShare(dirs, report.Share, now)
+	if err != nil {
+		return GamingWatch{}, err
+	}
+	var current Record
+	_, _, err = updateRecordAndPolicy(dirs, farmUser, func(record *Record) error {
+		before := record.GamingOn
 		record.GamingOn = nil
-		if on {
-			record.GamingOn = &GamingState{Program: program, Until: now.Add(gamingReportAge).UTC()}
+		if report.Program != "" && len(record.Gaming.Programs) > 0 {
+			record.GamingOn = &GamingState{
+				Program: report.Program, Until: now.Add(gamingReportAge).UTC(),
+				Overridden: chosenSinceStart(report, before, record.Share.ChosenAt, now),
+			}
+		}
+		current = *record
+		if before == nil && record.GamingOn == nil {
+			return errRecordUnchanged
 		}
 		return nil
 	})
 	if err != nil && !errors.Is(err, errRecordUnchanged) {
 		return GamingWatch{}, err
 	}
-	watch := GamingWatch{Programs: append([]string{}, settings.Programs...), CPUs: []int{}}
-	if len(watch.Programs) == 0 {
-		return watch, nil
-	}
-	cpus, err := ParseCPUs(settings.CPUs)
+	cpus, err := current.cpusInForce(machine, now)
 	if err != nil {
 		return GamingWatch{}, err
 	}
-	watch.CPUs = append(watch.CPUs, cpus...)
-	return watch, nil
+	return GamingWatch{Programs: append([]string{}, current.Gaming.Programs...), CPUs: append([]int{}, cpus...)}, nil
+}
+
+// chosenSinceStart reports whether a thread count, last chosen at chosenAt, was chosen since report's program started.
+// before is the state the report before left, nil for none, and it decides when report does not say the program's age.
+func chosenSinceStart(report GamingReport, before *GamingState, chosenAt, now time.Time) bool {
+	if report.Age != nil {
+		return !chosenAt.IsZero() && !chosenAt.Before(now.Add(-*report.Age))
+	}
+	return before != nil && before.Overridden && before.Program == report.Program && now.Before(before.Until)
 }
 
 // gamingPrograms returns entries as the settings hold them, each once.

@@ -131,7 +131,8 @@ While the farm is off, the shortcut turns it on:
   see Finding machines on the local network below.
 
 It runs nothing inside the distribution as root, except that it sets the CPUs of the farm user's processes so:
-for gaming mode, and to give them all back when the window's script first reads gaming mode's settings.
+for the farm's thread count and gaming mode,
+and to give them all back when the window's script first reads settings that name no limit.
 Its own window closes once every step succeeded, and otherwise stays and shows the failed step.
 When the SSH port could not be set, the farm window does not open: mend the cause shown and double-click the shortcut again.
 When the discovery port could not be set, as while `tailscale` is not connected, the farm window opens all the same,
@@ -143,10 +144,50 @@ the shortcut asks and then runs `wsl --shutdown`.
 That stops every WSL distribution of the machine, and the farm stays off until the shortcut turns it on again.
 Starting the distribution another way, as with a WSL terminal, starts its peer service but points no port at it.
 
+### How many threads a WSL farm may use
+
+The farm has one thread count, which the operator changes in the farm window at any time:
+
+| Key | Count | With 32 threads and two caches of 16 |
+| --- | --- | --- |
+| `a` | every thread | 32, every CPU |
+| `t` | three quarters | 24, CPUs 8-31 |
+| `h` | half | 16, CPUs 16-31 |
+| `q` | a quarter | 8, CPUs 24-31 |
+| digits, then Enter | the number typed | |
+
+The choice takes effect within a few seconds, also for runs already going.
+The machine remembers it, so it is in force again each time the farm starts, until it is changed.
+A machine where none was ever chosen gives the farm every thread.
+`lym peer gaming --threads 24` sets the same count, and 0 means every thread.
+The verb and the window's keys refuse a lym strand.
+
+Which CPUs a count means follows from what Windows reports of the machine.
+The farm takes whole cores, both threads of each, from the highest CPU number down.
+It fills one group of cores that share a last-level cache before it takes from the next,
+and starts with the group that holds the highest CPU number.
+A count that would split a core is stored without that core, and the window and the verb say so.
+`lym peer gaming --cpu-order 0-15,16-31` has the farm take those groups in that order instead,
+and `--cpu-order ""` goes back to the caches.
+
+Below the farm's runs the window shows:
+
+- the remembered count, and whether gaming mode has lowered it or moved it to other CPUs, and for which program;
+- the CPUs the farm has right now, as read back from Windows, and the CPUs left to everything else;
+- the number of threads its runs may use in Linux, read from the farm user's cgroup;
+- a line that opens with `THIS DIFFERS` when what was read back is not what the farm is to have,
+  as for the few seconds a change takes, or the cause when it cannot be read;
+- about how many threads the farm uses, and the run slots in use out of those offered;
+- the keys, with the remembered count marked `*`.
+
+A farm set up by an earlier `lym` first needs its Windows script run again:
+until then the window cannot read the share and its keys do nothing.
+
 ### Gaming mode on a WSL farm
 
-On a farm machine that is also used for games, the farm can keep to some of the CPUs and offer fewer run slots
+On a farm machine that is also used for games, the farm can go down to fewer CPUs and offer fewer run slots
 while a chosen program runs.
+Gaming mode never gives the farm more threads than its count.
 The operator sets it on the farm machine, in the distribution, from a shell outside any lym session:
 
 ```
@@ -156,7 +197,8 @@ lym peer gaming --program game.exe --program 'D:\Games' --cpus 16-31 --slots 1
 - `--program` names a program by its file name, or a folder for every program under it.
   Gaming mode is on while one of them runs.
   The flags of one call replace the list, and `--program ""` empties it.
-- `--cpus` are the CPUs the farm prefers meanwhile, as Windows numbers them; `""`, the default, means every CPU.
+- `--cpus` are the CPUs the farm keeps to meanwhile, as Windows numbers them; `""`, the default, means no limit.
+  A list of more CPUs than the farm's count changes nothing.
   A list naming a CPU the machine does not have is not applied at all,
   and the script then writes the cause to `%ProgramData%\lymfarm\farm.log`.
 - `--slots` is the most run slots the farm offers meanwhile; 0, the default, changes nothing.
@@ -164,20 +206,25 @@ lym peer gaming --program game.exe --program 'D:\Games' --cpus 16-31 --slots 1
 `lym peer gaming` alone shows the settings and the program that has gaming mode on.
 A farm set up by an earlier `lym` first needs its Windows script run again, which the verb then names.
 
-The script behind the shortcut `Farm on-off` keeps gaming mode for as long as the farm window is open.
-It reads the settings each minute, looks at the running programs every 5 seconds, and with an empty list looks at none.
+A thread count chosen while a listed program runs is in force at once,
+in place of gaming mode's CPUs until that program ends.
+Gaming mode's slot limit stays.
+
+The script behind the shortcut `Farm on-off` keeps the count and gaming mode for as long as the farm window is open.
+It learns of a change at once, through a `lym farm gaming-follow` it keeps running in the distribution.
+It looks at the running programs every 5 seconds, and with an empty list looks at none.
 Runs that hold a slot when gaming mode starts finish.
-Once no listed program runs, the farm gets every CPU and its slots back.
-The farm window names the program that has gaming mode on.
+Once no listed program runs, the farm gets the CPUs of its count and its slots back.
 When the script stops without a word, the farm's slots come back after three minutes.
 
 The CPUs are a preference on the Windows process `vmmemWSL`, so they hold for every WSL distribution of the machine.
 Linux does not see that preference and still counts every CPU,
 so the script also holds the farm user's processes to as many CPUs in Linux:
 it sets `AllowedCPUs` of that user's systemd slice, as root, until the distribution stops,
-and lifts it when gaming mode ends.
+and lifts it once the farm may use every CPU.
 A script that starts also lifts a hold that a stopped one left,
 and so replaces an `AllowedCPUs` limit set on that slice by hand.
+It likewise clears a CPU preference left on `vmmemWSL`, or replaces it with the one in force.
 Without that hold, tests spread over more CPUs than the farm gets and cost several times the CPU seconds.
 When setting it fails, the script writes the cause to `farm.log` and tries again each minute.
 Another tool with a CPU rule on `vmmemWSL`, such as Process Lasso, overrides the preference,
@@ -557,8 +604,10 @@ A farm server that starts removes the pairings an earlier build stored.
 Below that it names the connected machines and shows what the farm server runs for them, one row per run:
 the sending machine, its hub, the tier, the run slot, the start,
 and the time run against the time the sender expects.
-While gaming mode is on, it names the program that has it on.
-It redraws at most once a second and ends with Ctrl-C.
+On a WSL farm it also shows the farm's share of the threads, see How many threads a WSL farm may use above;
+the farm window alone takes the keys.
+It draws a key or a change of the share at once, otherwise redraws at most once a second,
+and ends with Ctrl-C.
 
 The hub view shows the same runs on every hub's page, as one group of its `gate-runs` panel,
 and its `farm` panel lists this machine's peers, see [hub-view.md](hub-view.md).
@@ -1141,7 +1190,7 @@ and the farm takes the hub's runs again once a signed release has reached it.
 
 A tier run on the farm is sized by the farm machine, not by the caller's tier settings.
 The farm names how many CPUs its runs may use with each lease,
-fewer than the machine has while gaming mode holds it to some of them,
+fewer than the machine has while its thread count or gaming mode holds it to some of them,
 and a run on it renders the tier's `{parallel}` with that count.
 It also replaces a `GOMAXPROCS` the tier's env sets with that count;
 a tier that sets none keeps Go's default on the farm.

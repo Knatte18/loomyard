@@ -348,23 +348,31 @@ Example:
 
 	gaming := &cobra.Command{
 		Use:         "gaming",
-		Short:       "show or set which programs hold a WSL farm to chosen CPUs and fewer run slots while they run",
+		Short:       "show or set how many threads a WSL farm may use, and which programs lower that while they run",
 		Annotations: map[string]string{clihelp.AudienceAnnotation: clihelp.AudienceOperator},
-		Long: `gaming shows this farm machine's gaming mode, with the program that has it on as
-running. Each flag sets one value and leaves the others. --program names a
-program by its file name, or a folder for every program under it; the flags of
-one call replace the list, and --program "" empties it, which turns gaming mode
-off. --cpus are the CPUs, as Windows numbers them, the farm prefers while a listed program
-runs, and "" means every CPU. Linux is held to as many. --slots is the most run slots it offers meanwhile,
-and 0 changes nothing. Runs that hold a slot finish.
-A --cpus list naming a CPU the machine lacks is not applied, and the farm's
-script writes the cause to %ProgramData%\lymfarm\farm.log on Windows.
+		Long: `gaming shows this farm machine's thread count and gaming mode, with the program
+that has it on as running. overridden is true while a count chosen since that
+program started stands in place of gaming mode's CPUs; its slot limit still
+holds. Each flag sets one value and leaves the others.
 
-The farm's script on Windows reads a change within a minute while the farm is on.
+--threads is how many threads the farm may use from now on, 0 for every one; the
+farm window's keys set the same count. It means whole cores, one last-level cache
+after another, from the highest CPU number down. --cpu-order names another order.
+
+Gaming mode lowers that while a listed program runs, and never raises it.
+--program names a program by its file name, or a folder for every program under
+it; the flags of one call replace the list, and --program "" empties it.
+--cpus are the CPUs, as Windows numbers them, the farm keeps to meanwhile, and ""
+means no limit. --slots is the most run slots it offers meanwhile, and 0 changes
+nothing. Runs that hold a slot finish. A --cpus list naming a CPU the machine
+lacks is not applied; %ProgramData%\lymfarm\farm.log on Windows names the cause.
+
+A change takes effect within seconds while the farm is on.
 A change refuses in a process whose environment names a lym strand, and on a
 machine that is no WSL farm with a farm user.
 
 Example:
+  lym peer gaming --threads 24
   lym peer gaming --program game.exe --program 'D:\Games' --cpus 16-31 --slots 1
   lym peer gaming --program ""`,
 		Args: cobra.NoArgs,
@@ -378,7 +386,9 @@ Example:
 		},
 	}
 	gaming.Flags().StringArray(programFlag, nil, "a `program` name or a folder that turns gaming mode on; repeat it for each entry")
-	gaming.Flags().String(cpusFlag, "", "the `cpus` the farm prefers meanwhile, as in 0-7,16")
+	gaming.Flags().Int(threadsFlag, 0, "how many `threads` the farm may use, 0 for every one")
+	gaming.Flags().String(cpuOrderFlag, "", "the `cpus` a thread count takes first, group by group, as in 0-15,16-31; \"\" follows the caches")
+	gaming.Flags().String(cpusFlag, "", "the `cpus` the farm keeps to meanwhile, as in 0-7,16")
 	gaming.Flags().Int(slotsFlag, 0, "the most run `slots` the farm offers meanwhile")
 	peer.AddCommand(gaming)
 

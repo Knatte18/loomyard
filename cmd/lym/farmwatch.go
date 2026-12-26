@@ -5,7 +5,6 @@ package main
 
 import (
 	"context"
-	"errors"
 	"fmt"
 	"os"
 	"os/signal"
@@ -14,6 +13,7 @@ import (
 
 	"github.com/Knatte18/loomyard/internal/desktoplauncher"
 	"github.com/Knatte18/loomyard/internal/netstate"
+	"github.com/Knatte18/loomyard/internal/selfexec"
 	"github.com/Knatte18/loomyard/internal/statuspane"
 	"github.com/Knatte18/lymnet/farmserve"
 	"github.com/Knatte18/lymnet/peerengine"
@@ -25,8 +25,9 @@ const showCursor = "\x1b[?25h"
 
 // farmWatchCommand draws the farm server's status record until a signal ends it, and returns the exit code.
 // While the farm does not run the view also names the setup step this machine lacks.
-// While gaming mode is on it names the program that has it on.
+// On a WSL machine with the farm user it also shows the farm's share of the machine's threads.
 // window says the view stands in the farm window, whose first line also says what closing it does.
+// That window also takes the keys that change the share.
 func farmWatchCommand(window bool) int {
 	dirs, err := netstate.PeerDirs()
 	if err != nil {
@@ -42,22 +43,39 @@ func farmWatchCommand(window bool) int {
 		// An sshd login sets no name, and the view only prints the script's path, so a placeholder stands for it.
 		distro = "<distro>"
 	}
+	var share *farmShare
+	if peerservice.InWSL() && peerengine.HasFarmUser() {
+		var restore func()
+		if share, restore, err = startFarmShare(ctx, dirs, window); err != nil {
+			fmt.Fprintln(os.Stderr, "lym farm:", err)
+			return 1
+		}
+		defer restore()
+		pane.Wake = share.wake
+		if share.keys != nil {
+			// An exec runs no deferred call, and the new process would take the single-key mode for the terminal's own.
+			binary := selfexec.New()
+			pane.Check = func() {
+				binary.CheckWith(restore, func(error) { readKeysSingly(os.Stdin) })
+			}
+		}
+	}
 	pane.Run(ctx, func() statuspane.Frame {
 		status, err := farmserve.ReadPeerStatus(statusDirs...)
 		now := time.Now()
 		missing := ""
-		if status.Serving {
-			policy, policyErr := peerengine.ReadRecordPolicy(dirs.RecordPath())
-			status.Gaming = policy.GamingProgram(now)
-			err = errors.Join(err, policyErr)
-		} else {
+		if !status.Serving {
 			var stepErr error
 			missing, stepErr = peerengine.MissingFarmStep(dirs, peerengine.HasFarmUser(), distro)
 			if stepErr != nil {
 				missing = "The step this machine lacks cannot be read: " + stepErr.Error()
 			}
 		}
-		return statuspane.Frame{Lines: farmserve.WatchLines(status, err, missing, window, now)}
+		lines := farmserve.WatchLines(status, err, missing, window, now)
+		if share != nil {
+			lines = append(append(lines, ""), share.lines(status, now)...)
+		}
+		return statuspane.Frame{Lines: lines}
 	})
 	fmt.Println(showCursor)
 	return 0
